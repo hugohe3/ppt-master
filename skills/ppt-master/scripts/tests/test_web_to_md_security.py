@@ -112,7 +112,7 @@ class PublicUrlTests(unittest.TestCase):
                 self.assertEqual([str(ip) for ip in addresses], [host.strip('[]')])
 
     def test_non_http_or_malformed_urls_are_rejected(self) -> None:
-        for url in ('file:///etc/passwd', 'ftp://8.8.8.8/', 'data:text/plain,hello',
+        for url in ('file:///fixture/example.txt', 'ftp://8.8.8.8/', 'data:text/plain,hello',
                     '//8.8.8.8/', 'http:///missing-host', 'http://[::1'):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 web_to_md._validate_public_url(url)
@@ -149,7 +149,7 @@ class PublicUrlTests(unittest.TestCase):
 
     def test_final_url_is_checked_and_response_closed_for_both_backends(self) -> None:
         for use_curl in (False, True):
-            for final_url in ('http://10.0.0.1/private', 'file:///etc/passwd'):
+            for final_url in ('http://10.0.0.1/private', 'file:///fixture/example.txt'):
                 response = Mock(url=final_url)
                 backend = Mock()
                 backend.get.return_value = response
