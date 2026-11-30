@@ -44,6 +44,7 @@ import concurrent.futures
 import importlib
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -367,8 +368,12 @@ def _try_provider(
             print(f"  [{name}] error: {exc}", file=sys.stderr)
         return None, f"{name}: {exc}"
     except (requests.RequestException, OSError, ValueError) as exc:
-        print(f"  [{name}] error: {exc}", file=sys.stderr)
-        return None, f"{name}: {exc}"
+        detail = str(exc)
+        if name == "pixabay":
+            # HTTP and transport errors can include Pixabay's query-string credential.
+            detail = re.sub(r"""([?&]key=)[^&#\s'")]+""", r"\1REDACTED", detail)
+        print(f"  [{name}] error: {detail}", file=sys.stderr)
+        return None, f"{name}: {detail}"
     except ImportError as exc:
         print(f"  [{name}] error: {exc}", file=sys.stderr)
         return None, f"{name}: provider import failed: {exc}"

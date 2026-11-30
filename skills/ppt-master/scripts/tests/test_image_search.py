@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 import json
+import secrets
 import sys
 import tempfile
 import unittest
@@ -12,12 +13,50 @@ from contextlib import redirect_stderr
 from pathlib import Path
 from unittest.mock import patch
 
+import requests
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[1]
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import image_search  # noqa: E402
+from image_sources import provider_pixabay  # noqa: E402
+
+
+class PixabayErrorTests(unittest.TestCase):
+    def test_request_errors_redact_the_api_key_in_stderr_and_summary(self) -> None:
+        api_key = secrets.token_urlsafe(24)
+        url = f"{provider_pixabay.API_URL}?key={api_key}&q=forest"
+        response = requests.Response()
+        response.status_code = 429
+        response.reason = "Too Many Requests"
+        response.url = url
+
+        with tempfile.TemporaryDirectory() as tmp:
+            output_path = Path(tmp) / "forest.jpg"
+            for outcome, diagnostic in (
+                (response, "429 Client Error: Too Many Requests"),
+                (requests.ConnectionError(f"Connection reset for '{url}'"), "Connection reset"),
+            ):
+                with (
+                    self.subTest(diagnostic=diagnostic),
+                    patch.object(provider_pixabay, "_require_api_key", return_value=api_key),
+                    patch.object(provider_pixabay.requests, "get", side_effect=[outcome]),
+                    redirect_stderr(io.StringIO()) as stderr,
+                ):
+                    result = image_search.search_and_download(
+                        ["pixabay"],
+                        image_search.ImageSearchRequest(query="forest"),
+                        output_path=output_path,
+                        strict_no_attribution=False,
+                        provider_is_explicit=True,
+                    )
+                    self.assertEqual(result.failure_kind, image_search.SEARCH_FAILURE_RETRYABLE)
+                    for message in (stderr.getvalue(), result.error):
+                        self.assertIn("pixabay", message)
+                        self.assertIn(diagnostic, message)
+                        self.assertIn("key=REDACTED", message)
+                        self.assertNotIn(api_key, message)
 
 
 class ImageSearchPromotionTests(unittest.TestCase):
