@@ -31,7 +31,7 @@ import sys
 from pathlib import Path
 from typing import Sequence
 
-from console_encoding import configure_utf8_stdio
+from console_encoding import configure_utf8_stdio, read_utf8_stdin
 from pptx_shapes import CONNECTOR_PRESET_TYPES, FormulaEvaluationError, get_preset_registry
 from pptx_shapes.semantics import get_preset_shape_semantics
 from pptx_to_svg.preset_authoring import render_preset_shape_fragment
@@ -431,11 +431,11 @@ def _read_batch_items(input_path: str) -> list[object]:
     """Read one JSON array from a path or stdin."""
     try:
         raw = (
-            sys.stdin.read()
+            read_utf8_stdin()
             if input_path == "-"
             else Path(input_path).read_text(encoding="utf-8")
         )
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         raise ValueError(f"Cannot read batch input {input_path!r}: {exc}") from exc
     try:
         payload = json.loads(raw)
