@@ -107,7 +107,10 @@ class RoundtripDegenerateTextFrameTests(unittest.TestCase):
                 workspace, workspace / "authoring-svg-flat", workspace / "materialized",
             )
             self.assertEqual(result.report["totals"]["edited_refs"], 1)
-            self.assertIn("Edited", (workspace / "materialized/slide_01.svg").read_text())
+            self.assertIn(
+                "Edited",
+                (workspace / "materialized/slide_01.svg").read_text(encoding="utf-8"),
+            )
 
     def test_unchanged_degenerate_source_pages_remain_byte_identical(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
