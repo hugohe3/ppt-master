@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import unittest
@@ -712,6 +713,129 @@ class TextMeasureTests(unittest.TestCase):
             '<tspan x="1.23" dy="20">&lt;C&gt;</tspan></text>',
         )
 
+
+
+class Utf8StdinTests(unittest.TestCase):
+    def _cp936_env(self) -> dict[str, str]:
+        env = dict(os.environ)
+        env['PYTHONIOENCODING'] = 'cp936:strict'
+        return env
+
+    def test_text_measure_stdin_decodes_utf8_under_cp936_child_locale(self) -> None:
+        phrase = '季度营收增长分析'
+        positional = _run_cli('measure', phrase, '--size', '24')
+        self.assertEqual(positional.returncode, 0, positional.stderr)
+
+        piped_measure = subprocess.run(
+            [sys.executable, str(SCRIPT), 'measure', '--stdin', '--size', '24'],
+            input=f'{phrase}\n'.encode('utf-8'),
+            capture_output=True,
+            env=self._cp936_env(),
+            check=False,
+        )
+        self.assertEqual(piped_measure.returncode, 0, piped_measure.stderr.decode('utf-8', 'replace'))
+        self.assertEqual(piped_measure.stdout.decode('utf-8'), positional.stdout)
+
+        long_phrase = '季度营收增长分析与下一阶段的重点工作安排'
+        wrap_pos = _run_cli(
+            'wrap', long_phrase, '--max-width', '200', '--x', '0', '--dy', '30',
+            '--size', '24', '--y', '40',
+        )
+        self.assertEqual(wrap_pos.returncode, 0, wrap_pos.stderr)
+
+        piped_wrap = subprocess.run(
+            [
+                sys.executable, str(SCRIPT), 'wrap', '--stdin',
+                '--max-width', '200', '--x', '0', '--dy', '30', '--size', '24', '--y', '40',
+            ],
+            input=f'{long_phrase}\n'.encode('utf-8'),
+            capture_output=True,
+            env=self._cp936_env(),
+            check=False,
+        )
+        self.assertEqual(piped_wrap.returncode, 0, piped_wrap.stderr.decode('utf-8', 'replace'))
+        self.assertEqual(piped_wrap.stdout.decode('utf-8'), wrap_pos.stdout)
+
+        for sample in ('A & p.\u00a016', 'a\r\n\u0301b'):
+            with self.subTest(sample=sample):
+                proc = subprocess.run(
+                    [
+                        sys.executable, str(SCRIPT), 'wrap', '--stdin', '--json',
+                        '--max-width', '100', '--x', '0', '--dy', '14', '--size', '14',
+                    ],
+                    input=f'{sample}\n'.encode('utf-8'),
+                    capture_output=True,
+                    env=self._cp936_env(),
+                    check=False,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stderr.decode('utf-8', 'replace'))
+                payload = json.loads(proc.stdout.decode('utf-8'))
+                expected = 'a \u0301b' if '\r\n' in sample else sample
+                self.assertEqual(payload['lines'], [expected])
+
+    def test_text_measure_stdin_rejects_invalid_utf8_bytes(self) -> None:
+        for subcommand in (
+            ['measure', '--stdin', '--size', '14'],
+            ['wrap', '--stdin', '--max-width', '100', '--x', '0', '--dy', '14', '--size', '14'],
+        ):
+            with self.subTest(subcommand=subcommand[0]):
+                proc = subprocess.run(
+                    [sys.executable, str(SCRIPT), *subcommand],
+                    input=b'A\xffB\n',
+                    capture_output=True,
+                    check=False,
+                )
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertEqual(proc.stdout, b'')
+                self.assertIn('--stdin expects UTF-8', proc.stderr.decode('utf-8', 'replace'))
+
+    def test_preset_shape_batch_stdin_decodes_strict_utf8_under_cp936(self) -> None:
+        preset_script = SCRIPTS_DIR / 'preset_shape_svg.py'
+        payload = json.dumps(
+            [{
+                'preset': 'rightArrow',
+                'id': 'step-1',
+                'name': '季度趋势',
+                'frame': [160, 210, 320, 112],
+                'fill': '#2563EB',
+                'stroke': 'none',
+            }],
+            ensure_ascii=False,
+        ).encode('utf-8')
+        valid = subprocess.run(
+            [sys.executable, str(preset_script), 'render-batch', '--input', '-'],
+            input=payload,
+            capture_output=True,
+            env=self._cp936_env(),
+            check=False,
+        )
+        self.assertEqual(valid.returncode, 0, valid.stderr.decode('utf-8', 'replace'))
+        self.assertIn('data-pptx-shape-name="季度趋势"', valid.stdout.decode('utf-8'))
+
+        invalid_payload = payload.replace('季度趋势'.encode('utf-8'), b'A\xffB')
+        invalid = subprocess.run(
+            [sys.executable, str(preset_script), 'render-batch', '--input', '-'],
+            input=invalid_payload,
+            capture_output=True,
+            check=False,
+        )
+        self.assertNotEqual(invalid.returncode, 0)
+        self.assertEqual(invalid.stdout, b'')
+
+    def test_configure_utf8_stdio_leaves_interactive_stdin_encoding_intact(self) -> None:
+        calc_script = SCRIPTS_DIR / 'svg_position_calculator.py'
+        gbk_input = '1\n中文:1,甲乙:2\n\n0\n'.encode('cp936')
+        proc = subprocess.run(
+            [sys.executable, str(calc_script), 'interactive'],
+            input=gbk_input,
+            capture_output=True,
+            env=self._cp936_env(),
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr.decode('utf-8', 'replace'))
+        out = proc.stdout.decode('utf-8', 'replace')
+        self.assertIn('中文', out)
+        self.assertIn('甲乙', out)
 
 
 class MonospaceFamilyHintTests(unittest.TestCase):

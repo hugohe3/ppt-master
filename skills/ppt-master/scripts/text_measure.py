@@ -30,7 +30,7 @@ _SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
-from console_encoding import configure_utf8_stdio  # noqa: E402
+from console_encoding import configure_utf8_stdio, read_utf8_stdin  # noqa: E402
 from project_specs import parse_markdown_artifact, parse_spec_lock  # noqa: E402
 from svg_to_pptx.drawingml.elements import estimate_single_line_text_frame_width  # noqa: E402
 from svg_to_pptx.drawingml.utils import split_project_text_clusters  # noqa: E402
@@ -968,7 +968,17 @@ def main(argv: list[str] | None = None) -> int:
             parser.error('measure accepts positional TEXT or --stdin, not both')
         if not args.stdin and not args.text:
             parser.error('measure requires positional TEXT or --stdin')
-        texts = sys.stdin.read().splitlines() if args.stdin else args.text
+        if args.stdin:
+            try:
+                texts = read_utf8_stdin().splitlines()
+            except UnicodeDecodeError as exc:
+                print(f'Error: --stdin expects UTF-8: {exc}', file=sys.stderr)
+                return 1
+            except OSError as exc:
+                print(f'Error: cannot read --stdin: {exc}', file=sys.stderr)
+                return 1
+        else:
+            texts = args.text
         results = [{'text': text, 'width': measure_text(text, **style)} for text in texts]
         if args.json:
             print(json.dumps(results, ensure_ascii=False))
@@ -981,7 +991,17 @@ def main(argv: list[str] | None = None) -> int:
             parser.error('wrap accepts positional TEXT or --stdin, not both')
         if not args.stdin and args.text is None:
             parser.error('wrap requires positional TEXT or --stdin')
-        text = sys.stdin.read().rstrip('\r\n') if args.stdin else args.text
+        if args.stdin:
+            try:
+                text = read_utf8_stdin().rstrip('\r\n')
+            except UnicodeDecodeError as exc:
+                print(f'Error: --stdin expects UTF-8: {exc}', file=sys.stderr)
+                return 1
+            except OSError as exc:
+                print(f'Error: cannot read --stdin: {exc}', file=sys.stderr)
+                return 1
+        else:
+            text = args.text
         lines, widths, oversized = wrap_text(text, max_width=args.max_width, **style)
         for token, width in oversized:
             warning = f'Warning: token exceeds max width ({width:.1f} > {args.max_width:.1f}): {token}'
