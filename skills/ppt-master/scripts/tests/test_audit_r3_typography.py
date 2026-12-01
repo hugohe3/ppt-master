@@ -53,9 +53,9 @@ class WordControlWrappingTests(unittest.TestCase):
                 self.assertEqual(widths, [width])
                 self.assertEqual(oversized, [(word, width)])
 
-    def test_spaces_and_nbsp_remain_word_boundaries(self) -> None:
+    def test_ordinary_spaces_remain_word_boundaries_while_nbsp_glues(self) -> None:
         width = measure_text("alpha", size=20, family="Arial")
-        for separator in (" ", "\u00a0", "\t"):
+        for separator in (" ", "\t"):
             with self.subTest(separator=separator):
                 lines, widths, oversized = wrap_text(
                     "alpha" + separator + "beta", size=20,
@@ -64,6 +64,15 @@ class WordControlWrappingTests(unittest.TestCase):
                 self.assertEqual(lines, ["alpha", "beta"])
                 self.assertEqual(oversized, [])
                 self.assertTrue(all(value <= width for value in widths))
+
+        joined = "alpha\u00a0beta"
+        joined_width = measure_text(joined, size=20, family="Arial")
+        lines, widths, oversized = wrap_text(
+            joined, size=20, family="Arial", max_width=width,
+        )
+        self.assertEqual(lines, [joined])
+        self.assertEqual(widths, [joined_width])
+        self.assertEqual(oversized, [(joined, joined_width)])
 
     def test_thai_and_cjk_keep_unspaced_wrapping(self) -> None:
         for text in (THAI_SAMPLE, "中文正文需要正常换行保持文字完整"):

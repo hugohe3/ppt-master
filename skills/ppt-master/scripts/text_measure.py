@@ -44,15 +44,19 @@ _NO_LINE_START = _CLOSING_PUNCTUATION | frozenset(
     'ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶㇰㇱㇲㇳㇴㇵㇶㇷㇸㇹㇺㇻㇼㇽㇾㇿ'
     'ー々ゝゞヽヾ・'
 )
+_DIRECTIONAL_MARKS = frozenset('\u061c\u200e\u200f')
 _PREFERRED_BREAK_PUNCTUATION = frozenset('，。；：')
 # A CJK clause break is preferred over the greedy break only while it keeps
 # this share of the greedy line; below it the punctuation break would leave a
 # visibly short line, so the greedy fill wins.
 _PREFERRED_BREAK_MIN_FILL = 0.75
-_LATIN_TOKEN_CONNECTORS = frozenset("'’._:/+%@#-")
-_WORD_JOIN_CONTROLS = frozenset('\u034f\u200c\u200d\u2060')
-# A unit-like sign glued to a number stays with it: never break "71" | "%".
-_NUMBER_SUFFIXES = frozenset("%‰°")
+# Explicit non-breaking spaces (UAX #14 GL) stay verbatim and glue adjacent
+# units instead of collapsing into ordinary breakable ASCII spaces.
+_NON_BREAKING_SPACES = frozenset('\u00a0\u2007\u202f')
+_BREAKABLE_SPACE_RE = re.compile(r'[^\S\u00a0\u2007\u202f]+')
+# Characters that remain standalone break opportunities even inside a
+# space-delimited run (soft hyphen, zero-width space, em-dash).
+_STANDALONE_BREAK_CHARS = frozenset('\u00ad\u200b\u2014')
 _WEIGHTS = ('normal', 'bold', '100', '200', '300', '400', '500', '600', '700', '800', '900')
 _CALIBRATION_CJK_SAMPLE = '天地玄黄宇宙洪荒日月盈昃辰宿列张寒来暑往'
 _CALIBRATION_LATIN_SAMPLE = 'Clear Slides Make Big Ideas Easy to See.'
@@ -161,28 +165,6 @@ def measure_text(
 _UNSPACED_SCRIPT_PREFIXES = ('THAI ', 'LAO ', 'KHMER ', 'MYANMAR ', 'TIBETAN ')
 
 
-def _is_word_cluster(cluster: str) -> bool:
-    """Return whether a rendered cluster belongs to a space-delimited word."""
-    bases = [
-        ch
-        for ch in cluster
-        if unicodedata.category(ch) not in {'Mn', 'Mc', 'Me'}
-        and ch not in _WORD_JOIN_CONTROLS
-    ]
-    if not bases:
-        # A standalone word joiner can sit between two rendered clusters.
-        return any(ch in _WORD_JOIN_CONTROLS for ch in cluster)
-    return bool(bases) and all(
-        ch.isdigit()
-        or (
-            ch.isalpha()
-            and unicodedata.east_asian_width(ch) not in {'W', 'F'}
-            and not unicodedata.name(ch, '').startswith(_UNSPACED_SCRIPT_PREFIXES)
-        )
-        for ch in bases
-    )
-
-
 def _is_hangul_cluster(cluster: str) -> bool:
     """Return whether a rendered cluster is a Hangul syllable or jamo."""
     return any(
@@ -191,51 +173,80 @@ def _is_hangul_cluster(cluster: str) -> bool:
     )
 
 
+def _normalize_wrap_whitespace(text: str) -> str:
+    """Collapse ordinary whitespace while keeping explicit non-breaking spaces verbatim."""
+    return _BREAKABLE_SPACE_RE.sub(' ', text).strip(' ')
+
+
+def _is_non_breaking_space_cluster(cluster: str) -> bool:
+    """Return whether a cluster is based on an explicit non-breaking space."""
+    return bool(cluster) and cluster[0] in _NON_BREAKING_SPACES
+
+
+def _is_unspaced_cluster(cluster: str) -> bool:
+    """Return whether a cluster breaks without inter-word spaces (CJK, Kana, Thai, etc.)."""
+    if _is_hangul_cluster(cluster):
+        return False
+    for ch in cluster:
+        if ch in _STANDALONE_BREAK_CHARS:
+            return True
+        if unicodedata.category(ch) in {'Mn', 'Mc', 'Me', 'Cf'}:
+            continue
+        if ch.isdigit() or unicodedata.category(ch) == 'Sc':
+            return False
+        if unicodedata.east_asian_width(ch) in {'W', 'F'}:
+            return True
+        if unicodedata.name(ch, '').startswith(_UNSPACED_SCRIPT_PREFIXES):
+            return True
+        return False
+    return False
+
+
+def _first_base_char(text: str) -> str:
+    """Return the first non-combining, non-format character in text, or ''."""
+    for ch in text:
+        if unicodedata.category(ch) not in {'Mn', 'Mc', 'Me', 'Cf'}:
+            return ch
+    return ''
+
+
+def _last_base_char(text: str) -> str:
+    """Return the last non-combining, non-format character in text, or ''."""
+    for ch in reversed(text):
+        if unicodedata.category(ch) not in {'Mn', 'Mc', 'Me', 'Cf'}:
+            return ch
+    return ''
+
+
 def _lexical_units(text: str) -> list[str]:
-    """Split a paragraph while keeping space-delimited words, numbers, and Korean words atomic."""
-    clusters = split_project_text_clusters(' '.join(text.split()))
+    """Split a paragraph while keeping space-delimited runs atomic and unspaced scripts breakable."""
+    clusters = split_project_text_clusters(_normalize_wrap_whitespace(text))
     units: list[str] = []
     pending_space = False
     index = 0
     while index < len(clusters):
         cluster = clusters[index]
-        if cluster.isspace():
+        if cluster == ' ':
             pending_space = bool(units)
             index += 1
             continue
 
         end = index + 1
-        word_end = index
-        while word_end < len(clusters) and not clusters[word_end].isspace():
-            word_end += 1
-        if any(_is_hangul_cluster(item) for item in clusters[index:word_end]):
-            # Korean breaks between space-separated words (eojeol), never
-            # inside one; an eojeol wider than the line is reported oversized.
-            end = word_end
-        elif _is_word_cluster(cluster):
+        if not _is_non_breaking_space_cluster(cluster) and not _is_unspaced_cluster(cluster):
             while end < len(clusters):
                 next_cluster = clusters[end]
-                if _is_word_cluster(next_cluster):
-                    end += 1
-                    continue
-                connector = (
-                    next_cluster in _LATIN_TOKEN_CONNECTORS
-                    or (
-                        next_cluster == ','
-                        and clusters[end - 1].isdigit()
-                    )
-                )
                 if (
-                    connector
-                    and end + 1 < len(clusters)
-                    and _is_word_cluster(clusters[end + 1])
+                    next_cluster == ' '
+                    or next_cluster.startswith(' ')
+                    or _is_non_breaking_space_cluster(next_cluster)
+                    or _is_unspaced_cluster(next_cluster)
+                    or (
+                        _last_base_char(clusters[end - 1]) in _CLOSING_PUNCTUATION
+                        and _first_base_char(next_cluster) in _OPENING_PUNCTUATION
+                    )
                 ):
-                    end += 2
-                    continue
-                if next_cluster in _NUMBER_SUFFIXES and clusters[end - 1].isdigit():
-                    end += 1
-                    continue
-                break
+                    break
+                end += 1
 
         prefix = ' ' if pending_space else ''
         units.append(prefix + ''.join(clusters[index:end]))
@@ -246,32 +257,68 @@ def _lexical_units(text: str) -> list[str]:
 
 def _protected_units(text: str) -> list[str]:
     units = _lexical_units(text)
-    protected: list[str] = []
+    groups: list[list[str]] = []
+    last_visible: list[str] = []
+    prev_glues_right = False
     for unit in units:
-        content = unit.lstrip()
-        if protected and (
-            content[0] in _NO_LINE_START
-            or protected[-1].rstrip()[-1] in _OPENING_PUNCTUATION
+        has_breakable_space = unit.startswith(' ')
+        content = unit.lstrip(' ')
+        is_nbsp_unit = _is_non_breaking_space_cluster(content)
+        is_dir_mark = content in _DIRECTIONAL_MARKS
+        first_visible = '' if is_nbsp_unit else _first_base_char(content)
+        visible_char = '' if is_nbsp_unit else _last_base_char(content)
+        glues_right = is_nbsp_unit
+        if groups and first_visible in _NO_LINE_START:
+            target = len(groups) - 1
+            while target > 0 and not last_visible[target]:
+                target -= 1
+            if target < len(groups) - 1:
+                for group in groups[target + 1:]:
+                    groups[target].extend(group)
+                del groups[target + 1:]
+                del last_visible[target + 1:]
+            groups[-1].append(unit)
+            if visible_char:
+                last_visible[-1] = visible_char
+        elif groups and (
+            last_visible[-1] in _OPENING_PUNCTUATION
+            or (
+                not has_breakable_space
+                and (is_nbsp_unit or is_dir_mark or prev_glues_right)
+            )
         ):
-            protected[-1] += unit
+            groups[-1].append(unit)
+            if visible_char:
+                last_visible[-1] = visible_char
+            if is_dir_mark and prev_glues_right:
+                glues_right = True
         else:
-            protected.append(unit)
-    return protected
+            groups.append([unit])
+            last_visible.append(visible_char)
+            if is_dir_mark:
+                glues_right = True
+        prev_glues_right = glues_right
+    return [''.join(parts) for parts in groups]
 
 
 def _joined_units(units: list[str], start: int, end: int) -> str:
-    return ''.join(units[start:end]).lstrip()
+    return ''.join(units[start:end]).lstrip(' ')
 
 
 def _preferred_break_after(text: str) -> bool:
-    tail = text.rstrip()
-    while (
-        tail
-        and tail[-1] in _CLOSING_PUNCTUATION
-        and tail[-1] not in _PREFERRED_BREAK_PUNCTUATION
-    ):
-        tail = tail[:-1]
-    return bool(tail) and tail[-1] in _PREFERRED_BREAK_PUNCTUATION
+    for ch in reversed(text):
+        if (
+            ch == ' '
+            or ch in _NON_BREAKING_SPACES
+            or unicodedata.category(ch) in {'Mn', 'Mc', 'Me', 'Cf'}
+            or (
+                ch in _CLOSING_PUNCTUATION
+                and ch not in _PREFERRED_BREAK_PUNCTUATION
+            )
+        ):
+            continue
+        return ch in _PREFERRED_BREAK_PUNCTUATION
+    return False
 
 
 def wrap_text(
@@ -317,7 +364,7 @@ def wrap_text(
             break
 
         if end == start:
-            unit = units[start].lstrip()
+            unit = units[start].lstrip(' ')
             unit_width = measure_text(unit, **style)
             lines.append(unit)
             widths.append(unit_width)

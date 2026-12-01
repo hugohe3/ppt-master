@@ -85,6 +85,260 @@ class WrapUnitTests(unittest.TestCase):
         )
         self.assertEqual(lines, ['xxxx yyyy', '71% of the', 'cohort'])
 
+    def test_explicit_nbsp_does_not_break_and_preserves_code_point(self) -> None:
+        text = 'p.\u00a016'
+        expected_width = measure_text(text, size=14)
+
+        lines, widths, oversized = wrap_text(text, size=14, max_width=21)
+        self.assertEqual(lines, [text])
+        self.assertEqual(widths, [expected_width])
+        self.assertEqual(oversized, [(text, expected_width)])
+
+        narrow_cli = _run_cli(
+            'wrap', text, '--max-width', '21', '--x', '0', '--dy', '14', '--size', '14',
+        )
+        self.assertEqual(narrow_cli.returncode, 0)
+        self.assertEqual(narrow_cli.stdout, f'{text}\n')
+        self.assertIn('Warning: token exceeds max width', narrow_cli.stderr)
+
+        wide_cli = _run_cli(
+            'wrap', text, '--max-width', '100', '--x', '0', '--dy', '14', '--size', '14',
+            '--y', '20',
+        )
+        self.assertEqual(wide_cli.returncode, 0, wide_cli.stderr)
+        self.assertEqual(wide_cli.stderr, '')
+        self.assertEqual(wide_cli.stdout, f'<text x="0" y="20">{text}</text>\n')
+
+        json_cli = subprocess.run(
+            [
+                sys.executable, str(SCRIPT), 'wrap', '--stdin', '--json',
+                '--max-width', '100', '--x', '0', '--dy', '14', '--size', '14',
+            ],
+            input=f'A & {text}\n',
+            capture_output=True,
+            text=True,
+            encoding='utf-8',
+            check=False,
+        )
+        self.assertEqual(json_cli.returncode, 0, json_cli.stderr)
+        payload = json.loads(json_cli.stdout)
+        self.assertEqual(payload['lines'], [f'A & {text}'])
+        self.assertAlmostEqual(payload['widths'][0], measure_text(f'A & {text}', size=14))
+
+    def test_ordinary_whitespace_still_breaks_and_collapses_around_nbsp(self) -> None:
+        for separator in (' ', '\t', '\n', '  \t '):
+            with self.subTest(separator=separator):
+                lines, _widths, oversized = wrap_text(
+                    f'p.{separator}16', size=14, max_width=21,
+                )
+                self.assertEqual(lines, ['p.', '16'])
+                self.assertEqual(oversized, [])
+                wide_lines, _wide_widths, wide_oversized = wrap_text(
+                    f'  p.{separator}16  ', size=14, max_width=100,
+                )
+                self.assertEqual(wide_lines, ['p. 16'])
+                self.assertEqual(wide_oversized, [])
+
+        for text, narrow_expected in (
+            ('a \u00a0b', ['a', '\u00a0b']),
+            ('a\u00a0 b', ['a\u00a0', 'b']),
+        ):
+            with self.subTest(text=text):
+                narrow_lines, _widths, _oversized = wrap_text(text, size=14, max_width=12)
+                self.assertEqual(narrow_lines, narrow_expected)
+                wide_lines, _widths, oversized = wrap_text(text, size=14, max_width=100)
+                self.assertEqual(wide_lines, [text])
+                self.assertEqual(oversized, [])
+
+    def test_consecutive_edge_and_standalone_nbsp_survive_wrapping(self) -> None:
+        for text in ('a\u00a0\u00a0b', '\u00a0a\u00a0', '\u00a0'):
+            with self.subTest(text=text):
+                lines, widths, oversized = wrap_text(text, size=14, max_width=100)
+                self.assertEqual(lines, [text])
+                self.assertEqual(widths, [measure_text(text, size=14)])
+                self.assertEqual(oversized, [])
+
+        blank_lines, blank_widths, blank_oversized = wrap_text(' \t\n ', size=14, max_width=100)
+        self.assertEqual(blank_lines, [''])
+        self.assertEqual(blank_widths, [0.0])
+        self.assertEqual(blank_oversized, [])
+
+    def test_nbsp_nnbsp_and_figure_space_glue_cjk_french_and_korean(self) -> None:
+        cjk_lines, _widths, cjk_oversized = wrap_text('第\u00a01\u00a0章', size=14, max_width=21)
+        self.assertEqual(cjk_lines, ['第\u00a01\u00a0章'])
+        self.assertEqual(len(cjk_oversized), 1)
+
+        outer_cjk_lines, _widths, outer_cjk_oversized = wrap_text(
+            '中文第\u00a01\u00a0章', size=14, max_width=50,
+        )
+        self.assertEqual(outer_cjk_lines, ['中文', '第\u00a01\u00a0章'])
+        self.assertEqual(outer_cjk_oversized, [])
+
+        nnbsp_text = 'p.\u202f16'
+        nnbsp_width = measure_text(nnbsp_text, size=14)
+        nnbsp_narrow, nnbsp_narrow_widths, nnbsp_narrow_oversized = wrap_text(
+            nnbsp_text, size=14, max_width=20,
+        )
+        self.assertEqual(nnbsp_narrow, [nnbsp_text])
+        self.assertEqual(nnbsp_narrow_widths, [nnbsp_width])
+        self.assertEqual(nnbsp_narrow_oversized, [(nnbsp_text, nnbsp_width)])
+
+        nnbsp_lines, _widths, nnbsp_oversized = wrap_text(nnbsp_text, size=14, max_width=29.7)
+        self.assertEqual(nnbsp_lines, [nnbsp_text])
+        self.assertEqual(nnbsp_oversized, [])
+
+        french_lines, _widths, french_oversized = wrap_text('mot\u202f!', size=14, max_width=100)
+        self.assertEqual(french_lines, ['mot\u202f!'])
+        self.assertEqual(french_oversized, [])
+
+        figure_text = '1\u2007000'
+        figure_width = measure_text(figure_text, size=14)
+        figure_lines, _widths, figure_oversized = wrap_text(figure_text, size=14, max_width=20)
+        self.assertEqual(figure_lines, [figure_text])
+        self.assertEqual(figure_oversized, [(figure_text, figure_width)])
+
+        korean_lines, _widths, korean_oversized = wrap_text(
+            '한국어\u00a0단어 다음', size=14, max_width=90,
+        )
+        self.assertEqual(korean_lines, ['한국어\u00a0단어', '다음'])
+        self.assertEqual(korean_oversized, [])
+
+        cjk_hangul_lines, _widths, cjk_hangul_oversized = wrap_text(
+            '甲乙丙\u00a0한', size=14, max_width=36,
+        )
+        self.assertEqual(cjk_hangul_lines, ['甲乙', '丙\u00a0한'])
+        self.assertEqual(cjk_hangul_oversized, [])
+
+    def test_combining_marks_and_punctuation_edges_around_spaces(self) -> None:
+        # Ordinary control whitespace before a combining mark collapses before
+        # clustering so raw CRLF / form-feed never leaks into XML output.
+        for raw in ('a\r\n\u0301b', 'a\f\u0301b'):
+            with self.subTest(raw=raw):
+                lines, _widths, oversized = wrap_text(raw, size=14, max_width=100)
+                self.assertEqual(lines, ['a \u0301b'])
+                self.assertEqual(oversized, [])
+                cli = subprocess.run(
+                    [
+                        sys.executable, str(SCRIPT), 'wrap', '--stdin',
+                        '--max-width', '100', '--x', '0', '--dy', '14',
+                        '--size', '14', '--y', '20',
+                    ],
+                    input=f'{raw}\n',
+                    capture_output=True,
+                    text=True,
+                    encoding='utf-8',
+                    check=False,
+                )
+                self.assertEqual(cli.returncode, 0, cli.stderr)
+                self.assertEqual(ET.fromstring(cli.stdout.strip()).text, 'a \u0301b')
+
+        # Non-breaking spaces carrying combining marks or join controls still
+        # glue both sides.
+        for sample in ('a\u00a0\u0301b', 'a\u202f\u200db', 'a\u2007\u034fb'):
+            with self.subTest(sample=sample):
+                expected_width = measure_text(sample, size=14)
+                lines, widths, oversized = wrap_text(sample, size=14, max_width=15)
+                self.assertEqual(lines, [sample])
+                self.assertEqual(widths, [expected_width])
+                self.assertEqual(oversized, [(sample, expected_width)])
+
+        # Closing punctuation after ordinary spaces plus explicit non-breaking
+        # spaces stays attached to the preceding visible unit.
+        for sample, width, expected in (
+            ('mot \u202f!', 27, ['mot \u202f!']),
+            ('mot \u00a0 \u202f!', 28, ['mot \u00a0 \u202f!']),
+            ('mot \u202f\u200e!', 28, ['mot \u202f\u200e!']),
+            ('甲 \u00a0，乙', 30, ['甲 \u00a0，', '乙']),
+            ('“甲”“乙”', 45, ['“甲”', '“乙”']),
+        ):
+            with self.subTest(sample=sample):
+                lines, _widths, _oversized = wrap_text(sample, size=14, max_width=width)
+                self.assertEqual(lines, expected)
+
+        # Opening punctuation and preferred CJK clause breaks see past trailing
+        # explicit non-breaking spaces and variation selectors on punctuation.
+        for paren_sample, max_width in (
+            ('(\u00a0 b)', 14),
+            ('(\u00a0\u0301 b)', 14),
+            ('（\ufe00\u00a0 甲）', 21),
+        ):
+            with self.subTest(paren_sample=paren_sample):
+                paren_lines, _widths, _oversized = wrap_text(
+                    paren_sample, size=14, max_width=max_width,
+                )
+                self.assertEqual(paren_lines, [paren_sample])
+
+        for clause_sample, first_line in (
+            ('甲乙丙丁，\u00a0 戊己庚辛', '甲乙丙丁，\u00a0'),
+            ('甲乙丙丁，\u00a0\u0301 戊己庚辛', '甲乙丙丁，\u00a0\u0301'),
+            ('甲乙丙丁，\ufe00\u00a0 戊己庚辛', '甲乙丙丁，\ufe00\u00a0'),
+        ):
+            with self.subTest(clause_sample=clause_sample):
+                clause_lines, _widths, clause_oversized = wrap_text(
+                    clause_sample, size=14, max_width=96,
+                )
+                self.assertEqual(clause_lines, [first_line, '戊己庚辛'])
+                self.assertEqual(clause_oversized, [])
+
+        # Arabic localized percent numbers (including decimal separator,
+        # leading sign, currency prefix, and trailing Arabic letter mark) stay
+        # atomic across NBSP.
+        for sample, max_width in (
+            ('نمو\u00a0١٢٪', 37),
+            ('نمو\u00a0١٢٫٥٪', 42),
+            ('نمو\u00a0١٢٪\u061c', 42),
+            ('إجمالي\u00a0-١٢٪', 50),
+            ('إجمالي\u00a0\u061c-١٢٪', 50),
+            ('USD\u00a0\u200e123', 40),
+            ('Budget\u00a0$125', 50),
+            ('Delta\u00a0-$125', 50),
+            ('\u200e−\u200e$۱۲۵٫۰۰', 65),
+            ('12\u200e%\u200e', 40),
+            ('-$\u00a0125,00', 53),
+            ('125\u00a0$US', 32),
+            ('125\u00a0US$', 32),
+            ('US$\u00a0125', 32),
+            ('US$125', 32),
+            ('-US$125.00', 69),
+            ('S/\u00a0125.00', 51),
+            ('€\u00a0125,00-', 50),
+            ('Only\u00a0$.99', 30),
+        ):
+            with self.subTest(sample=sample):
+                expected_width = measure_text(sample, size=14)
+                lines, _widths, oversized = wrap_text(sample, size=14, max_width=max_width)
+                self.assertEqual(lines, [sample])
+                self.assertEqual(oversized, [(sample, expected_width)])
+
+        cjk_currency_lines, _widths, cjk_currency_oversized = wrap_text(
+            '预算$125', size=14, max_width=40,
+        )
+        self.assertEqual(cjk_currency_lines, ['预算', '$125'])
+        self.assertEqual(cjk_currency_oversized, [])
+
+        fullwidth_yen_lines, _widths, fullwidth_yen_oversized = wrap_text(
+            '现价\u00a0￥899', size=14, max_width=38,
+        )
+        self.assertEqual(fullwidth_yen_lines, ['现', '价\u00a0￥899'])
+        self.assertEqual(len(fullwidth_yen_oversized), 1)
+
+        soft_hyphen_lines, _widths, soft_hyphen_oversized = wrap_text(
+            'con\u00adcrete', size=24, max_width=72,
+        )
+        self.assertEqual(soft_hyphen_lines, ['con\u00ad', 'crete'])
+        self.assertEqual(soft_hyphen_oversized, [])
+
+        # Leading directional marks after an ordinary space stay with the
+        # following token instead of pulling onto the preceding line.
+        for sample, max_width, expected in (
+            ('USD \u200e123', 32, ['USD', '\u200e123']),
+            ('USD \u061c-١٢', 32, ['USD', '\u061c-١٢']),
+        ):
+            with self.subTest(sample=sample):
+                lines, _widths, oversized = wrap_text(sample, size=14, max_width=max_width)
+                self.assertEqual(lines, expected)
+                self.assertEqual(oversized, [])
+
 
 class TextMeasureTests(unittest.TestCase):
     def test_measure_matches_checker_estimator(self) -> None:
