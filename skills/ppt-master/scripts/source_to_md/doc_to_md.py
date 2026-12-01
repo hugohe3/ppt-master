@@ -1679,6 +1679,7 @@ def _convert_with_pandoc(
         print(f"[ERROR] Format '{suffix}' requires pandoc. Install it:")
         print("   macOS:   brew install pandoc")
         print("   Ubuntu:  sudo apt install pandoc")
+        print("   openSUSE: sudo zypper install pandoc")
         print("   Windows: https://pandoc.org/installing.html")
         return ""
 

@@ -196,6 +196,9 @@ brew install python
 
 # Ubuntu / Debian
 sudo apt install python3 python3-pip
+
+# openSUSE
+sudo zypper install python3 python3-pip
 ```
 </details>
 
@@ -210,6 +213,9 @@ brew install pandoc
 
 # Ubuntu / Debian
 sudo apt install pandoc
+
+# openSUSE
+sudo zypper install pandoc
 ```
 </details>
 

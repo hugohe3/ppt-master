@@ -235,6 +235,7 @@ pip install mammoth markdownify ebooklib nbconvert beautifulsoup4
 # Fallback path — only for .doc/.odt/.rtf/.tex/.rst/.org/.typ
 # macOS:   brew install pandoc
 # Ubuntu:  sudo apt install pandoc
+# openSUSE: sudo zypper install pandoc
 # Windows: https://pandoc.org/installing.html
 ```
 
