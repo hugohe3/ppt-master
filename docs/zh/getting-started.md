@@ -23,7 +23,7 @@
 
 | 目录 | 它是什么 | 怎样产生 |
 |---|---|---|
-| **Skill 安装目录** | 包含 `SKILL.md`、`requirements.txt`、工作流与脚本的 PPT Master 包 | 完整仓库 clone 或仓库 ZIP 中是 `skills/ppt-master/`；marketplace/plugin 安装或 skill-only release ZIP 则使用自己的安装或解压位置 |
+| **Skill 安装目录** | 包含 `SKILL.md`、`requirements.txt`、工作流与脚本的 PPT Master 包 | 完整仓库 clone 或仓库 ZIP 中是 `skills/ppt-master/`；skill-only release ZIP 中是解压后内层的 `ppt-master/skills/ppt-master/`；marketplace/plugin 安装则使用宿主管理的安装位置 |
 | **工作目录** | 你在 Agent 中打开的、可持久保存且可写的目录 | 完整仓库 clone 或仓库 ZIP 通常使用仓库根目录；skill-only 安装则自行选择，不必是 skill 安装目录 |
 | **活动项目** | 一次生成任务的来源、SVG、报告、备份与导出物所在目录 | Agent 会在 `<工作目录>/projects/<生成的项目名>/` 下初始化，并报告精确路径 |
 
@@ -40,6 +40,37 @@ python3 -m pip install -r "<installed-skill-dir>/requirements.txt"
 ```
 
 使用 `npx skills add hugohe3/ppt-master` 还要求本机有可用的 `npx` 命令，通常由 Node.js/npm 提供；仓库没有规定 Node/npm 的最低版本。Host 自带的 `/plugin install` 不走这条 `npx` 路径。安装完成后，从**工作目录**启动 Agent，不要从 host 管理的 skill 缓存目录启动；执行入口会单独解析已安装 skill。安装方式见[快速开始](../../README_CN.md#快速开始)，运行规范见 [`SKILL.md`](../../skills/ppt-master/SKILL.md)。
+
+### 手动单目录 Skill 安装
+
+如果所用 Agent 从本地 `skills/` 目录加载技能（下文记为 `<agent-skills-dir>`），且不走 `npx skills add` 或 `/plugin install`，请**只**安装自包含的 `skills/ppt-master/` 目录，不要把完整仓库直接克隆进 `<agent-skills-dir>/ppt-master/`：
+
+- 仓库根目录对应完整工作区模式（包含 `AGENTS.md` / `CLAUDE.md`、`docs/`、`projects/`），顶层没有 `SKILL.md`（实际位于 `skills/ppt-master/SKILL.md`）。按 `<skill-dir>/SKILL.md` 直接扫描的加载器会漏掉它，同时 `.git/` 和非技能工作区文件也会被带入 `skills/` 目录。在 `<agent-skills-dir>/ppt-master/` 内执行 `git sparse-checkout` 同样会保留 `.git/` 且 `SKILL.md` 仍嵌套在 `skills/ppt-master/` 下。
+
+可选以下两种干净的单目录安装方式：
+
+1. **从纯技能 Release ZIP 提取（推荐——无需 Git，体积最小）**：
+   - 到 [Releases](https://github.com/hugohe3/ppt-master/releases) 页面下载 `ppt-master-skill-*.zip`，使用系统自带解压工具解压（不要让 Agent 逐文件代复制，以免遗漏目录）。
+   - 将解压后内层的整个 `ppt-master/skills/ppt-master/` 文件夹（而非最外层的 `ppt-master/`）复制或移动到 `<agent-skills-dir>/ppt-master/`。
+   - 安装依赖：`python3 -m pip install -r "<agent-skills-dir>/ppt-master/requirements.txt"`（Windows 下若 `python3` 不可用请改用 `python`）。
+2. **可选——从仓库外 Git clone 链接子目录（保留 `update_repo.py` 一键更新）**：
+   - 前提：所用宿主会跟随目录链接，且允许读取 `<agent-skills-dir>` 之外的文件。
+   - 先把完整仓库克隆到 `<agent-skills-dir>` 之外的普通目录（下文记为 `<repo-root>`）。请确认父目录 `<agent-skills-dir>` 已存在且 `<agent-skills-dir>/ppt-master` **尚不存在**（若此前放过旧副本，先移走或删除；否则 `ln -s` 会把链接嵌套建在旧目录里面，PowerShell 目录联接则会直接报错）。
+   - 使用绝对路径仅链接 `<repo-root>/skills/ppt-master`：
+
+   ```bash
+   # macOS / Linux
+   ln -s "<repo-root>/skills/ppt-master" "<agent-skills-dir>/ppt-master"
+   ```
+
+   ```powershell
+   # Windows（PowerShell — 目录联接无需管理员权限）
+   New-Item -ItemType Junction -Path "<agent-skills-dir>\ppt-master" -Target "<repo-root>\skills\ppt-master"
+   ```
+
+   - 安装依赖：`python3 -m pip install -r "<agent-skills-dir>/ppt-master/requirements.txt"`（与 `<repo-root>/requirements.txt` 等价；Windows 下若 `python3` 不可用请改用 `python`）。后续仍可通过 `python3 "<repo-root>/skills/ppt-master/scripts/update_repo.py"` 正常更新。如需通过 `.env` 配置生图或搜索密钥，请放在**工作目录**或 `~/.ppt-master/.env`，不要依赖 `<repo-root>/.env`。
+
+**目录结构快速核验**：确认 `<agent-skills-dir>/ppt-master/SKILL.md` 与 `<agent-skills-dir>/ppt-master/workflows/routing.md` 直接存在于安装目录中，且 `<agent-skills-dir>/ppt-master/` 下不含 `.git` 目录；随后在独立的**工作目录**（不要在 `<agent-skills-dir>` 内）启动 Agent。
 
 ---
 
