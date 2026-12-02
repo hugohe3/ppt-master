@@ -23,7 +23,7 @@ Before starting the agent, keep these three directories separate:
 
 | Directory | What it is | Where it comes from |
 |---|---|---|
-| **Installed skill directory** | The PPT Master package containing `SKILL.md`, `requirements.txt`, workflows, and scripts | In a full-repository clone or repository ZIP, this is `skills/ppt-master/`; a marketplace/plugin installation or skill-only release ZIP has its own installed or extracted location |
+| **Installed skill directory** | The PPT Master package containing `SKILL.md`, `requirements.txt`, workflows, and scripts | In a full-repository clone or repository ZIP, this is `skills/ppt-master/`; in a skill-only release ZIP, this is the inner `ppt-master/skills/ppt-master/` directory; a marketplace/plugin installation uses its own host-managed location |
 | **Working folder** | A persistent, writable folder that you open in the agent | For a full-repository clone or repository ZIP, normally the repository root; for skill-only installation, choose your own folder—it does not have to be the installed skill directory |
 | **Active project** | One generation run's sources, authored SVG, reports, backups, and exports | The agent initializes it under `<working-folder>/projects/<generated-project-name>/` and reports the exact path |
 
@@ -40,6 +40,37 @@ python3 -m pip install -r "<installed-skill-dir>/requirements.txt"
 ```
 
 The `npx skills add hugohe3/ppt-master` installation path also requires a working `npx` command, normally supplied with Node.js/npm; the repository does not specify a Node/npm minimum version. A host's own `/plugin install` command does not use that `npx` path. After installation, start the agent in the **working folder**, not in the host-managed skill cache. The execution entry point resolves the installed skill separately. Installation choices are listed in [Quick Start](../README.md#quick-start); runtime discipline is defined in [`SKILL.md`](../skills/ppt-master/SKILL.md).
+
+### Manual single-directory skill install
+
+If your agent loads skills from a local `skills/` directory (denoted `<agent-skills-dir>` below) and you do not use `npx skills add` or `/plugin install`, install **only** the self-contained `skills/ppt-master/` directory rather than cloning the whole repository directly into `<agent-skills-dir>/ppt-master/`:
+
+- The repository root is a workspace checkout (`AGENTS.md` / `CLAUDE.md`, `docs/`, `projects/`) and has no top-level `SKILL.md` (`SKILL.md` sits at `skills/ppt-master/SKILL.md`), so skill loaders that expect `<skill-dir>/SKILL.md` directly will miss it, while `.git/` and non-skill workspace files are pulled into your `skills/` folder. Running `git sparse-checkout` inside `<agent-skills-dir>/ppt-master/` also keeps `.git/` and leaves `SKILL.md` nested under `skills/ppt-master/`.
+
+Choose one of two clean single-directory layouts:
+
+1. **From the skill-only release ZIP (recommended — no Git, smallest footprint)**:
+   - Download `ppt-master-skill-*.zip` from [Releases](https://github.com/hugohe3/ppt-master/releases) and extract it with your OS archive tool (avoid asking an agent to copy files piecemeal, which can leave an incomplete copy).
+   - Copy or move the entire inner `ppt-master/skills/ppt-master/` folder — not the outer `ppt-master/` directory — to `<agent-skills-dir>/ppt-master/`.
+   - Install dependencies: `python3 -m pip install -r "<agent-skills-dir>/ppt-master/requirements.txt"` (use `python` on Windows if `python3` is unavailable).
+2. **Optional — link from an external Git clone (keeps `update_repo.py` updates working)**:
+   - Requires a host that follows directory links and can read files outside `<agent-skills-dir>`.
+   - Clone the repository to an ordinary folder outside `<agent-skills-dir>` (denoted `<repo-root>` below). Make sure `<agent-skills-dir>` exists and `<agent-skills-dir>/ppt-master` does **not** already exist (move or remove any previous copy first; otherwise `ln -s` nests the link inside the existing directory and PowerShell `Junction` errors).
+   - Link only `<repo-root>/skills/ppt-master` using absolute paths:
+
+   ```bash
+   # macOS / Linux
+   ln -s "<repo-root>/skills/ppt-master" "<agent-skills-dir>/ppt-master"
+   ```
+
+   ```powershell
+   # Windows (PowerShell — directory junction requires no Administrator privileges)
+   New-Item -ItemType Junction -Path "<agent-skills-dir>\ppt-master" -Target "<repo-root>\skills\ppt-master"
+   ```
+
+   - Install dependencies with `python3 -m pip install -r "<agent-skills-dir>/ppt-master/requirements.txt"` (equivalent to `<repo-root>/requirements.txt`; use `python` on Windows if `python3` is unavailable). Later updates continue to work via `python3 "<repo-root>/skills/ppt-master/scripts/update_repo.py"`. If you use a `.env` file for image/search keys, place it in your **working folder** or `~/.ppt-master/.env` rather than relying on `<repo-root>/.env`.
+
+**Quick layout check**: confirm that `<agent-skills-dir>/ppt-master/SKILL.md` and `<agent-skills-dir>/ppt-master/workflows/routing.md` both exist directly inside the installed directory and that no `.git` directory sits there, then start your agent in a separate **working folder** (not inside `<agent-skills-dir>`).
 
 ---
 

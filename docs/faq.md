@@ -72,18 +72,27 @@ python3 skills/ppt-master/scripts/update_repo.py
 
 If the folder is not a Git clone, the script will tell you how to migrate a ZIP install.
 
-## Q: The repo is over 1 GB and my skills tool fails to download it — can I get just the skill?
+## Q: The full repo is much larger than the skill itself — can I get just the skill?
 
-Yes. The full repository is large (Git history plus bundled example decks and their assets), and that size is baked into the history — it can't be trimmed without breaking the many existing forks. If you only want the skill and not the full repo, use a lightweight path instead:
+Yes. A full clone includes Git history and repository documentation assets alongside the skill itself. If you only want the skill and not the full repo, use a lightweight path instead:
 
 - **Marketplace CLI**: `npx skills add hugohe3/ppt-master` or Claude Code's `/plugin install` fetch the skill files only (see the [Set Up section of the README](../README.md#3-set-up)).
-- **Manual download**: grab `ppt-master-skill-*.zip` from the [Releases](https://github.com/hugohe3/ppt-master/releases) page — the skill files only (~23 MB), no full-repo clone.
+- **Manual download**: grab `ppt-master-skill-*.zip` from the [Releases](https://github.com/hugohe3/ppt-master/releases) page — the skill files only (~23 MB), no full-repo clone. After extracting with your OS archive tool, copy the inner `ppt-master/skills/ppt-master/` directory (which directly contains `SKILL.md`), not the outer `ppt-master/` folder, into your agent's `skills/` directory.
 
 For either skill-only path, locate the installed skill directory that contains `SKILL.md` and `requirements.txt`, then run `python3 -m pip install -r "<installed-skill-dir>/requirements.txt"` so the post-processing scripts work.
 
 Neither path carries a `.git` directory, so `git describe` cannot report the version. The installed release is recorded in the `metadata.version` field of the skill's own `SKILL.md` frontmatter.
 
 For users in mainland China who cannot reach GitHub reliably, the complete repository is also mirrored on [AtomGit](https://atomgit.com/hugohe3/ppt-master); clone it or download its ZIP there.
+
+## Q: Why wasn't PPT Master discovered (or why is `workflows/routing.md` missing) after I placed it in my agent's `skills/` directory?
+
+Two common manual-install mistakes cause this:
+
+- **The full repository or outer ZIP folder was placed in `skills/`**: the repository root is a workspace checkout (`AGENTS.md` / `CLAUDE.md`, `docs/`, `projects/`), and the self-contained skill lives inside `skills/ppt-master/`. Loaders expecting `<skill-dir>/SKILL.md` directly will skip it, while `.git/` and non-skill workspace files are pulled into `skills/` (and `git sparse-checkout` inside `skills/` still keeps `.git/` and the nested path).
+- **Incomplete copy**: asking an agent to copy files piecemeal can drop whole subdirectories such as `workflows/`.
+
+Remove or move aside the broken `<agent-skills-dir>/ppt-master/` folder, then reinstall using a clean single-directory layout (extracting `ppt-master/skills/ppt-master/` from `ppt-master-skill-*.zip` with OS tools, or linking only `<repo-root>/skills/ppt-master` from an external clone). Verify that `<agent-skills-dir>/ppt-master/SKILL.md` and `<agent-skills-dir>/ppt-master/workflows/routing.md` both exist directly inside the folder with no `.git` directory, then install dependencies from `<agent-skills-dir>/ppt-master/requirements.txt`. Step-by-step instructions → [Getting Started: Manual single-directory skill install](./getting-started.md#manual-single-directory-skill-install).
 
 ## Q: I installed from a skill marketplace. What prerequisites and working directory do I need?
 
