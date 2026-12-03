@@ -110,6 +110,30 @@ python3 -c "import pptx; import fitz; print('All core dependencies OK')"
 
 Then ask the agent for a three-slide "Hello World" deck in Quick mode, with no source file. The import command checks the core Python packages; the Quick run checks project initialization, SVG authoring, validation, and export together. Success means a PPTX appears in the active project's `exports/` directory and the file opens in a presentation application. See the [Windows installation smoke test](./windows-installation.md) and the [Quick profile](../skills/ppt-master/workflows/profiles/quick-generate.md).
 
+## Q: Can I install the dependencies in a Python virtual environment?
+
+Yes. PPT Master declares its dependencies in `requirements.txt` and does not manage a built-in virtual environment, so you can install into your default Python if you don't need isolation, or use a standard `venv` whenever it fits better — especially when:
+
+- **macOS (Homebrew) or Linux (Debian/Ubuntu) blocks global `pip install`** with `error: externally-managed-environment` (PEP 668);
+- **Windows 11 on ARM** already has a native ARM64 Python installed and you want a dedicated standard x64 Python 3.10–3.14 environment for PPT Master (see [Windows Installation Guide](./windows-installation.md#pip-install-fails-building-a-package-from-source));
+- **You want project isolation** without modifying your system Python.
+
+Create the environment and install with its own `python` (replace `requirements.txt` with `"<installed-skill-dir>/requirements.txt"` for skill-only installs):
+
+```bash
+# macOS / Linux
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+```
+
+```powershell
+# Windows (PowerShell)
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+You do **not** need to activate the virtual environment before launching your agent (including desktop apps). Agents invoke scripts via shell commands, so simply point the agent to the full path of the venv interpreter — `<venv>/bin/python` on macOS/Linux or `<venv>\Scripts\python.exe` on Windows — either at the start of a chat or in your working folder's `CLAUDE.md` / `AGENTS.md` (for example: "Run all PPT Master scripts with `/path/to/.venv/bin/python`"). If you update a Git clone with `update_repo.py`, run `update_repo.py` with that same interpreter so dependency syncs stay inside the virtual environment.
+
 ## Q: Do I need to create `projects/<name>` manually, and which `exports/` contains my deck?
 
 No. In an agent-driven run, Default Generate Step 2 or Quick initialization creates the active project, normally under `<working-folder>/projects/<generated-project-name>/`, and reports its exact path. With the default exporter path, the deck belongs to that project:

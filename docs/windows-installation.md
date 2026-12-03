@@ -12,7 +12,7 @@ This guide walks you through installing PPT Master on Windows step by step. Foll
 
 Python is the only hard requirement.
 
-1. Go to **[python.org/downloads](https://www.python.org/downloads/)** and download a **Python 3.10–3.14** installer. The newest release listed there can be newer than the prebuilt packages some dependencies ship, and `pip install` then fails trying to compile them (see [Troubleshooting](#pip-install-fails-building-a-package-from-source)).
+1. Go to **[python.org/downloads](https://www.python.org/downloads/)** and download a standard **Windows installer (64-bit / x64)** for **Python 3.10–3.14**. Avoid releases newer than 3.14, and on **Windows 11 on ARM** still choose the **64-bit (x64)** installer rather than ARM64 — several dependencies do not publish prebuilt `win_arm64` wheels, so `pip install` falls back to compiling from source and fails (see [Troubleshooting](#pip-install-fails-building-a-package-from-source)).
 
 2. **⚠️ CRITICAL: Check "Add python.exe to PATH"** during installation — this is the single most common mistake on Windows. Skipping this will break every step that follows.
 
@@ -153,9 +153,27 @@ pip install -r requirements.txt --proxy http://your-proxy:port
 
 ### `pip install` fails building a package from source
 
-Typical messages: `No matching distribution found for Cython>=3.0`, `Microsoft Visual C++ 14.0 or greater is required`, `Failed building wheel for PyYAML`.
+Typical messages: `No matching distribution found for Cython>=3.0`, `Microsoft Visual C++ 14.0 or greater is required`, `Failed building wheel for PyYAML`, `Failed to build skia-pathops uharfbuzz`.
 
-Your Python is newer than the prebuilt packages of at least one dependency, so pip falls back to compiling it from source. Uninstall that Python (Settings → Apps), install Python 3.14 as in [Step 1](#step-1--install-python-required), confirm `python --version` shows 3.14, then rerun Step 3.
+Check both your Python version and architecture first:
+
+```powershell
+python -c "import sys, sysconfig; print(sys.version); print(sysconfig.get_platform())"
+```
+
+- **Python is newer than 3.14** (for example 3.15): at least one dependency does not yet ship prebuilt wheels for that version, so pip falls back to compiling from source. Uninstall that Python (Settings → Apps), install standard **64-bit (x64)** Python 3.14 as in [Step 1](#step-1--install-python-required), confirm `python --version` shows 3.14, then rerun Step 3.
+- **Output shows `win-arm64` (Windows on ARM)**: `skia-pathops`, `uharfbuzz`, and `PyMuPDF` 2.x do not publish `win_arm64` wheels on PyPI, and installing Microsoft C++ Build Tools is **not** a reliable fix (upstream `skia-pathops` targets `x64` rather than `arm64` on 64-bit Windows). On **Windows 11 on ARM** (Windows 10 on ARM does not support x64 emulation), keep your existing ARM64 Python, install a standard **Windows installer (64-bit / x64)** for Python 3.10–3.14 alongside it, and create a dedicated x64 virtual environment for PPT Master:
+
+  ```powershell
+  # Replace with the actual path to your installed x64 python.exe
+  $x64Python = "C:\Users\YourName\AppData\Local\Programs\Python\Python314\python.exe"
+  & $x64Python -c "import sys, sysconfig; print(sys.version); print(sysconfig.get_platform())"  # must print win-amd64
+  & $x64Python -m venv .venv-x64
+  .\.venv-x64\Scripts\python.exe -m pip install -r requirements.txt
+  .\.venv-x64\Scripts\python.exe -c "import pptx, fitz, pathops, uharfbuzz; print('All core dependencies OK')"
+  ```
+
+  Tell your AI agent to run PPT Master scripts with the full path to `.venv-x64\Scripts\python.exe` (or write that instruction into your working folder's `CLAUDE.md` / `AGENTS.md`), and run `update_repo.py` with the same interpreter so future dependency syncs stay inside this environment. See [FAQ: Using a virtual environment](./faq.md#q-can-i-install-the-dependencies-in-a-python-virtual-environment).
 
 ### `ModuleNotFoundError`
 

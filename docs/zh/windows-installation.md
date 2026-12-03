@@ -12,7 +12,7 @@
 
 Python 是唯一的硬性要求。
 
-1. 前往 **[python.org/downloads](https://www.python.org/downloads/)**，下载 **Python 3.10–3.14** 的安装包。页面上的最新版可能比部分依赖提供的预编译包更新，这时 `pip install` 会转去本地编译并失败（见[常见问题](#pip-install-编译源码包失败)）。
+1. 前往 **[python.org/downloads](https://www.python.org/downloads/)**，下载 **Python 3.10–3.14** 的标准 **Windows installer (64-bit / x64)** 安装包。不要装高于 3.14 的版本；**Windows 11 on ARM** 设备也请选 **64-bit（x64）** 安装包，不要选 ARM64——部分依赖目前没有 `win_arm64` 预编译包，pip 会转去本地编译并失败（见[常见问题](#pip-install-编译源码包失败)）。
 
 2. **⚠️ 关键步骤：安装时务必勾选 "Add python.exe to PATH"** — 这是 Windows 上最常见的安装失误，不勾的话后面每一步都会出问题。
 
@@ -153,9 +153,27 @@ pip install -r requirements.txt --proxy http://your-proxy:port
 
 ### `pip install` 编译源码包失败
 
-典型报错：`No matching distribution found for Cython>=3.0`、`Microsoft Visual C++ 14.0 or greater is required`、`Failed building wheel for PyYAML`。
+典型报错：`No matching distribution found for Cython>=3.0`、`Microsoft Visual C++ 14.0 or greater is required`、`Failed building wheel for PyYAML`、`Failed to build skia-pathops uharfbuzz`。
 
-当前 Python 比至少一个依赖提供的预编译包更新，pip 只能转去本地编译。卸载这个 Python（设置 → 应用），按[步骤 1](#步骤-1--安装-python必须)安装 Python 3.14，确认 `python --version` 显示 3.14 后重新执行步骤 3。
+先检查当前 Python 的版本与架构：
+
+```powershell
+python -c "import sys, sysconfig; print(sys.version); print(sysconfig.get_platform())"
+```
+
+- **Python 版本高于 3.14**（例如 3.15）：至少一个依赖尚未为该版本提供预编译包，pip 会退回本地编译。卸载该 Python（设置 → 应用），按[步骤 1](#步骤-1--安装-python必须)安装标准 **64-bit（x64）** 版 Python 3.14，确认 `python --version` 显示 3.14 后重新执行步骤 3。
+- **架构输出为 `win-arm64`（Windows on ARM）**：`skia-pathops`、`uharfbuzz` 以及 `PyMuPDF` 2.x 在 PyPI 上均未提供 `win_arm64` 预编译包，且仅安装 Microsoft C++ Build Tools **不能**可靠解决（`skia-pathops` 上游构建脚本在 64 位 Windows 上默认按 `x64` 目标编译）。在 **Windows 11 on ARM** 上（Windows 10 on ARM 不支持 x64 仿真），建议保留现有 ARM64 Python，另装一份标准 **Windows installer (64-bit / x64)** 版 Python 3.10–3.14，为 PPT Master 单独创建 x64 虚拟环境：
+
+  ```powershell
+  # 替换为本机实际安装的 x64 python.exe 路径
+  $x64Python = "C:\Users\你的用户名\AppData\Local\Programs\Python\Python314\python.exe"
+  & $x64Python -c "import sys, sysconfig; print(sys.version); print(sysconfig.get_platform())"  # 应输出 win-amd64
+  & $x64Python -m venv .venv-x64
+  .\.venv-x64\Scripts\python.exe -m pip install -r requirements.txt
+  .\.venv-x64\Scripts\python.exe -c "import pptx, fitz, pathops, uharfbuzz; print('All core dependencies OK')"
+  ```
+
+  在对话中告诉 AI Agent 使用 `.venv-x64\Scripts\python.exe` 的完整路径运行 PPT Master 脚本（或写进工作目录的 `CLAUDE.md` / `AGENTS.md`）；后续运行 `update_repo.py` 更新时也请使用同一个解释器，避免依赖装回全局环境。详见[常见问题：虚拟环境](./faq.md#q-可以把依赖安装到-python-虚拟环境里吗)。
 
 ### `ModuleNotFoundError`
 
