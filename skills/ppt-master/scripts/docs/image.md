@@ -166,11 +166,14 @@ Without `VOLCENGINE_BASE_URL`, the backend uses LAS only when `LAS_API_KEY` is t
 
 ### Animated GIF output (OpenAI only)
 
-`--gif-frames N` requests 2–16 frames from `gpt-image-2.6-*` (Sunburst / Flare,
-including snapshots) or a later 2.x minor. `--gif-frame-ms MS` requires
-`--gif-frames` and accepts a positive integer; omission leaves the API default
-of 200 ms. Both flags are single-image only and reject `--manifest`,
-`--render-md`, and `--list-backends`. Other backends reject GIF requests locally.
+`--gif-frames N` (single-image CLI) or `"gif_frames": N` (per item in
+`--manifest`) requests 2–16 frames from `gpt-image-2.6-*` (Sunburst / Flare,
+including snapshots) or a later 2.x minor. `--gif-frame-ms MS` /
+`"gif_frame_ms": MS` requires `gif_frames` and accepts a positive integer;
+omission leaves the API default of 200 ms. The CLI flags `--gif-frames` and
+`--gif-frame-ms` are single-image only and reject `--manifest`, `--render-md`,
+and `--list-backends` (set the fields per item in `image_prompts.json` instead).
+Other backends reject GIF requests locally.
 The default OpenAI model (`gpt-image-2.6-sunburst`) supports GIF output directly;
 use `OPENAI_MODEL` or `--model` to select Flare or a snapshot.
 
@@ -179,13 +182,16 @@ python3 scripts/image_gen.py "A looping ripple" --backend openai \
   --gif-frames 9 --gif-frame-ms 200 --aspect_ratio 16:9
 python3 scripts/image_gen.py "Animate the clouds" --backend openai \
   --model gpt-image-2.6-flare --reference-image scene.png --gif-frames 8
+python3 scripts/image_gen.py "Isolated brass gear" --backend openai \
+  --background transparent --gif-frames 9 -f gear_loop.gif
 ```
 
 Generation sends `output_format=gif`, `frame_count`, and the optional
 `frame_duration_ms` as JSON; reference edits send the same fields as multipart
 form data to `/v1/images/edits`. `OPENAI_OUTPUT_FORMAT` must be unset or `gif`,
 and `OPENAI_OUTPUT_COMPRESSION` must be unset. Transparent backgrounds work
-with GIF via `OPENAI_BACKGROUND=transparent`.
+with GIF via `--background transparent`, per-item `"background": "transparent"`,
+or `OPENAI_BACKGROUND=transparent`.
 
 `size` is per frame. The server's candidate sheets, measured on 2026-11-08,
 are listed as columns × rows:
@@ -209,7 +215,7 @@ reports frame size, count, and duration. The API bytes are saved unchanged as
 
 ## `image_gen.py --manifest` runner and legacy manifest spellings
 
-Each item is written once in its filename's format, whatever the backend returns (a `.jpg` item as JPEG quality 90, a `.png` item as PNG). Validates the file behind every `Generated` row before skipping it, iterates retryable rows with bounded adaptive concurrency, and writes each status atomically; a missing or corrupt file returns to `Failed`, and persistent rate limits end the run as retryable `Failed`. Options: `--concurrency` (default `IMAGE_CONCURRENCY` or 3; halves on rate limit, min 1 — in manifest mode a backend returns a rate limit at once instead of retrying it, so the runner's halving and Retry-After pause act on the first 429; other transient errors keep the backend's own retries), `--image_size`, `--output`/`-o`, `--backend`/`-b`, `--model`/`-m`, `--list-backends`. Interrupting is safe (completed items stay `Generated`); the Markdown sidecar re-renders on completion, or run `--render-md` after an interruption. Configuration: process environment first, then the first `.env` in cwd, the skill directory, the clone root, `~/.ppt-master/.env` — `IMAGE_BACKEND` (required; `--list-backends` shows the set and support tiers), `IMAGE_CONCURRENCY`, provider-specific `{PROVIDER}_API_KEY` / `_BASE_URL` / `_MODEL` (never `IMAGE_API_KEY` / `IMAGE_MODEL` / `IMAGE_BASE_URL`), and for OpenAI-compatible platforms `OPENAI_SIZE_PRESET` (`auto|legacy|gpt-image|gpt-image-2|dall-e-2`), `OPENAI_RESPONSE_FORMAT` (`auto|b64_json|url|omit`), `OPENAI_QUALITY` (`auto|omit|low|medium|high|xhigh|max|standard|hd`; `xhigh/max` only for the two 2.5 models and their snapshots) under `IMAGE_BACKEND=openai`; see `.env.example`. The single-image form `image_gen.py "prompt" --filename …` remains for ad-hoc re-rolls.
+Each item is written once in its filename's format, whatever the backend returns (a `.jpg` item as JPEG quality 90, a `.png` item as PNG, a `.gif` item verbatim as GIF). Validates the file behind every `Generated` row before skipping it, iterates retryable rows with bounded adaptive concurrency, and writes each status atomically; a missing or corrupt file returns to `Failed`, and persistent rate limits end the run as retryable `Failed`. Optional per-item fields support mixed static, transparent, edited, and animated manifests without leaving `--manifest`: `background` (`auto|opaque|transparent`, OpenAI GPT Image models; overrides `OPENAI_BACKGROUND`, and `transparent` requires `.png`/`.webp`/`.gif`), `reference_image` (bare filename inside the manifest directory; when it names another manifest item, the runner automatically schedules that producer in an earlier wave and cascades failure if the producer fails; cyclic or self references are rejected at load time), and `gif_frames` (`2–16`, OpenAI 2.6+, requires a `.gif` filename and cannot combine with `slice_grid`/`slice_names`) plus optional `gif_frame_ms` (positive integer). Unsupported per-item capabilities fail only those rows without stopping plain items. Options: `--concurrency` (default `IMAGE_CONCURRENCY` or 3; halves on rate limit, min 1 — in manifest mode a backend returns a rate limit at once instead of retrying it, so the runner's halving and Retry-After pause act on the first 429; other transient errors keep the backend's own retries), `--image_size`, `--output`/`-o`, `--backend`/`-b`, `--model`/`-m`, `--list-backends`. Interrupting is safe (completed items stay `Generated`); the Markdown sidecar re-renders on completion, or run `--render-md` after an interruption. Configuration: process environment first, then the first `.env` in cwd, the skill directory, the clone root, `~/.ppt-master/.env` — `IMAGE_BACKEND` (required; `--list-backends` shows the set and support tiers), `IMAGE_CONCURRENCY`, provider-specific `{PROVIDER}_API_KEY` / `_BASE_URL` / `_MODEL` (never `IMAGE_API_KEY` / `IMAGE_MODEL` / `IMAGE_BASE_URL`), and for OpenAI-compatible platforms `OPENAI_SIZE_PRESET` (`auto|legacy|gpt-image|gpt-image-2|dall-e-2`), `OPENAI_RESPONSE_FORMAT` (`auto|b64_json|url|omit`), `OPENAI_QUALITY` (`auto|omit|low|medium|high|xhigh|max|standard|hd`; `xhigh/max` only for the 2.5 and 2.6 Sunburst/Flare models and their snapshots) under `IMAGE_BACKEND=openai`; see `.env.example`. The single-image form `image_gen.py "prompt" --filename …` (with optional `--background`, `--reference-image`, `--gif-frames`, `--gif-frame-ms`) remains for ad-hoc re-rolls.
 
 **Compatibility**: legacy `type` values read as `background` → `hero_page` + no type, `hero` → `hero_page` + Primitive A, `portrait` → `local` + Primitive B, `typography` → `hero_page` + `embedded` + Primitive C; a missing `page_role` is `local`, a missing `text_policy` is `none` (one aggregate warning per manifest); an existing manifest lacking `deck_rendering` or an item lacking `type` replays its assembled `prompt` verbatim without reconstruction; a legacy `deck_style_anchor` or `deck_palette` never overrides `deck_rendering` / `color_scheme`; legacy `page_role: full_page` reads as `hero_page`.
 
@@ -229,9 +235,13 @@ high byte (`0..65535` → `0..255`), before RGB/RGBA conversion. This uses the
 encoded bit depth, never the image's observed brightness range. A PNG grayscale
 transparent sample is matched at full depth before reducing the color values.
 A sheet that already carries transparency (any pixel with alpha below 20, as
-an RGBA host or `OPENAI_BACKGROUND=transparent` output) is cut on its own alpha:
-`--trim` and `--alpha` use it, `--bg` is ignored, and `--strict-alpha` checks
-only for content reaching a cell edge.
+an RGBA host or `OPENAI_BACKGROUND=transparent` / `"background": "transparent"`
+output) is cut on its own alpha: `--trim` and `--alpha` use it, `--bg` is
+ignored, interior grid dividers that cross content snap within ±25% of one cell
+span into the nearest ≥2 px zero-alpha gutter (row-first with column-first
+fallback, leaving clean sheets untouched), and `--strict-alpha` checks only for
+content reaching a cell edge without sampling hidden border RGB or emitting
+chroma-key rerun advice.
 
 ## `image_treat.py`
 
