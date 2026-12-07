@@ -238,10 +238,10 @@ A sheet that already carries transparency (any pixel with alpha below 20, as
 an RGBA host or `OPENAI_BACKGROUND=transparent` / `"background": "transparent"`
 output) is cut on its own alpha: `--trim` and `--alpha` use it, `--bg` is
 ignored, interior grid dividers that cross content snap within ±25% of one cell
-span into the nearest ≥2 px zero-alpha gutter (row-first with column-first
-fallback, leaving clean sheets untouched), and `--strict-alpha` checks only for
-content reaching a cell edge without sampling hidden border RGB or emitting
-chroma-key rerun advice.
+span into the nearest ≥2 px transparent (`alpha < 20`) gutter (row-first with
+column-first fallback, leaving clean sheets untouched), and `--strict-alpha`
+checks only for content reaching a cell edge without sampling hidden border RGB
+or emitting chroma-key rerun advice.
 
 ## `image_treat.py`
 
