@@ -50,6 +50,104 @@ class SliceImagesDiagnosticsTests(unittest.TestCase):
                 self.assertEqual(second.size, (30, 40))
                 self.assertEqual(second.getpixel((0, 0))[3], 128)
 
+    def test_native_transparency_strict_failure_avoids_chroma_key_diagnostics(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sheet_path = root / "outer_touch.png"
+            # Hidden RGB under alpha=0 is non-zero; outer left edge is touched.
+            image = Image.new("RGBA", (200, 100), (1, 0, 0, 0))
+            draw = ImageDraw.Draw(image)
+            draw.rectangle((0, 20, 59, 79), fill=(200, 80, 40, 255))
+            draw.rectangle((130, 20, 179, 79), fill=(40, 160, 180, 255))
+            image.save(sheet_path)
+
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    str(sheet_path),
+                    "--grid",
+                    "1x2",
+                    "--names",
+                    "a,b",
+                    "--output",
+                    str(root / "out"),
+                    "--trim",
+                    "--alpha",
+                    "--strict-alpha",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("Native-alpha cell isolation failed", proc.stderr)
+            self.assertIn("content reaches the left cell edge(s) (native transparency)", proc.stderr)
+            self.assertNotIn("Measured outer 1% border/gutter", proc.stderr)
+            self.assertNotIn("Suggested rerun", proc.stderr)
+            self.assertNotIn("rerun with an explicit", proc.stderr)
+
+    def test_native_transparency_snaps_interior_divider_to_gutter_valley(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sheet_path = root / "staggered_rows.png"
+            # 2x2 sheet (200x200): row 0 right specimen extends 12 px left of
+            # nominal x=100 while leaving a 28 px empty alpha valley (x=60..87).
+            image = Image.new("RGBA", (200, 200), (0, 0, 0, 0))
+            draw = ImageDraw.Draw(image)
+            draw.rectangle((15, 15, 59, 80), fill=(220, 90, 50, 255))
+            draw.rectangle((88, 15, 180, 80), fill=(50, 180, 210, 255))
+            draw.rectangle((20, 120, 80, 180), fill=(180, 160, 60, 255))
+            draw.rectangle((120, 120, 180, 180), fill=(140, 100, 210, 255))
+            image.save(sheet_path)
+
+            written = slice_sheet(
+                sheet_path, 2, 2, root / "out",
+                names=["tl", "tr", "bl", "br"],
+                trim=True, alpha=True, strict_alpha=True,
+            )
+            expected_sizes = [(45, 66), (93, 66), (61, 61), (61, 61)]
+            for path, expected in zip(written, expected_sizes):
+                with Image.open(path) as im:
+                    self.assertEqual(im.size, expected)
+
+    def test_native_transparency_column_first_fallback_and_overlap_rejection(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # Column-first case: columns split cleanly at x=100, while left
+            # column's top element extends below y=100 and right column's bottom
+            # element extends above y=100 (no full-width horizontal valley).
+            col_sheet = root / "staggered_cols.png"
+            image = Image.new("RGBA", (200, 200), (0, 0, 0, 0))
+            draw = ImageDraw.Draw(image)
+            draw.rectangle((20, 15, 75, 110), fill=(210, 80, 60, 255))
+            draw.rectangle((20, 130, 75, 185), fill=(70, 180, 120, 255))
+            draw.rectangle((125, 15, 180, 70), fill=(80, 130, 220, 255))
+            draw.rectangle((125, 90, 180, 185), fill=(220, 180, 60, 255))
+            image.save(col_sheet)
+
+            written = slice_sheet(
+                col_sheet, 2, 2, root / "out_cols",
+                names=["tl", "tr", "bl", "br"],
+                trim=True, alpha=True, strict_alpha=True,
+            )
+            expected_sizes = [(56, 96), (56, 56), (56, 56), (56, 96)]
+            for path, expected in zip(written, expected_sizes):
+                with Image.open(path) as im:
+                    self.assertEqual(im.size, expected)
+
+            # Overlap case: two elements fuse across the nominal divider with no
+            # transparent valley -> strict_alpha must still fail.
+            fused_sheet = root / "fused.png"
+            fused = Image.new("RGBA", (200, 100), (0, 0, 0, 0))
+            ImageDraw.Draw(fused).rectangle((20, 20, 180, 80), fill=(200, 100, 50, 255))
+            fused.save(fused_sheet)
+            with self.assertRaisesRegex(ValueError, "natively transparent sheet"):
+                slice_sheet(
+                    fused_sheet, 1, 2, root / "out_fused",
+                    names=["a", "b"], trim=True, alpha=True, strict_alpha=True,
+                )
+
     def test_pure_key_despill_keeps_opaque_key_hue_foreground_and_recovers_shadow(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
