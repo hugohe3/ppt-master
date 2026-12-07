@@ -1042,16 +1042,47 @@ def _native_table_header_warnings(
     ]
 
 
+def _resolved_table_cell_fill(
+    cell_data: dict[str, Any],
+    row_idx: int,
+    header_rows: int,
+    *,
+    header_fill: str | None,
+    body_fill: str | None,
+    band_fill: str | None,
+    band_rows_enabled: bool,
+) -> str | None:
+    """Resolve the effective cell fill color matching native PPTX export."""
+    fill = _hex_or_none(cell_data.get("fill"))
+    if fill is not None:
+        return fill
+    if row_idx < header_rows:
+        return header_fill
+    banded = (
+        band_rows_enabled
+        and band_fill is not None
+        and row_idx % 2 == 0
+        and row_idx
+    )
+    return band_fill if banded else body_fill
+
+
 def _native_table_fill_warnings(
     table_rows: list[list[Any]],
     header_rows: int,
     column_edges: list[float],
     row_edges: list[float],
     shape_records: list[Any],
+    style: dict[str, Any] | None = None,
 ) -> list[str]:
     warnings: list[str] = []
     col_count = len(column_edges) - 1
     row_count = len(row_edges) - 1
+    style_dict = style if isinstance(style, dict) else {}
+    header_fill = _hex_or_none(style_dict.get("header_fill"))
+    body_fill = _hex_or_none(style_dict.get("body_fill"))
+    band_fill = _hex_or_none(style_dict.get("band_fill"))
+    band_rows_enabled = style_dict.get("band_row") is not False
 
     def edge_index(value: float, edges: list[float]) -> int | None:
         return next(
@@ -1100,7 +1131,15 @@ def _native_table_fill_warnings(
             continue
         seen.add(label)
         if all(
-            _hex_or_none(_cell_payload(table_rows[row_idx][col_idx]).get("fill"))
+            _resolved_table_cell_fill(
+                _cell_payload(table_rows[row_idx][col_idx]),
+                row_idx,
+                header_rows,
+                header_fill=header_fill,
+                body_fill=body_fill,
+                band_fill=band_fill,
+                band_rows_enabled=band_rows_enabled,
+            )
             == record.fill
             for row_idx, col_idx in targets
         ):
@@ -1371,6 +1410,7 @@ def _native_table_warnings(
             text_cells,
         )
     )
+    table_style = payload.get("style") if isinstance(payload.get("style"), dict) else {}
     warnings.extend(
         _native_table_fill_warnings(
             table_rows,
@@ -1378,9 +1418,9 @@ def _native_table_warnings(
             column_edges,
             row_edges,
             shape_records,
+            style=table_style,
         )
     )
-    table_style = payload.get("style") if isinstance(payload.get("style"), dict) else {}
     warnings.extend(
         _native_table_first_column_warnings(
             table_rows,
@@ -1848,17 +1888,15 @@ def _build_native_table(elem: ET.Element, ctx: ConvertContext, payload: dict[str
                     if cell_data.get("fill") is not None else None
                 )
             else:
-                fill = _hex_or_none(cell_data.get("fill"))
-                if fill is None:
-                    banded = (
-                        band_rows_enabled
-                        and band_fill is not None
-                        and row_idx % 2 == 0
-                        and row_idx
-                    )
-                    fill = header_fill if is_header else (
-                        band_fill if banded else body_fill
-                    )
+                fill = _resolved_table_cell_fill(
+                    cell_data,
+                    row_idx,
+                    header_rows,
+                    header_fill=header_fill,
+                    body_fill=body_fill,
+                    band_fill=band_fill,
+                    band_rows_enabled=band_rows_enabled,
+                )
             border_xml = _table_border_xml(cell_data, style, ctx.theme_color_spec)
             fill_xml = (
                 "<a:noFill/>"

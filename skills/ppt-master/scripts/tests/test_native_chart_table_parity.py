@@ -653,6 +653,106 @@ class NativeTableFillAndTextDefaultsTests(unittest.TestCase):
         ))
         self.assertNotIn("columns[].align", centred_without_align)
 
+    def test_table_fill_parity_recognizes_style_body_and_band_fills(self) -> None:
+        def body_rect_marker(style_json: str) -> ET.Element:
+            return ET.fromstring(f"""
+                <g data-pptx-replace-with="table" data-pptx-bounds="0 0 300 160">
+                  <metadata type="application/json">
+                    {{
+                      "schema": "ppt-master.semantic-table.v2",
+                      "x": 0, "y": 0, "width": 300, "height": 160,
+                      "header_rows": 1,
+                      "column_widths": [150, 150],
+                      "row_heights": [40, 40, 40, 40],
+                      {style_json}
+                      "columns": [
+                        {{"text": "Metric", "align": "l", "color": "#FFFFFF"}},
+                        {{"text": "Note", "align": "l", "color": "#FFFFFF"}}
+                      ],
+                      "rows": [
+                        ["A", "One"],
+                        ["B", "Two"],
+                        ["C", "Three"]
+                      ]
+                    }}
+                  </metadata>
+                  <rect x="0" y="0" width="300" height="40" fill="#152632"/>
+                  <rect x="0" y="40" width="300" height="120" fill="#F5F2E8"/>
+                  <line x1="0" y1="0" x2="300" y2="0" stroke="#D1D5DB"/>
+                  <line x1="0" y1="40" x2="300" y2="40" stroke="#D1D5DB"/>
+                  <line x1="0" y1="80" x2="300" y2="80" stroke="#D1D5DB"/>
+                  <line x1="0" y1="120" x2="300" y2="120" stroke="#D1D5DB"/>
+                  <line x1="0" y1="160" x2="300" y2="160" stroke="#D1D5DB"/>
+                  <text x="10" y="25" fill="#FFFFFF">Metric</text>
+                  <text x="160" y="25" fill="#FFFFFF">Note</text>
+                  <text x="10" y="65" fill="#1F2937">A</text>
+                  <text x="160" y="65" fill="#1F2937">One</text>
+                  <text x="10" y="105" fill="#1F2937">B</text>
+                  <text x="160" y="105" fill="#1F2937">Two</text>
+                  <text x="10" y="145" fill="#1F2937">C</text>
+                  <text x="160" y="145" fill="#1F2937">Three</text>
+                </g>
+            """)
+
+        carried = "\n".join(native_object_projection_warnings(
+            body_rect_marker('"style": {"header_fill": "#152632", "body_fill": "#F5F2E8"},')
+        ))
+        self.assertNotIn("is not projected to cell fill", carried)
+
+        uncarried = "\n".join(native_object_projection_warnings(
+            body_rect_marker('"style": {"header_fill": "#152632"},')
+        ))
+        self.assertIn("whole row 2-4 fill #F5F2E8 is not projected to cell fill", uncarried)
+
+        def banded_marker(band_row_json: str) -> ET.Element:
+            return ET.fromstring(f"""
+                <g data-pptx-replace-with="table" data-pptx-bounds="0 0 300 160">
+                  <metadata type="application/json">
+                    {{
+                      "schema": "ppt-master.semantic-table.v2",
+                      "x": 0, "y": 0, "width": 300, "height": 160,
+                      "header_rows": 1,
+                      "column_widths": [150, 150],
+                      "row_heights": [40, 40, 40, 40],
+                      "style": {{
+                        "header_fill": "#152632",
+                        "body_fill": "#F5F2E8",
+                        "band_fill": "#EAE4D7",
+                        {band_row_json}
+                        "body_text": "#1F2937"
+                      }},
+                      "columns": [
+                        {{"text": "Metric", "align": "l", "color": "#FFFFFF"}},
+                        {{"text": "Note", "align": "l", "color": "#FFFFFF"}}
+                      ],
+                      "rows": [
+                        ["A", "One"],
+                        ["B", "Two"],
+                        ["C", "Three"]
+                      ]
+                    }}
+                  </metadata>
+                  <rect x="0" y="0" width="300" height="40" fill="#152632"/>
+                  <rect x="0" y="40" width="300" height="40" fill="#F5F2E8"/>
+                  <rect x="0" y="80" width="300" height="40" fill="#EAE4D7"/>
+                  <rect x="0" y="120" width="300" height="40" fill="#F5F2E8"/>
+                  <text x="10" y="25" fill="#FFFFFF">Metric</text>
+                  <text x="160" y="25" fill="#FFFFFF">Note</text>
+                  <text x="10" y="65" fill="#1F2937">A</text>
+                  <text x="160" y="65" fill="#1F2937">One</text>
+                  <text x="10" y="105" fill="#1F2937">B</text>
+                  <text x="160" y="105" fill="#1F2937">Two</text>
+                  <text x="10" y="145" fill="#1F2937">C</text>
+                  <text x="160" y="145" fill="#1F2937">Three</text>
+                </g>
+            """)
+
+        band_on = "\n".join(native_object_projection_warnings(banded_marker('"band_row": true,')))
+        self.assertNotIn("is not projected to cell fill", band_on)
+
+        band_off = "\n".join(native_object_projection_warnings(banded_marker('"band_row": false,')))
+        self.assertIn("whole row 3 fill #EAE4D7 is not projected to cell fill", band_off)
+
 
 if __name__ == "__main__":
     unittest.main()
