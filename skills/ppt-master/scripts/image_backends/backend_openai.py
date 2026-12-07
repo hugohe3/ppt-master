@@ -19,14 +19,16 @@ Configuration keys:
   OPENAI_INPUT_FIDELITY      (optional) high or low for supported GPT image edits
 
 Image editing (image-to-image):
-  When image_gen.py passes reference_image=<path> (single-image CLI only,
-  via --reference-image), this backend calls /v1/images/edits with the source
-  image + the prompt as an edit instruction, instead of /v1/images/generations.
+  When image_gen.py passes reference_image=<path> (via --reference-image or a
+  manifest item's reference_image field), this backend calls /v1/images/edits
+  with the source image + the prompt as an edit instruction, instead of
+  /v1/images/generations.
 
-GIF output (single-image CLI only):
-  --gif-frames N (2-16) enables GIF generation or reference-image editing on
-  gpt-image-2.6-* and later 2.x minors. --gif-frame-ms MS sets a positive frame
-  duration (default 200 ms). Candidate sheets (columns x rows, measured
+GIF output:
+  gif_frames=N (2-16, via --gif-frames or a manifest item's gif_frames field)
+  enables GIF generation or reference-image editing on gpt-image-2.6-* and
+  later 2.x minors. gif_frame_ms=MS sets a positive frame duration (default
+  200 ms). Candidate sheets (columns x rows, measured
   2026-11-08): N=2-8: 2x4 or 4x2; N=9: 3x3; N=10-12: 3x4, 4x3, or 4x4;
   N=13-16: 4x4. Fit the requested ratio per grid and choose the largest frame
   by area: width <= floor(3840/columns), height <= floor(3840/rows), pixels
@@ -205,9 +207,11 @@ GPT_IMAGE_INPUT_FIDELITY_VALUES = {"high", "low"}
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
 
 # Signals to image_gen.py that this backend can accept a reference_image
-# (image-to-image edit via /v1/images/edits). Other backends omit this marker.
+# (image-to-image edit via /v1/images/edits), animated GIF options, and
+# per-request background settings. Other backends omit unsupported markers.
 SUPPORTS_REFERENCE_IMAGE = True
 SUPPORTS_GIF = True
+SUPPORTS_BACKGROUND = True
 
 
 def _field(value, name: str):
@@ -387,9 +391,28 @@ def _read_env_int(name: str, minimum: int, maximum: int) -> int | None:
     return parsed
 
 
+def _normalize_background(background: str | None) -> str | None:
+    """Validate and normalize an explicit per-request background override."""
+    if background is None:
+        return None
+    if not isinstance(background, str) or not background.strip():
+        raise ValueError(
+            f"Invalid background={background!r}. "
+            f"Expected one of: {', '.join(sorted(GPT_IMAGE_BACKGROUNDS))}."
+        )
+    normalized = background.strip().lower()
+    if normalized not in GPT_IMAGE_BACKGROUNDS:
+        raise ValueError(
+            f"Invalid background={background!r}. "
+            f"Expected one of: {', '.join(sorted(GPT_IMAGE_BACKGROUNDS))}."
+        )
+    return normalized
+
+
 def _gpt_image_options(model: str, gif_frames: int | None = None,
-                       gif_frame_ms: int | None = None) -> tuple[dict, str]:
-    """Read optional GPT Image request parameters from environment."""
+                       gif_frame_ms: int | None = None,
+                       background: str | None = None) -> tuple[dict, str]:
+    """Read optional GPT Image request parameters from arguments and environment."""
     if gif_frames is not None:
         configured_format = os.environ.get("OPENAI_OUTPUT_FORMAT")
         if configured_format is not None and configured_format.strip().lower() != "gif":
@@ -418,13 +441,22 @@ def _gpt_image_options(model: str, gif_frames: int | None = None,
             )
         options["output_compression"] = output_compression
 
-    background = _read_env_choice("OPENAI_BACKGROUND", GPT_IMAGE_BACKGROUNDS)
-    if background:
-        if background == "transparent" and output_format == "jpeg":
+    resolved_background = (
+        _normalize_background(background)
+        if background is not None
+        else _read_env_choice("OPENAI_BACKGROUND", GPT_IMAGE_BACKGROUNDS)
+    )
+    if resolved_background:
+        if resolved_background == "transparent" and output_format == "jpeg":
+            if background is not None:
+                raise ValueError(
+                    "background='transparent' requires PNG, WebP, or GIF output "
+                    "(OPENAI_OUTPUT_FORMAT cannot be jpeg)."
+                )
             raise ValueError(
                 "OPENAI_BACKGROUND=transparent requires OPENAI_OUTPUT_FORMAT=png or webp, not jpeg."
             )
-        options["background"] = background
+        options["background"] = resolved_background
 
     moderation = _read_env_choice("OPENAI_MODERATION", GPT_IMAGE_MODERATION_VALUES)
     if moderation:
@@ -528,8 +560,16 @@ def _validate_request_options(
     editing: bool,
     gif_frames: int | None = None,
     gif_frame_ms: int | None = None,
+    background: str | None = None,
 ) -> None:
     """Validate local model options before entering the retry loop."""
+    if background is not None:
+        normalized_bg = _normalize_background(background)
+        if not _is_gpt_image_model(model):
+            raise ValueError(
+                f"{model} does not support background={normalized_bg!r}. "
+                "Only GPT Image models support background."
+            )
     if gif_frame_ms is not None:
         if gif_frames is None:
             raise ValueError("gif_frame_ms requires gif_frames (--gif-frames).")
@@ -549,7 +589,7 @@ def _validate_request_options(
     if not (editing and _is_dall_e_2(model)):
         _read_quality(image_size, model)
     if _is_gpt_image_model(model):
-        _gpt_image_options(model, gif_frames, gif_frame_ms)
+        _gpt_image_options(model, gif_frames, gif_frame_ms, background=background)
     if editing:
         _read_input_fidelity(model)
     _apply_response_format({}, model)
@@ -608,7 +648,8 @@ def _generate_image(api_key: str, prompt: str,
                     aspect_ratio: str = "1:1", image_size: str = "1K",
                     output_dir: str = None, filename: str = None,
                     model: str = DEFAULT_MODEL, base_url: str = None,
-                    gif_frames: int | None = None, gif_frame_ms: int | None = None) -> str:
+                    gif_frames: int | None = None, gif_frame_ms: int | None = None,
+                    background: str | None = None) -> str:
     """
     Image generation via OpenAI-compatible API.
 
@@ -634,7 +675,9 @@ def _generate_image(api_key: str, prompt: str,
     if quality is not None:
         request["quality"] = quality
     if _is_gpt_image_model(model):
-        gpt_options, output_ext = _gpt_image_options(model, gif_frames, gif_frame_ms)
+        gpt_options, output_ext = _gpt_image_options(
+            model, gif_frames, gif_frame_ms, background=background
+        )
         request.update(gpt_options)
     _apply_response_format(request, model)
 
@@ -715,7 +758,8 @@ def _edit_image(api_key: str, prompt: str, reference_image: str,
                 aspect_ratio: str = "1:1", image_size: str = "1K",
                 output_dir: str = None, filename: str = None,
                 model: str = DEFAULT_MODEL, base_url: str = None,
-                gif_frames: int | None = None, gif_frame_ms: int | None = None) -> str:
+                gif_frames: int | None = None, gif_frame_ms: int | None = None,
+                background: str | None = None) -> str:
     """
     Image-to-image edit via the OpenAI-compatible /v1/images/edits endpoint.
 
@@ -739,7 +783,9 @@ def _edit_image(api_key: str, prompt: str, reference_image: str,
     if quality is not None:
         request["quality"] = quality
     if _is_gpt_image_model(model):
-        gpt_options, output_ext = _gpt_image_options(model, gif_frames, gif_frame_ms)
+        gpt_options, output_ext = _gpt_image_options(
+            model, gif_frames, gif_frame_ms, background=background
+        )
         request.update(gpt_options)
     input_fidelity = _read_input_fidelity(model)
     if input_fidelity is not None:
@@ -830,7 +876,8 @@ def generate(prompt: str,
              output_dir: str = None, filename: str = None,
              model: str = None, max_retries: int = MAX_RETRIES,
              reference_image: str = None,
-             gif_frames: int | None = None, gif_frame_ms: int | None = None) -> str:
+             gif_frames: int | None = None, gif_frame_ms: int | None = None,
+             background: str | None = None) -> str:
     """
     OpenAI-compatible image generation (or image-to-image edit) with retry.
 
@@ -852,6 +899,8 @@ def generate(prompt: str,
             /v1/images/generations.
         gif_frames: Optional GIF frame count (2-16); requires GPT Image 2.6+.
         gif_frame_ms: Optional positive frame duration in ms (API default 200).
+        background: Optional per-request background override (auto, opaque,
+            or transparent); overrides OPENAI_BACKGROUND for this call.
 
     Returns:
         Path of the saved image file
@@ -870,6 +919,7 @@ def generate(prompt: str,
         editing=reference_image is not None,
         gif_frames=gif_frames,
         gif_frame_ms=gif_frame_ms,
+        background=background,
     )
 
     api_key = os.environ.get("OPENAI_API_KEY")
@@ -885,10 +935,12 @@ def generate(prompt: str,
             if reference_image is not None:
                 return _edit_image(api_key, prompt, reference_image,
                                    aspect_ratio, image_size, output_dir,
-                                   filename, model, base_url, gif_frames, gif_frame_ms)
+                                   filename, model, base_url, gif_frames,
+                                   gif_frame_ms, background)
             return _generate_image(api_key, prompt,
                                    aspect_ratio, image_size, output_dir,
-                                   filename, model, base_url, gif_frames, gif_frame_ms)
+                                   filename, model, base_url, gif_frames,
+                                   gif_frame_ms, background)
         except Exception as e:
             last_error = e
             if is_permanent_error(e):

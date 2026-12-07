@@ -532,6 +532,10 @@ RETRYABLE_STATUSES = {STATUS_PENDING, STATUS_FAILED}
 REQUIRED_ITEM_FIELDS = ("filename", "prompt", "aspect_ratio", "status")
 VALID_PAGE_ROLES = {"local", "hero_page", "full_page"}
 VALID_TEXT_POLICIES = {"none", "embedded"}
+VALID_BACKGROUNDS = {"auto", "opaque", "transparent"}
+TRANSPARENT_OUTPUT_EXTENSIONS = {".png", ".webp", ".gif"}
+MIN_GIF_FRAMES = 2
+MAX_GIF_FRAMES = 16
 STRUCTURAL_IMAGE_TYPES = {
     "infographic",
     "flowchart",
@@ -591,7 +595,8 @@ def load_manifest(path: str) -> dict:
 
     Each item requires: `filename`, `prompt`, `aspect_ratio`, `status`.
     Optional: `image_size`, `model`, `alt_text`, `purpose`, `type`,
-    `page_role`, `text_policy`, `slice_grid`, `slice_names`, `last_error`.
+    `page_role`, `text_policy`, `background`, `reference_image`,
+    `gif_frames`, `gif_frame_ms`, `slice_grid`, `slice_names`, `last_error`.
     """
     from image_backends.backend_common import normalize_image_size, parse_aspect_ratio
 
@@ -735,12 +740,67 @@ def load_manifest(path: str) -> dict:
                 )
         if "last_error" in item and not isinstance(item["last_error"], str):
             raise ValueError(f"{prefix} field 'last_error' must be a string")
+
+        normalized_background: str | None = None
+        if "background" in item:
+            background = item["background"]
+            if not isinstance(background, str) or not background.strip():
+                raise ValueError(
+                    f"{prefix} field 'background' must be a non-empty string when present"
+                )
+            normalized_background = background.strip().lower()
+            if normalized_background not in VALID_BACKGROUNDS:
+                raise ValueError(
+                    f"{prefix} background '{background}' is invalid. "
+                    f"Valid: {sorted(VALID_BACKGROUNDS)}"
+                )
+
+        has_gif_frames = "gif_frames" in item
+        if "gif_frame_ms" in item:
+            if not has_gif_frames:
+                raise ValueError(
+                    f"{prefix} field 'gif_frame_ms' requires 'gif_frames'"
+                )
+            gif_frame_ms = item["gif_frame_ms"]
+            if type(gif_frame_ms) is not int or gif_frame_ms <= 0:
+                raise ValueError(
+                    f"{prefix} field 'gif_frame_ms' must be a positive integer"
+                )
+        if has_gif_frames:
+            gif_frames = item["gif_frames"]
+            if type(gif_frames) is not int or not (
+                MIN_GIF_FRAMES <= gif_frames <= MAX_GIF_FRAMES
+            ):
+                raise ValueError(
+                    f"{prefix} field 'gif_frames' must be an integer from "
+                    f"{MIN_GIF_FRAMES} to {MAX_GIF_FRAMES}"
+                )
+
+        reference_image: str | None = None
+        if "reference_image" in item:
+            ref_val = item["reference_image"]
+            if not isinstance(ref_val, str) or not ref_val.strip():
+                raise ValueError(
+                    f"{prefix} field 'reference_image' must be a non-empty string when present"
+                )
+            _validate_bare_output_name(
+                ref_val,
+                field_name=f"{prefix} field 'reference_image'",
+                require_extension=True,
+                reject_parent_marker=True,
+            )
+            reference_image = ref_val
+
         has_slice_grid = "slice_grid" in item
         has_slice_names = "slice_names" in item
         slice_outputs: list[str] = []
         if has_slice_grid != has_slice_names:
             raise ValueError(
                 f"{prefix} fields 'slice_grid' and 'slice_names' must appear together"
+            )
+        if has_gif_frames and has_slice_grid:
+            raise ValueError(
+                f"{prefix} cannot combine 'gif_frames' with 'slice_grid'/'slice_names'"
             )
         if has_slice_grid:
             slice_grid = item["slice_grid"]
@@ -798,6 +858,23 @@ def load_manifest(path: str) -> dict:
             field_name=f"{prefix} field 'filename'",
             require_extension=True,
         )
+        suffix_lower = filename_path.suffix.lower()
+        if (
+            normalized_background == "transparent"
+            and suffix_lower not in TRANSPARENT_OUTPUT_EXTENSIONS
+        ):
+            raise ValueError(
+                f"{prefix} background='transparent' requires a .png, .webp, "
+                f"or .gif filename, got {fname!r}"
+            )
+        if has_gif_frames and suffix_lower != ".gif":
+            raise ValueError(
+                f"{prefix} field 'gif_frames' requires a .gif filename, got {fname!r}"
+            )
+        if reference_image is not None and reference_image.casefold() == fname.casefold():
+            raise ValueError(
+                f"{prefix} field 'reference_image' cannot reference its own filename {fname!r}"
+            )
         normalized_filename = fname.casefold()
         if normalized_filename in claimed_outputs:
             raise ValueError(
@@ -823,6 +900,34 @@ def load_manifest(path: str) -> dict:
             claimed_outputs[output_name] = (
                 f"slice output {output_name!r} from items[{i}]"
             )
+
+    producer_by_name = {
+        item["filename"].casefold(): i for i, item in enumerate(items)
+    }
+    visit_state: dict[int, int] = {}
+    for i in range(len(items)):
+        if visit_state.get(i, 0) != 0:
+            continue
+        trail: list[int] = []
+        node: int | None = i
+        while node is not None:
+            state = visit_state.get(node, 0)
+            if state == 2:
+                break
+            if state == 1:
+                cycle_start = trail.index(node)
+                cycle_names = " -> ".join(
+                    items[idx]["filename"] for idx in trail[cycle_start:] + [node]
+                )
+                raise ValueError(
+                    f"{path}: cyclic reference_image dependency: {cycle_names}"
+                )
+            visit_state[node] = 1
+            trail.append(node)
+            ref = items[node].get("reference_image")
+            node = producer_by_name.get(ref.casefold()) if ref else None
+        for idx in trail:
+            visit_state[idx] = 2
 
     legacy_parts = []
     if missing_page_role:
@@ -901,8 +1006,11 @@ def _completion_note(saved_path: str, aspect_ratio: str) -> str:
         from PIL import Image
         with Image.open(saved_path) as image:
             width, height = image.size
+            n_frames = getattr(image, "n_frames", 1) if getattr(image, "is_animated", False) else 1
     except (ImportError, OSError):
         return ""
+    if n_frames > 1:
+        return f"  {width}x{height} ({n_frames} frames, requested {aspect_ratio})"
     return f"  {width}x{height} (requested {aspect_ratio})"
 
 
@@ -992,6 +1100,9 @@ def _run_manifest(manifest: dict, manifest_path: str, backend_module, *,
     )
 
     queue: list[int] = list(pending_idx)
+    producer_by_name = {
+        it["filename"].casefold(): i for i, it in enumerate(items)
+    }
     ok_count = 0
     fail_count = 0
     current = max(1, initial_concurrency)
@@ -1003,14 +1114,47 @@ def _run_manifest(manifest: dict, manifest_path: str, backend_module, *,
     def _one(idx: int):
         item = items[idx]
         try:
-            saved_path = backend_module.generate(
-                prompt=item["prompt"],
-                aspect_ratio=item["aspect_ratio"],
-                image_size=item.get("image_size", image_size),
-                output_dir=output_dir,
-                filename=item["filename"],  # the backend writes this exact extension
-                model=item.get("model", model),
-            )
+            gen_kwargs: dict[str, object] = {
+                "prompt": item["prompt"],
+                "aspect_ratio": item["aspect_ratio"],
+                "image_size": item.get("image_size", image_size),
+                "output_dir": output_dir,
+                "filename": item["filename"],  # the backend writes this exact extension
+                "model": item.get("model", model),
+            }
+            if "background" in item:
+                if not getattr(backend_module, "SUPPORTS_BACKGROUND", False):
+                    raise ValueError(
+                        "backend does not support per-item 'background' "
+                        f"({item['background']!r}). Use --backend openai."
+                    )
+                gen_kwargs["background"] = item["background"].strip().lower()
+            if "reference_image" in item:
+                if not getattr(backend_module, "SUPPORTS_REFERENCE_IMAGE", False):
+                    raise ValueError(
+                        "backend does not support 'reference_image' edits. "
+                        "Use a backend that does (currently: gemini, openai)."
+                    )
+                ref_name = item["reference_image"]
+                dep = producer_by_name.get(ref_name.casefold())
+                if dep is not None:
+                    ref_name = items[dep]["filename"]
+                ref_path = Path(output_dir) / ref_name
+                if not ref_path.is_file():
+                    raise ValueError(
+                        f"reference_image file not found: {ref_path}"
+                    )
+                gen_kwargs["reference_image"] = str(ref_path)
+            if "gif_frames" in item:
+                if not getattr(backend_module, "SUPPORTS_GIF", False):
+                    raise ValueError(
+                        "backend does not support GIF output ('gif_frames'). "
+                        "Use --backend openai (gpt-image-2.6-*)."
+                    )
+                gen_kwargs["gif_frames"] = item["gif_frames"]
+                if "gif_frame_ms" in item:
+                    gen_kwargs["gif_frame_ms"] = item["gif_frame_ms"]
+            saved_path = backend_module.generate(**gen_kwargs)
             saved_path = _materialize_manifest_image(
                 saved_path,
                 Path(output_dir) / item["filename"],
@@ -1028,9 +1172,70 @@ def _run_manifest(manifest: dict, manifest_path: str, backend_module, *,
     defer_rate_limits(True)
     try:
         while queue:
-            batch_size = min(current, len(queue))
-            batch_idx = queue[:batch_size]
-            queue = queue[batch_size:]
+            # Cascade-fail items whose same-manifest reference_image producer is
+            # no longer queued and cannot supply the source file.
+            cascaded = True
+            saved_cascade = False
+            while cascaded and queue:
+                cascaded = False
+                queued_set = set(queue)
+                next_queue: list[int] = []
+                for idx in queue:
+                    item = items[idx]
+                    ref = item.get("reference_image")
+                    dep = producer_by_name.get(ref.casefold()) if ref else None
+                    if dep is not None and dep not in queued_set:
+                        dep_status = items[dep]["status"]
+                        ref_path = Path(output_dir) / items[dep]["filename"]
+                        if dep_status == STATUS_FAILED:
+                            item["status"] = STATUS_FAILED
+                            item["last_error"] = (
+                                f"Reference image '{ref}' unavailable "
+                                "(source item failed)"
+                            )[:500]
+                            fail_count += 1
+                            cascaded = True
+                            saved_cascade = True
+                            print(
+                                f"  [FAIL] {item['filename']}: {item['last_error']}"
+                            )
+                            continue
+                        if dep_status == STATUS_NEEDS_MANUAL and not ref_path.is_file():
+                            item["status"] = STATUS_FAILED
+                            item["last_error"] = (
+                                f"Reference image '{ref}' not found on disk "
+                                "(source item is Needs-Manual)"
+                            )[:500]
+                            fail_count += 1
+                            cascaded = True
+                            saved_cascade = True
+                            print(
+                                f"  [FAIL] {item['filename']}: {item['last_error']}"
+                            )
+                            continue
+                    next_queue.append(idx)
+                queue = next_queue
+            if saved_cascade:
+                save_manifest(manifest_path, manifest)
+            if not queue:
+                break
+
+            queued_set = set(queue)
+            ready: list[int] = []
+            waiting: list[int] = []
+            for idx in queue:
+                ref = items[idx].get("reference_image")
+                dep = producer_by_name.get(ref.casefold()) if ref else None
+                if dep is not None and dep in queued_set:
+                    waiting.append(idx)
+                else:
+                    ready.append(idx)
+            if not ready:
+                break
+
+            batch_size = min(current, len(ready))
+            batch_idx = ready[:batch_size]
+            queue = ready[batch_size:] + waiting
 
             print(
                 f"--- Batch of {batch_size} (concurrency={current}, "
@@ -1231,6 +1436,10 @@ def render_manifest_md(manifest: dict) -> str:
             ("Aspect ratio", "aspect_ratio"),
             ("Image size", "image_size"),
             ("Model", "model"),
+            ("Background", "background"),
+            ("Reference image", "reference_image"),
+            ("GIF frames", "gif_frames"),
+            ("GIF frame ms", "gif_frame_ms"),
             ("Slice grid", "slice_grid"),
             ("Slice names", "slice_names"),
             ("Status", "status"),
@@ -1240,7 +1449,7 @@ def render_manifest_md(manifest: dict) -> str:
                 value = "local (legacy default)"
             elif not value and key == "text_policy":
                 value = "none (legacy default)"
-            if value:
+            if value is not None and value != "":
                 lines.append(f"| {label} | {value} |")
         if item.get("last_error"):
             lines.append(f"| Last error | {item['last_error']} |")
@@ -1360,6 +1569,13 @@ def main() -> None:
         "--gif-frame-ms", type=_positive_int_arg, default=None, metavar="MS",
         help="GIF frame duration in milliseconds (positive integer; requires --gif-frames; default: 200).",
     )
+    parser.add_argument(
+        "--background", choices=("auto", "opaque", "transparent"), default=None,
+        help=(
+            "Per-request background setting in single-image mode (OpenAI GPT Image models; "
+            "overrides OPENAI_BACKGROUND). For --manifest, set 'background' per item in JSON."
+        ),
+    )
 
     args = parser.parse_args()
 
@@ -1371,6 +1587,29 @@ def main() -> None:
             )
         except ValueError as exc:
             parser.error(str(exc))
+
+    if args.background is not None:
+        conflicting = [
+            name for name, val in (
+                ("--manifest", args.manifest),
+                ("--render-md", args.render_md),
+                ("--list-backends", args.list_backends),
+            ) if val
+        ]
+        if conflicting:
+            parser.error(
+                "--background is single-image mode only and cannot be "
+                f"combined with {', '.join(conflicting)}. Set 'background' per item in image_prompts.json."
+            )
+        if (
+            args.background == "transparent"
+            and args.filename is not None
+            and Path(args.filename).suffix.lower() in {".jpg", ".jpeg"}
+        ):
+            parser.error(
+                "--background transparent requires a .png, .webp, or .gif filename, "
+                f"got {args.filename!r}."
+            )
 
     if args.gif_frames is not None or args.gif_frame_ms is not None:
         conflicting = [
@@ -1520,6 +1759,15 @@ def main() -> None:
         gen_kwargs["gif_frames"] = args.gif_frames
         if args.gif_frame_ms is not None:
             gen_kwargs["gif_frame_ms"] = args.gif_frame_ms
+
+    if args.background is not None:
+        if not getattr(backend, "SUPPORTS_BACKGROUND", False):
+            print(
+                f"Error: backend '{backend_name}' does not support --background. "
+                "Use --backend openai (GPT Image models)."
+            )
+            sys.exit(1)
+        gen_kwargs["background"] = args.background
 
     try:
         backend.generate(**gen_kwargs)
