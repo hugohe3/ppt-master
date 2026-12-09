@@ -246,7 +246,13 @@ ignored, interior grid dividers that cross content snap within ±25% of one cell
 span into the nearest ≥2 px transparent (`alpha < 20`) gutter (row-first with
 column-first fallback, leaving clean sheets untouched), and `--strict-alpha`
 with `--trim` checks only for content reaching a cell edge without sampling hidden border RGB
-or emitting chroma-key rerun advice. On keyed sheets, lossy encoding or ringing can drift
+or emitting chroma-key rerun advice. Under `--trim`, the final crop box is the
+union of the `alpha ≥ 20` content box and the bounding box of `alpha ≥ 6` after
+a zero-padded 3×3 morphological opening, retaining 3×3-supported faint glows or
+shadows (with original RGBA pixels preserved inside the crop) while discarding
+smaller specks; native-transparency detection (`alpha < 20`) and content checks
+for gutter snapping, empty cells, and `--strict-alpha` cell-edge isolation
+(`alpha ≥ 20`) are unchanged. On keyed sheets, lossy encoding or ringing can drift
 the ground off the exact key color; under `--strict-alpha`, when every finding is measured
 key noise or drift (each suggesting `--tolerance N`), the tool automatically retries once at
 the highest measured tolerance, while content reaching a cell edge still fails.

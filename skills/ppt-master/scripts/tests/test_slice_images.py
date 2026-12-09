@@ -148,6 +148,63 @@ class SliceImagesDiagnosticsTests(unittest.TestCase):
                     names=["a", "b"], trim=True, alpha=True, strict_alpha=True,
                 )
 
+    def test_native_transparency_trim_keeps_soft_glow_and_ignores_isolated_noise(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sheet_path = root / "glow_and_noise.png"
+            # Solid core in (50..89, 50..89) with a contiguous soft glow halo
+            # (alpha=10) extending 10 px around it (40..99, 40..99), plus
+            # isolated faint/medium noise specks (1px and 2x2, alpha=14) near
+            # the corners and edges, and a 1px thin strong stroke (alpha=255)
+            # extending right to x=110.
+            image = Image.new("RGBA", (140, 140), (0, 0, 0, 0))
+            draw = ImageDraw.Draw(image)
+            draw.rectangle((40, 40, 99, 99), fill=(80, 220, 255, 10))
+            draw.rectangle((50, 50, 89, 89), fill=(255, 200, 80, 255))
+            draw.line((90, 70, 110, 70), fill=(255, 200, 80, 255), width=1)
+            # Distant isolated noise: 1px speck, 2x2 corner speck, 2x3 edge speck
+            image.putpixel((5, 5), (200, 200, 200, 14))
+            draw.rectangle((0, 0, 1, 1), fill=(200, 200, 200, 14))
+            draw.rectangle((0, 60, 1, 62), fill=(200, 200, 200, 14))
+            draw.rectangle((130, 130, 131, 131), fill=(200, 200, 200, 14))
+            # Sub-threshold haze (alpha=4) across a larger block should also be ignored
+            draw.rectangle((10, 10, 25, 25), fill=(200, 200, 200, 4))
+            image.save(sheet_path)
+
+            written = slice_sheet(
+                sheet_path, 1, 1, root / "out",
+                names=["lantern"], trim=True, alpha=True, strict_alpha=True,
+            )
+            with Image.open(written[0]) as out:
+                # Expected bbox: left=40 (glow), top=40 (glow), right=111 (1px stroke),
+                # bottom=100 (glow) -> 71x60; isolated specks & alpha=4 block excluded.
+                self.assertEqual(out.size, (71, 60))
+                # Original RGBA glow pixels preserved untouched at top-left of crop.
+                self.assertEqual(out.getpixel((0, 0)), (80, 220, 255, 10))
+                # Fine 1px stroke tip preserved.
+                self.assertEqual(out.getpixel((70, 30)), (255, 200, 80, 255))
+
+    def test_native_transparency_soft_glow_at_edge_does_not_trip_strict_alpha(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sheet_path = root / "edge_glow.png"
+            # Strong body stays well inside the cell; only faint glow (alpha=10)
+            # reaches x=0..2. strict_alpha stays on alpha>=20, while trim keeps
+            # the glow up to the cell edge.
+            image = Image.new("RGBA", (100, 100), (0, 0, 0, 0))
+            draw = ImageDraw.Draw(image)
+            draw.rectangle((0, 30, 70, 70), fill=(80, 220, 255, 10))
+            draw.rectangle((20, 40, 60, 60), fill=(255, 200, 80, 255))
+            image.save(sheet_path)
+
+            written = slice_sheet(
+                sheet_path, 1, 1, root / "out",
+                names=["glow"], trim=True, alpha=True, strict_alpha=True,
+            )
+            with Image.open(written[0]) as out:
+                self.assertEqual(out.size, (71, 41))
+                self.assertEqual(out.getpixel((0, 0)), (80, 220, 255, 10))
+
     def test_pure_key_despill_keeps_opaque_key_hue_foreground_and_recovers_shadow(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

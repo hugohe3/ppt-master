@@ -67,6 +67,10 @@ _BOUNDARY_OPAQUE_ALPHA = 32
 # Same rule as image_layers.layer_alpha: any pixel this transparent means the
 # image already carries real alpha, so its ground is not a key colour.
 _NATIVE_ALPHA_FLOOR = 20
+# Faint 3x3-supported glow/shadow threshold unioned into the --trim crop box on
+# natively transparent sheets after a zero-padded 3x3 opening.
+_NATIVE_ALPHA_SOFT_FLOOR = 6
+_NATIVE_ALPHA_SOFT_OPEN_SIZE = 3
 # Maximum shift (as a fraction of one nominal cell span) when snapping an
 # interior divider of a natively transparent sheet into a zero-alpha gutter.
 _NATIVE_ALPHA_GUTTER_SEARCH_FRACTION = 0.25
@@ -999,6 +1003,39 @@ def _native_alpha_cell_boxes(
     return boxes, snapped
 
 
+def _native_alpha_trim_bbox(
+    alpha_mask: Image.Image, strong_bbox: tuple[int, int, int, int]
+) -> tuple[int, int, int, int]:
+    """Expand a native-alpha trim box with 3x3-supported faint alpha regions.
+
+    Unions ``strong_bbox`` (``alpha >= _NATIVE_ALPHA_FLOOR``) with the bounding
+    box of ``alpha >= _NATIVE_ALPHA_SOFT_FLOOR`` after a zero-padded 3x3
+    morphological opening, keeping 3x3-supported faint halos or shadows while
+    discarding smaller specks; the crop retains the original RGBA pixels and
+    thin strong strokes remain protected by ``strong_bbox``.
+    """
+    w, h = alpha_mask.size
+    pad = _NATIVE_ALPHA_SOFT_OPEN_SIZE // 2
+    soft_mask = alpha_mask.point(
+        lambda value: 255 if value >= _NATIVE_ALPHA_SOFT_FLOOR else 0
+    )
+    opened = (
+        ImageOps.expand(soft_mask, border=pad, fill=0)
+        .filter(ImageFilter.MinFilter(_NATIVE_ALPHA_SOFT_OPEN_SIZE))
+        .filter(ImageFilter.MaxFilter(_NATIVE_ALPHA_SOFT_OPEN_SIZE))
+        .crop((pad, pad, w + pad, h + pad))
+    )
+    soft_bbox = opened.getbbox()
+    if soft_bbox is None:
+        return strong_bbox
+    return (
+        min(strong_bbox[0], soft_bbox[0]),
+        min(strong_bbox[1], soft_bbox[1]),
+        max(strong_bbox[2], soft_bbox[2]),
+        max(strong_bbox[3], soft_bbox[3]),
+    )
+
+
 def _log_keying_findings(
     findings: list[str],
     *,
@@ -1206,6 +1243,8 @@ def slice_sheet(
                         f"cell ({r},{c}): content reaches the "
                         f"{'/'.join(touched_edges)} cell edge(s) (native transparency)"
                     )
+                if trim:
+                    bbox = _native_alpha_trim_bbox(alpha_mask, bbox)
             elif trim or alpha:
                 cell_bg = bg if bg is not None else _sample_bg(cell, tolerance)
                 cell_notices: list[str] = []
