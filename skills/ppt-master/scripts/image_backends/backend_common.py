@@ -309,6 +309,14 @@ def save_image_bytes(image_bytes: bytes, path: str, content_type: str = None) ->
                     if image is not source:
                         image.close()
                     image = converted
+            elif target_format == "WEBP" and (
+                "A" in image.getbands()
+                or "transparency" in getattr(image, "info", {})
+            ) and image.mode != "RGBA":
+                converted = image.convert("RGBA")
+                if image is not source:
+                    image.close()
+                image = converted
             save_options = {"quality": 90, "optimize": True} if target_format == "JPEG" else {}
             image.save(path, format=target_format, **save_options)
         finally:

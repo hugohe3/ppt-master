@@ -99,7 +99,7 @@ BACKEND_REGISTRY = {
         "module": "backend_gemini",
         "tier": "core",
         "label": "Google Gemini",
-        "default_model": "gemini-nano-banana-2.1",
+        "default_model": "gemini-nano-banana-3",
         "default_image_size": "1K",
         "key_hint": "GEMINI_API_KEY",
         "aliases": ["google"],
@@ -1126,7 +1126,8 @@ def _run_manifest(manifest: dict, manifest_path: str, backend_module, *,
                 if not getattr(backend_module, "SUPPORTS_BACKGROUND", False):
                     raise ValueError(
                         "backend does not support per-item 'background' "
-                        f"({item['background']!r}). Use --backend openai."
+                        f"({item['background']!r}). Use a backend that does "
+                        "(currently: gemini, openai)."
                     )
                 gen_kwargs["background"] = item["background"].strip().lower()
             if "reference_image" in item:
@@ -1572,8 +1573,9 @@ def main() -> None:
     parser.add_argument(
         "--background", choices=("auto", "opaque", "transparent"), default=None,
         help=(
-            "Per-request background setting in single-image mode (OpenAI GPT Image models; "
-            "overrides OPENAI_BACKGROUND). For --manifest, set 'background' per item in JSON."
+            "Per-request background setting in single-image mode (supported backends: "
+            "gemini, openai; overrides GEMINI_BACKGROUND / OPENAI_BACKGROUND). "
+            "For --manifest, set 'background' per item in JSON."
         ),
     )
 
@@ -1600,15 +1602,6 @@ def main() -> None:
             parser.error(
                 "--background is single-image mode only and cannot be "
                 f"combined with {', '.join(conflicting)}. Set 'background' per item in image_prompts.json."
-            )
-        if (
-            args.background == "transparent"
-            and args.filename is not None
-            and Path(args.filename).suffix.lower() in {".jpg", ".jpeg"}
-        ):
-            parser.error(
-                "--background transparent requires a .png, .webp, or .gif filename, "
-                f"got {args.filename!r}."
             )
 
     if args.gif_frames is not None or args.gif_frame_ms is not None:
@@ -1764,22 +1757,28 @@ def main() -> None:
         if not getattr(backend, "SUPPORTS_BACKGROUND", False):
             print(
                 f"Error: backend '{backend_name}' does not support --background. "
-                "Use --backend openai (GPT Image models)."
+                "Use a backend that does (currently: gemini, openai)."
             )
             sys.exit(1)
+        if args.background == "transparent" and args.filename is not None:
+            ext = Path(args.filename).suffix.lower()
+            supports_gif = bool(getattr(backend, "SUPPORTS_GIF", False))
+            if ext in {".jpg", ".jpeg"} or (ext == ".gif" and not supports_gif):
+                allowed = ".png, .webp, or .gif (with --gif-frames)" if supports_gif else ".png or .webp"
+                parser.error(
+                    f"--background transparent requires a {allowed} filename "
+                    f"for backend '{backend_name}', got {args.filename!r}."
+                )
         gen_kwargs["background"] = args.background
 
     try:
         backend.generate(**gen_kwargs)
-    except (ValueError, FileNotFoundError) as e:
-        print(f"Error: {e}")
-        sys.exit(1)
-    except RuntimeError as e:
-        print(f"Error: {e}")
-        sys.exit(1)
     except KeyboardInterrupt:
         print("\n\nInterrupted by user.")
         sys.exit(130)
+    except Exception as e:  # noqa: BLE001 — keep CLI errors concise without SDK tracebacks
+        print(f"Error: {e}")
+        sys.exit(1)
 
 
 if __name__ == "__main__":
