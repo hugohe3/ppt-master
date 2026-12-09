@@ -93,7 +93,7 @@ more than one sense, the sense is named here and the files say which one.
 | **Geometry signature** | The retained line `page job → composition move → contour / edge language` kept per page and compared before the next page |
 | **Texture** (of a block) | Whether a §IX block is prose, bullets, keywords, or labels; distinct from visual texture (grain, halftone) |
 | **Anchor** | Two senses: a lock anchor (a deck-wide color, type, or spacing value) and the `page_rhythm` tag `anchor` for structural pages |
-| **Sheet / slice / plate** | A sheet is one generated image holding several elements on a chroma key; a slice is one element cut from it; a plate is a registered full-canvas layer of several non-overlapping objects |
+| **Sheet / slice / plate** | A sheet is one generated image holding several elements on a transparent ground or chroma key; a slice is one element cut from it; a plate is a registered full-canvas layer of several non-overlapping objects |
 | **Module line** | The `P<NN> modules: …` line written before each page naming the triggered modules it uses |
 | **Mode** | Named by qualifier: communication `mode` (how the deck argues), reading mode (`consumption_mode`), `generation_mode` (`continuous` / `split`), `pptx_structure.mode`, `replication_mode` (how a template was created) |
 
