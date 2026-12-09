@@ -310,9 +310,9 @@ python3 skills/ppt-master/scripts/svg_to_pptx.py <project> -a auto --animation-t
 **发挥完整实力的组合：**
 
 - **Kimi K3.1（或 Gemini）大上下文窗口**（推荐 ~100 万 token 级别）：大上下文让 Executor 在同一个会话里看到全部已生成页面，在不拆分运行的前提下保持整份 deck 的视觉一致性。上下文不足时被迫走拆分模式，两段之间会出现明显的风格漂移。
-- **AI 生图，推荐 `gpt-image-2.6-sunburst` 或 `gemini-nano-banana-2.1`**：配图水平是 deck 整体观感的最大变量。用占位级的网络图片和用真正贴合内容的 AI 生成图，视觉效果完全是两个量级。
+- **AI 生图，推荐 `gpt-image-2.6-sunburst` 或 `gemini-nano-banana-3`**：配图水平是 deck 整体观感的最大变量。用占位级的网络图片和用真正贴合内容的 AI 生成图，视觉效果完全是两个量级。
 
-如果你看到的效果差强人意，先对照以下几点检查你的配置，再下结论：用的什么模型？上下文开了多大？有没有接入图片生成 API？同样的工作流，Kimi K3.1（或 Gemini）配 100 万 token 上下文再配 `gpt-image-2.6-sunburst` / `gemini-nano-banana-2.1` 的结果，和小参数开源模型配零配置的结果，是截然不同的体验。
+如果你看到的效果差强人意，先对照以下几点检查你的配置，再下结论：用的什么模型？上下文开了多大？有没有接入图片生成 API？同样的工作流，Kimi K3.1（或 Gemini）配 100 万 token 上下文再配 `gpt-image-2.6-sunburst` / `gemini-nano-banana-3` 的结果，和小参数开源模型配零配置的结果，是截然不同的体验。
 
 > **还没有模型接入渠道？** 用 Kimi K3.1 可直接选本项目赞助商 [Kimi Code](https://www.kimi.com/code/?aff=ppt-master)；想按量调用 Gemini、GPT、Claude 等多家主流模型，赞助商 [PackyCode](https://www.packyapi.ai/register?aff=ppt-master)、[APIKEY.FAN](https://apikey.fan/register?aff=PPT-MASTER) 与 [RunAPI](https://runapi.host/register?aff=WMLJ) 均提供无需订阅、支持国内支付的聚合接入服务。各家专属优惠见 [README](../../README_CN.md)。
 

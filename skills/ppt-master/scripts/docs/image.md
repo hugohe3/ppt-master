@@ -246,7 +246,10 @@ ignored, interior grid dividers that cross content snap within ±25% of one cell
 span into the nearest ≥2 px transparent (`alpha < 20`) gutter (row-first with
 column-first fallback, leaving clean sheets untouched), and `--strict-alpha`
 with `--trim` checks only for content reaching a cell edge without sampling hidden border RGB
-or emitting chroma-key rerun advice.
+or emitting chroma-key rerun advice. On keyed sheets, lossy encoding or ringing can drift
+the ground off the exact key color; under `--strict-alpha`, when every finding is measured
+key noise or drift (each suggesting `--tolerance N`), the tool automatically retries once at
+the highest measured tolerance, while content reaching a cell edge still fails.
 
 ## `image_treat.py`
 

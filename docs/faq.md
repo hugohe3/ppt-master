@@ -321,9 +321,9 @@ No. PPT Master is a presentation workflow, not a model or a complete agent. It s
 **The full-power combination:**
 
 - **Kimi K3.1 (or Gemini) with a large context window** (ideally ~1M tokens): a large context window lets the Executor see every previously generated page in the same session, maintaining visual consistency across the entire deck without splitting runs. Smaller windows force split-mode execution, which introduces visible style drift between phases.
-- **AI image generation with `gpt-image-2.6-sunburst` or `gemini-nano-banana-2.1`**: placeholder-grade stock images are the single biggest reason decks look generic. Replacing them with on-brand AI-generated illustrations changes the perceived quality immediately.
+- **AI image generation with `gpt-image-2.6-sunburst` or `gemini-nano-banana-3`**: placeholder-grade stock images are the single biggest reason decks look generic. Replacing them with on-brand AI-generated illustrations changes the perceived quality immediately.
 
-If the results you've seen look mediocre, check your setup before concluding anything about the tool: What model? What context size? Was image generation enabled? PPT Master + Kimi K3.1 (or Gemini) at 1M context + `gpt-image-2.6-sunburst` / `gemini-nano-banana-2.1` images is a genuinely different experience from PPT Master + a small open-source model with no image API configured.
+If the results you've seen look mediocre, check your setup before concluding anything about the tool: What model? What context size? Was image generation enabled? PPT Master + Kimi K3.1 (or Gemini) at 1M context + `gpt-image-2.6-sunburst` / `gemini-nano-banana-3` images is a genuinely different experience from PPT Master + a small open-source model with no image API configured.
 
 > **Need model access?** For Kimi K3.1, project sponsor [Kimi Code](https://www.kimi.com/code/?aff=ppt-master) offers direct pay-as-you-go access; for multi-provider pay-as-you-go access across Gemini, GPT, Claude, and other mainstream models without a subscription, check sponsors [PackyCode](https://www.packyapi.ai/register?aff=ppt-master), [APIKEY.FAN](https://apikey.fan/register?aff=PPT-MASTER) and [RunAPI](https://runapi.host/register?aff=WMLJ). See the [README](../README.md) for each sponsor's exclusive perks.
 
