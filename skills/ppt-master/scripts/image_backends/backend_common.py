@@ -515,8 +515,29 @@ def _error_status_code(exc: Exception) -> int | None:
         if isinstance(value, str) and value.isdigit():
             return int(value)
 
-    match = _HTTP_ERROR_STATUS.search(str(exc))
+    match = _HTTP_ERROR_STATUS.search(_error_text_for_classification(exc))
     return int(match.group(1)) if match else None
+
+
+def safe_print(text: str) -> None:
+    """Print text without raising UnicodeEncodeError on narrow stdout encodings."""
+    try:
+        print(text)
+    except UnicodeEncodeError:
+        print(text.encode("ascii", errors="replace").decode("ascii"))
+
+
+def _error_text_for_classification(exc: Exception) -> str:
+    """Return lowercased exception text without injected diagnostic tags."""
+    seen: set[int] = set()
+    cur: Exception | None = exc
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        raw = getattr(cur, "_classification_text", None)
+        if isinstance(raw, str):
+            return raw.lower()
+        cur = cur.__cause__
+    return str(exc).lower()
 
 
 def is_global_permanent_error(exc: Exception) -> bool:
@@ -532,7 +553,7 @@ def is_global_permanent_error(exc: Exception) -> bool:
     if error_name in _GLOBAL_PERMANENT_ERROR_TYPES:
         return True
 
-    err_str = str(exc).lower()
+    err_str = _error_text_for_classification(exc)
     return any(marker in err_str for marker in _GLOBAL_PERMANENT_ERROR_MARKERS)
 
 
@@ -557,7 +578,7 @@ def is_permanent_error(exc: Exception) -> bool:
     if error_name in _ITEM_PERMANENT_ERROR_TYPES:
         return True
 
-    err_str = str(exc).lower()
+    err_str = _error_text_for_classification(exc)
     return any(marker in err_str for marker in _ITEM_PERMANENT_ERROR_MARKERS)
 
 
@@ -566,7 +587,7 @@ def is_rate_limit_error(exc: Exception) -> bool:
     if is_permanent_error(exc):
         return False
 
-    err_str = str(exc).lower()
+    err_str = _error_text_for_classification(exc)
     status_code = getattr(exc, "status_code", None)
     error_code = getattr(exc, "code", None)
     response = getattr(exc, "response", None)
@@ -693,6 +714,7 @@ def http_error(response: requests.Response, label: str) -> RuntimeError:
         body = body[:500] + "..."
     error = RuntimeError(f"{label} failed ({response.status_code}): {body}")
     error.retry_after = _parse_retry_after(getattr(response, "headers", None))
+    error._classification_text = str(error)
     return error
 
 

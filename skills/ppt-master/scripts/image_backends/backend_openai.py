@@ -81,6 +81,7 @@ from image_backends.backend_common import (
     parse_aspect_ratio,
     resolve_output_path,
     retry_delay,
+    safe_print,
     save_image_bytes,
 )
 
@@ -595,7 +596,100 @@ def _validate_request_options(
     _apply_response_format({}, model)
 
 
-def _post_image_generation(api_key: str, base_url: str | None, request: dict) -> dict:
+def _extract_request_id(response) -> str | None:
+    """Read the x-request-id HTTP response header when present."""
+    headers = getattr(response, "headers", None)
+    if not headers or not hasattr(headers, "items"):
+        return None
+    for key, value in headers.items():
+        if isinstance(key, str) and key.lower() == "x-request-id":
+            if isinstance(value, str):
+                cleaned = " ".join(value.split())
+                return cleaned or None
+            return None
+    return None
+
+
+def _int_field(value, name: str) -> int | None:
+    """Read an integer response field, rejecting booleans and non-integers."""
+    raw = _field(value, name)
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        return None
+    return raw
+
+
+def _format_usage(usage) -> str | None:
+    """Format OpenAI image token usage when integer fields are present."""
+    if usage is None:
+        return None
+    details = _field(usage, "input_tokens_details")
+    text_in = _int_field(details, "text_tokens") if details is not None else None
+    image_in = _int_field(details, "image_tokens") if details is not None else None
+    input_tokens = _int_field(usage, "input_tokens")
+    output_tokens = _int_field(usage, "output_tokens")
+    total_tokens = _int_field(usage, "total_tokens")
+    parts: list[str] = []
+    if text_in is not None:
+        parts.append(f"text_in={text_in}")
+    if image_in is not None:
+        parts.append(f"image_in={image_in}")
+    has_input = bool(parts)
+    if not has_input and input_tokens is not None:
+        parts.append(f"in={input_tokens}")
+        has_input = True
+    if output_tokens is not None:
+        parts.append(f"out={output_tokens}")
+    if not has_input and total_tokens is not None:
+        parts.append(f"total={total_tokens}")
+    return ", ".join(parts) if parts else None
+
+
+def _print_response_diagnostics(resp, request_id: str | None) -> None:
+    """Print request ID and token usage when returned by the server."""
+    if request_id:
+        safe_print(f"  Request ID:   {request_id}")
+    usage_line = _format_usage(_field(resp, "usage") if resp is not None else None)
+    if usage_line:
+        safe_print(f"  Usage:        {usage_line}")
+
+
+def _with_request_id(message: str, request_id: str | None) -> RuntimeError:
+    """Build a RuntimeError carrying request_id without altering classification."""
+    if not request_id:
+        return RuntimeError(message)
+    err = RuntimeError(f"{message} [request_id={request_id}]")
+    err.request_id = request_id
+    err._classification_text = message
+    return err
+
+
+def _openai_http_error(response, label: str) -> RuntimeError:
+    """Build an HTTP RuntimeError preserving status classification and request ID."""
+    error = http_error(response, label)
+    request_id = _extract_request_id(response)
+    if not request_id:
+        return error
+    raw_msg = str(error)
+    marker = f"({response.status_code}):"
+    if marker in raw_msg:
+        head, tail = raw_msg.split(marker, 1)
+        tail_clean = tail.strip()
+        if tail_clean:
+            msg = f"{head}{marker} [request_id={request_id}] {tail_clean}"
+        else:
+            msg = f"{head}{marker} [request_id={request_id}]"
+    else:
+        msg = f"{raw_msg} [request_id={request_id}]"
+    enriched = RuntimeError(msg)
+    enriched.retry_after = getattr(error, "retry_after", None)
+    enriched.request_id = request_id
+    enriched._classification_text = raw_msg
+    return enriched
+
+
+def _post_image_generation(
+    api_key: str, base_url: str | None, request: dict
+) -> tuple[dict, str | None]:
     headers = {
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
@@ -607,15 +701,19 @@ def _post_image_generation(api_key: str, base_url: str | None, request: dict) ->
         timeout=300,
     )
     if not response.ok:
-        raise http_error(response, "OpenAI image generation")
+        raise _openai_http_error(response, "OpenAI image generation")
+    request_id = _extract_request_id(response)
     try:
-        return response.json()
+        return response.json(), request_id
     except ValueError as exc:
-        raise RuntimeError("OpenAI image generation returned invalid JSON.") from exc
+        raise _with_request_id(
+            "OpenAI image generation returned invalid JSON.", request_id
+        ) from exc
 
 
-def _post_image_edit(api_key: str, base_url: str | None,
-                     data: dict, image_path: str) -> dict:
+def _post_image_edit(
+    api_key: str, base_url: str | None, data: dict, image_path: str
+) -> tuple[dict, str | None]:
     headers = {"Authorization": f"Bearer {api_key}"}
     # GPT Image models take the image list field 'image[]'; dall-e-2 and other
     # OpenAI-compatible edit models use the singular 'image'.
@@ -633,11 +731,14 @@ def _post_image_edit(api_key: str, base_url: str | None,
             timeout=300,
         )
     if not response.ok:
-        raise http_error(response, "OpenAI image edit")
+        raise _openai_http_error(response, "OpenAI image edit")
+    request_id = _extract_request_id(response)
     try:
-        return response.json()
+        return response.json(), request_id
     except ValueError as exc:
-        raise RuntimeError("OpenAI image edit returned invalid JSON.") from exc
+        raise _with_request_id(
+            "OpenAI image edit returned invalid JSON.", request_id
+        ) from exc
 
 
 # ╔══════════════════════════════════════════════════════════════════╗
@@ -728,13 +829,14 @@ def _generate_image(api_key: str, prompt: str,
     hb_thread.start()
 
     try:
-        resp = _post_image_generation(api_key, base_url, request)
+        resp, request_id = _post_image_generation(api_key, base_url, request)
     finally:
         heartbeat_stop.set()
         hb_thread.join(timeout=1)
 
     elapsed = time.time() - start_time
     print(f"\n  [DONE] Image generated ({elapsed:.1f}s)")
+    _print_response_diagnostics(resp, request_id)
 
     data = _field(resp, "data") if resp is not None else None
     if data:
@@ -751,7 +853,10 @@ def _generate_image(api_key: str, prompt: str,
         if image_url:
             return download_image(image_url, path)
 
-    raise RuntimeError("No image was generated. The server may have refused the request.")
+    raise _with_request_id(
+        "No image was generated. The server may have refused the request.",
+        request_id,
+    )
 
 
 def _edit_image(api_key: str, prompt: str, reference_image: str,
@@ -842,13 +947,14 @@ def _edit_image(api_key: str, prompt: str, reference_image: str,
     hb_thread.start()
 
     try:
-        resp = _post_image_edit(api_key, base_url, request, reference_image)
+        resp, request_id = _post_image_edit(api_key, base_url, request, reference_image)
     finally:
         heartbeat_stop.set()
         hb_thread.join(timeout=1)
 
     elapsed = time.time() - start_time
     print(f"\n  [DONE] Image edited ({elapsed:.1f}s)")
+    _print_response_diagnostics(resp, request_id)
 
     data = _field(resp, "data") if resp is not None else None
     if data:
@@ -864,7 +970,10 @@ def _edit_image(api_key: str, prompt: str, reference_image: str,
         if image_url:
             return download_image(image_url, path)
 
-    raise RuntimeError("No image was returned. The server may have refused the edit request.")
+    raise _with_request_id(
+        "No image was returned. The server may have refused the edit request.",
+        request_id,
+    )
 
 
 # ╔══════════════════════════════════════════════════════════════════╗
@@ -952,8 +1061,10 @@ def generate(prompt: str,
                 time.sleep(delay)
             elif attempt < max_retries:
                 delay = retry_delay(attempt, rate_limited=False, exc=e)
-                print(f"\n  [WARN] Error (attempt {attempt + 1}/{max_retries + 1}): {e}. "
-                      f"Retrying in {delay}s...")
+                safe_print(
+                    f"\n  [WARN] Error (attempt {attempt + 1}/{max_retries + 1}): {e}. "
+                    f"Retrying in {delay}s..."
+                )
                 time.sleep(delay)
             else:
                 break

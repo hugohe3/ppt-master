@@ -1057,6 +1057,7 @@ def _run_manifest(manifest: dict, manifest_path: str, backend_module, *,
         is_permanent_error,
         is_rate_limit_error,
         retry_after_seconds,
+        safe_print,
         validate_image_file,
     )
 
@@ -1268,7 +1269,7 @@ def _run_manifest(manifest: dict, manifest_path: str, backend_module, *,
                             fail_count += 1
                             if global_error:
                                 stopped_for_global_error = True
-                            print(
+                            safe_print(
                                 f"  [FAIL] {item['filename']}: {exc} "
                                 f"(status=Failed; repair {repair_target} before retry)"
                             )
@@ -1293,7 +1294,7 @@ def _run_manifest(manifest: dict, manifest_path: str, backend_module, *,
                                 )[:500]
                                 fail_count += 1
                                 stopped_for_rate_limit = True
-                                print(
+                                safe_print(
                                     f"  [FAIL] {item['filename']}: {exc} "
                                     f"({boundary}; status=Failed)"
                                 )
@@ -1308,7 +1309,7 @@ def _run_manifest(manifest: dict, manifest_path: str, backend_module, *,
                             item["status"] = STATUS_FAILED
                             item["last_error"] = str(exc)[:500]
                             fail_count += 1
-                            print(
+                            safe_print(
                                 f"  [FAIL] {item['filename']}: {exc} "
                                 "(status=Failed; retry or mark Needs-Manual before Executor)"
                             )
@@ -1777,7 +1778,9 @@ def main() -> None:
         print("\n\nInterrupted by user.")
         sys.exit(130)
     except Exception as e:  # noqa: BLE001 — keep CLI errors concise without SDK tracebacks
-        print(f"Error: {e}")
+        from image_backends.backend_common import safe_print
+
+        safe_print(f"Error: {e}")
         sys.exit(1)
 
 
