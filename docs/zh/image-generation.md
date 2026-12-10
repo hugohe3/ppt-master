@@ -159,9 +159,17 @@ Gemini（含 `gemini-nano-banana-3`）只返回静态图片。2026-11-08 在 `ge
 ## SVG 输出（流程未使用）
 
 - **OpenAI 2.6**：`output_format=svg` 必须带上未写进文档的字段 `svg: {"model": "<文本模型>"}`，且 `n=1`；只能文本 → SVG（编辑接口不接受 SVG，无法把已有图片转成 SVG）。每张 SVG 约 $0.06–0.09（图片步骤加上由文本模型写 SVG，后者不计入 `usage`）。
-- **Gemini `nano-banana-3`（Interactions API 为 `task="svg_layering"` / `generateContent` 为 `SVG_LAYERING`，2026-12-09 经 Interactions API `medium` 思考实测）**：单轮直连 API，返回 `image/svg+xml` 与一张扁平化 PNG 预览（文本/SVG/思考 token 按 $7.50 / 1M，嵌入栅格层按 $30 / 1M 计费）。文生三栏中文架构图返回纯矢量 SVG（41.3 秒，$0.053，14 个 `<text>` 元素：提示词指定的 11 条中文文案全部准确，另含 3 条模型自加的英文 `STAGE` 标签），在 `svg_quality_checker.py --canonical-authoring --stage final` 上报 13 项错误（`<style>`、`class`、`@import`、`text-rendering`、`<g clip-path>`、多原语 `<filter>`、越界 `<radialGradient>`）。实页图转分层 SVG（输入 `640x360` 封面，输出 `1280x720` `viewBox` 与预览，72.5 秒，$0.167，含 2 张 2K 嵌入 PNG 与 8 个 `<text>` 元素，覆盖提示词指定的全部 7 条文本及 `BeeCG` 徽标字样；前景层 `(+0, +0)` 原点差 `4.1`）在同一检查器上报 5 项错误（`<style>`、`id` 配 `<style>`、`@import`、`text-rendering`、`patternTransform`）。
+- **Gemini `nano-banana-3`（Interactions API 为 `task="svg_layering"` / `generateContent` 为 `SVG_LAYERING`，2026-12-09 与 2026-12-10 经 Interactions API `v1beta` + `Api-Revision: 2026-05-20` 实测）**：单轮直连 API（建议超时 `>= 300 秒`，不支持多轮与工具），返回 `image/svg+xml` 与一张扁平化 PNG 预览（文本/SVG/思考 token 按 `$7.50 / 1M`，嵌入栅格层按 `$30 / 1M` 计费）。
+  - **2026-12-09 首轮探针（`medium` 思考）**：文生三栏中文架构图返回纯矢量 SVG（`41.3 秒`，`$0.053`，14 个 `<text>`：提示词指定的 11 条中文文案全准，另含 3 条模型自加的英文 `STAGE` 标签），在 `svg_quality_checker.py --canonical-authoring --stage final` 报 13 项错误（`<style>`、`class`、`@import`、`text-rendering`、`<g clip-path>`、多原语 `<filter>`、越界 `<radialGradient>`）。实页图转分层 SVG（输入 `640x360` 封面并在提示词给出 7 条文本，输出 `1280x720` `viewBox`，`72.5 秒`，`$0.167`，2 张 2K 嵌入 PNG + 8 个 `<text>`，前景层 `(+0, +0)` 原点差 `4.1`）在同一检查器报 5 项错误（`<style>`、`id` 配 `<style>`、`@import`、`text-rendering`、`patternTransform`）。
+  - **2026-12-10 `image-to-pptx` 纯盲测（5 笔零文案提示，共 `$1.124`）**：4 笔 `medium` 耗时 `80.4–113.4 秒`、单页 `$0.177–0.264`、原始 checker 报 `6–12` 项错误；盲读文字准确率高（四卡片密集小字 `640x360` 页 17/17 块全准；8 柱高度图页 41/41 条全准且按数学比例重建 `<rect>` 柱体；双照片 + 5×4 中文表页 37/38 准确，漏 1 字 `"七道圣事门" → "七道圣门"`）。同页降至 `minimal` 思考（`82.3 秒`，`$0.200`，原始错 4 项）时人物层缩放偏移失败（`origin diff 61.4`，`(+10, +0)`），底图残留大片人物残影。清晰照片经模型重编码导致体积暴涨：两张 `366x126` 建筑实拍从源图无损裁切仅 `112 KB + 91 KB`，模型重绘嵌图达 `9.94 MB + 7.19 MB`（导出 PPTX 仍占 `6.91 MB + 3.79 MB`）。即使经原型脚本机械清洗至 0 阻断错误，剥离 `patternTransform` / `<mask>` / `<clipPath>` 仍属有损改写，且 Google Fonts 替换为 PPT 安全字体后窄文本框出现折行（如 `"BeeCG" → "BeeC / G"`、`"13年+"` 跨行）。
+  - **2026-12-10 4 页配对证伪对照（现行 `image-to-pptx` 基线 vs `svg_layering` 候选层仅落盘 `analysis/`、`store=false`，4 张未见源页）**：
+    - *双 3D 角色前后互遮 + 半透明发丝 + 小 Logo（`1280x720`）*：现行基线 `image_gen.py -b gemini`（`MINIMAL`，3 次调用：底图 + 两透明角色）并行 `23.2 秒`（串行 `66.6 秒`，估算 `$0.168`），前景角色 `origin diff 3.5`（`scale 1.000`，`(+0, +0)`）一次通过，被遮挡后景角色偏移（加遮挡掩码 `diff 56.9`）。`svg_layering`（`medium`）耗时 `174.2 秒`、`$0.247`（`1920x1080` `viewBox`）：按 SVG `translate` 复位后，后景角色通过（`diff 9.0`，`scale 1.000`），但前景主角发生缩放与姿态漂移失败（`diff 77.0`，`scale 0.960`，`(+10, +20)`）。
+    - *低清 `720x405` 窄栏中英数混排 + 含 `"BAUHAUS"` 实景外墙字标照片*：`svg_layering`（`49.6 秒`，`$0.121`）盲读全部 885 字符无错且未误复制 `"BAUHAUS"`，但将小图重绘成 `3.0 MB` 2K JPEG 并致墙面与窗格变形（可采纳候选层 `0`；现行基线去字底图 `20.4 秒` / `$0.056` 完整保留原照片像素）。
+    - *负值柱状图 + 2 层合并表头 + 清晰穹顶实拍（`1280x720`）*：`svg_layering`（`64.9 秒`，`$0.143`）把包含文字、图表与表格的未修改完整源页直接塞入 `<image>` 再套 `<clipPath>` 截取照片区——违背 `image-to-pptx` 严禁打包未修改源页的规则——并改动 3 处全角括号（可采纳候选层 `0`；现行基线 `$0` 无损源图裁切 `207.9 KB` + 原生重建）。
+    - *非 16:9 竖版 A4 纯文字备忘录（`794x1123`，请求 `3:4`）*：`svg_layering`（`46.4 秒`，`$0.057`）未强行拉伸（自动出 `viewBox="0 0 840 1188"`，1,517/1,517 字符全对），但 `0` 栅格图层（可采纳候选层 `0`；现行基线 `$0`）。
+    - 4 页合计：`svg_layering` 串行 `335.0 秒` / `$0.568`，现行基线并行 `43.6 秒`（串行 `87.0 秒`）/ `$0.224`，且 4 页中有 3 页可采纳候选层为 `0`。
 
-PPT Master 不调用两家服务商的 SVG 输出；需要矢量图时，自行准备 SVG 并通过图标库接入。
+PPT Master 不调用两家服务商的 SVG 输出（Generate 与 `image-to-pptx` 均不接入）；需要矢量图时，自行准备 SVG 并通过图标库接入。
 
 ## 原始素材
 
