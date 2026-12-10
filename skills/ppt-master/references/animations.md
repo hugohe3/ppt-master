@@ -8,19 +8,19 @@ Motion is several separate capabilities, not one dial; two of them are decided w
 
 | What the deck needs | Reach for | Decided at |
 |---|---|---|
-| A generic deck-wide entrance build | `-a auto`; with the default `after-previous` Start, groups use fixed `--animation-stagger` timing, not narration cues | Post-processing; §2, §4 |
-| Explicit object lifecycle choreography | An `animations.json` sidecar for selected enter/emphasize/move/exit/static duties, order, Start, timing | Post-processing; §2, §4, [`customize-animations`](../workflows/stages/customize-animations.md) |
+| A generic deck-wide entrance build | `-a auto` uses entrance presets; the default `after-previous` Start uses fixed `--animation-stagger` timing, not narration cues | Export; §2, §4 |
+| An object changes role within a page | Keep independently changing units and any separate click source addressable while drawing; an `animations.json` sidecar binds enter, emphasize, move, exit, order, and timing | Page authoring, then §2, §4, [`customize-animations`](../workflows/stages/customize-animations.md) |
 | Object reveals synchronized to recorded narration | Narration-cue sync derives `narration_animations.json` from `animations.json`, page-local SRT, and `narration_timing.json`; `-a auto` alone does not | Audio stage; [`generate-audio`](../workflows/stages/generate-audio.md) |
-| A continuous action — slide-in, flip, camera push-in, progressive reveal, camera pan | **Morph: author the action as two static pages**, then select Morph and add explicit pairs when identity must be deterministic; there is no keyframe timeline anywhere — the difference between two editable slides *is* the animation | **Page authoring (Step 6), then motion post-processing** — §2.1, §3.1 |
-| A static full-bleed page that should stop looking frozen | Slow `path_*` motion on a visually subordinate image or atmospheric layer | Post-processing; §4.1 |
-| Carousel, counting numerals, parallax depth, click-to-reveal flip card | Four recipes assembled from the mechanisms above; carousel and odometer need paired pages | §4.2 |
+| A continuous action — slide-in, flip, camera push-in, progressive reveal, camera pan | **Morph: author the action as two static pages**, then select Morph and add explicit pairs when identity must be deterministic; the difference between two editable slides *is* the animation | **Page authoring (Step 6), then motion post-processing** — §2.1, §3.1 |
+| Ambient motion behind a fixed foreground | Group the moving image or atmosphere layer and frame both ends of the preset `path_*` travel | Page authoring, then §4.1 |
+| Carousel, counting numerals, parallax depth, click-to-reveal | §4.2 illustrates recurring combinations of page states, paths, and shape triggers | Page authoring and motion pass |
 | Unattended looping playback | `--auto-advance <seconds>`, optionally with `-t none`; add `--kiosk` when the show must loop and ignore clicks (signage, a touch guide navigated by its own buttons) | Export; §3 |
 | A transition or object animation needs an audible cue | Optional `transition.sound` or object `sound`, selected only after the visual solution is complete and synced from the global library; a narrated MP4 uses either the verified native-export mix or explicit slideshow capture, never both | Post-motion; §2.2 |
 | Nothing should move | `-t none` and per-element `none` | Export; §1 |
 
 **Hard rule — Morph geometry is an authoring decision; pairing is a later execution decision**: export cannot invent endpoint states. Author both consecutive pages during the selected route's page authoring. For deterministic identity expose each endpoint as a compatible direct-root group and declare the pair in `animations.json` (§2.1); ids and geometry may differ. `-t morph` without pairs leaves matching to PowerPoint's heuristic.
 
-**Reference — not a constraint**: per-element animation stays off by default; auto-firing builds on every page are an unsolicited "AI deck" tell, and each capability earns its place per page.
+Per-element animation is opt-in (§1); choose motion per page from its communication job.
 
 ---
 
@@ -135,7 +135,7 @@ python3 skills/ppt-master/scripts/sound_sync.py <project_path> <namespace>/<soun
 
 ## 3. Page Transitions
 
-**Reference — not a constraint**: choose from the relationship between adjacent pages, not gallery coverage — relate (same object or space, directional advance, new section, deliberate break), diagnose the job (continuity, cut, direction, object/state continuity, spatial movement, thematic beat), select the smallest family, coordinate direction, duration, and recurrence with reading order and narration, and keep `fade` or `none` when nothing adds meaning.
+**Reference — page relationships**: choose from the relationship between adjacent pages and the tone of the change — relate (same object or space, directional advance, new section, deliberate break), diagnose the job, and coordinate direction, duration, and recurrence with reading order and narration.
 
 | Page relationship | Candidate family |
 |---|---|
@@ -143,13 +143,13 @@ python3 skills/ppt-master/scripts/sound_sync.py <project_path> <namespace>/<soun
 | Immediate change with no continuity to preserve | `none` or `cut` |
 | Directional steps, timeline, or layer progression | `push` / `wipe`; `cover` / `uncover` for a visible overlay relationship |
 | The same object or scene changes across adjacent pages | `morph`; §2.1 pairs for deterministic identity |
-| Section opening, key reveal, or marked state boundary | Selective `split` / `reveal` / `shape` / `flash` / `random_bars` |
+| Section opening, key reveal, or marked state boundary | `split` / `reveal` / `shape` / `flash` / `random_bars` |
 | A repeated collection advances through one spatial frame | `pan` / `conveyor` / `ferris_wheel`; the §4.2 Morph carousel for deterministic cards |
 | The viewpoint travels around or through a continuous space | `rotate` / `window` / `orbit` / `fly_through` |
-| A stage, paper, or physical-page metaphor | Selective `fall_over` / `drape` / `curtains` / `wind` / `prestige` / `peel_off` / `page_curl` / `airplane` / `origami` / `doors` |
-| Breakage, collapse, or dispersal | Selective `fracture` / `crush` / `dissolve` / `vortex` / `shred` |
-| A geometric, timed, or textured reveal | Selective `checkerboard` / `blinds` / `clock` / `ripple` / `honeycomb` / `glitter` / `comb` |
-| A card, panel, gallery, or viewpoint visibly turns | Selective `switch` / `flip` / `gallery` / `cube` / `box` / `zoom` |
+| A stage, paper, or physical-page metaphor | `fall_over` / `drape` / `curtains` / `wind` / `prestige` / `peel_off` / `page_curl` / `airplane` / `origami` / `doors` |
+| Breakage, collapse, or dispersal | `fracture` / `crush` / `dissolve` / `vortex` / `shred` |
+| A geometric, timed, or textured reveal | `checkerboard` / `blinds` / `clock` / `ripple` / `honeycomb` / `glitter` / `comb` |
+| A card, panel, gallery, or viewpoint visibly turns | `switch` / `flip` / `gallery` / `cube` / `box` / `zoom` |
 | Unpredictability itself is requested | `random`; never for variety |
 
 ```bash
@@ -182,7 +182,7 @@ Morph tweens matched objects across consecutive slides, so any continuous action
 | A dropping scrim or growing cut | Progressive reveal |
 | The same wide image at two `x` offsets | Camera pan (`#C2-01`) |
 
-**Reference — continuity carriers**: the Morph most decks need is not an action but a carrier — one object that persists across pages and re-seats: a progress axis or station marker that travels to the current stop, a hero figure that shrinks into the next page's header, a title band that hands one page's identity to the next. Carriers orient the reader, their endpoints are the same kind by construction, and one key chains them through a whole section (§2.1 Chains).
+**Reference — continuity carriers**: a progress axis or station marker can travel to its current stop, a hero figure can shrink into the next page's header, or a title band can hand one page's identity to the next. One pair key can continue through a whole section (§2.1 Chains).
 
 **Hard rule — matching needs compatible identity, not identical geometry**: prefer §2.1 pairs; ids and visible state may differ, but both endpoints must resolve to one compatible top-level PowerPoint object kind — a shape and a picture cross-fade instead of tweening. Automatic Morph is heuristic.
 
@@ -194,40 +194,40 @@ Morph tweens matched objects across consecutive slides, so any continuous action
 
 ## 4. Per-Element Animations
 
-Off by default; enable with `-a auto` (or another effect), select a canonical effect with `--animation entrance_fade`, and choose Start with `--animation-trigger on-click|with-previous|after-previous` — PowerPoint's Start dropdown.
+Off by default; enable deck-wide with `-a auto` (or one canonical key such as `--animation entrance_fade`) or per object via `animations.json`.
 
-| Start | Behavior |
+**Reference — object lifecycle**: decide what is visible before and after the audience's attention shifts, then match the preset family to that change.
+
+| Page action | Native choices and useful controls |
 |---|---|
-| `on-click` | Each click reveals the next group; only for a controlled semantic reveal; forbidden with `--recorded-narration` |
+| Hold a visible unit steady | No row under the normal `none` default (or legacy `effect: none` to suppress inheritance) |
+| Introduce an absent unit | `entrance_*`, e.g. `entrance_fade`, `entrance_wipe` / `entrance_fly` (`direction`), `entrance_split`, `entrance_expand`, `entrance_stretch`, `entrance_dissolve`, `entrance_zoom`, `entrance_rise_up`, `entrance_peek` |
+| Revisit or spotlight a visible unit | `emphasis_*`, e.g. `emphasis_grow_shrink` (`size`, `auto_reverse`), `emphasis_teeter`, `emphasis_flash_bulb`, `emphasis_bold_flash`, `emphasis_shimmer`, `emphasis_spin` (`amount`), `emphasis_change_fill_color` (`color`), `emphasis_change_font_color` (`color`) |
+| Trace a trajectory within the page | `path_*`, e.g. `path_right` / `path_left` / `path_up` / `path_down` / `path_arc_right` (`relative`); preset travel is fixed — use two authored pages + Morph when exact registration is needed |
+| Retire or replace a visible unit | `exit_*`, e.g. `exit_fade`, `exit_dissolve`, `exit_fly`, `exit_zoom`, `exit_wipe`, or `after_effect: "dim" / "hide"` |
+| Change one unit across multiple beats | `effects[]` gives the same group ordered successive duties, e.g. enter → move → emphasize → exit (§2) |
+| Let the audience choose what to reveal | `trigger_shape` binds an animation row (`trigger: "on-click"`) to clicking a separate visible control group (§4.2) |
+
+**Registry**: **203 native object presets** — `entrance_*`, `emphasis_*`, `path_*`, `exit_*` (`pptx_animations.py --list` prints the categorized keys; `--describe <effect>` prints exact options). Modes (`auto`, `mixed`, `random`) supply generic entrances only and never select emphasis, path, or exit. Full flags, grammar, and narration interactions: [`pptx-animations.md`](../scripts/docs/pptx-animations.md) §3, §8 and [`svg-pipeline.md`](../scripts/docs/svg-pipeline.md).
+
+| Start (`--animation-trigger`) | Behavior |
+|---|---|
+| `on-click` | Presenter advances the main sequence; forbidden with `--recorded-narration` |
 | `with-previous` | One coordinated beat; stagger ignored |
 | `after-previous` | Default click-free cascade with `--animation-stagger` |
 
-**Default — one dominant deck rhythm and normally one mode per slide (may mix for a distinct simultaneous or presenter-controlled beat)**. Row-specific `trigger_shape` is PowerPoint's separate Trigger → On Click of, not a fourth mode.
-
-**Mandatory — lifecycle before effect**: start from `static`, classify `initial → action → end`, then choose the effect; generic staged reveals are `enter`, narrower jobs select their lifecycle.
-
-| Duty | State contract | Use when | Effect family |
-|---|---|---|---|
-| `static` | present → hold → present | Motion adds no clarity or feeling | No row; legacy `effect: none` only suppresses inheritance |
-| `enter` | absent → introduce → present | Information is withheld, ordered, or revealed with narration | `entrance_*`; modes only for generic reveal |
-| `emphasize` | present → redirect attention → present/altered | A visible object must regain attention or show a local change; never its first reveal | Explicit `emphasis_*` |
-| `move` | A → progress → B | The trajectory carries spatial or causal meaning, or §4.1 ambient motion; Morph for cross-page continuity | Explicit `path_*`, or endpoint pages + Morph |
-| `exit` | present → retire → absent | The same slide must remove, replace, or make room; a page change needs no exit | Explicit `exit_*` |
-
-**Default — restrained entrance-led choreography (may override for content, tone, or the request)**: entrances for ordinary builds; emphasis or exit only for a real duty; several `effects[]` rows only for several duties.
-
-**Registry**: **203 native object presets** — `entrance_*`, `emphasis_*`, `path_*`, `exit_*` (`pptx_animations.py --list` prints the categorized keys); 29 legacy short names normalize before selection and are never written. Modes handle generic `enter` only: `auto` maps semantic ids to canonical entrances, `mixed` cycles a deterministic pool, `random` samples it with a stable seed; none satisfies an adopted `emphasize`, `move`, or `exit`. Flags (`-a`, `--animation-trigger`, `--animation-duration`, `--animation-stagger`, `--animation-config`, `--no-animations`) and their narration interactions: [`pptx-animations.md`](../scripts/docs/pptx-animations.md) §3 and [`svg-pipeline.md`](../scripts/docs/svg-pipeline.md).
+A shared Start rhythm supports continuity across a slide (mix freely for simultaneous or presenter-controlled beats). Row-specific `trigger_shape` uses PowerPoint's separate Trigger → On Click of.
 
 ### 4.1 Slow ambient motion — the page that breathes
 
-**Reference — not a constraint**: `path_left` / `path_right` on a background image, started `with-previous` and paced far slower than a content reveal, keeps a static page from feeling frozen while staying subordinate. The same applies to any non-information-bearing layer, with duration, distance, and moving-object count from the composition. A full-bleed moving image must cover the canvas at both endpoints. With a fixed foreground (`#M1-07`, also `#M1-10`, `#P1-09`) the scrim and its cuts stay locked while the world moves behind them — windows, not a sliding photo. Coordinated layers are valid for one depth or atmosphere relationship; competing paths or motion that hurts copy or data are not.
+**Reference — ambient motion**: a slow `with-previous` `path_left` / `path_right` moves an independently grouped background image or atmospheric layer under stationary text and scrims. Because preset `path_*` travel is fixed (e.g. `0.25` canvas width), give full-bleed moving imagery matching overscan so both endpoints cover the frame — or use two authored pages + Morph when exact endpoint registration matters. With a fixed foreground (`#M1-07`, `#M1-10`, `#P1-09`) the scrim and cuts stay locked while the world drifts behind them.
 
 ### 4.2 Recurring recipes
 
-- **Carousel** (Morph, §2.1/§3.1): hold a fixed row of card frames and rotate the content through them one position per page, pairing each moving content unit; frames stay static and unpaired.
-- **Odometer** (Morph or path): a vertical 0–9 strip shown through a window of background-filled rectangles (`#M1-08`); shift the strip so the target digit lands, then morph or `path_up`; a `0.1s` stagger settles columns in sequence, and synchronized motion is also valid when it fits the intended rhythm.
+- **Carousel** (Morph, §2.1/§3.1): hold a fixed row of card frames and rotate content through them one position per page, pairing each moving content unit; frames stay static and unpaired.
+- **Odometer** (Morph or path): shift a vertical 0–9 strip behind a stationary window (`#M1-08`). Pair aligned states with Morph for exact digit registration; `path_up` works only when the preset travel matches the digit spacing.
 - **Parallax depth** (Morph): move the background a short distance and the foreground a longer one; keep z-order identical on both pages or the tween jumps.
-- **Flip-card / click-to-reveal** (`trigger_shape`): a face group and a back group at the same position, face with an exit and back with an entrance whose `trigger_shape` is the face's id — the supported click-driven route (Zoom objects are not, §3.1).
+- **Click to reveal** (`trigger_shape`): place a visible question or control group and a separately grouped answer in non-overlapping areas on the same slide; bind the answer's `entrance_*` (and optional `after_effect` or companion target row) with `trigger: "on-click"` and `trigger_shape` set to the control's id (distinct from the animated target and free of hyperlinks).
 
 ---
 
@@ -237,7 +237,7 @@ Animations anchor on unique top-level `<g id>` content groups (`cover-title`, `c
 
 **Hard rule — existing groups are not custom-animation intent**: during the custom stage derive one group per logical motion unit from claims, comparisons, sequence, causality, and narration — splitting coarse wrappers and merging fragments without changing appearance, never to hit a count — and run `list-groups` only after that rewrite.
 
-**Chrome stays static by default**: a `data-pptx-layer` group is structural and never animates, and a full-canvas background rect becomes the slide background, which cannot animate either. A static role/placeholder marker or a chrome-name id (background, header/footer, decor, watermark, page number, nav, logo, or a bare `rule` / decorative-line `hairline-rule`; a content group such as `commit-rule` is not chrome) keeps a group out of automatic animation and the scaffold; a sidecar entry that names it animates it — a background field panning (§4.1), a cover band sliding in — judged per page, never by category. Wrap logical sections in `<g id>` ([`shared-standards-core.md`](./shared-standards-core.md) §4.3); a root with no top-level group falls back to a bounded primitive set ([`svg-pipeline.md`](../scripts/docs/svg-pipeline.md)).
+**Chrome stays static by default**: a `data-pptx-layer` group is structural and never animates, and a full-canvas background rect becomes the slide background, which cannot animate either. Hidden groups (`display="none"` / `visibility="hidden"` / zero opacity) are not exported and cannot animate; groups carrying a hyperlink cannot serve as a `trigger_shape` source (`list-groups` labels every non-ordinary bucket). A static role/placeholder marker or a chrome-name id (background, header/footer, decor, watermark, page number, nav, logo, or a bare `rule` / decorative-line `hairline-rule`; a content group such as `commit-rule` is not chrome) keeps a group out of automatic animation and the scaffold; a sidecar entry that names it animates it — a background field panning (§4.1), a cover band sliding in — judged per page, never by category. Wrap logical sections in `<g id>` ([`shared-standards-core.md`](./shared-standards-core.md) §4.3); a root with no top-level group falls back to a bounded primitive set ([`svg-pipeline.md`](../scripts/docs/svg-pipeline.md)).
 
 ---
 

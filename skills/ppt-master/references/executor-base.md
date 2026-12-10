@@ -153,11 +153,11 @@ Repeating symmetric card grids without a page job is the failure mode these stru
 
 ## 1. Effect Capability Discovery
 
-**Reference — effects beyond the everyday block**: the everyday block above covers most pages. Once [`svg-effects.md`](./svg-effects.md) is loaded on its routing-table trigger, its §6.1 Visual Job Router recalls candidates and §6.13 offers coordinated page recipes. Active cross-page continuous action additionally loads [`animations.md`](./animations.md) §3.1 before authoring both endpoints.
+**Reference — effects beyond the everyday block**: [`svg-effects.md`](./svg-effects.md) §6.1 recalls candidates by visual job and §6.13 offers coordinated recipes. When page-specific motion is active, read [`animations.md`](./animations.md) §§3–4 before drawing its units.
 
 **Hard rule — discovery does not expand compatibility**: follow `svg-effects.md` syntax and fallbacks. Source/backdrop blur, blend mode, `<mask>` / per-pixel masking, dense texture, and skew stay baked or alternative-only.
 
-**Default — author motion endpoints while pages are still being written (may override when the deck has no continuous action)**: effects, transitions, and Morph pair keys are post-processing, but the two visible endpoint states are not. A sequence that should read as one action is authored now as consecutive pages, each continuing endpoint in a compatible direct-root group; geometry may differ, and `animations.json` binds them later.
+**Motion at authoring time**: author consecutive visible states of a continuous action as compatible direct-root groups for Morph; when in-slide motion is active, also keep independently changing units (emphasis, path, exit) and any separate click source addressable as Slide-local root groups. Bind effects, pair keys, and timing later in `animations.json`.
 
 | Motion endpoints | Rule |
 |---|---|

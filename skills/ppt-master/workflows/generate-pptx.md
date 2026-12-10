@@ -267,7 +267,7 @@ Default first free port from `6060` (`--port N` binds strictly); read the URL fr
 | `mirror` / `layout` | Start from the complete `page_layouts` SVG and preserve inherited visuals, root identity, atoms, and slots. Strict keeps the contract; `layout` may reflow carrier text inside unchanged slot bounds; adaptive uses a Strategist-declared Layout. A required atom or slot change returns upstream; Executor never edits `spec_lock.md`. |
 | `style`, free design, brand-only | Flat per `executor-base.md` and [`semantic-svg.md`](../references/semantic-svg.md). |
 
-**Motion endpoints**: when custom motion is active — an explicit user motion instruction, an enabled Custom Animations outcome in §I, or an existing `animations.json` — author the visible endpoint states now under [`executor-base.md`](../references/executor-base.md) §1; a §IX suggestion alone activates nothing.
+**Motion authoring**: when custom motion is active — an explicit motion instruction, an enabled Custom Animations outcome in §I, or an existing `animations.json` — author visible states, addressable object targets, and Morph endpoints under [`executor-base.md`](../references/executor-base.md) §1; a §IX suggestion alone activates nothing.
 
 **Early gate (Mandatory)** — after the fifth SVG, before page 6; a planned roster of six or fewer pages skips this gate and goes straight to the final gate:
 
