@@ -1887,6 +1887,80 @@ def write_authoring_summary(authoring_dir: Path) -> Path:
     return summary_path
 
 
+def refresh_initial_authoring_manifest(authoring_dir: Path) -> int:
+    """Anchor initial authoring hashes after in-transaction import post-processing.
+
+    Call only at the end of a fresh import transaction (immediately after
+    ``project_svg_batch()`` + ``extract_directory(..., inplace=True)``) so
+    in-transaction defs optimization or decoration extraction does not leave
+    ``initial_authoring_sha256`` or in-document
+    ``initial_authoring_subtree_sha256`` stale. Never call on an existing
+    workspace after user edits.
+    """
+    authoring_dir = Path(authoring_dir).resolve()
+    manifest_path = authoring_dir / AUTHORING_MANIFEST_NAME
+    if not manifest_path.is_file():
+        return 0
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    documents = manifest.get("documents")
+    if not isinstance(documents, list):
+        return 0
+
+    updated_documents = 0
+    for entry in documents:
+        if not isinstance(entry, dict):
+            continue
+        rel_path = entry.get("authoring")
+        if not isinstance(rel_path, str) or not rel_path:
+            continue
+        svg_path = authoring_dir / rel_path
+        if not svg_path.is_file():
+            continue
+        digest = hashlib.sha256(svg_path.read_bytes()).hexdigest()
+        if entry.get("initial_authoring_sha256") == digest:
+            continue
+        entry["initial_authoring_sha256"] = digest
+        source_refs = entry.get("source_refs")
+        if isinstance(source_refs, dict) and source_refs:
+            root = _parse_authoring_svg(svg_path)
+            for element in root.iter():
+                source_ref = element.get(SOURCE_REF_ATTRIBUTE)
+                if source_ref is None:
+                    continue
+                ref_record = source_refs.get(source_ref)
+                if not isinstance(ref_record, dict):
+                    continue
+                ref_record["initial_authoring_subtree_sha256"] = (
+                    semantic_subtree_sha256(
+                        element,
+                        ignored_attributes=frozenset({SOURCE_REF_ATTRIBUTE}),
+                    )
+                )
+        updated_documents += 1
+
+    if not updated_documents:
+        return 0
+
+    payload = (
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"
+    ).encode("utf-8")
+    with tempfile.NamedTemporaryFile(
+        prefix=f".{AUTHORING_MANIFEST_NAME}.",
+        suffix=".tmp",
+        dir=authoring_dir,
+        delete=False,
+    ) as handle:
+        temporary_path = Path(handle.name)
+        handle.write(payload)
+    try:
+        temporary_path.chmod(0o644)
+        temporary_path.replace(manifest_path)
+    except OSError:
+        temporary_path.unlink(missing_ok=True)
+        raise
+    return updated_documents
+
+
 def _parse_adopt_source(value: str) -> tuple[str, str]:
     match = re.fullmatch(r"([^/\\]+\.svg):(.+)", value, flags=re.IGNORECASE)
     if match is None:
