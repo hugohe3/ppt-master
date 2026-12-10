@@ -33,6 +33,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterable
 from urllib.parse import unquote, urlsplit, urlunsplit
+from urllib.request import url2pathname
 from xml.etree import ElementTree as ET
 from zipfile import BadZipFile, ZipFile
 
@@ -1160,19 +1161,38 @@ def _validate_graph_roster(
     return expected_files
 
 
+def _is_windows_drive_path(value: str) -> bool:
+    return (
+        len(value) >= 3
+        and value[0].isascii()
+        and value[0].isalpha()
+        and value[1] == ":"
+        and value[2] in ("/", "\\")
+        and not value.startswith("://", 1)
+    )
+
+
 def _absolutize_local_hrefs(root: ET.Element, base_dir: Path) -> None:
     for element in root.iter():
+        if _local_name(element.tag) == "a":
+            continue
         for attribute in ("href", f"{{{XLINK_NS}}}href"):
             value = element.get(attribute)
-            if not value or value.startswith("#"):
+            if not value or value.startswith("#") or _is_windows_drive_path(value):
                 continue
             parsed = urlsplit(value)
             if parsed.scheme or parsed.netloc or not parsed.path:
                 continue
-            absolute = (base_dir / unquote(parsed.path)).resolve().as_posix()
+            uri_parts = urlsplit((base_dir / unquote(parsed.path)).resolve().as_uri())
             element.set(
                 attribute,
-                urlunsplit(("", "", absolute, parsed.query, parsed.fragment)),
+                urlunsplit((
+                    uri_parts.scheme,
+                    uri_parts.netloc,
+                    uri_parts.path,
+                    parsed.query,
+                    parsed.fragment,
+                )),
             )
 
 
@@ -2833,9 +2853,26 @@ def _sanitize_connector_references(root: ET.Element) -> int:
 def _local_asset_path(value: str, base_dir: Path) -> Path | None:
     if not value or value.startswith("#"):
         return None
+    if _is_windows_drive_path(value):
+        if os.name != "nt":
+            raise MirrorMaterializationError(
+                f"Windows drive path cannot be resolved on this platform: {value}"
+            )
+        raw_path = value.split("#", 1)[0].split("?", 1)[0]
+        decoded = unquote(raw_path)
+        if decoded != raw_path and Path(raw_path).is_file():
+            return Path(raw_path).resolve()
+        return Path(decoded).resolve()
     parsed = urlsplit(value)
     if parsed.scheme == "file":
-        return Path(unquote(parsed.path)).resolve()
+        netloc = parsed.netloc
+        if netloc and netloc.lower() != "localhost":
+            if os.name == "nt":
+                return Path(url2pathname(f"//{netloc}{parsed.path}")).resolve()
+            raise MirrorMaterializationError(
+                f"Unsupported non-local file URI: {value}"
+            )
+        return Path(url2pathname(parsed.path)).resolve()
     if parsed.scheme or parsed.netloc or not parsed.path:
         return None
     path = Path(unquote(parsed.path))
@@ -2868,6 +2905,8 @@ def _rewrite_packaged_assets(
     asset_sources: dict[Path, Path],
 ) -> None:
     for element in root.iter():
+        if _local_name(element.tag) == "a":
+            continue
         for attribute in ("href", f"{{{XLINK_NS}}}href"):
             value = element.get(attribute)
             if value is None:
@@ -2911,11 +2950,20 @@ def _rewrite_packaged_assets(
             asset_sources[relative_target] = source
             target = template_workspace / relative_target
             relative_href = os.path.relpath(target, final_svg_path.parent).replace(os.sep, "/")
-            parsed = urlsplit(value)
-            element.set(
-                attribute,
-                urlunsplit(("", "", relative_href, parsed.query, parsed.fragment)),
+            encoded_href = (
+                relative_href
+                .replace("%", "%25")
+                .replace("#", "%23")
+                .replace("?", "%3F")
             )
+            if _local_name(element.tag) == "image":
+                element.set(attribute, encoded_href)
+            else:
+                parsed = urlsplit(value)
+                element.set(
+                    attribute,
+                    urlunsplit(("", "", encoded_href, parsed.query, parsed.fragment)),
+                )
 
 
 def _materialize_icon(

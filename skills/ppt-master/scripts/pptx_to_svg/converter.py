@@ -54,7 +54,10 @@ from pptx_workspace import (
     slide_animation_config_sha256,
     write_workspace_resources,
 )
-from svg_authoring_view import project_svg_batch
+from svg_authoring_view import (
+    project_svg_batch,
+    refresh_initial_authoring_manifest,
+)
 from svg_to_pptx.animation_config import (
     validate_animation_config_errors,
     validate_transition_config,
@@ -1557,6 +1560,7 @@ def _write_artifact_tree(
                 / f"{authoring_dir.name}_vector_asset_inventory.json"
             ),
         )
+        refresh_initial_authoring_manifest(authoring_dir)
         _write_roundtrip_manifest(output_dir, result, options)
 
 
