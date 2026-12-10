@@ -200,8 +200,9 @@ def scan_root_primitives(svg_path: Path) -> dict[str, str]:
     """Return id -> description for visible direct-root non-group elements."""
     root = ET.parse(str(svg_path)).getroot()
     primitives: dict[str, str] = {}
-    for child in root:
-        child = effective_top_level(child)
+    for raw_child in root:
+        child = effective_top_level(raw_child)
+        wrapped_by_anchor = child is not raw_child
         tag = _tag_name(child)
         if tag in _NON_VISUAL_TAGS or tag == 'g':
             continue
@@ -270,8 +271,9 @@ def scan_svg_targets(
     visual_index = 0
     page_reference_size = _page_reference_size(root)
 
-    for child in root:
-        child = effective_top_level(child)
+    for raw_child in root:
+        child = effective_top_level(raw_child)
+        wrapped_by_anchor = child is not raw_child
         tag = _tag_name(child)
         if tag in _NON_VISUAL_TAGS:
             continue
@@ -321,10 +323,14 @@ def scan_svg_targets(
                 hidden_reason=hidden_reason,
                 placeholder=placeholder,
                 on_structured_page=root.get('data-pptx-layout') is not None,
-                has_hyperlink=any(
-                    _tag_name(descendant) == 'a'
-                    or descendant.get(SHAPE_HYPERLINK_ATTR) is not None
-                    for descendant in child.iter()
+                has_hyperlink=(
+                    wrapped_by_anchor
+                    or raw_child.get(SHAPE_HYPERLINK_ATTR) is not None
+                    or any(
+                        _tag_name(descendant) == 'a'
+                        or descendant.get(SHAPE_HYPERLINK_ATTR) is not None
+                        for descendant in child.iter()
+                    )
                 ),
             )
         )
@@ -1701,6 +1707,23 @@ def validate_animation_config(
                     or not trigger_shape.strip()
                 ):
                     continue
+                resolved_trigger_effect = normalize_animation_effect(
+                    effect_cfg.get(
+                        'effect',
+                        slide_animation.get('effect', 'none'),
+                    ),
+                    allow_none=True,
+                    allow_modes=True,
+                )
+                if (
+                    resolved_trigger_effect is None
+                    and effect_cfg.get('effect') != 'none'
+                ):
+                    warnings.append(
+                        f'animations.json {effect_path}.trigger_shape '
+                        'requires an explicit or inherited animation effect '
+                        '(currently resolves to "none")'
+                    )
                 if trigger_shape in ambiguous_ids:
                     warnings.append(
                         f'animations.json {effect_path}.trigger_shape '
@@ -1841,11 +1864,6 @@ def build_scaffold(project_path: Path) -> dict[str, Any]:
                 continue
             groups[target.group_id] = {}
         slides[slide_name] = {
-            'transition': {
-                'effect': transition_defaults['effect'],
-                'duration': transition_defaults['duration'],
-            },
-            'animation': dict(animation_defaults),
             'groups': groups,
         }
     return {
@@ -1861,8 +1879,10 @@ def build_scaffold(project_path: Path) -> dict[str, Any]:
 def build_group_listing(project_path: Path) -> tuple[list[str], list[str]]:
     """Return one compact line per slide: ``<slide>: id1, id2, id3``.
 
-    Chrome groups are excluded — matches ``build_scaffold``'s policy so the
-    listing reflects exactly what an editor can override. Returns
+    Chrome groups are excluded from the main list — matches ``build_scaffold``'s
+    policy so the listing reflects ordinary overrides while surfacing explicit
+    chrome, structural layers, hidden groups, and hyperlink-bearing groups
+    (which cannot serve as ``trigger_shape`` click sources). Returns
     ``(lines, anonymous_warnings)``.
     """
     targets_by_slide, anonymous = scan_project_targets(project_path, include_hidden=True)
@@ -1870,7 +1890,21 @@ def build_group_listing(project_path: Path) -> tuple[list[str], list[str]]:
     for slide_name, targets in targets_by_slide.items():
         _require_unique_target_ids(slide_name, targets)
         ids = [t.group_id for t in targets if not t.chrome and not t.hidden_reason]
-        chrome_ids = [t.group_id for t in targets if t.chrome and not t.hidden_reason]
+        chrome_ids = [
+            t.group_id
+            for t in targets
+            if t.chrome and not t.structurally_static and not t.hidden_reason
+        ]
+        structural_ids = [
+            t.group_id
+            for t in targets
+            if t.structurally_static and not t.hidden_reason
+        ]
+        hyperlink_ids = [
+            t.group_id
+            for t in targets
+            if t.has_hyperlink and not t.structurally_static and not t.hidden_reason
+        ]
         hidden_ids = [t.group_id for t in targets if t.hidden_reason]
         if not ids:
             line = f'{slide_name}: (no animatable groups)'
@@ -1880,6 +1914,10 @@ def build_group_listing(project_path: Path) -> tuple[list[str], list[str]]:
             # Name what was dropped so an id like ``takeaway-rule`` is seen
             # as chrome-by-token rather than silently missing.
             line += f'  [chrome, animates only when named: {", ".join(chrome_ids)}]'
+        if structural_ids:
+            line += f'  [structural, never animatable: {", ".join(structural_ids)}]'
+        if hyperlink_ids:
+            line += f'  [hyperlink, not valid trigger_shape: {", ".join(hyperlink_ids)}]'
         if hidden_ids:
             line += f'  [hidden, not exported: {", ".join(hidden_ids)}]'
         lines.append(line)
