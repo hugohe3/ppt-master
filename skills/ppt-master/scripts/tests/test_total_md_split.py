@@ -28,6 +28,10 @@ def _parse(total_md: str) -> dict[str, str]:
 
 
 class HashPrefixedNarrationTests(unittest.TestCase):
+    def test_utf8_bom_keeps_first_slide_notes(self) -> None:
+        notes = _parse("\ufeff# 01_cover\nIntro.\n\n# 02_revenue\nRevenue.\n")
+        self.assertEqual(notes, {"01_cover": "Intro.", "02_revenue": "Revenue."})
+
     def test_hash_without_space_stays_in_its_page(self) -> None:
         notes = _parse(
             "# 01_cover\n欢迎大家。\n\n---\n\n"

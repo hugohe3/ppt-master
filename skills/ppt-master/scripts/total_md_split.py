@@ -154,7 +154,7 @@ def parse_total_md(
         return {}
 
     try:
-        with open(md_path, 'r', encoding='utf-8') as f:
+        with open(md_path, 'r', encoding='utf-8-sig') as f:
             content = f.read()
     except Exception as e:
         print(f"Error: Unable to read file {md_path}: {e}")
