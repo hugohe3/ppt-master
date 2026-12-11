@@ -483,10 +483,15 @@ class ManifestPerItemOptionsTests(unittest.TestCase):
                 image_gen.main()
             self.assertEqual(backend.generate.call_args.kwargs["background"], "transparent")
 
-            with mock.patch.object(sys, "argv", ["image_gen.py", "gear", "--background", "transparent", "-f", "gear.jpg"]):
-                with self.assertRaises(SystemExit) as bad_ext:
-                    image_gen.main()
-            self.assertEqual(bad_ext.exception.code, 2)
+            backend.generate.reset_mock()
+            for filename in ("gear.jpg", "gear.bmp"):
+                with self.subTest(filename=filename):
+                    argv = ["image_gen.py", "gear", "--background", "transparent", "-f", filename]
+                    with mock.patch.object(sys, "argv", argv):
+                        with self.assertRaises(SystemExit) as bad_ext:
+                            image_gen.main()
+                    self.assertEqual(bad_ext.exception.code, 2)
+                    backend.generate.assert_not_called()
 
             with mock.patch.object(sys, "argv", ["image_gen.py", "--manifest", "m.json", "--background", "transparent"]):
                 with self.assertRaises(SystemExit) as conflict:
