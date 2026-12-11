@@ -73,20 +73,30 @@ def _data_label_position(value: Any, chart_type: str, grouping: str | None) -> s
         return default
     aliases = {
         "above": "t",
+        "b": "b",
+        "below": "b",
         "bestfit": "bestFit",
+        "bottom": "b",
         "center": "ctr",
+        "ctr": "ctr",
         "inbase": "inBase",
         "insidebase": "inBase",
         "insideend": "inEnd",
         "inend": "inEnd",
+        "l": "l",
+        "left": "l",
         "outend": "outEnd",
         "outsideend": "outEnd",
+        "r": "r",
+        "right": "r",
+        "t": "t",
+        "top": "t",
     }
     position = aliases.get(_compact_key(value))
     if not position:
         raise RuntimeError(
             "Native PPTX chart data label position must be one of: "
-            "above, best_fit, center, inside_base, inside_end, outside_end"
+            "above, below, center, inside_base, inside_end, left, outside_end, right"
         )
     if chart_type in {"bar", "column"}:
         if position not in {"ctr", "inBase", "inEnd", "outEnd"}:
@@ -98,9 +108,10 @@ def _data_label_position(value: Any, chart_type: str, grouping: str | None) -> s
             raise RuntimeError(
                 "Native PPTX stacked bar/column data labels do not support outside_end"
             )
-    elif chart_type == "line" and position not in {"bestFit", "ctr", "t"}:
+    elif chart_type == "line" and position not in {"b", "ctr", "l", "r", "t"}:
         raise RuntimeError(
-            "Native PPTX line data label position must be one of: above, best_fit, center"
+            "Native PPTX line data label position must be one of: "
+            "above, below, center, left, right"
         )
     return position
 

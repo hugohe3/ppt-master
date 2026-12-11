@@ -540,6 +540,42 @@ class FrameGrowthTests(unittest.TestCase):
                            "plot_area": {"x": 50, "y": 120, "width": 400, "height": 250}})
         self.assertEqual(_grow_chart_frame_for_axis_labels(pie, bounds, axis_font_px=20), bounds)
 
+    def test_line_data_label_position_rejects_best_fit_and_supports_cardinal_positions(self) -> None:
+        import xml.etree.ElementTree as ET
+        from pptx_to_svg.chart_to_svg import _data_label_position_payload
+        from svg_to_pptx.native_objects.chart_data import validate_data_label_position
+        from svg_to_pptx.native_objects.chart_xml import _data_labels_xml
+
+        # PowerPoint rejects bestFit on c:lineChart (valid only on pie charts).
+        for bad in ("best_fit", "bestFit"):
+            with self.assertRaisesRegex(RuntimeError, "above, below, center, left, right"):
+                validate_data_label_position(bad, "line", "standard")
+
+        expected = {
+            "above": "t",
+            "below": "b",
+            "center": "ctr",
+            "left": "l",
+            "right": "r",
+        }
+        for name, ooxml_val in expected.items():
+            validate_data_label_position(name, "line", "standard")
+            xml = _data_labels_xml(
+                {"show_value": True, "position": name},
+                chart_type="line",
+                grouping="standard",
+                point_count=2,
+                font_size=1000,
+                default_color="#333333",
+                default_font_face="Arial",
+            )
+            self.assertIn(f'<c:dLblPos val="{ooxml_val}"/>', xml)
+            owner = ET.fromstring(
+                f'<c:dLbls xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart">'
+                f'<c:dLblPos val="{ooxml_val}"/></c:dLbls>'
+            )
+            self.assertEqual(_data_label_position_payload(owner), name)
+
 
 if __name__ == "__main__":
     unittest.main()

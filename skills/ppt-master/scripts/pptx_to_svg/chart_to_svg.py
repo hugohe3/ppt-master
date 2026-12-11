@@ -2626,11 +2626,14 @@ def _data_label_text_style(tx_pr: ET.Element) -> dict[str, Any]:
 
 
 _DATA_LABEL_POSITION_ALIASES = {
+    "b": "below",
     "bestFit": "best_fit",
     "ctr": "center",
     "inBase": "inside_base",
     "inEnd": "inside_end",
+    "l": "left",
     "outEnd": "outside_end",
+    "r": "right",
     "t": "above",
 }
 
