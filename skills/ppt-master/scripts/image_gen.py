@@ -1764,7 +1764,7 @@ def main() -> None:
         if args.background == "transparent" and args.filename is not None:
             ext = Path(args.filename).suffix.lower()
             supports_gif = bool(getattr(backend, "SUPPORTS_GIF", False))
-            if ext in {".jpg", ".jpeg"} or (ext == ".gif" and not supports_gif):
+            if ext in {".jpg", ".jpeg", ".bmp"} or (ext == ".gif" and not supports_gif):
                 allowed = ".png, .webp, or .gif (with --gif-frames)" if supports_gif else ".png or .webp"
                 parser.error(
                     f"--background transparent requires a {allowed} filename "
