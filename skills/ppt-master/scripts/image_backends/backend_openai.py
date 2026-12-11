@@ -83,6 +83,7 @@ from image_backends.backend_common import (
     retry_delay,
     safe_print,
     save_image_bytes,
+    validate_reference_image,
 )
 
 
@@ -1030,6 +1031,8 @@ def generate(prompt: str,
         gif_frame_ms=gif_frame_ms,
         background=background,
     )
+    if reference_image is not None:
+        validate_reference_image(reference_image)
 
     api_key = os.environ.get("OPENAI_API_KEY")
     base_url = os.environ.get("OPENAI_BASE_URL")

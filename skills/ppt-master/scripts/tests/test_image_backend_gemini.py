@@ -480,3 +480,36 @@ class GeminiBackendTests(unittest.TestCase):
                     image_gen.main()
         self.assertEqual(cm.exception.code, 1)
         self.assertIn("Error: 400 INVALID_ARGUMENT", err_out.getvalue())
+
+    def test_reference_image_validation_rejects_fake_and_empty_images_while_allowing_heic(self) -> None:
+        self._env(GEMINI_API_KEY="gem-key")
+        fake_png = self.tmpdir / "fake.png"
+        fake_png.write_text("not an image", encoding="utf-8")
+        empty_png = self.tmpdir / "empty.png"
+        empty_png.write_bytes(b"")
+        json_ref = self.tmpdir / "image_prompts.json"
+        json_ref.write_text('{"items": []}\n', encoding="utf-8")
+        heic_ref = self.tmpdir / "photo.heic"
+        heic_ref.write_bytes(b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic")
+
+        _, stream = self._mock_client([_sdk_chunk([_sdk_candidate([_sdk_image_part(_png_bytes())])])])
+        for bad_ref in (fake_png, empty_png, json_ref):
+            with self.subTest(ref=bad_ref.name):
+                with self.assertRaisesRegex(ValueError, "must be an image file"):
+                    backend_gemini.generate(
+                        "edit",
+                        output_dir=str(self.tmpdir),
+                        reference_image=str(bad_ref),
+                        max_retries=2,
+                    )
+        stream.assert_not_called()
+
+        saved = backend_gemini.generate(
+            "edit",
+            output_dir=str(self.tmpdir),
+            filename="heic_edit.png",
+            reference_image=str(heic_ref),
+            max_retries=0,
+        )
+        self.assertTrue(Path(saved).is_file())
+        self.assertEqual(stream.call_count, 1)

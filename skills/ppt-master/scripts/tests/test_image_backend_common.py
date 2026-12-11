@@ -248,3 +248,71 @@ class ManifestAspectRatioTests(unittest.TestCase):
     def test_manifest_rejects_malformed_ratio(self) -> None:
         with self.assertRaisesRegex(ValueError, "Invalid aspect ratio"):
             self._load("0:1")
+
+
+class ReferenceImageValidationTests(unittest.TestCase):
+    def test_accepts_real_images_including_extensionless_and_heif(self) -> None:
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            png_path = root / "photo.png"
+            jpg_path = root / "photo.jpg"
+            no_ext_path = root / "photo"
+            Image.new("RGB", (4, 4), "navy").save(png_path, format="PNG")
+            Image.new("RGB", (4, 4), "navy").save(jpg_path, format="JPEG")
+            no_ext_path.write_bytes(png_path.read_bytes())
+
+            heic_major = root / "shot.heic"
+            heic_major.write_bytes(b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic")
+            heif_compat = root / "compat.heif"
+            heif_compat.write_bytes(b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00mif1")
+
+            for candidate in (png_path, jpg_path, no_ext_path, heic_major, heif_compat):
+                with self.subTest(path=candidate.name):
+                    self.assertEqual(
+                        backend_common.validate_reference_image(str(candidate)),
+                        str(candidate),
+                    )
+
+    def test_rejects_missing_directory_empty_and_non_image_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            missing = root / "missing.png"
+            subdir = root / "dir.png"
+            subdir.mkdir()
+            for bad_path in (missing, subdir):
+                with self.subTest(path=bad_path.name):
+                    with self.assertRaisesRegex(FileNotFoundError, "file not found"):
+                        backend_common.validate_reference_image(str(bad_path))
+
+            json_file = root / "image_prompts.json"
+            json_file.write_text('{"items": []}\n', encoding="utf-8")
+            fake_png = root / "fake.png"
+            fake_png.write_text("not an image", encoding="utf-8")
+            empty_png = root / "empty.png"
+            empty_png.write_bytes(b"")
+            # An MP4 ftyp box followed by another box containing "heic" must not match HEIF.
+            mp4_with_trailing_heic = root / "clip.mp4"
+            mp4_with_trailing_heic.write_bytes(
+                b"\x00\x00\x00\x14ftypisom\x00\x00\x02\x00\x00\x00\x00\x10freeheic\x00\x00\x00\x00"
+            )
+            for bad_file in (json_file, fake_png, empty_png, mp4_with_trailing_heic):
+                with self.subTest(path=bad_file.name):
+                    with self.assertRaisesRegex(ValueError, "must be an image file"):
+                        backend_common.validate_reference_image(str(bad_file))
+
+    def test_no_pillow_fallback_uses_image_magic_bytes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            png_magic = root / "header.png"
+            png_magic.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 16)
+            json_file = root / "image_prompts.json"
+            json_file.write_text('{"items": []}\n', encoding="utf-8")
+            with mock.patch.object(backend_common, "HAS_PIL", False):
+                self.assertEqual(
+                    backend_common.validate_reference_image(str(png_magic)),
+                    str(png_magic),
+                )
+                with self.assertRaisesRegex(ValueError, "must be an image file"):
+                    backend_common.validate_reference_image(str(json_file))

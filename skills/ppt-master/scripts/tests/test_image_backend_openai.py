@@ -434,3 +434,34 @@ class OpenAIDiagnosticsTests(unittest.TestCase):
                     self.assertFalse(backend_common.is_global_permanent_error(raised.exception))
                     self.assertFalse(backend_common.is_permanent_error(raised.exception))
                     self.assertFalse(backend_common.is_rate_limit_error(raised.exception))
+
+    def test_reference_image_validation_rejects_non_image_and_directory_without_retrying(self) -> None:
+        json_ref = Path(self.tmp) / "image_prompts.json"
+        json_ref.write_text('{"items": []}\n', encoding="utf-8")
+        fake_png = Path(self.tmp) / "fake.png"
+        fake_png.write_text("not png bytes", encoding="utf-8")
+        empty_png = Path(self.tmp) / "empty.png"
+        empty_png.write_bytes(b"")
+        subdir = Path(self.tmp) / "subdir"
+        subdir.mkdir()
+
+        with mock.patch.object(backend_openai.requests, "post") as post:
+            for bad_ref in (json_ref, fake_png, empty_png):
+                with self.subTest(ref=bad_ref.name):
+                    with self.assertRaisesRegex(ValueError, "must be an image file"):
+                        backend_openai.generate(
+                            "edit",
+                            output_dir=self.tmp,
+                            reference_image=str(bad_ref),
+                            max_retries=2,
+                        )
+            for missing_ref in (subdir, Path(self.tmp) / "missing.png"):
+                with self.subTest(ref=missing_ref.name):
+                    with self.assertRaises(FileNotFoundError):
+                        backend_openai.generate(
+                            "edit",
+                            output_dir=self.tmp,
+                            reference_image=str(missing_ref),
+                            max_retries=2,
+                        )
+        post.assert_not_called()

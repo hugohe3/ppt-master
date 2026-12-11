@@ -497,3 +497,81 @@ class ManifestPerItemOptionsTests(unittest.TestCase):
                 with self.assertRaises(SystemExit) as conflict:
                     image_gen.main()
             self.assertEqual(conflict.exception.code, 2)
+
+    def test_manifest_rejects_non_image_reference_before_calling_backend(self) -> None:
+        from PIL import Image
+
+        calls: list[str] = []
+
+        def generate(**kwargs: object) -> str:
+            filename = str(kwargs["filename"])
+            calls.append(filename)
+            path = Path(str(kwargs["output_dir"])) / filename
+            Image.new("RGB", (8, 8), "teal").save(path, format="PNG")
+            return str(path)
+
+        backend = SimpleNamespace(generate=generate, SUPPORTS_REFERENCE_IMAGE=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            items = [
+                {
+                    "filename": "bad_edit.png", "prompt": "edit", "aspect_ratio": "1:1",
+                    "status": "Pending", "page_role": "local", "text_policy": "none",
+                    "reference_image": "image_prompts.json",
+                },
+                {
+                    "filename": "downstream.png", "prompt": "edit2", "aspect_ratio": "1:1",
+                    "status": "Pending", "page_role": "local", "text_policy": "none",
+                    "reference_image": "bad_edit.png",
+                },
+                {
+                    "filename": "plain.png", "prompt": "plain", "aspect_ratio": "1:1",
+                    "status": "Pending", "page_role": "local", "text_policy": "none",
+                },
+            ]
+            manifest_path = self._write_manifest(root, items)
+            manifest = image_gen.load_manifest(str(manifest_path))
+            with mock.patch.object(image_gen.time, "sleep"), \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                ok, failed, skipped = image_gen._run_manifest(
+                    manifest, str(manifest_path), backend,
+                    initial_concurrency=3, image_size="1K", output_dir=str(root), model=None,
+                )
+            self.assertEqual(calls, ["plain.png"])
+            self.assertEqual((ok, failed, skipped), (1, 2, 0))
+            self.assertEqual(manifest["items"][0]["status"], "Failed")
+            self.assertIn("must be an image file", manifest["items"][0]["last_error"])
+            self.assertEqual(manifest["items"][1]["status"], "Failed")
+            self.assertIn("source item failed", manifest["items"][1]["last_error"])
+            self.assertEqual(manifest["items"][2]["status"], "Generated")
+
+    def test_single_image_cli_reference_image_rejects_non_image_file(self) -> None:
+        from PIL import Image
+
+        backend = SimpleNamespace(generate=mock.Mock(), SUPPORTS_REFERENCE_IMAGE=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            json_ref = root / "image_prompts.json"
+            json_ref.write_text('{"items": []}\n', encoding="utf-8")
+            empty_ref = root / "empty.png"
+            empty_ref.write_bytes(b"")
+            good_ref = root / "good.png"
+            Image.new("RGB", (8, 8), "coral").save(good_ref, format="PNG")
+
+            out = io.StringIO()
+            with mock.patch.dict("os.environ", {}, clear=True), \
+                    mock.patch.object(image_gen, "_load_image_env_file"), \
+                    mock.patch.object(image_gen, "_resolve_backend", return_value=(backend, "openai")), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                for bad_ref in (json_ref, empty_ref):
+                    with self.subTest(ref=bad_ref.name):
+                        argv = ["image_gen.py", "recolor", "--reference-image", str(bad_ref)]
+                        with mock.patch.object(sys, "argv", argv):
+                            with self.assertRaises(SystemExit) as cm:
+                                image_gen.main()
+                        self.assertEqual(cm.exception.code, 2)
+                        backend.generate.assert_not_called()
+
+                with mock.patch.object(sys, "argv", ["image_gen.py", "recolor", "--reference-image", str(good_ref)]):
+                    image_gen.main()
+                self.assertEqual(backend.generate.call_args.kwargs["reference_image"], str(good_ref))

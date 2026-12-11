@@ -330,6 +330,63 @@ def save_image_bytes(image_bytes: bytes, path: str, content_type: str = None) ->
     return path
 
 
+_HEIF_BRANDS = {
+    b"heic", b"heix", b"hevc", b"hevx",
+    b"heim", b"heis", b"hevm", b"hevs",
+    b"mif1", b"msf1",
+}
+
+
+def _has_heif_signature(header: bytes) -> bool:
+    """Return True when bytes start with an ISO BMFF ftyp box naming a HEIC/HEIF brand."""
+    if len(header) < 12 or header[4:8] != b"ftyp":
+        return False
+    box_size = int.from_bytes(header[:4], "big")
+    if box_size == 1:
+        if len(header) < 20:
+            return False
+        box_size = int.from_bytes(header[8:16], "big")
+        brand_offset = 16
+    else:
+        brand_offset = 8
+    limit = len(header) if box_size == 0 else min(len(header), box_size)
+    if limit < brand_offset + 4:
+        return False
+    if header[brand_offset:brand_offset + 4] in _HEIF_BRANDS:
+        return True
+    for pos in range(brand_offset + 8, limit - 3, 4):
+        if header[pos:pos + 4] in _HEIF_BRANDS:
+            return True
+    return False
+
+
+def validate_reference_image(path: str, *, field_name: str = "reference_image") -> str:
+    """Require an existing non-empty file that looks like a readable image."""
+    image_path = Path(path)
+    if not image_path.is_file():
+        raise FileNotFoundError(f"{field_name} file not found: {path}")
+    try:
+        with open(image_path, "rb") as f:
+            header = f.read(64)
+    except OSError as exc:
+        raise ValueError(f"{field_name} could not be read: {path}: {exc}") from exc
+    if not header:
+        raise ValueError(f"{field_name} must be an image file (file is empty): {path}")
+    if _has_heif_signature(header):
+        return str(image_path)
+    if HAS_PIL:
+        try:
+            with PILImage.open(image_path):
+                return str(image_path)
+        except (OSError, ValueError, SyntaxError) as exc:
+            raise ValueError(
+                f"{field_name} must be an image file, got {path}"
+            ) from exc
+    if detect_image_extension(header) is not None:
+        return str(image_path)
+    raise ValueError(f"{field_name} must be an image file, got {path}")
+
+
 def validate_image_file(path: str) -> str:
     """Require an existing regular file that Pillow can read as an image."""
     image_path = Path(path)

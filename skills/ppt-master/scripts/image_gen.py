@@ -1059,6 +1059,7 @@ def _run_manifest(manifest: dict, manifest_path: str, backend_module, *,
         retry_after_seconds,
         safe_print,
         validate_image_file,
+        validate_reference_image,
     )
 
     items = manifest["items"]
@@ -1146,6 +1147,7 @@ def _run_manifest(manifest: dict, manifest_path: str, backend_module, *,
                     raise ValueError(
                         f"reference_image file not found: {ref_path}"
                     )
+                validate_reference_image(str(ref_path))
                 gen_kwargs["reference_image"] = str(ref_path)
             if "gif_frames" in item:
                 if not getattr(backend_module, "SUPPORTS_GIF", False):
@@ -1640,10 +1642,15 @@ def main() -> None:
             parser.error(
                 "--reference-image requires a prompt to use as the edit instruction."
             )
-        if not os.path.isfile(args.reference_image):
-            parser.error(
-                f"--reference-image file not found: {args.reference_image}"
+        from image_backends.backend_common import validate_reference_image
+
+        try:
+            validate_reference_image(
+                args.reference_image,
+                field_name="--reference-image",
             )
+        except (FileNotFoundError, ValueError) as exc:
+            parser.error(str(exc))
 
     if args.list_backends:
         _print_backend_list()

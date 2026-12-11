@@ -50,6 +50,7 @@ from image_backends.backend_common import (
     resolve_output_path,
     retry_delay,
     save_image_bytes,
+    validate_reference_image,
 )
 
 
@@ -355,9 +356,8 @@ def _validate_model_options(
 
 def _reference_image_mime_type(reference_image: str) -> str:
     """Validate one local reference image and return its Gemini MIME type."""
+    validate_reference_image(reference_image, field_name="Reference image")
     image_path = Path(reference_image)
-    if not image_path.is_file():
-        raise FileNotFoundError(f"Reference image file not found: {reference_image}")
 
     mime_type = REFERENCE_IMAGE_MIME_TYPES.get(image_path.suffix.lower())
     if mime_type is None:
