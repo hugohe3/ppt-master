@@ -127,7 +127,9 @@ def _omml_to_latex(elem: ET.Element) -> str:
                 + "^" + _brace(_omml_part(elem, "sup"))
                 + _brace(_omml_part(elem, "e")))
     if local == "f":
-        return r"\frac{" + _omml_part(elem, "num") + "}{" + _omml_part(elem, "den") + "}"
+        # m:type noBar is a stacked pair without a line (Word's binomial).
+        cmd = r"\genfrac{}{}{0pt}{}" if _m_pr_val(elem, "type") == "noBar" else r"\frac"
+        return cmd + "{" + _omml_part(elem, "num") + "}{" + _omml_part(elem, "den") + "}"
     if local == "rad":
         deg = _m_child(elem, "deg")
         body = _omml_part(elem, "e")
@@ -164,7 +166,8 @@ def _omml_to_latex(elem: ET.Element) -> str:
     if local == "limUpp":
         return _brace(_omml_part(elem, "e")) + "^" + _brace(_omml_part(elem, "lim"))
     if local == "bar":
-        cmd = r"\underline" if _m_pr_val(elem, "pos") == "bot" else r"\overline"
+        # m:pos defaults to "bot": Word writes its underbar without it.
+        cmd = r"\overline" if _m_pr_val(elem, "pos") == "top" else r"\underline"
         return cmd + "{" + _omml_part(elem, "e") + "}"
     if local == "acc":
         cmd = ACCENT_CMDS.get(_m_pr_val(elem, "chr") or "̂", r"\hat")
