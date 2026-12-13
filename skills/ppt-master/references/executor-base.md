@@ -55,7 +55,7 @@ Read this before §1: the expression vocabulary every page draws from — what e
 | Gradient block or band | Cover / chapter field, title backing, zone separation | `<linearGradient>` / `<radialGradient>` in 2–3 stops of the deck hue |
 | Rounded card | One peer content module, feature, or option block | `<rect rx>` in `secondary_bg`; shadow only over a photo or colored panel |
 | Open typographic group | Related claims, comparisons, or evidence without boxes | Bare text on open canvas with alignment, type contrast, small badge/icon anchor, and fading gradient hairline |
-| Layered shape anchor | Architectural depth on open canvas instead of tiled cards | Offset solid backplate or L-frame behind a photo/panel, shaped photo + radial `blockArc`/dashed `arc` ring, or single gradient banner/arrow bar anchoring open columns |
+| Layered shape anchor | Architectural depth on open canvas instead of tiled cards | Offset solid backplate or L-frame behind a photo/panel, shaped photo + `blockArc`/dashed `arc` ring, overlapping circles/`teardrop` hub, or spanning gradient arrow over open columns |
 | Icon with label | Feature markers, list prefixes, step or category cues | `<use data-icon>` at 32–48 px in an accent or primary role |
 | Numbered circle or badge | Ordered steps, ranked items, chapter marks | `<circle>` + centered number; oversized numeral for a chapter |
 | Color swatch | A color, material, or sample that the content names | `<circle>` / `<rect>` filled with the subject's own value, labeled with its name and HEX |
@@ -73,19 +73,19 @@ Read this before §1: the expression vocabulary every page draws from — what e
 | Elevated primary object | The one card, image, or CTA floating above the page | `softShadow` at resting opacity on that object; peers stay flat |
 | Duotone or brand-wash image | Photo joining the deck palette | Wash gradient over the picture, or a prepared duotone derivative ([`svg-effects.md`](./svg-effects.md) §6.5 / §6.12) |
 
-**Reference — layout structures (starting points; proportion follows information weight)**: 16:9 values for 1280×720 — safe area 1200×640 with 40 px margins; title band ≈ 100 px, content field ≈ 500 px, footer ≈ 40 px. 4:3 values for 1024×768 — safe area 944×688 with 40 px margins; title band ≈ 90 px, content field ≈ 540 px, footer ≈ 40 px; the field is 256 px narrower than 16:9, so a text column beside an image needs ≥ 520 px or the page stacks top/bottom. A4 portrait values for 1240×1754 (`a4`, print) — 80 px margins, a running masthead band ≈ 100 px, body field 1080×1490, footer band ≈ 60 px; regions stack, an evidence margin of ≈ 330 px beside a ≥ 700 px argument column reads as a document, and a chart takes the full measure.
+**Reference — layout structures (starting points; proportion follows information weight)**: 16:9 (1280×720) inset header-led slides use ~1200×640 safe area (40 px margins, title band ≈ 100 px, field ≈ 500 px, footer ≈ 40 px), while split-bleed (edge-to-edge side/top visual or dark half), full-canvas visual, and focal-diagram pages place the title inside the open half or over a scrim instead of a fixed top header. 4:3 (1024×768) uses 944×688 safe area (40 px margins, title ≈ 90 px, field ≈ 540 px); a text column beside an image needs ≥ 520 px or stacks top/bottom. A4 portrait (1240×1754) uses 80 px margins, masthead ≈ 100 px, field 1080×1490, footer ≈ 60 px; regions stack, ≈ 330 px evidence margin beside ≥ 700 px argument column, full-measure charts.
 
 | Content relationship | Useful starting structure | Starting geometry |
 |---|---|---|
-| One focal claim | Centered single column, negative space, or full-bleed field + floating text | Column 800–1000 px wide; a negative-space page leaves 40–60% empty |
-| Equal comparison | Symmetric split or a true matrix / four quadrants | 1:1 with a 40–60 px gap; quadrants ≈ 560×250 with 20–30 px gaps |
-| Dominant evidence + takeaway | Asymmetric split with one dominant field | 3:7 / 2:8, heavy side 840–1024 px |
-| Parallel sequence | Three columns, process line, chevron strip, or Z-pattern / waterfall | Three columns with 30–40 px gaps |
-| Core + surrounding forces | Center-radiating or hub-spoke | Hub 200–300 px with 4–6 satellites |
-| Wide visual + explanation | Top-bottom split, or figure-text overlap for a hero moment | Visual ≥ 55% of the field |
-| Page-field organization | One large surface, outline, aperture, or off-canvas contour organizes the zones instead of a card per unit | Field spans two or more zones |
+| One focal claim | Centered column, generous negative space, or full-bleed canvas + floating title | Column 800–1000 px; negative-space page leaves 40–60% open |
+| Equal comparison | Symmetric split, 50/50 dark-light bleed, or true matrix | 1:1 split with 40–60 px gap; quadrants ≈ 560×250 |
+| Dominant evidence + takeaway | Asymmetric split or edge-to-edge side bleed with title in the quiet half | 3:7 / 4:6 / 5:5; dominant side bleeds to canvas edge |
+| Parallel sequence | Open columns under a spanning gradient arrow/band, process line, or chevrons | 3–4 columns with 30–40 px gaps, bare text + hairlines |
+| Core + surrounding forces | Center-radiating hub: circular/shaped photo + `blockArc`/dashed `arc`, or overlapping-circle / `teardrop` micro-diagram | Hub 220–320 px centered with bare corner copy |
+| Wide visual + explanation | Top edge-to-edge photo bleed + open bottom half, or full-bleed hero + scrim | Visual ≥ 50% canvas; title migrates to quiet zone |
+| Page-field organization | Offset solid backplate / L-frame behind photo or floating panel, aperture, or off-canvas contour | Compound shape anchors zones without a card per unit |
 
-Repeating symmetric card grids without a page job is the failure mode these structures exist to avoid. Compare a page-field, outline carrier, nested field, or continuity construction before stacked cards or uniform equal columns ([`native-shape-authoring.md`](./native-shape-authoring.md) §2.1 composition lenses — page field, outline carrier, nested fields, continuity, depth and contrast, deck language).
+Repeating symmetric card grids or one identical inset header+rectangle skeleton across every page is the failure mode these structures avoid. Vary layout macro-structure and compound shape moves by page job (including occasional dark-field polarity contrast) via [`native-shape-authoring.md`](./native-shape-authoring.md) §2.1 lenses.
 
 **Reference — page-level recipes (back to front; omit every layer without a job)**. Full stacks and stops: [`svg-effects.md`](./svg-effects.md) §6.13.
 
@@ -118,13 +118,13 @@ Repeating symmetric card grids without a page job is the failure mode these stru
 **Reference — everyday effects and aesthetic defaults (self-contained; the full contract and rarer techniques are [`svg-effects.md`](./svg-effects.md))**:
 
 - **Color proportion**: start near 60-30-10 (dominant field ≈ 60%, support ≈ 30%, accent ≈ 10%); body contrast ≥ 4.5:1; hue count follows encoding and natural assets.
-- **Color use**: covers and dividers may use the theme color as a large field; same-hue gradients add depth; accent color focuses the key number or word, not everywhere. Trends use green up / red down / gray flat with the deck's polarity roles.
+- **Color use**: covers, dividers, and dramatic focal or 50/50 split pages may invert to a dark or theme field for visual polarity; same-hue gradients add depth; accent color focuses the key number or word, not everywhere. Trends use green up / red down / gray flat with the deck's polarity roles.
 - **Rhythm and weight**: follow a data-heavy page with a breathing page. Balance visual weight (area, darkness, scale, detail) across axes. A chapter may share one carrier system while chapters vary when each repetition has a job. A content page may add a takeaway band under the title and a muted source note at bottom (title voice follows the locked mode).
 - **Depth through restraint**: depth comes from rhythm (flat vs lifted, dense vs spacious), not shadows everywhere. Shadow at most 2–3 genuinely floating objects per page (card over photo/colored panel, primary CTA, overlay); keep peer cards, dividers, and body containers flat. Pick one weight tool per container (shadow, border, gradient fill, or strong tint — never stacked).
-- **Shadow values**: one light source per page (`dx="0"`, `dy="4"`–`"8"`). The shadow is felt, not seen — resting `flood-opacity` 0.06–0.10, raised at most 0.20 (above that is the Office 2007 look). On dark fields use a light hairline or a restrained glow instead of black shadow.
-- **Image overlays**: a directional scrim darkest beside the text (`0.88 → 0.30 → 0`), a bottom fade under a lower title (`0 → 0.72`), a radial vignette for atmosphere (`0 → 0.58`), or a brand wash (`0.80 → 0.10`). Never a uniform flat opacity over the whole image or a solid black plate.
-- **Lines**: `stroke-dasharray` `4,4` separator, `2,2` placeholder outline, `8,4` timeline or flow connector, `8,4,2,4` dimension line; `marker-end` for connector arrowheads; divider hairlines at 0.2–0.3 alpha.
-- **Inline emphasis**: lift numerical results, before/after contrasts, and one or two load-bearing nouns per sentence as bold runs in the primary color. Never connectives, common verbs, every noun, decorative adjectives, or structural text (footer, axis, legend, page number). Reserve green/red for real polarity.
+- **Shadow values**: one light source (`dx="0"`, `dy="4"`–`"8"`), felt not seen — resting `flood-opacity` 0.06–0.10, raised ≤0.20. On dark fields use a light hairline or restrained glow instead of black shadow.
+- **Image overlays**: directional scrim beside text (`0.88 → 0.30 → 0`), bottom fade (`0 → 0.72`), radial vignette (`0 → 0.58`), or brand wash (`0.80 → 0.10`); never a uniform flat veil or solid black plate.
+- **Lines**: `stroke-dasharray` `4,4` separator, `2,2` placeholder, `8,4` timeline/flow, `8,4,2,4` dimension; `marker-end` for arrowheads; hairlines at 0.2–0.3 alpha.
+- **Inline emphasis**: bold primary-color runs for key numbers, before/after contrasts, and 1–2 load-bearing nouns per sentence; never connectives, common verbs, every noun, or chrome. Reserve green/red for polarity.
 
 ```xml
 <defs>

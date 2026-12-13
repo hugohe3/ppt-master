@@ -84,8 +84,8 @@ python3 ${SKILL_DIR}/scripts/shape_boolean_svg.py render <svg-file> \
 | Outline carrier | `fill="none"` plus a coherent stroke on an offset L-frame, radial `arc`, bracket, or fading gradient hairline gives bare text or photos ownership without heavy boxes |
 | Nested fields | A shaped photo encircled by alternating `blockArc` + dashed `arc` rings, a rotated `teardrop`/`pie` hub anchoring bare corner copy, or a focal badge/inset across a larger field builds hierarchy as editable siblings |
 | Continuity | One spanning gradient `rightArrow`/band carrying icon badges over open borderless columns, or overlapped siblings across zones, reinforces the reading path |
-| Depth and contrast | Offset solid backplates behind floating white panels or photos, mixed filled/outlined/negative-space atoms; Boolean only when one contour must merge |
-| Deck language | A corner, arc, slant, notch, or offset-layering logic recurs with page-fit variation rather than a cloned composition |
+| Depth and contrast | Offset solid backplates behind floating white panels or photos, mixed filled/outlined/negative-space atoms, or translucent overlapping-circle micro-diagrams; Boolean only when one contour must merge |
+| Deck language | A corner, arc, slant, notch, or offset-layering logic recurs with genuine page-fit variation — never cloning one corner bracket or inset frame onto every slide |
 
 At topology scale, independent pieces, one body with dividers, overlapping siblings, fitted joints, intentional gaps, and retained `fragment` regions are common strategies, not a set; never map a topology name to a shape list or infer equal size or spacing.
 
