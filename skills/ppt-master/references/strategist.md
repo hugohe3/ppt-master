@@ -6,16 +6,16 @@ Analyze sources, lead two-stage user confirmation, and author `design_spec.md` p
 
 ## 1. Strategist Confirmation Stage
 
-🚧 **GATE — whole-document authoring**: after final confirmation, read `${SKILL_DIR}/templates/design_spec_reference.md`, write the complete `design_spec.md` once, pass Gate 1 (plus optional `refine-spec`), then read `${SKILL_DIR}/templates/spec_lock_reference.md` and write `spec_lock.md` once. No scaffolds or placeholder patching; `project_manager.py validate` checks grammar.
+🚧 **GATE — whole-document authoring** — Follow [`generate-pptx.md`](../workflows/generate-pptx.md) Step 4 for confirmation, artifact order, approval, and validation. Write complete documents without scaffolds or placeholder patching.
 
 ⛔ **BLOCKING — two-stage confirmation** (unless explicitly delegated):
 
 | Stage | Items confirmed | Boundary |
 |---|---|---|
-| **Stage 1** — communication contract + template mode | `primary_language` (BCP-47) · `c` six open-prose contract fields + `content_divergence` (all clearable) · `a` canvas · `free_design` vs `templates` and selected roots | Confirmed together; template candidates never reshape the Stage-1 communication goal ([`generate-pptx.md`](../workflows/generate-pptx.md) Step 4). Install selected roots before Stage 2. |
-| **Stage 2** — complete solution + production (authored once from actual Stage 1) | Reading mode (`delivery_purpose`, PPT only) · `d` mode + visual style · `b` page count · `e` color · `f` icon · `g` typography · `h` image source + rendering · conditional `template_application` / `image_ai_path` · `generation_mode` · `refine_spec` · `design_spec_depth` · proactive notes / custom animations / narration | One coherent plan from confirmed Stage 1 + installed project-local templates only. Load [`strategist-template.md`](./strategist-template.md) only after Stage-1 template installation. |
+| **Stage 1** — communication contract + template mode | `primary_language` (BCP-47) · `c` six open-prose contract fields + `content_divergence` (all clearable) · `a` canvas · `free_design` vs `templates` and selected roots | Apply the Stage-1 goal boundary in `generate-pptx.md` Step 4. |
+| **Stage 2** — complete solution + production (authored once from actual Stage 1) | Reading mode (`delivery_purpose`, PPT only) · `d` mode + visual style · `b` page count · `e` color · `f` icon · `g` typography · `h` image source + rendering · conditional `template_application` / `image_ai_path` · `generation_mode` · `refine_spec` · `design_spec_depth` · proactive notes / custom animations / narration | Use confirmed Stage 1 and installed project-local templates only. |
 
-- **Presentation surface & receipts**: follow [`confirm-surface.md`](./confirm-surface.md) (server lifecycle in [`confirm_ui.md`](../scripts/docs/confirm_ui.md); launch/wait commands in `generate-pptx.md` Step 4). Stage 1 is an intermediate checkpoint — never end the turn on Stage-1 completion. Consume the final `result.json` (or chat summary) once and never reopen it during spec/lock authoring.
+- **Confirmation evidence** — Follow [`confirm-surface.md`](./confirm-surface.md). Carry the final `result.json` or confirmed chat summary into both artifacts.
 - **Selected direction & defaults**: set `design_directions.selected` to the zero-based index (`0|1|2`) of the strongest fit after authoring all three directions. Proactive defaults: notes `true`, custom animations `false`, narration `false` (explicit user instructions win; narration requires notes). Recommend `design_spec_depth: brief` for continuous runs, `complete` for `split`, `refine_spec: true`, preservation profiles, or requested hand-off docs.
 - **Continuity-aware solution (Default)**: before setting page count or `proactive_custom_animations`, check whether adjacent beats share one mental map with a legible state change (stage progression, derivation, image push-in/pan, data drill-down). When continuity clarifies orientation, shape the spine around those visible states and recommend `proactive_custom_animations: true` with 2–4 Morph beats; otherwise reset cleanly.
 
@@ -53,7 +53,7 @@ Stage 2 only; two independent layers (`mode` + `visual_style`).
 - **Real differentiation**: the three directions must differ meaningfully as designs across open components (not merely names or notes); fixed user/template truth stays repeated across all three.
 - **Layer 1 — Mode**: 🚧 GATE: `modes/_index.md` is the sole mode-basis authority (`pyramid` / `narrative` / `instructional` / `showcase` / `briefing` / `custom`). User outlines are References unless explicitly final; Beautify ([`beautify-pptx.md`](../workflows/profiles/beautify-pptx.md)) keeps 1:1 verbatim slides/order and redesigns only layout/hierarchy/rhythm/rendering.
 - **Layer 2 — Visual style**: 🚧 GATE: `visual-styles/_index.md` is the sole style-basis authority. Write `visual_style_behavior` positively as the concrete shape language, composition, density, whitespace, typography, and texture it *uses* — never generic filler ("modern/clean/minimal") or a list of avoidances (prohibitions belong only to explicit user/material constraints). Give each direction a localized `name` and 1–2 sentence `note` exposing no catalog IDs.
-- **Installed template**: if Stage 1 installed workspaces under `<project_path>/templates/`, read [`strategist-template.md`](./strategist-template.md) before finishing Stage 2 (project-local state only).
+- **Installed templates** — Apply [`strategist-template.md`](./strategist-template.md) to installed project-local workspaces only.
 
 ### e. Color Scheme Recommendation
 
@@ -64,8 +64,7 @@ User/brand/template colors are truth. Fill all six Stage-2 roles (`background`, 
 Base option A/B/C/D and rules follow [`plan-core.md`](./plan-core.md) §6.3 and [`../templates/icons/README.md`](../templates/icons/README.md).
 
 1. Confirm only the primary generic stylistic library (if B) and `stroke_width` (`1.5`, `2`, or `3`; default `2`) for `tabler-outline`. `simple-icons` is content-driven for real brands, never a confirmation choice.
-2. After confirmation, when writing §VI/lock, sync the curated pool in one batch: `python3 skills/ppt-master/scripts/icon_sync.py <project_path> <lib/name> [...]` (Executor cannot sync; never pre-assign icons to pages).
-3. 🚧 **GATE — missing icon = re-pick now**: on non-zero exit, search unresolved concepts inside the chosen library (`rg --files`) and rerun until clean; never switch stylistic libraries or carry missing names forward.
+2. Keep the §VI pool unassigned to pages. Follow `generate-pptx.md` Step 4 for mandatory sync and recovery within the chosen library. Executor cannot sync.
 
 ### g. Typography Plan Confirmation (Font + Size)
 
@@ -80,11 +79,11 @@ Plan prepared resources during roster authoring per [`plan-core.md`](./plan-core
 
 ### h. Image Source Recommendation
 
-Source IDs, credentials Hard rule, visual grounding, and per-image source decisions follow [`plan-core.md`](./plan-core.md) §5.1. If `images/` is non-empty, run `analyze_images.py <project_path>/images` and read `analysis/image_analysis.csv` before recommending. Run [`strategist-image.md`](./strategist-image.md)'s rendering candidates (§2: three directions total — one `image_strategy` per direction regardless of `image_usage`) and illustrated-icon/lettering scan before Stage 2; summarize jobs/constraints in open-prose `image_notes.value`. On confirmation map `ai→ai`, `web→web`, `provided→user`, `placeholder→placeholder` into §VIII `Acquire Via` (confirmed `none` writes no §VIII rows).
+Follow [`plan-core.md`](./plan-core.md) §5.1 for sources and visual grounding. Use current `analysis/image_analysis.csv` when images exist. Apply [`strategist-image.md`](./strategist-image.md) §2 to every direction and include illustrated-icon and lettering needs in `image_notes.value`. Map confirmed `ai→ai`, `web→web`, `provided→user`, `placeholder→placeholder` into §VIII `Acquire Via`. Confirmed `none` writes no §VIII rows.
 
 ### Speaker Notes Requirements
 
-Effective outcome: latest explicit instruction → final Stage-2 `proactive_speaker_notes` → default `true` (enabled Narration Audio requires notes). When enabled, record filename policy, content/source handling, duration, style, and purpose in §X; when disabled, write only `Generation: disabled`. Segment any user-marked final/literal narration script by scene while drafting §IX (`preserve verbatim` in §X; frozen to `notes/total.md` after Gate 2; never pasted into slide body).
+Use the effective Speaker Notes outcome from `generate-pptx.md` Step 4. When disabled, write only `Generation: disabled` in §X. When enabled, record filename policy, content/source handling, duration, style, and purpose. For final/literal narration, segment the script by scene while drafting §IX and record `preserve verbatim` in §X. Keep narration out of the slide body.
 
 ## 2–5. Catalogs, Color, Composition & Flexibility Pointers
 
@@ -101,11 +100,11 @@ Follow locked mode + reading mode (`plan-core.md` §§2–3); record **Reading M
 
 ### 6.2 Planning Artifact Content
 
-1. Read `${SKILL_DIR}/templates/design_spec_reference.md` and write `design_spec.md` once (schema marker through §X) from retained final confirmation + sources. Every Slide block carries `Title`, `Core message`, `Audience move`, `Relationships`, `Content` at confirmed depth, optional `Composition` Reference, and applicable `Fact IDs` / `Data class: scenario` / `Mathematical content` / `Hyperlinks` / `Visualization` / `Images` / `Motion suggestion`. Apply `plan-core.md` §4's whole-roster rhythm, cover impact, and closing impact checks in place.
+1. Base `design_spec.md` (schema marker through §X) on retained final confirmation and sources. Every Slide block carries `Title`, `Core message`, `Audience move`, `Relationships`, `Content` at confirmed depth, optional `Composition` Reference, and applicable `Fact IDs` / `Data class: scenario` / `Mathematical content` / `Hyperlinks` / `Visualization` / `Images` / `Motion suggestion`. Apply `plan-core.md` §4's whole-roster rhythm, cover impact, and closing impact checks in place.
 2. ⛔ **GATE 1 — active-decision fidelity**: audit `design_spec.md` field by field against retained confirmation (communication contract, `content_divergence`, canvas/reading mode/page count, mode/style/palette/rendering, exact typography stacks & sizes without dropping overrides, icons, permitted image sources + explicit `image_notes` obligations, `template_application`, AI path/generation mode/refine toggle, and three effective production outcomes + provenance). Repair every omission before refinement or lock.
-3. If `refine_spec: true`, run [`refine-spec`](../workflows/stages/refine-spec.md) and wait for explicit chat approval before authoring the lock.
+3. For `refine_spec: true`, use only the explicitly approved Design Spec from [`refine-spec`](../workflows/stages/refine-spec.md).
 4. Read `${SKILL_DIR}/templates/spec_lock_reference.md` and write `spec_lock.md` once from the approved Design Spec + context (grammar & typography projection in `spec_lock_reference.md` §§2–4): `communication` (`audience`, one-sentence `objective`, `core_message`, `consumption_mode`), core `colors`, `typography` role stacks & size anchors, `icons` (`library`, `inventory`, conditional `stroke_width`), `page_rhythm` (`P<NN>: anchor|dense|breathing`), optional `images` and `page_visualizations` (`P<NN>: <chart|table>/<key>`), `pptx_structure` (`flat`, or `structured` + four mapping sections per `strategist-template.md`), and `forbidden` (technical baseline + verbatim user prohibitions tagged `(user)` only — never project `visual_style_behavior` into `forbidden`).
-5. ⛔ **GATE 2 — lock context fidelity**: verify lock anchors match the approved Design Spec and run `project_manager.py validate <project_path>`. Local tints/garnish stay out of the lock; Executor never reverse-projects local choices upstream.
+5. ⛔ **GATE 2 — lock context fidelity** — Verify every lock anchor against the approved Design Spec. Keep local tints and garnish out of the lock. Executor never projects local choices upstream.
 
 ## 7. Project Boundary & 8. Handoff
 

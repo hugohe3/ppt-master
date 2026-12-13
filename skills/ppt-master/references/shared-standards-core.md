@@ -2,7 +2,7 @@
 
 Mandatory PowerPoint-physics and SVG contract for every SVG-authoring route. Machine-enforced grammar, accepted-but-warned spellings, and importer details live in [`svg-contract.md`](../scripts/docs/svg-contract.md); this file keeps the canonical authoring form and boundaries tools cannot enforce.
 
-**Conditional module routing**: Default and Quick Generate load modules via [`executor-base.md`](./executor-base.md). Other SVG routes (Create Template, Edit Native PPTX) load [`svg-effects.md`](./svg-effects.md) for advanced paint/effects/transforms/curves, [`native-data-interface.md`](./native-data-interface.md) for preset patterns or native chart/table metadata, and [`pptx-structure-interface.md`](./pptx-structure-interface.md) for Master/Layout/slot authoring.
+**Conditional module routing**: Default and Quick Generate load modules via [`executor-base.md`](./executor-base.md). Other SVG routes (Create Template, Edit Native PPTX) load [`svg-effects.md`](./svg-effects.md) for advanced paint, effects, crop wrappers, transforms, or curves, [`native-data-interface.md`](./native-data-interface.md) for preset patterns or native chart/table metadata, and [`pptx-structure-interface.md`](./pptx-structure-interface.md) for Master/Layout/slot authoring.
 
 **Fidelity labels**: `Native-stable` (exact DrawingML property/object), `Native-normalized` (editable DrawingML normalized to freeform/runs/simplified effect), `Approximate` (visual approximation; verify output), `Bake-required` (pre-render as PNG or rebuild with supported geometry).
 
@@ -17,7 +17,7 @@ Mandatory PowerPoint-physics and SVG contract for every SVG-authoring route. Mac
 - **Typography & symbols** (`—`, `–`, `©`, `®`, `→`, `·`, NBSP, CJK punctuation, emoji): write **raw Unicode characters** directly — never HTML named entities (`&mdash;`, `&nbsp;`, `&rarr;`, etc.).
 - **XML reserved characters** (`&`, `<`, `>`, `"`, `'`): escape with XML entities only (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`).
 - **Globally forbidden**: `mask`, `<style>`, `class`, external CSS, `<foreignObject>`, `textPath`, `@font-face`, `<animate*>` / `<set>`, `<script>` / event attributes, `<iframe>`.
-- **Inline `style` allowlist**: paint/line (`fill`, `stroke`, `stroke-width`, `stroke-dasharray`, `stroke-linecap`, `stroke-linejoin`, `stroke-miterlimit`, `fill-opacity`, `stroke-opacity`, `vector-effect`), text (`font-family`, `font-size`, `font-weight`, `font-style`, `text-anchor`, `letter-spacing`, `text-decoration`), alpha/defs (`opacity`, `stop-color`, `stop-opacity`, `flood-color`, `flood-opacity`), §2.1 geometry lengths, and preview-only `shape-rendering`. Write `filter`, `clip-path`, `marker-start`/`marker-end`, and `<tspan baseline-shift="super|sub">` as direct XML attributes, never inline `style`.
+- **Inline `style` allowlist**: paint/line (`fill`, `stroke`, `stroke-width`, `stroke-dasharray`, `stroke-linecap`, `stroke-linejoin`, `stroke-miterlimit`, `fill-opacity`, `stroke-opacity`, `vector-effect`), text (`font-family`, `font-size`, `font-weight`, `font-style`, `text-anchor`, `letter-spacing`, `text-decoration`), alpha/defs (`opacity`, `stop-color`, `stop-opacity`, `flood-color`, `flood-opacity`), supported geometry lengths (§2.1), and preview-only `shape-rendering`. Write `filter`, `clip-path`, `marker-start`/`marker-end`, and `<tspan baseline-shift="super|sub">` as direct XML attributes, never inline `style`.
 - **Ordinary paint & text**: solid paint uses uppercase `#RRGGBB`; `fill`/`stroke` may use `none` or local `url(#id)`. Text uses non-empty `font-family`, unitless positive `font-size`, `font-weight` (`normal` / `bold` / integer hundred), `font-style` (`normal` / `italic`), and `text-anchor` (`start` / `middle` / `end` on `<svg>`, `<g>`, or `<text>`, never `<tspan>`). Put shared typography on root `<svg>` (never root paint/effects) and shared group styles on the nearest `<g>`.
 
 ### 1.1 Line-end Markers (Conditional)
@@ -26,7 +26,7 @@ Mandatory PowerPoint-physics and SVG contract for every SVG-authoring route. Mac
 
 ### 1.2 Image Clipping (Conditional)
 
-`clip-path` maps natively only on `<image>`: one local `<defs><clipPath>` containing one `<circle>`, `<ellipse>`, `<rect>` (optional `rx`/`ry`), `<path>`, or `<polygon>`, with no `clip-rule`/`fill-rule` or child `transform`. Full-frame `circle`/`ellipse`/`rect` clips map to native `ellipse`/`roundRect` presets; partial, offset, or non-uniform primitive clips and all `<path>`/`<polygon>` clips map to native `a:custGeom`. Always pair clipped images with `preserveAspectRatio="xMidYMid slice"` (or match the frame to the image's natural ratio) so PowerPoint never stretches the photo. `clip-path` on shapes, groups, or text is forbidden. Details: [`svg-contract.md`](../scripts/docs/svg-contract.md) §1.2.
+`clip-path` maps natively only on `<image>`: one local `<defs><clipPath>` containing one `<circle>`, `<ellipse>`, `<rect>` (optional `rx`/`ry`), `<path>`, or `<polygon>`, with no `clip-rule`/`fill-rule` or child `transform`. Full-frame `circle`/`ellipse`/`rect` clips map to native `ellipse`/`roundRect` presets; partial, offset, or non-uniform primitive clips and all `<path>`/`<polygon>` clips map to native `a:custGeom`. Pair ordinary clipped images with `preserveAspectRatio="xMidYMid slice"` (or match the frame to the image's natural ratio) so PowerPoint never stretches the photo. For nested crop wrappers follow [`svg-effects.md`](./svg-effects.md) §6.5. Never apply `clip-path` to shapes, groups, or text. Details: [`svg-contract.md`](../scripts/docs/svg-contract.md) §1.2.
 
 ### 1.3 Static Same-Document `<use>` (Conditional)
 
@@ -46,7 +46,7 @@ Generate compact atomic `<g data-pptx-authoring="preset">` fragments exclusively
 
 ### 2.1 Literal Geometry Lengths
 
-Write `x`, `y`, `width`, `height`, `rx`, `ry`, `cx`, `cy`, `r`, `x1`…`y2`, `dx`, `dy`, and `stroke-width` as finite unitless decimals in `viewBox` units (non-negative sizes/radii). No percentages, expressions, or exotic units. Details: [`svg-contract.md`](../scripts/docs/svg-contract.md) §2.1.
+Use XML attributes as the standard form. Write coordinates, dimensions, radii, offsets, and `stroke-width` as finite unitless decimals in `viewBox` units. Keep sizes and radii non-negative. Inline `style` geometry on `<rect>`, `<circle>`, `<ellipse>`, `<image>`, `<svg>`, and `<use>` requires `px` for non-zero lengths. Keep `<line>` endpoints (`x1`, `y1`, `x2`, `y2`) in XML attributes. See [`svg-contract.md`](../scripts/docs/svg-contract.md) §2.1.
 
 ### 2.2 Group Opacity Compatibility
 
@@ -74,14 +74,14 @@ Every `svg_output/<slide>.svg` contains every visible element intended for that 
 
 ### 4.2 Editable Text Frames, Background Promotion & Leading
 
-- **One editable paragraph frame**: use one `<text>` per logical paragraph with non-positional `<tspan>` children for inline `fill`/`font-weight`/`font-size` runs and positioned `<tspan x="…" dy="…">` children for line breaks (keep first line as direct text, or start with `dy="0"` when line 1 has an inline run). Never split one paragraph's lines into sibling `<text>` elements.
+- **One editable paragraph frame** — Keep each paragraph in one `<text>`. Continuation lines use direct-child `<tspan>` elements repeating the parent `x` with positive relative `dy`. Keep the first line as direct text, or start it with a same-`x` `<tspan dy="0">` when it contains inline runs. Inline emphasis stays non-positional.
 - **Leading starting ranges** (author as positive relative `dy`, never CSS `line-height`): multiline titles `1.2–1.3×`, dense body `1.4–1.5×`, ordinary body `1.5–1.6×`, breathing body `1.6–2.0×`.
 - **Native background promotion (flat mode)**: make the first visual element a direct full-canvas `<rect>` with solid, gradient, or preset-pattern fill (no transform, filter, clip, rounding, or stroke) → compiles to Slide `p:bg`.
 
 ### 4.3 Element Grouping (Mandatory)
 
 - Wrap each logical Slide-local body unit in one descriptive, page-unique top-level `<g id>` with positive root-coordinate `data-pptx-bounds="x y width height"` (including the page title as its own `<g id>`). Standalone compact helper-authored presets stay top-level with `data-pptx-frame` and no bounds. Direct root static framing primitives (background image, full-canvas scrim, free-floating decoration) with a unique `id` and `data-pptx-role` need not wrap in `<g>` — however, **once wrapped in a root `<g>`, every root `<g>` (including `header`, `footer`, `decoration`, `page-number`) MUST declare `data-pptx-bounds`**. Nested edit groups need no bounds and create no animation step.
-- **Layered graphics allowed; text collisions blocked**: root groups may overlap bounding boxes freely for layered photos, offset backplates, concentric radial rings, and diagonal/circular assemblies. The checker validates per-line visible text polygons (including rotated quads), blocking cross-module text collisions beyond `1px`, severe same-module collisions, module text overflow above `5%` (warning through `5%`), and any root-`viewBox` text overflow. Collision/overflow checks exempt structured slots, structural-role groups (`background`, `decoration`, `header`, `footer`, `chrome`, `watermark`, `page-number`, `logo`), unchanged mirror geometry, and off-canvas Morph endpoints (`data-pptx-morph-staging="true"`). Details: [`svg-contract.md`](../scripts/docs/svg-contract.md) §4.
+- **Graphic overlap and text safety** — Root group bounds may overlap freely. Avoid cross-module text collisions and severe same-module collisions. Structural roles, structured slots, unchanged mirror geometry, and staged Morph endpoints have collision exemptions only. Visible text must fit both its module and the root `viewBox`. Only wholly off-canvas Morph endpoints may set `data-pptx-morph-staging="true"`. Their own module bounds still apply. See [`svg-contract.md`](../scripts/docs/svg-contract.md) §4 for tolerances.
 - **Forbidden**: one giant `<g>` wrapping the whole slide, ungrouped raw Slide-local atoms, one root `<g>` per individual text line/icon, or anonymous root `<g>` elements.
 
 ---

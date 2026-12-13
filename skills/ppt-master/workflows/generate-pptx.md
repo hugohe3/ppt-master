@@ -39,11 +39,12 @@ Backend & orientation-review details live in [`conversion.md`](../scripts/docs/c
 
 ```bash
 python3 ${SKILL_DIR}/scripts/project_manager.py init <project_name>
-python3 ${SKILL_DIR}/scripts/project_manager.py import-sources <project_path> <source_files_or_dirs...>
+python3 ${SKILL_DIR}/scripts/project_manager.py import-sources <project_path> [<source_files_or_dirs...>] [<research_slug>.md <research_slug>.facts.json]
 ```
 
 - **Truthful canvas token**: pass `--format <registered_format>` only when an explicit user/source fact fixes an exact registered canvas ([`canvas-formats.md`](../references/canvas-formats.md)); otherwise confirm canvas in Stage 1.
-- **Import rules**: pass the source + sidecar Markdown written by Step 1 (pass both locations if `-o` wrote elsewhere; pass only the research pair when Topic Research ran). `import-sources` exits `0` when any input converts — check printed `skipped` reasons and treat skipped inputs as absent. Copy/move semantics and PPTX `analysis/` intake live in [`project.md`](../scripts/docs/project.md).
+- **Import** — Keep the original sources and Step 1 Markdown sidecars, including both locations when `-o` wrote elsewhere. When `topic-research` runs, append its Markdown and facts JSON to the same import without fetching facts URLs. Read both imported research files fully before planning.
+- **Verification** — `import-sources` exits `0` if any input converts. Check `skipped` reasons and treat skipped inputs as absent ([`project.md`](../scripts/docs/project.md)).
 - **Workflow log**: `init` creates cold audit log `<project_path>/validation/workflow.log` (tools append automatically; use `workflow_log.py` only for material handoffs/manual recovery; never read during generation).
 
 ---
@@ -72,7 +73,7 @@ Read ${SKILL_DIR}/references/plan-core.md
 Read ${SKILL_DIR}/references/canvas-formats.md
 ```
 
-- If user supplied images, run `python3 ${SKILL_DIR}/scripts/analyze_images.py <project_path>/images` and read `analysis/image_analysis.csv` before planning §VIII (photo-led decks may inspect one contact sheet or key images once).
+- If `images/` is non-empty, run `python3 ${SKILL_DIR}/scripts/analyze_images.py <project_path>/images` and read `analysis/image_analysis.csv` before planning.
 - If confirmed `delivery_context` is recorded/self-running/video or input is a final/literal narration script, load [`video-design.md`](../references/video-design.md) before Stage 2 and roster authoring.
 
 ⛔ **BLOCKING — two-stage confirmation** (unless explicitly delegated; only the user confirms — never fabricate receipts or auto-submit):
@@ -84,7 +85,7 @@ Read ${SKILL_DIR}/references/canvas-formats.md
    ```
    **Hard rule — Stage 1 is intermediate**: exit `0` means continue immediately (never end turn). Read `result.json` + `template_selection.json` once.
 2. **Template installation**: for `templates`, run [`apply-template-workspace.md`](./stages/apply-template-workspace.md) on every confirmed root, then load [`strategist-template.md`](../references/strategist-template.md); for `free_design`, skip.
-3. **Stage 2 capability batch**: load in one batch before drafting three solutions:
+3. **Stage 2 capability batch** — If installation changed `images/`, refresh the image analysis before recommendations. Load the following together before constructing all three directions under [`strategist.md`](../references/strategist.md) §d.
    ```
    Read ${SKILL_DIR}/references/strategist-image.md
    Read ${SKILL_DIR}/references/modes/_index.md
@@ -101,15 +102,19 @@ Read ${SKILL_DIR}/references/canvas-formats.md
    ```
    On UI→chat switch or launch failure, follow `confirm-surface.md` §1. Chat/delegated branches preserve the exact same Stage-1 → install → Stage-2 state without UI files.
 
-⛔ **GATE — final confirmation → Design Spec → optional refine → lock**:
-1. Read `${SKILL_DIR}/templates/design_spec_reference.md` and write complete I–X `design_spec.md` once at confirmed `design_spec_depth` (never reopen `result.json`; preserve confirmed semantic types per `strategist.md` §1).
-2. Audit field-by-field against retained confirmation (**Gate 1**).
+**Production outcomes** — Resolve Speaker Notes, Custom Animations, and Narration Audio from the latest explicit instruction, then final Stage-2 proactive values, then defaults `true / false / false`. Retain raw fields as evidence. Record effective outcomes and provenance only in `design_spec.md` §I, never in the lock.
+
+⛔ **BLOCKING — narration dependency** — If narration is on and the user explicitly disabled notes, stop before writing either row. Ask one question in the user's language — disable narration too, or keep the notes required for narration? Wait for the answer. If narration is on and notes are off only by default or proactive choice, enable notes and record `Narration Audio dependency` as their provenance.
+
+⛔ **GATE — final confirmation → Design Spec → optional refine → lock**
+
+1. Read `${SKILL_DIR}/templates/design_spec_reference.md` and write `design_spec.md` §§I–X once at the confirmed `design_spec_depth` from retained confirmation and sources ([`strategist.md`](../references/strategist.md) §§1, 6.2). Never reopen `result.json`.
+   - If §VI uses bundled icons, sync the curated pool while drafting it in one batch with `python3 ${SKILL_DIR}/scripts/icon_sync.py <project_path> <lib/name> [...]`. On failure, search unresolved concepts within the chosen library (`rg --files`), re-pick and retry until clean.
+2. Audit field by field against retained confirmation (**Gate 1**).
 3. If `refine_spec: true`, run [`refine-spec`](stages/refine-spec.md) and wait for explicit chat approval before locking.
 4. Read `${SKILL_DIR}/templates/spec_lock_reference.md`, write `spec_lock.md` once from the approved Design Spec + context, verify lock fidelity (**Gate 2**), and run `python3 ${SKILL_DIR}/scripts/project_manager.py validate <project_path>`.
+5. After Gate 2, write final/literal narration for enabled notes or audio verbatim to `notes/total.md` once. Split only in Step 7.1.
 
-- **Production outcomes**: resolve Speaker Notes / Custom Animations / Narration Audio as latest explicit instruction → Stage-2 proactive value → `true / false / false` (enabled audio requires notes; record effective outcomes + provenance in §I only, never in lock).
-- **Formulas & hyperlinks**: record delimiter-free LaTeX or exact URI/`#slide-N` in §IX only (never in §VIII or lock; authored per [`native-formula.md`](../references/native-formula.md) / [`native-hyperlinks.md`](../references/native-hyperlinks.md)).
-- **Prepared final narration**: segment any final/literal script by scene in §IX, record verbatim policy in §X, and write exact segments once to `notes/total.md` after Gate 2 (split only in Step 7.1).
 - **Confirmation 💡 notes** (in user's language): always offer opt-in Design Spec review (`refine_spec`, default OFF); add a split-mode handoff note (`resume-execute`) only when `split` is selected or the session is genuinely heavy.
 
 ---
@@ -156,7 +161,7 @@ Read ${SKILL_DIR}/references/visual-styles/<locked-id>.md  # preset or each visu
      python3 ${SKILL_DIR}/scripts/svg_editor/server.py <project_path> --live --daemon
      ```
   3. Post one compact Design Parameter Confirmation (objective, canvas, body size, palette HEX, font plan, calibration table, and preview URL or failure/disabled note).
-- **Authoring & Cadence (Mandatory)**: hand-write `svg_output/` pages in order (structured routes start from each page's locked prototype SVG per `executor-structured.md`; flat routes follow `executor-base.md` + `semantic-svg.md`; load `native-shape-authoring.md` when reaching beyond basic primitives). Follow `P01–P05 → early gate (skip if ≤6 pages) → remaining pages → final gate`. Every checker call must follow a gate point or one consolidated repair pass — never run per-page or on individual fixes.
+- **Authoring & Cadence (Mandatory)**: hand-write `svg_output/` pages in order (structured routes start from each page's locked prototype SVG per `executor-structured.md`; flat routes follow `executor-base.md` + `semantic-svg.md`). Follow `P01–P05 → early gate (skip if ≤6 pages) → remaining pages → final gate`. Every checker call must follow a gate point or one consolidated repair pass — never run per-page or on individual fixes.
 - **Early gate (rosters ≥7 pages, after P05 before P06)**:
   ```bash
   python3 ${SKILL_DIR}/scripts/svg_quality_checker.py <project_path> --canonical-authoring --stage early --json
@@ -166,7 +171,7 @@ Read ${SKILL_DIR}/references/visual-styles/<locked-id>.md  # preset or each visu
   ```bash
   python3 ${SKILL_DIR}/scripts/svg_quality_checker.py <project_path> --canonical-authoring --stage final --json
   ```
-  `--json` writes `validation/svg_quality_report.json` (required by export); stdout stays the compact summary (never `cat` the JSON on success; extract only `categories.blocking.issues` if truncated). Ensure every `Native-ready` `=yes` object has its marker/JSON (and stamped `data-pptx-fallback-sha256` for SVG-first). Scan `[CARRIERS]` per `executor-base.md` §3 for real delivery contradictions only (counts are never quotas) and fix in one consolidated pass + single re-verify.
+  `--json` writes `validation/svg_quality_report.json` (required by export); stdout stays the compact summary (never `cat` the JSON on success; extract only `categories.blocking.issues` if truncated). Ensure every `Native-ready` `=yes` object has its marker/JSON (and stamped `data-pptx-fallback-sha256` for SVG-first). Apply the `[CARRIERS]` review in `executor-base.md` §3. Consolidate fixes and re-verify once.
 - **Conditional late stages (before Step 7)**:
   - **Speaker Notes**: if §I Speaker Notes is enabled, load [`executor-notes.md`](../references/executor-notes.md) to validate frozen `notes/total.md` or author it from final SVGs.
   - **Charts**: if data charts exist, run [`verify-charts`](stages/verify-charts.md).

@@ -55,11 +55,12 @@ description: One-pass Generate profile for agent-decided preparation, direct SVG
    ```
 6. **Resolve one complete solution in context** (never three candidates): freeze mode/style/rendering IDs and read once only those exact detail files (novel custom reads none). Resolve: beats & Morph states, production outcomes, exact slide roster + core messages, canvas + BCP-47 `lang` (written on every root `<svg>` — Quick's sole language channel), reading mode & typography anchors (`canvas-formats.md` § Typography Scale Start + `shared-standards-core.md` §4.1), semantic color roles, per-page density (`anchor`/`dense`/`breathing`), per-page `Relationships`, optional motif, `plan-core.md` §4 whole-roster rhythm / cover impact / closing impact check, and resource needs (`plan-core.md` §§5, 5.1, 5.2; validate Chart/Table refs via `visualization_recall.py validate` and decide per-object `Native-ready`). Segment any final/literal narration script into `notes/total.md` (`# Slide <N>`, `---`) verbatim before P01.
 7. **Prepare needed project-local resources before §3**:
-   - **Supplied/extracted images**: copy to `images/`, preserve licence terms in `image_sources.json` (`image-base.md` §4).
+   - **Supplied/extracted images**: copy to `images/` and preserve licence terms in `image_sources.json` (`image-base.md` §4).
    - **Icons**: sync one primary stylistic library (+ optional `simple-icons` brands) via `icon_sync.py` (`templates/icons/README.md`).
    - **AI images & slices**: `image-base.md` + `image-generator.md` (chosen rendering bases only), `image_prompts.json` + sidecar; run `slice_images.py --trim --alpha --strict-alpha` (`--bg KEY_HEX` for chroma-key) and verify every `slice_names` PNG exists.
    - **Quick exhausted-automation no-AI replan** (`image-generator.md` §7): if automated AI generation or dependent slicing is exhausted, do not pause or enter manual fallback — remove affected AI jobs/manifest entries, replace with native SVG/text or non-AI assets, and disclose in the final report.
    - **Web images**: `image-base.md` + `image-searcher.md` (`Needs-Selection` / `Needs-Manual` block; vision fetches one adopted-page package only after search exhausts).
+   - **Prepared derivatives** — Finish all planned derivatives, including those of user images, before SVG authoring. Follow [`image-base.md`](../../references/image-base.md) §§1–2 after the source is usable.
    - **Formulas & hyperlinks**: keep exact LaTeX / URI / `#slide-N` in context (no manifest).
    - Run `python3 ${SKILL_DIR}/scripts/analyze_images.py <project_path>/images` after `images/` changes; verify every file-backed resource is terminal (`Existing`, `Generated`, or `Sourced` per [`svg-image-embedding.md`](../../references/svg-image-embedding.md)).
 
@@ -69,7 +70,7 @@ description: One-pass Generate profile for agent-decided preparation, direct SVG
 
 Load the execution core + all modules triggered by `executor-base.md`'s routing table over the frozen roster in **one batch** before P01:
 - Core: [`shared-standards-core.md`](../../references/shared-standards-core.md), [`executor-base.md`](../../references/executor-base.md), [`semantic-svg.md`](../../references/semantic-svg.md), [`preset-shape-vocabulary.md`](../../references/preset-shape-vocabulary.md).
-- Triggered modules: `executor-image.md` + `svg-image-embedding.md` for images (`image-layout-patterns.md` / `image-layout-spec.md` only on demand); [`native-shape-authoring.md`](../../references/native-shape-authoring.md) for shapes beyond basic primitives; [`pptx-structure-interface.md`](../../references/pptx-structure-interface.md) when a Layout/Deck template owns structure; Chart/Table/Formula/Hyperlink/Topology/Effects modules per `executor-base.md`'s routing table.
+- For Layout/Deck structure, also load [`pptx-structure-interface.md`](../../references/pptx-structure-interface.md).
 
 **Binding**: `executor-base.md` binds Quick identically to Default except `Default only` lock/export handoffs (replaced by §2 context anchors and §4). Hand-author every page in the current main agent ([`executor-base.md`](../../references/executor-base.md) §3).
 
@@ -80,7 +81,7 @@ Load the execution core + all modules triggered by `executor-base.md`'s routing 
   python3 ${SKILL_DIR}/scripts/text_measure.py calibrate <project_path> --role <name>:<family>:<size> [...]
   ```
   (Add `--sample "<line>"` for non-CJK/Latin scripts.) Estimate all later pages from this table; never measure per page or trim wording to satisfy an estimate.
-- **Image shaping, formulas, hyperlinks, topology & native shapes**: apply `executor-image.md` §1 (pair full-bleed splits, non-rectangular `<clipPath>` silhouettes, and layered framing with clean placement; Image to PPTX uses its own reconstruction stack), `native-formula.md`, `native-hyperlinks.md`, `executor-base.md` §2.2 topology/shape moves, and `native-shape-authoring.md` (gradient/dashed presets + `shape_boolean_svg.py render-spec --input -`).
+- **Conditional modules** — Apply `executor-base.md` routing for [`executor-image.md`](../../references/executor-image.md) §1, `native-formula.md`, `native-hyperlinks.md`, topology, [`native-shape-authoring.md`](../../references/native-shape-authoring.md), and `svg-effects.md`. Image to PPTX follows its own [reconstruction stack](./image-to-pptx.md) §§4–7.
 - **Cadence**: hand-author in order without stopping. On rosters of **7+ pages**, run the §4 checker command with `--stage early` after P05 before P06 and fix in one consolidated pass (`≤6` pages skip early gate). Every checker call must follow a gate point or one consolidated repair pass.
 
 ---
@@ -92,7 +93,7 @@ Load the execution core + all modules triggered by `executor-base.md`'s routing 
    ```bash
    python3 ${SKILL_DIR}/scripts/svg_quality_checker.py <project_path> --quick-generate --canonical-authoring --stage final --json
    ```
-   Fix all blocking errors in one consolidated pass and re-verify. Scan `[CARRIERS]` per `executor-base.md` §3 for real delivery contradictions only (counts are never quotas); rerun once if repaired.
+   Fix all blocking errors in one consolidated pass and re-verify. Apply the `[CARRIERS]` review in `executor-base.md` §3 and rerun once if repaired.
 3. **Notes (if enabled)**: load [`executor-notes.md`](../../references/executor-notes.md), validate frozen `notes/total.md` or generate from final SVGs, then split and verify every slide has a note file:
    ```bash
    python3 ${SKILL_DIR}/scripts/total_md_split.py <project_path>

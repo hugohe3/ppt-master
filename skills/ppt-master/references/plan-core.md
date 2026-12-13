@@ -53,7 +53,7 @@ With notes disabled, all required meaning stays on the slide or confirmed presen
 - **Mandatory — whole-roster rhythm check**: while finalizing the roster, verify chapter entries visibly reset, consecutive same-density/same-resource runs serve an intentional sub-arc, repeated motifs carry a continuity job, visible-state Morph sequences keep recognizable anchors with clear deltas, and the final arc resolves the objective before lowering load. Repair in place (preserve 1:1 Beautify order and legitimately dense material); no extra pass or artifact.
 - **Cover impact (`P01`, mandatory outside Beautify)**: concrete binding hook from the source's strongest claim, number, conflict, or visual moment + optional macro composition Reference (default away from generic card grids unless warranted).
 - **Closing impact (only when the deck genuinely closes; Beautify exempt)**: binding final takeaway/CTA + optional composition Reference — never a content-free "Thank you" or cover reprise, and never invent a closing slide. Social carousels give every card its own title/source and treat slide number as sequence.
-- **Macro `Composition` & optional motif (References)**: describe macro hierarchy, focal balance, and macroscopic spatial relationships (such as a central hub with radiating wings, stepped ascending progression, tiered pyramid/funnel, or split dark-light contrast) in ordinary conceptual words — never concrete presets, Boolean operations, coordinates, or authoring methods. Optionally suggest one cross-page motif (continuity job + fixed vs adaptive reuse mode) in Default §III `Theme` or Quick context; Executor owns geometry and may decline it.
+- **Macro `Composition` & optional motif (References)** — Sketch hierarchy, focal balance, and spatial relationships in plain words. For a cross-page motif, describe its continuity purpose and fixed or adaptive reuse in Default §III `Theme` or Quick context. Executor decides geometry and may decline the motif.
 
 ## 5. Resources
 
@@ -76,7 +76,7 @@ Sources: `none` (no meaningful image job), `provided` (user/extracted authoritat
 
 - **Hard rule — credentials never decide image need**: never choose `none` or drop a planned role because of missing `IMAGE_BACKEND` or stock credentials; do not probe providers during planning (acquisition checks capability first). Default AI path recommendation is `auto` unless user specifies otherwise.
 - **Visual grounding & per-image source**: honor explicit no-image rules; otherwise ground real subjects/places/products with `provided`/`web` and use `ai` where invented/stylized imagery genuinely elevates the page. Decide source **per image** (mixed sources are normal): style/rendering never overrides documentary identity of a named place, building, artwork, product, or person.
-- **Treatment & subject layers**: per image pick `none`, native SVG treatment (clip/crop/opacity/scrim/shadow), or prepared derivative (`image_treat.py` or registered RGBA cutout `#A2-03` when a subject crosses native text/panels). Derivatives never overwrite sources or chain onto derivatives.
+- **Image preparation** — Choose `none`, `native` (SVG), or `prepared derivative` per image. Plan pixel processing or separate registered layers upstream ([`image-base.md`](./image-base.md) §1). Never overwrite sources or chain derivatives.
 - **Illustration families, illustrated icons & decorative lettering**: batch compatible transparent AI illustrations, illustrated-icon cues, or exact-string decorative lettering through Illustration Sheets ([`image-generator.md`](./image-generator.md) §4.3) when AI is permitted and they win over plain text/icons. Selecting zero is always valid; never trim titles to feel wordmark-like; keep a separate native title whenever searchable/outline text is needed; chrome and body stay native.
 
 ### 5.2 Chart and Table References
@@ -95,7 +95,7 @@ One communication `mode` ([`modes/_index.md`](./modes/_index.md)) and one `visua
 
 ### 6.1 Color
 
-Precedence: user/brand → active template → project-specific proposal (60-30-10 starting balance, ≥4.5:1 WCAG AA body contrast). Industry anchors (`scripts/config.py`) and polarity ramps are recall aids only; brand identities come from a Brand/Deck workspace. Anchor core semantic roles + reusable status/neutral tiers needed by the style (`surface`, `grid`, `scrim`, `overlay`, `block-shade`); leave local tints, gradients, and shadow paints to Executor.
+Precedence: user/brand → active template → project-specific proposal (60-30-10 starting balance, ≥4.5:1 WCAG AA body contrast). Industry anchors (`scripts/config.py`) and polarity ramps are recall aids only; brand identities come from a Brand/Deck workspace. Anchor core semantic roles and the reusable status and neutral tiers the style needs. Leave local paint choices to Executor.
 
 ### 6.2 Typography
 
