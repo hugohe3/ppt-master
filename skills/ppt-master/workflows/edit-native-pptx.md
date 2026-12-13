@@ -55,7 +55,7 @@ python3 skills/ppt-master/scripts/pptx_to_svg.py "<source.pptx>" -o "projects/<s
 
 ## 4. Plan the Output Deck
 
-**Defaults (may override when the user fixes the mapping, asks to preserve order, or asks for new pages)**: treat the roster as a slide library, not an outline — a source page's layout encodes a rhetorical shape (hero statement, lead-then-detail, comparison, progression, metric row, dense explanation), so match each message to a page whose structure expresses the same logic and drop content or the page rather than force a fit; the target story controls order, so source slides may move, drop, or repeat; the source deck is the skeleton — most output pages keep a source structure, sub-content recombines freely, and new pages appear where the story needs them.
+**Defaults (may override when the user fixes the mapping, asks to preserve order, or asks for new pages)**: treat the roster as a slide library, not an outline — a source page's layout encodes a rhetorical shape (hero, lead-detail, comparison, progression, metrics, explanation), so match each message to a fitting structure and drop content or the page rather than force a fit (keep only structural page roles the source provides; never force a content slide into a cover or ending); the target story owns order, so source slides may move, drop, or repeat; keep source structure as skeleton, recombine freely, and add new pages where needed.
 
 ### 4.1 Page plan
 
@@ -108,7 +108,7 @@ Load [`shared-standards-core.md`](../references/shared-standards-core.md) before
 
 | Edit | Rule |
 |---|---|
-| Text replacement | Fit the slot's visual capacity from its geometry and font size, not the old placeholder length; resolve overflow by rewriting shorter → splitting across another selected page → choosing a larger source layout; shrinking type is last and never deck-wide |
+| Text replacement | Judge fit by slot geometry and font size. Ignore placeholder length. Match edited peer headings to each source layout's type hierarchy. For overflow, shorten → split across selected pages → choose a larger source layout. Never truncate with `...`. Shrink only the affected text as a last resort |
 | Cover / chapter pages | Replace title, subtitle, author, section label only |
 | Imported multi-line text | Arrives as `data-pptx-text-model="lines"` (continuation `<tspan data-paragraph-line-break>`) or `"paragraphs"` (one nested `<tspan>` per paragraph) with `data-paragraph-line-height`; the rows carry no `x` / `dy` and both the exporter and the checker read the model. Edit the text inside it, or replace the whole `<text>` with canonical positioned lines and drop the import-side attributes |
 | Dense content pages | Compress to the slot count the page has; move overflow to another selected page |

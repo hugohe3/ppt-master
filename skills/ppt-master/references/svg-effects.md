@@ -124,10 +124,13 @@ True source/backdrop blur requires a prepared bitmap derivative (§6.12).
 
 ### 6.6 Lines, Connectors, Borders, and Markers
 
-Presets map cleanly to PowerPoint dashes: `4,4` / `6,3` (separator/dash), `2,2` (`sysDot` / subtle dotted), `8,4` (`lgDash` / optional flow), `8,4,2,4` (`lgDashDot` / technical), or one custom `dash gap` pair. Caps: `butt|round|square`; joins: `miter` (crisp), `round` (organic), `bevel` (technical); `vector-effect="non-scaling-stroke"` supported. Match marker paint to stroke (fill for closed arrows/dots, stroke for open arrows); use multi-subpath `<path>` for exact grids:
+Presets map cleanly to PowerPoint dashes: `4,4` / `6,3` (separator/dash), `2,2` (`sysDot` / subtle dotted), `8,4` (`lgDash` / optional flow), `8,4,2,4` (`lgDashDot` / technical), or one custom `dash gap` pair. Caps: `butt|round|square`; joins: `miter` (crisp, optional `stroke-miterlimit="4"`), `round` (organic), `bevel` (technical); `vector-effect="non-scaling-stroke"` supported. Match marker paint to stroke (fill for closed arrows/dots, stroke for open arrows); pair a small `<circle>` marker (`oval` line-end) with solid or dashed `4,4` / `2,2` lines for crisp dot-to-dot or dot-to-arrow callout leaders, and use multi-subpath `<path>` for exact grids:
 
 ```xml
-<line x1="100" y1="420" x2="500" y2="420" stroke="#1A73E8" stroke-width="2" stroke-dasharray="8,4"/>
+<defs>
+  <marker id="dotEnd" orient="auto" viewBox="0 0 8 8" refX="4" refY="4" markerWidth="6" markerHeight="6"><circle cx="4" cy="4" r="3" fill="#1A73E8"/></marker>
+</defs>
+<line x1="100" y1="420" x2="500" y2="420" stroke="#1A73E8" stroke-width="2" stroke-dasharray="4,4" marker-start="url(#dotEnd)" marker-end="url(#dotEnd)"/>
 <polyline points="100,200 200,100 300,200" fill="none" stroke="#1A73E8" stroke-width="3" stroke-linejoin="round"/>
 <path d="M40 0V120 M80 0V120 M0 40H120 M0 80H120" fill="none" stroke="#2E6EA8" stroke-width="0.8"/>
 ```

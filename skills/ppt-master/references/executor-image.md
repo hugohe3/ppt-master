@@ -36,6 +36,7 @@ Break the "all rectangular boxes" AI look on `adaptive` images. Treat each photo
 | **Circular / oval medallion + arc ring** | Portraits, landmarks, focal case studies, radial hubs | `<clipPath><circle …/></clipPath>` covering the exact image frame + companion `blockArc` / dashed `arc` (`--stroke-dasharray "6,4"`) |
 | **Architectural arch / dome** | Museums, buildings, cultural stories, vertical focal subjects | `<clipPath><path d="M x y2 L x y1 A r r 0 0 1 x2 y1 L x2 y2 Z"/></clipPath>` (exports as native custom picture geometry) |
 | **Diagonal / chamfered wedge** | Bridges, dynamic skylines, motion, paired diptychs | `<clipPath><polygon points="…"/></clipPath>` echoing rooflines, cables, or split axes |
+| **Reference — matching silhouettes** | Numbered photo series | Mask the photo with `diamond --as-clip-path`. Repeat the diamond as a larger hollow outline and a small solid badge with an editable number. |
 | **Soft pill / rounded corner frame** | Calm editorial strips or inset companions | `<clipPath><rect x="…" y="…" width="…" height="…" rx="…"/></clipPath>` without heavy box borders |
 | **Layered photo + floating plate** | Dense caption or pull quote meeting a hero scene | Hero photo overlapped by a clean white or tinted text plate or offset solid backplate (non-colliding text) |
 
