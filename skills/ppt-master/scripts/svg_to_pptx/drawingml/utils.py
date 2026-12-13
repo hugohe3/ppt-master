@@ -69,8 +69,10 @@ EA_FONTS = {
     'Noto Sans SC', 'Noto Sans TC', 'Noto Serif SC', 'Noto Serif TC',
     'Noto Sans CJK SC', 'Noto Serif CJK SC',
     'Noto Sans JP', 'Noto Serif JP', 'Noto Sans CJK JP',
-    'Source Han Sans SC', 'Source Han Sans TC',
-    'Source Han Serif SC', 'Source Han Serif TC',
+    'Source Han Sans SC', 'Source Han Sans CN', 'Source Han Sans TC',
+    'Source Han Sans TW', 'Source Han Sans HK',
+    'Source Han Serif SC', 'Source Han Serif CN', 'Source Han Serif TC',
+    'Source Han Serif TW', 'Source Han Serif HK',
     'Source Han Sans JP', 'Source Han Serif JP',
     'WenQuanYi Micro Hei', 'WenQuanYi Zen Hei',
     'YouYuan', 'LiSu', 'HuaWenKaiTi',
@@ -124,9 +126,15 @@ FONT_FALLBACK_WIN = {
     # 'メイリオ': → keep as 'メイリオ' (Meiryo alias)
     'メイリオ': 'Meiryo',
     'Source Han Sans SC': 'Microsoft YaHei',
+    'Source Han Sans CN': 'Microsoft YaHei',
     'Source Han Sans TC': 'Microsoft JhengHei',
+    'Source Han Sans TW': 'Microsoft JhengHei',
+    'Source Han Sans HK': 'Microsoft JhengHei',
     'Source Han Serif SC': 'SimSun',
+    'Source Han Serif CN': 'SimSun',
     'Source Han Serif TC': 'PMingLiU',
+    'Source Han Serif TW': 'PMingLiU',
+    'Source Han Serif HK': 'PMingLiU',
     'Source Han Sans JP': 'Noto Sans JP',
     'Source Han Serif JP': 'Noto Serif JP',
     'WenQuanYi Micro Hei': 'Microsoft YaHei',
@@ -3412,6 +3420,40 @@ def unsafe_exported_font_faces(font_family_str: str) -> dict[str, str]:
         for role, family in parse_font_family(font_family_str).items()
         if family.strip().lower() not in PPT_SAFE_FONTS
     }
+
+
+def redundant_font_stack_faces(font_family_str: str) -> dict[str, list[str]]:
+    """Return same-script fallback lists where PPTX ignores later concrete faces.
+
+    DrawingML exports at most one concrete Latin face and one concrete EA face
+    per font stack, so listing multiple concrete faces for the same script
+    (e.g. ``PingFang SC, Microsoft YaHei, Source Han Sans CN`` or
+    ``Inter, Arial``) creates CSS-vs-PPTX drift.
+    """
+    if not font_family_str:
+        return {}
+    latin_faces: list[str] = []
+    ea_faces: list[str] = []
+    for raw in font_family_str.split(','):
+        face = raw.strip().strip("'\"")
+        if not face:
+            continue
+        canonical = _FONT_CANONICAL_NAMES.get(face.casefold(), face)
+        if canonical in SYSTEM_FONTS or canonical in GENERIC_FONT_MAP:
+            continue
+        win_face = FONT_FALLBACK_WIN.get(canonical, canonical)
+        if canonical in EA_FONTS or win_face in EA_FONTS:
+            if canonical not in ea_faces:
+                ea_faces.append(canonical)
+        else:
+            if canonical not in latin_faces:
+                latin_faces.append(canonical)
+    redundant: dict[str, list[str]] = {}
+    if len(latin_faces) > 1:
+        redundant['latin'] = latin_faces
+    if len(ea_faces) > 1:
+        redundant['ea'] = ea_faces
+    return redundant
 
 
 def _is_han_char(ch: str) -> bool:

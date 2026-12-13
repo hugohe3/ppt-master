@@ -2249,25 +2249,26 @@ def _estimate_run_width_with_headroom(run: dict[str, Any]) -> float:
     # Splitting the run drops the tracking gap at each segment boundary; add
     # it back unscaled so a negative gap is not amplified by the headroom of
     # the segment that follows it. Also reserve modest CJK<->Latin boundary
-    # slack (0.18em per direct non-whitespace script switch, zero on pure Latin,
-    # pure CJK, or space-separated runs) so Asian-typography inter-script
-    # spacing cannot trigger false wraps in wrap="none" auto-fit frames.
+    # slack (0.18em per non-whitespace script switch, ignoring whitespace-only
+    # bridges between same-script tokens like CJK + NBSP + CJK) so Asian
+    # inter-script spacing and EA space advances cannot trigger false wraps
+    # in wrap="none" auto-fit frames (including space-separated labels such as
+    # "感知 · 决策", "2026 年 4 月开幕", and "第 1–2 周").
     transitions = len(segments) - 1
     width += letter_spacing_px * transitions
     if transitions > 0:
-        direct_switches = sum(
+        non_ws_scripts = [cjk for text, cjk in segments if text.strip()]
+        script_switches = sum(
             1
-            for (left_text, _), (right_text, _) in zip(segments, segments[1:])
-            if left_text and right_text
-            and not left_text[-1].isspace()
-            and not right_text[0].isspace()
+            for left_cjk, right_cjk in zip(non_ws_scripts, non_ws_scripts[1:])
+            if left_cjk != right_cjk
         )
-        if direct_switches:
+        if script_switches:
             font_size_px = (
                 font_px_to_hpt(float(run.get('font_size', 16)))
                 / FONT_PX_TO_HUNDREDTHS_PT
             )
-            width += 0.18 * font_size_px * direct_switches
+            width += 0.18 * font_size_px * script_switches
     return max(width, _estimate_run_text_width(run))
 
 

@@ -936,6 +936,29 @@ class CjkMixedWrapRegressionTests(unittest.TestCase):
         end_cx = int(p_sps[1].find('.//a:ext', ns).attrib['cx']) / 9525.0
         self.assertAlmostEqual(end_off_x + end_cx, 1224.0 + 34.0 * 0.04, delta=1.5)
 
+    def test_space_separated_cjk_latin_switches_get_headroom_while_pure_cjk_nbsp_does_not(self) -> None:
+        from svg_to_pptx.drawingml.elements import _estimate_run_width_with_headroom
+
+        # Space-separated CJK<->Latin/symbol runs get 0.18em per non-whitespace script switch
+        w_dot = _estimate_run_width_with_headroom({
+            'text': '感知 · 决策', 'font_size': 14, 'font_family': 'Microsoft YaHei, Segoe UI',
+        })
+        w_date = _estimate_run_width_with_headroom({
+            'text': '2026 年 4 月开幕', 'font_size': 14, 'font_family': 'Microsoft YaHei, Segoe UI',
+        })
+        w_week = _estimate_run_width_with_headroom({
+            'text': '第 1–2 周', 'font_size': 22, 'font_weight': '700', 'font_family': 'SimSun, Cambria',
+        })
+        self.assertGreater(w_dot, 74.0)
+        self.assertGreater(w_date, 116.0)
+        self.assertGreater(w_week, 108.0)
+
+        # Pure CJK separated only by NBSP has zero script switches (no false widening)
+        w_nbsp = _estimate_run_width_with_headroom({
+            'text': '丙\u00a0한', 'font_size': 14, 'font_family': 'Microsoft YaHei, Segoe UI',
+        })
+        self.assertLess(w_nbsp, 36.0)
+
 
 if __name__ == '__main__':
     unittest.main()

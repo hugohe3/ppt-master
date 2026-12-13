@@ -722,3 +722,58 @@ class AggregatedProjectErrorSummaryTests(unittest.TestCase):
         self.assertEqual(checker.summary['project_errors'], 24)
         self.assertIn('Files with errors: 0 (0%) | Project-level errors: 24', output)
         self.assertNotIn('With errors: 24 (100', output)
+
+    def test_redundant_and_non_ppt_safe_font_stack_warnings(self) -> None:
+        from svg_to_pptx.drawingml.utils import redundant_font_stack_faces
+
+        self.assertEqual(
+            redundant_font_stack_faces('Microsoft YaHei, Segoe UI'),
+            {},
+        )
+        self.assertEqual(
+            redundant_font_stack_faces('PingFang SC, Inter, Microsoft YaHei, Source Han Sans CN, sans-serif'),
+            {'ea': ['PingFang SC', 'Microsoft YaHei', 'Source Han Sans CN']},
+        )
+        self.assertEqual(
+            redundant_font_stack_faces('Inter, Arial, sans-serif'),
+            {'latin': ['Inter', 'Arial']},
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_svg = Path(tmp) / '01_bad_font.svg'
+            bad_svg.write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" '
+                'data-pptx-page-role="content" '
+                'font-family="PingFang SC, Inter, Microsoft YaHei, Source Han Sans CN, sans-serif">'
+                '<g id="title" data-pptx-bounds="60 60 300 40">'
+                '<text x="60" y="90" font-size="24" fill="#1E293B">测试标题</text>'
+                '</g></svg>',
+                encoding='utf-8',
+            )
+            res = SVGQualityChecker().check_file(str(bad_svg))
+            self.assertEqual(res['errors'], [], res)
+            self.assertTrue(
+                any('non-PPT-safe typeface' in w and 'unexpected line wraps' in w for w in res['warnings']),
+                res['warnings'],
+            )
+            self.assertTrue(
+                any('redundant same-script fallback' in w for w in res['warnings']),
+                res['warnings'],
+            )
+
+            good_svg = Path(tmp) / '02_good_font.svg'
+            good_svg.write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" '
+                'data-pptx-page-role="content" '
+                'font-family="Microsoft YaHei, Segoe UI">'
+                '<g id="title" data-pptx-bounds="60 60 300 40">'
+                '<text x="60" y="90" font-size="24" fill="#1E293B">测试标题</text>'
+                '</g></svg>',
+                encoding='utf-8',
+            )
+            good_res = SVGQualityChecker().check_file(str(good_svg))
+            self.assertEqual(good_res['errors'], [], good_res)
+            self.assertFalse(
+                any('Font stack' in w for w in good_res['warnings']),
+                good_res['warnings'],
+            )

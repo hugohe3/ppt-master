@@ -118,6 +118,7 @@ try:
         project_definition_index as _project_definition_index,
         project_mask_errors as _project_mask_errors,
         rect_to_dml_xfrm as _rect_to_dml_xfrm,
+        redundant_font_stack_faces as _redundant_font_stack_faces,
         split_project_text_clusters as _split_project_text_clusters,
         svg_hidden_reason as _svg_hidden_reason,
         transform_point as _transform_point,
@@ -143,6 +144,7 @@ except ImportError:
     _project_definition_index = None
     _project_mask_errors = None
     _rect_to_dml_xfrm = None
+    _redundant_font_stack_faces = None
     _split_project_text_clusters = None
     _svg_hidden_reason = None
     _transform_point = None
@@ -3082,16 +3084,39 @@ class SVGQualityChecker:
             )
             return
 
+        warned_unsafe = False
+        warned_redundant = False
         for font_family in font_matches:
-            unsafe = [
-                f"{role}={family}"
-                for role, family in _unsafe_exported_font_faces(font_family).items()
-            ]
-            if unsafe:
-                result['warnings'].append(
-                    "Font stack exports non-PPT-safe typeface(s) to PPTX "
-                    f"({', '.join(unsafe)}): {font_family}"
-                )
+            if not warned_unsafe:
+                unsafe = [
+                    f"{role}={family}"
+                    for role, family in _unsafe_exported_font_faces(font_family).items()
+                ]
+                if unsafe:
+                    result['warnings'].append(
+                        "Font stack exports non-PPT-safe typeface(s) to PPTX "
+                        f"({', '.join(unsafe)}): {font_family} — missing faces "
+                        "substitute to wider OS fallback fonts (e.g. Verdana) "
+                        "and cause unexpected line wraps; use Windows PPT-safe "
+                        "faces (Arial, Segoe UI, Calibri, Cambria, Georgia, "
+                        "Microsoft YaHei, SimSun) unless target-installed"
+                    )
+                    warned_unsafe = True
+            if not warned_redundant and _redundant_font_stack_faces is not None:
+                redundant = _redundant_font_stack_faces(font_family)
+                if redundant:
+                    detail = "; ".join(
+                        f"{role}=[{', '.join(faces)}]"
+                        for role, faces in redundant.items()
+                    )
+                    result['warnings'].append(
+                        "Font stack lists redundant same-script fallback "
+                        f"faces ({detail}): {font_family} — PPTX exports only "
+                        "the first face per script (keep at most one Latin + "
+                        "one CJK face per stack)"
+                    )
+                    warned_redundant = True
+            if warned_unsafe and warned_redundant:
                 break
 
     @staticmethod
