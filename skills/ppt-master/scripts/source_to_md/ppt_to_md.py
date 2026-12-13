@@ -628,7 +628,7 @@ def text_frame_to_markdown(
     if number_jump:
         # Markdown renderers renumber jumps/restarts. Literal labels retain
         # each source number even when native list semantics cannot map.
-        markdown = re.sub(r"^(\s*)(\d+)\. ", r"\1\2\\. ", markdown, flags=re.M)
+        markdown = re.sub(r"^(\s*\d+)([.)]) ", r"\1\\\2 ", markdown, flags=re.M)
     return markdown
 
 

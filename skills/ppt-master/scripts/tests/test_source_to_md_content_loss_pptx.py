@@ -109,17 +109,19 @@ class PptxContentLossTests(unittest.TestCase):
         self.assertIn('\n\nPlain', md)
 
     def test_f25_numbering_jumps_keep_literal_labels(self) -> None:
-        prs, shape = self._presentation()
-        for i, number in enumerate((5, 9)):
-            p = shape.text_frame.paragraphs[0] if i == 0 else shape.text_frame.add_paragraph()
-            p.text = f'Item {number}'
-            bullet = OxmlElement('a:buAutoNum')
-            bullet.set('type', 'arabicPeriod')
-            bullet.set('startAt', str(number))
-            p._p.get_or_add_pPr().append(bullet)
-        md = self._convert(prs)
-        self.assertIn(r'5\. Item 5', md)
-        self.assertIn(r'9\. Item 9', md)
+        for scheme, marker in (('arabicPeriod', '.'), ('arabicParenR', ')')):
+            with self.subTest(scheme=scheme):
+                prs, shape = self._presentation()
+                for i, number in enumerate((5, 9, 1)):
+                    p = shape.text_frame.paragraphs[0] if i == 0 else shape.text_frame.add_paragraph()
+                    p.text = f'Item {number}'
+                    bullet = OxmlElement('a:buAutoNum')
+                    bullet.set('type', scheme)
+                    bullet.set('startAt', str(number))
+                    p._p.get_or_add_pPr().append(bullet)
+                md = self._convert(prs)
+                for number in (5, 9, 1):
+                    self.assertIn(rf'{number}\{marker} Item {number}', md)
 
     def test_f25_layout_inherited_numbering(self) -> None:
         prs = Presentation()
