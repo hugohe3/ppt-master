@@ -97,13 +97,13 @@ def find_notes_files(
         stem = notes_file.stem
 
         # Try index-based matching (backward compat with slide01.md format).
-        match = None if roundtrip else re.search(r'slide[_]?(\d+)', stem)
+        filename_match = stem in svg_stems_mapping
+        match = None if roundtrip or filename_match else re.search(r'slide[_]?(\d+)', stem)
         mapped_stem = (
             svg_index_mapping.get(int(match.group(1)))
             if match
             else None
         )
-        filename_match = stem in svg_stems_mapping
         if mapped_stem is None and not filename_match:
             continue
 
