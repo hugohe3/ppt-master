@@ -7,6 +7,7 @@ import base64
 import binascii
 import copy
 import hashlib
+import io
 import json
 import math
 import posixpath
@@ -43,6 +44,15 @@ from pptx_embedded_fonts import (  # noqa: E402
     EmbeddedFontBundle,
     EmbeddedFontError,
     load_embedded_font_bundle,
+)
+from pptx_ooxml.ooxml import (  # noqa: E402
+    C14_NS,
+    C16_NS,
+    C16R2_NS,
+    CT_NS,
+    MC_NS,
+    NS,
+    P14_NS,
 )
 from pptx_animations import (  # noqa: E402
     ANIMATIONS,
@@ -83,7 +93,7 @@ if __package__ in {None, ''}:
     sys.modules.setdefault('svg_to_pptx', package)
     __package__ = 'svg_to_pptx'
 
-from .dimensions import CANVAS_FORMATS, get_project_info
+from .dimensions import CANVAS_FORMATS, NAMESPACES, get_project_info
 from .discovery import NotesFileReadError, find_notes_files, find_svg_files
 from .builder import RoundtripSlidePatch, create_pptx_with_native_svg
 from ..native_objects import (
@@ -93,7 +103,18 @@ from ..native_objects import (
     native_replacement_status,
 )
 from ..native_objects.marker_attributes import native_json_is_authoritative
-from ..native_objects.marker_status import native_marker_release_block_reason
+from ..native_objects.marker_common import (
+    CHART_REL_TYPE,
+    CHART_URI,
+    CHARTEX_REL_TYPE,
+    CHARTEX_URI,
+    PACKAGE_REL_TYPE,
+)
+from ..native_objects.marker_status import (
+    collect_active_native_markers,
+    native_marker_release_block_reason,
+    reconcile_design_spec_native_ready,
+)
 from ..drawingml.theme_colors import (
     ThemeColorError,
     ThemeColorSpec,
@@ -1138,6 +1159,10 @@ class _PostflightReceipt:
     quality_gate: str
     slide_count: int
     warnings: tuple[str, ...]
+    native_charts: int = 0
+    native_tables: int = 0
+    native_workbooks: int = 0
+    native_objects_requested: bool = False
 
 
 def _font_stack_is_generic_only(stack: str) -> bool:
@@ -1153,11 +1178,169 @@ def _font_stack_is_generic_only(stack: str) -> bool:
     )
 
 
-def _package_part_counts(pptx_path: Path) -> dict[str, object]:
+_POSTFLIGHT_NAMESPACES = frozenset({
+    *NS.values(), *NAMESPACES.values(), CHARTEX_URI, C14_NS, C16_NS, C16R2_NS, P14_NS,
+    'http://schemas.microsoft.com/office/drawing/2012/chart',
+    'http://schemas.microsoft.com/office/drawing/2010/main',
+    'http://schemas.microsoft.com/office/powerpoint/2012/main',
+})
+
+
+def _active_ooxml_root(raw: bytes) -> ET.Element:
+    """Resolve Choice prefixes in their lexical scope before ElementTree drops them."""
+    bindings: list[tuple[str, str]] = []
+    supported: set[ET.Element] = set()
+    parser = ET.iterparse(io.BytesIO(raw), events=('start-ns', 'end-ns', 'end'))
+    for event, item in parser:
+        if event == 'start-ns':
+            bindings.append(item)
+        elif event == 'end-ns':
+            bindings.pop()
+        elif item.tag == f'{{{MC_NS}}}Choice':
+            prefixes = item.get('Requires', '').split()
+            scope = dict(bindings)
+            if prefixes and all(scope.get(prefix) in _POSTFLIGHT_NAMESPACES for prefix in prefixes):
+                supported.add(item)
+        elif item.tag == f'{{{MC_NS}}}AlternateContent':
+            selected = next((child for child in item if child in supported), None)
+            if selected is None:
+                selected = item.find(f'{{{MC_NS}}}Fallback')
+            item[:] = [selected] if selected is not None else []
+    return parser.root
+
+
+def _is_embedded_workbook(archive: zipfile.ZipFile, target: str) -> bool:
+    """Follow the XLSX package root to a workbook with a reachable worksheet."""
+    if not target.lower().endswith('.xlsx'):
+        return False
+    sheet_ns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
+    main_type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml'
+    try:
+        with zipfile.ZipFile(io.BytesIO(archive.read(target))) as book:
+            names = set(book.namelist())
+            roots = _resolve_ooxml_rels(book, '', names)
+            parts = [part for part, rel in roots.values() if rel == f"{NS['r']}/officeDocument"]
+            if len(parts) != 1:
+                return False
+            part = parts[0]
+            content_types = ET.fromstring(book.read('[Content_Types].xml'))
+            if not any(
+                item.get('PartName') == '/' + part and item.get('ContentType') == main_type
+                for item in content_types.findall(f'{{{CT_NS}}}Override')
+            ):
+                return False
+            root = ET.fromstring(book.read(part))
+            if root.tag != f'{{{sheet_ns}}}workbook':
+                return False
+            rels = _resolve_ooxml_rels(book, part, names)
+            for sheet in root.findall(f'{{{sheet_ns}}}sheets/{{{sheet_ns}}}sheet'):
+                rid = sheet.get(f"{{{NS['r']}}}id")
+                if rid in rels:
+                    path, rel = rels[rid]
+                    if path in names and rel == f"{NS['r']}/worksheet":
+                        return True
+            return False
+    except (KeyError, ET.ParseError, zipfile.BadZipFile, RuntimeError, OSError):
+        return False
+
+
+def _resolve_ooxml_rels(
+    archive: zipfile.ZipFile,
+    part_path: str,
+    name_set: set[str],
+) -> dict[str, tuple[str, str]]:
+    """Map relationship Ids on ``part_path`` to ``(target_part, rel_type)``."""
+    base_dir = posixpath.dirname(part_path)
+    rels_path = posixpath.join(
+        base_dir, '_rels', f'{posixpath.basename(part_path)}.rels'
+    )
+    if rels_path not in name_set:
+        return {}
+    try:
+        rels_root = ET.fromstring(archive.read(rels_path))
+    except (ET.ParseError, KeyError):
+        return {}
+    rels_tag = '{http://schemas.openxmlformats.org/package/2006/relationships}Relationship'
+    resolved: dict[str, tuple[str, str]] = {}
+    for rel in rels_root.iter(rels_tag):
+        if (rel.get('TargetMode') or '').lower() == 'external':
+            continue
+        rel_id = rel.get('Id')
+        target = rel.get('Target')
+        rel_type = rel.get('Type') or ''
+        if not rel_id or not target:
+            continue
+        if target.startswith('/'):
+            target_part = posixpath.normpath(target.lstrip('/'))
+        else:
+            target_part = posixpath.normpath(posixpath.join(base_dir, target))
+        resolved[rel_id] = (target_part, rel_type)
+    return resolved
+
+
+def _package_part_counts(pptx_path: Path | io.BytesIO) -> dict[str, object]:
     """Count public and structural OOXML parts in a completed PPTX package."""
+    slide_re = re.compile(r'ppt/slides/slide\d+\.xml')
+    dml_tbl_tag = f"{{{NS['a']}}}tbl"
+    expected_chart_spec = {
+        f'{{{ns}}}chart': (rel, f'{{{ns}}}chartSpace', f'{{{ns}}}externalData')
+        for ns, rel in ((CHART_URI, CHART_REL_TYPE), (CHARTEX_URI, CHARTEX_REL_TYPE))
+    }
+    rel_id_attr = f"{{{NS['r']}}}id"
+    table_count = 0
+    chart_count = 0
+    referenced_chart_parts: dict[str, tuple[str, ET.Element]] = {}
+    referenced_workbooks: set[str] = set()
     with zipfile.ZipFile(pptx_path) as archive:
         bad_member = archive.testzip()
         names = archive.namelist()
+        name_set = set(names)
+        if bad_member is None:
+            for name in names:
+                if not slide_re.fullmatch(name):
+                    continue
+                try:
+                    slide_root = _active_ooxml_root(archive.read(name))
+                except (ET.ParseError, KeyError):
+                    continue
+                slide_rels = _resolve_ooxml_rels(archive, name, name_set)
+                for node in slide_root.iter():
+                    if node.tag == dml_tbl_tag:
+                        table_count += 1
+                    elif node.tag in expected_chart_spec:
+                        rel_id = node.get(rel_id_attr)
+                        if not rel_id or rel_id not in slide_rels:
+                            continue
+                        target_part, rel_type = slide_rels[rel_id]
+                        want_rel_type, want_root_tag, ext_data_tag = expected_chart_spec[node.tag]
+                        if rel_type != want_rel_type or target_part not in name_set:
+                            continue
+                        chart_entry = referenced_chart_parts.get(target_part)
+                        if chart_entry is None:
+                            try:
+                                chart_root = _active_ooxml_root(archive.read(target_part))
+                            except (ET.ParseError, KeyError):
+                                continue
+                        else:
+                            _, chart_root = chart_entry
+                        if chart_root.tag != want_root_tag:
+                            continue
+                        referenced_chart_parts[target_part] = (ext_data_tag, chart_root)
+                        chart_count += 1
+            for chart_part, (ext_data_tag, chart_root) in referenced_chart_parts.items():
+                chart_rels = _resolve_ooxml_rels(archive, chart_part, name_set)
+                for ext_node in chart_root.iter(ext_data_tag):
+                    ext_rid = ext_node.get(rel_id_attr)
+                    if not ext_rid or ext_rid not in chart_rels:
+                        continue
+                    target_part, rel_type = chart_rels[ext_rid]
+                    if (
+                        rel_type == PACKAGE_REL_TYPE
+                        and target_part in name_set
+                        and target_part not in referenced_workbooks
+                        and _is_embedded_workbook(archive, target_part)
+                    ):
+                        referenced_workbooks.add(target_part)
 
     def count(pattern: str) -> int:
         matcher = re.compile(pattern)
@@ -1170,6 +1353,9 @@ def _package_part_counts(pptx_path: Path) -> dict[str, object]:
         'notes': count(r'ppt/notesSlides/notesSlide[^/]+\.xml'),
         'masters': count(r'ppt/slideMasters/slideMaster\d+\.xml'),
         'layouts': count(r'ppt/slideLayouts/slideLayout\d+\.xml'),
+        'charts': chart_count,
+        'tables': table_count,
+        'workbooks': len(referenced_workbooks),
     }
 
 
@@ -1421,6 +1607,7 @@ def _write_postflight_report(
     deck_motion: dict[str, object],
     dangerous_nonconforming_export: bool,
     authoring_roundtrip: dict[str, object] | None,
+    native_objects_requested: bool = False,
 ) -> _PostflightReceipt:
     """Write the unified package/resource audit for a successful PPTX."""
     try:
@@ -1437,6 +1624,15 @@ def _write_postflight_report(
         raise PptxPostflightValidationError(
             "Published Slide count does not match authored SVG count: "
             f"{package['slides']} != {len(svg_files)}"
+        )
+    if (
+        native_objects_requested
+        and authoring_roundtrip is None
+        and int(package['charts']) + int(package['tables']) == 0
+    ):
+        raise PptxPostflightValidationError(
+            "--native-charts-and-tables produced 0 native charts and 0 native "
+            "tables in the exported PPTX"
         )
     source_audit = _source_resource_audit(svg_files)
     source_fingerprint = (
@@ -1564,6 +1760,10 @@ def _write_postflight_report(
         quality_gate=quality_gate,
         slide_count=int(package['slides']),
         warnings=warnings,
+        native_charts=int(package['charts']),
+        native_tables=int(package['tables']),
+        native_workbooks=int(package['workbooks']),
+        native_objects_requested=native_objects_requested,
     )
 
 
@@ -1633,6 +1833,18 @@ def _print_postflight_receipt(receipt: _PostflightReceipt) -> None:
         f'slides={receipt.slide_count} '
         f'warning_categories={len(receipt.warnings)}'
     )
+    if (
+        receipt.native_objects_requested
+        or receipt.native_charts
+        or receipt.native_tables
+        or receipt.native_workbooks
+    ):
+        print(
+            '  [NATIVE] '
+            f'charts={receipt.native_charts} '
+            f'tables={receipt.native_tables} '
+            f'workbooks={receipt.native_workbooks}'
+        )
     for warning in receipt.warnings:
         print(f'  [POSTFLIGHT][WARNING] {warning}')
     print(f'  [PPTX] {receipt.output_path}')
@@ -3299,6 +3511,43 @@ Recorded narration:
             )
         if payload_findings or projection_findings:
             return 1
+        fallbacks = _native_object_fallbacks(native_files)
+        if not args.roundtrip:
+            active_native_count, _active_native_ids = collect_active_native_markers(
+                native_files
+            )
+            spec_path = project_path / 'design_spec.md'
+            if spec_path.is_file():
+                try:
+                    spec_text = spec_path.read_text(encoding='utf-8')
+                except OSError:
+                    spec_text = ''
+                spec_errors = reconcile_design_spec_native_ready(
+                    spec_text,
+                    native_files,
+                    require_declared_slides=True,
+                )
+                if spec_errors:
+                    print(
+                        "Error: --native-charts-and-tables stopped because "
+                        "design_spec.md §IX Native-ready declarations disagree "
+                        "with visible active markers:",
+                        file=sys.stderr,
+                    )
+                    for message in spec_errors:
+                        print(f"  {message}", file=sys.stderr)
+                    return 1
+            if active_native_count == 0:
+                print(
+                    "Error: --native-charts-and-tables found 0 visible active "
+                    'data-pptx-replace-with="chart|table" markers across the '
+                    "selected SVG slides. Add data-pptx-replace-with=\"chart|table\" "
+                    'with a child <metadata type="application/json"> payload to '
+                    "eligible objects, or omit --native-charts-and-tables for "
+                    "shape-based export.",
+                    file=sys.stderr,
+                )
+                return 1
         print(
             "Warning: --native-charts-and-tables replaces shape-based SVG fallbacks "
             "with PowerPoint Chart/Table objects. The native objects may normalize "
@@ -3306,7 +3555,6 @@ Recorded narration:
             "use the default shape-based export when exact fallback artwork is required.",
             file=sys.stderr,
         )
-        fallbacks = _native_object_fallbacks(native_files)
         if fallbacks:
             print(
                 "Warning: --native-charts-and-tables found fallback-only PPTX objects; "
@@ -3927,6 +4175,7 @@ Recorded narration:
                     compatibility_export
                 ),
                 authoring_roundtrip=authoring_roundtrip_report,
+                native_objects_requested=bool(args.native_objects),
             )
         except PptxPostflightValidationError as exc:
             print(

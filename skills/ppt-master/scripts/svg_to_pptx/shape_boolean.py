@@ -34,6 +34,7 @@ from xml.etree import ElementTree as ET
 from pptx_to_svg.emu_units import Xfrm
 from pptx_to_svg.preset_authoring import (
     authored_preset_encoding,
+    render_clip_path_fragment,
     render_preset_shape_fragment,
     validate_authored_preset_group,
 )
@@ -46,6 +47,7 @@ from .drawingml.paths import (
     normalize_path_commands,
     parse_svg_path,
     parse_svg_points,
+    path_commands_to_pathops as _commands_to_pathops,
     svg_path_to_absolute,
     transform_path_commands,
 )
@@ -122,6 +124,7 @@ def render_boolean_svg_fragments(
     style: Mapping[str, str] | None = None,
     font_dirs: Sequence[str | Path] = (),
     exclude_cutters: bool = False,
+    as_clip_path: bool = False,
 ) -> str:
     """Return canonical SVG path fragments for one merge-shapes operation.
 
@@ -148,9 +151,16 @@ def render_boolean_svg_fragments(
         raise ValueError(
             "exclude_cutters is supported only with operation='partition'"
         )
+    if not isinstance(as_clip_path, bool):
+        raise ValueError("as_clip_path must be a boolean")
     source_id_list = _validate_source_ids(source_ids)
     _validate_output_id(output_id)
     style_overrides = _validate_style_overrides(style)
+    if as_clip_path and style_overrides:
+        raise ValueError(
+            "--as-clip-path emits geometry only and cannot be combined with "
+            "style overrides: " + ", ".join(sorted(style_overrides))
+        )
 
     source_path = Path(svg_file)
     try:
@@ -166,6 +176,7 @@ def render_boolean_svg_fragments(
         font_dirs=font_dirs,
         source_label=str(source_path),
         exclude_cutters=exclude_cutters,
+        as_clip_path=as_clip_path,
     )
 
 
@@ -179,6 +190,7 @@ def render_boolean_svg_fragments_from_xml(
     font_dirs: Sequence[str | Path] = (),
     exclude_cutters: bool = False,
     piece_fills: Sequence[str] | None = None,
+    as_clip_path: bool = False,
 ) -> str:
     """Return canonical SVG path fragments from an in-memory SVG XML string."""
     if not isinstance(operation, str):
@@ -195,9 +207,16 @@ def render_boolean_svg_fragments_from_xml(
         raise ValueError(
             "exclude_cutters is supported only with operation='partition'"
         )
+    if not isinstance(as_clip_path, bool):
+        raise ValueError("as_clip_path must be a boolean")
     source_id_list = _validate_source_ids(source_ids)
     _validate_output_id(output_id)
     style_overrides = _validate_style_overrides(style)
+    if as_clip_path and (style_overrides or piece_fills):
+        raise ValueError(
+            "--as-clip-path emits geometry only and cannot be combined with "
+            "paint or style overrides"
+        )
     try:
         root = ET.fromstring(svg_xml)
     except ET.ParseError as exc:
@@ -212,6 +231,7 @@ def render_boolean_svg_fragments_from_xml(
         source_label="<stdin>",
         exclude_cutters=exclude_cutters,
         piece_fills=piece_fills,
+        as_clip_path=as_clip_path,
     )
 
 
@@ -220,6 +240,7 @@ _SPEC_ITEM_FIELDS = frozenset({
     "id",
     "operands",
     "exclude_cutters",
+    "as_clip_path",
     "fills",
     "fill",
     "fill_opacity",
@@ -396,6 +417,7 @@ def render_boolean_spec_fragments(
     spec_or_items: Mapping[str, Any] | Sequence[Mapping[str, Any]],
     *,
     font_dirs: Sequence[str | Path] = (),
+    as_clip_path: bool = False,
 ) -> str:
     """Render one or more inline JSON Boolean specs directly to SVG paths."""
     shared_operands: dict[str, Mapping[str, Any]] = {}
@@ -511,11 +533,28 @@ def render_boolean_spec_fragments(
                 )
             )
 
-        style, piece_fills = _validate_spec_style(
-            raw_item,
-            label=label,
-            normalized_operation=normalized_op,
-        )
+        item_clip_path = raw_item.get("as_clip_path", as_clip_path)
+        if not isinstance(item_clip_path, bool):
+            raise ValueError(f"{label}.as_clip_path must be a boolean")
+        if item_clip_path:
+            paint_fields = [
+                key for key in ("fills", *_SPEC_STYLE_MAP)
+                if raw_item.get(key) is not None
+            ]
+            if paint_fields:
+                raise ValueError(
+                    f"{label} with as_clip_path=true emits geometry only and "
+                    "cannot specify paint/style fields: "
+                    + ", ".join(sorted(paint_fields))
+                )
+            style: dict[str, str] = {}
+            piece_fills: list[str] | None = None
+        else:
+            style, piece_fills = _validate_spec_style(
+                raw_item,
+                label=label,
+                normalized_operation=normalized_op,
+            )
 
         item_font_dirs: list[str | Path] = list(font_dirs)
         raw_font_dirs = raw_item.get("font_dirs")
@@ -540,6 +579,7 @@ def render_boolean_spec_fragments(
             font_dirs=item_font_dirs,
             exclude_cutters=raw_exclude,
             piece_fills=piece_fills,
+            as_clip_path=item_clip_path,
         )
         wrapper = ET.fromstring(
             f'<svg xmlns="http://www.w3.org/2000/svg">{fragment_text}</svg>'
@@ -824,6 +864,7 @@ def _render_boolean_from_root(
     source_label: str,
     exclude_cutters: bool = False,
     piece_fills: Sequence[str] | None = None,
+    as_clip_path: bool = False,
 ) -> str:
     normalized_operation = operation
     if _local_name(root.tag) != "svg":
@@ -883,19 +924,29 @@ def _render_boolean_from_root(
                 elements_by_id,
                 source_id_list,
             )
-            piece_style = (
-                {**inherited_style, "fill": piece_fills[idx0 % len(piece_fills)]}
-                if piece_fills
-                else inherited_style
-            )
-            fragments.append(
-                _serialize_result_path(
-                    result,
-                    result_id,
-                    piece_style,
-                    pathops,
+            if as_clip_path:
+                fragments.append(
+                    _serialize_result_clip_path(
+                        result,
+                        result_id,
+                        pathops,
+                        source_label=f"boolean {normalized_operation} piece {result_id!r}",
+                    )
                 )
-            )
+            else:
+                piece_style = (
+                    {**inherited_style, "fill": piece_fills[idx0 % len(piece_fills)]}
+                    if piece_fills
+                    else inherited_style
+                )
+                fragments.append(
+                    _serialize_result_path(
+                        result,
+                        result_id,
+                        piece_style,
+                        pathops,
+                    )
+                )
         return "\n".join(fragments)
 
     result = _merge_paths(normalized_operation, operands, pathops)
@@ -904,6 +955,13 @@ def _render_boolean_from_root(
             f"Shape Boolean {normalized_operation} produced no filled area"
         )
     _validate_result_id_collision(output_id, elements_by_id, source_id_list)
+    if as_clip_path:
+        return _serialize_result_clip_path(
+            result,
+            output_id,
+            pathops,
+            source_label=f"boolean {normalized_operation} {output_id!r}",
+        )
     return _serialize_result_path(
         result,
         output_id,
@@ -1632,28 +1690,6 @@ def _require_closed_commands(
         raise ValueError(f"{label} has no drawable closed contour")
 
 
-def _commands_to_pathops(
-    commands: Sequence[PathCommand],
-    pathops: Any,
-) -> Any:
-    result = pathops.Path(fillType=pathops.FillType.WINDING)
-    for command in commands:
-        args = command.args
-        if command.cmd == "M":
-            result.moveTo(args[0], args[1])
-        elif command.cmd == "L":
-            result.lineTo(args[0], args[1])
-        elif command.cmd == "C":
-            result.cubicTo(*args)
-        elif command.cmd == "Z":
-            result.close()
-        else:
-            raise AssertionError(
-                f"Unexpected normalized path command: {command.cmd}"
-            )
-    return result
-
-
 def _merge_paths(
     operation: str,
     operands: Sequence[Any],
@@ -2010,6 +2046,21 @@ def _serialize_result_path(
         **style,
     }
     return f"<path{attrs_to_xml(attributes)}/>"
+
+
+def _serialize_result_clip_path(
+    path: Any,
+    result_id: str,
+    pathops: Any,
+    *,
+    source_label: str,
+) -> str:
+    path_data = _pathops_to_svg_path(path, pathops)
+    return render_clip_path_fragment(
+        result_id,
+        path_data,
+        source_label=source_label,
+    )
 
 
 def _pathops_to_svg_path(path: Any, pathops: Any) -> str:

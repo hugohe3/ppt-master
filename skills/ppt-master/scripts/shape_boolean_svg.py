@@ -135,6 +135,15 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         help="Override stroke opacity from 0 to 1.",
     )
+    render_parser.add_argument(
+        "--as-clip-path",
+        action="store_true",
+        help=(
+            "Emit a <defs>-ready <clipPath id=...><path d=.../></clipPath> "
+            "for <image clip-path='url(#id)' preserveAspectRatio='xMidYMid slice'/> "
+            "instead of a painted path. Rejects holes and multi-contour results."
+        ),
+    )
 
     spec_parser = subparsers.add_parser(
         "render-spec",
@@ -147,6 +156,14 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "UTF-8 JSON spec object, array of spec objects, or "
             "{shared, items} wrapper; use - to read from stdin."
+        ),
+    )
+    spec_parser.add_argument(
+        "--as-clip-path",
+        action="store_true",
+        help=(
+            "Default every spec item to emit a <defs>-ready <clipPath> "
+            "instead of a painted path (per-item as_clip_path overrides)."
         ),
     )
     spec_parser.add_argument(
@@ -179,6 +196,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             fragment = render_boolean_spec_fragments(
                 payload,
                 font_dirs=args.font_dirs,
+                as_clip_path=args.as_clip_path,
             )
         else:
             style = _style_from_args(args)
@@ -197,6 +215,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     style=style or None,
                     font_dirs=args.font_dirs,
                     exclude_cutters=args.exclude_cutters,
+                    as_clip_path=args.as_clip_path,
                 )
             else:
                 fragment = render_boolean_svg_fragments(
@@ -207,6 +226,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     style=style or None,
                     font_dirs=args.font_dirs,
                     exclude_cutters=args.exclude_cutters,
+                    as_clip_path=args.as_clip_path,
                 )
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)

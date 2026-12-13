@@ -51,16 +51,21 @@ def _chart(attributes: dict | None = None, **extra: object) -> str:
         "data-pptx-native-authority": "json",
         **(attributes or {}),
     })
-    ET.SubElement(marker, f"{{{SVG_NS}}}metadata", {
-        "type": "application/json",
-    }).text = json.dumps({
+    payload: dict = {
         "type": "column",
         "x": 100, "y": 100, "width": 600, "height": 400,
         "categories": ["A", "B"],
         "series": [{"name": "Values", "values": [3, 2]}],
         "name": "Payload chart",
         **extra,
-    })
+    }
+    if "levels" in extra:
+        payload.pop("categories", None)
+    if "values" in extra:
+        payload.pop("series", None)
+    ET.SubElement(marker, f"{{{SVG_NS}}}metadata", {
+        "type": "application/json",
+    }).text = json.dumps(payload)
     return ET.tostring(marker, encoding="unicode")
 
 

@@ -24,7 +24,6 @@ from pptx_shapes import (
     UnknownPresetShapeError,
     has_relationship_attributes,
     resolve_preset_preview_hash,
-    svg_preset_preview_fingerprint,
     svg_text_fingerprint,
     validate_ooxml_xfrm,
 )
@@ -37,6 +36,9 @@ from resource_paths import icon_dir_for_project
 from svg_authoring_view import (
     SEMANTIC_OBJECT_ATTRIBUTE,
     SEMANTIC_SHAPE_KIND,
+    preset_preview_matches_carrier,
+    semantic_geometry_carrier,
+    semantic_shape_foreign_children,
     semantic_shape_text_component,
 )
 from svg_compatibility import normalize_single_child_group_filters
@@ -641,8 +643,8 @@ def _mark_unchanged_preset_previews(root: ET.Element) -> None:
             ) from exc
         if expected is None:
             continue
-        actual = svg_preset_preview_fingerprint(group)
-        group.set(_PREVIEW_UNCHANGED_ATTR, '1' if expected == actual else '0')
+        matches = preset_preview_matches_carrier(group)
+        group.set(_PREVIEW_UNCHANGED_ATTR, '1' if matches else '0')
 
 
 def _require_unchanged_preset_preview(group: ET.Element) -> None:
@@ -657,12 +659,11 @@ def _require_unchanged_preset_preview(group: ET.Element) -> None:
     snapshot = group.get(_PREVIEW_UNCHANGED_ATTR)
     if snapshot == '1':
         return
-    if snapshot is None and svg_preset_preview_fingerprint(group) == expected:
+    if snapshot is None and preset_preview_matches_carrier(group):
         return
     raise SvgNativeConversionError(
-        'Visible preset preview was edited without updating its native '
-        'data-pptx-prst/frame/adjustment carrier; export stopped to avoid '
-        'silently discarding the SVG edit'
+        'Visible preset preview does not match its native geometry carrier. '
+        'Restore the matching preset, frame, adjustments and paint before export.'
     )
 
 
@@ -862,19 +863,8 @@ def _convert_semantic_shape(
         raise SvgNativeConversionError(
             'Semantic shape requires exactly one direct geometry carrier'
         )
-    carrier = copy.deepcopy(carriers[0])
+    carrier = semantic_geometry_carrier(shape, carriers[0])
     _make_semantic_geometry_carrier_visible(carrier)
-    for name, value in shape.attrib.items():
-        if (
-            name in {
-                'data-pptx-frame',
-                'data-pptx-geometry-kind',
-                'data-pptx-object',
-                'data-pptx-prst',
-            }
-            or name.startswith('data-pptx-av-')
-        ) and carrier.get(name) is None:
-            carrier.set(name, value)
     for name in (
         'data-pptx-shape-id',
         'data-pptx-shape-name',
@@ -910,6 +900,19 @@ def _convert_semantic_shape(
             'Semantic shape geometry carrier produced no native shape'
         )
     text_body = _semantic_shape_text_body(shape, ctx)
+    foreign_children = semantic_shape_foreign_children(shape)
+    if foreign_children:
+        tags = ', '.join(
+            sorted({
+                child.tag.replace(f'{{{SVG_NS}}}', '')
+                for child in foreign_children
+            })
+        )
+        raise SvgNativeConversionError(
+            'Semantic shape contains extra child element(s) that single-shape '
+            f'export would drop ({tags}); move extra shapes outside the '
+            'semantic shape group or remove data-pptx-semantic-object="shape"'
+        )
     if not text_body:
         return geometry
     restored = _append_shape_text(geometry, text_body)
@@ -1312,8 +1315,8 @@ def convert_g(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
         )
     else:
         child_ctx = ctx.child(
-            ctx.scale_x * dx if native_subtree_active else dx,
-            ctx.scale_y * dy if native_subtree_active else dy,
+            ctx.scale_x * dx,
+            ctx.scale_y * dy,
             sx,
             sy,
             filter_id=filter_id,

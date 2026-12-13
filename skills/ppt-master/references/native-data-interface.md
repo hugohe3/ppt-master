@@ -11,7 +11,7 @@ A `<pattern>` requests one fixed DrawingML preset; the converter never renders t
 | Category | Values |
 |---|---|
 | Grids | `smGrid` · `lgGrid` · `dotGrid` *(no `ltGrid`)* |
-| Diagonal lines | `ltUpDiag` · `ltDnDiag` · `dkUpDiag` · `dkDnDiag` · `wdUpDiag` · `wdDnDiag` · `dashUpDiag` · `dashDnDiag` · `diagCross` |
+| Diagonal lines | `dnDiag` · `upDiag` · `ltUpDiag` · `ltDnDiag` · `dkUpDiag` · `dkDnDiag` · `wdUpDiag` · `wdDnDiag` · `dashUpDiag` · `dashDnDiag` · `diagCross` |
 | Horizontal / vertical lines | `horz` · `vert` · `ltHorz` · `ltVert` · `dkHorz` · `dkVert` · `narHorz` · `narVert` · `dashHorz` · `dashVert` · `cross` |
 | Percent fills | `pct5` · `pct10` · `pct20` · `pct25` · `pct30` · `pct40` · `pct50` · `pct60` · `pct70` · `pct75` · `pct80` · `pct90` |
 | Checks & confetti | `smCheck` · `lgCheck` · `smConfetti` · `lgConfetti` |

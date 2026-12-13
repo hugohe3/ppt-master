@@ -14,6 +14,7 @@ from xml.etree import ElementTree as ET
 
 from ..drawingml.context import ConvertContext, IDENTITY_MATRIX
 from ..drawingml.paths import (
+    normalize_path_commands,
     parse_svg_path,
     parse_svg_points,
     svg_path_to_absolute,
@@ -89,6 +90,14 @@ class _FallbackShapeRecord:
     stroke: str | None
     labels: tuple[str, ...]
     fill_opacity: float | None = None
+    stroke_radii: tuple[float, float] = (0.0, 0.0)
+
+    @property
+    def painted_bounds(self) -> tuple[float, float, float, float]:
+        """Include stroke coverage without changing the geometry used for layout."""
+        x0, y0, x1, y1 = self.bounds
+        rx, ry = self.stroke_radii
+        return x0 - rx, y0 - ry, x1 + rx, y1 + ry
 
 
 @dataclass(frozen=True)
@@ -406,36 +415,48 @@ def _points_attr_bbox(
 
 def _path_bbox(value: str | None) -> tuple[float, float, float, float] | None:
     try:
-        commands = svg_path_to_absolute(parse_svg_path(value or ""))
+        commands = normalize_path_commands(svg_path_to_absolute(parse_svg_path(value or "")))
     except ValueError as exc:
         raise RuntimeError(f"Invalid native fallback path d: {exc}") from exc
+    if not commands:
+        return None
+
+    try:
+        import pathops
+    except ImportError:
+        pathops = None
+    if pathops is not None:
+        po = pathops.Path()
+        for command in commands:
+            if command.cmd == "M":
+                po.moveTo(command.args[0], command.args[1])
+            elif command.cmd == "L":
+                po.lineTo(command.args[0], command.args[1])
+            elif command.cmd == "C":
+                po.cubicTo(*command.args)
+            elif command.cmd == "Z":
+                po.close()
+        bx0, by0, bx1, by1 = po.bounds
+        if all(math.isfinite(v) for v in (bx0, by0, bx1, by1)) and (bx1 > bx0 or by1 > by0):
+            return (float(bx0), float(by0), float(bx1), float(by1))
 
     points: list[tuple[float, float]] = []
     subpath_x = 0.0
     subpath_y = 0.0
-
     for command in commands:
         values = command.args
         if command.cmd == "M":
             subpath_x, subpath_y = values
             points.append((subpath_x, subpath_y))
-        elif command.cmd in {"L", "T"}:
+        elif command.cmd == "L":
             points.append((values[0], values[1]))
         elif command.cmd == "C":
             points.extend(
                 (values[index], values[index + 1])
                 for index in range(0, 6, 2)
             )
-        elif command.cmd in {"S", "Q"}:
-            points.extend(
-                (values[index], values[index + 1])
-                for index in range(0, 4, 2)
-            )
-        elif command.cmd == "A":
-            points.append((values[5], values[6]))
         elif command.cmd == "Z":
             points.append((subpath_x, subpath_y))
-
     return _bbox_from_points(points)
 
 
@@ -505,8 +526,7 @@ def _element_local_bbox(elem: ET.Element) -> tuple[float, float, float, float] |
         return _path_bbox(elem.get("d"))
 
     if tag == "text":
-        x = _project_geometry_number(elem, "x")
-        y = _project_geometry_number(elem, "y")
+        x, y = _resolved_text_origin(elem)
         font_size = _maybe_number(elem.get("font-size")) or 16.0
         text = "".join(elem.itertext())
         width = max(len(text), 1) * font_size * 0.55
@@ -556,12 +576,17 @@ def _fallback_element_labels(elem: ET.Element) -> tuple[str, ...]:
 
 def _fallback_shape_records(
     elem: ET.Element,
-    matrix: tuple[float, float, float, float, float, float] = IDENTITY_MATRIX,
+    matrix: tuple[float, float, float, float, float, float] | None = None,
     inherited_fill: str | None = "000000",
     inherited_stroke: str | None = None,
     inherited_labels: tuple[str, ...] = (),
+    *,
+    inherited_stroke_width: float = 1.0,
+    _is_root: bool = True,
 ) -> list[_FallbackShapeRecord]:
     """Collect visible painted fallback geometry with resolved bounds and ancestry."""
+    if matrix is None:
+        matrix = _FALLBACK_ANCESTOR_MATRIX.get()
     tag = _local_tag(elem)
     if tag == "metadata" or tag in {"defs", "clipPath", "mask", "filter", "style"}:
         return []
@@ -580,7 +605,17 @@ def _fallback_shape_records(
     own_stroke = _style_attr(elem, "stroke")
     fill = own_fill if own_fill is not None else inherited_fill
     stroke = own_stroke if own_stroke is not None else inherited_stroke
-    labels = inherited_labels + _fallback_element_labels(elem)
+    stroke_width = inherited_stroke_width
+    raw_width = _style_attr(elem, "stroke-width")
+    if raw_width is not None:
+        try:
+            stroke_width = parse_project_geometry_length(raw_width, "stroke-width")
+        except ValueError:
+            # Unit validation belongs to the SVG checker.
+            pass
+    # Do not propagate the marker container's own object key (e.g. id="power-grid")
+    # as an internal sub-role label onto child data shapes.
+    labels = inherited_labels if _is_root else (inherited_labels + _fallback_element_labels(elem))
 
     records: list[_FallbackShapeRecord] = []
     if tag in {
@@ -599,6 +634,8 @@ def _fallback_shape_records(
         if fill_color is not None or stroke_color is not None:
             local_bbox = _element_local_bbox(elem)
             if local_bbox is not None:
+                a, b, c, d, _, _ = local_matrix
+                radius = stroke_width / 2 if stroke_color else 0.0
                 records.append(
                     _FallbackShapeRecord(
                         tag=tag,
@@ -607,6 +644,7 @@ def _fallback_shape_records(
                         stroke=stroke_color,
                         labels=labels,
                         fill_opacity=_own_fill_opacity(elem) if fill_color else None,
+                        stroke_radii=(radius * math.hypot(a, c), radius * math.hypot(b, d)),
                     )
                 )
 
@@ -618,6 +656,8 @@ def _fallback_shape_records(
                 fill,
                 stroke,
                 labels,
+                inherited_stroke_width=stroke_width,
+                _is_root=False,
             )
         )
     return records
@@ -629,6 +669,9 @@ _INHERITED_TEXT_ATTRS = ("fill", "font-weight", "text-anchor")
 _FALLBACK_TEXT_INHERITANCE: contextvars.ContextVar[dict[str, str]] = (
     contextvars.ContextVar("_FALLBACK_TEXT_INHERITANCE", default={})
 )
+_FALLBACK_ANCESTOR_MATRIX: contextvars.ContextVar[
+    tuple[float, float, float, float, float, float]
+] = contextvars.ContextVar("_FALLBACK_ANCESTOR_MATRIX", default=IDENTITY_MATRIX)
 _UNSET: Any = object()
 
 
@@ -643,15 +686,33 @@ def inherited_text_attrs(chain: Iterable[ET.Element]) -> dict[str, str]:
     return values
 
 
+def inherited_transform_matrix(
+    chain: Iterable[ET.Element],
+) -> tuple[float, float, float, float, float, float]:
+    """Compose ancestor transforms along an outermost-first element chain."""
+    matrix = IDENTITY_MATRIX
+    for element in chain:
+        transform = element.get("transform")
+        if transform:
+            matrix = matrix_multiply(matrix, parse_transform_matrix(transform))
+    return matrix
+
+
 @contextmanager
-def fallback_text_inheritance(values: dict[str, str]) -> Iterator[None]:
-    """Let fallback text records start from a marker's inherited attributes."""
+def fallback_text_inheritance(
+    values: dict[str, str],
+    *,
+    ancestor_matrix: tuple[float, float, float, float, float, float] = IDENTITY_MATRIX,
+) -> Iterator[None]:
+    """Let fallback text/shape records start from inherited attributes and transforms."""
     token = _FALLBACK_TEXT_INHERITANCE.set(
         {name: value for name, value in values.items() if name in _INHERITED_TEXT_ATTRS}
     )
+    matrix_token = _FALLBACK_ANCESTOR_MATRIX.set(ancestor_matrix)
     try:
         yield
     finally:
+        _FALLBACK_ANCESTOR_MATRIX.reset(matrix_token)
         _FALLBACK_TEXT_INHERITANCE.reset(token)
 
 
@@ -691,15 +752,43 @@ def _dominant_text_style(
     return max(counts, key=counts.get) if any(counts.values()) else (fill, weight)
 
 
+def _resolved_text_origin(elem: ET.Element) -> tuple[float, float]:
+    """Resolve the first visible run in the same order as flatten_tspan."""
+    x = _project_geometry_number(elem, "x")
+    y = _project_geometry_number(elem, "y")
+    if (elem.text or "").strip():
+        return x, y
+    for child in elem:
+        if (
+            _local_tag(child) in {"tspan", "a"}
+            and _style_attr(child, "display") != "none"
+            and _style_attr(child, "visibility") != "hidden"
+        ):
+            # Each absolute coordinate replaces its parent independently,
+            # then the run advances by dx/dy before painting any character.
+            x = _project_geometry_number(child, "x", x) + _project_geometry_number(child, "dx")
+            y = _project_geometry_number(child, "y", y) + _project_geometry_number(child, "dy")
+            if "".join(child.itertext()).strip():
+                break
+        if (child.tail or "").strip():
+            break
+    return x, y
+
+
 def _fallback_text_records(
     elem: ET.Element,
-    matrix: tuple[float, float, float, float, float, float] = IDENTITY_MATRIX,
+    matrix: tuple[float, float, float, float, float, float] | None = None,
     inherited_fill: str | None = _UNSET,
     inherited_weight: str | None = _UNSET,
     inherited_anchor: str | None = _UNSET,
     inherited_labels: tuple[str, ...] = (),
+    *,
+    marker_local: bool = False,
+    _is_root: bool = True,
 ) -> list[_FallbackTextRecord]:
-    """Collect visible fallback text with resolved paint, emphasis, and anchor."""
+    """Collect text in slide space or relative to the marker's own coordinate system."""
+    if matrix is None:
+        matrix = _FALLBACK_ANCESTOR_MATRIX.get()
     outer = _FALLBACK_TEXT_INHERITANCE.get()
     if inherited_fill is _UNSET:
         inherited_fill = outer.get("fill", "000000")
@@ -716,9 +805,9 @@ def _fallback_text_records(
     ):
         return []
 
-    local_matrix = matrix
+    local_matrix = IDENTITY_MATRIX if marker_local else matrix
     transform = elem.get("transform")
-    if transform:
+    if transform and not marker_local:
         local_matrix = matrix_multiply(matrix, parse_transform_matrix(transform))
 
     own_fill = _style_attr(elem, "fill")
@@ -727,7 +816,7 @@ def _fallback_text_records(
     fill = own_fill if own_fill is not None else inherited_fill
     weight = own_weight if own_weight is not None else inherited_weight
     anchor = own_anchor if own_anchor is not None else inherited_anchor
-    labels = inherited_labels + _fallback_element_labels(elem)
+    labels = inherited_labels if _is_root else (inherited_labels + _fallback_element_labels(elem))
 
     if tag == "text":
         text = _normalized_fallback_text("".join(elem.itertext()))
@@ -738,10 +827,8 @@ def _fallback_text_records(
         # tspan is that colour, not the <text> default).
         runs: list[_FallbackTextRun] = []
         fill, weight = _dominant_text_style(elem, fill, weight, runs=runs)
-        x = _project_geometry_number(elem, "x") if elem.get("x") is not None else None
-        y = _project_geometry_number(elem, "y") if elem.get("y") is not None else None
-        if x is not None and y is not None:
-            x, y = transform_point(local_matrix, x, y)
+        ox, oy = _resolved_text_origin(elem)
+        x, y = transform_point(local_matrix, ox, oy)
         return [
             _FallbackTextRecord(
                 text=text,
@@ -765,6 +852,7 @@ def _fallback_text_records(
                 weight,
                 anchor,
                 labels,
+                _is_root=False,
             )
         )
     return records

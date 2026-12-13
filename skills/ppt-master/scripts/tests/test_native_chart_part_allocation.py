@@ -59,6 +59,8 @@ def _chart(name: str, *, values: tuple = (3, 2), source: dict | None = None,
     if source is not None:
         payload["source_package"] = source
     if chartex:
+        payload.pop("categories", None)
+        payload.pop("series", None)
         payload.update(type="treemap", levels=[["A", "B"]], values=values)
     ET.SubElement(elem, f"{{{SVG_NS}}}metadata", {"type": "application/json"}).text = json.dumps(payload)
     return ET.tostring(elem, encoding="unicode")

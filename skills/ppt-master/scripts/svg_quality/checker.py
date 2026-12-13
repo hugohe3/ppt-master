@@ -36,6 +36,8 @@ from svg_authoring_contract import canonical_authoring_errors
 from svg_authoring_view import (
     SEMANTIC_OBJECT_ATTRIBUTE,
     SEMANTIC_SHAPE_KIND,
+    preset_preview_matches_carrier,
+    semantic_shape_foreign_children,
     semantic_shape_text_component,
 )
 
@@ -181,18 +183,26 @@ except ImportError:
 try:
     from svg_to_pptx.drawingml.context import ConvertContext as _ConvertContext
     from svg_to_pptx.drawingml.elements import (
+        _read_image_size as _dml_read_image_size,
+        clip_path_is_noop_plain_rect as _clip_path_is_noop_plain_rect,
+        clipped_meet_error as _clipped_meet_error,
         drawingml_text_frame_width_emu as _drawingml_text_frame_width_emu,
         empty_clip_path_reason as _empty_clip_path_reason,
         estimate_single_line_text_frame_width as _estimate_single_line_text_frame_width,
+        load_project_image_source as _load_project_image_source,
         project_image_errors as _project_image_errors,
         validate_single_line_text_run_advances as _validate_single_line_text_run_advances,
         validate_preset_geometry_metadata as _validate_preset_geometry_metadata,
     )
 except ImportError:
     _ConvertContext = None
+    _dml_read_image_size = None
+    _clip_path_is_noop_plain_rect = None
+    _clipped_meet_error = None
     _drawingml_text_frame_width_emu = None
     _empty_clip_path_reason = None
     _estimate_single_line_text_frame_width = None
+    _load_project_image_source = None
     _project_image_errors = None
     _validate_single_line_text_run_advances = None
     _validate_preset_geometry_metadata = None
@@ -231,12 +241,10 @@ try:
     from pptx_shapes import (
         CONNECTOR_PRESET_TYPES as _CONNECTOR_PRESET_TYPES,
         resolve_preset_preview_hash as _resolve_preset_preview_hash,
-        svg_preset_preview_fingerprint as _svg_preset_preview_fingerprint,
     )
 except ImportError:
     _CONNECTOR_PRESET_TYPES = frozenset()
     _resolve_preset_preview_hash = None
-    _svg_preset_preview_fingerprint = None
 
 try:
     from svg_to_pptx.native_objects import (
@@ -262,6 +270,7 @@ except ImportError:
 try:
     from svg_to_pptx.native_objects import (
         INLINE_FORMULA_ATTR as _INLINE_FORMULA_ATTR,
+        PSEUDO_REPLACEMENT_ATTRS as _PSEUDO_REPLACEMENT_ATTRS,
         estimate_inline_formula_vertical_extent as _estimate_inline_formula_vertical_extent,
         native_fallback_kind as _native_fallback_kind,
         inline_formula_marker_errors as _inline_formula_marker_errors,
@@ -272,6 +281,14 @@ try:
     )
 except ImportError:
     _INLINE_FORMULA_ATTR = 'data-pptx-inline-formula'
+    _PSEUDO_REPLACEMENT_ATTRS = frozenset({
+        'data-pptx-chart',
+        'data-pptx-table',
+        'data-pptx-formula',
+        'data-pptx-native-chart',
+        'data-pptx-native-table',
+        'data-pptx-native-formula',
+    })
     _estimate_inline_formula_vertical_extent = None
     _native_fallback_kind = None
     _inline_formula_marker_errors = None
@@ -282,12 +299,18 @@ except ImportError:
 
 try:
     from svg_to_pptx.native_objects.marker_status import (
+        collect_active_native_markers as _collect_active_native_markers,
         native_marker_release_block_reason as _native_marker_release_block_reason,
         native_marker_status_errors as _native_marker_status_errors,
+        parse_design_spec_native_ready as _parse_design_spec_native_ready,
+        reconcile_design_spec_native_ready as _reconcile_design_spec_native_ready,
     )
 except ImportError:
+    _collect_active_native_markers = None
     _native_marker_release_block_reason = None
     _native_marker_status_errors = None
+    _parse_design_spec_native_ready = None
+    _reconcile_design_spec_native_ready = None
 
 try:
     from svg_to_pptx.semantic_markers import (
@@ -1699,8 +1722,18 @@ class SVGQualityChecker:
                     )
                 )
                 result['info']['edited_text_elements'] = len(included_text_ids)
+                unchanged_shape_ids = self._roundtrip_unchanged_semantic_shape_ids(
+                    root,
+                    source_document,
+                    baseline_root,
+                    current_assets,
+                    baseline_assets,
+                )
                 self._check_semantic_shape_text(
-                    root, result, included_text_ids=included_text_ids,
+                    root,
+                    result,
+                    included_text_ids=included_text_ids,
+                    unchanged_shape_ids=unchanged_shape_ids,
                 )
                 if included_text_ids:
                     scoped_content = self._roundtrip_text_scope_content(
@@ -1812,13 +1845,63 @@ class SVGQualityChecker:
             )
 
     @staticmethod
+    def _roundtrip_unchanged_semantic_shape_ids(
+        root: ET.Element,
+        source_document,
+        baseline_root: ET.Element,
+        current_assets,
+        baseline_assets,
+    ) -> set[int]:
+        """Return semantic shape element ids whose source-ref subtree is unchanged."""
+        from authoring_roundtrip import (
+            _definition_changes,
+            authoring_source_ref_is_unchanged,
+        )
+        from svg_authoring_view import SOURCE_REF_ATTRIBUTE
+
+        baseline_by_ref: Dict[str, ET.Element] = {}
+        for element in baseline_root.iter():
+            source_ref = element.get(SOURCE_REF_ATTRIBUTE)
+            if source_ref is not None:
+                baseline_by_ref[source_ref] = element
+        _, changed_definition_ids = _definition_changes(
+            root,
+            baseline_root,
+            current_assets,
+            baseline_assets,
+        )
+        unchanged_ids: set[int] = set()
+        for shape in root.iter(f'{{{SVG_NS}}}g'):
+            if shape.get(SEMANTIC_OBJECT_ATTRIBUTE) != SEMANTIC_SHAPE_KIND:
+                continue
+            source_ref = shape.get(SOURCE_REF_ATTRIBUTE)
+            if not source_ref:
+                continue
+            record = source_document.source_refs.get(source_ref)
+            baseline_owner = baseline_by_ref.get(source_ref)
+            if (
+                record is not None
+                and baseline_owner is not None
+                and authoring_source_ref_is_unchanged(
+                    shape,
+                    baseline_owner,
+                    current_assets,
+                    baseline_assets,
+                    changed_definition_ids=changed_definition_ids,
+                )
+            ):
+                unchanged_ids.add(id(shape))
+        return unchanged_ids
+
+    @staticmethod
     def _check_semantic_shape_text(
         root: ET.Element,
         result: Dict,
         *,
         included_text_ids: set[int] | None = None,
+        unchanged_shape_ids: set[int] | None = None,
     ) -> None:
-        """Report the exporter's semantic-shape text contract before conversion."""
+        """Report the exporter's semantic-shape contract before conversion."""
         parents = {id(child): parent for parent in root.iter() for child in parent}
         for shape in root.iter(f'{{{SVG_NS}}}g'):
             if shape.get(SEMANTIC_OBJECT_ATTRIBUTE) != SEMANTIC_SHAPE_KIND:
@@ -1834,6 +1917,16 @@ class SVGQualityChecker:
             except ValueError as exc:
                 result['errors'].append(f"{_element_label(shape)}: {exc}")
                 continue
+            if unchanged_shape_ids is None or id(shape) not in unchanged_shape_ids:
+                foreign = semantic_shape_foreign_children(shape)
+                if foreign:
+                    tags = ', '.join(sorted({_local_name(child) for child in foreign}))
+                    result['errors'].append(
+                        f"{_element_label(shape)}: Semantic shape contains extra "
+                        f"child element(s) that single-shape export would drop ({tags}); "
+                        "move extra shapes outside the semantic shape group or remove "
+                        'data-pptx-semantic-object="shape"'
+                    )
             if (
                 component is None
                 or _classify_paragraph_block is None
@@ -5562,28 +5655,82 @@ class SVGQualityChecker:
         return None
 
     def _check_image_references(self, root: ET.Element, svg_path: Path, result: Dict):
-        """Check image file existence and effective rendered resolution."""
+        """Check image file existence, clipped-meet stretch fidelity, and rendered resolution."""
+        import base64
+        import io
+        from urllib.parse import unquote_to_bytes
+
         svg_dir = svg_path.parent
         working_root, parent_by_id, images = self._visible_image_elements(root)
 
+        def _parse_len(raw: str | None, field: str, default: float | None = None) -> float | None:
+            if raw is None or not raw.strip():
+                return default
+            if _parse_project_geometry_length is not None:
+                try:
+                    return float(_parse_project_geometry_length(raw, field))
+                except ValueError:
+                    return None
+            try:
+                return float(raw)
+            except (ValueError, TypeError):
+                return None
+
+        def _read_image_size(
+            image_elem: ET.Element,
+            href_val: str,
+        ) -> tuple[float, float, int | None] | None:
+            if _load_project_image_source is not None and _dml_read_image_size is not None:
+                try:
+                    source = _load_project_image_source(image_elem, svg_dir)
+                except ValueError:
+                    source = None
+                if source is not None:
+                    dim_w, dim_h = _dml_read_image_size(source.img_data)
+                    if dim_w is not None and dim_h is not None and dim_w > 0 and dim_h > 0:
+                        raster_bytes = (
+                            len(source.img_data)
+                            if source.is_raster and not href_val.startswith('data:') else None
+                        )
+                        return float(dim_w), float(dim_h), raster_bytes
+            from PIL import Image as PILImage, ImageOps
+
+            if href_val.startswith('data:'):
+                header, sep, payload = href_val.partition(',')
+                if not sep:
+                    return None
+                is_b64 = any(
+                    part.strip().lower() == 'base64'
+                    for part in header.split(';')[1:]
+                )
+                raw_bytes = base64.b64decode(payload) if is_b64 else unquote_to_bytes(payload)
+                with PILImage.open(io.BytesIO(raw_bytes)) as img:
+                    actual_w, actual_h = ImageOps.exif_transpose(img).size
+                return float(actual_w), float(actual_h), None
+            if _resolve_external_image_reference is None:
+                return None
+            resolved = _resolve_external_image_reference(svg_dir, href_val)
+            if resolved is None:
+                return None
+            with PILImage.open(resolved) as img:
+                actual_w, actual_h = ImageOps.exif_transpose(img).size
+            return float(actual_w), float(actual_h), resolved.stat().st_size
+
+        warned_missing_resolver = False
         for image in images:
             href = image.get('href') or image.get(f'{{{XLINK_NS}}}href')
-            if not href or href.startswith('data:'):
+            if not href:
                 continue
-            if self.template_mode and '{{' in href and '}}' in href:
+            is_data_uri = href.startswith('data:')
+            if not is_data_uri and self.template_mode and '{{' in href and '}}' in href:
                 continue
-            if _resolve_external_image_reference is None:
-                result['warnings'].append(
-                    "Detected image references, but shared image resolver could not be imported; "
-                    "export will still validate them."
-                )
-                return
-
-            img_path = _resolve_external_image_reference(svg_dir, href)
-            if img_path is None:
-                # The shared image-source contract already reports the
-                # blocking resolution failure. This pass adds quality advice
-                # only for valid, resolved images.
+            if not is_data_uri and _resolve_external_image_reference is None:
+                if not warned_missing_resolver:
+                    result['warnings'].append(
+                        "Detected image references, but shared image resolver could not be imported; "
+                        "export will still validate them."
+                    )
+                    warned_missing_resolver = True
                 continue
 
             # Check resolution vs display size
@@ -5602,14 +5749,18 @@ class SVGQualityChecker:
             if not display_w_str or not display_h_str:
                 continue
 
-            try:
-                display_x = float(display_owner.get('x') or '0')
-                display_y = float(display_owner.get('y') or '0')
-                local_display_w = float(display_w_str)
-                local_display_h = float(display_h_str)
-            except (ValueError, TypeError):
-                continue
-            if local_display_w <= 0 or local_display_h <= 0:
+            display_x = _parse_len(display_owner.get('x'), 'x', default=0.0)
+            display_y = _parse_len(display_owner.get('y'), 'y', default=0.0)
+            local_display_w = _parse_len(display_w_str, 'width')
+            local_display_h = _parse_len(display_h_str, 'height')
+            if (
+                display_x is None
+                or display_y is None
+                or local_display_w is None
+                or local_display_h is None
+                or local_display_w <= 0
+                or local_display_h <= 0
+            ):
                 continue
             display_w = local_display_w
             display_h = local_display_h
@@ -5624,10 +5775,12 @@ class SVGQualityChecker:
             axis_scale_y = display_h / local_display_h
 
             try:
-                from PIL import Image as PILImage, ImageOps
-                with PILImage.open(img_path) as img:
-                    actual_w, actual_h = ImageOps.exif_transpose(img).size
-                source_bytes = img_path.stat().st_size
+                dims = _read_image_size(image, href)
+                if dims is None:
+                    continue
+                actual_w, actual_h, raster_bytes = dims
+                actual_w_label = int(round(actual_w))
+                actual_h_label = int(round(actual_h))
 
                 visible_w = float(actual_w)
                 visible_h = float(actual_h)
@@ -5678,6 +5831,15 @@ class SVGQualityChecker:
                     fit_label = 'meet'
 
                 raw_clip = (image.get('clip-path') or '').strip()
+                if not raw_clip:
+                    style_str = image.get('style') or ''
+                    for decl in style_str.split(';'):
+                        if ':' not in decl:
+                            continue
+                        prop, val = decl.split(':', 1)
+                        if prop.strip().lower() == 'clip-path':
+                            raw_clip = val.strip()
+                            break
                 if (
                     display_owner is image
                     and fit_label == 'meet'
@@ -5687,44 +5849,34 @@ class SVGQualityChecker:
                     and local_display_h > 0
                 ):
                     is_plain_rect_clip = False
-                    clip_match = re.fullmatch(r'url\(#([^)]+)\)', raw_clip)
+                    clip_match = re.fullmatch(
+                        r"""url\(\s*['"]?#([^)'"]+)['"]?\s*\)""",
+                        raw_clip,
+                    )
                     if clip_match is not None and _project_definition_index is not None:
-                        defs_map, _dups = _project_definition_index(root)
+                        defs_map, _dups = _project_definition_index(working_root)
                         clip_def = defs_map.get(clip_match.group(1))
-                        if clip_def is not None and _local_name(clip_def) == 'clipPath':
-                            clip_kids = [
-                                ch for ch in clip_def
-                                if _local_name(ch) not in {'title', 'desc', 'metadata'}
-                                and not self._is_hidden_element(ch, parent_by_id)
-                            ]
-                            if (
-                                len(clip_kids) == 1
-                                and _local_name(clip_kids[0]) == 'rect'
-                                and not clip_kids[0].get('rx')
-                                and not clip_kids[0].get('ry')
-                            ):
-                                is_plain_rect_clip = True
-                    if not is_plain_rect_clip:
-                        src_ratio = visible_w / visible_h
-                        frame_ratio = local_display_w / local_display_h
-                        ratio_diff = abs(src_ratio - frame_ratio) / max(
-                            src_ratio,
-                            frame_ratio,
-                        )
-                        if ratio_diff > 0.02:
-                            result['errors'].append(
-                                f"{_element_label(image)} combines clip-path "
-                                f"with preserveAspectRatio={raw_aspect or 'xMidYMid meet'!r}, "
-                                f"which stretches the {actual_w}x{actual_h} image inside a "
-                                f"{int(round(local_display_w))}x{int(round(local_display_h))} "
-                                "frame in PowerPoint; use preserveAspectRatio="
-                                '"xMidYMid slice" on clipped images, match the frame '
-                                "aspect ratio, or remove clip-path"
+                        if clip_def is not None and _clip_path_is_noop_plain_rect is not None:
+                            is_plain_rect_clip = _clip_path_is_noop_plain_rect(
+                                clip_def,
+                                display_x,
+                                display_y,
+                                local_display_w,
+                                local_display_h,
+                                parent_by_id,
                             )
+                    if not is_plain_rect_clip and _clipped_meet_error is not None:
+                        mismatch = _clipped_meet_error(
+                            image, visible_w, visible_h, local_display_w, local_display_h,
+                        )
+                        if mismatch:
+                            result['errors'].append(mismatch)
 
+                if raster_bytes is None:
+                    continue
                 if render_scale > IMAGE_UPSCALE_WARN_RATIO:
                     result['warnings'].append(
-                        f"Image {href} is {actual_w}x{actual_h} and renders at "
+                        f"Image {href} is {actual_w_label}x{actual_h_label} and renders at "
                         f"{render_scale:.2f}x scale in a "
                         f"{int(display_w)}x{int(display_h)} {fit_label} frame "
                         f"— about {render_scale * 1.5:.1f}x on a 1080p projector, "
@@ -5732,11 +5884,11 @@ class SVGQualityChecker:
                     )
                 elif (
                     render_scale < 1.0 / IMAGE_DOWNSIZE_WARN_RATIO
-                    and source_bytes >= IMAGE_DOWNSIZE_WARN_MIN_BYTES
+                    and raster_bytes >= IMAGE_DOWNSIZE_WARN_MIN_BYTES
                 ):
-                    source_mib = source_bytes / (1024 * 1024)
+                    source_mib = raster_bytes / (1024 * 1024)
                     result['warnings'].append(
-                        f"Image {href} is {actual_w}x{actual_h} and renders at "
+                        f"Image {href} is {actual_w_label}x{actual_h_label} and renders at "
                         f"{render_scale:.2f}x scale in a "
                         f"{int(display_w)}x{int(display_h)} {fit_label} frame; "
                         f"the source is {source_mib:.1f} MiB — file-size "
@@ -5915,10 +6067,7 @@ class SVGQualityChecker:
         else:
             for error in _validate_authored_preset_tree(root):
                 issues.add(f'Invalid authored PPTX preset: {error}')
-        if (
-            _svg_preset_preview_fingerprint is None
-            or _resolve_preset_preview_hash is None
-        ):
+        if _resolve_preset_preview_hash is None:
             issues.add('Unable to import PPTX preset preview fingerprint validator')
         else:
             for elem in root.iter():
@@ -5939,8 +6088,7 @@ class SVGQualityChecker:
                     continue
                 if expected is None:
                     continue
-                actual = _svg_preset_preview_fingerprint(elem)
-                if actual != expected:
+                if not preset_preview_matches_carrier(elem):
                     elem_id = elem.get('id') or '(no id)'
                     issues.add(
                         f'<g id="{elem_id}"> has a stale PPTX preset preview; '
@@ -6416,6 +6564,7 @@ class SVGQualityChecker:
                     'data-pptx-native-authority',
                     'data-pptx-import-source',
                     'data-pptx-native-source',
+                    *_PSEUDO_REPLACEMENT_ATTRS,
                 )
             )
             if not has_status:
@@ -7911,6 +8060,24 @@ class SVGQualityChecker:
                         ('error', message)
                         for message in validate_outline_hyperlinks(project_path)
                     )
+                if (
+                    not self.partial_roster
+                    and _reconcile_design_spec_native_ready is not None
+                ):
+                    spec_path = project_path / 'design_spec.md'
+                    if spec_path.is_file():
+                        try:
+                            spec_text = spec_path.read_text(encoding='utf-8')
+                        except OSError:
+                            spec_text = ''
+                        self._communication_trace_issues.extend(
+                            ('error', message)
+                            for message in _reconcile_design_spec_native_ready(
+                                spec_text,
+                                svg_files,
+                                require_declared_slides=True,
+                            )
+                        )
         return self.results
 
     def _check_pptx_structure_contract(

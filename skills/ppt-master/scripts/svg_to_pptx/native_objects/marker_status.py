@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import json
+import re
+from pathlib import Path
+from typing import Any
 from xml.etree import ElementTree as ET
 
+from ..drawingml.utils import svg_hidden_reason
 from .marker_attributes import (
     FALLBACK_KIND_ATTR,
     IMPORT_SOURCE_ATTR,
@@ -14,11 +19,13 @@ from .marker_attributes import (
     LEGACY_ROUTE_STATUS_ATTR,
     JSON_NATIVE_AUTHORITY,
     NATIVE_AUTHORITY_ATTR,
+    PSEUDO_REPLACEMENT_ATTRS,
     REPLACEMENT_STATUS_ATTR,
     REPLACE_WITH_ATTR,
     NativeMarkerAttributeError,
     native_fallback_kind,
     native_import_source,
+    native_metadata_payload_matches,
     native_replacement_kind,
     native_replacement_status,
 )
@@ -89,6 +96,14 @@ REPLACEMENT_STATUS_CODES = frozenset({
 def native_marker_status_errors(elem: ET.Element) -> list[str]:
     """Return invalid or contradictory replacement status declarations."""
     errors: list[str] = []
+    for attr in sorted(PSEUDO_REPLACEMENT_ATTRS):
+        if elem.get(attr) is not None:
+            kind_hint = attr.rsplit("-", 1)[-1]
+            errors.append(
+                f"unsupported pseudo-marker attribute {attr!r}; use "
+                f'{REPLACE_WITH_ATTR}="{kind_hint}" with a child '
+                '<metadata type="application/json"> payload instead'
+            )
     native_raw_values = {
         REPLACE_WITH_ATTR: elem.get(REPLACE_WITH_ATTR),
         LEGACY_REPLACE_WITH_ATTR: elem.get(LEGACY_REPLACE_WITH_ATTR),
@@ -199,9 +214,392 @@ def native_marker_release_block_reason(elem: ET.Element) -> str | None:
 
     A valid ``reconstruction-only`` declaration is diagnostic rather than a
     release block: default export keeps its visible placeholder, while an
-    an active replacement marker may still reconstruct a native Chart/Table.
+    active replacement marker may still reconstruct a native Chart/Table.
     """
     errors = native_marker_status_errors(elem)
     if errors:
         return f"invalid-status: {errors[0]}"
     return None
+
+
+_NATIVE_READY_LINE_RE = re.compile(
+    r"^\s*(?:[-*+]\s+)?(?:\*\*|__)?Native-ready(?:\*\*|__)?\s*[:：]\s*(.+?)\s*$",
+    re.IGNORECASE,
+)
+_OUTLINE_SECTION_RE = re.compile(
+    r"^##[ \t]+IX\.[ \t]+Content Outline\b.*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+_OUTLINE_SLIDE_RE = re.compile(
+    r"^#{3,6}[ \t]+Slide[ \t]+([0-9]+)\b.*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+_NON_RENDERED_CONTAINERS = frozenset({
+    "clipPath",
+    "defs",
+    "desc",
+    "filter",
+    "linearGradient",
+    "marker",
+    "mask",
+    "metadata",
+    "pattern",
+    "radialGradient",
+    "style",
+    "symbol",
+    "title",
+})
+_TRAVERSABLE_CONTAINERS = frozenset({"a", "g", "svg", "switch"})
+
+
+def _parse_native_ready_rhs(
+    rhs: str,
+    yes_keys: list[str],
+    yes_seen: set[str],
+    no_keys: list[str],
+    no_seen: set[str],
+) -> str | None:
+    bare: str | None = None
+    for raw_token in re.split(r"[;；,，]+", rhs):
+        token = raw_token.strip().strip("`*_").strip().rstrip(".")
+        if not token:
+            continue
+        if "=" in token:
+            key_raw, val_raw = token.split("=", 1)
+            key = key_raw.strip().strip("`*_").strip()
+            val = val_raw.strip().strip("`*_").strip().lower()
+            val_head = val.split()[0].rstrip(".,;)") if val else ""
+            if key and val_head == "yes" and key not in yes_seen:
+                yes_seen.add(key)
+                yes_keys.append(key)
+            elif key and val_head == "no" and key not in no_seen:
+                no_seen.add(key)
+                no_keys.append(key)
+        else:
+            head = token.split()[0].rstrip(".,;)").lower()
+            if head in {"yes", "no"}:
+                bare = head
+    return bare
+
+
+def parse_design_spec_native_ready_by_slide(
+    spec_text: str,
+) -> dict[int, dict[str, Any]]:
+    """Extract §IX per-slide ``Native-ready`` declarations from ``design_spec.md``.
+
+    Only lines inside ``## IX. Content Outline`` under ``###/#### Slide N`` blocks
+    are parsed, preserving each slide's ``yes_keys``, ``no_keys``, and legacy
+    bare ``yes``/``no`` flag.
+    """
+    outline_match = _OUTLINE_SECTION_RE.search(spec_text)
+    if outline_match is None:
+        return {}
+    next_section = re.search(
+        r"^##[ \t]+",
+        spec_text[outline_match.end():],
+        flags=re.MULTILINE,
+    )
+    outline_end = (
+        outline_match.end() + next_section.start()
+        if next_section
+        else len(spec_text)
+    )
+    outline = spec_text[outline_match.end():outline_end]
+    slide_matches = list(_OUTLINE_SLIDE_RE.finditer(outline))
+    declarations: dict[int, dict[str, Any]] = {}
+    for index, slide_match in enumerate(slide_matches):
+        slide_num = int(slide_match.group(1))
+        block_end = (
+            slide_matches[index + 1].start()
+            if index + 1 < len(slide_matches)
+            else len(outline)
+        )
+        block_lines = outline[slide_match.end():block_end].splitlines()
+        entry = declarations.setdefault(
+            slide_num,
+            {"yes_keys": [], "no_keys": [], "bare": None},
+        )
+        yes_keys: list[str] = entry["yes_keys"]
+        no_keys: list[str] = entry["no_keys"]
+        yes_seen = set(yes_keys)
+        no_seen = set(no_keys)
+        pos = 0
+        while pos < len(block_lines):
+            match = _NATIVE_READY_LINE_RE.match(block_lines[pos])
+            if match is None:
+                pos += 1
+                continue
+            rhs_parts = [match.group(1).strip()]
+            pos += 1
+            while pos < len(block_lines):
+                cont = block_lines[pos]
+                if not cont.strip() or not cont.startswith((" ", "\t")):
+                    break
+                if re.match(r"^\s*[-*+]\s+", cont):
+                    break
+                rhs_parts.append(cont.strip())
+                pos += 1
+            bare = _parse_native_ready_rhs(
+                " ".join(rhs_parts),
+                yes_keys,
+                yes_seen,
+                no_keys,
+                no_seen,
+            )
+            if bare is not None:
+                entry["bare"] = bare
+    return {
+        slide_num: decl
+        for slide_num, decl in declarations.items()
+        if decl["yes_keys"] or decl["no_keys"] or decl["bare"] is not None
+    }
+
+
+def parse_design_spec_native_ready(spec_text: str) -> tuple[list[str], bool]:
+    """Extract §IX declared ``Native-ready`` ``<key>=yes`` keys and bare ``yes`` flag."""
+    by_slide = parse_design_spec_native_ready_by_slide(spec_text)
+    yes_keys: list[str] = []
+    seen: set[str] = set()
+    has_bare_yes = False
+    for slide_num in sorted(by_slide):
+        decl = by_slide[slide_num]
+        for key in decl["yes_keys"]:
+            if key not in seen:
+                seen.add(key)
+                yes_keys.append(key)
+        if decl["bare"] == "yes":
+            has_bare_yes = True
+    return yes_keys, has_bare_yes
+
+
+def _slide_number_from_svg_path(svg_path: Path) -> int | None:
+    match = re.match(r"^(\d+)(?:[^0-9]|$)", svg_path.stem)
+    if match:
+        return int(match.group(1))
+    match = re.match(r"^slide[_-]?0*([1-9][0-9]*)(?:[^0-9]|$)", svg_path.stem, re.IGNORECASE)
+    if match:
+        return int(match.group(1))
+    return None
+
+
+def _empty_clip_path_ids(root: ET.Element) -> set[str]:
+    empty: set[str] = set()
+    for elem in root.iter():
+        if elem.tag.rsplit("}", 1)[-1] != "clipPath":
+            continue
+        clip_id = (elem.get("id") or "").strip()
+        if not clip_id:
+            continue
+        has_shape = any(
+            child.tag.rsplit("}", 1)[-1] not in _NON_RENDERED_CONTAINERS
+            for child in elem
+        )
+        if not has_shape:
+            empty.add(clip_id)
+    return empty
+
+
+def _elem_has_empty_clip(elem: ET.Element, empty_clips: set[str]) -> bool:
+    if not empty_clips:
+        return False
+    clip_ref = (elem.get("clip-path") or "").strip()
+    if not clip_ref:
+        style = elem.get("style") or ""
+        for decl in style.split(";"):
+            if ":" not in decl:
+                continue
+            prop, val = decl.split(":", 1)
+            if prop.strip().lower() == "clip-path":
+                clip_ref = val.strip()
+                break
+    match = re.search(r"url\(\s*['\"]?#([^)'\"]+)['\"]?\s*\)", clip_ref)
+    return bool(match and match.group(1) in empty_clips)
+
+
+def _iter_visible_active_native_markers(root: ET.Element) -> list[dict[str, str]]:
+    """Collect visible, converter-reachable active chart/table replacement markers."""
+    parent_by_id = {id(child): parent for parent in root.iter() for child in parent}
+    empty_clips = _empty_clip_path_ids(root)
+    markers: list[dict[str, str]] = []
+
+    def walk(elem: ET.Element) -> None:
+        tag = elem.tag.rsplit("}", 1)[-1]
+        if tag in _NON_RENDERED_CONTAINERS:
+            return
+        if elem.get("data-pptx-part") == "geometry-detail":
+            return
+        if _elem_has_empty_clip(elem, empty_clips):
+            return
+        hidden_reason = svg_hidden_reason(
+            elem,
+            parent_by_id,
+            preserve_native_carriers=True,
+        )
+        if hidden_reason == "display:none":
+            return
+        if tag == "g" and hidden_reason is None:
+            try:
+                kind = native_replacement_kind(elem)
+            except NativeMarkerAttributeError:
+                kind = None
+            if kind in {"chart", "table"}:
+                elem_id = (elem.get("id") or "").strip()
+                meta_name = ""
+                for child in elem:
+                    if child.tag.rsplit("}", 1)[-1] != "metadata":
+                        continue
+                    try:
+                        matches = native_metadata_payload_matches(child, kind)
+                    except NativeMarkerAttributeError:
+                        continue
+                    if not matches:
+                        continue
+                    raw_text = (child.text or "").strip()
+                    if not raw_text:
+                        continue
+                    try:
+                        payload = json.loads(raw_text)
+                    except json.JSONDecodeError:
+                        continue
+                    if isinstance(payload, dict):
+                        name = payload.get("name")
+                        if isinstance(name, str) and name.strip():
+                            meta_name = name.strip()
+                            break
+                markers.append({
+                    "kind": kind,
+                    "id": elem_id,
+                    "name": meta_name,
+                })
+                return
+        if tag in _TRAVERSABLE_CONTAINERS:
+            for child in elem:
+                walk(child)
+
+    walk(root)
+    return markers
+
+
+def collect_active_native_markers(
+    svg_files: list[Path],
+) -> tuple[int, set[str]]:
+    """Count visible, convertible active chart/table replacement markers and their keys."""
+    active_count = 0
+    identifiers: set[str] = set()
+    for svg_path in svg_files:
+        try:
+            root = ET.parse(svg_path).getroot()
+        except (OSError, ET.ParseError):
+            continue
+        for marker in _iter_visible_active_native_markers(root):
+            active_count += 1
+            if marker["id"]:
+                identifiers.add(marker["id"])
+            if marker["name"]:
+                identifiers.add(marker["name"])
+    return active_count, identifiers
+
+
+def reconcile_design_spec_native_ready(
+    spec_text: str,
+    svg_files: list[Path],
+    *,
+    require_declared_slides: bool = True,
+) -> list[str]:
+    """Reconcile all active SVG markers against the per-slide §IX declarations."""
+    if not _OUTLINE_SECTION_RE.search(spec_text):
+        return []
+    by_slide = parse_design_spec_native_ready_by_slide(spec_text)
+    errors: list[str] = []
+    files_by_slide: dict[int, list[str]] = {}
+    markers_by_slide: dict[int, list[dict[str, str]]] = {}
+    for svg_path in svg_files:
+        slide_num = _slide_number_from_svg_path(svg_path)
+        try:
+            root = ET.parse(svg_path).getroot()
+        except (OSError, ET.ParseError) as exc:
+            errors.append(f"Cannot reconcile Native-ready markers in {svg_path.name}: {exc}")
+            continue
+        markers = _iter_visible_active_native_markers(root)
+        if slide_num is None or slide_num not in by_slide:
+            if markers:
+                where = f"Slide {slide_num:02d} ({svg_path.name})" if slide_num is not None else svg_path.name
+                names = [m["id"] or m["name"] or "<unnamed>" for m in markers]
+                errors.append(
+                    f"design_spec.md {where} has undeclared active data-pptx-replace-with "
+                    f"marker(s) with no §IX Native-ready=yes entry: {', '.join(names)}"
+                )
+            continue
+        # Multiple input files can share a slide number. Each declaration
+        # must have exactly one counterpart across the entire slide.
+        files_by_slide.setdefault(slide_num, []).append(svg_path.name)
+        markers_by_slide.setdefault(slide_num, []).extend(markers)
+
+    for slide_num, decl in sorted(by_slide.items()):
+        yes_keys: list[str] = decl["yes_keys"]
+        no_keys: list[str] = decl["no_keys"]
+        bare: str | None = decl["bare"]
+        where = f"design_spec.md Slide {slide_num:02d}"
+        overlap = [key for key in yes_keys if key in no_keys]
+        if overlap:
+            errors.append(
+                f"{where} declares conflicting Native-ready=yes and =no for: {', '.join(overlap)}"
+            )
+
+        if slide_num not in files_by_slide:
+            if require_declared_slides and (yes_keys or bare == "yes"):
+                declared = ", ".join(yes_keys) if yes_keys else "yes"
+                errors.append(
+                    f"{where} declares Native-ready=yes ({declared}), but no matching SVG slide was found"
+                )
+            continue
+
+        where += f" ({', '.join(files_by_slide[slide_num])})"
+        markers = markers_by_slide[slide_num]
+        bare_yes = bare == "yes" and not yes_keys
+        if bare_yes and len(markers) != 1:
+            errors.append(
+                f"{where} declares legacy bare Native-ready: yes, which requires "
+                f"exactly 1 active marker (found {len(markers)})"
+            )
+
+        # Only an exact id/name pair can satisfy a key. The legacy bare form
+        # omits the key from the spec, never the identity check on the marker.
+        counts = dict.fromkeys(yes_keys, 0)
+        extra_markers: list[str] = []
+        for marker in markers:
+            elem_id, name = marker["id"], marker["name"]
+            forbidden = [key for key in no_keys if key in (elem_id, name)]
+            for key in forbidden:
+                errors.append(
+                    f"{where} declares Native-ready {key}=no, but found an active "
+                    f'data-pptx-replace-with="chart|table" marker matching {key!r}'
+                )
+            if not elem_id or elem_id != name:
+                errors.append(
+                    f"{where} marker identity disagrees (id={elem_id!r}, metadata.name={name!r}). "
+                    "Both must be present and equal"
+                )
+            elif elem_id in counts:
+                counts[elem_id] += 1
+            elif not bare_yes and not forbidden:
+                extra_markers.append(elem_id)
+
+        missing = [key for key, count in counts.items() if not count]
+        if missing:
+            errors.append(
+                f"{where} declares Native-ready=yes object(s) with no matching active "
+                f'data-pptx-replace-with="chart|table" marker: {", ".join(missing)}'
+            )
+        for key, count in counts.items():
+            if count > 1:
+                errors.append(
+                    f"{where} declares Native-ready {key}=yes, but {count} "
+                    f"active markers match {key!r} (expected exactly 1)"
+                )
+        if extra_markers:
+            errors.append(
+                f"{where} has undeclared active data-pptx-replace-with marker(s) not "
+                f"listed as Native-ready=yes: {', '.join(extra_markers)}"
+            )
+    return errors

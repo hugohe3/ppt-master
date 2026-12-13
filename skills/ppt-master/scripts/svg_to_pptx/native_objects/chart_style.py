@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import re
+from itertools import combinations
 from typing import Any
 from xml.etree import ElementTree as ET
 
@@ -21,8 +22,17 @@ from ..drawingml.utils import (
     text_has_rtl_characters,
     text_uses_rtl,
 )
-from .chart_data import _DEFAULT_CHART_COLORS, _category_axis_reversed, _chart_data
+from .chart_data import (
+    _DATA_LABEL_CHART_TYPES,
+    _DEFAULT_CHART_COLORS,
+    _category_axis_reversed,
+    _chart_data,
+    _data_label_flags,
+    _data_label_point_overrides,
+    _extract_number_format,
+)
 from .marker_common import (
+    _FallbackShapeRecord,
     _bool_attr,
     _bounds,
     _chart_bool,
@@ -120,12 +130,41 @@ def _most_common_font_size(values: list[str]) -> str | None:
     return candidates[0]
 
 
+_CHART_ROLES = {
+    "axis", "grid", "legend", "bar", "column", "line", "area", "point", "series",
+    "tile", "sector", "segment", "slice", "marker", "data",
+}
+_ROLE_ALIASES = {
+    "axes": "axis", "xaxis": "axis", "yaxis": "axis", "valueaxis": "axis",
+    "gridline": "grid", "gridlines": "grid",
+}
+
+
 def _record_has_label(record: Any, *needles: str) -> bool:
-    return any(
-        needle in label
-        for label in record.labels
-        for needle in needles
-    )
+    """Read the most specific role in each identifier, preserving ancestor roles."""
+    for label in record.labels:
+        label = re.sub(r"\b(grid|axis)[\W_]+lines?\b", r"\1", label)
+        tokens = re.findall(r"[a-z]+", label)
+        if "legend" in tokens:
+            if "legend" in needles:
+                return True
+            continue
+        for token in reversed(tokens):
+            role = _ROLE_ALIASES.get(token, token)
+            if role not in _CHART_ROLES and role.endswith("s"):
+                role = role[:-1]
+            if role in _CHART_ROLES:
+                if role in needles:
+                    return True
+                break
+    return False
+
+
+_VALUE_AXIS_ROLE = re.compile(r"(?:^|[^a-z])(?:value[\W_]*axis|axis[\W_]*value)(?:[^a-z]|$)")
+
+
+def _is_value_axis_record(record: Any) -> bool:
+    return any(_VALUE_AXIS_ROLE.search(label) for label in record.labels)
 
 
 def _fallback_chart_colors(
@@ -152,7 +191,7 @@ def _fallback_chart_colors(
     grid_colors = [
         record.stroke
         for record in shape_records
-        if record.stroke and _record_has_label(record, "grid", "gridline")
+        if record.stroke and _record_has_label(record, "grid")
     ]
     dominant_stroke = _most_common_color(stroke_colors)
     return {
@@ -943,46 +982,46 @@ def _native_chart_area_warnings(
 
 
 def _native_chart_category_order_warnings(
-    elem: ET.Element,
-    payload: dict[str, Any],
-    chart_data: dict[str, Any],
+    chart_type: str,
+    categories: list[str],
+    matches: dict[int, Any],
+    *,
+    expect_increasing: bool,
 ) -> list[str]:
-    chart_type = chart_data.get("type")
-    if chart_data.get("kind") != "category" or chart_type not in {"bar", "column"}:
-        return []
-    categories = [str(item) for item in chart_data.get("categories") or []]
-    if len(categories) < 2:
-        return []
-    first_text = _normalized_fallback_text(categories[0])
-    last_text = _normalized_fallback_text(categories[-1])
-    records = [
-        record
-        for record in _fallback_text_records(elem)
-        if not _record_has_label(record, "legend")
-        and record.x is not None
-        and record.y is not None
+    """Check every matched category in one pass, including uniform reversals."""
+    is_bar = chart_type == "bar"
+    positions = {
+        idx: float(record.y if is_bar else record.x)
+        for idx, record in matches.items()
+    }
+    ordered = sorted(positions)
+    direction = 1 if expect_increasing else -1
+    violations = [
+        (a, b) for a, b in zip(ordered, ordered[1:])
+        if direction * (positions[b] - positions[a]) < -1.0
     ]
-    firsts = [record for record in records if record.text == first_text]
-    lasts = [record for record in records if record.text == last_text]
-    if len(firsts) != 1 or len(lasts) != 1 or first_text == last_text:
+    if not violations:
         return []
-    first, last = firsts[0], lasts[0]
-    axes = chart_data.get("axes") if isinstance(chart_data.get("axes"), dict) else {}
-    category = axes.get("category") if isinstance(axes.get("category"), dict) else {}
-    resolved = _category_axis_reversed(category, chart_type)
-    if chart_type == "bar":
-        expected = first.y < last.y
-        drawn = "top-down" if expected else "bottom-up"
-    else:
-        expected = first.x > last.x
-        drawn = "right-to-left" if expected else "left-to-right"
-    if expected == resolved:
-        return []
+    if (
+        chart_type in {"bar", "column"}
+        and len(violations) == len(ordered) - 1
+        and 0 in matches and len(categories) - 1 in matches
+    ):
+        resolved = expect_increasing if is_bar else not expect_increasing
+        if is_bar:
+            drawn = "bottom-up" if resolved else "top-down"
+        else:
+            drawn = "left-to-right" if resolved else "right-to-left"
+        return [
+            f"Native PPTX {chart_type} chart fallback lists categories {drawn} "
+            f"({categories[0]!r} before {categories[-1]!r}) but the payload resolves "
+            f"axes.category.reverse to {str(resolved).lower()}; set axes.category.reverse: "
+            f"{str(not resolved).lower()}"
+        ]
+    first, second = violations[0]
     return [
-        f"Native PPTX {chart_type} chart fallback lists categories {drawn} "
-        f"({categories[0]!r} before {categories[-1]!r}) but the payload resolves "
-        f"axes.category.reverse to {str(resolved).lower()}; set axes.category.reverse: "
-        f"{str(expected).lower()}"
+        f"Native PPTX {chart_type} chart fallback category label order does not match "
+        f"payload categories: {categories[first]!r} and {categories[second]!r} are out of order"
     ]
 
 
@@ -1222,36 +1261,37 @@ def _format_number_like_excel(number: float, number_format: str) -> str | None:
     return f"{prefix}{text}{'%' if percent else ''}{suffix}"
 
 
-def _chart_number_formats(payload: dict[str, Any]) -> list[str]:
-    """Collect every ``number_format`` the payload applies to visible numbers."""
+def _point_data_label_projection(
+    config: dict[str, Any],
+    point: dict[str, Any],
+) -> tuple[bool, str | None, str | None]:
+    """Resolve numeric visibility independently of any explicit custom text."""
+    if point.get("delete") is True:
+        return False, None, None
+    if not _data_label_flags(config, point)["show_value"]:
+        return False, None, point.get("text")
+    number_format = _extract_number_format(point, _extract_number_format(config))
+    return True, number_format, point.get("text")
+
+
+def _chart_number_formats(chart_data: dict[str, Any]) -> list[str]:
+    """Collect number formats only from normalized plots, series and axes."""
     formats: list[str] = []
 
     def add(container: Any) -> None:
-        if not isinstance(container, dict):
-            return
-        value = container.get("number_format")
-        if value is None:
-            value = container.get("numberFormat")
-        if isinstance(value, str) and value.strip() and value not in formats:
-            formats.append(value)
+        fmt = _extract_number_format(container)
+        if fmt and fmt not in formats:
+            formats.append(fmt)
 
-    for labels in (payload.get("data_labels"), payload.get("dataLabels")):
-        add(labels)
-        if isinstance(labels, dict):
-            for point in labels.get("points") or []:
-                add(point)
-    for plot in payload.get("plots") or []:
-        if isinstance(plot, dict):
-            add(plot.get("data_labels"))
-            add(plot.get("dataLabels"))
-    for series in payload.get("series") or []:
-        if isinstance(series, dict):
-            add(series.get("data_labels"))
-            add(series.get("dataLabels"))
-    axes = payload.get("axes")
-    if isinstance(axes, dict):
-        for config in axes.values():
-            add(config)
+    for plot in chart_data.get("plots") or [chart_data]:
+        for owner in (plot, *(plot.get("series") or [])):
+            labels = owner.get("data_labels")
+            if isinstance(labels, dict):
+                add(labels)
+                for point in labels.get("points") or []:
+                    add(point)
+    for axis in (chart_data.get("axes") or {}).values():
+        add(axis)
     return formats
 
 
@@ -1260,32 +1300,67 @@ def _chart_projected_texts(
     chart_data: dict[str, Any],
 ) -> set[str]:
     projected: set[str] = set()
-    number_formats = _chart_number_formats(payload)
 
-    def add(value: Any) -> None:
-        if isinstance(value, dict):
-            for key, item in value.items():
-                if key in {
-                    "categories", "levels", "name", "series", "sizes",
-                    "values", "x", "y",
-                }:
-                    add(item)
-            return
+    def add_plain(value: Any, fmt: str | None = None) -> None:
         if isinstance(value, list):
             for item in value:
-                add(item)
+                add_plain(item, fmt)
             return
         projected.update(_chart_projection_text_variants(value))
-        numeric = _maybe_number(value)
-        if numeric is None:
-            return
-        for number_format in number_formats:
-            formatted = _format_number_like_excel(numeric, number_format)
-            if formatted:
-                projected.add(formatted)
+        if fmt is not None:
+            numeric = _maybe_number(value)
+            if numeric is not None:
+                formatted = _format_number_like_excel(numeric, fmt)
+                if formatted:
+                    projected.add(formatted)
 
-    for key in ("categories", "levels", "plots", "series", "values"):
-        add(chart_data.get(key))
+    axes = chart_data.get("axes") if isinstance(chart_data.get("axes"), dict) else {}
+
+    def add_series_list(owner: dict[str, Any]) -> None:
+        coords = ("x", "y", "sizes") if owner["type"] == "bubble" else ("x", "y")
+        for item in owner.get("series") or []:
+            if not isinstance(item, dict):
+                continue
+            add_plain(item.get("name"))
+            if "categories" in item:
+                add_plain(item.get("categories"))
+            for coord_key in coords:
+                if coord_key in item:
+                    add_plain(item.get(coord_key))
+            vals = item.get("values")
+            if owner["type"] not in _DATA_LABEL_CHART_TYPES:
+                add_plain(vals)
+                continue
+            labels = item.get("data_labels", owner.get("data_labels"))
+            if not isinstance(vals, list) or labels is None:
+                continue
+            overrides = _data_label_point_overrides(
+                labels, owner["type"], owner.get("grouping"), len(vals),
+            )
+            for idx, value in enumerate(vals):
+                show_value, number_format, custom_text = _point_data_label_projection(
+                    labels, overrides.get(idx, {}),
+                )
+                if show_value and value is not None:
+                    add_plain(value, number_format)
+                if custom_text:
+                    projected.add(_normalized_fallback_text(custom_text))
+
+    cat_axis_fmt = _extract_number_format(axes.get("category"))
+    add_plain(chart_data.get("categories"), cat_axis_fmt)
+    add_plain(chart_data.get("levels"))
+    add_plain(chart_data.get("values"))
+
+    if chart_data.get("kind") == "combo":
+        for plot in chart_data.get("plots") or []:
+            if not isinstance(plot, dict):
+                continue
+            plot_cat_role = "secondary_category" if plot.get("axis") == "secondary" else "category"
+            add_plain(plot.get("categories"), _extract_number_format(axes.get(plot_cat_role)))
+            add_series_list(plot)
+    else:
+        add_series_list(chart_data)
+
     for field_name in ("title", "subtitle"):
         text = _metadata_text(payload.get(field_name))
         if text:
@@ -1301,10 +1376,10 @@ def _chart_projected_texts(
     ):
         projected.update(_chart_projection_text_variants(item.get("text")))
 
-    axes = chart_data.get("axes") if isinstance(chart_data.get("axes"), dict) else {}
     for config in axes.values():
         if not isinstance(config, dict):
             continue
+        axis_fmt = _extract_number_format(config)
         minimum = _maybe_number(config.get("minimum"))
         maximum = _maybe_number(config.get("maximum"))
         major_unit = _maybe_number(config.get("major_unit"))
@@ -1315,14 +1390,11 @@ def _chart_projected_texts(
             or major_unit <= 0
         ):
             continue
-        # Build each tick from the index, not by accumulating ``major_unit``:
-        # repeated float addition turns the top tick 5.6 into
-        # 5.6000000000000005 and the fallback's "5.6" is then reported missing.
         for index in range(1000):
             value = round(minimum + index * major_unit, 10)
             if value > maximum + major_unit * 1e-6:
                 break
-            add(value)
+            add_plain(value, axis_fmt)
     return projected
 
 
@@ -1361,6 +1433,658 @@ def _native_chart_reverse_text_warnings(
             '"0.0") when the fallback shows them.'
         )
     return [message]
+
+
+def _chart_value_variants(
+    value: Any,
+    number_formats: list[str],
+) -> set[str]:
+    variants = _chart_projection_text_variants(value)
+    numeric = _maybe_number(value)
+    if numeric is not None:
+        for number_format in number_formats:
+            formatted = _format_number_like_excel(numeric, number_format)
+            if formatted:
+                variants.add(formatted)
+    return variants
+
+
+def _match_category_records(
+    records: list[Any],
+    cat_texts: list[str],
+    *,
+    is_bar: bool,
+    plot_area: dict[str, Any] | None,
+) -> dict[int, Any]:
+    """Match category labels, isolating the category-axis lane when texts collide with values."""
+    unique_cats = {
+        idx: cat_text
+        for idx, cat_text in enumerate(cat_texts)
+        if cat_text and cat_texts.count(cat_text) == 1
+    }
+    if not unique_cats:
+        return {}
+    cat_matches: dict[int, Any] = {}
+    ambiguous = False
+    for idx, cat_text in unique_cats.items():
+        matched = [r for r in records if r.text == cat_text]
+        if len(matched) == 1:
+            cat_matches[idx] = matched[0]
+        elif len(matched) > 1:
+            ambiguous = True
+    if not ambiguous or len(cat_matches) == len(unique_cats):
+        return cat_matches
+
+    # Group candidate records by their shared category-axis lane coordinate
+    # (y for column/line/area/combo, x for bar) to disambiguate numeric categories
+    # that repeat as data labels.
+    cat_text_set = set(unique_cats.values())
+    lane_buckets: dict[int, list[Any]] = {}
+    for rec in records:
+        if rec.text not in cat_text_set:
+            continue
+        lane_coord = float(rec.x if is_bar else rec.y)
+        bucket_key = int(round(lane_coord / 4.0))
+        lane_buckets.setdefault(bucket_key, []).append(rec)
+
+    best_matches: dict[int, Any] | None = None
+    best_score: tuple[int, int, float] = (-1, -1, float("-inf"))
+    for bucket in lane_buckets.values():
+        lane_matches: dict[int, Any] = {}
+        for idx, cat_text in unique_cats.items():
+            hits = [r for r in bucket if r.text == cat_text]
+            if len(hits) == 1:
+                lane_matches[idx] = hits[0]
+        if len(lane_matches) < max(2, len(cat_matches) + 1):
+            continue
+        avg_lane = sum(float(r.x if is_bar else r.y) for r in lane_matches.values()) / len(lane_matches)
+        on_axis_edge = 0
+        if plot_area is not None:
+            px, py = float(plot_area["x"]), float(plot_area["y"])
+            pw, ph = float(plot_area["width"]), float(plot_area["height"])
+            if is_bar:
+                if avg_lane <= px + 6 or avg_lane >= px + pw - 6:
+                    on_axis_edge = 1
+            else:
+                if avg_lane >= py + ph - 6 or avg_lane <= py + 6:
+                    on_axis_edge = 1
+        # Prefer lanes with more matches, on the axis edge, and toward the
+        # canonical axis edge (bottom y for vertical charts, left x for bar).
+        edge_bias = -avg_lane if is_bar else avg_lane
+        score = (len(lane_matches), on_axis_edge, edge_bias)
+        if score > best_score:
+            best_score = score
+            best_matches = lane_matches
+
+    return best_matches if best_matches is not None else cat_matches
+
+
+def _attributed_bar_slots(
+    elem: ET.Element,
+    count: int,
+    centers: dict[int, float],
+    step: float,
+    plot_area: dict[str, Any] | None,
+    *,
+    horizontal: bool,
+    increasing: bool,
+) -> dict[int, list[_FallbackShapeRecord]]:
+    """Group bars by plot slot or, without a plot, by label and shared baseline."""
+    slots: dict[int, list[_FallbackShapeRecord]] = {}
+    candidates: list[tuple[int, _FallbackShapeRecord, tuple[float, float]]] = []
+    if plot_area is not None:
+        x, y, w, h = (float(plot_area[key]) for key in ("x", "y", "width", "height"))
+        origin, extent = (y, h) if horizontal else (x, w)
+    elif count > 1 and (len(centers) < count or step <= 0):
+        return slots
+
+    for shape in _fallback_data_shapes(elem):
+        if shape.tag != "rect" or shape.fill is None:
+            continue
+        x0, y0, x1, y1 = shape.bounds
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        pos = cy if horizontal else cx
+        if plot_area is not None:
+            if not (x <= cx <= x + w and y <= cy <= y + h):
+                continue
+            if (x1 - x0) * (y1 - y0) >= 0.9 * w * h:
+                continue
+            visual = min(count - 1, int((pos - origin) * count / extent))
+            idx = visual if increasing else count - 1 - visual
+            slots.setdefault(idx, []).append(shape)
+            continue
+
+        if x1 <= x0 or y1 <= y0:
+            continue
+        idx = 0
+        if count > 1:
+            thickness = y1 - y0 if horizontal else x1 - x0
+            idx = min(centers, key=lambda i: abs(centers[i] - pos))
+            if thickness >= step * count * 0.85 or abs(centers[idx] - pos) > step * 0.48:
+                continue
+        edges = (x0, x1) if horizontal else (y1, y0)
+        candidates.append((idx, shape, edges))
+
+    if len(candidates) >= 2:
+        # An edge shared by several bars identifies the baseline. Both ends
+        # participate so that the same test works on either side of zero.
+        edges = [edge for _, _, pair in candidates for edge in pair]
+        baseline = max(edges, key=lambda edge: sum(abs(x - edge) <= 1.5 for x in edges))
+        aligned = [
+            (idx, shape) for idx, shape, pair in candidates
+            if any(abs(edge - baseline) <= 1.5 for edge in pair)
+        ]
+        if len(aligned) >= 2:
+            for idx, shape in aligned:
+                slots.setdefault(idx, []).append(shape)
+    return slots
+
+
+def _bar_geometry_warning(
+    bars: list[tuple[str, float, _FallbackShapeRecord]],
+    chart_type: str,
+    *,
+    reversed_values: bool,
+    category: str | None = None,
+) -> str | None:
+    """Compare length ranks on one side of zero and direction across zero."""
+    horizontal = chart_type == "bar"
+    axis = 0 if horizontal else 1
+    positive_increases = horizontal != reversed_values
+    mixed_signs = any(v < 0 for _, v, _ in bars) and any(v > 0 for _, v, _ in bars)
+    for (name_a, va, a), (name_b, vb, b) in combinations(bars, 2):
+        low_a, high_a = a.bounds[axis], a.bounds[axis + 2]
+        low_b, high_b = b.bounds[axis], b.bounds[axis + 2]
+        if va * vb < 0:
+            # Opposite signs must meet at zero. The positive bar must extend
+            # toward increasing values, even when the two lengths are equal.
+            if min(abs(low_a - high_b), abs(low_b - high_a)) > 1.5:
+                continue
+            positive_center = low_a + high_a if va > 0 else low_b + high_b
+            negative_center = low_b + high_b if va > 0 else low_a + high_a
+            if (positive_center > negative_center) == positive_increases:
+                continue
+            reason = "point in the wrong directions"
+        else:
+            if mixed_signs and (va == 0 or vb == 0):
+                continue
+            length_a, length_b = high_a - low_a, high_b - low_b
+            if not (
+                (abs(va) > abs(vb) * 1.05 and length_a < length_b * 0.95)
+                or (abs(vb) > abs(va) * 1.05 and length_b < length_a * 0.95)
+            ):
+                continue
+            reason = "have inconsistent lengths"
+        where = f" for {category!r}" if category is not None else ""
+        return (
+            f"Native PPTX {chart_type} chart bar geometry does not match payload values{where}: "
+            f"{name_a!r} ({va:g}) and {name_b!r} ({vb:g}) {reason}"
+        )
+    return None
+
+
+def _native_chart_data_attribution_warnings(
+    elem: ET.Element,
+    payload: dict[str, Any],
+    chart_data: dict[str, Any],
+) -> list[str]:
+    """Verify fallback category order, value labels, and bar geometry match payload attribution."""
+    kind = chart_data.get("kind")
+    chart_type = chart_data.get("type")
+    if kind not in {"category", "combo"}:
+        return []
+    categories = [str(item) for item in chart_data.get("categories") or []]
+    if not categories:
+        return []
+    is_clustered_multi_bar = (
+        kind == "category"
+        and chart_type in {"bar", "column"}
+        and len(chart_data.get("series") or []) >= 2
+        and chart_data.get("grouping") in {None, "clustered"}
+    )
+    if len(categories) < 2 and not is_clustered_multi_bar:
+        return []
+
+    all_text_records = [
+        record
+        for record in _fallback_text_records(elem)
+        if record.x is not None and record.y is not None
+    ]
+    records = [
+        record
+        for record in all_text_records
+        if not _record_has_label(record, "legend")
+        and not _is_value_axis_record(record)
+    ]
+    cat_texts = [_normalized_fallback_text(cat) for cat in categories]
+
+    warnings: list[str] = []
+    axes = chart_data.get("axes") if isinstance(chart_data.get("axes"), dict) else {}
+    cat_axis = axes.get("category") if isinstance(axes.get("category"), dict) else {}
+    number_formats = _chart_number_formats(chart_data)
+
+    # 1) Pie / doughnut label-to-value attribution (handles both legend rows and slice callouts).
+    if kind == "category" and chart_type in {"pie", "doughnut"}:
+        series = chart_data.get("series") or []
+        if len(series) != 1:
+            return []
+        pie_cat_matches: dict[int, Any] = {}
+        for idx, cat_text in enumerate(cat_texts):
+            if not cat_text or cat_texts.count(cat_text) != 1:
+                continue
+            matched = [r for r in all_text_records if r.text == cat_text]
+            if len(matched) == 1:
+                pie_cat_matches[idx] = matched[0]
+        if len(pie_cat_matches) < 2:
+            return []
+        values = series[0].get("values") or []
+        if len(values) != len(categories):
+            return []
+        total = sum(abs(float(v)) for v in values if isinstance(v, (int, float)))
+        expected_by_cat: list[set[str]] = []
+        for val in values:
+            variants = _chart_value_variants(val, number_formats)
+            if total > 0 and isinstance(val, (int, float)):
+                pct = abs(float(val)) / total * 100.0
+                variants.add(f"{pct:.0f}%")
+                variants.add(f"{pct:.1f}%")
+                if abs(pct - round(pct)) < 1e-6:
+                    variants.add(f"{int(round(pct))}%")
+            expected_by_cat.append(variants)
+        all_value_texts = set().union(*expected_by_cat)
+        cat_record_ids = {id(rec) for rec in pie_cat_matches.values()}
+
+        # Compute bounding box of pie slice geometry (excluding tiny legend swatches).
+        pie_bbox: tuple[float, float, float, float] | None = None
+        for shape in _fallback_data_shapes(elem):
+            if shape.tag not in {"path", "circle", "ellipse"}:
+                continue
+            sx0, sy0, sx1, sy1 = shape.painted_bounds
+            if max(sx1 - sx0, sy1 - sy0) < 28.0:
+                continue
+            if pie_bbox is None:
+                pie_bbox = (sx0, sy0, sx1, sy1)
+            else:
+                pie_bbox = (
+                    min(pie_bbox[0], sx0),
+                    min(pie_bbox[1], sy0),
+                    max(pie_bbox[2], sx1),
+                    max(pie_bbox[3], sy1),
+                )
+
+        def _point_in_pie(px_val: float, py_val: float) -> bool:
+            if pie_bbox is None:
+                return False
+            return (
+                pie_bbox[0] - 4 <= px_val <= pie_bbox[2] + 4
+                and pie_bbox[1] - 4 <= py_val <= pie_bbox[3] + 4
+            )
+
+        cat_recs = list(pie_cat_matches.values())
+        cat_xs = [float(r.x) for r in cat_recs]
+        cat_ys = [float(r.y) for r in cat_recs]
+        cats_labeled_legend = all(_record_has_label(r, "legend") for r in cat_recs)
+        cats_vertical_column = (
+            max(cat_xs) - min(cat_xs) <= 8.0
+            and max(cat_ys) - min(cat_ys) >= 12.0
+        )
+        cats_outside_pie = (
+            pie_bbox is not None
+            and all(not _point_in_pie(float(r.x), float(r.y)) for r in cat_recs)
+        )
+        is_vertical_legend = cats_vertical_column and (
+            cats_labeled_legend or cats_outside_pie or pie_bbox is None
+        )
+
+        mismatches: list[str] = []
+        if is_vertical_legend:
+            # Check same-row legend (category, value) pairs; do not falsely map
+            # interior pie slice labels onto an isolated legend list.
+            for c_idx, c_rec in sorted(pie_cat_matches.items()):
+                row_vals = [
+                    rec for rec in all_text_records
+                    if id(rec) not in cat_record_ids
+                    and rec.text in all_value_texts
+                    and abs(float(rec.y) - float(c_rec.y)) <= 8.0
+                    and abs(float(rec.x) - float(c_rec.x)) <= 220.0
+                    and not _point_in_pie(float(rec.x), float(rec.y))
+                ]
+                if len(row_vals) != 1:
+                    continue
+                val_rec = row_vals[0]
+                if val_rec.text not in expected_by_cat[c_idx]:
+                    mismatches.append(
+                        f"{val_rec.text!r} next to {categories[c_idx]!r} "
+                        f"(payload has {values[c_idx]!r})"
+                    )
+        else:
+            for rec in all_text_records:
+                if id(rec) in cat_record_ids or rec.text not in all_value_texts:
+                    continue
+                if cats_labeled_legend and not _record_has_label(rec, "legend"):
+                    continue
+                if cats_outside_pie and _point_in_pie(float(rec.x), float(rec.y)):
+                    continue
+                dists = sorted(
+                    (math.hypot(rec.x - c_rec.x, rec.y - c_rec.y), c_idx)
+                    for c_idx, c_rec in pie_cat_matches.items()
+                )
+                if len(dists) < 2 or dists[0][0] >= dists[1][0] * 0.75:
+                    continue
+                nearest_idx = dists[0][1]
+                nearest_cat = pie_cat_matches[nearest_idx]
+                same_row = (
+                    abs(float(rec.y) - float(nearest_cat.y)) <= 8.0
+                    and abs(float(rec.x) - float(nearest_cat.x)) <= 160.0
+                )
+                same_col = (
+                    abs(float(rec.x) - float(nearest_cat.x)) <= 24.0
+                    and abs(float(rec.y) - float(nearest_cat.y)) <= 45.0
+                )
+                if not (same_row or same_col or dists[0][0] <= 90.0):
+                    continue
+                if rec.text not in expected_by_cat[nearest_idx]:
+                    mismatches.append(
+                        f"{rec.text!r} next to {categories[nearest_idx]!r} "
+                        f"(payload has {values[nearest_idx]!r})"
+                    )
+        if mismatches:
+            warnings.append(
+                f"Native PPTX {chart_type} chart data attribution mismatch: "
+                + "; ".join(mismatches[:4])
+            )
+        return warnings
+
+    if chart_type not in {"bar", "column", "line", "area", "combo"}:
+        return []
+
+    is_bar = kind == "category" and chart_type == "bar"
+    plot_area = chart_data.get("plot_area") if isinstance(chart_data.get("plot_area"), dict) else None
+    cat_matches = _match_category_records(
+        records,
+        cat_texts,
+        is_bar=is_bar,
+        plot_area=plot_area,
+    )
+    reversed_cats = _category_axis_reversed(
+        cat_axis, "bar" if is_bar else "column",
+    )
+    # Expected coordinate monotonicity along the category axis:
+    # - bar reversed (default, top-down): y increases; bar unreversed: y decreases
+    # - column/line/area/combo unreversed (left-to-right): x increases; reversed: x decreases
+    expect_increasing = reversed_cats if is_bar else (not reversed_cats)
+
+    warnings.extend(_native_chart_category_order_warnings(
+        chart_type, categories, cat_matches, expect_increasing=expect_increasing,
+    ))
+
+    # Collect series aligned to root categories.
+    aligned_series: list[dict[str, Any]] = []
+    if kind == "category":
+        aligned_series = list(chart_data.get("series") or [])
+    else:
+        for plot in chart_data.get("plots") or []:
+            if plot.get("categories") == chart_data.get("categories"):
+                aligned_series.extend(plot.get("series") or [])
+
+    if not aligned_series:
+        return warnings
+
+    # Build slot centers along the category axis (prefer exact category label anchors).
+    slot_centers: dict[int, float] = {}
+    if len(cat_matches) == len(categories):
+        for idx, rec in cat_matches.items():
+            slot_centers[idx] = float(rec.y if is_bar else rec.x)
+    elif plot_area is not None:
+        origin = float(plot_area["y"] if is_bar else plot_area["x"])
+        extent = float(plot_area["height"] if is_bar else plot_area["width"])
+        slot = extent / len(categories)
+        for idx in range(len(categories)):
+            visual_idx = idx if expect_increasing else (len(categories) - 1 - idx)
+            slot_centers[idx] = origin + (visual_idx + 0.5) * slot
+
+    # Build candidate data-label exclusion sets shared by category-level and
+    # multi-series per-bar attribution checks.
+    cat_record_ids = {id(rec) for rec in cat_matches.values()}
+    chrome_texts = {
+        t for t in (
+            _metadata_text(payload.get("title")),
+            _metadata_text(payload.get("subtitle")),
+            *(_metadata_text(v) for v in _axis_titles(payload).values()),
+        )
+        if t
+    }
+    axis_tick_record_ids: set[int] = set()
+    tick_texts: set[str] = set()
+    for cfg in axes.values():
+        if not isinstance(cfg, dict):
+            continue
+        mn = _maybe_number(cfg.get("minimum"))
+        mx = _maybe_number(cfg.get("maximum"))
+        step = _maybe_number(cfg.get("major_unit"))
+        if mn is not None and mx is not None and step is not None and step > 0:
+            for step_i in range(1000):
+                val = round(mn + step_i * step, 10)
+                if val > mx + step * 1e-6:
+                    break
+                tick_texts.update(_chart_value_variants(val, number_formats))
+
+    sorted_centers = sorted(slot_centers.values()) if len(slot_centers) == len(categories) else []
+    min_center = sorted_centers[0] if sorted_centers else 0.0
+    max_center = sorted_centers[-1] if sorted_centers else 0.0
+    slot_step = (
+        (max_center - min_center) / (len(categories) - 1)
+        if len(sorted_centers) > 1 and max_center > min_center
+        else 0.0
+    )
+
+    bar_series = None
+    if kind == "category" and chart_type in {"bar", "column"} and len(aligned_series) == 1:
+        bar_series = aligned_series[0]
+    elif kind == "combo":
+        primary_columns = [
+            p for p in chart_data.get("plots", [])
+            if p.get("type") == "column" and p.get("axis") == "primary"
+            and p.get("categories") == chart_data.get("categories")
+            and len(p.get("series") or []) == 1
+        ]
+        if len(primary_columns) == 1:
+            bar_series = primary_columns[0]["series"][0]
+    slot_bars = {}
+    if bar_series is not None or is_clustered_multi_bar:
+        slot_bars = _attributed_bar_slots(
+            elem, len(categories), slot_centers, slot_step, plot_area,
+            horizontal=is_bar, increasing=expect_increasing,
+        )
+    reversed_values = bool((axes.get("value") or {}).get("reverse"))
+
+    # Without a plot frame the outer bars can extend past the category
+    # centers, especially when there is only one cluster.
+    if plot_area is not None:
+        low = float(plot_area["y" if is_bar else "x"])
+        high = low + float(plot_area["height" if is_bar else "width"])
+    else:
+        low, high = min_center, max_center
+        cross_axis = 1 if is_bar else 0
+        for shapes in slot_bars.values():
+            for shape in shapes:
+                low = min(low, shape.bounds[cross_axis])
+                high = max(high, shape.bounds[cross_axis + 2])
+
+    if sorted_centers or slot_bars:
+        lane_buckets: dict[int, list[Any]] = {}
+        for rec in records:
+            if id(rec) in cat_record_ids or rec.text in chrome_texts:
+                continue
+            cross = float(rec.y if is_bar else rec.x)
+            if low <= cross <= high and (
+                plot_area is None or low + 4 < cross < high - 4
+            ):
+                continue
+            if rec.text in tick_texts and not low <= cross <= high:
+                axis_tick_record_ids.add(id(rec))
+            if _maybe_number(rec.text.rstrip("%").replace(",", "").lstrip("$€£¥")) is not None:
+                lane_buckets.setdefault(round(cross / 3.0), []).append(rec)
+        for bucket in lane_buckets.values():
+            along = [float(r.x if is_bar else r.y) for r in bucket]
+            if max(along) - min(along) > 20:
+                axis_tick_record_ids.update(id(r) for r in bucket)
+
+    expected_by_cat = [set() for _ in categories]
+    for series in aligned_series:
+        for idx, value in enumerate(series.get("values") or []):
+            if idx < len(categories) and value is not None:
+                expected_by_cat[idx].update(_chart_value_variants(value, number_formats))
+    all_value_texts = set().union(*expected_by_cat)
+
+    def _is_candidate_data_label(rec: Any) -> bool:
+        if (
+            id(rec) in cat_record_ids
+            or id(rec) in axis_tick_record_ids
+            or rec.text in chrome_texts
+            or rec.text not in all_value_texts
+        ):
+            return False
+        pos = float(rec.y if is_bar else rec.x)
+        return plot_area is None or low - 1.0 <= pos <= high + 1.0
+
+    # Check category attribution before distinguishing series within a slot.
+    if len(slot_centers) == len(categories):
+        label_mismatches: list[str] = []
+        for rec in records:
+            if not _is_candidate_data_label(rec):
+                continue
+            pos = float(rec.y if is_bar else rec.x)
+            if slot_step > 0 and (
+                pos < min_center - slot_step * 0.75
+                or pos > max_center + slot_step * 0.75
+            ):
+                continue
+            nearest_idx = min(slot_centers, key=lambda idx: abs(slot_centers[idx] - pos))
+            if rec.text not in expected_by_cat[nearest_idx]:
+                expected_vals = ", ".join(
+                    str(s.get("values")[nearest_idx])
+                    for s in aligned_series
+                    if nearest_idx < len(s.get("values") or [])
+                )
+                label_mismatches.append(
+                    f"fallback label {rec.text!r} aligns with category "
+                    f"{categories[nearest_idx]!r} (payload value: {expected_vals})"
+                )
+        if label_mismatches:
+            warnings.append(
+                f"Native PPTX {chart_type} chart data attribution mismatch: "
+                + "; ".join(label_mismatches[:4])
+            )
+
+    if bar_series is not None:
+        values = bar_series.get("values") or []
+        bars = [
+            (categories[idx], float(values[idx]), shapes[0])
+            for idx, shapes in sorted(slot_bars.items())
+            if len(shapes) == 1 and idx < len(values) and values[idx] is not None
+        ]
+        mismatch = _bar_geometry_warning(bars, chart_type, reversed_values=reversed_values)
+        if mismatch:
+            warnings.append(mismatch)
+
+    if is_clustered_multi_bar:
+        style_dict = payload.get("style") if isinstance(payload.get("style"), dict) else {}
+        raw_colors = _first_present(style_dict.get("colors"), payload.get("colors"))
+        palette = (
+            [_clean_hex(color, "#4472C4") for color in raw_colors]
+            if isinstance(raw_colors, list) and raw_colors
+            else list(_DEFAULT_CHART_COLORS)
+        )
+        series_colors = [
+            palette[s_idx % len(palette)] for s_idx in range(len(aligned_series))
+        ]
+        distinct_series_colors = (
+            len(set(series_colors)) == len(aligned_series)
+            and not any(s.get("point_colors") for s in aligned_series)
+        )
+        color_to_series = (
+            {color: s_idx for s_idx, color in enumerate(series_colors)}
+            if distinct_series_colors
+            else {}
+        )
+        # Prefer distinct series colors. Positional assignment requires exactly
+        # one visible bar for every series in the cluster.
+        resolved_slot_bars: dict[int, dict[int, _FallbackShapeRecord]] = {}
+        for cat_idx, shapes in slot_bars.items():
+            colored = [s for s in shapes if s.fill in color_to_series]
+            if len(colored) >= 2 and len({s.fill for s in colored}) == len(colored):
+                mapping = {color_to_series[s.fill]: s for s in colored}
+            elif len(shapes) == len(aligned_series):
+                axis = 1 if is_bar else 0
+                ordered = sorted(shapes, key=lambda s: s.bounds[axis] + s.bounds[axis + 2])
+                mapping = dict(enumerate(ordered))
+            else:
+                continue
+            resolved_slot_bars[cat_idx] = mapping
+
+        for cat_idx, mapping in resolved_slot_bars.items():
+            bars = []
+            for series_idx, shape in mapping.items():
+                series = aligned_series[series_idx]
+                values = series.get("values") or []
+                if cat_idx < len(values) and values[cat_idx] is not None:
+                    bars.append((series["name"], float(values[cat_idx]), shape))
+            mismatch = _bar_geometry_warning(
+                bars, chart_type, reversed_values=reversed_values, category=categories[cat_idx],
+            )
+            if mismatch:
+                warnings.append(mismatch)
+                break
+
+        per_bar_mismatches: list[str] = []
+        for rec in records:
+            if not _is_candidate_data_label(rec):
+                continue
+            coord = float(rec.y if is_bar else rec.x)
+            if plot_area is not None:
+                if not low <= coord <= high:
+                    continue
+                visual = min(len(categories) - 1, int((coord - low) * len(categories) / (high - low)))
+                cat_idx = visual if expect_increasing else len(categories) - 1 - visual
+            elif len(categories) == 1:
+                cat_idx = 0
+            elif sorted_centers and slot_step > 0:
+                cat_idx = min(slot_centers, key=lambda idx: abs(slot_centers[idx] - coord))
+                if abs(slot_centers[cat_idx] - coord) > slot_step * 0.55:
+                    continue
+            else:
+                continue
+            s_map = resolved_slot_bars.get(cat_idx)
+            if not s_map or len(s_map) < 2:
+                continue
+            axis = 1 if is_bar else 0
+            dists = sorted(
+                (abs(coord - (shape.bounds[axis] + shape.bounds[axis + 2]) / 2), s_idx)
+                for s_idx, shape in s_map.items()
+            )
+            best_dist, best_s = dists[0]
+            best_bounds = s_map[best_s].bounds
+            inside_best = best_bounds[axis] - 2 <= coord <= best_bounds[axis + 2] + 2
+            if not (inside_best and best_dist < dists[1][0] * 0.65):
+                continue
+            vals = aligned_series[best_s].get("values") or []
+            if cat_idx >= len(vals) or vals[cat_idx] is None:
+                continue
+            expected_variants = _chart_value_variants(vals[cat_idx], number_formats)
+            if rec.text not in expected_variants:
+                per_bar_mismatches.append(
+                    f"fallback label {rec.text!r} aligns with series "
+                    f"{aligned_series[best_s].get('name')!r} in category "
+                    f"{categories[cat_idx]!r} (payload value: {vals[cat_idx]})"
+                )
+        if per_bar_mismatches:
+            warnings.append(
+                f"Native PPTX {chart_type} chart data attribution mismatch: "
+                + "; ".join(per_bar_mismatches[:4])
+            )
+
+    return warnings
 
 
 def _native_chart_chrome_warnings(elem: ET.Element, payload: dict[str, Any]) -> list[str]:
@@ -1406,7 +2130,7 @@ def _native_chart_chrome_warnings(elem: ET.Element, payload: dict[str, Any]) -> 
     warnings.extend(_native_chart_reverse_text_warnings(elem, payload, chart_data))
     warnings.extend(_native_chart_line_marker_warnings(elem, payload, chart_data))
     warnings.extend(_native_chart_area_warnings(elem, payload, chart_data))
-    warnings.extend(_native_chart_category_order_warnings(elem, payload, chart_data))
+    warnings.extend(_native_chart_data_attribution_warnings(elem, payload, chart_data))
     return warnings
 
 
@@ -1598,10 +2322,12 @@ def _chart_companion_shapes(
     """
     if _chart_title_is_bounded(payload):
         include_title = True
+    # The export context already includes the marker and all its ancestors.
+    # Resolve only descendant transforms before applying ctx_x/ctx_y below.
     fallback_texts = (
         [
             record
-            for record in _fallback_text_records(fallback)
+            for record in _fallback_text_records(fallback, marker_local=True)
             if record.x is not None and record.y is not None
         ]
         if fallback is not None

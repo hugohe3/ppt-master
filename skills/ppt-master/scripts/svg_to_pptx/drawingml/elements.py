@@ -97,8 +97,14 @@ from .styles import (
     get_element_opacity, get_fill_opacity, get_stroke_opacity,
 )
 from .paths import (
-    PathCommand, parse_svg_path, parse_svg_points, svg_path_to_absolute,
-    normalize_path_commands, path_commands_to_drawingml,
+    PathCommand,
+    clip_contour_bounds,
+    normalize_path_commands,
+    parse_svg_path,
+    parse_svg_points,
+    path_commands_to_drawingml,
+    quantize_clip_commands,
+    svg_path_to_absolute,
     transform_path_commands,
 )
 
@@ -359,6 +365,11 @@ class ProjectImageSource:
 
     img_format: str
     img_data: bytes
+
+    @property
+    def is_raster(self) -> bool:
+        """Only raster media have a pixel resolution for display-size advice."""
+        return self.img_format in _PIL_IMAGE_FORMATS
 
 
 def _project_image_href(elem: ET.Element) -> str:
@@ -3845,6 +3856,35 @@ def convert_text(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
 # clipPath support (image clipping)
 # ---------------------------------------------------------------------------
 
+def _freeform_clip_commands(shape: ET.Element) -> list[PathCommand]:
+    """Read one path or polygon clip in its source coordinate system."""
+    if shape.tag == f'{{{SVG_NS}}}path':
+        return normalize_path_commands(svg_path_to_absolute(parse_svg_path(shape.get('d', ''))))
+    points = parse_svg_points(shape.get('points', ''), min_points=3)
+    return [
+        PathCommand('M', list(points[0])),
+        *(PathCommand('L', list(point)) for point in points[1:]),
+        PathCommand('Z', []),
+    ]
+
+
+def _image_clip_commands_emu(
+    commands: list[PathCommand],
+    img_x: float, img_y: float,
+    img_w: float, img_h: float,
+    object_bbox: bool,
+) -> list[PathCommand]:
+    """Quantization can split a contour differently for each image using it."""
+    extent = px_to_emu(img_w), px_to_emu(img_h)
+    if min(extent) <= 0:
+        raise ValueError('clipPath image frame must have positive DrawingML dimensions')
+    quantized = quantize_clip_commands(
+        commands, (img_x, img_y), object_bbox_emu=extent if object_bbox else None,
+    )
+    clip_contour_bounds(quantized, label='DrawingML EMU clipPath', min_area=1.0)
+    return quantized
+
+
 def _clip_commands_to_geom(
     commands: list[PathCommand],
     img_x: float, img_y: float,
@@ -3860,34 +3900,19 @@ def _clip_commands_to_geom(
     w_emu = px_to_emu(img_w)
     h_emu = px_to_emu(img_h)
 
-    if w_emu <= 0 or h_emu <= 0:
-        return '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
-
-    def _tx(x: float) -> int:
-        if object_bbox:
-            return int(x * w_emu)
-        return px_to_emu(x - img_x)
-
-    def _ty(y: float) -> int:
-        if object_bbox:
-            return int(y * h_emu)
-        return px_to_emu(y - img_y)
-
     parts: list[str] = []
-    for cmd in commands:
+    for cmd in _image_clip_commands_emu(commands, img_x, img_y, img_w, img_h, object_bbox):
         if cmd.cmd == 'M':
             parts.append(
-                f'<a:moveTo><a:pt x="{_tx(cmd.args[0])}" '
-                f'y="{_ty(cmd.args[1])}"/></a:moveTo>'
+                f'<a:moveTo><a:pt x="{cmd.args[0]}" y="{cmd.args[1]}"/></a:moveTo>'
             )
         elif cmd.cmd == 'L':
             parts.append(
-                f'<a:lnTo><a:pt x="{_tx(cmd.args[0])}" '
-                f'y="{_ty(cmd.args[1])}"/></a:lnTo>'
+                f'<a:lnTo><a:pt x="{cmd.args[0]}" y="{cmd.args[1]}"/></a:lnTo>'
             )
         elif cmd.cmd == 'C':
             pts = ''.join(
-                f'<a:pt x="{_tx(cmd.args[i])}" y="{_ty(cmd.args[i + 1])}"/>'
+                f'<a:pt x="{cmd.args[i]}" y="{cmd.args[i + 1]}"/>'
                 for i in range(0, 6, 2)
             )
             parts.append(f'<a:cubicBezTo>{pts}</a:cubicBezTo>')
@@ -4020,6 +4045,50 @@ def _primitive_clip_covers_full_frame(
     return True
 
 
+def clip_path_is_noop_plain_rect(
+    clip_def: ET.Element,
+    frame_x: float,
+    frame_y: float,
+    frame_w: float,
+    frame_h: float,
+    parent_by_id: dict[int, ET.Element] | None = None,
+) -> bool:
+    """Return whether a clipPath resolves to the default full-frame rect no-op."""
+    if clip_def.tag.replace(f'{{{SVG_NS}}}', '') != 'clipPath':
+        return False
+    if (clip_def.get('transform') or '').strip():
+        return False
+    parents = (
+        parent_by_id
+        if parent_by_id is not None
+        else {id(child): parent for parent in clip_def.iter() for child in parent}
+    )
+    shapes = _visible_clip_shapes(clip_def, parents)
+    if len(shapes) != 1:
+        return False
+    shape = shapes[0]
+    if shape.tag.replace(f'{{{SVG_NS}}}', '') != 'rect':
+        return False
+    if (shape.get('transform') or '').strip():
+        return False
+    is_obb = clip_def.get('clipPathUnits') == 'objectBoundingBox'
+    expected_x = 0.0 if is_obb else frame_x
+    expected_y = 0.0 if is_obb else frame_y
+    expected_w = 1.0 if is_obb else frame_w
+    expected_h = 1.0 if is_obb else frame_h
+    try:
+        full_frame = _primitive_clip_covers_full_frame(
+            shape, 'rect', expected_x, expected_y,
+            expected_w, expected_h, frame_w, frame_h, is_obb,
+        )
+        if not full_frame:
+            return False
+        rx, ry = _primitive_clip_radii(shape)
+    except ValueError:
+        return False
+    return rx <= 0 and ry <= 0
+
+
 def _primitive_clip_to_commands(
     shape: ET.Element,
     shape_tag: str,
@@ -4087,14 +4156,12 @@ def _clip_preset_geometry_error(
     shape: ET.Element,
     clip_units: str,
 ) -> str | None:
-    """Validate primitive clip geometry; partial/offset clips fall back to custGeom."""
+    """Validate the clip against the actual image frame before conversion."""
     shape_tag = shape.tag.rsplit('}', 1)[-1].lower()
-    if shape_tag not in {'circle', 'ellipse', 'rect'}:
-        return None
     target_label = _element_contract_label(target)
     try:
-        _effective_clip_geometry_length(target, 'x', default=0.0)
-        _effective_clip_geometry_length(target, 'y', default=0.0)
+        target_x = _effective_clip_geometry_length(target, 'x', default=0.0)
+        target_y = _effective_clip_geometry_length(target, 'y', default=0.0)
         target_w = _effective_clip_geometry_length(target, 'width')
         target_h = _effective_clip_geometry_length(target, 'height')
     except ValueError as exc:
@@ -4105,7 +4172,12 @@ def _clip_preset_geometry_error(
             'width and height must be positive'
         )
     try:
-        if shape_tag == 'circle':
+        if shape_tag in {'path', 'polygon'}:
+            _image_clip_commands_emu(
+                _freeform_clip_commands(shape), target_x, target_y, target_w, target_h,
+                clip_units == 'objectBoundingBox',
+            )
+        elif shape_tag == 'circle':
             _effective_clip_geometry_length(shape, 'cx', default=0.0)
             _effective_clip_geometry_length(shape, 'cy', default=0.0)
             radius = _effective_clip_geometry_length(shape, 'r', default=0.0)
@@ -4149,8 +4221,6 @@ def _nested_crop_clip_preset_geometry_error(
         return f'cannot validate nested crop geometry: {exc}'
 
     shape_tag = shape.tag.rsplit('}', 1)[-1].lower()
-    if shape_tag not in {'circle', 'ellipse', 'rect'}:
-        return None
     expected_x = crop.view_box_x
     expected_y = crop.view_box_y
     expected_w = crop.view_box_width
@@ -4160,6 +4230,11 @@ def _nested_crop_clip_preset_geometry_error(
         return math.isclose(actual, expected, rel_tol=1e-9, abs_tol=1e-6)
 
     try:
+        if shape_tag in {'path', 'polygon'}:
+            _image_clip_commands_emu(
+                _freeform_clip_commands(shape), expected_x, expected_y, expected_w, expected_h, False,
+            )
+            return None
         if shape_tag == 'circle':
             cx = _effective_clip_geometry_length(shape, 'cx', default=0.0)
             cy = _effective_clip_geometry_length(shape, 'cy', default=0.0)
@@ -4484,29 +4559,9 @@ def _resolve_clip_geometry(
             f'</a:avLst></a:prstGeom>'
         )
 
-    # --- Path → custGeom ---
-    if shape_tag == 'path':
-        d = shape.get('d', '')
-        if not d:
-            return DEFAULT
-        commands = parse_svg_path(d)
-        commands = svg_path_to_absolute(commands)
-        commands = normalize_path_commands(commands)
-        if not commands:
-            return DEFAULT
+    if shape_tag in {'path', 'polygon'}:
         return _clip_commands_to_geom(
-            commands, raw_x, raw_y, raw_w, raw_h, is_obb,
-        )
-
-    # --- Polygon → custGeom ---
-    if shape_tag == 'polygon':
-        pts = parse_svg_points(shape.get('points', ''), min_points=3)
-        commands = [PathCommand('M', [pts[0][0], pts[0][1]])]
-        for px_, py_ in pts[1:]:
-            commands.append(PathCommand('L', [px_, py_]))
-        commands.append(PathCommand('Z', []))
-        return _clip_commands_to_geom(
-            commands, raw_x, raw_y, raw_w, raw_h, is_obb,
+            _freeform_clip_commands(shape), raw_x, raw_y, raw_w, raw_h, is_obb,
         )
 
     return DEFAULT
@@ -4613,9 +4668,17 @@ def _read_svg_image_size(data: bytes) -> tuple[float, float] | None:
     if root.tag != f'{{{SVG_NS}}}svg':
         return None
 
+    styles = parse_inline_style(root.get('style'))
+
+    def viewport_length(name: str) -> float:
+        if name in styles:
+            value = re.sub(r'!\s*important\s*$', '', styles[name], flags=re.IGNORECASE)
+            return parse_svg_length(value)
+        return parse_svg_length(root.get(name))
+
     try:
-        width = parse_svg_length(root.get('width'))
-        height = parse_svg_length(root.get('height'))
+        width = viewport_length('width')
+        height = viewport_length('height')
     except ValueError:
         width = 0.0
         height = 0.0
@@ -4645,6 +4708,28 @@ def _read_svg_image_size(data: bytes) -> tuple[float, float] | None:
         ):
             return values[2], values[3]
     return None
+
+
+def clipped_meet_error(
+    image: ET.Element,
+    source_width: float,
+    source_height: float,
+    frame_width: float,
+    frame_height: float,
+) -> str | None:
+    """A nontrivial clip fixes the frame, so PowerPoint cannot letterbox it."""
+    source_ratio = source_width / source_height
+    frame_ratio = frame_width / frame_height
+    if math.isclose(source_ratio, frame_ratio, rel_tol=0.02):
+        return None
+    aspect = image.get('preserveAspectRatio') or 'xMidYMid meet'
+    return (
+        f'{_element_contract_label(image)} combines clip-path with preserveAspectRatio={aspect!r}, '
+        f'which stretches the {round(source_width)}x{round(source_height)} image inside a '
+        f'{round(frame_width)}x{round(frame_height)} frame in PowerPoint; use '
+        'preserveAspectRatio="xMidYMid slice" on clipped images, match the frame '
+        'aspect ratio, or remove clip-path'
+    )
 
 
 def _read_image_size(data: bytes) -> tuple[float | None, float | None]:
@@ -5241,6 +5326,12 @@ def convert_image(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
     # A clip-path that resolves back to the default rect geometry (e.g. plain
     # <rect> without rx/ry) is a no-op and must not block meet adjustment.
     clip_is_noop = clip_geom == '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
+    if not clip_is_noop and align != 'none' and mode == 'meet':
+        img_w, img_h = _read_image_size(source.img_data)
+        if img_w and img_h:
+            mismatch = clipped_meet_error(elem, img_w, img_h, raw_w, raw_h)
+            if mismatch:
+                raise ValueError(mismatch)
     meet_fit = None if not clip_is_noop else _resolve_image_meet_fit(elem, img_data, w, h)
 
     shape_id = _claim_element_shape_id(elem, ctx)

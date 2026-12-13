@@ -36,13 +36,18 @@ EMU_PER_PX = 9525
 
 
 def _payload(**extra: object) -> dict:
-    return {
+    payload: dict = {
         "type": "column",
         "x": 100, "y": 80, "width": 400, "height": 240,
         "categories": ["A", "B"],
         "series": [{"name": "S", "values": [1, 2]}],
         **extra,
     }
+    if "levels" in extra:
+        payload.pop("categories", None)
+    if "values" in extra:
+        payload.pop("series", None)
+    return payload
 
 
 def _marker(payload: dict, kind: str = "chart", **attrs: str) -> ET.Element:

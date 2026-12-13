@@ -36,6 +36,7 @@ from pptx_shapes import CONNECTOR_PRESET_TYPES, FormulaEvaluationError, get_pres
 from pptx_shapes.semantics import get_preset_shape_semantics
 from pptx_to_svg.preset_authoring import (
     normalize_preset_adjustments,
+    render_preset_clip_path_fragment,
     render_preset_shape_fragment,
 )
 
@@ -59,6 +60,7 @@ _BATCH_ITEM_FIELDS = frozenset({
     "stroke_linejoin",
     "filter_id",
     "rotate",
+    "as_clip_path",
     "adjustments",
     "adjust",
 })
@@ -245,7 +247,17 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         help=(
             "Optional clockwise rotation in degrees around the frame center "
-            "(emits transform='rotate(deg cx cy)' on the preset <g>)."
+            "(emits transform='rotate(deg cx cy)' on the preset <g>, or bakes "
+            "rotation into the path when --as-clip-path is set)."
+        ),
+    )
+    render_parser.add_argument(
+        "--as-clip-path",
+        action="store_true",
+        help=(
+            "Emit a <defs>-ready <clipPath id=...><path d=.../></clipPath> "
+            "for <image clip-path='url(#id)' preserveAspectRatio='xMidYMid slice'/> "
+            "instead of a painted shape group. Single-contour closed presets only."
         ),
     )
     render_parser.add_argument(
@@ -429,23 +441,89 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         adjustments = _parse_adjustments(args.adjust)
-        style = _style_from_args(args)
-        fragment = render_preset_shape_fragment(
-            args.preset,
-            tuple(args.frame),
-            adjustments=adjustments,
-            object_kind=args.object_kind,
-            element_id=args.element_id,
-            name=args.name,
-            style=style,
-            filter_id=args.filter_id,
-            rotate=args.rotate,
-        )
+        if args.as_clip_path:
+            _validate_clip_path_disallowed_options(
+                object_kind=args.object_kind,
+                name=args.name,
+                fill=args.fill,
+                fill_opacity=args.fill_opacity,
+                stroke=args.stroke,
+                stroke_dasharray=args.stroke_dasharray,
+                stroke_width=args.stroke_width,
+                stroke_opacity=args.stroke_opacity,
+                stroke_linecap=args.stroke_linecap,
+                stroke_linejoin=args.stroke_linejoin,
+                filter_id=args.filter_id,
+            )
+            fragment = render_preset_clip_path_fragment(
+                args.preset,
+                tuple(args.frame),
+                adjustments=adjustments,
+                element_id=args.element_id,
+                rotate=args.rotate,
+            )
+        else:
+            style = _style_from_args(args)
+            fragment = render_preset_shape_fragment(
+                args.preset,
+                tuple(args.frame),
+                adjustments=adjustments,
+                object_kind=args.object_kind,
+                element_id=args.element_id,
+                name=args.name,
+                style=style,
+                filter_id=args.filter_id,
+                rotate=args.rotate,
+            )
     except ValueError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
     print(fragment)
     return 0
+
+
+def _validate_clip_path_disallowed_options(
+    *,
+    object_kind: object = "shape",
+    name: object | None = None,
+    fill: object = "none",
+    fill_opacity: object | None = None,
+    stroke: object = "none",
+    stroke_dasharray: object | None = None,
+    stroke_width: object | None = None,
+    stroke_opacity: object | None = None,
+    stroke_linecap: object | None = None,
+    stroke_linejoin: object | None = None,
+    filter_id: object | None = None,
+) -> None:
+    if str(object_kind) != "shape":
+        raise ValueError("--as-clip-path cannot be combined with connector object_kind")
+    disallowed = []
+    if str(fill) != "none":
+        disallowed.append("fill")
+    if fill_opacity is not None:
+        disallowed.append("fill_opacity")
+    if str(stroke) != "none":
+        disallowed.append("stroke")
+    if stroke_dasharray is not None:
+        disallowed.append("stroke_dasharray")
+    if stroke_width is not None:
+        disallowed.append("stroke_width")
+    if stroke_opacity is not None:
+        disallowed.append("stroke_opacity")
+    if stroke_linecap is not None:
+        disallowed.append("stroke_linecap")
+    if stroke_linejoin is not None:
+        disallowed.append("stroke_linejoin")
+    if filter_id is not None:
+        disallowed.append("filter_id")
+    if name is not None:
+        disallowed.append("name")
+    if disallowed:
+        raise ValueError(
+            "--as-clip-path emits geometry only and cannot be combined with: "
+            + ", ".join(disallowed)
+        )
 
 
 def _parse_adjustments(values: Sequence[str]) -> dict[str, str]:
@@ -565,36 +643,61 @@ def _render_batch_items(items: Sequence[object]) -> list[str]:
             raise ValueError(f"{label}.frame must be a four-number JSON array")
         adjustments = _batch_adjustments(raw_item, label)
 
+        as_clip_path = raw_item.get("as_clip_path", False)
+        if not isinstance(as_clip_path, bool):
+            raise ValueError(f"{label}.as_clip_path must be a boolean")
         try:
-            style = _style_from_values(
-                fill=raw_item.get("fill", "none"),
-                fill_opacity=raw_item.get("fill_opacity"),
-                stroke=raw_item.get("stroke", "none"),
-                stroke_dasharray=raw_item.get("stroke_dasharray"),
-                stroke_width=raw_item.get("stroke_width"),
-                stroke_opacity=raw_item.get("stroke_opacity"),
-                stroke_linecap=raw_item.get("stroke_linecap"),
-                stroke_linejoin=raw_item.get("stroke_linejoin"),
-            )
-            fragment = render_preset_shape_fragment(
-                str(raw_item["preset"]),
-                tuple(frame),
-                adjustments=adjustments,
-                object_kind=str(raw_item.get("object_kind", "shape")),
-                element_id=element_id,
-                name=(
-                    str(raw_item["name"])
-                    if raw_item.get("name") is not None
-                    else None
-                ),
-                style=style,
-                filter_id=(
-                    str(raw_item["filter_id"])
-                    if raw_item.get("filter_id") is not None
-                    else None
-                ),
-                rotate=raw_item.get("rotate"),
-            )
+            if as_clip_path:
+                _validate_clip_path_disallowed_options(
+                    object_kind=raw_item.get("object_kind", "shape"),
+                    name=raw_item.get("name"),
+                    fill=raw_item.get("fill", "none"),
+                    fill_opacity=raw_item.get("fill_opacity"),
+                    stroke=raw_item.get("stroke", "none"),
+                    stroke_dasharray=raw_item.get("stroke_dasharray"),
+                    stroke_width=raw_item.get("stroke_width"),
+                    stroke_opacity=raw_item.get("stroke_opacity"),
+                    stroke_linecap=raw_item.get("stroke_linecap"),
+                    stroke_linejoin=raw_item.get("stroke_linejoin"),
+                    filter_id=raw_item.get("filter_id"),
+                )
+                fragment = render_preset_clip_path_fragment(
+                    str(raw_item["preset"]),
+                    tuple(frame),
+                    adjustments=adjustments,
+                    element_id=element_id,
+                    rotate=raw_item.get("rotate"),
+                )
+            else:
+                style = _style_from_values(
+                    fill=raw_item.get("fill", "none"),
+                    fill_opacity=raw_item.get("fill_opacity"),
+                    stroke=raw_item.get("stroke", "none"),
+                    stroke_dasharray=raw_item.get("stroke_dasharray"),
+                    stroke_width=raw_item.get("stroke_width"),
+                    stroke_opacity=raw_item.get("stroke_opacity"),
+                    stroke_linecap=raw_item.get("stroke_linecap"),
+                    stroke_linejoin=raw_item.get("stroke_linejoin"),
+                )
+                fragment = render_preset_shape_fragment(
+                    str(raw_item["preset"]),
+                    tuple(frame),
+                    adjustments=adjustments,
+                    object_kind=str(raw_item.get("object_kind", "shape")),
+                    element_id=element_id,
+                    name=(
+                        str(raw_item["name"])
+                        if raw_item.get("name") is not None
+                        else None
+                    ),
+                    style=style,
+                    filter_id=(
+                        str(raw_item["filter_id"])
+                        if raw_item.get("filter_id") is not None
+                        else None
+                    ),
+                    rotate=raw_item.get("rotate"),
+                )
         except (TypeError, ValueError) as exc:
             raise ValueError(f"{label}: {exc}") from exc
         fragments.append(fragment)

@@ -206,6 +206,200 @@ def render_preset_shape_fragment(
     )
 
 
+def _serialize_normalized_clip_commands(commands) -> str:
+    parts: list[str] = []
+    for cmd in commands:
+        if cmd.cmd == "M":
+            parts.append(f"M {fmt_num(cmd.args[0], 6)} {fmt_num(cmd.args[1], 6)}")
+        elif cmd.cmd == "L":
+            parts.append(f"L {fmt_num(cmd.args[0], 6)} {fmt_num(cmd.args[1], 6)}")
+        elif cmd.cmd == "C":
+            pts = " ".join(fmt_num(v, 6) for v in cmd.args)
+            parts.append(f"C {pts}")
+        elif cmd.cmd == "Z":
+            parts.append("Z")
+    return " ".join(parts)
+
+
+def render_clip_path_fragment(
+    clip_id: str,
+    path_d: str,
+    *,
+    frame: tuple[float, float, float, float] | None = None,
+    rotate: float | None = None,
+    source_label: str = "shape",
+) -> str:
+    """Validate one closed single-contour path and emit a DrawingML-safe <clipPath>."""
+    if _ID_RE.fullmatch(clip_id) is None:
+        raise ValueError(f"Invalid SVG clipPath id: {clip_id!r}")
+    from svg_to_pptx.drawingml.paths import (
+        clip_contour_bounds,
+        normalize_path_commands,
+        parse_svg_path,
+        quantize_clip_commands,
+        svg_path_to_absolute,
+        transform_path_commands,
+    )
+    from svg_to_pptx.drawingml.utils import parse_transform_matrix, px_to_emu
+
+    commands = normalize_path_commands(svg_path_to_absolute(parse_svg_path(path_d)))
+    if not commands:
+        raise ValueError(f"Cannot emit --as-clip-path for {source_label}: path is empty")
+
+    # Validate single closed contour (no open paths, no holes / multiple subpaths).
+    subpath_count = 0
+    open_subpath = False
+    has_draw_cmd = False
+    for cmd in commands:
+        if cmd.cmd == "M":
+            if open_subpath:
+                raise ValueError(
+                    f"Cannot emit --as-clip-path for {source_label}: "
+                    "contour contains an open subpath"
+                )
+            subpath_count += 1
+            open_subpath = True
+            has_draw_cmd = False
+        elif cmd.cmd in {"L", "C"}:
+            has_draw_cmd = True
+        elif cmd.cmd == "Z":
+            if not open_subpath or not has_draw_cmd:
+                raise ValueError(
+                    f"Cannot emit --as-clip-path for {source_label}: "
+                    "contour contains a degenerate closed subpath"
+                )
+            open_subpath = False
+    if open_subpath or subpath_count == 0:
+        raise ValueError(
+            f"Cannot emit --as-clip-path for {source_label}: "
+            "contour must be closed"
+        )
+    if subpath_count > 1:
+        raise ValueError(
+            f"Cannot emit --as-clip-path for {source_label}: geometry has "
+            f"{subpath_count} subpaths (holes or disconnected contours are "
+            "unsupported in DrawingML image clipPath because PowerPoint has "
+            "no winding-rule control)"
+        )
+
+    label = f"Cannot emit --as-clip-path for {source_label}"
+    pre_bx0, pre_by0, pre_bx1, pre_by1 = clip_contour_bounds(
+        commands, label=f"{label}: source", min_area=1e-3,
+    )
+    if frame is not None:
+        fx, fy, fw, fh = frame
+        # Some registry curves extend slightly beyond their nominal unrotated
+        # frame. This source tolerance must never apply to baked rotation.
+        unrot_tol_x = max(0.5, min(2.0, fw * 0.004))
+        unrot_tol_y = max(0.5, min(2.0, fh * 0.004))
+        if (
+            pre_bx0 < fx - unrot_tol_x
+            or pre_bx1 > fx + fw + unrot_tol_x
+            or pre_by0 < fy - unrot_tol_y
+            or pre_by1 > fy + fh + unrot_tol_y
+        ):
+            raise ValueError(
+                f"Cannot emit --as-clip-path for {source_label}: contour bounds "
+                f"({fmt_num(pre_bx0, 2)}, {fmt_num(pre_by0, 2)}, {fmt_num(pre_bx1, 2)}, "
+                f"{fmt_num(pre_by1, 2)}) extend outside its frame "
+                f"({fmt_num(fx, 2)}, {fmt_num(fy, 2)}, {fmt_num(fw, 2)}, {fmt_num(fh, 2)}); "
+                "DrawingML image clipPath maps geometry relative to the image frame"
+            )
+
+    rotate_deg = 0.0
+    if rotate is not None:
+        if isinstance(rotate, bool) or not isinstance(rotate, (int, float)):
+            raise ValueError("rotate must be a finite number of degrees")
+        rotate_deg = float(rotate)
+        if not math.isfinite(rotate_deg):
+            raise ValueError("rotate must be a finite number of degrees")
+        if rotate_deg != 0.0:
+            if frame is not None:
+                cx = frame[0] + frame[2] / 2.0
+                cy = frame[1] + frame[3] / 2.0
+            else:
+                cx = (pre_bx0 + pre_bx1) / 2.0
+                cy = (pre_by0 + pre_by1) / 2.0
+            matrix = parse_transform_matrix(f"rotate({rotate_deg} {cx} {cy})")
+            commands = transform_path_commands(commands, matrix)
+
+    # Reparse the final decimal spelling before testing SVG and DrawingML geometry.
+    serialized_d = _serialize_normalized_clip_commands(commands)
+    emitted_commands = normalize_path_commands(
+        svg_path_to_absolute(parse_svg_path(serialized_d))
+    )
+    bx0, by0, _, _ = clip_contour_bounds(
+        emitted_commands, label=f"{label}: final", min_area=1e-3,
+    )
+
+    # Standalone Boolean fragments have no target image yet. Check both the
+    # document and tight-frame origins here. Export rechecks each actual use.
+    origins = [frame[:2]] if frame is not None else [(0.0, 0.0), (bx0, by0)]
+    for origin in dict.fromkeys(origins):
+        emu_bounds = clip_contour_bounds(
+            quantize_clip_commands(emitted_commands, origin),
+            label=f"{label}: DrawingML EMU",
+            min_area=1.0,
+        )
+        if frame is not None and rotate_deg != 0.0:
+            x0, y0, x1, y1 = emu_bounds
+            width, height = px_to_emu(frame[2]), px_to_emu(frame[3])
+            if x0 < 0 or y0 < 0 or x1 > width or y1 > height:
+                raise ValueError(
+                    f"{label}: final DrawingML contour bounds {emu_bounds} extend outside its frame "
+                    f"(0, 0, {width}, {height}) in EMU"
+                )
+
+    return (
+        f'<clipPath{attrs_to_xml({"id": clip_id})}>\n'
+        f'  <path{attrs_to_xml({"d": serialized_d})}/>\n'
+        "</clipPath>"
+    )
+
+
+def render_preset_clip_path_fragment(
+    preset: str,
+    frame: tuple[float, float, float, float],
+    *,
+    adjustments: Mapping[str, str | int | float] | None = None,
+    element_id: str,
+    rotate: float | None = None,
+) -> str:
+    """Render one DrawingML preset silhouette as a DrawingML-safe <clipPath>."""
+    registry = get_preset_registry()
+    if preset not in registry:
+        raise ValueError(f"Unknown DrawingML preset shape: {preset!r}")
+    if preset in CONNECTOR_PRESET_TYPES:
+        raise ValueError(
+            f"Connector preset {preset!r} cannot be emitted with --as-clip-path"
+        )
+    x, y, width, height = _validate_frame(frame, "shape")
+    adjustment_values = _normalize_adjustments(adjustments or {})
+    _validate_adjustments(preset, adjustment_values)
+    registry.evaluate(preset, width, height, adjustments=adjustment_values)
+    rendered = render_preset_geometry(
+        preset,
+        Xfrm(x=x, y=y, w=width, h=height),
+        adjustment_values,
+    )
+    if not rendered.paths:
+        raise ValueError(f"Preset {preset!r} produced no visible SVG paths")
+    if len(rendered.paths) != 1 or rendered.paths[0].fill == "none":
+        raise ValueError(
+            f"Preset {preset!r} has {len(rendered.paths)} path layer(s) and "
+            "cannot be emitted as a single image <clipPath> without losing "
+            "geometry; choose a single-contour preset or use "
+            "shape_boolean_svg.py --as-clip-path"
+        )
+    return render_clip_path_fragment(
+        element_id,
+        rendered.paths[0].d,
+        frame=(x, y, width, height),
+        rotate=rotate,
+        source_label=f"preset {preset!r}",
+    )
+
+
 def authored_preset_encoding(group: ET.Element) -> str | None:
     """Return ``compact`` / ``expanded`` for an authored preset group."""
     if (

@@ -17,6 +17,8 @@ from ..drawingml.utils import (
     _xml_escape,
     detect_text_lang,
     font_px_to_hpt,
+    matrix_multiply,
+    parse_transform_matrix,
     px_to_emu,
     text_has_rtl_characters,
     text_uses_rtl,
@@ -24,6 +26,7 @@ from ..drawingml.utils import (
 from .chart_style import _fallback_text_attr_values, _font_face_xml, _most_common_value
 from .marker_common import (
     TABLE_URI,
+    _FALLBACK_ANCESTOR_MATRIX,
     _FallbackTextRecord,
     _bool_attr,
     _bounds,
@@ -38,6 +41,7 @@ from .marker_common import (
     _number,
     _powerpoint_emu,
     _powerpoint_line_width_emu,
+    _resolved_bounds,
     _visible_fallback_texts,
 )
 
@@ -695,23 +699,15 @@ def _native_table_metadata_texts(table_rows: list[list[Any]]) -> dict[str, int]:
 def _table_fallback_frame(
     elem: ET.Element,
     payload: dict[str, Any],
-) -> tuple[float, float, float, float] | None:
-    values = tuple(_maybe_number(payload.get(key)) for key in ("x", "y", "width", "height"))
-    if all(value is not None for value in values):
-        x, y, width, height = values
-        assert x is not None and y is not None and width is not None and height is not None
-        if width > 0 and height > 0:
-            return x, y, width, height
-
-    raw_bounds = elem.get("data-pptx-bounds")
-    if raw_bounds:
-        parts = [_maybe_number(value) for value in raw_bounds.replace(",", " ").split()]
-        if len(parts) == 4 and all(value is not None for value in parts):
-            x, y, width, height = parts
-            assert x is not None and y is not None and width is not None and height is not None
-            if width > 0 and height > 0:
-                return x, y, width, height
-    return None
+) -> tuple[float, float, float, float]:
+    """Use the table writer's frame, independent of group layout annotations."""
+    matrix = _FALLBACK_ANCESTOR_MATRIX.get()
+    if transform := elem.get("transform"):
+        matrix = matrix_multiply(matrix, parse_transform_matrix(transform))
+    sx, _, _, sy, dx, dy = matrix
+    ctx = ConvertContext(scale_x=sx, scale_y=sy, translate_x=dx, translate_y=dy)
+    x, y, width, height, _ = _resolved_bounds(elem, payload, ctx)
+    return x, y, width, height
 
 
 def _dedupe_table_edges(values: list[float], tolerance: float = 2.0) -> list[float]:
@@ -728,11 +724,10 @@ def _table_fallback_grid(
     elem: ET.Element,
     payload: dict[str, Any],
     table_rows: list[list[Any]],
-) -> tuple[list[float], list[float], list[Any], list[Any]] | None:
-    frame = _table_fallback_frame(elem, payload)
-    if frame is None or not table_rows:
+) -> tuple[list[float], list[float], list[Any], list[Any], bool, bool] | None:
+    if not table_rows:
         return None
-    x, y, width, height = frame
+    x, y, width, height = _table_fallback_frame(elem, payload)
     col_count = max(len(row) for row in table_rows)
     raw_widths = payload.get("column_widths")
     weights = (
@@ -761,6 +756,10 @@ def _table_fallback_grid(
         ):
             vertical_candidates.append((x1 + x2) / 2)
     fallback_column_edges = _dedupe_table_edges(vertical_candidates)
+    has_exact_column_edges = (
+        len(fallback_column_edges) == col_count + 1
+        or (isinstance(raw_widths, list) and len(raw_widths) == col_count)
+    )
     column_edges = (
         fallback_column_edges
         if len(fallback_column_edges) == col_count + 1
@@ -789,9 +788,35 @@ def _table_fallback_grid(
     expected_count = len(table_rows) + 1
     if len(row_edges) < expected_count:
         row_edges = _dedupe_table_edges(row_edges + [y, y + height])
-    if len(row_edges) != expected_count:
-        return None
-    return column_edges, row_edges, shape_records, _fallback_text_records(elem)
+    row_edges_from_shapes = len(row_edges) == expected_count
+
+    if not row_edges_from_shapes:
+        # Derive row boundaries from explicit row_heights or uniform frame split
+        # so cell attribution still validates pure-text and per-cell-rect layouts.
+        raw_row_heights = payload.get("row_heights")
+        if (
+            isinstance(raw_row_heights, list)
+            and len(raw_row_heights) == len(table_rows)
+            and all((_maybe_number(v) or 0) > 0 for v in raw_row_heights)
+        ):
+            row_weights = [float(_maybe_number(v) or 0.0) for v in raw_row_heights]
+        else:
+            row_weights = [1.0] * len(table_rows)
+        row_weight_total = sum(row_weights)
+        if row_weight_total <= 0:
+            return None
+        row_edges = [y]
+        for row_weight in row_weights:
+            row_edges.append(row_edges[-1] + height * row_weight / row_weight_total)
+
+    return (
+        column_edges,
+        row_edges,
+        shape_records,
+        _fallback_text_records(elem),
+        has_exact_column_edges,
+        row_edges_from_shapes,
+    )
 
 
 def _table_cell_at(
@@ -799,27 +824,44 @@ def _table_cell_at(
     y: float | None,
     column_edges: list[float],
     row_edges: list[float],
+    *,
+    anchor: str | None = None,
 ) -> tuple[int, int] | None:
     if x is None or y is None:
         return None
-    col_idx = next(
-        (
-            idx
-            for idx in range(len(column_edges) - 1)
-            if column_edges[idx] - 1 <= x <= column_edges[idx + 1] + 1
-        ),
-        None,
-    )
-    row_idx = next(
-        (
-            idx
-            for idx in range(len(row_edges) - 1)
-            if row_edges[idx] - 1 <= y <= row_edges[idx + 1] + 1
-        ),
-        None,
-    )
-    if row_idx is None or col_idx is None:
+    col_matches = [
+        idx
+        for idx in range(len(column_edges) - 1)
+        if column_edges[idx] - 1 <= x <= column_edges[idx + 1] + 1
+    ]
+    if not col_matches:
         return None
+    if len(col_matches) == 1:
+        col_idx = col_matches[0]
+    else:
+        anchor_norm = (anchor or "start").strip().lower()
+        seam = column_edges[col_matches[1]]
+        if anchor_norm in {"start", "left"}:
+            col_idx = col_matches[-1]
+        elif anchor_norm in {"end", "right"}:
+            col_idx = col_matches[0]
+        elif abs(x - seam) > 0.25:
+            col_idx = col_matches[-1] if x > seam else col_matches[0]
+        else:
+            return None
+
+    row_matches = [
+        idx
+        for idx in range(len(row_edges) - 1)
+        if row_edges[idx] - 1 <= y <= row_edges[idx + 1] + 1
+    ]
+    if not row_matches:
+        return None
+    if len(row_matches) == 1:
+        row_idx = row_matches[0]
+    else:
+        seam_y = row_edges[row_matches[1]]
+        row_idx = row_matches[-1] if y > seam_y else row_matches[0]
     return row_idx, col_idx
 
 
@@ -944,7 +986,13 @@ def _table_text_cells(
 ) -> list[tuple[Any, int, int]]:
     records: list[tuple[Any, int, int]] = []
     for record in text_records:
-        position = _table_cell_at(record.x, record.y, column_edges, row_edges)
+        position = _table_cell_at(
+            record.x,
+            record.y,
+            column_edges,
+            row_edges,
+            anchor=record.anchor,
+        )
         if position is None:
             continue
         row_idx, col_idx = position
@@ -1346,6 +1394,138 @@ def _native_table_border_topology_warnings(
     ]
 
 
+def _native_table_cell_attribution_warnings(
+    payload: dict[str, Any],
+    table_rows: list[list[Any]],
+    column_edges: list[float],
+    row_edges: list[float],
+    text_records: list[Any],
+    *,
+    exact_columns: bool,
+) -> list[str]:
+    """Verify fallback text lands in the matching table cell or row order."""
+    if not text_records or not table_rows:
+        return []
+    col_count = max(len(row) for row in table_rows)
+    try:
+        merge_owners = _resolve_table_merge_layout(payload, table_rows, col_count)
+    except RuntimeError:
+        merge_owners = {}
+
+    def anchor_for(row_idx: int, col_idx: int) -> tuple[int, int]:
+        owner = merge_owners.get((row_idx, col_idx))
+        return (owner.row, owner.col) if owner is not None else (row_idx, col_idx)
+
+    mismatches: list[str] = []
+    if exact_columns:
+        grouped: dict[tuple[int, int], list[Any]] = {}
+        for record in text_records:
+            position = _table_cell_at(
+                record.x,
+                record.y,
+                column_edges,
+                row_edges,
+                anchor=record.anchor,
+            )
+            if position is None:
+                continue
+            row_idx, col_idx = position
+            if row_idx >= len(table_rows) or col_idx >= len(table_rows[row_idx]):
+                continue
+            grouped.setdefault(anchor_for(row_idx, col_idx), []).append(record)
+        for (row_idx, col_idx), records in sorted(grouped.items()):
+            expected = _table_cell_texts(table_rows[row_idx][col_idx])
+            ordered = sorted(records, key=lambda item: (item.y or 0.0, item.x or 0.0))
+            if all(item.text in expected for item in ordered):
+                continue
+            joined_space = _normalized_fallback_text(
+                " ".join(item.text for item in ordered)
+            )
+            joined_compact = _normalized_fallback_text(
+                "".join(item.text for item in ordered)
+            )
+            if joined_space in expected or joined_compact in expected:
+                continue
+            actual_display = " / ".join(item.text for item in ordered[:3])
+            expected_display = (
+                sorted(expected, key=len, reverse=True)[0]
+                if expected else ""
+            )
+            mismatches.append(
+                f"R{row_idx + 1}C{col_idx + 1} fallback {actual_display!r} "
+                f"does not match metadata {expected_display!r}"
+            )
+    else:
+        rows_grouped: dict[int, list[Any]] = {}
+        for record in text_records:
+            if record.x is None or record.y is None:
+                continue
+            row_idx = next(
+                (
+                    idx
+                    for idx in range(len(row_edges) - 1)
+                    if row_edges[idx] - 1 <= record.y <= row_edges[idx + 1] + 1
+                ),
+                None,
+            )
+            if row_idx is None or row_idx >= len(table_rows):
+                continue
+            rows_grouped.setdefault(row_idx, []).append(record)
+        for row_idx, records in sorted(rows_grouped.items()):
+            seen_anchors: set[tuple[int, int]] = set()
+            row_cells: list[tuple[int, set[str]]] = []
+            for col_idx in range(len(table_rows[row_idx])):
+                anchor = anchor_for(row_idx, col_idx)
+                if anchor in seen_anchors:
+                    continue
+                seen_anchors.add(anchor)
+                anchor_row, anchor_col = anchor
+                row_cells.append(
+                    (col_idx, _table_cell_texts(table_rows[anchor_row][anchor_col]))
+                )
+            row_union: set[str] = set()
+            for _, texts in row_cells:
+                row_union.update(texts)
+            row_mismatched = False
+            for record in records:
+                if record.text not in row_union:
+                    mismatches.append(
+                        f"row {row_idx + 1} fallback {record.text!r} does not "
+                        "belong to that metadata row"
+                    )
+                    row_mismatched = True
+                    break
+            if row_mismatched:
+                continue
+            # Also verify left-to-right column monotonicity within the row
+            # for texts that uniquely identify a column in this row.
+            unique_positions: list[tuple[int, float, str]] = []
+            for col_idx, texts in row_cells:
+                if not texts:
+                    continue
+                if sum(1 for _, other in row_cells if other & texts) != 1:
+                    continue
+                matched = [r for r in records if r.text in texts and r.x is not None]
+                if len(matched) == 1:
+                    unique_positions.append((col_idx, float(matched[0].x), matched[0].text))
+            for (c1, x1, t1), (c2, x2, t2) in zip(unique_positions, unique_positions[1:]):
+                if c1 < c2 and x1 > x2 + 1.0:
+                    mismatches.append(
+                        f"row {row_idx + 1} column order mismatch: {t1!r} (C{c1 + 1}) "
+                        f"appears right of {t2!r} (C{c2 + 1}) in fallback"
+                    )
+                    break
+
+    if not mismatches:
+        return []
+    sample = "; ".join(mismatches[:5])
+    suffix = "" if len(mismatches) <= 5 else f"; and {len(mismatches) - 5} more"
+    return [
+        "Native PPTX table cell data attribution mismatch between fallback "
+        f"and metadata: {sample}{suffix}"
+    ]
+
+
 def _native_table_warnings(
     elem: ET.Element,
     payload: dict[str, Any],
@@ -1372,7 +1552,26 @@ def _native_table_warnings(
     grid = _table_fallback_grid(elem, payload, table_rows)
     if grid is None:
         return warnings
-    column_edges, row_edges, shape_records, text_records = grid
+    (
+        column_edges,
+        row_edges,
+        shape_records,
+        text_records,
+        exact_columns,
+        row_edges_from_shapes,
+    ) = grid
+    warnings.extend(
+        _native_table_cell_attribution_warnings(
+            payload,
+            table_rows,
+            column_edges,
+            row_edges,
+            text_records,
+            exact_columns=exact_columns,
+        )
+    )
+    if not row_edges_from_shapes:
+        return warnings
     text_cells = _table_text_cells(
         text_records,
         table_rows,

@@ -51,6 +51,7 @@ from .marker_common import (
     _bounds,
     fallback_text_inheritance,
     inherited_text_attrs,
+    inherited_transform_matrix,
     CHART_COLOR_STYLE_CONTENT_TYPE,
     CHART_CONTENT_TYPE,
     CHART_REL_TYPE,
@@ -71,6 +72,7 @@ from .marker_attributes import (
     JSON_NATIVE_AUTHORITY,
     NATIVE_AUTHORITY_ATTR,
     NativeMarkerAttributeError,
+    PSEUDO_REPLACEMENT_ATTRS,
     native_fallback_kind,
     native_import_source,
     native_metadata_payload_matches,
@@ -79,7 +81,13 @@ from .marker_attributes import (
     native_replacement_kind,
     native_replacement_status,
 )
-from .marker_status import native_marker_status_errors
+from .marker_status import (
+    collect_active_native_markers,
+    native_marker_status_errors,
+    parse_design_spec_native_ready,
+    parse_design_spec_native_ready_by_slide,
+    reconcile_design_spec_native_ready,
+)
 from semantic_table import expand_semantic_table_payload
 from .table import (
     _build_native_table,
@@ -93,12 +101,14 @@ from .workbook import (
 )
 
 __all__ = [
+    "collect_active_native_markers",
     "convert_native_object",
     "estimate_inline_formula_vertical_extent",
     "INLINE_FORMULA_ATTR",
     "JSON_NATIVE_AUTHORITY",
     "NATIVE_AUTHORITY_ATTR",
     "NativeMarkerAttributeError",
+    "PSEUDO_REPLACEMENT_ATTRS",
     "native_fallback_kind",
     "native_import_source",
     "native_metadata_payload_matches",
@@ -110,6 +120,9 @@ __all__ = [
     "native_replacement_status",
     "native_marker_transform",
     "inline_formula_marker_errors",
+    "parse_design_spec_native_ready",
+    "parse_design_spec_native_ready_by_slide",
+    "reconcile_design_spec_native_ready",
     "require_fresh_native_fallback",
     "snapshot_native_fallback_freshness",
     "stamp_native_fallback_baseline",
@@ -670,6 +683,27 @@ def _projection_warnings_for_validated_marker(
     return []
 
 
+def _resolve_marker_ancestors(
+    elem: ET.Element,
+    ancestors: tuple[ET.Element, ...],
+    document_root: ET.Element | None,
+) -> tuple[ET.Element, ...]:
+    if ancestors or document_root is None or document_root is elem:
+        return ancestors
+    parent_by_id = {
+        id(child): parent
+        for parent in document_root.iter()
+        for child in parent
+    }
+    chain: list[ET.Element] = []
+    current = parent_by_id.get(id(elem))
+    while current is not None and current is not document_root:
+        if _local_tag(current) in {"g", "a", "svg"}:
+            chain.append(current)
+        current = parent_by_id.get(id(current))
+    return tuple(reversed(chain))
+
+
 def native_object_projection_warnings(
     elem: ET.Element,
     *,
@@ -677,12 +711,20 @@ def native_object_projection_warnings(
     document_root: ET.Element | None = None,
 ) -> list[str]:
     """Return SVG-first fallback details that marker metadata does not project."""
+    resolved_ancestors = _resolve_marker_ancestors(elem, ancestors, document_root)
     kind, payload, validated_data = _validate_native_object_marker_payload(
         elem,
-        ancestors=ancestors,
+        ancestors=resolved_ancestors,
     )
-    chain = (document_root, *ancestors) if document_root is not None else ancestors
-    with fallback_text_inheritance(inherited_text_attrs(chain)):
+    chain = (
+        (document_root, *resolved_ancestors)
+        if document_root is not None
+        else resolved_ancestors
+    )
+    with fallback_text_inheritance(
+        inherited_text_attrs(chain),
+        ancestor_matrix=inherited_transform_matrix(resolved_ancestors),
+    ):
         return _projection_warnings_for_validated_marker(
             elem,
             kind,
@@ -698,9 +740,10 @@ def validate_native_object_marker_with_warnings(
     document_root: ET.Element | None = None,
 ) -> list[str]:
     """Validate a native replacement marker and return non-fatal warnings."""
+    resolved_ancestors = _resolve_marker_ancestors(elem, ancestors, document_root)
     kind, payload, validated_data = _validate_native_object_marker_payload(
         elem,
-        ancestors=ancestors,
+        ancestors=resolved_ancestors,
     )
     warnings = (
         native_fallback_contract_warnings(
@@ -712,8 +755,15 @@ def validate_native_object_marker_with_warnings(
     # The final checker reports these as warnings because activation is an
     # export-time choice; ``--native-charts-and-tables`` refuses the same
     # findings as errors, so say so where the author reads them.
-    chain = (document_root, *ancestors) if document_root is not None else ancestors
-    with fallback_text_inheritance(inherited_text_attrs(chain)):
+    chain = (
+        (document_root, *resolved_ancestors)
+        if document_root is not None
+        else resolved_ancestors
+    )
+    with fallback_text_inheritance(
+        inherited_text_attrs(chain),
+        ancestor_matrix=inherited_transform_matrix(resolved_ancestors),
+    ):
         projection = _projection_warnings_for_validated_marker(
             elem,
             kind,

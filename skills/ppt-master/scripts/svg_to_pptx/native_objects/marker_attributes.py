@@ -17,6 +17,14 @@ LEGACY_IMPORT_SOURCE_ATTR = "data-pptx-native-source"
 FALLBACK_KIND_ATTR = "data-pptx-fallback-kind"
 LEGACY_FALLBACK_KIND_ATTR = "data-pptx-visual-status"
 LEGACY_ROUTE_STATUS_ATTR = "data-pptx-route-status"
+PSEUDO_REPLACEMENT_ATTRS = frozenset({
+    "data-pptx-chart",
+    "data-pptx-table",
+    "data-pptx-formula",
+    "data-pptx-native-chart",
+    "data-pptx-native-table",
+    "data-pptx-native-formula",
+})
 
 
 class NativeMarkerAttributeError(ValueError):

@@ -275,7 +275,6 @@ class NativeProjectionCheckerTests(unittest.TestCase):
                           "x": 0, "y": 0, "width": 400, "height": 240,
                           "type": "column", "categories": ["A"],
                           "series": [{{"name": "Series", "values": [{value}]}}],
-                          "number_format": "{number_format}",
                           "data_labels": {{"show_value": true}}
                         }}
                       </metadata>
@@ -289,12 +288,18 @@ class NativeProjectionCheckerTests(unittest.TestCase):
 
                 metadata = marker.find("metadata")
                 payload = json.loads(metadata.text)
-                payload["data_labels"]["number_format"] = payload.pop("number_format")
+                payload["data_labels"]["number_format"] = number_format
                 metadata.text = json.dumps(payload)
                 self.assertNotIn(
                     "visible text not projected",
                     "\n".join(native_object_projection_warnings(marker)),
                 )
+
+                # Misplaced root-level number_format is rejected directly.
+                payload["number_format"] = payload["data_labels"].pop("number_format")
+                metadata.text = json.dumps(payload)
+                with self.assertRaisesRegex(RuntimeError, "data_labels.number_format"):
+                    native_object_projection_warnings(marker)
 
     def test_explicit_chart_text_axis_and_grid_colors_use_role_inference(self) -> None:
         marker = ET.fromstring("""

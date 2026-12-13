@@ -8,8 +8,9 @@ from __future__ import annotations
 import math
 import re
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
+from typing import Any
 from xml.etree import ElementTree as ET
 
 from .context import AffineMatrix
@@ -779,6 +780,72 @@ def transform_path_commands(
         else:
             transformed.append(command)
     return transformed
+
+
+def path_commands_to_pathops(commands: Sequence[PathCommand], pathops: Any) -> Any:
+    """Build a winding path from normalized absolute commands."""
+    path = pathops.Path(fillType=pathops.FillType.WINDING)
+    for command in commands:
+        if command.cmd == 'M':
+            path.moveTo(*command.args)
+        elif command.cmd == 'L':
+            path.lineTo(*command.args)
+        elif command.cmd == 'C':
+            path.cubicTo(*command.args)
+        elif command.cmd == 'Z':
+            path.close()
+        else:
+            raise ValueError(f'Unexpected normalized path command: {command.cmd}')
+    return path
+
+
+def clip_contour_bounds(
+    commands: Sequence[PathCommand],
+    *,
+    label: str,
+    min_area: float,
+) -> tuple[float, float, float, float]:
+    """Require a single filled contour and bound the actual curves and their fill."""
+    try:
+        import pathops
+    except ImportError as exc:
+        raise ValueError(
+            f'{label}: skia-pathops is required to verify clip topology and curve bounds'
+        ) from exc
+    try:
+        path = path_commands_to_pathops(commands, pathops)
+        simplified = pathops.simplify(path)
+    except pathops.PathOpsError as exc:
+        raise ValueError(f'{label}: clip path simplification failed: {exc}') from exc
+    count = sum(verb == pathops.PathVerb.MOVE for verb, _ in simplified)
+    if not count or not math.isfinite(simplified.area) or abs(simplified.area) <= min_area:
+        raise ValueError(f'{label} contour has zero area')
+    if count != 1:
+        raise ValueError(
+            f'{label} simplified fill topology has {count} contours '
+            '(holes or self-intersecting splits are unsupported in DrawingML image clipPath)'
+        )
+    x0, y0, x1, y1 = path.bounds
+    sx0, sy0, sx1, sy1 = simplified.bounds
+    return min(x0, sx0), min(y0, sy0), max(x1, sx1), max(y1, sy1)
+
+
+def quantize_clip_commands(
+    commands: Sequence[PathCommand],
+    origin: tuple[float, float],
+    *,
+    object_bbox_emu: tuple[int, int] | None = None,
+) -> list[PathCommand]:
+    """Map the clip to the same integer coordinates written into a picture path."""
+    def quantize(value: float, axis: int) -> int:
+        if object_bbox_emu is not None:
+            return int(value * object_bbox_emu[axis])
+        return px_to_emu(value - origin[axis])
+
+    return [
+        PathCommand(cmd.cmd, [quantize(value, i % 2) for i, value in enumerate(cmd.args)])
+        for cmd in commands
+    ]
 
 
 def path_commands_to_drawingml(
