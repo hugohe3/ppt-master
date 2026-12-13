@@ -9920,10 +9920,22 @@ class SVGQualityChecker:
         print(f"\nTotal files: {self.summary['total']}")
         print(
             f"  [OK] Fully passed: {self.summary['passed']} ({self._percentage(self.summary['passed'])}%)")
+        file_warnings = self.summary.get('file_warnings', self.summary['warnings'])
+        project_warnings = self.summary.get('project_warnings', 0)
+        file_errors = self.summary.get('file_errors', self.summary['errors'])
+        project_errors = self.summary.get('project_errors', 0)
+        warn_suffix = (
+            f" | Project-level warnings: {project_warnings}"
+            if project_warnings else ""
+        )
+        err_suffix = (
+            f" | Project-level errors: {project_errors}"
+            if project_errors else ""
+        )
         print(
-            f"  [WARN] With warnings: {self.summary['warnings']} ({self._percentage(self.summary['warnings'])}%)")
+            f"  [WARN] Files with warnings: {file_warnings} ({self._percentage(file_warnings)}%){warn_suffix}")
         print(
-            f"  [ERROR] With errors: {self.summary['errors']} ({self._percentage(self.summary['errors'])}%)")
+            f"  [ERROR] Files with errors: {file_errors} ({self._percentage(file_errors)}%){err_suffix}")
 
         self._print_provenance_category_summary()
         self._print_carrier_receipt_summary()
@@ -10288,6 +10300,8 @@ class SVGQualityChecker:
         if self._aggregate_counts_applied:
             return
         self._aggregate_counts_applied = True
+        self.summary['file_errors'] = self.summary['errors']
+        self.summary['file_warnings'] = self.summary['warnings']
 
         animation_errors = [item for item in self._animation_issues if item[0] == 'error']
         animation_warnings = [item for item in self._animation_issues if item[0] == 'warning']
@@ -10329,6 +10343,9 @@ class SVGQualityChecker:
         self.summary['warnings'] += len(structure_warnings)
         for severity, _msg in self._pptx_structure_issues:
             self.issue_types[f'pptx_structure_{severity}'] += 1
+
+        self.summary['project_errors'] = self.summary['errors'] - self.summary['file_errors']
+        self.summary['project_warnings'] = self.summary['warnings'] - self.summary['file_warnings']
 
     def _print_anchor_value_summary(self):
         """Print anchor comparisons without treating contextual paint/type as drift."""
@@ -10434,8 +10451,12 @@ class SVGQualityChecker:
             f.write("=" * 80 + "\n\n")
             f.write(f"Total files: {self.summary['total']}\n")
             f.write(f"Fully passed: {self.summary['passed']}\n")
-            f.write(f"With warnings: {self.summary['warnings']}\n")
-            f.write(f"With errors: {self.summary['errors']}\n")
+            f.write(f"Files with warnings: {self.summary.get('file_warnings', self.summary['warnings'])}\n")
+            f.write(f"Files with errors: {self.summary.get('file_errors', self.summary['errors'])}\n")
+            if self.summary.get('project_warnings', 0):
+                f.write(f"Project-level warnings: {self.summary['project_warnings']}\n")
+            if self.summary.get('project_errors', 0):
+                f.write(f"Project-level errors: {self.summary['project_errors']}\n")
 
         print(f"\n[REPORT] Check report exported: {output_file}")
 

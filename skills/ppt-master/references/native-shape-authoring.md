@@ -60,6 +60,12 @@ Use macro compound geometry to give pure-vector and mixed slides genuine archite
 | Shadows & glows | Pass one page-defined §6.4 filter via `--filter-id` (shape presets only) |
 | Booleans in PPTX | Export as editable `a:custGeom` (discarding operand history); keep siblings independent when separate editing or Morphing matters |
 
+## 6. Boolean Materialization Contract
+
+- Replace the consumed source operands with the emitted `<path>` fragment(s) at the primary operand's z-order; never leave original operands behind.
+- Coordinates are already baked into root SVG space — never re-apply an ancestor `transform` from the source operands onto the output path(s).
+- Structured routes: operand structured identity (`data-pptx-layer`, `data-pptx-placeholder`, `data-pptx-carrier`) never transfers automatically — re-declare `data-pptx-layer="master|layout"` if promoted, and never let multiple `fragment` outputs impersonate one single-carrier slot.
+
 ---
 
 ## 7. Shape-Only Dimensional Modelling Techniques

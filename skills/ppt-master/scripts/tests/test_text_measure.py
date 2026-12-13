@@ -850,5 +850,92 @@ class MonospaceFamilyHintTests(unittest.TestCase):
                 self.assertIsNotNone(_monospace_advance_em({'font_family': family}))
 
 
+class CjkMixedWrapRegressionTests(unittest.TestCase):
+    def test_cjk_square_unit_uses_fullwidth_and_ea_font_slot(self) -> None:
+        from svg_to_pptx.drawingml.utils import (
+            is_cjk_char,
+            parse_font_family,
+            resolve_text_run_fonts,
+        )
+
+        self.assertTrue(is_cjk_char('㎡'))
+        self.assertTrue(is_cjk_char('㎢'))
+        fonts = parse_font_family('Consolas, Microsoft YaHei, monospace')
+        resolved = resolve_text_run_fonts('32,293㎡', fonts)
+        self.assertEqual(resolved['latin'], 'Consolas')
+        self.assertEqual(resolved['ea'], 'Microsoft YaHei')
+        widths = estimate_text_cluster_widths(
+            '32,293㎡', 34.0, 'bold', font_family='Consolas, Microsoft YaHei, monospace',
+        )
+        self.assertAlmostEqual(widths[-1], 34.0)
+
+    def test_latin_advance_resolution_matches_drawingml_slot_regardless_of_stack_order(self) -> None:
+        w1 = measure_text('OMA/SANAA', size=20, family='Microsoft YaHei, Segoe UI', include_headroom=False)
+        w2 = measure_text('OMA/SANAA', size=20, family='Segoe UI, Microsoft YaHei', include_headroom=False)
+        self.assertAlmostEqual(w1, w2, places=3)
+
+    def test_contextual_cjk_quotes_and_name_dot_preserve_pure_latin_punctuation(self) -> None:
+        cn_quote_widths = estimate_text_cluster_widths('“观展”', 20.0, font_family='Microsoft YaHei, Segoe UI')
+        self.assertAlmostEqual(cn_quote_widths[0], 20.0)
+        self.assertAlmostEqual(cn_quote_widths[-1], 20.0)
+
+        en_quote_widths = estimate_text_cluster_widths('“Design”', 20.0, font_family='Microsoft YaHei, Segoe UI')
+        self.assertLess(en_quote_widths[0], 10.0)
+
+        cn_dot_widths = estimate_text_cluster_widths('大卫·格芬', 36.0, font_family='SimSun, Cambria')
+        self.assertGreaterEqual(cn_dot_widths[2], 36.0 * 0.75)
+
+        en_dot_widths = estimate_text_cluster_widths('F011 · F040', 18.0, font_family='Microsoft YaHei, Segoe UI')
+        self.assertLess(en_dot_widths[5], 18.0 * 0.4)
+
+    def test_direct_cjk_latin_switch_adds_headroom_only_on_mixed_nonspace_runs(self) -> None:
+        pure_en_raw = measure_text('design 2026', size=34, family='Arial', include_headroom=False)
+        pure_en = measure_text('design 2026', size=34, family='Arial', include_headroom=True)
+        self.assertAlmostEqual(pure_en, pure_en_raw * 1.06, places=2)
+
+        mixed_raw = measure_text('7座', size=34, family='Consolas, Microsoft YaHei', include_headroom=False)
+        mixed = measure_text('7座', size=34, family='Consolas, Microsoft YaHei', include_headroom=True)
+        self.assertGreater(mixed, mixed_raw * 1.06 + 5.0)
+
+    def test_preserve_multiline_paragraph_gets_headroom_and_end_anchor_stays_aligned(self) -> None:
+        import tempfile
+        import xml.etree.ElementTree as ET
+        from svg_to_pptx.drawingml.converter import convert_svg_to_slide_shapes
+        from svg_to_pptx.drawingml.elements import TEXT_FLOW_PRESERVE
+
+        svg_body = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" font-family="Microsoft YaHei, Segoe UI">
+          <g id="p11_col" data-pptx-bounds="56 172 356 200">
+            <text x="56" y="278" font-size="20" fill="#2C2A27">安藤忠雄（回游园林）与彼得·卒姆托<tspan x="56" dy="28">（艺术方舟）的静谧秩序。</tspan></text>
+          </g>
+          <g id="p08_kpi" data-pptx-bounds="900 40 324 100">
+            <text x="1224" y="90" font-family="Georgia, SimSun" font-size="34" font-weight="bold" text-anchor="end" fill="#1C1B19">20年 · $7.24亿</text>
+          </g>
+        </svg>'''
+        ns = {'a': 'http://schemas.openxmlformats.org/drawingml/2006/main', 'p': 'http://schemas.openxmlformats.org/presentationml/2006/main'}
+        with tempfile.TemporaryDirectory() as tmp:
+            svg_path = Path(tmp) / 'slide.svg'
+            svg_path.write_text(svg_body, encoding='utf-8')
+            preserve_xml, *_ = convert_svg_to_slide_shapes(
+                str(svg_path), resource_root=Path(tmp), text_flow=TEXT_FLOW_PRESERVE,
+            )
+            reflow_xml, *_ = convert_svg_to_slide_shapes(
+                str(svg_path), resource_root=Path(tmp), text_flow='reflow',
+            )
+
+        p_root = ET.fromstring(preserve_xml)
+        r_root = ET.fromstring(reflow_xml)
+        p_sps = p_root.findall('.//p:sp', ns)
+        r_sps = r_root.findall('.//p:sp', ns)
+        # Preserve multi-line paragraph has wider frame than reflow (which keeps exact constraint)
+        p_para_cx = int(p_sps[0].find('.//a:ext', ns).attrib['cx']) / 9525.0
+        r_para_cx = int(r_sps[0].find('.//a:ext', ns).attrib['cx']) / 9525.0
+        self.assertGreater(p_para_cx, 350.0)
+        self.assertGreater(p_para_cx, r_para_cx + 15.0)
+        # End-anchored text keeps its right edge pinned near x=1224 + padding
+        end_off_x = int(p_sps[1].find('.//a:off', ns).attrib['x']) / 9525.0
+        end_cx = int(p_sps[1].find('.//a:ext', ns).attrib['cx']) / 9525.0
+        self.assertAlmostEqual(end_off_x + end_cx, 1224.0 + 34.0 * 0.04, delta=1.5)
+
+
 if __name__ == '__main__':
     unittest.main()

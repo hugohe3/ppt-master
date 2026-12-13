@@ -74,7 +74,7 @@ from .utils import (
     resolve_project_text_image_fill, resolve_url_id, get_effective_filter_id,
     parse_inline_style, parse_font_family, is_cjk_char,
     detect_text_lang, estimate_text_cluster_widths, font_px_to_hpt,
-    get_font_advances, primary_font_family,
+    get_font_advances, primary_font_family, resolved_latin_font_family,
     resolve_text_run_fonts, split_project_text_clusters,
     text_has_rtl_characters, text_uses_rtl,
     is_thick_circle_shorthand, parse_project_geometry_length,
@@ -2235,9 +2235,26 @@ def _estimate_run_width_with_headroom(run: dict[str, Any]) -> float:
         )
     # Splitting the run drops the tracking gap at each segment boundary; add
     # it back unscaled so a negative gap is not amplified by the headroom of
-    # the segment that follows it. Headroom is a safety margin, so the result
-    # never falls below the run's raw advance either.
-    width += letter_spacing_px * (len(segments) - 1)
+    # the segment that follows it. Also reserve modest CJK<->Latin boundary
+    # slack (0.18em per direct non-whitespace script switch, zero on pure Latin,
+    # pure CJK, or space-separated runs) so Asian-typography inter-script
+    # spacing cannot trigger false wraps in wrap="none" auto-fit frames.
+    transitions = len(segments) - 1
+    width += letter_spacing_px * transitions
+    if transitions > 0:
+        direct_switches = sum(
+            1
+            for (left_text, _), (right_text, _) in zip(segments, segments[1:])
+            if left_text and right_text
+            and not left_text[-1].isspace()
+            and not right_text[0].isspace()
+        )
+        if direct_switches:
+            font_size_px = (
+                font_px_to_hpt(float(run.get('font_size', 16)))
+                / FONT_PX_TO_HUNDREDTHS_PT
+            )
+            width += 0.18 * font_size_px * direct_switches
     return max(width, _estimate_run_text_width(run))
 
 
@@ -2289,7 +2306,7 @@ _MONOSPACE_ADVANCE_EM = {
 
 
 def _run_primary_family(run: dict[str, Any]) -> str:
-    return primary_font_family(run.get('font_family'))
+    return resolved_latin_font_family(run.get('font_family'))
 
 
 # Fixed-pitch faces outside the table almost always say so in their name
@@ -2628,10 +2645,15 @@ def _estimate_bullet_line_width(
     runs: list[dict[str, Any]],
     default_fonts: dict[str, str],
     ctx: ConvertContext,
+    *,
+    include_headroom: bool = False,
 ) -> float:
     line_runs, bullet = _extract_text_bullet(runs)
     line_runs = _coalesce_text_runs(line_runs, default_fonts, ctx)
-    width = _estimate_text_runs_width(line_runs, include_headroom=False)
+    width = _estimate_text_runs_width(
+        line_runs,
+        include_headroom=include_headroom,
+    )
     if bullet:
         fs_px = float(line_runs[0].get('font_size', 16)) if line_runs else 16.0
         width += _bullet_margin_px(bullet, fs_px)
@@ -3288,6 +3310,14 @@ def convert_text(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
     visual_line_runs: list[list[dict[str, Any]]] = []
     if line_height_px is not None and line_height_px > 0:
         xml_space = resolve_project_xml_space(elem)
+        is_placeholder_carrier = (
+            (elem.get('data-pptx-carrier') or '').strip().lower() == 'true'
+        )
+        preserve_paragraph_headroom = (
+            ctx.text_flow == TEXT_FLOW_PRESERVE
+            and elem.get('data-pptx-frame') is None
+            and not is_placeholder_carrier
+        )
         paragraph_runs = []
         for child in elem:
             if child.tag != f'{{{SVG_NS}}}tspan':
@@ -3303,7 +3333,12 @@ def convert_text(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
                 continue
             visual_line_runs.append(line_runs)
             visual_line_widths.append(
-                _estimate_bullet_line_width(line_runs, fonts, ctx)
+                _estimate_bullet_line_width(
+                    line_runs,
+                    fonts,
+                    ctx,
+                    include_headroom=preserve_paragraph_headroom,
+                )
             )
             soft_break = child.get('data-paragraph-soft-break') == '1'
             line_break = child.get('data-paragraph-line-break') == '1'

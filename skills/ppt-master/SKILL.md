@@ -47,7 +47,7 @@ PPT Master is a routed presentation workflow. This entry owns global execution d
 
 **Reference — not a constraint**: what generated pages can natively express in PowerPoint:
 - **Text**: inline emphasis runs, lead-ins, kickers, pull quotes, hero numbers, takeaway lines, native formulas, hyperlinks.
-- **Geometry**: 187 native Office presets (`preset_shape_svg.py`) with solid/gradient/pattern fills and dashed strokes, Boolean `union`/`subtract`/`intersect`/`xor`/`fragment` (`shape_boolean_svg.py`), connectors, freeforms, layered page fields.
+- **Geometry**: 187 native Office presets (`preset_shape_svg.py`) with solid/gradient/pattern fills and dashed strokes, Boolean `union`/`subtract`/`intersect`/`combine`/`fragment` (`shape_boolean_svg.py`), connectors, freeforms, layered page fields.
 - **Imagery**: full-bleed splits, non-rectangular `<clipPath>` silhouettes (arches, circles, diagonals, wedges), editorial crops, registered RGBA layers, scrims, cross-page continuity.
 - **Paint & Motion**: gradients, alpha, native shadows/glows, halftone/faceted forms, Morph transitions, staged entrances.
 

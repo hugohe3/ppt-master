@@ -3429,6 +3429,8 @@ def is_cjk_char(ch: str) -> bool:
         or 0x3100 <= cp <= 0x312F
         or 0x31A0 <= cp <= 0x31BF
         or 0x31C0 <= cp <= 0x31EF
+        or 0x3200 <= cp <= 0x33FF
+        or 0xFE30 <= cp <= 0xFE6F
         or 0xFF00 <= cp <= 0xFFEF
     )
 
@@ -3812,13 +3814,24 @@ def primary_font_family(font_family: str | None) -> str:
     return str(font_family or '').split(',')[0].strip().strip('\'"').lower()
 
 
+def resolved_latin_font_family(font_family: str | None) -> str:
+    """Resolve the Latin typeface DrawingML actually emits for a font stack."""
+    raw = str(font_family or '').strip()
+    if not raw:
+        return ''
+    first = primary_font_family(raw)
+    if not first or first in GENERIC_FONT_MAP or first in {f.lower() for f in SYSTEM_FONTS}:
+        return first
+    return parse_font_family(raw)['latin'].strip().lower() or first
+
+
 def get_font_advances(
     font_family: str | None,
     font_weight: str = '400',
     font_style: str = 'normal',
 ) -> dict[str, float] | None:
-    """Return bundled glyph advances for the primary family and style."""
-    family = primary_font_family(font_family)
+    """Return bundled glyph advances for the resolved Latin family and style."""
+    family = resolved_latin_font_family(font_family)
     if not family:
         return None
 
@@ -3836,6 +3849,9 @@ def get_font_advances(
     return entry['advances'] if entry is not None else None
 
 
+_CJK_CONTEXT_QUOTES = frozenset({'\u201c', '\u201d', '\u2018', '\u2019'})
+
+
 def estimate_text_cluster_widths(
     text: str,
     font_size: float,
@@ -3847,9 +3863,23 @@ def estimate_text_cluster_widths(
     """Estimate each project text cluster without inserting tracking."""
     advances = get_font_advances(font_family, font_weight, font_style)
     bold = font_weight in ('bold', '600', '700', '800', '900')
+    clusters = split_project_text_clusters(text)
+    cjk_flags = [any(is_cjk_char(ch) for ch in cluster) for cluster in clusters]
     widths = []
-    for cluster in split_project_text_clusters(text):
-        cjk = any(is_cjk_char(ch) for ch in cluster)
+    for idx, cluster in enumerate(clusters):
+        cjk = cjk_flags[idx]
+        prev_cjk = idx > 0 and cjk_flags[idx - 1]
+        next_cjk = idx + 1 < len(clusters) and cjk_flags[idx + 1]
+        if cluster in _CJK_CONTEXT_QUOTES and (prev_cjk or next_cjk):
+            # East Asian typography renders curly quotes adjacent to CJK glyphs
+            # at fullwidth 1.0em via the EA font rather than narrow Latin quotes.
+            widths.append(font_size)
+            continue
+        if cluster == '\u00b7' and prev_cjk and next_cjk:
+            # CJK name separator (e.g. 大卫·格芬) occupies at least 0.75em
+            # across EA/Latin font switches without widening Latin bullet dots.
+            widths.append(font_size * 0.75)
+            continue
         if advances is not None and not cjk and all(
             ch in advances and not _is_emoji_base(ch) and not _is_grapheme_extend(ch)
             for ch in cluster

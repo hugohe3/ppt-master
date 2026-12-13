@@ -698,3 +698,27 @@ class ImagePatternSuggestionContractTests(unittest.TestCase):
             )
             bad_codes = [code for _sev, code, _msg in checker._illustration_issues]
             self.assertIn('planned_image_invalid_crop_policy', bad_codes)
+
+
+class AggregatedProjectErrorSummaryTests(unittest.TestCase):
+    def test_project_level_errors_do_not_inflate_files_with_errors(self) -> None:
+        import io
+        from contextlib import redirect_stdout
+
+        checker = SVGQualityChecker()
+        checker.summary['total'] = 12
+        checker.summary['passed'] = 10
+        checker.summary['warnings'] = 2
+        checker.summary['errors'] = 0
+        checker._animation_issues = [('error', f'anim err {i}') for i in range(24)]
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            checker.print_summary()
+        output = buf.getvalue()
+
+        self.assertEqual(checker.summary['errors'], 24)
+        self.assertEqual(checker.summary['file_errors'], 0)
+        self.assertEqual(checker.summary['project_errors'], 24)
+        self.assertIn('Files with errors: 0 (0%) | Project-level errors: 24', output)
+        self.assertNotIn('With errors: 24 (100', output)
