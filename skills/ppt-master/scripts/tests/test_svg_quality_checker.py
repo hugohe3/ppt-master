@@ -395,6 +395,44 @@ class SVGQualityCheckerBoundsTests(unittest.TestCase):
                 True,
             ),
             (
+                'multiline_staggered_magazine_no_false_collision',
+                _parse_svg(
+                    '<g id="lead" data-pptx-bounds="90 70 300 90">'
+                    '<text x="100" y="100" font-size="20">ABCDEFGHIJKLMN'
+                    '<tspan x="100" dy="30">A</tspan></text>'
+                    '</g>'
+                    '<g id="note" data-pptx-bounds="180 105 180 40">'
+                    '<text x="185" y="130" font-size="20">ABCDEFG</text>'
+                    '</g>'
+                ),
+                True,
+            ),
+            (
+                'rotated_text_empty_aabb_corner_no_false_collision',
+                _parse_svg(
+                    '<g id="diag" data-pptx-bounds="100 100 220 220">'
+                    '<text x="120" y="140" font-size="20" '
+                    'transform="rotate(45 120 140)">DIAGONAL TITLE TEXT</text>'
+                    '</g>'
+                    '<g id="corner" data-pptx-bounds="220 105 140 40">'
+                    '<text x="230" y="130" font-size="18">SAFE CORNER</text>'
+                    '</g>'
+                ),
+                True,
+            ),
+            (
+                'invisible_fill_opacity_zero_skipped',
+                _parse_svg(
+                    '<g id="ghost" data-pptx-bounds="100 100 300 80">'
+                    '<text x="120" y="150" font-size="24" fill-opacity="0">Ghost</text>'
+                    '</g>'
+                    '<g id="real" data-pptx-bounds="100 100 300 80">'
+                    '<text x="120" y="150" font-size="24">Visible</text>'
+                    '</g>'
+                ),
+                True,
+            ),
+            (
                 'overlap_at_tolerance',
                 _parse_svg(
                     '<g id="first" data-pptx-bounds="0 0 100 100"/>'
@@ -479,6 +517,24 @@ class SVGQualityCheckerBoundsTests(unittest.TestCase):
                 False,
             ),
             (
+                'same_group_severe_text_collision',
+                _parse_svg(
+                    '<g id="card" data-pptx-bounds="100 100 400 140">'
+                    '<text x="120" y="150" font-size="24">Primary Headline</text>'
+                    '<text x="140" y="154" font-size="24">Crashing Subtitle</text>'
+                    '</g>'
+                ),
+                True,
+            ),
+            (
+                'root_level_text_collision',
+                _parse_svg(
+                    '<text x="120" y="150" font-size="24">Root One</text>'
+                    '<text x="130" y="152" font-size="24">Root Two</text>'
+                ),
+                True,
+            ),
+            (
                 'structured_ordinary_modules_text_collision',
                 _parse_svg(
                     '<g id="first" data-pptx-bounds="100 100 300 120">'
@@ -503,9 +559,33 @@ class SVGQualityCheckerBoundsTests(unittest.TestCase):
                 collision_errors = [
                     error
                     for error in result['errors']
-                    if 'separate colliding text across root modules' in error
+                    if 'separate colliding text' in error
                 ]
                 self.assertEqual(bool(collision_errors), expects_collision_error)
+
+        # Roundtrip: editing one text onto an untouched text must report collision,
+        # while two untouched colliding texts must stay quiet.
+        rt_root = _parse_svg(
+            '<g id="a" data-pptx-bounds="100 100 300 120">'
+            '<text id="t1" x="120" y="150" font-size="24">Edited Title</text>'
+            '</g>'
+            '<g id="b" data-pptx-bounds="100 100 300 120">'
+            '<text id="t2" x="130" y="152" font-size="24">Untouched Copy</text>'
+            '</g>'
+        )
+        t1 = next(el for el in rt_root.iter() if el.get('id') == 't1')
+        res_one_edited = _empty_result()
+        checker._check_text_bounds(rt_root, res_one_edited, included_text_ids={id(t1)})
+        self.assertTrue(
+            any('separate colliding text' in err for err in res_one_edited['errors']),
+            res_one_edited,
+        )
+        res_none_edited = _empty_result()
+        checker._check_text_bounds(rt_root, res_none_edited, included_text_ids=set())
+        self.assertFalse(
+            any('separate colliding text' in err for err in res_none_edited['errors']),
+            res_none_edited,
+        )
 
 
 if __name__ == '__main__':
@@ -579,33 +659,42 @@ class ImagePatternSuggestionContractTests(unittest.TestCase):
                     'Pages': 'P01',
                     'Image pattern': '',
                     'Crop Policy': 'adaptive',
-                    'Acquire Via': 'Existing',
+                    'Acquire Via': 'user',
                     'Status': 'Existing',
                 },
             ]
+            lock = {
+                'hero.png': [{
+                    'path': 'images/hero.png',
+                    'source': 'user',
+                    'crop': 'adaptive',
+                    'legacy': 'false',
+                }],
+            }
+            svg_file = root / 'svg_output' / '01.svg'
+            hero_resolved = (root / 'images' / 'hero.png').resolve()
             checker._check_planned_image_closure(
                 rows,
                 root,
-                {'hero.png': [{'source': 'Existing', 'crop': 'adaptive'}]},
+                lock,
                 None,
+                {svg_file: {'hero.png': {hero_resolved}}},
                 {},
-                {},
-                {'hero.png': [(root / 'svg_output' / '01.svg', 'xMidYMid slice', ())]},
+                {'hero.png': [(svg_file, 'xMidYMid slice', ())]},
             )
             codes = [code for _sev, code, _msg in checker._illustration_issues]
-            self.assertNotIn('planned_image_missing_pattern', codes)
-            self.assertNotIn('planned_image_invalid_crop_policy', codes)
+            self.assertEqual(codes, [], checker._illustration_issues)
 
             checker._illustration_issues = []
             bad_rows = [{**rows[0], 'Crop Policy': ''}]
             checker._check_planned_image_closure(
                 bad_rows,
                 root,
-                {'hero.png': [{'source': 'Existing', 'crop': 'adaptive'}]},
+                lock,
                 None,
+                {svg_file: {'hero.png': {hero_resolved}}},
                 {},
-                {},
-                {'hero.png': [(root / 'svg_output' / '01.svg', 'xMidYMid slice', ())]},
+                {'hero.png': [(svg_file, 'xMidYMid slice', ())]},
             )
             bad_codes = [code for _sev, code, _msg in checker._illustration_issues]
             self.assertIn('planned_image_invalid_crop_policy', bad_codes)

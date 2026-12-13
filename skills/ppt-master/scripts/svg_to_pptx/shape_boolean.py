@@ -55,6 +55,7 @@ from .drawingml.utils import (
     parse_inline_style,
     parse_opacity,
     parse_project_geometry_length,
+    parse_project_paint,
     parse_project_stroke_dasharray,
     parse_project_stroke_enum,
     parse_transform_matrix,
@@ -222,6 +223,92 @@ _SPEC_STYLE_MAP = {
 }
 
 
+_OPERAND_ALLOWED_FIELDS: dict[str, frozenset[str]] = {
+    "rect": frozenset({"type", "frame", "x", "y", "width", "height", "rx", "ry", "transform"}),
+    "circle": frozenset({"type", "cx", "cy", "r", "transform"}),
+    "ellipse": frozenset({"type", "cx", "cy", "rx", "ry", "transform"}),
+    "polygon": frozenset({"type", "points", "transform"}),
+    "path": frozenset({"type", "d", "transform"}),
+    "preset": frozenset({"type", "preset", "frame", "adjustments", "transform"}),
+    "text": frozenset({
+        "type", "text", "x", "y", "font_size",
+        "font_family", "font_weight", "font_style",
+        "text_anchor", "letter_spacing", "transform",
+    }),
+}
+
+
+def _require_finite_number(value: Any, *, label: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{label} must be a finite number")
+    result = float(value)
+    if not math.isfinite(result):
+        raise ValueError(f"{label} must be a finite number")
+    return result
+
+
+def _validate_spec_style(raw_item: Mapping[str, Any], *, label: str) -> dict[str, str]:
+    """Validate render-spec style attributes strictly against project contracts."""
+    if "fill" not in raw_item and "stroke" not in raw_item:
+        raise ValueError(
+            f"{label} must specify explicit fill and/or stroke paint"
+        )
+    style: dict[str, str] = {}
+    for field_name, attr_name in _SPEC_STYLE_MAP.items():
+        if field_name not in raw_item or raw_item[field_name] is None:
+            continue
+        raw_val = raw_item[field_name]
+        if attr_name in ("fill", "stroke"):
+            if not isinstance(raw_val, str) or not raw_val.strip():
+                raise ValueError(f"{label}.{field_name} must be a non-empty string")
+            text = raw_val.strip()
+            parse_project_paint(text, attr_name)
+            style[attr_name] = text
+        elif attr_name in ("fill-opacity", "stroke-opacity", "opacity"):
+            num = _require_finite_number(raw_val, label=f"{label}.{field_name}")
+            if not 0.0 <= num <= 1.0:
+                raise ValueError(
+                    f"{label}.{field_name} must be between 0 and 1"
+                )
+            style[attr_name] = _format_number(num)
+        elif attr_name == "stroke-width":
+            num = _require_finite_number(raw_val, label=f"{label}.{field_name}")
+            if num < 0.0:
+                raise ValueError(
+                    f"{label}.{field_name} must be non-negative"
+                )
+            style[attr_name] = _format_number(num)
+        elif attr_name == "stroke-dasharray":
+            if not isinstance(raw_val, str) or not raw_val.strip():
+                raise ValueError(f"{label}.{field_name} must be a non-empty string")
+            text = raw_val.strip()
+            parse_project_stroke_dasharray(text)
+            style[attr_name] = text
+        elif attr_name in ("stroke-linecap", "stroke-linejoin"):
+            if not isinstance(raw_val, str):
+                raise ValueError(f"{label}.{field_name} must be a string")
+            style[attr_name] = parse_project_stroke_enum(attr_name, raw_val)
+
+    style.setdefault("fill", "none")
+    style.setdefault("stroke", "none")
+    fill_visible = (
+        style["fill"].lower() not in {"none", "transparent"}
+        and float(style.get("fill-opacity", "1")) > 0.0
+    )
+    stroke_visible = (
+        style["stroke"].lower() not in {"none", "transparent"}
+        and float(style.get("stroke-opacity", "1")) > 0.0
+        and float(style.get("stroke-width", "1")) > 0.0
+    )
+    if float(style.get("opacity", "1")) <= 0.0 or (
+        not fill_visible and not stroke_visible
+    ):
+        raise ValueError(
+            f"{label} requires at least one non-transparent visible fill or stroke"
+        )
+    return style
+
+
 def render_boolean_spec_fragments(
     spec_or_items: Mapping[str, Any] | Sequence[Mapping[str, Any]],
     *,
@@ -240,7 +327,7 @@ def render_boolean_spec_fragments(
         raise ValueError("Boolean spec must be a JSON object or non-empty array")
 
     fragments: list[str] = []
-    seen_ids: set[str] = set()
+    emitted_ids: set[str] = set()
     for index, raw_item in enumerate(items):
         label = f"specs[{index}]" if len(items) > 1 else "spec"
         if not isinstance(raw_item, Mapping):
@@ -257,11 +344,14 @@ def render_boolean_spec_fragments(
         if missing:
             raise ValueError(f"{label} is missing: {', '.join(missing)}")
 
-        output_id = str(raw_item["id"])
+        raw_op = raw_item["operation"]
+        if not isinstance(raw_op, str) or not raw_op.strip():
+            raise ValueError(f"{label}.operation must be a non-empty string")
+        raw_id = raw_item["id"]
+        if not isinstance(raw_id, str) or not raw_id.strip():
+            raise ValueError(f"{label}.id must be a non-empty string")
+        output_id = raw_id
         _validate_output_id(output_id)
-        if output_id in seen_ids:
-            raise ValueError(f"{label} duplicates output id {output_id!r}")
-        seen_ids.add(output_id)
 
         raw_operands = raw_item["operands"]
         if (
@@ -284,12 +374,7 @@ def render_boolean_spec_fragments(
                 )
             )
 
-        style: dict[str, str] = {}
-        for field_name, attr_name in _SPEC_STYLE_MAP.items():
-            if field_name in raw_item and raw_item[field_name] is not None:
-                style[attr_name] = str(raw_item[field_name])
-        if "stroke" not in style:
-            style["stroke"] = "none"
+        style = _validate_spec_style(raw_item, label=label)
 
         item_font_dirs: list[str | Path] = list(font_dirs)
         raw_font_dirs = raw_item.get("font_dirs")
@@ -305,16 +390,26 @@ def render_boolean_spec_fragments(
             + "\n".join(operand_markup)
             + "\n</svg>"
         )
-        fragments.append(
-            render_boolean_svg_fragments_from_xml(
-                svg_xml,
-                operation=str(raw_item["operation"]),
-                source_ids=source_ids,
-                output_id=output_id,
-                style=style,
-                font_dirs=item_font_dirs,
-            )
+        fragment_text = render_boolean_svg_fragments_from_xml(
+            svg_xml,
+            operation=raw_op,
+            source_ids=source_ids,
+            output_id=output_id,
+            style=style,
+            font_dirs=item_font_dirs,
         )
+        wrapper = ET.fromstring(
+            f'<svg xmlns="http://www.w3.org/2000/svg">{fragment_text}</svg>'
+        )
+        for child in list(wrapper):
+            child_id = child.get("id")
+            if child_id in emitted_ids:
+                raise ValueError(
+                    f"{label} produces duplicate output id {child_id!r} in batch"
+                )
+            if child_id:
+                emitted_ids.add(child_id)
+        fragments.append(fragment_text)
     return "\n".join(fragments)
 
 
@@ -327,9 +422,21 @@ def _operand_dict_to_svg(
     """Serialize one inline JSON operand into a valid SVG shape element."""
     if not isinstance(operand, Mapping):
         raise ValueError(f"{label} must be a JSON object")
-    kind = str(operand.get("type") or "").strip().lower()
-    if not kind:
-        raise ValueError(f"{label} requires a 'type' field")
+    raw_kind = operand.get("type")
+    if not isinstance(raw_kind, str) or not raw_kind.strip():
+        raise ValueError(f"{label} requires a string 'type' field")
+    kind = raw_kind.strip().lower()
+    allowed_fields = _OPERAND_ALLOWED_FIELDS.get(kind)
+    if allowed_fields is None:
+        raise ValueError(
+            f"{label} has unsupported operand type {kind!r}; use rect, circle, "
+            "ellipse, polygon, path, preset, or text"
+        )
+    unknown_fields = sorted(set(operand) - allowed_fields)
+    if unknown_fields:
+        raise ValueError(
+            f"{label} ({kind}) has unsupported field(s): {', '.join(unknown_fields)}"
+        )
 
     base_attrs: dict[str, str] = {
         "id": element_id,
@@ -338,14 +445,19 @@ def _operand_dict_to_svg(
     }
     transform = operand.get("transform")
     if transform is not None:
-        base_attrs["transform"] = str(transform)
+        if not isinstance(transform, str) or not transform.strip():
+            raise ValueError(f"{label}.transform must be a non-empty string")
+        base_attrs["transform"] = transform
 
     if kind == "rect":
         if "frame" in operand:
             frame = operand["frame"]
             if not isinstance(frame, list) or len(frame) != 4:
                 raise ValueError(f"{label}.frame must be [x, y, width, height]")
-            x, y, width, height = frame
+            x, y, width, height = (
+                _require_finite_number(frame[idx], label=f"{label}.frame[{idx}]")
+                for idx in range(4)
+            )
         else:
             missing = [
                 k for k in ("x", "y", "width", "height") if k not in operand
@@ -354,22 +466,23 @@ def _operand_dict_to_svg(
                 raise ValueError(
                     f"{label} rect requires frame or {', '.join(missing)}"
                 )
-            x, y, width, height = (
-                operand["x"],
-                operand["y"],
-                operand["width"],
-                operand["height"],
-            )
+            x = _require_finite_number(operand["x"], label=f"{label}.x")
+            y = _require_finite_number(operand["y"], label=f"{label}.y")
+            width = _require_finite_number(operand["width"], label=f"{label}.width")
+            height = _require_finite_number(operand["height"], label=f"{label}.height")
         attrs = {
             **base_attrs,
-            "x": str(x),
-            "y": str(y),
-            "width": str(width),
-            "height": str(height),
+            "x": _format_number(x),
+            "y": _format_number(y),
+            "width": _format_number(width),
+            "height": _format_number(height),
         }
         for radius in ("rx", "ry"):
             if operand.get(radius) is not None:
-                attrs[radius] = str(operand[radius])
+                rad = _require_finite_number(
+                    operand[radius], label=f"{label}.{radius}"
+                )
+                attrs[radius] = _format_number(rad)
         return f"<rect{attrs_to_xml(attrs)}/>"
 
     if kind == "circle":
@@ -378,9 +491,9 @@ def _operand_dict_to_svg(
             raise ValueError(f"{label} circle is missing: {', '.join(missing)}")
         attrs = {
             **base_attrs,
-            "cx": str(operand["cx"]),
-            "cy": str(operand["cy"]),
-            "r": str(operand["r"]),
+            "cx": _format_number(_require_finite_number(operand["cx"], label=f"{label}.cx")),
+            "cy": _format_number(_require_finite_number(operand["cy"], label=f"{label}.cy")),
+            "r": _format_number(_require_finite_number(operand["r"], label=f"{label}.r")),
         }
         return f"<circle{attrs_to_xml(attrs)}/>"
 
@@ -390,10 +503,10 @@ def _operand_dict_to_svg(
             raise ValueError(f"{label} ellipse is missing: {', '.join(missing)}")
         attrs = {
             **base_attrs,
-            "cx": str(operand["cx"]),
-            "cy": str(operand["cy"]),
-            "rx": str(operand["rx"]),
-            "ry": str(operand["ry"]),
+            "cx": _format_number(_require_finite_number(operand["cx"], label=f"{label}.cx")),
+            "cy": _format_number(_require_finite_number(operand["cy"], label=f"{label}.cy")),
+            "rx": _format_number(_require_finite_number(operand["rx"], label=f"{label}.rx")),
+            "ry": _format_number(_require_finite_number(operand["ry"], label=f"{label}.ry")),
         }
         return f"<ellipse{attrs_to_xml(attrs)}/>"
 
@@ -403,15 +516,19 @@ def _operand_dict_to_svg(
             raise ValueError(f"{label} polygon requires 'points'")
         if isinstance(raw_points, list):
             parts = []
-            for pt in raw_points:
+            for pt_idx, pt in enumerate(raw_points):
                 if not isinstance(pt, list) or len(pt) != 2:
                     raise ValueError(
-                        f"{label}.points list items must be [x, y] pairs"
+                        f"{label}.points[{pt_idx}] must be an [x, y] pair"
                     )
-                parts.append(f"{pt[0]},{pt[1]}")
+                px = _require_finite_number(pt[0], label=f"{label}.points[{pt_idx}][0]")
+                py = _require_finite_number(pt[1], label=f"{label}.points[{pt_idx}][1]")
+                parts.append(f"{_format_number(px)},{_format_number(py)}")
             points_text = " ".join(parts)
+        elif isinstance(raw_points, str) and raw_points.strip():
+            points_text = raw_points
         else:
-            points_text = str(raw_points)
+            raise ValueError(f"{label}.points must be a string or [x, y] array")
         attrs = {**base_attrs, "points": points_text}
         return f"<polygon{attrs_to_xml(attrs)}/>"
 
@@ -429,19 +546,26 @@ def _operand_dict_to_svg(
             raise ValueError(f"{label} preset requires 'preset'")
         if not isinstance(frame, list) or len(frame) != 4:
             raise ValueError(f"{label}.frame must be [x, y, width, height]")
+        parsed_frame = tuple(
+            _require_finite_number(frame[idx], label=f"{label}.frame[{idx}]")
+            for idx in range(4)
+        )
         raw_adj = operand.get("adjustments", {})
         if not isinstance(raw_adj, Mapping):
             raise ValueError(f"{label}.adjustments must be a JSON object")
-        fragment = render_preset_shape_fragment(
-            preset_name,
-            tuple(float(v) for v in frame),
-            adjustments={str(k): str(v) for k, v in raw_adj.items()},
-            element_id=element_id,
-            style={"fill": "#000000", "stroke": "none"},
-        )
+        try:
+            fragment = render_preset_shape_fragment(
+                preset_name,
+                parsed_frame,
+                adjustments={str(k): v for k, v in raw_adj.items()},
+                element_id=element_id,
+                style={"fill": "#000000", "stroke": "none"},
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{label}: {exc}") from exc
         if transform is not None:
             group = ET.fromstring(fragment)
-            group.set("transform", str(transform))
+            group.set("transform", transform)
             return ET.tostring(group, encoding="unicode")
         return fragment
 
@@ -449,11 +573,16 @@ def _operand_dict_to_svg(
         missing = [k for k in ("text", "x", "y", "font_size") if k not in operand]
         if missing:
             raise ValueError(f"{label} text is missing: {', '.join(missing)}")
+        raw_text = operand["text"]
+        if not isinstance(raw_text, str) or not raw_text.strip():
+            raise ValueError(f"{label}.text must be a non-empty string")
         text_attrs = {
             **base_attrs,
-            "x": str(operand["x"]),
-            "y": str(operand["y"]),
-            "font-size": str(operand["font_size"]),
+            "x": _format_number(_require_finite_number(operand["x"], label=f"{label}.x")),
+            "y": _format_number(_require_finite_number(operand["y"], label=f"{label}.y")),
+            "font-size": _format_number(
+                _require_finite_number(operand["font_size"], label=f"{label}.font_size")
+            ),
         }
         optional_map = {
             "font_family": "font-family",
@@ -464,15 +593,15 @@ def _operand_dict_to_svg(
         }
         for src_key, svg_attr in optional_map.items():
             if operand.get(src_key) is not None:
-                text_attrs[svg_attr] = str(operand[src_key])
+                val = operand[src_key]
+                if not isinstance(val, (str, int, float)) or isinstance(val, bool):
+                    raise ValueError(f"{label}.{src_key} must be a string or number")
+                text_attrs[svg_attr] = str(val)
         text_elem = ET.Element("text", text_attrs)
-        text_elem.text = str(operand["text"])
+        text_elem.text = raw_text
         return ET.tostring(text_elem, encoding="unicode")
 
-    raise ValueError(
-        f"{label} has unsupported operand type {kind!r}; use rect, circle, "
-        "ellipse, polygon, path, preset, or text"
-    )
+    raise ValueError(f"{label} has unsupported operand type {kind!r}")
 
 
 def _render_boolean_from_root(

@@ -161,7 +161,7 @@ Read ${SKILL_DIR}/templates/tables/table-vocabulary.md
 | `Needs-Manual` | Blocks even with an unverified file |
 | No vision | Only the strict metadata-ranked path reaches `Sourced`, and its provenance says so |
 
-**Inspection boundary**: acquisition-time review follows the owning reference; authoring inspects only one ambiguous `Existing`/`Sourced` asset under `executor-image.md` and never reopens `Generated` outputs (Image to PPTX inspects every normalized page and generated layer once, then the final recomposition). After resources change, run `analyze_images.py`; manifests and provenance are resource truth, not a design strategy.
+**Inspection boundary**: acquisition-time review follows the owning reference; on photo-led decks, authoring may inspect a candidate contact sheet or key assets once under `executor-image.md` without repeatedly reopening `Generated` outputs (Image to PPTX inspects every normalized page and generated layer once, then the final recomposition). After resources change, run `analyze_images.py`; manifests and provenance are resource truth, not a design strategy.
 
 ---
 

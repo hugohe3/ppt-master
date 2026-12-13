@@ -1526,8 +1526,10 @@ class SVGQualityChecker:
             self._source_import_summary = source_import
         for bucket in ('errors', 'warnings'):
             for message in list(result[bucket]):
-                if (message.startswith('<text>') and ' exceeds ' in message) or (
-                    message.startswith('<g ') and ' data-pptx-bounds overlaps ' in message
+                if (
+                    (message.startswith('<text') and ' exceeds ' in message)
+                    or (message.startswith('<g ') and ' data-pptx-bounds overlaps ' in message)
+                    or ('separate colliding text' in message)
                 ):
                     result[bucket].remove(message)
                     result['info'].setdefault('inherited', []).append({
@@ -3994,6 +3996,167 @@ class SVGQualityChecker:
         return lines or None
 
     @classmethod
+    def _estimated_text_line_polygons(
+        cls,
+        text_el: ET.Element,
+        parent_by_id: Dict[int, ET.Element],
+        font_sizes: Dict[int, float],
+        letter_spacings: Dict[int, float],
+        *,
+        include_headroom: bool = False,
+    ) -> List[Tuple[Tuple[Tuple[float, float], ...], float, bool]] | None:
+        """Return per-line transformed 4-corner quads ``(corners, font_size, axis_aligned)``."""
+        if any(helper is None for helper in (
+            _estimate_single_line_text_frame_width,
+            _IDENTITY_MATRIX,
+            _matrix_multiply,
+            _parse_project_text_anchor,
+            _parse_transform_matrix,
+            _transform_point,
+        )):
+            return None
+        lines = cls._resolved_text_lines(
+            text_el,
+            parent_by_id,
+            font_sizes,
+            letter_spacings,
+        )
+        if lines is None:
+            return None
+
+        polygons: List[Tuple[Tuple[Tuple[float, float], ...], float, bool]] = []
+        for line_el, x, y, line_runs, font_size in lines:
+            try:
+                width = float(_estimate_single_line_text_frame_width(
+                    line_runs,
+                    include_headroom=include_headroom,
+                ))
+                raw_anchor = (
+                    _effective_presentation_value(
+                        line_el,
+                        'text-anchor',
+                        parent_by_id,
+                    )
+                    or 'start'
+                ).strip().lower()
+                anchor = _parse_project_text_anchor(raw_anchor).value
+            except (TypeError, ValueError):
+                continue
+            if not all(math.isfinite(value) for value in (x, y, width, font_size)):
+                continue
+            if width <= 0 or font_size <= 0:
+                continue
+            if anchor == 'middle':
+                left, right = x - width / 2, x + width / 2
+            elif anchor == 'end':
+                left, right = x - width, x
+            elif anchor == 'start':
+                left, right = x, x + width
+            else:
+                continue
+            ascent, descent = cls._text_line_vertical_extent(line_runs, font_size)
+            top, bottom = y - ascent, y + descent
+            matrix = cls._accumulated_transform_matrix(line_el, parent_by_id)
+            if matrix is None:
+                continue
+            try:
+                corners = tuple(
+                    _transform_point(matrix, cx, cy)
+                    for cx, cy in (
+                        (left, top),
+                        (right, top),
+                        (right, bottom),
+                        (left, bottom),
+                    )
+                )
+            except (TypeError, ValueError):
+                continue
+            axis_aligned = (
+                abs(float(matrix[1])) < 1e-9 and abs(float(matrix[2])) < 1e-9
+            )
+            polygons.append((corners, font_size, axis_aligned))
+        return polygons or None
+
+    @staticmethod
+    def _is_invisible_text_paint(
+        element: ET.Element,
+        parent_by_id: Dict[int, ET.Element],
+    ) -> bool:
+        """Return whether a text element has neither visible fill nor visible stroke."""
+        fill = (_effective_presentation_value(element, 'fill', parent_by_id) or '#000000').strip().lower()
+        fill_op_raw = _effective_presentation_value(element, 'fill-opacity', parent_by_id)
+        fill_op = 1.0
+        if fill_op_raw is not None:
+            try:
+                val = fill_op_raw.strip()
+                fill_op = float(val[:-1]) / 100.0 if val.endswith('%') else float(val)
+            except ValueError:
+                fill_op = 1.0
+        has_fill = fill not in {'none', 'transparent'} and fill_op > 0.0
+
+        stroke = (_effective_presentation_value(element, 'stroke', parent_by_id) or 'none').strip().lower()
+        stroke_op_raw = _effective_presentation_value(element, 'stroke-opacity', parent_by_id)
+        stroke_op = 1.0
+        if stroke_op_raw is not None:
+            try:
+                val = stroke_op_raw.strip()
+                stroke_op = float(val[:-1]) / 100.0 if val.endswith('%') else float(val)
+            except ValueError:
+                stroke_op = 1.0
+        stroke_w_raw = _effective_presentation_value(element, 'stroke-width', parent_by_id)
+        stroke_w = 1.0
+        if stroke_w_raw is not None:
+            try:
+                stroke_w = float(stroke_w_raw.strip().rstrip('px'))
+            except ValueError:
+                stroke_w = 1.0
+        has_stroke = stroke not in {'none', 'transparent'} and stroke_op > 0.0 and stroke_w > 0.0
+        return not has_fill and not has_stroke
+
+    @classmethod
+    def _quads_overlap_depth(
+        cls,
+        quad_a: Tuple[Tuple[float, float], ...],
+        axis_a: bool,
+        quad_b: Tuple[Tuple[float, float], ...],
+        axis_b: bool,
+    ) -> Tuple[float, float] | None:
+        """Return ``(overlap_x, overlap_y)`` for AABBs or ``(penetration, penetration)`` via 2D SAT."""
+        xs_a = [p[0] for p in quad_a]
+        ys_a = [p[1] for p in quad_a]
+        xs_b = [p[0] for p in quad_b]
+        ys_b = [p[1] for p in quad_b]
+        ow, oh = cls._bounds_overlap_dimensions(
+            (min(xs_a), min(ys_a), max(xs_a), max(ys_a)),
+            (min(xs_b), min(ys_b), max(xs_b), max(ys_b)),
+        )
+        if ow <= 0.0 or oh <= 0.0:
+            return None
+        if axis_a and axis_b:
+            return ow, oh
+
+        min_penetration = float('inf')
+        for poly in (quad_a, quad_b):
+            for idx in range(len(poly)):
+                x1, y1 = poly[idx]
+                x2, y2 = poly[(idx + 1) % len(poly)]
+                ex, ey = x2 - x1, y2 - y1
+                length = math.hypot(ex, ey)
+                if length <= 1e-9:
+                    continue
+                nx, ny = -ey / length, ex / length
+                proj_a = [p[0] * nx + p[1] * ny for p in quad_a]
+                proj_b = [p[0] * nx + p[1] * ny for p in quad_b]
+                overlap = min(max(proj_a), max(proj_b)) - max(min(proj_a), min(proj_b))
+                if overlap <= 0.0:
+                    return None
+                if overlap < min_penetration:
+                    min_penetration = overlap
+        if not math.isfinite(min_penetration) or min_penetration <= 0.0:
+            return None
+        return min_penetration, min_penetration
+
+    @classmethod
     def _estimated_text_bounds(
         cls,
         text_el: ET.Element,
@@ -4857,24 +5020,20 @@ class SVGQualityChecker:
             int,
             Tuple[float, float, float, float],
         ] = {}
-        page_estimated_by_id: Dict[
+        line_polygons_by_id: Dict[
             int,
-            Tuple[float, float, float, float],
+            List[Tuple[Tuple[Tuple[float, float], ...], float, bool]],
         ] = {}
+        collision_candidates: List[
+            Tuple[ET.Element, ET.Element, List[Tuple[Tuple[Tuple[float, float], ...], float, bool]]]
+        ] = []
         page_overflow_text_ids: set[int] = set()
         unverified: List[str] = []
+        structured_page = all(
+            (root.get(attribute) or '').strip()
+            for attribute in _PPTX_ROOT_STRUCTURE_ATTRS
+        )
         for text_element in root.iter(f'{{{SVG_NS}}}text'):
-            if (
-                included_text_ids is not None
-                and id(text_element) not in included_text_ids
-            ):
-                continue
-            if self._has_ancestor_id(
-                text_element,
-                parent_by_id,
-                unchanged_groups,
-            ):
-                continue
             if self._has_non_visual_ancestor(
                 text_element,
                 root,
@@ -4894,6 +5053,53 @@ class SVGQualityChecker:
             )
             if not visible_text.strip() or (marker_text and not template_carrier):
                 continue
+
+            direct_child = text_element
+            parent = parent_by_id.get(id(direct_child))
+            while parent is not None and parent is not root:
+                direct_child = parent
+                parent = parent_by_id.get(id(direct_child))
+
+            if (
+                not marker_text
+                and not self._has_zero_opacity(text_element, parent_by_id)
+                and not self._is_invisible_text_paint(text_element, parent_by_id)
+            ):
+                exempt_owner = (
+                    parent is root
+                    and _local_name(direct_child) == 'g'
+                    and self._root_module_overlap_exempt(
+                        direct_child,
+                        structured_page=structured_page,
+                        canvas=canvas,
+                    )
+                )
+                if not exempt_owner:
+                    line_polys = self._estimated_text_line_polygons(
+                        text_element,
+                        parent_by_id,
+                        font_sizes,
+                        letter_spacings,
+                        include_headroom=False,
+                    )
+                    if line_polys:
+                        line_polygons_by_id[id(text_element)] = line_polys
+                        collision_candidates.append(
+                            (direct_child, text_element, line_polys)
+                        )
+
+            if (
+                included_text_ids is not None
+                and id(text_element) not in included_text_ids
+            ):
+                continue
+            if self._has_ancestor_id(
+                text_element,
+                parent_by_id,
+                unchanged_groups,
+            ):
+                continue
+
             estimated = self._estimated_text_bounds(
                 text_element,
                 parent_by_id,
@@ -4924,18 +5130,11 @@ class SVGQualityChecker:
                 letter_spacings,
                 include_headroom=False,
             )
-            if page_estimated is not None:
-                page_estimated_by_id[id(text_element)] = page_estimated
             if canvas is None:
                 continue
             if page_estimated is None:
                 unverified.append(self._text_diagnostic_label(text_element))
                 continue
-            direct_child = text_element
-            parent = parent_by_id.get(id(direct_child))
-            while parent is not None and parent is not root:
-                direct_child = parent
-                parent = parent_by_id.get(id(direct_child))
             morph_staging = (
                 parent is root
                 and _local_name(direct_child) == 'g'
@@ -5024,56 +5223,74 @@ class SVGQualityChecker:
                     ),
                 )
 
-        structured_page = all(
-            (root.get(attribute) or '').strip()
-            for attribute in _PPTX_ROOT_STRUCTURE_ATTRS
-        )
-        text_groups: List[
-            Tuple[
-                ET.Element,
-                List[Tuple[ET.Element, Tuple[float, float, float, float]]],
-            ]
-        ] = []
-        for module in root_groups:
-            if self._is_hidden_element(module, parent_by_id):
-                continue
-            if self._root_module_overlap_exempt(
-                module,
-                structured_page=structured_page,
-                canvas=canvas,
-            ):
-                continue
-            module_texts = [
-                (text_element, page_estimated_by_id[id(text_element)])
-                for text_element in module.iter(f'{{{SVG_NS}}}text')
-                if id(text_element) in page_estimated_by_id
-            ]
-            if module_texts:
-                text_groups.append((module, module_texts))
-
-        for index, (first_group, first_texts) in enumerate(text_groups):
-            for second_group, second_texts in text_groups[index + 1:]:
-                for first_text, first_box in first_texts:
-                    for second_text, second_box in second_texts:
-                        overlap_width, overlap_height = (
-                            self._bounds_overlap_dimensions(
-                                first_box,
-                                second_box,
-                            )
+        for index, (first_owner, first_text, first_polys) in enumerate(
+            collision_candidates
+        ):
+            first_unchanged = self._has_ancestor_id(
+                first_text,
+                parent_by_id,
+                unchanged_groups,
+            )
+            for second_owner, second_text, second_polys in collision_candidates[
+                index + 1:
+            ]:
+                if included_text_ids is not None and (
+                    id(first_text) not in included_text_ids
+                    and id(second_text) not in included_text_ids
+                ):
+                    continue
+                if first_unchanged and self._has_ancestor_id(
+                    second_text,
+                    parent_by_id,
+                    unchanged_groups,
+                ):
+                    continue
+                same_owner = (
+                    first_owner is second_owner
+                    and first_owner is not first_text
+                )
+                worst_overlap: Tuple[float, float] | None = None
+                for quad_a, size_a, axis_a in first_polys:
+                    for quad_b, size_b, axis_b in second_polys:
+                        depth = self._quads_overlap_depth(
+                            quad_a,
+                            axis_a,
+                            quad_b,
+                            axis_b,
                         )
-                        if (
-                            overlap_width <= _BOUNDS_OVERFLOW_TOLERANCE
-                            or overlap_height <= _BOUNDS_OVERFLOW_TOLERANCE
-                        ):
+                        if depth is None:
                             continue
-                        result['errors'].append(
-                            f'{self._text_diagnostic_label(first_text)} in '
-                            f'{_element_label(first_group)} overlaps '
-                            f'{self._text_diagnostic_label(second_text)} in '
-                            f'{_element_label(second_group)} by '
-                            f'{overlap_width:.1f}px x {overlap_height:.1f}px; '
-                            'separate colliding text across root modules'
+                        ow, oh = depth
+                        threshold = (
+                            max(4.0, 0.35 * min(size_a, size_b))
+                            if same_owner
+                            else _BOUNDS_OVERFLOW_TOLERANCE
                         )
+                        if ow <= threshold or oh <= threshold:
+                            continue
+                        if worst_overlap is None or (ow * oh) > (
+                            worst_overlap[0] * worst_overlap[1]
+                        ):
+                            worst_overlap = (ow, oh)
+                if worst_overlap is None:
+                    continue
+                ow, oh = worst_overlap
+                if same_owner:
+                    result['errors'].append(
+                        f'{self._text_diagnostic_label(first_text)} overlaps '
+                        f'{self._text_diagnostic_label(second_text)} inside '
+                        f'{_element_label(first_owner)} by '
+                        f'{ow:.1f}px x {oh:.1f}px; separate colliding text'
+                    )
+                else:
+                    result['errors'].append(
+                        f'{self._text_diagnostic_label(first_text)} in '
+                        f'{_element_label(first_owner)} overlaps '
+                        f'{self._text_diagnostic_label(second_text)} in '
+                        f'{_element_label(second_owner)} by '
+                        f'{ow:.1f}px x {oh:.1f}px; '
+                        'separate colliding text across root modules'
+                    )
 
     def _check_unmergeable_leading_text(self, root: ET.Element, result: Dict) -> None:
         """Warn when leading text cannot be normalized into one PPT text frame."""
@@ -5430,6 +5647,51 @@ class SVGQualityChecker:
                         * max(axis_scale_x, axis_scale_y)
                     )
                     fit_label = 'meet'
+
+                raw_clip = (image.get('clip-path') or '').strip()
+                if (
+                    display_owner is image
+                    and fit_label == 'meet'
+                    and raw_clip
+                    and raw_clip.lower() != 'none'
+                    and visible_h > 0
+                    and local_display_h > 0
+                ):
+                    is_plain_rect_clip = False
+                    clip_match = re.fullmatch(r'url\(#([^)]+)\)', raw_clip)
+                    if clip_match is not None and _project_definition_index is not None:
+                        defs_map, _dups = _project_definition_index(root)
+                        clip_def = defs_map.get(clip_match.group(1))
+                        if clip_def is not None and _local_name(clip_def) == 'clipPath':
+                            clip_kids = [
+                                ch for ch in clip_def
+                                if _local_name(ch) not in {'title', 'desc', 'metadata'}
+                                and not self._is_hidden_element(ch, parent_by_id)
+                            ]
+                            if (
+                                len(clip_kids) == 1
+                                and _local_name(clip_kids[0]) == 'rect'
+                                and not clip_kids[0].get('rx')
+                                and not clip_kids[0].get('ry')
+                            ):
+                                is_plain_rect_clip = True
+                    if not is_plain_rect_clip:
+                        src_ratio = visible_w / visible_h
+                        frame_ratio = local_display_w / local_display_h
+                        ratio_diff = abs(src_ratio - frame_ratio) / max(
+                            src_ratio,
+                            frame_ratio,
+                        )
+                        if ratio_diff > 0.02:
+                            result['errors'].append(
+                                f"{_element_label(image)} combines clip-path "
+                                f"with preserveAspectRatio={raw_aspect or 'xMidYMid meet'!r}, "
+                                f"which stretches the {actual_w}x{actual_h} image inside a "
+                                f"{int(round(local_display_w))}x{int(round(local_display_h))} "
+                                "frame in PowerPoint; use preserveAspectRatio="
+                                '"xMidYMid slice" on clipped images, match the frame '
+                                "aspect ratio, or remove clip-path"
+                            )
 
                 if render_scale > IMAGE_UPSCALE_WARN_RATIO:
                     result['warnings'].append(
@@ -8692,7 +8954,6 @@ class SVGQualityChecker:
             filename = self._row_filename(row)
             acquire = self._row_acquire(row)
             status = self._row_status(row)
-            layout = self._row_layout(row)
             crop = self._row_crop(row)
             filename_is_bare = bool(filename) and (
                 filename not in {'.', '..'}

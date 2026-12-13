@@ -54,9 +54,11 @@ _SVG_NAMESPACE = "http://www.w3.org/2000/svg"
 _ID_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_.:-]*")
 _PAINT_RE = re.compile(r"(?:none|#[0-9A-Fa-f]{6})")
 _PAINT_REF_RE = re.compile(r"url\(#[A-Za-z_][A-Za-z0-9_.:-]*\)")
+_DASH_NUM_PATTERN = r"(?:\d+(?:\.\d+)?|\.\d+)"
 _DASHARRAY_RE = re.compile(
-    r"^(?:[0-9]+(?:\.[0-9]+)?)(?:[\s,]+[0-9]+(?:\.[0-9]+)?)*$"
+    rf"^{_DASH_NUM_PATTERN}(?:(?:\s*,\s*|\s+){_DASH_NUM_PATTERN})+$"
 )
+_PATH_COORD_RE = re.compile(r"[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?")
 _INTEGER_RE = re.compile(r"[+-]?\d+")
 _ADJUSTMENT_PREFIX = "data-pptx-av-"
 _STYLE_ATTRS = (
@@ -169,6 +171,7 @@ def render_preset_shape_fragment(
             raise ValueError("Authored connector fill must be none")
         if not _has_visible_stroke(style_attrs):
             raise ValueError("Authored connector requires a visible stroke")
+    _validate_gradient_stroke_layers(preset, rendered.paths, style_attrs)
     group_attrs = {
         "id": element_id,
         **semantic_attrs,
@@ -330,6 +333,7 @@ def _validate_compact_authored_preset_group(group: ET.Element) -> list[str]:
                 raise ValueError("Authored connector fill must be none")
             if not _has_visible_stroke(style_attrs):
                 raise ValueError("Authored connector requires a visible stroke")
+        _validate_gradient_stroke_layers(preset, rendered.paths, style_attrs)
         expected_markup = serialize_compact_preset_layers(
             rendered.paths,
             style_attrs,
@@ -728,13 +732,18 @@ def _validate_style(style: Mapping[str, str]) -> dict[str, str]:
         raw_dash = normalized["stroke-dasharray"]
         if _DASHARRAY_RE.fullmatch(raw_dash) is None:
             raise ValueError(
-                "stroke-dasharray must be a comma- or space-separated list of "
-                "non-negative numbers"
+                "stroke-dasharray must be at least two positive finite numbers "
+                "separated by spaces or single commas"
             )
-        dash_values = [float(token) for token in re.split(r"[\s,]+", raw_dash)]
-        if not any(value > 0 for value in dash_values):
+        dash_values = [
+            float(token)
+            for token in re.findall(_DASH_NUM_PATTERN, raw_dash)
+        ]
+        if len(dash_values) < 2 or not all(
+            math.isfinite(value) and value > 0 for value in dash_values
+        ):
             raise ValueError(
-                "stroke-dasharray must include at least one positive length"
+                "stroke-dasharray must contain at least two positive finite numbers"
             )
         normalized["stroke-dasharray"] = raw_dash
     if normalized.get("stroke-linecap") not in {None, "butt", "round", "square"}:
@@ -842,6 +851,36 @@ def _validate_adjustments(
         if not OOXML_COORDINATE_MIN <= value <= OOXML_COORDINATE_MAX:
             raise ValueError(
                 f"Adjustment {name!r} evaluates outside OOXML coordinate range"
+            )
+
+
+def _validate_gradient_stroke_layers(
+    preset: str,
+    layers,
+    style_attrs: Mapping[str, str],
+) -> None:
+    """Reject gradient strokes on presets containing degenerate stroked lines."""
+    stroke_value = style_attrs.get("stroke", "none")
+    if _PAINT_REF_RE.fullmatch(stroke_value) is None:
+        return
+    for layer in layers:
+        if not layer.stroke:
+            continue
+        coords = [float(val) for val in _PATH_COORD_RE.findall(layer.d)]
+        if len(coords) < 4:
+            continue
+        xs = coords[0::2]
+        ys = coords[1::2]
+        if not xs or not ys:
+            continue
+        zero_w = math.isclose(min(xs), max(xs), rel_tol=0.0, abs_tol=1e-9)
+        zero_h = math.isclose(min(ys), max(ys), rel_tol=0.0, abs_tol=1e-9)
+        if zero_w or zero_h:
+            raise ValueError(
+                f"Preset {preset!r} contains a horizontal or vertical stroked "
+                "path whose bounding box has zero width or height and cannot "
+                "take an objectBoundingBox gradient stroke; use a solid HEX "
+                "stroke (or gradient fill with solid/none stroke) instead"
             )
 
 

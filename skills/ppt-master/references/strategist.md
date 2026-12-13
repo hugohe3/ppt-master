@@ -169,7 +169,7 @@ Resource need from the roster, the native-construction Hard rule, the capability
 
 | Capability | Design Spec handoff |
 |---|---|
-| Image composition | Propose a permitted source; when selected, apply [`strategist-image.md`](./strategist-image.md), record a concise §VIII `Image pattern` in ordinary words, and state how several images relate in §IX `Images` |
+| Image composition | Propose a permitted source; when selected, apply [`strategist-image.md`](./strategist-image.md), optionally note a concise §VIII `Image pattern` hint, and state how several images relate in §IX `Images` |
 | Composable illustration family | Plan transparent elements by compatible family under `strategist-image.md`, record fixed reuse or adaptive variation in §VIII `Reference`, and describe each page's carrier relationships in §IX |
 | AI decorative lettering asset | Under `strategist-image.md`: preserve every exact string, group compatible marks, keep chrome/body native; the asset may carry the complete title as its display layer while a native title/subtitle stays in a separate frame wherever a searchable, selectable, or outline-visible heading is needed; never shorten copy toward a wordmark |
 | Motion | On every Slide with a visibly continuing unit from the previous page, name it and its previous-page counterpart in §IX `Motion suggestion` as a Morph candidate even when Custom Animations is off; elsewhere the line is optional and states the audience-facing change (what stays visible, changes, moves, leaves, or is revealed on demand). Effects, ids, options, and timing stay with Executor, and a suggestion never activates the custom stage |

@@ -24,7 +24,7 @@ Conditional Executor authority for image status handling, placement, crop behavi
 
 **Hard rule — visible-layer timing**: every crop, lens, scrim, comparison, evidence, or annotation layer an adopted motion plan needs already exists in the final SVG; the motion stage may regroup ordinary Slide-local content but never invents or modifies visible content. When no legal unit can serve a non-binding suggestion, simplify to available units, a page transition, or `none`; an unrepresentable explicit requirement follows failure recovery.
 
-**Visual inspection for photo-led decks**: on photo-led decks, inspect key candidate assets (or one contact sheet) once before composing so you see natural negative space, light direction, horizon/roofline geometry, and focal points directly rather than guessing from CSV dimensions alone; never infer external facts from pixels or reopen already-inspected files repeatedly. Uncertain `adaptive` focus falls back to `meet`.
+**Visual inspection for photo-led decks**: on photo-led decks, inspect key candidate assets (or one contact sheet) once before composing so you see natural negative space, light direction, horizon/roofline geometry, and focal points directly rather than guessing from CSV dimensions alone; never infer unstated facts or provenance from pixels, never substitute assets, and route an unresolved must-use asset through failure recovery. Use `preserveAspectRatio="xMidYMid slice"` (or match the image frame to the source aspect ratio) on every clipped/shaped image — fall back to unclipped `meet` when focus is uncertain (never combine `clip-path` with a mismatched `meet` frame, which stretches in PowerPoint).
 
 ## 1. Image Composition & Non-Rectangular Shaping
 

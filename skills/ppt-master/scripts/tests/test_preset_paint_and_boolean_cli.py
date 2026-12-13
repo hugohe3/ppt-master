@@ -146,17 +146,75 @@ class PresetPaintUnblockTests(unittest.TestCase):
                 element_id="bad-paint",
                 style={"fill": "rgb(1,2,3)", "stroke": "none"},
             )
+        for bad_dash in ("6", "6,0", "0 5", "6,,4", "0,0"):
+            with self.subTest(bad_dash=bad_dash), self.assertRaises(ValueError):
+                render_preset_shape_fragment(
+                    "arc",
+                    (0, 0, 100, 100),
+                    element_id="bad-dash",
+                    style={
+                        "fill": "none",
+                        "stroke": "#2563EB",
+                        "stroke-width": "2",
+                        "stroke-dasharray": bad_dash,
+                    },
+                )
+        # Degenerate inner horizontal line preset rejects gradient stroke, allows gradient fill
         with self.assertRaises(ValueError):
             render_preset_shape_fragment(
-                "arc",
-                (0, 0, 100, 100),
-                element_id="bad-dash",
-                style={
-                    "fill": "none",
-                    "stroke": "#2563EB",
-                    "stroke-width": "2",
-                    "stroke-dasharray": "0,0",
-                },
+                "flowChartSort",
+                (0, 0, 200, 140),
+                element_id="bad-grad-stroke",
+                style={"fill": "none", "stroke": "url(#g)", "stroke-width": "2"},
+            )
+        ok_fill = render_preset_shape_fragment(
+            "flowChartSort",
+            (0, 0, 200, 140),
+            element_id="ok-grad-fill",
+            style={"fill": "url(#g)", "stroke": "#2563EB", "stroke-width": "2"},
+        )
+        self.assertIn('fill="url(#g)"', ok_fill)
+
+    def test_partial_clip_falls_back_to_custgeom_and_meet_mismatch_blocks(self) -> None:
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            (root / "images").mkdir()
+            img_path = root / "images" / "tall.png"
+            Image.new("RGB", (100, 200), (80, 120, 180)).save(img_path)
+
+            # Partial circle clip (r=49.99 on 100x100) + slice -> custGeom, 0 errors
+            ok_svg = root / "01_ok.svg"
+            ok_svg.write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">\n'
+                '<defs><clipPath id="c1"><circle cx="150" cy="150" r="49.5"/></clipPath></defs>\n'
+                '<g id="img-g" data-pptx-bounds="100 100 100 100">'
+                '<image href="images/tall.png" x="100" y="100" width="100" height="100" '
+                'preserveAspectRatio="xMidYMid slice" clip-path="url(#c1)"/>'
+                "</g></svg>",
+                encoding="utf-8",
+            )
+            res_ok = SVGQualityChecker().check_file(str(ok_svg))
+            self.assertEqual(res_ok["errors"], [], res_ok)
+            slide_xml = convert_svg_to_slide_shapes(ok_svg, resource_root=root)[0]
+            self.assertIn("<a:custGeom>", slide_xml)
+
+            # Same clip + meet on mismatched 100x200 image in 100x100 box -> blocked
+            bad_svg = root / "02_bad.svg"
+            bad_svg.write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">\n'
+                '<defs><clipPath id="c2"><circle cx="150" cy="150" r="50"/></clipPath></defs>\n'
+                '<g id="img-g" data-pptx-bounds="100 100 100 100">'
+                '<image href="images/tall.png" x="100" y="100" width="100" height="100" '
+                'preserveAspectRatio="xMidYMid meet" clip-path="url(#c2)"/>'
+                "</g></svg>",
+                encoding="utf-8",
+            )
+            res_bad = SVGQualityChecker().check_file(str(bad_svg))
+            self.assertTrue(
+                any("combines clip-path with preserveAspectRatio" in e for e in res_bad["errors"]),
+                res_bad,
             )
 
 
@@ -266,6 +324,7 @@ class ShapeBooleanCliErgonomicsTests(unittest.TestCase):
                 return_value=json.dumps({
                     "operation": "subtract",
                     "id": "bad",
+                    "fill": "#2563EB",
                     "operands": [{"type": "unknown"}],
                 }),
             ),
@@ -275,3 +334,81 @@ class ShapeBooleanCliErgonomicsTests(unittest.TestCase):
             bad_code = shape_boolean_svg.main(["render-spec", "--input", "-"])
         self.assertEqual(bad_code, 1)
         self.assertIn("Error:", bad_err.getvalue())
+
+    def test_render_spec_batch_fragment_id_collision_and_strict_validation(self) -> None:
+        overlap_ops = [
+            {"type": "rect", "frame": [0, 0, 10, 10]},
+            {"type": "rect", "frame": [5, 0, 10, 10]},
+        ]
+        # Both batch orders must reject fragment a-1 colliding with explicit a-1
+        for batch in (
+            [
+                {"operation": "fragment", "id": "a", "fill": "#2563EB", "operands": overlap_ops},
+                {"operation": "union", "id": "a-1", "fill": "#10B981", "operands": overlap_ops},
+            ],
+            [
+                {"operation": "union", "id": "a-1", "fill": "#10B981", "operands": overlap_ops},
+                {"operation": "fragment", "id": "a", "fill": "#2563EB", "operands": overlap_ops},
+            ],
+        ):
+            out = io.StringIO()
+            err = io.StringIO()
+            with (
+                patch.object(shape_boolean_svg, "read_utf8_stdin", return_value=json.dumps(batch)),
+                redirect_stdout(out),
+                redirect_stderr(err),
+            ):
+                code = shape_boolean_svg.main(["render-spec", "--input", "-"])
+            self.assertEqual(code, 1)
+            self.assertIn("duplicate output id", err.getvalue())
+
+        # Strict paint, null types, and unknown operand keys rejected cleanly
+        invalid_specs = [
+            {"operation": "union", "id": "x", "fill": "bogus", "operands": overlap_ops},
+            {"operation": "union", "id": "x", "operands": overlap_ops},
+            {"operation": "union", "id": "x", "fill": "none", "stroke": "none", "operands": overlap_ops},
+            {"operation": "union", "id": "x", "fill": "#2563EB", "fill_opacity": "NaN", "operands": overlap_ops},
+            {"operation": "union", "id": "x", "fill": "#2563EB", "stroke": "#111111", "stroke_width": -1, "operands": overlap_ops},
+            {"operation": "union", "id": None, "fill": "#2563EB", "operands": overlap_ops},
+            {"operation": "union", "id": "x", "fill": "#2563EB", "operands": [
+                {"type": "rect", "frame": [0, 0, None, 10]},
+                {"type": "rect", "frame": [5, 0, 10, 10]},
+            ]},
+            {"operation": "union", "id": "x", "fill": "#2563EB", "operands": [
+                {"type": "rect", "frame": [0, 0, 10, 10], "typo": 1},
+                {"type": "rect", "frame": [5, 0, 10, 10]},
+            ]},
+        ]
+        for spec in invalid_specs:
+            with self.subTest(spec=spec):
+                out = io.StringIO()
+                err = io.StringIO()
+                with (
+                    patch.object(shape_boolean_svg, "read_utf8_stdin", return_value=json.dumps(spec)),
+                    redirect_stdout(out),
+                    redirect_stderr(err),
+                ):
+                    code = shape_boolean_svg.main(["render-spec", "--input", "-"])
+                self.assertEqual(code, 1)
+                self.assertIn("Error:", err.getvalue())
+
+        # Integer-valued float adjustment on preset operand works cleanly
+        ok_float_adj = json.dumps({
+            "operation": "subtract",
+            "id": "adj-ok",
+            "fill": "#2563EB",
+            "operands": [
+                {"type": "preset", "preset": "rightArrow", "frame": [0, 0, 200, 100], "adjustments": {"adj1": 25000.0}},
+                {"type": "circle", "cx": 40, "cy": 50, "r": 15},
+            ],
+        })
+        out = io.StringIO()
+        err = io.StringIO()
+        with (
+            patch.object(shape_boolean_svg, "read_utf8_stdin", return_value=ok_float_adj),
+            redirect_stdout(out),
+            redirect_stderr(err),
+        ):
+            code = shape_boolean_svg.main(["render-spec", "--input", "-"])
+        self.assertEqual(code, 0, err.getvalue())
+        self.assertIn('id="adj-ok"', out.getvalue())

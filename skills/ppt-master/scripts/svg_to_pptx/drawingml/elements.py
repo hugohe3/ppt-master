@@ -3892,19 +3892,160 @@ def _effective_clip_geometry_length(
     return parse_project_geometry_length(raw, attribute)
 
 
+_CLIP_BEZIER_K = 0.5522847498307936
+
+
+def _primitive_clip_radii(
+    shape: ET.Element,
+) -> tuple[float, float]:
+    """Resolve optional rect corner radii ``(rx, ry)``."""
+    style_values = parse_inline_style(shape.get('style'))
+    rx_raw = style_values.get('rx') if 'rx' in style_values else shape.get('rx')
+    ry_raw = style_values.get('ry') if 'ry' in style_values else shape.get('ry')
+    rx = parse_project_geometry_length(rx_raw, 'rx') if rx_raw is not None else None
+    ry = parse_project_geometry_length(ry_raw, 'ry') if ry_raw is not None else None
+    if rx is None and ry is not None:
+        rx = ry
+    elif ry is None and rx is not None:
+        ry = rx
+    rx = rx or 0.0
+    ry = ry or 0.0
+    if rx < 0 or ry < 0:
+        raise ValueError('corner radii must be non-negative')
+    return rx, ry
+
+
+def _primitive_clip_covers_full_frame(
+    shape: ET.Element,
+    shape_tag: str,
+    expected_x: float,
+    expected_y: float,
+    expected_w: float,
+    expected_h: float,
+    target_w: float,
+    target_h: float,
+    object_bbox: bool,
+) -> bool:
+    """Return whether a primitive clip matches the exact full-frame preset."""
+    def close(actual: float, expected: float) -> bool:
+        return math.isclose(actual, expected, rel_tol=1e-9, abs_tol=1e-6)
+
+    if shape_tag == 'circle':
+        cx = _effective_clip_geometry_length(shape, 'cx', default=0.0)
+        cy = _effective_clip_geometry_length(shape, 'cy', default=0.0)
+        radius = _effective_clip_geometry_length(shape, 'r', default=0.0)
+        return (
+            close(expected_w, expected_h)
+            and close(cx, expected_x + expected_w / 2.0)
+            and close(cy, expected_y + expected_h / 2.0)
+            and close(radius, expected_w / 2.0)
+        )
+    if shape_tag == 'ellipse':
+        cx = _effective_clip_geometry_length(shape, 'cx', default=0.0)
+        cy = _effective_clip_geometry_length(shape, 'cy', default=0.0)
+        rx = _effective_clip_geometry_length(shape, 'rx', default=0.0)
+        ry = _effective_clip_geometry_length(shape, 'ry', default=0.0)
+        return (
+            close(cx, expected_x + expected_w / 2.0)
+            and close(cy, expected_y + expected_h / 2.0)
+            and close(rx, expected_w / 2.0)
+            and close(ry, expected_h / 2.0)
+        )
+    rect_x = _effective_clip_geometry_length(shape, 'x', default=0.0)
+    rect_y = _effective_clip_geometry_length(shape, 'y', default=0.0)
+    rect_w = _effective_clip_geometry_length(shape, 'width', default=0.0)
+    rect_h = _effective_clip_geometry_length(shape, 'height', default=0.0)
+    fits = (
+        close(rect_x, expected_x)
+        and close(rect_y, expected_y)
+        and close(rect_w, expected_w)
+        and close(rect_h, expected_h)
+    )
+    if not fits:
+        return False
+    rx, ry = _primitive_clip_radii(shape)
+    if rx > 0 or ry > 0:
+        if object_bbox:
+            return close(rx * target_w, ry * target_h)
+        return close(rx, ry)
+    return True
+
+
+def _primitive_clip_to_commands(
+    shape: ET.Element,
+    shape_tag: str,
+) -> list[PathCommand] | None:
+    """Convert a circle, ellipse, or rect clip into exact cubic path commands."""
+    if shape_tag in ('circle', 'ellipse'):
+        cx = _effective_clip_geometry_length(shape, 'cx', default=0.0)
+        cy = _effective_clip_geometry_length(shape, 'cy', default=0.0)
+        if shape_tag == 'circle':
+            rx = _effective_clip_geometry_length(shape, 'r', default=0.0)
+            ry = rx
+        else:
+            rx = _effective_clip_geometry_length(shape, 'rx', default=0.0)
+            ry = _effective_clip_geometry_length(shape, 'ry', default=0.0)
+        if rx <= 0 or ry <= 0:
+            return None
+        kx = rx * _CLIP_BEZIER_K
+        ky = ry * _CLIP_BEZIER_K
+        return [
+            PathCommand('M', [cx + rx, cy]),
+            PathCommand('C', [cx + rx, cy + ky, cx + kx, cy + ry, cx, cy + ry]),
+            PathCommand('C', [cx - kx, cy + ry, cx - rx, cy + ky, cx - rx, cy]),
+            PathCommand('C', [cx - rx, cy - ky, cx - kx, cy - ry, cx, cy - ry]),
+            PathCommand('C', [cx + kx, cy - ry, cx + rx, cy - ky, cx + rx, cy]),
+            PathCommand('Z', []),
+        ]
+
+    if shape_tag == 'rect':
+        x = _effective_clip_geometry_length(shape, 'x', default=0.0)
+        y = _effective_clip_geometry_length(shape, 'y', default=0.0)
+        w = _effective_clip_geometry_length(shape, 'width', default=0.0)
+        h = _effective_clip_geometry_length(shape, 'height', default=0.0)
+        if w <= 0 or h <= 0:
+            return None
+        rx, ry = _primitive_clip_radii(shape)
+        rx = min(rx, w / 2.0)
+        ry = min(ry, h / 2.0)
+        if rx <= 0 or ry <= 0:
+            return [
+                PathCommand('M', [x, y]),
+                PathCommand('L', [x + w, y]),
+                PathCommand('L', [x + w, y + h]),
+                PathCommand('L', [x, y + h]),
+                PathCommand('Z', []),
+            ]
+        kx = rx * _CLIP_BEZIER_K
+        ky = ry * _CLIP_BEZIER_K
+        return [
+            PathCommand('M', [x + rx, y]),
+            PathCommand('L', [x + w - rx, y]),
+            PathCommand('C', [x + w - rx + kx, y, x + w, y + ry - ky, x + w, y + ry]),
+            PathCommand('L', [x + w, y + h - ry]),
+            PathCommand('C', [x + w, y + h - ry + ky, x + w - rx + kx, y + h, x + w - rx, y + h]),
+            PathCommand('L', [x + rx, y + h]),
+            PathCommand('C', [x + rx - kx, y + h, x, y + h - ry + ky, x, y + h - ry]),
+            PathCommand('L', [x, y + ry]),
+            PathCommand('C', [x, y + ry - ky, x + rx - kx, y, x + rx, y]),
+            PathCommand('Z', []),
+        ]
+    return None
+
+
 def _clip_preset_geometry_error(
     target: ET.Element,
     shape: ET.Element,
     clip_units: str,
 ) -> str | None:
-    """Reject primitive clips that cannot map to a full-frame preset."""
+    """Validate primitive clip geometry; partial/offset clips fall back to custGeom."""
     shape_tag = shape.tag.rsplit('}', 1)[-1].lower()
     if shape_tag not in {'circle', 'ellipse', 'rect'}:
         return None
     target_label = _element_contract_label(target)
     try:
-        target_x = _effective_clip_geometry_length(target, 'x', default=0.0)
-        target_y = _effective_clip_geometry_length(target, 'y', default=0.0)
+        _effective_clip_geometry_length(target, 'x', default=0.0)
+        _effective_clip_geometry_length(target, 'y', default=0.0)
         target_w = _effective_clip_geometry_length(target, 'width')
         target_h = _effective_clip_geometry_length(target, 'height')
     except ValueError as exc:
@@ -3914,87 +4055,31 @@ def _clip_preset_geometry_error(
             f'cannot validate {shape_tag} against {target_label}: target '
             'width and height must be positive'
         )
-
-    object_bbox = clip_units == 'objectBoundingBox'
-    expected_x = 0.0 if object_bbox else target_x
-    expected_y = 0.0 if object_bbox else target_y
-    expected_w = 1.0 if object_bbox else target_w
-    expected_h = 1.0 if object_bbox else target_h
-
-    def close(actual: float, expected: float) -> bool:
-        return math.isclose(actual, expected, rel_tol=1e-9, abs_tol=1e-6)
-
     try:
         if shape_tag == 'circle':
-            cx = _effective_clip_geometry_length(shape, 'cx', default=0.0)
-            cy = _effective_clip_geometry_length(shape, 'cy', default=0.0)
+            _effective_clip_geometry_length(shape, 'cx', default=0.0)
+            _effective_clip_geometry_length(shape, 'cy', default=0.0)
             radius = _effective_clip_geometry_length(shape, 'r', default=0.0)
-            fits = (
-                close(expected_w, expected_h)
-                and close(cx, expected_x + expected_w / 2.0)
-                and close(cy, expected_y + expected_h / 2.0)
-                and close(radius, expected_w / 2.0)
-            )
+            if radius <= 0:
+                return f'circle geometry for {target_label} must have positive r'
         elif shape_tag == 'ellipse':
-            cx = _effective_clip_geometry_length(shape, 'cx', default=0.0)
-            cy = _effective_clip_geometry_length(shape, 'cy', default=0.0)
+            _effective_clip_geometry_length(shape, 'cx', default=0.0)
+            _effective_clip_geometry_length(shape, 'cy', default=0.0)
             rx = _effective_clip_geometry_length(shape, 'rx', default=0.0)
             ry = _effective_clip_geometry_length(shape, 'ry', default=0.0)
-            fits = (
-                close(cx, expected_x + expected_w / 2.0)
-                and close(cy, expected_y + expected_h / 2.0)
-                and close(rx, expected_w / 2.0)
-                and close(ry, expected_h / 2.0)
-            )
+            if rx <= 0 or ry <= 0:
+                return f'ellipse geometry for {target_label} must have positive rx and ry'
         else:
-            rect_x = _effective_clip_geometry_length(shape, 'x', default=0.0)
-            rect_y = _effective_clip_geometry_length(shape, 'y', default=0.0)
+            _effective_clip_geometry_length(shape, 'x', default=0.0)
+            _effective_clip_geometry_length(shape, 'y', default=0.0)
             rect_w = _effective_clip_geometry_length(shape, 'width', default=0.0)
             rect_h = _effective_clip_geometry_length(shape, 'height', default=0.0)
-            fits = (
-                close(rect_x, expected_x)
-                and close(rect_y, expected_y)
-                and close(rect_w, expected_w)
-                and close(rect_h, expected_h)
-            )
-            if fits:
-                rx_raw = (
-                    parse_inline_style(shape.get('style')).get('rx')
-                    or shape.get('rx')
-                )
-                ry_raw = (
-                    parse_inline_style(shape.get('style')).get('ry')
-                    or shape.get('ry')
-                )
-                rx = (
-                    parse_project_geometry_length(rx_raw, 'rx')
-                    if rx_raw is not None else None
-                )
-                ry = (
-                    parse_project_geometry_length(ry_raw, 'ry')
-                    if ry_raw is not None else None
-                )
-                if rx is None and ry is not None:
-                    rx = ry
-                elif ry is None and rx is not None:
-                    ry = rx
-                rx = rx or 0.0
-                ry = ry or 0.0
-                if rx > 0 or ry > 0:
-                    if object_bbox:
-                        fits = close(rx * target_w, ry * target_h)
-                    else:
-                        fits = close(rx, ry)
+            if rect_w <= 0 or rect_h <= 0:
+                return f'rect geometry for {target_label} must have positive width and height'
+            _primitive_clip_radii(shape)
     except ValueError as exc:
         return f'{shape_tag} geometry for {target_label} is invalid: {exc}'
-
-    if fits:
-        return None
-    return (
-        f'{shape_tag} geometry must cover the complete frame of {target_label} '
-        'for native preset mapping; use path or polygon for partial, offset, '
-        'or non-uniform clips'
-    )
+    return None
 
 
 def _nested_crop_clip_preset_geometry_error(
@@ -4292,18 +4377,51 @@ def _resolve_clip_geometry(
     shape_tag = shape.tag.replace(f'{{{SVG_NS}}}', '')
     is_obb = clip_elem.get('clipPathUnits') == 'objectBoundingBox'
 
-    # --- Circle / Ellipse → preset ellipse ---
-    if shape_tag in ('circle', 'ellipse'):
-        return '<a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom>'
+    # --- Circle / Ellipse → preset ellipse when full-frame, else custGeom ---
+    expected_x = 0.0 if is_obb else raw_x
+    expected_y = 0.0 if is_obb else raw_y
+    expected_w = 1.0 if is_obb else raw_w
+    expected_h = 1.0 if is_obb else raw_h
 
-    # --- Rect with rx/ry → preset roundRect ---
+    if shape_tag in ('circle', 'ellipse'):
+        try:
+            full_frame = _primitive_clip_covers_full_frame(
+                shape, shape_tag, expected_x, expected_y,
+                expected_w, expected_h, raw_w, raw_h, is_obb,
+            )
+        except ValueError:
+            full_frame = False
+        if full_frame:
+            return '<a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom>'
+        commands = _primitive_clip_to_commands(shape, shape_tag)
+        if not commands:
+            return DEFAULT
+        return _clip_commands_to_geom(
+            commands, raw_x, raw_y, raw_w, raw_h, is_obb,
+        )
+
+    # --- Rect → preset roundRect/rect when full-frame, else custGeom ---
     if shape_tag == 'rect':
+        try:
+            full_frame = _primitive_clip_covers_full_frame(
+                shape, 'rect', expected_x, expected_y,
+                expected_w, expected_h, raw_w, raw_h, is_obb,
+            )
+        except ValueError:
+            full_frame = False
+        if not full_frame:
+            commands = _primitive_clip_to_commands(shape, 'rect')
+            if not commands:
+                return DEFAULT
+            return _clip_commands_to_geom(
+                commands, raw_x, raw_y, raw_w, raw_h, is_obb,
+            )
         rx_attr = shape.get('rx')
         ry_attr = shape.get('ry')
         rx = svg_length_x(rx_attr, ctx) if rx_attr is not None else 0.0
         ry = svg_length_y(ry_attr, ctx) if ry_attr is not None else rx
         if rx <= 0 and ry <= 0:
-            return DEFAULT  # plain rect clip is a no-op
+            return DEFAULT  # plain full-frame rect clip is a no-op
         r = max(rx, ry)
         if is_obb:
             r = r * min(raw_w, raw_h)

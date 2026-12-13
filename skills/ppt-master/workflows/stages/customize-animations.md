@@ -62,7 +62,7 @@ Unless an all-motion disable bypasses it, validate an existing sidecar first: `p
 | A connector or arrow explains entry into a node or stage | Keep it with the relationship or target that makes it intelligible |
 | A hero visual, overview graphic, takeaway, or warning has its own role | Its own group |
 | The same object continues across adjacent Morph pages | Isolate each endpoint as one direct-root `<g>` of compatible kinds; a root primitive carrying a static role (`decoration`, `background`) cannot be paired — wrap it as a group first |
-| Two narrated stages interlock geometrically (a fitted preset joint, a deliberate overlap) | Keep them one group — sibling groups cannot hold disjoint bounds — and let one directional effect travel the reading path |
+| Two narrated stages interlock geometrically (a fitted preset joint, a deliberate overlap) | Keep them as separate direct-root siblings when narrated sequentially (overlapping bounding boxes are allowed while visible text does not collide), or keep one group when they act as a single animated unit |
 | Several atoms express one inseparable idea | Keep them together |
 | Page chrome, structural layers, static framing | Preserve; use [`animations.md`](../../references/animations.md) §5 for target eligibility |
 

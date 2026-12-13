@@ -305,13 +305,17 @@ filter reference are unchanged; otherwise regenerate the whole fragment with
 the helper. Imported, mirror, and third-party templates are never upgraded by
 contour inference.
 
-**Authoring paint/effect boundary**: v1 accepts `none` or six-digit solid HEX
-fill and stroke, optional fill/stroke opacity, stroke width, line cap, line
-join, and one shape-only local filter id under `svg-effects.md` §6.4. Use
-ordinary SVG for gradients, patterns, or other treatments outside this narrow
-contract. Registry-derived multi-path darken/lighten colors and other
-contextual derivatives need no separate lock row unless they become a
-recurring named role. Mirror preserves source paint under §1.4 instead.
+**Authoring paint/effect boundary**: the helper accepts `none`, six-digit solid
+HEX, or local `url(#id)` paint references (gradients and patterns for fill;
+solid or gradient for stroke — presets with zero-width/zero-height stroked
+lines reject objectBoundingBox gradient strokes), optional fill/stroke opacity,
+stroke width, strict project `stroke-dasharray`, line cap, line join, and one
+shape-only local filter id under `svg-effects.md` §6.4. Multi-path presets with
+gradient fills export as `Native-normalized` (`a:prstGeom` + `a:gradFill`,
+without per-face preview tint derivation). Registry-derived multi-path
+darken/lighten colors for solid fills and other contextual derivatives need no
+separate lock row unless they become a recurring named role. Mirror preserves
+source paint under §1.4 instead.
 
 **Validation**: quality check and export both rerender authored fragments from
 `preset + frame + adjustments + group paint` and compare every visible path and
@@ -436,13 +440,17 @@ mapped through `page_layouts` / `page_pptx_layouts` in Default and inferred
 from the complete structured SVG roster in Quick; ownership is never inferred
 from repeated Slide-local geometry.
 
-**Root-group bounds checks**: every visible direct root `<g>` except a compact
-helper-authored preset atom declares root-coordinate
-`data-pptx-bounds="x y width height"`. The checker fails ordinary root-group
-overlap exceeding `1px` on both axes (structured slots, structural-role groups,
-and off-canvas Morph staging groups are exempt; structured Slide-local groups
-are not). It compares each subcanvas with the root `viewBox`, and estimable
-descendant text — including both multiline `<tspan>` forms — with the
+**Root-group bounds and text collision checks**: every visible direct root `<g>`
+except a compact helper-authored preset atom declares root-coordinate
+`data-pptx-bounds="x y width height"`. Non-text root modules and layered
+graphics may overlap bounding boxes freely (recorded as informational
+`overlapping_root_bounds`); the checker instead validates per-line visible text
+polygons (including rotated quads via 2D SAT), failing cross-module text
+collisions exceeding `1px` and severe same-module text collisions (structured
+slots, structural-role groups, off-canvas Morph staging groups, and unchanged
+mirror source geometry are exempt; roundtrip reports collisions involving at
+least one edited text). It compares each subcanvas with the root `viewBox`, and
+estimable descendant text — including both multiline `<tspan>` forms — with the
 subcanvas using the shared per-run width estimate, inline-formula height
 envelope, and DrawingML wrapping headroom; it separately compares estimable
 visible text with the root `viewBox` before that headroom. Per side, overflow
