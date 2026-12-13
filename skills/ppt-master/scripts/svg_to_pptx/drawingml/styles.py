@@ -20,7 +20,8 @@ from .utils import (
     parse_project_filter_params, project_filter_drawingml_coordinates,
     parse_project_gradient_ratio, parse_project_linear_gradient_coordinate,
     parse_project_stroke_dasharray, parse_project_stroke_enum,
-    quantize_ooxml_alpha, quantize_ooxml_unit_ratio,
+    parse_project_stroke_miterlimit,
+    quantize_ooxml_alpha, quantize_ooxml_miterlimit, quantize_ooxml_unit_ratio,
 )
 
 
@@ -46,6 +47,8 @@ def build_gradient_fill(
     opacity: float | None = None,
     theme_color_spec: ThemeColorSpec | None = None,
     usage: str = "fill",
+    *,
+    gradient_size: tuple[float, float] | None = None,
 ) -> str:
     """Build <a:gradFill> from SVG linearGradient or radialGradient element."""
     native = preserved_native_gradient_xml(grad_elem)
@@ -126,13 +129,21 @@ def build_gradient_fill(
             grad_elem.get('y2', '0')
         )
 
-        angle_rad = math.atan2(y2 - y1, x2 - x1)
-        angle_deg = math.degrees(angle_rad)
-        dml_angle = int((angle_deg % 360) * ANGLE_UNIT)
+        dx, dy = x2 - x1, y2 - y1
+        scaled = 1
+        if dx and dy and gradient_size is not None:
+            width, height = gradient_size
+            if width > 0 and height > 0 and width != height:
+                # The SVG color ramp is a scalar field in the unit box. Its
+                # physical normal transforms by the inverse transpose.
+                dx, dy = dx / width, dy / height
+                scaled = 0
+        angle_deg = math.degrees(math.atan2(dy, dx))
+        dml_angle = round(angle_deg * ANGLE_UNIT) % (360 * ANGLE_UNIT)
 
         return f'''<a:gradFill>
 <a:gsLst>{gs_list}</a:gsLst>
-<a:lin ang="{dml_angle}" scaled="1"/>
+<a:lin ang="{dml_angle}" scaled="{scaled}"/>
 </a:gradFill>'''
 
     elif tag == 'radialGradient':
@@ -166,6 +177,8 @@ def build_fill_xml(
     ctx: ConvertContext,
     opacity: float | None = None,
     usage: str = "fill",
+    *,
+    gradient_size: tuple[float, float] | None = None,
 ) -> str:
     """Build fill XML for a shape element, with inherited style support."""
     fill = _get_attr(elem, 'fill', ctx)
@@ -194,6 +207,7 @@ def build_fill_xml(
             opacity,
             ctx.theme_color_spec,
             usage,
+            gradient_size=gradient_size,
         )
 
     color, color_alpha = parse_svg_color(fill)
@@ -495,6 +509,8 @@ def build_stroke_xml(
     elem: ET.Element,
     ctx: ConvertContext,
     opacity: float | None = None,
+    *,
+    gradient_size: tuple[float, float] | None = None,
 ) -> str:
     """Build <a:ln> XML for stroke, with inherited style support."""
     stroke = _get_attr(elem, 'stroke', ctx)
@@ -512,7 +528,9 @@ def build_stroke_xml(
     dasharray = _get_attr(elem, 'stroke-dasharray', ctx)
     if dasharray:
         parsed_dasharray = parse_project_stroke_dasharray(dasharray)
-        if parsed_dasharray is not None:
+        if parsed_dasharray is None:
+            dash_xml = '<a:prstDash val="solid"/>'
+        else:
             preset, values = parsed_dasharray
             if preset:
                 dash_xml = f'<a:prstDash val="{preset}"/>'
@@ -542,12 +560,16 @@ def build_stroke_xml(
     linejoin = _get_attr(elem, 'stroke-linejoin', ctx)
     if linejoin:
         linejoin = parse_project_stroke_enum('stroke-linejoin', linejoin)
+    miterlimit_raw = _get_attr(elem, 'stroke-miterlimit', ctx)
+    miter_lim = 800000
+    if miterlimit_raw is not None:
+        miter_lim = quantize_ooxml_miterlimit(parse_project_stroke_miterlimit(miterlimit_raw))
     if linejoin == 'round':
         join_xml = '<a:round/>'
     elif linejoin == 'bevel':
         join_xml = '<a:bevel/>'
-    elif linejoin == 'miter':
-        join_xml = '<a:miter lim="800000"/>'
+    elif linejoin == 'miter' or (linejoin is None and miterlimit_raw is not None):
+        join_xml = f'<a:miter lim="{miter_lim}"/>'
 
     # Line-end markers (SVG marker-start / marker-end → <a:headEnd>/<a:tailEnd>)
     # DrawingML schema order is: fill → prstDash → join → headEnd → tailEnd,
@@ -564,6 +586,7 @@ def build_stroke_xml(
             opacity,
             ctx.theme_color_spec,
             "stroke",
+            gradient_size=gradient_size,
         )
         return f'<a:ln w="{width_emu}"{cap_attr}>{grad_fill}{dash_xml}{join_xml}{line_ends}</a:ln>'
 

@@ -548,6 +548,8 @@ SVG fallback and core payload colors, while native opt-in may still normalize
 unmodeled alpha, line, marker, or no-fill details. Line-chart null values keep
 their gaps: an isolated value has no connecting segment, while its configured
 marker and data label remain visible and its numeric value stays in the payload.
+Pie and doughnut charts treat `<c:firstSliceAng val="360"/>` as a full turn equivalent
+to zero. Other nonzero starts and out-of-range angles remain unsupported.
 Common General, decimal,
 grouped, percent, and simple currency-prefix data-label formats render
 deterministically; an unknown Excel format program keeps the active payload but

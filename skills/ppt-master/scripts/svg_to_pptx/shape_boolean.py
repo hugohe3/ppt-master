@@ -27,6 +27,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Mapping, Sequence
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
@@ -53,6 +54,7 @@ from .drawingml.paths import (
 )
 from .drawingml.utils import (
     format_project_geometry_length,
+    format_project_stroke_miterlimit,
     matrix_multiply,
     parse_inline_style,
     parse_opacity,
@@ -60,6 +62,7 @@ from .drawingml.utils import (
     parse_project_paint,
     parse_project_stroke_dasharray,
     parse_project_stroke_enum,
+    parse_project_stroke_miterlimit,
     parse_transform_matrix,
 )
 
@@ -93,6 +96,7 @@ _STYLE_OVERRIDE_ATTRS = (
     "stroke-opacity",
     "stroke-linecap",
     "stroke-linejoin",
+    "stroke-miterlimit",
 )
 _PRESENTATION_ATTRS = (
     *_STYLE_OVERRIDE_ATTRS,
@@ -251,6 +255,7 @@ _SPEC_ITEM_FIELDS = frozenset({
     "stroke_opacity",
     "stroke_linecap",
     "stroke_linejoin",
+    "stroke_miterlimit",
     "font_dirs",
 })
 _SPEC_WRAPPER_FIELDS = frozenset({"shared", "items"})
@@ -264,6 +269,7 @@ _SPEC_STYLE_MAP = {
     "stroke_opacity": "stroke-opacity",
     "stroke_linecap": "stroke-linecap",
     "stroke_linejoin": "stroke-linejoin",
+    "stroke_miterlimit": "stroke-miterlimit",
 }
 
 
@@ -283,7 +289,7 @@ _OPERAND_ALLOWED_FIELDS: dict[str, frozenset[str]] = {
 
 
 def _require_finite_number(value: Any, *, label: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
         raise ValueError(f"{label} must be a finite number")
     result = float(value)
     if not math.isfinite(result):
@@ -356,6 +362,10 @@ def _validate_spec_style(
             if not isinstance(raw_val, str):
                 raise ValueError(f"{label}.{field_name} must be a string")
             style[attr_name] = parse_project_stroke_enum(attr_name, raw_val)
+        elif attr_name == "stroke-miterlimit":
+            if isinstance(raw_val, bool) or not isinstance(raw_val, (str, int, float, Decimal)):
+                raise ValueError(f"{label}.{field_name} must be a number >= 1")
+            style[attr_name] = str(raw_val)
 
     if piece_fills is not None and "fill" not in style:
         style["fill"] = piece_fills[0]
@@ -909,6 +919,9 @@ def _render_boolean_from_root(
         _combined_transform(_element_chain(selected[0], parents)),
     )
     inherited_style.update(style_overrides)
+    if "stroke-miterlimit" in inherited_style:
+        limit = parse_project_stroke_miterlimit(inherited_style["stroke-miterlimit"])
+        inherited_style["stroke-miterlimit"] = format_project_stroke_miterlimit(limit)
 
     if normalized_operation in {"fragment", "partition"}:
         results = (

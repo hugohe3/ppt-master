@@ -32,6 +32,7 @@ from .emu_units import (
     ANGLE_UNIT,
     NS,
     PERCENT_UNIT,
+    emu_attr_to_px,
     fmt_num,
     format_ooxml_alpha,
     format_ooxml_unit_ratio,
@@ -84,6 +85,7 @@ def resolve_fill(
     id_seq: list[int] | None = None,
     placeholder_hex: str | None = None,
     group_fill: FillResult | None = None,
+    gradient_size: tuple[float, float] | None = None,
 ) -> FillResult:
     """Inspect <p:spPr>'s fill children and emit an SVG fill descriptor.
 
@@ -93,6 +95,7 @@ def resolve_fill(
         id_prefix: prefix for generated gradient IDs.
         id_seq: external counter (single-element list) so callers can share
             unique gradient IDs across the whole slide.
+        gradient_size: local frame width and height after group scaling.
 
     Returns:
         FillResult. If no recognized fill is found, result.attrs is empty —
@@ -105,7 +108,6 @@ def resolve_fill(
     handlers = {
         "noFill": _resolve_no_fill,
         "solidFill": _resolve_solid_fill,
-        "gradFill": _resolve_grad_fill,
         "blipFill": _resolve_blip_fill,
         "pattFill": _resolve_patt_fill,
     }
@@ -132,6 +134,14 @@ def resolve_fill(
                 "DrawingML grpFill requires a resolved ancestor group fill"
             )
         return FillResult(attrs=dict(group_fill.attrs))
+    if fill_name == "gradFill":
+        if gradient_size is None:
+            extent = sp_pr.find("a:xfrm/a:ext", NS)
+            if extent is not None:
+                gradient_size = (emu_attr_to_px(extent, "cx"), emu_attr_to_px(extent, "cy"))
+        return _resolve_grad_fill(
+            fill_elem, palette, id_prefix, id_seq, placeholder_hex, gradient_size,
+        )
     return handlers[fill_name](
         fill_elem,
         palette,
@@ -180,8 +190,14 @@ def _resolve_solid_fill(elem: ET.Element, palette: ColorPalette | None,
     return FillResult(attrs=attrs)
 
 
-def _resolve_grad_fill(elem: ET.Element, palette: ColorPalette | None,
-                       prefix: str, seq, placeholder_hex: str | None) -> FillResult:
+def _resolve_grad_fill(
+    elem: ET.Element,
+    palette: ColorPalette | None,
+    prefix: str,
+    seq: list[int] | None,
+    placeholder_hex: str | None,
+    gradient_size: tuple[float, float] | None,
+) -> FillResult:
     """Convert <a:gradFill> to an SVG linearGradient or radialGradient."""
     _validate_gradient_attributes(elem)
     _validate_gradient_rotation(elem, palette)
@@ -255,13 +271,14 @@ def _resolve_grad_fill(elem: ET.Element, palette: ColorPalette | None,
         # ang is 1/60000 deg. 0° = horizontal left-to-right.
         _validate_linear_gradient_structure(lin)
         angle = _linear_gradient_angle(lin)
-        _validate_or_normalize_linear_gradient_scaling(lin, angle, palette)
-        angle_deg = angle / ANGLE_UNIT
-        x1, y1, x2, y2 = _angle_to_unit_endpoints(angle_deg)
+        size = _unscaled_gradient_size(lin, angle, gradient_size, palette)
+        x1, y1, x2, y2 = _angle_to_unit_endpoints(angle / ANGLE_UNIT, size)
+        # Thin frames amplify coordinate rounding when recovering a physical angle.
+        precision = 12 if size else 4
         defs_xml = (
             f'<linearGradient id="{grad_id}" '
-            f'x1="{fmt_num(x1, 4)}" y1="{fmt_num(y1, 4)}" '
-            f'x2="{fmt_num(x2, 4)}" y2="{fmt_num(y2, 4)}">'
+            f'x1="{fmt_num(x1, precision)}" y1="{fmt_num(y1, precision)}" '
+            f'x2="{fmt_num(x2, precision)}" y2="{fmt_num(y2, precision)}">'
             + "".join(stops_xml)
             + "</linearGradient>"
         )
@@ -417,31 +434,31 @@ def _validate_linear_gradient_structure(lin: ET.Element) -> None:
         )
 
 
-def _validate_or_normalize_linear_gradient_scaling(
+def _unscaled_gradient_size(
     lin: ET.Element,
     angle: int,
+    size: tuple[float, float] | None,
     palette: ColorPalette | None,
-) -> None:
-    """Normalize unscaled oblique gradients only in tolerant import mode."""
+) -> tuple[float, float] | None:
+    """Resolve the physical frame needed by an unscaled oblique gradient."""
     scaled = _parse_ooxml_boolean(
         lin.get("scaled"),
         default=False,
         label="linear gradient scaled value",
     )
-    quarter_turn = 90 * ANGLE_UNIT
-    if not scaled and angle % quarter_turn:
-        message = (
-            "Unscaled non-cardinal DrawingML linear gradients are not "
-            "representable by the normalized SVG mapping"
-        )
-        if palette is None or palette.strict:
-            raise ValueError(message)
-        palette._diagnose(
-            "gradient-scaling-normalized",
-            message,
-            "map the angle to the normalized SVG unit box while preserving "
-            "its stops",
-        )
+    if scaled or angle % (90 * ANGLE_UNIT) == 0:
+        return None
+    if size is not None and all(math.isfinite(side) and side > 0 for side in size):
+        return size
+    message = "Unscaled non-cardinal DrawingML linear gradients require a positive frame"
+    if palette is None or palette.strict:
+        raise ValueError(message)
+    palette._diagnose(
+        "gradient-scaling-normalized",
+        message,
+        "map the angle to the normalized SVG unit box while preserving its stops",
+    )
+    return None
 
 
 def _validate_gradient_rotation(
@@ -844,7 +861,10 @@ def _hex_distance(a: str, b: str) -> float:
 # Geometry helpers
 # ---------------------------------------------------------------------------
 
-def _angle_to_unit_endpoints(angle_deg: float) -> tuple[float, float, float, float]:
+def _angle_to_unit_endpoints(
+    angle_deg: float,
+    size: tuple[float, float] | None = None,
+) -> tuple[float, float, float, float]:
     """Convert a DrawingML linear gradient angle to SVG x1/y1/x2/y2 in unit box.
 
     DrawingML 0° = horizontal pointing right; angle is clockwise.
@@ -853,6 +873,12 @@ def _angle_to_unit_endpoints(angle_deg: float) -> tuple[float, float, float, flo
     rad = math.radians(angle_deg % 360)
     cos_a = math.cos(rad)
     sin_a = math.sin(rad)
+    if size is not None:
+        # At unit-box point (u, v) the physical color ramp varies as
+        # w*u*cos(angle) + h*v*sin(angle). Project its normal into that box.
+        dx, dy = size[0] * cos_a, size[1] * sin_a
+        length = math.hypot(dx, dy)
+        cos_a, sin_a = dx / length, dy / length
     # Center of unit box
     cx, cy = 0.5, 0.5
     # Half-extent in the direction of the angle vector.

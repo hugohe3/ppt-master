@@ -29,7 +29,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from typing import Sequence
+from typing import Mapping, Sequence
 
 from console_encoding import configure_utf8_stdio, read_utf8_stdin
 from pptx_shapes import CONNECTOR_PRESET_TYPES, FormulaEvaluationError, get_preset_registry
@@ -39,17 +39,13 @@ from pptx_to_svg.preset_authoring import (
     render_preset_clip_path_fragment,
     render_preset_shape_fragment,
 )
+from svg_to_pptx.drawingml.utils import parse_shape_spec_json
 
 
 configure_utf8_stdio()
 
 
-_BATCH_ITEM_FIELDS = frozenset({
-    "preset",
-    "id",
-    "frame",
-    "object_kind",
-    "name",
+_STYLE_FIELDS = (
     "fill",
     "fill_opacity",
     "stroke",
@@ -58,6 +54,17 @@ _BATCH_ITEM_FIELDS = frozenset({
     "stroke_opacity",
     "stroke_linecap",
     "stroke_linejoin",
+    "stroke_miterlimit",
+    "marker_start",
+    "marker_end",
+)
+_BATCH_ITEM_FIELDS = frozenset({
+    "preset",
+    "id",
+    "frame",
+    "object_kind",
+    "name",
+    *_STYLE_FIELDS,
     "filter_id",
     "rotate",
     "as_clip_path",
@@ -235,6 +242,18 @@ def build_parser() -> argparse.ArgumentParser:
         "--stroke-linejoin",
         choices=("miter", "round", "bevel"),
     )
+    render_parser.add_argument(
+        "--stroke-miterlimit",
+        help="Unitless SVG miter limit for a stroked preset.",
+    )
+    for end in ("start", "end"):
+        render_parser.add_argument(
+            f"--marker-{end}",
+            help=(
+                f"Local marker id or url(#id) at the {end} of an unfilled, "
+                "open stroke. Define the marker in the page's <defs>."
+            ),
+        )
     render_parser.add_argument(
         "--filter-id",
         help=(
@@ -442,19 +461,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         adjustments = _parse_adjustments(args.adjust)
         if args.as_clip_path:
-            _validate_clip_path_disallowed_options(
-                object_kind=args.object_kind,
-                name=args.name,
-                fill=args.fill,
-                fill_opacity=args.fill_opacity,
-                stroke=args.stroke,
-                stroke_dasharray=args.stroke_dasharray,
-                stroke_width=args.stroke_width,
-                stroke_opacity=args.stroke_opacity,
-                stroke_linecap=args.stroke_linecap,
-                stroke_linejoin=args.stroke_linejoin,
-                filter_id=args.filter_id,
-            )
+            _validate_clip_path_disallowed_options(vars(args))
             fragment = render_preset_clip_path_fragment(
                 args.preset,
                 tuple(args.frame),
@@ -463,7 +470,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 rotate=args.rotate,
             )
         else:
-            style = _style_from_args(args)
+            style = _style_from_values(vars(args))
             fragment = render_preset_shape_fragment(
                 args.preset,
                 tuple(args.frame),
@@ -482,43 +489,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     return 0
 
 
-def _validate_clip_path_disallowed_options(
-    *,
-    object_kind: object = "shape",
-    name: object | None = None,
-    fill: object = "none",
-    fill_opacity: object | None = None,
-    stroke: object = "none",
-    stroke_dasharray: object | None = None,
-    stroke_width: object | None = None,
-    stroke_opacity: object | None = None,
-    stroke_linecap: object | None = None,
-    stroke_linejoin: object | None = None,
-    filter_id: object | None = None,
-) -> None:
-    if str(object_kind) != "shape":
+def _validate_clip_path_disallowed_options(item: Mapping[str, object]) -> None:
+    if item.get("object_kind", "shape") != "shape":
         raise ValueError("--as-clip-path cannot be combined with connector object_kind")
-    disallowed = []
-    if str(fill) != "none":
-        disallowed.append("fill")
-    if fill_opacity is not None:
-        disallowed.append("fill_opacity")
-    if str(stroke) != "none":
-        disallowed.append("stroke")
-    if stroke_dasharray is not None:
-        disallowed.append("stroke_dasharray")
-    if stroke_width is not None:
-        disallowed.append("stroke_width")
-    if stroke_opacity is not None:
-        disallowed.append("stroke_opacity")
-    if stroke_linecap is not None:
-        disallowed.append("stroke_linecap")
-    if stroke_linejoin is not None:
-        disallowed.append("stroke_linejoin")
-    if filter_id is not None:
-        disallowed.append("filter_id")
-    if name is not None:
-        disallowed.append("name")
+    disallowed = [
+        key for key in (*_STYLE_FIELDS, "filter_id", "name")
+        if key in item and item[key] != ("none" if key in {"fill", "stroke"} else None)
+    ]
     if disallowed:
         raise ValueError(
             "--as-clip-path emits geometry only and cannot be combined with: "
@@ -542,52 +519,25 @@ def _parse_adjustments(values: Sequence[str]) -> dict[str, str]:
     return adjustments
 
 
-def _style_from_args(args: argparse.Namespace) -> dict[str, str]:
-    return _style_from_values(
-        fill=args.fill,
-        fill_opacity=args.fill_opacity,
-        stroke=args.stroke,
-        stroke_dasharray=args.stroke_dasharray,
-        stroke_width=args.stroke_width,
-        stroke_opacity=args.stroke_opacity,
-        stroke_linecap=args.stroke_linecap,
-        stroke_linejoin=args.stroke_linejoin,
-    )
-
-
-def _style_from_values(
-    *,
-    fill: object = "none",
-    fill_opacity: object | None = None,
-    stroke: object = "none",
-    stroke_dasharray: object | None = None,
-    stroke_width: object | None = None,
-    stroke_opacity: object | None = None,
-    stroke_linecap: object | None = None,
-    stroke_linejoin: object | None = None,
-) -> dict[str, str]:
-    fill_text = str(fill)
-    stroke_text = str(stroke)
-    style = {
-        "fill": fill_text,
-        "stroke": stroke_text,
-    }
-    if fill_opacity is not None:
-        style["fill-opacity"] = str(fill_opacity)
-    if stroke_text != "none":
-        style["stroke-width"] = str(
-            1.0 if stroke_width is None else stroke_width
-        )
-    elif stroke_width is not None:
-        raise ValueError("--stroke-width requires a non-none --stroke")
-    if stroke_dasharray is not None:
-        style["stroke-dasharray"] = str(stroke_dasharray)
-    if stroke_opacity is not None:
-        style["stroke-opacity"] = str(stroke_opacity)
-    if stroke_linecap is not None:
-        style["stroke-linecap"] = str(stroke_linecap)
-    if stroke_linejoin is not None:
-        style["stroke-linejoin"] = str(stroke_linejoin)
+def _style_from_values(item: Mapping[str, object]) -> dict[str, str]:
+    """Map CLI and batch fields to the same preset style contract."""
+    style = {"fill": "none", "stroke": "none"}
+    for key in _STYLE_FIELDS:
+        if key not in item:
+            continue
+        value = item[key]
+        if value is None and key not in {"fill", "stroke"}:
+            continue
+        if key in {"marker_start", "marker_end"}:
+            if not isinstance(value, str):
+                raise ValueError(f"{key} requires a local marker id or url(#id)")
+            if not value.startswith("url("):
+                value = f"url(#{value})"
+        style[key.replace("_", "-")] = str(value)
+    if style["stroke"] == "none":
+        for name in ("stroke-width", "stroke-miterlimit", "marker-start", "marker-end"):
+            if name in style:
+                raise ValueError(f"--{name} requires a non-none --stroke")
     return style
 
 
@@ -602,7 +552,7 @@ def _read_batch_items(input_path: str) -> list[object]:
     except (OSError, UnicodeDecodeError) as exc:
         raise ValueError(f"Cannot read batch input {input_path!r}: {exc}") from exc
     try:
-        payload = json.loads(raw)
+        payload = parse_shape_spec_json(raw)
     except json.JSONDecodeError as exc:
         raise ValueError(
             f"Invalid batch JSON at line {exc.lineno}, column {exc.colno}: {exc.msg}"
@@ -648,19 +598,7 @@ def _render_batch_items(items: Sequence[object]) -> list[str]:
             raise ValueError(f"{label}.as_clip_path must be a boolean")
         try:
             if as_clip_path:
-                _validate_clip_path_disallowed_options(
-                    object_kind=raw_item.get("object_kind", "shape"),
-                    name=raw_item.get("name"),
-                    fill=raw_item.get("fill", "none"),
-                    fill_opacity=raw_item.get("fill_opacity"),
-                    stroke=raw_item.get("stroke", "none"),
-                    stroke_dasharray=raw_item.get("stroke_dasharray"),
-                    stroke_width=raw_item.get("stroke_width"),
-                    stroke_opacity=raw_item.get("stroke_opacity"),
-                    stroke_linecap=raw_item.get("stroke_linecap"),
-                    stroke_linejoin=raw_item.get("stroke_linejoin"),
-                    filter_id=raw_item.get("filter_id"),
-                )
+                _validate_clip_path_disallowed_options(raw_item)
                 fragment = render_preset_clip_path_fragment(
                     str(raw_item["preset"]),
                     tuple(frame),
@@ -669,16 +607,7 @@ def _render_batch_items(items: Sequence[object]) -> list[str]:
                     rotate=raw_item.get("rotate"),
                 )
             else:
-                style = _style_from_values(
-                    fill=raw_item.get("fill", "none"),
-                    fill_opacity=raw_item.get("fill_opacity"),
-                    stroke=raw_item.get("stroke", "none"),
-                    stroke_dasharray=raw_item.get("stroke_dasharray"),
-                    stroke_width=raw_item.get("stroke_width"),
-                    stroke_opacity=raw_item.get("stroke_opacity"),
-                    stroke_linecap=raw_item.get("stroke_linecap"),
-                    stroke_linejoin=raw_item.get("stroke_linejoin"),
-                )
+                style = _style_from_values(raw_item)
                 fragment = render_preset_shape_fragment(
                     str(raw_item["preset"]),
                     tuple(frame),

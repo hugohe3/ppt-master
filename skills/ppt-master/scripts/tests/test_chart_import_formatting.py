@@ -81,7 +81,7 @@ def _source_chart() -> ET.Element:
 
 
 class ChartImportFormattingTests(unittest.TestCase):
-    def _import(self, source: ET.Element) -> dict:
+    def _import(self, source: ET.Element, *, expected_status: str | None = None) -> dict:
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "source.pptx"
             with ZipFile(path, "w") as archive:
@@ -104,7 +104,10 @@ class ChartImportFormattingTests(unittest.TestCase):
                 result = extract_native_chart_payload(
                     graphic, Xfrm(100, 80, 600, 400), slide, package, palette,
                 )
-        self.assertIsNone(result.native_status)
+        self.assertEqual(result.native_status, expected_status)
+        if expected_status is not None:
+            self.assertIsNone(result.native_payload)
+            return {}
         self.assertIsNotNone(result.native_payload)
         return result.native_payload
 
@@ -124,6 +127,27 @@ class ChartImportFormattingTests(unittest.TestCase):
                   and name.endswith(".xml") and "/_rels/" not in name]
         self.assertEqual(len(charts), 1)
         return ET.fromstring(charts[0])
+
+    def test_full_turn_first_slice_roundtrips_as_zero_only(self) -> None:
+        for chart_type in ("doughnut", "pie"):
+            source = _source_chart()
+            area = source.find(".//c:plotArea", NS)
+            series = area.find("c:barChart/c:ser", NS)
+            area.clear()
+            chart = ET.SubElement(area, f'{{{NS["c"]}}}{chart_type}Chart')
+            chart.append(series)
+            angle = ET.SubElement(chart, f'{{{NS["c"]}}}firstSliceAng', {"val": "0"})
+            if chart_type == "doughnut":
+                ET.SubElement(chart, f'{{{NS["c"]}}}holeSize', {"val": "55"})
+            baseline = self._import(source)
+            angle.set("val", "360")
+            payload = self._import(source)
+            self.assertEqual(payload, baseline)
+            self.assertEqual(self._export(payload).find(".//c:firstSliceAng", NS).get("val"), "0")
+            for invalid in ("-1", "1", "359", "361", "720", "360.0"):
+                with self.subTest(chart_type=chart_type, angle=invalid):
+                    angle.set("val", invalid)
+                    self._import(source, expected_status="unsupported-chart-pie-options")
 
     def test_data_edit_preserves_spacing_layout_language_and_axis_typography(self) -> None:
         payload = self._import(_source_chart())

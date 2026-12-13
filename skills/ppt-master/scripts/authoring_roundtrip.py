@@ -40,12 +40,13 @@ from extract_svg_assets import (
     extract_file,
 )
 from hyperlink_contract import ADOPTED_SOURCE_LINK_ATTR, SHAPE_HYPERLINK_ATTR, SOURCE_HREF_ATTR
+from pptx_shapes import svg_text_fingerprint
+from pptx_to_svg.emu_units import NS
 from pptx_workspace import (
     AUTHORING_SVG_FLAT_DIR,
     ROUNDTRIP_MANIFEST_PATH,
     ROUNDTRIP_PAGE_PLAN_PATH,
 )
-from pptx_shapes import svg_text_fingerprint
 from slide_roster import discover_slide_svgs
 from svg_authoring_view import (
     AUTHORING_OMITTED_SOURCE_ATTRIBUTES,
@@ -1614,46 +1615,132 @@ def _text_body_state(occurrence: RefOccurrence, *, frame_relative: bool = False)
     ]
 
 
-def _text_body_formula_loss_warning(metadata: ET.Element, target: ET.Element, reason: str) -> str | None:
-    """Diagnose lost native math without taking over payload validation."""
-    try:
-        body = ET.fromstring(base64.b64decode((metadata.text or "").strip(), validate=True))
-    except (ValueError, binascii.Error, UnicodeDecodeError, ET.ParseError):
-        # An unreadable payload has an unknown formula count. Keep validation
-        # with the converter when the original restoration path consumes it.
-        return None
-    math_count = sum(1 for _ in body.iter("{http://schemas.microsoft.com/office/drawing/2010/main}m"))
-    marker_count = sum(
-        1 for node in target.iter()
-        if node.get("data-pptx-inline-formula") or node.get("data-pptx-replace-with") == "formula"
-    )
-    if math_count > marker_count:
-        return f"native formulas will become plain text; reason={reason}; source txBody cannot be restored"
-    return None
+def _literal_run_projection(occurrence: RefOccurrence) -> tuple[str, list[str]] | None:
+    """Mask literal text slots while retaining the frame, styles and run structure."""
+    shape = _contextual_authoring_element(occurrence.element, occurrence.root)
+    pieces = []
+    for text in shape.iter(f"{{{SVG_NS}}}text"):
+        for node in text.iter():
+            if node is not text and (
+                node.tag != f"{{{SVG_NS}}}tspan" or (node.tail or "").strip()
+            ):
+                return None
+            if not len(node) or (node.text or "").strip():
+                pieces.append(node.text or "")
+                node.text = "."
+    return semantic_subtree_sha256(shape), pieces
 
 
-def _restore_unchanged_text_body(
+def _patch_warped_text(
+    body: ET.Element,
+    current: RefOccurrence,
+    baseline: RefOccurrence,
+) -> bool:
+    """Change only a:t values with an exact source-to-projection match."""
+    before = _literal_run_projection(baseline)
+    after = _literal_run_projection(current)
+    if before is None or after is None or before[0] != after[0]:
+        return False
+    if body.find("a:p/a:fld", NS) is not None:
+        return False
+    original, edited = before[1], after[1]
+    # Wrapping and vertical layout can split a single run into several spans.
+    # A projected span crossing a native run boundary has no safe mapping.
+    index = 0
+    for run in body.findall("a:p/a:r/a:t", NS):
+        value = run.text or ""
+        offset = 0
+        start = index
+        while offset < len(value):
+            if index == len(original) or not original[index] or not value.startswith(original[index], offset):
+                return False
+            offset += len(original[index])
+            index += 1
+        run.text = "".join(edited[start:index])
+    return index == len(original) and original != edited
+
+
+def _restore_warp_carrier(target: ET.Element, source: ET.Element) -> bool:
+    """Recover the original preset layers omitted by nonsemantic projections."""
+    if target.get("data-pptx-semantic-object") == "shape":
+        return True
+    from svg_to_pptx.drawingml.converter import preserved_native_text_body
+
+    if preserved_native_text_body(source, trust_runtime_snapshot=False) is None:
+        return False
+    # For example, paragraphs with different anchors cannot share a semantic
+    # text box. A proven literal-only edit leaves all native geometry intact.
+    layers = [
+        copy.deepcopy(child) for child in source
+        if child.get("data-pptx-part") in {"geometry", "geometry-preview", "geometry-detail"}
+    ]
+    target[:] = layers + [
+        child for child in target
+        if _local_name(child.tag) == "text" or child.get("data-pptx-text-flip-compensation") == "true"
+    ]
+    for name, value in source.attrib.items():
+        if name in {"data-pptx-frame", "data-pptx-preview-sha256"} or name.startswith("data-pptx-av-"):
+            target.set(name, value)
+    return True
+
+
+def _restore_text_body(
     target: ET.Element,
     source: ET.Element,
     current: RefOccurrence,
     baseline: RefOccurrence,
-) -> str | None:
-    """Recover unchanged native text after translation, or diagnose lost math."""
+) -> list[tuple[str, str]]:
+    """Restore native text or diagnose features lost during a text rebuild."""
     metadata = next((child for child in source if child.get("data-pptx-part") == "txbody"), None)
     if metadata is None:
-        return
+        return []
+    reason = None
     geometry = _text_body_geometry(current)
     if geometry is None or geometry != _text_body_geometry(baseline):
-        return _text_body_formula_loss_warning(metadata, target, "size/transform-changed")
-    if _text_body_state(current) != _text_body_state(baseline):
+        reason = "size/transform-changed"
+    elif _text_body_state(current) != _text_body_state(baseline):
         relative_state = _text_body_state(current, frame_relative=True)
         if relative_state is None or relative_state != _text_body_state(baseline, frame_relative=True):
-            return _text_body_formula_loss_warning(metadata, target, "text-edited")
+            reason = "text-edited"
     restored = copy.deepcopy(metadata)
+    if reason:
+        try:
+            body = ET.fromstring(base64.b64decode((metadata.text or "").strip(), validate=True))
+        except (ValueError, binascii.Error, UnicodeDecodeError, ET.ParseError):
+            # The converter owns payload validation when restoring the original.
+            return []
+        warnings = []
+        math_count = sum(1 for _ in body.iter("{http://schemas.microsoft.com/office/drawing/2010/main}m"))
+        marker_count = sum(
+            1 for node in target.iter()
+            if node.get("data-pptx-inline-formula") or node.get("data-pptx-replace-with") == "formula"
+        )
+        if math_count > marker_count:
+            warnings.append((
+                "native-formula-to-text",
+                f"native formulas will become plain text; reason={reason}; source txBody cannot be restored",
+            ))
+        warp = body.find("a:bodyPr/a:prstTxWarp", NS)
+        preset = warp.get("prst") if warp is not None else None
+        if not preset or preset == "textNoShape":
+            return warnings
+        if (
+            reason != "text-edited" or math_count
+            or not _patch_warped_text(body, current, baseline)
+            or not _restore_warp_carrier(target, source)
+        ):
+            warnings.append((
+                "native-text-warp-lost",
+                f"Text will be rebuilt without prstTxWarp {preset} (reason={reason}). "
+                "Keep the original frame and run structure and change only the text to retain the warp.",
+            ))
+            return warnings
+        restored.text = base64.b64encode(ET.tostring(body, encoding="utf-8")).decode("ascii")
     # Projection compacts text runs and paragraphs. Validate that projection
     # above, then let the existing decoder validate the recovered payload.
     restored.set("data-pptx-text-sha256", svg_text_fingerprint(target))
     target.append(restored)
+    return []
 
 
 def _apply_authoring_root_attributes(
@@ -1784,6 +1871,7 @@ def _materialize_document(
     *,
     page: RoundtripPage | None = None,
     pages: tuple[RoundtripPage, ...] = (),
+    unavailable_warps: dict[tuple[int, str], str] | None = None,
 ) -> dict[str, Any]:
     current_root = _parse_svg(document.authoring_path)
     baseline_root = _parse_svg(baseline_path)
@@ -2073,14 +2161,18 @@ def _materialize_document(
                     })
                     print(f"[ROUNDTRIP][WARNING] page={output_index} object={object_id} "
                           f"source_ref={source_ref}: {message}", file=sys.stderr)
-                warning = _restore_unchanged_text_body(
+                text_warnings = _restore_text_body(
                     clone, source, current_occurrences[source_ref][0], baseline_occurrences[source_ref][0],
                 )
-                if warning:
+                if unavailable_warps and (document.source_slide, source_ref) in unavailable_warps:
+                    text_warnings.append((
+                        "native-text-warp-lost", unavailable_warps[document.source_slide, source_ref],
+                    ))
+                for code, warning in text_warnings:
                     object_id = element.get("id") or source_ref
                     output_index = page.output_index if page else document.source_slide
                     warnings.append({
-                        "code": "native-formula-to-text",
+                        "code": code,
                         "output_page": output_index,
                         "source_slide": document.source_slide,
                         "object_id": object_id,
@@ -2285,6 +2377,18 @@ def materialize_flat_authoring_roundtrip(
         documents,
     )
     output_documents = _output_documents(pages, documents, authoring_dir)
+    # Relationship-bearing bodies are deliberately absent from the SVG.
+    # Reuse the import warning only for source objects that actually rebuild.
+    report_path = project_path / "validation" / "conversion-report.json"
+    unavailable_warps = {}
+    if report_path.is_file():
+        report = _load_json(report_path, context="import conversion report")
+        unavailable_warps = {
+            (item["slide_index"], f"slide:{item['shape_id']}"): item["message"]
+            for item in report.get("diagnostics", [])
+            if item.get("code") == "native-text-warp-unavailable"
+            and item.get("slide_index") and item.get("shape_id")
+        }
     current_assets, inventory = _load_current_assets(
         project_path,
         authoring_dir,
@@ -2316,6 +2420,7 @@ def materialize_flat_authoring_roundtrip(
                 baseline_assets,
                 page=page,
                 pages=pages,
+                unavailable_warps=unavailable_warps,
             )
             for page, document in zip(pages, output_documents)
         ]

@@ -24,7 +24,7 @@ element contract):
 
 | Property family | Allowed inline `style` properties |
 |---|---|
-| Paint and line | `fill`, `stroke`, `stroke-width`, `stroke-dasharray`, `stroke-linecap`, `stroke-linejoin`, `fill-opacity`, `stroke-opacity`, `vector-effect` |
+| Paint and line | `fill`, `stroke`, `stroke-width`, `stroke-dasharray`, `stroke-linecap`, `stroke-linejoin`, `stroke-miterlimit`, `fill-opacity`, `stroke-opacity`, `vector-effect` |
 | Text | `font-family`, `font-size`, `font-weight`, `font-style`, `text-anchor`, `letter-spacing`, `text-decoration` |
 | Alpha and definition paint | `opacity`, `stop-color`, `stop-opacity`, `flood-color`, `flood-opacity` |
 | Literal geometry | The element-specific properties in §2.1 |
@@ -283,8 +283,10 @@ this section owns the machine contract of the compact canonical fragment that
 | `data-pptx-object` | `shape` or `connector`; connector-family presets must use `connector`, and `connector` must use a connector-family preset. Authored connectors require `fill="none"` plus a visible stroke and export as unconnected `p:cxnSp`. |
 | `data-pptx-prst`, `data-pptx-frame`, `data-pptx-av-*` | Generated together from the locked registry and written once on the logical group. The frame is the helper's exact four-part, space-separated ordinary-decimal spelling and remains authoritative even when visible path bounds differ; commas, scientific notation, leading `+`, and redundant decimal spellings are rejected. `preset_shape_svg.py` also accepts human adjustment units (`<num>deg` = `60000/deg`, `<num>%` = `1000/pct`, unclamped for presets such as `teardrop` that accept `>100%`), `--rotate` / batch `"rotate"` (emits center `transform="rotate(deg cx cy)"`), and `--as-clip-path` / batch `"as_clip_path": true` (emits a `<defs>`-ready single-contour `<clipPath>` with any rotation baked into the path and rejects connectors, paint/filter flags, multi-layer/hole presets, or out-of-frame contours). |
 | Local `fill` / `stroke` plus supported paint attributes | Base paint is written once on the group; a visible stroke also carries an explicit width. Canonical page/template authoring keeps channel paint local. Compatible ancestor paint/opacity may compose under the general SVG rules and receives a recommendation warning. |
+| Miter limit | `--stroke-miterlimit` or batch `stroke_miterlimit` uses §6.6. Requires a stroke and is unavailable in clip mode. |
+| Open preset line ends | `--marker-start` / `--marker-end` or batch `marker_start` / `marker_end` accept a local id or `url(#id)` per §1.1. Use `fill="none"` with one visible open stroke, as on `arc`. Closed, filled, multiple-contour and clip-path presets reject markers. The helper puts them on the stroked path and expansion copies them to the native geometry carrier. |
 | Optional direct `filter="url(#id)"` | Shape presets only: the helper writes one exact local reference to a direct `svg-effects.md` §6.4 filter definition. It compiles once on the complete native shape; connector presets, inline style, ordinary group filters, and child-path filters remain unsupported. |
-| Ordered direct `<path>` children | Browser-visible registry layers only. Each child writes just its required path-level fill/stroke override; labels and decorations stay outside the atomic group. |
+| Ordered direct `<path>` children | Browser-visible registry layers only. Each child carries its required paint overrides and any §1.1 line ends on the open stroke. Keep labels and decorations outside the atomic group. |
 | No carrier / wrapper / fingerprint | `data-pptx-part`, hidden geometry carriers, preview wrappers, and `data-pptx-preview-sha256` belong to expanded import/compatibility transport, not canonical project authoring. |
 
 Template ownership metadata is orthogonal to preset geometry. After inserting
@@ -309,7 +311,7 @@ contour inference.
 HEX, or local `url(#id)` paint references (gradients and patterns for fill;
 solid or gradient for stroke — presets with zero-width/zero-height stroked
 lines reject objectBoundingBox gradient strokes), optional fill/stroke opacity,
-stroke width, strict project `stroke-dasharray`, line cap, line join, and one
+stroke width, §6.6 dash, cap, join and miter limit, and one
 shape-only local filter id under `svg-effects.md` §6.4. Multi-path presets with
 gradient fills export as `Native-normalized` (`a:prstGeom` + `a:gradFill`,
 without per-face preview tint derivation). Registry-derived multi-path
@@ -318,7 +320,7 @@ separate lock row unless they become a recurring named role. Mirror preserves
 source paint under §1.4 instead.
 
 **Validation**: quality check and export both rerender authored fragments from
-`preset + frame + adjustments + group paint` and compare every visible path and
+`preset + frame + adjustments + group paint + path markers` and compare every visible path and
 path-level paint override directly. They separately validate the optional
 effect reference through `svg-effects.md` §6.4. Registry-path edits, geometry
 metadata that leaves those paths stale, unknown adjustments, invalid or
@@ -532,8 +534,15 @@ closed parser checks.
 | `<text>` / non-positional `<tspan>` | Gradient fill only; no gradient text outline |
 | `<image>` | No gradient paint; use §6.5 overlays |
 
-Linear export preserves stops/alpha and reduces direction to an angle;
-coincident endpoints are invalid. Radial export preserves the effective focus
+Linear export preserves stops and alpha. Coincident endpoints are invalid.
+An oblique DrawingML `scaled="0"` ramp in a positive frame maps to the SVG
+unit-box direction `(width × cos θ, height × sin θ)`. When rebuilding a
+non-square shape, outline or background, export recovers the physical angle
+with `atan2(Δy / height, Δx / width)`. An unchanged native payload keeps its
+original scaling flag. A missing or degenerate frame triggers a normalization
+diagnostic on tolerant import and rejection on strict import.
+
+Radial export preserves the effective focus
 (`fx/fy`, otherwise `cx/cy`) as a point-focused circle; its outer center and
 radius normalize to `0.5`, so distinct outer `cx/cy` and `r` are dropped. A
 focus outside that canonical circle is invalid because SVG renderers clamp it
@@ -658,11 +667,13 @@ malformed or unrepresentable crops; and general nested viewports fail.
 | Surface | Contract / native result |
 |---|---|
 | Solid stroke/width/alpha | `Native-stable` editable line |
-| `4,4`; `6,3`; `2,2`; `8,4`; `8,4,2,4` (comma or space separators) | `dash`; `dash`; `sysDot`; `lgDash`; `lgDashDot` (`Native-normalized`) |
+| Preset dashes (commas or spaces) | `none` → `solid`, `1,3` → `dot`, `4,4` or `6,3` → `dash`, `8,4` → `lgDash`, `4,4,1,4` → `dashDot`, `8,4,2,4` → `lgDashDot`, `8,4,2,4,2,4` → `lgDashDotDot` |
+| System dashes | `2,2` → `sysDot`, `3,3` → `sysDash`, `3,3,1,3` → `sysDashDot`, `3,3,1,3,1,3` → `sysDashDotDot` |
 | Canonical custom dash | Exactly two positive finite unitless ordinary decimals (`dash gap`); export scales/quantizes against stroke width; `Native-normalized` |
 | Compatible custom dash | Three or more positive finite unitless values reduce to the first pair with a checker recommendation; compatible numeric spellings also warn |
 | `stroke-linecap` | `butt`, `round`, `square`; `Native-stable` |
 | `stroke-linejoin` | `miter`, `round`, `bevel`; `Native-stable` |
+| `stroke-miterlimit` | Unitless ASCII decimal in `[1, 21474.83647]` before rounding. A miter join maps to `<a:miter lim="…"/>` at `100000` per unit, rounded once to the nearest integer (ties up). Import retains explicit `800000` as `8`. SVG defaults to `4`, so specify `4` to export `400000`. A miter join without a limit exports `800000`. |
 | `vector-effect` | Exactly `none` or `non-scaling-stroke`; export resolves the choice into native line width (`Native-normalized`) |
 | `stroke-dashoffset` | No general line mapping; allowed only as a direct finite unitless ordinary-decimal attribute on a §6.10 thick-circle shorthand (`px` suffix warns) |
 | Gradient stroke | §6.3; re-import may flatten to first stop |
@@ -677,8 +688,11 @@ and negative or zero entries are errors (the only zero exception is a gap on
 the §6.10 thick-circle element). Cap, join, and `vector-effect` accept only the
 exact lowercase tokens above; surrounding whitespace warns, every other token
 is an error. PPTX import treats unsupported line properties as source
-diagnostics: tolerant mode retains the object and omits only the unsupported
-outline; `--strict` retains the closed rejection behavior.
+diagnostics. Tolerant mode retains the object and omits only the unsupported
+outline. For `a:miter lim="0"` alone it keeps the stroke, defaults the join and
+reports `stroke-miter-defaulted`. Strict import rejects the malformed limit.
+SVG authoring and export reject invalid limits in every mode. Stroked text
+cannot carry a direct or inherited `stroke-miterlimit`.
 
 ## §6.7 Text property grammar
 
@@ -712,6 +726,12 @@ clusters (combining marks, variation selectors, emoji modifiers and ZWJ
 sequences, paired regional indicators, same-script virama conjuncts receive no
 internal spacing). An unchanged imported native text body reuses the geometry
 carrier's frame and attaches the preserved `txBody` payload.
+
+For imported `prstTxWarp`, a literal-only edit with unchanged frame, layout,
+run structure and styling patches the corresponding `a:t` values in the
+relationship-free source `txBody`. If source runs cannot be matched safely
+or the original body is unavailable, the rebuild reports
+`native-text-warp-lost`. This does not add SVG warp authoring syntax.
 
 **Element-specific text surface**:
 

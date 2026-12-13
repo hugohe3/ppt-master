@@ -219,6 +219,38 @@ class PresetPaintUnblockTests(unittest.TestCase):
 
 
 class ShapeBooleanCliErgonomicsTests(unittest.TestCase):
+    def test_miter_limit_is_exact_across_both_boolean_cli_inputs(self) -> None:
+        raw = (
+            '{"operation":"union","id":"result","stroke":"#123456","stroke_miterlimit":LIMIT,'
+            '"operands":[{"type":"rect","frame":[10.5,20,80.5,80]},'
+            '{"type":"rect","frame":[60,20,80,80]}]}'
+        )
+        xml = (
+            '<svg stroke="#123456" stroke-miterlimit="8">'
+            '<rect id="a" width="80" height="80"/><rect id="b" x="10" width="80" height="80"/></svg>'
+        )
+        for limit in ("1.1234549", "0.999999999999999999", "21474.83647000000001", "1e" + "9" * 32):
+            for source, argv in (
+                (raw.replace("LIMIT", limit), ["render-spec", "--input", "-"]),
+                (xml, ["render", "-", "--operation", "union", "--source", "a", "--source", "b",
+                       "--id", "result", "--stroke-miterlimit", limit]),
+            ):
+                with self.subTest(command=argv[0], limit=limit):
+                    out, err = io.StringIO(), io.StringIO()
+                    with (
+                        patch.object(shape_boolean_svg, "read_utf8_stdin", return_value=source),
+                        redirect_stdout(out),
+                        redirect_stderr(err),
+                    ):
+                        status = shape_boolean_svg.main(argv)
+                    if limit == "1.1234549":
+                        self.assertEqual(status, 0, err.getvalue())
+                        self.assertEqual(ET.fromstring(out.getvalue()).get("stroke-miterlimit"), limit)
+                    else:
+                        self.assertEqual(status, 1)
+                        self.assertFalse(out.getvalue())
+                        self.assertIn("Error:", err.getvalue())
+
     def test_render_accepts_dash_stdin_svg(self) -> None:
         svg_in = (
             '<svg xmlns="http://www.w3.org/2000/svg">'

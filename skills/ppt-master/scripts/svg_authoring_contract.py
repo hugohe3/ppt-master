@@ -52,6 +52,7 @@ _ROOT_PAINT_ATTRIBUTES = frozenset({
     "stroke-dasharray",
     "stroke-linecap",
     "stroke-linejoin",
+    "stroke-miterlimit",
     "stroke-opacity",
     "stroke-width",
 })

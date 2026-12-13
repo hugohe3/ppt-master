@@ -1650,6 +1650,7 @@ def _background_xml_from_rect(
         ctx,
         get_fill_opacity(elem, ctx),
         usage="background",
+        gradient_size=(ctx.viewport_width, ctx.viewport_height),
     )
     if not fill_xml or '<a:noFill' in fill_xml:
         return ''

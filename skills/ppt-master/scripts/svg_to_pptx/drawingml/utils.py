@@ -14,7 +14,7 @@ import re
 import unicodedata
 from collections import Counter
 from collections.abc import Iterator
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -52,7 +52,7 @@ ANGLE_UNIT = 60000  # DrawingML angle: 60000ths of a degree
 # SVG attributes inheritable from parent <g>
 INHERITABLE_ATTRS = [
     'fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-linecap',
-    'stroke-linejoin', 'fill-opacity', 'stroke-opacity',
+    'stroke-linejoin', 'stroke-miterlimit', 'fill-opacity', 'stroke-opacity',
     'font-family', 'font-size', 'font-weight', 'font-style',
     'text-anchor', 'letter-spacing', 'text-decoration',
 ]
@@ -201,14 +201,26 @@ PPT_SAFE_FONTS = frozenset({
     'impact',
 })
 
-# Parsed SVG stroke-dasharray values -> DrawingML prstDash
-DASH_PRESETS = {
-    (4.0, 4.0): 'dash',
-    (6.0, 3.0): 'dash',
-    (2.0, 2.0): 'sysDot',
-    (8.0, 4.0): 'lgDash',
-    (8.0, 4.0, 2.0, 4.0): 'lgDashDot',
+# Each DrawingML preset has one reversible SVG spelling. Keep the authored
+# 6,3 alias separate so it cannot change the canonical import of dash.
+PRST_DASH_TO_ARRAY = {
+    'solid': 'none',
+    'dot': '1 3',
+    'dash': '4 4',
+    'lgDash': '8 4',
+    'dashDot': '4 4 1 4',
+    'lgDashDot': '8 4 2 4',
+    'lgDashDotDot': '8 4 2 4 2 4',
+    'sysDot': '2 2',
+    'sysDash': '3 3',
+    'sysDashDot': '3 3 1 3',
+    'sysDashDotDot': '3 3 1 3 1 3',
 }
+DASH_PRESETS = {
+    tuple(map(float, pattern.split())): name
+    for name, pattern in PRST_DASH_TO_ARRAY.items() if name != 'solid'
+}
+DASH_PRESETS[(6.0, 3.0)] = 'dash'
 PROJECT_STROKE_ENUM_VALUES = {
     'stroke-linecap': frozenset({'butt', 'round', 'square'}),
     'stroke-linejoin': frozenset({'bevel', 'miter', 'round'}),
@@ -626,6 +638,47 @@ def parse_project_stroke_enum(attribute: str, raw: str) -> str:
         choices = ', '.join(sorted(allowed))
         raise ValueError(f'must be one of: {choices}')
     return value
+
+
+_MITER_LIMIT_MAX = Decimal('21474.83647')  # Signed OOXML maximum in 1/100000 units.
+
+
+def parse_shape_spec_json(raw: str) -> object:
+    """Keep exact miter limits in preset and Boolean JSON before validation."""
+    def fields(item: dict[str, object]) -> dict[str, object]:
+        # Other numeric fields (including adjustments) use the usual float
+        # interface. Frame and point arrays are converted by their readers.
+        return {
+            key: float(value) if isinstance(value, Decimal) and key != 'stroke_miterlimit' else value
+            for key, value in item.items()
+        }
+
+    try:
+        return json.loads(raw, parse_float=Decimal, object_hook=fields)
+    except InvalidOperation as exc:
+        raise ValueError('Shape input contains an out-of-range decimal') from exc
+
+
+def parse_project_stroke_miterlimit(raw: str) -> Decimal:
+    """Check the exact SVG ratio before rounding it for DrawingML."""
+    token = raw.strip()
+    if not token.isascii() or not _CANONICAL_PROJECT_GEOMETRY_LENGTH_RE.fullmatch(token):
+        raise ValueError('stroke-miterlimit must be a unitless ASCII decimal')
+    value = Decimal(token)
+    if not 1 <= value <= _MITER_LIMIT_MAX:
+        raise ValueError(f'stroke-miterlimit must be between 1 and {_MITER_LIMIT_MAX}')
+    return value
+
+
+def format_project_stroke_miterlimit(value: Decimal) -> str:
+    """Keep all authored precision until the single DrawingML conversion."""
+    text = format(value, 'f')
+    return text.rstrip('0').rstrip('.') if '.' in text else text
+
+
+def quantize_ooxml_miterlimit(value: Decimal) -> int:
+    """Round the exact ratio once to a DrawingML positive percentage."""
+    return int(value.quantize(Decimal('0.00001'), rounding=ROUND_HALF_UP) * 100000)
 
 
 def is_thick_circle_shorthand(
@@ -1125,6 +1178,7 @@ _PROJECT_STROKE_STYLE_ATTRIBUTES = (
     'stroke-dashoffset',
     'stroke-linecap',
     'stroke-linejoin',
+    'stroke-miterlimit',
     'vector-effect',
 )
 
@@ -1169,6 +1223,8 @@ def project_stroke_style_errors(root: ET.Element) -> list[str]:
                         'is supported only on a circle that satisfies the '
                         'thick-circle arc contract'
                     )
+            elif attribute == 'stroke-miterlimit':
+                parse_project_stroke_miterlimit(raw)
             else:
                 parse_project_stroke_enum(attribute, raw)
         except ValueError as exc:
@@ -1263,6 +1319,20 @@ def _transform_semantic_error(
             # signed unit scale to child geometry and text positions without
             # scaling font metrics, so this exact no-shear case is lossless.
             return None
+        if (
+            names == ('rotate', 'translate', 'scale', 'translate')
+            and _is_unit_axis_reflection(operations[1:])
+        ):
+            # Imported rotation plus flip acts on the carrier alone when its
+            # verified native txBody replaces the SVG text preview.
+            from .converter import SvgNativeConversionError, preserved_native_text_body
+
+            try:
+                restored = preserved_native_text_body(elem, trust_runtime_snapshot=False)
+            except SvgNativeConversionError:
+                restored = None
+            if restored is not None and supports_full_project_transform(restored[0]):
+                return None
         if supports_full_project_transform(elem):
             if 'matrix' in names and _contains_rounded_rect(elem):
                 return (

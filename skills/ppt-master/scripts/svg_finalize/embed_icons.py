@@ -167,7 +167,10 @@ def _is_preserve_color_asset(content: str) -> bool:
 
 def _detect_icon_style(content: str) -> str:
     """Detect whether an icon is fill-based or stroke-based."""
-    # stroke="currentColor" with fill="none" → stroke style (either quote)
+    root = _root_presentation_attrs(content)
+    if root.get('stroke', '').lower() == 'currentcolor' and root.get('fill', '').lower() == 'none':
+        return 'stroke'
+    # Some assets declare their outline paint on individual shapes.
     if (
         re.search(r'''\sstroke\s*=\s*(["'])\s*currentcolor\s*\1''', content, re.IGNORECASE)
         and re.search(r'''\sfill\s*=\s*(["'])\s*none\s*\1''', content, re.IGNORECASE)
@@ -192,16 +195,21 @@ def _presentation_attrs(tag: str) -> dict[str, str]:
     return attrs
 
 
-def _outline_defaults(content: str) -> dict[str, str]:
-    """Keep valid cap and join values from the root discarded during expansion."""
+def _root_presentation_attrs(content: str) -> dict[str, str]:
     root = re.search(r'<svg\b[^>]*>', content)
-    if not root:
-        return {}
-    attrs = _presentation_attrs(root[0])
-    return {
+    return _presentation_attrs(root[0]) if root else {}
+
+
+def _outline_defaults(content: str) -> dict[str, str]:
+    """Carry outline defaults from the root discarded during expansion."""
+    attrs = _root_presentation_attrs(content)
+    defaults = {
         name: attrs[name] for name in ('stroke-linecap', 'stroke-linejoin')
         if attrs.get(name) in PROJECT_STROKE_ENUM_VALUES[name]
     }
+    if 'stroke-miterlimit' in attrs:
+        defaults['stroke-miterlimit'] = attrs['stroke-miterlimit']
+    return defaults
 
 
 def _normalize_evenodd_path(attrs: str) -> str:
@@ -394,6 +402,9 @@ def extract_paths_from_icon(
     if _is_preserve_color_asset(content):
         geometry = _get_viewbox_geometry(content) or (0.0, 0.0, DEFAULT_ICON_BASE_SIZE, DEFAULT_ICON_BASE_SIZE)
         elements = _extract_svg_body(content)
+        limit = _outline_defaults(content).get('stroke-miterlimit')
+        if elements and limit is not None:
+            elements = [f'<g stroke-miterlimit="{_xml_attr(limit)}">{elements[0]}</g>']
         if target_dir is not None:
             elements = [
                 _rebase_preserve_asset_hrefs(
@@ -473,7 +484,7 @@ def parse_use_element(use_match: str) -> dict[str, str | float]:
     # geometry. Keep them on the replacement group, including visibility.
     for match in re.finditer(
         r'''(?<!\S)(id|class|style|opacity|display|visibility|fill-opacity|stroke-opacity|'''
-        r'''clip-path|filter|data-pptx-[\w.-]+|data-edit-[\w.-]+)\s*=\s*(["'])(.*?)\2''',
+        r'''stroke-miterlimit|clip-path|filter|data-pptx-[\w.-]+|data-edit-[\w.-]+)\s*=\s*(["'])(.*?)\2''',
         use_match,
         re.DOTALL,
     ):
@@ -611,7 +622,7 @@ def generate_icon_group(
         for key, value in attrs.items()
         if key in {
             'id', 'class', 'style', 'opacity', 'display', 'visibility',
-            'fill-opacity', 'stroke-opacity', 'clip-path', 'filter',
+            'fill-opacity', 'stroke-opacity', 'stroke-miterlimit', 'clip-path', 'filter',
         } or key.startswith(('data-pptx-', 'data-edit-'))
     )
 

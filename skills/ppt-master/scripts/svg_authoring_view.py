@@ -911,6 +911,7 @@ def _semantic_paragraph_from_text(
         "opacity",
         "stroke-linecap",
         "stroke-linejoin",
+        "stroke-miterlimit",
         "stroke-width",
         "style",
     }

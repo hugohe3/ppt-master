@@ -1987,7 +1987,7 @@ def _validate_chart_semantics(
             if _element_val(explosion) not in {None, "0"}:
                 raise _UnsupportedChart("unsupported-chart-pie-options")
         first_slice = _element_val(plot.find("c:firstSliceAng", C_NS))
-        if first_slice not in {None, "0"}:
+        if first_slice not in {None, "0", "360"}:
             raise _UnsupportedChart("unsupported-chart-pie-options")
     if chart_type == "doughnut":
         raw_hole_size = _element_val(plot.find("c:holeSize", C_NS))

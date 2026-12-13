@@ -40,8 +40,9 @@ from pptx_shapes import (
 )
 
 from .emu_units import EMU_PER_PX, Xfrm, fmt_num
-from .preset_registry_to_svg import render_preset_geometry
+from .preset_registry_to_svg import SvgPresetPath, render_preset_geometry
 from .preset_svg_markup import (
+    MARKER_ATTRS,
     attrs_to_xml,
     serialize_compact_preset_layers,
     serialize_preset_layers,
@@ -53,7 +54,7 @@ AUTHORING_VALUE = "preset"
 _SVG_NAMESPACE = "http://www.w3.org/2000/svg"
 _ID_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_.:-]*")
 _PAINT_RE = re.compile(r"(?:none|#[0-9A-Fa-f]{6})")
-_PAINT_REF_RE = re.compile(r"url\(#[A-Za-z_][A-Za-z0-9_.:-]*\)")
+_LOCAL_REF_RE = re.compile(r"url\(#[A-Za-z_][A-Za-z0-9_.:-]*\)")
 _DASH_NUM_PATTERN = r"(?:\d+(?:\.\d+)?|\.\d+)"
 _DASHARRAY_RE = re.compile(
     rf"^{_DASH_NUM_PATTERN}(?:(?:\s*,\s*|\s+){_DASH_NUM_PATTERN})+$"
@@ -70,6 +71,7 @@ _STYLE_ATTRS = (
     "stroke-dasharray",
     "stroke-linecap",
     "stroke-linejoin",
+    "stroke-miterlimit",
     "stroke-opacity",
     "stroke-width",
 )
@@ -163,7 +165,7 @@ def render_preset_shape_fragment(
         raise ValueError(
             "Compact authored preset requires explicit local fill and stroke"
         )
-    style_attrs = _validate_style(raw_style)
+    style_attrs = _validate_style(raw_style, rendered.paths)
     if (
         style_attrs.get("stroke", "none") != "none"
         and "stroke-width" not in style_attrs
@@ -193,7 +195,7 @@ def render_preset_shape_fragment(
     group_attrs = {
         "id": element_id,
         **semantic_attrs,
-        **style_attrs,
+        **{name: value for name, value in style_attrs.items() if name not in MARKER_ATTRS},
     }
     if filter_ref is not None:
         group_attrs["filter"] = filter_ref
@@ -427,6 +429,16 @@ def validate_authored_preset_group(group: ET.Element) -> list[str]:
     return _validate_expanded_authored_preset_group(group)
 
 
+def _compact_style(group: ET.Element) -> dict[str, str]:
+    """Read group paint plus path-local markers for validation and expansion."""
+    style = {name: group.attrib[name] for name in _STYLE_ATTRS if name in group.attrib}
+    for child in group:
+        for name in MARKER_ATTRS:
+            if name in child.attrib:
+                style[name] = child.attrib[name]
+    return style
+
+
 def _validate_compact_authored_preset_group(group: ET.Element) -> list[str]:
     """Validate the project-canonical compact authored-preset form."""
     errors: list[str] = []
@@ -516,16 +528,12 @@ def _validate_compact_authored_preset_group(group: ET.Element) -> list[str]:
             Xfrm(x=frame[0], y=frame[1], w=frame[2], h=frame[3]),
             adjustments,
         )
-        raw_style = {
-            name: group.attrib[name]
-            for name in _STYLE_ATTRS
-            if name in group.attrib
-        }
+        raw_style = _compact_style(group)
         if "fill" not in raw_style or "stroke" not in raw_style:
             raise ValueError(
                 "Compact authored preset requires explicit local fill and stroke"
             )
-        style_attrs = _validate_style(raw_style)
+        style_attrs = _validate_style(raw_style, rendered.paths)
         _validate_filter_reference(group.get("filter"), object_kind)
         noncanonical_style = sorted(
             name for name, value in style_attrs.items()
@@ -702,9 +710,9 @@ def _validate_expanded_authored_preset_group(group: ET.Element) -> list[str]:
         )
         style_attrs = _validate_style({
             name: carrier.attrib[name]
-            for name in _STYLE_ATTRS
+            for name in (*_STYLE_ATTRS, *MARKER_ATTRS)
             if name in carrier.attrib
-        })
+        }, rendered.paths)
         filter_ref = _validate_filter_reference(
             carrier.get("filter"),
             object_kind,
@@ -831,11 +839,7 @@ def materialize_compact_authored_preset_tree(root: ET.Element) -> int:
             Xfrm(x=frame[0], y=frame[1], w=frame[2], h=frame[3]),
             adjustments,
         )
-        style_attrs = _validate_style({
-            name: group.attrib[name]
-            for name in _STYLE_ATTRS
-            if name in group.attrib
-        })
+        style_attrs = _validate_style(_compact_style(group), rendered.paths)
         filter_ref = _validate_filter_reference(
             group.get("filter"),
             object_kind,
@@ -910,8 +914,11 @@ def _parse_frame(
     return _validate_frame(tuple(float(part) for part in parts), object_kind)
 
 
-def _validate_style(style: Mapping[str, str]) -> dict[str, str]:
-    unknown = sorted(set(style) - set(_STYLE_ATTRS))
+def _validate_style(
+    style: Mapping[str, str],
+    layers: tuple[SvgPresetPath, ...],
+) -> dict[str, str]:
+    unknown = sorted(set(style) - set(_STYLE_ATTRS) - set(MARKER_ATTRS))
     if unknown:
         raise ValueError(f"Unsupported authored preset style attributes: {unknown}")
     normalized = {name: str(value).strip() for name, value in style.items()}
@@ -925,7 +932,7 @@ def _validate_style(style: Mapping[str, str]) -> dict[str, str]:
         value = normalized.get(name, "none")
         if _PAINT_RE.fullmatch(value) is not None:
             normalized[name] = value.upper() if value != "none" else value
-        elif _PAINT_REF_RE.fullmatch(value) is not None:
+        elif _LOCAL_REF_RE.fullmatch(value) is not None:
             normalized[name] = value
         else:
             raise ValueError(
@@ -942,7 +949,7 @@ def _validate_style(style: Mapping[str, str]) -> dict[str, str]:
                 "Stroke presentation attributes require a visible stroke: "
                 + ", ".join(unused_stroke_attrs)
             )
-    if "stroke-dasharray" in normalized:
+    if normalized.get("stroke-dasharray", "none") != "none":
         raw_dash = normalized["stroke-dasharray"]
         if _DASHARRAY_RE.fullmatch(raw_dash) is None:
             raise ValueError(
@@ -964,6 +971,14 @@ def _validate_style(style: Mapping[str, str]) -> dict[str, str]:
         raise ValueError("stroke-linecap must be butt, round, or square")
     if normalized.get("stroke-linejoin") not in {None, "miter", "round", "bevel"}:
         raise ValueError("stroke-linejoin must be miter, round, or bevel")
+    if "stroke-miterlimit" in normalized:
+        from svg_to_pptx.drawingml.utils import (
+            format_project_stroke_miterlimit,
+            parse_project_stroke_miterlimit,
+        )
+
+        limit = parse_project_stroke_miterlimit(normalized["stroke-miterlimit"])
+        normalized["stroke-miterlimit"] = format_project_stroke_miterlimit(limit)
     for name in ("fill-opacity", "stroke-opacity"):
         if name not in normalized:
             continue
@@ -979,11 +994,43 @@ def _validate_style(style: Mapping[str, str]) -> dict[str, str]:
         normalized["stroke-width"] = fmt_num(width, 6)
     if normalized.get("fill", "none") == "none" and "fill-opacity" in normalized:
         raise ValueError("fill-opacity requires a visible fill paint")
+    if any(name in normalized for name in MARKER_ATTRS):
+        _validate_marker_stroke(normalized, layers)
     if not _has_visible_fill(normalized) and not _has_visible_stroke(normalized):
         raise ValueError(
             "Authored preset requires at least one non-transparent visible paint"
         )
     return normalized
+
+
+def _validate_marker_stroke(
+    style: Mapping[str, str],
+    layers: tuple[SvgPresetPath, ...],
+) -> None:
+    """Require one open contour so SVG and native line ends agree."""
+    from svg_to_pptx.drawingml.paths import parse_svg_path
+
+    for name in MARKER_ATTRS:
+        if name in style and _LOCAL_REF_RE.fullmatch(style[name]) is None:
+            raise ValueError(f"{name} must be a local url(#id) reference")
+    if style.get("fill", "none") != "none" or not _has_visible_stroke(style):
+        raise ValueError("Preset markers require fill=none and a visible stroke")
+
+    paths = [layer.d for layer in layers if layer.stroke]
+    error = "Preset markers require a single open stroked contour"
+    if len(paths) != 1:
+        raise ValueError(error)
+    # The registry emits absolute commands. Some closed outlines return to
+    # an earlier vertex and continue into a detail without an explicit Z.
+    vertices = []
+    for command in parse_svg_path(paths[0]):
+        if command.cmd == "Z" or (command.cmd == "M" and vertices):
+            raise ValueError(error)
+        point = tuple(command.args[-2:])
+        if not vertices or vertices[-1] != point:
+            vertices.append(point)
+    if len(vertices) < 2 or len(set(vertices)) != len(vertices):
+        raise ValueError(error)
 
 
 def _validate_filter_reference(
@@ -995,7 +1042,7 @@ def _validate_filter_reference(
         return None
     if object_kind != "shape":
         raise ValueError("Authored preset filters are supported only for shapes")
-    if re.fullmatch(r"url\(#[A-Za-z_][A-Za-z0-9_.:-]*\)", raw_filter) is None:
+    if _LOCAL_REF_RE.fullmatch(raw_filter) is None:
         raise ValueError(
             'Authored preset filter must use exact local filter="url(#id)" syntax'
         )
@@ -1113,7 +1160,7 @@ def _validate_gradient_stroke_layers(
 ) -> None:
     """Reject gradient strokes on presets containing degenerate stroked lines."""
     stroke_value = style_attrs.get("stroke", "none")
-    if _PAINT_REF_RE.fullmatch(stroke_value) is None:
+    if _LOCAL_REF_RE.fullmatch(stroke_value) is None:
         return
     for layer in layers:
         if not layer.stroke:
@@ -1161,6 +1208,7 @@ def _is_unexpected_carrier_attr(name: str) -> bool:
         "pointer-events",
         *_SEMANTIC_ATTRS,
         *_PRESENTATION_ATTRS,
+        *MARKER_ATTRS,
     }:
         return False
     return not name.startswith(_ADJUSTMENT_PREFIX)

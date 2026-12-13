@@ -27,7 +27,8 @@ from svg_finalize.embed_icons import (  # noqa: E402
     resolve_icon_color,
 )
 from svg_to_pptx import shape_boolean  # noqa: E402
-from svg_to_pptx.drawingml.converter import convert_svg_to_slide_shapes  # noqa: E402
+from svg_quality.checker import SVGQualityChecker  # noqa: E402
+from svg_to_pptx.drawingml.converter import SvgNativeConversionError, convert_svg_to_slide_shapes  # noqa: E402
 from svg_to_pptx.drawingml.utils import EMU_PER_PX  # noqa: E402
 
 
@@ -175,6 +176,54 @@ class PreserveColorMarkerTests(unittest.TestCase):
 
 
 class OutlineIconFilledDetailTests(unittest.TestCase):
+    def _outline(self, root: str = '', path: str = '', use: str = '') -> Path:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        project = Path(temp.name)
+        asset = project / 'icons' / 'outline' / 'corner.svg'
+        asset.parent.mkdir(parents=True)
+        paint = '' if 'currentColor' in root else 'fill="none" stroke="currentColor"'
+        asset.write_text(
+            f'<svg viewBox="0 0 24 24" {paint} {root}>'
+            f'<path d="M2 10L12 2L22 10" {path}/></svg>', encoding='utf-8',
+        )
+        slide = project / '01.svg'
+        slide.write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">'
+            f'<use data-icon="outline/corner" fill="#123456" {use}/></svg>', encoding='utf-8',
+        )
+        return slide
+
+    def test_root_instance_and_subpath_miter_limits_inherit_with_inline_precedence(self) -> None:
+        direct = 'stroke-miterlimit="1.016"'
+        inline = 'stroke-miterlimit="2" style="stroke-miterlimit:1.016"'
+        for root, path, use in (
+            (direct, '', ''), (inline, '', ''), ('', '', direct), ('', '', inline),
+            ('style="stroke:currentColor;fill:none;stroke-miterlimit:1.016"', '', ''),
+            ('', direct, ''), ('stroke-miterlimit="2"', inline, 'stroke-miterlimit="3"'),
+        ):
+            with self.subTest(root=root, path=path, use=use):
+                slide = self._outline(root, path, use)
+                self.assertEqual(SVGQualityChecker().check_file(str(slide))['errors'], [])
+                xml, *_ = convert_svg_to_slide_shapes(slide, resource_root=slide.parent)
+                self.assertIn('<a:miter lim="101600"/>', xml)
+                process_svg_file(slide, slide.parent / 'icons')
+                expanded, *_ = convert_svg_to_slide_shapes(slide, resource_root=slide.parent)
+                self.assertIn('<a:miter lim="101600"/>', expanded)
+
+    def test_expanded_icon_rejects_invalid_outline_values(self) -> None:
+        for where, attr in (
+            ('root', 'stroke-miterlimit="0.5"'), ('path', 'stroke-miterlimit="4px"'),
+            ('path', 'style="stroke-linejoin:invalid"'), ('use', 'stroke-miterlimit="0"'),
+        ):
+            with self.subTest(where=where, attr=attr):
+                slide = self._outline(**{where: attr})
+                prop = 'stroke-linejoin' if 'linejoin' in attr else 'stroke-miterlimit'
+                errors = SVGQualityChecker().check_file(str(slide))['errors']
+                self.assertTrue(any(prop in error for error in errors), errors)
+                with self.assertRaisesRegex(SvgNativeConversionError, prop):
+                    convert_svg_to_slide_shapes(slide, resource_root=slide.parent)
+
     def _group(self, name: str) -> ET.Element:
         elements, style, base_size = extract_paths_from_icon(ICONS_DIR / f'{name}.svg')
         self.assertEqual(style, 'stroke')

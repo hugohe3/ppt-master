@@ -749,7 +749,24 @@ def _convert_shape(node: ShapeNode, ctx: AssemblyContext, *, top_level: bool) ->
         else _counter_reflected_text_svg(text_result.svg, node.xfrm)
     )
 
-    if is_vertical:
+    warp = export_tx_body.find("a:bodyPr/a:prstTxWarp", NS) if export_tx_body is not None else None
+    warped = warp is not None and warp.get("prst") not in {None, "textNoShape"}
+    # Relationship ids are local to the original slide. Rebuilding a run
+    # must resolve its target rather than copying the id into a new part.
+    can_restore_body = (
+        export_tx_body is not None and geom is not None and bool(geom_xml)
+        and not text_result.contains_inline_formula and not has_relationship_attributes(export_tx_body)
+    )
+    if warped and not can_restore_body:
+        ctx.diagnose(
+            "native-text-warp-unavailable",
+            f"Rebuilding this shape will lose prstTxWarp {warp.get('prst')} because its txBody cannot be reused",
+            "keep the source object unchanged to retain its warp",
+        )
+    if is_vertical and warped and can_restore_body:
+        # Keep the vertical preview and native warp on a single editable shape.
+        visible_text_svg = _vertical_warp_preview(visible_text_svg, node.xfrm)
+    elif is_vertical:
         # Vertical text: geometry + image in one group, text in separate group
         geom_inner = (blip_image + "\n" + geom_xml) if blip_image else geom_xml
         shape_xml = _wrap_shape_group(
@@ -778,12 +795,7 @@ def _convert_shape(node: ShapeNode, ctx: AssemblyContext, *, top_level: bool) ->
         inner_parts.append(blip_image)
     if geom_xml:
         inner_parts.append(geom_xml)
-    if (
-        export_tx_body is not None
-        and geom is not None
-        and geom_xml
-        and not text_result.contains_inline_formula
-    ):
+    if can_restore_body:
         inner_parts.append(
             _txbody_metadata(
                 export_tx_body,
@@ -943,6 +955,29 @@ def _text_property_child_key(child: ET.Element) -> str:
         if name in names:
             return key
     return name
+
+
+def _vertical_warp_preview(text_svg: str, xfrm: Xfrm) -> str:
+    """Return slide-positioned vertical text to its owning shape's coordinates."""
+    if not text_svg or not xfrm.to_svg_transform():
+        return text_svg
+    # Invert the shape transform in reverse order. A flip is its own inverse.
+    reflection = copy.copy(xfrm)
+    reflection.rot = 0
+    rotation = Xfrm(xfrm.x, xfrm.y, xfrm.w, xfrm.h, rot=-xfrm.rot).to_svg_transform()
+    if rotation:
+        wrapper = ET.fromstring(f"<g>{text_svg}</g>")
+        if any(text.get("transform") for text in wrapper.iter("text")):
+            # Sideways glyphs already rotate around their own baseline.
+            # Apply the inverse frame rotation separately from that rotation.
+            wrapper.set("data-pptx-text-flip-compensation", "true")
+            wrapper.set("transform", rotation)
+            text_svg = ET.tostring(wrapper, encoding="unicode")
+        else:
+            for text in wrapper.iter("text"):
+                text.set("transform", rotation)
+            text_svg = "".join(ET.tostring(child, encoding="unicode") for child in wrapper)
+    return _counter_reflected_text_svg(text_svg, reflection)
 
 
 def _counter_reflected_text_svg(text_svg: str, xfrm: Xfrm) -> str:
@@ -1178,10 +1213,6 @@ def _txbody_metadata(
     visible_text_svg: str,
 ) -> str:
     """Preserve the native text body while its visible SVG remains authoritative."""
-    if has_relationship_attributes(tx_body):
-        # Relationship ids are part-local and cannot be copied into a newly
-        # generated slide without rebuilding the relationship target.
-        return ""
     raw = ET.tostring(tx_body, encoding="utf-8")
     encoded = base64.b64encode(raw).decode("ascii")
     wrapper = ET.fromstring(
@@ -1296,7 +1327,8 @@ def _build_geometry_xml(node: ShapeNode, sp_pr: ET.Element | None,
         )
         style_defaults = {}
 
-    # Fill / stroke / effect
+    # Project gradients against the same frame that the SVG will expose.
+    frame = _svg_frame(node)
     try:
         fill = resolve_fill(
             sp_pr,
@@ -1304,6 +1336,7 @@ def _build_geometry_xml(node: ShapeNode, sp_pr: ET.Element | None,
             id_prefix="g",
             id_seq=ctx.grad_seq,
             group_fill=ctx.group_fills[-1] if ctx.group_fills else None,
+            gradient_size=frame[2:],
         )
     except ValueError as exc:
         if ctx.strict:
@@ -1321,12 +1354,8 @@ def _build_geometry_xml(node: ShapeNode, sp_pr: ET.Element | None,
             id_prefix="m",
             id_seq=ctx.marker_seq,
             style_stroke_default=style_defaults.get("stroke"),
-            gradient_frame=(
-                node.xfrm.x,
-                node.xfrm.y,
-                node.xfrm.w,
-                node.xfrm.h,
-            ),
+            tolerant_diagnostic=None if ctx.strict else ctx.diagnose,
+            gradient_frame=frame,
         )
     except ValueError as exc:
         if ctx.strict:
@@ -1497,7 +1526,9 @@ def _effective_shape_stroke_properties(
             for inherited in list(line):
                 if inherited.tag.rsplit("}", 1)[-1] in family:
                     line.remove(inherited)
-            line.append(copy.deepcopy(local))
+        # Remove inherited families only. Keep all local siblings so the
+        # stroke resolver can reject duplicate joins, paints and dashes.
+        line.extend(copy.deepcopy(list(local_line)))
     properties = ET.Element(f"{{{NS['p']}}}spPr")
     properties.append(line)
     return properties
@@ -1856,6 +1887,7 @@ def _convert_group(node: ShapeNode, ctx: AssemblyContext, *, top_level: bool) ->
             id_prefix="g",
             id_seq=ctx.grad_seq,
             group_fill=parent_fill,
+            gradient_size=(node.xfrm.w, node.xfrm.h),
         )
     except ValueError as exc:
         if ctx.strict:
@@ -2432,6 +2464,7 @@ def _emit_background(slide: SlideRef, ctx: AssemblyContext,
             bg_pr, ctx.palette,
             id_prefix="bg", id_seq=ctx.grad_seq,
             placeholder_hex=placeholder_hex,
+            gradient_size=(w, h),
         )
         ctx.defs.extend(fill.defs)
         if not fill.attrs:
@@ -2476,6 +2509,7 @@ def _emit_part_background(slide: SlideRef, ctx: AssemblyContext,
         bg_pr, ctx.palette,
         id_prefix="bg", id_seq=ctx.grad_seq,
         placeholder_hex=placeholder_hex,
+        gradient_size=(w, h),
     )
     ctx.defs.extend(fill.defs)
     if not fill.attrs:
@@ -2740,6 +2774,12 @@ def _geometry_group_attrs(geom: GeomResult | None) -> list[str]:
     return attrs
 
 
+def _svg_frame(node: ShapeNode) -> tuple[float, float, float, float]:
+    """Return the source object's local frame at the serialized SVG precision."""
+    xfrm = node.xfrm
+    return round(xfrm.x, 8), round(xfrm.y, 8), round(xfrm.w, 8), round(xfrm.h, 8)
+
+
 def _object_metadata(
     node: ShapeNode,
     ctx: AssemblyContext,
@@ -2755,12 +2795,7 @@ def _object_metadata(
         GRAPHIC: "graphic-frame",
     }.get(node.kind, node.kind)
     shape_id = node.spid or fallback_shape_id
-    frame = " ".join((
-        fmt_num(node.xfrm.x, 8),
-        fmt_num(node.xfrm.y, 8),
-        fmt_num(node.xfrm.w, 8),
-        fmt_num(node.xfrm.h, 8),
-    ))
+    frame = " ".join(fmt_num(value, 8) for value in _svg_frame(node))
     attrs = {
         "data-pptx-object": object_kind,
         "data-pptx-shape-id": shape_id,

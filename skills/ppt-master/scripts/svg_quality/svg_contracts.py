@@ -49,6 +49,7 @@ try:
         format_project_geometry_length as _format_project_geometry_length,
         format_project_image_aspect_ratio as _format_project_image_aspect_ratio,
         format_project_opacity as _format_project_opacity,
+        format_project_stroke_miterlimit as _format_project_stroke_miterlimit,
         font_px_to_hpt as _font_px_to_hpt,
         is_canonical_project_geometry_length as _is_canonical_project_geometry_length,
         is_project_opacity_default_form as _is_project_opacity_default_form,
@@ -68,6 +69,7 @@ try:
         parse_project_paint as _parse_project_paint,
         parse_project_stroke_dasharray as _parse_project_stroke_dasharray,
         parse_project_stroke_enum as _parse_project_stroke_enum,
+        parse_project_stroke_miterlimit as _parse_project_stroke_miterlimit,
         parse_svg_length as _parse_export_length,
         project_definition_errors as _project_definition_errors,
         project_filter_errors as _project_filter_errors,
@@ -90,6 +92,7 @@ except ImportError:
     _format_project_geometry_length = None
     _format_project_image_aspect_ratio = None
     _format_project_opacity = None
+    _format_project_stroke_miterlimit = None
     _font_px_to_hpt = None
     _is_canonical_project_geometry_length = None
     _is_project_opacity_default_form = None
@@ -109,6 +112,7 @@ except ImportError:
     _parse_project_paint = None
     _parse_project_stroke_dasharray = None
     _parse_project_stroke_enum = None
+    _parse_project_stroke_miterlimit = None
     _parse_export_length = None
     _project_definition_errors = None
     _project_filter_errors = None
@@ -182,7 +186,8 @@ _SUPPORTED_INLINE_STYLE_PROPERTIES = frozenset({
     "flood-opacity", "font-family", "font-size", "font-style", "font-weight",
     "height", "letter-spacing", "opacity", "r", "rx", "ry",
     "shape-rendering", "stop-color", "stop-opacity", "stroke",
-    "stroke-dasharray", "stroke-linecap", "stroke-linejoin", "stroke-opacity",
+    "stroke-dasharray", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit",
+    "stroke-opacity",
     "stroke-width", "text-anchor", "text-decoration", "vector-effect",
     "visibility", "width", "x", "y",
 })
@@ -781,12 +786,14 @@ def check_stroke_style_values(
     """Reject invalid line styles and advise project-canonical spellings."""
     helpers = (
         _format_project_geometry_length,
+        _format_project_stroke_miterlimit,
         _is_canonical_project_geometry_length,
         _iter_project_stroke_styles,
         _noncanonical_stroke_dash_numbers,
         _parse_project_geometry_length,
         _parse_project_stroke_dasharray,
         _parse_project_stroke_enum,
+        _parse_project_stroke_miterlimit,
         _project_stroke_style_errors,
     )
     if any(helper is None for helper in helpers):
@@ -845,6 +852,14 @@ def check_stroke_style_values(
             if not _is_canonical_project_geometry_length(raw):
                 normalized = _format_project_geometry_length(value)
                 reason = 'use the unitless px spelling'
+        elif attribute == 'stroke-miterlimit':
+            try:
+                value = _parse_project_stroke_miterlimit(raw)
+            except ValueError:
+                continue
+            if raw != raw.strip():
+                normalized = _format_project_stroke_miterlimit(value)
+                reason = 'remove surrounding whitespace'
         else:
             try:
                 value = _parse_project_stroke_enum(attribute, raw)

@@ -10,7 +10,7 @@ import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from pptx_to_svg.converter import convert_pptx_to_svg
+from pptx_to_svg.converter import ConvertOptions, convert_pptx_to_svg
 
 
 A = "http://schemas.openxmlformats.org/drawingml/2006/main"
@@ -78,6 +78,7 @@ def _table(*, grid: str = '<a:gridCol w="2857500"/>', extra_cell: bool = False) 
 class ImportDegenerateSweepTests(unittest.TestCase):
     def _import(
         self, content: str, *, theme_line: str | None = None, layout_content: str = "",
+        strict: bool = False,
     ) -> tuple[ET.Element, dict]:
         def relationships(items: list[tuple[str, str, str]]) -> str:
             return (
@@ -135,7 +136,7 @@ class ImportDegenerateSweepTests(unittest.TestCase):
                         f'{colors}</a:clrScheme><a:fmtScheme><a:lnStyleLst>{theme_line}'
                         '</a:lnStyleLst></a:fmtScheme></a:themeElements></a:theme>'
                     ))
-            result = convert_pptx_to_svg(source, root / "output")
+            result = convert_pptx_to_svg(source, root / "output", ConvertOptions(strict=strict))
             report = json.loads((root / "output/validation/conversion-report.json").read_text())
             return ET.fromstring(result.slides[0].svg), report
 
@@ -169,6 +170,37 @@ class ImportDegenerateSweepTests(unittest.TestCase):
                 else:
                     self.assertIsNone(path)
                 self.assertEqual(report["diagnostics"], [])
+
+    def test_tolerant_import_recovers_only_zero_miter_and_keeps_the_stroke(self) -> None:
+        theme = (
+            '<a:ln w="19050"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill>'
+            '<a:prstDash val="dashDot"/><a:round/></a:ln>'
+        )
+        source = _shape(100, '<a:ln><a:miter lim="0"/></a:ln>')
+        svg, report = self._import(source, theme_line=theme)
+        path = svg.find('.//s:path', NS)
+        self.assertEqual(path.get("stroke"), "#123456")
+        self.assertEqual(path.get("stroke-width"), "2")
+        self.assertEqual(path.get("stroke-linejoin"), "miter")
+        self.assertIsNone(path.get("stroke-miterlimit"))
+        self.assertEqual(path.get("stroke-dasharray"), "4 4 1 4")
+        diagnostic = self._warning(report, "stroke-miter-defaulted")
+        self.assertIn('lim="0"', diagnostic["message"])
+        with self.assertRaisesRegex(ValueError, "miter limit"):
+            self._import(source, theme_line=theme, strict=True)
+        svg, report = self._import(_shape(100, '<a:ln><a:miter lim="1"/></a:ln>'), theme_line=theme)
+        self.assertEqual(svg.find('.//s:path', NS).get("stroke"), "none")
+        self._warning(report, "stroke-omitted")
+
+    def test_local_join_replaces_theme_join_without_masking_duplicate_local_joins(self) -> None:
+        theme = '<a:ln><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:round/></a:ln>'
+        for extra in ('<a:bevel/>', '<a:miter lim="800000"/>'):
+            with self.subTest(extra=extra):
+                source = _shape(100, f'<a:ln><a:miter lim="400000"/>{extra}</a:ln>')
+                _, report = self._import(source, theme_line=theme)
+                self.assertIn("at most one join", self._warning(report, "stroke-omitted")["message"])
+                with self.assertRaisesRegex(ValueError, "at most one join"):
+                    self._import(source, theme_line=theme, strict=True)
 
     def test_local_paint_overrides_theme_transparency_without_inheriting_its_alpha(self) -> None:
         local = '<a:ln w="19050"><a:solidFill><a:srgbClr val="ABCDEF"/></a:solidFill></a:ln>'

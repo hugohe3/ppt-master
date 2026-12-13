@@ -3,13 +3,15 @@
 Reverse of svg_to_pptx/drawingml/styles.py build_stroke_xml.
 
 Produces an SVG attribute dict with stroke / stroke-width / stroke-opacity /
-stroke-dasharray / stroke-linecap / stroke-linejoin / marker-start /
+stroke-dasharray / stroke-linecap / stroke-linejoin / stroke-miterlimit / marker-start /
 marker-end (markers also need a <defs> entry which is returned alongside).
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from decimal import Decimal
 from xml.etree import ElementTree as ET
 
 from pptx_gradients import (
@@ -17,6 +19,7 @@ from pptx_gradients import (
     gradient_preview_fingerprint,
 )
 from pptx_shapes.formula import validate_ooxml_line_width
+from svg_to_pptx.drawingml.utils import PRST_DASH_TO_ARRAY, format_project_stroke_miterlimit
 
 from .color_resolver import (
     ColorPalette,
@@ -37,20 +40,6 @@ class StrokeResult:
     defs: list[str] = field(default_factory=list)
 
 
-# Reverse of svg_to_pptx DASH_PRESETS (preset name -> dasharray).
-PRST_DASH_TO_ARRAY = {
-    "solid": None,           # no dasharray
-    "dot": "1 3",
-    "dash": "4 4",
-    "lgDash": "8 4",
-    "dashDot": "4 4 1 4",
-    "lgDashDot": "8 4 2 4",
-    "lgDashDotDot": "8 4 2 4 2 4",
-    "sysDash": "3 3",
-    "sysDot": "1 3",
-    "sysDashDot": "3 3 1 3",
-    "sysDashDotDot": "3 3 1 3 1 3",
-}
 _OOXML_INT_MAX = 2**31 - 1
 _LINE_PAINT_TAGS = {
     f"{{{NS['a']}}}{name}": name
@@ -80,6 +69,7 @@ def resolve_stroke(
     id_seq: list[int] | None = None,
     style_stroke_default: str | None = None,
     gradient_frame: tuple[float, float, float, float] | None = None,
+    tolerant_diagnostic: Callable[[str, str, str], None] | None = None,
 ) -> StrokeResult:
     """Resolve <a:ln> child of <p:spPr>.
 
@@ -160,6 +150,7 @@ def resolve_stroke(
             palette,
             id_prefix=f"{id_prefix}stroke",
             id_seq=id_seq,
+            gradient_size=gradient_frame[2:] if gradient_frame is not None else None,
         )
         attrs["stroke"] = gradient.attrs["fill"]
         if "fill-opacity" in gradient.attrs:
@@ -191,9 +182,7 @@ def resolve_stroke(
             raise ValueError(
                 f"Unsupported DrawingML preset dash: {preset!r}"
             )
-        dasharray = PRST_DASH_TO_ARRAY[preset]
-        if dasharray:
-            attrs["stroke-dasharray"] = dasharray
+        attrs["stroke-dasharray"] = PRST_DASH_TO_ARRAY[preset]
     elif dash is not None:
         cust_dash = dash
         if cust_dash.attrib or (cust_dash.text or "").strip():
@@ -245,7 +234,7 @@ def resolve_stroke(
     if joins:
         join = joins[0]
         linejoin = join_names[join.tag]
-        if list(join):
+        if list(join) or (join.text or "").strip():
             raise ValueError("Invalid DrawingML line join structure")
         if linejoin in {"round", "bevel"} and join.attrib:
             raise ValueError("Invalid DrawingML line join structure")
@@ -253,10 +242,17 @@ def resolve_stroke(
             if set(join.attrib) - {"lim"}:
                 raise ValueError("Invalid DrawingML line join structure")
             limit = join.attrib.get("lim")
-            if limit not in {None, "800000"}:
-                raise ValueError(
-                    f"Unsupported DrawingML miter limit: {limit!r}"
+            if limit == "0" and tolerant_diagnostic is not None:
+                tolerant_diagnostic(
+                    "stroke-miter-defaulted",
+                    'Invalid DrawingML miter limit lim="0"',
+                    "retain the stroke with the default miter join",
                 )
+            elif limit is not None:
+                units = Decimal(limit) if limit.isascii() and limit.isdigit() else None
+                if units is None or not 100000 <= units <= _OOXML_INT_MAX:
+                    raise ValueError(f"Unsupported DrawingML miter limit: {limit!r}")
+                attrs["stroke-miterlimit"] = format_project_stroke_miterlimit(units / 100000)
         attrs["stroke-linejoin"] = linejoin
 
     # Arrow markers (head / tail)

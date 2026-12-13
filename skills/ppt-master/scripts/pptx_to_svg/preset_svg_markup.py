@@ -26,6 +26,9 @@ from pptx_shapes import svg_preset_preview_fingerprint
 from .preset_registry_to_svg import SvgPresetPath
 
 
+MARKER_ATTRS = ("marker-start", "marker-end")
+
+
 @dataclass(frozen=True)
 class PresetSvgMarkup:
     """Lossless hidden-carrier and visible-preview markup for one preset."""
@@ -101,8 +104,9 @@ def serialize_compact_preset_layers(
     """Serialize visible preset layers without transport-only duplication.
 
     Base paint lives once on the logical authored group and is inherited by
-    each path.  A path writes only the fill/stroke override required by its
-    DrawingML layer.  The authored-preset validator regenerates this exact
+    each path.  A path writes the fill/stroke override required by its
+    DrawingML layer and any local line ends on the stroked contour.
+    The authored-preset validator regenerates this exact
     markup from the registry, so no serialized fingerprint is needed.
     """
     base_fill = style_attrs.get("fill", "none")
@@ -120,6 +124,10 @@ def serialize_compact_preset_layers(
                 attrs["fill"] = derived_fill["fill"]
         if not layer.stroke and base_stroke != "none":
             attrs["stroke"] = "none"
+        if layer.stroke:
+            for name in MARKER_ATTRS:
+                if name in style_attrs:
+                    attrs[name] = style_attrs[name]
         detail_layers.append(
             f'<path d="{_xml_escape(layer.d)}"{attrs_to_xml(attrs)}/>'
         )
@@ -163,7 +171,7 @@ def apply_preset_path_fill(attrs: dict[str, str], mode: str) -> None:
 def remove_stroke_attrs(attrs: dict[str, str]) -> None:
     """Remove inherited stroke and marker attributes from one path layer."""
     for name in tuple(attrs):
-        if name.startswith("stroke") or name in {"marker-start", "marker-end"}:
+        if name.startswith("stroke") or name in MARKER_ATTRS:
             attrs.pop(name, None)
 
 

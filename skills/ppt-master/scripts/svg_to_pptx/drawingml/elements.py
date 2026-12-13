@@ -1288,6 +1288,35 @@ def _build_round_rect_custgeom(w: float, h: float, rx: float, ry: float) -> str:
     )
 
 
+def _gradient_size(
+    elem: ET.Element,
+    ctx: ConvertContext,
+    extent: tuple[int, int],
+) -> tuple[float, float]:
+    """Retain sub-EMU proportions when the declared frame owns the native extent."""
+    if elem.get('data-pptx-frame') and any(
+        resolve_url_id(_get_attr(elem, key, ctx)) for key in ('fill', 'stroke')
+    ):
+        _, _, frame = _parse_preset_geometry_metadata(elem, ctx)
+        if frame is not None:
+            w, h = ctx_w(frame[2], ctx), ctx_h(frame[3], ctx)
+            if (px_to_emu(w), px_to_emu(h)) == extent:
+                return w, h
+    return extent
+
+
+def _shape_paints(
+    elem: ET.Element,
+    ctx: ConvertContext,
+    extent: tuple[int, int],
+) -> tuple[str, str]:
+    """Use the resolved native frame for both fill and outline gradients."""
+    size = _gradient_size(elem, ctx, extent)
+    fill = build_fill_xml(elem, ctx, get_fill_opacity(elem, ctx), gradient_size=size)
+    stroke = build_stroke_xml(elem, ctx, get_stroke_opacity(elem, ctx), gradient_size=size)
+    return fill, stroke
+
+
 def convert_rect(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
     """Convert SVG <rect> to DrawingML shape.
 
@@ -1326,11 +1355,6 @@ def convert_rect(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
         rx_raw = ry_raw
     rx = rx_raw * ctx.scale_x
     ry = ry_raw * ctx.scale_y
-
-    fill_op = get_fill_opacity(elem, ctx)
-    stroke_op = get_stroke_opacity(elem, ctx)
-    fill = build_fill_xml(elem, ctx, fill_op)
-    stroke = build_stroke_xml(elem, ctx, stroke_op)
 
     effect = ''
     filt_id = get_effective_filter_id(elem, ctx)
@@ -1391,6 +1415,7 @@ def convert_rect(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
             transform,
         )
     xfrm_attr, off_x, off_y, ext_cx, ext_cy, bounds_emu = xfrm
+    fill, stroke = _shape_paints(elem, ctx, (ext_cx, ext_cy))
     return ShapeResult(
         xml=_wrap_geometry_object(
             elem,
@@ -1553,6 +1578,7 @@ def convert_circle(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
                 op,
                 ctx.theme_color_spec,
                 "fill",
+                gradient_size=(w_emu, h_emu),
             )
         elif stroke_val:
             color, color_alpha = parse_svg_color(stroke_val)
@@ -1600,11 +1626,6 @@ def convert_circle(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
     w = r_x * 2
     h = r_y * 2
 
-    fill_op = get_fill_opacity(elem, ctx)
-    stroke_op = get_stroke_opacity(elem, ctx)
-    fill = build_fill_xml(elem, ctx, fill_op)
-    stroke = build_stroke_xml(elem, ctx, stroke_op)
-
     effect = ''
     filt_id = get_effective_filter_id(elem, ctx)
     if filt_id and filt_id in ctx.defs:
@@ -1638,6 +1659,7 @@ def convert_circle(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
             transform,
         )
     xfrm_attr, off_x, off_y, ext_cx, ext_cy, bounds_emu = xfrm
+    fill, stroke = _shape_paints(elem, ctx, (ext_cx, ext_cy))
     return ShapeResult(
         xml=_wrap_geometry_object(
             elem,
@@ -1685,7 +1707,6 @@ def convert_line(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
     min_y = min(y1, y2)
 
     stroke_op = get_stroke_opacity(elem, ctx)
-    stroke = build_stroke_xml(elem, ctx, stroke_op)
 
     shape_id = _claim_element_shape_id(elem, ctx)
     off_x = px_to_emu(min_x)
@@ -1721,6 +1742,8 @@ def convert_line(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
             if y1 > y2:
                 flip_attrs.append(' flipV="1"')
             xfrm_attr += ''.join(flip_attrs)
+        size = _gradient_size(elem, ctx, (w_emu, h_emu))
+        stroke = build_stroke_xml(elem, ctx, stroke_op, gradient_size=size)
         xml = _wrap_geometry_object(
             elem,
             ctx,
@@ -1738,6 +1761,7 @@ def convert_line(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
         )
         return ShapeResult(xml=xml, bounds_emu=bounds_emu)
 
+    stroke = build_stroke_xml(elem, ctx, stroke_op, gradient_size=(abs(x2 - x1), abs(y2 - y1)))
     if has_marker:
         # ----------------------------------------------------------------
         # Preset geometry approach: prstGeom prst="line"
@@ -1875,11 +1899,6 @@ def convert_path(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
 </a:path></a:pathLst>
 </a:custGeom>'''
 
-    fill_op = get_fill_opacity(elem, ctx)
-    stroke_op = get_stroke_opacity(elem, ctx)
-    fill = build_fill_xml(elem, ctx, fill_op)
-    stroke = build_stroke_xml(elem, ctx, stroke_op)
-
     effect = ''
     filt_id = get_effective_filter_id(elem, ctx)
     if filt_id and filt_id in ctx.defs:
@@ -1904,6 +1923,7 @@ def convert_path(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
             height,
         )
         xfrm_attr, off_x, off_y, w_emu, h_emu, bounds_emu = xfrm
+    fill, stroke = _shape_paints(elem, ctx, (w_emu, h_emu))
     return ShapeResult(
         xml=_wrap_geometry_object(
             elem,
@@ -1956,11 +1976,6 @@ def convert_polygon(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None
 </a:path></a:pathLst>
 </a:custGeom>'''
 
-    fill_op = get_fill_opacity(elem, ctx)
-    stroke_op = get_stroke_opacity(elem, ctx)
-    fill = build_fill_xml(elem, ctx, fill_op)
-    stroke = build_stroke_xml(elem, ctx, stroke_op)
-
     effect = ''
     filt_id = get_effective_filter_id(elem, ctx)
     if filt_id and filt_id in ctx.defs:
@@ -1985,6 +2000,7 @@ def convert_polygon(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None
             height,
         )
         xfrm_attr, off_x, off_y, w_emu, h_emu, bounds_emu = xfrm
+    fill, stroke = _shape_paints(elem, ctx, (w_emu, h_emu))
     return ShapeResult(
         xml=_wrap_geometry_object(
             elem,
@@ -2032,11 +2048,6 @@ def convert_polyline(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | Non
 </a:path></a:pathLst>
 </a:custGeom>'''
 
-    fill_op = get_fill_opacity(elem, ctx)
-    stroke_op = get_stroke_opacity(elem, ctx)
-    fill = build_fill_xml(elem, ctx, fill_op)
-    stroke = build_stroke_xml(elem, ctx, stroke_op)
-
     shape_id = _claim_element_shape_id(elem, ctx)
     xfrm_attr = ''
     off_x = px_to_emu(min_x)
@@ -2053,6 +2064,8 @@ def convert_polyline(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | Non
             height,
         )
         xfrm_attr, off_x, off_y, w_emu, h_emu, bounds_emu = xfrm
+    size = _gradient_size(elem, ctx, (w_emu, h_emu))
+    stroke = build_stroke_xml(elem, ctx, get_stroke_opacity(elem, ctx), gradient_size=size)
     return ShapeResult(
         xml=_wrap_geometry_object(
             elem,
@@ -2767,6 +2780,8 @@ def _override_run_attrs(
             run_attrs['fill'] = c
     if tspan_attr('stroke'):
         run_attrs['stroke_raw'] = tspan_attr('stroke')
+    if tspan_attr('stroke-miterlimit') is not None:
+        run_attrs['stroke_miterlimit'] = tspan_attr('stroke-miterlimit')
     if tspan_attr('stroke-width'):
         run_attrs['stroke_width'] = parse_svg_length(
             tspan_attr('stroke-width'),
@@ -2989,6 +3004,8 @@ def _build_text_outline_xml(
     stroke_raw = run.get('stroke_raw')
     if not stroke_raw or stroke_raw.strip().lower() in ('none', 'transparent'):
         return ''
+    if run.get('stroke_miterlimit') is not None:
+        raise ValueError('Stroked text cannot use stroke-miterlimit. Scope it to non-text shapes.')
 
     color, color_alpha = parse_svg_color(stroke_raw)
     if not color:
@@ -3312,6 +3329,7 @@ def convert_text(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
         '_stroke_opacity': stroke_opacity_value,
         'opacity': opacity,
         'stroke_raw': stroke_raw,
+        'stroke_miterlimit': _get_attr(elem, 'stroke-miterlimit', ctx),
         'stroke_width': stroke_width,
         'stroke_opacity': stroke_opacity,
     }
@@ -5424,11 +5442,6 @@ def convert_ellipse(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None
     w = rx * 2
     h = ry * 2
 
-    fill_op = get_fill_opacity(elem, ctx)
-    stroke_op = get_stroke_opacity(elem, ctx)
-    fill = build_fill_xml(elem, ctx, fill_op)
-    stroke = build_stroke_xml(elem, ctx, stroke_op)
-
     geom = preset_geom or '<a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom>'
 
     transform = elem.get('transform')
@@ -5456,6 +5469,7 @@ def convert_ellipse(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None
             transform,
         )
     xfrm_attr, off_x, off_y, ext_cx, ext_cy, bounds_emu = xfrm
+    fill, stroke = _shape_paints(elem, ctx, (ext_cx, ext_cy))
     return ShapeResult(
         xml=_wrap_geometry_object(
             elem,

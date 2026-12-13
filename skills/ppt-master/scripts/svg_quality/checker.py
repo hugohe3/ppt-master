@@ -341,10 +341,12 @@ try:
     from svg_to_pptx.use_expander import (
         UseExpansionError as _UseExpansionError,
         expand_local_use_references as _expand_local_use_references,
+        expand_use_data_icons as _expand_use_data_icons,
     )
 except ImportError:
     _UseExpansionError = None
     _expand_local_use_references = None
+    _expand_use_data_icons = None
 
 try:
     from svg_to_pptx.tspan_flattener import (
@@ -546,6 +548,7 @@ def _compact_preset_ancestor_paint(
                 'stroke-dasharray',
                 'stroke-linecap',
                 'stroke-linejoin',
+                'stroke-miterlimit',
             ):
                 if group.get(name) is None:
                     relevant.add(name)
@@ -5967,6 +5970,20 @@ class SVGQualityChecker:
                     f'Icon {icon_name}: {error}'
                     for error in _project_mask_errors(icon_root)
                 )
+            # Instance declarations were checked on the page. Check each
+            # asset's actual expanded strokes once, including root defaults.
+            if _expand_use_data_icons is not None:
+                expanded = ET.Element('svg')
+                ET.SubElement(expanded, 'use', {'data-icon': icon_name})
+                try:
+                    _expand_use_data_icons(expanded, icons_dir)
+                except (OSError, ValueError) as exc:
+                    result['errors'].append(f'Icon {icon_name}: {exc}')
+                else:
+                    icon_result = {'errors': [], 'warnings': []}
+                    svg_contracts.check_stroke_style_values(expanded, icon_result)
+                    for key, messages in icon_result.items():
+                        result[key].extend(f'Icon {icon_name}: {message}' for message in messages)
             if hydrated:
                 result['info']['native_icon_payload_refs'] = (
                     result['info'].get('native_icon_payload_refs', 0) + hydrated

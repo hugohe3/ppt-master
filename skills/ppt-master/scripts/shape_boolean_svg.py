@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Sequence
 
 from console_encoding import configure_utf8_stdio, read_utf8_stdin
+from svg_to_pptx.drawingml.utils import parse_shape_spec_json
 
 
 configure_utf8_stdio()
@@ -129,6 +130,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--stroke-width",
         type=float,
         help="Override stroke width in SVG page units.",
+    )
+    render_parser.add_argument(
+        "--stroke-miterlimit",
+        help="Override the primary shape's unitless SVG miter limit.",
     )
     render_parser.add_argument(
         "--stroke-opacity",
@@ -246,7 +251,7 @@ def _read_spec_input(input_path: str) -> object:
     except (OSError, UnicodeDecodeError) as exc:
         raise ValueError(f"Cannot read spec input {input_path!r}: {exc}") from exc
     try:
-        return json.loads(raw)
+        return parse_shape_spec_json(raw)
     except json.JSONDecodeError as exc:
         raise ValueError(
             f"Invalid spec JSON at line {exc.lineno}, column {exc.colno}: {exc.msg}"
@@ -274,6 +279,8 @@ def _style_from_args(args: argparse.Namespace) -> dict[str, str]:
         style["fill-opacity"] = str(args.fill_opacity)
     if args.stroke is not None:
         style["stroke"] = args.stroke
+    if args.stroke_miterlimit is not None:
+        style["stroke-miterlimit"] = args.stroke_miterlimit
     if args.stroke_width is not None:
         if not math.isfinite(args.stroke_width) or args.stroke_width < 0:
             raise ValueError("--stroke-width must be greater than or equal to 0")
