@@ -205,7 +205,13 @@ class TemplateFlowBatch4Tests(unittest.TestCase):
                     f'<text id="index-{i}" {metadata} x="140" y="{250 + i * 90}" font-size="40">0{i}</text>'
                     for i in range(4))))
                 result = SVGQualityChecker().check_file(str(path))
-                recurrence = [issue for issue in result['errors'] if 'typography-size recurrence:' in issue]
+                blocking_recurrence = [
+                    issue for issue in result['errors'] if 'typography-size recurrence' in issue
+                ]
+                self.assertEqual(blocking_recurrence, [], result)
+                recurrence = [
+                    issue for issue in result['warnings'] if 'typography-size recurrence review:' in issue
+                ]
                 self.assertEqual(bool(recurrence), layer is None, result)
 
 

@@ -49,6 +49,7 @@ _BATCH_ITEM_FIELDS = frozenset({
     "fill",
     "fill_opacity",
     "stroke",
+    "stroke_dasharray",
     "stroke_width",
     "stroke_opacity",
     "stroke_linecap",
@@ -167,7 +168,7 @@ def build_parser() -> argparse.ArgumentParser:
     render_parser.add_argument(
         "--fill",
         default="none",
-        help="Solid SVG fill, or none.",
+        help="Solid six-digit HEX fill, local url(#id) gradient/pattern reference, or none.",
     )
     render_parser.add_argument(
         "--fill-opacity",
@@ -177,7 +178,11 @@ def build_parser() -> argparse.ArgumentParser:
     render_parser.add_argument(
         "--stroke",
         default="none",
-        help="Solid SVG stroke, or none.",
+        help="Solid six-digit HEX stroke, local url(#id) gradient reference, or none.",
+    )
+    render_parser.add_argument(
+        "--stroke-dasharray",
+        help="Optional SVG dash pattern such as '6,4' or '8 4'.",
     )
     render_parser.add_argument(
         "--stroke-width",
@@ -387,6 +392,7 @@ def _style_from_args(args: argparse.Namespace) -> dict[str, str]:
         fill=args.fill,
         fill_opacity=args.fill_opacity,
         stroke=args.stroke,
+        stroke_dasharray=args.stroke_dasharray,
         stroke_width=args.stroke_width,
         stroke_opacity=args.stroke_opacity,
         stroke_linecap=args.stroke_linecap,
@@ -399,6 +405,7 @@ def _style_from_values(
     fill: object = "none",
     fill_opacity: object | None = None,
     stroke: object = "none",
+    stroke_dasharray: object | None = None,
     stroke_width: object | None = None,
     stroke_opacity: object | None = None,
     stroke_linecap: object | None = None,
@@ -418,6 +425,8 @@ def _style_from_values(
         )
     elif stroke_width is not None:
         raise ValueError("--stroke-width requires a non-none --stroke")
+    if stroke_dasharray is not None:
+        style["stroke-dasharray"] = str(stroke_dasharray)
     if stroke_opacity is not None:
         style["stroke-opacity"] = str(stroke_opacity)
     if stroke_linecap is not None:
@@ -484,6 +493,7 @@ def _render_batch_items(items: Sequence[object]) -> list[str]:
                 fill=raw_item.get("fill", "none"),
                 fill_opacity=raw_item.get("fill_opacity"),
                 stroke=raw_item.get("stroke", "none"),
+                stroke_dasharray=raw_item.get("stroke_dasharray"),
                 stroke_width=raw_item.get("stroke_width"),
                 stroke_opacity=raw_item.get("stroke_opacity"),
                 stroke_linecap=raw_item.get("stroke_linecap"),

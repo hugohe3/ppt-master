@@ -34,6 +34,7 @@ from xml.etree import ElementTree as ET
 from pptx_to_svg.emu_units import Xfrm
 from pptx_to_svg.preset_authoring import (
     authored_preset_encoding,
+    render_preset_shape_fragment,
     validate_authored_preset_group,
 )
 from pptx_to_svg.preset_registry_to_svg import render_preset_geometry
@@ -146,8 +147,349 @@ def render_boolean_svg_fragments(
         root = ET.parse(source_path).getroot()
     except ET.ParseError as exc:
         raise ValueError(f"Cannot parse SVG {source_path}: {exc}") from exc
+    return _render_boolean_from_root(
+        root,
+        operation=normalized_operation,
+        source_id_list=source_id_list,
+        output_id=output_id,
+        style_overrides=style_overrides,
+        font_dirs=font_dirs,
+        source_label=str(source_path),
+    )
+
+
+def render_boolean_svg_fragments_from_xml(
+    svg_xml: str,
+    *,
+    operation: str,
+    source_ids: Sequence[str],
+    output_id: str,
+    style: Mapping[str, str] | None = None,
+    font_dirs: Sequence[str | Path] = (),
+) -> str:
+    """Return canonical SVG path fragments from an in-memory SVG XML string."""
+    if not isinstance(operation, str):
+        raise ValueError("Shape Boolean operation must be a string")
+    normalized_operation = operation.strip().lower()
+    if normalized_operation not in BOOLEAN_OPERATIONS:
+        allowed = ", ".join(sorted(BOOLEAN_OPERATIONS))
+        raise ValueError(
+            f"Unsupported shape Boolean operation {operation!r}; use {allowed}"
+        )
+    source_id_list = _validate_source_ids(source_ids)
+    _validate_output_id(output_id)
+    style_overrides = _validate_style_overrides(style)
+    try:
+        root = ET.fromstring(svg_xml)
+    except ET.ParseError as exc:
+        raise ValueError(f"Cannot parse SVG XML: {exc}") from exc
+    return _render_boolean_from_root(
+        root,
+        operation=normalized_operation,
+        source_id_list=source_id_list,
+        output_id=output_id,
+        style_overrides=style_overrides,
+        font_dirs=font_dirs,
+        source_label="<stdin>",
+    )
+
+
+_SPEC_ITEM_FIELDS = frozenset({
+    "operation",
+    "id",
+    "operands",
+    "fill",
+    "fill_opacity",
+    "opacity",
+    "stroke",
+    "stroke_dasharray",
+    "stroke_width",
+    "stroke_opacity",
+    "stroke_linecap",
+    "stroke_linejoin",
+    "font_dirs",
+})
+_SPEC_STYLE_MAP = {
+    "fill": "fill",
+    "fill_opacity": "fill-opacity",
+    "opacity": "opacity",
+    "stroke": "stroke",
+    "stroke_dasharray": "stroke-dasharray",
+    "stroke_width": "stroke-width",
+    "stroke_opacity": "stroke-opacity",
+    "stroke_linecap": "stroke-linecap",
+    "stroke_linejoin": "stroke-linejoin",
+}
+
+
+def render_boolean_spec_fragments(
+    spec_or_items: Mapping[str, Any] | Sequence[Mapping[str, Any]],
+    *,
+    font_dirs: Sequence[str | Path] = (),
+) -> str:
+    """Render one or more inline JSON Boolean specs directly to SVG paths."""
+    if isinstance(spec_or_items, Mapping):
+        items: Sequence[Any] = (spec_or_items,)
+    elif isinstance(spec_or_items, Sequence) and not isinstance(
+        spec_or_items, (str, bytes)
+    ):
+        if not spec_or_items:
+            raise ValueError("Boolean spec array must not be empty")
+        items = spec_or_items
+    else:
+        raise ValueError("Boolean spec must be a JSON object or non-empty array")
+
+    fragments: list[str] = []
+    seen_ids: set[str] = set()
+    for index, raw_item in enumerate(items):
+        label = f"specs[{index}]" if len(items) > 1 else "spec"
+        if not isinstance(raw_item, Mapping):
+            raise ValueError(f"{label} must be a JSON object")
+        unknown = sorted(set(raw_item) - _SPEC_ITEM_FIELDS)
+        if unknown:
+            raise ValueError(
+                f"{label} has unsupported fields: {', '.join(unknown)}"
+            )
+        missing = [
+            key for key in ("operation", "id", "operands")
+            if key not in raw_item
+        ]
+        if missing:
+            raise ValueError(f"{label} is missing: {', '.join(missing)}")
+
+        output_id = str(raw_item["id"])
+        _validate_output_id(output_id)
+        if output_id in seen_ids:
+            raise ValueError(f"{label} duplicates output id {output_id!r}")
+        seen_ids.add(output_id)
+
+        raw_operands = raw_item["operands"]
+        if (
+            not isinstance(raw_operands, Sequence)
+            or isinstance(raw_operands, (str, bytes))
+            or len(raw_operands) < 2
+        ):
+            raise ValueError(f"{label}.operands must contain at least two shapes")
+
+        operand_markup: list[str] = []
+        source_ids: list[str] = []
+        for op_index, operand in enumerate(raw_operands):
+            op_id = f"__bool_op_{op_index}"
+            source_ids.append(op_id)
+            operand_markup.append(
+                _operand_dict_to_svg(
+                    operand,
+                    op_id,
+                    label=f"{label}.operands[{op_index}]",
+                )
+            )
+
+        style: dict[str, str] = {}
+        for field_name, attr_name in _SPEC_STYLE_MAP.items():
+            if field_name in raw_item and raw_item[field_name] is not None:
+                style[attr_name] = str(raw_item[field_name])
+        if "stroke" not in style:
+            style["stroke"] = "none"
+
+        item_font_dirs: list[str | Path] = list(font_dirs)
+        raw_font_dirs = raw_item.get("font_dirs")
+        if raw_font_dirs is not None:
+            if not isinstance(raw_font_dirs, list) or not all(
+                isinstance(entry, str) for entry in raw_font_dirs
+            ):
+                raise ValueError(f"{label}.font_dirs must be a list of paths")
+            item_font_dirs.extend(Path(entry) for entry in raw_font_dirs)
+
+        svg_xml = (
+            '<svg xmlns="http://www.w3.org/2000/svg">\n'
+            + "\n".join(operand_markup)
+            + "\n</svg>"
+        )
+        fragments.append(
+            render_boolean_svg_fragments_from_xml(
+                svg_xml,
+                operation=str(raw_item["operation"]),
+                source_ids=source_ids,
+                output_id=output_id,
+                style=style,
+                font_dirs=item_font_dirs,
+            )
+        )
+    return "\n".join(fragments)
+
+
+def _operand_dict_to_svg(
+    operand: Any,
+    element_id: str,
+    *,
+    label: str,
+) -> str:
+    """Serialize one inline JSON operand into a valid SVG shape element."""
+    if not isinstance(operand, Mapping):
+        raise ValueError(f"{label} must be a JSON object")
+    kind = str(operand.get("type") or "").strip().lower()
+    if not kind:
+        raise ValueError(f"{label} requires a 'type' field")
+
+    base_attrs: dict[str, str] = {
+        "id": element_id,
+        "fill": "#000000",
+        "stroke": "none",
+    }
+    transform = operand.get("transform")
+    if transform is not None:
+        base_attrs["transform"] = str(transform)
+
+    if kind == "rect":
+        if "frame" in operand:
+            frame = operand["frame"]
+            if not isinstance(frame, list) or len(frame) != 4:
+                raise ValueError(f"{label}.frame must be [x, y, width, height]")
+            x, y, width, height = frame
+        else:
+            missing = [
+                k for k in ("x", "y", "width", "height") if k not in operand
+            ]
+            if missing:
+                raise ValueError(
+                    f"{label} rect requires frame or {', '.join(missing)}"
+                )
+            x, y, width, height = (
+                operand["x"],
+                operand["y"],
+                operand["width"],
+                operand["height"],
+            )
+        attrs = {
+            **base_attrs,
+            "x": str(x),
+            "y": str(y),
+            "width": str(width),
+            "height": str(height),
+        }
+        for radius in ("rx", "ry"):
+            if operand.get(radius) is not None:
+                attrs[radius] = str(operand[radius])
+        return f"<rect{attrs_to_xml(attrs)}/>"
+
+    if kind == "circle":
+        missing = [k for k in ("cx", "cy", "r") if k not in operand]
+        if missing:
+            raise ValueError(f"{label} circle is missing: {', '.join(missing)}")
+        attrs = {
+            **base_attrs,
+            "cx": str(operand["cx"]),
+            "cy": str(operand["cy"]),
+            "r": str(operand["r"]),
+        }
+        return f"<circle{attrs_to_xml(attrs)}/>"
+
+    if kind == "ellipse":
+        missing = [k for k in ("cx", "cy", "rx", "ry") if k not in operand]
+        if missing:
+            raise ValueError(f"{label} ellipse is missing: {', '.join(missing)}")
+        attrs = {
+            **base_attrs,
+            "cx": str(operand["cx"]),
+            "cy": str(operand["cy"]),
+            "rx": str(operand["rx"]),
+            "ry": str(operand["ry"]),
+        }
+        return f"<ellipse{attrs_to_xml(attrs)}/>"
+
+    if kind == "polygon":
+        raw_points = operand.get("points")
+        if raw_points is None:
+            raise ValueError(f"{label} polygon requires 'points'")
+        if isinstance(raw_points, list):
+            parts = []
+            for pt in raw_points:
+                if not isinstance(pt, list) or len(pt) != 2:
+                    raise ValueError(
+                        f"{label}.points list items must be [x, y] pairs"
+                    )
+                parts.append(f"{pt[0]},{pt[1]}")
+            points_text = " ".join(parts)
+        else:
+            points_text = str(raw_points)
+        attrs = {**base_attrs, "points": points_text}
+        return f"<polygon{attrs_to_xml(attrs)}/>"
+
+    if kind == "path":
+        d_val = operand.get("d")
+        if not isinstance(d_val, str) or not d_val.strip():
+            raise ValueError(f"{label} path requires non-empty 'd'")
+        attrs = {**base_attrs, "d": d_val}
+        return f"<path{attrs_to_xml(attrs)}/>"
+
+    if kind == "preset":
+        preset_name = operand.get("preset")
+        frame = operand.get("frame")
+        if not isinstance(preset_name, str) or not preset_name.strip():
+            raise ValueError(f"{label} preset requires 'preset'")
+        if not isinstance(frame, list) or len(frame) != 4:
+            raise ValueError(f"{label}.frame must be [x, y, width, height]")
+        raw_adj = operand.get("adjustments", {})
+        if not isinstance(raw_adj, Mapping):
+            raise ValueError(f"{label}.adjustments must be a JSON object")
+        fragment = render_preset_shape_fragment(
+            preset_name,
+            tuple(float(v) for v in frame),
+            adjustments={str(k): str(v) for k, v in raw_adj.items()},
+            element_id=element_id,
+            style={"fill": "#000000", "stroke": "none"},
+        )
+        if transform is not None:
+            group = ET.fromstring(fragment)
+            group.set("transform", str(transform))
+            return ET.tostring(group, encoding="unicode")
+        return fragment
+
+    if kind == "text":
+        missing = [k for k in ("text", "x", "y", "font_size") if k not in operand]
+        if missing:
+            raise ValueError(f"{label} text is missing: {', '.join(missing)}")
+        text_attrs = {
+            **base_attrs,
+            "x": str(operand["x"]),
+            "y": str(operand["y"]),
+            "font-size": str(operand["font_size"]),
+        }
+        optional_map = {
+            "font_family": "font-family",
+            "font_weight": "font-weight",
+            "font_style": "font-style",
+            "text_anchor": "text-anchor",
+            "letter_spacing": "letter-spacing",
+        }
+        for src_key, svg_attr in optional_map.items():
+            if operand.get(src_key) is not None:
+                text_attrs[svg_attr] = str(operand[src_key])
+        text_elem = ET.Element("text", text_attrs)
+        text_elem.text = str(operand["text"])
+        return ET.tostring(text_elem, encoding="unicode")
+
+    raise ValueError(
+        f"{label} has unsupported operand type {kind!r}; use rect, circle, "
+        "ellipse, polygon, path, preset, or text"
+    )
+
+
+def _render_boolean_from_root(
+    root: ET.Element,
+    *,
+    operation: str,
+    source_id_list: list[str],
+    output_id: str,
+    style_overrides: dict[str, str],
+    font_dirs: Sequence[str | Path],
+    source_label: str,
+) -> str:
+    normalized_operation = operation
     if _local_name(root.tag) != "svg":
-        raise ValueError(f"Shape Boolean source must have an SVG root: {source_path}")
+        raise ValueError(
+            f"Shape Boolean source must have an SVG root: {source_label}"
+        )
     if any(_local_name(element.tag) == "style" for element in root.iter()):
         raise ValueError(
             "Shape Boolean does not resolve embedded CSS; use explicit SVG "

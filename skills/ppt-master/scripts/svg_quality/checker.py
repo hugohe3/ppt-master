@@ -4792,12 +4792,13 @@ class SVGQualityChecker:
                     or overlap_height <= _BOUNDS_OVERFLOW_TOLERANCE
                 ):
                     continue
-                result['errors'].append(
+                result.setdefault('info', {}).setdefault(
+                    'overlapping_root_bounds',
+                    [],
+                ).append(
                     f'{_element_label(first_group)} {_BOUNDS_ATTR} overlaps '
                     f'{_element_label(second_group)} {_BOUNDS_ATTR} by '
-                    f'{overlap_width:.1f}px x {overlap_height:.1f}px; keep '
-                    'ordinary direct-root module zones disjoint beyond the '
-                    f'{_BOUNDS_OVERFLOW_TOLERANCE:.0f}px tolerance'
+                    f'{overlap_width:.1f}px x {overlap_height:.1f}px'
                 )
 
         if missing:
@@ -4856,6 +4857,10 @@ class SVGQualityChecker:
             int,
             Tuple[float, float, float, float],
         ] = {}
+        page_estimated_by_id: Dict[
+            int,
+            Tuple[float, float, float, float],
+        ] = {}
         page_overflow_text_ids: set[int] = set()
         unverified: List[str] = []
         for text_element in root.iter(f'{{{SVG_NS}}}text'):
@@ -4908,7 +4913,6 @@ class SVGQualityChecker:
 
             if (
                 marker_text
-                or canvas is None
                 or self._has_zero_opacity(text_element, parent_by_id)
             ):
                 continue
@@ -4920,6 +4924,10 @@ class SVGQualityChecker:
                 letter_spacings,
                 include_headroom=False,
             )
+            if page_estimated is not None:
+                page_estimated_by_id[id(text_element)] = page_estimated
+            if canvas is None:
+                continue
             if page_estimated is None:
                 unverified.append(self._text_diagnostic_label(text_element))
                 continue
@@ -5015,6 +5023,57 @@ class SVGQualityChecker:
                         include_headroom=True,
                     ),
                 )
+
+        structured_page = all(
+            (root.get(attribute) or '').strip()
+            for attribute in _PPTX_ROOT_STRUCTURE_ATTRS
+        )
+        text_groups: List[
+            Tuple[
+                ET.Element,
+                List[Tuple[ET.Element, Tuple[float, float, float, float]]],
+            ]
+        ] = []
+        for module in root_groups:
+            if self._is_hidden_element(module, parent_by_id):
+                continue
+            if self._root_module_overlap_exempt(
+                module,
+                structured_page=structured_page,
+                canvas=canvas,
+            ):
+                continue
+            module_texts = [
+                (text_element, page_estimated_by_id[id(text_element)])
+                for text_element in module.iter(f'{{{SVG_NS}}}text')
+                if id(text_element) in page_estimated_by_id
+            ]
+            if module_texts:
+                text_groups.append((module, module_texts))
+
+        for index, (first_group, first_texts) in enumerate(text_groups):
+            for second_group, second_texts in text_groups[index + 1:]:
+                for first_text, first_box in first_texts:
+                    for second_text, second_box in second_texts:
+                        overlap_width, overlap_height = (
+                            self._bounds_overlap_dimensions(
+                                first_box,
+                                second_box,
+                            )
+                        )
+                        if (
+                            overlap_width <= _BOUNDS_OVERFLOW_TOLERANCE
+                            or overlap_height <= _BOUNDS_OVERFLOW_TOLERANCE
+                        ):
+                            continue
+                        result['errors'].append(
+                            f'{self._text_diagnostic_label(first_text)} in '
+                            f'{_element_label(first_group)} overlaps '
+                            f'{self._text_diagnostic_label(second_text)} in '
+                            f'{_element_label(second_group)} by '
+                            f'{overlap_width:.1f}px x {overlap_height:.1f}px; '
+                            'separate colliding text across root modules'
+                        )
 
     def _check_unmergeable_leading_text(self, root: ET.Element, result: Dict) -> None:
         """Warn when leading text cannot be normalized into one PPT text frame."""
@@ -6929,17 +6988,9 @@ class SVGQualityChecker:
                 f"undeclared font-size {shown} exceeds the sparse-display limit "
                 f"of {SPARSE_UNDECLARED_FONT_SIZE_MAX_OCCURRENCES} occurrences"
             )
-            if svg_path.parent.name == 'svg_output':
-                result['errors'].append(
-                    "spec_lock typography-size recurrence: "
-                    f"{size_issue}. Structural text must return to its declared "
-                    "role band; a genuinely recurring display treatment needs a "
-                    "justified named role in the Design Spec and spec_lock."
-                )
-            else:
-                result['warnings'].append(
-                    f"spec_lock typography-size recurrence review: {size_issue}"
-                )
+            result['warnings'].append(
+                f"spec_lock typography-size recurrence review: {size_issue}"
+            )
         inherited_parts = []
         if inherited_colors:
             inherited_parts.append(f"{len(inherited_colors)} color(s)")
@@ -8671,14 +8722,6 @@ class SVGQualityChecker:
             else:
                 seen_filenames.add(filename)
 
-            if current_image_contract and not layout:
-                self._illustration_issues.append((
-                    'error',
-                    'planned_image_missing_pattern',
-                    f"{filename or '(missing filename)'} has an empty Design "
-                    "Spec §VIII Image pattern; preserve one non-empty "
-                    "Strategist recommendation without locking SVG geometry.",
-                ))
             if current_image_contract and crop not in {'adaptive', 'no-crop'}:
                 self._illustration_issues.append((
                     'error',

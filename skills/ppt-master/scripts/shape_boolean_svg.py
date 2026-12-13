@@ -9,17 +9,21 @@ or structured parent, never under the old transformed ancestor. The source SVG
 is read-only; this tool never rewrites the page.
 
 Usage:
-    python3 scripts/shape_boolean_svg.py render SVG_FILE \
+    python3 scripts/shape_boolean_svg.py render SVG_FILE_OR_DASH \
         --operation OPERATION --source ID --source ID --id OUTPUT_ID
+    python3 scripts/shape_boolean_svg.py render-spec --input FILE_OR_DASH
 
 Examples:
     python3 scripts/shape_boolean_svg.py render slide.svg \
         --operation intersect --source circle --source card --id overlap
-    python3 scripts/shape_boolean_svg.py render slide.svg \
+    python3 scripts/shape_boolean_svg.py render - \
         --operation subtract --source body --source cutout --id result \
-        --fill "#2563EB" --stroke none
-    python3 scripts/shape_boolean_svg.py render cover.svg \
-        --operation subtract --source scrim --source chapter-number --id reveal
+        --fill "#2563EB" --stroke none < scratch.svg
+    python3 scripts/shape_boolean_svg.py render-spec --input - <<'EOF'
+    {"operation":"subtract","id":"wing-1","fill":"#214695","stroke":"none",
+     "operands":[{"type":"rect","frame":[80,180,480,280],"rx":12},
+                 {"type":"circle","cx":560,"cy":320,"r":128}]}
+    EOF
 
 Dependencies:
     skia-pathops, local PPT Master modules, and uharfbuzz for text operands
@@ -28,12 +32,13 @@ Dependencies:
 from __future__ import annotations
 
 import argparse
+import json
 import math
 import sys
 from pathlib import Path
 from typing import Sequence
 
-from console_encoding import configure_utf8_stdio
+from console_encoding import configure_utf8_stdio, read_utf8_stdin
 
 
 configure_utf8_stdio()
@@ -58,8 +63,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     render_parser.add_argument(
         "svg_file",
-        type=Path,
-        help="Source SVG containing the operand elements.",
+        type=str,
+        help="Source SVG file containing the operand elements, or - for stdin.",
     )
     render_parser.add_argument(
         "--operation",
@@ -119,6 +124,31 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         help="Override stroke opacity from 0 to 1.",
     )
+
+    spec_parser = subparsers.add_parser(
+        "render-spec",
+        help="Print Boolean-result paths from an inline JSON spec or batch array.",
+    )
+    spec_parser.add_argument(
+        "--input",
+        required=True,
+        metavar="FILE_OR_DASH",
+        help=(
+            "UTF-8 JSON object or array of Boolean spec objects; use - to read "
+            "from stdin."
+        ),
+    )
+    spec_parser.add_argument(
+        "--font-dir",
+        action="append",
+        default=[],
+        dest="font_dirs",
+        type=Path,
+        metavar="PATH",
+        help=(
+            "Additional font directory for text operands; repeat as needed."
+        ),
+    )
     return parser
 
 
@@ -127,26 +157,67 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        style = _style_from_args(args)
-        _validate_render_args(args)
-        from svg_to_pptx.shape_boolean import (
-            render_boolean_svg_fragments,
-        )
+        for font_dir in args.font_dirs:
+            if not font_dir.is_dir():
+                raise ValueError(f"--font-dir is not a directory: {font_dir}")
 
-        fragment = render_boolean_svg_fragments(
-            args.svg_file,
-            operation=args.operation,
-            source_ids=args.source_ids,
-            output_id=args.output_id,
-            style=style or None,
-            font_dirs=args.font_dirs,
-        )
+        if args.command == "render-spec":
+            from svg_to_pptx.shape_boolean import render_boolean_spec_fragments
+
+            payload = _read_spec_input(args.input)
+            fragment = render_boolean_spec_fragments(
+                payload,
+                font_dirs=args.font_dirs,
+            )
+        else:
+            style = _style_from_args(args)
+            _validate_render_args(args)
+            from svg_to_pptx.shape_boolean import (
+                render_boolean_svg_fragments,
+                render_boolean_svg_fragments_from_xml,
+            )
+
+            if args.svg_file == "-":
+                fragment = render_boolean_svg_fragments_from_xml(
+                    read_utf8_stdin(),
+                    operation=args.operation,
+                    source_ids=args.source_ids,
+                    output_id=args.output_id,
+                    style=style or None,
+                    font_dirs=args.font_dirs,
+                )
+            else:
+                fragment = render_boolean_svg_fragments(
+                    Path(args.svg_file),
+                    operation=args.operation,
+                    source_ids=args.source_ids,
+                    output_id=args.output_id,
+                    style=style or None,
+                    font_dirs=args.font_dirs,
+                )
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 
     print(fragment)
     return 0
+
+
+def _read_spec_input(input_path: str) -> object:
+    try:
+        raw = (
+            read_utf8_stdin()
+            if input_path == "-"
+            else Path(input_path).read_text(encoding="utf-8")
+        )
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ValueError(f"Cannot read spec input {input_path!r}: {exc}") from exc
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError(
+            f"Invalid spec JSON at line {exc.lineno}, column {exc.colno}: {exc.msg}"
+        ) from exc
 
 
 def _validate_render_args(args: argparse.Namespace) -> None:

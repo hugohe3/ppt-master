@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -377,13 +378,19 @@ class SVGQualityCheckerBoundsTests(unittest.TestCase):
             page_error,
         )
 
-    def test_root_module_overlap_is_error_with_minimal_exemptions(self) -> None:
-        cases = (
+    def test_root_module_overlap_allows_layered_graphics_and_blocks_text_collisions(self) -> None:
+        graphic_cases = (
             (
-                'overlap_above_tolerance',
+                'separated_circles_overlapping_bounds',
                 _parse_svg(
-                    '<g id="first" data-pptx-bounds="0 0 100 100"/>'
-                    '<g id="second" data-pptx-bounds="98.9 0 100 100"/>'
+                    '<g id="circle-a" data-pptx-bounds="100 100 200 200">'
+                    '<circle cx="200" cy="200" r="100" fill="#2563EB"/>'
+                    '<text x="200" y="206" text-anchor="middle" font-size="18">A</text>'
+                    '</g>'
+                    '<g id="circle-b" data-pptx-bounds="250 250 200 200">'
+                    '<circle cx="350" cy="350" r="100" fill="#10B981"/>'
+                    '<text x="350" y="356" text-anchor="middle" font-size="18">B</text>'
+                    '</g>'
                 ),
                 True,
             ),
@@ -405,32 +412,6 @@ class SVGQualityCheckerBoundsTests(unittest.TestCase):
                 False,
             ),
             (
-                'structured_slots',
-                _parse_svg(
-                    '<g id="picture" data-pptx-placeholder="picture" '
-                    'data-pptx-bounds="0 0 500 500"/>'
-                    '<g id="title" data-pptx-placeholder="title" '
-                    'data-pptx-bounds="100 100 300 100"/>',
-                    'data-pptx-master="master" '
-                    'data-pptx-master-name="Master" '
-                    'data-pptx-layout="layout" '
-                    'data-pptx-layout-name="Layout"',
-                ),
-                False,
-            ),
-            (
-                'structured_ordinary_modules',
-                _parse_svg(
-                    '<g id="first" data-pptx-bounds="0 0 100 100"/>'
-                    '<g id="second" data-pptx-bounds="50 0 100 100"/>',
-                    'data-pptx-master="master" '
-                    'data-pptx-master-name="Master" '
-                    'data-pptx-layout="layout" '
-                    'data-pptx-layout-name="Layout"',
-                ),
-                True,
-            ),
-            (
                 'off_canvas_morph_staging',
                 _parse_svg(
                     '<g id="morph-a" data-pptx-morph-staging="true" '
@@ -442,16 +423,89 @@ class SVGQualityCheckerBoundsTests(unittest.TestCase):
             ),
         )
         checker = SVGQualityChecker()
-        for name, root, expects_overlap_error in cases:
+        for name, root, expects_info_note in graphic_cases:
             with self.subTest(name=name):
                 result = _empty_result()
                 checker._check_module_bounds_contract(root, result)
-                overlap_errors = [
+                checker._check_text_bounds(root, result)
+                self.assertEqual(result['errors'], [])
+                self.assertEqual(result['warnings'], [])
+                self.assertEqual(
+                    bool(result.get('info', {}).get('overlapping_root_bounds')),
+                    expects_info_note,
+                )
+
+        text_collision_cases = (
+            (
+                'ordinary_modules_text_collision',
+                _parse_svg(
+                    '<g id="first" data-pptx-bounds="100 100 300 120">'
+                    '<text x="120" y="150" font-size="24">Primary Headline</text>'
+                    '</g>'
+                    '<g id="second" data-pptx-bounds="120 110 300 120">'
+                    '<text x="140" y="152" font-size="24">Colliding Copy</text>'
+                    '</g>'
+                ),
+                True,
+            ),
+            (
+                'background_watermark_text_exempt',
+                _parse_svg(
+                    '<g id="bg" data-pptx-role="background" data-pptx-bounds="0 0 1000 1000">'
+                    '<text x="120" y="180" font-size="96">01</text>'
+                    '</g>'
+                    '<g id="title" data-pptx-bounds="100 100 400 120">'
+                    '<text x="120" y="150" font-size="28">Foreground Title</text>'
+                    '</g>'
+                ),
+                False,
+            ),
+            (
+                'structured_slots_exempt',
+                _parse_svg(
+                    '<g id="picture" data-pptx-placeholder="picture" '
+                    'data-pptx-bounds="0 0 500 500">'
+                    '<text x="120" y="150" font-size="24">Caption</text>'
+                    '</g>'
+                    '<g id="title" data-pptx-placeholder="title" '
+                    'data-pptx-bounds="100 100 300 100">'
+                    '<text x="120" y="150" font-size="24">Title</text>'
+                    '</g>',
+                    'data-pptx-master="master" '
+                    'data-pptx-master-name="Master" '
+                    'data-pptx-layout="layout" '
+                    'data-pptx-layout-name="Layout"',
+                ),
+                False,
+            ),
+            (
+                'structured_ordinary_modules_text_collision',
+                _parse_svg(
+                    '<g id="first" data-pptx-bounds="100 100 300 120">'
+                    '<text x="120" y="150" font-size="24">Primary Headline</text>'
+                    '</g>'
+                    '<g id="second" data-pptx-bounds="120 110 300 120">'
+                    '<text x="140" y="152" font-size="24">Colliding Copy</text>'
+                    '</g>',
+                    'data-pptx-master="master" '
+                    'data-pptx-master-name="Master" '
+                    'data-pptx-layout="layout" '
+                    'data-pptx-layout-name="Layout"',
+                ),
+                True,
+            ),
+        )
+        for name, root, expects_collision_error in text_collision_cases:
+            with self.subTest(name=name):
+                result = _empty_result()
+                checker._check_module_bounds_contract(root, result)
+                checker._check_text_bounds(root, result)
+                collision_errors = [
                     error
                     for error in result['errors']
-                    if 'data-pptx-bounds overlaps' in error
+                    if 'separate colliding text across root modules' in error
                 ]
-                self.assertEqual(bool(overlap_errors), expects_overlap_error)
+                self.assertEqual(bool(collision_errors), expects_collision_error)
 
 
 if __name__ == '__main__':
@@ -509,3 +563,49 @@ class ForbiddenAttributeTests(unittest.TestCase):
         self.assertTrue(self._errors('<g class="a"/>'))
         self.assertTrue(self._errors('<rect onclick="x()"/>'))
         self.assertTrue(self._errors("<style>@import url(theme.css);</style>"))
+
+
+class ImagePatternSuggestionContractTests(unittest.TestCase):
+    def test_empty_image_pattern_is_allowed_while_crop_policy_remains_required(self) -> None:
+        checker = SVGQualityChecker()
+        checker._illustration_issues = []
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            (root / 'images').mkdir()
+            (root / 'images' / 'hero.png').write_bytes(b'\x89PNG\r\n\x1a\n')
+            rows = [
+                {
+                    'Filename': 'hero.png',
+                    'Pages': 'P01',
+                    'Image pattern': '',
+                    'Crop Policy': 'adaptive',
+                    'Acquire Via': 'Existing',
+                    'Status': 'Existing',
+                },
+            ]
+            checker._check_planned_image_closure(
+                rows,
+                root,
+                {'hero.png': [{'source': 'Existing', 'crop': 'adaptive'}]},
+                None,
+                {},
+                {},
+                {'hero.png': [(root / 'svg_output' / '01.svg', 'xMidYMid slice', ())]},
+            )
+            codes = [code for _sev, code, _msg in checker._illustration_issues]
+            self.assertNotIn('planned_image_missing_pattern', codes)
+            self.assertNotIn('planned_image_invalid_crop_policy', codes)
+
+            checker._illustration_issues = []
+            bad_rows = [{**rows[0], 'Crop Policy': ''}]
+            checker._check_planned_image_closure(
+                bad_rows,
+                root,
+                {'hero.png': [{'source': 'Existing', 'crop': 'adaptive'}]},
+                None,
+                {},
+                {},
+                {'hero.png': [(root / 'svg_output' / '01.svg', 'xMidYMid slice', ())]},
+            )
+            bad_codes = [code for _sev, code, _msg in checker._illustration_issues]
+            self.assertIn('planned_image_invalid_crop_policy', bad_codes)

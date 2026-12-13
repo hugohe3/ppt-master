@@ -53,12 +53,17 @@ AUTHORING_VALUE = "preset"
 _SVG_NAMESPACE = "http://www.w3.org/2000/svg"
 _ID_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_.:-]*")
 _PAINT_RE = re.compile(r"(?:none|#[0-9A-Fa-f]{6})")
+_PAINT_REF_RE = re.compile(r"url\(#[A-Za-z_][A-Za-z0-9_.:-]*\)")
+_DASHARRAY_RE = re.compile(
+    r"^(?:[0-9]+(?:\.[0-9]+)?)(?:[\s,]+[0-9]+(?:\.[0-9]+)?)*$"
+)
 _INTEGER_RE = re.compile(r"[+-]?\d+")
 _ADJUSTMENT_PREFIX = "data-pptx-av-"
 _STYLE_ATTRS = (
     "fill",
     "fill-opacity",
     "stroke",
+    "stroke-dasharray",
     "stroke-linecap",
     "stroke-linejoin",
     "stroke-opacity",
@@ -700,9 +705,15 @@ def _validate_style(style: Mapping[str, str]) -> dict[str, str]:
         raise ValueError("Authored preset cannot have both fill and stroke set to none")
     for name in ("fill", "stroke"):
         value = normalized.get(name, "none")
-        if _PAINT_RE.fullmatch(value) is None:
-            raise ValueError(f"{name} must be none or a six-digit HEX color")
-        normalized[name] = value.upper() if value != "none" else value
+        if _PAINT_RE.fullmatch(value) is not None:
+            normalized[name] = value.upper() if value != "none" else value
+        elif _PAINT_REF_RE.fullmatch(value) is not None:
+            normalized[name] = value
+        else:
+            raise ValueError(
+                f"{name} must be none, a six-digit HEX color, or a local "
+                "url(#id) paint reference"
+            )
     if normalized.get("stroke", "none") == "none":
         unused_stroke_attrs = sorted(
             name for name in normalized
@@ -713,6 +724,19 @@ def _validate_style(style: Mapping[str, str]) -> dict[str, str]:
                 "Stroke presentation attributes require a visible stroke: "
                 + ", ".join(unused_stroke_attrs)
             )
+    if "stroke-dasharray" in normalized:
+        raw_dash = normalized["stroke-dasharray"]
+        if _DASHARRAY_RE.fullmatch(raw_dash) is None:
+            raise ValueError(
+                "stroke-dasharray must be a comma- or space-separated list of "
+                "non-negative numbers"
+            )
+        dash_values = [float(token) for token in re.split(r"[\s,]+", raw_dash)]
+        if not any(value > 0 for value in dash_values):
+            raise ValueError(
+                "stroke-dasharray must include at least one positive length"
+            )
+        normalized["stroke-dasharray"] = raw_dash
     if normalized.get("stroke-linecap") not in {None, "butt", "round", "square"}:
         raise ValueError("stroke-linecap must be butt, round, or square")
     if normalized.get("stroke-linejoin") not in {None, "miter", "round", "bevel"}:
