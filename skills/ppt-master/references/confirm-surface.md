@@ -1,28 +1,24 @@
 # Confirmation Surface and Payloads
 
-What the Strategist needs to run the two-stage confirmation: the surface decision, the in-run switch, and the exact shape of the three files it authors or reads. Server lifecycle, port/lock behavior, the template-selection sidecar, catalogs, and the progression guard live in [`confirm_ui.md`](../scripts/docs/confirm_ui.md); the launch/wait/shutdown commands live in [`generate-pptx.md`](../workflows/generate-pptx.md) Step 4.
+Surface selection, UI→chat handoff/switch, and exact payload shapes for Strategist's two-stage confirmation. Server lifecycle, ports, selection sidecars, and progression guards live in [`confirm_ui.md`](../scripts/docs/confirm_ui.md); launch/wait/shutdown commands live in [`generate-pptx.md`](../workflows/generate-pptx.md) Step 4.
 
-## 1. Surface decision
+## 1. Surface Decision
 
-**Mandatory — before any UI command**: resolve the most recent explicit confirmation-surface instruction for this run. Unrelated later messages do not reset the branch; once confirmation starts in chat or UI switches to chat, keep chat for the rest of the run.
+**Mandatory — before any UI command**: resolve the latest explicit surface instruction for this run (sticky: once confirmation runs in chat or switches to chat, keep chat for the rest of the run):
 
-| Most recent explicit surface instruction | Branch |
+| Latest explicit instruction | Branch |
 |---|---|
-| The user explicitly delegates confirmation | Make the combined Stage-1 communication/template decision, install it, then present one complete final summary. Do not launch the page or fabricate UI receipts; delegation skips the page, not the craft — the three solution intents are still authored and the chosen one recorded with its reason. |
-| The user asks for or agrees to personally confirm in chat, or declines the page | Use chat for both stages; Stage 1 includes the template/free-design choice. Do not launch the page, run `--wait-only`, or require UI-authored results. |
-| No explicit instruction | Use the page. |
+| User explicitly delegates confirmation | Make the Stage-1 contract + template decision, install selection, author all three Stage-2 intents and record the chosen one with reason, then present one complete summary. Do not launch the page or fabricate UI receipts. |
+| User asks/agrees to confirm in chat or declines the page | Run both stages in chat (Stage 1 includes free-design vs templates). Never launch the page or `--wait-only`. |
+| No explicit instruction | Use the browser confirmation page. |
 
-Interpret the instruction semantically — "confirm here", "use the chat window", "do not open the confirmation page" are sufficient; a chat-question tool by itself selects nothing. Both branches preserve the same Stage-1 decision, installation handoff, and template-aware Stage 2, and the chat branch records the same `design_spec_depth` in its summary.
-
-**Chat/delegated Stage-1 listing**: author the communication recommendation before reading the indexes in [`routing.md`](../workflows/routing.md) §7, then present it together with an explicit free-design/template-mode choice; only template mode expands registered candidates and supplied exact roots and requires at least one selection. Ordinary requests initialize free design; explicit template intent or any supplied exact root initializes template mode, and exactly one supplied root may seed that candidate.
-
-**Always-on Stage-1 chat handoff (UI branch)**: after writing `recommendations.stage1.json` with its embedded `template_options`, launch the daemon, then immediately post its actual URL plus one compact localized summary of the recommendation and template-choice state (audience, communication intent, audience outcome, core message, delivery context, artifact afterlife, `content_divergence`, canvas, free-design vs template default and any sole preselected root; blank prose shown as "not specified"), ending with a localized line that the same items may be confirmed or revised in chat if the page did not open. Only then run `--wait-only --wait-stage stage1`. The handoff is context, not confirmation; silence confirms nothing.
-
-**In-run UI → chat switch (any stage)**: when the user explicitly selects chat after launch — interrupt an active wait and confirm its process exited (that deliberate interruption is the only expected non-zero return), run `server.py <project_path> --shutdown` and require it to succeed, re-check the active receipt once (Stage 1: `result.json` plus `template_selection.json` from the same submission; Stage 2: `result.json`; an unsubmitted browser draft is not confirmed), then continue everything remaining in chat without relaunching or waiting again. After launch failure/timeout, re-check the receipts once the same way and present the same items as open chat questions.
+- **Chat/delegated Stage-1 listing**: draft the communication recommendation before reading indexes ([`routing.md`](../workflows/routing.md) §7), then present it with `free_design` vs `templates` (ordinary requests default to `free_design`; explicit template intent or any supplied root defaults to `templates`, preselecting only a sole supplied root).
+- **Always-on Stage-1 chat handoff (UI branch)**: after writing `recommendations.stage1.json` (with `template_options`) and starting the daemon, immediately post the live URL + a compact localized summary of Stage-1 recommendations and template mode (blank prose as "not specified") + one note that the user may confirm/revise in chat if the page did not open; only then run `--wait-only --wait-stage stage1`. Silence confirms nothing.
+- **In-run UI → chat switch (or launch failure/timeout)**: interrupt any active wait, run `server.py <project_path> --shutdown`, re-check persisted receipts once (`result.json` + matching `template_selection.json` for Stage 1; `result.json` for Stage 2; unsubmitted drafts do not count), then finish remaining stages in chat without relaunching.
 
 ## 2. `recommendations.stage1.json`
 
-Author before reading any candidate index, spec, prototype, or asset; template facts already in context inform only the canvas and page range, per [`generate-pptx.md`](../workflows/generate-pptx.md) Step 4. All seven prose values may be blank; `primary_language` is canonical BCP-47 (`und` and Chinese without script/region are rejected); `lang` is the UI language only. The intent paths (inform / explain / persuade / decide / align / teach / report and account / mobilize / record and hand off) are help text, never a `primary_job` field.
+Write before reading any template spec or prototype (`generate-pptx.md` Step 4). All seven prose values may be blank; `primary_language` is canonical BCP-47 (rejects `und` and bare `zh`); `lang` is UI language only; never add a `primary_job` field.
 
 ```json
 {
@@ -42,7 +38,7 @@ Author before reading any candidate index, spec, prototype, or asset; template f
 
 ## 3. `recommendations.stage2.json`
 
-Create only after Stage 1 and verified installation (or `free_design`); bind top-level `selection_sha256` to the server-written selection and leave Stage 1 unchanged. Required: `recommend.generation_mode`, boolean `refine_spec.value`, `design_spec_depth.value` as `brief` or `complete` (`brief` is rejected with `split` mode or `refine_spec: true`), and `recommend.image_ai_path` (`auto` / `api` / `host-native` / `manual`) whenever `image_usage` includes `ai`. `image_usage` is an array of source ids (`ai`, `web`, `provided`, `placeholder`; `none` is exclusive). `design_directions` carries exactly three complete candidates with unique stable ids; `selected` is the zero-based index chosen after all three are complete. Candidate display text is written once in the confirmed UI language using the plain keys (`name`, `note`, `mode_behavior`, `visual_style_behavior`, `visual`, `mood`, `behavior`; a single locale suffix such as `_zh` is accepted). Typography carries concrete heading/body `primary` plus `english` only for non-English decks and a positive `body_size`; color carries the six-role `palette`. For a confirmed and installed templates-mode selection, add top-level `template_application.value` — one editable prose paragraph on how to use the installed template. Never write `recommend.template_reuse_scope` or `template_adherence`.
+Write only after Stage 1 and verified installation (or `free_design`); copy `selection_sha256` from the server-written selection without editing Stage 1. Required: `recommend.generation_mode`, boolean `refine_spec.value`, `design_spec_depth.value` (`brief` or `complete`; `brief` rejected with `split` or `refine_spec: true`), `image_usage` array (`ai`, `web`, `provided`, `placeholder`; `none` exclusive), and `recommend.image_ai_path` (`auto` / `api` / `host-native` / `manual`) whenever `image_usage` includes `ai`. `design_directions.candidates` holds **exactly three** complete candidates with unique IDs (`selected` = `0|1|2`). Write candidate text once in the UI language using plain keys; include `typography.*.english` only for non-English decks; add `template_application.value` only in templates mode (never write `template_reuse_scope` or `template_adherence`).
 
 ```json
 {
@@ -101,8 +97,6 @@ Create only after Stage 1 and verified installation (or `free_design`); bind top
 }
 ```
 
-The array repeats that candidate shape exactly three times. `template_application` appears only in templates mode.
-
 ## 4. `result.json`
 
-Written by the user's submission; Generate Step 4 reads the final object (`stage: final`, `status: confirmed`) exactly once and retains it through Design Spec authoring. It carries the Stage-1 prose fields, `primary_language`, `canvas`, `page_count`, the confirmed `mode` / `visual_style` with their `_behavior` siblings, `color`, `icons`, `typography` (including `body_size`, optional per-role `sizes`), `delivery_purpose`, `image_usage`, `image_notes`, conditional `image_ai_path` and `image_strategy`, the three flat proactive booleans, `generation_mode`, `refine_spec`, and `design_spec_depth`. Server-written `stage1_sha256` and `selection_sha256` bind the confirmation content; root/kind choices remain in `template_selection.json` and the installed project-local state. Legacy results without `design_spec_depth` read as `complete`; results that omit the proactive booleans resolve to `true / false / false`.
+Read once by Generate Step 4 on `stage: final`, `status: confirmed` and retained through Design Spec authoring. Contains Stage-1 prose, `primary_language`, `canvas`, `page_count`, confirmed `mode`/`visual_style` + `_behavior`, `color`, `icons`, `typography` (`body_size`, optional `sizes`), `delivery_purpose`, `image_usage`, `image_notes`, conditional `image_ai_path` & `image_strategy`, the three flat proactive booleans (legacy omission → `true/false/false`), `generation_mode`, `refine_spec`, and `design_spec_depth` (legacy omission → `complete`), bound by `stage1_sha256` and `selection_sha256`. Root/kind choices live in `template_selection.json`.

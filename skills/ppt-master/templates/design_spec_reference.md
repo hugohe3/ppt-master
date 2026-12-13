@@ -1,20 +1,18 @@
 # Design Spec Structure
 
-Project-level `design_spec.md` is a human-readable English-heading Markdown artifact. This file owns its authoring structure; [`schemas/design_spec.schema.json`](./schemas/design_spec.schema.json) lints readable sections and page projection — it is not an execution lock and requires no textual equality with `spec_lock.md`. Strategist reads the final confirmation once, writes this artifact from that retained state plus source analysis, and audits every confirmed field here; `spec_lock.md` is then authored from the completed Design Spec plus context without reopening `result.json`.
+Authoring structure for project-level `design_spec.md` (English headings). [`schemas/design_spec.schema.json`](./schemas/design_spec.schema.json) lints sections and page projection; Strategist audits confirmed fields here, then projects `spec_lock.md` without reopening `result.json`.
 
-## 1. Author the complete artifact
+## 1. Author the Complete Artifact
 
-Compose the entire document in active context, then create `<project_path>/design_spec.md` once, first line through §X. **Depth follows the confirmed `design_spec_depth`** — `brief` (default) or `complete`; both keep every required heading and machine-read field. `brief` serves a continuous run whose author also draws the pages: §I records production mechanics without restating Stage-1 prose, §VI may leave the scenario column empty, §IX `Content` is a short block list (one bullet per block in the phrasing that fits — a sentence for prose, `·`-joined parallel fragments, `/`-joined labels — never full copy), and `Composition` is one optional line; `Relationships` is written at both depths. `complete` writes full wording and layout prose; split mode, `refine_spec: true`, and preservation profiles force it.
+Compose the entire document in context and write `<project_path>/design_spec.md` once (schema marker through §X) at the confirmed `design_spec_depth`:
+- **`brief` (default for continuous runs)**: keep every required heading and machine-read field; §I records mechanics concisely, §VI scenario column may be empty, §IX `Content` uses compact bullets (complete facts/claims/qualifiers, not full copy), `Composition` is optional; `Relationships` is always required.
+- **`complete`** (required for `split`, `refine_spec: true`, preservation profiles): full usable wording and layout prose.
 
-**Mandatory — new-project write**: the first non-empty line is exactly `<!-- ppt-master-schema: design-spec/v1 -->`, then `# <Project Name> - Design Spec`; every required section carries final values and the complete roster; conditional §VII appears only with a real catalog reference. Never write a placeholder-bearing file, copy example rows, or patch a scaffold field by field (`project_manager.py scaffold-spec` is an optional manual troubleshooting tool, not part of Generate authoring; resume and refine edit the existing completed Design Spec).
+**Mandatory**: first non-empty line is `<!-- ppt-master-schema: design-spec/v1 -->`, then `# <Project Name> - Design Spec`. Never leave `[fill...]` placeholders or patch scaffolds (`scaffold-spec` is troubleshooting-only). Drop §VII entirely (heading included) when no page has a catalog reference; always keep §VIII heading even with zero rows.
 
----
+## 2. Exact Document Contract
 
-## 2. Exact document contract
-
-Angle-bracketed text is authoring notation. Resolve every universal value before writing; omit only rows marked conditional; keep every required `##` heading (§VII is conditional: drop the whole section, heading included, when no page carries a catalog reference; §VIII present even with no data rows); copy no examples, notation, or schema prose into the artifact.
-
-### 2.1 Header and project contract
+### 2.1 Header and Project Contract
 
 ```markdown
 <!-- ppt-master-schema: design-spec/v1 -->
@@ -27,22 +25,22 @@ Angle-bracketed text is authoring notation. Resolve every universal value before
 | Project Name | <resolved project name> |
 | Canvas Format | <canonical format and dimensions> |
 | Page Count | <exact final count matching §IX> |
-| Primary Language | <confirmed canonical BCP-47 content tag> |
+| Primary Language | <confirmed canonical BCP-47 tag> |
 | Target Audience | <confirmed audience> |
-| Communication Intent | <confirmed intent, including priority or sequence> |
+| Communication Intent | <confirmed intent with priority/sequence> |
 | Desired Audience Outcome | <confirmed observable outcome> |
 | Core Message / Ask / Action | <confirmed core message or ask> |
 | Delivery Context | <confirmed delivery context> |
 | Artifact Afterlife | <confirmed afterlife> |
-| Reading Mode | <text, balanced, presentation, or the active non-PPT equivalent> |
-| Content Strategy | <confirmed material-divergence prose or balanced default> |
+| Reading Mode | <text, balanced, presentation, or non-PPT equivalent> |
+| Content Strategy | <confirmed content_divergence prose or balanced default> |
 | Design Style | <resolved design direction> |
 | AI Image Acquisition Path | <confirmed path or not applicable> |
 | Generation Mode | <continuous or split> |
 | Spec Refinement | <enabled or disabled> |
-| Speaker Notes | <enabled or disabled> — <explicit user instruction, final Stage-2 proactive policy, workflow default, or enabled Narration Audio dependency> |
-| Custom Animations | <enabled or disabled> — <explicit instruction and object/all-motion scope, final Stage-2 proactive policy, or workflow default> |
-| Narration Audio | <enabled or disabled> — <explicit user instruction, final Stage-2 proactive policy, or workflow default> |
+| Speaker Notes | <enabled or disabled> — <provenance> |
+| Custom Animations | <enabled or disabled> — <provenance> |
+| Narration Audio | <enabled or disabled> — <provenance> |
 | Created Date | <YYYY-MM-DD> |
 
 ## II. Canvas Specification
@@ -56,9 +54,9 @@ Angle-bracketed text is authoring notation. Resolve every universal value before
 | Content Area | <usable bounds> |
 ```
 
-With an active template workspace, append exactly one line after the §I table — `- **Template Application**: <confirmed or Strategist-resolved natural-language plan>` — never internal reuse/adherence ids; omit it for free design.
+With an active template workspace, append `- **Template Application**: <plan>` immediately after the §I table (no internal reuse/adherence IDs); omit for free design.
 
-### 2.2 Visual, typography, layout, and icons
+### 2.2 Visual, Typography, Layout, and Icons
 
 ```markdown
 ## III. Visual Theme
@@ -92,7 +90,7 @@ With an active template workspace, append exactly one line after the §I table �
 | Title | <category/modifier> | <family> | <family> | <fallback> |
 | Body | <category/modifier> | <family> | <family> | <fallback> |
 
-- **Typography upgrade (Reference)**: <post-export role substitution after target installation; omit if none>
+- **Typography upgrade (Reference)**: <optional target upgrade; omit if none>
 - **Title stack**: <complete ordered stack>
 - **Body stack**: <complete ordered stack>
 
@@ -109,24 +107,25 @@ With an active template workspace, append exactly one line after the §I table �
 
 ### Deck-wide Direction
 
-- **Hierarchy direction**: <how attention should move across a typical page>
-- **Composition tendency**: <non-binding macro direction; no coordinates or authoring method>
-- **Cross-page continuity**: <what may recur or vary across the roster>
+- **Hierarchy direction**: <how attention moves across a typical page>
+- **Composition tendency**: <non-binding macro direction; no coordinates>
+- **Cross-page continuity**: <what recurs or varies across the roster>
 - **Spacing posture**: <dense, open, or variable by page rhythm>
-- **Spacing anchors**: <five deck-wide px values — page margin, block gap, column gutter, corner radius, body leading — kept stable like the color and type anchors>
+- **Spacing anchors**: <page margin, block gap, column gutter, corner radius, body leading in px>
 
 ## VI. Icon Usage Specification
 
-- **Primary bundled library**: <one of chunk-filled / tabler-filled / tabler-outline / phosphor-duotone, or none>
-- **Brand-logo library**: <simple-icons when actual content requires prepared real brand marks; omit otherwise>
+- **Primary bundled library**: <chunk-filled / tabler-filled / tabler-outline / phosphor-duotone / none>
+- **Brand-logo library**: <simple-icons when needed; omit otherwise>
 
 | Icon Path | Suitable Scenarios |
 | --- | --- |
 ```
 
-Preserve Title/Body characters and resolved stacks; omit a blank Typography upgrade and never place it in a stack. Each justified recurring family override adds its role to Font Plan plus `- **<Role> stack**: <complete ordered stack>` (roles such as `Display`, `Annotation`, `Footer`, `Footnote`, `Data`, `Emphasis`, `Quote`, `Code`, or any descriptive recurring role the deck needs — a second monospace role like `Index` is valid — only recurring, intentional differences; `Display` covers hero numerals and oversized titles that leave the Title family; a non-locked `Role rationale` only for an extra family); never collapse distinct Title/Body stacks or drop a declared role. Each Font Size Hierarchy value is a deck-wide role anchor; Executor's band and display exception are [`executor-base.md`](../references/executor-base.md) §2.1, so every recurring role is named here. Record every recurring palette role and size anchor the plan establishes, never one-off garnish. For confirmed custom directions add `Mode References`, `Mode Behavior`, `Visual Style References`, and `Visual Style Behavior` under Theme Style as applicable. `Stroke Width` under §VI only for a stroke library. `simple-icons` rows follow the brand-mark rule in the [icon README](../templates/icons/README.md). The §VI table records the synced SVG pool and, at `complete` depth, broad scenarios — never page placement; leave it empty when no bundled or brand icons are prepared. Other prepared SVGs under the project `icons/` remain usable without entering that selection. Illustrated icons are AI image resources: their sheet and placed slice rows belong in §VIII, and only placed slices project to `spec_lock.md images`.
-
-When §VIII contains any `Acquire Via: ai` row, add under §III:
+- Custom directions add `Mode References`, `Mode Behavior`, `Visual Style References`, `Visual Style Behavior` under Theme Style as applicable.
+- Recurring family overrides (e.g. `Display`, `Data`, `Quote`, `Code`, `Footer`, `Footnote`, `Annotation`) add rows to Font Plan + `- **<Role> stack**:` (+ optional `Role rationale`); name every recurring size role in Font Size Hierarchy ([`executor-base.md`](../references/executor-base.md) §2.1).
+- Add `Stroke Width` under §VI only for `tabler-outline`; §VI records synced pool (`icons/README.md`), never page assignments (illustrated icons belong in §VIII).
+- Whenever §VIII has any `Acquire Via: ai` row, add under §III:
 
 ```markdown
 ### AI Image Strategy
@@ -136,9 +135,9 @@ When §VIII contains any `Acquire Via: ai` row, add under §III:
 - **Mood**: <confirmed mood and analogy>
 ```
 
-A custom rendering adds `Image Rendering Behavior`, and `Image Rendering References` only when catalog material is actually used; never a separate image palette.
+(Add `Image Rendering Behavior` and, when catalog bases are used, `Image Rendering References` for `custom`; never write a separate image palette.)
 
-### 2.3 Visualization and image resources
+### 2.3 Visualization and Image Resources
 
 ```markdown
 ## VII. Visualization Reference List
@@ -152,13 +151,12 @@ A custom rendering adds `Image Rendering Behavior`, and `Image Rendering Referen
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 ```
 
-§VII lists at most one `chart|table` reference per page (canonical `family/key` plus semantic Usage; omit when empty; legacy rows stay readable, new specs use four columns). §IX owns child visuals and unmatched fallbacks in `Visualization`; qualitative relationships live only on the `Relationships` line; Layout/Deck alone owns reusable PowerPoint structure. In §IX `Visualization`, key every independent data chart or pure text-grid table in `kebab-case` and add one `Native-ready` map `<key>=yes|no; ...` — `yes` by default, `no` only when the native payload cannot express the object; qualitative relationships and incidental microvisuals stay unkeyed.
+- **§VII**: ≤1 `chart|table` reference per page (drop §VII if empty). Independent data charts/tables get page-local `kebab-case` keys + `Native-ready` (`<key>=yes|no`) in §IX.
+- **§VIII**: every planned/required image (`Image pattern` optional plain hint; `Crop Policy` `adaptive|no-crop`; `Acquire Via` `ai|web|user|placeholder|slice`; `Type` `Source` for unplaced derivative parent, `Illustration Sheet` for slice parent; keep unresolved required assets `Pending` / `Needs-Manual`).
 
-§VIII authors every planned or required resource from the confirmed source boundary: an optional concise `Image pattern` hint in ordinary language (or blank to let Executor compose directly from the image); `Crop Policy` `adaptive` or `no-crop`; `Acquire Via` `ai`, `web`, `user`, `placeholder`, or `slice`; `Type` `Source` for an original that only feeds prepared derivatives (unplaced, never locked, at least one `Derived from` child) and `Illustration Sheet` for an AI slice parent; unresolved required assets kept as `Pending` or `Needs-Manual`; native formulas never enter it. `Image pattern` is per-resource — how several images relate on one page (repeated views, sequencing) is stated once in §IX `Images` as a Reference, never as duplicate rows; paint, overlay, and geometry are Executor's.
+### 2.4 Complete Page Roster and Notes
 
-### 2.4 Complete page roster and notes
-
-One ordered Slide block per page; count and order equal §I `Page Count`; `Content` is a complete brief at `complete` depth and a short block list at `brief` — never a skeleton.
+One ordered Slide block per page matching §I `Page Count`:
 
 ```markdown
 ## IX. Content Outline
@@ -168,12 +166,11 @@ One ordered Slide block per page; count and order equal §I `Page Count`; `Conte
 #### Slide 01 - <page name>
 
 - **Audience move**: <audience state before → after>
-- **Relationships**: <the page's semantic units and the source-stated order / link / parent / membership / contrast / overlap among them, or none; no shape, carrier, or authoring words>
-- **Composition**: <Reference — macro composition, hierarchy, and visual focus as a starting sketch; chosen prototype when template-active; optional at brief depth>
+- **Relationships**: <semantic units and source-stated order/link/parent/membership/contrast/overlap, or none; no shapes/carriers>
+- **Composition**: <Reference — macro hierarchy & focus; optional at brief depth>
 - **Title**: <preferred page title>
 - **Core message**: <one governing assertion>
-- **Content**: <complete content at complete depth; short block list at brief depth>
-- **Mathematical content**: <exact expression as a delimiter-free LaTeX body; omit when none>
+- **Content**: <complete copy at complete depth; compact block list at brief depth>
 
 ## X. Speaker Notes Requirements
 
@@ -181,16 +178,14 @@ One ordered Slide block per page; count and order equal §I `Page Count`; `Conte
 - **Filename**: match each SVG filename under `notes/`
 - **Content**: <notes content and source-handling policy>
 - **Total duration**: <resolved duration>
-- **Notes style**: <formal, conversational, interactive, or resolved equivalent>
-- **Presentation purpose**: <the confirmed communication intent from §I>
+- **Notes style**: <formal, conversational, interactive, or equivalent>
+- **Presentation purpose**: <confirmed communication intent from §I>
 ```
 
-With Speaker Notes disabled, §X keeps only `- **Generation**: disabled`; an explicit notes-off/audio-on conflict blocks before authoring. When a final/literal narration script will become notes or audio, §X `Content` names the source and says `preserve verbatim`, with the segmented script kept in `notes/total.md`.
+- When Speaker Notes is disabled, §X keeps only `- **Generation**: disabled`. For a final/literal narration script, state `preserve verbatim` in §X `Content` (`notes/total.md`).
+- Optional Slide lines (add only when active, never blank/`none`): `Mathematical content` (delimiter-free LaTeX, [`native-formula.md`](../references/native-formula.md)), `Visualization` + `Native-ready`, `Images`, `Motion suggestion` (purpose/Morph partner only — never triggers execution), `Hyperlinks` (linked item + exact URI or `#slide-N`), `Fact IDs`, `Data class: scenario`, `Cover impact` / `Closing impact` (binding hook/takeaway + Reference composition).
+- Roster, order, content, and `Relationships` bind; layout/composition/pattern suggestions are References ([`strategist.md`](../references/strategist.md) §1) unless marked `(binding)` after the field label (e.g. `- **Composition (binding)**:`). Never put element coordinates in free-design `Composition`.
 
-Optional Slide lines, added only when the capability earns a place (never an empty or `none` placeholder): `Mathematical content` (a valid delimiter-free LaTeX body — content authority for [`native-formula.md`](../references/native-formula.md), not a policy or marker; Executor chooses text, inline, or block); `Visualization` / `Images` when the Slide consumes §VII/§VIII or a page-local visual model, naming every value-driven geometry, cell grid, and child visual (only independent Chart/Table entries carry keys; qualitative relationships stay on the `Relationships` line, never a model name or grammar enum; §IX may choose a custom fallback; native construction is discovered by Executor, never a Design Spec field); `Motion suggestion` (purpose and semantic order/relationship, never registry keys, options, timing, ids, or coverage — it never activates execution, creates content, or binds implementation; required visible image states go in `Composition` / `Images`; a unit that visibly continues from the previous Slide is named here as a Morph candidate whether or not motion is enabled); keyed `Native-ready`; `Hyperlinks` when the page links — each linked text/object with its target, same-deck jumps as `#slide-N` and external destinations as the full URI, so the final checker can compare the page's anchor targets (not the linked wording) against the plan; `Fact IDs` for sourced claims; `Data class: scenario` for invented values. Except on preservation paths, `Cover impact` carries a binding hook and adaptable composition, and `Closing impact` the same split only when the deck genuinely resolves. Roster, order, content, and `Relationships` stay authoritative; §V/§IX layout, cover/closing composition, capability, motif, non-`ai` §VIII image-layout, and §VII directions are References under [`strategist.md`](../references/strategist.md) §1 Confirmed-value semantics. When the user, a template, or a resource contract requires such a property, write `(binding)` after the field label (`- **Composition (binding)**:`) and Executor follows it literally. For free-design pages, `Composition` describes relationships, hierarchy, focus, and optional macro region/span suggestions — never element-level `x` / `y` / `width` / `height`, fixed gaps, or an authoring method; literal geometry is preserved only when the user requires it or a mirror/template contract owns it.
+## 3. Machine Validation
 
----
-
-## 3. Machine validation
-
-`python3 skills/ppt-master/scripts/project_manager.py validate <project_path>` reads the Markdown directly and reports missing or out-of-order I–X sections, unresolved `[fill...]` placeholders, missing per-slide `Audience move` or `Relationships` lines, and a missing §III `AI Image Strategy` when §VIII selects `ai`. The schema validates structure only; Strategist modules own meaning, and `spec_lock.md` owns stable anchors and routing, not an exhaustive projection. On divergence, repair the Design Spec from the retained final state when Gate 1 fails, then re-author affected lock anchors; never reopen `result.json` to author the lock or let the lock overwrite a valid Design Spec decision.
+`python3 skills/ppt-master/scripts/project_manager.py validate <project_path>` checks section order I–X, placeholders, per-slide `Audience move` & `Relationships`, and required §III `AI Image Strategy`. Schema validity does not replace Gate 1/2 semantic audits.

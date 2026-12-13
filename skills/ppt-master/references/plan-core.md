@@ -1,173 +1,111 @@
 # Planning Core
 
-The planning craft shared by both Generate runtimes: what a deck plan decides before any page is drawn, and how to decide it well. Default Strategist reads it in the Step 4 batch and persists the results in `design_spec.md` / `spec_lock.md` ([`strategist.md`](./strategist.md) owns the confirmation stages and artifact grammar); Quick reads it in §2 and keeps the same decisions in active context ([`quick-generate.md`](../workflows/profiles/quick-generate.md) owns its commands and boundaries). "The page brief" below means §IX in Default and the transient page decision in Quick.
+Shared planning craft for both Generate runtimes. Default Strategist loads this in Step 4 and persists decisions to `design_spec.md` / `spec_lock.md` ([`strategist.md`](./strategist.md) owns confirmation and artifact grammar); Quick loads it in §2 and keeps the same decisions in active context ([`quick-generate.md`](../workflows/profiles/quick-generate.md) owns its commands and boundaries).
 
-Everything here is a plan-only or Reference decision: content, relationships, roster, rhythm, identity anchors, and resources bind; macro composition, motif, and pattern suggestions are References the Executor adjusts freely.
-
----
+Content, `Relationships`, roster, rhythm, identity anchors, and prepared resources bind; macro `Composition`, motif, and pattern hints are **References** Executor adapts freely.
 
 ## 1. Communication Contract
 
-Six answers describe what the deck must do. Default seeds them as Stage-1 recommendations the user may retain, edit, or clear; Quick resolves them from the request and sources without asking.
+Six open-prose answers define what the deck must achieve (Default seeds them as editable/clearable Stage-1 drafts; Quick resolves them directly):
 
-| Field | Question it answers |
+| Field | Question |
 |---|---|
-| `audience` | Who exactly must receive this communication, and what do they already know / care about? |
-| `communication_intent` | What must the presentation accomplish? It may combine several purposes and state priority or sequence. |
-| `audience_outcome` | What observable change means the communication succeeded — what will the audience know, understand, believe, decide, or do? |
-| `core_message` | Which claim(s), decision ask(s), or action(s) must land even if little else is remembered? |
-| `delivery_context` | What is primary — presenter-led, reader-led, hybrid (which leads), or recorded/self-running (no live presenter; narration, timing, transitions, playback)? What secondary use, occasion, and time constraint remain? One open field, never an enum. |
-| `artifact_afterlife` | What must the file support afterward — review, approval, audit, archive, hand-off, reuse, or nothing? |
+| `audience` | Who receives this deck, and what do they already know or care about? |
+| `communication_intent` | What must it accomplish? May combine purposes with explicit priority or sequence. |
+| `audience_outcome` | What observable change proves success (know, understand, believe, decide, do)? |
+| `core_message` | Which claim(s), decision ask(s), or action(s) must land even if little else stays? |
+| `delivery_context` | Primary channel — presenter-led, reader-led, hybrid (which leads), or recorded/self-running — plus secondary use, occasion, and time constraint. Open prose, never an enum. |
+| `artifact_afterlife` | Post-session role: review, approval, audit, archive, hand-off, reuse, or none. |
 
-**Communication intent is open-ended**: *inform / explain / persuade / decide / align / teach / report and account / mobilize / record and hand off* are prompts, never a checkbox list or a `primary_job`; several purposes keep their relationship in prose ("report progress and expose risk first; then obtain a decision"). The contract is not the narrative mode: intent says what change is needed, `mode` is one Stage-2 way to organize the argument.
-
-Translate every purpose named in the intent into an outline obligation (a reasoning checklist, not a classifier; preserve the user's priority and sequence):
-
-| Intent named in the prose | Outline must enable |
-|---|---|
-| Inform | Relevant facts with enough context to know why they matter |
-| Explain | Mechanism, relationship, cause, or meaning made traceable |
-| Persuade | Claim + evidence + material objections / alternatives |
-| Decide | Explicit decision ask + options + criteria + trade-offs + consequence of delay |
-| Align | Shared frame + priorities + owners + next steps |
-| Teach | Prerequisites + sequence + worked application / check for understanding |
-| Report and account | Baseline + progress + variance + evidence + risk + ownership |
-| Mobilize | Urgency + agency + concrete action + immediate next step |
-| Record and hand off | Context + decisions + status + owners + unresolved items + durable provenance |
-
----
+**Open-ended intent**: *inform / explain / persuade / decide / align / teach / report and account / mobilize / record and hand off* are reasoning prompts, never a checkbox list or `primary_job` field. Translate every named purpose into an outline obligation while preserving priority and sequence:
+- **Inform**: relevant facts + why they matter. **Explain**: traceable mechanism, cause, or relationship.
+- **Persuade**: claim + evidence + material objections/alternatives. **Decide**: explicit ask + options + criteria + trade-offs + cost of delay.
+- **Align**: shared frame + priorities + owners + next steps. **Teach**: prerequisites + sequence + worked application / check.
+- **Report & account**: baseline + progress + variance + evidence + risk + ownership.
+- **Mobilize**: urgency + agency + concrete action + immediate next step. **Record & hand off**: context + decisions + status + owners + open items + provenance.
 
 ## 2. Reading Mode
 
-`text` / `balanced` (default) / `presentation`, kept under the compatibility key `delivery_purpose` (lock key `consumption_mode`). **Reading mode controls information carriage, not communication intent** — `delivery_purpose` is the compatibility key; the body baseline is a consequence:
+`text` / `balanced` (default) / `presentation` (compatibility key `delivery_purpose`; lock key `consumption_mode`). Reading mode governs **information carriage**, not intent; body font size follows from it:
 
-| Reading mode | Primary carrier | §IX page grammar | Granularity / rhythm | Speaker notes |
+| Reading mode | Primary carrier | Page grammar | Granularity / rhythm | Speaker notes |
 |---|---|---|---|---|
-| `text` · read-close | page / document | complete assertions, short prose paragraphs, captions, tables, and necessary detail; bullets only for genuinely parallel or ordered items | fewer, fuller pages; leans `dense` | supplemental context, not a substitute for missing page logic |
-| `balanced` · business (default) | page + presenter | one primary claim with concise explanation, structured evidence, or a necessary list | moderate granularity; mixed rhythm | interpretation and transitions |
-| `presentation` | presenter + visuals | one claim per page, keywords / short phrases, a large visual or hero number; no paragraph dumps or prose compressed into fragments | more, sparser pages; leans `anchor` / `breathing` | carries explanation, transitions, and supporting detail |
+| `text` (read-close) | Page / document | Complete assertions, short prose paragraphs, captions, tables, needed detail; bullets only for parallel/ordered lists | Fewer, fuller pages; leans `dense` | Supplemental context, not missing logic |
+| `balanced` (default) | Page + presenter | One primary claim + concise explanation, structured evidence, or needed list | Moderate granularity; mixed rhythm | Interpretation and transitions |
+| `presentation` | Presenter + visuals | One claim per page, short phrases/keywords, large visual or hero numeral; no paragraph dumps | More, sparser pages; leans `anchor` / `breathing` | Carries explanation, transitions, and detail |
 
-With notes disabled the last column is unavailable: every required meaning stays on the page or the confirmed presenter channel. Derive the initial mode from `audience`, `delivery_context`, and `artifact_afterlife`: asynchronous review, reference, approval, audit, and leave-behind lean `text`; presenter-led talks, projections, launches, and classrooms lean `presentation` — archival reuse alone does not require self-contained pages; choose `balanced` when live delivery and independent post-talk reading both materially shape the same deck. A confirmed `presentation` supports afterlife through notes, appendix pages, captions, and visible sources rather than crowding slides. A `presentation` deck and a `text` deck from the same source and contract must differ in page grammar, count, text volume, visual burden, density, rhythm, and notes — not only in font size; page count stays the user's call. Default records it as **Reading Mode** in `design_spec.md §I` (lock key `consumption_mode`) and Quick keeps it in context; `page_rhythm` leans are a bias, not a quota; preservation paths honor it only in styling and notes.
-
----
+With notes disabled, all required meaning stays on the slide or confirmed presenter channel. Derive initial mode from `audience`, `delivery_context`, and `artifact_afterlife` (async review/approval/handout → `text`; live talks/projections/launches/classes → `presentation`; strong dual live + standalone use → `balanced`). A `presentation` deck and a `text` deck from the same source must differ in page grammar, count, text density, visual load, rhythm, and notes — not only font size. `page_rhythm` leans are a bias, not a quota.
 
 ## 3. Content
 
-**Default — open `page_count` as a narrow range (may override when an exact count is supplied or locked)**: narrow enough to judge at a glance. After Stage 1 choose one exact count from source volume, audience outcome, delivery context/afterlife, and reading mode, then author the complete §IX roster; *exactly*, *1:1*, or preservation fixes it. After Gate 1 and any refine approval, the roster's ids, count, and order are invariant — Executor never adds, drops, merges, splits, or reorders without Design Spec repair or reconfirmation.
-
-**Material divergence**: how closely the deck follows the source versus how freely it reshapes it — a spectrum from *stay close* (track structure and wording, tune for clarity) through *balanced* (re-architect into a narrative under the chosen mode, keeping all substance) to *free* (regroup, reframe, expand, connect, invent structure and transitions). Default reads it from the user's own words in the `content_divergence` field; Quick reads it from the request; blank is a balanced default. **Hard rule — facts stay sourced however free the user asks**: divergence develops what is in the source and never licenses outside facts, figures, or claims — that is [`topic-research`](../workflows/stages/topic-research.md)'s job; `mode` and divergence are orthogonal.
-
-**Fact provenance contract**: when `sources/*.facts.json` exists, read it before outlining and cite its stable `fact_id` values as `Fact IDs: F001, ...` on every §IX page that uses an external quantitative or factual claim; invented demo KPIs, ratios, targets, and roadmap numbers carry `Data class: scenario` and never a `fact_id`. One page may hold both classes as long as each number's class is unambiguous. A value legible only inside a source page's image is a source fact, and the page names the image as its origin.
-
-**Per-block expression**: the semantic relationship chooses the form — prose for cause, argument, interpretation, and narrative continuity; bullets or numbers only for genuinely parallel, ordered, or enumerable items, never because copy is long or a template exposes a list slot. In `presentation`, distill one assertion and move explanation into enabled notes (or keep it on the page when notes are off). Source texture is a secondary cue. Default writes §IX at the confirmed `design_spec_depth`: at `complete` depth write usable phrasing into §IX; at `brief` depth one bullet per block in the phrasing that fits, leaving page copy to authoring — neither is a skeleton: every claim, fact, relationship, and qualifier is present, and written wording is preferred wording unless literal preservation applies (Executor adapts under [`executor-base.md`](./executor-base.md) §2.1). §IX is the page brief at the confirmed depth; Executor retains it with the lock until context invalidation. Quick writes the same brief in context at whichever depth authoring needs.
-
-**Mandatory — information model, not source object type**: qualitative `order` / `link` / `parent` / `membership` / `contrast` / `overlap` is written on the page's §IX `Relationships` line (its units and their source-stated relationship, or `none`; no catalog key, grammar atom, coordinate, shape, or named model — Executor decides at runtime whether geometry carries it); values, dates, or durations that determine geometry are a Chart; row header × column header facts are a Table, each compared against the complete loaded vocabulary.
-
-**Mathematical and hyperlink content**: Record every source-backed equation under `Mathematical content` in the applicable §IX block as a LaTeX body without `$…$`, `$$…$$`, `\(…\)`, or `\[…\]` delimiters — never classified as inline or block, never invented for decoration, and never a policy, manifest, PNG, §VIII row, or lock entry; Executor owns the text-versus-native decision and returns here only for a content-level correction, including when the documented Microsoft 365 input profile cannot preserve the planned content. Record every explicit or source-backed link on the block's `Hyperlinks` line as the linked text/object plus its exact absolute URI or `#slide-N` same-deck target — never guessed, never carrier-selected, never a manifest or lock entry; Executor authors it under [`native-hyperlinks.md`](./native-hyperlinks.md).
-
----
+- **Page count**: Default opens Stage 1 with a narrow range and picks one exact count after Stage 1 from source volume, outcome, delivery context, and reading mode (*exactly*, *1:1*, or preservation fixes it). Once finalized, roster IDs, count, and order are invariant unless repaired upstream.
+- **Material divergence** (`content_divergence`): spectrum from *stay close* → *balanced* (default when blank) → *free*. **Hard rule — facts stay sourced however free the user asks**: divergence reshapes source material and never licenses outside claims or numbers (gap-filling belongs to [`topic-research`](../workflows/stages/topic-research.md)).
+- **Fact provenance**: when `sources/*.facts.json` exists, cite its stable IDs (`Fact IDs: F001, ...`) on every page using external claims. Mark invented demo KPIs/targets/ratios `Data class: scenario` (never with a `fact_id`). Values readable only inside a source image are source facts naming that image as origin.
+- **Per-block expression**: semantic relationship chooses the form — prose for argument, cause, and continuity; bullets/numbers only for genuinely parallel or ordered items, never to make layout easier or fill a template list slot. Default §IX at `complete` depth writes usable phrasing; `brief` depth writes one compact bullet per block with every claim, fact, relationship, and qualifier intact (neither is a skeleton).
+- **Information model, not source object type**:
+  - Qualitative `order` / `link` / `parent` / `membership` / `contrast` / `overlap` → record units and source-stated relationship (or `none`) on the page's `Relationships` line; no shapes, coordinates, or named models (Executor decides topology at runtime).
+  - Values/dates/durations determining mark geometry → **Chart**; row × column header matrix → **Table**.
+- **Math & Hyperlinks**: record exact source equations on `Mathematical content` as delimiter-free LaTeX (no `$`, `$$`, `\(`, `\[`; never in §VIII or lock — Executor picks text vs native marker). Record explicit/source links on `Hyperlinks` as linked text/object + exact absolute URI or `#slide-N` (never guessed; authored under [`native-hyperlinks.md`](./native-hyperlinks.md)).
 
 ## 4. Roster and Rhythm
 
-**Page rhythm**: tag every page `anchor` (cover, chapter, TOC, ending), `dense` (multi-part synthesis, data, or reference), or `breathing` (a lighter single-focus pause) from the independent claims, evidence, and relationships the audience must resolve together; a `breathing` page earns its pause through a lighter reading task, and reading-mode leans are a bias, not a quota.
-
-**Mandatory — whole-roster rhythm check**: while composing §IX, compare neighbors and section arcs — chapter entries visibly reset; same-density, same-resource, or same-relationship runs are intentional sub-arcs; a repeated motif carries a continuity job; any visible-state sequence keeps a recognizable map while its next change is legible; each section follows a mode-fitting progression (including framework → explanation/evidence → judgment/action when it serves); the final arc resolves the objective before a genuine ending lowers load. Same section, equal density, one style, and precedent establish no sub-arc. Repair roster, `Composition`, and `page_rhythm` in place; preserve intentional continuity, legitimately all-`dense` material, and 1:1 order; add no filler — a `breathing` page marks a real pause and must stand alone. No field, lock row, artifact, or second pass.
-**Cover impact is mandatory**: give `P01` one concrete hook from the source's strongest claim, metaphor, number, moment, or conflict plus one optional composition Reference in ordinary words (a distilled display phrase may carry the cover while the complete title stays a native subtitle; with no suitable image, a native-SVG hook). The hook binds; the composition is a Reference. `P01` stays `anchor`, defaulting away from generic content-page templates unless content, user, or template makes a card grid, agenda, or equal-weight columns the clearest cover. Beautify preservation is exempt.
-
-**Closing impact (only when the deck closes)**: for a genuine conclusion, CTA, or final takeaway, name the binding takeaway plus a recommended composition; never an information-empty "Thank you", contact-only slide, or cover reprise (an explicit contact/event CTA may serve), and never an invented closing page. Preservation is exempt. A social carousel (each card shared alone) gives every card its own title and source and reads the page number as sequence, not footer.
-
-**Reference — a starting sketch, never a constraint**: a §IX `Composition` line names the macro relationship the page's content suggests (one focal claim, equal comparison, dominant evidence + takeaway, parallel sequence, core + surrounding forces, wide visual + explanation) in ordinary words; Executor owns the structure and geometry that realize it (its layout-structure vocabulary lives in [`executor-base.md`](./executor-base.md) Page Expression Core) and adjusts or replaces the line freely after reading the page. Never write element-level sizes or coordinates into §IX.
-
-Once the roster and planned resources are known, recommend a cross-page motif or element family when it can carry identity or meaning — title/corner ornaments, a directional contour, an opening, a line lattice, an oversized numeral — recording its continuity job and reuse mode (Default: §III `Theme`, mentioned only in the §IX `Composition` blocks that benefit; Quick: the transient motif system in context); Executor owns its geometry and may decline it; no motif field, lock row, or quota.
-
----
+- **Page rhythm** (`page_rhythm`): tag each page `anchor` (cover, section, TOC, ending), `dense` (multi-part synthesis, data, reference), or `breathing` (lighter single-focus pause). `page_rhythm` leans are a bias, not a quota; add no empty filler to manufacture pauses.
+- **Mandatory — whole-roster rhythm check**: while finalizing the roster, verify chapter entries visibly reset, consecutive same-density/same-resource runs serve an intentional sub-arc, repeated motifs carry a continuity job, visible-state Morph sequences keep recognizable anchors with clear deltas, and the final arc resolves the objective before lowering load. Repair in place (preserve 1:1 Beautify order and legitimately dense material); no extra pass or artifact.
+- **Cover impact (`P01`, mandatory outside Beautify)**: concrete binding hook from the source's strongest claim, number, conflict, or visual moment + optional macro composition Reference (default away from generic card grids unless warranted).
+- **Closing impact (only when the deck genuinely closes; Beautify exempt)**: binding final takeaway/CTA + optional composition Reference — never a content-free "Thank you" or cover reprise, and never invent a closing slide. Social carousels give every card its own title/source and treat slide number as sequence.
+- **Macro `Composition` & optional motif (References)**: describe macro hierarchy/focus in ordinary words (never coordinates or authoring method). Optionally suggest one cross-page motif (continuity job + fixed vs adaptive reuse mode) in Default §III `Theme` or Quick context; Executor owns geometry and may decline it.
 
 ## 5. Resources
 
-**Default — resource need from the roster (may stay implicit when a page's need is obvious)**: while composing the roster, decide which pages need a prepared image, lettering, or illustrated-icon resource — the jobs only a prepared file can serve — and derive the resource rows (Default §VIII; Quick the operational manifests) from that need. The page's carrier mix itself (background, text, native geometry, imagery, icons, visualizations and their weights) is Executor's page decision and is never planned. Plan an image, lettering, or illustrated-icon resource only when the page assigns it a plausible job. Macro composition stays Reference; resource identities and explicit requirements keep their authority.
-
-**Hard rule — native construction stays downstream**: record each page's relationships, resource roles, and any useful macro composition or visual-system Reference; never inventory or bind a preset, primitive, Connector, Boolean/freeform operation, coordinates, or authoring method. A technique may appear only as optional inspiration inside a macro Reference.
-
-| Capability | Opportunity signal |
-|---|---|
-| Image composition | Image-as-canvas, editorial crop, collage, cutout, or meaningful focus / comparison / evidence units carry the page better than an adjacent rectangle |
-| Composable illustration family | Pages benefit from coherent reusable title/corner ornaments, dominant anchors, supporting figures, compact illustrated-icon cues, or accents mixing with text, shapes, photos, or lettering |
-| AI decorative lettering asset | Any stable display string — a complete long or multi-line title, cover hook, chapter word, place or product name, dish or exhibit name, year, hero number, pull quote, motif word — reads better with a material, dimensional, hand-rendered, or illustrative treatment than as ordinary text |
-| Motion | A section/state change or continuity across adjacent pages, or a reveal / emphasis / movement order within a page, clarifies sequence, causality, comparison, or hierarchy |
-
-Every communication job maps to a prepared resource or an information model; this menu never satisfies the Executor's per-page topology decision:
+Decide during roster planning **only** which pages need a prepared file (image, decorative lettering, illustrated icon) — never plan the page's carrier mix, shapes, presets, Boolean operations, coordinates, or authoring method (all native construction belongs to Executor).
 
 | Communication job | Prepared resource or information model |
 |---|---|
-| Real subject, place, product, evidence, atmosphere, or scene benefits from visual grounding | Supplied/extracted, web, AI, or sliced image |
-| Reusable title/corner decoration, a dominant illustrated anchor, supporting figure, or accent strengthens compositions | A coherent AI illustration family as transparent `slice` assets, combined freely with other carriers |
-| A compact semantic cue clarifies a category, process, KPI, state, or navigation item | Prepared project-local SVG/emoji icon, an illustrated-icon `slice`, or both |
-| A real company, product, service, or social brand must appear as itself | The exact mark from `simple-icons` or supplied assets; not a user-facing library choice |
-| Values, categories, time, weights, or duration determine mark geometry | Value-driven chart |
-| Sequence, hierarchy, role, region, or relationship determines topology | Qualitative structure |
-| Rows, columns, cells, headers, merges, alignment form the model | Cell-grid table |
-| A stable display string reads better with a material, dimensional, hand-rendered, or illustrative treatment | Decorative lettering per the rule below, as an image beside a native title |
+| Real subject, place, product, scene, atmosphere, or visual evidence | Supplied/extracted, web, AI, or sliced image |
+| Reusable coherent ornaments, illustrated anchors, figures, or accents | Transparent AI illustration family (`slice` assets) |
+| Compact semantic cue (category, step, KPI, state) | Project-local SVG/emoji icon and/or illustrated-icon `slice` |
+| Real company, product, or social brand mark | Exact supplied logo or `simple-icons` mark (not a user library choice) |
+| Values/time/weights determining geometry | Value-driven Chart |
+| Qualitative sequence, hierarchy, contrast, or grouping | Qualitative `Relationships` (Executor decides topology) |
+| Row × column structured data | Cell-grid Table |
+| Stable display string benefiting from artistic/material lettering | Decorative lettering image alongside a native title where search/outline matters |
 
-### 5.1 Image source
+### 5.1 Image Source
 
-| Source id | Approach | Use when |
-|---|---|---|
-| `none` | No images | No source owns a meaningful communication job |
-| `provided` | User-provided assets | Existing images carry factual, brand, product, or narrative authority |
-| `ai` | AI-generated | Invented or deliberately stylized scenes, illustrations, backgrounds, metaphors, decorative lettering, or another generated treatment |
-| `web` | Web-sourced | Named or evidence-bearing real-world subjects that must appear as themselves, plus generic photographic mood, background, or scene jobs |
-| `placeholder` | Deferred | The image is required but will be supplied later |
+Sources: `none` (no meaningful image job), `provided` (user/extracted authoritative assets), `ai` (invented/stylized scenes, illustrations, backgrounds, decorative lettering), `web` (real-world named subjects needing documentary identity + photographic mood/scenes), `placeholder` (deferred required image).
 
-**Hard rule — credentials never decide image need**: a missing `IMAGE_BACKEND`, host generation, or stock credential never justifies `none` or the deletion of a planned web role; do not inspect configuration or probe a provider — acquisition (Default Step 5; Quick §2 resource preparation) is the first capability check. When `ai` is included, preserve an explicit user path instruction, otherwise recommend `auto`.
+- **Hard rule — credentials never decide image need**: never choose `none` or drop a planned role because of missing `IMAGE_BACKEND` or stock credentials; do not probe providers during planning (acquisition checks capability first). Default AI path recommendation is `auto` unless user specifies otherwise.
+- **Visual grounding & per-image source**: honor explicit no-image rules; otherwise ground real subjects/places/products with `provided`/`web` and use `ai` where invented/stylized imagery genuinely elevates the page. Decide source **per image** (mixed sources are normal): style/rendering never overrides documentary identity of a named place, building, artwork, product, or person.
+- **Treatment & subject layers**: per image pick `none`, native SVG treatment (clip/crop/opacity/scrim/shadow), or prepared derivative (`image_treat.py` or registered RGBA cutout `#A2-03` when a subject crosses native text/panels). Derivatives never overwrite sources or chain onto derivatives.
+- **Illustration families, illustrated icons & decorative lettering**: batch compatible transparent AI illustrations, illustrated-icon cues, or exact-string decorative lettering through Illustration Sheets ([`image-generator.md`](./image-generator.md) §4.3) when AI is permitted and they win over plain text/icons. Selecting zero is always valid; never trim titles to feel wordmark-like; keep a separate native title whenever searchable/outline text is needed; chrome and body stay native.
 
-**Default — visual grounding before `none` (may override when the full-roster review finds no image job)**: honor an explicit no-image requirement; otherwise, when the audience must recognize, experience, compare, or choose an externally verifiable subject, place, product, or setting, plan `provided` / `web`, and plan `ai` where invented or stylized expression materially improves a visual job. Mixed sources serve different roles; a rendering candidate resolves how imagery looks, never whether a real subject appears as itself.
+### 5.2 Chart and Table References
 
-**Mandatory — per-image source decision**: outside Image to PPTX, decide each page image's source separately — supplied/extracted when it carries authority, web when an externally verifiable subject must appear as itself, AI when invented or stylized expression matters more than documentary identity; mixed sources are normal. A visual style, `Illus.` propensity, or rendering resolves how imagery looks, never its source: a named place, building, product, artwork, or person stays a web/supplied candidate however illustrative the deck, and a subject deliberately not shown as itself is stated with its reason in the final report.
-
-**Mandatory — image treatment and subject layers**: choose per image: `none`; a native SVG treatment (crop viewport, opacity, frame, scrim, shadow); or a prepared derivative. A subject that crosses native content requires a clean full-canvas base plus a registered RGBA cutout (`#A2-03`). A prepared derivative never overwrites its source, never becomes another derivative's parent, never has its output equal its input, and is derived only after that source is itself final. Where fidelity forbids adding a label, symbol, line, or geometry cue to a new color encoding, preserve the source encoding instead.
-
-**Mandatory — illustration families and illustrated icons**: when the resource-need review selects a composable family, resolve it before authoring — elements may repeat as title/corner chrome or vary as anchors, figures, and accents on any page — batching compatible elements through Illustration Sheets under [`image-generator.md`](./image-generator.md) §4.3, which owns when to split. When it selects illustrated-icon cues and AI is not forbidden, prepare them as transparent slices under `images/`; grouping, count, and coexistence with SVG icons follow page fit, with no quota and never as SVG inventory.
-
-**Reference — decorative-lettering candidates**: when AI is not forbidden, any display string in the frozen roster is a candidate on two questions — is the wording stable, and could an artistic treatment communicate better than native type? Page role, length, line count, kind of noun, and resolved style never pre-filter: a cover hook, chapter word, place or product name, dish or exhibit name, year, hero number, pull quote, or motif word all qualify, a two-character mark and a two-line lockup equally, and a phrase is never trimmed to feel more "wordmark-like"; type over photography or a busy field is often exactly where native text reads pasted-on. Compare candidates inside the whole page and deck mix and select any coherent set whose treatment wins; selecting none is valid without explanation. For each selected mark keep a native title wherever the page needs a searchable, selectable, or outline-visible heading — the lettering is the display layer, the editable wish is answered by the native layer. Prepare the set without a separate request: exact approved strings, one ordinary AI item or grouped Illustration Sheets with transparent slices, grouped by character and treatment, with role, placement/background relationship, weight, and energy given to the model under `image-generator.md` §5.3's controlled-default/high-expression boundary; chrome and body stay native. Never invent or alter copy or create lettering to justify AI.
-
-### 5.2 Chart and Table references
-
-**Reference — Chart/Table vocabularies**: the loaded vocabularies list what can be selected; they rank nothing, and custom objects and qualitative composition stay outside them. Choose at most one flexible `family/key` per page (children and qualitative relationships stay in §IX), keep `no-template-match` in §IX when none fits (never serialized), and validate every selected reference before the lock, correcting a failed selection by re-reading the complete vocabulary/registry:
+The loaded Chart/Table vocabularies list selectable references (never ranked; custom objects and qualitative visuals stay outside). Pick at most one flexible `family/key` per page (or retain `no-template-match`) and validate before locking:
 
 ```bash
-python3 skills/ppt-master/scripts/visualization_recall.py validate \
-  <family>/<key> [<family>/<key> ...]
+python3 skills/ppt-master/scripts/visualization_recall.py validate <family>/<key> [<family>/<key> ...]
 ```
 
-**Native-ready boundary**: give every independent data chart and pure text-grid table a unique page-local `kebab-case` key and a `<key>=yes|no` native-ready decision — `yes` by default, `no` when [`native-data-interface.md`](./native-data-interface.md) §2 cannot express the object — `yes` presumes the family has a native `type` there (dumbbell, bullet, gantt, heatmap, sankey, and word clouds have none and stay `no`); qualitative compositions and incidental microvisuals stay unlisted. Default writes §VII and the `Native-ready` map; Quick keeps the key and decision in context.
-
----
+**Native-ready boundary**: assign every independent data chart and pure text-grid table a page-local `kebab-case` key and `<key>=yes|no` (`yes` by default; `no` only when [`native-data-interface.md`](./native-data-interface.md) §2 has no native type, e.g. dumbbell, bullet, gantt, heatmap, sankey, word cloud). Qualitative visuals and incidental microvisuals stay unlisted.
 
 ## 6. Visual System
 
-**Mode and visual style**: one communication mode ([`modes/_index.md`](./modes/_index.md)) and one visual style ([`visual-styles/_index.md`](./visual-styles/_index.md)) per deck, each a preset or a `custom` with executable behavior prose; style carries no color and never narrows carrier eligibility. Default authors three directions under [`strategist.md`](./strategist.md) §d; Quick resolves one directly.
+One communication `mode` ([`modes/_index.md`](./modes/_index.md)) and one `visual_style` ([`visual-styles/_index.md`](./visual-styles/_index.md)) per deck — preset or `custom` with executable behavior prose. Style carries no color and never restricts carrier eligibility.
 
 ### 6.1 Color
 
-**Reference — not a constraint**: no universal palette — user / brand → active template → project-specific proposal from content and style; 60-30-10 is the starting proportion, body contrast at least 4.5:1 (WCAG AA), hue count follows encoding, style, and natural assets; how color is *used* on a page (fields, gradients, accent placement, mood) is Executor's craft. `scripts/config.py` industry anchors (finance/business navy `#003366`, technology bright blue `#1565C0`, healthcare teal `#00796B`, government red `#C41E3A`) and polarity ramps (positive `#2E7D32 → #4CAF50 → #81C784`, warning `#F57C00 → #FFA726 → #FFD54F`, negative `#C62828 → #EF5350 → #E57373`) are recall aids, never default locks; brand identities come from a Brand/Deck workspace, never a memorized list. The plan owns reusable positive / warning / negative roles; Executor derives tints, shades, alpha, gradients, and effects.
-
-**Anchor recurring semantic roles, not every paint** (Default locks them; Quick keeps them as context anchors): add neutral roles the style and page plan give a stable meaning — `surface`, `grid`, `scrim`, `overlay`, `block-shade` — and leave page-local tints, gradient stops, shadow/glow colors, and one-off tones to execution, promoting one only when it becomes a reusable named role.
-
-| Style trait | Extra neutral tiers to anchor |
-|---|---|
-| Layers panels / charts (e.g. `data-journalism`, `swiss-minimal`) | `surface` (panel lift), `grid` (hairline, lighter than dividers) |
-| Text over imagery / dark field (e.g. `photo-editorial`, `glassmorphism`, `dark-tech`) | `scrim` / `overlay` for legibility |
-| Print / hand-drawn fills (e.g. `chalkboard`, `zine`) | `block-shade`, one step off the field |
+Precedence: user/brand → active template → project-specific proposal (60-30-10 starting balance, ≥4.5:1 WCAG AA body contrast). Industry anchors (`scripts/config.py`) and polarity ramps are recall aids only; brand identities come from a Brand/Deck workspace. Anchor core semantic roles + reusable status/neutral tiers needed by the style (`surface`, `grid`, `scrim`, `overlay`, `block-shade`); leave local tints, gradients, and shadow paints to Executor.
 
 ### 6.2 Typography
 
-**Family selection**: user/template typography is authoritative. Delivery target: an explicit user/template target first, otherwise Windows Microsoft PowerPoint (owner: [`shared-standards-core.md`](./shared-standards-core.md) §4.1) — the authoring host's installed fonts never select a face; name concrete faces installed or approved on that target; at most four families; a brand/web face leads only after user-confirmed installation, otherwise export a safe face and keep it as a Design Spec reference (fonts are not embedded; CSS tails are preview aids, not PowerPoint fallbacks). Avoid near-equivalent splits (YaHei↔PingFang, SimSun↔Songti, Arial↔Helvetica↔Segoe UI, Times↔Times New Roman). Fonts in one deck form contrast (different family, weight, or proportion) or concord (one family throughout); across the direction set include both a concord and a contrast pairing unless the user or template fixes the stack, and never default to title = body without a reason.
-
-**Reference — PPT-safe faces (recall, not a whitelist; one concrete named face per script — a stack carries at most one Latin face and one CJK face and never a fallback list of alternatives, because export takes the first named face of each script)**: CJK sans `Microsoft YaHei` / `SimHei`, CJK serif `SimSun` / `FangSong` / `KaiTi` (their macOS counterparts `PingFang SC` / `Heiti SC` / `Songti SC` are preview aliases, never the named face; a CJK deck that also sets Latin lines pairs both in one stack — `SimSun, Cambria` — so the theme's latin and ea slots differ), Traditional Chinese sans `Microsoft JhengHei`, serif `PMingLiU` / `DFKai-SB`, Japanese sans `Yu Gothic` / `Meiryo`, serif `Yu Mincho`, Korean sans `Malgun Gothic`, serif `Batang` (text on another locale's CJK face takes that locale's glyph forms), Arabic `Segoe UI` / `Tahoma` / `Times New Roman` (one face carries both the Latin and Arabic text), Hebrew `Segoe UI` / `Arial` / `David` (one face carries both the Latin and Hebrew text), Cyrillic and Greek ride the same Latin faces (`Arial` / `Times New Roman` / `Segoe UI` / `Calibri` / `Georgia`), Devanagari and other Indic scripts `Nirmala UI` / `Mangal`, Thai `Leelawadee UI` / `Tahoma`, Latin sans `Arial` / `Calibri` / `Segoe UI` / `Verdana` / `Trebuchet MS`, Latin serif `Times New Roman` / `Georgia` / `Cambria` / `Palatino` / `Garamond` (`Georgia` sets old-style figures whose digits sit at different heights — a hero-number or data role needs lining figures: `Times New Roman`, `Cambria`, or any listed sans or mono), mono `Consolas` / `Courier New`, math `Cambria Math` (formula preview runs only), display `Impact` / `Arial Black`. Let the locked style's character pick the axis and lead the title — `Microsoft YaHei` / `Arial` are the neutral members, never the automatic lead; a neutral sans title where the style asks for character is the failure to avoid. Non-pre-installed directions — retro/pixel Press Start 2P / VT323, rounded Nunito / Quicksand / OPPO Sans (safe substitute `Trebuchet MS` / `Verdana`), modern web Inter / HarmonyOS Sans / Source Han, calligraphic 隶书 / 华文行楷 / 华文新魏 (safe substitute `KaiTi` / `FangSong`, titles only), brand faces — need target installation or stay Design Spec references.
-
-**Role extension after confirmation**: while composing the roster, add a lowercase snake_case role with an exact stack only for a recurring role that materially needs a different family (`annotation`, `footer`, `footnote`, `data`, `emphasis`, `quote`, `code`), coherent with the confirmed heading/body system and locked style; one-off garnish stays omitted and Default names any added role in one compact `Role rationale` line in §IV. A `display` role falls back to `body_family` unless `display_family` is declared — declare it when hero numerals should share the title family.
-
-**Size anchors — px only**: every layer carries bare px; PowerPoint pt (`px × 0.75`) is an export result. Take the initial body anchor and sanity band from [`canvas-formats.md`](canvas-formats.md) § Typography Scale Start, never rederived here.
+- **Target & portability** (owner: [`shared-standards-core.md`](./shared-standards-core.md) §4.1): user/template first, else Windows PowerPoint — never the authoring host's fonts; max 4 families; concrete named faces (max one Latin + one CJK face per stack, no alternative fallback lists because export takes the first face per script). Avoid near-equivalent splits (`YaHei`↔`PingFang`, `SimSun`↔`Songti`, `Arial`↔`Helvetica`↔`Segoe UI`). Across multi-direction sets include both concord and contrast pairings unless fixed; let the style pick the title character rather than defaulting automatically to neutral sans.
+- **PPT-safe face recall (not a whitelist)**:
+  - Simplified Chinese: sans `Microsoft YaHei` / `SimHei`; serif `SimSun` / `FangSong` / `KaiTi` (pair with Latin when bilingual, e.g. `SimSun, Cambria`). Traditional: `Microsoft JhengHei`, `PMingLiU` / `DFKai-SB`. Japanese: `Yu Gothic` / `Meiryo`, `Yu Mincho`. Korean: `Malgun Gothic`, `Batang`.
+  - Latin / Cyrillic / Greek: sans `Arial` / `Calibri` / `Segoe UI` / `Verdana` / `Trebuchet MS`; serif `Times New Roman` / `Georgia` (old-style figures — use `Cambria`/`Times New Roman`/sans/mono for hero numbers & data) / `Cambria` / `Palatino` / `Garamond`; mono `Consolas` / `Courier New`; math `Cambria Math`; display `Impact` / `Arial Black`.
+  - Arabic: `Segoe UI` / `Tahoma` / `Times New Roman`. Hebrew: `Segoe UI` / `Arial` / `David`. Indic: `Nirmala UI` / `Mangal`. Thai: `Leelawadee UI` / `Tahoma`.
+  - Non-pre-installed/brand fonts need user-confirmed installation on target or stay Design Spec upgrade references.
+- **Role extensions & size anchors (px only)**: add recurring snake_case family roles (`display`, `annotation`, `data`, `quote`, `code`, `footer`, `footnote`, `emphasis`) only when justified (`display` falls back to `body_family` unless `display_family` is declared). Start body size from [`canvas-formats.md`](canvas-formats.md) § Typography Scale Start, then snap recurring roles to clean even px (Executor's ±2 px band and display freedom: [`executor-base.md`](./executor-base.md) §2.1):
 
 | Recurring role | Ratio to body |
 |---|---:|
@@ -177,23 +115,10 @@ python3 skills/ppt-master/scripts/visualization_recall.py validate \
 | Subtitle | 1.2–1.5× |
 | Lead / subheading | 1.1–1.4× |
 | Body | 1× |
-| Second-language line on a bilingual page | 0.75–0.9× |
+| Second-language line (bilingual) | 0.75–0.9× |
 | Annotation | 0.7–0.85× |
 | Footnote / page number | 0.5–0.65× |
 
-Scan the roster before fixing anchors and declare every recurring structural role (`lead` at least body size; `footnote`; chart annotations when used; and key display roles such as chapter numerals or hero numbers), one deck-wide anchor each, snapped to clean even px (body 24 → title 42, subtitle 32, lead 30, annotation 18, footnote 16). Executor's ±2 px structural band and flexible display-size handling are [`executor-base.md`](./executor-base.md) §2.1.
-
 ### 6.3 Icons
 
-One single-select base identity, not a material whitelist:
-
-| Option | Approach | Suitable Scenarios |
-|--------|----------|-------------------|
-| **A** | Emoji | Casual, playful, social media |
-| **B** | Built-in generic icon library | Recurring compact semantic cues in one coherent SVG style |
-| **C** | Custom project icons | Supplied, template-carried, or imported assets |
-| **D** | No base icons | No shared generic base-icon identity is selected |
-
-AI illustrated icons are not a base option, add-on, field, or key — like decorative lettering they are a downstream image carrier §h and [`strategist-image.md`](./strategist-image.md) may choose, with slices under `images/` (never `icons/`, `icons.inventory`, or `<use data-icon>`); they may coexist with base icons. Real brand marks are identity assets: any company, product, service, or social identity in the content may use its exact supplied or `simple-icons` mark under every base choice, with no extra option. Library inventory, prefixes, and placeholder syntax: [`../templates/icons/README.md`](../templates/icons/README.md).
-
-One primary stylistic library per pool, chosen from the four characters in the [icon README](../templates/icons/README.md) table, with `stroke_width` from `{1.5, 2, 3}` for a stroke library; `simple-icons` is prepared from content for real brand marks. The pool is curated for broad semantic fit and synced before authoring; which icon a page uses is realization, never a preassignment.
+Single-select base identity (**A** Emoji · **B** Built-in generic SVG library · **C** Custom/template/imported SVG icons · **D** None), not a material whitelist. Library rules, `icon_sync.py`, drawable-object search, and the `simple-icons` brand-mark exception live in [`../templates/icons/README.md`](../templates/icons/README.md). One primary stylistic library per pool (`stroke_width` ∈ `{1.5, 2, 3}` for `tabler-outline`); curated and synced before authoring without pre-assigning icons to pages. AI illustrated icons are §VIII image slices (`images/`), never `icons/`.

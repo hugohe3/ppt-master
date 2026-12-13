@@ -1,26 +1,24 @@
 # Minimal Semantic SVG Markers
 
-Rendering-neutral compiler hints, used only where ordinary SVG cannot express PowerPoint Master, Layout, placeholder, native-object, or package behavior. The completed SVG remains the full visible page: removing the metadata must not change browser rendering, and metadata never copies visible text, geometry, style, or asset values.
+Rendering-neutral compiler hints used only where ordinary SVG cannot express PowerPoint Master/Layout/placeholder structure or static-framing roles. Stripping these attributes must not change browser rendering, and markers never duplicate visible text, geometry, style, or assets.
 
 ## 1. Boundary
 
 | Marker | Placement | Purpose |
 |---|---|---|
-| `data-pptx-page-role` | Root `<svg>` on flat pages only | Classify a free-design/brand-only page as `cover`, `toc`, `section`, `content`, or `ending` |
-| `data-pptx-master` / `-master-name`, `data-pptx-layout` / `-layout-name` | Root `<svg>` on structured pages | Bind the page to one named Master and one Layout under it |
-| `data-pptx-layer="master\|layout"` | Direct atomic child of root | Promote one fixed visual object to the Master or Layout |
-| `data-pptx-placeholder` | Direct child `<g id>` of root | Declare one reusable Layout slot whose visible content stays Slide-local |
-| `data-pptx-role` | Structural page-frame element | Package, page-number, or animation behavior no specialized metadata already expresses |
+| `data-pptx-page-role` | Root `<svg>` (flat only) | Classify page as `cover`, `toc`, `section`, `content`, or `ending` |
+| `data-pptx-master` / `-master-name`, `data-pptx-layout` / `-layout-name` | Root `<svg>` (structured only) | Bind page to one Master and one Layout under it |
+| `data-pptx-layer="master\|layout"` | Direct atomic child of root | Promote fixed visual object to Master or Layout |
+| `data-pptx-placeholder` | Direct child `<g id>` of root | Declare reusable Layout slot (visible content stays Slide-local) |
+| `data-pptx-role` | Static framing element | Package/page-number/animation framing not owned by a specialized marker |
 
-**Hard rule — route boundary**: free-design, brand-only, and `template_reuse_scope: style` pages use `pptx_structure.mode: flat`, declare one root `data-pptx-page-role`, and omit every Master/Layout/layer/placeholder marker. Only Default `template_reuse_scope: mirror|layout` pages or Quick pages authoring an installed Layout/Deck owner's structure declare Master and Layout before drawing and omit `data-pptx-page-role`; the exporter compiles that contract and never selects, clusters, distills, or infers it.
+**Hard rule — route boundary**: flat routes (free design, brand-only, `template_reuse_scope: style`) set `data-pptx-page-role` on `<svg>` and omit all Master/Layout/layer/placeholder markers. Structured routes (Default `mirror|layout`, or Quick with an installed Layout/Deck structure owner) declare Master/Layout before drawing and omit `data-pptx-page-role`; export compiles that contract literally and never infers structure.
 
-**Hard rule — specialized metadata wins**: Master/Layout/placeholder metadata for native structure, `data-pptx-replace-with` for native Chart/Table/Formula replacement, and the shape metadata of [`shared-standards-core.md`](./shared-standards-core.md) §§1.4–1.5 are never duplicated with `data-pptx-role`.
-
----
+**Hard rule — specialized metadata wins**: never duplicate Master/Layout/placeholder markers, `data-pptx-replace-with` (native Chart/Table/Formula), or shape metadata ([`shared-standards-core.md`](./shared-standards-core.md) §§1.4–1.5) with `data-pptx-role`.
 
 ## 2. Master and Layout Atoms
 
-Structured routes only — attribute table, layer order, and consistency rules in [`pptx-structure-interface.md`](./pptx-structure-interface.md) §2. Canonical form:
+Structured routes only (full contract: [`pptx-structure-interface.md`](./pptx-structure-interface.md) §2):
 
 ```xml
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720"
@@ -31,13 +29,11 @@ Structured routes only — attribute table, layer order, and consistency rules i
 </svg>
 ```
 
-Every atom is a direct root child with a stable unique `id` that compiles to one DrawingML object; a `<g>` may not carry the layer attribute except the one validated compact authored-preset group. Concrete titles, body text, metrics, charts, tables, images, and page-specific decoration stay Slide-local or inside a declared slot.
-
----
+Each atom is a direct root child with a unique `id` compiling to one DrawingML shape; no `<g>` may carry `data-pptx-layer` except one validated compact authored-preset group. Slide-specific content stays Slide-local or inside a declared slot.
 
 ## 3. Layout Slots
 
-Structured routes only — placeholder values, carrier compatibility, and bounds derivation in [`pptx-structure-interface.md`](./pptx-structure-interface.md) §2. Canonical forms:
+Structured routes only (rules & bounds: [`pptx-structure-interface.md`](./pptx-structure-interface.md) §2):
 
 ```xml
 <g id="title-slot" data-pptx-placeholder="title" data-pptx-bounds="72 48 1136 72">
@@ -51,25 +47,12 @@ Structured routes only — placeholder values, carrier compatibility, and bounds
 </g>
 ```
 
-A carrier-bound slot holds exactly one compatible direct child marked `data-pptx-carrier="true"`; reusable decoration is a root Layout atom, not slot content. The proxy form is the explicit `object`-only downgrade for a composite region: the visible group stays Slide-local and export adds one hidden transparent placeholder. A Layout may have zero slots.
-
----
+A carrier-bound slot holds one compatible `data-pptx-carrier="true"` child; `data-pptx-binding="proxy"` is the `object`-only downgrade for a composite region (visible group stays Slide-local + hidden placeholder). Zero-slot Layouts are valid.
 
 ## 4. Minimal Structural Roles
 
-Use `data-pptx-role` only when no specialized marker owns the behavior:
-
-| Value | Compiler behavior |
-|---|---|
-| `background` | Treat an otherwise unmarked background as static page framing for animation |
-| `decoration` | Exclude decorative framing from automatic entrance animation |
-| `header`, `footer`, `logo`, `watermark`, `chrome` | Slide-local static framing without Master/Layout ownership |
-| `page-number` | Slide-local number when no `slide-number` placeholder exists |
-
-On flat pages a direct root background image, a full-canvas scrim/decoration rectangle, or a free-floating decorative image layer that crosses text zones (a cut-paper piece, a texture fragment) may carry the role and remain a primitive with a stable unique `id`; do not add a `<g>` solely to avoid an ungrouped-element advisory — a `<g>` carrying the role is still a root group and declares `data-pptx-bounds`. Never add structural roles to ordinary titles, body copy, cards, KPIs, diagrams, charts, icons, or images.
-
----
+Use `data-pptx-role` only for static framing not covered above: `background`, `decoration` (excluded from auto-entrance animation), `header`, `footer`, `logo`, `watermark`, `chrome`, or `page-number` (when no `slide-number` slot exists). On flat pages, direct root background/scrim/free-floating decorative primitives with a unique `id` may carry `data-pptx-role` without wrapping in `<g>` (if wrapped in `<g>`, declare `data-pptx-bounds`). Never tag titles, body copy, cards, KPIs, diagrams, charts, icons, or content images with `data-pptx-role`.
 
 ## 5. Validation and Migration
 
-Structured validation rejects a missing or lock-mismatched root identity, an ordinary Master/Layout `<g>`, nested structure markers, missing/stale ids, inconsistent shared atom contracts, slots without positive bounds or exactly one compatible carrier, proxy binding on a non-`object` slot, incomplete page mappings, cross-Master key reuse, and conflicting same-key contracts. Legacy metadata and the input boundary are in [`pptx-structure-interface.md`](./pptx-structure-interface.md) §3; export never derives, repairs, or migrates structure.
+Structured validation rejects missing/lock-mismatched root identity, ordinary Master/Layout `<g>`, nested structure markers, missing/stale IDs, conflicting shared atoms/keys, invalid slot bounds/carriers, or non-`object` proxy bindings. Legacy metadata stays rejected per [`pptx-structure-interface.md`](./pptx-structure-interface.md) §3; export never migrates structure.

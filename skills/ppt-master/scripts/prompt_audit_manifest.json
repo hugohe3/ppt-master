@@ -1131,15 +1131,22 @@
       "max_tokens": 1250
     },
     "stage.generate.executor.image": {
-      "description": "Conditional image embedding and execution rules with the always-read layout math and compact composition vocabulary. Ceiling raised after BUDGET_LOAD_SET reported 13167 tokens.",
+      "description": "Conditional image embedding and execution rules with non-rectangular shaping craft; deeper 90-pattern catalog and collage math load on demand.",
       "scope": "incremental",
       "files": [
         "skills/ppt-master/references/executor-image.md",
-        "skills/ppt-master/references/image-layout-spec.md",
-        "skills/ppt-master/references/image-layout-patterns.md",
         "skills/ppt-master/references/svg-image-embedding.md"
       ],
-      "max_tokens": 15000
+      "max_tokens": 5000
+    },
+    "stage.generate.executor.image-layout-advanced": {
+      "description": "On-demand catalog of 90 numbered image layout patterns and collage/registration geometry math, loaded only when explicitly needed.",
+      "scope": "incremental",
+      "files": [
+        "skills/ppt-master/references/image-layout-spec.md",
+        "skills/ppt-master/references/image-layout-patterns.md"
+      ],
+      "max_tokens": 10000
     },
     "stage.generate.executor.web-image": {
       "description": "Conditional sourced-image attribution layered on image execution.",
@@ -2031,19 +2038,7 @@
             {
               "path": "skills/ppt-master/references/executor-base.md",
               "role": "consumer",
-              "fingerprint": "7e5a0d00892e",
-              "reason": "This consumer needs the field contract for deterministic execution."
-            },
-            {
-              "path": "skills/ppt-master/templates/spec_lock_reference.md",
-              "role": "reference",
-              "fingerprint": "c96bdc44695b",
-              "reason": "This reference mirrors the owner field grammar or ownership boundary."
-            },
-            {
-              "path": "skills/ppt-master/workflows/routing.md",
-              "role": "consumer",
-              "fingerprint": "b3ea6e828373",
+              "fingerprint": "3ee4ec5d44e9",
               "reason": "This consumer needs the field contract for deterministic execution."
             }
           ]
@@ -2053,15 +2048,9 @@
           "owner_fingerprint": "819d948a3087",
           "projections": [
             {
-              "path": "skills/ppt-master/references/image-generator.md",
-              "role": "compatibility",
-              "fingerprint": "0dff2d70710b",
-              "reason": "This site documents a legacy or omission compatibility boundary."
-            },
-            {
               "path": "skills/ppt-master/templates/spec_lock_reference.md",
               "role": "reference",
-              "fingerprint": "c62e64b4caa3",
+              "fingerprint": "869304d120c5",
               "reason": "This reference mirrors the owner field grammar or ownership boundary."
             }
           ]
@@ -2085,7 +2074,7 @@
             {
               "path": "skills/ppt-master/templates/spec_lock_reference.md",
               "role": "compatibility",
-              "fingerprint": "bed2b489ce81",
+              "fingerprint": "e61e3f1a02f4",
               "reason": "This site documents a legacy or omission compatibility boundary."
             }
           ]
@@ -2103,7 +2092,7 @@
             {
               "path": "skills/ppt-master/templates/spec_lock_reference.md",
               "role": "reference",
-              "fingerprint": "da8a4f2ca816",
+              "fingerprint": "752c9bc5eb3f",
               "reason": "This reference mirrors the owner field grammar or ownership boundary."
             },
             {
@@ -2139,7 +2128,7 @@
             {
               "path": "skills/ppt-master/templates/spec_lock_reference.md",
               "role": "reference",
-              "fingerprint": "54bc291612c1",
+              "fingerprint": "af0e7dfdd9a7",
               "reason": "This reference mirrors the owner field grammar or ownership boundary."
             }
           ]
@@ -2151,19 +2140,19 @@
             {
               "path": "skills/ppt-master/references/strategist.md",
               "role": "producer",
-              "fingerprint": "c26288aa15ad",
+              "fingerprint": "5f0948ab3ff1",
               "reason": "This producer projects the owner field into the planning contract."
             },
             {
               "path": "skills/ppt-master/templates/spec_lock_reference.md",
               "role": "reference",
-              "fingerprint": "9e8775a83943",
+              "fingerprint": "ce363652a38d",
               "reason": "This reference mirrors the owner field grammar or ownership boundary."
             },
             {
               "path": "skills/ppt-master/references/plan-core.md",
               "role": "reference",
-              "fingerprint": "0ffe4813e122",
+              "fingerprint": "68483529593c",
               "reason": "This shared planning core states the reading-mode lean of the tag as a bias, not a quota; the grammar stays with the schema."
             }
           ]
@@ -2181,13 +2170,13 @@
             {
               "path": "skills/ppt-master/references/strategist.md",
               "role": "producer",
-              "fingerprint": "6c5e08eb6af5",
+              "fingerprint": "546285b7076f",
               "reason": "This producer projects the owner field into the planning contract."
             },
             {
               "path": "skills/ppt-master/templates/spec_lock_reference.md",
               "role": "reference",
-              "fingerprint": "3d39a6b6c858",
+              "fingerprint": "093d31a99a75",
               "reason": "This reference mirrors the owner field grammar or ownership boundary."
             },
             {
@@ -2223,7 +2212,7 @@
             {
               "path": "skills/ppt-master/templates/spec_lock_reference.md",
               "role": "reference",
-              "fingerprint": "7e10bef30c30",
+              "fingerprint": "101c8f36d210",
               "reason": "This reference mirrors the owner field grammar or ownership boundary."
             }
           ]
@@ -2253,7 +2242,7 @@
             {
               "path": "skills/ppt-master/templates/spec_lock_reference.md",
               "role": "reference",
-              "fingerprint": "77ed36c8efe8",
+              "fingerprint": "c60373666b73",
               "reason": "This reference mirrors the owner field grammar or ownership boundary."
             }
           ]
@@ -2263,21 +2252,15 @@
           "owner_fingerprint": "6683d97fc796",
           "projections": [
             {
-              "path": "skills/ppt-master/references/executor-base.md",
-              "role": "consumer",
-              "fingerprint": "e1538482e32d",
-              "reason": "This consumer needs the field contract for deterministic execution."
-            },
-            {
               "path": "skills/ppt-master/references/strategist.md",
               "role": "producer",
-              "fingerprint": "d63d47fb811c",
+              "fingerprint": "795affab27a1",
               "reason": "This producer projects the owner field into the planning contract."
             },
             {
               "path": "skills/ppt-master/templates/spec_lock_reference.md",
               "role": "reference",
-              "fingerprint": "fac5cb29a117",
+              "fingerprint": "18346cf6a02c",
               "reason": "This reference mirrors the owner field grammar or ownership boundary."
             }
           ]
@@ -2297,20 +2280,7 @@
         "skills/ppt-master/workflows/**/*.md",
         "skills/ppt-master/templates/*.md"
       ],
-      "accepted": [
-        {
-          "field": "image_ai_path",
-          "owner_fingerprint": "29f97cdb0797",
-          "projections": [
-            {
-              "path": "skills/ppt-master/references/confirm-surface.md",
-              "role": "reference",
-              "fingerprint": "dda9d2e6f1ee",
-              "reason": "result.json field list restates the owner grammar; stage1_sha256/selection_sha256 binding added by the template-flow audit."
-            }
-          ]
-        }
-      ]
+      "accepted": []
     }
   ],
   "coverage": {
