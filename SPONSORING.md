@@ -8,7 +8,7 @@ Sponsorship is considered selectively. A partnership must be useful to PPT Maste
 
 ## Audience
 
-- **49,000+ GitHub stars** and **3,900+ forks** (August 2026), with the project still in active growth.
+- **80,000+ GitHub stars** and **6,500+ forks** (December 2026), with the project still in active growth.
 - **Four corporate sponsors are currently on renewal.**
 - Readers are developers and AI power users working in agent-capable tools such as Claude Code, Codex, Cursor, and VS Code.
 
