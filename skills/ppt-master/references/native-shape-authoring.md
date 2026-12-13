@@ -80,12 +80,12 @@ python3 ${SKILL_DIR}/scripts/shape_boolean_svg.py render <svg-file> \
 
 | Lens | Use when it strengthens the page |
 |---|---|
-| Page field | One large surface, outline, aperture, or off-canvas contour organizes major zones instead of a card per unit |
-| Outline carrier | `fill="none"` plus a coherent stroke on a frame, arc, bracket, or band gives bare text ownership without a heavy card |
-| Nested fields | An inset contour, secondary surface, badge, port, or focal shape inside / across a larger field creates hierarchy; siblings unless one contour must merge |
-| Continuity | Independent shapes aligned or overlapped across zones reinforce the reading path |
-| Depth and contrast | Filled, outlined, offset, and negative-space atoms combine; Boolean only when the contour itself must change |
-| Deck language | A corner, arc, slant, notch, or layering logic recurs with page-fit variation rather than a cloned composition |
+| Page field | One large surface, top translucent photo-gradient band, aperture, or off-canvas contour organizes zones while leaving open canvas instead of a card per unit |
+| Outline carrier | `fill="none"` plus a coherent stroke on an offset L-frame, radial `arc`, bracket, or fading gradient hairline gives bare text or photos ownership without heavy boxes |
+| Nested fields | A shaped photo encircled by alternating `blockArc` + dashed `arc` rings, a rotated `teardrop`/`pie` hub anchoring bare corner copy, or a focal badge/inset across a larger field builds hierarchy as editable siblings |
+| Continuity | One spanning gradient `rightArrow`/band carrying icon badges over open borderless columns, or overlapped siblings across zones, reinforces the reading path |
+| Depth and contrast | Offset solid backplates behind floating white panels or photos, mixed filled/outlined/negative-space atoms; Boolean only when one contour must merge |
+| Deck language | A corner, arc, slant, notch, or offset-layering logic recurs with page-fit variation rather than a cloned composition |
 
 At topology scale, independent pieces, one body with dividers, overlapping siblings, fitted joints, intentional gaps, and retained `fragment` regions are common strategies, not a set; never map a topology name to a shape list or infer equal size or spacing.
 
