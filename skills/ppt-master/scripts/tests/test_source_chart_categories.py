@@ -22,6 +22,7 @@ from types import SimpleNamespace
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData
 from pptx.enum.chart import XL_CHART_TYPE
+from pptx.oxml import parse_xml
 from pptx.oxml.ns import qn
 from pptx.util import Inches
 
@@ -184,6 +185,20 @@ class SourceChartCategoryTests(unittest.TestCase):
             series=[SimpleNamespace(name="Revenue", values=[11.25, 22.75])],
         )
         self.assertIn("| Normal A | 11.25 |", ppt_to_md.chart_to_markdown(chart, "Normal"))
+
+    def test_linked_title_uses_cached_text_in_pptx_and_docx(self) -> None:
+        prs, chart = _presentation("normal")
+        chart.has_title = True
+        chart.chart_title._element.insert(0, parse_xml(
+            '<c:tx xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart">'
+            '<c:strRef><c:f>Sheet1!$B$1</c:f><c:strCache><c:ptCount val="1"/>'
+            '<c:pt idx="0"><c:v>Quarterly sales</c:v></c:pt></c:strCache></c:strRef></c:tx>'
+        ))
+        self.assertIn("> [Chart] Quarterly sales", self._convert_pptx(prs))
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
+            source = Path(tmp) / "source.docx"
+            _write_docx(source, chart._chartSpace.xml.encode("utf-8"))
+            self.assertIn("> [Chart] Quarterly sales", doc_to_md.convert_to_markdown(str(source)))
 
     def test_docx_embedded_chart_uses_the_same_category_semantics(self) -> None:
         for kind, expected in (("date", "Excel date serials"), ("hierarchy", "North / Same")):

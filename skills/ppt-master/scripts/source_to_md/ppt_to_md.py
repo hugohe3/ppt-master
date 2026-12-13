@@ -47,6 +47,7 @@ from _batch import run_path_batch  # noqa: E402
 from _conversion_profile import write_conversion_profile_best_effort  # noqa: E402
 from _markdown_text import escape_markdown_text  # noqa: E402
 from _omml_latex import _local_name, _omml_to_latex  # noqa: E402
+from pptx_ooxml.chart_read import _cache_values  # noqa: E402
 from pptx_ooxml.diagram_read import (  # noqa: E402
     read_smartart_diagrams,
     smartart_to_markdown,
@@ -678,8 +679,11 @@ def _format_chart_value(value: object) -> str:
 def _chart_title_text(chart: object) -> str:
     """Return the chart's own visible title text, if it has one."""
     try:
-        if chart.has_title and chart.chart_title.has_text_frame:
-            return chart.chart_title.text_frame.text
+        if chart.has_title:
+            title = chart.chart_title
+            if title.has_text_frame:
+                return title.text_frame.text
+            return "\n".join(_cache_values(title._element.find(qn("c:tx"))))
     except (ValueError, AttributeError, KeyError):
         pass
     return ""
