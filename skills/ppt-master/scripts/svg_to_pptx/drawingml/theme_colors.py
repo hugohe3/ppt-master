@@ -33,37 +33,39 @@ _OFFICE_DEFAULTS = {
     "hlink": "0000FF",
     "folHlink": "800080",
 }
+_SECONDARY_BG_ROLES = ("secondary_bg", "bg_secondary", "secondary_background")
+_SECONDARY_TEXT_ROLES = ("text_secondary", "secondary_text")
+_BORDER_ROLES = ("border", "divider")
 _ROLE_SLOTS = {
     "bg": "lt1",
     "background": "lt1",
     "master_bg": "lt1",
-    "secondary_bg": "lt2",
-    "bg_secondary": "lt2",
+    **dict.fromkeys(_SECONDARY_BG_ROLES, "lt2"),
     "text": "dk1",
     "body_text": "dk1",
-    "text_secondary": "dk2",
+    **dict.fromkeys(_SECONDARY_TEXT_ROLES, "dk2"),
     "primary": "accent1",
     "accent": "accent2",
     "secondary_accent": "accent3",
-    "border": "accent4",
+    **dict.fromkeys(_BORDER_ROLES, "accent4"),
 }
 _USAGE_ROLE_ORDER = {
     "background": (
-        "bg", "background", "master_bg", "secondary_bg", "bg_secondary",
+        "bg", "background", "master_bg", *_SECONDARY_BG_ROLES,
         "primary", "accent", "secondary_accent",
     ),
     "fill": (
         "primary", "accent", "secondary_accent", "bg", "background",
-        "master_bg", "secondary_bg", "bg_secondary", "text", "body_text",
-        "text_secondary", "border",
+        "master_bg", *_SECONDARY_BG_ROLES, "text", "body_text",
+        *_SECONDARY_TEXT_ROLES, *_BORDER_ROLES,
     ),
     "text": (
-        "text", "body_text", "text_secondary", "primary", "accent",
+        "text", "body_text", *_SECONDARY_TEXT_ROLES, "primary", "accent",
         "secondary_accent",
     ),
     "stroke": (
-        "border", "primary", "accent", "secondary_accent", "text",
-        "body_text", "text_secondary",
+        *_BORDER_ROLES, "primary", "accent", "secondary_accent", "text",
+        "body_text", *_SECONDARY_TEXT_ROLES,
     ),
     "chart": ("primary", "accent", "secondary_accent"),
 }
@@ -186,10 +188,10 @@ def load_theme_color_spec(project_path: Path) -> ThemeColorSpec | None:
         ),
         "lt2": _first_color(
             roles,
-            "secondary_bg", "bg_secondary", "bg", "background", "master_bg",
+            *_SECONDARY_BG_ROLES, "bg", "background", "master_bg",
             default=slots["lt2"],
         ),
-        "dk2": _first_color(roles, "text_secondary", "text", default=slots["dk2"]),
+        "dk2": _first_color(roles, *_SECONDARY_TEXT_ROLES, "text", default=slots["dk2"]),
         "accent1": _first_color(roles, "primary", "accent", default=slots["accent1"]),
         "accent2": _first_color(
             roles,
@@ -197,7 +199,7 @@ def load_theme_color_spec(project_path: Path) -> ThemeColorSpec | None:
             default=slots["accent2"],
         ),
         "accent3": _first_color(roles, "secondary_accent", "accent", default=slots["accent3"]),
-        "accent4": _first_color(roles, "border", "primary", default=slots["accent4"]),
+        "accent4": _first_color(roles, *_BORDER_ROLES, "primary", default=slots["accent4"]),
         "hlink": _first_color(roles, "accent", "primary", default=slots["hlink"]),
         "folHlink": _first_color(roles, "secondary_accent", "accent", default=slots["folHlink"]),
     })

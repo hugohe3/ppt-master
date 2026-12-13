@@ -208,7 +208,7 @@ DY_TOLERANCE_PX = 0.5
 # as a real section break that shouldn't merge into one text frame.
 MAX_DY_MULTIPLIER = 3.0
 LIST_MARKER_RE = re.compile(
-    r"^\s*(?:[•·・]\s*|[-–—*]\s+|\d+[.)、]\s+|[（(]\d+[）)]\s*)\S+"
+    r"^\s*(?:[·•●▪■◆◇◦‣・]\s*|[-–—*]\s+|\d+[.)、]\s+|[（(]\d+[）)]\s*)\S+"
 )
 
 

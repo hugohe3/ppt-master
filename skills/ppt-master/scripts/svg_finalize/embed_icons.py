@@ -57,7 +57,11 @@ if str(_SCRIPTS_DIR) not in sys.path:
 
 from console_encoding import configure_utf8_stdio  # noqa: E402
 from resource_paths import icon_dir_for_svg  # noqa: E402
-from svg_to_pptx.drawingml.utils import parse_inline_style, parse_project_geometry_length  # noqa: E402
+from svg_to_pptx.drawingml.utils import (  # noqa: E402
+    PROJECT_STROKE_ENUM_VALUES,
+    parse_inline_style,
+    parse_project_geometry_length,
+)
 
 configure_utf8_stdio()
 
@@ -181,6 +185,55 @@ def _extract_svg_body(content: str) -> list[str]:
     return [body] if body else []
 
 
+def _presentation_attrs(tag: str) -> dict[str, str]:
+    """Resolve inline style over presentation attributes on one icon tag."""
+    attrs = {name: value.strip() for name, _, value in _SVG_ATTR_RE.findall(tag)}
+    attrs.update(parse_inline_style(attrs.get('style')))
+    return attrs
+
+
+def _outline_defaults(content: str) -> dict[str, str]:
+    """Keep valid cap and join values from the root discarded during expansion."""
+    root = re.search(r'<svg\b[^>]*>', content)
+    if not root:
+        return {}
+    attrs = _presentation_attrs(root[0])
+    return {
+        name: attrs[name] for name in ('stroke-linecap', 'stroke-linejoin')
+        if attrs.get(name) in PROJECT_STROKE_ENUM_VALUES[name]
+    }
+
+
+def _normalize_evenodd_path(attrs: str) -> str:
+    """Encode even-odd holes as opposite contour directions for DrawingML."""
+    if (_attr_value(attrs, 'fill-rule') or '').strip() != 'evenodd':
+        return attrs
+    data = _attr_value(attrs, 'd')
+    if not data:
+        return attrs
+
+    from svg_to_pptx import shape_boolean
+    from svg_to_pptx.drawingml import paths
+
+    try:
+        pathops = shape_boolean._load_pathops()
+        commands = paths.svg_path_to_absolute(paths.parse_svg_path(data))
+        path = shape_boolean._commands_to_pathops(paths.normalize_path_commands(commands), pathops)
+        path.fillType = pathops.FillType.EVEN_ODD
+        winding = shape_boolean._simplify_path(path, pathops)
+        data = shape_boolean._pathops_to_svg_path(winding, pathops)
+    except (OSError, RuntimeError, TypeError, ValueError, ArithmeticError) as exc:
+        print(f'[WARN] Keeping original even-odd icon path: {exc}', file=sys.stderr)
+        return attrs
+
+    def replace_geometry(match: re.Match[str]) -> str:
+        if match[1] == 'd':
+            return f' d="{_xml_attr(data)}"'
+        return '' if match[1] in ('fill-rule', 'clip-rule') else match[0]
+
+    return _SVG_ATTR_RE.sub(replace_geometry, attrs)
+
+
 def _extract_shape_elements(content: str, style: str) -> list[str]:
     """Extract icon geometry with the paint overrides needed by its style."""
     shape_tags = ('path', 'circle', 'rect', 'line', 'polyline', 'polygon', 'ellipse')
@@ -204,9 +257,20 @@ def _extract_shape_elements(content: str, style: str) -> list[str]:
                 return ''
         return match[0]
 
+    defaults = _outline_defaults(content) if style == 'stroke' else {}
     elements = []
     for tag, attrs in matches:
-        elements.append(f'<{tag}{_SVG_ATTR_RE.sub(inherit_paint, attrs)}/>')
+        attrs = _SVG_ATTR_RE.sub(inherit_paint, attrs)
+        if defaults:
+            child = _presentation_attrs(attrs)
+            if child.get('stroke', '').lower() != 'none':
+                attrs += ''.join(
+                    f' {name}="{_xml_attr(value)}"'
+                    for name, value in defaults.items() if name not in child
+                )
+        elif style == 'fill' and tag == 'path' and 'fill-rule' in attrs:
+            attrs = _normalize_evenodd_path(attrs)
+        elements.append(f'<{tag}{attrs}/>')
 
     return elements
 

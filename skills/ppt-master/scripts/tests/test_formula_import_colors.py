@@ -36,7 +36,7 @@ from pptx_to_svg.formula_import import FormulaImportError, import_formula  # noq
 from pptx_to_svg.ooxml_loader import OoxmlPackage  # noqa: E402
 from pptx_to_svg.slide_to_svg import assemble_slide  # noqa: E402
 from svg_to_pptx.drawingml.converter import convert_svg_to_slide_shapes  # noqa: E402
-from svg_to_pptx.drawingml.theme_colors import ThemeColorSpec  # noqa: E402
+from svg_to_pptx.drawingml.theme_colors import ThemeColorSpec, load_theme_color_spec  # noqa: E402
 from svg_to_pptx.native_objects.formula_compiler import (  # noqa: E402
     FormulaCompileError,
     validate_omml_fragment,
@@ -55,6 +55,48 @@ THEME = ThemeColorSpec(
     roles={'text': '173B57', 'accent': 'C0504D'},
     role_slots={'text': 'dk1', 'accent': 'accent2'},
 )
+
+
+class ThemeColorRoleTests(unittest.TestCase):
+    def _load(self, rows: str) -> ThemeColorSpec:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / 'spec_lock.md').write_text('## colors\n' + rows, encoding='utf-8')
+            spec = load_theme_color_spec(root)
+        self.assertIsNotNone(spec)
+        return spec
+
+    def test_aliases_use_their_semantic_slots_and_leave_accent5_free(self) -> None:
+        spec = self._load(
+            '- text: #112233\n- bg: #FFFFFF\n- primary: #0055AA\n'
+            '- secondary_text: #445566\n- secondary_background: #FAFBFC\n'
+            '- divider: #CCDDEE\n- highlight: #FF9900\n'
+        )
+        self.assertEqual(spec.extra_roles, ('highlight',))
+        self.assertEqual(spec.slots['accent5'], 'FF9900')
+        for color, slot, usages in (
+            ('445566', 'dk2', ('text', 'fill', 'stroke')),
+            ('FAFBFC', 'lt2', ('background', 'fill')),
+            ('CCDDEE', 'accent4', ('stroke', 'fill')),
+        ):
+            with self.subTest(slot=slot):
+                self.assertEqual(spec.slots[slot], color)
+                for usage in usages:
+                    self.assertEqual(spec.scheme_for(color, usage), slot)
+
+    def test_existing_roles_win_even_when_aliases_are_declared_first(self) -> None:
+        spec = self._load(
+            '- secondary_text: #445566\n- text_secondary: #112233\n'
+            '- secondary_background: #FAFBFC\n- bg_secondary: #FFEEDD\n'
+            '- divider: #CCDDEE\n- border: #BB9988\n'
+        )
+        self.assertEqual(spec.extra_roles, ())
+        self.assertEqual(spec.slots['dk2'], '112233')
+        self.assertEqual(spec.slots['lt2'], 'FFEEDD')
+        self.assertEqual(spec.slots['accent4'], 'BB9988')
+        self.assertIsNone(spec.scheme_for('445566', 'text'))
+        self.assertIsNone(spec.scheme_for('FAFBFC', 'background'))
+        self.assertIsNone(spec.scheme_for('CCDDEE', 'stroke'))
 
 
 class FormulaImportColorTests(unittest.TestCase):
