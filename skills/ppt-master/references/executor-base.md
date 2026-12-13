@@ -2,28 +2,18 @@
 
 Always-loaded Executor authority for flat SVG page authoring, shared by Default and Quick. Executor receives the plan (§2) and owns every visual decision judged on the canvas — composition, silhouettes, shapes, hierarchy, spacing, and treatment. `Default only` items bind to `design_spec.md` / `spec_lock.md`; Quick applies the same craft to its transient [`quick-generate.md`](../workflows/profiles/quick-generate.md) §2 anchors.
 
-## Conditional Module Routing
+## Executor Reference Bundle
 
-Evaluate every trigger once over the roster before P01 and read all triggered modules in one batch (load an unforeseen module right before the first page that uses it):
+Load all **20 universal authoring references** in one batch before P01 (so every native PPT capability is known before drawing begins):
 
-| Trigger | Load |
-|---|---|
-| `pptx_structure.mode: structured` | [`executor-structured.md`](./executor-structured.md) |
-| Any Chart/Table `family/key` reference (or legacy `page_charts` row) | [`executor-visualization.md`](./executor-visualization.md), then the resolved Chart/Table branch |
-| Any value-driven chart, sparkline, inset, or small multiple | [`executor-chart.md`](./executor-chart.md) |
-| Any semantic cell grid / table | [`executor-table.md`](./executor-table.md) |
-| Preset pattern fill, or any `<object-key>=yes` native Chart/Table marker | [`native-data-interface.md`](./native-data-interface.md) |
-| Qualitative geometry relationship (`topology=yes`) | [`executor-structure.md`](./executor-structure.md) + [`topology-assembly.md`](./topology-assembly.md) |
-| Contours beyond rect/roundRect/circle/ellipse/line, or Boolean shapes | [`native-shape-authoring.md`](./native-shape-authoring.md) (preset list is already resident) |
-| Advanced effects or geometry (gradient stroke, text picture fill, filters, nested picture crops, radial gauges, freeform curves, constructed layers, transforms beyond rotate) | [`svg-effects.md`](./svg-effects.md) |
-| Any image | [`executor-image.md`](./executor-image.md) + [`svg-image-embedding.md`](./svg-image-embedding.md) |
-| Complex multi-image collage/registration math or `#P/#M/#A/#C` catalog lookup (optional) | [`image-layout-patterns.md`](./image-layout-patterns.md) + [`image-layout-spec.md`](./image-layout-spec.md) |
-| Structural math notation (fraction, radical, matrix, n-ary operator) | [`native-formula.md`](./native-formula.md) |
-| Any external or same-deck hyperlink | [`native-hyperlinks.md`](./native-hyperlinks.md) |
-| Any `Status: Sourced` or `image_sources.json`-backed image | [`executor-web-image.md`](./executor-web-image.md) |
-| Speaker Notes enabled (after all SVGs pass) | [`executor-notes.md`](./executor-notes.md) |
+- **Core & SVG physics**: [`shared-standards-core.md`](./shared-standards-core.md), `executor-base.md`, [`semantic-svg.md`](./semantic-svg.md), [`preset-shape-vocabulary.md`](./preset-shape-vocabulary.md)
+- **Shapes, effects & native data**: [`native-shape-authoring.md`](./native-shape-authoring.md), [`svg-effects.md`](./svg-effects.md), [`native-data-interface.md`](./native-data-interface.md)
+- **Images & layout geometry**: [`executor-image.md`](./executor-image.md), [`svg-image-embedding.md`](./svg-image-embedding.md), [`executor-web-image.md`](./executor-web-image.md), [`image-layout-patterns.md`](./image-layout-patterns.md), [`image-layout-spec.md`](./image-layout-spec.md)
+- **Charts, tables, structure, formulas, hyperlinks & notes**: [`executor-chart.md`](./executor-chart.md), [`executor-table.md`](./executor-table.md), [`executor-visualization.md`](./executor-visualization.md), [`executor-structure.md`](./executor-structure.md), [`topology-assembly.md`](./topology-assembly.md), [`native-formula.md`](./native-formula.md), [`native-hyperlinks.md`](./native-hyperlinks.md), [`executor-notes.md`](./executor-notes.md)
 
-Read the confirmed mode / visual-style catalog file once (a `custom` with `*_references` reads only those files; an unreferenced `custom` reads none; never reopen planning indexes). [`shared-standards-core.md`](./shared-standards-core.md) owns the SVG physics boundary.
+**Only two specialized loads remain conditional**:
+- `pptx_structure.mode: structured` → [`executor-structured.md`](./executor-structured.md) (+ [`pptx-structure-interface.md`](./pptx-structure-interface.md) in Quick)
+- Confirmed catalog leaves → the locked `modes/<id>.md`, `visual-styles/<id>.md` (a `custom` with `*_references` reads only those files; an unreferenced `custom` reads none; never reopen planning indexes), and any Chart/Table `family/key` detail file resolved via `executor-visualization.md`. [`shared-standards-core.md`](./shared-standards-core.md) owns the SVG physics boundary.
 
 **Core structure boundaries**:
 - **Shape-first authority**: every visible slide element lives in `svg_output/<page>.svg` (or is referenced by it); templates and `spec_lock.md` never inject hidden visuals at export. `svg_output/` → `svg_to_pptx.py` is the only native PPTX route (`svg_final/` is preview only).

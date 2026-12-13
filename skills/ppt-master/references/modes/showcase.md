@@ -24,7 +24,7 @@ Titles are short and evocative — a phrase, not a sentence.
 - Generous negative space around the primary visual relationship.
 - Bold use of the deck's theme color for atmosphere (cover / chapter pages).
 
-> Hero / full-bleed / breathing-page geometry lives in [`executor-base.md`](../executor-base.md) and [`executor-image.md`](../executor-image.md) (with [`image-layout-patterns.md`](../image-layout-patterns.md) available on demand via the advanced image-layout trigger); this mode decides *what each page makes primary*.
+> Hero / full-bleed / breathing-page geometry lives in [`executor-base.md`](../executor-base.md), [`executor-image.md`](../executor-image.md), and [`image-layout-patterns.md`](../image-layout-patterns.md); this mode decides *what each page makes primary*.
 
 ---
 

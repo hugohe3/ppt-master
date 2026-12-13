@@ -2,7 +2,7 @@
 
 # SVG Effects and Geometry Specification
 
-Use this module for advanced paint, filters, picture crops, transforms, and geometry. Follow [`executor-base.md`](./executor-base.md) for Generate triggers. [`svg-contract.md`](../scripts/docs/svg-contract.md) Part II gives the checker and exporter grammar under matching §§6.2–6.10.
+Use this module for advanced paint, filters, picture crops, transforms, and geometry. Generate Executor loads it in the always-read bundle ([`executor-base.md`](./executor-base.md)); other SVG routes load it per [`shared-standards-core.md`](./shared-standards-core.md). [`svg-contract.md`](../scripts/docs/svg-contract.md) Part II gives the checker and exporter grammar under matching §§6.2–6.10.
 
 Unqualified §1, §2, §4 references point to `shared-standards-core.md`; §6 references are local.
 

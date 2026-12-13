@@ -2,11 +2,9 @@
 
 # Executor Image Branch
 
-Conditional Executor authority for prepared images, crop policy, and slide-level composition.
+Executor authority for prepared images, crop policy, and slide-level composition (part of the always-loaded Executor bundle in [`executor-base.md`](./executor-base.md)).
 
-**Trigger**: any image in §VIII, the lock, Quick's active-context resource decisions, or a selected template.
-
-**Asset status** — Apply the status table and reference syntax in [`svg-image-embedding.md`](./svg-image-embedding.md). Use only prepared assets, including derivatives. For every `Sourced` or manifest-backed image, load [`executor-web-image.md`](./executor-web-image.md) and check `image_sources.json` for attribution.
+**Asset status** — Apply the status table and reference syntax in [`svg-image-embedding.md`](./svg-image-embedding.md). Use only prepared assets, including derivatives. For every `Sourced` or manifest-backed image, follow [`executor-web-image.md`](./executor-web-image.md) and check `image_sources.json` for attribution.
 
 **Template-bundled images**: [`apply-template-workspace.md`](../workflows/stages/apply-template-workspace.md) copies them into project `images/`; every page, including `mirror`, rebases the same bytes to exact `../images/<name>` (a transport rewrite, not a visual edit). Never keep a bare or source-template href.
 
@@ -36,6 +34,6 @@ Conditional Executor authority for prepared images, crop policy, and slide-level
 <image href="../images/hero.jpg" x="…" y="…" width="…" height="…" preserveAspectRatio="xMidYMid slice" clip-path="url(#heroClip)"/>
 ```
 
-**On demand** — See [`image-layout-patterns.md`](./image-layout-patterns.md) and [`image-layout-spec.md`](./image-layout-spec.md) for composition references and registration math.
+**Catalog & math** — See [`image-layout-patterns.md`](./image-layout-patterns.md) and [`image-layout-spec.md`](./image-layout-spec.md) (already loaded in the Executor bundle) for composition references and registration math.
 
 **Image continuity** — Apply [`executor-base.md`](./executor-base.md) §1 to continuing image units at draw time, even with custom motion disabled.

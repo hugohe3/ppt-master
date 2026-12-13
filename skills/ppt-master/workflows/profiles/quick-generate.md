@@ -68,9 +68,9 @@ description: One-pass Generate profile for agent-decided preparation, direct SVG
 
 ## 3. Direct SVG Authoring
 
-Load the execution core + all modules triggered by `executor-base.md`'s routing table over the frozen roster in **one batch** before P01:
-- Core: [`shared-standards-core.md`](../../references/shared-standards-core.md), [`executor-base.md`](../../references/executor-base.md), [`semantic-svg.md`](../../references/semantic-svg.md), [`preset-shape-vocabulary.md`](../../references/preset-shape-vocabulary.md).
-- For Layout/Deck structure, also load [`pptx-structure-interface.md`](../../references/pptx-structure-interface.md).
+Load the full 20-file Executor reference bundle ([`executor-base.md`](../../references/executor-base.md)) in **one batch** before P01:
+- Always read: [`shared-standards-core.md`](../../references/shared-standards-core.md), [`executor-base.md`](../../references/executor-base.md), [`semantic-svg.md`](../../references/semantic-svg.md), [`preset-shape-vocabulary.md`](../../references/preset-shape-vocabulary.md), [`native-shape-authoring.md`](../../references/native-shape-authoring.md), [`svg-effects.md`](../../references/svg-effects.md), [`native-data-interface.md`](../../references/native-data-interface.md), [`executor-image.md`](../../references/executor-image.md), [`svg-image-embedding.md`](../../references/svg-image-embedding.md), [`executor-web-image.md`](../../references/executor-web-image.md), [`image-layout-patterns.md`](../../references/image-layout-patterns.md), [`image-layout-spec.md`](../../references/image-layout-spec.md), [`executor-chart.md`](../../references/executor-chart.md), [`executor-table.md`](../../references/executor-table.md), [`executor-visualization.md`](../../references/executor-visualization.md), [`executor-structure.md`](../../references/executor-structure.md), [`topology-assembly.md`](../../references/topology-assembly.md), [`native-formula.md`](../../references/native-formula.md), [`native-hyperlinks.md`](../../references/native-hyperlinks.md), [`executor-notes.md`](../../references/executor-notes.md).
+- Specialized only: for Layout/Deck structure, also load [`executor-structured.md`](../../references/executor-structured.md) and [`pptx-structure-interface.md`](../../references/pptx-structure-interface.md); load any resolved Chart/Table catalog leaf via `executor-visualization.md`.
 
 **Binding**: `executor-base.md` binds Quick identically to Default except `Default only` lock/export handoffs (replaced by §2 context anchors and §4). Hand-author every page in the current main agent ([`executor-base.md`](../../references/executor-base.md) §3).
 
@@ -81,7 +81,7 @@ Load the execution core + all modules triggered by `executor-base.md`'s routing 
   python3 ${SKILL_DIR}/scripts/text_measure.py calibrate <project_path> --role <name>:<family>:<size> [...]
   ```
   (Add `--sample "<line>"` for non-CJK/Latin scripts.) Estimate all later pages from this table; never measure per page or trim wording to satisfy an estimate.
-- **Conditional modules** — Apply `executor-base.md` routing for [`executor-image.md`](../../references/executor-image.md) §1, `native-formula.md`, `native-hyperlinks.md`, topology, [`native-shape-authoring.md`](../../references/native-shape-authoring.md), and `svg-effects.md`. Image to PPTX follows its own [reconstruction stack](./image-to-pptx.md) §§4–7.
+- **Authoring stack** — Apply the loaded Executor bundle across images, shapes, effects, charts, tables, topology, formulas, and hyperlinks. Image to PPTX follows its own [reconstruction stack](./image-to-pptx.md) §§4–7.
 - **Cadence**: hand-author in order without stopping. On rosters of **7+ pages**, run the §4 checker command with `--stage early` after P05 before P06 and fix in one consolidated pass (`≤6` pages skip early gate). Every checker call must follow a gate point or one consolidated repair pass.
 
 ---
@@ -94,7 +94,7 @@ Load the execution core + all modules triggered by `executor-base.md`'s routing 
    python3 ${SKILL_DIR}/scripts/svg_quality_checker.py <project_path> --quick-generate --canonical-authoring --stage final --json
    ```
    Fix all blocking errors in one consolidated pass and re-verify. Apply the `[CARRIERS]` review in `executor-base.md` §3 and rerun once if repaired.
-3. **Notes (if enabled)**: load [`executor-notes.md`](../../references/executor-notes.md), validate frozen `notes/total.md` or generate from final SVGs, then split and verify every slide has a note file:
+3. **Notes (if enabled)**: follow [`executor-notes.md`](../../references/executor-notes.md) to validate frozen `notes/total.md` or generate from final SVGs, then split and verify every slide has a note file:
    ```bash
    python3 ${SKILL_DIR}/scripts/total_md_split.py <project_path>
    ```

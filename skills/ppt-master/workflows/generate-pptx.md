@@ -142,13 +142,29 @@ Verify every §VIII row is terminal (no `Pending`, `Failed`, or `Needs-Selection
 
 🚧 **GATE**: Step 4 (and Step 5 if triggered) complete.
 
-Load the execution core + exact locked mode/style files + every module triggered by `executor-base.md`'s routing table over §IX in **one batch** before P01 (never reopen indexes or read unselected siblings):
+Load the full 20-file Executor reference bundle ([`executor-base.md`](../references/executor-base.md)) + exact locked mode/style files (+ `executor-structured.md` only when `pptx_structure.mode: structured`, and any resolved Chart/Table catalog entry via `executor-visualization.md`) in **one batch** before P01 (never reopen indexes or read unselected siblings):
 
 ```
 Read ${SKILL_DIR}/references/executor-base.md
 Read ${SKILL_DIR}/references/shared-standards-core.md
 Read ${SKILL_DIR}/references/semantic-svg.md
 Read ${SKILL_DIR}/references/preset-shape-vocabulary.md
+Read ${SKILL_DIR}/references/native-shape-authoring.md
+Read ${SKILL_DIR}/references/svg-effects.md
+Read ${SKILL_DIR}/references/native-data-interface.md
+Read ${SKILL_DIR}/references/executor-image.md
+Read ${SKILL_DIR}/references/svg-image-embedding.md
+Read ${SKILL_DIR}/references/executor-web-image.md
+Read ${SKILL_DIR}/references/image-layout-patterns.md
+Read ${SKILL_DIR}/references/image-layout-spec.md
+Read ${SKILL_DIR}/references/executor-chart.md
+Read ${SKILL_DIR}/references/executor-table.md
+Read ${SKILL_DIR}/references/executor-visualization.md
+Read ${SKILL_DIR}/references/executor-structure.md
+Read ${SKILL_DIR}/references/topology-assembly.md
+Read ${SKILL_DIR}/references/native-formula.md
+Read ${SKILL_DIR}/references/native-hyperlinks.md
+Read ${SKILL_DIR}/references/executor-notes.md
 Read ${SKILL_DIR}/references/modes/<locked-id>.md          # preset or each mode_references id
 Read ${SKILL_DIR}/references/visual-styles/<locked-id>.md  # preset or each visual_style_references id
 ```
@@ -173,7 +189,7 @@ Read ${SKILL_DIR}/references/visual-styles/<locked-id>.md  # preset or each visu
   ```
   `--json` writes `validation/svg_quality_report.json` (required by export); stdout stays the compact summary (never `cat` the JSON on success; extract only `categories.blocking.issues` if truncated). Ensure every `Native-ready` `=yes` object has its marker/JSON (and stamped `data-pptx-fallback-sha256` for SVG-first). Apply the `[CARRIERS]` review in `executor-base.md` §3. Consolidate fixes and re-verify once.
 - **Conditional late stages (before Step 7)**:
-  - **Speaker Notes**: if §I Speaker Notes is enabled, load [`executor-notes.md`](../references/executor-notes.md) to validate frozen `notes/total.md` or author it from final SVGs.
+  - **Speaker Notes**: if §I Speaker Notes is enabled, follow [`executor-notes.md`](../references/executor-notes.md) to validate frozen `notes/total.md` or author it from final SVGs.
   - **Charts**: if data charts exist, run [`verify-charts`](stages/verify-charts.md).
   - **Visual review (opt-in only)**: run [`visual-review`](stages/visual-review.md) only on explicit user request.
   - **Motion**: if `animations.json` exists, explicit per-slide/object motion was requested, or §I Custom Animations is enabled, run [`customize-animations`](stages/customize-animations.md) after notes; for deck-wide flags only, load [`animations.md`](../references/animations.md); otherwise keep `fade` / `none`. Sound follows `animations.md` §2.2 after motion is final.
