@@ -69,12 +69,22 @@ def _markdown_escape(value: str) -> str:
     return re.sub(r"\s*\n\s*", "<br>", value).strip()
 
 
+def _number_section(value: int | float, number_format: str) -> str:
+    if number_format in {"General", "@"}:
+        return number_format
+    sections = re.split(r';(?=(?:[^"]*"[^"]*")*[^"]*$)', number_format)
+    if value < 0 and len(sections) > 1:
+        return _strip_display_tokens(sections[1]).removeprefix("-")
+    # Only unconditional formats assign the third section to zero.
+    if value == 0 and len(sections) >= 3 and not re.search(r"\[[<>=]", number_format):
+        return _strip_display_tokens(sections[2])
+    return _strip_display_tokens(sections[0])
+
+
 def _format_number(value: int | float, number_format: str) -> str | None:
     """Add percentage/identifier meaning without rounding the stored value."""
-    sections = re.split(r';(?=(?:[^"]*"[^"]*")*[^"]*$)', number_format)
-    section = sections[1] if value < 0 and len(sections) > 1 else sections[0]
-    section = _strip_display_tokens(section)
-    if re.fullmatch(r"[+\-()]?(?:0+|#,##0)(?:\.[0#]+)?%\)?", section):
+    section = _number_section(value, number_format)
+    if re.fullmatch(r"[+\-()]?(?:[0#]+|#,##0)(?:\.[0#]+)?%\)?", section):
         # Match the plain-number path: Excel holds 15 significant digits, so
         # scale that value rather than the 17-digit binary repr.
         number = Decimal(f"{value:.15g}") * 100
@@ -100,11 +110,11 @@ def _strip_display_tokens(number_format: str) -> str:
     return cleaned.strip()
 
 
-def _format_needs_warning(number_format: str) -> bool:
+def _format_needs_warning(value: int | float, number_format: str) -> bool:
     """Identify unhandled semantic formats, excluding ordinary display styling."""
-    if number_format in {"General", "@"}:
+    cleaned = _number_section(value, number_format)
+    if cleaned in {"General", "@"}:
         return False
-    cleaned = _strip_display_tokens(number_format)
     return (not re.fullmatch(r"[0-9#?.,Ee+\-;/()@$€£¥￥\s]*", cleaned)
             or bool(re.search(r",\s*(?:;|$)", cleaned)))
 
@@ -411,7 +421,7 @@ def _convert_excel(
                 fmt = cell.number_format
                 formats.append(fmt)
                 if (_is_numeric_value(value) and anchor == (i, j)
-                        and _format_number(value, fmt) is None and _format_needs_warning(fmt)):
+                        and _format_number(value, fmt) is None and _format_needs_warning(value, fmt)):
                     unsupported_formats[fmt] = unsupported_formats.get(fmt, 0) + 1
             number_formats.append(formats)
 
