@@ -28,29 +28,28 @@ Conditional Executor authority for image status handling, placement, crop behavi
 
 ## 1. Image Composition & Non-Rectangular Shaping
 
-Shape `adaptive` images to echo the subject's geometry and page hierarchy (keep `crop=no-crop` evidence complete and unclipped):
+Shape `adaptive` images selectively to echo the subject's geometry and page hierarchy (keep `crop=no-crop` evidence complete and unclipped):
 
-- **Restraint & subject fit**: plain rectangles, full-bleed edges, and subtle 24–44 px 45° corner chamfers preserve the frame while shedding the boxed-screenshot look; reserve bolder silhouettes (medallion, stadium pill, opposite-corner curve, arch, faceted polygon) for heroes, material close-ups, or comparisons where the shape directly echoes the subject.
+- **Restraint & subject fit**: clean full-bleed photos and unclipped rectangles remain the natural default for most supporting shots, multi-photo grids, and preview strips. Apply non-rectangular `<clipPath>` silhouettes purposefully on heroes, close-ups, or thematic comparisons where the contour echoes the subject — and if using an occasional corner chamfer, orient it toward the composition's open edge rather than stamping uniform top-right `snip1Rect` cuts across every card.
 - **One direction generator per image group**: different visual roles mix silhouettes freely on one slide (e.g., a rectangular panoramic hero beside a circular close-up medallion or matched oval comparison pair). Within an adjacent peer group or collage, share one geometric generator so shared gutters stay parallel and even (matching corners/curves, same-slope parallelograms, or parallel diagonal cuts across one panel — optionally echoing the hero's slope on companion `parallelogram` frames or a fine accent edge line).
-- **Edge finishing & captions**: a crisp accent hairline or slash line integrates shaped edges into the canvas; keep captions outside slanted/curved borders or clip any scrim with the same `<clipPath>`.
+- **Edge finishing & captions**: a crisp accent hairline or slash line integrates shaped edges into the canvas; keep captions outside slanted/curved borders or clip any caption scrim with the exact same `<clipPath>` so rectangular bars never protrude past slanted edges.
 
 | Visual move | Best when | Native SVG form (`adaptive` images) |
 |---|---|---|
 | **Full-bleed edge split** | Hero scenes, portraits with quiet sky/margin | Edge-to-edge half-canvas or top-band `slice` photo + directional scrim; title sits in the quiet half |
-| **Architectural chamfer** | Monographs, modern buildings, series unity | Single or diagonal 24–44 px 45° `<clipPath><path …/></clipPath>`, optional fine theme hairline |
 | **Sweep / stadium pill** | Organic curves, paired historical-vs-modern views | Opposite-corner large radius (`A r r …`) or horizontal full-pill `<rect rx="h/2" ry="h/2"/>` |
-| **Circular medallion** | Portraits, material close-ups, radial hubs | `<clipPath><circle …/></clipPath>` covering the frame + concentric ring or `blockArc`/dashed `arc` (`--stroke-dasharray "6,4"`) |
+| **Circular medallion** | Portraits, material close-ups, radial hubs | `<clipPath><circle …/></clipPath>` covering the frame + optional thin concentric ring |
 | **Architectural arch** | Vertical portals, towers, cultural spaces | `<clipPath><path d="M x y2 L x y1 A r r 0 0 1 x2 y1 L x2 y2 Z"/></clipPath>` |
 | **Parallel diagonal split** | Bridges, skylines, deconstructivist collages | `<clipPath><polygon points="…"/></clipPath>` keeping shared seams strictly parallel |
+| **Selective corner chamfer** | Occasional hero accent on modern architectural plates | Single or opposite-diagonal 24–44 px 45° `<clipPath><path …/></clipPath>` oriented toward open space |
 | **Matching silhouettes** | Numbered photo series | Mask with `diamond --as-clip-path`; repeat as hollow outline + small solid numbered badge |
 | **Layered photo + plate** | Dense caption or pull quote on a hero scene | Hero overlapped by a clean white/tinted plate or offset backplate (non-colliding text) |
 
 ```xml
 <defs>
-  <clipPath id="chamferClip"><path d="M 84 120 L 660 120 L 660 440 L 56 440 L 56 148 Z"/></clipPath>
-  <clipPath id="medallionClip"><circle cx="960" cy="360" r="190"/></clipPath>
+  <clipPath id="heroClip"><!-- any single-contour <circle>, <rect rx>, <polygon>, or <path> --></clipPath>
 </defs>
-<image href="../images/facade.jpg" x="56" y="120" width="604" height="320" preserveAspectRatio="xMidYMid slice" clip-path="url(#chamferClip)"/>
+<image href="../images/hero.jpg" x="…" y="…" width="…" height="…" preserveAspectRatio="xMidYMid slice" clip-path="url(#heroClip)"/>
 ```
 
 [`image-layout-patterns.md`](./image-layout-patterns.md) and [`image-layout-spec.md`](./image-layout-spec.md) offer deeper catalog ideas and math on demand — neither is a quota or lock. Keep every subject recognizable at its final on-slide size (never crush a hero photo into a tiny stamp).
