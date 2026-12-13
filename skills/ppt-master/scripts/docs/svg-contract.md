@@ -281,7 +281,7 @@ this section owns the machine contract of the compact canonical fragment that
 |---|---|
 | `data-pptx-authoring="preset"` | Appears once on the logical `<g>`; distinguishes strict project authoring from legacy/imported metadata. |
 | `data-pptx-object` | `shape` or `connector`; connector-family presets must use `connector`, and `connector` must use a connector-family preset. Authored connectors require `fill="none"` plus a visible stroke and export as unconnected `p:cxnSp`. |
-| `data-pptx-prst`, `data-pptx-frame`, `data-pptx-av-*` | Generated together from the locked registry and written once on the logical group. The frame is the helper's exact four-part, space-separated ordinary-decimal spelling and remains authoritative even when visible path bounds differ; commas, scientific notation, leading `+`, and redundant decimal spellings are rejected. |
+| `data-pptx-prst`, `data-pptx-frame`, `data-pptx-av-*` | Generated together from the locked registry and written once on the logical group. The frame is the helper's exact four-part, space-separated ordinary-decimal spelling and remains authoritative even when visible path bounds differ; commas, scientific notation, leading `+`, and redundant decimal spellings are rejected. `preset_shape_svg.py` also accepts human adjustment units (`<num>deg` = `60000/deg`, `<num>%` = `1000/pct`, unclamped for presets such as `teardrop` that accept `>100%`) and `--rotate` / batch `"rotate"` (emits center `transform="rotate(deg cx cy)"`), normalizing adjustments to canonical DrawingML `val <int>` attributes. |
 | Local `fill` / `stroke` plus supported paint attributes | Base paint is written once on the group; a visible stroke also carries an explicit width. Canonical page/template authoring keeps channel paint local. Compatible ancestor paint/opacity may compose under the general SVG rules and receives a recommendation warning. |
 | Optional direct `filter="url(#id)"` | Shape presets only: the helper writes one exact local reference to a direct `svg-effects.md` §6.4 filter definition. It compiles once on the complete native shape; connector presets, inline style, ordinary group filters, and child-path filters remain unsupported. |
 | Ordered direct `<path>` children | Browser-visible registry layers only. Each child writes just its required path-level fill/stroke override; labels and decorations stay outside the atomic group. |
@@ -323,8 +323,11 @@ path-level paint override directly. They separately validate the optional
 effect reference through `svg-effects.md` §6.4. Registry-path edits, geometry
 metadata that leaves those paths stale, unknown adjustments, invalid or
 unresolved filter references, out-of-range frames/transforms, zero-scale
-transforms, and shear/skew fail closed. Export expands the validated compact
-group only in memory and reuses the lossless native-shape conversion path.
+transforms, non-uniform `scale(sx sy)` on aspect-sensitive presets (pass the
+target `--frame` instead; direct export falls back to lossless `a:custGeom` to
+avoid DrawingML short-side distortion), and shear/skew fail closed. Export
+expands the validated compact group only in memory and reuses the lossless
+native-shape conversion path.
 Older authored carrier/preview fragments remain compatible as ordinary
 Slide-local input and receive a non-blocking migration warning; they do not
 gain the new compact group's structured-atom exception. `pptx_to_svg` expanded

@@ -27,6 +27,7 @@ from pptx_gradients import (
 
 from pptx_shapes import (
     OOXML_COORDINATE_MAX,
+    get_preset_registry,
     resolve_preset_preview_hash,
     svg_preset_preview_fingerprint,
     validate_ooxml_xfrm,
@@ -875,6 +876,47 @@ def transform_point(matrix: AffineMatrix, x: float, y: float) -> tuple[float, fl
     """Apply an SVG affine matrix to a point."""
     a, b, c, d, e, f = matrix
     return a * x + c * y + e, b * x + d * y + f
+
+
+_ASPECT_SENSITIVE_PRESET_TOKENS = frozenset({
+    'ss',
+    'ls',
+    'ssd2',
+    'ssd4',
+    'ssd6',
+    'ssd8',
+    'ssd16',
+    'ssd32',
+})
+
+
+def is_nonuniform_scale_matrix(matrix: AffineMatrix) -> bool:
+    """Return whether an SVG affine matrix scales local X and Y unevenly."""
+    a, b, c, d, _e, _f = matrix
+    x_length = math.hypot(a, b)
+    y_length = math.hypot(c, d)
+    if not (math.isfinite(x_length) and math.isfinite(y_length)):
+        return False
+    if x_length <= 1e-12 or y_length <= 1e-12:
+        return False
+    return not math.isclose(x_length, y_length, rel_tol=1e-4, abs_tol=1e-6)
+
+
+def preset_is_aspect_sensitive(preset: str) -> bool:
+    """Return whether a DrawingML preset distorts under non-uniform SVG scale."""
+    if not preset:
+        return False
+    registry = get_preset_registry()
+    if preset not in registry:
+        return False
+    definition = registry.get(preset)
+    if definition.adjustments:
+        return True
+    return any(
+        token in _ASPECT_SENSITIVE_PRESET_TOKENS
+        for guide in definition.guides
+        for token in guide.formula.split()
+    )
 
 
 def validate_dml_shape_matrix(matrix: AffineMatrix) -> None:

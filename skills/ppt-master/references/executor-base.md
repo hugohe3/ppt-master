@@ -35,14 +35,16 @@ Read the confirmed mode / visual-style catalog file once (a `custom` with `*_ref
 
 Start from what you can build natively and edit cleanly in PowerPoint:
 
-- **187 Office native presets** ([`preset-shape-vocabulary.md`](./preset-shape-vocabulary.md), resident): draw via `preset_shape_svg.py render` / `render-batch --input -` — accepts solid HEX, local `url(#id)` gradient/pattern fills, gradient strokes, `stroke-dasharray`, and shadows/glows (`blockArc`, `arc`, `donut`, `pie`, `cube`, `teardrop`, `halfFrame`, `corner`, `trapezoid`, `parallelogram`, `rightArrow`, `chevron`, `homePlate`, flowchart, callouts, connectors).
-- **One-command Boolean contours**: `shape_boolean_svg.py render-spec --input -` computes `subtract`, `union`, `combine`, `intersect`, or `fragment` paths from compact inline JSON or batch arrays (`rect`, `circle`, `ellipse`, `polygon`, `path`, `preset`, or cutout `text`).
+- **187 Office native presets** ([`preset-shape-vocabulary.md`](./preset-shape-vocabulary.md), resident): draw via `preset_shape_svg.py render` / `render-batch --input -` — accepts human units (`270deg`, `25%`), center `--rotate` / `"rotate"`, solid HEX, local `url(#id)` gradient/pattern fills, gradient strokes, `stroke-dasharray`, and shadows/glows (`blockArc`, `arc`, `donut`, `pie`, `cube`, `teardrop`, `halfFrame`, `corner`, `trapezoid`, `parallelogram`, `rightArrow`, `chevron`, `homePlate`, flowchart, callouts, connectors). Pass the target `--frame` instead of stretching presets with non-uniform `scale()`.
+- **One-command Boolean contours**: `shape_boolean_svg.py render-spec --input -` computes `subtract`, `union`, `combine`, `intersect`, `fragment`, or inside-subject `partition` (with optional `exclude_cutters`, per-piece `fills` ramp, `"shared"`/`"$ref"` reuse, and operand `"rotate"`) from compact inline JSON (`rect`, `circle`, `ellipse`, `polygon`, `path`, `preset`, or cutout `text`).
 - **Non-rectangular shaped photos (`<clipPath>`)**: break monotonous rectangular boxes on `adaptive` images with `<circle>`, `<ellipse>`, arched `<path>`, diagonal `<polygon>`, or rounded `<rect rx>` clips paired with `preserveAspectRatio="xMidYMid slice"` (or natural-ratio frame), companion `blockArc`/dashed `arc` rings, or offset backplates.
 - **Editable inline emphasis & typographic features**: nest non-positional `<tspan fill="…" font-weight="bold">` runs inside one `<text>` frame so emphasized phrases stay editable together. Beyond structural roles, use hero numerals, pull quotes, kickers, and takeaway lines freely (only recurring structural roles need lock rows).
 
 ### High-Craft Visual Toolkit & Spatial Moves
 
 Vary macro-composition across slides rather than cloning one fixed top-header + boxed-card grid. Let titles migrate into quiet open halves, side columns, or photo scrims when a split-bleed, full-bleed hero, or center-radiating diagram owns the canvas; leave generous continuous negative space so the focal subject breathes.
+
+**Photo vs concept visual gravity**: photo-led pages earn presence through `<clipPath>` silhouettes, edge bleeds, and calm open text. Concept, strategy, architecture, and process pages without a dominant photo earn the same editorial authority by building **one cohesive macro shape assembly** sharing a center, seam, or cutter (notched radial hub, `partition`-sliced pyramid/ring, ascending `cube` staircase, `blockArc` orbit, or spanning `chevron`/`rightArrow` spine) instead of lining up identical rectangular cards.
 
 | Visual job | High-craft spatial & native move |
 |---|---|
@@ -56,7 +58,7 @@ Vary macro-composition across slides rather than cloning one fixed top-header + 
 | Data & evidence | Native charts/tables, oversized hero KPI numerals on clean canvas or faint tint bands (`fill-opacity` 0.06–0.10), muted source footnotes |
 | Display accent | Gradient-filled (`url(#…)`) or softly glowing display numerals/headlines (never body copy); color swatches rendered in the subject's true HEX |
 
-### Everyday SVG `<defs>` & Shaped-Image Snippets
+### Everyday SVG `<defs>`, Shaped-Image & Compound-Shape Snippets
 
 ```xml
 <defs>
@@ -76,6 +78,17 @@ Vary macro-composition across slides rather than cloning one fixed top-header + 
 </defs>
 <image href="../images/hero.jpg" x="0" y="0" width="760" height="720" preserveAspectRatio="xMidYMid slice" clip-path="url(#diagClip)"/>
 <text x="800" y="260" font-size="24" fill="#2E3230">Keep <tspan fill="#A84A32" font-weight="bold">key figures</tspan> editable in one frame.</text>
+```
+
+```bash
+# Compound notched wings around one shared hub (more patterns in native-shape-authoring.md §2.2)
+python3 ${SKILL_DIR}/scripts/shape_boolean_svg.py render-spec --input - <<'EOF'
+{"shared":{"hub":{"type":"circle","cx":640,"cy":360,"r":116}},
+ "items":[
+  {"operation":"subtract","id":"wing-l","fill":"#1D4ED8","operands":[{"type":"rect","frame":[160,250,480,220],"rx":14},{"$ref":"hub"}]},
+  {"operation":"subtract","id":"wing-r","fill":"#0F766E","operands":[{"type":"rect","frame":[640,250,480,220],"rx":14},{"$ref":"hub"}]}
+ ]}
+EOF
 ```
 
 ---

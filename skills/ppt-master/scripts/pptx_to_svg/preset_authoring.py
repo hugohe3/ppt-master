@@ -60,6 +60,8 @@ _DASHARRAY_RE = re.compile(
 )
 _PATH_COORD_RE = re.compile(r"[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?")
 _INTEGER_RE = re.compile(r"[+-]?\d+")
+_DEG_UNIT_RE = re.compile(r"([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*deg", re.IGNORECASE)
+_PCT_UNIT_RE = re.compile(r"([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*%")
 _ADJUSTMENT_PREFIX = "data-pptx-av-"
 _STYLE_ATTRS = (
     "fill",
@@ -97,6 +99,7 @@ def render_preset_shape_fragment(
     name: str | None = None,
     style: Mapping[str, str] | None = None,
     filter_id: str | None = None,
+    rotate: float | None = None,
 ) -> str:
     """Render one compact authored preset fragment for SVG insertion."""
     registry = get_preset_registry()
@@ -172,6 +175,21 @@ def render_preset_shape_fragment(
         if not _has_visible_stroke(style_attrs):
             raise ValueError("Authored connector requires a visible stroke")
     _validate_gradient_stroke_layers(preset, rendered.paths, style_attrs)
+    rotate_transform: str | None = None
+    if rotate is not None:
+        if isinstance(rotate, bool) or not isinstance(rotate, (int, float)):
+            raise ValueError("rotate must be a finite number of degrees")
+        rotate_deg = float(rotate)
+        if not math.isfinite(rotate_deg):
+            raise ValueError("rotate must be a finite number of degrees")
+        if rotate_deg != 0.0:
+            cx = x + width / 2.0
+            cy = y + height / 2.0
+            rotate_transform = (
+                f"rotate({fmt_num(rotate_deg, 8)} "
+                f"{fmt_num(cx, 8)} {fmt_num(cy, 8)})"
+            )
+
     group_attrs = {
         "id": element_id,
         **semantic_attrs,
@@ -179,6 +197,8 @@ def render_preset_shape_fragment(
     }
     if filter_ref is not None:
         group_attrs["filter"] = filter_ref
+    if rotate_transform is not None:
+        group_attrs["transform"] = rotate_transform
     return (
         f'<g{attrs_to_xml(group_attrs)}>\n'
         f"{serialize_compact_preset_layers(rendered.paths, style_attrs)}\n"
@@ -788,9 +808,33 @@ def _validate_filter_reference(
     return raw_filter
 
 
-def _normalize_adjustments(
+def _parse_human_unit_formula(name: str, token: str) -> str | None:
+    """Convert '<num>deg' (60000/deg) or '<num>%' (1000/pct) to DrawingML val."""
+    deg_match = _DEG_UNIT_RE.fullmatch(token)
+    if deg_match is not None:
+        number = float(deg_match.group(1))
+        if not math.isfinite(number):
+            raise ValueError(f"Adjustment {name!r} degree value must be finite")
+        return f"val {int(round(number * 60000))}"
+    pct_match = _PCT_UNIT_RE.fullmatch(token)
+    if pct_match is not None:
+        number = float(pct_match.group(1))
+        if not math.isfinite(number):
+            raise ValueError(f"Adjustment {name!r} percentage value must be finite")
+        return f"val {int(round(number * 1000))}"
+    lower = token.lower()
+    if lower.endswith("deg") or token.endswith("%"):
+        raise ValueError(
+            f"Adjustment {name!r} has invalid unit syntax {token!r}; "
+            "use '<number>deg' or '<number>%'"
+        )
+    return None
+
+
+def normalize_preset_adjustments(
     adjustments: Mapping[str, str | int | float],
 ) -> dict[str, str]:
+    """Normalize raw/human-unit preset adjustments into DrawingML formulas."""
     normalized: dict[str, str] = {}
     for name, value in adjustments.items():
         if isinstance(value, bool):
@@ -804,11 +848,25 @@ def _normalize_adjustments(
                 )
             formula = f"val {int(value)}"
         else:
-            formula = str(value).strip()
-            if len(formula.split()) == 1:
-                formula = f"val {formula}"
+            raw = str(value).strip()
+            parts = raw.split()
+            if len(parts) in {2, 3} and parts[0] == "val":
+                unit_tail = " ".join(parts[1:])
+                converted_tail = _parse_human_unit_formula(str(name), unit_tail)
+                formula = converted_tail if converted_tail is not None else raw
+            else:
+                converted = _parse_human_unit_formula(str(name), raw)
+                if converted is not None:
+                    formula = converted
+                elif len(parts) == 1:
+                    formula = f"val {raw}"
+                else:
+                    formula = raw
         normalized[str(name)] = formula
     return normalized
+
+
+_normalize_adjustments = normalize_preset_adjustments
 
 
 def _validate_adjustments(

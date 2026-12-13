@@ -34,7 +34,10 @@ from typing import Sequence
 from console_encoding import configure_utf8_stdio, read_utf8_stdin
 from pptx_shapes import CONNECTOR_PRESET_TYPES, FormulaEvaluationError, get_preset_registry
 from pptx_shapes.semantics import get_preset_shape_semantics
-from pptx_to_svg.preset_authoring import render_preset_shape_fragment
+from pptx_to_svg.preset_authoring import (
+    normalize_preset_adjustments,
+    render_preset_shape_fragment,
+)
 
 
 configure_utf8_stdio()
@@ -55,24 +58,52 @@ _BATCH_ITEM_FIELDS = frozenset({
     "stroke_linecap",
     "stroke_linejoin",
     "filter_id",
+    "rotate",
     "adjustments",
     "adjust",
 })
 
 
-def _batch_adjustments(item: dict[str, object], label: str) -> dict[str, str]:
+def _batch_adjustments(
+    item: dict[str, object],
+    label: str,
+) -> dict[str, str | int | float]:
     """Accept ``adjustments`` as an object or, like ``render --adjust``, NAME=FORMULA strings."""
     raw = item.get("adjustments", item.get("adjust", {}))
     if isinstance(raw, dict):
-        return {str(name): str(formula) for name, formula in raw.items()}
+        result: dict[str, str | int | float] = {}
+        for name, formula in raw.items():
+            if isinstance(formula, bool) or not isinstance(formula, (str, int, float)):
+                raise ValueError(
+                    f"{label}.adjustments[{name!r}] must be a formula string or number"
+                )
+            result[str(name)] = formula
+        return result
     if isinstance(raw, str):
         raw = [raw]
     if isinstance(raw, list) and all(isinstance(value, str) for value in raw):
         return _parse_adjustments(raw)
     raise ValueError(
         f"{label}.adjustments must be a JSON object keyed by guide name "
-        '({"adj": "val 32000"}) or a list of NAME=FORMULA strings'
+        '({"adj": "val 32000"} or {"adj": "32%"}) or a list of NAME=FORMULA strings'
     )
+
+
+def _format_human_adjustment(formula: str, *, is_angle: bool) -> str | None:
+    """Format a default ``val <int>`` formula in human-friendly deg or % units."""
+    parts = formula.split()
+    if len(parts) != 2 or parts[0] != "val":
+        return None
+    try:
+        raw_val = int(parts[1])
+    except ValueError:
+        return None
+    divisor, suffix = (60000.0, "deg") if is_angle else (1000.0, "%")
+    scaled = raw_val / divisor
+    rounded = round(scaled, 3)
+    if rounded == int(rounded):
+        return f"{int(rounded)}{suffix}"
+    return f"{rounded:.3f}".rstrip("0").rstrip(".") + suffix
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -210,13 +241,22 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     render_parser.add_argument(
+        "--rotate",
+        type=float,
+        help=(
+            "Optional clockwise rotation in degrees around the frame center "
+            "(emits transform='rotate(deg cx cy)' on the preset <g>)."
+        ),
+    )
+    render_parser.add_argument(
         "--adjust",
         action="append",
         default=[],
         metavar="NAME=FORMULA",
         help=(
-            "DrawingML adjustment formula; repeat for multiple guides, "
-            "for example --adjust 'adj1=val 50000'."
+            "DrawingML adjustment formula or human unit; repeat for multiple "
+            "guides, e.g. --adjust 'adj1=270deg' or --adjust 'adj3=25%%' or "
+            "--adjust 'adj1=val 50000'."
         ),
     )
 
@@ -267,10 +307,56 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"Unknown DrawingML preset: {args.preset!r}", file=sys.stderr)
             return 1
         definition = registry.get(args.preset)
-        adjustments = [
-            {"name": guide.name, "formula": guide.formula}
-            for guide in definition.adjustments
-        ]
+        try:
+            normalized_adjust = normalize_preset_adjustments(
+                _parse_adjustments(args.adjust)
+            )
+        except ValueError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        evaluated = None
+        if args.frame is not None or normalized_adjust:
+            eval_w, eval_h = (
+                (args.frame[2], args.frame[3])
+                if args.frame is not None
+                else (100000.0, 100000.0)
+            )
+            try:
+                evaluated = registry.evaluate(
+                    args.preset,
+                    eval_w,
+                    eval_h,
+                    adjustments=normalized_adjust,
+                )
+            except (ValueError, FormulaEvaluationError) as exc:
+                print(f"Error: {exc}", file=sys.stderr)
+                return 1
+        angle_refs = {
+            handle.angle_reference
+            for handle in definition.handles
+            if handle.angle_reference
+        }
+        adjustments = []
+        for guide in definition.adjustments:
+            is_angle = guide.name in angle_refs
+            entry: dict[str, object] = {
+                "name": guide.name,
+                "formula": normalized_adjust.get(guide.name, guide.formula),
+                "default_formula": guide.formula,
+                "unit_hint": (
+                    "angle (deg or 60000/deg)"
+                    if is_angle
+                    else "ratio (% or 100000=100%)"
+                ),
+            }
+            default_human = _format_human_adjustment(
+                guide.formula, is_angle=is_angle
+            )
+            if default_human is not None:
+                entry["default_human"] = default_human
+            if evaluated is not None and guide.name in evaluated.adjustments:
+                entry["evaluated_value"] = evaluated.adjustments[guide.name]
+            adjustments.append(entry)
         connector_preset = definition.name in CONNECTOR_PRESET_TYPES
         path_count = len(definition.paths)
         connection_site_count = len(definition.connections)
@@ -286,18 +372,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             }
         )
         text_rectangle_px = None
-        if args.frame is not None and has_text_rectangle:
-            frame_x, frame_y, frame_w, frame_h = args.frame
-            try:
-                evaluated = registry.evaluate(
-                    args.preset,
-                    frame_w,
-                    frame_h,
-                    adjustments=_parse_adjustments(args.adjust),
-                )
-            except (ValueError, FormulaEvaluationError) as exc:
-                print(f"Error: {exc}", file=sys.stderr)
-                return 1
+        if args.frame is not None and has_text_rectangle and evaluated is not None:
+            frame_x, frame_y, _frame_w, _frame_h = args.frame
             rect = evaluated.text_rectangle
             if rect is not None:
                 text_rectangle_px = {
@@ -363,6 +439,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             name=args.name,
             style=style,
             filter_id=args.filter_id,
+            rotate=args.rotate,
         )
     except ValueError as exc:
         print(f"Error: {exc}", file=sys.stderr)
@@ -516,6 +593,7 @@ def _render_batch_items(items: Sequence[object]) -> list[str]:
                     if raw_item.get("filter_id") is not None
                     else None
                 ),
+                rotate=raw_item.get("rotate"),
             )
         except (TypeError, ValueError) as exc:
             raise ValueError(f"{label}: {exc}") from exc

@@ -69,8 +69,19 @@ def build_parser() -> argparse.ArgumentParser:
     render_parser.add_argument(
         "--operation",
         required=True,
-        choices=("union", "combine", "fragment", "intersect", "subtract"),
-        help="PowerPoint-compatible merge-shapes operation.",
+        choices=("union", "combine", "fragment", "intersect", "partition", "subtract"),
+        help=(
+            "PowerPoint-compatible merge-shapes operation, or 'partition' to "
+            "slice only the first source with later sources as cutters."
+        ),
+    )
+    render_parser.add_argument(
+        "--exclude-cutters",
+        action="store_true",
+        help=(
+            "With --operation partition, subtract cutters from the primary "
+            "shape and split the remaining disconnected pieces (gapped tiers/rings)."
+        ),
     )
     render_parser.add_argument(
         "--source",
@@ -134,8 +145,8 @@ def build_parser() -> argparse.ArgumentParser:
         required=True,
         metavar="FILE_OR_DASH",
         help=(
-            "UTF-8 JSON object or array of Boolean spec objects; use - to read "
-            "from stdin."
+            "UTF-8 JSON spec object, array of spec objects, or "
+            "{shared, items} wrapper; use - to read from stdin."
         ),
     )
     spec_parser.add_argument(
@@ -185,6 +196,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     output_id=args.output_id,
                     style=style or None,
                     font_dirs=args.font_dirs,
+                    exclude_cutters=args.exclude_cutters,
                 )
             else:
                 fragment = render_boolean_svg_fragments(
@@ -194,6 +206,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     output_id=args.output_id,
                     style=style or None,
                     font_dirs=args.font_dirs,
+                    exclude_cutters=args.exclude_cutters,
                 )
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)

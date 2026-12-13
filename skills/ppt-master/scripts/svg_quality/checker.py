@@ -105,6 +105,7 @@ try:
         PROJECT_TEXT_IMAGE_FILL_ATTR as _TEXT_IMAGE_FILL_ATTR,
         detect_text_lang as _detect_text_lang,
         is_cjk_char as _is_cjk_char,
+        is_nonuniform_scale_matrix as _is_nonuniform_scale_matrix,
         matrix_multiply as _matrix_multiply,
         parse_inline_style as _parse_inline_style,
         parse_project_geometry_length as _parse_project_geometry_length,
@@ -113,6 +114,7 @@ try:
         parse_svg_color as _parse_export_color,
         parse_svg_length as _parse_svg_length,
         parse_transform_matrix as _parse_transform_matrix,
+        preset_is_aspect_sensitive as _preset_is_aspect_sensitive,
         project_definition_index as _project_definition_index,
         project_mask_errors as _project_mask_errors,
         rect_to_dml_xfrm as _rect_to_dml_xfrm,
@@ -128,6 +130,7 @@ except ImportError:
     _TEXT_IMAGE_FILL_ATTR = 'data-pptx-text-image-fill'
     _detect_text_lang = None
     _is_cjk_char = None
+    _is_nonuniform_scale_matrix = None
     _matrix_multiply = None
     _parse_inline_style = None
     _parse_project_geometry_length = None
@@ -136,6 +139,7 @@ except ImportError:
     _parse_export_color = None
     _parse_svg_length = None
     _parse_transform_matrix = None
+    _preset_is_aspect_sensitive = None
     _project_definition_index = None
     _project_mask_errors = None
     _rect_to_dml_xfrm = None
@@ -6026,6 +6030,19 @@ class SVGQualityChecker:
                         )
                     else:
                         _validate_dml_shape_matrix(matrix)
+                    preset = element.get('data-pptx-prst') or ''
+                    if (
+                        element.get('data-pptx-part') != 'geometry'
+                        and _is_nonuniform_scale_matrix is not None
+                        and _preset_is_aspect_sensitive is not None
+                        and _preset_is_aspect_sensitive(preset)
+                        and _is_nonuniform_scale_matrix(matrix)
+                    ):
+                        raise ValueError(
+                            f'non-uniform scale distorts aspect-sensitive '
+                            f'preset {preset!r}; pass the target --frame to '
+                            'preset_shape_svg.py instead of stretching with scale()'
+                        )
                 except ValueError as exc:
                     elem_id = element.get('id') or '(no id)'
                     issues.add(

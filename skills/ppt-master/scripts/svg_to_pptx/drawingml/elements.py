@@ -86,6 +86,8 @@ from .utils import (
     project_definition_index,
     svg_hidden_reason,
     is_stroked_zero_axis_shape,
+    is_nonuniform_scale_matrix,
+    preset_is_aspect_sensitive,
     matrix_multiply, parse_transform_matrix, parse_transform_operations,
     transform_point, _xml_escape,
 )
@@ -1811,6 +1813,17 @@ def convert_line(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
 def convert_path(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
     """Convert SVG <path> to DrawingML custom geometry shape."""
     preset_geom = _build_preset_geom_from_meta(elem, ctx)
+    if preset_geom is not None:
+        preset_name = elem.get('data-pptx-prst') or ''
+        if (
+            preset_is_aspect_sensitive(preset_name)
+            and is_nonuniform_scale_matrix(
+                _combined_transform_matrix(ctx, elem.get('transform'))
+            )
+        ):
+            # Non-uniform SVG scale distorts short-side / adjustment-based
+            # DrawingML presets; preserve exact SVG geometry via custGeom.
+            preset_geom = None
     preserved_custom_geom = _build_preserved_custom_geom(elem)
     native_geom = preset_geom or preserved_custom_geom
     d = elem.get('d', '')

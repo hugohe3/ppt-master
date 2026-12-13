@@ -30,7 +30,7 @@ When multiple atoms combine, decide how their topologies interact (shared field,
 
 ## 3. Construction Order
 
-Build strictly in order: **`spine` → `nodes` → `connectors` → `labels` → `garnish`** — establish topology and contacts before styling, palette, or containers.
+Build strictly in order: **`spine` → `nodes` → `connectors` → `labels` → `garnish`** — establish topology and contacts before styling, palette, or containers. When units share a parent silhouette, radial hub, or cut seam, lock the shared contour, contact geometry, gap/cutout, and z-order before placing copy or garnish.
 - `spine`: clear entry, direction, and path bends/cycles.
 - `nodes`: clear home and visual weight per unit.
 - `connectors`: draw edges only for links alignment/containment cannot carry.

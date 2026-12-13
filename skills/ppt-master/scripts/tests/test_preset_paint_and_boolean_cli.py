@@ -412,3 +412,395 @@ class ShapeBooleanCliErgonomicsTests(unittest.TestCase):
             code = shape_boolean_svg.main(["render-spec", "--input", "-"])
         self.assertEqual(code, 0, err.getvalue())
         self.assertIn('id="adj-ok"', out.getvalue())
+
+
+class PresetHumanUnitsRotateAndScaleGuardTests(unittest.TestCase):
+    def test_preset_human_units_deg_pct_and_rotate_roundtrip_native(self) -> None:
+        arc_frag = render_preset_shape_fragment(
+            "blockArc",
+            (200, 120, 240, 240),
+            adjustments={"adj1": "-90deg", "adj2": "180deg", "adj3": "25%"},
+            element_id="arc-rot",
+            style={"fill": "#1D4ED8", "stroke": "none"},
+            rotate=45,
+        )
+        self.assertIn('data-pptx-av-adj1="val -5400000"', arc_frag)
+        self.assertIn('data-pptx-av-adj2="val 10800000"', arc_frag)
+        self.assertIn('data-pptx-av-adj3="val 25000"', arc_frag)
+        self.assertIn('transform="rotate(45 320 240)"', arc_frag)
+
+        # Teardrop supports >100% ratios (e.g. 200% = val 200000) without clamping
+        drop_frag = render_preset_shape_fragment(
+            "teardrop",
+            (520, 140, 160, 160),
+            adjustments={"adj": "200%"},
+            element_id="petal-200",
+            style={"fill": "#0F766E", "stroke": "none"},
+            rotate=-30,
+        )
+        self.assertIn('data-pptx-av-adj="val 200000"', drop_frag)
+        self.assertIn('transform="rotate(-30 600 220)"', drop_frag)
+
+        # Also accept "val 90deg" / "val 32%" through CLI render and render-batch
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = preset_shape_svg.main([
+                "render", "blockArc", "--id", "cli-arc",
+                "--frame", "100", "100", "200", "200",
+                "--fill", "#2563EB", "--rotate", "30",
+                "--adjust", "adj1=val 90deg", "--adjust", "adj3=val 32%",
+            ])
+        self.assertEqual(code, 0, err.getvalue())
+        self.assertIn('data-pptx-av-adj1="val 5400000"', out.getvalue())
+        self.assertIn('data-pptx-av-adj3="val 32000"', out.getvalue())
+        self.assertIn('transform="rotate(30 200 200)"', out.getvalue())
+
+        batch_payload = json.dumps([{
+            "preset": "teardrop",
+            "id": "batch-drop",
+            "frame": [100, 100, 120, 120],
+            "fill": "#B45309",
+            "rotate": 60,
+            "adjustments": {"adj": "150%"},
+        }])
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            patch.object(preset_shape_svg, "read_utf8_stdin", return_value=batch_payload),
+            redirect_stdout(out),
+            redirect_stderr(err),
+        ):
+            code = preset_shape_svg.main(["render-batch", "--input", "-"])
+        self.assertEqual(code, 0, err.getvalue())
+        self.assertIn('data-pptx-av-adj="val 150000"', out.getvalue())
+        self.assertIn('transform="rotate(60 160 160)"', out.getvalue())
+
+        # Full checker + PPTX export produces native prstGeom + rot xfrm
+        svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">\n'
+            f'<g id="g-arc" data-pptx-bounds="140 60 360 360">{arc_frag}</g>\n'
+            f'<g id="g-drop" data-pptx-bounds="480 100 240 240">{drop_frag}</g>\n'
+            "</svg>"
+        )
+        with tempfile.TemporaryDirectory() as tmpdir:
+            svg_path = Path(tmpdir) / "01_units.svg"
+            svg_path.write_text(svg, encoding="utf-8")
+            result = SVGQualityChecker().check_file(str(svg_path))
+            self.assertEqual(result["errors"], [], result)
+            slide_xml = convert_svg_to_slide_shapes(
+                svg_path, resource_root=Path(tmpdir)
+            )[0]
+            self.assertIn('prst="blockArc"', slide_xml)
+            self.assertIn('rot="2700000"', slide_xml)
+            self.assertIn('prst="teardrop"', slide_xml)
+            self.assertIn('val 200000', slide_xml)
+
+        # Malformed units and invalid rotate fail closed
+        for bad_adj in ("abcdeg", "NaN%", "25%%"):
+            with self.subTest(bad_adj=bad_adj), self.assertRaises(ValueError):
+                render_preset_shape_fragment(
+                    "blockArc",
+                    (0, 0, 200, 200),
+                    adjustments={"adj1": bad_adj},
+                    element_id="bad-unit",
+                    style={"fill": "#2563EB", "stroke": "none"},
+                )
+        for bad_rot in (True, float("nan"), float("inf")):
+            with self.subTest(bad_rot=bad_rot), self.assertRaises(ValueError):
+                render_preset_shape_fragment(
+                    "chevron",
+                    (0, 0, 200, 100),
+                    element_id="bad-rot",
+                    style={"fill": "#2563EB", "stroke": "none"},
+                    rotate=bad_rot,
+                )
+
+    def test_preset_describe_emits_unit_hints_human_defaults_and_evaluated_values(self) -> None:
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = preset_shape_svg.main(["describe", "blockArc", "--compact"])
+        self.assertEqual(code, 0, err.getvalue())
+        payload = json.loads(out.getvalue())
+        by_name = {entry["name"]: entry for entry in payload["adjustments"]}
+        self.assertEqual(by_name["adj1"]["unit_hint"], "angle (deg or 60000/deg)")
+        self.assertEqual(by_name["adj1"]["default_human"], "180deg")
+        self.assertEqual(by_name["adj3"]["unit_hint"], "ratio (% or 100000=100%)")
+        self.assertEqual(by_name["adj3"]["default_human"], "25%")
+
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = preset_shape_svg.main([
+                "describe", "blockArc", "--compact",
+                "--adjust", "adj1=90deg", "--adjust", "adj3=20%",
+            ])
+        self.assertEqual(code, 0, err.getvalue())
+        payload2 = json.loads(out.getvalue())
+        by_name2 = {entry["name"]: entry for entry in payload2["adjustments"]}
+        self.assertEqual(by_name2["adj1"]["formula"], "val 5400000")
+        self.assertEqual(by_name2["adj1"]["default_formula"], "val 10800000")
+        self.assertEqual(by_name2["adj1"]["evaluated_value"], 5400000)
+        self.assertEqual(by_name2["adj3"]["formula"], "val 20000")
+        self.assertEqual(by_name2["adj3"]["evaluated_value"], 20000)
+
+    def test_nonuniform_scale_on_aspect_sensitive_preset_checker_and_custgeom_fallback(self) -> None:
+        chev = render_preset_shape_fragment(
+            "chevron",
+            (100, 100, 300, 120),
+            element_id="chev-stretched",
+            style={"fill": "#2563EB", "stroke": "none"},
+        )
+        bad_svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">\n'
+            f'<g id="wrap" transform="scale(2 1)">{chev}</g>\n'
+            "</svg>"
+        )
+        with tempfile.TemporaryDirectory() as tmpdir:
+            svg_path = Path(tmpdir) / "01_stretched.svg"
+            svg_path.write_text(bad_svg, encoding="utf-8")
+            result = SVGQualityChecker().check_file(str(svg_path))
+            self.assertTrue(
+                any("non-uniform scale" in err for err in result["errors"]),
+                result["errors"],
+            )
+            # Direct conversion falls back cleanly to lossless custGeom instead of distorted prstGeom
+            slide_xml = convert_svg_to_slide_shapes(
+                svg_path, resource_root=Path(tmpdir)
+            )[0]
+            self.assertNotIn('prst="chevron"', slide_xml)
+            self.assertIn("<a:custGeom>", slide_xml)
+
+            # Pure reflection (scale(-1 1)) and center rotation stay native prstGeom with 0 errors
+            chev_ok = render_preset_shape_fragment(
+                "chevron",
+                (100, 100, 300, 120),
+                element_id="chev-ok",
+                style={"fill": "#2563EB", "stroke": "none"},
+                rotate=15,
+            )
+            ok_svg = (
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">\n'
+                f'<g id="flip" transform="translate(800 0) scale(-1 1)">{chev_ok}</g>\n'
+                "</svg>"
+            )
+            ok_path = Path(tmpdir) / "02_ok.svg"
+            ok_path.write_text(ok_svg, encoding="utf-8")
+            ok_res = SVGQualityChecker().check_file(str(ok_path))
+            self.assertEqual(ok_res["errors"], [], ok_res)
+            ok_xml = convert_svg_to_slide_shapes(
+                ok_path, resource_root=Path(tmpdir)
+            )[0]
+            self.assertIn('prst="chevron"', ok_xml)
+
+
+class ShapeBooleanPartitionSharedAndRotateTests(unittest.TestCase):
+    def test_partition_drops_outer_cutter_tails_supports_exclude_cutters_and_fills(self) -> None:
+        triangle = {"type": "polygon", "points": [[400, 100], [600, 500], [200, 500]]}
+        wide_bar = {"type": "rect", "frame": [100, 280, 600, 40]}
+
+        # Compare fragment (5 pieces: 3 inside + 2 protruding bar tails) vs partition (3 inside)
+        out_f, err_f = io.StringIO(), io.StringIO()
+        with (
+            patch.object(
+                shape_boolean_svg,
+                "read_utf8_stdin",
+                return_value=json.dumps({
+                    "operation": "fragment",
+                    "id": "frag",
+                    "fill": "#2563EB",
+                    "operands": [triangle, wide_bar],
+                }),
+            ),
+            redirect_stdout(out_f),
+            redirect_stderr(err_f),
+        ):
+            self.assertEqual(shape_boolean_svg.main(["render-spec", "--input", "-"]), 0, err_f.getvalue())
+        self.assertEqual(len([l for l in out_f.getvalue().splitlines() if l.strip()]), 5)
+
+        out_p, err_p = io.StringIO(), io.StringIO()
+        with (
+            patch.object(
+                shape_boolean_svg,
+                "read_utf8_stdin",
+                return_value=json.dumps({
+                    "operation": "partition",
+                    "id": "part",
+                    "fills": ["#0D47A1", "#1976D2", "#42A5F5"],
+                    "operands": [triangle, wide_bar],
+                }),
+            ),
+            redirect_stdout(out_p),
+            redirect_stderr(err_p),
+        ):
+            self.assertEqual(shape_boolean_svg.main(["render-spec", "--input", "-"]), 0, err_p.getvalue())
+        part_lines = [l for l in out_p.getvalue().splitlines() if l.strip()]
+        self.assertEqual(len(part_lines), 3)
+        elems = [ET.fromstring(line) for line in part_lines]
+        self.assertEqual([e.get("id") for e in elems], ["part-1", "part-2", "part-3"])
+        self.assertEqual([e.get("fill") for e in elems], ["#0D47A1", "#1976D2", "#42A5F5"])
+
+        # exclude_cutters=True with 3 gap bars yields 4 gapped pyramid tiers top-to-bottom
+        pyramid_spec = {
+            "operation": "partition",
+            "id": "tier",
+            "exclude_cutters": True,
+            "fills": ["#0D47A1", "#1976D2", "#42A5F5", "#90CAF9"],
+            "operands": [
+                triangle,
+                {"type": "rect", "frame": [100, 195, 600, 10]},
+                {"type": "rect", "frame": [100, 295, 600, 10]},
+                {"type": "rect", "frame": [100, 395, 600, 10]},
+            ],
+        }
+        out_t, err_t = io.StringIO(), io.StringIO()
+        with (
+            patch.object(shape_boolean_svg, "read_utf8_stdin", return_value=json.dumps(pyramid_spec)),
+            redirect_stdout(out_t),
+            redirect_stderr(err_t),
+        ):
+            self.assertEqual(shape_boolean_svg.main(["render-spec", "--input", "-"]), 0, err_t.getvalue())
+        tier_elems = [ET.fromstring(l) for l in out_t.getvalue().splitlines() if l.strip()]
+        self.assertEqual([e.get("id") for e in tier_elems], ["tier-1", "tier-2", "tier-3", "tier-4"])
+        self.assertEqual([e.get("fill") for e in tier_elems], ["#0D47A1", "#1976D2", "#42A5F5", "#90CAF9"])
+
+        # CLI render --operation partition --exclude-cutters via stdin SVG
+        svg_in = (
+            '<svg xmlns="http://www.w3.org/2000/svg">'
+            '<polygon id="tri" points="400,100 600,500 200,500" fill="#1D4ED8"/>'
+            '<rect id="gap" x="100" y="290" width="600" height="20" fill="#000000"/>'
+            "</svg>"
+        )
+        out_cli, err_cli = io.StringIO(), io.StringIO()
+        with (
+            patch.object(shape_boolean_svg, "read_utf8_stdin", return_value=svg_in),
+            redirect_stdout(out_cli),
+            redirect_stderr(err_cli),
+        ):
+            code = shape_boolean_svg.main([
+                "render", "-", "--operation", "partition", "--exclude-cutters",
+                "--source", "tri", "--source", "gap", "--id", "cli-tier",
+            ])
+        self.assertEqual(code, 0, err_cli.getvalue())
+        cli_elems = [ET.fromstring(l) for l in out_cli.getvalue().splitlines() if l.strip()]
+        self.assertEqual([e.get("id") for e in cli_elems], ["cli-tier-1", "cli-tier-2"])
+
+        # Invalid option combinations fail closed
+        for bad_spec in (
+            {"operation": "subtract", "id": "x", "fill": "#2563EB", "exclude_cutters": True, "operands": [triangle, wide_bar]},
+            {"operation": "union", "id": "x", "fills": ["#2563EB"], "operands": [triangle, wide_bar]},
+            {"operation": "partition", "id": "x", "fills": ["none"], "stroke": "none", "operands": [triangle, wide_bar]},
+        ):
+            with self.subTest(bad_spec=bad_spec):
+                out_b, err_b = io.StringIO(), io.StringIO()
+                with (
+                    patch.object(shape_boolean_svg, "read_utf8_stdin", return_value=json.dumps(bad_spec)),
+                    redirect_stdout(out_b),
+                    redirect_stderr(err_b),
+                ):
+                    self.assertEqual(shape_boolean_svg.main(["render-spec", "--input", "-"]), 1)
+
+    def test_shared_operands_and_center_rotate_across_operand_types(self) -> None:
+        wrapper = {
+            "shared": {
+                "hub": {"type": "circle", "cx": 640, "cy": 360, "r": 120},
+                "gap": {"type": "rect", "frame": [460, 354, 360, 12]},
+            },
+            "items": [
+                {
+                    "operation": "subtract",
+                    "id": "wing-l",
+                    "fill": "#1D4ED8",
+                    "operands": [
+                        {"type": "rect", "frame": [220, 260, 420, 200], "rx": 12},
+                        {"$ref": "hub"},
+                    ],
+                },
+                {
+                    "operation": "subtract",
+                    "id": "wing-r",
+                    "fill": "#0F766E",
+                    "operands": [
+                        {"type": "rect", "frame": [640, 260, 420, 200], "rx": 12},
+                        {"$ref": "hub"},
+                    ],
+                },
+                {
+                    "operation": "partition",
+                    "id": "ring-q",
+                    "exclude_cutters": True,
+                    "fills": ["#0D47A1", "#1976D2", "#42A5F5", "#90CAF9"],
+                    "operands": [
+                        {
+                            "type": "preset",
+                            "preset": "donut",
+                            "frame": [490, 210, 300, 300],
+                            "adjustments": {"adj": "22%"},
+                        },
+                        {"$ref": "gap"},
+                        {"$ref": "gap", "rotate": 90},
+                    ],
+                },
+                {
+                    "operation": "union",
+                    "id": "rot-combo",
+                    "fill": "#B45309",
+                    "operands": [
+                        {"type": "ellipse", "cx": 300, "cy": 300, "rx": 90, "ry": 35, "rotate": 45},
+                        {"type": "polygon", "points": [[260, 240], [340, 240], [340, 360], [260, 360]], "rotate": 30},
+                        {"type": "path", "d": "M 240 280 L 360 280 L 360 320 L 240 320 Z", "rotate": -45},
+                    ],
+                },
+            ],
+        }
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            patch.object(shape_boolean_svg, "read_utf8_stdin", return_value=json.dumps(wrapper)),
+            redirect_stdout(out),
+            redirect_stderr(err),
+        ):
+            code = shape_boolean_svg.main(["render-spec", "--input", "-"])
+        self.assertEqual(code, 0, err.getvalue())
+        elems = [ET.fromstring(l) for l in out.getvalue().splitlines() if l.strip()]
+        ids = [e.get("id") for e in elems]
+        self.assertEqual(
+            ids,
+            ["wing-l", "wing-r", "ring-q-1", "ring-q-2", "ring-q-3", "ring-q-4", "rot-combo"],
+        )
+
+        # Reject simultaneous rotate + transform, unknown $ref, and nested $ref in shared
+        bad_wrappers = [
+            {
+                "operation": "union",
+                "id": "both-rot-tf",
+                "fill": "#2563EB",
+                "operands": [
+                    {"type": "rect", "frame": [0, 0, 100, 50], "rotate": 15, "transform": "translate(10 0)"},
+                    {"type": "circle", "cx": 50, "cy": 25, "r": 20},
+                ],
+            },
+            {
+                "shared": {"a": {"type": "circle", "cx": 0, "cy": 0, "r": 10}},
+                "items": [{
+                    "operation": "union",
+                    "id": "missing-ref",
+                    "fill": "#2563EB",
+                    "operands": [{"$ref": "nope"}, {"type": "circle", "cx": 0, "cy": 0, "r": 10}],
+                }],
+            },
+            {
+                "shared": {"a": {"$ref": "b"}},
+                "items": [{
+                    "operation": "union",
+                    "id": "nested-ref",
+                    "fill": "#2563EB",
+                    "operands": [{"type": "rect", "frame": [0, 0, 20, 20]}, {"type": "circle", "cx": 10, "cy": 10, "r": 8}],
+                }],
+            },
+        ]
+        for bad in bad_wrappers:
+            with self.subTest(bad=bad):
+                out_b, err_b = io.StringIO(), io.StringIO()
+                with (
+                    patch.object(shape_boolean_svg, "read_utf8_stdin", return_value=json.dumps(bad)),
+                    redirect_stdout(out_b),
+                    redirect_stderr(err_b),
+                ):
+                    self.assertEqual(shape_boolean_svg.main(["render-spec", "--input", "-"]), 1)
