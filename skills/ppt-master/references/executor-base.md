@@ -46,46 +46,37 @@ Read this before §1: the expression vocabulary every page draws from — what e
 <text x="72" y="300" font-size="24" fill="#2E3230">腐朽但仍可加固接续的<tspan fill="#9E2B25" font-weight="bold">千年木梁，不做整体更换</tspan>；风化的古墙，只做防风化微创处理。</text>
 ```
 
-**Capability — native contour families**: beyond rectangle, rounded rectangle, circle, ellipse, and line, the complete Office vocabulary is drawable and stays editable in PowerPoint: carrier and field contours that hold content or cut the page (snipped and one-sided rounded rectangles, plaque and bevel, triangles, hexagons and other polygons, trapezoids and parallelograms, pies, arcs, and donuts, frames, corners, stripes, and folded corners), block arrows and chevrons for direction and steps, flowchart symbols for process and decision, callouts, brackets and braces, stars and banners, bent and curved connectors, and equation shapes. Each comes through `preset_shape_svg.py`; Merge Shapes results come through `shape_boolean_svg.py`. [`preset-shape-vocabulary.md`](./preset-shape-vocabulary.md) is the full list; §3.0 owns selection and encoding.
+**Capability — native contour & Boolean tools**: beyond rectangle, rounded rectangle, circle, ellipse, and line, the full 187-shape Office vocabulary stays natively editable in PowerPoint through `preset_shape_svg.py` (now accepting solid HEX, local `url(#id)` gradient/pattern fills, gradient strokes, `stroke-dasharray`, and shadows/glows) — carrier and field shapes (`blockArc`, `arc`, `donut`, `pie`, `cube`, `teardrop`, `halfFrame`, `corner`, `trapezoid`, `parallelogram`, `snip1Rect`, `plaque`, `bevel`, polygons), block arrows and chevrons, flowchart symbols, callouts, brackets, stars, banners, and bent/curved connectors. Custom merged, notched, cutout, or fragmented silhouettes come in one command from `shape_boolean_svg.py render-spec --input -` (accepting inline JSON or batch arrays of rects, circles, polygons, paths, presets, or text outlines). [`preset-shape-vocabulary.md`](./preset-shape-vocabulary.md) lists all 187 names; §3.0 covers encoding.
 
-**Reference — everyday device menu (not a constraint, not a quota)**: the pieces most slides are built from.
+**Reference — visual craft toolkit (what makes slides look human-designed, not boxed AI grids)**:
 
 | Device | Typical job | Realization |
 |---|---|---|
-| Gradient block or band | Cover / chapter field, title backing, zone separation | `<linearGradient>` / `<radialGradient>` in 2–3 stops of the deck hue |
-| Rounded card | One peer content module, feature, or option block | `<rect rx>` in `secondary_bg`; shadow only over a photo or colored panel |
-| Open typographic group | Related claims, comparisons, or evidence without boxes | Bare text on open canvas with alignment, type contrast, small badge/icon anchor, and fading gradient hairline |
-| Layered shape anchor | Architectural depth on open canvas instead of tiled cards | Offset solid backplate or L-frame behind a photo/panel, shaped photo + `blockArc`/dashed `arc` ring, overlapping circles/`teardrop` hub, or spanning gradient arrow over open columns |
-| Icon with label | Feature markers, list prefixes, step or category cues | `<use data-icon>` at 32–48 px in an accent or primary role |
-| Numbered circle or badge | Ordered steps, ranked items, chapter marks | `<circle>` + centered number; oversized numeral for a chapter |
-| Color swatch | A color, material, or sample that the content names | `<circle>` / `<rect>` filled with the subject's own value, labeled with its name and HEX |
-| KPI card | Metric name + hero number + trend or comparison | Card + number at the hero size + small annotation; icon optional |
-| Takeaway box | One-sentence conclusion under a title | Tinted band (`fill-opacity` 0.06–0.10) with the sentence in lead size |
-| Divider or rule | Separate sections, columns, header from body | Hairline `<line>` in `divider`, or a 2 px accent bar |
-| Full-bleed image + scrim | Cover, chapter divider, mood page | Image `slice` + directional gradient scrim + floating title |
-| Framed or shaped picture | Portrait, product, place, evidence photo | Circle / rounded clip on `<image>`, hairline frame, caption |
-| Quote block | Pull quote, testimonial, source sentence | Oversized quotation mark or accent rule + text at lead size + attribution |
-| Timeline or step strip | Ordered events or stages | Baseline `<line>` with ticks/nodes, or chevron presets, labels above/below |
-| Process or decision diagram | Flow, branch, input → output, cycle | Flowchart / block-arrow / chevron presets with `<line>` or connector presets, native labels |
-| Callout or annotation | Remark attached to an object or region | Callout preset, bracket, or leader line + concise native text |
-| Display text with gradient or glow | Hero number, cover word, or chapter numeral | Text `fill="url(#…)"` or `filter="url(#titleGlow)"` on that element; never body copy ([`svg-effects.md`](./svg-effects.md) §6.7 / §6.4) |
-| Accent gradient rule or band | Title underline, section marker, KPI baseline | 2–4 px `<rect>` / `<line>` with a 2-stop primary → accent or fading gradient |
-| Elevated primary object | The one card, image, or CTA floating above the page | `softShadow` at resting opacity on that object; peers stay flat |
-| Duotone or brand-wash image | Photo joining the deck palette | Wash gradient over the picture, or a prepared duotone derivative ([`svg-effects.md`](./svg-effects.md) §6.5 / §6.12) |
+| Open typographic group | Claims, comparisons, or evidence with real breathing room | Bare text directly on canvas anchored by alignment, type contrast, small badge/icon, and fading hairline |
+| Shaped photo (`<clipPath>`) | Break monotonous rectangular photo boxes on adaptive imagery | Circle, oval, architectural arch (`<path>`), diagonal/chamfered wedge (`<polygon>`), or rounded pill clip on `<image>` — pair with `blockArc`/dashed `arc` ring or offset frame |
+| Full-bleed image + migrating title | Cover, chapter reset, dramatic visual case study | Edge-to-edge full-bleed or half-canvas `slice` photo + directional scrim; title moves into the open half or quiet sky |
+| Compound native geometry | Pure-vector macro skeletons (staircases, rings, ribbons, hubs) | Rising `cube` progression, segmented `blockArc`/dashed `arc` ring, rotated `teardrop`/`pie` hub, spanning gradient `rightArrow`, offset solid backplate/L-frame, or Boolean `subtract`/`fragment` panels |
+| Gradient field or band | Cover/chapter ground, focal zone, subtle depth | `<linearGradient>` / `<radialGradient>` in 2–3 stops of the deck palette (or light-dark-light for dimensional surfaces) |
+| Floating panel or card | One elevated module, quote, or key comparison | `<rect rx>` in `secondary_bg` or white overlapping a photo/color band; soft shadow when floating above contrast |
+| Icon with label | Feature markers, step cues, category anchors | `<use data-icon>` at 32–48 px in accent or primary role |
+| Numbered badge or oversized numeral | Ordered steps, ranked items, chapter anchors | `<circle>` + centered number, or giant low-contrast numeral grounding an open section |
+| Color / material swatch | Named color, material, or specimen | `<circle>` / `<rect>` filled with the subject's own value + label |
+| KPI / focal callout | Hero number + concise context | Oversized hero numeral directly on canvas or light tint band + crisp annotation |
+| Quote or takeaway band | One-sentence thesis or editorial pull quote | Oversized quotation mark, accent rule, or faint tint band (`fill-opacity` 0.06–0.10) |
+| Timeline, process, or decision flow | Ordered stages, branches, cycles | Spanning gradient arrow, `chevron` + `blockArc` ribbon, flowchart presets, or clean baseline `<line>` with ticks |
+| Display text with gradient or glow | Hero number, cover word, or chapter numeral | Text `fill="url(#…)"` or `filter="url(#titleGlow)"` on display text only ([`svg-effects.md`](./svg-effects.md) §6.7 / §6.4) |
+| Duotone / atmospheric photo layer | Photo harmonized into the deck palette | Directional wash gradient over the picture, or a prepared `image_treat.py` derivative ([`svg-effects.md`](./svg-effects.md) §6.5) |
 
-**Reference — layout structures (starting points; proportion follows information weight)**: 16:9 (1280×720) inset header-led slides use ~1200×640 safe area (40 px margins, title band ≈ 100 px, field ≈ 500 px, footer ≈ 40 px), while split-bleed (edge-to-edge side/top visual or dark half), full-canvas visual, and focal-diagram pages place the title inside the open half or over a scrim instead of a fixed top header. 4:3 (1024×768) uses 944×688 safe area (40 px margins, title ≈ 90 px, field ≈ 540 px); a text column beside an image needs ≥ 520 px or stacks top/bottom. A4 portrait (1240×1754) uses 80 px margins, masthead ≈ 100 px, field 1080×1490, footer ≈ 60 px; regions stack, ≈ 330 px evidence margin beside ≥ 700 px argument column, full-measure charts.
+**Reference — composition starting points (let the page's hero visual and information weight decide; no fixed top header required)**: on 16:9 (1280×720), 4:3 (1024×768), and A4 (1240×1754), vary macro-structure across slides instead of cloning one top-header + rectangular-box skeleton. Let titles migrate into quiet open halves, right/left columns, or photo scrims when a split-bleed, full-bleed hero, or center-radiating diagram owns the canvas; keep margins generous so continuous negative space frames the focal subject.
 
-| Content relationship | Useful starting structure | Starting geometry |
-|---|---|---|
-| One focal claim | Centered column, generous negative space, or full-bleed canvas + floating title | Column 800–1000 px; negative-space page leaves 40–60% open |
-| Equal comparison | Symmetric split, 50/50 dark-light bleed, or true matrix | 1:1 split with 40–60 px gap; quadrants ≈ 560×250 |
-| Dominant evidence + takeaway | Asymmetric split or edge-to-edge side bleed with title in the quiet half | 3:7 / 4:6 / 5:5; dominant side bleeds to canvas edge |
-| Parallel sequence | Open columns under a spanning gradient arrow/band, process line, or chevrons | 3–4 columns with 30–40 px gaps, bare text + hairlines |
-| Core + surrounding forces | Center-radiating hub: circular/shaped photo + `blockArc`/dashed `arc`, or overlapping-circle / `teardrop` micro-diagram | Hub 220–320 px centered with bare corner copy |
-| Wide visual + explanation | Top edge-to-edge photo bleed + open bottom half, or full-bleed hero + scrim | Visual ≥ 50% canvas; title migrates to quiet zone |
-| Page-field organization | Offset solid backplate / L-frame behind photo or floating panel, aperture, or off-canvas contour | Compound shape anchors zones without a card per unit |
-
-Repeating symmetric card grids or one identical inset header+rectangle skeleton across every page is the failure mode these structures avoid. Vary layout macro-structure and compound shape moves by page job (including occasional dark-field polarity contrast) via [`native-shape-authoring.md`](./native-shape-authoring.md) §2.1 lenses.
+| Content relationship | High-craft spatial move |
+|---|---|
+| One focal claim or visual | Full-bleed edge photo + scrim with floating title, or single centered/asymmetric column leaving 40–60% contiguous open canvas |
+| Equal comparison | 50/50 dark-light bleed split, symmetric open columns with a central hairline, or clean matrix |
+| Dominant evidence + takeaway | Edge-to-edge side/top photo bleed or diagonal/arched `<clipPath>` hero beside an open bare-text takeaway column |
+| Parallel sequence | Open borderless columns united by a spanning gradient `rightArrow` / ribbon, rising `cube` steps, or `chevron` strip |
+| Core + surrounding forces | Center-radiating hub: circular/arched photo encircled by `blockArc` + dashed `arc` rings, rotated `teardrop` petals, or Boolean-notched radial wings |
+| Multi-layer narrative | Offset solid backplate or L-frame behind a shaped photo or white text plate overlapping a dark/colored band |
 
 **Reference — page-level recipes (back to front; omit every layer without a job)**. Full stacks and stops: [`svg-effects.md`](./svg-effects.md) §6.13.
 
@@ -115,27 +106,17 @@ Repeating symmetric card grids or one identical inset header+rectangle skeleton 
 | A style asking for hand, print, pixel, facets, layers, or ribbon | the matching constructed recipe |
 | An unmatched silhouette, radial hierarchy, or gauge | freeform, explicit arc/sector, or calculated arrowhead |
 
-**Reference — everyday effects and aesthetic defaults (self-contained; the full contract and rarer techniques are [`svg-effects.md`](./svg-effects.md))**:
+**Reference — everyday effects and visual craft (self-contained; rarer techniques in [`svg-effects.md`](./svg-effects.md))**:
 
-- **Color proportion**: start near 60-30-10 (dominant field ≈ 60%, support ≈ 30%, accent ≈ 10%); body contrast ≥ 4.5:1; hue count follows encoding and natural assets.
-- **Color use**: covers, dividers, and dramatic focal or 50/50 split pages may invert to a dark or theme field for visual polarity; same-hue gradients add depth; accent color focuses the key number or word, not everywhere. Trends use green up / red down / gray flat with the deck's polarity roles.
-- **Rhythm and weight**: follow a data-heavy page with a breathing page. Balance visual weight (area, darkness, scale, detail) across axes. A chapter may share one carrier system while chapters vary when each repetition has a job. A content page may add a takeaway band under the title and a muted source note at bottom (title voice follows the locked mode).
-- **Depth through restraint**: depth comes from rhythm (flat vs lifted, dense vs spacious), not shadows everywhere. Shadow at most 2–3 genuinely floating objects per page (card over photo/colored panel, primary CTA, overlay); keep peer cards, dividers, and body containers flat. Pick one weight tool per container (shadow, border, gradient fill, or strong tint — never stacked).
-- **Shadow values**: one light source (`dx="0"`, `dy="4"`–`"8"`), felt not seen — resting `flood-opacity` 0.06–0.10, raised ≤0.20. On dark fields use a light hairline or restrained glow instead of black shadow.
-- **Image overlays**: directional scrim beside text (`0.88 → 0.30 → 0`), bottom fade (`0 → 0.72`), radial vignette (`0 → 0.58`), or brand wash (`0.80 → 0.10`); never a uniform flat veil or solid black plate.
-- **Lines**: `stroke-dasharray` `4,4` separator, `2,2` placeholder, `8,4` timeline/flow, `8,4,2,4` dimension; `marker-end` for arrowheads; hairlines at 0.2–0.3 alpha.
-- **Inline emphasis**: bold primary-color runs for key numbers, before/after contrasts, and 1–2 load-bearing nouns per sentence; never connectives, common verbs, every noun, or chrome. Reserve green/red for polarity.
+- **Color & contrast**: keep body text contrast ≥ 4.5:1; use dark or theme-inverted slides on covers, dividers, and dramatic focal pages for visual polarity; concentrate accent color on the focal number, key phrase, or visual anchor so the eye knows where to land first.
+- **Depth & restraint**: create depth through scale contrast, overlap, flat vs lifted contrast, and open negative space. Use one subtle light direction (`dx="0"`, `dy="4"`–`"8"`, resting `flood-opacity` 0.06–0.12) on genuinely elevated panels over photos or colored fields; on dark fields prefer a subtle light hairline or soft glow over a dark shadow.
+- **Image integration & non-rectangular clips**: integrate photos into the canvas with directional scrims (`0.85 → 0.30 → 0`), brand washes, or native `<clipPath>` shapes (`<circle>`, `<ellipse>`, `<rect rx>`, arched `<path>`, or diagonal `<polygon>`) on `adaptive` images — pair shaped photos with concentric `blockArc` / dashed `arc` rings or offset backplates rather than wrapping every image in a plain hairline box.
+- **Inline emphasis**: bold primary/accent `<tspan>` runs highlight key numbers, contrasts, and core phrases inside one editable text frame.
 
 ```xml
 <defs>
   <filter id="softShadow" x="-15%" y="-20%" width="130%" height="150%">
     <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#000000" flood-opacity="0.10"/>
-  </filter>
-  <filter id="titleGlow" x="-30%" y="-30%" width="160%" height="160%">
-    <feGaussianBlur in="SourceAlpha" stdDeviation="6" result="b"/>
-    <feFlood flood-color="#1A73E8" flood-opacity="0.45" result="c"/>
-    <feComposite in="c" in2="b" operator="in" result="g"/>
-    <feMerge><feMergeNode in="g"/><feMergeNode in="SourceGraphic"/></feMerge>
   </filter>
   <linearGradient id="field" x1="0" y1="0" x2="1" y2="0">
     <stop offset="0%" stop-color="#1A73E8"/><stop offset="100%" stop-color="#0D47A1"/>
@@ -145,10 +126,11 @@ Repeating symmetric card grids or one identical inset header+rectangle skeleton 
     <stop offset="55%" stop-color="#1A1A2E" stop-opacity="0.30"/>
     <stop offset="100%" stop-color="#1A1A2E" stop-opacity="0"/>
   </linearGradient>
+  <clipPath id="archClip"><path d="M 80 620 L 80 260 A 180 180 0 0 1 440 260 L 440 620 Z"/></clipPath>
+  <clipPath id="diagClip"><polygon points="0,0 760,0 640,720 0,720"/></clipPath>
 </defs>
-<rect x="60" y="60" width="400" height="240" rx="12" fill="#FFFFFF" filter="url(#softShadow)"/>   <!-- card floating over a photo/panel -->
-<image href="../images/cover.jpg" x="0" y="0" width="1280" height="720" preserveAspectRatio="xMidYMid slice"/>
-<rect x="0" y="0" width="1280" height="720" fill="url(#scrim)"/>   <!-- text sits on the dark side -->
+<image href="../images/hero.jpg" x="0" y="0" width="760" height="720" preserveAspectRatio="xMidYMid slice" clip-path="url(#diagClip)"/>
+<rect x="60" y="60" width="400" height="240" rx="12" fill="#FFFFFF" filter="url(#softShadow)"/>
 ```
 
 ---
@@ -206,57 +188,17 @@ The result stays information-equivalent: the `Core message`, `Audience move`, an
 - **Colors**: core roles keep their meaning. Derive tints, shades, alpha, gradients, and effects; preserve natural asset colors; use sparse page-local accents that never become a competing or recurring palette.
 - **Spacing**: §V anchors (page margin, block gap, column gutter, corner radius, body leading) are deck-wide identity. Depart only for a page job, never to make content fit.
 - **Families**: resolve by role — exact `<role>_family`, then `title_family` / `body_family`, then legacy `font_family`; never flatten a declared override. A role with no `<role>_family` of its own uses `body_family`; `title`, `subtitle`, and chapter-numeral roles use `title_family`. A sparse export-safe accent family may style short non-structural display or ornament only; recurrence needs upstream selection.
-- **Sizes**: map every structural text item by reading role (never downgrading main arguments to secondary card/caption roles merely because they sit in a panel or table) and write its anchor within `±2` px (unitless, ≤2 decimals). Peers stay consistent; bounded adjustment creates no new role; never inherit a template placeholder size. `lead` / `subtitle` carry primary claims; `footnote` / `annotation` carry footnotes, page numbers, and credits.
-- **Sparse display-size exception**: a short non-structural Hero/Display element may use one undeclared size at most twice across the deck without a lock row. The third occurrence makes it recurring: stop, return to Strategist to name the role in the Design Spec and lock, then read back and validate before reuse. Never for titles, body, subtitles, annotations, footnotes, captions, data labels, or card copy, and never imitated with nearby sizes.
-- **Outside-band recovery**: structural text reflows geometry and uses the declared band; a sparse display occurrence keeps its value while its deck-wide count stays ≤2. Never flatten a justified distinction or add a role to silence the checker. Mirror pages keep exact source typography.
+- **Sizes**: map structural text (titles, body, captions) to their declared role anchor within `±2` px (unitless, ≤2 decimals) without downgrading main arguments into caption sizes. Non-structural display numerals, hero quotes, or callout badges may use page-fit display sizes freely (occurrences beyond two emit an advisory review warning only and require no upstream lock roundtrip). Mirror pages keep exact source typography.
 - **Prepared decorative lettering**: place the approved AI/slice file as an image and keep the editable title/subtitle in separate native frames. Never rebuild it from glyph copies or WordArt, and never invent a missing asset when the plan kept the wording native.
 - **Images and math**: images reference only files listed under `images`. Math loads [`native-formula.md`](./native-formula.md): simple notation stays text, one-line structural prose goes inline only when its native height fits the reserved row, matrices and multiline or vertically expanding math go block; exact LaTeX plus preview, never an image.
 
-Return upstream before a derived or accent identity becomes recurring or structural. Garnish, `±2` px adjustments, and two sparse display occurrences need no lock row, and the lock is never expanded to silence a comparison.
+### 2.2 Per-page craft decisions
 
-### 2.2 Per-page decision chain
+For each page, resolve three decisions in active context before writing coordinates (no extra artifact or rereading already-loaded modules):
 
-Run these steps in order for every page, in active context, before the page's first coordinate. Each step is decided once; no artifact, no extra pass, no rereading a module while the context is valid. Composition (Step 7) is one decision: the style's geometry, the motif, and — on an image page — the image composition are resolved together, before any geometry is drawn.
-
-**Step 1 — communication trace**: read `communication.objective`, `communication.core_message`, and the page's §IX `Core message` + `Audience move` before composing. The page must advance the objective and make that move. A page that cannot state its move is an outline defect: surface `warning: P<NN> has no communication move` rather than decorating around it, and never invent a purpose at execution time. Structural pages advance the contract by establishing relevance, tension, or the decision frame, or by completing the final commitment.
-
-**Step 2 — reading-mode check**: apply `communication.consumption_mode` with the §IX block texture and `page_rhythm`:
-
-| Mode | The page carries |
-|---|---|
-| `text` | The visible page stands alone: complete prose, explicit labels / captions / sources, tables, necessary detail |
-| `balanced` | The primary claim and its evidence; enabled notes add interpretation and transitions |
-| `presentation` | One claim and one dominant visual legible at projection distance, concise copy; enabled notes carry the explanation |
-
-With notes disabled, never omit required content on the assumption that notes carry it. Never drop or invent facts to force a mode. When the authored texture materially conflicts with the lock, render the least-destructive faithful composition and surface `warning: P<NN> content texture conflicts with consumption_mode <value>` (a judgment, not a checker rule).
-
-**Default — authored texture (may override when information-equivalent)**: start from each §IX block's written texture (`complete`) or expand its block phrasing (`brief`) under the reading mode. Keep prose where continuity carries cause, argument, narrative, qualification, or emphasis. Use bullets or keywords only for genuinely parallel or ordered material or a clearer information-equivalent structure. A list that is merely easier to lay out, or a template slot that expects a list, is not a reason: widen, reflow, or drop the card before converting prose to fill it. The locked mode shapes voice and register, not §IX's authored titles or page order; a user-authored topic label stays a label even when the mode favors assertions. Block-level phrasing applies *within* the page's `page_rhythm` density, not against it.
-
-**Step 3 — topology decision (Mandatory)**: before drawing, read the page's §IX `Relationships` (Quick: the transient relationship statement), then `Visualization` and `Content`, and decide whether geometry must carry that qualitative `order`, `link`, `parent`, `membership`, `contrast`, or `overlap` relationship. Decide from the semantic relationship alone; a suggested carrier, topology, or composition does not decide it, and a Chart/Table reference never substitutes. `no` stays on this base path. `yes` applies the grammar of [`executor-structure.md`](./executor-structure.md) and [`topology-assembly.md`](./topology-assembly.md) (routing table) and keeps the relationship statement in active page context with no catalog reference, lock row, or artifact. A missing line is a Design Spec defect: repair that §IX block first (continuous run) or return upstream; never infer the relationship at execution.
-
-**Step 4 — layout rhythm (`page_rhythm`)**: before drawing, apply the page's tag (key `P<NN>` matching §IX):
-
-| Tag | Layout discipline |
-|-----|-------------------|
-| `anchor` | Structural page (cover / chapter / TOC / ending). `mirror` follows its prototype; `layout` retains its structure; `style` / free design preserves the §IX cover hook or closing takeaway (composition stays Reference). |
-| `dense` | Information-heavy: multi-column layouts, cards, open typographic groups, tables, and charts are all permitted. |
-| `breathing` | Low-density impact page: avoid multi-card grids; let bare text, dividers, generous open canvas, layered shape anchors, or full-bleed imagery carry one focus (hero quote, single metric, full-bleed visual, or clean pivot). |
-
-Mechanical repetition comes from reusing one carrier/topology without a page job; vary rhythm as relationships change. Missing or empty `page_rhythm` → `warning: spec_lock.md missing/empty page_rhythm — defaulting all pages to dense` once; missing page tag → `warning: spec_lock.md page_rhythm tag not found for P<NN> — falling back to dense` once per deck; never invent a tag.
-
-**Step 5 — carrier mix (Mandatory, before coordinates)**: in one page-level decision, choose the background field, editable text and optional lettering, native geometry/lines, prepared photos/scenes/illustration/icon assets, and applicable visualizations — their combination, visual weight, z-order, and local construction from the page message and hierarchy. Use only prepared resources and preserve every binding resource job. The resolved style controls treatment and emphasis, never carrier eligibility, image source, or the native vocabulary. Recall the vocabulary here: the style's §1 `Composition geometry`, the Page Expression Core above, and — once triggered — [`svg-effects.md`](./svg-effects.md) §6.1 and [`native-shape-authoring.md`](./native-shape-authoring.md) §2.1.
-
-**Step 6 — module line (Mandatory)**: with the carrier mix resolved and before drawing, write one line `P<NN> modules: core[, structure][, native-shape][, effects][, image][, native-data][, chart | table | formula | link | web-image]` naming the triggered modules the page uses. A module the pre-P01 sweep did not read is read completely before that page's first SVG line. A page whose carrier mix uses a module's capability without naming it is a defect the carrier receipt exposes.
-
-**Step 7 — composition (Default; may override when another page-fit move is stronger)**: an SVG page is a canvas, not a DOM. A preset uses its style's §1 `Composition geometry`. A `custom` executes `visual_style_behavior` first and takes §1 geometry only from the exact `visual_style_references` the behavior assigns a shape or composition job; an unreferenced custom follows its behavior alone. Every listed move is generative vocabulary; a move beyond basic primitives passes [`native-shape-authoring.md`](./native-shape-authoring.md) §2.1's exact-fit gate.
-
-**Default — consider the planned motif (may override when another coherent expression serves the deck better)**: when §III `Theme` recommends a cross-page motif, decide whether it earns a continuity job; if adopted, vary scale, crop, density, position, and content interaction by page role. An explicit user/template motif binds.
-
-**Image composition (image pages)**: within the same composition decision and before any geometry, apply the per-page image composition decision of [`executor-image.md`](./executor-image.md) §1 once; a deliberate plain placement is valid when it communicates better.
-
-**Step 8 — geometry move (Mandatory)**: after the topology decision and any assembled topology, decide the page's geometry before writing coordinates. A move beyond basic primitives follows [`native-shape-authoring.md`](./native-shape-authoring.md) §2.1 — exact-fit comparison, composition lenses, relationship and carrier fit, contour-family choice, the reader effect of a generic or undrawn result, the running geometry signature, and the materialization boundary for both topology results. Keep the decision in active context; never change the topology decision. Materialize under §3.0.
-
-**Step 9 — coordinates and bounds**: Write the sentence first, then the zone; the grouping, bounds, and width-estimation contract is §3 Technical contract.
+1. **Content, rhythm, and relationships**: read `Core message`, `Audience move`, `consumption_mode` (`text` standalone complete copy; `balanced` claim + evidence with notes adding transitions; `presentation` one projection-scale focus + concise copy), `page_rhythm` (`anchor` cover/chapter/TOC/ending; `dense` information-rich; `breathing` single focus with generous open canvas), and `Relationships`. Keep prose where continuity carries argument and use bullets only for genuinely parallel items. If geometry must carry a qualitative relationship (`order`, `link`, `parent`, `membership`, `contrast`, `overlap`), apply [`executor-structure.md`](./executor-structure.md) and [`topology-assembly.md`](./topology-assembly.md) (`topology=yes`). Surface `warning: P<NN> has no communication move` or `warning: P<NN> content texture conflicts with consumption_mode <value>` only when an outline defect genuinely occurs; missing `page_rhythm` defaults to `dense` with one warning.
+2. **Page-scale composition and hero visual**: decide the dominant visual anchor first — a full-bleed edge split, a non-rectangular `<clipPath>` photo silhouette (`circle`, arch, diagonal wedge, pill) with companion arc/frame, a compound native shape or Boolean skeleton (`native-shape-authoring.md` §2.1), a native chart/table, or open typography with generous negative space. Treat the page title as part of this composition (moving into quiet open halves, side columns, or photo scrims when stronger) rather than defaulting to a fixed top header + rectangular box grid; vary spatial structure and dark/light polarity across consecutive slides, adapting any planned cross-page motif by page role. On image pages apply [`executor-image.md`](./executor-image.md) §1 in this same pass.
+3. **Native materialization and bounds**: draw with the full native toolkit (`preset_shape_svg.py` with solid/gradient/pattern/dash paints, `shape_boolean_svg.py render-spec --input -` for merged/notched/fragmented contours, `<clipPath>` for shaped adaptive photos, gradients/shadows/icons). Write the text first, estimate width from the pre-P01 calibration table, and size each root `<g id>`'s `data-pptx-bounds` to fit its children with clean non-colliding text (§3 Technical contract).
 
 ---
 
@@ -273,7 +215,7 @@ Mechanical repetition comes from reusing one carrier/topology without a page job
 
 - **Element grouping (Mandatory)**: wrap each logical Slide-local body unit in a descriptive, page-unique top-level `<g id>` with root-coordinate `data-pptx-bounds="x y width height"`. A helper-authored preset atom stays top-level with `data-pptx-frame` and no bounds; nested groups need none. Give a root background image or full-canvas scrim/decoration rectangle a stable `id` plus `data-pptx-role="background"` / `"decoration"` instead of a wrapper. Thresholds, exemptions, and the Morph staging marker: [`shared-standards-core.md`](./shared-standards-core.md) §4.3.
 - **Reference — nested edit groups**: a top-level group may contain descriptive nested `<g>` groups for meaningful subunits; they need no bounds and create no animation step, with no default depth or quota.
-- **Default — bounds are the module zone, not a glyph box (may skip when no text is estimable)**: give each `data-pptx-bounds` zone generous non-overlapping headroom around its children without stretching visible card rects merely to reach page edges. A group's bounds are the union of every child's geometry — text lines, preset frames, image frames, line stroke half-width — plus margin, never the title text alone. An untransformed line spans `y − 0.85 × font_size` to `y + 0.35 × font_size`, so a zone's top sits at or above the first baseline − 0.85 × size and its bottom at or below the last baseline + 0.35 × size (a 16px footer on baseline 676 needs a bottom of 682, not 680). Write the sentence first, then fit the zone to it; recompute the bounds after any font-size, line-count, or child-geometry change.
+- **Default — bounds protect text fit without blocking graphic layering (may skip when no text is estimable)**: give each `data-pptx-bounds` zone comfortable headroom around its children without stretching visible card rects merely to reach page edges. Root groups may overlap bounding boxes freely for layered photos, offset backplates, radial rings, and diagonal/circular assemblies while keeping visible text non-colliding across root modules. A group's bounds are the union of its children's geometry — text lines, preset frames, image frames, line stroke half-width — plus margin. An untransformed line spans `y − 0.85 × font_size` to `y + 0.35 × font_size`, so a zone's top sits at or above the first baseline − 0.85 × size and its bottom at or below the last baseline + 0.35 × size. Write the sentence first, then fit the zone to it; recompute bounds after any font-size, line-count, or child-geometry change.
 - **Width estimation**: width is estimated, never measured per page. The route calibrates every role once before P01 (Default Step 6, Quick §3) and keeps a per-role chars-per-100-px table in context; size each zone as characters ÷ that rate × 100; a line mixing CJK with Latin words or digits adds the two parts, CJK chars ÷ CJK rate + other chars ÷ Latin rate (acronyms and uppercase words use the CAPS rate, numbers the DIGITS rate; the rates are sample averages while the checker measures real glyphs, so keep about 5% below the bounds width; a line rewritten after calibration — an expanded title, a longer label — is re-estimated the same way, the outline column covers planned wording only). Never trim wording to satisfy an estimate. When text does not fit, expand a zone with unused space first, then reflow or switch texture (prose → points) before dropping a qualifier; larger bounds never repair off-canvas text.
 - **Spec adherence**: binding color, canvas, typography, identity, resource, and template anchors hold; layout and other References apply under §2.1 without becoming locks.
 - **Template structure**: inherit the native framework only for `template_reuse_scope: mirror|layout`; `style` uses the flat route.
@@ -282,29 +224,18 @@ Mechanical repetition comes from reusing one carrier/topology without a page job
 **Checkpoints**:
 
 - **Phased generation** (recommended):
-  1. **Visual Construction Phase**: generate all pages sequentially, applying every triggered branch while drawing. **MUST embed one object-scoped plot-area marker** per §IX-named or Quick-promoted value-driven chart object ([`executor-chart.md`](./executor-chart.md) §2); calibration follows in [`verify-charts`](../workflows/stages/verify-charts.md). Write every `<object-key>=yes` native marker plus JSON metadata atomically ([`native-data-interface.md`](./native-data-interface.md) §2) and stamp its baseline before the page's gate — `python3 ${SKILL_DIR}/scripts/stamp_native_fallbacks.py <project_path>/svg_output/<page>.svg --write`, rerun after any visible edit inside the marker group, a `compact_svg_styles.py --inplace` rewrite included. **Reach for native presets** per §3.0 as you draw, decided by the object's intent, never by scanning finished paths; several presets for one page go through one `preset_shape_svg.py render-batch --input -` round (gradient/pattern paint stays ordinary SVG; a justified §6.4 shadow/glow stays on the helper-authored shape).
+  1. **Visual Construction Phase**: generate all pages sequentially, applying every triggered branch while drawing. **MUST embed one object-scoped plot-area marker** per §IX-named or Quick-promoted value-driven chart object ([`executor-chart.md`](./executor-chart.md) §2); calibration follows in [`verify-charts`](../workflows/stages/verify-charts.md). Write every `<object-key>=yes` native marker plus JSON metadata atomically ([`native-data-interface.md`](./native-data-interface.md) §2) and stamp its baseline before the page's gate — `python3 ${SKILL_DIR}/scripts/stamp_native_fallbacks.py <project_path>/svg_output/<page>.svg --write`, rerun after any visible edit inside the marker group, a `compact_svg_styles.py --inplace` rewrite included. **Reach for native presets and Booleans** per §3.0 as you draw: batch several presets on one page through `preset_shape_svg.py render-batch --input -` (accepting solid HEX, `url(#id)` gradient/pattern paint, `stroke-dasharray`, and §6.4 shadows/glows), and compute merged/notched/fragmented contours in one call through `shape_boolean_svg.py render-spec --input -`.
   2. **Quality gates**: the gate points and their commands are the route's — [`generate-pptx.md`](../workflows/generate-pptx.md) Step 6 or [`quick-generate.md`](../workflows/profiles/quick-generate.md) §3–4. The repair discipline at every gate is the same: run the checker unfiltered, review the complete issue set, fix every error plus the selected warnings in one consolidated pass, verify once. Never check between individual fixes, never `cat` a passing report, never defer errors past `finalize_svg.py` (it rewrites SVG and masks violations). Every `warning` is advisory.
   3. **Logic Construction Phase (conditional)**: after the gates pass, generate speaker notes for narrative continuity only when the effective Speaker Notes outcome is enabled.
 
-- **Mandatory — final carrier-receipt review**: after the final checker passes, compare its `[CARRIERS]` summary (per-page detail under `files[].info.carrier_receipt`) with the retained page jobs, resource roles, and geometry signatures. Counts are not quotas. Repair only where a fact contradicts an active decision, then rerun the final checker once:
+- **Final delivery coherence review**: after the final checker passes, scan its `[CARRIERS]` summary as an objective diagnostic (counts are never quotas, and unused capabilities need no apology). Repair only real delivery contradictions, then rerun the final checker once:
 
   | Contradiction | Repair |
   |---|---|
-  | An adopted preset absent from its page | Draw it |
-  | A directional / step / flowchart relationship drawn as a hand path or polygon where §3.0 names a preset | Replace it with the preset |
-  | A primary image reduced to a minor frame | Restore its planned share |
-  | Unrelated page jobs collapsing into one neutral construction | Vary the construction by job |
-
-  **Absence needs a reason.** Each of these receipt facts needs one written line — what carries that job instead, and why that serves the reader better: a deck-wide `Presets: (none)`; `inline emphasis 0`, `gradients 0`, or `filters 0` on the `Effects:` line; fewer pages carrying a preset or connector than pages whose relationship line (Default: §IX `Relationships`; Quick: the transient relationship statement) names `order` / `link` / `parent` / `membership`; a `Presets:` line naming no carrier-and-field contour; `icons: 0` while §VI (Quick: the prepared pool) registered an icon pool. Answer per family the presets serve, not for arrows alone:
-
-  | Family | Members |
-  |---|---|
-  | Carrier and field | snipped or one-sided rounded rectangles, plaque, bevel, polygons, pie / arc / donut, frames, corners, folded corner, trapezoid, parallelogram, and the [`native-shape-authoring.md`](./native-shape-authoring.md) §7 modelled forms |
-  | Direction and sequence | arrows, chevrons, flow nodes |
-  | Grouping and ownership | brackets, braces, frames, plaques |
-  | Emphasis and annotation | callouts, badges, banners, stars |
-
-  The style, speed, restraint, "text was enough", or "it is editable anyway" are not reasons. Choosing not to use a device is valid; only an unstated reason is not. A family or page without a reason is repaired where the page job calls for it, and the checker reruns.
+  | A planned hero image or required evidence asset missing or shrunk to a minor thumbnail | Restore its planned share and framing |
+  | A planned data chart/table replaced by fake body prose, or an adopted preset missing from its page | Restore the planned object |
+  | A directional/flow diagram drawn as crude hand paths where a native preset or Boolean skeleton fits cleanly | Upgrade to the native preset or Boolean fragment |
+  | Unrelated pages collapsed into one monotonous identical top-header + rectangular-box grid | Vary macro-composition, image silhouettes, or compound geometry |
 
 ### 3.0 Native Shape Selection
 

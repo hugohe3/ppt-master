@@ -8,21 +8,27 @@ Use during Executor SVG construction or canonical template maintenance whenever 
 
 ```bash
 python3 ${SKILL_DIR}/scripts/preset_shape_svg.py render rightArrow \
-  --id p03-growth-arrow --frame 160 210 320 112 \
-  --fill "#2563EB" --stroke none --adjust "adj1=val 50000"     # optional --filter-id softShadow (one §6.4 filter id already in <defs>)
+  --id p03-growth-arrow --frame 80 260 1120 80 \
+  --fill "url(#rampGrad)" --stroke none --adjust "adj1=val 50000"  # supports HEX, url(#grad|#pat), --stroke-dasharray "6,4", --filter-id softShadow
 python3 ${SKILL_DIR}/scripts/preset_shape_svg.py render bentConnector3 \
   --id p03-flow-connector --object-kind connector \
   --frame 420 180 220 140 --fill none --stroke "#475569" --stroke-width 2
-python3 ${SKILL_DIR}/scripts/preset_shape_svg.py render-batch --input -   # JSON array of the same fields for several already-selected objects
-python3 ${SKILL_DIR}/scripts/preset_shape_svg.py describe chevron --compact  # objective identity/adjustment/connector/path facts, only for a serious candidate
-python3 ${SKILL_DIR}/scripts/shape_boolean_svg.py render <svg-file> \
-  --operation subtract --source body --source cutout --id result
+python3 ${SKILL_DIR}/scripts/preset_shape_svg.py render-batch --input -      # JSON array of preset items in one call
+python3 ${SKILL_DIR}/scripts/preset_shape_svg.py describe chevron --compact  # objective geometry/adjustment facts when needed
+python3 ${SKILL_DIR}/scripts/shape_boolean_svg.py render-spec --input -      # one-command JSON object or batch array (rect/circle/ellipse/polygon/path/preset/text)
+python3 ${SKILL_DIR}/scripts/shape_boolean_svg.py render - \
+  --operation subtract --source body --source cutout --id result             # or pass an existing SVG file path
 ```
 
-- `render` prints one compact atomic `<g data-pptx-authoring="preset">` with preset, frame, adjustments, and base paint written once and registry-generated visible paths as children; **Hard rule — batch after selection**: after selecting two or more objects for one page or template, use `render-batch --input -` so their independent fragments are validated and emitted in one stdout round. `--frame x y w h` is in the coordinate space where the fragment is inserted (group-local inside a `<g transform>`). Insert the fragment unchanged through the normal page edit; never redirect helper output into `svg_output/`.
-- Paint accepted: `none` or six-digit solid HEX fill/stroke, optional channel opacity, stroke width, cap, join, and one shape-only filter id. Gradient or pattern paint stays ordinary SVG. Connector-family presets require `--object-kind connector`, `--fill none`, and a visible stroke, and export as unconnected `p:cxnSp`.
-- **Hard rule — atomic and helper-owned**: never write `data-pptx-prst`, frame, adjustment, or registry paths by hand, never edit a direct path, and rerun the helper when preset, frame, adjustment, paint, or filter changes. Keep the fragment top-level without `data-pptx-bounds` when standalone (its `data-pptx-frame` owns geometry); put labels or decorations beside it in a separate bounded parent group, never inside. Moving, scaling, rotating, or flipping the whole group is fine; zero-scale and shear are not, the transformed frame stays inside DrawingML's coordinate range, and stroke width stays inside its line-width range. Keep the helper's exact space-separated ordinary-decimal `data-pptx-frame` spelling; compact authoring accepts no alternate numeric spelling. Keep paint and opacity off ancestor groups (the checker warns). Helper output may contain consecutive duplicate vertices (`L 440 449.33 L 440 449.33`); they are the registry path as printed and stay untouched — cleaning them up is an edit to a direct path and fails the check.
-- `shape_boolean_svg.py` consumes closed `path` / `polygon` / `rect` / `circle` / `ellipse`, one unfiltered compact preset, or supported horizontal direct `<text>` with a resolvable OpenType face (`--font-dir` adds roots; text becomes glyph geometry). The first `--source` supplies result paint and explicit paint flags override only their named channels; for `subtract` every later operand is removed from it. Coordinates are baked into root space: insert the stdout paths at the primary operand's z-order with no extra transform. `union` / `combine` / `intersect` / `subtract` emit one `<path>`; `fragment` emits `<id>-1`, `<id>-2`, … in top/left/bottom/right/area order, each a separate shape. Results use nonzero winding and never `fill-rule`, `clip-rule`, `clip-path`, `mask`, or Merge Shapes metadata; operands that depend on even-odd fill, clipping, or masking fail closed. Never use it on mirror/preserve source structure.
+- `render` / `render-batch --input -`: emit compact atomic `<g data-pptx-authoring="preset">` fragments with preset, frame, adjustments, and paint written once plus registry-generated paths. When emitting two or more presets for one page, batch them in a single `render-batch --input -` call. `--frame x y w h` uses the coordinate space where the fragment is inserted. Insert unchanged via normal page edit; never redirect helper output into `svg_output/`.
+- Paint accepted on presets: `none`, six-digit solid HEX, or local `url(#id)` gradient/pattern fills (`url(#id)` gradient strokes too), optional channel opacity, stroke width, `stroke-dasharray`, cap, join, and one shape-only `--filter-id`. Connector-family presets require `--object-kind connector`, `--fill none`, and a visible stroke, exporting as unconnected `p:cxnSp`.
+- **Hard rule — atomic and helper-owned**: never hand-write or hand-edit preset metadata or registry paths (including duplicate vertices from the registry); rerun the helper if geometry, paint, or filter changes. Keep standalone fragments top-level without `data-pptx-bounds`; place labels or sibling decorations beside them in a bounded parent group. Avoid ancestor paint/opacity overrides.
+- `shape_boolean_svg.py`: supports `union`, `combine`, `fragment`, `intersect`, and `subtract` over closed SVG shapes, authored presets, or resolvable `<text>` outlines (`--font-dir` adds font roots). Prefer `render-spec --input -` with compact inline JSON (or a JSON array for multi-wing sets) so no scratch SVG file is needed:
+  ```json
+  {"operation":"subtract","id":"wing-1","fill":"url(#wingGrad)","stroke":"none",
+   "operands":[{"type":"rect","frame":[80,180,480,260],"rx":12},{"type":"circle","cx":560,"cy":310,"r":120}]}
+  ```
+  Supported operand types: `rect` (`frame` or `x/y/width/height`, `rx/ry`), `circle` (`cx/cy/r`), `ellipse`, `polygon` (`points`), `path` (`d`), `preset` (`preset`, `frame`, `adjustments`), and `text` (`text`, `x/y/font_size`, `font_family`, `font_weight`). Coordinates bake into root space; `fragment` emits `<id>-1`, `<id>-2`, … as separate editable paths. Never run on mirror/preserve source structure.
 
 **Mandatory — complete vocabulary before contour selection**: [`preset-shape-vocabulary.md`](./preset-shape-vocabulary.md) is read completely before contour work (Generate: with the executor core before the first page; Create Template: as soon as `replication_mode` resolves to `standard` or `fidelity`; never for `mirror`); a filtered lookup cannot replace it. Reread only after context invalidation or a known file change.
 
@@ -30,9 +36,9 @@ python3 ${SKILL_DIR}/scripts/shape_boolean_svg.py render <svg-file> \
 
 **Hard rule — contour before encoding**: choose the page-fit contour from the intended job and active visual system across the full vocabulary before any syntax. Rectangle, rounded rectangle, circle, and ellipse are not an earlier tier because SVG spells them short; easier syntax never selects a contour.
 
-**Default — exact page-fit geometry before generic neutrality (may override when neutrality itself communicates the page)**: resolve relationship fit when the content carries direction, sequence, membership, hierarchy, convergence, reveal, or contrast; independently resolve page-field / carrier fit from ownership, focal hierarchy, boundary strength, and the deck's edge / opening language (`topology=no` removes only relationship topology). Choose a plain primitive, uniform grid, or no drawn carrier only when that lack of inflection gives the reader a concrete benefit or avoids a false inference — and before it wins, name the strongest fitting native or compound alternative and why its inflection would add nothing, mislead, weaken hierarchy, or conflict with the job. Quick speed, restrained style, readability, equal importance, precedent, and shorter syntax alone never qualify.
+**Default — shape as spatial architecture, not corner garnish**: use large, purposeful macro-shapes (≥15–30% of the canvas or spanning multiple columns) to carry structure, progression, hierarchy, and focus rather than scattering tiny decorative badges or swapping plain rectangles for tiny `snip1Rect` tags. Plain open typography with generous negative space is equally valid when it gives the strongest clarity.
 
-**Hard rule — style does not narrow capability**: the visual system weights contour fit and controls paint, stroke, texture, density, and recurrence; it never removes primitives, presets, composition, Boolean, or necessary freeform from consideration. Style-specific syntax guidance applies only to the named style-defining mark.
+**Hard rule — style does not narrow capability**: the visual system guides paint, contrast, texture, and density; it never locks out presets, compound assemblies, Boolean silhouettes, or gradient-filled shapes.
 
 | Selected result | Authoring form |
 |---|---|
@@ -64,54 +70,28 @@ python3 ${SKILL_DIR}/scripts/shape_boolean_svg.py render <svg-file> \
 
 **Shape-first diagram rule**: `<line>` for a straight thin relationship; an exact connector preset for a stock bend or curve; a block-arrow or chevron preset for a solid direction; an open freeform only when none of those expresses the relationship, data geometry, or a locked hand-drawn / organic style. Imported Connector topology stays under the preserve/mirror contract.
 
-### 2.1 Topology assembly and compound page geometry
+### 2.1 High-craft compound shape patterns
 
-**Trigger**: after the page's communication / slot job, composition anchors, and any [`executor-structure.md`](./executor-structure.md) topology are resolved, before writing coordinates — at every active granularity. For `topology=yes`, assemble the resolved topology without changing it, with [`topology-assembly.md`](./topology-assembly.md) as material; for every page, resolve the page-scale geometry move carrying its background field, content zoning, focal hierarchy, or reading path. Before repeating stacked cards or uniform equal columns, compare a page-field, outline, nesting, or continuity construction and the relevant family's exact members; the first workable arrangement's readability does not close this gate, and the gate creates no decoration requirement.
+Use compound native geometry to turn pure-vector and mixed slides into memorable visual architecture (no quota — pick the pattern that makes the slide's structure obvious at a glance):
 
-| Pass | Action | Result |
-|---|---|---|
-| Topology / page job | Retain the resolved topology and its relationship duties; name the page-scale move and its jobs — surface, boundary, focal mark, shared region, counterweight, or a source-backed direction / reveal | Duties plus one composition direction and a few functional zones; no shape names |
-| Decompose | Split components needing independent editing, movement, paint, animation, or reuse; separately identify contour / region semantics that need one object or retained Boolean paths | Editable siblings plus any explicit Boolean operand set |
-| Select | For each component choose the family, then the exact member from job, full vocabulary, and edge / corner / opening behavior; retain the reader effect when the result is generic or undrawn | Page-fit atoms without syntax bias |
-| Compose | Assemble the topology from its atoms; set page frame, scale, z-order, and negative space; keep text, images, icons, data marks, and non-merged accents outside Boolean operands | One relationship-faithful geometry system |
-| Materialize | Preset helper per adopted preset; Boolean helper only for contours needing Merge Shapes semantics | Valid authoring SVG |
-
-**Composition lenses — not a checklist**:
-
-| Lens | Use when it strengthens the page |
+| Architectural pattern | How to build it natively (1 command) |
 |---|---|
-| Page field | One large surface, top translucent photo-gradient band, aperture, or off-canvas contour organizes zones while leaving open canvas instead of a card per unit |
-| Outline carrier | `fill="none"` plus a coherent stroke on an offset L-frame, radial `arc`, bracket, or fading gradient hairline gives bare text or photos ownership without heavy boxes |
-| Nested fields | A shaped photo encircled by alternating `blockArc` + dashed `arc` rings, a rotated `teardrop`/`pie` hub anchoring bare corner copy, or a focal badge/inset across a larger field builds hierarchy as editable siblings |
-| Continuity | One spanning gradient `rightArrow`/band carrying icon badges over open borderless columns, or overlapped siblings across zones, reinforces the reading path |
-| Depth and contrast | Offset solid backplates behind floating white panels or photos, mixed filled/outlined/negative-space atoms, or translucent overlapping-circle micro-diagrams; Boolean only when one contour must merge |
-| Deck language | A corner, arc, slant, notch, or offset-layering logic recurs with genuine page-fit variation — never cloning one corner bracket or inset frame onto every slide |
+| **3D rising progression** | 3–5 stepped `cube` presets ascending in height with coordinated tint ramp + bare milestone text above each step |
+| **Radial hub & photo orbit** | Circular `<clipPath>` photo or central `<circle>` encircled by alternating `blockArc` wedges + dashed `arc` (`--stroke-dasharray "6,4"`) + open corner copy |
+| **Notched radial wings** | 4–6 rounded rects subtracting one shared center circle via `shape_boolean_svg.py render-spec --input -` (`subtract` batch array), framing a bold center hub |
+| **Petal / Venn convergence** | 3–4 rotated `teardrop` or translucent overlapping `<circle>` / `pie` presets radiating from a shared center |
+| **Spanning momentum flow** | One wide gradient-filled `rightArrow` (`--fill "url(#ramp)"`) or `chevron` + 180° `blockArc` S-ribbon sweeping across open borderless columns |
+| **Sliced pyramid / ring tiers** | One triangle, trapezoid, or annulus sliced by horizontal/radial bars via `shape_boolean_svg.py render-spec` (`fragment`) into separately colored editable tiers |
+| **Offset depth & aperture** | Solid offset backplate or L-frame behind a shaped photo or floating white panel overlapping a colored edge band |
 
-At topology scale, independent pieces, one body with dividers, overlapping siblings, fitted joints, intentional gaps, and retained `fragment` regions are common strategies, not a set; never map a topology name to a shape list or infer equal size or spacing.
-
-**Default — running geometry signature (may override for literal pages or isolated prototypes)**: the *geometry signature* of a page is the retained line `page job → composition move → contour / edge language` (plus `relationship → topology` for `topology=yes`). After each page retain its signature and compare it with the previous pages' before drawing the next; repeat a signature only for the same job / relationship or deliberate continuity — section, equal weight, style, and precedent are insufficient. The final carrier-receipt review reads these signatures back. No artifact, no second pass.
-
-**Boolean decision gate**:
-
-| Required result | Construction |
-|---|---|
-| A stock contour already expresses the job | Keep it and materialize through §1; never rebuild it from operands |
-| Shapes overlap but must stay independently editable | Separate primitives / presets in one semantic group |
-| One continuous outer silhouette | `union` (`combine` only for intentional symmetric negative regions) |
-| A true hole, edge cut, or reveal | `subtract`, visible body first |
-| Only the common region should remain | `intersect` |
-| Exclusive and shared regions need separate styling or motion | `fragment`, each required region retained as its own shape |
-
-**Hard rule — merge only geometry that must become one contour**: never merge text, images, icons, or independent accents to simplify the tree; Boolean discards editable operand history.
+**Boolean decision guide**: keep overlapping objects as separate siblings when each needs independent editing or Morphing; reach for `shape_boolean_svg.py render-spec --input -` whenever a true notch (`subtract`), merged silhouette (`union`), intersection (`intersect`), or registered multi-piece slice (`fragment`) creates a cleaner contour.
 
 | SVG authoring form | Native PPTX result |
 |---|---|
 | Ordinary `<rect>`, rounded `<rect>`, `<circle>`, `<ellipse>`, `<line>` | Matching editable preset geometry / line |
-| Complete `preset_shape_svg.py` fragment | One exact `a:prstGeom` shape, or `p:cxnSp` for a connector preset |
-| `shape_boolean_svg.py` result path | Editable `a:custGeom`; the contour, not replayable Merge Shapes history |
-| Semantic group of independent atoms and content | A grouped construction whose children stay separately editable |
-
-Operand count, preset choice, geometry, paint, rotation, and grouping come from the page; there is no Boolean quota and no catalog of allowed combinations.
+| Complete `preset_shape_svg.py` fragment | One exact `a:prstGeom` shape (with solid, gradient, pattern, or dashed paint), or `p:cxnSp` connector |
+| `shape_boolean_svg.py` result path | Editable `a:custGeom` contour |
+| Semantic group of independent atoms and content | Grouped construction whose children stay separately editable |
 
 ---
 
@@ -134,7 +114,7 @@ The logical `<g data-pptx-authoring="preset">` owns id, object kind, preset, fra
 | Shape text | Stays outside the fragment; editable, but may export as a grouped text box rather than the preset's own `p:txBody` |
 | Connector attachment | v1 authors unconnected `p:cxnSp` and accepts no endpoint/site metadata; imported attachments survive only under preserve/mirror |
 | Action buttons | Geometry only; no action, navigation, or hyperlink |
-| Gradient/pattern paint | Ordinary SVG |
+| Gradient/pattern/dash paint | Supported directly on `preset_shape_svg.py` (`--fill "url(#id)"`, `--stroke "url(#id)"`, `--stroke-dasharray "6,4"`) and exports as native `a:gradFill`, `a:pattFill`, and line dashes |
 | Shadow/glow | One existing §6.4 filter via `--filter-id`, shape presets only, applied once to the whole shape |
 | Multi-path darken/lighten | Registry-derived derivatives of the base color; no lock row |
 | Expanded legacy fragments | Readable as Slide-local input with a migration warning; never structured atoms or slot carriers |

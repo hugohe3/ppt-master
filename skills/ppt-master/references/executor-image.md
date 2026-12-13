@@ -24,24 +24,29 @@ Conditional Executor authority for image status handling, placement, crop behavi
 
 **Hard rule — visible-layer timing**: every crop, lens, scrim, comparison, evidence, or annotation layer an adopted motion plan needs already exists in the final SVG; the motion stage may regroup ordinary Slide-local content but never invents or modifies visible content. When no legal unit can serve a non-binding suggestion, simplify to available units, a page transition, or `none`; an unrepresentable explicit requirement follows failure recovery.
 
-**Hard rule — narrow visual-inspection scope**: start from §VIII `Reference` plus dimensions; inspect an asset (or its review copy) once, and only while its focal-safe crop, overlay contrast, quiet region, or planned subject relationship stays ambiguous — on a photo-led page that may be each of several assets, still once each and never the folder; a `Generated` asset only when its intent and dimensions cannot resolve the ambiguity, never routinely; when native text will sit on it, a scrim or plate first decouples contrast from the picture, and only a design that forbids one earns a single look at the reserved region. Inspection never reopens selection, changes identity or must-use, infers provenance, substitutes, or invents focus; uncertain `adaptive` focus uses `meet`, and conflicting binding constraints return upstream.
+**Visual inspection for photo-led decks**: on photo-led decks, inspect key candidate assets (or one contact sheet) once before composing so you see natural negative space, light direction, horizon/roofline geometry, and focal points directly rather than guessing from CSV dimensions alone; never infer external facts from pixels or reopen already-inspected files repeatedly. Uncertain `adaptive` focus falls back to `meet`.
 
-## 1. Image Composition
+## 1. Image Composition & Non-Rectangular Shaping
 
-**Mandatory — per-page image composition decision**: on every page with an image, once, immediately before geometry, in active context only: `role → direction generator → parent contour → slots/rhythm → crop → image-shape action → labels/overlays → depth/continuity`, derived from the communication job, hierarchy, copy, asset ratio/focus, and deck rhythm, using `anchor`, `continue`, `bridge`, `overlap`, `reveal`, `echo`, or `register` only when useful. Compare the candidate with plain / `P`-only placement and implement the stronger legal composition; no artifact, no extra pass, no rereading the branch while the context is valid.
+Break the "all rectangular boxes" AI look on `adaptive` images. Treat each photo as an architectural or editorial silhouette integrated into the slide rather than an inset rectangle inside a hairline border (keep `crop=no-crop` evidence assets complete and unclipped):
 
-**Default — active image integration (may override when plain placement is stronger)**: [`image-layout-patterns.md`](./image-layout-patterns.md) is vocabulary and [`image-layout-spec.md`](./image-layout-spec.md) is math, neither a quota nor a lock; a `#P…` suggestion is a skeleton to deepen, simplify, or combine through [`svg-effects.md`](./svg-effects.md) and [`native-shape-authoring.md`](./native-shape-authoring.md). Preserve role/source, must-use, crop/content, and explicit constraints; expression-only changes need no upstream rewrite.
+| Visual move | Best when | Native SVG form (`adaptive` images) |
+|---|---|---|
+| **Full-bleed edge split** | Hero scenes, architecture, portraits with quiet sky/margin | Edge-to-edge half-canvas or top-band `slice` photo + directional scrim; title migrates into the quiet half |
+| **Circular / oval medallion + arc ring** | Portraits, landmarks, focal case studies, radial hubs | `<clipPath><circle …/></clipPath>` covering the exact image frame + companion `blockArc` / dashed `arc` (`--stroke-dasharray "6,4"`) |
+| **Architectural arch / dome** | Museums, buildings, cultural stories, vertical focal subjects | `<clipPath><path d="M x y2 L x y1 A r r 0 0 1 x2 y1 L x2 y2 Z"/></clipPath>` (exports as native custom picture geometry) |
+| **Diagonal / chamfered wedge** | Bridges, dynamic skylines, motion, paired diptychs | `<clipPath><polygon points="…"/></clipPath>` echoing rooflines, cables, or split axes |
+| **Soft pill / rounded corner frame** | Calm editorial strips or inset companions | `<clipPath><rect x="…" y="…" width="…" height="…" rx="…"/></clipPath>` without heavy box borders |
+| **Layered photo + floating plate** | Dense caption or pull quote meeting a hero scene | Hero photo overlapped by a clean white or tinted text plate or offset solid backplate (non-colliding text) |
 
-**Default — preserve the image job at final size (may override when the planned job is texture only)**: before accepting a narrow band, small placement, or crop, keep the subject or relationship named by the image purpose recognizable at its on-slide size; if it collapses into color texture, enlarge or recompose, and treat it as texture only when the upstream job permits.
+```xml
+<defs>
+  <clipPath id="medallionClip"><circle cx="960" cy="360" r="210"/></clipPath>
+  <clipPath id="archClip"><path d="M 760 660 L 760 280 A 210 210 0 0 1 1180 280 L 1180 660 Z"/></clipPath>
+</defs>
+<image href="../images/landmark.png" x="750" y="150" width="420" height="420" preserveAspectRatio="xMidYMid slice" clip-path="url(#medallionClip)"/>
+```
 
-**Default — one direction generator per image group (may override when deliberate disorder serves the job)**: derive slot positions, crop edges, overlap, and any rotation from one generator; varied angles need a declared rhythm or collision rule.
+[`image-layout-patterns.md`](./image-layout-patterns.md) and [`image-layout-spec.md`](./image-layout-spec.md) offer deeper catalog ideas and math whenever you want them — neither is a quota or lock; plain full-bleed or clean rectangular framing stays valid whenever a rectangular photograph reads strongest untouched. Keep the subject recognizable at its final on-slide size (never crush a hero photo into a tiny stamp).
 
-| Generator | Behavior |
-|---|---|
-| `vector` | Progress slots along one shared movement vector |
-| `shared-baseline` | Share a baseline while size, offset, or overlap changes systematically |
-| `curve-spine` | Derive slots and turns from one continuous curve or folded path |
-| `panel` | Subdivide one coherent tilted, stepped, or polygonal parent panel |
-| `none/grid` | Calm plain placement or a regular grid |
-
-**Reference — motion-ready layering**: when custom motion is active ([`executor-base.md`](./executor-base.md) §1), each independently revealed or continuing image unit is its own descriptive direct-root `<g id>` authored now; stable framing stays static, structured atoms and slots keep their boundaries, and existing units or a page transition may suffice. The motion stage owns effects, pairing, order, and timing.
+**Reference — motion-ready layering**: when custom motion is active ([`executor-base.md`](./executor-base.md) §1), put each independently animated or Morphing image unit in its own descriptive direct-root `<g id>` (overlapping bounding boxes with companion rings, frames, or non-colliding text groups are fully allowed).

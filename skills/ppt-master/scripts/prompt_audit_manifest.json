@@ -2149,12 +2149,6 @@
           "owner_fingerprint": "9d8344e389b1",
           "projections": [
             {
-              "path": "skills/ppt-master/references/executor-base.md",
-              "role": "consumer",
-              "fingerprint": "50e5134d9e58",
-              "reason": "This consumer needs the field contract for deterministic execution."
-            },
-            {
               "path": "skills/ppt-master/references/strategist.md",
               "role": "producer",
               "fingerprint": "c26288aa15ad",
