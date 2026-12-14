@@ -200,6 +200,18 @@ class SourceChartCategoryTests(unittest.TestCase):
             _write_docx(source, chart._chartSpace.xml.encode("utf-8"))
             self.assertIn("> [Chart] Quarterly sales", doc_to_md.convert_to_markdown(str(source)))
 
+    def test_cached_title_normalizes_whitespace_fallback_and_escapes_markdown(self) -> None:
+        for cached, expected in (("   ", "> [Chart] Chart 1 —"), ("![Q4](growth.png)", r"> [Chart] !\[Q4\](growth.png) —")):
+            with self.subTest(cached=cached):
+                prs, chart = _presentation("normal")
+                chart.has_title = True
+                chart.chart_title._element.insert(0, parse_xml(
+                    '<c:tx xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart">'
+                    '<c:strRef><c:f>Sheet1!$B$1</c:f><c:strCache><c:ptCount val="1"/>'
+                    f'<c:pt idx="0"><c:v>{cached}</c:v></c:pt></c:strCache></c:strRef></c:tx>'
+                ))
+                self.assertIn(expected, self._convert_pptx(prs))
+
     def test_docx_embedded_chart_uses_the_same_category_semantics(self) -> None:
         for kind, expected in (("date", "Excel date serials"), ("hierarchy", "North / Same")):
             with self.subTest(kind=kind), tempfile.TemporaryDirectory() as tmp:

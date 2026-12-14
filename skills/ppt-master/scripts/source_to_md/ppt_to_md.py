@@ -704,10 +704,9 @@ def _chart_header(chart: object, name: str) -> tuple[str, str]:
     except (ValueError, AttributeError, KeyError):
         chart_type = ""
     raw_name = "" if name is None else str(name)
-    chart_name = (
-        normalize_text(_chart_title_text(chart) or raw_name).replace("\n", " ")
-        or "Chart"
-    )
+    title_text = normalize_text(_chart_title_text(chart)).replace("\n", " ")
+    fallback_name = normalize_text(raw_name).replace("\n", " ")
+    chart_name = escape_markdown_text(title_text or fallback_name or "Chart")
     header = f"> [Chart] {chart_name}" + (f" — {chart_type}" if chart_type else "")
     return header, chart_type
 
