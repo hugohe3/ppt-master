@@ -70,16 +70,16 @@ Thanks to [Kimi](https://www.kimi.com/code/?aff=ppt-master) for sponsoring this 
 <table>
   <tr>
     <td align="center" width="33%">
-      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_pixel_breakfast_atlas"><img src="docs/assets/screenshots/preview_pixel_breakfast_atlas.webp" alt="Pixel art — Chinese breakfast atlas" /></a><br/>
-      <sub><b>Pixel Art</b> — Chinese breakfast atlas: AI sprite sheets, HUD panels, Morph and 8-bit sound cues</sub>
+      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_solar_terms_year"><img src="docs/assets/screenshots/preview_solar_terms_year.webp" alt="Editorial journal — 24 Solar Terms" /></a><br/>
+      <sub><b>Editorial Journal</b> — 24 Solar Terms: AI watercolor sheets, 106 native shapes, Morph &amp; live links</sub>
     </td>
     <td align="center" width="33%">
       <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_attention_is_all_you_need"><img src="docs/assets/screenshots/preview_attention_is_all_you_need.webp" alt="Technical blueprint — Attention Is All You Need" /></a><br/>
-      <sub><b>Technical Blueprint</b> — Transformer paper walkthrough: diagrams, native formulas, notes and animations</sub>
+      <sub><b>Technical Blueprint</b> — Transformer paper walkthrough: native formulas, charts, tables &amp; click animations</sub>
     </td>
     <td align="center" width="33%">
-      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_china_telecom_2025"><img src="docs/assets/screenshots/preview_china_telecom_2025.webp" alt="Brand template — China Telecom 2025 results" /></a><br/>
-      <sub><b>Brand Template</b> — China Telecom 2025 results on the company's own deck template, with a native-chart export</sub>
+      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_apple_fy2025_review"><img src="docs/assets/screenshots/preview_apple_fy2025_review.webp" alt="Financial review — Apple FY2025 operating review" /></a><br/>
+      <sub><b>Financial Review</b> — Apple FY2025 from official spreadsheets: zero AI images, native charts, waterfall &amp; formulas</sub>
     </td>
   </tr>
 </table>
