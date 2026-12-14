@@ -9,7 +9,7 @@ from xml.etree import ElementTree as ET
 
 from semantic_table import expand_semantic_table_payload
 
-from .marker_attributes import native_import_source
+from .marker_attributes import native_import_source, native_json_is_authoritative
 
 from ..drawingml.context import ConvertContext, ShapeResult
 from ..drawingml.theme_colors import ThemeColorSpec, color_node_xml
@@ -20,6 +20,7 @@ from ..drawingml.utils import (
     matrix_multiply,
     parse_transform_matrix,
     px_to_emu,
+    quantize_ooxml_alpha,
     text_has_rtl_characters,
     text_uses_rtl,
 )
@@ -41,6 +42,7 @@ from .marker_common import (
     _number,
     _powerpoint_emu,
     _powerpoint_line_width_emu,
+    _relative_luminance,
     _resolved_bounds,
     _visible_fallback_texts,
 )
@@ -635,6 +637,8 @@ def _validate_table_cell_formatting(payload: dict[str, Any], table_rows: list[li
 
 def _validate_table_payload(
     payload: dict[str, Any],
+    *,
+    preserve_source_style: bool = False,
 ) -> tuple[
     dict[str, Any],
     list[list[Any]],
@@ -657,6 +661,20 @@ def _validate_table_payload(
     )
     _table_header_rows(payload, len(table_rows))
     _validate_table_cell_formatting(payload, table_rows)
+    if not preserve_source_style and payload.get("row_heights") is not None:
+        weights = _table_weights(payload["row_heights"], "row_heights")
+        for row_idx, weight in enumerate(weights):
+            if weight:
+                continue
+            for col_idx, cell in enumerate(table_rows[row_idx]):
+                region = merge_layout.get((row_idx, col_idx))
+                if region and any(weights[region.row:region.row + region.row_span]):
+                    continue
+                if _table_cell_text_parts(cell):
+                    raise RuntimeError(
+                        f"Native PPTX table R{row_idx + 1}C{col_idx + 1} has text but zero height; "
+                        "give its row a positive row_heights weight"
+                    )
     return payload, table_rows, col_count, merge_layout
 
 
@@ -730,19 +748,13 @@ def _table_fallback_grid(
     x, y, width, height = _table_fallback_frame(elem, payload)
     col_count = max(len(row) for row in table_rows)
     raw_widths = payload.get("column_widths")
-    weights = (
-        [_number(value, "table fallback column width") for value in raw_widths]
-        if isinstance(raw_widths, list) and len(raw_widths) == col_count
-        else [1.0] * col_count
-    )
-    weight_total = sum(weights)
-    if weight_total <= 0:
-        return None
-    payload_column_edges = [x]
-    for weight in weights:
-        payload_column_edges.append(
-            payload_column_edges[-1] + width * weight / weight_total
-        )
+
+    def grid_edges(origin: float, extent: float, count: int, field: str) -> list[float]:
+        lengths = _weighted_lengths(px_to_emu(extent), count, payload.get(field), field_name=field)
+        edges = [origin]
+        for length in lengths:
+            edges.append(edges[-1] + length / px_to_emu(1))
+        return edges
 
     shape_records = _fallback_shape_records(elem)
     vertical_candidates = [x, x + width]
@@ -763,7 +775,7 @@ def _table_fallback_grid(
     column_edges = (
         fallback_column_edges
         if len(fallback_column_edges) == col_count + 1
-        else payload_column_edges
+        else grid_edges(x, width, col_count, "column_widths")
     )
 
     row_candidates: list[float] = []
@@ -793,21 +805,7 @@ def _table_fallback_grid(
     if not row_edges_from_shapes:
         # Derive row boundaries from explicit row_heights or uniform frame split
         # so cell attribution still validates pure-text and per-cell-rect layouts.
-        raw_row_heights = payload.get("row_heights")
-        if (
-            isinstance(raw_row_heights, list)
-            and len(raw_row_heights) == len(table_rows)
-            and all((_maybe_number(v) or 0) > 0 for v in raw_row_heights)
-        ):
-            row_weights = [float(_maybe_number(v) or 0.0) for v in raw_row_heights]
-        else:
-            row_weights = [1.0] * len(table_rows)
-        row_weight_total = sum(row_weights)
-        if row_weight_total <= 0:
-            return None
-        row_edges = [y]
-        for row_weight in row_weights:
-            row_edges.append(row_edges[-1] + height * row_weight / row_weight_total)
+        row_edges = grid_edges(y, height, len(table_rows), "row_heights")
 
     return (
         column_edges,
@@ -1058,11 +1056,7 @@ def _native_table_header_warnings(
         ):
             missing.append("style.header_fill")
 
-    header_text = _clean_hex(
-        style.get("header_text"),
-        "#FFFFFF" if _hex_or_none(style.get("header_fill")) is not None
-        else _clean_hex(style.get("body_text"), "#1F2937"),
-    )
+    header_text = _clean_hex(style.get("header_text"), _clean_hex(style.get("body_text"), "#1F2937"))
     header_style_gaps = list(_table_parity_style_gaps(table_rows, header_text_cells, header_text))
     if any(colors for _, _, _, _, colors in header_style_gaps):
         missing.append("style.header_text")
@@ -1094,25 +1088,96 @@ def _resolved_table_cell_fill(
     cell_data: dict[str, Any],
     row_idx: int,
     header_rows: int,
-    *,
-    header_fill: str | None,
-    body_fill: str | None,
-    band_fill: str | None,
-    band_rows_enabled: bool,
+    style: dict[str, Any],
 ) -> str | None:
     """Resolve the effective cell fill color matching native PPTX export."""
     fill = _hex_or_none(cell_data.get("fill"))
     if fill is not None:
         return fill
     if row_idx < header_rows:
-        return header_fill
+        return _hex_or_none(style.get("header_fill"))
+    band_fill = _hex_or_none(style.get("band_fill"))
     banded = (
-        band_rows_enabled
+        style.get("band_row") is not False
         and band_fill is not None
         and row_idx % 2 == 0
         and row_idx
     )
-    return band_fill if banded else body_fill
+    return band_fill if banded else _hex_or_none(style.get("body_fill"))
+
+
+def _header_ink(fill: str, body: str) -> str:
+    """Prefer the highest contrast among the existing body, light and dark colors."""
+    background = _relative_luminance(fill) + 0.05
+
+    def contrast(candidate: str) -> float:
+        ink = _relative_luminance(candidate) + 0.05
+        return max(ink, background) / min(ink, background)
+
+    return max((body, "FFFFFF", "1F2937"), key=contrast)
+
+
+def _table_header_defaults(
+    elem: ET.Element,
+    table_rows: list[list[Any]],
+    header_rows: int,
+    style: dict[str, Any],
+) -> list[list[Any]]:
+    """Resolve missing header ink once for projection and native writing."""
+    if not header_rows or _hex_or_none(style.get("header_text")):
+        return table_rows
+    preview: dict[str, set[str]] = {}
+    if not native_json_is_authoritative(elem):
+        for record in _fallback_text_records(elem):
+            if record.fill:
+                preview.setdefault(record.text, set()).add(record.fill)
+    body = _clean_hex(style.get("body_text"), "#1F2937")
+    resolved = list(table_rows)
+    for row_idx, row in enumerate(table_rows[:header_rows]):
+        resolved[row_idx] = list(row)
+        for col_idx, cell in enumerate(row):
+            data = _cell_payload(cell)
+            fill = _resolved_table_cell_fill(data, row_idx, header_rows, style)
+            if not fill or _hex_or_none(data.get("color")):
+                continue
+            candidates = {color for text in _table_cell_texts(cell) for color in preview.get(text, ())}
+            opacity = _table_fill_opacity(data)
+            if len(candidates) == 1:
+                color = next(iter(candidates))
+            elif opacity is not None and opacity < 1:
+                color = body
+            else:
+                color = _header_ink(fill, body)
+            resolved[row_idx][col_idx] = {**data, "color": color}
+    return resolved
+
+
+def _table_text_fill_warnings(
+    table_rows: list[list[Any]], header_rows: int, style: dict[str, Any],
+) -> list[str]:
+    """An opaque cell cannot show unoutlined text of exactly the same color."""
+    body = _clean_hex(style.get("body_text"), "#1F2937")
+    header = _clean_hex(style.get("header_text"), body)
+    for row_idx, row in enumerate(table_rows):
+        for col_idx, cell in enumerate(row):
+            data = _cell_payload(cell)
+            fill = _resolved_table_cell_fill(data, row_idx, header_rows, style)
+            opacity = _table_fill_opacity(data)
+            if not fill or (opacity is not None and quantize_ooxml_alpha(opacity) < 100000):
+                continue
+            color = _clean_hex(data.get("color"), header if row_idx < header_rows else body)
+            text = "" if data.get("text") is None else str(data["text"])
+            paragraphs = _table_cell_paragraphs(data) or (_TableParagraph(text),)
+            if any(
+                run.text.strip() and not run.outline and (run.color or color) == fill
+                for paragraph in paragraphs
+                for run in (paragraph.runs or (_TableRun(paragraph.text),))
+            ):
+                return [
+                    f"Native PPTX table R{row_idx + 1}C{col_idx + 1} text matches opaque fill #{fill}; "
+                    "set a distinct text color or use a cell fill with fill_opacity"
+                ]
+    return []
 
 
 def _native_table_fill_warnings(
@@ -1127,10 +1192,6 @@ def _native_table_fill_warnings(
     col_count = len(column_edges) - 1
     row_count = len(row_edges) - 1
     style_dict = style if isinstance(style, dict) else {}
-    header_fill = _hex_or_none(style_dict.get("header_fill"))
-    body_fill = _hex_or_none(style_dict.get("body_fill"))
-    band_fill = _hex_or_none(style_dict.get("band_fill"))
-    band_rows_enabled = style_dict.get("band_row") is not False
 
     def edge_index(value: float, edges: list[float]) -> int | None:
         return next(
@@ -1138,10 +1199,18 @@ def _native_table_fill_warnings(
             None,
         )
 
-    seen: set[tuple[str, int, int, str]] = set()
+    def fill_matches(row: int, col: int, color: str, alpha: int) -> bool:
+        data = _cell_payload(table_rows[row][col])
+        native_color = _resolved_table_cell_fill(data, row, header_rows, style_dict)
+        opacity = _table_fill_opacity(data)
+        native_alpha = quantize_ooxml_alpha(opacity if opacity is not None else 1)
+        return (native_color, native_alpha) == (color, alpha)
+
+    seen: set[tuple[str, int, int, str, int]] = set()
     for record in shape_records:
-        if record.tag != "rect" or record.fill in {None, "FFFFFF"}:
+        if record.tag != "rect" or record.fill is None:
             continue
+        alpha = quantize_ooxml_alpha(record.fill_opacity if record.fill_opacity is not None else 1)
         x1, y1, x2, y2 = record.bounds
         start_col = edge_index(x1, column_edges)
         end_col = edge_index(x2, column_edges)
@@ -1155,42 +1224,35 @@ def _native_table_fill_warnings(
             continue
 
         label: tuple[str, int, int, str] | None = None
-        targets: list[tuple[int, int]] = []
         if start_col == 0 and end_col == col_count and start_row >= header_rows:
             label = ("row", start_row, end_row, record.fill)
-            targets = [
-                (row_idx, col_idx)
-                for row_idx in range(start_row, end_row)
-                for col_idx in range(col_count)
-            ]
-        elif (
-            start_row <= header_rows
-            and end_row == row_count
-            and end_col - start_col < col_count
-        ):
-            body_start = max(start_row, header_rows)
+        elif start_row <= header_rows < end_row == row_count and end_col - start_col < col_count:
             label = ("column", start_col, end_col, record.fill)
-            targets = [
-                (row_idx, col_idx)
-                for row_idx in range(body_start, end_row)
-                for col_idx in range(start_col, end_col)
-            ]
-        if label is None or label in seen or not targets:
+            # An opaque column underlay may be covered by a separate header.
+            if alpha == 100000:
+                start_row = header_rows
+        if label is not None:
+            if (*label, alpha) in seen:
+                continue
+            seen.add((*label, alpha))
+        mismatch = next((
+            (row, col)
+            for row in range(start_row, end_row)
+            for col in range(start_col, end_col)
+            if not fill_matches(row, col, record.fill, alpha)
+        ), None)
+        if mismatch is None:
             continue
-        seen.add(label)
-        if all(
-            _resolved_table_cell_fill(
-                _cell_payload(table_rows[row_idx][col_idx]),
-                row_idx,
-                header_rows,
-                header_fill=header_fill,
-                body_fill=body_fill,
-                band_fill=band_fill,
-                band_rows_enabled=band_rows_enabled,
+        row, col = mismatch
+        opacity = _table_fill_opacity(_cell_payload(table_rows[row][col]))
+        if alpha < 100000 or (opacity is not None and quantize_ooxml_alpha(opacity) < 100000):
+            warnings.append(
+                f"Native PPTX table R{row + 1}C{col + 1} fallback fill "
+                f"#{record.fill} at opacity {alpha / 100000:g} is not projected; "
+                "set cell fill and fill_opacity"
             )
-            == record.fill
-            for row_idx, col_idx in targets
-        ):
+            continue
+        if label is None or record.fill == "FFFFFF":
             continue
         axis, start, end, color = label
         human_start = start + 1
@@ -1570,8 +1632,15 @@ def _native_table_warnings(
             exact_columns=exact_columns,
         )
     )
-    if not row_edges_from_shapes:
-        return warnings
+    header_rows = _table_header_rows(payload, len(table_rows))
+    table_style = payload.get("style") if isinstance(payload.get("style"), dict) else {}
+    table_rows = _table_header_defaults(elem, table_rows, header_rows, table_style)
+    warnings.extend(_table_text_fill_warnings(table_rows, header_rows, table_style))
+    warnings.extend(
+        _native_table_fill_warnings(
+            table_rows, header_rows, column_edges, row_edges, shape_records, style=table_style,
+        )
+    )
     text_cells = _table_text_cells(
         text_records,
         table_rows,
@@ -1592,13 +1661,12 @@ def _native_table_warnings(
         - min(_number(value, "table row height") for value in raw_heights)
         <= 1e-6
     )
-    if non_uniform and payload_uniform:
+    if row_edges_from_shapes and non_uniform and payload_uniform:
         warnings.append(
             "Native PPTX table fallback row heights are non-uniform, but payload "
             "row_heights is missing or uniform"
         )
 
-    header_rows = _table_header_rows(payload, len(table_rows))
     warnings.extend(
         _native_table_header_warnings(
             payload,
@@ -1609,17 +1677,8 @@ def _native_table_warnings(
             text_cells,
         )
     )
-    table_style = payload.get("style") if isinstance(payload.get("style"), dict) else {}
-    warnings.extend(
-        _native_table_fill_warnings(
-            table_rows,
-            header_rows,
-            column_edges,
-            row_edges,
-            shape_records,
-            style=table_style,
-        )
-    )
+    if not row_edges_from_shapes:
+        return warnings
     warnings.extend(
         _native_table_first_column_warnings(
             table_rows,
@@ -1735,6 +1794,7 @@ def _table_padding_value(
 
 
 _TEXT_LINE_FACTOR = 1.4  # PowerPoint line box per em, covering CJK faces' tall metrics
+_DEFAULT_TABLE_MARGINS = {"left": 91440, "right": 91440, "top": 45720, "bottom": 45720}
 
 
 def _table_text_height_emu(paragraphs_xml: str) -> int:
@@ -1753,11 +1813,12 @@ def _table_padding_attrs(
     *,
     row_height: int | None = None,
     paragraphs_xml: str | None = None,
+    preserve_source_style: bool = False,
 ) -> str:
-    values = {
-        side: _table_padding_value(cell_data, style, side)
-        for side in ("left", "right", "top", "bottom")
-    }
+    values = {}
+    for side, default in _DEFAULT_TABLE_MARGINS.items():
+        value = _table_padding_value(cell_data, style, side)
+        values[side] = default if value is None and not preserve_source_style else value
     # An authored row height is geometry; vertical padding is style. When the
     # text line plus both margins would exceed the row, PowerPoint grows the
     # row instead, so shrink the margins to what the row can hold.
@@ -1957,13 +2018,15 @@ def _table_border_xml(
     cell_data: dict[str, Any],
     style: dict[str, Any],
     theme_color_spec: ThemeColorSpec | None,
+    *,
+    preserve_source_style: bool = False,
 ) -> str:
     border_xml: list[str] = []
     for side, border in _table_border_specs(cell_data, style).items():
-        if border is None:
+        if border is None and (preserve_source_style or side.startswith("diagonal_")):
             continue
         tag = _TABLE_BORDER_TAGS[side]
-        if border.style == "none":
+        if border is None or border.style == "none":
             border_xml.append(f'<a:{tag}><a:noFill/></a:{tag}>')
             continue
         assert border.color is not None and border.width is not None
@@ -1988,7 +2051,7 @@ def _table_fill_xml(
     if fill is None:
         return ""
     alpha_xml = (
-        f'<a:alpha val="{round(opacity * 100000)}"/>'
+        f'<a:alpha val="{quantize_ooxml_alpha(opacity)}"/>'
         if opacity is not None and opacity < 1
         else ""
     )
@@ -2019,23 +2082,21 @@ def _table_merge_attrs(
 
 
 def _build_native_table(elem: ET.Element, ctx: ConvertContext, payload: dict[str, Any]) -> ShapeResult:
-    payload, table_rows, col_count, merge_layout = _validate_table_payload(payload)
-    header_rows = _table_header_rows(payload, len(table_rows))
     preserve_source_style = native_import_source(elem) == "pptx"
+    payload, table_rows, col_count, merge_layout = _validate_table_payload(
+        payload, preserve_source_style=preserve_source_style,
+    )
+    header_rows = _table_header_rows(payload, len(table_rows))
 
     style = payload.get("style") if isinstance(payload.get("style"), dict) else {}
     # Fills are only what the payload says: a cell that resolves to no fill
     # exports as noFill so the slide background shows through, matching a
     # fallback that draws no cell rect. Text colour keeps a legible default
     # because an invisible run is worse than a wrong one.
-    header_fill = _hex_or_none(style.get("header_fill"))
-    body_fill = _hex_or_none(style.get("body_fill"))
-    band_fill = _hex_or_none(style.get("band_fill"))
+    if not preserve_source_style:
+        table_rows = _table_header_defaults(elem, table_rows, header_rows, style)
     body_text = _clean_hex(style.get("body_text"), "#1F2937")
-    header_text = _clean_hex(
-        style.get("header_text"),
-        "#FFFFFF" if header_fill is not None else body_text,
-    )
+    header_text = _clean_hex(style.get("header_text"), body_text)
     font_face = str(style["font_family"]) if style.get("font_family") else None
     if font_face is None and not preserve_source_style:
         # Typography mirrors the fallback: an SVG-first table drawn in one face
@@ -2087,16 +2148,10 @@ def _build_native_table(elem: ET.Element, ctx: ConvertContext, payload: dict[str
                     if cell_data.get("fill") is not None else None
                 )
             else:
-                fill = _resolved_table_cell_fill(
-                    cell_data,
-                    row_idx,
-                    header_rows,
-                    header_fill=header_fill,
-                    body_fill=body_fill,
-                    band_fill=band_fill,
-                    band_rows_enabled=band_rows_enabled,
-                )
-            border_xml = _table_border_xml(cell_data, style, ctx.theme_color_spec)
+                fill = _resolved_table_cell_fill(cell_data, row_idx, header_rows, style)
+            border_xml = _table_border_xml(
+                cell_data, style, ctx.theme_color_spec, preserve_source_style=preserve_source_style,
+            )
             fill_xml = (
                 "<a:noFill/>"
                 if fill is None and not preserve_source_style
@@ -2110,7 +2165,7 @@ def _build_native_table(elem: ET.Element, ctx: ConvertContext, payload: dict[str
             ):
                 continuation_attrs = (
                     anchor_attr
-                    + _table_padding_attrs(cell_data, style)
+                    + _table_padding_attrs(cell_data, style, preserve_source_style=preserve_source_style)
                     + _table_cell_extra_attrs(cell_data)
                 )
                 cells_xml.append(
@@ -2244,11 +2299,14 @@ def _build_native_table(elem: ET.Element, ctx: ConvertContext, payload: dict[str
                         f"<a:p>{paragraph_props}{text_run_xml}</a:p>"
                     )
                 paragraphs_xml = "".join(paragraph_parts)
-            tc_pr_attrs = (
-                f'{anchor_attr}'
-                f'{_table_padding_attrs(cell_data, style, row_height=row_heights[row_idx], paragraphs_xml=paragraphs_xml)}'
-                f'{_table_cell_extra_attrs(cell_data)}'
+            available_height = row_heights[row_idx]
+            if merge_region and not preserve_source_style:
+                available_height = sum(row_heights[row_idx:row_idx + merge_region.row_span])
+            padding = _table_padding_attrs(
+                cell_data, style, row_height=available_height, paragraphs_xml=paragraphs_xml,
+                preserve_source_style=preserve_source_style,
             )
+            tc_pr_attrs = anchor_attr + padding + _table_cell_extra_attrs(cell_data)
             cells_xml.append(
                 f"<a:tc{merge_attrs}>"
                 "<a:txBody><a:bodyPr/><a:lstStyle/>"

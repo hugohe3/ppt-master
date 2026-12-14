@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections import defaultdict, deque
 from itertools import combinations
 from typing import Any
 from xml.etree import ElementTree as ET
@@ -32,14 +33,15 @@ from .chart_data import (
     _extract_number_format,
 )
 from .marker_common import (
+    _FALLBACK_ANCESTOR_MATRIX,
     _FallbackShapeRecord,
     _bool_attr,
     _bounds,
     _chart_bool,
     _clean_hex,
     _compact_key,
+    _fallback_bbox,
     _fallback_concentric_circle_radii,
-    _fallback_fill_candidates,
     _fallback_shape_records,
     _fallback_stroke_colors,
     _fallback_text_colors,
@@ -47,7 +49,6 @@ from .marker_common import (
     _first_present,
     _font_size_hpt,
     _hex_or_none,
-    _inferred_chart_background,
     _local_tag,
     _maybe_number,
     _most_common_color,
@@ -205,14 +206,43 @@ def _fallback_chart_colors(
     }
 
 
+def _inferred_chart_background(elem: ET.Element, payload: dict[str, Any]) -> str | None:
+    """Require an opaque underlay that covers the frame, never just a large mark."""
+    records = _fallback_shape_records(elem)
+    if not records:
+        return None
+    first = records[0]
+    if (
+        first.tag != "rect" or not first.fill or first.fill_opacity not in {None, 1}
+        or _record_has_label(first, *_CHART_ROLES)
+    ):
+        return None
+    named = any(re.search(r"\b(?:bg|background|panel)\b", label) for label in first.labels)
+    if named:
+        return first.fill
+    if len(records) == 1:
+        return None
+    keys = ("x", "y", "width", "height")
+    frame = [payload.get(k, elem.get(f"data-pptx-{k}")) for k in keys]
+    if all(value is not None for value in frame):
+        x, y, w, h = (_number(value, key) for key, value in zip(keys, frame))
+        bounds = x, y, x + w, y + h
+    else:
+        bounds = _fallback_bbox(elem, _FALLBACK_ANCESTOR_MATRIX.get())
+    if bounds is None:
+        return None
+    x0, y0, x1, y1 = first.bounds
+    return first.fill if x0 <= bounds[0] and y0 <= bounds[1] and x1 >= bounds[2] and y1 >= bounds[3] else None
+
+
 def _classic_chart_style(
     payload: dict[str, Any],
-    elem: ET.Element,
+    elem: ET.Element | None,
     inherited_styles: dict[str, str] | None = None,
 ) -> dict[str, str | None]:
     inherited_styles = inherited_styles or {}
-    json_authority = native_json_is_authoritative(elem)
-    fallback_background = None if json_authority else _inferred_chart_background(elem)
+    json_authority = elem is None or native_json_is_authoritative(elem)
+    fallback_background = None if json_authority else _inferred_chart_background(elem, payload)
     fallback_colors = (
         {"text_color": None, "axis_color": None, "grid_color": None}
         if json_authority
@@ -366,8 +396,8 @@ def _solid_fill_xml(color: str | None) -> str:
     return f'<a:solidFill><a:srgbClr val="{color}"/></a:solidFill>'
 
 
-def _chart_area_sp_pr_xml(fill_color: str | None) -> str:
-    return f"<c:spPr>{_solid_fill_xml(fill_color)}<a:ln><a:noFill/></a:ln></c:spPr>"
+def _chart_area_sp_pr_xml(fill_color: str | None, prefix: str = "c") -> str:
+    return f"<{prefix}:spPr>{_solid_fill_xml(fill_color)}<a:ln><a:noFill/></a:ln></{prefix}:spPr>"
 
 
 def _chart_line_sp_pr_xml(color: str | None, *, width: int = 9525) -> str:
@@ -803,17 +833,7 @@ def _native_chart_point_color_warnings(
     series = chart_data.get("series")
     if not isinstance(series, list) or not series:
         return []
-    style = payload.get("style") if isinstance(payload.get("style"), dict) else {}
-    raw_colors = _first_present(style.get("colors"), payload.get("colors"))
-    palette = (
-        [_clean_hex(color, "#4472C4") for color in raw_colors]
-        if isinstance(raw_colors, list) and raw_colors
-        else list(_DEFAULT_CHART_COLORS)
-    )
-    series_colors = {
-        palette[idx % len(palette)]
-        for idx in range(len(series))
-    }
+    series_colors = set(_series_palette(payload, len(series)))
     point_colors = {
         color
         for item in series
@@ -848,15 +868,34 @@ def _fallback_data_shapes(elem: ET.Element) -> list[Any]:
     ]
 
 
-def _series_palette(payload: dict[str, Any], series_count: int) -> set[str]:
+def _chart_colors(payload: dict[str, Any]) -> list[str]:
     style = payload.get("style") if isinstance(payload.get("style"), dict) else {}
     raw_colors = _first_present(style.get("colors"), payload.get("colors"))
-    palette = (
+    return (
         [_clean_hex(color, "#4472C4") for color in raw_colors]
-        if isinstance(raw_colors, list) and raw_colors
-        else list(_DEFAULT_CHART_COLORS)
+        if isinstance(raw_colors, list) else []
     )
-    return {palette[idx % len(palette)] for idx in range(series_count)}
+
+
+def _chart_color(colors: list[str], index: int) -> str:
+    if index < len(colors):
+        return colors[index]
+    return _DEFAULT_CHART_COLORS[index % len(_DEFAULT_CHART_COLORS)]
+
+
+def _series_palette(payload: dict[str, Any], series_count: int) -> list[str]:
+    colors = _chart_colors(payload)
+    return [_chart_color(colors, idx) for idx in range(series_count)]
+
+
+def _line_marker_colors(item: dict[str, Any], line_style: str, color: str) -> list[str | None]:
+    """Explicit point overrides replace the series marker, including bare points."""
+    default = color if line_style == "lineMarker" else None
+    overrides = item.get("point_colors")
+    return [
+        (overrides[idx] if overrides else default) if value is not None else None
+        for idx, value in enumerate(item["values"])
+    ]
 
 
 def _typed_series(chart_data: dict[str, Any], chart_type: str) -> list[dict[str, Any]]:
@@ -888,19 +927,16 @@ def _native_chart_line_marker_warnings(
     ]
     if not dots:
         return []
-    if chart_data.get("kind") == "category":
-        marker_styles = [chart_data.get("line_style")]
-    else:
-        marker_styles = [
-            plot.get("line_style")
-            for plot in chart_data.get("plots") or []
-            if plot.get("type") == "line"
-        ]
-    has_markers = "lineMarker" in marker_styles or any(
-        item.get("point_colors") for item in line_series
-    )
+    colors = _chart_colors(payload)
+    known = set()
+    for plot in chart_data.get("plots") or [chart_data]:
+        if plot["type"] != "line":
+            continue
+        for idx, item in enumerate(plot["series"], start=plot.get("start_index", 0)):
+            markers = _line_marker_colors(item, plot.get("line_style", "line"), _chart_color(colors, idx))
+            known.update(color for color in markers if color is not None)
     warnings: list[str] = []
-    if not has_markers:
+    if not known:
         warnings.append(
             f"Native PPTX line chart fallback draws {len(dots)} point marker(s) "
             "but the payload has none; set chart-root line_style \"lineMarker\" "
@@ -908,17 +944,6 @@ def _native_chart_line_marker_warnings(
             "point_colors with a colour per marked point "
             "and null elsewhere"
         )
-    series_count = (
-        len(chart_data.get("series") or [])
-        if chart_data.get("kind") == "category"
-        else sum(len(plot.get("series") or []) for plot in chart_data.get("plots") or [])
-    )
-    known = _series_palette(payload, series_count) | {
-        color
-        for item in line_series
-        for color in item.get("point_colors", [])
-        if color is not None
-    }
     deviations = sorted({
         record.fill for record in dots if record.fill not in known
     })
@@ -1315,21 +1340,26 @@ def _chart_projected_texts(
                     projected.add(formatted)
 
     axes = chart_data.get("axes") if isinstance(chart_data.get("axes"), dict) else {}
+    pie_family = chart_data["type"] in {"pie", "doughnut", "of_pie"}
+    if _chart_style_value(payload, "show_legend"):
+        add_plain(_legend_candidate_texts(payload))
+
+    def visible_axis(role: str) -> bool:
+        config = axes.get(role, {})
+        return config.get("visible", role != "secondary_category") and config.get("label_position") != "none"
 
     def add_series_list(owner: dict[str, Any]) -> None:
-        coords = ("x", "y", "sizes") if owner["type"] == "bubble" else ("x", "y")
+        cat_role = "secondary_category" if owner.get("axis") == "secondary" else "category"
+        categories = owner.get("categories") or []
+        if not pie_family and visible_axis(cat_role):
+            add_plain(categories, _extract_number_format(axes.get(cat_role)))
         for item in owner.get("series") or []:
             if not isinstance(item, dict):
                 continue
-            add_plain(item.get("name"))
             if "categories" in item:
                 add_plain(item.get("categories"))
-            for coord_key in coords:
-                if coord_key in item:
-                    add_plain(item.get(coord_key))
             vals = item.get("values")
             if owner["type"] not in _DATA_LABEL_CHART_TYPES:
-                add_plain(vals)
                 continue
             labels = item.get("data_labels", owner.get("data_labels"))
             if not isinstance(vals, list) or labels is None:
@@ -1338,25 +1368,30 @@ def _chart_projected_texts(
                 labels, owner["type"], owner.get("grouping"), len(vals),
             )
             for idx, value in enumerate(vals):
+                point = overrides.get(idx, {})
+                if value is None or point.get("delete") is True:
+                    continue
+                flags = _data_label_flags(labels, point)
+                if flags["show_category"] and idx < len(categories):
+                    add_plain(categories[idx])
+                if flags["show_series"]:
+                    add_plain(item.get("name"))
                 show_value, number_format, custom_text = _point_data_label_projection(
-                    labels, overrides.get(idx, {}),
+                    labels, point,
                 )
                 if show_value and value is not None:
                     add_plain(value, number_format)
                 if custom_text:
                     projected.add(_normalized_fallback_text(custom_text))
 
-    cat_axis_fmt = _extract_number_format(axes.get("category"))
-    add_plain(chart_data.get("categories"), cat_axis_fmt)
     add_plain(chart_data.get("levels"))
-    add_plain(chart_data.get("values"))
+    if chart_data["type"] in {"treemap", "sunburst", "waterfall", "funnel"}:
+        add_plain(chart_data.get("values"))
 
     if chart_data.get("kind") == "combo":
         for plot in chart_data.get("plots") or []:
             if not isinstance(plot, dict):
                 continue
-            plot_cat_role = "secondary_category" if plot.get("axis") == "secondary" else "category"
-            add_plain(plot.get("categories"), _extract_number_format(axes.get(plot_cat_role)))
             add_series_list(plot)
     else:
         add_series_list(chart_data)
@@ -1372,12 +1407,12 @@ def _chart_projected_texts(
     for item in _chart_companion_entries(
         payload,
         include_title=True,
-        include_subtitle_as_caption=True,
+        include_subtitle=True,
     ):
         projected.update(_chart_projection_text_variants(item.get("text")))
 
-    for config in axes.values():
-        if not isinstance(config, dict):
+    for role, config in axes.items():
+        if not isinstance(config, dict) or not visible_axis(role):
             continue
         axis_fmt = _extract_number_format(config)
         minimum = _maybe_number(config.get("minimum"))
@@ -1406,8 +1441,6 @@ def _native_chart_reverse_text_warnings(
     projected = _chart_projected_texts(payload, chart_data)
     missing: list[str] = []
     for record in _fallback_text_records(elem):
-        if _record_has_label(record, "legend"):
-            continue
         if record.text not in projected and record.text not in missing:
             missing.append(record.text)
     if not missing:
@@ -1989,16 +2022,7 @@ def _native_chart_data_attribution_warnings(
             warnings.append(mismatch)
 
     if is_clustered_multi_bar:
-        style_dict = payload.get("style") if isinstance(payload.get("style"), dict) else {}
-        raw_colors = _first_present(style_dict.get("colors"), payload.get("colors"))
-        palette = (
-            [_clean_hex(color, "#4472C4") for color in raw_colors]
-            if isinstance(raw_colors, list) and raw_colors
-            else list(_DEFAULT_CHART_COLORS)
-        )
-        series_colors = [
-            palette[s_idx % len(palette)] for s_idx in range(len(aligned_series))
-        ]
+        series_colors = _series_palette(payload, len(aligned_series))
         distinct_series_colors = (
             len(set(series_colors)) == len(aligned_series)
             and not any(s.get("point_colors") for s in aligned_series)
@@ -2106,7 +2130,7 @@ def _native_chart_chrome_warnings(elem: ET.Element, payload: dict[str, Any]) -> 
     companion_entries = _chart_companion_entries(
         payload,
         include_title=False,
-        include_subtitle_as_caption=False,
+        include_subtitle=False,
     )
     missing_companion: list[str] = []
     for item in companion_entries:
@@ -2204,7 +2228,7 @@ def _chart_companion_entries(
     payload: dict[str, Any],
     *,
     include_title: bool,
-    include_subtitle_as_caption: bool,
+    include_subtitle: bool,
 ) -> list[dict[str, Any]]:
     entries: list[dict[str, Any]] = []
 
@@ -2222,10 +2246,9 @@ def _chart_companion_entries(
 
     if include_title:
         add("title", payload.get("title"))
-    caption_value = payload.get("caption")
-    if caption_value is None and include_subtitle_as_caption:
-        caption_value = payload.get("subtitle")
-    add("caption", caption_value)
+    if include_subtitle:
+        add("subtitle", payload.get("subtitle"))
+    add("caption", payload.get("caption"))
     add("source", payload.get("source"))
     for key in ("note", "notes", "footnote", "footnotes"):
         add("note", payload.get(key))
@@ -2261,85 +2284,44 @@ def _chart_companion_box(item: dict[str, Any]) -> tuple[int, int, int, int] | No
     )
 
 
-def _validate_chart_companion_boxes(
+def _chart_companion_shapes(
+    ctx: ConvertContext,
+    elem: ET.Element,
     payload: dict[str, Any],
     *,
     chart_bounds: tuple[int, int, int, int],
-    include_title: bool,
-    include_subtitle_as_caption: bool,
-) -> None:
-    """Validate companion boxes without allocating shapes or relationships."""
+    is_chartex: bool,
+    text_sizes: dict[str, int],
+    chart_style: dict[str, str | None] | None = None,
+    check_viewport: bool = True,
+) -> list[ShapeResult]:
+    """Resolve identical boxes in preflight and export. Only export supplies paint.
+
+    Pair repeated labels in document order. Bottom anchoring puts the text
+    baseline a quarter em above the box edge regardless of font ascent.
+    """
     title_bounded = _chart_title_is_bounded(payload)
     if (
         title_bounded
-        and not include_subtitle_as_caption
+        and not is_chartex
         and _chart_text_entry(payload.get("subtitle")) is not None
     ):
         raise RuntimeError(
             "Native PPTX classic chart bounded title does not support subtitle; "
             "use a separately bounded caption"
         )
-    _, chart_off_y, _, chart_ext_cy = chart_bounds
-    below_index = 0
-    for item in _chart_companion_entries(
-        payload,
-        include_title=include_title,
-        include_subtitle_as_caption=include_subtitle_as_caption,
-    ):
-        text = str(item.get("text") or "").strip()
-        if not text:
-            continue
-        if _chart_companion_box(item) is not None:
-            continue
-        if str(item.get("role") or "note") != "title":
-            _powerpoint_emu_value(
-                chart_off_y + chart_ext_cy + px_to_emu(4 + below_index * 18),
-                "companion text y",
-            )
-            below_index += 1
-
-
-def _chart_companion_shapes(
-    ctx: ConvertContext,
-    payload: dict[str, Any],
-    *,
-    chart_bounds: tuple[int, int, int, int],
-    chart_style: dict[str, str | None],
-    note_font_size: int,
-    title_font_size: int,
-    include_title: bool,
-    include_subtitle_as_caption: bool,
-    fallback: ET.Element | None = None,
-) -> list[ShapeResult]:
-    """Build editable companion text with its resolved slide-space bounds.
-
-    With an SVG-first ``fallback``, a companion whose text appears exactly
-    once in the fallback takes that text's position. The box is bottom
-    anchored with its bottom edge a quarter em under the SVG baseline, so
-    the glyph bottom lands where the SVG drew it whatever ascent the
-    renderer's font has (a taller face moves the text up, never down onto
-    the plot); ``text-anchor`` decides which edge ``x`` names.
-    """
-    if _chart_title_is_bounded(payload):
-        include_title = True
-    # The export context already includes the marker and all its ancestors.
-    # Resolve only descendant transforms before applying ctx_x/ctx_y below.
-    fallback_texts = (
-        [
-            record
-            for record in _fallback_text_records(fallback, marker_local=True)
-            if record.x is not None and record.y is not None
-        ]
-        if fallback is not None
-        else []
-    )
     entries = _chart_companion_entries(
-        payload,
-        include_title=include_title,
-        include_subtitle_as_caption=include_subtitle_as_caption,
+        payload, include_title=title_bounded or is_chartex, include_subtitle=is_chartex,
     )
     if not entries:
         return []
+    # The context includes the marker and its ancestors. Resolve descendants only.
+    fallback_texts = defaultdict(deque)
+    if not native_json_is_authoritative(elem):
+        for record in _fallback_text_records(elem, marker_local=True):
+            if record.x is not None and record.y is not None:
+                fallback_texts[record.text].append(record)
+    check_viewport = check_viewport and native_import_source(elem) != "pptx"
 
     chart_off_x, chart_off_y, chart_ext_cx, chart_ext_cy = chart_bounds
     shapes: list[ShapeResult] = []
@@ -2349,14 +2331,7 @@ def _chart_companion_shapes(
         text = str(item.get("text") or "").strip()
         if not text:
             continue
-        font_size = _font_size_hpt(item.get("font_size", item.get("fontSize")), 16 if role == "title" else 12)
-        if role == "title" and item.get("font_size") is None and item.get("fontSize") is None:
-            font_size = title_font_size
-        elif item.get("font_size") is None and item.get("fontSize") is None:
-            font_size = note_font_size
-
-        color = _hex_or_none(item.get("color")) or chart_style.get("text_color")
-        font_face = _chart_text_entry_font_face(item, chart_style.get("font_face"))
+        font_size = _chart_text_entry_font_size(item, text_sizes.get(role, text_sizes["note"]))
         align = str(item.get("align") or ("ctr" if role == "title" else "l"))
         bold = bool(item.get("bold", role == "title"))
         explicit_box = _chart_companion_box(item)
@@ -2380,12 +2355,9 @@ def _chart_companion_shapes(
         if width_only is not None:
             ext_cx = width_only
         anchor = "t"
-        matches = [
-            record for record in fallback_texts
-            if record.text == _normalized_fallback_text(text)
-        ]
-        if len(matches) == 1 and ctx is not None:
-            record = matches[0]
+        matches = fallback_texts[_normalized_fallback_text(text)]
+        if matches:
+            record = matches.popleft()
             font_px = font_size / 100 / 0.75
             anchor_x = ctx_x(record.x, ctx)
             baseline_y = ctx_y(record.y, ctx)
@@ -2400,6 +2372,18 @@ def _chart_companion_shapes(
             ext_cy = px_to_emu(font_px * 1.6)
             anchor = "b"
             align = {"middle": "ctr", "end": "r"}.get(record.anchor, "l")
+        if check_viewport and (
+            off_x + ext_cx <= 0 or off_y + ext_cy <= 0
+            or off_x >= px_to_emu(ctx.viewport_width) or off_y >= px_to_emu(ctx.viewport_height)
+        ):
+            raise RuntimeError(
+                f"Native PPTX chart companion {text!r} is outside the slide; "
+                "place the fallback text or its explicit box on the slide"
+            )
+        if chart_style is None:
+            continue
+        color = _chart_text_entry_color(item, chart_style.get("text_color"))
+        font_face = _chart_text_entry_font_face(item, chart_style.get("font_face"))
         text_xml = _text_box_xml(
             ctx,
             text=text,

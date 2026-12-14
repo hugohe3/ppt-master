@@ -69,11 +69,7 @@ Calculator-supported SVGs in `templates/charts/` carry the same comment. A quali
 
 After each page containing verified charts: `rg -n "chart-plot-area" <project_path>/svg_output/<current_page>.svg` — marker count equals promoted chart objects and each marker sits under its object wrapper.
 
-**Native layout handoff**: for a native-ready classic chart whose authored plot rectangle must stay fixed, copy that absolute rectangle into metadata `plot_area`; omit it for PowerPoint automatic layout. The comment alone does not affect export; the closed schema is [`native-data-interface.md`](./native-data-interface.md) §2.
-
----
-
-**ChartEx** (`waterfall`, `funnel`, `histogram`, `pareto`, `treemap`, `sunburst`, `boxWhisker`) takes no `axes`, `plot_area`, or `data_labels`; values travel only as companion text — one `notes[]` entry per drawn value label, no tick labels — or pick a classic type.
+**Native layout handoff**: for a native-ready classic chart whose authored plot rectangle must stay fixed, copy that absolute rectangle into metadata `plot_area`; omit it for PowerPoint automatic layout. The comment alone does not affect export. See [`native-data-interface.md`](./native-data-interface.md) §2 for the chart schema and ChartEx value labels.
 
 ## 3. Verification Handoff
 

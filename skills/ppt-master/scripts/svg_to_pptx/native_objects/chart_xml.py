@@ -16,7 +16,6 @@ from ..drawingml.utils import (
 )
 from .chart_data import (
     _DATA_LABEL_CHART_TYPES,
-    _DEFAULT_CHART_COLORS,
     _category_axis_is_date,
     _category_axis_reversed,
     _chart_language,
@@ -34,6 +33,8 @@ from .chart_style import (
     _axis_title_xml,
     _axis_titles,
     _chart_area_sp_pr_xml,
+    _chart_color,
+    _chart_colors,
     _chart_line_sp_pr_xml,
     _chart_text_entry,
     _chart_text_entry_color,
@@ -47,6 +48,7 @@ from .chart_style import (
     _inferred_bar_gap_width,
     _inferred_bar_overlap,
     _inferred_cross_between,
+    _line_marker_colors,
     _major_gridlines_xml,
 )
 from .marker_attributes import native_json_is_authoritative
@@ -379,12 +381,6 @@ def _series_scoped_data_labels(config: dict[str, Any] | None) -> bool:
     )
 
 
-def _chart_color(colors: list[str], index: int) -> str:
-    if index < len(colors):
-        return colors[index]
-    return _DEFAULT_CHART_COLORS[index % len(_DEFAULT_CHART_COLORS)]
-
-
 def _data_point_colors_xml(
     count: int,
     colors: list[str],
@@ -525,7 +521,7 @@ def _series_xml(
             )
             if item.get("point_colors"):
                 point_colors_xml = _line_point_markers_xml(
-                    item["point_colors"],
+                    _line_marker_colors(item, line_style, series_color),
                     size_pt=size_pt,
                 )
             smooth_xml = '<c:smooth val="0"/>'
@@ -990,19 +986,15 @@ def _axis_pair_xml(
     # ``crosses`` places an axis at the first (autoZero) or last (max) point of
     # the axis it crosses; a reversed axis swaps those ends, so the crossing
     # follows the requested position XOR the crossing axis orientation. The
-    # hidden secondary pair keeps autoZero/max: its crossing sets the area
-    # fill baseline, not a visible axis position.
-    category_reversed = (
-        False if secondary else _category_axis_reversed(category, chart_type)
-    )
-    value_reversed = False if secondary else bool(value.get("reverse"))
+    # hidden secondary category axis keeps autoZero for the area fill baseline.
+    category_reversed = _category_axis_reversed(category, chart_type)
+    value_reversed = bool(value.get("reverse"))
     far_val_pos = "t" if chart_type == "bar" else "r"
     far_cat_pos = "r" if chart_type == "bar" else "t"
-    if secondary:
-        value_crosses = "max"
+    value_crosses = "max" if (val_pos == far_val_pos) != category_reversed else "autoZero"
+    if secondary and cat_delete == "1":
         category_crosses = "autoZero"
     else:
-        value_crosses = "max" if (val_pos == far_val_pos) != category_reversed else "autoZero"
         category_crosses = "max" if (cat_pos == far_cat_pos) != value_reversed else "autoZero"
     return (
         f"<c:{category_tag}>"
@@ -1641,13 +1633,7 @@ def _chart_xml(
     primary_language: str | None = None,
 ) -> bytes:
     primary_language = _chart_language(payload) or primary_language
-    style = payload.get("style") if isinstance(payload.get("style"), dict) else {}
-    raw_colors = _first_present(style.get("colors"), payload.get("colors"))
-    colors = (
-        [_clean_hex(color, "#4472C4") for color in raw_colors]
-        if isinstance(raw_colors, list)
-        else []
-    )
+    colors = _chart_colors(payload)
     text_sizes = _chart_text_sizes(payload, elem, inherited_styles)
     axis_titles = _axis_titles(payload)
     chart_style = _classic_chart_style(payload, elem, inherited_styles)

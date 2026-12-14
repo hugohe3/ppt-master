@@ -12,21 +12,17 @@ from xml.etree import ElementTree as ET
 
 from pptx_shapes import validate_ooxml_xfrm
 
-from ..drawingml.utils import px_to_emu
+from ..canvas_contract import parse_project_viewbox
 from ..drawingml.context import ConvertContext, ShapeResult
-from ..drawingml.utils import _xml_escape
+from ..drawingml.utils import _xml_escape, px_to_emu
 from .chart_data import _chart_data, _chart_plot_area_layout
 from .chart_style import (
-    _axis_titles,
-    _chart_companion_entries,
     _chart_companion_shapes,
     _chart_text_sizes,
-    _chart_title_is_bounded,
     _classic_chart_style,
     _native_chart_chrome_errors,
     _native_chart_chrome_warnings,
     _native_chart_export_payload,
-    _validate_chart_companion_boxes,
 )
 from .chart_xml import _chart_rels_xml, _chart_xml
 from .chartex import (
@@ -373,7 +369,9 @@ def _chart_part_owner(elem: ET.Element, ctx: ConvertContext) -> str:
 
 def _build_native_chart(elem: ET.Element, ctx: ConvertContext, payload: dict[str, Any]) -> ShapeResult:
     source_package = _decode_source_chart_package(payload)
-    chart_data = None if source_package is not None else _chart_data(payload)
+    chart_data = None if source_package is not None else _chart_data(
+        payload, preserve_source=native_import_source(elem) == "pptx",
+    )
     text_sizes = _chart_text_sizes(payload, elem, ctx.inherited_styles)
     off_x, off_y, ext_cx, ext_cy = _grow_chart_frame_for_axis_labels(
         chart_data,
@@ -390,6 +388,7 @@ def _build_native_chart(elem: ET.Element, ctx: ConvertContext, payload: dict[str
     local_index = 1 + sum(1 for part in ctx.package_files if part.startswith("ppt/charts/chart"))
     part_index = ctx.slide_num * 100 + local_index
     if source_package is None:
+        chart_style = _classic_chart_style(payload, elem, ctx.inherited_styles)
         is_chartex = chart_data is not None and chart_data["kind"] == "chartex"
         chart_pattern = "chartEx{}.xml" if is_chartex else "chart{}.xml"
         patterns = (
@@ -437,13 +436,15 @@ def _build_native_chart(elem: ET.Element, ctx: ConvertContext, payload: dict[str
             "type": CHARTEX_REL_TYPE,
             "target": f"../charts/{chart_name}",
         })
-        parts[chart_part] = _chart_ex_xml(payload, chart_data, chart_rels_id="rId1")
+        parts[chart_part] = _chart_ex_xml(
+            payload, chart_data, chart_rels_id="rId1", chart_style=chart_style, companion_title=True,
+        )
         parts[chart_rels_part] = _chart_ex_rels_xml(
             f"../embeddings/{workbook_name}",
             style_name,
             colors_name,
         )
-        parts[style_part] = _chart_ex_style_xml()
+        parts[style_part] = _chart_ex_style_xml(chart_data["type"], chart_style)
         parts[colors_part] = _chart_ex_colors_xml(payload)
         parts[workbook_part] = _minimal_chart_ex_workbook(chart_data)
         content_types[chart_part] = CHARTEX_CONTENT_TYPE
@@ -514,21 +515,12 @@ def _build_native_chart(elem: ET.Element, ctx: ConvertContext, payload: dict[str
         return ShapeResult(xml=chart_frame_xml, bounds_emu=chart_bounds)
 
     assert chart_data is not None
-    text_sizes = _chart_text_sizes(payload, elem, ctx.inherited_styles)
-    chart_style = _classic_chart_style(payload, elem, ctx.inherited_styles)
     companions = _chart_companion_shapes(
-        ctx,
-        payload,
+        ctx, elem, payload,
         chart_bounds=(off_x, off_y, ext_cx, ext_cy),
         chart_style=chart_style,
-        note_font_size=text_sizes["note"],
-        title_font_size=text_sizes["title"],
-        include_title=(
-            chart_data["kind"] == "chartex"
-            or _chart_title_is_bounded(payload)
-        ),
-        include_subtitle_as_caption=chart_data["kind"] == "chartex",
-        fallback=None if native_json_is_authoritative(elem) else elem,
+        text_sizes=text_sizes,
+        is_chartex=is_chartex,
     )
     if not companions:
         return ShapeResult(xml=chart_frame_xml, bounds_emu=chart_bounds)
@@ -574,6 +566,7 @@ def _validate_native_object_marker_payload(
     ctx: ConvertContext | None = None,
     ancestors: tuple[ET.Element, ...] = (),
     require_fresh_fallback: bool = False,
+    document_root: ET.Element | None = None,
 ) -> tuple[str, dict[str, Any], list[list[Any]] | FormulaSpec | None]:
     try:
         kind = native_replacement_kind(elem)
@@ -611,7 +604,7 @@ def _validate_native_object_marker_payload(
     validated_data: list[list[Any]] | FormulaSpec | None = None
     if kind == "table":
         _expanded_payload, table_rows, col_count, _merge_layout = (
-            _validate_table_payload(payload)
+            _validate_table_payload(payload, preserve_source_style=native_import_source(elem) == "pptx")
         )
         validated_data = table_rows
         if ext_cx < col_count or ext_cy < len(table_rows):
@@ -629,26 +622,30 @@ def _validate_native_object_marker_payload(
                 "Round-trip source-chart marker requires source_package"
             )
         if source_package is None:
-            chart_data = _chart_data(payload)
+            chart_data = _chart_data(payload, preserve_source=native_import_source(elem) == "pptx")
             _chart_plot_area_layout(
                 chart_data,
                 (off_x, off_y, ext_cx, ext_cy),
             )
-            _validate_chart_companion_boxes(
-                payload,
-                chart_bounds=(off_x, off_y, ext_cx, ext_cy),
-                include_title=(
-                    chart_data["kind"] == "chartex"
-                    or _chart_title_is_bounded(payload)
-                ),
-                include_subtitle_as_caption=chart_data["kind"] == "chartex",
-            )
+            if ctx is None:
+                viewbox = document_root.get("viewBox") if document_root is not None else None
+                if viewbox and native_import_source(elem) != "pptx":
+                    dimensions = parse_project_viewbox(viewbox).pixel_dimensions
+                    bounds_ctx.viewport_width, bounds_ctx.viewport_height = dimensions
+                sizes = _chart_text_sizes(payload, elem)
+                bounds = _grow_chart_frame_for_axis_labels(
+                    chart_data, (off_x, off_y, ext_cx, ext_cy), axis_font_px=sizes["axis"] / 75,
+                )
+                _chart_companion_shapes(
+                    bounds_ctx, elem, payload, chart_bounds=bounds, text_sizes=sizes,
+                    is_chartex=chart_data["kind"] == "chartex", check_viewport=bool(viewbox),
+                )
             if validate_chrome and native_import_source(elem) != "pptx":
                 chrome_errors = _native_chart_chrome_errors(elem, payload)
                 if chrome_errors:
                     raise RuntimeError("; ".join(chrome_errors))
     else:
-        validated_data = validate_formula_payload(payload, ctx=ctx)
+        validated_data = validate_formula_payload(payload, ctx=ctx, preview=elem)
     return kind, payload, validated_data
 
 
@@ -717,6 +714,7 @@ def native_object_projection_warnings(
     kind, payload, validated_data = _validate_native_object_marker_payload(
         elem,
         ancestors=resolved_ancestors,
+        document_root=document_root,
     )
     chain = (
         (document_root, *resolved_ancestors)
@@ -746,6 +744,7 @@ def validate_native_object_marker_with_warnings(
     kind, payload, validated_data = _validate_native_object_marker_payload(
         elem,
         ancestors=resolved_ancestors,
+        document_root=document_root,
     )
     warnings = (
         native_fallback_contract_warnings(

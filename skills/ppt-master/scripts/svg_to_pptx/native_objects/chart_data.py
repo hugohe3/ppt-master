@@ -1933,6 +1933,8 @@ def _xy_chart_data(
     payload: dict[str, Any],
     chart_type: str,
     alias_style: str | None,
+    *,
+    preserve_source: bool = False,
 ) -> dict[str, Any]:
     if _data_labels_config(payload) is not None:
         raise RuntimeError(
@@ -1992,6 +1994,10 @@ def _xy_chart_data(
             raise RuntimeError("Native PPTX XY chart x/y values must be non-empty and same length")
         if chart_type == "bubble" and len(size_values) != len(x_values):
             raise RuntimeError("Native PPTX bubble chart requires one size per x/y value")
+        if chart_type == "bubble" and not preserve_source and any(size < 0 for size in size_values):
+            raise RuntimeError(
+                "Native PPTX bubble chart sizes must be non-negative; negative bubbles are hidden"
+            )
 
         series_item = {
             "name": str(item.get("name") or f"Series {idx}"),
@@ -2031,7 +2037,7 @@ def _chart_language(payload: dict[str, Any]) -> str | None:
         raise RuntimeError(f"Native PPTX chart lang: {exc}") from exc
 
 
-def _chart_data(payload: dict[str, Any]) -> dict[str, Any]:
+def _chart_data(payload: dict[str, Any], *, preserve_source: bool = False) -> dict[str, Any]:
     if "number_format" in payload or "numberFormat" in payload:
         raise RuntimeError(
             "Native PPTX chart root number_format is unsupported; "
@@ -2066,8 +2072,7 @@ def _chart_data(payload: dict[str, Any]) -> dict[str, Any]:
     if payload.get("axes") is not None and chart_type in _CHARTEX_CHART_TYPES:
         raise RuntimeError(
             "Native PPTX chart axes are supported for classic charts only; "
-            f"a ChartEx {chart_type} chart draws its own axes and shows values "
-            "through companion text"
+            f"a ChartEx {chart_type} chart draws its own axes"
         )
     if (
         chart_type not in _CATEGORY_CHART_TYPES | {"combo", "stock"} | _XY_CHART_TYPES
@@ -2091,7 +2096,7 @@ def _chart_data(payload: dict[str, Any]) -> dict[str, Any]:
         chart_data["plot_area"] = plot_area
         return chart_data
     if chart_type in _XY_CHART_TYPES:
-        chart_data = _xy_chart_data(payload, chart_type, alias_style)
+        chart_data = _xy_chart_data(payload, chart_type, alias_style, preserve_source=preserve_source)
         chart_data["plot_area"] = plot_area
         return chart_data
     chart_data = _category_chart_data(
@@ -2110,7 +2115,7 @@ def validate_chart_payload(payload: dict[str, Any]) -> None:
     Public contract for the pptx_to_svg importer: raises RuntimeError on any
     payload the native chart exporter cannot represent.
     """
-    _chart_data(payload)
+    _chart_data(payload, preserve_source=True)
 
 
 def validate_data_label_position(

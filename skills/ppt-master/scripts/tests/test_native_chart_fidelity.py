@@ -180,6 +180,49 @@ class ChartExPayloadGuardTests(unittest.TestCase):
 
 
 class CategoryOrderTests(unittest.TestCase):
+    def test_secondary_rank_axis_reverses_without_moving_hidden_baseline(self) -> None:
+        xml = _render({
+            "type": "combo", "categories": ["A", "B"],
+            "plots": [
+                {"type": "column", "series": [{"values": [4, 3]}]},
+                {"type": "line", "axis": "secondary", "series": [{"values": [1, 2]}]},
+            ],
+            "axes": {"secondary_value": {"minimum": 0, "maximum": 3, "reverse": True}},
+        })
+        root = ET.fromstring(xml)
+        self.assertEqual(
+            [ax.get("val") for ax in root.findall(".//{*}valAx/{*}scaling/{*}orientation")],
+            ["minMax", "maxMin"],
+        )
+        self.assertEqual(root.findall(".//{*}catAx/{*}crosses")[-1].get("val"), "autoZero")
+
+    def test_pie_cache_needs_a_visible_label_carrier(self) -> None:
+        fallback = _marker('<g id="legend"><text>Apr</text><text>May</text></g>')
+        for kind in ("pie", "doughnut", "pieOfPie"):
+            with self.subTest(kind=kind):
+                payload = {"type": kind, "categories": ["Apr", "May"], "series": [{"values": [2, 3]}]}
+                self.assertIn("'Apr', 'May'", " ".join(_native_chart_chrome_warnings(fallback, payload)))
+                for labels in ({"notes": ["Apr", "May"]}, {"show_legend": True}):
+                    self.assertEqual(_native_chart_chrome_warnings(fallback, {**payload, **labels}), [])
+
+    def test_hidden_category_axis_uses_visible_point_labels_only(self) -> None:
+        payload = _bar_payload(axes={"category": {"label_position": "none"}})
+        fallback = _marker("<text>A</text>")
+        self.assertIn("visible text not projected", " ".join(_native_chart_chrome_warnings(fallback, payload)))
+        payload["data_labels"] = {"show_category": True}
+        self.assertEqual(_native_chart_chrome_warnings(fallback, payload), [])
+
+    def test_negative_bubble_sizes_are_reserved_for_source_charts(self) -> None:
+        from svg_to_pptx.native_objects.chart_data import validate_chart_payload
+
+        for data in ({"points": [[1, 2, -3]]}, {"x": [1], "y": [2], "size": [-3]}):
+            payload = {"type": "bubble", "series": [data]}
+            with self.subTest(data=data):
+                with self.assertRaisesRegex(RuntimeError, "non-negative"):
+                    _chart_data(payload)
+                validate_chart_payload(payload)
+                self.assertEqual(_chart_data(payload, preserve_source=True)["series"][0]["sizes"], [-3])
+
     def test_bar_categories_read_top_down_with_value_axis_at_bottom(self) -> None:
         xml = _render(_bar_payload())
         cat_ax = xml[xml.index("<c:catAx>"):xml.index("</c:catAx>")]
@@ -233,6 +276,19 @@ class CategoryOrderTests(unittest.TestCase):
 
 
 class LineMarkerTests(unittest.TestCase):
+    def test_marker_palette_uses_emitted_defaults_and_explicit_nulls(self) -> None:
+        payload = _bar_payload(
+            type="line", line_style="lineMarker", colors=["#ABCDEF"],
+            series=[{"values": [1, 2, 3]}, {"values": [4, 5, 6]}],
+        )
+        fallback = _marker('<circle cx="10" cy="10" r="5" fill="#ED7D31"/>')
+        self.assertEqual(_native_chart_chrome_warnings(fallback, payload), [])
+        self.assertIn('val="ED7D31"', _render(payload))
+        for series in payload["series"]:
+            series["point_colors"] = [None, None, None]
+        self.assertIn("point marker(s)", " ".join(_native_chart_chrome_warnings(fallback, payload)))
+        self.assertEqual(_render(payload).count('<c:dPt><c:idx val="0"/><c:marker><c:symbol val="none"/>'), 2)
+
     def test_line_marker_style_writes_sized_coloured_markers(self) -> None:
         payload = {
             "type": "line",
@@ -287,6 +343,17 @@ class LineMarkerTests(unittest.TestCase):
 
 
 class GapAndFillTests(unittest.TestCase):
+    def test_wide_bar_cannot_become_a_chart_background(self) -> None:
+        fallback = (
+            '<rect x="0" y="130" width="140" height="130" fill="#4472C4"/>'
+            '<rect x="160" y="0" width="140" height="260" fill="#4472C4"/>'
+        )
+        area = ET.fromstring(_render(_bar_payload(), fallback)).find("{*}spPr")
+        self.assertIsNotNone(area.find("{*}noFill"))
+        panel = '<rect width="300" height="260" fill="#123456"/>'
+        area = ET.fromstring(_render(_bar_payload(), panel + fallback)).find("{*}spPr")
+        self.assertEqual(area.find("{*}solidFill/{*}srgbClr").get("val"), "123456")
+
     def test_null_values_leave_gaps_in_the_cache(self) -> None:
         payload = {
             "type": "line",

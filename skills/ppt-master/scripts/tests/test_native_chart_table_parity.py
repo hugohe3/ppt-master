@@ -48,6 +48,91 @@ def _fixture_marker(filename: str) -> ET.Element:
     )
 
 
+class GeneratedTableDefaultsTests(unittest.TestCase):
+    @staticmethod
+    def _table(payload: dict, fallback: str = "", *, imported: bool = False) -> tuple:
+        from svg_to_pptx.drawingml.context import ConvertContext
+        from svg_to_pptx.native_objects.table import _build_native_table
+
+        data = {
+            "schema": "ppt-master.semantic-table.v2",
+            "x": 0, "y": 0, "width": 200, "height": 120, **payload,
+        }
+        marker = ET.fromstring(
+            '<g data-pptx-replace-with="table"><metadata type="application/json"/>'
+            f'{fallback}</g>'
+        )
+        marker[0].text = json.dumps(data)
+        if imported:
+            marker.set("data-pptx-import-source", "pptx")
+            marker.set("data-pptx-native-authority", "json")
+        warnings = native_object_projection_warnings(marker)
+        result = _build_native_table(marker, ConvertContext(), data)
+        return ET.fromstring(f'<root xmlns:p="p" xmlns:a="a">{result.xml}</root>'), warnings
+
+    def test_light_header_uses_fallback_ink_without_row_spanning_rects(self) -> None:
+        fallback = (
+            '<rect width="100" height="60" fill="#FFFFFF"/>'
+            '<rect x="100" width="100" height="60" fill="#FFFFFF"/>'
+            '<g text-anchor="middle" fill="#101820">'
+            '<text x="50" y="30">A</text><text x="150" y="30">B</text></g>'
+        )
+        payload = {"columns": ["A", "B"], "rows": [["1", "2"]], "style": {"header_fill": "#FFFFFF"}}
+        root, warnings = self._table(payload, fallback)
+        self.assertEqual(warnings, [])
+        header = root.find(".//{a}tr")
+        self.assertEqual([node.get("val") for node in header.findall(".//{a}rPr//{a}srgbClr")], ["101820"] * 2)
+        root, _ = self._table(payload)
+        self.assertNotEqual(root.find(".//{a}rPr//{a}srgbClr").get("val"), "FFFFFF")
+        payload["style"]["header_text"] = "#FFFFFF"
+        _, warnings = self._table(payload, fallback)
+        self.assertIn("text matches opaque fill", " ".join(warnings))
+        self.assertIn("style.header_text", " ".join(warnings))
+
+    def test_translucent_band_needs_matching_cell_alpha(self) -> None:
+        payload = {"rows": [["A"]], "style": {"body_fill": "#000000", "body_text": "#000000"}}
+        for band in (
+            '<rect width="200" height="120" fill="#000000" fill-opacity="0.05"/>',
+            '<rect width="200" height="120" fill="#FFFFFF" style="fill:rgba(0,0,0,0.05)"/>',
+            '<g opacity="0.5" fill-opacity="10%"><rect width="200" height="120" fill="#000000"/></g>',
+        ):
+            fallback = band + '<text x="8" y="60" fill="#000000">A</text>'
+            with self.subTest(band=band):
+                _, warnings = self._table(payload, fallback)
+                self.assertIn("opacity 0.05", " ".join(warnings))
+                cell = {"text": "A", "fill": "#000000", "fill_opacity": 0.05}
+                root, warnings = self._table({**payload, "rows": [[cell]]}, fallback)
+                self.assertEqual(warnings, [])
+                self.assertEqual(root.find(".//{a}tcPr//{a}alpha").get("val"), "5000")
+
+    def test_generated_margins_and_borders_override_table_style_only_when_needed(self) -> None:
+        cell = {"text": "A", "borders": {"left": {"style": "solid", "width": 1, "color": "#123456"}}}
+        payload = {"height": 30, "rows": [[cell]], "style": {"font_size": 20}}
+        root, _ = self._table(payload)
+        self.assertIsNotNone(root.find(".//{a}tableStyleId"))
+        props = root.find(".//{a}tcPr")
+        for side, margin in (("L", 91440), ("R", 91440), ("T", 9525), ("B", 9525)):
+            self.assertEqual(props.get(f"mar{side}"), str(margin))
+            self.assertIsNotNone(props.find(f'{{a}}ln{side}/{{a}}{"solidFill" if side == "L" else "noFill"}'))
+        root, _ = self._table({**payload, "height": 20})
+        self.assertEqual(root.find(".//{a}tcPr").get("marB"), "0")
+        source, _ = self._table(payload, imported=True)
+        props = source.find(".//{a}tcPr")
+        self.assertIsNone(props.get("marT"))
+        self.assertIsNone(props.find("{a}lnR"))
+
+    def test_zero_height_text_requires_a_positive_span_only_for_generated_tables(self) -> None:
+        payload = {"rows": [["A"], ["B"]], "row_heights": [0, 1]}
+        with self.assertRaisesRegex(RuntimeError, "R1C1.*zero height"):
+            self._table(payload)
+        source, _ = self._table(payload, imported=True)
+        self.assertEqual(source.find(".//{a}tr").get("h"), "1")
+        payload["rows"] = [[{"text": "A", "row_span": 2}], [""]]
+        root, _ = self._table(payload)
+        self.assertEqual(root.find(".//{a}tc").get("rowSpan"), "2")
+        self.assertEqual(root.find(".//{a}tcPr").get("marT"), "45720")
+
+
 class NativeTableBorderTests(unittest.TestCase):
     def test_legacy_uniform_border_is_cardinal_only(self) -> None:
         for cell, style in (

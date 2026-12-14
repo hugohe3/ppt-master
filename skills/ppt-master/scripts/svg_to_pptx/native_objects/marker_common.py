@@ -27,7 +27,10 @@ from ..drawingml.utils import (
     ctx_y,
     font_px_to_hpt,
     matrix_multiply,
+    parse_inline_style,
+    parse_opacity,
     parse_project_geometry_length,
+    parse_svg_color,
     parse_transform_operations,
     parse_transform_matrix,
     transform_point,
@@ -164,34 +167,14 @@ def _hex_or_none(value: Any) -> str | None:
 
 
 def _style_attr(elem: ET.Element, name: str) -> str | None:
-    if elem.get(name) is not None:
-        return elem.get(name)
-    style = elem.get("style")
-    if not style:
-        return None
-    for part in style.split(";"):
-        if ":" not in part:
-            continue
-        key, value = part.split(":", 1)
-        if key.strip() == name:
-            return value.strip()
-    return None
+    return parse_inline_style(elem.get("style")).get(name, elem.get(name))
 
 
-def _own_fill_opacity(elem: ET.Element) -> float | None:
-    """The element's own ``opacity`` × ``fill-opacity``, or None when neither is set."""
-    result: float | None = None
-    for name in ("opacity", "fill-opacity"):
-        raw = _style_attr(elem, name)
-        if raw is None:
-            continue
-        try:
-            value = float(str(raw).strip().rstrip("%")) / (100.0 if str(raw).strip().endswith("%") else 1.0)
-        except ValueError:
-            continue
-        value = max(0.0, min(1.0, value))
-        result = value if result is None else result * value
-    return result
+def _fallback_opacity(elem: ET.Element, name: str, default: float) -> float:
+    try:
+        return parse_opacity(_style_attr(elem, name), default, allow_percentage=True)
+    except ValueError:
+        return default
 
 
 def _paint_visible(elem: ET.Element, paint: str) -> bool:
@@ -582,6 +565,8 @@ def _fallback_shape_records(
     inherited_labels: tuple[str, ...] = (),
     *,
     inherited_stroke_width: float = 1.0,
+    inherited_fill_opacity: float = 1.0,
+    opacity_multiplier: float = 1.0,
     _is_root: bool = True,
 ) -> list[_FallbackShapeRecord]:
     """Collect visible painted fallback geometry with resolved bounds and ancestry."""
@@ -606,6 +591,10 @@ def _fallback_shape_records(
     fill = own_fill if own_fill is not None else inherited_fill
     stroke = own_stroke if own_stroke is not None else inherited_stroke
     stroke_width = inherited_stroke_width
+    opacity_multiplier *= _fallback_opacity(elem, "opacity", 1.0)
+    if not opacity_multiplier:
+        return []
+    fill_opacity = _fallback_opacity(elem, "fill-opacity", inherited_fill_opacity)
     raw_width = _style_attr(elem, "stroke-width")
     if raw_width is not None:
         try:
@@ -621,11 +610,10 @@ def _fallback_shape_records(
     if tag in {
         "circle", "ellipse", "line", "path", "polygon", "polyline", "rect",
     }:
-        fill_color = (
-            _hex_or_none(fill)
-            if fill and _paint_visible(elem, "fill") and tag != "line"
-            else None
-        )
+        fill_color, paint_alpha = parse_svg_color(fill or "")
+        effective_alpha = opacity_multiplier * fill_opacity * paint_alpha
+        if tag == "line" or not effective_alpha:
+            fill_color = None
         stroke_color = (
             _hex_or_none(stroke)
             if stroke and _paint_visible(elem, "stroke")
@@ -643,7 +631,7 @@ def _fallback_shape_records(
                         fill=fill_color,
                         stroke=stroke_color,
                         labels=labels,
-                        fill_opacity=_own_fill_opacity(elem) if fill_color else None,
+                        fill_opacity=effective_alpha if fill_color else None,
                         stroke_radii=(radius * math.hypot(a, c), radius * math.hypot(b, d)),
                     )
                 )
@@ -657,6 +645,8 @@ def _fallback_shape_records(
                 stroke,
                 labels,
                 inherited_stroke_width=stroke_width,
+                inherited_fill_opacity=fill_opacity,
+                opacity_multiplier=opacity_multiplier,
                 _is_root=False,
             )
         )
@@ -887,67 +877,6 @@ def _fallback_concentric_circle_radii(elem: ET.Element) -> list[float]:
         return []
     radii = max(groups, key=lambda item: len(item[2]))[2]
     return sorted({round(radius, 3) for radius in radii})
-
-
-def _fallback_fill_candidates(
-    elem: ET.Element,
-    matrix: tuple[float, float, float, float, float, float] = IDENTITY_MATRIX,
-    inherited_fill: str | None = None,
-) -> list[tuple[float, str]]:
-    tag = _local_tag(elem)
-    if tag == "metadata" or tag in {"defs", "clipPath", "mask", "filter", "style"}:
-        return []
-    if elem.get("display") == "none" or elem.get("visibility") == "hidden":
-        return []
-    if not _paint_visible(elem, "fill"):
-        return []
-
-    local_matrix = matrix
-    transform = elem.get("transform")
-    if transform:
-        local_matrix = matrix_multiply(matrix, parse_transform_matrix(transform))
-
-    fill = _style_attr(elem, "fill")
-    next_fill = fill if fill is not None else inherited_fill
-    if tag in {"g", "svg", "a"}:
-        candidates: list[tuple[float, str]] = []
-        for child in elem:
-            candidates.extend(_fallback_fill_candidates(child, local_matrix, next_fill))
-        return candidates
-
-    if tag != "rect":
-        return []
-    if not next_fill or next_fill.strip().lower() in {"none", "transparent"}:
-        return []
-    color = _hex_or_none(next_fill)
-    if not color:
-        return []
-    local_bbox = _element_local_bbox(elem)
-    if local_bbox is None:
-        return []
-    x1, y1, x2, y2 = _apply_matrix_bbox(local_bbox, local_matrix)
-    area = max(x2 - x1, 0.0) * max(y2 - y1, 0.0)
-    return [(area, color)] if area > 0 else []
-
-
-def _inferred_chart_background(elem: ET.Element) -> str | None:
-    bounds = _inferred_bounds(elem)
-    if bounds is None:
-        return None
-    x1, y1, x2, y2 = bounds
-    bounds_area = max(x2 - x1, 0.0) * max(y2 - y1, 0.0)
-    if bounds_area <= 0:
-        return None
-
-    candidates: list[tuple[float, str]] = []
-    for child in elem:
-        candidates.extend(_fallback_fill_candidates(child))
-    if not candidates:
-        return None
-    area, color = max(candidates, key=lambda item: item[0])
-    # Avoid mistaking a large data bar for a chart background when no panel /
-    # plot-area rectangle exists in the fallback drawing.
-    return color if area >= bounds_area * 0.25 else None
 
 
 def _fallback_text_colors(
