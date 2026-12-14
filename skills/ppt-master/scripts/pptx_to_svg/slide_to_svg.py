@@ -150,6 +150,7 @@ class AssemblyContext:
     defs: list[str] = field(default_factory=list)
     media: dict[str, bytes] = field(default_factory=dict)
     group_fills: list[FillResult | None] = field(default_factory=list)
+    group_transforms: list[Xfrm] = field(default_factory=list)
 
     def bind_palette(self) -> None:
         """Route tolerant color diagnostics through the current object context."""
@@ -1373,6 +1374,7 @@ def _build_geometry_xml(node: ShapeNode, sp_pr: ET.Element | None,
             id_prefix="fx",
             id_seq=ctx.filter_seq,
             target_rotation_degrees=node.effective_rotation,
+            target_transforms=(*ctx.group_transforms, node.xfrm),
         )
     except ValueError as exc:
         if ctx.strict:
@@ -1798,6 +1800,7 @@ def _convert_picture(node: ShapeNode, ctx: AssemblyContext, *, top_level: bool) 
         id_prefix="fx",
         id_seq=ctx.filter_seq,
         target_rotation_degrees=node.effective_rotation,
+        target_transforms=(*ctx.group_transforms, node.xfrm),
     )
     ctx.defs.extend(effect.defs)
     effect_metadata = dict(effect.metadata)
@@ -1908,12 +1911,14 @@ def _convert_group(node: ShapeNode, ctx: AssemblyContext, *, top_level: bool) ->
 
     inner_parts: list[str] = []
     ctx.group_fills.append(group_fill)
+    ctx.group_transforms.append(node.xfrm)
     try:
         for child in node.children:
             chunk = _convert_node(child, ctx, top_level=False)
             if chunk:
                 inner_parts.append(chunk)
     finally:
+        ctx.group_transforms.pop()
         ctx.group_fills.pop()
     if not inner_parts:
         return ""

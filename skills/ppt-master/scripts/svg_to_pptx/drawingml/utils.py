@@ -319,7 +319,7 @@ _PROJECT_MARKER_ARROW_PATH_RE = re.compile(
     re.IGNORECASE,
 )
 _PROJECT_MARKER_COMMAND_POINT_RE = re.compile(
-    rf'[ML]\s*({_PROJECT_MARKER_NUMBER_TOKEN})'
+    rf'([ML])\s*({_PROJECT_MARKER_NUMBER_TOKEN})'
     rf'(?:\s*,\s*|\s+)({_PROJECT_MARKER_NUMBER_TOKEN})',
     re.IGNORECASE,
 )
@@ -481,6 +481,17 @@ def parse_project_geometry_length(raw: str, attribute: str) -> float:
     if attribute in PROJECT_NON_NEGATIVE_LENGTH_ATTRIBUTES and number < 0:
         raise ValueError('must be non-negative')
     return number
+
+
+def resolve_project_radii(element: ET.Element) -> tuple[float, float]:
+    """Resolve SVG rx/ry, copying a missing radius and retaining explicit zero."""
+    styles = parse_inline_style(element.get('style'))
+    rx = styles.get('rx', element.get('rx'))
+    ry = styles.get('ry', element.get('ry'))
+    return (
+        parse_project_geometry_length(rx if rx is not None else ry or '0', 'rx'),
+        parse_project_geometry_length(ry if ry is not None else rx or '0', 'ry'),
+    )
 
 
 def is_canonical_project_geometry_length(raw: str) -> bool:
@@ -885,6 +896,11 @@ def parse_transform_operations(
     return operations
 
 
+def rotation_pivot(args: tuple[float, ...]) -> tuple[float, float]:
+    """Resolve the local pivot of a parsed SVG rotate operation."""
+    return (args[1], args[2]) if len(args) == 3 else (0.0, 0.0)
+
+
 def noncanonical_transform_numbers(transform_str: str) -> tuple[str, ...]:
     """Return compatible transform numbers generated SVG should normalize."""
     _, tokens = _parse_transform_operations(transform_str)
@@ -913,11 +929,7 @@ def _transform_operations_matrix(
                 args[1] if len(args) > 1 else None,
             )
         else:
-            local = _rotate_matrix(
-                args[0],
-                args[1] if len(args) > 2 else None,
-                args[2] if len(args) > 2 else None,
-            )
+            local = _rotate_matrix(args[0], *rotation_pivot(args))
         matrix = matrix_multiply(matrix, local)
     return matrix
 
@@ -931,6 +943,21 @@ def parse_transform_matrix(transform_str: str) -> AffineMatrix:
     if not transform_str:
         return IDENTITY_MATRIX
     return _transform_operations_matrix(parse_transform_operations(transform_str))
+
+
+def accumulated_transform_matrix(
+    element: ET.Element,
+    parent_by_id: dict[int, ET.Element],
+) -> AffineMatrix:
+    """Compose SVG transforms, including rotations retained on native groups."""
+    matrix = IDENTITY_MATRIX
+    current: ET.Element | None = element
+    while current is not None:
+        transform = current.get('transform')
+        if transform:
+            matrix = matrix_multiply(parse_transform_matrix(transform), matrix)
+        current = parent_by_id.get(id(current))
+    return matrix
 
 
 def transform_point(matrix: AffineMatrix, x: float, y: float) -> tuple[float, float]:
@@ -2119,15 +2146,16 @@ def _project_marker_polygon_points(
 
 def _project_marker_path_points(raw: str) -> list[tuple[float, float]]:
     """Return the explicit M/L points from an already-validated marker path."""
-    points = [
-        (float(x), float(y))
-        for x, y in _PROJECT_MARKER_COMMAND_POINT_RE.findall(raw)
-    ]
-    return [
-        point
-        for point in points
-        if all(math.isfinite(coordinate) for coordinate in point)
-    ]
+    points = []
+    for command, raw_x, raw_y in _PROJECT_MARKER_COMMAND_POINT_RE.findall(raw):
+        x, y = float(raw_x), float(raw_y)
+        if command.islower() and points:
+            x += points[-1][0]
+            y += points[-1][1]
+        if not math.isfinite(x) or not math.isfinite(y):
+            return []
+        points.append((x, y))
+    return points
 
 
 def _project_marker_cross(
@@ -2199,10 +2227,12 @@ def classify_project_marker_shape(marker_elem: ET.Element) -> str | None:
         return 'oval'
     if tag == 'path':
         path_data = shape.get('d', '')
-        if _PROJECT_MARKER_TRIANGLE_PATH_RE.fullmatch(path_data):
-            return 'triangle'
-        if _PROJECT_MARKER_ARROW_PATH_RE.fullmatch(path_data):
-            return 'arrow'
+        closed = _PROJECT_MARKER_TRIANGLE_PATH_RE.fullmatch(path_data)
+        if closed or _PROJECT_MARKER_ARROW_PATH_RE.fullmatch(path_data):
+            points = _project_marker_path_points(path_data)
+            if len(points) != 3 or not _project_marker_cross(*points):
+                return None
+            return 'triangle' if closed else 'arrow'
         if _PROJECT_MARKER_DIAMOND_PATH_RE.fullmatch(path_data):
             points = _project_marker_path_points(path_data)
             return _project_marker_quadrilateral_type(points)
@@ -2212,9 +2242,40 @@ def classify_project_marker_shape(marker_elem: ET.Element) -> str | None:
         if points is None:
             return None
         if len(points) == 3:
-            return 'triangle'
+            return 'triangle' if _project_marker_cross(*points) else None
         return _project_marker_quadrilateral_type(points)
     return None
+
+
+def _marker_points_outward(
+    shape: ET.Element,
+    marker_type: str,
+    *,
+    forward: bool,
+) -> bool:
+    """Check the tip relative to its base in the marker's local tangent frame."""
+    points = (
+        _project_marker_path_points(shape.get('d', ''))
+        if _svg_element_tag(shape) == 'path'
+        else _project_marker_polygon_points(shape.get('points', ''))
+    )
+    if not points:
+        return False
+    for index, (x, y) in enumerate(points):
+        # For an open arrow the middle vertex is its only possible tip.
+        if marker_type == 'arrow' and index != 1:
+            continue
+        left = points[index - 1]
+        right = points[(index + 1) % len(points)]
+        if left[0] != right[0] or not min(left[1], right[1]) < y < max(left[1], right[1]):
+            continue
+        if marker_type == 'stealth':
+            # Both the notch and the tip share the base. Only the tip is extreme.
+            notch_x = points[(index + 2) % 4][0]
+            if not min(x, left[0]) < notch_x < max(x, left[0]):
+                continue
+        return (x > left[0]) == forward
+    return False
 
 
 def _project_effective_presentation_value(
@@ -2338,7 +2399,7 @@ def project_marker_errors(root: ET.Element) -> list[str]:
                         )
                     if marker_shape_type is None and shape_tag == 'path':
                         errors.add(
-                            f'{marker_label} path must be a closed 3-vertex '
+                            f'{marker_label} path must be a non-degenerate closed 3-vertex '
                             'triangle, a simple closed 4-vertex '
                             'diamond/stealth, or an open 3-vertex arrow, '
                             'with one explicit M/L command per vertex'
@@ -2349,7 +2410,7 @@ def project_marker_errors(root: ET.Element) -> list[str]:
                     ):
                         errors.add(
                             f'{marker_label} polygon must contain exactly '
-                            '3 finite vertices or 4 finite vertices forming '
+                            '3 non-collinear finite vertices or 4 finite vertices forming '
                             'a simple diamond/stealth quadrilateral'
                         )
                     elif (
@@ -2363,6 +2424,13 @@ def project_marker_errors(root: ET.Element) -> list[str]:
 
             if shape is None:
                 continue
+            if marker_shape_type in {'triangle', 'arrow', 'stealth'}:
+                forward = attribute_name == 'marker-end' or marker.get('orient') == 'auto-start-reverse'
+                if not _marker_points_outward(shape, marker_shape_type, forward=forward):
+                    errors.add(
+                        f'{label} {attribute_name}=url(#{marker_id}) must point outward. '
+                        'Use a right-facing tip and orient="auto-start-reverse"'
+                    )
             stroke_value = _project_effective_presentation_value(
                 elem,
                 'stroke',
@@ -2831,6 +2899,7 @@ def project_gradient_errors(root: ET.Element) -> list[str]:
 
 def parse_project_filter_params(
     filter_elem: ET.Element,
+    matrix: AffineMatrix = IDENTITY_MATRIX,
 ) -> dict[str, float | str | bool]:
     """Extract the shared native shadow/glow parameters from one filter."""
     primitive_units = filter_elem.get('primitiveUnits')
@@ -2945,6 +3014,11 @@ def parse_project_filter_params(
     if std_dev is None:
         raise ValueError('filter requires feDropShadow or feGaussianBlur')
 
+    # The offset is a vector in the target's user space. DrawingML has only
+    # one blur radius, so use the area-preserving scale under anisotropy.
+    a, b, c, d, _, _ = matrix
+    dx, dy = a * dx + c * dy, b * dx + d * dy
+    std_dev *= math.sqrt(abs(a * d - b * c))
     return {
         'std_dev': std_dev,
         'dx': dx,
@@ -2991,7 +3065,7 @@ def project_filter_drawingml_coordinates(
     return coordinates
 
 
-def project_filter_errors(root: ET.Element) -> list[str]:
+def project_filter_errors(root: ET.Element, *, warnings: list[str] | None = None) -> list[str]:
     """Validate filters against the native shadow/glow approximation."""
     definitions, _duplicates = project_definition_index(root)
     filters_by_id = {
@@ -3005,6 +3079,8 @@ def project_filter_errors(root: ET.Element) -> list[str]:
         for parent in root.iter()
         for child in parent
     }
+    parent_by_id = {id(child): parent for child, parent in parents.items()}
+    filter_targets: dict[str, list[ET.Element]] = {}
 
     for elem in root.iter():
         tag = (_svg_element_tag(elem) or str(elem.tag)).lower()
@@ -3048,6 +3124,8 @@ def project_filter_errors(root: ET.Element) -> list[str]:
                 f'{label} filter=url(#{filter_id}) has no matching direct '
                 f'<defs><filter id="{filter_id}"> definition'
             )
+        else:
+            filter_targets.setdefault(filter_id, []).append(elem)
 
     for filter_id, filter_elem in filters_by_id.items():
         label = f'filter #{filter_id}'
@@ -3173,6 +3251,21 @@ def project_filter_errors(root: ET.Element) -> list[str]:
             try:
                 params = parse_project_filter_params(filter_elem)
                 project_filter_drawingml_coordinates(params)
+                targets = filter_targets.get(filter_id, [])
+                if warnings is not None and targets and primitives == ['feGaussianBlur']:
+                    warnings.append(
+                        f'{label}: bare feGaussianBlur maps to a native glow. '
+                        'The object itself remains sharp.'
+                    )
+                for target in targets:
+                    matrix = accumulated_transform_matrix(target, parent_by_id)
+                    projected = parse_project_filter_params(filter_elem, matrix)
+                    project_filter_drawingml_coordinates(projected)
+                    if warnings is not None and projected['std_dev'] and is_nonuniform_scale_matrix(matrix):
+                        warnings.append(
+                            f'{_transform_element_label(target)} {label}: non-uniform scaling '
+                            'maps to one blur radius using the geometric mean of both scales'
+                        )
             except (TypeError, ValueError) as exc:
                 errors.add(f'{label} {exc}')
     return sorted(errors)

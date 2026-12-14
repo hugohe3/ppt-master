@@ -680,7 +680,7 @@ def check_filter_effects(root: ET.Element, result: Dict) -> None:
             "will still validate shadow/glow filters."
         )
         return
-    result['errors'].extend(_project_filter_errors(root))
+    result['errors'].extend(_project_filter_errors(root, warnings=result['warnings']))
 
 
 def check_imported_effect_status(

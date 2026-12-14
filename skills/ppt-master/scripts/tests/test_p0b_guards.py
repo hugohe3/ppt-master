@@ -1288,6 +1288,7 @@ class DataAttributionParityTests(unittest.TestCase):
                 "type": "pie",
                 "categories": ["North", "South"],
                 "series": [{"name": "Share", "values": vals}],
+                "notes": ["North", "70", "South", "30"],
             }
             return ET.fromstring(
                 '<g id="pie1" data-pptx-replace-with="chart">'

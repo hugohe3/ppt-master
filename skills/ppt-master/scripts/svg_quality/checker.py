@@ -105,6 +105,7 @@ try:
         IDENTITY_MATRIX as _IDENTITY_MATRIX,
         PROJECT_PAINT_PROPERTIES as _PAINT_PROPERTIES,
         PROJECT_TEXT_IMAGE_FILL_ATTR as _TEXT_IMAGE_FILL_ATTR,
+        accumulated_transform_matrix as _accumulated_matrix,
         detect_text_lang as _detect_text_lang,
         is_cjk_char as _is_cjk_char,
         is_nonuniform_scale_matrix as _is_nonuniform_scale_matrix,
@@ -120,8 +121,10 @@ try:
         preset_is_aspect_sensitive as _preset_is_aspect_sensitive,
         project_definition_index as _project_definition_index,
         project_mask_errors as _project_mask_errors,
+        px_to_emu as _px_to_emu,
         rect_to_dml_xfrm as _rect_to_dml_xfrm,
         redundant_font_stack_faces as _redundant_font_stack_faces,
+        resolve_project_radii as _resolve_project_radii,
         split_project_text_clusters as _split_project_text_clusters,
         svg_hidden_reason as _svg_hidden_reason,
         transform_point as _transform_point,
@@ -132,6 +135,7 @@ except ImportError:
     _IDENTITY_MATRIX = None
     _PAINT_PROPERTIES = None
     _TEXT_IMAGE_FILL_ATTR = 'data-pptx-text-image-fill'
+    _accumulated_matrix = None
     _detect_text_lang = None
     _is_cjk_char = None
     _is_nonuniform_scale_matrix = None
@@ -147,8 +151,10 @@ except ImportError:
     _preset_is_aspect_sensitive = None
     _project_definition_index = None
     _project_mask_errors = None
+    _px_to_emu = None
     _rect_to_dml_xfrm = None
     _redundant_font_stack_faces = None
+    _resolve_project_radii = None
     _split_project_text_clusters = None
     _svg_hidden_reason = None
     _transform_point = None
@@ -186,6 +192,7 @@ try:
     from svg_to_pptx.drawingml.context import ConvertContext as _ConvertContext
     from svg_to_pptx.drawingml.elements import (
         _read_image_size as _dml_read_image_size,
+        _resolve_image_meet_fit,
         clip_path_is_noop_plain_rect as _clip_path_is_noop_plain_rect,
         clipped_meet_error as _clipped_meet_error,
         drawingml_text_frame_width_emu as _drawingml_text_frame_width_emu,
@@ -199,6 +206,7 @@ try:
 except ImportError:
     _ConvertContext = None
     _dml_read_image_size = None
+    _resolve_image_meet_fit = None
     _clip_path_is_noop_plain_rect = None
     _clipped_meet_error = None
     _drawingml_text_frame_width_emu = None
@@ -4341,29 +4349,12 @@ class SVGQualityChecker:
         parent_by_id: Dict[int, ET.Element],
     ):
         """Return the element-to-root transform matrix when available."""
-        if any(helper is None for helper in (
-            _IDENTITY_MATRIX,
-            _matrix_multiply,
-            _parse_transform_matrix,
-        )):
+        if _accumulated_matrix is None:
             return None
-        chain: List[ET.Element] = []
-        current: ET.Element | None = element
-        while current is not None:
-            chain.append(current)
-            current = parent_by_id.get(id(current))
-        matrix = _IDENTITY_MATRIX
         try:
-            for current in reversed(chain):
-                raw_transform = current.get('transform')
-                if raw_transform:
-                    matrix = _matrix_multiply(
-                        matrix,
-                        _parse_transform_matrix(raw_transform),
-                    )
+            return _accumulated_matrix(element, parent_by_id)
         except (TypeError, ValueError):
             return None
-        return matrix
 
     @classmethod
     def _transformed_rect_bounds(
@@ -4815,12 +4806,21 @@ class SVGQualityChecker:
                     if tag in {'rect', 'image'}:
                         frame = (length('x'), length('y'), length('width'), length('height'))
                     else:
-                        rx = length('r' if tag == 'circle' else 'rx')
-                        ry = rx if tag == 'circle' else length('ry')
+                        if tag == 'circle':
+                            rx = ry = length('r')
+                        else:
+                            rx, ry = _resolve_project_radii(element)
                         frame = (length('cx') - rx, length('cy') - ry, rx * 2, ry * 2)
                     matrix = self._accumulated_transform_matrix(element, parents)
                     if matrix is not None and frame[2] > 0 and frame[3] > 0:
                         _rect_to_dml_xfrm(*frame, matrix)
+                    elif tag != 'image' and 0 in frame[2:]:
+                        # Report ordinary SVG primitives without hard-failing
+                        # imported previews or treating a line as an area.
+                        result['warnings'].append(
+                            f'{_element_label(element)} has zero area and will not render. '
+                            'Use positive dimensions or a line for a stroked segment.'
+                        )
                 except ValueError as exc:
                     # Other geometry/transform grammar errors have their own checks.
                     if 'OOXML' in str(exc):
@@ -9367,11 +9367,8 @@ class SVGQualityChecker:
                 placements[filename].append((
                     svg_path,
                     element.get('preserveAspectRatio') or '',
-                    cls._image_crop_mechanisms(
-                        element,
-                        working_root,
-                        parent_by_id,
-                    ),
+                    cls._image_crop_mechanisms(element, working_root, parent_by_id)
+                    or cls._incomplete_meet_reasons(element, working_root, parent_by_id, svg_dir),
                     cls._image_frame_geometry(
                         element,
                         working_root,
@@ -9529,6 +9526,61 @@ class SVGQualityChecker:
         if expected <= 0:
             return None
         return abs((frame_width / frame_height) / expected - 1.0)
+
+    @classmethod
+    def _incomplete_meet_reasons(
+        cls,
+        image: ET.Element,
+        root: ET.Element,
+        parent_by_id: Dict[int, ET.Element],
+        svg_dir: Path,
+    ) -> Tuple[str, ...]:
+        """Require the fitted source, including every transformed corner, on the page."""
+        if _parse_project_image_aspect_ratio is None or _resolve_image_meet_fit is None:
+            return ('unresolved image fit',)
+        try:
+            align, mode = _parse_project_image_aspect_ratio(image.get('preserveAspectRatio'))
+            if align == 'none' or mode != 'meet':
+                return ()
+            x, y, w, h = (
+                _parse_project_geometry_length(image.get(key, '0'), key)
+                for key in ('x', 'y', 'width', 'height')
+            )
+        except ValueError:
+            return ('invalid image geometry',)
+        canvas = _parse_viewbox_values(root.get('viewBox', ''))
+        matrix = cls._accumulated_transform_matrix(image, parent_by_id)
+        if matrix is None or canvas is None or w <= 0 or h <= 0:
+            return ('unresolved image geometry',)
+        a, b, c, d, _, _ = matrix
+        sx, sy = math.hypot(a, b), math.hypot(c, d)
+        if not sx or not sy or not math.isclose(sx, sy) or abs(a * c + b * d) > 1e-9 * sx * sy:
+            return ('non-uniform or degenerate transform',)
+
+        def contained(bounds: Tuple[float, float, float, float]) -> bool:
+            left, top, width, height = canvas
+            rect = cls._transformed_rect_bounds(image, bounds, parent_by_id)
+            if rect is None:
+                return False
+            # Compare at the same coordinate precision as DrawingML.
+            x0, y0, x1, y1 = rect
+            return (
+                all(math.isfinite(value) for value in rect)
+                and _px_to_emu(x0 - left) >= 0 and _px_to_emu(y0 - top) >= 0
+                and _px_to_emu(x1 - left - width) <= 0 and _px_to_emu(y1 - top - height) <= 0
+            )
+
+        if contained((x, y, w, h)):
+            return ()
+        # A letterboxed frame can extend off-slide while every pixel stays visible.
+        try:
+            source = _load_project_image_source(image, svg_dir)
+            fit = _resolve_image_meet_fit(image, source.img_data, w, h)
+        except (OSError, ValueError):
+            fit = None
+        if fit and contained((x + fit[0], y + fit[1], fit[2], fit[3])):
+            return ()
+        return ('image content outside the slide',)
 
     @staticmethod
     def _image_crop_mechanisms(

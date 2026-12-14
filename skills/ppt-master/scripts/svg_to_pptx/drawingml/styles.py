@@ -8,7 +8,7 @@ from xml.etree import ElementTree as ET
 from pptx_shapes import validate_ooxml_line_width
 from pptx_gradients import preserved_native_gradient_xml
 
-from .context import ConvertContext
+from .context import AffineMatrix, ConvertContext, IDENTITY_MATRIX
 from .theme_colors import ThemeColorSpec, color_node_xml
 from .utils import (
     SVG_NS, ANGLE_UNIT,
@@ -42,6 +42,48 @@ def build_solid_fill(
     )
 
 
+_GradientStop = tuple[float, str, float]
+
+
+def _project_linear_stops(
+    stops: list[_GradientStop],
+    x1: float,
+    y1: float,
+    dx: float,
+    dy: float,
+) -> list[_GradientStop]:
+    """Project the authored axis onto DrawingML's full corner-to-corner ramp."""
+    span = abs(dx) + abs(dy)
+    if not span:
+        raise ValueError('Linear gradient axis must not collapse to one point')
+    start = (x1 * dx + y1 * dy - min(dx, 0) - min(dy, 0)) / span
+    length = (dx * dx + dy * dy) / span
+    projected = [(start + t * length, rgb, alpha) for t, rgb, alpha in stops]
+    # Imported projections can extend past the unit box. Sample the visible
+    # boundary in SVG sRGB space instead of snapping off-canvas stops to it.
+    if projected[-1][0] < 0 or projected[0][0] > 1:
+        _, rgb, alpha = projected[-1] if projected[-1][0] < 0 else projected[0]
+        return [(0.0, rgb, alpha), (1.0, rgb, alpha)]
+    visible = []
+    for index, (t, color, alpha) in enumerate(projected):
+        if index:
+            previous, prev_color, prev_alpha = projected[index - 1]
+            for edge in (0.0, 1.0):
+                if previous < edge < t:
+                    ratio = (edge - previous) / (t - previous)
+                    rgb = ''.join(
+                        f'{round(left + ratio * (right - left)):02X}'
+                        for left, right in zip(bytes.fromhex(prev_color), bytes.fromhex(color))
+                    )
+                    visible.append((edge, rgb, prev_alpha + ratio * (alpha - prev_alpha)))
+        if 0 <= t <= 1:
+            visible.append((t, color, alpha))
+    if len(visible) == 1:
+        _, rgb, alpha = visible[0]
+        return [(0.0, rgb, alpha), (1.0, rgb, alpha)]
+    return visible
+
+
 def build_gradient_fill(
     grad_elem: ET.Element,
     opacity: float | None = None,
@@ -68,7 +110,7 @@ def build_gradient_fill(
         return ET.tostring(gradient, encoding='unicode')
     tag = grad_elem.tag.replace(f'{{{SVG_NS}}}', '')
 
-    stops_xml = []
+    stops = []
     for child in grad_elem:
         child_tag = child.tag.replace(f'{{{SVG_NS}}}', '')
         if child_tag != 'stop':
@@ -78,7 +120,6 @@ def build_gradient_fill(
         if offset_str is None:
             raise ValueError('Gradient stop requires an explicit offset')
         offset = parse_project_gradient_ratio(offset_str)
-        pos = quantize_ooxml_unit_ratio(offset)
 
         # Parse color from style attribute or direct attributes
         style = child.get('style', '')
@@ -97,39 +138,32 @@ def build_gradient_fill(
                 allow_percentage=True,
             )
 
-        alpha_xml = ''
-        effective_opacity = combine_opacity(stop_opacity, opacity)
-        if effective_opacity is not None:
-            alpha_xml = (
-                f'<a:alpha val="{quantize_ooxml_alpha(effective_opacity)}"/>'
-            )
+        alpha = combine_opacity(stop_opacity, opacity)
+        stops.append((offset, color, 1.0 if alpha is None else alpha))
 
+    if not stops:
+        return ''
+    if tag == 'linearGradient':
+        x1, y1, x2, y2 = (
+            parse_project_linear_gradient_coordinate(grad_elem.get(key, default))
+            for key, default in (('x1', '0'), ('y1', '0'), ('x2', '1'), ('y2', '0'))
+        )
+        dx, dy = x2 - x1, y2 - y1
+        stops = _project_linear_stops(stops, x1, y1, dx, dy)
+
+    stops_xml = []
+    for offset, color, alpha in stops:
+        pos = quantize_ooxml_unit_ratio(offset)
+        alpha_val = quantize_ooxml_alpha(alpha)
+        alpha_xml = f'<a:alpha val="{alpha_val}"/>' if alpha_val < 100000 else ''
         stops_xml.append(
             f'<a:gs pos="{pos}">'
             f'{color_node_xml(color, theme_color_spec, usage, alpha_xml)}'
             '</a:gs>'
         )
-
-    if not stops_xml:
-        return ''
-
     gs_list = '\n'.join(stops_xml)
 
     if tag == 'linearGradient':
-        x1 = parse_project_linear_gradient_coordinate(
-            grad_elem.get('x1', '0')
-        )
-        y1 = parse_project_linear_gradient_coordinate(
-            grad_elem.get('y1', '0')
-        )
-        x2 = parse_project_linear_gradient_coordinate(
-            grad_elem.get('x2', '1')
-        )
-        y2 = parse_project_linear_gradient_coordinate(
-            grad_elem.get('y2', '0')
-        )
-
-        dx, dy = x2 - x1, y2 - y1
         scaled = 1
         if dx and dy and gradient_size is not None:
             width, height = gradient_size
@@ -141,7 +175,7 @@ def build_gradient_fill(
         angle_deg = math.degrees(math.atan2(dy, dx))
         dml_angle = round(angle_deg * ANGLE_UNIT) % (360 * ANGLE_UNIT)
 
-        return f'''<a:gradFill>
+        return f'''<a:gradFill rotWithShape="1">
 <a:gsLst>{gs_list}</a:gsLst>
 <a:lin ang="{dml_angle}" scaled="{scaled}"/>
 </a:gradFill>'''
@@ -162,7 +196,7 @@ def build_gradient_fill(
         focus_t = quantize_ooxml_unit_ratio(focus_y)
         focus_r = 100000 - focus_l
         focus_b = 100000 - focus_t
-        return f'''<a:gradFill>
+        return f'''<a:gradFill rotWithShape="1">
 <a:gsLst>{gs_list}</a:gsLst>
 <a:path path="circle">
 <a:fillToRect l="{focus_l}" t="{focus_t}" r="{focus_r}" b="{focus_b}"/>
@@ -363,49 +397,20 @@ def build_pattern_fill(
 # Marker (arrow-head) support
 # ---------------------------------------------------------------------------
 
-def _marker_size_buckets(w_attr: float, h_attr: float) -> tuple[str, str]:
-    """Map SVG markerWidth / markerHeight to DrawingML (w, len) buckets.
-
-    DrawingML arrow-end sizing is categorical: sm / med / lg.
-    Width (perpendicular to the line) maps from markerHeight;
-    length (along the line) maps from markerWidth.
-    """
-
-    def bucket(v: float) -> str:
-        if v < 6:
-            return 'sm'
-        if v > 12:
-            return 'lg'
-        return 'med'
-
-    return bucket(h_attr), bucket(w_attr)
-
-
-def _classify_marker(marker_elem: ET.Element) -> tuple[str, str, str] | None:
-    """Classify an SVG <marker> into a DrawingML line-end preset.
-
-    Returns (type, w, len) where:
-        type in {'triangle', 'stealth', 'diamond', 'oval', 'arrow'}
-        w, len in {'sm', 'med', 'lg'}
-    or None if the marker cannot be classified.
-
-    Current coverage is the five DrawingML line-end shapes: triangle, stealth,
-    arrow, diamond, and oval. Anything else returns ``None``.
-    """
-    mw = _f(marker_elem.get('markerWidth'), 3.0)
-    mh = _f(marker_elem.get('markerHeight'), 3.0)
-    w_bucket, len_bucket = _marker_size_buckets(mw, mh)
-
-    marker_type = classify_project_marker_shape(marker_elem)
-    if marker_type is None:
-        return None
-    return marker_type, w_bucket, len_bucket
+def _marker_bucket(ratio: float) -> str:
+    """Map length in stroke widths to a DrawingML line-end size."""
+    if ratio <= 2.0:
+        return 'sm'
+    if ratio >= 3.5:
+        return 'lg'
+    return 'med'
 
 
 def _emit_line_end(
     elem: ET.Element,
     ctx: ConvertContext,
     which: str,
+    width_emu: int,
 ) -> str:
     """Build <a:headEnd> or <a:tailEnd> XML for an element's marker reference.
 
@@ -429,45 +434,17 @@ def _emit_line_end(
         # ID collision with non-marker defs entry; ignore.
         return ''
 
-    cls = _classify_marker(marker_elem)
-    if cls is None:
-        print(
-            f'  Warning: marker "{marker_id}" shape cannot be classified; '
-            'skipping (supported: triangle, stealth, arrow, diamond, oval)'
-        )
+    typ = classify_project_marker_shape(marker_elem)
+    if typ is None:
         return ''
 
-    typ, w_bucket, len_bucket = cls
-
-    # Reclassify size buckets based on markerUnits semantics:
-    #
-    # markerUnits="strokeWidth" (SVG default):
-    #   markerWidth IS a ratio to stroke-width, and DrawingML headEnd/tailEnd
-    #   also scale proportionally with line width.  We should compare the ratio
-    #   (markerWidth) directly against ratio-based thresholds — do NOT multiply
-    #   by stroke-width, because that double-counts the scaling.
-    #   Empirical DrawingML arrow ratios:
-    #     sm  ≈ 1.5×  stroke-width  →  markerWidth ≤ 2.0
-    #     med ≈ 2.5×  stroke-width  →  markerWidth  2.0 – 3.5
-    #     lg  ≈ 3.5×  stroke-width  →  markerWidth ≥ 3.5
-    #
-    # markerUnits="userSpaceOnUse":
-    #   markerWidth/Height are absolute pixel values – keep the existing
-    #   absolute-pixel thresholds from _marker_size_buckets (6 / 12).
-    marker_units = marker_elem.get('markerUnits', 'strokeWidth')
-    if marker_units != 'userSpaceOnUse':
-        mw = _f(marker_elem.get('markerWidth'), 3.0)
-        mh = _f(marker_elem.get('markerHeight'), 3.0)
-
-        def _ratio_bucket(v: float) -> str:
-            if v <= 2.0:
-                return 'sm'
-            if v >= 3.5:
-                return 'lg'
-            return 'med'
-
-        w_bucket = _ratio_bucket(mh)    # h → perpendicular width
-        len_bucket = _ratio_bucket(mw)  # w → length along line
+    # DrawingML sizes both dimensions relative to the effective line width.
+    # SVG user units follow geometry, even with a non-scaling stroke.
+    unit = 1.0
+    if marker_elem.get('markerUnits') == 'userSpaceOnUse' and width_emu > 0:
+        unit = px_to_emu(1.0) * _geometry_scale(elem, ctx) / width_emu
+    w_bucket = _marker_bucket(_f(marker_elem.get('markerHeight'), 3.0) * unit)
+    len_bucket = _marker_bucket(_f(marker_elem.get('markerWidth'), 3.0) * unit)
 
     dml_tag = 'headEnd' if which == 'head' else 'tailEnd'
     return f'<a:{dml_tag} type="{typ}" w="{w_bucket}" len="{len_bucket}"/>'
@@ -484,6 +461,10 @@ def _effective_stroke_scale(elem: ET.Element, ctx: ConvertContext) -> float:
         if vector_effect == 'non-scaling-stroke':
             return 1.0
 
+    return _geometry_scale(elem, ctx)
+
+
+def _geometry_scale(elem: ET.Element, ctx: ConvertContext) -> float:
     if ctx.use_transform_matrix:
         matrix = ctx.transform_matrix
     else:
@@ -574,8 +555,8 @@ def build_stroke_xml(
     # Line-end markers (SVG marker-start / marker-end → <a:headEnd>/<a:tailEnd>)
     # DrawingML schema order is: fill → prstDash → join → headEnd → tailEnd,
     # so these must be appended after join_xml.
-    head_end = _emit_line_end(elem, ctx, 'head')
-    tail_end = _emit_line_end(elem, ctx, 'tail')
+    head_end = _emit_line_end(elem, ctx, 'head', width_emu)
+    tail_end = _emit_line_end(elem, ctx, 'tail', width_emu)
     line_ends = head_end + tail_end
 
     # Gradient stroke
@@ -641,12 +622,14 @@ def _shadow_dir_angle(dx: float, dy: float) -> int:
     if abs(dx) < 0.001 and abs(dy) < 0.001:
         return 0
     angle_deg = math.degrees(math.atan2(dy, dx)) % 360
-    return int(angle_deg * ANGLE_UNIT)
+    return round(angle_deg * ANGLE_UNIT) % (360 * ANGLE_UNIT)
 
 
 def build_shadow_xml(
     filter_elem: ET.Element,
     opacity: float | None = None,
+    *,
+    matrix: AffineMatrix = IDENTITY_MATRIX,
 ) -> str:
     """Build <a:effectLst> with <a:outerShdw> from SVG filter element.
 
@@ -663,7 +646,7 @@ def build_shadow_xml(
     if filter_elem is None:
         return ''
 
-    p = parse_project_filter_params(filter_elem)
+    p = parse_project_filter_params(filter_elem, matrix)
     dx = p['dx']
     dy = p['dy']
     # For shadow, default dy to 4 if no offset was found
@@ -694,6 +677,8 @@ def build_shadow_xml(
 def build_glow_xml(
     filter_elem: ET.Element,
     opacity: float | None = None,
+    *,
+    matrix: AffineMatrix = IDENTITY_MATRIX,
 ) -> str:
     """Build <a:effectLst> with <a:glow> from SVG filter element.
 
@@ -703,7 +688,7 @@ def build_glow_xml(
     if filter_elem is None:
         return ''
 
-    p = parse_project_filter_params(filter_elem)
+    p = parse_project_filter_params(filter_elem, matrix)
     rad = project_filter_drawingml_coordinates(p, 'glow')['rad']
     opacity_multiplier = 1.0 if opacity is None else opacity
     alpha_val = quantize_ooxml_alpha(p['opacity'] * opacity_multiplier)
@@ -727,6 +712,8 @@ def classify_filter_effect(filter_elem: ET.Element) -> str | None:
 def build_effect_xml(
     filter_elem: ET.Element,
     opacity: float | None = None,
+    *,
+    matrix: AffineMatrix = IDENTITY_MATRIX,
 ) -> str:
     """Build effect XML by classifying the SVG filter as shadow or glow.
 
@@ -739,9 +726,9 @@ def build_effect_xml(
 
     effect_kind = classify_filter_effect(filter_elem)
     if effect_kind == 'shadow':
-        return build_shadow_xml(filter_elem, opacity)
+        return build_shadow_xml(filter_elem, opacity, matrix=matrix)
     if effect_kind == 'glow':
-        return build_glow_xml(filter_elem, opacity)
+        return build_glow_xml(filter_elem, opacity, matrix=matrix)
     return ''
 
 

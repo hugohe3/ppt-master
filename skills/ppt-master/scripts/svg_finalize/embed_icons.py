@@ -58,6 +58,7 @@ if str(_SCRIPTS_DIR) not in sys.path:
 from console_encoding import configure_utf8_stdio  # noqa: E402
 from resource_paths import icon_dir_for_svg  # noqa: E402
 from svg_to_pptx.drawingml.utils import (  # noqa: E402
+    INHERITABLE_ATTRS,
     PROJECT_STROKE_ENUM_VALUES,
     parse_inline_style,
     parse_project_geometry_length,
@@ -402,9 +403,14 @@ def extract_paths_from_icon(
     if _is_preserve_color_asset(content):
         geometry = _get_viewbox_geometry(content) or (0.0, 0.0, DEFAULT_ICON_BASE_SIZE, DEFAULT_ICON_BASE_SIZE)
         elements = _extract_svg_body(content)
-        limit = _outline_defaults(content).get('stroke-miterlimit')
-        if elements and limit is not None:
-            elements = [f'<g stroke-miterlimit="{_xml_attr(limit)}">{elements[0]}</g>']
+        root_attrs = _root_presentation_attrs(content)
+        inherited = ''.join(
+            f' {name}="{_xml_attr(html.unescape(root_attrs[name]))}"'
+            for name in (*INHERITABLE_ATTRS, 'opacity', 'display', 'visibility')
+            if name in root_attrs
+        )
+        if elements and inherited:
+            elements = [f'<g{inherited}>{elements[0]}</g>']
         if target_dir is not None:
             elements = [
                 _rebase_preserve_asset_hrefs(

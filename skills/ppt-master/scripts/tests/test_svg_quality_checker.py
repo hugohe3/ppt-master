@@ -593,6 +593,39 @@ if __name__ == '__main__':
 
 
 class NoCropStretchMeasurementTests(unittest.TestCase):
+    def test_no_crop_requires_complete_transformed_meet(self) -> None:
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'images').mkdir()
+            (root / 'svg_output').mkdir()
+            Image.new('RGB', (200, 100)).save(root / 'images' / 'hero.png')
+            page = root / 'svg_output' / '01.svg'
+            rows = [{'Filename': 'hero.png', 'Pages': 'P01', 'Crop Policy': 'no-crop',
+                     'Acquire Via': 'user', 'Status': 'Existing'}]
+            lock = {'hero.png': [{'path': 'images/hero.png', 'source': 'user', 'crop': 'no-crop'}]}
+            for transform, y, valid in (
+                ('translate(1500 0)', 0, False), ('scale(2 1)', 0, False),
+                ('translate(20 0)', -26, False), ('translate(20 0)', -25, True),
+                ('translate(200 50) rotate(90)', 0, True),
+            ):
+                with self.subTest(transform=transform, y=y):
+                    page.write_text(
+                        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">'
+                        f'<g transform="{transform}"><image href="../images/hero.png" x="0" y="{y}" '
+                        'width="100" height="100" preserveAspectRatio="xMidYMid meet"/></g>'
+                        '<image x="500" y="300" href="../images/hero.png" width="100" height="100" '
+                        'preserveAspectRatio="xMidYMid slice"/></svg>', encoding='utf-8',
+                    )
+                    checker = SVGQualityChecker()
+                    checker._illustration_issues = []
+                    checker._check_planned_image_closure(
+                        rows, root, lock, None, *checker._load_project_svg_image_references(root),
+                    )
+                    codes = [code for _, code, _ in checker._illustration_issues]
+                    self.assertEqual('no_crop_image_fit_mismatch' in codes, not valid, codes)
+
     def test_nested_crop_frame_geometry_and_measured_deviation(self) -> None:
         root = ET.fromstring(
             '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">'

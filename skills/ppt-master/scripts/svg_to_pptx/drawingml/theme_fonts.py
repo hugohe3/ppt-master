@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import re
 import statistics
 from dataclasses import dataclass
@@ -12,13 +11,18 @@ from xml.etree import ElementTree as ET
 from language_tags import language_base, language_uses_rtl
 from slide_roster import discover_slide_svgs
 
-from .utils import _explicit_language_script, font_px_to_hpt, parse_font_family
+from .text_properties import _resolve_font_sizes, iter_visible_text_styles
+from .utils import (
+    _explicit_language_script,
+    _project_effective_presentation_value,
+    font_px_to_hpt,
+    parse_font_family,
+)
 
 
 DML_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 PML_NS = "http://schemas.openxmlformats.org/presentationml/2006/main"
 _LOCK_ROW_RE = re.compile(r"^-\s+([A-Za-z0-9_]+)\s*:\s*(.+?)\s*$")
-_SVG_FONT_SIZE_RE = re.compile(r"^([0-9]+(?:\.[0-9]+)?)(?:px)?$")
 _CJK_THEME_SCRIPTS = frozenset({"Hans", "Hant", "Jpan", "Hang"})
 _TITLE_PLACEHOLDER_TYPES = frozenset({"title", "subtitle"})
 _BODY_PLACEHOLDER_TYPES = frozenset({
@@ -81,29 +85,6 @@ class MasterTextStyleSpec:
         return tuple(sizes)
 
 
-def _inline_style_property(style: str, name: str) -> str | None:
-    """Return one inline SVG style declaration value."""
-    for declaration in style.split(";"):
-        key, separator, value = declaration.partition(":")
-        if separator and key.strip().lower() == name:
-            return value.strip()
-    return None
-
-
-def _svg_font_size_px(element: ET.Element) -> float | None:
-    """Read one finite positive SVG font size in px."""
-    raw = element.get("font-size")
-    if raw is None:
-        raw = _inline_style_property(element.get("style", ""), "font-size")
-    if raw is None:
-        return None
-    match = _SVG_FONT_SIZE_RE.fullmatch(raw.strip())
-    if match is None:
-        return None
-    value = float(match.group(1))
-    return value if math.isfinite(value) and value > 0 else None
-
-
 def infer_master_text_style_spec(
     svg_files: list[Path],
 ) -> tuple[MasterTextStyleSpec, float, float]:
@@ -118,6 +99,8 @@ def infer_master_text_style_spec(
             raise ThemeFontError(
                 f"Cannot infer Master text defaults from {svg_path}: {exc}"
             ) from exc
+        parents = {id(child): node for node in root.iter() for child in node}
+        sizes, _ = _resolve_font_sizes(root)
         for slot in root.iter():
             placeholder = slot.get("data-pptx-placeholder")
             if placeholder not in placeholder_types:
@@ -130,9 +113,8 @@ def infer_master_text_style_spec(
             for carrier in slot.iter():
                 if carrier.get("data-pptx-carrier") != "true":
                     continue
-                size = _svg_font_size_px(carrier)
-                if size is not None:
-                    target.append(size)
+                if _project_effective_presentation_value(carrier, "font-size", parents):
+                    target.append(sizes[id(carrier)])
 
     title_px = (
         float(statistics.median(title_sizes))
@@ -213,8 +195,8 @@ def load_theme_font_spec_from_pages(
 ) -> ThemeFontSpec | None:
     """Derive major/minor theme fonts from the first svg_output page.
 
-    The page root's ``font-family`` is the minor (body) face; the family of
-    the largest text on the page is the major (title) face.
+    Prefer semantic title and body carriers. Otherwise use the largest
+    visible text and the page root's family, respectively.
     """
     pages = discover_slide_svgs(project_path / "svg_output")
     if not pages:
@@ -223,24 +205,25 @@ def load_theme_font_spec_from_pages(
         root = ET.parse(str(pages[0])).getroot()
     except ET.ParseError:
         return None
-    minor_family = root.get("font-family") or _inline_style_property(
-        root.get("style", ""), "font-family"
-    )
+    parents = {id(child): node for node in root.iter() for child in node}
+    sizes, _ = _resolve_font_sizes(root)
+    minor_family = _project_effective_presentation_value(root, "font-family", parents)
+    slot_families = {}
     major_family = None
     largest = -1.0
-    for element in root.iter():
-        if not isinstance(element.tag, str) or element.tag.split("}")[-1] != "text":
+    for frame, element, style in iter_visible_text_styles(root):
+        family = style.get("font-family")
+        if not family:
             continue
-        size = _svg_font_size_px(element)
-        family = element.get("font-family") or _inline_style_property(
-            element.get("style", ""), "font-family"
-        )
-        if not minor_family and family:
-            minor_family = family
-        if size is not None and size > largest and family:
+        parent = parents.get(id(frame))
+        if frame.get("data-pptx-carrier") == "true" and parent is not None:
+            slot_families.setdefault(parent.get("data-pptx-placeholder"), family)
+        minor_family = minor_family or family
+        size = sizes[id(element)]
+        if size > largest:
             largest, major_family = size, family
-    minor_family = minor_family or major_family
-    major_family = major_family or minor_family
+    minor_family = slot_families.get("body") or minor_family or major_family
+    major_family = slot_families.get("title") or major_family or minor_family
     if not major_family or not minor_family:
         return None
     return ThemeFontSpec(

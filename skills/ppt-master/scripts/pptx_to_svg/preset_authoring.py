@@ -166,6 +166,7 @@ def render_preset_shape_fragment(
             "Compact authored preset requires explicit local fill and stroke"
         )
     style_attrs = _validate_style(raw_style, rendered.paths)
+    _validate_ring_paint(preset, frame, adjustment_values, style_attrs)
     if (
         style_attrs.get("stroke", "none") != "none"
         and "stroke-width" not in style_attrs
@@ -534,6 +535,7 @@ def _validate_compact_authored_preset_group(group: ET.Element) -> list[str]:
                 "Compact authored preset requires explicit local fill and stroke"
             )
         style_attrs = _validate_style(raw_style, rendered.paths)
+        _validate_ring_paint(preset, frame, adjustments, style_attrs)
         _validate_filter_reference(group.get("filter"), object_kind)
         noncanonical_style = sorted(
             name for name, value in style_attrs.items()
@@ -713,6 +715,7 @@ def _validate_expanded_authored_preset_group(group: ET.Element) -> list[str]:
             for name in (*_STYLE_ATTRS, *MARKER_ATTRS)
             if name in carrier.attrib
         }, rendered.paths)
+        _validate_ring_paint(preset, frame, adjustments, style_attrs)
         filter_ref = _validate_filter_reference(
             carrier.get("filter"),
             object_kind,
@@ -1151,6 +1154,21 @@ def _validate_adjustments(
             raise ValueError(
                 f"Adjustment {name!r} evaluates outside OOXML coordinate range"
             )
+
+
+def _validate_ring_paint(
+    preset: str,
+    frame: tuple[float, float, float, float],
+    adjustments: Mapping[str, str | int | float],
+    style: Mapping[str, str],
+) -> None:
+    """Reject fill-only authored rings with coincident inner and outer arcs."""
+    if preset not in {"donut", "blockArc"} or _has_visible_stroke(style):
+        return
+    geometry = get_preset_registry().evaluate(preset, *frame[2:], adjustments=adjustments)
+    if geometry.guides["dr"] == 0:
+        name = "adj" if preset == "donut" else "adj3"
+        raise ValueError(f"{preset} has zero thickness. Increase {name} or use a visible stroke")
 
 
 def _validate_gradient_stroke_layers(

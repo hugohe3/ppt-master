@@ -16,7 +16,7 @@ from pptx_effects import native_effect_metadata, unsupported_effect_metadata
 from pptx_shapes.formula import OOXML_COORDINATE_MAX
 
 from .color_resolver import COLOR_TAGS, ColorPalette, resolve_color
-from .emu_units import NS, emu_to_px, fmt_num, format_ooxml_alpha
+from .emu_units import NS, Xfrm, emu_to_px, fmt_num, format_ooxml_alpha, ooxml_bool
 
 
 _OOXML_INTEGER_RE = re.compile(r"[+-]?\d+")
@@ -116,6 +116,7 @@ def convert_effects(
     id_prefix: str = "fx",
     id_seq: list[int] | None = None,
     target_rotation_degrees: float = 0.0,
+    target_transforms: tuple[Xfrm, ...] = (),
 ) -> EffectResult:
     """Return one supported filter or blocking metadata for source effects."""
     if sp_pr is None:
@@ -176,7 +177,8 @@ def convert_effects(
                     + ",".join(unsupported_attributes),
                     container,
                 )
-            primitives = _outer_shadow(effect, palette)
+            transforms = target_transforms or (Xfrm(rot=target_rotation_degrees),)
+            primitives = _outer_shadow(effect, palette, transforms)
         elif effect_name == "glow":
             primitives = _glow(effect, palette)
         else:
@@ -368,7 +370,7 @@ def _unsupported_outer_shadow_attributes(
     return tuple(sorted(unsupported))
 
 
-def _direction_offset(elem: ET.Element) -> tuple[float, float]:
+def _direction_offset(elem: ET.Element, transforms: tuple[Xfrm, ...]) -> tuple[float, float]:
     """Read dir / dist into (dx, dy) px."""
     direction_units = _effect_integer(
         elem,
@@ -383,6 +385,15 @@ def _direction_offset(elem: ET.Element) -> tuple[float, float]:
         maximum=OOXML_COORDINATE_MAX,
     )
     direction_deg = direction_units / 60000.0
+    if not ooxml_bool(elem.get("rotWithShape"), default=True):
+        # A fixed page direction must become a local SVG user-space vector.
+        # Undo each wrapper's rotation then its reflections, outermost first.
+        for xfrm in transforms:
+            direction_deg -= xfrm.rot
+            if xfrm.flip_h:
+                direction_deg = 180 - direction_deg
+            if xfrm.flip_v:
+                direction_deg = -direction_deg
     dist_px = emu_to_px(dist_emu)
     rad = math.radians(direction_deg)
     return dist_px * math.cos(rad), dist_px * math.sin(rad)
@@ -400,8 +411,9 @@ def _blur_radius(elem: ET.Element, attr: str) -> float:
 def _outer_shadow(
     elem: ET.Element,
     palette: ColorPalette | None,
+    transforms: tuple[Xfrm, ...],
 ) -> str:
-    dx, dy = _direction_offset(elem)
+    dx, dy = _direction_offset(elem, transforms)
     blur = _blur_radius(elem, "blurRad")
     dx_token = fmt_num(dx, 8)
     dy_token = fmt_num(dy, 8)

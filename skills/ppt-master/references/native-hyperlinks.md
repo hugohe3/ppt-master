@@ -26,6 +26,8 @@ Authoring contract for PowerPoint-native click hyperlinks on complete objects an
 | Same-deck jump | `href="#slide-3"` using the 1-based final slide roster |
 | Imported shape-plus-run conflict | Importer-only `data-pptx-shape-hyperlink="..."` on the logical `<g>`, with standard inline anchors retained inside |
 
+**Link appearance**: PowerPoint applies the theme `hlink` color to inline links regardless of run fill and underlines them unless suppressed. Export suppresses unrequested underlines. On dark surfaces or when exact color or no underline matters, wrap the whole `<text>` or `<g>` in `<a href="...">`.
+
 **Hard rule — one target syntax**: author SVG 2 `href` (import may read legacy `xlink:href`; generated SVG never writes both). Same-deck destinations use the exact `#slide-N` form inside the final roster. External destinations are absolute URIs with an explicit scheme and percent-encoded spaces; relative paths, arbitrary fragments, filesystem paths, and `data:` / `file:` / `javascript:` / `vbscript:` fail closed.
 
 **Hard rule — inline run**: visible text sits in one or more `<tspan>` children inside the anchor; the anchor and its descendants own no `x`, `y`, `dx`, or `dy` — line positioning belongs to the enclosing line `<tspan>` — in a multi-line paragraph the first line is no exception: its anchor also sits inside a line `<tspan>`, never in direct `<text>` content. A linked inline formula is one leaf formula `<tspan>` inside the anchor and keeps its native math contract.

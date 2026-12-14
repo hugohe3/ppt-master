@@ -389,6 +389,25 @@ class NativeExportGuardTests(unittest.TestCase):
         self._clipped_image('<rect visibility="hidden"/><circle display="none"/>')
         self.assertFalse(self._export().findall('.//p:pic', NS))
 
+    def test_nested_crop_requires_quantized_source_intersection(self) -> None:
+        def crop(origin: str, identity: str = '') -> None:
+            self._svg(
+                f'<svg x="80" y="80" width="120" height="120" viewBox="{origin} 0.5 0.5" '
+                f'preserveAspectRatio="none" {identity}>'
+                '<image x="0" y="0" width="1" height="1" preserveAspectRatio="none" '
+                f'href="{PNG_DATA}"/></svg>'
+            )
+        for origin in ('1.1 0', '0 1', '-0.5 0', '0 -1', '0.999999 0'):
+            with self.subTest(origin=origin):
+                crop(origin)
+                self.assertIn('does not intersect', str(self._check()['errors']))
+                with self.assertRaisesRegex(SvgNativeConversionError, 'does not intersect'):
+                    self._export()
+        crop('-0.2 0.8')
+        self.assertEqual(self._export().find('.//a:srcRect', NS).get('l'), '-20000')
+        crop('1.1 0', 'data-pptx-object="picture" data-pptx-shape-id="4" data-pptx-shape-scope="slide"')
+        self.assertEqual(self._export().find('.//a:srcRect', NS).get('l'), '110000')
+
     def test_nested_crop_uses_visible_clip_shape_and_omits_empty_clip(self) -> None:
         for hidden in (False, True):
             with self.subTest(hidden=hidden):

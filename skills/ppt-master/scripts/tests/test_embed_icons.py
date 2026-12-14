@@ -152,6 +152,29 @@ class IconAttributeSecurityTests(unittest.TestCase):
 
 
 class PreserveColorMarkerTests(unittest.TestCase):
+    def test_preserved_root_paint_survives_both_expanders(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            icon = project / 'icons' / 'brand' / 'mark.svg'
+            icon.parent.mkdir(parents=True)
+            icon.write_text(
+                '<svg viewBox="0 0 24 24" data-icon-style="preserve-color" fill="none" '
+                'stroke="#111111" style="stroke:#FF6600;stroke-width:2">'
+                '<path d="M1 5L20 6"/><path d="M1 9L20 10" stroke="#3366FF"/></svg>', encoding='utf-8',
+            )
+            slide = project / '01.svg'
+            slide.write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">'
+                '<use data-icon="brand/mark" width="24" height="24"/></svg>', encoding='utf-8',
+            )
+            for finalize in (False, True):
+                if finalize:
+                    process_svg_file(slide, project / 'icons')
+                xml, *_ = convert_svg_to_slide_shapes(slide, resource_root=project)
+                self.assertIn('val="FF6600"', xml)
+                self.assertIn('val="3366FF"', xml)
+                self.assertEqual(xml.count('<a:ln w="19050"'), 2)
+
     def test_single_and_double_quoted_markers_both_preserve_the_asset(self) -> None:
         asset = (
             '<svg viewBox="0 0 48 24" data-icon-style={q}preserve-color{q}>'

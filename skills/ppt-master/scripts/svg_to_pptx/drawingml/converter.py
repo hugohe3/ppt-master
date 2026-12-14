@@ -70,10 +70,12 @@ from .utils import (
     _get_attr,
     _is_unit_axis_reflection,
     _xml_escape,
+    accumulated_transform_matrix,
     is_picture_effect_carrier,
     parse_svg_length,
     parse_transform_operations,
     parse_transform_matrix,
+    rotation_pivot,
     project_definition_errors,
     project_definition_index,
     project_filter_errors,
@@ -582,10 +584,7 @@ def _extract_rotate_pivot(transform_str: str) -> tuple[float, float] | None:
     operations = parse_transform_operations(transform_str)
     if len(operations) != 1 or operations[0][0] != 'rotate':
         return None
-    args = operations[0][1]
-    cx = args[1] if len(args) == 3 else 0.0
-    cy = args[2] if len(args) == 3 else 0.0
-    return cx, cy
+    return rotation_pivot(operations[0][1])
 
 
 def _txbody_metadata(elem: ET.Element) -> ET.Element | None:
@@ -1521,6 +1520,7 @@ def convert_g(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
         group_effect = build_effect_xml(
             ctx.defs[filter_id],
             child_ctx.opacity_multiplier,
+            matrix=accumulated_transform_matrix(elem, ctx.parent_by_id),
         )
 
     rot_emu = 0 if matrix_supported else int(angle_deg * 60000)

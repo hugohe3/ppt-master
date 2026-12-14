@@ -67,18 +67,20 @@ when the referenced marker fits this native-arrow contract:
 | Concern | Required form |
 |---|---|
 | Reference | Exact local `url(#id)` to a `<marker>` in `<defs>` |
-| Orientation | `orient="auto"` or `orient="auto-start-reverse"`; the latter reverses `marker-start` while behaving like `auto` at `marker-end` |
+| Orientation | Directional tips must point outward. A right-facing tip uses `orient="auto-start-reverse"` at the start and either `auto` or `auto-start-reverse` at the end. A left-facing start uses `auto`. |
 | Shape | One direct shape representing a DrawingML `triangle`, `stealth`, `arrow`, `diamond`, or `oval` line end: a 3-vertex `<polygon>` / closed path (triangle), a simple concave 4-vertex `<polygon>` / closed path (stealth), an open 3-vertex path (arrow), a simple convex 4-vertex `<polygon>` / closed path (diamond), or one `<circle>` / `<ellipse>` (oval) |
 | Path grammar | One explicit `M`/`L` command per vertex. Triangle, stealth, and diamond paths end in `Z`; arrow paths remain open after the third vertex. No `H`, `V`, curves, or implicit multi-point `L` inside a marker path |
 | Color parity | Triangle, stealth, diamond, and oval use a fill matching the parent line stroke. The open arrow uses `fill="none"` and a stroke matching the parent line stroke. DrawingML line ends inherit the line color |
 
 The converter maps these five shapes to their corresponding DrawingML line-end
 types. Prefer `<polygon>` for the closed triangle, stealth, and diamond forms;
-the open arrow form requires `<path>`. Four-vertex shapes must be simple and
+the open arrow form requires `<path>`. A tip must lie between the heights of
+the two vertices of its vertical base. Four-vertex shapes must be simple and
 non-degenerate: convex geometry maps to diamond and concave geometry maps to
 stealth. Other marker shapes have no native mapping and block export instead
 of being silently dropped. Marker type is `Native-normalized`; size is
-`Approximate` (`sm` / `med` / `lg`).
+`Approximate` (`sm` / `med` / `lg`). For `markerUnits="userSpaceOnUse"`,
+the exporter converts lengths into effective stroke widths before sizing.
 
 PPTX import compatibility, tolerant recovery, strict-mode rejection, and
 diagnostic behavior are indexed in
@@ -530,12 +532,14 @@ closed parser checks.
 
 | Target | Contract and fidelity |
 |---|---|
-| `<rect>`, `<circle>`, `<ellipse>`, `<path>`, `<polygon>` fill/stroke | Linear `Native-normalized`; radial `Approximate` |
-| `<line>` / `<polyline>` | Gradient stroke only; linear `Native-normalized`, radial `Approximate` |
+| `<rect>`, `<circle>`, `<ellipse>`, `<path>`, `<polygon>`, `<polyline>` fill/stroke | Linear `Native-normalized`; radial `Approximate` |
+| `<line>` | Gradient stroke only; linear `Native-normalized`, radial `Approximate` |
 | `<text>` / non-positional `<tspan>` | Gradient fill only; no gradient text outline |
 | `<image>` | No gradient paint; use §6.5 overlays |
 
-Linear export preserves stops and alpha. Coincident endpoints are invalid.
+Linear export projects stops and alpha onto the full frame axis, preserving
+local ramps. Freeform gradients rotate and reflect with the native shape.
+Coincident endpoints are invalid.
 An oblique DrawingML `scaled="0"` ramp in a positive frame maps to the SVG
 unit-box direction `(width × cos θ, height × sin θ)`. When rebuilding a
 non-square shape, outline or background, export recovers the physical angle
@@ -589,6 +593,9 @@ Filters are native-effect metadata, not a general pixel-filter surface.
 | Classification | Meaningful non-zero offset → one outer shadow; zero/no offset → one glow |
 | Fidelity | `Approximate`; one filter becomes one DrawingML effect |
 
+Offsets follow the target's cumulative linear transform. The single native
+blur radius scales by the geometric mean of the two axis scales. The checker
+flags this approximation under non-uniform scaling and warns on bare blur.
 Flood opacity, linear `feFuncA slope`, and element opacity multiply; the
 converter-only historical path may also multiply flood-color alpha and
 ancestor group opacity. Native export does not preserve filter-region,
@@ -658,8 +665,10 @@ non-root `<svg>` is the exact wrapper accepted by the shared crop parser:
 
 The inner image may add only registered `opacity` and that clip. Quantize the
 `viewBox` without clamping: every signed crop fits
-`-2147483648..2147483647`, with `l + r < 100000` and `t + b < 100000`. Retain
-negative/outside-source crops exactly; write redundant `0 0 1 1` as a plain
+`-2147483648..2147483647`, with `l + r < 100000` and `t + b < 100000`. Authored
+windows must still intersect the unit image on both axes after rounding.
+Partial overhang retains its signed offsets. Imported source shapes may
+retain a detached crop. Write redundant `0 0 1 1` as a plain
 `<image>`. Extra, indirect, or character content; unknown attributes;
 malformed or unrepresentable crops; and general nested viewports fail.
 
@@ -802,7 +811,7 @@ the source group flip.
 | `C` | Cubic Bézier | `Native-normalized` |
 | `S/Q/T` | Explicit cubic controls | `Native-normalized` |
 | `A` | Cubic segments of at most 90° | `Approximate` |
-| `Z`; polygon/polyline | Closed/open freeform | `Native-normalized` |
+| `Z`; polygon/polyline | Closed/open freeform. A filled polyline closes the fill only and keeps the stroke open. | `Native-normalized` |
 
 Generated `path@d` and `polygon` / `polyline@points` use finite unitless
 ordinary decimals and only the commands above; each command accepts its
@@ -819,12 +828,16 @@ polyline at least two. Command identity, relative coordinates, shorthand, arc
 parameters, and original handles are not retained; geometry needs non-zero
 bounds. Do not depend on `fill-rule="evenodd"`.
 
-| Rounded rect input | Result |
+The checker warns on zero-area rectangles, circles, and ellipses. Authored
+`donut` and `blockArc` presets require a visible stroke at zero thickness.
+Rectangles and full-frame image clips copy a missing radius from its opposite
+axis, then clamp each radius to half the corresponding side.
+
+| Effective corner radii | Result |
 |---|---|
-| One positive radius, or `0 < rx == ry <= min(width,height)/2` | `Native-stable` adjustable `roundRect` without distorting transforms; the same short-side limit applies to one-radius input |
-| `0 < abs(rx-ry) < 0.5px` after scaling | One normalized native radius; `Approximate` |
-| `abs(rx-ry) >= 0.5px`, either positive | Cubic custom geometry; no radius handle; `Approximate` |
-| Equal radius above half the short side | Native short-side clamp may differ from SVG; `Approximate` |
+| Either zero | Plain rectangle |
+| Equal positive radii | Adjustable `roundRect` without distorting transforms |
+| Unequal positive radii | Cubic custom geometry with elliptical corners (`Approximate`) |
 
 ## §6.10 Thick-circle shorthand
 

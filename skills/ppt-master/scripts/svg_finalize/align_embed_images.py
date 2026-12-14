@@ -334,11 +334,12 @@ def _set_href(image: ET.Element, value: str) -> None:
 def _nested_crop_image_ids(root: ET.Element) -> set[int]:
     """Return child image identities from valid nested crop transports."""
     image_ids: set[int] = set()
+    parents = {id(child): node for node in root.iter() for child in node}
     for elem in root.iter(f'{{{SVG_NS}}}svg'):
         if elem is root:
             continue
         try:
-            crop = parse_project_nested_svg_crop(elem)
+            crop = parse_project_nested_svg_crop(elem, parents)
         except ValueError:
             continue
         image_ids.add(id(crop.image))

@@ -25,13 +25,15 @@ from typing import Any
 from xml.etree import ElementTree as ET
 
 from ..drawingml.context import ConvertContext, ShapeResult
-from ..drawingml.utils import _xml_escape, font_px_to_hpt
+from ..drawingml.text_properties import _resolve_font_sizes, iter_visible_text_styles
+from ..drawingml.utils import _xml_escape, font_px_to_hpt, parse_hex_color
 from .formula_compiler import FormulaCompileError, compile_latex_to_omml
 from .formula_run_properties import (
     merge_formula_control_properties,
     merge_formula_run_properties,
     serialize_styled_formula_omml,
 )
+from .marker_attributes import native_import_source
 from .marker_common import _bounds, _hex_or_none
 
 
@@ -95,10 +97,30 @@ def _formula_language(payload: dict[str, Any], ctx: ConvertContext | None) -> st
     return language
 
 
+def _preview_text_style(elem: ET.Element, ctx: ConvertContext | None) -> dict[str, Any]:
+    """Use the first visible preview run, keeping absent properties unspecified."""
+    inherited = ctx.inherited_styles if ctx is not None else None
+    run = next(iter_visible_text_styles(elem, inherited), None)
+    if run is None:
+        return {}
+    _, node, style = run
+    defaults: dict[str, Any] = {}
+    if color := parse_hex_color(style.get("fill", "")):
+        defaults["color"] = f"#{color}"
+    if "font-size" in style:
+        sizes = ctx.text_font_sizes if ctx is not None else {}
+        if id(node) not in sizes:
+            sizes, _ = _resolve_font_sizes(elem)
+        if sizes[id(node)] <= 400:
+            defaults["font_size"] = sizes[id(node)]
+    return defaults
+
+
 def validate_formula_payload(
     payload: dict[str, Any],
     *,
     ctx: ConvertContext | None = None,
+    preview: ET.Element | None = None,
 ) -> FormulaSpec:
     """Validate and compile one block-formula payload."""
     latex = payload.get("latex")
@@ -111,6 +133,11 @@ def validate_formula_payload(
             "Native PPTX formula currently supports independent block formulas only"
         )
 
+    if (
+        preview is not None and ("color" not in payload or "font_size" not in payload)
+        and native_import_source(preview) != "pptx" and not payload.get("preserve_source_style")
+    ):
+        payload = {**_preview_text_style(preview, ctx), **payload}
     raw_font_size = payload.get("font_size", 28)
     font_size_px = _positive_number(raw_font_size, "font_size")
     if font_size_px > 400:
@@ -249,7 +276,7 @@ def build_native_formula(
     spec: FormulaSpec | None = None,
 ) -> ShapeResult:
     """Build one editable formula whose MCE Fallback is its SVG preview."""
-    formula_spec = spec or validate_formula_payload(payload, ctx=ctx)
+    formula_spec = spec or validate_formula_payload(payload, ctx=ctx, preview=elem)
     off_x, off_y, ext_cx, ext_cy = _bounds(elem, payload, ctx)
     shape_id = ctx.claim_shape_id(
         elem.get("data-pptx-shape-id"),

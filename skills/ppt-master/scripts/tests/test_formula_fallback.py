@@ -137,6 +137,36 @@ class FormulaFallbackTests(unittest.TestCase):
         self.assertEqual(fallback_text, 'DSCR = EBITDA / PD')
         self._assert_unique_shape_ids(slide)
 
+    def test_missing_formula_style_uses_visible_preview_per_property(self) -> None:
+        preview = (
+            '<text x="300" y="290" opacity="0" font-size="12">Hidden</text>'
+            '<g fill="#FFFFFF" font-size="32"><text x="300" y="290">DSCR</text></g>'
+        )
+        for override, color, size in (
+            ('', 'FFFFFF', '2400'),
+            ('"color":"#123ABC",', '123ABC', '2400'),
+            ('"font_size":40,', 'FFFFFF', '3000'),
+        ):
+            with self.subTest(override=override):
+                marker = _block_formula(preview).replace('"font_size":40,"color":"#173B57",', override)
+                choice = self._alternate_content(self._export(marker)).find('mc:Choice', NS)
+                props = choice.find('.//m:r/a:rPr', NS)
+                self.assertEqual(props.get('sz'), size)
+                self.assertEqual(props.find('a:solidFill/a:srgbClr', NS).get('val'), color)
+
+    def test_preview_run_inherits_size_and_ignores_hidden_siblings(self) -> None:
+        for body, expected_color, expected_size in (
+            ('<text x="50" y="90">x</text>', '000000', '2100'),
+            ('<g font-size="36"><text x="50" y="90"><tspan fill-opacity="0">a</tspan>'
+             '<tspan fill="#FDFDFD">x</tspan></text></g>', 'FDFDFD', '2700'),
+        ):
+            with self.subTest(body=body):
+                marker = _block_formula(body).replace('"font_size":40,"color":"#173B57",', '')
+                choice = self._alternate_content(self._export(marker)).find('mc:Choice', NS)
+                props = choice.find('.//m:r/a:rPr', NS)
+                self.assertEqual(props.get('sz'), expected_size)
+                self.assertEqual(props.find('a:solidFill/a:srgbClr', NS).get('val'), expected_color)
+
     def test_multi_part_block_preview_becomes_one_group(self) -> None:
         slide = self._export(_block_formula(
             (
