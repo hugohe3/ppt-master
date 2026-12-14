@@ -158,8 +158,11 @@ def _expected_note_roster(project: Path) -> list[NoteRosterEntry]:
     notes_dir = project / "notes"
     svg_files = discover_slide_svgs(project / "svg_output")
     if svg_files:
+        svg_stems = {path.stem for path in svg_files}
         aliases: dict[int, list[Path]] = {}
         for path in sort_slide_paths(notes_dir.glob("*.md")):
+            if path.stem in svg_stems:
+                continue
             match = re.search(r"slide[_]?(\d+)", path.stem)
             if match:
                 aliases.setdefault(int(match.group(1)), []).append(path)
