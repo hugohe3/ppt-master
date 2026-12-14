@@ -111,6 +111,23 @@ class ExcelContentLossTests(unittest.TestCase):
         self.assertIn('| 123 | -42.25 | -3.6% | 25% |', md)
         self.assertFalse(profile['warnings'])
 
+    def test_conditional_formats_stay_raw_and_warn_for_negative_values(self) -> None:
+        wb = Workbook()
+        sheet = wb.active
+        sheet.append(['Delta', 'Code', 'Margin'])
+        sheet.append([-0.125, -5, -0.5])
+        sheet['A2'].number_format = '[<0]0.000;#0%'
+        sheet['B2'].number_format = '[<0]0;[Red]-000000'
+        sheet['C2'].number_format = '[<0]0.00%;0.00'
+        md, profile, err = self._convert(wb)
+        self.assertIn('| -0.125 | -5 | -0.5 |', md)
+        self.assertNotIn('-12.5%', md)
+        self.assertNotIn('-000005', md)
+        self.assertTrue(profile['warnings'])
+        self.assertIn('[<0]0.000;#0%', err)
+        self.assertIn('[<0]0;[Red]-000000', err)
+        self.assertIn('[<0]0.00%;0.00', err)
+
     def test_f22_percent_scales_excel_precision_without_binary_noise(self) -> None:
         # openpyxl reads 17-digit floats; Excel itself holds 15 significant digits.
         self.assertEqual(excel_to_md._format_number(0.19497971117842003, "0.00%"), "19.497971117842%")
