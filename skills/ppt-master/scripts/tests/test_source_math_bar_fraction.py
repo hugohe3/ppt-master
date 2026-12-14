@@ -27,7 +27,7 @@ def run(text: str) -> str:
 
 class SourceMathBarFractionTests(unittest.TestCase):
     def test_bar_position_defaults_to_bottom(self) -> None:
-        # Word writes its underbar with no m:pos (ECMA-376 default "bot").
+        # Word writes its underbar with no m:pos (Office MS-OI29500 defaults to "bot").
         cases = (
             ("", r"\underline{x}"),
             ("<m:barPr/>", r"\underline{x}"),
@@ -46,9 +46,6 @@ class SourceMathBarFractionTests(unittest.TestCase):
 
         self.assertEqual(convert(fraction("")), r"\frac{n}{k}")
         self.assertEqual(convert(fraction('<m:fPr><m:type m:val="bar"/></m:fPr>')), r"\frac{n}{k}")
-        binomial = f"<m:d><m:e>{fraction('<m:fPr><m:type m:val=\"noBar\"/></m:fPr>')}</m:e></m:d>"
+        no_bar = fraction('<m:fPr><m:type m:val="noBar"/></m:fPr>')
+        binomial = f"<m:d><m:e>{no_bar}</m:e></m:d>"
         self.assertEqual(convert(binomial), r"\left(\genfrac{}{}{0pt}{}{n}{k}\right)")
-
-
-if __name__ == "__main__":
-    unittest.main()
