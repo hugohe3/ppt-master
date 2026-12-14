@@ -123,6 +123,31 @@ class PptxContentLossTests(unittest.TestCase):
                 for number in (5, 9, 1):
                     self.assertIn(rf'{number}\{marker} Item {number}', md)
 
+    def test_f25_numbering_jump_escape_is_scoped_to_jumping_list_run(self) -> None:
+        prs, shape = self._presentation()
+        specs = (
+            ('arabicPeriod', 5, 'First jump'),
+            ('arabicPeriod', 9, 'Second jump'),
+            (None, None, 'Separator'),
+            ('arabicParenR', 1, 'Consecutive one'),
+            ('arabicParenR', 2, 'Consecutive two'),
+        )
+        for i, (scheme, start, label) in enumerate(specs):
+            p = shape.text_frame.paragraphs[0] if i == 0 else shape.text_frame.add_paragraph()
+            p.text = label
+            p_pr = p._p.get_or_add_pPr()
+            if scheme is None:
+                p_pr.append(OxmlElement('a:buNone'))
+            else:
+                bullet = OxmlElement('a:buAutoNum')
+                bullet.set('type', scheme)
+                bullet.set('startAt', str(start))
+                p_pr.append(bullet)
+        md = self._convert(prs)
+        self.assertIn(r'5\. First jump', md)
+        self.assertIn(r'9\. Second jump', md)
+        self.assertIn('\n\nSeparator\n\n1) Consecutive one\n2) Consecutive two', md)
+
     def test_f25_layout_inherited_numbering(self) -> None:
         prs = Presentation()
         slide = prs.slides.add_slide(prs.slide_layouts[1])

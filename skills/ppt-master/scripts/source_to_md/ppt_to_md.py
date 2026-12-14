@@ -577,7 +577,24 @@ def text_frame_to_markdown(
     paragraphs = []
     counters = {}
     previous_list = False
-    number_jump = False
+    list_run_start: int | None = None
+    list_run_jump = False
+
+    def _flush_list_run() -> None:
+        nonlocal list_run_start, list_run_jump
+        if list_run_jump and list_run_start is not None:
+            # Markdown renderers renumber jumps/restarts. Literal labels retain
+            # each source number even when native list semantics cannot map.
+            for idx in range(list_run_start, len(paragraphs)):
+                paragraphs[idx] = re.sub(
+                    r"^(\s*\d+)([.)]) ",
+                    r"\1\\\2 ",
+                    paragraphs[idx],
+                    flags=re.M,
+                )
+        list_run_start = None
+        list_run_jump = False
+
     style_shape = shape if shape is not None else getattr(text_frame, "_parent", None)
     for paragraph in visible_paragraphs:
         text = _escape_readback_control_lines(
@@ -605,12 +622,13 @@ def text_frame_to_markdown(
             else:
                 number = previous[1] + 1 if previous and previous[0] == scheme else 1
             if previous and previous[0] == scheme and number != previous[1] + 1:
-                number_jump = True
+                list_run_jump = True
             counters[level] = (scheme, number)
             marker = _numbered_marker(number, scheme)
         else:
             marker = "-"
             if kind == "buNone":
+                _flush_list_run()
                 counters.clear()
         if paragraphs:
             literal_numbered = bool(re.match(r"^\d+[.)]\s", text))
@@ -618,18 +636,16 @@ def text_frame_to_markdown(
             paragraphs.append("\n" if (list_like and previous_list) or
                               (literal_numbered and previous_numbered) else "\n\n")
         if list_like:
+            if list_run_start is None:
+                list_run_start = len(paragraphs)
             indent = "  " * max(paragraph.level, 0)
             paragraphs.append(f"{indent}{marker} {text}")
         else:
             paragraphs.append(text)
         previous_list = list_like
 
-    markdown = "".join(paragraphs)
-    if number_jump:
-        # Markdown renderers renumber jumps/restarts. Literal labels retain
-        # each source number even when native list semantics cannot map.
-        markdown = re.sub(r"^(\s*\d+)([.)]) ", r"\1\\\2 ", markdown, flags=re.M)
-    return markdown
+    _flush_list_run()
+    return "".join(paragraphs)
 
 
 def table_to_markdown(table: object, shape: object = None) -> str:
