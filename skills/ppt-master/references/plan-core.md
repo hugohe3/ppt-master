@@ -76,7 +76,7 @@ Sources: `none` (no meaningful image job), `provided` (user/extracted authoritat
 
 - **Hard rule — credentials never decide image need**: never choose `none` or drop a planned role because of missing `IMAGE_BACKEND` or stock credentials; do not probe providers during planning (acquisition checks capability first). Default AI path recommendation is `auto` unless user specifies otherwise.
 - **Visual grounding & per-image source**: honor explicit no-image rules; otherwise ground real subjects/places/products with `provided`/`web` and use `ai` where invented/stylized imagery genuinely elevates the page. Decide source **per image** (mixed sources are normal): style/rendering never overrides documentary identity of a named place, building, artwork, product, or person.
-- **Image preparation** — Choose `none`, `native` (SVG), or `prepared derivative` per image. Plan pixel processing or separate registered layers upstream ([`image-base.md`](./image-base.md) §1). Never overwrite sources or chain derivatives.
+- **Image preparation** — Choose `none`, `native` (SVG), or `prepared derivative` per image. Plan pixel treatments (`image_treat.py`: brightness, contrast, desaturate, grayscale, duotone, blur, `--fit`, opaque `.jpg` derivative), source textures for editable picture-filled text (`data-pptx-text-image-fill`), animated `.gif` assets on supported AI backends, or registered layers upstream ([`image-base.md`](./image-base.md) §1). Never overwrite sources or chain derivatives.
 - **Illustration families, illustrated icons & decorative lettering**: batch compatible transparent AI illustrations, illustrated-icon cues, or exact-string decorative lettering through Illustration Sheets ([`image-generator.md`](./image-generator.md) §4.3) when AI is permitted and they win over plain text/icons. Selecting zero is always valid; never trim titles to feel wordmark-like; keep a separate native title whenever searchable/outline text is needed; chrome and body stay native.
 
 ### 5.2 Chart and Table References
@@ -87,7 +87,7 @@ The loaded Chart/Table vocabularies list selectable references (never ranked; cu
 python3 skills/ppt-master/scripts/visualization_recall.py validate <family>/<key> [<family>/<key> ...]
 ```
 
-**Native-ready boundary**: assign every independent data chart and pure text-grid table a page-local `kebab-case` key and `<key>=yes|no` (`yes` by default; `no` when [`native-data-interface.md`](./native-data-interface.md) §2 has no native type — e.g. dumbbell, bullet, gantt, heatmap, sankey, word cloud — OR when its supported native payload cannot express the required data or topology). Qualitative visuals and incidental microvisuals stay unlisted.
+**Native-ready boundary**: before deciding, check [`native-data-interface.md`](./native-data-interface.md) §2 (and the selected family in `scripts/docs/native-data.md` where needed). Assign every independent data chart and pure text-grid table a page-local `kebab-case` key and `<key>=yes|no` (`yes` by default; `no` when §2 has no native type — e.g. dumbbell, bullet, gantt, heatmap, sankey, word cloud — OR when its supported native payload cannot express the required data or topology). Qualitative visuals and incidental microvisuals stay unlisted.
 
 ## 6. Visual System
 
@@ -95,7 +95,7 @@ One communication `mode` ([`modes/_index.md`](./modes/_index.md)) and one `visua
 
 ### 6.1 Color
 
-Precedence: user/brand → active template → project-specific proposal (60-30-10 starting balance, ≥4.5:1 WCAG AA body contrast). Industry anchors (`scripts/config.py`) and polarity ramps are recall aids only; brand identities come from a Brand/Deck workspace. Anchor core semantic roles and the reusable status and neutral tiers the style needs. Leave local paint choices to Executor.
+Precedence: user/brand → active template → project-specific proposal (60-30-10 starting balance, ≥4.5:1 WCAG AA body contrast). Industry anchors (`scripts/config.py`) and polarity ramps are recall aids only; brand identities come from a Brand/Deck workspace. Anchor core semantic roles and the reusable status and neutral tiers the style needs, pairing body, secondary, and emphasis colors with each recurring light or dark background so hierarchy and contrast survive polarity shifts. Leave local paint choices to Executor.
 
 ### 6.2 Typography
 
@@ -121,4 +121,4 @@ Precedence: user/brand → active template → project-specific proposal (60-30-
 
 ### 6.3 Icons
 
-Single-select base identity (**A** Emoji · **B** Built-in generic SVG library · **C** Custom/template/imported SVG icons · **D** None), not a material whitelist. Library rules, `icon_sync.py`, drawable-object search, and the `simple-icons` brand-mark exception live in [`../templates/icons/README.md`](../templates/icons/README.md). One primary stylistic library per pool (`stroke_width` ∈ `{1.5, 2, 3}` for `tabler-outline`); curated and synced before authoring without pre-assigning icons to pages. AI illustrated icons are §VIII image slices (`images/`), never `icons/`.
+Single-select base identity (**A** Emoji · **B** Built-in generic SVG library · **C** Custom/template/imported SVG icons · **D** None), not a material whitelist. Library rules, `icon_sync.py`, drawable-object search, and the `simple-icons` brand-mark exception live in [`../templates/icons/README.md`](../templates/icons/README.md). One primary stylistic library per pool (`stroke_width` ∈ `{1.5, 2, 3}` for `tabler-outline`); search concepts with `icon_sync.py search <term> --library <lib>` before syncing a curated pool (unassigned to pages). When an SVG icon library is active, do not substitute emoji for semantic icons (preserve literal source text). AI illustrated icons are §VIII image slices (`images/`), never `icons/`.

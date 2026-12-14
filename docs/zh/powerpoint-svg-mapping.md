@@ -45,7 +45,7 @@ PowerPoint 意图
 | 对象位置与尺寸 | SVG 绝对坐标与元素边界 | `a:xfrm` 偏移和范围 | 经坐标换算后为 `Native-normalized` | 数值必须有限，并使用已登记坐标语法 |
 | Z 顺序 | SVG 源码顺序，由后到前 | PowerPoint shape tree 顺序 | 按 shape tree 顺序重建 | 不得依赖浏览器专属堆叠行为 |
 | 旋转、缩放、平移与镜像 | 受支持的 SVG transform 形式 | DrawingML transform 或归一化几何 | `Native-normalized`；matrix 可能被分解 | 已登记 transform 合同以外的倾斜与错切不可接受 |
-| 主题颜色与字体 | Default 使用 `spec_lock.md` 锚定的稳定角色；Quick 在当前上下文维持临时设计锚点，但不持久化 lock | Default 派生包内 Theme，并在精确匹配锚点角色时保留 theme token，否则写直接 DrawingML 值。Flat Quick 使用转换器默认 Theme 脚手架；structured Quick 在工作区提供时保留逐 Master 源 Theme，并从语义 slot carrier 推导 Master 标题／正文字号默认值；SVG 页面颜色与字体仍写成直接值 | 已登记角色与直接值为 `Native-stable` | Default 校验 lock 对齐，Quick 跳过该比较；两者都拒绝非法值，字体可移植性与目标系统可用性仅作提示；情境色和 export-safe 一次性字体仍然允许 |
+| 主题颜色与字体 | Default 使用 `spec_lock.md` 锚定的稳定角色；Quick 在当前上下文维持临时设计锚点，但不持久化 lock | Default 派生包内 Theme，并在精确匹配锚点角色时保留 theme token，否则写直接 DrawingML 值。Flat Quick 使用转换器默认 Theme 脚手架，并在首页声明语言/字体时也可从首页推导 Theme 字体、匹配时写 theme 字体 token；structured Quick 在工作区提供时保留逐 Master 源 Theme，并从语义 slot carrier 推导 Master 标题／正文字号默认值；SVG 页面颜色与字体仍写成直接值 | 已登记角色与直接值为 `Native-stable` | Default 校验 lock 对齐，Quick 跳过该比较；两者都拒绝非法值，字体可移植性与目标系统可用性仅作提示；情境色和 export-safe 一次性字体仍然允许 |
 | PowerPoint 包身份 | `spec_lock.md` 结构声明与打包器 | Presentation、Master、Layout、relationship 与 content type 注册 | 从包结构读回，不从页面外观推断 | 最终包读回必须与声明的 roster 一致 |
 
 受支持的画布见 [`canvas-formats.md`](../../skills/ppt-master/references/canvas-formats.md)，根 `viewBox` 的规范合同见 [`shared-standards-core.md` §3](../../skills/ppt-master/references/shared-standards-core.md#3-canvas-format-quick-reference)。
@@ -89,7 +89,7 @@ PowerPoint 意图
 | PowerPoint 功能 | 项目表达 | PPTX 结果 | 回导与保真度 | 校验边界 |
 |---|---|---|---|---|
 | 矩形 | `<rect>` | 可编辑 `p:sp` 与 `a:prstGeom prst="rect"` | `Native-stable`；可能时回导为原语 | 仅使用已登记 paint、line 与 transform 属性 |
-| 对称圆角矩形 | 圆角半径相等且受支持的 `<rect>` | `a:prstGeom prst="roundRect"` 加 adjustment | `Native-stable` | 不对称圆角按 freeform 行处理 |
+| 对称圆角矩形 | 圆角半径相等（或缩放后半径差 `< 0.5 px`）且受支持的 `<rect>` | `a:prstGeom prst="roundRect"` 加 adjustment | `Native-stable`（极小缩放半径差按 `Approximate` 归一化） | 更大不对称圆角按 freeform 行处理 |
 | 圆或椭圆 | `<circle>` 或 `<ellipse>` | `a:prstGeom prst="ellipse"` | `Native-stable` | 需要时，bounds 和 radius 必须有限且为正 |
 | 直线 | `<line>` | 可编辑 line/freeform shape | `Native-normalized` | 拒绝浏览器专属 line 效果 |
 | 带箭头的线 | `<line>` 或受支持的路径，包括用 `--marker-start` / `--marker-end` 指定端点的无填充开放预设（如 `arc`） | 原生 DrawingML 线首/线尾 | `Native-normalized`；marker 大小为近似 | 单条可见开放描边可引用页内 marker。填充、闭合或用于裁剪的预设拒绝端点。 |
@@ -98,7 +98,7 @@ PowerPoint 意图
 | 已物化的合并形状结果 | `shape_boolean_svg.py`（`render` 或内联 JSON `render-spec`，含 `partition`、`exclude_cutters`、`fills`、`shared`/`$ref` 与操作数 `rotate`）输出的普通 `<path>`；“拆分 / 分区”返回多个同级 path；`--as-clip-path` 输出供 `<image clip-path>` 引用的 `<defs><clipPath>` 蒙版定义（§5） | 每个返回形状 path 对应一个带 `a:custGeom` 的 `p:sp`（`--as-clip-path` 输出的是 SVG `<clipPath>` 定义，经 `<image clip-path>` 引用后按 §5 导出为 `p:pic/p:spPr/a:custGeom`） | `Native-normalized`；回导为最终自由形状几何，不保留可重放的操作历史 | 接受受支持的闭合几何，或字体 face 可精确解析的隐式从左到右水平直接文本；文本会转为字形几何，第一个 source 决定样式与顺序；普通形状模式不输出 clip、mask 或显式 fill rule，`--as-clip-path` 要求单一无孔洞闭合轮廓 |
 | 多边形 | `<polygon>` | 闭合自定义几何 | `Native-normalized` | points 必须有限且合法 |
 | 折线 | `<polyline>` | 开放自定义几何 | `Native-normalized` | points 使用与其他生成几何相同的有限、已登记语法 |
-| PowerPoint 预设形状 | 由 `preset_shape_svg.py` 按 registry 生成的 compact `<g>`（支持 `deg`/`%` 调节、`--rotate` 中心旋转、纯色/渐变/图案填充、纯色/渐变/虚线描边、可选单个阴影/发光 filter）及直接可见 `<path>` 子元素；`--as-clip-path` 输出供 `<image clip-path>` 引用的独立 `<defs><clipPath>` 蒙版定义（§5） | 一个可编辑 preset `p:sp`（`a:prstGeom`，非等比缩放时无损回退 `a:custGeom`），支持原生 `a:gradFill`/`a:pattFill` 且最多一个原生效果写入 `p:spPr/a:effectLst`（`--as-clip-path` 不生成 preset `p:sp`；经 `<image clip-path>` 引用后按 §5 导出为 `p:pic/p:spPr/a:custGeom`） | preset 身份与 adjustment 可经导入/导出保留；多路径渐变预设为 `Native-normalized`；效果遵循下方共享保真度行 | 质检与导出动态重渲染 registry；拒绝在长宽比敏感预设上使用非等比 `scale(sx sy)`；创作型 preset 的 filter 引用仅适用于 shape；规范创作表达不含隐藏 carrier、preview wrapper 或已存储 preview hash；`--as-clip-path` 要求单一无孔洞闭合轮廓且旋转后边界不超出目标框 |
+| PowerPoint 预设形状 | 由 `preset_shape_svg.py` 按 registry 生成的 compact `<g>`（支持 `deg`/`%` 调节、`--rotate` 中心旋转、纯色/渐变/图案填充、纯色/渐变/虚线描边、可选单个阴影/发光 filter）及直接可见 `<path>` 子元素；`--as-clip-path` 输出供 `<image clip-path>` 引用的独立 `<defs><clipPath>` 蒙版定义（§5） | 一个可编辑 preset `p:sp`（`a:prstGeom`；普通预设非等比缩放时无损回退 `a:custGeom`，长宽比敏感预设在质检阶段即被拒绝），支持原生 `a:gradFill`/`a:pattFill` 且最多一个原生效果写入 `p:spPr/a:effectLst`（`--as-clip-path` 不生成 preset `p:sp`；经 `<image clip-path>` 引用后按 §5 导出为 `p:pic/p:spPr/a:custGeom`） | preset 身份与 adjustment 可经导入/导出保留；多路径渐变预设为 `Native-normalized`；效果遵循下方共享保真度行 | 质检与导出动态重渲染 registry；拒绝在长宽比敏感预设上使用非等比 `scale(sx sy)`；创作型 preset 的 filter 引用仅适用于 shape；规范创作表达不含隐藏 carrier、preview wrapper 或已存储 preview hash；`--as-clip-path` 要求单一无孔洞闭合轮廓且旋转后边界不超出目标框 |
 | 导入的预设形状 | 含隐藏原生 carrier、可见 preview 证据与新鲜度 metadata 的 expanded 导入/往返组 | payload 合法且未改变时重新接入 preset | 在导入合同内为 `Native-stable` | 不支持的 preset 保留为显式诊断 fallback，不猜测几何 |
 | 动作按钮形状 | compact authored `actionButton*` preset 组 | 仅生成可见 preset 几何 | 形状几何可往返 | 不创建单击动作、导航目标或超链接 |
 | 组 | `<g>` | `p:grpSp`，或对特殊 carrier 执行文档化的 flatten/collapse | 分组内容可重建为 `<g>` | 结构 atom 与 placeholder 合同优先于普通分组 |
@@ -117,7 +117,7 @@ PowerPoint 意图
 | 作者断行与多段落文本 | 一个 `<text>` 加直接定位的 `<tspan>` 行 | 默认在一个禁用自动换行的文本框中保留作者断行；普通生成文本框会随后续编辑调整大小，精确框和结构化多行占位符 carrier 保持原有固定尺寸行为；语义段落边界仍为 `a:p` | `Native-normalized` | `--reflow-text` 允许 PowerPoint 重排；`--no-merge` 为每一视觉行生成一个形状 |
 | 有意义的文本空白 | `<text>`/`<tspan>` 上精确的 `xml:space="default"` 或 `xml:space="preserve"` | 可编辑 DrawingML run 中归一化或保留的 U+0020 文本 | `Native-normalized`；保留行内 run 所有权 | 使用项目 Chromium/SVG2 合同：LF/TAB 转为空格，`default` 跨 run 折叠，`preserve` 全部保留，Unicode 间隔字符保持字面值；CSS `white-space` 与 SVG 1.1 遗留换行删除不在映射内 |
 | 字体 | 解析为 `spec_lock` 结构角色或可安全导出的上下文选择的规范 `font-family` | 直接 typeface 或已登记 theme font | 在安装字体/替换边界内为 `Native-stable` | 报告不可用或不安全的字体；安全的上下文字体只记录信息，不构成 lock 失败 |
-| 字号 | 有限、无单位的 SVG px，例如 `font-size="24"` | DrawingML 百分之一磅；`1 px = 0.75 pt` | 单位转换后为 `Native-stable` | 生成创作只使用无单位 px；已登记历史单位是会产生 warning 的兼容输入，未知单位为 error；DrawingML 下限为 1 pt |
+| 字号 | 有限、无单位的 SVG px，例如 `font-size="24"` | DrawingML 百分之一磅（`1 px = 0.75 pt`，按 `0.1 pt` 精度取整） | 单位转换后为 `Native-stable` | 生成创作只使用无单位 px；已登记历史单位是会产生 warning 的兼容输入，未知单位为 error；DrawingML 下限为 1 pt |
 | 字重 | `<text>`/`<tspan>` 上已登记的 `font-weight` | DrawingML 常规/粗体 run 开关 | `Native-normalized`；数值字重会折叠到 DrawingML 布尔边界 | 精确取值语法与别名属于 [`svg-effects.md` §6.7](../../skills/ppt-master/references/svg-effects.md#67-advanced-text-treatments) |
 | 斜体、下划线与删除线 | `<text>`/`<tspan>` 上已登记的 `font-style` / `text-decoration` | DrawingML 斜体、下划线与删除线 run 属性 | 已登记 token 为 `Native-stable` | 拒绝未知 token；精确语法属于 [`svg-effects.md` §6.7](../../skills/ppt-master/references/svg-effects.md#67-advanced-text-treatments) |
 | 普通文本上标与下标 | `<tspan>` 上精确的直接属性 `baseline-shift="super|sub"`；显式 run `font-size` 与之独立 | 可编辑普通文本 `a:rPr@baseline`，取值为 `30000` / `-25000`；不会自动缩小字号 | 前向导出为原生能力。PPTX-to-SVG 不在可见 SVG 中重建 baseline shift；未修改的导入 `txBody` metadata 与 Edit Native PPTX 仍可保留来源 run | 拒绝 inline style、其他元素、数值偏移及与行内公式 marker 组合；结构化数学使用可编辑 OMML，Unicode 字形仍是字面文字 |
@@ -126,7 +126,7 @@ PowerPoint 意图
 | 文本轮廓 | 文本上已登记 stroke | DrawingML run outline | `Native-normalized` | 描边文本不支持直接设置或继承 `stroke-miterlimit`。 |
 | 文本对齐 | 已登记的 `text-anchor` 与段落语义 | 段落对齐加归一化文本框位置 | `Native-normalized` | 不支持 run 级锚定与浏览器 baseline 启发式；精确放置属于 [`svg-effects.md` §6.7](../../skills/ppt-master/references/svg-effects.md#67-advanced-text-treatments) |
 | 文本框垂直对齐 | 无规范生成 SVG 控制；生成文本框使用顶部对齐 | 顶部对齐的 DrawingML text body | 导入的文本框垂直锚定可能被归一化，但主路线不公开通用创作控制 | 不得从 SVG baseline 或浏览器排版行为推断垂直对齐 |
-| 东亚竖排文字 | 没有已登记的生成 SVG 控制；`writing-mode` 为非法属性 | 主生成路线不创作 `a:bodyPr@vert` | PPTX-to-SVG 回导把 `eaVert`、`vert`、`wordArtVert` 与 `wordArtVertRtl` 归一化为正立字形逐字堆叠的 SVG 文本；Edit Native PPTX 在不改所属 OOXML 时为 `Direct preservation` | 手工堆叠字形可以近似单列外观，但不会产生原生标点朝向、自动续排或多栏行为；封闭文法见 [`svg-effects.md` §6.7](../../skills/ppt-master/references/svg-effects.md#67-advanced-text-treatments) |
+| 东亚竖排文字 | 没有已登记的生成 SVG 控制；`writing-mode` 为非法属性 | 主生成路线不创作 `a:bodyPr@vert` | PPTX-to-SVG 回导对 `eaVert` 支持分栏、正立 CJK 与侧转拉丁文本，并把 `vert`、`wordArtVert` 与 `wordArtVertRtl` 归一化为正立字形逐字堆叠的 SVG 文本；Edit Native PPTX 在不改所属 OOXML 时为 `Direct preservation` | 手工堆叠字形可以近似单列外观，但不会产生原生标点朝向、自动续排或多栏行为；封闭文法见 [`svg-effects.md` §6.7](../../skills/ppt-master/references/svg-effects.md#67-advanced-text-treatments) |
 | 字符间距 | 已登记 `letter-spacing` | DrawingML 字符间距 | `Native-normalized` | 按 [`svg-effects.md` §6.7](../../skills/ppt-master/references/svg-effects.md#67-advanced-text-treatments) 拒绝不受支持的 CSS 排版、超出 DrawingML 范围的间距，以及导致生成 run advance 或文本框 extent 非正的负字距 |
 | 项目符号段落 | 已识别的前导项目符号形式（`·•●▪■◆◇◦‣`） | 原生 DrawingML bullet | `Native-normalized` | 仅提升已登记 bullet 语法 |
 | 旋转文本 | 文本对象上受支持的 transform | 旋转文本 shape | `Native-normalized` | 倾斜文本与浏览器专属 transform 不受支持 |
@@ -141,12 +141,12 @@ PowerPoint 意图
 | 显式复杂 SVG 图片 | `create-template` 归一化期间，由 `extract_svg_pictures.py` 从一个精确 `<g id>` 生成紧边界、自包含 `.svg`，再以直接 `<image>` 引用 | 一个以 SVG media 为源的 `p:pic` | 回导为一个 `<image>`；内部 path 不会提升成独立 PowerPoint 形状 | 仅允许 `standard` / `fidelity` 显式选择；导入、重复检测、Master/Layout、finalize 与 export 均不得自动把组转换成这种表达 |
 | 图片拉伸填满框 | `preserveAspectRatio="none"` | 原生拉伸 picture frame | `Native-stable` | `none` 必须单独出现；它会有意改变源宽高比 |
 | 图片裁剪填充 | 一个已登记对齐值加显式 `slice` | 原生 `a:srcRect` 裁剪 | 源尺寸可读时为 `Native-stable` | 对齐值区分大小写；未知模式与额外 token 为 error |
-| 图片适应框 | 省略时使用默认值，或一个已登记对齐值加显式 `meet` | 原生 fitted picture frame | `Native-normalized` | 仅写对齐值是兼容输入，Checker 会给出规范化建议 |
+| 图片适应框 | 省略时使用默认值，或一个已登记对齐值加显式 `meet` | 原生 fitted picture frame（依赖源图片尺寸可读以完成自动缩框） | `Native-normalized` | 仅写对齐值是兼容输入，Checker 会给出规范化建议 |
 | 图片透明度 | 原子 image `opacity` | 原生 `a:alphaModFix` | `Native-stable` | 值必须有限，并在可接受 opacity 语法内 |
 | 图片阴影或发光 | 未裁剪 `<image>` 直接承载一个已登记效果 filter；裁剪图片或导入 crop 使用精确单图片外层载体 | 原生 `p:pic/p:spPr/a:effectLst` | `Approximate`；单一效果以一个可编辑图片往返，也可作为直接 Master/Layout 原子 | `filter` 与 `clip-path` 不得同挂一个 `<image>`；仅直接固定原子可在载体上声明 `data-pptx-layer="master|layout"`，Placeholder/Binding/替换所有权仍留在外层；普通组 filter、其他 primitive、效果 DAG 与多个独立效果仍不支持 |
 | 图片裁成形状 | 作用于 image/crop wrapper 且只含一个 SVG 命名空间形状的已登记 `clip-path`（支持 `preset_shape_svg.py --as-clip-path` 与 `shape_boolean_svg.py --as-clip-path`） | 覆盖完整图片框的 `circle`/`ellipse`/`rect`（含 `rx`/`ry`）映射为 `ellipse`/`roundRect` 预设；局部、偏移或非等圆角基本形以及所有 `<path>`/`<polygon>` 自动映射为 `a:custGeom` | `Native-normalized` | 裁剪图片（含局部/偏移 `<rect>` 裁剪）须配 `preserveAspectRatio="xMidYMid slice"` 或匹配原图比例（覆盖完整图片框的直角 `<rect>` 裁剪为无操作并保留 `meet` 等比缩框）；不接受任意 mask、transform 或依赖绕组规则（winding rule）的轮廓 |
 | 导入的裁剪图片 | 导入器产生的精确 SVG 命名空间嵌套 crop wrapper，在可视根/`g` 树中内含一个直接 unit-frame image | 重新导出为原生 signed `a:srcRect` | crop 合同内为 `Native-stable`，包括负裁剪值 | 拒绝通用嵌套 viewport、非可视或仅渲染所属容器、额外可视子元素、不可表示的 crop window、无裁剪的冗余 wrapper，以及无法解析的 clip-marker 配对 |
-| 图片重着色、艺术滤镜、模糊或复杂 mask | 无通用创作映射 | 使用受支持 overlay 重建或预渲染 | `Bake-required` | 未登记 SVG filter 和 blend mode 违反主合同 |
+| 图片重着色、艺术滤镜、模糊或复杂 mask | 无通用 SVG 滤镜映射；确定性像素派生在创作前使用 `image_treat.py`（`--brightness`、`--contrast`、`--desaturate`、`--grayscale`、`--duotone`、`--blur`、`--fit`） | 使用受支持 overlay 重建或预渲染派生图片 | `Bake-required` | 未登记 SVG filter 和 blend mode 违反主合同 |
 
 ## 6. PowerPoint 填充、线条与效果功能
 
@@ -196,8 +196,8 @@ PowerPoint 原生 Chart/Table 对象是可选功能。默认导出保留 SVG fal
 | PowerPoint 原生经典图表 | 一个带 `<metadata type="application/json">` 已登记 JSON 数据和可见 fallback 的 `<g data-pptx-replace-with="chart">` | `p:graphicFrame`、经典 chart part 与嵌入工作簿 | 受支持的导入重建 fallback 加替换 metadata | 图表类型与字段执行严格白名单；伪标记（`data-pptx-chart`）、未知字段、回退数据归属错位及未兑现的 `Native-ready=yes` 均会阻断；需要 `--native-charts-and-tables` |
 | 原生 ChartEx 图表 | 具有受支持 ChartEx family 的相同 marker 接口 | `cx:chart` part 与嵌入工作簿 | 受支持 family 可按语义重建 | 仅接受已登记 family/field 组合 |
 | 图表标题、图例、坐标轴、标签与系列格式 | 已登记原生图表 metadata | 原生 chart 属性 | `Native-normalized` | 精确字段与受支持 family 仍以 `native-data-interface.md` 为规范 |
-| 图表说明、来源或脚注 | replacement marker 之外的普通伴随 SVG text | 图表旁边可编辑的 Slide 文本框 | 作为文本时为 `Native-stable` | 不得把 Slide 文案隐藏在 chart JSON 里 |
-| 已编辑 SVG fallback 与过期替换 metadata | 更新后的可见 SVG 加过期 hash | 默认导出保留可见 SVG；原生替换失败 | 显式安全行为 | 编译器绝不默默丢弃更新的视觉编辑 |
+| 图表说明、来源或脚注 | replacement marker 之外的普通伴随 SVG text，或图表 JSON 内的伴文字段（`caption`、`source`、`notes`、`footnotes`） | 图表旁边可编辑的 Slide 文本框 | 作为文本时为 `Native-stable` | 页面通用正文放图表外；图表专属说明、来源、注释与值标注可使用伴文字段 |
+| 已编辑 SVG fallback 与过期替换 metadata | SVG-first marker 上更新后的可见 SVG 加过期 `data-pptx-fallback-sha256`（JSON-first `data-pptx-native-authority="json"` 则以 JSON 为权威、可见子树为派生预览） | 默认导出保留可见 SVG；SVG-first 原生替换失败直至重新同步 JSON 并重算哈希 | 显式安全行为 | 编译器绝不默默丢弃 SVG-first 的更新视觉编辑 |
 | 不支持的 3D 或延后图表 family | SVG 绘制图表、烘焙资产或直接源保留 | 不猜测原生图表 | fallback / `Direct preservation` | 不支持的 alias 必须使原生校验失败 |
 
 完整图表/表格 schema 和受支持 family 列表有意仅保留在[原生数据接口替换合同](../../skills/ppt-master/references/native-data-interface.md#2-powerpoint-native-chart--table-replacement-markers-opt-in)中。
@@ -299,7 +299,7 @@ sidecar 工作流见[转场与动画](./animations.md)（技术规范源为 [`re
 | 不支持的 Slide 或 part 背景 | 省略该背景，继续当前页面/part | 在第一个违规点停止 | warning 标识所属 part |
 | 损坏的包/XML 或缺失必需包结构 | 停止；不存在安全的页面级容错 | 停止 | 整洁的命令错误，不输出裸 Python traceback |
 
-每次成功转换都会写入 `<output>/conversion-report.json` 和以 `none` 为
+每次成功转换都会写入 `<output>/validation/conversion-report.json` 和以 `none` 为
 基线切换的规范 `<output>/animations.json`。报告记录运行模式、Slide 与
 warning 数量、归属产物、稳定原因码、源错误消息、采用的 fallback、包 part，
 以及可用时的 Slide 序号和 shape id/name/kind。未知或不精确的切换 carrier

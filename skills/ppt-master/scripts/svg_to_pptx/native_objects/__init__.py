@@ -83,6 +83,7 @@ from .marker_attributes import (
 )
 from .marker_status import (
     collect_active_native_markers,
+    design_spec_missing_native_ready_warnings,
     native_marker_status_errors,
     parse_design_spec_native_ready,
     parse_design_spec_native_ready_by_slide,
@@ -103,6 +104,7 @@ from .workbook import (
 __all__ = [
     "collect_active_native_markers",
     "convert_native_object",
+    "design_spec_missing_native_ready_warnings",
     "estimate_inline_formula_vertical_extent",
     "INLINE_FORMULA_ATTR",
     "JSON_NATIVE_AUTHORITY",

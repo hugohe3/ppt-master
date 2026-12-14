@@ -111,4 +111,4 @@ column_width[j] = (W - (c - 1) × gx) × u[j] / sum(u);  row_height[k] = (H - (r
 | A panel depends on shear, skew, or perspective | Replace with 2D quadrilateral carriers and focal-safe crops |
 | Gaps, alignments, or overlaps drift without purpose | Recalculate from the shared region and gap values |
 
-The final geometry expresses the active page hierarchy, preserves the selected resource relationships, and stays valid under the conditionally loaded technical contracts.
+The final geometry expresses the active page hierarchy, preserves the selected resource relationships, and stays valid under the loaded technical contracts.

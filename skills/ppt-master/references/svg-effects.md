@@ -38,7 +38,7 @@ Write solid paint as `#RRGGBB`, `none`, or `url(#id)`. Put alpha on the owning c
 
 **Gradient targets** — Text accepts gradient fills only. For images, place paint on separate overlay geometry. A gradient stroke fails if either intrinsic width or height is zero. Use a closed filled band for a horizontal or vertical gradient.
 
-**Native text picture fill** — Reference a single-image `<pattern>` directly on `<text>` or a non-positional `<tspan>`. Use `data-pptx-text-image-fill="stretch"` (`Native-normalized`) or `"tile"`. Keep the texture legible and put alpha on the text. Leave the image free of styling, effects, clips, and transforms. For preset patterns see [`native-data-interface.md`](./native-data-interface.md) §1.
+**Native text picture fill** — Reference a single-image `<pattern>` directly on `<text>` or a non-positional `<tspan>`. Use `data-pptx-text-image-fill="stretch"` (`Native-normalized`) or `"tile"`. Keep the texture legible and put alpha on the text. Leave the image free of styling, effects, clips, and transforms. For 54 preset patterns (which also preserve independent foreground and background alpha from matching child paints) see [`native-data-interface.md`](./native-data-interface.md) §1.
 
 ```xml
 <defs>
@@ -91,17 +91,17 @@ Write solid paint as `#RRGGBB`, `none`, or `url(#id)`. Put alpha on the owning c
 
 ### 6.6 Lines, Connectors, Borders, and Markers
 
-**Lines** — Preset `stroke-dasharray` sequences map to native dashes ([`svg-contract.md`](../scripts/docs/svg-contract.md) §6.6). For a custom dash use one positive unitless `dash gap` pair. `stroke-dashoffset` is specific to §6.10. Caps support `butt|round|square`, joins support `miter|round|bevel`, and `vector-effect="non-scaling-stroke"` resolves to native line width.
+**Lines** — Native preset `stroke-dasharray` sequences (commas or spaces): `none` (`solid`), `1,3` (`dot`), `4,4` or `6,3` (`dash`), `8,4` (`lgDash`), `4,4,1,4` (`dashDot`), `8,4,2,4` (`lgDashDot`), `8,4,2,4,2,4` (`lgDashDotDot`); system dashes: `2,2` (`sysDot`), `3,3` (`sysDash`), `3,3,1,3` (`sysDashDot`), `3,3,1,3,1,3` (`sysDashDotDot`). For a custom dash use one positive unitless `dash gap` pair (unregistered longer arrays keep only the first pair). `stroke-dashoffset` is specific to §6.10. Caps support `butt|round|square`, joins support `miter|round|bevel`, unitless `stroke-miterlimit` (`≥ 1`; omitted miter defaults to `800000`, explicit `4` exports `400000`), and `vector-effect="non-scaling-stroke"` resolves to native line width.
 
-**Markers** — Match marker paint to line paint using fill for closed ends and stroke for open ends. See §1.1 for native line-end geometry.
+**Markers** — Match marker paint to line paint using fill for closed ends and stroke for open ends. Marker `<path>` commands must use explicit `M`/`L` per vertex (no `H`/`V`/curves); `markerWidth` maps to DrawingML `sm` (`≤ 2.0`), `med` (`2.0–3.5`), or `lg` (`≥ 3.5`) relative to `stroke-width`. See §1.1 for native line-end geometry.
 
 ---
 
 ### 6.7 Advanced Text Treatments
 
-Canonical attributes only: `font-weight` (`normal`/`bold`/`100..900`), `font-style` (`normal`/`italic`), `text-anchor` (on `<text>` or ancestor), `text-decoration` (`underline`, `line-through`, or both), direct `baseline-shift="super|sub"` on `<tspan>`, unitless-px `letter-spacing` & `font-size`, and `xml:space="default|preserve"`. Supported run treatments: inline `<tspan>` emphasis, solid outline (`stroke` + `stroke-width`), gradient fill (§6.3), picture/texture fill (§6.3), `<text>` filter shadow/glow (§6.4), and native bullets (leading `· • ● ▪ ■ ◆ ◇ ◦ ‣`).
+Canonical attributes only: `font-weight` (`normal`/`bold`/`100..900`; DrawingML collapses bold at `600`), `font-style` (`normal`/`italic`), `text-anchor` (on `<text>` or ancestor), `text-decoration` (`underline`, `line-through`, or both), direct `baseline-shift="super|sub"` on `<tspan>` (keeps its own `font-size` without auto-shrinking), unitless-px `letter-spacing` & `font-size`, and `xml:space="default|preserve"`. Supported run treatments: inline `<tspan>` emphasis (independent fill/alpha/weight/size/spacing; scalar inline `dx` shifts run spacing but disables bullet promotion), solid outline (`stroke` + `stroke-width`), gradient fill (§6.3), picture/texture fill (§6.3), `<text>` filter shadow/glow (§6.4), and native bullets (leading `· • ● ▪ ■ ◆ ◇ ◦ ‣`, whose marker run may carry its own fill/alpha). Generated text frames top-align.
 
-Keep CJK tracking near/below 2% of `font-size` (>5% triggers review). Text outlines are solid only; `textPath`, masks, and text-image knockouts are unsupported. AI decorative lettering is a prepared `<image>`, never native WordArt/warp.
+Keep CJK tracking near/below 2% of `font-size` (>5% triggers review). Text outlines are solid only and forbid direct or inherited `stroke-miterlimit`; `textPath`, masks, and text-image knockouts are unsupported. AI decorative lettering is a prepared `<image>`, never native WordArt/warp.
 
 ---
 

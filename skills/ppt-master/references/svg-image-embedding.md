@@ -22,6 +22,6 @@ Status lifecycle and canonical `<image>` embedding contract shared by Default (`
 ```
 
 - Keep external relative `../images/<name>` references in `svg_output/` (never Base64 `data:` URIs — `finalize_svg.py` embeds those only into `svg_final/` preview).
-- For ordinary images, use `preserveAspectRatio="xMidYMid slice"` for a centered crop or `meet` with any legal alignment for a complete view. `none` scales axes independently. Follow [`executor-image.md`](./executor-image.md) §1 for `no-crop` and shaped images, and [`svg-effects.md`](./svg-effects.md) §6.5 for nested crops.
+- For ordinary images, unclipped `slice` supports all nine case-sensitive alignments (`xMin/xMid/xMax` × `YMin/YMid/YMax`) when source dimensions are readable, and `meet` accepts any legal alignment for a complete view. `none` scales axes independently. Follow [`executor-image.md`](./executor-image.md) §1 for `no-crop` and shaped images, and [`svg-effects.md`](./svg-effects.md) §6.5 for nested crops.
 - `clip-path` on `<image>` follows [`shared-standards-core.md`](./shared-standards-core.md) §1.2; never combine `filter` and `clip-path` on the same `<image>`.
 - **Export boundary**: `svg_output/` through `svg_to_pptx.py` is the only native PPTX route (`svg_final/` is a self-contained preview only).

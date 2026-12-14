@@ -26,7 +26,7 @@ Load all **20 universal authoring references** in one batch before P01 (so every
 - **187 native Office presets** — Choose from the resident [`preset-shape-vocabulary.md`](./preset-shape-vocabulary.md). `preset_shape_svg.py render` and `render-batch --input -` support `deg`/`%` adjustments, `--rotate`, solid/gradient/pattern fills, gradient or dashed strokes, shadows, glows, and `--as-clip-path` for closed single contours. Set the target `--frame` directly.
 - **Booleans** — `shape_boolean_svg.py render-spec --input -` computes `subtract`, `union`, `combine`, `intersect`, `fragment`, or `partition` from JSON operands (`rect`, `circle`, `ellipse`, `polygon`, `path`, `preset`, cutout `text`). See [`native-shape-authoring.md`](./native-shape-authoring.md) §§1–2 for `shared`/`$ref`, `rotate`, `exclude_cutters`, `fills`, and `--as-clip-path`.
 - **Images** — Use image-only `<clipPath>` with `preserveAspectRatio="xMidYMid slice"` or a natural-ratio frame for ordinary shaped images. Use prepared assets for pixel treatments.
-- **Editable text** — Use non-positional `<tspan>` runs for emphasis, `text-decoration="underline|line-through"`, `baseline-shift="super|sub"`, `letter-spacing`, solid outlines, or native picture fill (`data-pptx-text-image-fill`). Only recurring structural roles need lock rows.
+- **Editable text** — Use non-positional `<tspan>` runs with independent `fill`, `fill-opacity`, `font-weight`, or `font-size` for meaning-bearing emphasis within one editable paragraph; also supports `text-decoration="underline|line-through"`, `baseline-shift="super|sub"`, `letter-spacing`, inline `dx`, solid outlines, gradient fill, native picture fill (`data-pptx-text-image-fill`), and native bullets (`· • ● ▪ ■ ◆ ◇ ◦ ‣`). Only recurring structural roles need lock rows.
 - **Paint and effects** — Use `<linearGradient>`, focal `<radialGradient>`, channel alpha, 54 preset patterns (`data-pptx-pattern`, [`native-data-interface.md`](./native-data-interface.md) §1), native `marker-start`/`marker-end` line ends, and filters for outer shadow or glow.
 
 **Composition** — Choose the dominant visual relationship from the content, assets, and reading order. Use geometry when it clarifies that relationship. Preserve continuous negative space and let quiet regions breathe. Vary composition and light–dark polarity across slides as their roles change.
@@ -37,7 +37,7 @@ Load all **20 universal authoring references** in one batch before P01 (so every
 
 **Effects** — Follow [`svg-effects.md`](./svg-effects.md) for advanced work. True blur, blend modes, masks, and skew require prepared assets or supported native alternatives.
 
-**Morph endpoints** — Whenever an object visibly continues across adjacent slides, draw both states as compatible direct-root Slide-local `<g id>` groups, even with custom motion disabled. Record partner IDs in the handoff via `workflow_log.py`, keeping them out of `notes/total.md`. Give each independently animated unit its own direct-root group.
+**Morph endpoints** — Whenever an object visibly continues across adjacent slides, draw both states as compatible direct-root Slide-local `<g id>` groups, even with custom motion disabled. For active object motion or Morph, read [`animations.md`](./animations.md) §§2–5 before drawing so independent targets, click sources, and travel bounds are reserved upfront. Record partner IDs in the handoff via `workflow_log.py`, keeping them out of `notes/total.md`. Give each independently animated unit its own direct-root group.
 
 **Motion binding** — Bind effects, pairing, order, and timing in `animations.json` ([`animations.md`](./animations.md)) only when [`customize-animations`](../workflows/stages/customize-animations.md) runs. A §IX `Motion suggestion` alone never activates it.
 
@@ -60,9 +60,9 @@ Missing or unresolved required material stops execution and returns upstream —
 **Anchors & flexibility**:
 - **One paragraph, one text frame**: one `<text>` per prose paragraph with positioned `<tspan>` line breaks ([`shared-standards-core.md`](./shared-standards-core.md) §4.2).
 - **Icons**: any SVG under `<project_path>/icons/` is usable; `icons.inventory` indexes the synced pool without assigning pages; illustrated-icon slices stay under `images/` and follow `executor-image.md`.
-- **Colors & spacing**: core palette and §V spacing set deck identity; derive tints, shades, alpha, gradients, and sparse local accents freely without lock edits. Show subject color swatches in their true HEX.
+- **Colors & spacing**: core palette and §V spacing set deck identity; derive tints, shades, alpha, gradients, and sparse local accents freely without lock edits. Judge text and icons at final size against the weakest local background contrast after cropping, gradients, and alpha. Show subject color swatches in their true HEX.
 - **Typography**: resolve `<role>_family` → `title_family` / `body_family` → legacy `font_family` (`title`/`subtitle`/chapter numerals use `title_family`; others use `body_family`). Keep structural text within `±2` px of its declared role anchor without downgrading main arguments into caption sizes. Non-structural display numerals, hero quotes, or callout badges may use page-fit sizes freely (occurrences beyond two emit an advisory warning only; no upstream lock stop). Mirror pages keep exact source typography.
-- **Decorative lettering & math**: place approved lettering slices as images alongside native editable title/subtitle frames. Load [`native-formula.md`](./native-formula.md) only for structural math notation (exact LaTeX + preview).
+- **Decorative lettering & math**: place approved lettering slices as images alongside native editable title/subtitle frames. Apply [`native-formula.md`](./native-formula.md) (already loaded) for structural math notation (exact LaTeX + preview).
 
 ### 2.2 Per-Page Craft Decisions
 
@@ -81,7 +81,7 @@ Resolve three decisions in active context before writing coordinates:
 - **Main-agent ownership**: the main agent hand-writes every page SVG (never sub-agents or slide-writing scripts, except Image to PPTX OCR text layers). `preset_shape_svg.py` and `shape_boolean_svg.py` print fragments to stdout for manual insertion; never redirect helper output into `svg_output/`.
 - **Coordinate verification** — Place exactly one object-level `chart-plot-area` marker per chart listed in Default §IX `Visualization` and per Quick chart promoted for coordinate verification ([`executor-chart.md`](./executor-chart.md) §2).
 - **Native replacement** — For each `Native-ready: <object-key>=yes` chart or table, author its visible fallback, replacement marker, and inline JSON together. Stamp synchronized SVG-first objects initially and after each edit with `stamp_native_fallbacks.py <page>.svg --write`. Activate native replacement separately with `--native-charts-and-tables` ([`native-data-interface.md`](./native-data-interface.md) §2).
-- **Gate discipline**: follow the route's early/final checker cadence (`generate-pptx.md` Step 6 / `quick-generate.md` §3–4); fix all errors + selected warnings in one consolidated repair pass and verify once; never `cat` a passing JSON report.
+- **Gate discipline**: follow the route's early/final checker cadence (`generate-pptx.md` Step 6 / `quick-generate.md` §3–4); fix all errors + selected warnings in one consolidated repair pass and verify once; never `cat` a passing JSON report. For explicit text-flow requests where no multiline slots exist, export supports `--reflow-text` (PowerPoint reflow) or `--no-merge` (one shape per visual line).
 - **Final delivery coherence review**: scan `[CARRIERS]` after the final checker passes as an objective diagnostic (counts are never quotas, and unused capabilities need no apology). Repair only real delivery contradictions (missing/shrunken hero image, planned chart/table replaced by prose, crude hand paths where a preset/Boolean belongs, or unrelated slides collapsed into one monotonous identical top-header + rectangular-box grid), then rerun the final checker once.
 
 ### 3.0 Native Shape Selection
@@ -101,7 +101,7 @@ Use any SVG prepared under `<project_path>/icons/<lib>/` via exact case-sensitiv
 <use data-icon="tabler-outline/home" x="100" y="200" width="48" height="48" fill="#333333" stroke-width="2"/>
 ```
 
-Also available: `phosphor-duotone/<name>` (layered two-tone), `tabler-filled/<name>`, and `simple-icons/<brand>` (real brand logos). Always set `fill="#HEX"` (never `stroke` or `fill="none"`); `tabler-outline` accepts `stroke-width` `1.5 | 2 | 3` (`spec_lock.md icons.stroke_width`). Missing local icon returns upstream to `icon_sync.py` (keyword search: `icon_sync.py search <keyword> --library <lib>`) — never invent or fall back globally.
+Libraries and weights: `chunk-filled` (heavy solid), `tabler-filled` (medium solid), `tabler-outline` (light stroke on a `24×24` viewBox), `phosphor-duotone` (two-tone with 20% backplate), `simple-icons` (real brand logos), plus custom multi-color `data-icon-style="preserve-color"` SVGs. Always set `fill="#HEX"` (never `stroke` or `fill="none"`); for `tabler-outline`, write the locked or Quick `stroke-width` (`1.5 | 2 | 3`) on every instance and judge stroke weight at final display size (`24`-unit viewBox scales stroke proportionally). When an SVG icon library is active, do not substitute emoji for semantic icons (preserve literal source text). Missing local icons return upstream to planning/icon sync — never invent or fall back globally.
 
 ---
 
@@ -113,4 +113,4 @@ Resolve stacks from `spec_lock.md` (Quick: §2 anchor): put the common stack on 
 
 ## 6. Completion and Export (Default only)
 
-After every page passes the final checker, load [`executor-notes.md`](./executor-notes.md) when Speaker Notes is enabled in `design_spec.md §I`, then proceed to conditional motion handling and [`generate-pptx.md`](../workflows/generate-pptx.md) Step 7.
+After every page passes the final checker, apply [`executor-notes.md`](./executor-notes.md) (already loaded) when Speaker Notes is enabled in `design_spec.md §I`, then proceed to conditional motion handling and [`generate-pptx.md`](../workflows/generate-pptx.md) Step 7.

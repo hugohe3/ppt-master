@@ -57,13 +57,13 @@ Stage 2 only; two independent layers (`mode` + `visual_style`).
 
 ### e. Color Scheme Recommendation
 
-User/brand/template colors are truth. Fill all six Stage-2 roles (`background`, `secondary_bg`, `primary`, `accent`, `secondary_accent`, `body_text`) per direction; derive `secondary_text`, `divider`, and any needed neutral/polarity roles (`plan-core.md` §6.1) in §III and lock them; fix the five deck-wide spacing anchors in §V.
+User/brand/template colors are truth. Fill all six Stage-2 roles (`background`, `secondary_bg`, `primary`, `accent`, `secondary_accent`, `body_text`) per direction; derive `secondary_text`, `divider`, and any needed neutral or dark/light polarity text and emphasis tiers (`plan-core.md` §6.1) in §III and lock them; fix the five deck-wide spacing anchors in §V.
 
 ### f. Icon Usage Confirmation
 
 Base option A/B/C/D and rules follow [`plan-core.md`](./plan-core.md) §6.3 and [`../templates/icons/README.md`](../templates/icons/README.md).
 
-1. Confirm only the primary generic stylistic library (if B) and `stroke_width` (`1.5`, `2`, or `3`; default `2`) for `tabler-outline`. `simple-icons` is content-driven for real brands, never a confirmation choice.
+1. Confirm the base icon identity (and primary generic stylistic library when B); resolve `tabler-outline` `stroke_width` (`1.5`, `2`, or `3`; default `2`) from explicit instructions or viewing conditions. `simple-icons` is content-driven for real brands, never a confirmation choice.
 2. Keep the §VI pool unassigned to pages. Follow `generate-pptx.md` Step 4 for mandatory sync and recovery within the chosen library. Executor cannot sync.
 
 ### g. Typography Plan Confirmation (Font + Size)

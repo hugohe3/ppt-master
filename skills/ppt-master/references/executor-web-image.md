@@ -2,7 +2,7 @@
 
 # Executor Web-image Attribution Branch
 
-Conditional Executor authority for inline attribution on web-sourced images and their prepared derivatives.
+Executor authority (loaded in the Executor bundle; apply when triggered) for inline attribution on web-sourced images and their prepared derivatives.
 
 **Trigger**: any placed `Status: Sourced` image, or a placed image or derivative whose filename has an `image_sources.json` record (copied web provenance, or a user-supplied asset registered with its licence terms); Quick uses the same manifest without interaction.
 

@@ -9,7 +9,7 @@ Author natively editable DrawingML presets and PowerPoint-style Boolean contours
 Substitute the chosen preset, page-local IDs, paint, and target frame. Pass JSON to `--input -` on stdin.
 
 ```bash
-python3 "${SKILL_DIR}/scripts/preset_shape_svg.py" describe <preset> --compact
+python3 "${SKILL_DIR}/scripts/preset_shape_svg.py" describe <preset> --frame X Y W H --compact
 python3 "${SKILL_DIR}/scripts/preset_shape_svg.py" render <preset> \
   --id <id> --frame X Y W H --fill "<paint>" --adjust "NAME=FORMULA" --rotate <degrees>
 python3 "${SKILL_DIR}/scripts/preset_shape_svg.py" render-batch --input -
@@ -48,7 +48,7 @@ python3 "${SKILL_DIR}/scripts/shape_boolean_svg.py" render - --operation subtrac
 | `preset` | `preset`, `frame`, optional `adjustments` including `deg`/`%` |
 | `text` | `text`, `x`, `y`, `font_size`, `font_family`, `font_weight` |
 
-**Operand transforms** — Use either `rotate` or `transform`. Rotation uses the geometry center or the `text` anchor `(x,y)`. Reserve glyph operands for actual cutouts or silhouettes. Keep semantic copy as editable `<text>`. Never run Booleans on mirror/preserve source structure.
+**Operand transforms** — Use either `rotate` or `transform`. Rotation uses the geometry center or the `text` anchor `(x,y)`. Boolean `text` operands require resolvable horizontal LTR glyphs (pass `--font-dir` or item `font_dirs` when needed) and also accept `font_style`, `text_anchor`, and `letter_spacing`. Reserve glyph operands for actual cutouts or silhouettes. Keep semantic copy as editable `<text>`. Never run Booleans on mirror/preserve source structure.
 
 ---
 

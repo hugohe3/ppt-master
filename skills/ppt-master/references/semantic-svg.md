@@ -29,7 +29,7 @@ Structured routes only (full contract: [`pptx-structure-interface.md`](./pptx-st
 </svg>
 ```
 
-Each atom is a direct root child with a unique `id` compiling to one DrawingML shape; no `<g>` may carry `data-pptx-layer` except one validated compact authored-preset group. Slide-specific content stays Slide-local or inside a declared slot.
+Each atom is a direct root child with a unique `id` compiling to one DrawingML shape or picture; no `<g>` may carry `data-pptx-layer` except one validated compact authored-preset group or an exact single clipped-picture effect group. Slide-specific content stays Slide-local or inside a declared slot.
 
 ## 3. Layout Slots
 

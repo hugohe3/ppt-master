@@ -226,6 +226,23 @@ _NATIVE_READY_LINE_RE = re.compile(
     r"^\s*(?:[-*+]\s+)?(?:\*\*|__)?Native-ready(?:\*\*|__)?\s*[:：]\s*(.+?)\s*$",
     re.IGNORECASE,
 )
+_VISUALIZATION_LINE_RE = re.compile(
+    r"^\s*(?:[-*+]\s+)?(?:\*\*|__)?Visualization(?:\*\*|__)?\s*[:：]\s*(.+?)\s*$",
+    re.IGNORECASE,
+)
+_EMPTY_VISUALIZATION_VALUES = frozenset({
+    "",
+    "-",
+    "—",
+    "–",
+    "none",
+    "n/a",
+    "na",
+    "not applicable",
+    "无",
+    "暂无",
+    "不适用",
+})
 _OUTLINE_SECTION_RE = re.compile(
     r"^##[ \t]+IX\.[ \t]+Content Outline\b.*$",
     re.IGNORECASE | re.MULTILINE,
@@ -603,3 +620,48 @@ def reconcile_design_spec_native_ready(
                 f"listed as Native-ready=yes: {', '.join(extra_markers)}"
             )
     return errors
+
+
+def design_spec_missing_native_ready_warnings(spec_text: str) -> list[str]:
+    """Warn when a §IX slide declares a Visualization without a Native-ready map."""
+    outline_match = _OUTLINE_SECTION_RE.search(spec_text)
+    if outline_match is None:
+        return []
+    next_section = re.search(
+        r"^##[ \t]+",
+        spec_text[outline_match.end():],
+        flags=re.MULTILINE,
+    )
+    outline_end = (
+        outline_match.end() + next_section.start()
+        if next_section
+        else len(spec_text)
+    )
+    outline = spec_text[outline_match.end():outline_end]
+    slide_matches = list(_OUTLINE_SLIDE_RE.finditer(outline))
+    by_slide = parse_design_spec_native_ready_by_slide(spec_text)
+    warnings: list[str] = []
+    for index, slide_match in enumerate(slide_matches):
+        slide_num = int(slide_match.group(1))
+        if slide_num in by_slide:
+            continue
+        block_end = (
+            slide_matches[index + 1].start()
+            if index + 1 < len(slide_matches)
+            else len(outline)
+        )
+        block_lines = outline[slide_match.end():block_end].splitlines()
+        for line in block_lines:
+            match = _VISUALIZATION_LINE_RE.match(line)
+            if match is None:
+                continue
+            value = match.group(1).strip().strip("`*_").strip().rstrip(".").lower()
+            if value not in _EMPTY_VISUALIZATION_VALUES:
+                warnings.append(
+                    f"design_spec.md Slide {slide_num:02d} declares Visualization "
+                    f"({match.group(1).strip()}) without a Native-ready declaration; "
+                    "add Native-ready: <object-key>=yes|no explicitly so planned "
+                    "charts/tables do not silently downgrade to plain shapes"
+                )
+                break
+    return warnings

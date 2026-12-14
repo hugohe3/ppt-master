@@ -108,6 +108,7 @@ try:
         detect_text_lang as _detect_text_lang,
         is_cjk_char as _is_cjk_char,
         is_nonuniform_scale_matrix as _is_nonuniform_scale_matrix,
+        is_picture_effect_carrier as _is_picture_effect_carrier,
         matrix_multiply as _matrix_multiply,
         parse_inline_style as _parse_inline_style,
         parse_project_geometry_length as _parse_project_geometry_length,
@@ -134,6 +135,7 @@ except ImportError:
     _detect_text_lang = None
     _is_cjk_char = None
     _is_nonuniform_scale_matrix = None
+    _is_picture_effect_carrier = None
     _matrix_multiply = None
     _parse_inline_style = None
     _parse_project_geometry_length = None
@@ -300,6 +302,7 @@ except ImportError:
 try:
     from svg_to_pptx.native_objects.marker_status import (
         collect_active_native_markers as _collect_active_native_markers,
+        design_spec_missing_native_ready_warnings as _design_spec_missing_native_ready_warnings,
         native_marker_release_block_reason as _native_marker_release_block_reason,
         native_marker_status_errors as _native_marker_status_errors,
         parse_design_spec_native_ready as _parse_design_spec_native_ready,
@@ -307,6 +310,7 @@ try:
     )
 except ImportError:
     _collect_active_native_markers = None
+    _design_spec_missing_native_ready_warnings = None
     _native_marker_release_block_reason = None
     _native_marker_status_errors = None
     _parse_design_spec_native_ready = None
@@ -730,8 +734,8 @@ def _local_pptx_structure_errors(
                     "must be a direct child of the root <svg>"
                 )
             if tag == 'g' and not (
-                _is_authored_preset_atom is not None
-                and _is_authored_preset_atom(elem)
+                (_is_authored_preset_atom is not None and _is_authored_preset_atom(elem))
+                or (_is_picture_effect_carrier is not None and _is_picture_effect_carrier(elem))
             ):
                 errors.append(
                     f"{svg_path.name}: {element_id} is a <g> marked as {layer}; "
@@ -1501,6 +1505,14 @@ class SVGQualityChecker:
                     self._check_sourced_image_attribution(
                         root,
                         svg_path,
+                        result,
+                    )
+
+                # 11. Advisory low-contrast check where local background is a
+                #     deterministically opaque solid color.
+                if not self.template_mode:
+                    self._check_solid_background_contrast(
+                        root,
                         result,
                     )
 
@@ -5928,12 +5940,58 @@ class SVGQualityChecker:
             return
 
         icons_dir = _icon_dir_for_svg(svg_path)
+        lock = None if self.template_mode else self._get_spec_lock(svg_path)
+        locked_outline_sw: float | None = None
+        locked_outline_sw_label: str | None = None
+        if lock is not None:
+            icons_lock = lock.get('icons', {})
+            if (icons_lock.get('library') or '').strip() == 'tabler-outline':
+                raw_locked_sw = (icons_lock.get('stroke_width') or '').strip()
+                if raw_locked_sw:
+                    try:
+                        locked_outline_sw = float(raw_locked_sw)
+                        locked_outline_sw_label = raw_locked_sw
+                    except ValueError:
+                        locked_outline_sw = None
+
         seen = set()
+        missing_sw_count = 0
+        mismatched_sw_labels: list[str] = []
         for elem in placeholders:
             icon_name = (elem.get('data-icon') or '').strip()
             if not icon_name:
                 result['errors'].append("Icon placeholder has empty data-icon value")
                 continue
+
+            if (
+                locked_outline_sw is not None
+                and icon_name.startswith('tabler-outline/')
+            ):
+                inline_style = (
+                    _parse_inline_style(elem.get('style'))
+                    if _parse_inline_style is not None
+                    else {}
+                )
+                raw_instance_sw = (
+                    inline_style.get('stroke-width')
+                    or elem.get('stroke-width')
+                    or ''
+                ).strip()
+                if not raw_instance_sw:
+                    missing_sw_count += 1
+                else:
+                    try:
+                        instance_sw = float(raw_instance_sw.rstrip('px'))
+                    except ValueError:
+                        instance_sw = None
+                    if (
+                        instance_sw is not None
+                        and abs(instance_sw - locked_outline_sw) > 1e-6
+                    ):
+                        mismatched_sw_labels.append(
+                            f"{icon_name}={raw_instance_sw}"
+                        )
+
             if icon_name in seen:
                 continue
             seen.add(icon_name)
@@ -5988,6 +6046,21 @@ class SVGQualityChecker:
                 result['info']['native_icon_payload_refs'] = (
                     result['info'].get('native_icon_payload_refs', 0) + hydrated
                 )
+
+        if missing_sw_count > 0 and locked_outline_sw_label is not None:
+            result['warnings'].append(
+                f"{missing_sw_count} tabler-outline icon instance(s) omit explicit "
+                f"stroke-width (spec_lock icons.stroke_width={locked_outline_sw_label}; "
+                "omitted values default to 2 at expansion)"
+            )
+        if mismatched_sw_labels and locked_outline_sw_label is not None:
+            shown = ', '.join(mismatched_sw_labels[:4])
+            more = len(mismatched_sw_labels) - 4
+            suffix = f" (+{more} more)" if more > 0 else ""
+            result['warnings'].append(
+                f"tabler-outline icon stroke-width differs from spec_lock "
+                f"icons.stroke_width={locked_outline_sw_label}: {shown}{suffix}"
+            )
 
     def _check_unsupported_visual_elements(
         self,
@@ -7572,13 +7645,384 @@ class SVGQualityChecker:
     def _referenced_image_basenames(cls, root: ET.Element) -> set[str]:
         """Return external image basenames rendered by one parsed SVG."""
         filenames = set()
-        _working_root, _parent_by_id, images = cls._visible_image_elements(root)
-        for elem in images:
+        working_root, _parent_by_id, images = cls._visible_image_elements(root)
+        for elem in (*images, *cls._text_image_fill_images(working_root)):
             href = elem.get('href') or elem.get(f'{{{XLINK_NS}}}href')
             filename = cls._external_image_reference_basename(href or '')
             if filename:
                 filenames.add(filename)
         return filenames
+
+    @staticmethod
+    def _hex_to_rgb(hex_color: str) -> Tuple[int, int, int] | None:
+        raw = hex_color.strip().lstrip('#')
+        if len(raw) == 3:
+            raw = ''.join(ch * 2 for ch in raw)
+        if len(raw) != 6:
+            return None
+        try:
+            return (int(raw[0:2], 16), int(raw[2:4], 16), int(raw[4:6], 16))
+        except ValueError:
+            return None
+
+    @staticmethod
+    def _wcag_contrast_ratio(
+        rgb_a: Tuple[int, int, int],
+        rgb_b: Tuple[int, int, int],
+    ) -> float:
+        def _rel_lum(rgb: Tuple[int, int, int]) -> float:
+            channels = []
+            for c in rgb:
+                s = c / 255.0
+                channels.append(s / 12.92 if s <= 0.03928 else ((s + 0.055) / 1.055) ** 2.4)
+            return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+
+        la = _rel_lum(rgb_a)
+        lb = _rel_lum(rgb_b)
+        lighter, darker = (la, lb) if la >= lb else (lb, la)
+        return (lighter + 0.05) / (darker + 0.05)
+
+    @classmethod
+    def _resolve_solid_rgb_and_alpha(
+        cls,
+        raw_paint: str | None,
+        channel_opacity_raw: str | None,
+        element_opacity: float,
+    ) -> Tuple[Tuple[int, int, int] | None, float]:
+        if not raw_paint:
+            return None, 0.0
+        paint = raw_paint.strip()
+        if not paint or paint.lower() in {'none', 'transparent'} or paint.lower().startswith('url('):
+            return None, 0.0
+        color_alpha = 1.0
+        rgb: Tuple[int, int, int] | None = None
+        if _parse_export_color is not None:
+            parsed_hex, parsed_alpha = _parse_export_color(paint)
+            if parsed_hex:
+                rgb = cls._hex_to_rgb(parsed_hex)
+                color_alpha = 1.0 if parsed_alpha is None else float(parsed_alpha)
+        else:
+            norm = _normalize_hex_rgb(paint)
+            if norm:
+                rgb = cls._hex_to_rgb(norm)
+        if rgb is None:
+            return None, 0.0
+        ch_alpha = 1.0
+        if channel_opacity_raw is not None:
+            try:
+                val = channel_opacity_raw.strip()
+                ch_alpha = float(val[:-1]) / 100.0 if val.endswith('%') else float(val)
+            except ValueError:
+                ch_alpha = 1.0
+        eff_alpha = max(0.0, min(1.0, color_alpha * ch_alpha * element_opacity))
+        return rgb, eff_alpha
+
+    def _check_solid_background_contrast(
+        self,
+        root: ET.Element,
+        result: Dict,
+    ) -> None:
+        """Emit advisory warnings when text or icons have low contrast over a deterministic solid background."""
+        vb_raw = (root.get('viewBox') or '').strip()
+        vb_parts = re.split(r'[\s,]+', vb_raw)
+        if len(vb_parts) != 4:
+            return
+        try:
+            vx, vy, vw, vh = (float(p) for p in vb_parts)
+        except ValueError:
+            return
+        if vw <= 0 or vh <= 0:
+            return
+
+        canvas_box = (vx, vy, vx + vw, vy + vh)
+        parent_by_id = {id(child): parent for parent in root.iter() for child in parent}
+        skip_containers = {
+            'defs', 'clipPath', 'mask', 'filter', 'pattern', 'symbol',
+            'metadata', 'title', 'desc', 'style', 'marker',
+        }
+        # Layers in paint order: (kind, bbox, rgb_or_none)
+        # kind is 'solid' for opaque solid rects, or 'unknown' for images/gradients/shapes.
+        layers: list[Tuple[str, Tuple[float, float, float, float], Tuple[int, int, int] | None]] = []
+        reported_pairs: set[Tuple[str, str, str]] = set()
+        warnings_added = 0
+
+        def _parse_translate_only(transform_str: str | None) -> Tuple[bool, float, float]:
+            if not transform_str or not transform_str.strip():
+                return True, 0.0, 0.0
+            tx, ty = 0.0, 0.0
+            rest = transform_str.strip()
+            for m in re.finditer(r'translate\(\s*([^)]+)\)', rest):
+                nums = re.split(r'[\s,]+', m.group(1).strip())
+                if len(nums) not in {1, 2}:
+                    return False, 0.0, 0.0
+                try:
+                    tx += float(nums[0])
+                    ty += float(nums[1]) if len(nums) == 2 else 0.0
+                except ValueError:
+                    return False, 0.0, 0.0
+            stripped = re.sub(r'translate\(\s*[^)]+\)', '', rest).strip()
+            if stripped:
+                return False, 0.0, 0.0
+            return True, tx, ty
+
+        def _parse_float(raw: str | None, default: float = 0.0) -> float | None:
+            if raw is None or not raw.strip():
+                return default
+            try:
+                return float(raw.strip().rstrip('px'))
+            except ValueError:
+                return None
+
+        def _bg_at_point(px: float, py: float) -> Tuple[int, int, int] | None:
+            for kind, (x1, y1, x2, y2), rgb in reversed(layers):
+                if x1 <= px <= x2 and y1 <= py <= y2:
+                    return rgb if kind == 'solid' else None
+            return None
+
+        def _blend(fg: Tuple[int, int, int], bg: Tuple[int, int, int], alpha: float) -> Tuple[int, int, int]:
+            return (
+                int(round(alpha * fg[0] + (1.0 - alpha) * bg[0])),
+                int(round(alpha * fg[1] + (1.0 - alpha) * bg[1])),
+                int(round(alpha * fg[2] + (1.0 - alpha) * bg[2])),
+            )
+
+        def _rgb_hex(rgb: Tuple[int, int, int]) -> str:
+            return f"#{rgb[0]:02X}{rgb[1]:02X}{rgb[2]:02X}"
+
+        def _walk(
+            elem: ET.Element,
+            tx: float,
+            ty: float,
+            group_opacity: float,
+            in_special: bool,
+            parent_bounds: Tuple[float, float, float, float] | None,
+        ) -> None:
+            nonlocal warnings_added
+            tag = _local_name(elem)
+            if tag in skip_containers:
+                return
+            inline = (
+                _parse_inline_style(elem.get('style'))
+                if _parse_inline_style is not None
+                else {}
+            )
+            if (inline.get('display') or elem.get('display') or '').strip().lower() == 'none':
+                return
+            if (inline.get('visibility') or elem.get('visibility') or '').strip().lower() == 'hidden':
+                return
+            op_raw = inline.get('opacity') or elem.get('opacity')
+            elem_op = 1.0
+            if op_raw is not None:
+                try:
+                    elem_op = max(0.0, min(1.0, float(op_raw.strip())))
+                except ValueError:
+                    elem_op = 1.0
+            eff_op = group_opacity * elem_op
+            if eff_op <= 0.0:
+                return
+
+            ok_tf, dtx, dty = _parse_translate_only(elem.get('transform'))
+            if not ok_tf:
+                if tag in {'rect', 'image', 'svg', 'circle', 'ellipse', 'path', 'polygon', 'g'}:
+                    layers.append(('unknown', parent_bounds or canvas_box, None))
+                return
+            ntx, nty = tx + dtx, ty + dty
+
+            role = (elem.get('data-pptx-role') or '').strip().lower()
+            if role in {'watermark', 'decoration'}:
+                if tag in {'rect', 'image', 'svg', 'circle', 'ellipse', 'path', 'polygon'}:
+                    layers.append(('unknown', parent_bounds or canvas_box, None))
+                return
+
+            next_special = in_special or (
+                elem.get('data-pptx-replace-with') is not None
+                or elem.get('data-pptx-authoring') == 'preset'
+            )
+            next_bounds = parent_bounds
+            raw_bounds = (elem.get('data-pptx-bounds') or '').strip()
+            if raw_bounds:
+                parts = re.split(r'[\s,]+', raw_bounds)
+                if len(parts) == 4:
+                    try:
+                        bx, by, bw, bh = (float(p) for p in parts)
+                        next_bounds = (bx, by, bx + bw, by + bh)
+                    except ValueError:
+                        pass
+
+            if tag == 'rect':
+                rx = _parse_float(inline.get('x') or elem.get('x'), 0.0)
+                ry = _parse_float(inline.get('y') or elem.get('y'), 0.0)
+                rw = _parse_float(inline.get('width') or elem.get('width'), 0.0)
+                rh = _parse_float(inline.get('height') or elem.get('height'), 0.0)
+                if rx is not None and ry is not None and rw and rh and rw > 0 and rh > 0:
+                    box = (rx + ntx, ry + nty, rx + ntx + rw, ry + nty + rh)
+                    fill_raw = _effective_presentation_value(elem, 'fill', parent_by_id) or '#000000'
+                    fill_op_raw = _effective_presentation_value(elem, 'fill-opacity', parent_by_id)
+                    rgb, alpha = self._resolve_solid_rgb_and_alpha(fill_raw, fill_op_raw, eff_op)
+                    if fill_raw.strip().lower() in {'none', 'transparent'}:
+                        return
+                    if rgb is not None and alpha >= 0.99 and not elem.get('clip-path'):
+                        layers.append(('solid', box, rgb))
+                    else:
+                        layers.append(('unknown', box, None))
+                return
+
+            if tag in {'image', 'svg'} and elem is not root:
+                ix = _parse_float(inline.get('x') or elem.get('x'), 0.0)
+                iy = _parse_float(inline.get('y') or elem.get('y'), 0.0)
+                iw = _parse_float(inline.get('width') or elem.get('width'), 0.0)
+                ih = _parse_float(inline.get('height') or elem.get('height'), 0.0)
+                if ix is not None and iy is not None and iw and ih and iw > 0 and ih > 0:
+                    layers.append(('unknown', (ix + ntx, iy + nty, ix + ntx + iw, iy + nty + ih), None))
+                return
+
+            if tag == 'circle':
+                cx = _parse_float(inline.get('cx') or elem.get('cx'), 0.0)
+                cy = _parse_float(inline.get('cy') or elem.get('cy'), 0.0)
+                r = _parse_float(inline.get('r') or elem.get('r'), 0.0)
+                if cx is not None and cy is not None and r and r > 0:
+                    fill_raw = (_effective_presentation_value(elem, 'fill', parent_by_id) or '#000000').strip().lower()
+                    if fill_raw not in {'none', 'transparent'}:
+                        layers.append(('unknown', (cx + ntx - r, cy + nty - r, cx + ntx + r, cy + nty + r), None))
+                return
+
+            if tag == 'ellipse':
+                cx = _parse_float(inline.get('cx') or elem.get('cx'), 0.0)
+                cy = _parse_float(inline.get('cy') or elem.get('cy'), 0.0)
+                rx = _parse_float(inline.get('rx') or elem.get('rx'), 0.0)
+                ry = _parse_float(inline.get('ry') or elem.get('ry'), 0.0)
+                if cx is not None and cy is not None and rx and ry and rx > 0 and ry > 0:
+                    fill_raw = (_effective_presentation_value(elem, 'fill', parent_by_id) or '#000000').strip().lower()
+                    if fill_raw not in {'none', 'transparent'}:
+                        layers.append(('unknown', (cx + ntx - rx, cy + nty - ry, cx + ntx + rx, cy + nty + ry), None))
+                return
+
+            if tag in {'path', 'polygon'}:
+                fill_raw = (_effective_presentation_value(elem, 'fill', parent_by_id) or '#000000').strip().lower()
+                if fill_raw not in {'none', 'transparent'}:
+                    if tag == 'polygon':
+                        nums = [float(n) for n in re.findall(r'-?\d+(?:\.\d+)?', elem.get('points') or '')]
+                        if len(nums) >= 6:
+                            xs = [nums[i] + ntx for i in range(0, len(nums) - 1, 2)]
+                            ys = [nums[i + 1] + nty for i in range(0, len(nums) - 1, 2)]
+                            layers.append(('unknown', (min(xs), min(ys), max(xs), max(ys)), None))
+                        else:
+                            layers.append(('unknown', next_bounds or canvas_box, None))
+                    else:
+                        layers.append(('unknown', next_bounds or canvas_box, None))
+                return
+
+            if tag == 'use' and elem.get('data-icon') is not None:
+                if next_special or warnings_added >= 5:
+                    return
+                if (elem.get('data-icon-style') or '').strip().lower() == 'preserve-color':
+                    return
+                ux = _parse_float(elem.get('x'), 0.0)
+                uy = _parse_float(elem.get('y'), 0.0)
+                uw = _parse_float(elem.get('width'), 24.0)
+                uh = _parse_float(elem.get('height'), 24.0)
+                if ux is None or uy is None or not uw or not uh:
+                    return
+                bg = _bg_at_point(ux + ntx + uw / 2.0, uy + nty + uh / 2.0)
+                if bg is None:
+                    return
+                fill_raw = inline.get('fill') or elem.get('fill') or _effective_presentation_value(elem, 'fill', parent_by_id)
+                fill_op_raw = inline.get('fill-opacity') or elem.get('fill-opacity')
+                fg, alpha = self._resolve_solid_rgb_and_alpha(fill_raw, fill_op_raw, eff_op)
+                if fg is None or alpha < 0.35:
+                    return
+                eff_fg = _blend(fg, bg, alpha) if alpha < 0.99 else fg
+                ratio = self._wcag_contrast_ratio(eff_fg, bg)
+                if round(ratio, 2) < 3.0:
+                    key = ('icon', _rgb_hex(eff_fg), _rgb_hex(bg))
+                    if key not in reported_pairs:
+                        reported_pairs.add(key)
+                        warnings_added += 1
+                        result['warnings'].append(
+                            f"Low contrast on solid background for icon {elem.get('data-icon')}: "
+                            f"fg {_rgb_hex(eff_fg)} on bg {_rgb_hex(bg)} ({ratio:.2f}:1 < 3.0:1)"
+                        )
+                return
+
+            if tag == 'text':
+                if next_special or warnings_added >= 5:
+                    return
+                text_content = ''.join(elem.itertext()).strip()
+                if not text_content:
+                    return
+                tx_pos = _parse_float(elem.get('x'), 0.0)
+                ty_pos = _parse_float(elem.get('y'), 0.0)
+                fs_raw = _effective_presentation_value(elem, 'font-size', parent_by_id) or '16'
+                fs = _parse_float(fs_raw, 16.0)
+                if tx_pos is None or ty_pos is None or not fs or fs <= 0:
+                    return
+                bg = _bg_at_point(tx_pos + ntx, ty_pos + nty - 0.35 * fs)
+                if bg is None:
+                    return
+                fw_raw = (_effective_presentation_value(elem, 'font-weight', parent_by_id) or 'normal').strip().lower()
+                is_bold = fw_raw == 'bold' or (fw_raw.isdigit() and int(fw_raw) >= 600)
+                min_ratio = 3.0 if (fs >= 24.0 or (is_bold and fs >= 18.66)) else 4.5
+                fill_raw = _effective_presentation_value(elem, 'fill', parent_by_id) or '#000000'
+                fill_op_raw = _effective_presentation_value(elem, 'fill-opacity', parent_by_id)
+                fg, alpha = self._resolve_solid_rgb_and_alpha(fill_raw, fill_op_raw, eff_op)
+                if fg is not None and alpha >= 0.35:
+                    eff_fg = _blend(fg, bg, alpha) if alpha < 0.99 else fg
+                    ratio = self._wcag_contrast_ratio(eff_fg, bg)
+                    if round(ratio, 2) < min_ratio:
+                        key = ('text', _rgb_hex(eff_fg), _rgb_hex(bg))
+                        if key not in reported_pairs:
+                            reported_pairs.add(key)
+                            warnings_added += 1
+                            snippet = text_content[:24] + ('…' if len(text_content) > 24 else '')
+                            result['warnings'].append(
+                                f"Low contrast on solid background for text \"{snippet}\" "
+                                f"({fs:g}px): fg {_rgb_hex(eff_fg)} on bg {_rgb_hex(bg)} "
+                                f"({ratio:.2f}:1 < {min_ratio:.1f}:1)"
+                            )
+                for child in elem.iter():
+                    if child is elem or _local_name(child) != 'tspan' or warnings_added >= 5:
+                        continue
+                    child_text = ''.join(child.itertext()).strip()
+                    if not child_text:
+                        continue
+                    child_inline = (
+                        _parse_inline_style(child.get('style'))
+                        if _parse_inline_style is not None
+                        else {}
+                    )
+                    if 'fill' not in child_inline and child.get('fill') is None:
+                        continue
+                    c_fs = _parse_float(
+                        _effective_presentation_value(child, 'font-size', parent_by_id) or str(fs),
+                        fs,
+                    ) or fs
+                    c_fw = (_effective_presentation_value(child, 'font-weight', parent_by_id) or fw_raw).strip().lower()
+                    c_bold = c_fw == 'bold' or (c_fw.isdigit() and int(c_fw) >= 600)
+                    c_min = 3.0 if (c_fs >= 24.0 or (c_bold and c_fs >= 18.66)) else 4.5
+                    c_fill = _effective_presentation_value(child, 'fill', parent_by_id)
+                    c_op = _effective_presentation_value(child, 'fill-opacity', parent_by_id)
+                    c_fg, c_alpha = self._resolve_solid_rgb_and_alpha(c_fill, c_op, eff_op)
+                    if c_fg is not None and c_alpha >= 0.35:
+                        eff_cfg = _blend(c_fg, bg, c_alpha) if c_alpha < 0.99 else c_fg
+                        c_ratio = self._wcag_contrast_ratio(eff_cfg, bg)
+                        if round(c_ratio, 2) < c_min:
+                            key = ('text', _rgb_hex(eff_cfg), _rgb_hex(bg))
+                            if key not in reported_pairs:
+                                reported_pairs.add(key)
+                                warnings_added += 1
+                                snippet = child_text[:24] + ('…' if len(child_text) > 24 else '')
+                                result['warnings'].append(
+                                    f"Low contrast on solid background for text \"{snippet}\" "
+                                    f"({c_fs:g}px): fg {_rgb_hex(eff_cfg)} on bg {_rgb_hex(bg)} "
+                                    f"({c_ratio:.2f}:1 < {c_min:.1f}:1)"
+                                )
+                return
+
+            for child in elem:
+                _walk(child, ntx, nty, eff_op, next_special, next_bounds)
+
+        for child in root:
+            _walk(child, 0.0, 0.0, 1.0, False, None)
 
     def _check_sourced_image_attribution(
         self,
@@ -8095,6 +8539,13 @@ class SVGQualityChecker:
                                 require_declared_slides=True,
                             )
                         )
+                        if _design_spec_missing_native_ready_warnings is not None:
+                            self._communication_trace_issues.extend(
+                                ('warning', message)
+                                for message in _design_spec_missing_native_ready_warnings(
+                                    spec_text,
+                                )
+                            )
         return self.results
 
     def _check_pptx_structure_contract(

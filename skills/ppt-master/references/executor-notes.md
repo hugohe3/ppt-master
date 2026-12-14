@@ -2,9 +2,9 @@
 
 # Executor Speaker-notes Branch
 
-Conditional late-stage authority for generating or validating `notes/total.md`.
+Late-stage authority (loaded in the Executor bundle; apply after the final quality check when Speaker Notes is enabled) for generating or validating `notes/total.md`.
 
-**Trigger**: load after the final quality check only when Speaker Notes is enabled (Default: `design_spec.md §I`, missing legacy defaults enabled; Quick: agent enabled notes or narration). Narration requires notes; when disabled, do not load this file or create `notes/total.md`.
+**Trigger**: Speaker Notes enabled (Default: `design_spec.md §I`, missing legacy defaults enabled; Quick: agent enabled notes or narration). Narration requires notes; when disabled, skip this branch and create no `notes/total.md`.
 
 ## 1. Complete Speaker-notes Document
 

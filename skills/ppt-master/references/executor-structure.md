@@ -2,7 +2,7 @@
 
 # Executor Shape Composition Grammar
 
-Runtime grammar for Slide-local qualitative relationships built from native editable shapes (not a diagram catalog and unrelated to `pptx_structure.mode: structured`). Load once alongside [`topology-assembly.md`](./topology-assembly.md) on the first `topology=yes` page.
+Runtime grammar for Slide-local qualitative relationships built from native editable shapes (not a diagram catalog and unrelated to `pptx_structure.mode: structured`). Loaded in the Executor bundle; apply alongside [`topology-assembly.md`](./topology-assembly.md) on every `topology=yes` page.
 
 - **No Structure catalog**: never look up `structure/<key>`; derive geometry from content, §IX `Relationships`, and the active visual system.
 - **Model boundary**: value-driven geometry (including date/duration Gantt bars) routes to `executor-chart.md`; row × column grids route to `executor-table.md`.

@@ -124,7 +124,7 @@ With an active template workspace, append `- **Template Application**: <plan>` i
 
 - Custom directions add `Mode References`, `Mode Behavior`, `Visual Style References`, `Visual Style Behavior` under Theme Style as applicable.
 - Recurring family overrides (e.g. `Display`, `Data`, `Quote`, `Code`, `Footer`, `Footnote`, `Annotation`) add rows to Font Plan + `- **<Role> stack**:` (+ optional `Role rationale`); name every recurring size role in Font Size Hierarchy ([`executor-base.md`](../references/executor-base.md) §2.1).
-- Add `Stroke Width` under §VI only for `tabler-outline`; §VI records synced pool (`icons/README.md`), never page assignments (illustrated icons belong in §VIII).
+- Record the chosen base icon identity (bundled library, emoji, custom/template/imported, or none) under §VI and add `Stroke Width` only for `tabler-outline`; §VI records the synced pool (`icons/README.md`), never page assignments (illustrated icons belong in §VIII).
 - Whenever §VIII has any `Acquire Via: ai` row, add under §III:
 
 ```markdown
