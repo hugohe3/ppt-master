@@ -67,7 +67,7 @@ python3 skills/ppt-master/scripts/notes_to_audio.py <project_path> \
 
 ```bash
 python3 skills/ppt-master/scripts/narration_sync.py fingerprint <project_path>
-python3 skills/ppt-master/scripts/narration_sync.py animations <project_path> --narration-start-floor 0.8 --narration-padding 0.5 --force
+python3 skills/ppt-master/scripts/narration_sync.py animations <project_path> --inherit-motion-from "<base_postflight_report>" --narration-start-floor 0.8 --narration-padding 0.5 --force
 python3 skills/ppt-master/scripts/narration_sync.py subtitles <project_path> --pptx <final_narrated_pptx> --force
 ```
 
@@ -97,7 +97,7 @@ python3 skills/ppt-master/scripts/svg_to_pptx.py <project_path> --recorded-narra
 - `--recorded-narration audio` prepares PowerPoint's recorded timings and narrations: every slide needs matching supported audio with an `ffprobe`-readable duration. Both authored `on-click` / `trigger_shape` rows and preserved native click/interactive timing block recording, including source effects absent from the sidecar; diagnostics name the output stem, source slide, and shape ids. Explicitly replace or clear those effects, or author `after-previous` / `with-previous` rows. Narration preserves the transition effect (`-t none` stays transition-free) and replaces advance with click-disabled lead-in + audio duration + tail padding. Output is `exports/<project_name>_<timestamp>_narrated.pptx`.
 - Round-trip import records recognized PPT Master narration in each manifest slide's `narrationAudio` mapping; old workspaces recover it from the source package. Exact output-stem audio (including newly generated `notes_to_audio.py` output) takes priority; copies may inherit source narration. Re-recording replaces marked narration and the exact legacy off-canvas carrier, removes their exclusive timing/relationships, and allocates unused media names. Unrelated source audio remains intact.
 - **Pacing**: `narration_start_floor` (default `0.8` s) and `narration_padding` (default `0.5` s) are independent. For a destination-page transition of `T` seconds the post-transition lead-in is `max(0, narration_start_floor - T)` — narration never starts during the transition and a longer transition is not stretched; the same lead-in applies to embedded narration, cue-bound object animation, subtitle offsets, and slide advance; uncued title or decorative animation keeps canonical relative timing; a floor of `0` starts narration as soon as the transition completes.
-- `--inherit-motion-from` preserves source-bound deck motion from the base export report: inherited `-a none` preserves explicit objects-off, while a final Stage-2 `false` does not; only explicit all-motion-off uses `--no-animations`; invalid reports block. Text uses the default flow mode (authored line breaks in one editable no-wrap frame).
+- Pass the same source-bound base report to synchronization and narrated export via `--inherit-motion-from`. Both apply its transition and animation overrides. Export also retains kiosk mode. Inherited `-a none` preserves explicit objects-off, while a final Stage-2 `false` does not. Only explicit all-motion-off uses `--no-animations`. Invalid reports block. Text uses the default flow mode (authored line breaks in one editable no-wrap frame).
 - Edit Native PPTX exports with `--roundtrip --recorded-narration audio --use-narration-timings`.
 
 ## `powerpoint_video.py`
@@ -116,6 +116,13 @@ python3 skills/ppt-master/scripts/video_sound_mix.py <project_path> --pptx <fina
 ```
 
 Cross-checks the final narrated trace against the PPTX read-back, extracts the exact embedded sound relationships, calibrates every page against the raw video's narration, renders a float SFX stem, and mixes it with narration at unity gain — transition cues about 35%, object cues about 25%, no `amix` normalization or ducking, a -1 dBFS peak limiter after the mix. The receipt must prove a non-silent stem, preserved video-stream hash, changed and present final audio, duration parity, non-clipping true peak, and correlation between the added audio component and the stem; a valid `animations.json` or OOXML package alone is not MP4 audio acceptance. Audio-only narration can still calibrate from its complete per-page tracks. A slideshow capture must never enter this tool.
+
+**Cue verification** compares the raw track and the added audio against
+the stem in each cue's isolated samples. A match on the raw track can
+indicate duplication. The added signal must correlate with the stem and
+fit one copy more closely than zero or two. The reported correlation is
+the weakest match. If a cue has no isolated signal, `combined_overlap`
+verifies only the shared window. Review those cues together.
 
 ## `video_subtitles.py`
 

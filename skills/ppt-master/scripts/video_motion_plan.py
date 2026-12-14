@@ -286,6 +286,8 @@ def _video_effect(
         "mask_feather_px": 0.0,
         "motion_blur": 0.0,
     }
+    if direction:
+        common["direction"] = direction
 
     if effect == "appear":
         common.update({
@@ -310,7 +312,6 @@ def _video_effect(
         magnitude = 0.045 * multiplier
         common.update({
             "family": "directional_slide",
-            "direction": direction,
             "travel_canvas_ratio": _travel_vector(direction, magnitude),
             "blur_px": round(4.5 * multiplier, 2),
             "overshoot": round(0.012 * multiplier, 4),
@@ -326,7 +327,6 @@ def _video_effect(
     }:
         common.update({
             "family": "soft_mask_reveal",
-            "direction": direction,
             "travel_canvas_ratio": _travel_vector(
                 direction,
                 0.012 * multiplier,
@@ -344,7 +344,7 @@ def _video_effect(
     elif effect == "split":
         common.update({
             "family": "split_mask",
-            "mask_axis": "vertical",
+            "mask_axis": "horizontal" if (direction or "").startswith("horizontal") else "vertical",
             "mask_feather_px": round(12.0 * multiplier, 2),
         })
     elif effect in {"box", "circle", "diamond", "plus"}:
@@ -387,7 +387,10 @@ def _transition_plan(raw_motion: object) -> dict[str, Any]:
             "duration_ms": 0,
             "easing": "linear",
         }
-    effect = raw_motion.get("effect")
+    effect = raw_motion.get("canonical_effect") or raw_motion.get("effect")
+    options = raw_motion.get("effect_options") or {}
+    if not isinstance(options, dict):
+        raise ValueError("transition effect_options must be an object")
     duration = raw_motion.get("duration_ms")
     if effect is None:
         video_effect = "cut"
@@ -401,6 +404,9 @@ def _transition_plan(raw_motion: object) -> dict[str, Any]:
         video_effect = "adaptive_crossfade"
     return {
         "source_effect": effect,
+        "effect_options": options,
+        "direction": options.get("direction"),
+        "source_effect_supported": video_effect != "adaptive_crossfade",
         "video_effect": video_effect,
         "duration_ms": duration if isinstance(duration, int) else 0,
         "easing": "ease_in_out_cubic",
@@ -468,7 +474,7 @@ def build_video_motion_plan(
                 raise ValueError(
                     f"slide {slide_num} has unsupported video trigger: {trigger!r}"
                 )
-            effect = raw_row.get("effect")
+            effect = raw_row.get("canonical_effect") or raw_row.get("effect")
             if not isinstance(effect, str) or not effect:
                 raise ValueError(
                     f"slide {slide_num} animation row has no resolved effect"
@@ -548,8 +554,8 @@ def build_video_motion_plan(
             ),
             default=0,
         )
-        if isinstance(advance_after_ms, int) and advance_after_ms > 0:
-            slide_duration_ms = max(advance_after_ms, content_end_ms)
+        if advance_after_ms is not None:
+            slide_duration_ms = _non_negative_int(advance_after_ms, "advance_after_ms")
             duration_source = "recorded-advance"
         else:
             slide_duration_ms = max(default_duration_ms, content_end_ms + 750)
@@ -576,7 +582,7 @@ def build_video_motion_plan(
             "object_order": True,
             "semantic_direction": True,
             "timing_anchor": True,
-            "source_effect": True,
+            "source_effect": all(slide["transition"].get("source_effect_supported", True) for slide in slides),
         },
         "optimizer_scope": [
             "easing",

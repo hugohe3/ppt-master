@@ -56,6 +56,7 @@ from pptx_ooxml.ooxml import (  # noqa: E402
 )
 from pptx_animations import (  # noqa: E402
     ANIMATIONS,
+    after_effect_requires_click,
     animation_seconds_to_milliseconds,
     normalize_animation_effect,
     normalize_animation_trigger,
@@ -155,10 +156,11 @@ from .template_structure import (
     template_prototype_errors,
 )
 from ..animation_config import (
-    animation_group_effect_entries,
     load_animation_config,
+    ordered_animation_effects,
     resolve_morph_pairs,
     resolve_slide_animation_config,
+    scan_svg_targets,
     validate_animation_config,
     validate_animation_config_errors,
     validate_transition_config,
@@ -2074,6 +2076,23 @@ def _reconstruction_only_graphics(
     return diagnostics
 
 
+def _advance_only_config(config: dict) -> dict:
+    """Keep inherited and per-slide dwell times when visual motion is off."""
+    def advance(scope: object) -> dict:
+        transition = _as_dict(_as_dict(scope).get('transition'))
+        if 'auto_advance' in transition:
+            return {'transition': {'auto_advance': transition['auto_advance']}}
+        return {}
+
+    return {
+        'defaults': advance(config.get('defaults')),
+        'slides': {
+            name: timing for name, slide in _as_dict(config.get('slides')).items()
+            if (timing := advance(slide))
+        },
+    }
+
+
 def _recorded_narration_on_click_slides(
     ref_files: list[Path],
     animation_config: dict | None,
@@ -2089,6 +2108,7 @@ def _recorded_narration_on_click_slides(
     if animation_cli_overrides.get('animation') and animation is None:
         return []
     slides_cfg = _as_dict(_as_dict(animation_config).get('slides'))
+    defaults = _as_dict(_as_dict(_as_dict(animation_config).get('defaults')).get('animation'))
     blocked: list[str] = []
     preserved: dict[str, tuple[int, tuple[int, ...]]] = {}
     if roundtrip_source is not None:
@@ -2100,10 +2120,15 @@ def _recorded_narration_on_click_slides(
                 if slide_patch is not None and slide_patch.animation_changed:
                     continue
                 source = package.get_slide(page.source_slide)
-                preserved[page.svg_stem] = (
-                    page.source_slide,
-                    read_slide_click_dependencies(ET.tostring(source.part.xml)),
-                )
+                source_xml = ET.tostring(source.part.xml)
+                dependencies = read_slide_click_dependencies(source_xml, include_after_effects=False)
+                if not dependencies and read_slide_click_dependencies(source_xml):
+                    print(
+                        f"[ROUNDTRIP][WARNING] {page.svg_stem}: preserved next-click "
+                        "after-effects require a click during unattended playback.",
+                        file=sys.stderr,
+                    )
+                preserved[page.svg_stem] = (page.source_slide, dependencies)
     for svg_path in ref_files:
         if svg_path.stem in preserved:
             source_index, shape_ids = preserved[svg_path.stem]
@@ -2127,41 +2152,24 @@ def _recorded_narration_on_click_slides(
             slide_trigger = normalize_animation_trigger(anim_cfg.get('trigger'))
 
         groups_cfg = _as_dict(slide_cfg.get('groups'))
-        has_interactive_animation = False
-        for group_id, group_cfg in groups_cfg.items():
-            if not isinstance(group_cfg, dict):
-                continue
-            group_path = (
-                f'slides[{json.dumps(svg_path.stem, ensure_ascii=False)}]'
-                f'.groups[{json.dumps(str(group_id), ensure_ascii=False)}]'
+        after_effect = anim_cfg.get('after_effect', defaults.get('after_effect'))
+        group_ids = list(groups_cfg)
+        if slide_animation is not None and (
+            slide_trigger == 'on-click' or after_effect_requires_click(after_effect)
+        ):
+            targets, _ = scan_svg_targets(svg_path, for_playback=True)
+            # Only conversion knows which root primitives will become builds.
+            # The builder checks those rows after reading back the slide.
+            group_ids.extend(
+                target.group_id for target in targets
+                if not target.chrome and target.group_id not in groups_cfg
             )
-            for _effect_path, effect_cfg in animation_group_effect_entries(
-                group_cfg,
-                path=group_path,
-            ):
-                row_effect = (
-                    normalize_animation_effect(effect_cfg.get('effect'))
-                    if 'effect' in effect_cfg
-                    else slide_animation
-                )
-                if row_effect is None:
-                    continue
-                row_trigger = (
-                    normalize_animation_trigger(effect_cfg.get('trigger'))
-                    if effect_cfg.get('trigger')
-                    else slide_trigger
-                )
-                if effect_cfg.get('trigger_shape') is not None:
-                    has_interactive_animation = True
-                    break
-                if row_trigger == 'on-click':
-                    has_interactive_animation = True
-                    break
-            if has_interactive_animation:
-                break
-
-        if has_interactive_animation or (
-            slide_animation is not None and slide_trigger == 'on-click'
+        rows = ordered_animation_effects(group_ids, svg_path.stem, groups_cfg, slide_animation)
+        if any(
+            row.config.get('trigger_shape') is not None
+            or row.config.get('trigger', slide_trigger) == 'on-click'
+            or after_effect_requires_click(row.config.get('after_effect', after_effect))
+            for row in rows
         ):
             blocked.append(svg_path.stem)
     return blocked
@@ -3692,13 +3700,11 @@ Recorded narration:
 
     try:
         animation_config = (
-            None
-            if args.no_animations
-            else load_animation_config(
-                project_path,
-                effective_animation_config,
-            )
+            None if args.roundtrip and args.no_animations
+            else load_animation_config(project_path, effective_animation_config)
         )
+        if args.no_animations and animation_config:
+            animation_config = _advance_only_config(animation_config)
     except Exception as exc:
         print(f"Error: Failed to load animation config: {exc}", file=sys.stderr)
         return 1
@@ -3969,7 +3975,9 @@ Recorded narration:
         ),
     }
 
+    kiosk = args.kiosk or inherited_motion.get('kiosk') is True
     deck_motion: dict[str, object] = {
+        'kiosk': kiosk,
         'transition': {
             'effect': transition,
             'effect_options': transition_effect_options,
@@ -4001,7 +4009,8 @@ Recorded narration:
         )
         if on_click_slides:
             print(
-                "Error: --recorded-narration cannot be used with on-click object animations. "
+                "Error: --recorded-narration cannot be used with on-click object animations "
+                "or next-click after-effects (dim, hide-on-next-click). "
                 "Explicitly replace or clear the reported source animations, or use "
                 "after-previous / with-previous for authored animation rows.",
                 file=sys.stderr,
@@ -4046,7 +4055,7 @@ Recorded narration:
         transition_sound=transition_sound,
         transition_duration=transition_duration,
         auto_advance=auto_advance,
-        kiosk=args.kiosk,
+        kiosk=kiosk,
         notes=notes,
         enable_notes=enable_notes,
         animation=animation,

@@ -109,6 +109,7 @@ class SoundMixResult:
     cue_count: int
     verification_correlation: float
     true_peak_dbfs: float
+    shared_window_count: int = 0
 
 
 def _read_json_object(path: Path, label: str) -> dict[str, Any]:
@@ -434,8 +435,9 @@ def _sound_mix_correlation(
     cues: list[SoundCue],
     duration_ms: int,
     ffmpeg_path: str,
+    cue_checks: list[dict[str, Any]] | None = None,
 ) -> float:
-    """Correlate the added final-audio component with the rendered SFX stem."""
+    """Check each cue against the raw and added audio, returning the weakest match."""
     try:
         import numpy as np
     except ImportError as exc:
@@ -456,7 +458,8 @@ def _sound_mix_correlation(
         arrays.append(samples[:target_samples])
     raw_audio, mixed_audio, stem_audio = arrays
 
-    cue_mask = np.zeros(target_samples, dtype=bool)
+    coverage = np.zeros(target_samples, dtype=np.int32)
+    windows = []
     for cue in cues:
         start = int(round(cue.video_time_ms * _VERIFICATION_SAMPLE_RATE / 1000))
         end = int(
@@ -466,12 +469,13 @@ def _sound_mix_correlation(
                 / 1000
             )
         )
-        cue_mask[max(0, start):min(target_samples, end)] = True
-    cue_indices = np.flatnonzero(cue_mask)
-    if len(cue_indices) < _MIN_VERIFICATION_WINDOW_SAMPLES:
-        raise RuntimeError("SFX cue windows are too short for mix verification")
+        start, end = max(0, start), min(target_samples, end)
+        if end - start < _MIN_VERIFICATION_WINDOW_SAMPLES:
+            raise RuntimeError(f"SFX cue at {cue.video_time_ms}ms is too short for mix verification")
+        windows.append((start, end))
+        coverage[start:end] += 1
 
-    background = ~cue_mask
+    background = coverage == 0
     raw_background = raw_audio[background]
     mixed_background = mixed_audio[background]
     denominator = float(np.dot(raw_background, raw_background))
@@ -482,29 +486,61 @@ def _sound_mix_correlation(
     )
     added_audio = mixed_audio - narration_scale * raw_audio
 
-    best_correlation = -1.0
     maximum_lag = max(1, _VERIFICATION_SAMPLE_RATE // 200)
-    for lag in range(-maximum_lag, maximum_lag + 1):
-        shifted_indices = cue_indices + lag
-        valid = (shifted_indices >= 0) & (shifted_indices < target_samples)
-        if not valid.any():
-            continue
-        observed = added_audio[shifted_indices[valid]]
-        expected = stem_audio[cue_indices[valid]]
-        observed = observed - observed.mean()
-        expected = expected - expected.mean()
-        norm = float(np.linalg.norm(observed) * np.linalg.norm(expected))
-        if norm <= 1e-12:
-            continue
-        correlation = float(np.dot(observed, expected) / norm)
-        best_correlation = max(best_correlation, correlation)
-    if best_correlation < _MIN_SOUND_MIX_CORRELATION:
-        raise RuntimeError(
-            "Mixed-video audio does not reliably contain the rendered SFX stem: "
-            f"correlation={best_correlation:.3f}, "
-            f"required>={_MIN_SOUND_MIX_CORRELATION:.2f}"
-        )
-    return best_correlation
+
+    def match(samples, indices, expected, energy) -> tuple[float, float]:
+        """Return peak correlation and the least-squares number of stem copies."""
+        best = (-1.0, 0.0)
+        for lag in range(-maximum_lag, maximum_lag + 1):
+            shifted = indices + lag
+            if shifted[0] < 0 or shifted[-1] >= target_samples:
+                continue
+            observed = samples[shifted]
+            observed -= observed.mean()
+            norm = math.sqrt(energy * float(np.sum(observed * observed)))
+            if norm <= 1e-12:
+                continue
+            dot = float(np.sum(observed * expected))
+            if dot / norm > best[0]:
+                best = dot / norm, dot / energy
+        return best
+
+    weakest = 1.0
+    for cue, (start, end) in zip(cues, windows):
+        label = f"SFX {cue.sound_name} at {cue.video_time_ms}ms"
+        indices = np.flatnonzero(coverage[start:end] == 1) + start
+        shared = len(indices) < _MIN_VERIFICATION_WINDOW_SAMPLES or not np.ptp(stem_audio[indices])
+        if shared:
+            # No isolated signal survives. The stem can only prove a combined mix.
+            indices = np.arange(start, end)
+        expected = stem_audio[indices]
+        expected -= expected.mean()
+        energy = float(np.sum(expected * expected))
+        if not math.isfinite(energy) or energy <= 1e-12:
+            raise RuntimeError(f"{label} has no measurable signal in the rendered stem")
+        raw_corr, raw_gain = match(raw_audio, indices, expected, energy)
+        added_corr, added_gain = match(added_audio, indices, expected, energy)
+        # Choose the nearest integral copy count. Correlation alone is scale invariant.
+        if raw_corr >= _MIN_SOUND_MIX_CORRELATION and raw_gain >= 0.5:
+            raise RuntimeError(f"{label} already matches the raw audio; use a narration-only video")
+        if added_corr < _MIN_SOUND_MIX_CORRELATION or not 0.5 < added_gain < 1.5:
+            raise RuntimeError(
+                f"{label} does not match one added copy of the rendered SFX stem: "
+                f"correlation={added_corr:.3f}, gain={added_gain:.3f}"
+            )
+        weakest = min(weakest, added_corr)
+        if cue_checks is not None:
+            cue_checks.append({
+                "video_time_ms": cue.video_time_ms,
+                "sound_name": cue.sound_name,
+                "scope": "combined_overlap" if shared else "isolated",
+                "samples": len(indices),
+                "raw_correlation": raw_corr,
+                "raw_gain": raw_gain,
+                "added_correlation": added_corr,
+                "added_gain": added_gain,
+            })
+    return weakest
 
 
 def _trace_slides(trace: dict[str, Any]) -> tuple[list[dict[str, Any]], list[str]]:
@@ -1338,6 +1374,7 @@ def mix_video_sounds(
                 "Mixed-video audio is silent or clips after encoding: "
                 f"true_peak={true_peak_dbfs!r} dBFS"
             )
+        cue_checks: list[dict[str, Any]] = []
         verification_correlation = _sound_mix_correlation(
             raw_video_path=video_path,
             mixed_video_path=temporary_video,
@@ -1345,7 +1382,9 @@ def mix_video_sounds(
             cues=cues,
             duration_ms=raw_duration_ms,
             ffmpeg_path=ffmpeg_path,
+            cue_checks=cue_checks,
         )
+        shared_count = sum(item["scope"] == "combined_overlap" for item in cue_checks)
 
         trace_output = trace.get("output")
         trace_output_matches_pptx = False
@@ -1445,6 +1484,8 @@ def mix_video_sounds(
                 "video_timeline_preserved": True,
                 "limiter_applied": True,
                 "sound_mix_correlation": verification_correlation,
+                "cue_checks": cue_checks,
+                "combined_overlap_cues": shared_count,
                 "minimum_sound_mix_correlation": _MIN_SOUND_MIX_CORRELATION,
             },
         }
@@ -1471,6 +1512,7 @@ def mix_video_sounds(
         cue_count=len(cues),
         verification_correlation=verification_correlation,
         true_peak_dbfs=true_peak_dbfs,
+        shared_window_count=shared_count,
     )
 
 
@@ -1608,9 +1650,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Video sound mix failed: {exc}", file=sys.stderr)
         return 1
 
+    scope = "combined_overlap" if result.shared_window_count else "verified"
     print(
         f"[POSTFLIGHT] status=passed cues={result.cue_count} "
-        "video_stream=preserved audio_mix=verified "
+        f"video_stream=preserved audio_mix={scope} shared_cues={result.shared_window_count} "
         f"correlation={result.verification_correlation:.3f} "
         f"true_peak={result.true_peak_dbfs:.1f}dBFS"
     )

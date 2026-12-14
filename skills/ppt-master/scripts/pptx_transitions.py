@@ -31,6 +31,8 @@ from typing import Any, Iterable, Mapping, MutableMapping
 from xml.etree import ElementTree as ET
 from xml.sax.saxutils import quoteattr
 
+from pptx_sounds import validate_sound_payload
+
 try:
     from lxml import etree as LET
 except ImportError:
@@ -2591,6 +2593,8 @@ def _validate_transition_sound_package_parts(
     package_names: set[str],
     slide_part: str,
     slide_xml: bytes,
+    *,
+    check_payload: bool = True,
 ) -> list[str]:
     """Validate transition-sound relationships and embedded WAV targets."""
     errors: list[str] = []
@@ -2680,7 +2684,12 @@ def _validate_transition_sound_package_parts(
                 f"content type; found {content_type!r}"
             )
         payload = package.read(target_part)
-        if not (
+        if check_payload:
+            try:
+                validate_sound_payload(payload, ".wav")
+            except ValueError as exc:
+                errors.append(f"invalid transition sound {target_part}: {exc}")
+        elif not (
             len(payload) >= 12
             and payload[:4] in {b"RIFF", b"RF64"}
             and payload[8:12] == b"WAVE"
@@ -2696,6 +2705,7 @@ def validate_pptx_transition_package(
     pptx_path: Path,
     *,
     require_use_timings: bool = False,
+    check_sound_payloads: bool = True,
 ) -> dict[str, TransitionSummary]:
     """Read back and validate every slide transition in a written PPTX.
 
@@ -2740,6 +2750,7 @@ def validate_pptx_transition_package(
                         package_names,
                         slide_name,
                         slide_xml,
+                        check_payload=check_sound_payloads,
                     )
                 except Exception as exc:
                     errors.append(

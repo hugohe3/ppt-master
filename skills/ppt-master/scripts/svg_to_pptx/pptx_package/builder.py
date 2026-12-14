@@ -58,6 +58,7 @@ from pptx_transitions import (
 )
 from pptx_animations import (
     ANIMATION_TIMING_OPTION_FIELDS,
+    after_effect_requires_click,
     animation_seconds_to_milliseconds,
     create_sequence_timing_xml,
     normalize_animation_effect,
@@ -79,12 +80,15 @@ from pptx_ooxml.package import PackagePartRegistry, prune_unreferenced_directory
 from language_tags import language_uses_rtl, office_language_tag
 from hyperlink_contract import (
     HYPERLINK_REL_TYPE,
+    SLIDE_JUMP_ACTION,
     trigger_shape_hyperlink_errors,
 )
 
 from ..animation_config import (
     MorphPair,
     animation_group_effect_entries,
+    morph_group_overrides,
+    ordered_animation_effects,
     resolve_morph_pairs,
     resolve_slide_animation_config,
 )
@@ -4003,6 +4007,11 @@ def _placeholder_text_body(
             "Click to add content",
         )
     ET.SubElement(paragraph, f"{{{DML_NS}}}endParaRPr", {"lang": "en-US"})
+    # Relationship IDs on slide text cannot address targets from the Layout.
+    for props in tx_body.iter():
+        for child in list(props):
+            if child.tag in {f"{{{DML_NS}}}hlinkClick", f"{{{DML_NS}}}hlinkMouseOver"}:
+                props.remove(child)
     return tx_body
 
 
@@ -4010,7 +4019,7 @@ def _set_placeholder_no_inherited_bullets(
     shape: ET.Element,
     item: TemplateElementSpec,
 ) -> None:
-    """Keep prose bullet-free while preserving explicit subtitle bullets."""
+    """Keep prose bullet-free while preserving every explicit slide bullet."""
     if item.placeholder not in {"body", "subtitle"}:
         return
     tx_body = shape.find(f"{{{PML_NS}}}txBody")
@@ -4021,10 +4030,7 @@ def _set_placeholder_no_inherited_bullets(
         if paragraph_props is None:
             paragraph_props = ET.Element(f"{{{DML_NS}}}pPr")
             paragraph.insert(0, paragraph_props)
-        _set_no_bullet_paragraph_properties(
-            paragraph_props,
-            replace_existing=item.placeholder == "body",
-        )
+        _set_no_bullet_paragraph_properties(paragraph_props)
 
 
 def _set_placeholder_theme_font_role(
@@ -5923,118 +5929,40 @@ def _build_sequence_targets(
     shape_ids_by_group = {
         svg_id: sid for sid, svg_id in anim_targets
     }
-    ordered: list[tuple[int, int, int, str, str, dict[str, Any]]] = []
-    # A group without a sidecar ``order`` follows the nearest listed group
-    # before it in SVG order (0 before the first one). Numbering unlisted
-    # groups by raw SVG index collided with explicit orders: a headline at
-    # index 2 landed behind the body block the author had numbered 1 and 2.
-    inherited_orders: list[int] = []
-    current_order = 0
-    for _sid, svg_id in anim_targets:
-        group_value = groups_cfg.get(svg_id, {})
-        explicit = [
-            cfg.get('order')
-            for _path, cfg in (
-                animation_group_effect_entries(group_value, path='')
-                if isinstance(group_value, dict) else []
-            )
-            if isinstance(cfg.get('order'), int)
-            and not isinstance(cfg.get('order'), bool)
-        ]
-        if explicit:
-            current_order = max(current_order, max(explicit))
-        inherited_orders.append(current_order)
-    for idx, (sid, svg_id) in enumerate(anim_targets):
-        group_value = groups_cfg.get(svg_id, {})
-        if not isinstance(group_value, dict):
-            raise ValueError(
-                f'animations.json group "{svg_id}" must be an object'
-            )
-        group_path = (
-            f'slides[{json.dumps(slide_name, ensure_ascii=False)}]'
-            f'.groups[{json.dumps(svg_id, ensure_ascii=False)}]'
-        )
-        effect_entries = animation_group_effect_entries(
-            group_value,
-            path=group_path,
-        )
-        for effect_idx, (effect_path, effect_cfg) in enumerate(effect_entries):
-            raw_effect = effect_cfg.get('effect')
-            if raw_effect is not None:
-                normalized_effect = normalize_animation_effect(
-                    raw_effect,
-                    allow_none=True,
-                    allow_modes=True,
-                )
-            else:
-                normalized_effect = None
-            if 'effect' in effect_cfg and normalized_effect is None:
-                continue
-            if animation is None and normalized_effect is None:
-                continue
-            order_value = effect_cfg.get('order')
-            order = order_value if order_value is not None else inherited_orders[idx]
-            if order_value is not None and (
-                isinstance(order, bool)
-                or not isinstance(order, int)
-                or order <= 0
-            ):
-                raise ValueError(
-                    f'animations.json {effect_path}.order must be '
-                    'a positive integer'
-                )
-            effect_entry = dict(effect_cfg)
-            effect_entry['_shape_id'] = sid
-            effect_entry['_effect'] = normalized_effect
-            effect_entry['_effect_raw'] = raw_effect
-            ordered.append(
-                (
-                    order,
-                    idx,
-                    effect_idx,
-                    svg_id,
-                    effect_path,
-                    effect_entry,
-                )
-            )
-
-    ordered.sort(key=lambda item: (item[0], item[1], item[2]))
+    ordered = ordered_animation_effects(
+        [group_id for _, group_id in anim_targets], slide_name, groups_cfg, animation,
+    )
 
     seq_targets: list[dict[str, Any]] = []
     resolved_group_modes: list[str | None] = []
     main_sequence_count = 0
-    for seq_idx, (
-        _order,
-        _original_idx,
-        _effect_idx,
-        _svg_id,
-        effect_path,
-        group_cfg,
-    ) in enumerate(ordered):
-        shape_id = int(group_cfg['_shape_id'])
-        raw_effect = group_cfg.get('_effect')
+    for seq_idx, row in enumerate(ordered):
+        group_cfg = row.config
+        effect_path = row.path
+        shape_id = anim_targets[row.source_index][0]
+        raw_effect = row.effect if 'effect' in group_cfg else None
         resolved_group_modes.append(
             raw_effect if raw_effect in ('auto', 'mixed', 'random') else None
         )
         if raw_effect in ('auto', 'mixed', 'random'):
             effect = pick_animation_effect(
-                str(raw_effect), seq_idx, mixed_animation_offset, group_id=_svg_id,
+                str(raw_effect), seq_idx, mixed_animation_offset, group_id=row.group_id,
                 rng=animation_rng,
             )
             effect_options: dict[str, object] = {}
         else:
             effect = str(raw_effect or pick_animation_effect(
-                animation, seq_idx, mixed_animation_offset, group_id=_svg_id,
+                animation, seq_idx, mixed_animation_offset, group_id=row.group_id,
                 rng=animation_rng,
             ))
             request_effect = (
-                group_cfg.get('_effect_raw')
-                if group_cfg.get('_effect_raw') is not None
+                group_cfg.get('effect')
+                if group_cfg.get('effect') is not None
                 else effect
             )
             option_value = (
                 group_cfg.get('effect_options')
-                if group_cfg.get('_effect_raw') is not None
+                if group_cfg.get('effect') is not None
                 else animation_cfg.get('effect_options')
             )
             effect, effect_options = normalize_animation_effect_request(
@@ -7049,20 +6977,12 @@ def create_pptx_with_native_svg(
         for pair in morph_pairs
     )
     morph_pairs_by_destination: dict[str, list[MorphPair]] = {}
-    morph_group_overrides_by_slide: dict[str, set[str]] = {}
+    morph_group_overrides_by_slide = morph_group_overrides(morph_pairs)
     for pair in morph_pairs:
         morph_pairs_by_destination.setdefault(
             pair.destination_slide,
             [],
         ).append(pair)
-        morph_group_overrides_by_slide.setdefault(
-            pair.source_slide,
-            set(),
-        ).add(pair.source_group_id)
-        morph_group_overrides_by_slide.setdefault(
-            pair.destination_slide,
-            set(),
-        ).add(pair.destination_group_id)
     morph_shape_ids: dict[tuple[str, str], int] = {}
     morph_preserved_slides: set[int] = set()
     if definition_svg_files and pptx_structure != "structured":
@@ -8293,6 +8213,15 @@ def create_pptx_with_native_svg(
                         raise RuntimeError(
                             f'Slide {slide_num} animation validation failed: {exc}'
                         ) from exc
+                    if audio_path and use_narration_timings and any(
+                        row.trigger == 'on-click' or row.trigger_shape_id is not None
+                        or after_effect_requires_click(row.after_effect)
+                        for row in resolved_animation.rows
+                    ):
+                        raise ValueError(
+                            f'{svg_stem}: recorded narration cannot use on-click animations '
+                            'or next-click after-effects. Choose automatic playback.'
+                        )
 
                 if conversion_trace is not None:
                     motion_summary = (
@@ -8719,14 +8648,26 @@ def create_pptx_with_native_svg(
                     f"PPTX structured package validation failed: {exc}"
                 ) from exc
         try:
-            validate_pptx_transition_package(
+            transitions = validate_pptx_transition_package(
                 temp_output_path,
                 require_use_timings=package_uses_timings,
+                check_sound_payloads=not roundtrip_export,
             )
         except ValueError as exc:
             raise RuntimeError(
                 f'PPTX transition package validation failed: {exc}'
             ) from exc
+        if kiosk and len(transitions) > 1 and not roundtrip_export:
+            for part, summary in transitions.items():
+                if summary.advance_after_ms is not None:
+                    continue
+                slide = ET.parse(extract_dir / part)
+                if not any(node.get('action') == SLIDE_JUMP_ACTION for node in slide.iter()):
+                    print(
+                        f"[KIOSK][WARNING] {part} has no automatic advance or slide jump. "
+                        "Add a navigation link or set --auto-advance.",
+                        file=sys.stderr,
+                    )
         try:
             validate_pptx_morph_pairs(
                 temp_output_path,
@@ -8741,6 +8682,7 @@ def create_pptx_with_native_svg(
                 temp_output_path,
                 require_supported_effects=True,
                 skip_slide_numbers=source_motion_slides,
+                check_sound_payloads=not roundtrip_export,
             )
         except ValueError as exc:
             raise RuntimeError(

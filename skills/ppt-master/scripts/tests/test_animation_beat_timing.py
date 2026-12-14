@@ -76,6 +76,19 @@ class AnimationBeatTimingTests(unittest.TestCase):
         rows = read_slide_animation_sequence(slide).rows
         self.assertEqual(max(row.offset_ms + row.playback_duration_ms for row in rows), 1210)
 
+    def test_fixed_preset_playback_and_repeats(self) -> None:
+        for effect in ("entrance_appear", "cut", "entrance_random_effects", "exit_appear"):
+            with self.subTest(effect=effect):
+                self._assert_offsets([
+                    _target(0.4, effect=effect),
+                    _target(0.4, effect=effect, delay_ms=150, repeat_count=2, auto_reverse=True),
+                    _target(0.4, effect=effect, repeat_duration=0.25),
+                    _target(0.4),
+                ], [0, 151, 155, 405])
+        self._assert_offsets([
+            _target(0.4, effect="emphasis_transparency"), _target(0.4),
+        ], [0, 400])
+
     def test_each_with_previous_delay_uses_beat_start(self) -> None:
         self._assert_offsets([
             _target(0.2, delay_ms=100),
@@ -165,6 +178,10 @@ class AnimationBeatTimingTests(unittest.TestCase):
         groups = self._narration(_issue_targets(), 2, following_cue=True)
         self.assertEqual(groups["next"]["delay"], 0.29)
 
+    def test_narration_appear_uses_native_span(self) -> None:
+        groups = self._narration([_target(0.4, effect="entrance_appear")], 2, following_cue=True)
+        self.assertEqual(groups["next"]["delay"], 1.499)
+
     def test_narration_rejects_advance_before_complete_beat(self) -> None:
         with self.assertRaisesRegex(ValueError, "end at 1.210s.*advance at 1.100s"):
             self._narration(_issue_targets(), 1.1)
@@ -200,6 +217,12 @@ class AnimationBeatTimingTests(unittest.TestCase):
         self.assertEqual(omitted, explicit_zero)
         self.assertEqual([target["delay_ms"] for target in omitted], [0, 500, 0, 200])
         self._assert_offsets(omitted, [0, 1000, 500, 700])
+
+    def test_duplicate_primitive_names_preserve_distinct_targets(self) -> None:
+        targets, _ = _build_sequence_targets(
+            [(2, "rect"), (3, "rect")], "slide", {}, "entrance_fade", {}, 0.4, 0.2, 0, random.Random(0),
+        )
+        self.assertEqual([target["shape_id"] for target in targets], [2, 3])
 
     def test_companion_repeating_leader_delay_starts_together(self) -> None:
         groups = self._staggered_groups()

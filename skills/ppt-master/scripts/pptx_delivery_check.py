@@ -525,6 +525,7 @@ def _motion_and_hidden_summary(
         validate_pptx_animation_package(
             path,
             require_supported_effects=False,
+            check_sound_payloads=False,  # Preserved source media need only structural checks.
         )
     except ValueError as exc:
         errors.append(

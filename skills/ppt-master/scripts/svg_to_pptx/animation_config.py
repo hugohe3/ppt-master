@@ -27,6 +27,7 @@ from pptx_animations import (
     normalize_animation_effect_request,
     normalize_animation_trigger,
 )
+from pptx_sounds import validate_sound_payload
 from pptx_transitions import (
     normalize_transition_effect,
     normalize_transition_effect_request,
@@ -259,6 +260,7 @@ def scan_svg_targets(
     svg_path: Path,
     *,
     include_hidden: bool = False,
+    for_playback: bool = False,
 ) -> tuple[list[GroupTarget], list[str]]:
     """Scan one SVG for top-level visible group ids and anonymous groups."""
     # The converter imports animation policy; defer this shared visibility scan.
@@ -307,8 +309,10 @@ def scan_svg_targets(
             chrome = semantic_static
         else:
             chrome = is_chrome_id(group_id)
+            # The scaffold can suggest an explicit title build. Playback
+            # excludes a chrome id until a sidecar names it.
             if (
-                chrome
+                not for_playback and chrome
                 and _names_title_block(group_id)
                 and _holds_page_title(child, page_reference_size)
             ):
@@ -534,6 +538,53 @@ def animation_group_effect_entries(
             )
         entries.append((effect_path, effect_cfg))
     return tuple(entries)
+
+
+@dataclass(frozen=True)
+class AnimationEffectRow:
+    """One active sidecar row and its source address in export order."""
+
+    group_id: str
+    source_index: int
+    index: int | None
+    path: str
+    config: dict[str, Any]
+    effect: str
+
+
+def ordered_animation_effects(
+    group_ids: list[str],
+    slide_name: str,
+    groups: dict[str, Any],
+    slide_effect: str | None,
+) -> list[AnimationEffectRow]:
+    """Order rows by explicit or inherited order, then SVG and effect order."""
+    ordered: list[tuple[int, AnimationEffectRow]] = []
+    inherited_order = 0
+    for source_index, group_id in enumerate(group_ids):
+        group = groups.get(group_id, {})
+        if not isinstance(group, dict):
+            raise ValueError(f'animations.json group "{group_id}" must be an object')
+        path = (
+            f'slides[{json.dumps(slide_name, ensure_ascii=False)}]'
+            f'.groups[{json.dumps(group_id, ensure_ascii=False)}]'
+        )
+        entries = animation_group_effect_entries(group, path=path)
+        # Unnumbered groups follow earlier numbered groups. An SVG index can
+        # collide with the author's order and put a heading behind its body.
+        for effect_path, cfg in entries:
+            if 'order' in cfg:
+                order = cfg['order']
+                if isinstance(order, bool) or not isinstance(order, int) or order <= 0:
+                    raise ValueError(f'animations.json {effect_path}.order must be a positive integer')
+                inherited_order = max(inherited_order, order)
+        for index, (effect_path, cfg) in enumerate(entries):
+            effect = normalize_animation_effect(cfg.get('effect', slide_effect))
+            if effect is not None:
+                ordered.append((cfg.get('order', inherited_order), AnimationEffectRow(
+                    group_id, source_index, index if 'effects' in group else None, effect_path, cfg, effect,
+                )))
+    return [row for _, row in sorted(ordered, key=lambda item: item[0])]
 
 
 def _animation_parameter_errors(
@@ -1052,6 +1103,15 @@ def resolve_morph_pairs(
     return tuple(pairs)
 
 
+def morph_group_overrides(pairs: tuple[MorphPair, ...]) -> dict[str, set[str]]:
+    """Include both Morph endpoints in the converter's addressable group set."""
+    overrides: dict[str, set[str]] = {}
+    for pair in pairs:
+        overrides.setdefault(pair.source_slide, set()).add(pair.source_group_id)
+        overrides.setdefault(pair.destination_slide, set()).add(pair.destination_group_id)
+    return overrides
+
+
 def validate_animation_config_errors(config: dict[str, Any]) -> list[str]:
     """Return fatal object-animation errors that must block export."""
     errors = _unknown_field_errors(
@@ -1471,9 +1531,19 @@ def _declared_animation_sounds(
     return tuple(sounds)
 
 
+def _sound_payload_errors(path: Path, label: str) -> list[str]:
+    try:
+        validate_sound_payload(path.read_bytes(), path.suffix)
+    except (OSError, ValueError) as exc:
+        return [f'animations.json {label} invalid sound {path}: {exc}']
+    return []
+
+
 def _animation_sound_path_errors(
     project_path: Path,
     config: dict[str, Any],
+    *,
+    check_payload: bool = True,
 ) -> list[str]:
     """Validate declared animation sound files against the project root."""
     errors: list[str] = []
@@ -1499,6 +1569,8 @@ def _animation_sound_path_errors(
                 f'animations.json {label} sound path is not a regular file: '
                 f'{sound_path}'
             )
+        elif check_payload:
+            errors.extend(_sound_payload_errors(sound_path, label))
     return errors
 
 
@@ -1536,6 +1608,8 @@ def _declared_transition_sounds(
 def _transition_sound_path_errors(
     project_path: Path,
     config: dict[str, Any],
+    *,
+    check_payload: bool = True,
 ) -> list[str]:
     """Validate transition sounds as project-contained WAV files."""
     errors: list[str] = []
@@ -1570,7 +1644,30 @@ def _transition_sound_path_errors(
                 f'animations.json {label} sound path is not a regular file: '
                 f'{resolved_path}'
             )
+        elif check_payload:
+            errors.extend(_sound_payload_errors(resolved_path, label))
     return errors
+
+
+def _unreachable_entrances(rows: list[AnimationEffectRow]) -> list[str]:
+    """Find initially hidden groups whose only controllers are also hidden."""
+    first_seen: set[str] = set()
+    controllers: dict[str, set[str | None]] = {}
+    for row in rows:
+        entrance = row.effect in ANIMATION_MODES or ANIMATIONS[row.effect]['category'] == 'entrance'
+        if row.group_id not in first_seen:
+            first_seen.add(row.group_id)
+            if entrance:
+                controllers[row.group_id] = set()
+        if entrance and row.group_id in controllers:
+            trigger = row.config.get('trigger_shape')
+            controllers[row.group_id].add(trigger if isinstance(trigger, str) else None)
+
+    # An ordinary entrance or any reachable controller breaks the dependency.
+    hidden = set(controllers)
+    while reachable := {group for group in hidden if controllers[group] - hidden}:
+        hidden -= reachable
+    return sorted(hidden)
 
 
 def validate_animation_config(
@@ -1593,8 +1690,9 @@ def validate_animation_config(
     if not config:
         return []
 
-    warnings = _animation_sound_path_errors(project_path, config)
-    warnings.extend(_transition_sound_path_errors(project_path, config))
+    authored = not (project_path / ROUNDTRIP_AUTHORING_DIR).is_dir()
+    warnings = _animation_sound_path_errors(project_path, config, check_payload=authored)
+    warnings.extend(_transition_sound_path_errors(project_path, config, check_payload=authored))
     targets_by_slide, anonymous_groups = scan_project_targets(
         project_path,
         svg_files=svg_files,
@@ -1754,6 +1852,23 @@ def validate_animation_config(
                         f'references hyperlink-bearing group {trigger_shape!r}; '
                         'use an ordinary animation or a separate trigger'
                     )
+
+        if authored and groups:
+            try:
+                rows = ordered_animation_effects(
+                    [target.group_id for target in slide_targets if target.group_id in groups],
+                    slide_name, groups, slide_animation.get('effect'),
+                )
+            except ValueError as exc:
+                warnings.append(str(exc))
+                continue
+            unreachable = _unreachable_entrances(rows)
+            if unreachable:
+                warnings.append(
+                    f'animations.json slide "{slide_name}" has an unreachable trigger_shape '
+                    f'entrance cycle affecting {", ".join(unreachable)}. '
+                    'Use an initially visible controller or a main-sequence entrance.'
+                )
 
     morph_pairs, morph_errors = _resolve_morph_pairs(
         list(targets_by_slide),

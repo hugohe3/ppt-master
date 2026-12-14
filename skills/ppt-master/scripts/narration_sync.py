@@ -53,23 +53,30 @@ if str(_SCRIPTS_DIR) not in sys.path:
 from console_encoding import configure_utf8_stdio  # noqa: E402
 from slide_roster import sort_slide_paths  # noqa: E402
 from pptx_animations import (  # noqa: E402
-    ANIMATION_TIMING_OPTION_FIELDS,
+    after_effect_requires_click,
+    animation_playback_duration_ms,
     animation_seconds_to_milliseconds,
-    normalize_animation_effect,
     normalize_animation_trigger,
 )
 from pptx_transitions import (  # noqa: E402
     DEFAULT_TRANSITION_DURATION,
-    normalize_transition_effect_request,
     read_slide_transition_xml,
-    validate_seconds,
 )
 from svg_to_pptx.animation_config import (  # noqa: E402
+    AnimationEffectRow,
     animation_group_effect_entries,
+    morph_group_overrides,
+    ordered_animation_effects,
+    resolve_morph_pairs,
+    resolve_slide_svg_files,
     scan_project_targets,
     scan_svg_targets,
     validate_animation_config_errors,
     validate_transition_config,
+)
+from svg_to_pptx.pptx_package.builder import (  # noqa: E402
+    _slide_animation_settings,
+    _slide_transition_settings,
 )
 from svg_to_pptx.pptx_package.narration import (  # noqa: E402
     DEFAULT_NARRATION_START_FLOOR,
@@ -122,10 +129,8 @@ class TimingPlanEntry:
 class AnimationGroupState:
     """One effective canonical animation row before narration timing."""
 
-    group_id: str
+    group_id: str | None  # An automatic primitive build has no addressable group.
     effect_index: int | None
-    order: int
-    source_index: int
     duration_ms: int
     original_delay_ms: int
     trigger: str
@@ -139,7 +144,7 @@ class SlideAnimationSettings:
     duration_ms: int
     stagger_ms: int
     trigger: str
-    timing_options: dict[str, Any]
+    config: dict[str, Any]
 
 
 @dataclass(frozen=True)
@@ -539,289 +544,75 @@ def _animation_slide_names(
             "Page-local SRT has no matching canonical animation slide or SVG: "
             + ", ".join(unexpected)
         )
-    if not extra_subtitles:
-        return canonical_names
     return subtitle_names
-
-
-def _animation_scope(
-    scope: dict[str, Any],
-    *,
-    label: str,
-) -> dict[str, Any]:
-    value = scope.get("animation", {})
-    if not isinstance(value, dict):
-        raise ValueError(f'{label} field "animation" must be an object')
-    return value
-
-
-def _transition_scope(
-    scope: dict[str, Any],
-    *,
-    label: str,
-) -> dict[str, Any]:
-    value = scope.get("transition", {})
-    if not isinstance(value, dict):
-        raise ValueError(f'{label} field "transition" must be an object')
-    return value
 
 
 def _effective_transition_duration_ms(
     config: dict[str, Any],
     slide_cfg: dict[str, Any],
+    motion: dict[str, Any] | None = None,
 ) -> int:
-    """Resolve the destination slide's effective transition duration."""
-    defaults = config.get("defaults", {})
-    if not isinstance(defaults, dict):
-        raise ValueError('Canonical animations.json field "defaults" must be an object')
-    default_transition = _transition_scope(
+    """Resolve destination timing with the same report and overrides as export."""
+    motion = motion or {}
+    defaults = config.get("defaults", {}).get("transition", {})
+    transition = motion.get("transition", defaults)
+    effect, _, duration, _, _ = _slide_transition_settings(
         defaults,
-        label="Canonical animations.json defaults",
-    )
-    default_effect, _default_options = normalize_transition_effect_request(
-        default_transition.get("effect", "fade"),
-        default_transition.get("effect_options"),
-    )
-    default_duration = validate_seconds(
-        default_transition.get("duration", DEFAULT_TRANSITION_DURATION),
-        "canonical transition duration",
-        allow_zero=default_effect is None,
-    )
-
-    slide_transition = _transition_scope(
         slide_cfg,
-        label="Canonical animations.json slide",
+        transition.get("effect", "fade"),
+        transition.get("effect_options"),
+        transition.get("duration", DEFAULT_TRANSITION_DURATION),
+        transition.get("auto_advance"),
+        transition.get("sound"),
+        motion.get("cli_overrides", {}),
     )
-    if "effect" in slide_transition:
-        effect, _effect_options = normalize_transition_effect_request(
-            slide_transition["effect"],
-            slide_transition.get("effect_options"),
-        )
-    else:
-        effect = default_effect
-    duration = validate_seconds(
-        slide_transition.get("duration", default_duration),
-        "canonical slide transition duration",
-        allow_zero=effect is None,
+    return 0 if effect is None else animation_seconds_to_milliseconds(
+        duration, "transition duration", allow_zero=False,
     )
-    return 0 if effect is None else round(duration * 1000)
 
 
 def _effective_slide_animation(
     config: dict[str, Any],
     slide_cfg: dict[str, Any],
+    motion: dict[str, Any] | None = None,
 ) -> SlideAnimationSettings:
-    defaults = config.get("defaults", {})
-    if not isinstance(defaults, dict):
-        raise ValueError('Canonical animations.json field "defaults" must be an object')
-    default_animation = _animation_scope(
-        defaults,
-        label="Canonical animations.json defaults",
-    )
-    slide_animation = _animation_scope(
+    motion = motion or {}
+    defaults = config.get("defaults", {}).get("animation", {})
+    animation = motion.get("animation", defaults)
+    effect, duration, stagger, trigger, resolved = _slide_animation_settings(
         slide_cfg,
-        label="Canonical animations.json slide",
+        defaults,
+        animation.get("effect_request", animation.get("effect", "none")),
+        animation.get("duration", 0.4),
+        animation.get("stagger", 0.2),
+        animation.get("trigger", "after-previous"),
+        motion.get("cli_overrides", {}),
     )
-    effect = normalize_animation_effect(
-        slide_animation.get(
-            "effect",
-            default_animation.get("effect", "none"),
-        )
-    )
-    duration_ms = animation_seconds_to_milliseconds(
-        slide_animation.get(
-            "duration",
-            default_animation.get("duration", 0.4),
-        ),
-        "canonical animation duration",
-        allow_zero=False,
-    )
-    stagger_ms = animation_seconds_to_milliseconds(
-        slide_animation.get(
-            "stagger",
-            default_animation.get("stagger", 0.2),
-        ),
-        "canonical animation stagger",
-        allow_zero=True,
-    )
-    trigger = normalize_animation_trigger(
-        slide_animation.get(
-            "trigger",
-            default_animation.get("trigger", "after-previous"),
-        )
-    )
-    timing_options = {
-        field: (
-            slide_animation[field]
-            if field in slide_animation
-            else default_animation[field]
-        )
-        for field in ANIMATION_TIMING_OPTION_FIELDS
-        if field in slide_animation or field in default_animation
-    }
     return SlideAnimationSettings(
         effect=effect,
-        duration_ms=duration_ms,
-        stagger_ms=stagger_ms,
+        duration_ms=animation_seconds_to_milliseconds(duration, "animation duration", allow_zero=False),
+        stagger_ms=animation_seconds_to_milliseconds(stagger, "animation stagger", allow_zero=True),
         trigger=trigger,
-        timing_options=timing_options,
+        config=resolved,
     )
-
-
-def _animation_playback_duration_ms(
-    duration_ms: int,
-    timing_options: dict[str, Any],
-    *,
-    label: str,
-) -> int:
-    """Return schedule duration after repeat and auto-reverse parameters."""
-    if 'repeat_duration' in timing_options:
-        return animation_seconds_to_milliseconds(
-            timing_options['repeat_duration'],
-            f'{label} repeat_duration',
-            allow_zero=False,
-        )
-    one_play = duration_ms * (
-        2 if timing_options.get('auto_reverse') is True else 1
-    )
-    repeat_count = timing_options.get('repeat_count', 1)
-    if (
-        isinstance(repeat_count, bool)
-        or not isinstance(repeat_count, (int, float))
-        or not math.isfinite(float(repeat_count))
-        or float(repeat_count) <= 0
-    ):
-        raise ValueError(f'{label} repeat_count must be a positive number')
-    return max(1, round(one_play * float(repeat_count)))
-
-
-def _active_group_effect_entries(
-    slide_name: str,
-    group_id: str,
-    group_cfg: dict[str, Any],
-    slide_effect: str | None,
-) -> tuple[tuple[int | None, str, dict[str, Any]], ...]:
-    """Return active legacy or multi-effect rows with stable write locations."""
-    group_path = (
-        f'slides[{json.dumps(slide_name, ensure_ascii=False)}]'
-        f'.groups[{json.dumps(group_id, ensure_ascii=False)}]'
-    )
-    effect_entries = animation_group_effect_entries(
-        group_cfg,
-        path=group_path,
-    )
-    is_multi_effect = 'effects' in group_cfg
-    active: list[tuple[int | None, str, dict[str, Any]]] = []
-    for index, (effect_path, effect_cfg) in enumerate(effect_entries):
-        effect = normalize_animation_effect(
-            effect_cfg.get("effect", slide_effect)
-        )
-        if effect is None:
-            continue
-        active.append((
-            index if is_multi_effect else None,
-            effect_path,
-            effect_cfg,
-        ))
-    return tuple(active)
-
-
-def _group_is_animated(
-    slide_name: str,
-    group_id: str,
-    group_cfg: dict[str, Any],
-    slide_effect: str | None,
-) -> bool:
-    return bool(
-        _active_group_effect_entries(
-            slide_name,
-            group_id,
-            group_cfg,
-            slide_effect,
-        )
-    )
-
-
-def _active_group_order_requires_svg(
-    slide_name: str,
-    groups_cfg: dict[str, Any],
-    group_ids: list[str],
-    slide_effect: str | None,
-) -> bool:
-    """Return whether SVG group order is needed to break sequence ambiguity."""
-    if len(group_ids) <= 1:
-        return False
-    order_owners: dict[int, str] = {}
-    for group_id in group_ids:
-        for _effect_index, _effect_path, effect_cfg in _active_group_effect_entries(
-            slide_name,
-            group_id,
-            groups_cfg[group_id],
-            slide_effect,
-        ):
-            order = effect_cfg.get("order")
-            if order is None:
-                return True
-            previous_group = order_owners.setdefault(order, group_id)
-            if previous_group != group_id:
-                return True
-    return False
 
 
 def _needs_svg_group_resolution(
-    slide_name: str,
     settings: SlideAnimationSettings,
-    groups_cfg: dict[str, Any],
-    plan_entries: list[TimingPlanEntry] | None,
+    rows: list[AnimationEffectRow],
 ) -> bool:
-    """Return whether JSON alone cannot prove the effective group sequence."""
-    active_explicit = [
-        group_id
-        for group_id, group_cfg in groups_cfg.items()
-        if isinstance(group_cfg, dict)
-        and _group_is_animated(
-            slide_name,
-            group_id,
-            group_cfg,
-            settings.effect,
-        )
-    ]
-    if plan_entries is None:
-        if settings.effect is not None:
+    """Read the page for inherited motion or ambiguous explicit order."""
+    # Cue mappings cannot enumerate the unlisted groups that inherit motion.
+    if settings.effect is not None:
+        return True
+    if len({row.group_id for row in rows}) <= 1:
+        return False
+    order_owners: dict[int, str] = {}
+    for row in rows:
+        order = row.config.get("order")
+        if order is None or order_owners.setdefault(order, row.group_id) != row.group_id:
             return True
-        return _active_group_order_requires_svg(
-            slide_name,
-            groups_cfg,
-            active_explicit,
-            settings.effect,
-        )
-
-    candidate_ids = list(
-        dict.fromkeys(
-            [
-                *(entry.group_id for entry in plan_entries),
-                *active_explicit,
-            ]
-        )
-    )
-    active_candidates = [
-        group_id
-        for group_id in candidate_ids
-        if group_id in groups_cfg
-        and isinstance(groups_cfg[group_id], dict)
-        and _group_is_animated(
-            slide_name,
-            group_id,
-            groups_cfg[group_id],
-            settings.effect,
-        )
-    ]
-    return _active_group_order_requires_svg(
-        slide_name,
-        groups_cfg,
-        active_candidates,
-        settings.effect,
-    )
+    return False
 
 
 def _resolve_animation_groups(
@@ -830,6 +621,9 @@ def _resolve_animation_groups(
     slide_cfg: dict[str, Any],
     settings: SlideAnimationSettings,
     plan_entries: list[TimingPlanEntry] | None,
+    *,
+    morph_ids: set[str] | None = None,
+    slide_count: int | None = None,
 ) -> tuple[list[AnimationGroupState], bool]:
     """Resolve one effective sequence, parsing only an ambiguous page SVG."""
     groups_value = slide_cfg.get("groups", {})
@@ -837,21 +631,10 @@ def _resolve_animation_groups(
         raise ValueError(
             f'Canonical animations.json slide "{slide_name}" groups must be an object'
         )
-    groups_cfg: dict[str, dict[str, Any]] = {}
-    for group_id, group_cfg in groups_value.items():
-        if not isinstance(group_cfg, dict):
-            raise ValueError(
-                f'Canonical animations.json group "{slide_name}/{group_id}" '
-                "must be an object"
-            )
-        groups_cfg[group_id] = group_cfg
-    use_svg = _needs_svg_group_resolution(
-        slide_name,
-        settings,
-        groups_cfg,
-        plan_entries,
-    )
-    candidate_ids: list[str]
+    groups_cfg = groups_value
+    rows = ordered_animation_effects(list(groups_cfg), slide_name, groups_cfg, settings.effect)
+    use_svg = _needs_svg_group_resolution(settings, rows)
+    primitive_builds = False
     if use_svg:
         svg_path = project_path / "svg_output" / f"{slide_name}.svg"
         if not svg_path.is_file():
@@ -859,7 +642,7 @@ def _resolve_animation_groups(
                 f"Animation group mapping is ambiguous and requires the page SVG: "
                 f"{svg_path}"
             )
-        targets, anonymous_groups = scan_svg_targets(svg_path)
+        targets, anonymous_groups = scan_svg_targets(svg_path, for_playback=True)
         duplicate_ids = sorted(
             group_id
             for group_id in {target.group_id for target in targets}
@@ -886,19 +669,13 @@ def _resolve_animation_groups(
                 f'Animation mapping for slide "{slide_name}" references missing '
                 f"top-level group(s): {', '.join(missing_ids)}"
             )
+        active_ids = {row.group_id for row in rows}
+        if morph_ids:
+            active_ids.update(morph_ids)
         structural_ids = sorted(
-            group_id
-            for group_id in referenced_ids
+            group_id for group_id in referenced_ids
             if targets_by_id[group_id].structurally_static
-            and (
-                group_id not in groups_cfg
-                or _group_is_animated(
-                    slide_name,
-                    group_id,
-                    groups_cfg[group_id],
-                    settings.effect,
-                )
-            )
+            and (group_id not in groups_cfg or group_id in active_ids)
         )
         if structural_ids:
             raise ValueError(
@@ -906,135 +683,67 @@ def _resolve_animation_groups(
                 f"group(s): {', '.join(structural_ids)}"
             )
 
-        candidate_ids = []
-        for target in targets:
-            if target.structurally_static:
-                continue
-            group_cfg = groups_cfg.get(target.group_id, {})
-            explicitly_animated = (
-                target.group_id in groups_cfg
-                and _group_is_animated(
-                    slide_name,
-                    target.group_id,
-                    group_cfg,
-                    settings.effect,
-                )
-            )
-            if target.chrome and not explicitly_animated:
-                continue
-            candidate_ids.append(target.group_id)
-    elif plan_entries is not None:
-        candidate_ids = list(
-            dict.fromkeys(
-                [
-                    *(entry.group_id for entry in plan_entries),
-                    *groups_cfg,
-                ]
-            )
-        )
-    else:
-        candidate_ids = list(groups_cfg)
-
-    preliminaries: list[
-        tuple[
-            int,
-            int,
-            int,
-            str,
-            int | None,
-            str,
-            dict[str, Any],
-            str,
+        candidate_ids = [
+            target.group_id for target in targets
+            if not target.structurally_static and (not target.chrome or target.group_id in active_ids)
         ]
-    ] = []
-    for source_index, group_id in enumerate(candidate_ids):
-        group_cfg = groups_cfg.get(group_id, {})
-        effect_entries = _active_group_effect_entries(
-            slide_name,
-            group_id,
-            group_cfg,
-            settings.effect,
-        )
-        for effect_position, (
-            effect_index,
-            effect_path,
-            effect_cfg,
-        ) in enumerate(effect_entries):
-            order = effect_cfg.get("order", source_index + 1)
-            if isinstance(order, bool) or not isinstance(order, int) or order <= 0:
-                raise ValueError(
-                    f'Canonical animation order for "{effect_path}" '
-                    f"must be a positive integer: {order!r}"
-                )
-            if effect_cfg.get("trigger_shape") is not None:
-                raise ValueError(
-                    f'Recorded narration cannot synchronize trigger-shape '
-                    f'animation "{effect_path}" on slide "{slide_name}"'
-                )
-            effect_trigger = normalize_animation_trigger(
-                effect_cfg.get("trigger", settings.trigger)
+        if not targets and not anonymous_groups and settings.effect is not None:
+            # Promotion, visibility and the primitive build cap are converter decisions.
+            # Include their playback time without writing invalid group overrides.
+            from svg_to_pptx.drawingml.converter import convert_svg_to_slide_shapes
+
+            _, _, _, builds, _, _ = convert_svg_to_slide_shapes(
+                svg_path, resource_root=project_path, slide_count=slide_count,
+                image_optimize=False, promote_background=not ET.parse(svg_path).getroot().get("data-pptx-layout"),
             )
-            if effect_trigger == "on-click":
-                raise ValueError(
-                    f'Recorded narration cannot synchronize on-click animation '
-                    f'"{effect_path}" on slide "{slide_name}"'
-                )
-            preliminaries.append((
-                order,
-                source_index,
-                effect_position,
-                group_id,
-                effect_index,
-                effect_path,
-                effect_cfg,
-                effect_trigger,
-            ))
-    preliminaries.sort(key=lambda item: (item[0], item[1], item[2]))
+            candidate_ids = [name for _, name in builds]
+            primitive_builds = True
+        rows = ordered_animation_effects(candidate_ids, slide_name, groups_cfg, settings.effect)
 
     states: list[AnimationGroupState] = []
-    for sequence_index, (
-        order,
-        source_index,
-        _effect_position,
-        group_id,
-        effect_index,
-        effect_path,
-        effect_cfg,
-        effect_trigger,
-    ) in enumerate(preliminaries):
-        duration_ms = animation_seconds_to_milliseconds(
-            effect_cfg.get("duration", settings.duration_ms / 1000),
-            f'canonical animation duration for "{effect_path}"',
-            allow_zero=False,
-        )
-        timing_options = dict(settings.timing_options)
-        timing_options.update(
-            {
-                field: effect_cfg[field]
-                for field in ANIMATION_TIMING_OPTION_FIELDS
-                if field in effect_cfg
-            }
-        )
-        playback_duration_ms = _animation_playback_duration_ms(
+    for sequence_index, row in enumerate(rows):
+        effect_cfg = row.config
+        effect_path = row.path
+        if effect_cfg.get("trigger_shape") is not None:
+            raise ValueError(
+                f'Recorded narration cannot synchronize trigger-shape '
+                f'animation "{effect_path}" on slide "{slide_name}"'
+            )
+        effect_trigger = normalize_animation_trigger(effect_cfg.get("trigger", settings.trigger))
+        timing_options = {**settings.config, **effect_cfg}
+        if effect_trigger == "on-click" or after_effect_requires_click(timing_options.get("after_effect")):
+            raise ValueError(
+                f'Recorded narration cannot synchronize on-click animation '
+                f'or next-click after-effect "{effect_path}" on slide "{slide_name}"'
+            )
+        duration_ms = settings.duration_ms
+        if "duration" in effect_cfg:
+            duration_ms = animation_seconds_to_milliseconds(
+                effect_cfg["duration"], f'canonical animation duration for "{effect_path}"', allow_zero=False,
+            )
+        repeat_duration_ms = None
+        if "repeat_duration" in timing_options:
+            repeat_duration_ms = animation_seconds_to_milliseconds(
+                timing_options["repeat_duration"],
+                f'canonical animation repeat_duration for "{effect_path}"',
+                allow_zero=False,
+            )
+        playback_duration_ms = animation_playback_duration_ms(
             duration_ms,
-            timing_options,
-            label=f'canonical animation for "{effect_path}"',
+            effect=row.effect,
+            repeat_count=timing_options.get("repeat_count"),
+            repeat_duration_ms=repeat_duration_ms,
+            auto_reverse=timing_options.get("auto_reverse"),
         )
-        if effect_trigger == "after-previous" and sequence_index > 0:
-            default_delay = settings.stagger_ms / 1000
-        else:
-            default_delay = 0
-        original_delay_ms = animation_seconds_to_milliseconds(
-            effect_cfg.get("delay", default_delay),
-            f'canonical animation delay for "{effect_path}"',
-            allow_zero=True,
-        )
+        original_delay_ms = settings.stagger_ms if effect_trigger == "after-previous" and sequence_index else 0
+        if "delay" in effect_cfg:
+            original_delay_ms = animation_seconds_to_milliseconds(
+                effect_cfg["delay"], f'canonical animation delay for "{effect_path}"', allow_zero=True,
+            )
         states.append(
             AnimationGroupState(
-                group_id=group_id,
-                effect_index=effect_index,
-                order=order,
-                source_index=source_index,
+                group_id=None if primitive_builds else row.group_id,
+                effect_index=row.index,
                 duration_ms=playback_duration_ms,
                 original_delay_ms=original_delay_ms,
                 trigger=effect_trigger,
@@ -1073,6 +782,7 @@ def rebuild_animations(
     output_path: Path,
     narration_padding: float,
     force: bool,
+    inherit_motion_from: str | None = None,
     narration_start_floor: float = DEFAULT_NARRATION_START_FLOOR,
 ) -> AnimationBuildResult:
     """Derive narration timing without modifying the canonical animation file."""
@@ -1089,8 +799,19 @@ def rebuild_animations(
         [canonical_path, plan_path],
         label="Narration animation config",
     )
+    motion: dict[str, Any] = {}
+    if inherit_motion_from:
+        from svg_to_pptx.pptx_package.cli import _load_deck_motion_handoff
+
+        report_path = _project_input_path(project_path, inherit_motion_from)
+        _reject_output_alias(output_path, [report_path], label="Narration animation config")
+        svg_files, error = resolve_slide_svg_files(project_path)
+        if error:
+            raise ValueError(error)
+        motion = _load_deck_motion_handoff(project_path, str(report_path), svg_files)
     canonical = _load_canonical_animation_config(canonical_path)
     slide_names = _animation_slide_names(project_path, canonical, subtitle_dir)
+    morph_overrides = morph_group_overrides(resolve_morph_pairs(slide_names, canonical))
     subtitle_paths = [subtitle_dir / f"{slide_name}.srt" for slide_name in slide_names]
     _reject_output_alias(
         output_path,
@@ -1178,11 +899,8 @@ def rebuild_animations(
             raise ValueError(
                 f'Derived animation slide "{slide_name}" must be an object'
             )
-        settings = _effective_slide_animation(canonical, canonical_slide)
-        transition_duration_ms = _effective_transition_duration_ms(
-            canonical,
-            canonical_slide,
-        )
+        settings = _effective_slide_animation(canonical, canonical_slide, motion)
+        transition_duration_ms = _effective_transition_duration_ms(canonical, canonical_slide, motion)
         narration_lead_in_ms = round(
             narration_lead_in_seconds(
                 transition_duration_ms / 1000,
@@ -1191,23 +909,25 @@ def rebuild_animations(
             * 1000
         )
         plan_entries = timing_plan.get(slide_name) if timing_plan else None
-        states, used_svg = _resolve_animation_groups(
-            project_path,
-            slide_name,
-            canonical_slide,
-            settings,
-            plan_entries,
-        )
+        if motion.get("cli_overrides", {}).get("animation") and settings.effect is None:
+            states, used_svg = [], False
+        else:
+            states, used_svg = _resolve_animation_groups(
+                project_path, slide_name, canonical_slide, settings, plan_entries,
+                morph_ids=morph_overrides.get(slide_name),
+                slide_count=len(slide_names),
+            )
         if used_svg:
             svg_fallback_slide_count += 1
-        if timing_plan is None and states:
+        ordered_group_ids = list(dict.fromkeys(state.group_id for state in states if state.group_id is not None))
+        if timing_plan is None and ordered_group_ids:
             positional_slides.append((
                 slide_name,
-                len({state.group_id for state in states}),
+                len(ordered_group_ids),
                 len(cues),
             ))
 
-        state_ids = {state.group_id for state in states}
+        state_ids = set(ordered_group_ids)
         cue_by_group: dict[str, int | None] = {}
         if plan_entries is not None:
             for entry in plan_entries:
@@ -1224,9 +944,6 @@ def rebuild_animations(
                     )
                 cue_by_group[entry.group_id] = entry.cue_number
         else:
-            ordered_group_ids = list(
-                dict.fromkeys(state.group_id for state in states)
-            )
             cue_by_group = {
                 group_id: index + 1 if index < len(cues) else None
                 for index, group_id in enumerate(ordered_group_ids)
@@ -1237,19 +954,26 @@ def rebuild_animations(
             raise ValueError(
                 f'Derived animation slide "{slide_name}" animation must be an object'
             )
-        animation_value["trigger"] = "after-previous"
+        if ordered_group_ids:
+            animation_value["trigger"] = "after-previous"
         groups_value = derived_slide.setdefault("groups", {})
         if not isinstance(groups_value, dict):
             raise ValueError(
                 f'Derived animation slide "{slide_name}" groups must be an object'
             )
 
-        # With-previous delays share a beat; after-previous waits for all rows.
+        # With-previous rows share a beat. After-previous waits for its latest end.
         beat_start_ms = 0
         timeline_end_ms = 0
         referenced_cues: set[int] = set()
         seen_groups: set[str] = set()
         for state in states:
+            if state.trigger == "after-previous":
+                beat_start_ms = timeline_end_ms
+            if state.group_id is None:
+                fallback_count += 1
+                timeline_end_ms = max(timeline_end_ms, beat_start_ms + state.original_delay_ms + state.duration_ms)
+                continue
             first_group_effect = state.group_id not in seen_groups
             seen_groups.add(state.group_id)
             cue_number = (
@@ -1257,8 +981,6 @@ def rebuild_animations(
                 if first_group_effect
                 else None
             )
-            if state.trigger == "after-previous":
-                beat_start_ms = timeline_end_ms
             sequence_base_ms = beat_start_ms
             if cue_number is None:
                 if first_group_effect:
@@ -1301,7 +1023,6 @@ def rebuild_animations(
                     path=group_path,
                 )
                 effect_value = derived_effect_entries[state.effect_index][1]
-            effect_value["order"] = state.order
             effect_value["delay"] = _seconds_from_ms(delay_ms)
             effect_value["trigger"] = state.trigger
             timeline_end_ms = max(timeline_end_ms, actual_start_ms + state.duration_ms)
@@ -2024,6 +1745,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="Read-only canonical config; default: <project>/animations.json",
     )
     animations.add_argument(
+        "--inherit-motion-from",
+        help="Use the same source-bound base postflight report as the narrated export",
+    )
+    animations.add_argument(
         "--plan",
         default=None,
         help="Timing plan; default: <project>/narration_timing.json",
@@ -2170,6 +1895,7 @@ def main(argv: list[str] | None = None) -> int:
                 subtitle_dir=subtitle_dir,
                 audio_dir=audio_dir,
                 output_path=output_path,
+                inherit_motion_from=args.inherit_motion_from,
                 narration_padding=args.narration_padding,
                 narration_start_floor=args.narration_start_floor,
                 force=args.force,
