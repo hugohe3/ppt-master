@@ -470,6 +470,70 @@ class BooleanClipPathTests(unittest.TestCase):
                     self.assertEqual(rc, 1)
                     self.assertIn(expected_msg, stderr.getvalue())
 
+    def test_disjoint_image_clip_path_fails_for_freeform_and_primitives(self) -> None:
+        disjoint_cases = (
+            (
+                "local_origin_polygon_user_space",
+                '<clipPath id="c"><polygon points="0,0 410,0 410,202 386,226 0,226"/></clipPath>',
+            ),
+            (
+                "bbox_overlap_but_fill_disjoint_triangle",
+                '<clipPath id="c"><polygon points="750,80 850,80 750,170"/></clipPath>',
+            ),
+            (
+                "disjoint_rect",
+                '<clipPath id="c"><rect x="0" y="0" width="410" height="226" rx="12"/></clipPath>',
+            ),
+            (
+                "disjoint_circle",
+                '<clipPath id="c"><circle cx="200" cy="200" r="100"/></clipPath>',
+            ),
+            (
+                "disjoint_ellipse",
+                '<clipPath id="c"><ellipse cx="200" cy="200" rx="120" ry="80"/></clipPath>',
+            ),
+            (
+                "disjoint_object_bbox",
+                '<clipPath id="c" clipPathUnits="objectBoundingBox">'
+                '<polygon points="1.2,0 2.0,0 2.0,1 1.2,1"/></clipPath>',
+            ),
+        )
+        for name, clip_def in disjoint_cases:
+            with self.subTest(case=name):
+                svg_text = (
+                    f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">'
+                    f'<defs>{clip_def}</defs>'
+                    '<image x="814" y="138" width="410" height="226" '
+                    'preserveAspectRatio="xMidYMid slice" clip-path="url(#c)"/></svg>'
+                )
+                errors = project_clip_path_errors(ET.fromstring(svg_text))
+                self.assertTrue(
+                    any("does not intersect the target image frame" in err for err in errors),
+                    errors,
+                )
+
+        valid_cases = (
+            (
+                "canvas_aligned_polygon",
+                '<clipPath id="c">'
+                '<polygon points="814,138 1224,138 1224,340 1200,364 814,364"/>'
+                '</clipPath>',
+            ),
+            (
+                "partial_overflow_arch_circle",
+                '<clipPath id="c"><circle cx="1019" cy="364" r="220"/></clipPath>',
+            ),
+        )
+        for name, clip_def in valid_cases:
+            with self.subTest(case=name):
+                svg_text = (
+                    f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">'
+                    f'<defs>{clip_def}</defs>'
+                    '<image x="814" y="138" width="410" height="226" '
+                    'preserveAspectRatio="xMidYMid slice" clip-path="url(#c)"/></svg>'
+                )
+                self.assertEqual(project_clip_path_errors(ET.fromstring(svg_text)), [])
+
 
 class IconSearchTests(unittest.TestCase):
     def test_search_finds_tabler_tags_filled_mirror_and_simple_icons_titles(self) -> None:

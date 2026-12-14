@@ -639,7 +639,7 @@ def _effective_slide_animation(
     stagger_ms = animation_seconds_to_milliseconds(
         slide_animation.get(
             "stagger",
-            default_animation.get("stagger", 0.5),
+            default_animation.get("stagger", 0.2),
         ),
         "canonical animation stagger",
         allow_zero=True,

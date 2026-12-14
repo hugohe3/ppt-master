@@ -49,6 +49,7 @@ class AnimationConfigToolingTests(unittest.TestCase):
         self.assertIn('defaults', scaffold)
         self.assertEqual(scaffold['defaults']['transition']['effect'], 'fade')
         self.assertEqual(scaffold['defaults']['animation']['effect'], 'none')
+        self.assertEqual(scaffold['defaults']['animation']['stagger'], 0.2)
         slide_cfg = scaffold['slides']['01_intro']
         self.assertNotIn('transition', slide_cfg)
         self.assertNotIn('animation', slide_cfg)

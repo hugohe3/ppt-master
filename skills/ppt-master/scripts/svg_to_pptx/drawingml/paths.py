@@ -804,6 +804,7 @@ def clip_contour_bounds(
     *,
     label: str,
     min_area: float,
+    frame_extent: tuple[float, float] | None = None,
 ) -> tuple[float, float, float, float]:
     """Require a single filled contour and bound the actual curves and their fill."""
     try:
@@ -827,6 +828,26 @@ def clip_contour_bounds(
         )
     x0, y0, x1, y1 = path.bounds
     sx0, sy0, sx1, sy1 = simplified.bounds
+    if frame_extent is not None:
+        frame_w, frame_h = frame_extent
+        disjoint_msg = (
+            f'{label} does not intersect the target image frame '
+            '(check clipPathUnits or align coordinates to <image> x/y/width/height)'
+        )
+        if sx1 <= 0.0 or sy1 <= 0.0 or sx0 >= frame_w or sy0 >= frame_h:
+            raise ValueError(disjoint_msg)
+        frame_path = pathops.Path()
+        frame_path.moveTo(0.0, 0.0)
+        frame_path.lineTo(frame_w, 0.0)
+        frame_path.lineTo(frame_w, frame_h)
+        frame_path.lineTo(0.0, frame_h)
+        frame_path.close()
+        try:
+            visible = pathops.op(simplified, frame_path, pathops.PathOp.INTERSECTION)
+        except pathops.PathOpsError as exc:
+            raise ValueError(f'{label}: clip frame intersection failed: {exc}') from exc
+        if not visible or not math.isfinite(visible.area) or abs(visible.area) <= min_area:
+            raise ValueError(disjoint_msg)
     return min(x0, sx0), min(y0, sy0), max(x1, sx1), max(y1, sy1)
 
 

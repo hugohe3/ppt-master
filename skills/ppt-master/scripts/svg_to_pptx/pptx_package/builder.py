@@ -6805,7 +6805,7 @@ def create_pptx_with_native_svg(
     use_native_shapes: bool = True,
     animation: str | None = None,
     animation_duration: float = 0.4,
-    animation_stagger: float = 0.5,
+    animation_stagger: float = 0.2,
     animation_trigger: str = 'after-previous',
     animation_config: dict[str, Any] | None = None,
     animation_cli_overrides: dict[str, bool] | None = None,

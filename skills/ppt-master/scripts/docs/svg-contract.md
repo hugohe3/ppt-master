@@ -99,6 +99,7 @@ as compatible input.
 | Shape is one of: `<circle>`, `<ellipse>`, `<rect>` (optional rx/ry), `<path>`, `<polygon>` | These map to DrawingML geometry (preset or custom) |
 | No `clip-rule` or `fill-rule`, whether direct or in inline `style` | DrawingML picture geometry has no equivalent winding-rule control |
 | Used only on `<image>` or a compatible legacy imported crop wrapper | Shapes, groups, text, and generalized nested SVG targets are forbidden |
+| Positive-area intersection with target image frame | The resolved clip contour must intersect the target `<image>` frame (default `clipPathUnits="userSpaceOnUse"` uses `<image>` coordinate space, not `(0,0)`-relative; use `0..1` normalized coordinates only with `clipPathUnits="objectBoundingBox"`). Disjoint clips fail both checker and export |
 
 | SVG clip shape | DrawingML output |
 |---|---|

@@ -80,7 +80,7 @@ Sparse sidecar (unlisted slides inherit resolved defaults):
 | Populated group | Either the legacy single-effect object or `{ "effects": [row, …] }`, never both |
 | `{}` | A neutral placeholder |
 | Legacy `effect: none` | Removes the group from the sequence |
-| Row fields | `effect`, `order`, `delay`, `duration`, `trigger` / `trigger_shape`, `effect_options`, and the repeat / reverse / timing-ratio / restart / after-effect / sound modifiers |
+| Row fields | `effect`, `order`, `delay`, `duration`, `trigger` / `trigger_shape`, `effect_options`, plus `repeat_count`, `repeat_duration`, `auto_reverse`, `rewind`, `accelerate`, `decelerate`, `bounce_end`, `restart`, `after_effect`, and `sound` |
 | Inheritance | Unlisted slides and omitted fields inherit `defaults` and then the CLI |
 | `--animation none` | Disables all per-element animation |
 | `--no-animations` | Also removes transitions |
@@ -204,7 +204,7 @@ Off by default; enable deck-wide with `-a auto` (or one canonical key such as `-
 | Introduce an absent unit | `entrance_*`, e.g. `entrance_fade`, `entrance_wipe` / `entrance_fly` (`direction`), `entrance_split`, `entrance_expand`, `entrance_stretch`, `entrance_dissolve`, `entrance_zoom`, `entrance_rise_up`, `entrance_peek` |
 | Revisit or spotlight a visible unit | `emphasis_*`, e.g. `emphasis_grow_shrink` (`size`, `auto_reverse`), `emphasis_teeter`, `emphasis_flash_bulb`, `emphasis_bold_flash`, `emphasis_shimmer`, `emphasis_spin` (`amount`), `emphasis_change_fill_color` (`color`), `emphasis_change_font_color` (`color`) |
 | Trace a trajectory within the page | `path_*`, e.g. `path_right` / `path_left` / `path_up` / `path_down` / `path_arc_right` (`relative`); preset travel is fixed — use two authored pages + Morph when exact registration is needed |
-| Retire or replace a visible unit | `exit_*`, e.g. `exit_fade`, `exit_dissolve`, `exit_fly`, `exit_zoom`, `exit_wipe`, or `after_effect: "dim" / "hide"` |
+| Retire or replace a visible unit | `exit_*`, e.g. `exit_fade`, `exit_dissolve`, `exit_fly`, `exit_zoom`, `exit_wipe`, or `after_effect: {"type": "dim", "color": "#RRGGBB"}` / `"hide"` |
 | Change one unit across multiple beats | `effects[]` gives the same group ordered successive duties, e.g. enter → move → emphasize → exit (§2) |
 | Let the audience choose what to reveal | `trigger_shape` binds an animation row (`trigger: "on-click"`) to clicking a separate visible control group (§4.2) |
 
@@ -212,9 +212,9 @@ Off by default; enable deck-wide with `-a auto` (or one canonical key such as `-
 
 | Start (`--animation-trigger`) | Behavior |
 |---|---|
-| `on-click` | Presenter advances the main sequence; forbidden with `--recorded-narration` |
-| `with-previous` | One coordinated beat; stagger ignored |
-| `after-previous` | Default click-free cascade with `--animation-stagger` |
+| `on-click` | Presenter advances the main sequence (use when click-paced reveals are requested); forbidden with `--recorded-narration` |
+| `with-previous` | One coordinated beat (for simultaneous cues or readable sibling waves via `delay`); stagger ignored |
+| `after-previous` | Default click-free cascade between sequential beats with `--animation-stagger` |
 
 A shared Start rhythm supports continuity across a slide (mix freely for simultaneous or presenter-controlled beats). Row-specific `trigger_shape` uses PowerPoint's separate Trigger → On Click of.
 

@@ -2493,7 +2493,7 @@ Recorded narration:
                              '"after-previous" (default, cascade after the previous element).')
     parser.add_argument('--animation-stagger', type=non_negative_float, default=None,
                         help='Delay between elements in --animation-trigger=after-previous '
-                             '(seconds, default 0.5). Ignored in other modes.')
+                             '(seconds, default 0.2). Ignored in other modes.')
     animation_source = parser.add_mutually_exclusive_group()
     animation_source.add_argument(
         '--animation-config',
@@ -3912,7 +3912,7 @@ Recorded narration:
                 else (
                     inherited_animation['stagger']
                     if 'stagger' in inherited_animation
-                    else animation_defaults.get('stagger', 0.5)
+                    else animation_defaults.get('stagger', 0.2)
                 )
             ),
             "animation stagger",

@@ -1851,7 +1851,7 @@ def build_scaffold(project_path: Path) -> dict[str, Any]:
     animation_defaults = {
         'effect': 'none',
         'duration': 0.4,
-        'stagger': 0.5,
+        'stagger': 0.2,
         'trigger': 'after-previous',
     }
     targets_by_slide, _anonymous = scan_project_targets(project_path)

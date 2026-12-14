@@ -3899,7 +3899,12 @@ def _image_clip_commands_emu(
     quantized = quantize_clip_commands(
         commands, (img_x, img_y), object_bbox_emu=extent if object_bbox else None,
     )
-    clip_contour_bounds(quantized, label='DrawingML EMU clipPath', min_area=1.0)
+    clip_contour_bounds(
+        quantized,
+        label='DrawingML EMU clipPath',
+        min_area=1.0,
+        frame_extent=extent,
+    )
     return quantized
 
 
@@ -4190,10 +4195,11 @@ def _clip_preset_geometry_error(
             'width and height must be positive'
         )
     try:
+        object_bbox = clip_units == 'objectBoundingBox'
         if shape_tag in {'path', 'polygon'}:
             _image_clip_commands_emu(
                 _freeform_clip_commands(shape), target_x, target_y, target_w, target_h,
-                clip_units == 'objectBoundingBox',
+                object_bbox,
             )
         elif shape_tag == 'circle':
             _effective_clip_geometry_length(shape, 'cx', default=0.0)
@@ -4201,6 +4207,11 @@ def _clip_preset_geometry_error(
             radius = _effective_clip_geometry_length(shape, 'r', default=0.0)
             if radius <= 0:
                 return f'circle geometry for {target_label} must have positive r'
+            commands = _primitive_clip_to_commands(shape, 'circle')
+            if commands is not None:
+                _image_clip_commands_emu(
+                    commands, target_x, target_y, target_w, target_h, object_bbox,
+                )
         elif shape_tag == 'ellipse':
             _effective_clip_geometry_length(shape, 'cx', default=0.0)
             _effective_clip_geometry_length(shape, 'cy', default=0.0)
@@ -4208,6 +4219,11 @@ def _clip_preset_geometry_error(
             ry = _effective_clip_geometry_length(shape, 'ry', default=0.0)
             if rx <= 0 or ry <= 0:
                 return f'ellipse geometry for {target_label} must have positive rx and ry'
+            commands = _primitive_clip_to_commands(shape, 'ellipse')
+            if commands is not None:
+                _image_clip_commands_emu(
+                    commands, target_x, target_y, target_w, target_h, object_bbox,
+                )
         else:
             _effective_clip_geometry_length(shape, 'x', default=0.0)
             _effective_clip_geometry_length(shape, 'y', default=0.0)
@@ -4216,6 +4232,11 @@ def _clip_preset_geometry_error(
             if rect_w <= 0 or rect_h <= 0:
                 return f'rect geometry for {target_label} must have positive width and height'
             _primitive_clip_radii(shape)
+            commands = _primitive_clip_to_commands(shape, 'rect')
+            if commands is not None:
+                _image_clip_commands_emu(
+                    commands, target_x, target_y, target_w, target_h, object_bbox,
+                )
     except ValueError as exc:
         return f'{shape_tag} geometry for {target_label} is invalid: {exc}'
     return None

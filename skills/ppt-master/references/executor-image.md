@@ -25,7 +25,7 @@ Executor authority for prepared images, crop policy, and slide-level composition
 - **One direction generator per image group** — Distinct visual roles can mix freely. For adjacent peers or collages, keep shared seams parallel and gaps even.
 - **Captions** — Keep captions and scrims clear of slanted or curved edges. For a backing that follows the edge, draw the matching `<polygon>` or `<path>` directly. Apply `clip-path` only to the image.
 
-**Ordinary shaped images** — Pair a local `<clipPath>` with `preserveAspectRatio="xMidYMid slice"` or a frame matching the source aspect ratio. A mismatched clipped `meet` frame stretches in PowerPoint. For helper-generated contours use `--as-clip-path` ([`native-shape-authoring.md`](./native-shape-authoring.md) §1).
+**Ordinary shaped images** — Pair a local `<clipPath>` with `preserveAspectRatio="xMidYMid slice"` or a frame matching the source aspect ratio. A mismatched clipped `meet` frame stretches in PowerPoint. Default `clipPathUnits` is `userSpaceOnUse` (same coordinates as `<image>` `x/y/width/height`, not `(0,0)`-relative); use `0..1` coordinates only with `clipPathUnits="objectBoundingBox"`. For helper-generated contours use `--as-clip-path` ([`native-shape-authoring.md`](./native-shape-authoring.md) §1).
 
 ```xml
 <defs>
