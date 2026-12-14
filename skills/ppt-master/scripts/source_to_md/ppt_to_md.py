@@ -699,7 +699,7 @@ def _chart_title_text(chart: object) -> str:
             title = chart.chart_title
             if title.has_text_frame:
                 return title.text_frame.text
-            return "\n".join(_cache_values(title._element.find(qn("c:tx"))))
+            return "\n".join(str(v) for v in _cache_values(title._element.find(qn("c:tx"))) if v is not None)
     except (ValueError, AttributeError, KeyError):
         pass
     return ""
