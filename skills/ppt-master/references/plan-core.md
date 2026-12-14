@@ -84,7 +84,7 @@ Sources: `none` (no meaningful image job), `provided` (user/extracted authoritat
 The loaded Chart/Table vocabularies list selectable references (never ranked; custom objects and qualitative visuals stay outside). Pick at most one flexible `family/key` per page (or retain `no-template-match`) and validate before locking:
 
 ```bash
-python3 skills/ppt-master/scripts/visualization_recall.py validate <family>/<key> [<family>/<key> ...]
+python3 "${SKILL_DIR}/scripts/visualization_recall.py" validate <family>/<key> [<family>/<key> ...]
 ```
 
 **Native-ready boundary**: before deciding, check [`native-data-interface.md`](./native-data-interface.md) §2 (and the selected family in `scripts/docs/native-data.md` where needed). Assign every independent data chart and pure text-grid table a page-local `kebab-case` key and `<key>=yes|no` (`yes` by default; `no` when §2 has no native type — e.g. dumbbell, bullet, gantt, heatmap, sankey, word cloud — OR when its supported native payload cannot express the required data or topology). Qualitative visuals and incidental microvisuals stay unlisted.

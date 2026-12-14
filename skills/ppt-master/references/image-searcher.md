@@ -71,7 +71,7 @@ Web APIs match metadata, not intent: providers try each explicit query, then pro
 ## 5. Running `image_search.py`
 
 ```bash
-python3 scripts/image_search.py "<query>" --filename <name>.jpg --slide <slide_id> \
+python3 "${SKILL_DIR}/scripts/image_search.py" "<query>" --filename <name>.jpg --slide <slide_id> \
   --orientation landscape --purpose background -o <project_path>/images
 ```
 
@@ -80,7 +80,7 @@ Every flag, its default, and its exact behavior: [`image.md`](../scripts/docs/im
 **Batch mode (≥2 web rows) — preferred**: write every row into `image_queries.json` and run one concurrent batch (the web sister of `image_gen.py --manifest`); add `--save-candidates` whenever the agent can inspect images:
 
 ```bash
-python3 scripts/image_search.py --batch <project_path>/images/image_queries.json -o <project_path>/images --save-candidates
+python3 "${SKILL_DIR}/scripts/image_search.py" --batch <project_path>/images/image_queries.json -o <project_path>/images --save-candidates
 ```
 
 ```json
@@ -101,15 +101,15 @@ Required per item: `filename`, `query`, `status`; optional: `query_variants`, `c
 - **With vision**: `--save-candidates` saves at most the first 8 ranked previews under `candidates/<stem>/review/` and the sheet; run [`web-image-review.md`](../workflows/stages/web-image-review.md) — one isolated reviewer for the batch when available, otherwise local review — then only the image owner promotes the returned filename. Never promote the least-bad candidate; if none passes and `has_more_candidates` is true, fetch `--candidate-page 2` before changing the query. For exact entities, `required_terms` gates metadata and the review image confirms the pixels show the subject and satisfy the focal/crop intent; a generic `required_terms` pass is not acceptance (matching `Ground Fissure` can return an unrelated station named Yunlong).
 - **Without vision**: omit `--save-candidates`; the tool excludes near matches, downloads only the first candidate passing every strict metadata, license, and dimension gate, and records `selection_method: metadata-ranked` — never described as visual confirmation. With no strict candidate, or an intent that needs a viewpoint, crop, expression, or fine identity metadata cannot establish, mark `Needs-Manual`; Quick opens no interaction.
 
-**Replacement ladder**: (1) with vision, promote the one passing thumbnail; (2) with `has_more_candidates`, fetch the next page (numbering continues globally — page 2 starts at `candidate_09`); (3) after the pool is exhausted, add materially different identity/translation/alias/viewpoint/disambiguation variants and generate a fresh pool; (4) with vision only, after normal search is exhausted, fetch one adopted `source_url` as a Markdown + companion-image package under [`topic-research`](../workflows/stages/topic-research.md) § Hand-off, copy one passing image into `images/`, and reconcile the row and `image_sources.json` from its `image_manifest.json` entry with `license_tier: manual` (never auto-expand facts URLs or promote the whole package); (5) manual URL replace — `python3 scripts/image_search.py --from-url <image-url> --filename <name>.jpg -o <project_path>/images` — recorded `manual`, only with a URL already supplied in Quick; it updates the image and `image_sources.json` but not `image_queries.json`, so validate the file and reconcile the query row and roster to `Sourced` before export ([`executor-web-image.md`](./executor-web-image.md) §1); (6) when variants, pages, providers, license stages, and the package fallback are exhausted, mark `Needs-Manual`. This review never opens an acquisition-time interaction ([`image-base.md`](./image-base.md) §3): Default may continue to Step 6 with a placeholder; Quick blocks direct export when the image is required.
+**Replacement ladder**: (1) with vision, promote the one passing thumbnail; (2) with `has_more_candidates`, fetch the next page (numbering continues globally — page 2 starts at `candidate_09`); (3) after the pool is exhausted, add materially different identity/translation/alias/viewpoint/disambiguation variants and generate a fresh pool; (4) with vision only, after normal search is exhausted, fetch one adopted `source_url` as a Markdown + companion-image package under [`topic-research`](../workflows/stages/topic-research.md) § Hand-off, copy one passing image into `images/`, and reconcile the row and `image_sources.json` from its `image_manifest.json` entry with `license_tier: manual` (never auto-expand facts URLs or promote the whole package); (5) manual URL replace — `python3 "${SKILL_DIR}/scripts/image_search.py" --from-url <image-url> --filename <name>.jpg -o <project_path>/images` — recorded `manual`, only with a URL already supplied in Quick; it updates the image and `image_sources.json` but not `image_queries.json`, so validate the file and reconcile the query row and roster to `Sourced` before export ([`executor-web-image.md`](./executor-web-image.md) §1); (6) when variants, pages, providers, license stages, and the package fallback are exhausted, mark `Needs-Manual`. This review never opens an acquisition-time interaction ([`image-base.md`](./image-base.md) §3): Default may continue to Step 6 with a placeholder; Quick blocks direct export when the image is required.
 
 **Standalone thumbnail selection** (opt-in outside Generate):
 
 ```bash
-python3 scripts/image_search.py "<query>" --filename <name>.jpg -o <project_path>/images --save-candidates
-python3 scripts/image_search.py --promote candidate_03.jpg --filename <name>.jpg -o <project_path>/images
-python3 scripts/image_search.py "<same query>" --filename <name>.jpg -o <project_path>/images --save-candidates --candidate-page 2
-python3 scripts/image_search.py --promote candidate_03.jpg --filename <name>.jpg --batch <project_path>/images/image_queries.json -o <project_path>/images
+python3 "${SKILL_DIR}/scripts/image_search.py" "<query>" --filename <name>.jpg -o <project_path>/images --save-candidates
+python3 "${SKILL_DIR}/scripts/image_search.py" --promote candidate_03.jpg --filename <name>.jpg -o <project_path>/images
+python3 "${SKILL_DIR}/scripts/image_search.py" "<same query>" --filename <name>.jpg -o <project_path>/images --save-candidates --candidate-page 2
+python3 "${SKILL_DIR}/scripts/image_search.py" --promote candidate_03.jpg --filename <name>.jpg --batch <project_path>/images/image_queries.json -o <project_path>/images
 ```
 
 Previews land in `images/candidates/<stem>/review/` with a thumbnail-only `candidates.json` (page, size, total, `has_more_candidates`, matched query, identity evidence) and `review_sheet.jpg` for the current round; the target and manifest stay untouched until promotion.

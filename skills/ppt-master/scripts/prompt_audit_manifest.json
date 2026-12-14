@@ -342,13 +342,14 @@
       "max_tokens": 180000
     },
     "route.generate.quick-generate.template-fusion": {
-      "description": "Quick Generate with the maximum Brand, Style, Layout, and Deck exact-root fusion; installed Layout/Deck ownership determines flat or structured authoring. Ceiling raised after BUDGET_LOAD_SET reported 150785 tokens.",
+      "description": "Quick Generate with the maximum Brand, Style, Layout, and Deck exact-root fusion; installed Layout/Deck ownership loads executor-structured.md and pptx-structure-interface.md unless visual-only keeps pages flat. Ceiling raised after BUDGET_LOAD_SET reported 150785 tokens.",
       "scope": "cumulative",
       "include": [
         "route.generate.quick-generate",
         "stage.generate.template.fusion-brand-style-layout-deck"
       ],
       "files": [
+        "skills/ppt-master/references/executor-structured.md",
         "skills/ppt-master/references/pptx-structure-interface.md"
       ],
       "max_tokens": 155000
@@ -695,6 +696,51 @@
         "skills/ppt-master/references/native-data-interface.md"
       ],
       "max_tokens": 34000
+    },
+    "route.edit-native-pptx.edit-native-shapes": {
+      "description": "Edit Native PPTX page editing that authors new native preset or Boolean shapes.",
+      "scope": "cumulative",
+      "include": [
+        "route.edit-native-pptx.edit"
+      ],
+      "files": [
+        "skills/ppt-master/references/preset-shape-vocabulary.md",
+        "skills/ppt-master/references/native-shape-authoring.md"
+      ],
+      "max_tokens": 32000
+    },
+    "route.edit-native-pptx.edit-formula": {
+      "description": "Edit Native PPTX page editing that authors new PowerPoint-native formulas.",
+      "scope": "cumulative",
+      "include": [
+        "route.edit-native-pptx.edit"
+      ],
+      "files": [
+        "skills/ppt-master/references/native-formula.md"
+      ],
+      "max_tokens": 28000
+    },
+    "route.edit-native-pptx.edit-hyperlink": {
+      "description": "Edit Native PPTX page editing that authors or retargets native hyperlinks.",
+      "scope": "cumulative",
+      "include": [
+        "route.edit-native-pptx.edit"
+      ],
+      "files": [
+        "skills/ppt-master/references/native-hyperlinks.md"
+      ],
+      "max_tokens": 28000
+    },
+    "route.edit-native-pptx.notes": {
+      "description": "Edit Native PPTX with speaker-note authoring rules.",
+      "scope": "cumulative",
+      "include": [
+        "route.edit-native-pptx"
+      ],
+      "files": [
+        "skills/ppt-master/references/executor-notes.md"
+      ],
+      "max_tokens": 16000
     },
     "route.edit-native-pptx.audio": {
       "description": "Edit Native PPTX with the shared narration-audio stage.",
@@ -1163,7 +1209,7 @@
       "max_tokens": 1250
     },
     "stage.generate.executor.image": {
-      "description": "Conditional image embedding and execution rules with non-rectangular shaping craft; deeper 90-pattern catalog and collage math load on demand.",
+      "description": "Resident in the 20-file Generate Executor bundle; kept as an incremental audit slice for image embedding and non-rectangular shaping craft.",
       "scope": "incremental",
       "files": [
         "skills/ppt-master/references/executor-image.md",
@@ -1172,7 +1218,7 @@
       "max_tokens": 5000
     },
     "stage.generate.executor.image-layout-advanced": {
-      "description": "On-demand catalog of 90 numbered image layout patterns and collage/registration geometry math, loaded only when explicitly needed.",
+      "description": "Resident in the 20-file Generate Executor bundle; kept as an incremental audit slice for the 90 numbered image layout patterns and registration geometry math.",
       "scope": "incremental",
       "files": [
         "skills/ppt-master/references/image-layout-spec.md",
@@ -1200,7 +1246,7 @@
       "max_tokens": 1000
     },
     "stage.generate.executor.native-shape": {
-      "description": "Native-shape selection and Boolean construction; loaded the first time a page's contour reaches beyond basic primitives (the preset vocabulary stays in the resident core).",
+      "description": "Resident in the 20-file Generate Executor bundle; kept as an incremental audit slice for native-shape selection and Boolean construction.",
       "scope": "incremental",
       "files": [
         "skills/ppt-master/references/native-shape-authoring.md"
@@ -1208,7 +1254,7 @@
       "max_tokens": 5000
     },
     "stage.shared.svg-effects": {
-      "description": "Advanced SVG paint, effects, transforms, and geometry authority, loaded by Generate Executor contexts on the executor-base trigger (first visual job beyond the everyday block) and conditionally by other SVG-authoring routes.",
+      "description": "Advanced SVG paint, effects, transforms, and geometry authority; resident in the 20-file Generate Executor bundle and loaded conditionally by Create Template and Edit Native PPTX.",
       "scope": "incremental",
       "files": [
         "skills/ppt-master/references/svg-effects.md"
@@ -1224,7 +1270,7 @@
       "max_tokens": 6000
     },
     "stage.generate.executor.effects": {
-      "description": "Advanced effects and constructed styles; loaded the first time a page's visual job reaches beyond the everyday block in executor-base.",
+      "description": "Resident in the 20-file Generate Executor bundle; kept as an incremental audit slice for advanced effects and constructed styles.",
       "scope": "incremental",
       "files": [
         "skills/ppt-master/references/svg-effects.md"
@@ -1232,7 +1278,7 @@
       "max_tokens": 10000
     },
     "stage.generate.executor.structure": {
-      "description": "Qualitative relationship grammar and topology assembly; loaded at the first page whose topology decision is yes.",
+      "description": "Resident in the 20-file Generate Executor bundle; kept as an incremental audit slice for qualitative relationship grammar and topology assembly.",
       "scope": "incremental",
       "files": [
         "skills/ppt-master/references/executor-structure.md",
@@ -1241,7 +1287,7 @@
       "max_tokens": 5000
     },
     "route.generate.quick-generate.effects": {
-      "description": "Quick Generate plus the effects module on its executor-base trigger.",
+      "description": "Quick Generate compatibility audit envelope including the resident effects module.",
       "scope": "cumulative",
       "include": [
         "route.generate.quick-generate",
@@ -1251,7 +1297,7 @@
       "max_tokens": 130000
     },
     "route.generate.quick-generate.native-shape": {
-      "description": "Quick Generate plus the native-shape module on its executor-base trigger.",
+      "description": "Quick Generate compatibility audit envelope including the resident native-shape module.",
       "scope": "cumulative",
       "include": [
         "route.generate.quick-generate",
@@ -1261,7 +1307,7 @@
       "max_tokens": 130000
     },
     "route.generate.quick-generate.structure": {
-      "description": "Quick Generate plus the structure module on its executor-base trigger.",
+      "description": "Quick Generate compatibility audit envelope including the resident structure module.",
       "scope": "cumulative",
       "include": [
         "route.generate.quick-generate",
@@ -2268,7 +2314,7 @@
             {
               "path": "skills/ppt-master/references/strategist-template.md",
               "role": "producer",
-              "fingerprint": "5eff475d59c9",
+              "fingerprint": "79d4265b0639",
               "reason": "This producer projects the owner field into the planning contract."
             },
             {

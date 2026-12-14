@@ -27,7 +27,7 @@ Sole route-selection authority for PPT Master. Pick exactly one top-level route,
 | Raster page frames → layered editable PPTX | [`image-to-pptx`](./profiles/image-to-pptx.md) (Quick-only; mutually exclusive with Beautify) |
 | Existing PPTX keeping wording, count, and order 1:1 | [`beautify-pptx`](./profiles/beautify-pptx.md) (Quick only on explicit Quick intent, else Default) |
 | Recorded, self-running, or video-directed delivery | Load [`video-design`](../references/video-design.md) inside the selected runtime before planning |
-| Explicit quick/fast, skip-strategy, or direct SVG→PPTX (no preview request) | Load [`quick-generate`](./profiles/quick-generate.md) directly without `generate-pptx.md` (mutually exclusive runtimes; page count never triggers/blocks Quick). Applies ≤1 supplied exact workspace root per kind (Layout precedes Deck; multi-kind root applies atomically; Layout/Deck produces explicit all-page structured SVG, else flat) |
+| Explicit quick/fast, skip-strategy, or direct SVG→PPTX (no preview/visual-review request) | Load [`quick-generate`](./profiles/quick-generate.md) directly without `generate-pptx.md` (mutually exclusive runtimes; page count never triggers/blocks Quick). Applies ≤1 supplied exact workspace root per kind (Layout precedes Deck; multi-kind root applies atomically; Layout/Deck produces explicit all-page structured SVG unless an explicit visual-only instruction keeps it flat, else flat) |
 | Topic-only, or sources leave planning-critical factual gaps | [`topic-research`](./stages/topic-research.md) inside source intake (gaps only) |
 | Existing PPTX redesigned (split/merged/re-outlined) | Generate source intake (Default unless explicit Quick). Dropping/reordering/repeating without redesign → Edit Native PPTX |
 | Default Generate reaches planning | Step 3 prepares candidates silently → Stage 1 confirms contract + template mode → non-free runs [`apply-template-workspace`](./stages/apply-template-workspace.md) before Stage 2 |
@@ -37,7 +37,7 @@ Sole route-selection authority for PPT Master. Pick exactly one top-level route,
 | Post-delivery revision | `generate-pptx.md` Revision Round, `quick-generate.md` §4, or `edit-native-pptx.md` §7 |
 | Explicit spec refinement (`refine_spec: true`) | [`refine-spec`](./stages/refine-spec.md) after Design Spec Gate 1, before lock Gate 2 |
 | Data charts authored | [`verify-charts`](./stages/verify-charts.md) before export |
-| Explicit visual-review request | [`visual-review`](./stages/visual-review.md) before post-processing |
+| Explicit visual-review request (outside Image to PPTX) | Default + [`visual-review`](./stages/visual-review.md) before post-processing (explicit Quick + visual review falls back to Default; Image to PPTX keeps its own Quick recomposition check) |
 | Preview/annotation request (outside Image to PPTX) | Default + [`live-preview`](./stages/live-preview.md) (explicit Quick + preview falls back to Default) |
 | Deck-wide transitions / auto-advance / entrance without per-object motion | Load [`animations`](../references/animations.md) for export flags |
 | `animations.json` exists, explicit per-slide/object motion, or `design_spec.md §I` Custom Animations enabled | [`customize-animations`](./stages/customize-animations.md) after final checker & notes, before export (§IX `Motion suggestion` never triggers it) |

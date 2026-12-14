@@ -53,9 +53,9 @@ Assemble one 150–300-word prose paragraph (no keyword tag soup):
 - **D — Atmospheric backdrop** (`hero_page` only): restrained gradients/patterns/edge geometry keeping the planned SVG text field calm.
 - **E — Custom**: 2–5 concrete sentences stating subject count and spatial layout (e.g. triptych, asymmetric multi-focal, narrative diorama).
 
-> **Example A (3d-isometric, `none`, 600×600)**: 3D isometric illustration in true 30°/30°/30° projection. One sleek modular device commands the center in primary electric blue `#0EA5E9` with 15% darker shadowed planes and soft 8% grounding shadow, surrounded by three delicate accent cyan `#06B6D4` arc lines on a deep navy `#0A0E27` field with open margins. Composed as a 600×600 local hero block. NO text, letters, numbers, or labels anywhere. Color values are rendering guidance only — do not display HEX codes or color names as text.
+> **Example A (3d-isometric, `none`, 600×600)**: 3D isometric illustration in true 30°/30°/30° projection. One sleek modular device commands the center in primary electric blue `#0EA5E9` with clean shadowed side planes, restrained cyan `#06B6D4` highlights, and soft grounding shadow on a deep navy `#0A0E27` field with open margins. Composed as a 600×600 local hero block. NO text, letters, numbers, or labels anywhere. Color values are rendering guidance only — do not display HEX codes or color names as text.
 >
-> **Example D (vector-illustration cover backdrop, `none`, 1280×720)**: Clean flat vector backdrop with bold edge geometry leaving the central title field calm. Primary deep navy `#1E3A5F` forms a clean diagonal wedge across the lower left over secondary warm gray `#F8F9FA`, with a single hairline gold `#D4AF37` accent near the lower right under 5% of canvas area. Composed as a 1280×720 full-bleed background. NO text, letters, numbers, signs, watermarks, or written symbols anywhere. Color values are rendering guidance only — do not display HEX codes or color names as text.
+> **Example D (vector-illustration cover backdrop, `none`, 1280×720)**: Clean flat vector backdrop with calm negative space across the planned title zone. Primary deep navy `#1E3A5F` anchors the outer edge massing over secondary warm gray `#F8F9FA`, balanced by a sparse warm gold `#D4AF37` accent supporting the deck hierarchy without crowding the copy field. Composed as a 1280×720 full-bleed background. NO text, letters, numbers, signs, watermarks, or written symbols anywhere. Color values are rendering guidance only — do not display HEX codes or color names as text.
 
 ### 4.2 Prompt Depth — Expand for Domain Accuracy
 
@@ -71,7 +71,7 @@ Generate compatible transparent **illustrations**, **illustrated icons**, or **d
 - **Slicing & strict isolation**:
   ```bash
   # Native transparent (omit --bg); chroma-key adds --bg "${SHEET_KEY_HEX}"
-  python3 scripts/slice_images.py <project>/images/illus_sheet.png --grid 2x3 \
+  python3 "${SKILL_DIR}/scripts/slice_images.py" <project>/images/illus_sheet.png --grid 2x3 \
     --names a,b,c,d,e,f --trim --alpha --strict-alpha
   ```
   `--names` count must equal `rows*cols` (unique across manifest); size sheet so each cell is ≥1.5–2× display size (`1K`/`2K`/`4K`). On `--strict-alpha` failure, use `--inset` only for outer/inter-cell gutter lines (never cutting elements), tune `--tolerance` strictly below measured min element-to-key distance, pad tight `1x1` borders, or enlarge/split and regenerate. Place slices freely as unboxed accents/anchors rather than centered sticker boxes.
@@ -84,11 +84,11 @@ Used when a foreground subject crosses native titles/panels/shapes while the ori
 - **Shared plate**: batch pairwise padded-bbox-disjoint objects (including shadows) onto one full-canvas plate (extracted per bbox via nested-SVG crop in [`svg-effects.md`](./svg-effects.md) §6.5) or regular-cell plate (sliced via §4.3); overlapping or distinct z-order objects take separate layers. Prefer direct RGBA, else one flat pure chroma key (`#00FF00`/`#0000FF`/`#FF0000`, or `#FF00FF` for multicolor art) sliced `1x1 --alpha` without `--trim` (use `scripts/image_layers.py mono-matte` for single-color logos/wordmarks).
 
 ```bash
-python3 scripts/image_gen.py "Remove planned foreground subjects and reconstruct hidden background; preserve exact canvas" \
+python3 "${SKILL_DIR}/scripts/image_gen.py" "Remove planned foreground subjects and reconstruct hidden background; preserve exact canvas" \
   --reference-image <project>/images/<source>.png --aspect_ratio <W:H> --image_size <tier> -o <project>/images -f <group>_base
-python3 scripts/image_gen.py "Isolate listed non-overlapping foreground objects at exact original positions on flat #00FF00 matte" \
+python3 "${SKILL_DIR}/scripts/image_gen.py" "Isolate listed non-overlapping foreground objects at exact original positions on flat #00FF00 matte" \
   --reference-image <project>/images/<source>.png --aspect_ratio <W:H> --image_size <tier> -o <project>/images -f <group>_plate_key
-python3 scripts/slice_images.py <project>/images/<group>_plate_key.png --grid 1x1 --names <group>_plate --alpha --bg "#00FF00"
+python3 "${SKILL_DIR}/scripts/slice_images.py" <project>/images/<group>_plate_key.png --grid 1x1 --names <group>_plate --alpha --bg "#00FF00"
 ```
 
 ## 5. Global Hard Rules (Append to Every Prompt)
@@ -135,7 +135,7 @@ Required item fields: `filename`, `page_role` (`local|hero_page`), `text_policy`
 Resolve active path from `design_spec.md §I` (Default) or request/`auto` (Quick) — never reopen `result.json` or probe during planning:
 - **Path A (`api`, or `auto` with `IMAGE_BACKEND`)**:
   ```bash
-  python3 scripts/image_gen.py --manifest project/images/image_prompts.json --output project/images
+  python3 "${SKILL_DIR}/scripts/image_gen.py" --manifest <project_path>/images/image_prompts.json --output <project_path>/images
   ```
   Retries retryable rows atomically; backfill actual pixel dimensions (`analyze_images.py`), never upscale (export handles `--image-sizing`). Ad-hoc single re-rolls use positional `image_gen.py "prompt" --filename ...`.
 - **Path B (`host-native`, or `auto` fallback after 2 Path A failures / no `IMAGE_BACKEND`)**: invoke the host's native image tool using `items[].prompt` (batch ~3–4 if parallel), run `image_gen.py --render-md project/images/image_prompts.json` (never `--manifest`), save to `project/images/<filename>`, and mark each item `Generated`. Before switching a sheet from Path A to Path B/Manual, re-apply §4.3 ground rules (`background` removed outside Path A, prompt updated if transparency changed, `--render-md` refreshed).

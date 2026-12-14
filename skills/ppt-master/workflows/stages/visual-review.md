@@ -8,9 +8,9 @@ description: Optional quality-gate stage for per-page rubric-based visual review
 
 ## When to Run
 
-Only when the user explicitly requests visual review — never auto-invoked from model capability or deck size — after Executor has finished all pages and `svg_quality_checker.py` has passed, before `finalize_svg.py` / `svg_to_pptx.py`. Run [`verify-charts`](./verify-charts.md) first for decks with data charts; this stage covers rhythm, collision, and alignment, not coordinate math. Do not run when `svg_output/` is incomplete, the static checker has not passed, or the user is already in a `live-preview` annotation loop.
+Default Generate only, on explicit user request (Quick + visual review falls back to Default; Image to PPTX uses its own recomposition check) — never auto-invoked — after Executor finishes and `svg_quality_checker.py` passes, before `finalize_svg.py` / `svg_to_pptx.py`. Run [`verify-charts`](./verify-charts.md) first for data charts. Skip if `svg_output/` is incomplete, static check failed, or `live-preview` annotation is active.
 
-**Token cost**: each batch subagent re-reads the rubric + `design_spec.md` + `spec_lock.md` (+ Style Review Focus) and processes K SVG+PNG pairs — on the order of 100–150K additional input tokens for a 20-page deck at K=5.
+**Token cost**: each batch subagent re-reads rubric + `design_spec.md` + `spec_lock.md` (+ Style Review Focus) and processes K SVG+PNG pairs (~100–150K extra input tokens for 20 pages at K=5).
 
 ---
 
@@ -18,7 +18,7 @@ Only when the user explicitly requests visual review — never auto-invoked from
 
 ```bash
 pip install playwright && python3 -m playwright install chromium          # PNG renderer
-python3 skills/ppt-master/scripts/svg_editor/server.py <project_path> --no-browser   # live-preview server (skip if already running)
+python3 "${SKILL_DIR}/scripts/svg_editor/server.py" <project_path> --no-browser   # live-preview server (skip if already running)
 ```
 
 The renderer does not auto-start the server; it discovers the port from `live_preview/lock.json` (or an explicit `--server-url`) and validates `/api/health` against the target project. Playwright, not cairosvg, because cairo has no font-fallback chain and renders CJK as tofu; chromium output matches the live-preview browser.
@@ -28,7 +28,7 @@ The renderer does not auto-start the server; it discovers the port from `live_pr
 ## Step 1 — Pre-render all PNGs
 
 ```bash
-python3 skills/ppt-master/scripts/visual_review.py <project_path>
+python3 "${SKILL_DIR}/scripts/visual_review.py" <project_path>
 ```
 
 Writes one PNG per page to `<project_path>/.preview/<page>.png`, sized from the root `viewBox` with icons inlined and images resolved; each successful record carries the exact canvas and raster dimensions (contract and exit codes in [`svg-pipeline.md`](../../scripts/docs/svg-pipeline.md#visual_reviewpy)).
@@ -60,7 +60,7 @@ The orchestrator returns `| page | role | status | hard_hits | soft_hits | fixes
 
 ## Step 4 — Decide next move
 
-`ok` / `fixed` — nothing to do; the SVG was updated in place with originals at `<project>/.review/backup/<page>.iter<N>.svg`. `needs_human` — read `needs_human_items[].suggested_fix_summary` and decide with the user. `render_failed` — re-run `visual_review.py --pages <token>`; if it persists, hand off to manual review. `prereq_failed` — run `svg_quality_checker.py`. A non-empty `brand_review.json` is one deck-wide decision (e.g. bump a footer token deck-wide); apply it once, then optionally re-review the affected pages. When the table is clean, continue to [`generate-pptx`](../generate-pptx.md) Step 7.
+`ok` / `fixed` — nothing to do; the SVG was updated in place with originals at `<project>/.review/backup/<page>.iter<N>.svg`. `needs_human` — read `needs_human_items[].suggested_fix_summary` and decide with the user. `render_failed` — re-run `visual_review.py --pages <token>`; if it persists, hand off to manual review. `prereq_failed` — run `svg_quality_checker.py`. A non-empty `brand_review.json` is one deck-wide decision (e.g. bump a footer token deck-wide); apply it once, then optionally re-review the affected pages. When the table is clean, if any page was edited (`fixed` or deck-wide update), re-run Step 6's final checker (`--canonical-authoring --stage final --json`), then continue to the next applicable gate in [`generate-pptx`](../generate-pptx.md) Step 6–7.
 
 ---
 

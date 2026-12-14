@@ -4,7 +4,9 @@
 
 Conditional Executor authority for `template_reuse_scope: mirror|layout` with `pptx_structure.mode: structured`.
 
-**Trigger**: the lock selects structured template reuse.
+**Trigger**: Default `spec_lock.md` selects structured template reuse, or Quick authors structured slides from an installed Layout/Deck owner ([`quick-generate.md`](../workflows/profiles/quick-generate.md) §3).
+
+**Quick exception**: `spec_lock.md` rows (`page_layouts`, `pptx_masters`, `pptx_layouts`, `page_pptx_layouts`), `design_spec.md`, and "return to Strategist" handoffs in this file are Default-only. In Quick, the frozen §2 Template Application context owns each page's installed prototype choice, `mirror` vs `layout` reuse, and Master/Layout key mapping; Quick never creates a lock or returns to Strategist (an unresolved prototype or contract conflict stops in chat per [`apply-template-workspace.md`](../workflows/stages/apply-template-workspace.md) §5, and an explicit visual-only instruction stays `flat` without loading this file).
 
 **Hard rule — package structure, not information structure**: this branch owns reusable Master/Layout atoms, placeholders, slots, and prototype topology; [`executor-structure.md`](./executor-structure.md) independently owns Slide-local qualitative composition, and neither implies the other.
 
@@ -45,7 +47,7 @@ Chart, Table, and qualitative topology inside a mirror SVG are already authored:
 🎯 **Adherence rules / application plan**: [specific description]
 ```
 
-Content pages: the template defines only header/footer and the content area is free. No template is allowed only on free-design or brand-only routes.
+Follow the selected prototype's actual fixed layers and slots (`mirror` stays topology-frozen per §1.1; `layout` frees only Slide-local space outside declared atoms/slots). Free-design, Brand-only, and Style-only routes stay flat without a prototype.
 
 ### 1.2 PowerPoint Master / Layout Mapping
 

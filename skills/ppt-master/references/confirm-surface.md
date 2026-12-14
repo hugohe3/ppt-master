@@ -18,7 +18,7 @@ Surface selection, UI→chat handoff/switch, and exact payload shapes for Strate
 
 ## 2. `recommendations.stage1.json`
 
-Write before reading any template spec or prototype (`generate-pptx.md` Step 4). All seven prose values may be blank; `primary_language` is canonical BCP-47 (rejects `und` and bare `zh`); `lang` is UI language only; never add a `primary_job` field.
+Write before reading any template spec or prototype (`generate-pptx.md` Step 4). All seven prose values may be blank; `primary_language` is canonical BCP-47 (rejects `und` and bare `zh`); `lang` is UI language only; embed `template_options` (`generate-pptx.md` Step 3); never add a `primary_job` field.
 
 ```json
 {
@@ -32,18 +32,26 @@ Write before reading any template spec or prototype (`generate-pptx.md` Step 4).
   "core_message": { "value": "现在为方案 B 增加投入，能以可接受的成本守住发布时间" },
   "delivery_context": { "value": "主要为有主讲的 20 分钟管理层现场评审；次要为会后独立阅读的审批材料" },
   "artifact_afterlife": { "value": "作为审批记录、项目交接依据和季度审计材料" },
-  "content_divergence": { "value": "" }
+  "content_divergence": { "value": "" },
+  "template_options": {
+    "schema_version": 1,
+    "phase": "template",
+    "lang": "zh",
+    "default_mode": "free_design",
+    "explicit_workspace_roots": []
+  }
 }
 ```
 
 ## 3. `recommendations.stage2.json`
 
-Write only after Stage 1 and verified installation (or `free_design`); copy `selection_sha256` from the server-written selection without editing Stage 1. Required: `recommend.generation_mode`, boolean `refine_spec.value`, `design_spec_depth.value` (`brief` or `complete`; `brief` rejected with `split` or `refine_spec: true`), `image_usage` array (`ai`, `web`, `provided`, `placeholder`; `none` exclusive), and `recommend.image_ai_path` (`auto` / `api` / `host-native` / `manual`) whenever `image_usage` includes `ai`. `design_directions.candidates` holds **exactly three** complete candidates with unique IDs (`selected` = `0|1|2`). Write candidate text once in the UI language using plain keys; include `typography.*.english` only for non-English decks; add `template_application.value` only in templates mode (never write `template_reuse_scope` or `template_adherence`).
+Write only after Stage 1 and verified installation (or `free_design`); copy `selection_sha256` from the server-written selection without editing Stage 1. Required: `recommend.generation_mode`, boolean `refine_spec.value`, `design_spec_depth.value` (`brief` or `complete`; `brief` rejected with `split` or `refine_spec: true`), `image_usage` array (`ai`, `web`, `provided`, `placeholder`; `none` exclusive), and `recommend.image_ai_path` (`auto` / `api` / `host-native` / `manual`) whenever `image_usage` includes `ai`. `design_directions.candidates` MUST hold **exactly three** complete candidates with unique IDs (`selected` = `0|1|2`; the example below illustrates one candidate's full shape — author all three). Write candidate text once in the UI language using plain keys; include `typography.*.english` only for non-English decks; add `template_application.value` only in templates mode (never write `template_reuse_scope` or `template_adherence`).
 
 ```json
 {
   "stage": "stage2",
   "lang": "zh",
+  "selection_sha256": "<copied from confirm_ui/template_selection.json>",
   "recommend": {
     "delivery_purpose": "balanced",
     "mode": "custom",
@@ -62,7 +70,7 @@ Write only after Stage 1 and verified installation (or `free_design`); copy `sel
   "design_spec_depth": { "value": "brief" },
   "template_application": { "value": "选用封面、章节页和数据页原型；跳过示例内容页。品牌标识和页脚保留，正文可按当前材料重组。" },
   "design_directions": {
-    "selected": 1,
+    "selected": 0,
     "candidates": [
       {
         "id": "executive-clarity",

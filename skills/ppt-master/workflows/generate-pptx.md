@@ -113,7 +113,7 @@ Read ${SKILL_DIR}/references/canvas-formats.md
 2. Audit field by field against retained confirmation (**Gate 1**).
 3. If `refine_spec: true`, run [`refine-spec`](stages/refine-spec.md) and wait for explicit chat approval before locking.
 4. Read `${SKILL_DIR}/templates/spec_lock_reference.md`, write `spec_lock.md` once from the approved Design Spec + context, verify lock fidelity (**Gate 2**), and run `python3 ${SKILL_DIR}/scripts/project_manager.py validate <project_path>`.
-5. After Gate 2, write final/literal narration for enabled notes or audio verbatim to `notes/total.md` once. Split only in Step 7.1.
+5. After Gate 2, write any [`video-design.md`](../references/video-design.md) §3 pre-SVG narration (supplied final/literal script verbatim, or Default self-authored recorded/self-running narration) to `notes/total.md` once before Step 5. Split only in Step 7.1.
 
 - **Confirmation 💡 notes** (in user's language): always offer opt-in Design Spec review (`refine_spec`, default OFF); add a split-mode handoff note (`resume-execute`) only when `split` is selected or the session is genuinely heavy.
 

@@ -28,32 +28,26 @@ are written.
 
 **Hard rule — capability knowledge precedes selection**: a role must know that
 a capability exists before choosing among capabilities; otherwise a load trigger
-circularly depends on a choice made without that capability. The always-read
-core of the authoring role therefore carries the recall of every construction
-capability — the everyday device menu and effects, the complete preset
-vocabulary, the topology decision, and one routing row per deeper module —
-while the deeper module itself (effects beyond the everyday block, native-shape
-authoring, relationship grammar and topology assembly, and the rarer formula,
-hyperlink, chart/table, structured-template, video, animation, and web-image
-files) is loaded when its observable trigger appears — evaluated once over the
-whole roster before P01, or at the page that first reaches an unforeseen
-capability — read completely, and kept for the run. The owning rule is
-[`prompt-layers.md`](prompt-layers.md) §2.
+circularly depends on a choice made without that capability. Generate Executor
+therefore loads all 20 universal authoring references in one resident batch
+before P01 (core, shapes, effects, native data, images/layout, charts/tables,
+structure/topology, formulas, hyperlinks, and notes), while only mutually
+exclusive structured-template files (`executor-structured.md`,
+`pptx-structure-interface.md`), confirmed catalog leaves (`modes/<id>.md`,
+`visual-styles/<id>.md`, resolved Chart/Table files), and independent pre/post
+stages load conditionally. Non-Generate SVG routes (`Create Template`, `Edit
+Native PPTX`) keep deeper modules behind their route triggers. The owning rule
+is [`prompt-layers.md`](prompt-layers.md) §2.
 
-**Hard rule — core volume ceiling**: the always-read core of an authoring role
-stays small enough that its own content is not diluted by what follows. Measured
-against the v2.13.0 baseline, an Executor-phase core of roughly 1,300 lines
-across a role file plus a shared technical file produced richer pages than a
-4,000-line, 12-file mandatory bundle; the larger bundle flattened expression
-while passing every structural gate. Treat that as the working ceiling. When a
-core grows past it, shrink it by removing what is not authoring guidance or by
-moving a deeper module behind a trigger whose recall stays in the core. The
-enforced form of this ceiling is the `stage.generate.executor.flat` load-set
-budget in `scripts/prompt_audit_manifest.json`; the line count above is the
-measurement that set it. What may stay in a
-prompt file at all — craft, minimal contract, tool documentation, or procedure — and the
-procedure for moving content out are owned by
-[`prompt-layers.md`](prompt-layers.md).
+**Hard rule — resident bundle ceiling**: the resident authoring bundle stays
+compact enough that design craft is not diluted by boilerplate or tool docs.
+Keep the enforced ceiling at the `stage.generate.executor.flat` load-set budget
+in `scripts/prompt_audit_manifest.json` (and individual `file_budgets`); shrink
+bloat by moving enforced grammar/tool mechanics to `scripts/docs/` and keeping
+one owner per cross-file rule, never by hiding everyday capabilities behind
+circular triggers. What may stay in a prompt file at all — craft, minimal
+contract, tool documentation, or procedure — and the procedure for moving
+content out are owned by [`prompt-layers.md`](prompt-layers.md).
 
 Default Strategist's planning bundle covers resource/preparation and high-level
 expression options without local authoring parameters, because those choices are

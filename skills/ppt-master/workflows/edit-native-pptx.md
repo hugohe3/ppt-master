@@ -6,7 +6,7 @@ description: Edit Native PPTX route — import a finished PowerPoint deck into a
 
 > Run when the user brings an existing `.pptx` whose design must survive — a template to fill, a deck to partially rewrite or restructure, or a finished deck that only needs notes, narration, timings, or transitions. Never regenerates from scratch and never runs the Generate SVG pipeline.
 
-The source deck becomes a `pptx_to_svg.py --roundtrip` workspace: every slide is a compact editable SVG plus immutable native backing. Untouched pages are **referenced** and restored byte-for-byte; edited pages rebuild only what changed while unchanged objects restore natively; notes, narration, and motion are overlays that never rewrite visible content.
+The source becomes a `pptx_to_svg.py --roundtrip` workspace: compact editable SVGs plus immutable native backing. Untouched pages restore byte-for-byte; edited pages rebuild only changed objects while unchanged ones restore natively; notes, narration, and motion overlay without rewriting slides.
 
 | User wants | Route |
 |---|---|
@@ -36,7 +36,7 @@ Raw PPTX called a template + new material or topic; existing deck + selective re
 ## 3. Import the Round-trip Workspace
 
 ```bash
-python3 skills/ppt-master/scripts/pptx_to_svg.py "<source.pptx>" -o "projects/<slug>_<YYYYMMDD>" --inheritance-mode both --roundtrip
+python3 "${SKILL_DIR}/scripts/pptx_to_svg.py" "<source.pptx>" -o "projects/<slug>_<YYYYMMDD>" --inheritance-mode both --roundtrip
 ```
 
 | Path | Content | Reading rule |
@@ -78,7 +78,7 @@ Write `page_plan.json` at the workspace root only when the output differs from t
 **Combining pages**: one output page has exactly one skeleton (`source_slide`). To merge, pick the page whose layout carries the result, then bring objects from other pages only through the adopt command — never pasted raw SVG, because source refs are page-local. The adopted object materializes its effective inherited presentation attributes and ancestor transforms, loses native identity, and makes the page `rebuilt`; a source proxy cannot leave its page, so a merge that needs one keeps that page as the skeleton. The object lands at the end of the target page for normal editing.
 
 ```bash
-python3 skills/ppt-master/scripts/svg_authoring_view.py "projects/<slug>_<YYYYMMDD>/authoring-svg-flat" --adopt-object slide_05.svg:<element-id> --into chapter_market.svg
+python3 "${SKILL_DIR}/scripts/svg_authoring_view.py" "projects/<slug>_<YYYYMMDD>/authoring-svg-flat" --adopt-object slide_05.svg:<element-id> --into chapter_market.svg
 ```
 
 **New pages** need a skeleton too: copy the closest source page under a new name, list it with that page's `source_slide`, delete its Slide-local content, and author on the empty canvas (inherited proxies stay); the page is `rebuilt`.
@@ -89,7 +89,7 @@ python3 skills/ppt-master/scripts/svg_authoring_view.py "projects/<slug>_<YYYYMM
 |---|---|---|
 | Speaker notes | Source notes travel with every page; add or rewrite only where planned | `notes/<svg-stem>.md` |
 | Narration audio | Off unless requested; implies notes on every output page | [`generate-audio`](./stages/generate-audio.md) → `audio/<stem>.*` |
-| Auto-advance from narration | On when narration is requested | `svg_to_pptx.py --use-narration-timings` |
+| Auto-advance / Kiosk | On with narration; standalone loop on request | `--use-narration-timings` (narration) or `--auto-advance <s> [--kiosk]` ([`animations.md`](../references/animations.md)) |
 | Page transitions | Preserve source; replace only on request — a transition the importer reports as `transition-not-reconstructed` still travels natively with its page until replaced, even though the sidecar default reads `none` | `svg_to_pptx.py -t <effect>` or per-slide rows in `animations.json` |
 | Object animations | Preserve source; author only on explicit request | `animations.json`, [`animations.md`](../references/animations.md) |
 | Native chart / table data | Source data unless the plan edits it | Inline JSON authority; export needs `--native-charts-and-tables` (§7) |
@@ -102,9 +102,9 @@ python3 skills/ppt-master/scripts/svg_authoring_view.py "projects/<slug>_<YYYYMM
 
 ## 5. Edit Pages
 
-Load [`shared-standards-core.md`](../references/shared-standards-core.md) before editing; load [`svg-effects.md`](../references/svg-effects.md) for advanced paint/effects/crops/transforms/curves and [`native-data-interface.md`](../references/native-data-interface.md) for preset patterns or native chart/table data.
+Load [`shared-standards-core.md`](../references/shared-standards-core.md) before editing; conditionally load [`svg-effects.md`](../references/svg-effects.md) (paint/effects/crops/curves), [`native-data-interface.md`](../references/native-data-interface.md) (patterns/charts/tables), [`preset-shape-vocabulary.md`](../references/preset-shape-vocabulary.md) + [`native-shape-authoring.md`](../references/native-shape-authoring.md) (new presets/Booleans), [`native-formula.md`](../references/native-formula.md), [`native-hyperlinks.md`](../references/native-hyperlinks.md), and [`executor-notes.md`](../references/executor-notes.md) (§6).
 
-**Hard rule — edit only planned pages**: a referenced page is never opened for writing; export proves it by listing it under `passthrough` / `cloned_passthrough` or `patched`, never `rebuilt`. **Hard rule — edit in place, keep identity**: change text, paint, position, or content inside the existing tree and keep every `data-pptx-*` attribute on objects you did not intend to change. An object whose subtree and ancestor transform / opacity are unchanged restores natively; a changed object converts from your SVG but keeps its shape id, so source animations and Morph pairs that target it survive — only removing it or replacing it with a new element orphans them (§6). Objects inherited from a Master or Layout (`layout:` / `master:` refs) cannot be edited or deleted. Never paste a page from `svg_output/` conventions or another deck over a round-trip page.
+**Hard rule — edit only planned pages**: never open referenced pages for writing (export lists them as `passthrough` / `cloned_passthrough` / `patched`, never `rebuilt`). **Hard rule — edit in place, keep identity**: edit inside the existing tree and keep `data-pptx-*` attributes on untouched objects. Only an object whose subtree AND effective ancestor transform, opacity, inherited style, and link stay unchanged restores natively (moving a group containing a proxy invalidates restore and blocks export); edited objects keep their shape id so animations/Morph survive — deleting or replacing orphans targets (§6). Inherited `layout:`/`master:` objects cannot be edited or deleted. Never paste `svg_output/` conventions over a round-trip page.
 
 | Edit | Rule |
 |---|---|
@@ -122,8 +122,8 @@ Load [`shared-standards-core.md`](../references/shared-standards-core.md) before
 **Mandatory after editing** — refresh the summary, then run the capacity gate:
 
 ```bash
-python3 skills/ppt-master/scripts/svg_authoring_view.py "projects/<slug>_<YYYYMMDD>/authoring-svg-flat" --refresh-summary
-python3 skills/ppt-master/scripts/svg_quality_checker.py "projects/<slug>_<YYYYMMDD>" --roundtrip --json
+python3 "${SKILL_DIR}/scripts/svg_authoring_view.py" "projects/<slug>_<YYYYMMDD>/authoring-svg-flat" --refresh-summary
+python3 "${SKILL_DIR}/scripts/svg_quality_checker.py" "projects/<slug>_<YYYYMMDD>" --roundtrip --json
 ```
 
 🚧 **GATE**: `--roundtrip` estimates edited text against its frame and canvas; errors set `quality_gate=failed` on the export receipt — clear them by rewriting, splitting, or moving the text to a larger layout; warnings are fixed or accepted with a stated reason. With a plan, the checker and `animation_config.py list-groups` cover the planned pages only. Width calibration samples unchanged text on the same page, so a fully rewritten page reports `0%` calibration and uses the default estimator — not an error; an edit reaching no further than the source text of its own slot always passes. The exporter remains the final gate and fails closed on a page it cannot restore or convert.
@@ -134,9 +134,9 @@ python3 skills/ppt-master/scripts/svg_quality_checker.py "projects/<slug>_<YYYYM
 
 Skip when no §4.2 module beyond preserving source notes is enabled.
 
-**Notes** are keyed by output SVG stem: `notes/<stem>.md` for a canonical page replaces source notes (delete the file to remove them); for a copied page it applies to that output page only, and without a file the copy inherits the source notes. **Hard rule — spoken prose only**: `svg_to_pptx.py` embeds each note with Markdown markers stripped and `notes_to_audio.py` skips heading lines but reads everything else verbatim, so a `[tag]`, duration line, or stage direction is spoken and shown. Write 2–5 natural sentences per content page, one or two for cover / chapter / ending, transitions as prose, one language per deck, sourced from the page's SVG text or the §3 read-back plus user material — a note never adds a claim the page or material does not carry.
+**Notes** key by output SVG stem: `notes/<stem>.md` replaces canonical source notes (delete to remove); copies inherit source notes unless given their own file. **Hard rule — spoken prose only** ([`executor-notes.md`](../references/executor-notes.md)): `notes_to_audio.py` strips headings only and speaks everything else verbatim — no `[tag]`, duration lines, or stage cues; 2–5 natural sentences per content page (1–2 for anchor pages), one language, grounded in SVG text / §3 read-back / user material with no invented claims.
 
-**Narration audio**: run [`generate-audio`](./stages/generate-audio.md) Steps 1–4 with the workspace path after notes are complete; the source deck's own media in `audio/` is left alone; `notes_to_audio.py` resolves the roster from `page_plan.json` (copies inherit) and refuses an incomplete roster. Stop after audio; §7 integrates it.
+**Narration audio**: run [`generate-audio`](./stages/generate-audio.md) Steps 1–4 (audio synthesis only) after notes; `notes_to_audio.py` resolves `page_plan.json` (copies inherit) and refuses incomplete rosters. Stop after audio and integrate in §7; per-object cue sync and trace-mixed MP4 are Generate-only — round-trip delivers page-timed narrated PPTX/MP4 (native MP4 may omit transition/object sounds; use audited slideshow capture when those cues must ship in video).
 
 **Motion**: load [`animations.md`](../references/animations.md) when transitions or object animations are requested; `animations.json` rows are keyed by output stem, a copied page inherits its source row unless it has its own, a row that omits `transition` keeps the source transition; drop rows for pages the plan omits. A source page often wraps its whole content in one group: regroup its unchanged children into motion units only on a page whose motion needs it, and let the other pages enter as the source grouped them — §5 identity outranks finer motion. **Hard rule — rebuilt animation targets**: removing an object a source animation targets leaves that animation without a target and export stops with `Edited slide removed source animation target(s)` naming the PowerPoint shape id (its imported root group is `shape-<id>`); give the page its own row — `"<stem>": {"animation": {"effect": "none"}}` drops the source build, or author the page's motion — then export again.
 
@@ -145,10 +145,10 @@ Skip when no §4.2 module beyond preserving source notes is enabled.
 ## 7. Export and Validate
 
 ```bash
-python3 skills/ppt-master/scripts/svg_to_pptx.py "projects/<slug>_<YYYYMMDD>" --roundtrip
+python3 "${SKILL_DIR}/scripts/svg_to_pptx.py" "projects/<slug>_<YYYYMMDD>" --roundtrip
 ```
 
-Add `-t <effect> [--transition-duration <s>]` to replace transition effects deck-wide (source auto-advance stays); `--recorded-narration audio --use-narration-timings` for narration with auto-advance (round-trip export reads the workspace `animations.json` by default); `--animation-config animations.json` for per-slide motion; `-a <preset>` (default `none`) for object animation policy; `--no-notes` to strip notes; `--native-charts-and-tables` when chart/table data was edited; `--primary-language <tag>` to declare the deck language the imported SVG roots lack (otherwise per-run detection, harmless for a monolingual deck). Export writes into `exports/`, prints the exact output path (a `_narrated` or `_native_charts_tables` suffix may apply — use the printed path afterwards), and one receipt:
+Add `-t <effect> [--transition-duration <s>]` for deck-wide transitions; `--recorded-narration audio --use-narration-timings` for narrated timing or `--auto-advance <s> [--kiosk]` for standalone looping; `--animation-config animations.json` for per-slide motion (auto-loaded); `-a <preset>` (default `none`); `--no-notes`; `--native-charts-and-tables` when chart/table data changed; `--primary-language <tag>` to declare language. Export writes to `exports/`, prints the exact output path (use it afterwards), and emits one receipt:
 
 ```text
 Round-trip export summary: output_pages=N passthrough=P cloned_passthrough=C patched=M rebuilt=R
@@ -172,4 +172,4 @@ Round-trip export summary: output_pages=N passthrough=P cloned_passthrough=C pat
 
 ## 8. Current Boundary
 
-Supported: referencing unchanged pages byte-for-byte with select / reorder / repeat / omit; editing text, paint, images, native table cells, and chart data on selected pages (chart/table edits export only with `--native-charts-and-tables`); authoring new elements as canonical compact SVG, native-marked charts and tables included; preserving SmartArt, complex effects, and embedded media as atomic proxies; notes, narration, auto-advance, transitions, and object animations as overlays keyed by output page. Not supported: deleting inherited source notes on a copied page (give the copy its own file); editing a source proxy; changing slide size; adding Master/Layout structure (Create Template → Generate instead).
+Supported: byte-for-byte slide reuse (select/reorder/repeat/omit); editing text, paint, images, native tables/charts (`--native-charts-and-tables`), and adding canonical SVG elements; preserving SmartArt/complex effects/media as atomic proxies; notes, page-timed narration, standalone auto-advance/Kiosk, transitions, and object animations. Unsupported: deleting inherited notes on copies (give the copy its own file); editing proxies; resizing slides; adding Master/Layout structure (Create Template → Generate); per-object narration cue sync or trace-mixed MP4.

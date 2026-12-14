@@ -55,10 +55,10 @@ If the list is empty, output `verify-charts: active profile declares no data-dri
 5. Run the matching command (see the [calculator documentation](../../scripts/docs/svg-pipeline.md#svg_position_calculatorpy) and recipes for decomposable, partial, formula, and manual modes):
 
    ```bash
-   python3 skills/ppt-master/scripts/svg_position_calculator.py calc bar --data "L1:V1,L2:V2" --area "x_min,y_min,x_max,y_max" --bar-width 120 --value-range=0,axis_max   # a Native-ready bar/column passes --gap-width <payload gap_width, default 150> instead of --bar-width so the category axis follows the PowerPoint slot model the parity gate checks
-   python3 skills/ppt-master/scripts/svg_position_calculator.py calc line --data "x1:y1,x2:y2" --area "x_min,y_min,x_max,y_max" --y-range=0,max   # a Native-ready category line/area adds --slot-midpoints: PowerPoint centres each point in its category slot (payload `cross_between: "between"`); the edge-to-edge default is the scatter / numeric-axis model and a `mid_category` payload
-   python3 skills/ppt-master/scripts/svg_position_calculator.py calc pie --data "S1:V1,S2:V2" --center "cx,cy" --radius 200 [--inner-radius 120] --start-angle -90
-   python3 skills/ppt-master/scripts/svg_position_calculator.py calc radar --data "D1:V1,D2:V2,D3:V3" --center "cx,cy" --radius 200 --max-value 100
+   python3 "${SKILL_DIR}/scripts/svg_position_calculator.py" calc bar --data "L1:V1,L2:V2" --area "x_min,y_min,x_max,y_max" --bar-width 120 --value-range=0,axis_max   # a Native-ready bar/column passes --gap-width <payload gap_width, default 150> instead of --bar-width so the category axis follows the PowerPoint slot model the parity gate checks
+   python3 "${SKILL_DIR}/scripts/svg_position_calculator.py" calc line --data "x1:y1,x2:y2" --area "x_min,y_min,x_max,y_max" --y-range=0,max   # a Native-ready category line/area adds --slot-midpoints: PowerPoint centres each point in its category slot (payload `cross_between: "between"`); the edge-to-edge default is the scatter / numeric-axis model and a `mid_category` payload
+   python3 "${SKILL_DIR}/scripts/svg_position_calculator.py" calc pie --data "S1:V1,S2:V2" --center "cx,cy" --radius 200 [--inner-radius 120] --start-angle -90
+   python3 "${SKILL_DIR}/scripts/svg_position_calculator.py" calc radar --data "D1:V1,D2:V2,D3:V3" --center "cx,cy" --radius 200 --max-value 100
    ```
 
 6. **Scale-aware comparison**: before declaring a mismatch, confirm every invocation used the axis range, plot area, center/radius, start angle, or size scale the SVG visually declares — for `calc bar` the header must show `Value scale: axis ticks (...)` when the SVG has ticks; `auto (max*1.1)` means go back to step 3. Never update the SVG with mismatched-scale output. When the scale matches and coordinates genuinely differ, update by hand — no regex or bulk replacement. On a signed bar chart the calculator starts every bar at the axis minimum, so compare `x_min + width` against the drawn far edge from the zero baseline rather than its `X`.
@@ -84,4 +84,4 @@ verify-charts: 19_flow.svg | object=flow | type=sankey | mode=manual-verify | li
 
 ## After verification
 
-Default continues with [`generate-pptx`](../generate-pptx.md) Step 7; Quick returns to [`quick-generate`](../profiles/quick-generate.md) §4 for its final checker and direct export.
+Default continues to the next applicable gate in [`generate-pptx`](../generate-pptx.md) Step 6–7 (such as opt-in `visual-review`, conditional motion, or Step 7); Quick returns to [`quick-generate`](../profiles/quick-generate.md) §4 for its final checker and direct export.

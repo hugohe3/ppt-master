@@ -8,7 +8,7 @@ description: Generate profile for 1:1, content-faithful re-layout of an existing
 
 **Trigger**: the user supplies a `.pptx` and asks, in any language, to beautify or re-layout it while keeping the content — explicit intent plus a provided file, never inferred.
 
-**Hard rule — select one runtime before continuing**: when the request also meets [`quick-generate.md`](./quick-generate.md)'s explicit trigger, load that runtime and not `generate-pptx.md`; otherwise load [`generate-pptx.md`](../generate-pptx.md) and not Quick. The 1:1 constraints below apply in either runtime.
+**Hard rule — follow the runtime resolved by [`routing.md`](../routing.md) §3**: load [`quick-generate.md`](./quick-generate.md) (not `generate-pptx.md`) only when `routing.md` selects Quick (explicit Quick without a preview or `visual-review` fallback to Default); otherwise load [`generate-pptx.md`](../generate-pptx.md) and not Quick. The 1:1 constraints below apply in either runtime.
 
 ---
 
@@ -48,7 +48,7 @@ python3 ${SKILL_DIR}/scripts/project_manager.py import-sources <project_path> <s
 
 **Visual identity** — read `analysis/<stem>.identity.json`: `theme.palette.background` / `text` / `primary` / `accent1..6` and `theme.fonts.title` / `body` (`latin` / `ea` / `cs`, with `scripts` mapping `Hans` / `Hant` / `Jpan` / `Hang` supplemental faces — use the matching script when `ea` is empty) are what the deck declares; `theme.sizes.title` / `body` (pt) are the master placeholder defaults, `body` being the coarse level-1 value that commonly over-reads, with `theme.sizes.body_levels` as the full ramp for reference; `observed.colors` / `observed.fonts` / `observed.sizes_pt` are frequency-ranked samples of run-level overrides (`sizes_pt` by characters carried) (not a complete style resolution — they miss `schemeClr` and inheritance and count chart/gradient fills); `layout_sizes_pt` is a reference fact only; `canvas.aspect` drove Step 3. A hand-edited deck can diverge from `theme`; Step 5 resolves which to use.
 
-**Hard rule — regenerate visuals, do not carry them over**: charts / tables / images are rebuilt from their data in the effective style, never spliced byte-for-byte; data values are frozen, only rendering is the deck's own; pictures are reused but re-laid-out. A user who wants an original element verbatim copies it across themselves.
+**Hard rule — regenerate visuals, do not carry them over**: charts / tables / images are rebuilt from their data in the effective style (SVG fallback plus optional `Native-ready` / `--native-charts-and-tables` native delivery), never spliced byte-for-byte; data values are frozen, only rendering is the deck's own; pictures are reused but re-laid-out. A user who wants an original element verbatim copies it across themselves.
 
 **Optional source-SVG visual reference**: when the deck has complex vector decoration, run-level emphasis (`sources/<stem>.md` and the inventory carry no run styles), or a visual language colors/fonts cannot capture, build a read-only reference package for understanding style, not a carry-over path:
 
@@ -99,33 +99,15 @@ Do not run the Default confirmation flow. Apply the same inventory interpretatio
 
 **Hard rule — content is frozen, not the scope decisions**: text and chart/table/cell values are non-negotiable; which identity to inherit, what to ignore, and how to treat flagged items are recommend-then-confirm, never silently decided. **Name the v1 ceiling honestly**: an overcrowded page improves within the page as-is (no information-overload relief — flag it for manual split); paste-back keeps confirmed palette + font declarations but guarantees neither coordinate alignment nor font availability; combo / dual-axis / waterfall charts and merged-cell tables are best-effort from captured data and flagged.
 
-**Visual re-confirm**: apply Step 4's surface decision; in the UI branch use `confirm_ui/recommendations.stage1.json` / `.stage2.json` at the same two handoffs and the same server, in the chat branch present the same stages without a server or `result.json`. Rows abbreviated; follow the four-locale contract ([`confirm-surface.md`](../../references/confirm-surface.md)) — display text is written once, in the confirmed UI language — and omit `english` for English sources:
+**Visual re-confirm**: apply Step 4's surface decision; in the UI branch author the exact two-stage schemas in [`confirm-surface.md`](../../references/confirm-surface.md) §§2–3 (`recommendations.stage1.json`, then `recommendations.stage2.json` with `selection_sha256` and all required production fields) at the same two handoffs and server; in the chat branch present the same two stages without a server or `result.json`. Seed Beautify's source-derived fields as follows (write display text once in the confirmed UI language; omit `typography.*.english` for English sources):
 
-```json
-{
-  "primary_language": "<source main language>",
-  "recommend": {"canvas": "<step3-canvas-id>", "mode": "custom", "visual_style": "custom", "image_strategy": "custom", "icons": "<sensible default icon library>", "image_usage": ["provided"]},
-  "page_count": {"value": "<source-slide-count>"},
-  "audience": {"value": "<deck's apparent audience, or a concrete provisional one>"},
-  "communication_intent": {"value": "<open prose inferred from the deck>"},
-  "audience_outcome": {"value": "<know / understand / decide / do>"},
-  "core_message": {"value": "<the deck-wide claim already present>"},
-  "delivery_context": {"value": "<presenter-led / reader-led / hybrid / recorded; occasion if inferable>"},
-  "artifact_afterlife": {"value": "<review / approval / archive / hand-off / reuse / none planned>"},
-  "content_divergence": {"value": "keep source wording and page structure verbatim", "locked": true},
-  "design_directions": {"selected": 0, "candidates": [
-    {"id": "source-replica", "name": "<Source replica (recommended)>", "mode": "custom", "mode_behavior": "<briefing base; per-page structure, order, and text 1:1 verbatim>", "visual_style": "custom", "visual_style_behavior": "<replicate the source deck's visual identity and layout>", "icons": "…",
-     "color": {"palette": {"background": "#...", "secondary_bg": "#...", "primary": "#...", "accent": "#...", "secondary_accent": "#...", "body_text": "#..."}},
-     "typography": {"heading": {"primary": "…"}, "body": {"primary": "…"}, "body_size": "<dominant observed.sizes_pt × 4/3 × canvas scale, as px>"},
-     "image_strategy": {"rendering": "custom", "behavior": "<…>"}},
-    {"id": "alternative-a", "...": "same shape; body_size = canvas-appropriate baseline"},
-    {"id": "alternative-b", "...": "same shape"}
-  ]}
-}
-```
+| Stage | Beautify source-seeded values (all other fields follow `confirm-surface.md` §§2–3) |
+|---|---|
+| **Stage 1** (`stage: "stage1"`) | `primary_language`: source main BCP-47 language · `recommend.canvas`: Step 3 canvas id · six communication fields: inferred from deck · `content_divergence`: `{"value": "keep source wording and page structure verbatim", "locked": true}` · `template_options`: per `generate-pptx.md` Step 3 |
+| **Stage 2** (`stage: "stage2"`) | `page_count.value`: exact source slide count · `recommend.image_usage`: `["provided"]` (or `["none"]` when no pictures) · `recommend.mode` / `visual_style` / `image_strategy`: `"custom"` · `design_directions`: `selected: 0` with **exactly 3** complete candidates (each carrying `id`, `name`, `mode: "custom"`, `mode_behavior`, `visual_style: "custom"`, `visual_style_behavior`, `icons`, `color.palette`, `typography` incl. `css` & px `body_size`, and complete `image_strategy`) |
 
-- **Recommend keep, allow override**: pre-fill the communication contract from the source's apparent audience and purpose (composite purposes in prose; examples are hints, never a `primary_job` selector) and canvas / mode / visual style / icons / image strategy with the source-faithful default (mode `briefing`, `image_usage` `provided`). The only true non-choices are frozen text and strict 1:1 page count; `content_divergence` is seeded verbatim with `locked: true` (the UI renders it read-only and restores it on every submit). A request to reshape wording or structure routes to the main pipeline.
-- **The pre-selected default is the source replica** (`selected: 0`): the candidate that best replicates the source's `theme` / `observed` style. Author the other candidates with the same content-driven judgment the Strategist uses from scratch (color §e, typography §g) — palette and font pairing chosen for this deck's content, ≥3 meaningful candidates, no manufactured pairings to fill a quota; `primary` follows the source language, `english` only when that language is not English.
+- **Recommend keep, allow override**: pre-fill Stage 1 from the source's apparent audience and purpose (composite purposes in prose, never a `primary_job` selector) and Stage 2 with the source-faithful default (`briefing` basis with 1:1 verbatim structure, `image_usage` `provided`). The only true non-choices are frozen text and strict 1:1 page count; `content_divergence` is seeded verbatim with `locked: true` (the UI renders it read-only and restores it on every submit). A request to reshape wording or structure routes to the main pipeline.
+- **The pre-selected default is the source replica** (`selected: 0`): candidate 0 replicates the source's `theme` / `observed` style. Author candidates 1 and 2 with the same content-driven judgment Strategist uses from scratch (color §e, typography §g) — **exactly 3** complete, distinct candidates matching `confirm-surface.md` §3 (`primary` follows the source language; `english` only when non-English).
 - **`body_size` is load-bearing and the replica follows the source's own size**: seed it from the dominant `observed.sizes_pt` value converted to px (`× 4/3` — a 20pt body becomes `26.67`; seeding bare `20` shrinks it ~25%, the pt-as-px trap), then scaled by Step 3's canvas width ÷ `canvas.width_px` when they differ (a 960px-wide source on `ppt169` multiplies by 4/3 again); the confirm page writes that px to `result.json` and the chat branch retains it, with no second conversion and no `body_size_pt`. The most-frequent-size proxy counts titles, captions, and chart labels too, so cross-check it against the page's actual body blocks and prefer the size body paragraphs visibly render at. Seed chain: `observed` → `theme.sizes.body` (a level-1 default that over-reads; treat as an upper-ish guess) → the consumption-mode baseline (`text` 20 / `balanced` 24 / `presentation` 32 px); `body_levels` and `layout_sizes_pt` are reference context for judging a saner value, never auto-seeds. The canvas hint is a sanity range, not the seed — when the source size lands far outside it, surface that to the user rather than snapping. Alternatives may use the consumption-mode baseline.
 
 Run Step 4's confirmation orchestration unchanged. In the UI branch read `confirm_ui/result.json` exactly once after the final wait and run `--shutdown` before Step 6; in the chat branch retain the visible final summary. Then enter Step 4 as Strategist with the plan pre-resolved under the two invariants — the content-faithful clause ([`strategist.md`](../../references/strategist.md) §d Layer 1) and page count = source slide count — writing the confirmed state completely into `design_spec.md` (mode, canvas, visual style, color + typography incl. `body_size`; skip both recommendation flows). §VII holds only `Page | Family | Template | Usage` rows for selected `chart` / `table` references projected into `spec_lock.md page_visualizations`; qualitative relationships stay in §IX; §VIII holds source pictures for re-layout.
@@ -138,20 +120,21 @@ Run Step 4's confirmation orchestration unchanged. In the UI branch read `confir
 
 **Quick**: follow [`quick-generate.md`](./quick-generate.md) §3–4 with the inventory as the exact roster and frozen-content contract; keep source order, hand-author every page, run Quick's checker gates (early on rosters of seven or more pages, lockless final), export with `--quick-generate`; no Confirm UI, Design Spec, lock, or `finalize_svg.py`. **Long-deck review cadence (may adapt)**: after about five pages or at a section boundary, reread only the inventory summary/current-page views and cross-page anchors — a reread, not an extra checker call — and send one `authored/total` status per batch.
 
-**Default**: run [`generate-pptx`](../generate-pptx.md) Steps 6–7. The Executor re-lays-out each page from the lock's semantic anchors plus page/source/template context (page-local colors, gradients, effects, and export-safe faces need no lock rows), regenerates charts/tables as native SVG from the extracted data, and re-lays-out the source pictures. Step 7 owns the serial post-processing commands, gates, and artifacts.
+**Default**: run [`generate-pptx`](../generate-pptx.md) Steps 6–7. The Executor re-lays-out each page from the lock's semantic anchors plus page/source/template context (page-local colors, gradients, effects, and export-safe faces need no lock rows), rebuilds charts/tables from the extracted data (with [`verify-charts`](../stages/verify-charts.md) for data charts and `--native-charts-and-tables` when native editable objects are requested), and re-lays-out the source pictures. Step 7 owns the serial post-processing commands, gates, and artifacts.
 
 ---
 
 ## 7. Validate Output
 
-`python3 ${SKILL_DIR}/scripts/beautify_inventory.py <project_path>/analysis/beautify_inventory.json --verify <project_path>/exports/<output.pptx>` — every frozen string (paragraphs, table cells, chart categories and series names, SmartArt nodes) is present on its own page as whitespace-stripped containment, and the per-page count of characters absent from the source is printed (non-zero means added text, which the profile forbids); it exits 1 on any missing string. Beyond that read-back: slide count equals the source; charts/tables are native SVG in the effective palette; text and shapes use the effective colors and fonts; paste-back elements retain palette and font declarations (alignment and font availability not guaranteed).
+`python3 "${SKILL_DIR}/scripts/beautify_inventory.py" <project_path>/analysis/beautify_inventory.json --verify <project_path>/exports/<output.pptx>` — verifies 1:1 page correspondence, every frozen string occurrence on its own page (paragraphs, table cells, chart titles/axis titles/categories/series names, SmartArt nodes — including multiplicity), zero unexpected added characters (`added_chars > 0` fails), row×column cell-grid parity on native OOXML tables, and ordered category plus point-by-point series/x/y/size parity on native OOXML charts; exits `1` on any missing occurrence, ambiguous placement limit, added text, page mismatch, native table mismatch, or native chart mismatch. When a slide exports charts or tables as DrawingML shapes (without `--native-charts-and-tables`), or uses an unreadable native cache such as ChartEx, `--verify` prints explicit unverified notes (`shape chart values unverified` / `chart values unverified` / `cell grid unverified`): cross-check those values and cell grids against `analysis/beautify_inventory.json` (remember `verify-charts` checks SVG data↔geometry consistency, not source equality) or re-export with `--native-charts-and-tables` for machine read-back. Beyond that read-back: slide count equals the source; charts/tables use the effective palette (native objects when requested, editable SVG shapes otherwise); text and shapes use the effective colors and fonts; paste-back elements retain palette and font declarations (alignment and font availability not guaranteed).
 
 ```markdown
 ## ✅ Beautify Complete
-- [x] Content + data values verbatim (read-back matches the source)
+- [x] Verbatim text & multiplicity verified (`--verify` passed, zero added text)
+- [x] Chart / table data attribution verified (native `--verify` read-back, or checked against source inventory + `verify-charts`; note any remaining unverified items honestly)
 - [x] 1:1 page count preserved
 - [x] Effective colors + fonts applied consistently
-- [x] Charts / tables regenerated as native SVG
+- [x] Charts / tables rebuilt in the effective style (editable SVG shapes or `--native-charts-and-tables`)
 - [x] Native PPTX exported to `exports/`
 ```
 

@@ -78,8 +78,8 @@ Projects or analysis packages carrying `analysis/native_structure.json` / `sourc
 |---|---|
 | Original PPTX Type A | `standard` / `fidelity` author new topology; `mirror` authors compact SVG from parsed evidence while preserving supported Master/Layout/placeholder facts that still exist in the package |
 | Legacy or unstructured SVG Type B | `standard` / `fidelity` use pages as visual/contextual reference and author a complete new contract; old metadata is not output topology |
-| Complete current SVG Type B | `mirror` may author a compact equivalent preserving the explicit current contract in a new workspace; authored modes may replace it |
+| Complete current SVG Type B | Reuse directly via its exact workspace root ([`apply-template-workspace`](../workflows/stages/apply-template-workspace.md)); inside Create Template, use only authored `standard` / `fidelity` (Type B never enters `mirror` publication — see [`create-template.md`](../workflows/create-template.md) §1) |
 
-Without an original PPTX or complete current Type B contract, do not claim mirror or source-topology recovery. After template creation, Generate Step 6 (or Quick §3) authors new structured `svg_output/` pages; the exporter only compiles those declarations.
+Without an original PPTX (Type A), do not claim `mirror` or source-topology recovery. After template creation, Generate Step 6 (or Quick §3) authors new structured `svg_output/` pages; the exporter only compiles those declarations.
 
 ---
