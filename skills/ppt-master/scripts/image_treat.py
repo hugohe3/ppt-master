@@ -27,9 +27,11 @@ import copy
 import math
 import os
 import re
+import shutil
 import sys
 import tempfile
 from io import BytesIO
+from operator import mul
 from pathlib import Path
 from typing import Optional
 
@@ -331,6 +333,32 @@ def _has_alpha(image: Image.Image) -> bool:
     return False
 
 
+def _adjust_contrast(rgb: Image.Image, alpha: Image.Image | None, factor: float) -> Image.Image:
+    """Use the visible luminance mean as the contrast pivot."""
+    if alpha is None:
+        return ImageEnhance.Contrast(rgb).enhance(factor)
+    weights = alpha.tobytes()
+    coverage = sum(weights)
+    if not coverage:
+        return rgb
+    with ImageOps.grayscale(rgb) as luminance:
+        mean = sum(map(mul, luminance.tobytes(), weights)) / coverage
+    with Image.new("RGB", rgb.size, (int(mean + 0.5),) * 3) as pivot:
+        return Image.blend(pivot, rgb, factor)
+
+
+def _blur_visible(rgb: Image.Image, alpha: Image.Image | None, radius: float) -> Image.Image:
+    """Blur premultiplied color and coverage together, then restore straight RGB."""
+    blur = ImageFilter.GaussianBlur(radius=radius)
+    if alpha is None:
+        return rgb.filter(blur)
+    with rgb.convert("RGBA") as rgba:
+        rgba.putalpha(alpha)
+        with rgba.convert("RGBa") as premultiplied, premultiplied.filter(blur) as blurred:
+            with blurred.convert("RGBA") as normalized:
+                return normalized.convert("RGB")
+
+
 def _apply_treatments(
     source_path: Path,
     temporary_path: Path,
@@ -356,6 +384,13 @@ def _apply_treatments(
                     oriented = normalized
                 width, height = oriented.size
                 _validate_blur_radius(args.blur, width, height)
+                if (
+                    args.fit is not None and width <= args.fit[0] and height <= args.fit[1]
+                    and source.format == "JPEG" and getattr(args, "output_format", "PNG") == "JPEG"
+                    and source.getexif().get(274, 1) == 1 and len(_treatment_plan(args)) == 1
+                ):
+                    shutil.copyfile(source_path, temporary_path)
+                    return width, height
                 has_alpha = _has_alpha(oriented)
                 rgba = oriented.convert("RGBA") if has_alpha else None
                 alpha = rgba.getchannel("A") if rgba is not None else None
@@ -369,7 +404,7 @@ def _apply_treatments(
                 if args.brightness is not None and args.brightness != 1:
                     rgb = ImageEnhance.Brightness(rgb).enhance(args.brightness)
                 if args.contrast is not None and args.contrast != 1:
-                    rgb = ImageEnhance.Contrast(rgb).enhance(args.contrast)
+                    rgb = _adjust_contrast(rgb, alpha, args.contrast)
                 if args.desaturate is not None and args.desaturate > 0:
                     rgb = ImageEnhance.Color(rgb).enhance(1 - args.desaturate)
                 elif args.grayscale:
@@ -381,7 +416,7 @@ def _apply_treatments(
                         white=args.duotone[1],
                     )
                 if args.blur is not None and args.blur > 0:
-                    rgb = rgb.filter(ImageFilter.GaussianBlur(radius=args.blur))
+                    rgb = _blur_visible(rgb, alpha, args.blur)
 
                 result = rgb.convert("RGBA") if alpha is not None else rgb
                 if alpha is not None:
