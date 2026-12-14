@@ -405,7 +405,7 @@ class NativeTableMixedRunAuditTests(unittest.TestCase):
         }
         root = ET.fromstring(
             '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">'
-            '<g id="table" data-pptx-replace-with="table">'
+            '<g id="table" data-pptx-replace-with="table" data-pptx-bounds="100 100 600 100">'
             '<metadata type="application/json"/>'
             '<rect x="100" y="100" width="600" height="100" fill="none" stroke="#000000"/>'
             '<line x1="400" y1="100" x2="400" y2="200" stroke="#000000"/>'

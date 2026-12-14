@@ -1496,6 +1496,7 @@ def _quality_report_context(
         'path': str(quality_path),
         'schema': schema,
         'stage': quality.get('stage'),
+        'canonical_authoring': quality.get('canonical_authoring'),
         'source_match': source_match,
         'source_fingerprint': quality_fingerprint,
         'summary': quality.get('summary'),
@@ -1505,6 +1506,8 @@ def _quality_report_context(
 
 def _quality_gate_status(
     quality: dict[str, object],
+    *,
+    require_canonical: bool,
 ) -> tuple[str, int]:
     """Return final-gate status and introduced-warning count."""
     categories = quality.get('categories')
@@ -1524,6 +1527,8 @@ def _quality_gate_status(
         return str(quality.get('status') or 'not-provided'), introduced_warning_count
     if quality.get('stage') != 'final':
         return 'non-final', introduced_warning_count
+    if require_canonical and quality.get('canonical_authoring') is not True:
+        return 'non-canonical', introduced_warning_count
     if not isinstance(blocking_count, int):
         return 'unverified', introduced_warning_count
     if blocking_count > 0:
@@ -1610,6 +1615,7 @@ def _write_postflight_report(
     dangerous_nonconforming_export: bool,
     authoring_roundtrip: dict[str, object] | None,
     native_objects_requested: bool = False,
+    require_canonical: bool = False,
 ) -> _PostflightReceipt:
     """Write the unified package/resource audit for a successful PPTX."""
     try:
@@ -1643,7 +1649,9 @@ def _write_postflight_report(
         else _svg_source_fingerprint(svg_files)
     )
     quality = _quality_report_context(project_path, source_fingerprint)
-    quality_gate, introduced_warning_count = _quality_gate_status(quality)
+    quality_gate, introduced_warning_count = _quality_gate_status(
+        quality, require_canonical=require_canonical,
+    )
     unresolved_tokens = source_audit['unresolved_template_tokens']
     external_image_count = source_audit['images']['external']
     generic_only_font_stacks = source_audit['fonts']['generic_only_stacks']
@@ -3384,7 +3392,7 @@ Recorded narration:
     if release_quality_gate:
         source_fingerprint = _svg_source_fingerprint(native_files)
         quality = _quality_report_context(project_path, source_fingerprint)
-        quality_gate, _ = _quality_gate_status(quality)
+        quality_gate, _ = _quality_gate_status(quality, require_canonical=True)
         if quality_gate != 'passed':
             export_mode = (
                 '--quick-generate'
@@ -4185,6 +4193,7 @@ Recorded narration:
                 ),
                 authoring_roundtrip=authoring_roundtrip_report,
                 native_objects_requested=bool(args.native_objects),
+                require_canonical=release_quality_gate,
             )
         except PptxPostflightValidationError as exc:
             print(

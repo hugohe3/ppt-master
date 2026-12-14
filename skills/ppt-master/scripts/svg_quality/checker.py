@@ -5016,7 +5016,8 @@ class SVGQualityChecker:
             if _local_name(child) == 'g'
         ]
         require_bounds = (
-            self.template_mode
+            self.canonical_authoring
+            or self.template_mode
             or root.get('data-pptx-page-role') is not None
             or any(
                 root.get(attribute) is not None
@@ -11288,6 +11289,7 @@ class SVGQualityChecker:
         payload = {
             'schema': 'ppt-master.svg-quality-report.v1',
             'stage': stage,
+            'canonical_authoring': self.canonical_authoring,
             'target': str(Path(target).resolve()),
             'source_fingerprint': (
                 self._roundtrip_source_fingerprint

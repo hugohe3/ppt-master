@@ -3,9 +3,12 @@
 
 from __future__ import annotations
 
+import io
+import json
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 from xml.etree import ElementTree as ET
@@ -15,8 +18,11 @@ SCRIPTS_DIR = Path(__file__).resolve().parents[1]
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+from pptx_to_svg.preset_authoring import render_preset_shape_fragment  # noqa: E402
 from svg_quality import checker as checker_module  # noqa: E402
 from svg_quality.checker import SVGQualityChecker  # noqa: E402
+from svg_quality.cli import main as check_main  # noqa: E402
+from svg_to_pptx.pptx_package.cli import main as export_main  # noqa: E402
 
 
 SVG_NS = 'http://www.w3.org/2000/svg'
@@ -35,6 +41,76 @@ def _parse_svg(
 
 def _empty_result() -> dict:
     return {'errors': [], 'warnings': []}
+
+
+class ReleaseQualityReceiptTests(unittest.TestCase):
+    def _check(self, project: Path, *flags: str) -> dict:
+        argv = ['svg_quality_checker.py', str(project), *flags, '--stage', 'final', '--json']
+        log = io.StringIO()
+        with patch.object(sys, 'argv', argv), redirect_stdout(log), self.assertRaises(SystemExit) as result:
+            check_main()
+        self.assertEqual(result.exception.code, 0, log.getvalue())
+        report = project / 'validation' / 'svg_quality_report.json'
+        return json.loads(report.read_text(encoding='utf-8'))
+
+    @staticmethod
+    def _export(project: Path, output: Path, *flags: str) -> tuple[int, str]:
+        log = io.StringIO()
+        with redirect_stdout(log), redirect_stderr(log):
+            code = export_main([str(project), *flags, '-o', str(output)])
+        return code, log.getvalue()
+
+    def test_default_and_quick_exports_require_a_canonical_final_receipt(self) -> None:
+        svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" lang="en-US"{role}>'
+            '<g id="module"{bounds}><rect x="50" y="50" width="100" height="100" fill="#112233"/></g>'
+            '</svg>'
+        )
+        for flags in ([], ['--quick-generate']):
+            with self.subTest(flags=flags), tempfile.TemporaryDirectory() as tmp:
+                project = Path(tmp)
+                page = project / 'svg_output' / '01.svg'
+                page.parent.mkdir()
+                page.write_text(svg.format(role='', bounds=''), encoding='utf-8')
+                if not flags:
+                    (project / 'spec_lock.md').write_text(
+                        '<!-- ppt-master-schema: spec-lock/v1 -->\n# Execution Lock\n'
+                        '\n## canvas\n- viewBox: 0 0 1280 720\n'
+                        '\n## pptx_structure\n- mode: flat\n'
+                        '\n## typography\n- title: 36\n- body: 20\n- font_family: Arial\n'
+                        '\n## colors\n- accent: #112233\n', encoding='utf-8',
+                    )
+                report = project / 'validation' / 'svg_quality_report.json'
+                output = project / 'release.pptx'
+                receipt = self._check(project, *flags)
+                self.assertIs(receipt['canonical_authoring'], False)
+                self.assertEqual(receipt['categories']['blocking']['count'], 0)
+                legacy = receipt.copy()
+                del legacy['canonical_authoring']
+                for case, replacement in (
+                    ('checker', None),
+                    ('legacy', legacy),
+                    ('non-boolean', {**receipt, 'canonical_authoring': 1}),
+                ):
+                    with self.subTest(receipt=case):
+                        if replacement is not None:
+                            report.write_text(json.dumps(replacement), encoding='utf-8')
+                        code, log = self._export(project, output, *flags)
+                        self.assertNotEqual(code, 0)
+                        self.assertIn('non-canonical', log)
+                        recheck = ' '.join([*flags, '--canonical-authoring', '--stage', 'final', '--json'])
+                        self.assertIn(recheck, log)
+                        self.assertFalse(output.exists())
+
+                page.write_text(svg.format(
+                    role=' data-pptx-page-role="cover"', bounds=' data-pptx-bounds="50 50 100 100"',
+                ), encoding='utf-8')
+                receipt = self._check(project, *flags, '--canonical-authoring')
+                self.assertIs(receipt['canonical_authoring'], True)
+                code, log = self._export(project, output, *flags)
+                self.assertEqual(code, 0, log)
+                self.assertIn('quality_gate=passed', log)
+                self.assertTrue(output.is_file())
 
 
 class LeadingInlineRunParagraphTests(unittest.TestCase):
@@ -86,6 +162,32 @@ class TextPictureFillReferenceTests(unittest.TestCase):
 
 
 class SVGQualityCheckerBoundsTests(unittest.TestCase):
+    def test_roleless_root_group_bounds_follow_the_authoring_context(self) -> None:
+        atom = render_preset_shape_fragment(
+            'rect', (50, 50, 20, 20), element_id='atom',
+            style={'fill': '#000000', 'stroke': 'none'},
+        )
+        root = _parse_svg(
+            '<g id="module"><rect width="20" height="20"/></g>'
+            '<g id="hidden" display="none"><rect width="20" height="20"/></g>' + atom,
+            view_box='0 0 1280 720',
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            page = Path(tmp) / '01.svg'
+            ET.ElementTree(root).write(page, encoding='utf-8')
+            for canonical, quick in ((False, False), (False, True), (True, False), (True, True)):
+                with self.subTest(canonical=canonical, quick=quick):
+                    checker = SVGQualityChecker(canonical_authoring=canonical, quick_generate=quick)
+                    result = checker.check_file(str(page))
+                    bucket = 'errors' if canonical else 'warnings'
+                    findings = [msg for msg in result[bucket] if 'without explicit data-pptx-bounds' in msg]
+                    self.assertEqual(len(findings), 1, result)
+                    self.assertIn('1 visible root-level <g>', findings[0])
+                    self.assertIn('<g id="module">', findings[0])
+                    self.assertEqual(findings[0].startswith('Reference SVG:'), not canonical)
+                    other = 'warnings' if canonical else 'errors'
+                    self.assertFalse(any('without explicit data-pptx-bounds' in msg for msg in result[other]))
+
     @staticmethod
     def _text_bounds(root: ET.Element, *, include_headroom: bool = False) -> tuple:
         text = root.find(f'.//{{{SVG_NS}}}text')

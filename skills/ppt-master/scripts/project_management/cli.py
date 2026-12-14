@@ -788,7 +788,7 @@ class ProjectManager:
                 pass
             counter += 1
 
-    def _propagate_image_assets(self, asset_dir: Path, project_dir: Path) -> None:
+    def _propagate_image_assets(self, asset_dir: Path, project_dir: Path) -> set[str]:
         """Copy converter-generated image assets and manifest into project images/.
 
         Filenames are preserved when possible because source Markdown commonly
@@ -797,18 +797,18 @@ class ProjectManager:
         """
         manifest_path = asset_dir / "image_manifest.json"
         if not manifest_path.is_file():
-            return
+            return set()
 
         try:
             source_payload = json.loads(manifest_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             print(f"[WARN] Cannot read image manifest {manifest_path}: {exc}")
-            return
+            return set()
         try:
             source_data = _validate_image_manifest(source_payload, manifest_path)
         except RuntimeError as exc:
             print(f"[WARN] {exc}")
-            return
+            return set()
 
         images_dir = project_dir / "images"
         namespace = self._namespace_from_asset_dir(asset_dir)
@@ -864,11 +864,43 @@ class ProjectManager:
             f"Propagated {copied_count} image asset(s) + manifest "
             f"from {asset_dir} → images/ (filenames unchanged; source_namespace {namespace!r} recorded in image_manifest.json)"
         )
+        return set(rename_map)
 
     def _propagate_companion_image_assets(self, markdown_path: Path, project_dir: Path) -> None:
         asset_dir = markdown_path.with_name(f"{markdown_path.stem}_files")
         if asset_dir.is_dir():
             self._propagate_image_assets(asset_dir, project_dir)
+
+    def _plan_companion_imports(
+        self, items: list[str], markdowns: dict[int, Path], resolved: dict[str, Path],
+    ) -> tuple[list[str], dict[Path, dict[Path, Path]]]:
+        """Order Markdown before its explicit companions and retain their identities across moves."""
+        if not markdowns:
+            return items, {}
+        order_keys = [(i, True, 0) for i in range(len(items))]
+        first_input = {}
+        for i, item in enumerate(items):
+            if item in resolved:
+                first_input.setdefault(resolved[item], i)
+        overlaps = {}
+        for index, markdown in markdowns.items():
+            directory = self._companion_asset_dir(markdown)
+            if directory is None:
+                continue
+            root = directory.resolve()
+            members = {path.relative_to(root): path for path in first_input if path.is_relative_to(root)}
+            # A direct companion symlink may resolve outside the archived tree.
+            for link in directory.iterdir():
+                if link.is_symlink() and link.is_file() and link.resolve() in first_input:
+                    members[Path(link.name)] = link.resolve()
+            if members:
+                overlaps[markdown] = members
+                first_member = min(first_input[path] for path in members.values())
+                # At a shared position, outer bundles must move before nested Markdown and loose members.
+                order_keys[index] = (min(index, first_member), False, len(root.parts))
+
+        order = sorted(range(len(items)), key=order_keys.__getitem__)
+        return [items[i] for i in order], overlaps
 
     def _import_markdown_with_assets(
         self,
@@ -985,16 +1017,29 @@ class ProjectManager:
                 continue
             expanded_items.append(item)
 
-        explicit_markdown_stems = {
-            Path(item).stem
-            for item in expanded_items
+        markdowns = {
+            index: Path(item)
+            for index, item in enumerate(expanded_items)
             if not is_url(item)
-            and Path(item).exists()
             and Path(item).is_file()
             and Path(item).suffix.lower() in {".md", ".markdown"}
         }
+        explicit_markdown_stems = {path.stem for path in markdowns.values()}
+        resolved = {item: Path(item).resolve() for item in expanded_items if not is_url(item)}
+        ordered, overlaps = self._plan_companion_imports(expanded_items, markdowns, resolved)
+        archived_members: dict[Path, Path] = {}
+        propagated_bitmaps: set[Path] = set()
+        imported_bitmaps: set[Path] = set()
 
-        for item in expanded_items:
+        def record_companion(markdown: Path, archived: Path | None) -> None:
+            if archived is not None:
+                names = self._propagate_image_assets(archived, project_dir) if propagate_images else set()
+                for relative, original in overlaps.get(markdown, {}).items():
+                    archived_members[original] = archived / relative
+                    if relative.suffix.lower() in BITMAP_IMAGE_SUFFIXES and relative.as_posix() in names:
+                        propagated_bitmaps.add(original)
+
+        for item in ordered:
             if is_url(item):
                 markdown_path = self._ensure_unique_path(
                     sources_dir / f"{derive_url_basename(item)}.md"
@@ -1019,7 +1064,15 @@ class ProjectManager:
                     self._propagate_companion_image_assets(markdown_path, project_dir)
                 continue
 
-            source_path = Path(item)
+            input_path = Path(item)
+            suffix = input_path.suffix.lower()
+            original = resolved[item]
+            if suffix in BITMAP_IMAGE_SUFFIXES and original in imported_bitmaps:
+                continue
+            archived_member = archived_members.get(original)
+            source_path = input_path
+            if archived_member is not None and not source_path.exists():
+                source_path = archived_member
             if not source_path.exists():
                 moved_home = next(
                     (
@@ -1050,7 +1103,7 @@ class ProjectManager:
                 and source_path.resolve().parent != PROJECTS_ROOT.resolve()
                 and _is_project_tree(source_path)
             )
-            if copy:
+            if copy or (archived_member is not None and source_path.resolve() == archived_member.resolve()):
                 effective_move = False
             elif inside_other_project and not move:
                 effective_move = False
@@ -1069,21 +1122,26 @@ class ProjectManager:
                     f"(not moved). Only sources under projects/ may be moved.",
                     file=sys.stderr,
                 )
-            elif inside_projects and not inside_other_project and not move and not copy:
+            elif effective_move and not inside_other_project and not move:
                 print(
                     f"note: {source_path} is under projects/; moved into the target "
                     f"project. Pass --copy to preserve it.",
                     file=sys.stderr,
                 )
-            suffix = source_path.suffix.lower()
+
+            if suffix in BITMAP_IMAGE_SUFFIXES and original in propagated_bitmaps:
+                # An equivalent archive leaves its input in place. An outside symlink
+                # may resolve to that same bitmap, but its directory entry is copy-only.
+                if effective_move and is_within_path(input_path.parent, PROJECTS_ROOT):
+                    input_path.unlink()
+                continue
 
             if suffix in {".md", ".markdown"}:
                 duplicate_markdown = self._find_equivalent_markdown(source_path, sources_dir)
                 if duplicate_markdown is not None:
                     if str(duplicate_markdown) not in summary["markdown"]:
                         summary["markdown"].append(str(duplicate_markdown))
-                    if propagate_images:
-                        self._propagate_companion_image_assets(duplicate_markdown, project_dir)
+                    record_companion(input_path, self._companion_asset_dir(duplicate_markdown))
                     # A moved source must leave projects/ even when its content
                     # already sits in the project under another name.
                     removed = ""
@@ -1123,13 +1181,12 @@ class ProjectManager:
                         moved_web_sources[web_sources] = target
                 if asset_dir is not None:
                     summary["assets"].append(str(asset_dir))
-                    if propagate_images:
-                        self._propagate_image_assets(asset_dir, project_dir)
+                    record_companion(input_path, asset_dir)
                 if note:
                     summary["notes"].append(note)
                 continue
 
-            archive_target = sources_dir / source_path.name
+            archive_target = sources_dir / input_path.name
             if source_path.resolve() != archive_target.resolve():
                 archive_target = self._ensure_unique_path(archive_target)
             canonical_markdown_path = archive_target.with_suffix(".md")
@@ -1177,6 +1234,7 @@ class ProjectManager:
                 images_dir.mkdir(parents=True, exist_ok=True)
                 image_path = self._ensure_unique_path(images_dir / archived_path.name)
                 shutil.copy2(archived_path, image_path)
+                imported_bitmaps.add(original)
                 summary["images"].append(str(image_path))
                 if image_path.name != archived_path.name:
                     summary["notes"].append(
