@@ -14,13 +14,13 @@ description: Optional post-processing stage for per-slide and per-object animati
 | User asks for per-slide or per-object animation, reveal order, timing, or effect changes | Run |
 | `animations.json` already exists | Run to resolve preserve/adjust/replace/suppress intent before export |
 | §IX `Motion suggestion` only, no trigger above | Do not run; keep the suggestion as advice and normal export defaults |
-| No request, outcome, or sidecar | Do not run; export keeps page transitions and no builds |
+| Explicit static / transition-only / disabled outcome and no sidecar | Do not run; export applies the requested static (`--no-animations`) or transition-only (`-a none`) flags |
 | Only deck-wide transitions, auto-advance, or one per-element policy, no sidecar | Do not run; apply `animations.md` with exporter flags such as `-a auto` or `-a emphasis_spin` |
 | Only a page-transition sound, no object motion or sidecar | Do not run; resolve a sparse transition sidecar through `animations.md` §2.2 at export |
 | An object-animation sound is requested | Run — the cue must bind to a resolved row and real target |
 | `svg_output/*.svg` missing | Complete the Executor phase first |
 
-**Decision precedence**: latest explicit instruction → final Stage-2 policy → workflow default `false`; provenance stays in §I, never the lock. A final Stage-2 `false` blocks creation, not an existing sidecar; explicit disables follow the table without deletion.
+**Decision precedence**: latest explicit instruction → final Stage-2 policy → workflow default `true` (Quick resolves from active context; Image to PPTX and Beautify keep their profile defaults); provenance stays in §I for Default, never the lock. A final Stage-2 `false` blocks new creation, not an existing sidecar; explicit disables follow the table without deletion.
 
 ---
 
@@ -47,7 +47,7 @@ Unless an all-motion disable bypasses it, validate an existing sidecar first: `p
 
 **Hard rule — existing visible-layer boundary**: regroup only under §2 visual equivalence; never create or modify a crop, comparison layer, scrim, lens, hotspot, annotation, or other visible image state for motion. When a required state is missing and ordinary Slide-local authoring can supply it, return to Generate Step 6, rerun the final gate (and notes when enabled), then resume; when a structural boundary prevents that, simplify a non-binding suggestion to legal units, a page transition, or `none`, and let an explicit requirement follow failure recovery.
 
-**No-op is complete**: when the resolved plan needs only the export defaults and satisfies every explicit requirement, return to Step 7 without creating a sidecar. For an existing sidecar, follow the intent table above.
+**No-op boundary**: return without creating a sidecar only when the resolved decision is static/transition-only or explicitly disabled (for an existing sidecar, follow the intent table above). When Custom Animations is enabled for an ordinary Generate run (Default or Quick), author and validate `animations.json` before returning to export.
 
 ---
 

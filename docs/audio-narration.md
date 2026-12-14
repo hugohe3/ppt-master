@@ -142,7 +142,7 @@ python3 skills/ppt-master/scripts/svg_to_pptx.py <project_path> \
   --narration-start-floor 0.8 --narration-padding 0.5 \
   --inherit-motion-from "<base_postflight_report>"
 
-# Quick Generate appends --quick-generate --with-notes to the selected command.
+# Quick Generate appends --quick-generate to the selected command (notes enabled by default).
 # For the native-export mix branch with resolved sound cues, also append
 # --conversion-trace <final_narrated_trace>. Slideshow capture does not need
 # that trace for sound delivery.

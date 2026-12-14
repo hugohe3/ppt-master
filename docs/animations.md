@@ -15,8 +15,8 @@ sidecar schema, anchor rules, and package validation live in the
 
 | Layer | Default | What it means |
 |---|---|---|
-| Page transition | `fade`, 0.4 seconds | Slides change with a restrained visual transition |
-| Element object animation | **`none` (off)** | Each slide appears as a complete page; opt in only when motion helps the presentation |
+| Page transition (standalone CLI) | `fade`, 0.4 seconds | Slides change with a restrained visual transition |
+| Element object animation (standalone CLI without `animations.json`) | **`none` (off)** | Each slide appears as a complete page when exporting directly without a sidecar; ordinary Generate workflows (Default & Quick) proactively author `animations.json` by default unless disabled |
 
 Changing animation settings does not require regenerating the slides. Reuse the
 same `svg_output/`; default release export still requires its current passing

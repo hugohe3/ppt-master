@@ -60,7 +60,7 @@ Global stop/continue rules for all three routes plus concrete Generate PPTX hand
 
 **Forbidden — silent downgrade**: never skip a required gate because a downstream command might tolerate the missing file, and never change a confirmed execution value to keep the route moving. Fix, pause, request a new decision, or apply an explicit profile-owned recovery at the owning boundary.
 
-**Proactive production resolution**: keep final Stage-2 raw fields as evidence; resolve durable outcomes as explicit instruction → final Stage 2 → workflow defaults `enabled` / `disabled` / `disabled`. Audio raises Notes only when Notes is not explicitly disabled; an explicit notes-off/audio-on conflict stops at Generate's one-question dependency gate. Record outcomes/provenance only in Design Spec §I, never the lock.
+**Proactive production resolution**: keep final Stage-2 raw fields as evidence; resolve durable outcomes as explicit instruction → final Stage 2 → defaults `enabled` / `enabled` / `disabled`. Audio enables Notes unless explicitly disabled (an explicit notes-off/audio-on conflict stops at Generate's dependency gate). Record outcomes/provenance only in Design Spec §I, never the lock.
 
 ---
 
@@ -79,8 +79,8 @@ Default Generate only (Quick keeps no durable planning state and restarts cleanl
 | Both planning artifacts complete, split mode selected | [`resume-execute`](../stages/resume-execute.md) |
 | Images acquired, SVGs not started | [`generate-pptx`](../generate-pptx.md) Step 6 |
 | SVGs complete and checker passed; Speaker Notes enabled, notes missing | Step 6 Speaker Notes |
-| SVGs complete; Speaker Notes disabled | Conditional motion handling, then Step 7.2 and export with `--no-notes` |
-| SVGs and notes complete | Step 7.1 |
+| SVGs complete; Notes off | Conditional motion, then Step 7.2 and `--no-notes` export |
+| SVGs and notes complete | Conditional motion (`animations.json` if enabled), then Step 7.1 |
 | Step 7.1 complete | Step 7.2 |
 | Step 7.2 complete, PPTX missing | Step 7.3 |
 | Browser annotations saved after export | [`live-preview`](../stages/live-preview.md) Step 2 |

@@ -2276,8 +2276,8 @@ Speaker notes:
     - Supports two naming conventions:
       1. Match by filename (recommended): 01_cover.md corresponds to 01_cover.svg
       2. Match by index: slide01.md corresponds to the 1st SVG (backward compatible)
-    - Enabled by default outside Quick Generate; use --no-notes to disable
-    - Disabled by default in Quick Generate; use --with-notes to enable
+    - Enabled by default whenever notes/ files exist (both Default and Quick Generate); use --no-notes to disable
+    - --with-notes remains accepted as an explicit opt-in flag
 
 Recorded narration:
     %(prog)s projects/ppt169_demo --recorded-narration audio \\
@@ -2537,12 +2537,12 @@ Recorded narration:
     notes_mode.add_argument(
         '--with-notes',
         action='store_true',
-        help='Embed speaker notes. Required to opt in during Quick Generate.',
+        help='Explicitly enable speaker notes embedding (enabled by default whenever notes/ files exist)',
     )
     notes_mode.add_argument(
         '--no-notes',
         action='store_true',
-        help='Disable speaker notes embedding (enabled by default outside Quick Generate)',
+        help='Disable speaker notes embedding (enabled by default whenever notes/ files exist)',
     )
     parser.add_argument('--narration-audio-dir', type=str, default=None,
                         help='Low-level audio embedding from this directory; allows partial matches. '
@@ -2664,8 +2664,6 @@ Recorded narration:
                 file=sys.stderr,
             )
             return 1
-        if not args.with_notes:
-            args.no_notes = True
     elif (diagnostic_source or compatibility_export) and not args.roundtrip:
         if args.pptx_structure not in {None, 'flat'}:
             print(

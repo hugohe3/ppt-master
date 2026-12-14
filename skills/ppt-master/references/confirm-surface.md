@@ -64,7 +64,7 @@ Write only after Stage 1 and verified installation (or `free_design`); copy `sel
   "page_count": { "value": "12-15" },
   "image_notes": { "value": "封面和章节页用 AI 主视觉；产品页优先用户素材。" },
   "proactive_speaker_notes": { "value": true },
-  "proactive_custom_animations": { "value": false },
+  "proactive_custom_animations": { "value": true },
   "proactive_narration_audio": { "value": false },
   "refine_spec": { "value": false },
   "design_spec_depth": { "value": "brief" },
@@ -107,4 +107,4 @@ Write only after Stage 1 and verified installation (or `free_design`); copy `sel
 
 ## 4. `result.json`
 
-Read once by Generate Step 4 on `stage: final`, `status: confirmed` and retained through Design Spec authoring. Contains Stage-1 prose, `primary_language`, `canvas`, `page_count`, confirmed `mode`/`visual_style` + `_behavior`, `color`, `icons`, `typography` (`body_size`, optional `sizes`), `delivery_purpose`, `image_usage`, `image_notes`, conditional `image_ai_path` & `image_strategy`, the three flat proactive booleans (legacy omission → `true/false/false`), `generation_mode`, `refine_spec`, and `design_spec_depth` (legacy omission → `complete`), bound by `stage1_sha256` and `selection_sha256`. Root/kind choices live in `template_selection.json`.
+Read once by Generate Step 4 on `stage: final`, `status: confirmed` and retained through Design Spec authoring. Contains Stage-1 prose, `primary_language`, `canvas`, `page_count`, confirmed `mode`/`visual_style` + `_behavior`, `color`, `icons`, `typography` (`body_size`, optional `sizes`), `delivery_purpose`, `image_usage`, `image_notes`, conditional `image_ai_path` & `image_strategy`, the three flat proactive booleans (legacy omission → `true/true/false`), `generation_mode`, `refine_spec`, and `design_spec_depth` (legacy omission → `complete`), bound by `stage1_sha256` and `selection_sha256`. Root/kind choices live in `template_selection.json`.

@@ -22,7 +22,7 @@ The user opens a new chat naming a project path with continuation intent — "�
 
 ## Step 2: Load the Generate authority, proceed from Step 6
 
-Read `${SKILL_DIR}/workflows/generate-pptx.md` and jump to `### Step 6: Executor Phase`, which loads `executor-base.md` and applies its context policy: read the complete Design Spec, then the complete lock, once; resolve the effective Speaker Notes / Custom Animations / Narration Audio outcomes from `design_spec.md §I` (missing outcomes default `enabled` / `disabled` / `disabled`; never from the lock).
+Read `${SKILL_DIR}/workflows/generate-pptx.md` and jump to `### Step 6: Executor Phase`, which loads `executor-base.md` and applies its context policy: read the complete Design Spec, then the complete lock, once; resolve the effective Speaker Notes / Custom Animations / Narration Audio outcomes from `design_spec.md §I` (missing outcomes default `enabled` / `enabled` / `disabled`; never from the lock).
 
 Before the first SVG, verify every conditional dependency discoverable from that pair:
 

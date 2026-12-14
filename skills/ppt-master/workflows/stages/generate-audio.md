@@ -81,7 +81,7 @@ python3 "${SKILL_DIR}/scripts/notes_to_audio.py" <project_path> --provider <elev
 # 2A. Only when narration-cue sync is selected and page SRT + animations.json exist
 python3 "${SKILL_DIR}/scripts/narration_sync.py" animations <project_path> --inherit-motion-from "<base_postflight_report>" --narration-start-floor 0.8 --narration-padding 0.5 --force
 
-# 2B. Re-export with audio embedded (Quick adds --quick-generate --with-notes; repeat all
+# 2B. Re-export with audio embedded (Quick adds --quick-generate; repeat all
 #     active non-motion base flags — e.g. --native-charts-and-tables, --reflow-text / --no-merge,
 #     --image-sizing display — since --inherit-motion-from inherits motion only; when --no-animations
 #     replaces inheritance on a static Kiosk deck, also repeat --kiosk; native-export sound mixing
@@ -118,7 +118,7 @@ Pacing defaults are `narration_start_floor=0.8` s and `narration_padding=0.5` s 
 
 | Caller | After audio generation |
 |---|---|
-| Generate PPTX | Derive narration-cued motion when selected; otherwise pass canonical motion, inherit base motion, or use explicit all-motion-off. Export with `--recorded-narration audio` (Quick also `--quick-generate --with-notes`; repeat active non-motion base flags such as `--native-charts-and-tables`, `--reflow-text`/`--no-merge`, `--image-sizing display`, plus `--kiosk` whenever `--no-animations` replaces inheritance). Native video uses conversion trace plus raw export and cue mix as required; explicit capture returns the narrated PPTX for the handoff, skips trace-only sound work and mixing, then aligns subtitles against the accepted capture |
+| Generate PPTX | Derive narration-cued motion when selected; otherwise pass canonical motion, inherit base motion, or use explicit all-motion-off. Export with `--recorded-narration audio` (Quick also `--quick-generate`; repeat active non-motion base flags such as `--native-charts-and-tables`, `--reflow-text`/`--no-merge`, `--image-sizing display`, plus `--kiosk` whenever `--no-animations` replaces inheritance). Native video uses conversion trace plus raw export and cue mix as required; explicit capture returns the narrated PPTX for the handoff, skips trace-only sound work and mixing, then aligns subtitles against the accepted capture |
 | Edit Native PPTX | Return to [`edit-native-pptx`](../edit-native-pptx.md) §7 and export with `--roundtrip --recorded-narration audio --use-narration-timings`; per-object cue sync and trace-based sound mixing are Generate-only (raw `powerpoint_video.py` MP4 may omit transition/object sound cues — report cue sound unverified if kept, and use human-audited slideshow capture whenever transition/object sound cues must survive in the delivered video) |
 
 ---

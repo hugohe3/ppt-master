@@ -140,7 +140,7 @@ python3 skills/ppt-master/scripts/svg_to_pptx.py <project_path> \
   --narration-start-floor 0.8 --narration-padding 0.5 \
   --inherit-motion-from "<base_postflight_report>"
 
-# Quick Generate 在所选命令后追加 --quick-generate --with-notes。
+# Quick Generate 在所选命令后追加 --quick-generate（默认启用演讲稿）。
 # 原生导出混音分支存在已解析音效 cue 时，还需在所选导出命令中追加
 # --conversion-trace <final_narrated_trace>；实时放映录制不依赖该 trace 交付声音。
 

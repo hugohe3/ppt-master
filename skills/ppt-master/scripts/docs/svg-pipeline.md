@@ -981,9 +981,10 @@ structure mode from the authored SVGs: no structure metadata creates clean flat
 package scaffolding; any structure metadata requires every page to satisfy the
 complete Master/Layout/slot contract and creates structured output. A mixed or
 partial roster fails closed. Notes, motion, narration, native objects, conversion
-trace, and other ordinary exporter capabilities remain available; notes,
-custom object animation, and narration start off in Quick and may be enabled
-when needed. The exporter refuses a missing, blocking, non-final, or stale
+trace, and other ordinary exporter capabilities remain available; in ordinary
+Quick generation speaker notes and custom animations (`animations.json`) start
+on by default while narration starts off (Image to PPTX and Beautify keep their
+profile defaults). The exporter refuses a missing, blocking, non-final, or stale
 Quick final report before PPTX creation. Default-path output retains the normal
 postflight report and `backup/` snapshot; explicit `-o` retains the ordinary
 no-backup behavior. Existing source, analysis, image/icon, and resource-manifest
@@ -1051,7 +1052,7 @@ Behavior:
   overflow-hidden viewport; preview-safe shape clips target the inner image in
   viewBox coordinates, while legacy imported wrapper clips remain compatible.
   Both map to native picture crop/geometry when possible.
-- The default Generate flow embeds speaker notes automatically unless `--no-notes` is used; Quick Generate defaults them off and enables them with `--with-notes`
+- Both Default and Quick Generate embed speaker notes automatically whenever `notes/` files exist unless `--no-notes` is used (`--with-notes` remains accepted explicitly)
 - Recorded narration is opt-in:
   - `notes_to_audio.py` uses `edge-tts` by default, or a configured cloud TTS provider (`elevenlabs`, `minimax`, `qwen`, `cosyvoice`, `openai`), and generates one audio file per slide into `audio/`; provider capabilities and configuration are in [`narration.md`](./narration.md)
   - Narration text is read strictly from the matching `notes/*.md` file; the script only skips Markdown heading lines (`# ...`) and does not summarize, rewrite, or filter delivery notes

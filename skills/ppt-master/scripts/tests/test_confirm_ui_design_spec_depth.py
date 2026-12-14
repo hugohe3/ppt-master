@@ -100,6 +100,50 @@ class ConfirmUiDesignSpecDepthTests(unittest.TestCase):
 
         self.assertEqual(result['design_spec_depth'], 'complete')
 
+    def test_proactive_execution_defaults_and_explicit_opt_out(self) -> None:
+        resolved, error = server._resolve_proactive_execution_values({})
+        self.assertIsNone(error)
+        self.assertEqual(
+            resolved,
+            {
+                'proactive_speaker_notes': True,
+                'proactive_custom_animations': True,
+                'proactive_narration_audio': False,
+            },
+        )
+
+        normalized: dict = {}
+        self.assertIsNone(
+            server._normalize_proactive_execution_result(
+                normalized, server._PROACTIVE_EXECUTION_DEFAULTS
+            )
+        )
+        self.assertIs(normalized['proactive_speaker_notes'], True)
+        self.assertIs(normalized['proactive_custom_animations'], True)
+        self.assertIs(normalized['proactive_narration_audio'], False)
+
+        explicit_off, error = server._resolve_proactive_execution_values(
+            {'proactive_custom_animations': {'value': False}}
+        )
+        self.assertIsNone(error)
+        self.assertIs(explicit_off['proactive_custom_animations'], False)
+
+    def test_frontend_app_js_uses_true_default_for_both_state_and_recommendation(self) -> None:
+        app_js = (SCRIPTS_DIR / 'confirm_ui' / 'static' / 'app.js').read_text(encoding='utf-8')
+        self.assertIn(
+            'STATE.proactive_custom_animations = booleanRecommendation("proactive_custom_animations", true);',
+            app_js,
+        )
+        self.assertIn(
+            'addToggle(\n'
+            '            "proactive_custom_animations",\n'
+            '            "proactive_custom_animations_desc",\n'
+            '            "proactive_custom_animations",\n'
+            '            true\n'
+            '        );',
+            app_js,
+        )
+
 
 if __name__ == '__main__':
     unittest.main()

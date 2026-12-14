@@ -305,6 +305,16 @@
       ],
       "max_tokens": 115000
     },
+    "route.generate.quick-generate.default-motion": {
+      "description": "Ordinary Quick Generate default path with speaker notes and default custom-animations stage (animations.md + customize-animations). Preservation profiles (Beautify, Image to PPTX) keep route.generate.quick-generate's independent budget.",
+      "scope": "cumulative",
+      "include": [
+        "route.generate.quick-generate",
+        "stage.generate.customize-animations"
+      ],
+      "files": [],
+      "max_tokens": 140000
+    },
     "route.generate.quick-generate.beautify": {
       "description": "Quick Generate with the shared strict 1:1 Beautify profile. Ceiling raised after BUDGET_LOAD_SET reported 136685 tokens.",
       "scope": "cumulative",
@@ -597,6 +607,16 @@
         "route.generate.planning",
         "stage.generate.executor.flat",
         "stage.generate.executor.notes"
+      ],
+      "files": [],
+      "max_tokens": 195000
+    },
+    "route.generate.flat-no-image.default-motion": {
+      "description": "Default flat Generate-PPTX path with default speaker notes and default custom-animations stage (animations.md + customize-animations). Preservation profiles (Beautify) keep route.generate.flat-no-image's independent budget.",
+      "scope": "cumulative",
+      "include": [
+        "route.generate.flat-no-image",
+        "stage.generate.customize-animations"
       ],
       "files": [],
       "max_tokens": 195000

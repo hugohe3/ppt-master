@@ -15,13 +15,12 @@ description: One-pass Generate profile for agent-decided preparation, direct SVG
 ## 1. Profile Boundary
 
 - **Authority & memory**: honor all explicit user constraints; decide everything else directly without pausing (pause only on user interruption or an unresolved hard prerequisite). Decisions live in active context only — no root `design_spec.md`, `spec_lock.md`, or `confirm_ui/` artifacts (losing context restarts a clean Quick run). Artifact roles still follow [`artifact-ownership.md`](../../references/artifact-ownership.md).
-- **Optional production defaults** (override freely when useful without asking): Speaker Notes, Custom Animations, and Narration Audio start OFF (narration requires notes).
-- **Pre-P01 motion discovery**: evaluate once before P01:
-  - Adjacent beats sharing one mental map with a legible delta → author compatible Morph endpoints with recorded partner IDs; enable Custom Animations and load [`animations.md`](../../references/animations.md) before SVG when continuity clarifies orientation.
-  - Page-/object-specific entry, emphasis, movement, or exit clarifies the message → load `animations.md` before SVG and run [`customize-animations`](../stages/customize-animations.md) after final checker.
-  - Deck-wide entrance or transition only → load `animations.md` before export for exporter flags (no custom stage).
-  - No signal → keep `fade` / `none`, load nothing.
-- **Quick video rule**: when [`video-design.md`](../../references/video-design.md) is active (recorded/self-running/video delivery), enable Custom Animations, load `animations.md` before SVG, and validate `animations.json` via `customize-animations` unless the user asked for static/transition-only playback.
+- **Optional production defaults** (explicit user instructions always win): Speaker Notes and Custom Animations start ON for ordinary Quick (Image to PPTX keeps both OFF unless requested; Beautify Quick follows [`beautify-pptx.md`](./beautify-pptx.md) §5 source-preserving decisions); Narration Audio starts OFF (narration requires notes).
+- **Pre-P01 motion discovery**: evaluate once before P01 and carry the decision into §4:
+  - Default ordinary Quick (and Quick video per [`video-design.md`](../../references/video-design.md)): load [`animations.md`](../../references/animations.md) before SVG, author compatible Morph endpoints with recorded partner IDs whenever adjacent beats share one mental map with a legible delta, and run [`customize-animations`](../stages/customize-animations.md) after final checker and notes.
+  - Explicit deck-wide entrance or transition-only request → skip custom stage; load `animations.md` before export for exporter flags (`-a auto` / `-a <effect>`, or `-a none` with `-t <effect>` for transition-only, overriding any existing sidecar).
+  - Explicit all-motion-off / static request → load nothing; export with `--no-animations` (bypasses any existing sidecar).
+  - Image to PPTX or Beautify Quick without a motion request → follow the profile's decision (no unrequested sidecar; keep default `fade` / `none`, or `--no-animations` when static).
 
 ---
 
@@ -94,15 +93,17 @@ Load the full 20-file Executor reference bundle ([`executor-base.md`](../../refe
    python3 ${SKILL_DIR}/scripts/svg_quality_checker.py <project_path> --quick-generate --canonical-authoring --stage final --json
    ```
    Fix all blocking errors in one consolidated pass and re-verify. Apply the `[CARRIERS]` review in `executor-base.md` §3 and rerun once if repaired.
-3. **Notes (if enabled)**: follow [`executor-notes.md`](../../references/executor-notes.md) to validate frozen `notes/total.md` or generate from final SVGs, then split and verify every slide has a note file:
+3. **Notes (when active-context notes are enabled — ON by default for ordinary Quick; follow Image to PPTX / Beautify §5 decisions on those profiles)**: follow [`executor-notes.md`](../../references/executor-notes.md) to validate frozen `notes/total.md` or generate from final SVGs, then split and verify every slide has a note file:
    ```bash
    python3 ${SKILL_DIR}/scripts/total_md_split.py <project_path>
    ```
-4. **Motion & sound (if enabled)**: run [`customize-animations`](../stages/customize-animations.md) after notes when triggered (mandatory for Quick video unless static/transition-only); optional post-motion sound per `animations.md` §2.2.
-5. **Native PPTX export** (skip `finalize_svg.py`):
+4. **Motion & sound (when §1 resolved custom motion — ON by default for ordinary Quick; follow Image to PPTX / Beautify §5 decisions on those profiles)**: run [`customize-animations`](../stages/customize-animations.md) after notes; optional post-motion sound per `animations.md` §2.2.
+5. **Native PPTX export** (skip `finalize_svg.py`), applying §1's motion and notes decisions:
    ```bash
-   python3 ${SKILL_DIR}/scripts/svg_to_pptx.py <project_path> --quick-generate --with-notes   # notes enabled
-   python3 ${SKILL_DIR}/scripts/svg_to_pptx.py <project_path> --quick-generate --no-notes     # notes disabled
+   python3 ${SKILL_DIR}/scripts/svg_to_pptx.py <project_path> --quick-generate                      # embeds notes & animations.json when present
+   python3 ${SKILL_DIR}/scripts/svg_to_pptx.py <project_path> --quick-generate --no-notes           # notes disabled
+   python3 ${SKILL_DIR}/scripts/svg_to_pptx.py <project_path> --quick-generate -a none              # transition-only (suppresses object builds)
+   python3 ${SKILL_DIR}/scripts/svg_to_pptx.py <project_path> --quick-generate --no-animations      # explicit static (no transitions or builds)
    ```
    Append `--native-charts-and-tables` for explicit editable charts/tables or structured `chart`/`table` slots; `--image-sizing display` if oversized images reported; `--reflow-text` or `--no-merge` only on explicit text-flow or per-line requests (no multiline slots); deck-wide motion flags per `animations.md`. Export verifies the matching `final` quality report fingerprint automatically. On failure, fix the owning SVG/resource, re-run final checker, and re-export (never create a spec/lock).
 6. **Narration audio (if enabled)**: run [`generate-audio`](../stages/generate-audio.md) after validated export.
