@@ -601,7 +601,10 @@ def load_manifest(path: str) -> dict:
     from image_backends.backend_common import normalize_image_size, parse_aspect_ratio
 
     try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        # utf-8-sig transparently strips a leading BOM and reads plain UTF-8
+        # unchanged, so manifests saved by editors that add a BOM still load.
+        # Generated sidecars continue to be written as plain UTF-8 below.
+        data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
     except json.JSONDecodeError as exc:
         raise ValueError(
             f"Invalid JSON in {path}: {exc.msg} "

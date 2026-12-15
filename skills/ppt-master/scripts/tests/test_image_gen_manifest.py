@@ -575,3 +575,23 @@ class ManifestPerItemOptionsTests(unittest.TestCase):
                 with mock.patch.object(sys, "argv", ["image_gen.py", "recolor", "--reference-image", str(good_ref)]):
                     image_gen.main()
                 self.assertEqual(backend.generate.call_args.kwargs["reference_image"], str(good_ref))
+
+
+class ManifestBomTests(unittest.TestCase):
+    def test_load_manifest_accepts_utf8_bom(self) -> None:
+        item = {
+            "filename": "item.png", "prompt": "a cat", "aspect_ratio": "1:1",
+            "status": "Pending", "page_role": "local", "text_policy": "none",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plain = root / "plain.json"
+            with_bom = root / "bom.json"
+            plain.write_text(json.dumps({"items": [item]}), encoding="utf-8")
+            with_bom.write_text(json.dumps({"items": [item]}), encoding="utf-8-sig")
+
+            from_plain = image_gen.load_manifest(str(plain))
+            from_bom = image_gen.load_manifest(str(with_bom))
+
+            self.assertEqual(from_plain, from_bom)
+            self.assertEqual(from_bom["items"][0]["filename"], "item.png")
