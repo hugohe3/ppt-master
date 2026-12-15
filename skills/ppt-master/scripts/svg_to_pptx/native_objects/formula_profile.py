@@ -19,6 +19,8 @@ Dependencies:
 
 from __future__ import annotations
 
+from formula_functions import LIMIT_FUNCTIONS, STANDARD_FUNCTIONS
+
 
 OFFICE_LATEX_PROFILE = "Microsoft 365 Windows 2606 / Mac 16.110"
 OFFICE_LATEX_SOURCE_COMMIT = "24753a186bd9e2e4614fb57680a253c33cf0df23"
@@ -481,50 +483,6 @@ BARE_DELIMITER_COMMAND_PAIRS = {
     "lbrace": ("rbrace", "{", "}"),
     "lbrack": ("rbrack", "[", "]"),
 }
-
-STANDARD_FUNCTIONS = frozenset({
-    "arccos",
-    "arcsin",
-    "arctan",
-    "arg",
-    "cos",
-    "cosh",
-    "cot",
-    "coth",
-    "csc",
-    "deg",
-    "det",
-    "dim",
-    "exp",
-    "gcd",
-    "hom",
-    "ker",
-    "lg",
-    "ln",
-    "log",
-    "Pr",
-    "sec",
-    "sin",
-    "sinh",
-    "tan",
-    "tanh",
-})
-
-LIMIT_FUNCTIONS = frozenset({
-    "lim",
-    "liminf",
-    "limsup",
-    "sup",
-    "inf",
-    "min",
-    "max",
-    "injlim",
-    "projlim",
-    "varinjlim",
-    "varprojlim",
-    "varliminf",
-    "varlimsup",
-})
 
 COLOR_NAMES = {
     "black": "000000",
