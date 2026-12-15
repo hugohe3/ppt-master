@@ -575,3 +575,39 @@ class ManifestPerItemOptionsTests(unittest.TestCase):
                 with mock.patch.object(sys, "argv", ["image_gen.py", "recolor", "--reference-image", str(good_ref)]):
                     image_gen.main()
                 self.assertEqual(backend.generate.call_args.kwargs["reference_image"], str(good_ref))
+
+
+class ManifestBomTests(unittest.TestCase):
+    def test_load_manifest_and_render_md_accept_utf8_bom_and_write_plain_utf8(self) -> None:
+        item = {
+            "filename": "item.png", "prompt": "a cat", "aspect_ratio": "1:1",
+            "status": "Pending", "page_role": "local", "text_policy": "none",
+        }
+        payload = json.dumps({"items": [item]}, indent=2)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plain_dir = root / "plain"
+            bom_dir = root / "bom"
+            plain_dir.mkdir()
+            bom_dir.mkdir()
+            plain = plain_dir / "image_prompts.json"
+            with_bom = bom_dir / "image_prompts.json"
+            plain.write_text(payload, encoding="utf-8")
+            with_bom.write_text(payload, encoding="utf-8-sig")
+
+            self.assertEqual(
+                image_gen.load_manifest(str(with_bom)),
+                image_gen.load_manifest(str(plain)),
+            )
+
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                with mock.patch.object(sys, "argv", ["image_gen.py", "--render-md", str(plain)]):
+                    image_gen.main()
+                with mock.patch.object(sys, "argv", ["image_gen.py", "--render-md", str(with_bom)]):
+                    image_gen.main()
+
+            plain_md = (plain_dir / "image_prompts.md").read_bytes()
+            bom_md = (bom_dir / "image_prompts.md").read_bytes()
+            self.assertEqual(bom_md, plain_md)
+            self.assertFalse(bom_md.startswith(b"\xef\xbb\xbf"))

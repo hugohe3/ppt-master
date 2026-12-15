@@ -601,7 +601,7 @@ def load_manifest(path: str) -> dict:
     from image_backends.backend_common import normalize_image_size, parse_aspect_ratio
 
     try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
     except json.JSONDecodeError as exc:
         raise ValueError(
             f"Invalid JSON in {path}: {exc.msg} "
