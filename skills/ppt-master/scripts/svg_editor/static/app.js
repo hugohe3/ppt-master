@@ -61,6 +61,8 @@
             overlap_caption: "Overlapping here — pick one",
             err_empty_svg: "Slide loaded but the canvas is empty. The SVG may be malformed or missing a root <svg> element.",
             warn_icon_inline: "{count} icon(s) failed to render: {names}",
+            warn_preset_shorthand: "{count} preset shorthand(s) failed to expand:",
+            preset_annotation_only: "Use annotations to request changes to preset shapes.",
             warn_matrix_transform: "This geometry edit is stored as a transform matrix. Preview is exact; PPTX export depends on matrix-aware conversion.",
             modal_matrix_transform_note: "\n\nNote: at least one staged geometry edit uses a transform matrix. Re-export with the current PPTX exporter so the matrix is applied.",
             slide_error_tooltip: "Failed to parse this slide: ",
@@ -140,6 +142,8 @@
             overlap_caption: "要素が重なっています — 1つ選択してください",
             err_empty_svg: "スライドは読み込めましたがキャンバスが空です。SVGが不正か、ルート<svg>要素がない可能性があります。",
             warn_icon_inline: "{count}個のアイコンを描画できませんでした：{names}",
+            warn_preset_shorthand: "{count} 件のプリセット図形の省略記法を展開できませんでした：",
+            preset_annotation_only: "プリセット図形の変更はコメントで指示してください。",
             warn_matrix_transform: "この位置・サイズの編集は transform matrix として保存されます。プレビューは正確ですが、PPTXへのエクスポートには matrix 対応のエクスポーターが必要です。",
             modal_matrix_transform_note: "\n\n注意：未適用の位置・サイズの編集のうち、少なくとも1件が transform matrix を使用しています。matrix が反映されるよう、現行のPPTXエクスポーターで再エクスポートしてください。",
             slide_error_tooltip: "このスライドの解析に失敗しました：",
@@ -219,6 +223,8 @@
             overlap_caption: "此处重叠元素——点击选择",
             err_empty_svg: "幻灯片已加载但画布为空。SVG 可能损坏或缺少根 <svg> 元素。",
             warn_icon_inline: "{count} 个图标渲染失败：{names}",
+            warn_preset_shorthand: "{count} 个预设形状简写展开失败：",
+            preset_annotation_only: "请通过标注说明预设形状的修改要求。",
             warn_matrix_transform: "本次位置/大小修改会以 transform matrix 保存。预览是准确的；PPTX 导出需要使用支持 matrix 的当前导出器。",
             modal_matrix_transform_note: "\n\n提示：至少有一条暂存的位置/大小修改使用了 transform matrix。请用当前 PPTX 导出器重新导出，确保 matrix 被应用。",
             slide_error_tooltip: "该幻灯片解析失败：",
@@ -298,6 +304,8 @@
             overlap_caption: "此處元素重疊——請點選其中一個",
             err_empty_svg: "投影片已載入但畫布為空。SVG 可能損壞或缺少根 <svg> 元素。",
             warn_icon_inline: "{count} 個圖示算繪失敗：{names}",
+            warn_preset_shorthand: "{count} 個預設圖形簡寫展開失敗：",
+            preset_annotation_only: "請透過標註說明預設圖形的修改要求。",
             warn_matrix_transform: "本次幾何修改會以 transform matrix 儲存。預覽結果準確；PPTX 匯出則取決於轉換流程是否支援 matrix。",
             modal_matrix_transform_note: "\n\n提示：至少有一筆暫存幾何修改使用了 transform matrix。請使用目前版本的 PPTX 匯出器重新匯出，以套用 matrix。",
             slide_error_tooltip: "該投影片解析失敗：",
@@ -430,6 +438,8 @@
 
     // ---- State ------------------------------------------------------
     var currentSlide      = null;   // filename, e.g. "slide_01.svg"
+    var currentSnapshot   = null;   // {name, digest} pinned to the rendered SVG
+    var slideRequest      = 0;      // discard superseded loads, even on the same slide
     var waitingForSlide   = null;   // current slide is temporarily unreadable in live mode
     var slideNames        = [];     // ordered slide filenames for navigation
     var selectedElementIds = new Set(); // id attrs of selected SVG elements
@@ -697,7 +707,7 @@
                     if (currentReady) {
                         selectSlide(currentSlide);
                     }
-                } else if (currentMtimeChanged) {
+                } else if (currentMtimeChanged && currentSnapshot) {
                     showReloadBanner(currentSlide);
                 }
                 updateNavLabel();
@@ -720,6 +730,27 @@
         svgContent.style.display = "none";
     }
 
+    function showPreviewWarnings(warnings) {
+        var icons = [];
+        var presets = [];
+        warnings.forEach(function (warning) {
+            if (warning.preset !== undefined) {
+                var id = warning.element_id ? " #" + warning.element_id : "";
+                presets.push((warning.preset || "data-pptx-preset") + id + " — " + warning.reason);
+            } else {
+                icons.push(warning.icon || "(unknown)");
+            }
+        });
+        var messages = [];
+        if (icons.length) {
+            messages.push(t("warn_icon_inline", { count: icons.length, names: icons.join(", ") }));
+        }
+        if (presets.length) {
+            messages.push(t("warn_preset_shorthand", { count: presets.length }) + " " + presets.join(" | "));
+        }
+        if (messages.length) showWarning(messages.join(" "));
+    }
+
     function selectSlide(name, el) {
         if (!el) {
             el = slideListEl.querySelector('.slide-item[data-name="' + cssAttr(name) + '"]');
@@ -730,7 +761,10 @@
         });
         if (el) el.classList.add("active");
 
+        var requestId = ++slideRequest;
         currentSlide = name;
+        currentSnapshot = null;
+        svgContent.replaceChildren();
         waitingForSlide = null;
         rememberSlideInLocation(name);
         selectedElementIds.clear();
@@ -740,18 +774,31 @@
         // Reset right panel and rubber band
         cancelRubberBand();
         clearSelection();
+        updateAnnotationList();
 
         // Selecting a slide implicitly dismisses any stale "page updated" banner.
         hideReloadBanner();
 
         fetch("/api/slide/" + encodeURIComponent(name))
-            .then(function (res) { return res.json(); })
+            .then(function (res) {
+                return res.json().then(function (data) {
+                    if (res.status === 409) data.conflict = true;
+                    return data;
+                });
+            })
             .then(function (data) {
-                if (name !== currentSlide) return;
+                if (requestId !== slideRequest) return;
                 if (data.error) {
                     console.error("selectSlide:", data.error);
                     showError(t("err_load_slide") + data.error);
-                    waitForSlideRewrite(name);
+                    if (data.conflict) {
+                        svgContent.style.display = "none";
+                        svgPlaceholder.style.display = "block";
+                        svgPlaceholder.removeAttribute("data-i18n");
+                        svgPlaceholder.textContent = t("err_load_slide") + data.error;
+                    } else {
+                        waitForSlideRewrite(name);
+                    }
                     return;
                 }
                 // Validate before showing the canvas; parse errors use the catch below.
@@ -801,17 +848,8 @@
                     return;
                 }
 
-                // Non-fatal warnings (e.g. icon inline failures): surface as a
-                // single combined toast so users know why something looks off.
-                if (data.warnings && data.warnings.length > 0) {
-                    var names = data.warnings.map(function (w) {
-                        return w.icon || w.preset || "(unknown)";
-                    }).join(", ");
-                    showWarning(t("warn_icon_inline", {
-                        count: data.warnings.length,
-                        names: names,
-                    }));
-                }
+                currentSnapshot = { name: name, digest: data.source_digest };
+                showPreviewWarnings(data.warnings || []);
 
                 // Record the mtime so the next poll can detect on-disk drift.
                 if (data.mtime !== undefined) {
@@ -831,7 +869,7 @@
                 updatePendingStatus();
             })
             .catch(function (err) {
-                if (name !== currentSlide) return;
+                if (requestId !== slideRequest) return;
                 console.error("selectSlide:", err);
                 showError(t("err_load_slide") + err.message);
                 waitForSlideRewrite(name);
@@ -842,6 +880,20 @@
     //  3.  setupSvgInteraction
     // ================================================================
     var SKIP_TAGS = ["defs", "style", "title", "desc"];
+    var PRESET_SELECTOR = 'g[data-pptx-authoring="preset"], [data-pptx-preset]';
+
+    function selectableOwner(node, group) {
+        // Both icons and presets can contain generated layers with their own ids.
+        return node.closest("[data-icon][id]") || node.closest(PRESET_SELECTOR) ||
+            (group && node.closest("g[id]")) || node.closest("[id]");
+    }
+
+    function selectionHasPreset() {
+        return Array.from(selectedElementIds).some(function (id) {
+            var el = svgContent.querySelector("#" + CSS.escape(id));
+            return el && el.closest(PRESET_SELECTOR);
+        });
+    }
 
     function setupSvgInteraction() {
         var svg = svgContent.querySelector("svg");
@@ -854,7 +906,7 @@
         allEls.forEach(function (el) {
             var tag = el.tagName.toLowerCase();
             if (SKIP_TAGS.indexOf(tag) !== -1) return;
-            if (el === svg) return;
+            if (el === svg || selectableOwner(el) !== el) return;
             el.classList.add("svg-selectable");
         });
 
@@ -872,17 +924,7 @@
             }
             // Ignore clicks bubbling out of non-interactive subtrees.
             if (target.closest && target.closest("defs, style, title, desc")) return;
-            // Backend assign_temp_ids() guarantees every element has an id, so
-            // closest("[id]") will always find a hit. The exclusion of `svg`
-            // itself routes "click outside any real shape" to clearSelection.
-            // Icon placeholders are expanded only for browser preview. If a
-            // click lands on a generated child, edit the disk-backed data-icon
-            // group instead of an inner preview-only node.
-            var picked = e.altKey && target.closest
-                ? target.closest("g[id]")
-                : null;
-            picked = picked || (target.closest && target.closest("[data-icon][id]")) ||
-                target.closest("[id]");
+            var picked = selectableOwner(target, e.altKey);
             if (!picked || picked === svg) {
                 clearSelection();
                 return;
@@ -960,12 +1002,17 @@
                 selectedElementEl.innerHTML =
                     '<span class="el-tag">&lt;' + escapeHtml(tag) + '&gt;</span>' +
                     '<span class="el-id">' + escapeHtml(eid) + '</span>';
-                propsEl.innerHTML = renderEditableProps(el);
-                attachPropEditors(el);
             }
         } else {
             selectedElementEl.innerHTML =
                 '<span class="multi-count">' + escapeHtml(t("multi_selected", { count: count })) + '</span>';
+        }
+        if (selectionHasPreset()) {
+            propsEl.textContent = t("preset_annotation_only");
+        } else if (count === 1 && el) {
+            propsEl.innerHTML = renderEditableProps(el);
+            attachPropEditors(el);
+        } else if (count > 1) {
             propsEl.innerHTML = renderMultiSelectSummary(Array.from(selectedElementIds));
             attachMultiSelectionEditors(Array.from(selectedElementIds));
         }
@@ -1031,6 +1078,7 @@
     }
 
     function beginDrag() {
+        if (selectionHasPreset()) return;
         dragEls = topLevelSelectedElements(Array.from(selectedElementIds));
         dragStartAttrs = {};
         dragEls.forEach(function (el) {
@@ -1199,21 +1247,21 @@
     // in flight; extra keypresses only update the preview and the queued target,
     // and the next send reads the current DOM position (= the latest).
     var nudgeFlight = {};   // key -> bool: a nudge stage is in flight
-    var nudgeQueued = {};   // key -> {el, single, slide, attrs}: latest target awaiting send
+    var nudgeQueued = {};   // key -> {el, single, snapshot, payload}: latest target awaiting send
     var nudgeLastOk = {};   // key -> attrs: last position the server confirmed
 
-    function nudgeKey(slide, el) { return slide + "|" + el.id; }
+    function nudgeKey(snapshot, el) { return snapshot.name + "|" + snapshot.digest + "|" + el.id; }
 
-    function sendNudge(key, el, single, slide, payload) {
+    function sendNudge(key, el, single, snapshot, payload) {
         if (!payload) return;
         payload = payloadForCurrentElementState(el, payload);
         nudgeFlight[key] = true;
-        stageEditRequest(el.id, payload, slide).then(function () {
+        stageEditRequest(el.id, payload, snapshot).then(function () {
             if (payload.attrs) nudgeLastOk[key] = payload.attrs;
             if (payload.attrs) markCommittedAttrs(el, payload.attrs);
             nudgeFlight[key] = false;
             var q = nudgeQueued[key];
-            if (q) { delete nudgeQueued[key]; sendNudge(key, q.el, q.single, q.slide, q.payload); }
+            if (q) { delete nudgeQueued[key]; sendNudge(key, q.el, q.single, q.snapshot, q.payload); }
         }).catch(function (err) {
             nudgeFlight[key] = false;
             delete nudgeQueued[key];
@@ -1222,7 +1270,7 @@
             if (payload.promote_tspan && el.__promotionRollback) {
                 var restored = el.__promotionRollback();
                 if (single && restored) refreshGeoInputs(restored, elementPropsEl);
-            } else if (nudgeLastOk[key] && slide === currentSlide && el.isConnected) {
+            } else if (nudgeLastOk[key] && snapshot === currentSnapshot && el.isConnected) {
                 applyAttrSnapshot(el, nudgeLastOk[key]);
                 if (single) refreshGeoInputs(el, elementPropsEl);
             }
@@ -1230,26 +1278,27 @@
         });
     }
 
-    function stageNudge(el, single, slide, payload) {
-        var key = nudgeKey(slide, el);
+    function stageNudge(el, single, snapshot, payload) {
+        var key = nudgeKey(snapshot, el);
         if (nudgeFlight[key]) {
-            nudgeQueued[key] = { el: el, single: single, slide: slide, payload: payload };
+            nudgeQueued[key] = { el: el, single: single, snapshot: snapshot, payload: payload };
             return;
         }
-        sendNudge(key, el, single, slide, payload);
+        sendNudge(key, el, single, snapshot, payload);
     }
 
     function nudgeSelection(dxScreen, dyScreen) {
+        if (!currentSnapshot || selectionHasPreset()) return;
         // Keyboard arrow micro-move: same geometry path as drag. The DOM updates
         // immediately; staging is serialized per element (see sendNudge), and
         // consecutive same-direction nudges coalesce into one undo step.
         var els = topLevelSelectedElements(Array.from(selectedElementIds));
         if (els.length === 0) return;
-        var slide = currentSlide;
+        var snapshot = currentSnapshot;
         var single = els.length === 1;
         var lastSingleEl = null;
         els.forEach(function (el) {
-            var key = nudgeKey(slide, el);
+            var key = nudgeKey(snapshot, el);
             if (!nudgeFlight[key] && !nudgeQueued[key]) {
                 // Fresh burst: re-capture the pre-move baseline from the current
                 // DOM, so a failed nudge rolls back to *this* burst's start rather
@@ -1267,7 +1316,7 @@
                 el = promoteTspanDom(el, payload.promote_tspan) || el;
             }
             lastSingleEl = el;
-            stageNudge(el, single, slide, payload);
+            stageNudge(el, single, snapshot, payload);
         });
         if (single && lastSingleEl) refreshGeoInputs(lastSingleEl, elementPropsEl);
     }
@@ -1285,10 +1334,7 @@
         document.elementsFromPoint(clientX, clientY).forEach(function (node) {
             if (!svg.contains(node) || node === svg) return;
             if (node.closest && node.closest("defs, style, title, desc")) return;
-            // Resolve to the disk-backed selectable entity, mirroring the click
-            // handler: prefer an enclosing data-icon group, else nearest id.
-            var picked = (node.closest && node.closest("[data-icon][id]")) ||
-                         (node.closest && node.closest("[id]"));
+            var picked = selectableOwner(node);
             if (!picked || picked === svg || !picked.id || seen[picked.id]) return;
             seen[picked.id] = true;
             out.push(picked);
@@ -1633,26 +1679,24 @@
     //  6.  Add annotation  -- POST /api/slide/{name}/annotate
     // ================================================================
     btnAddAnnotation.addEventListener("click", function () {
-        if (!currentSlide || selectedElementIds.size === 0) return;
+        var snapshot = currentSnapshot;
+        if (!snapshot || selectedElementIds.size === 0) return;
 
         var text = annotationText.value.trim();
         if (!text) return;
 
         var ids = Array.from(selectedElementIds);
         var promises = ids.map(function (eid) {
-            return fetch("/api/slide/" + encodeURIComponent(currentSlide) + "/annotate", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ element_id: eid, annotation: text })
-            }).then(jsonOrThrow);
+            return stageSlideChange(snapshot, "/annotate", "POST", { element_id: eid, annotation: text });
         });
 
         Promise.all(promises)
             .then(function () {
+                markAnnotationChanged(snapshot.name);
+                if (snapshot !== currentSnapshot) return;
                 ids.forEach(function (eid) {
                     slideAnnotations[eid] = text;
                 });
-                markAnnotationChanged(currentSlide);
                 refreshAnnotationVisuals();
                 updateAnnotationList();
                 annotationText.value = "";
@@ -1668,15 +1712,14 @@
     //  7.  removeAnnotation  -- DELETE /api/slide/{name}/annotate/{id}
     // ================================================================
     function removeAnnotation(elementId) {
-        if (!currentSlide) return;
+        var snapshot = currentSnapshot;
+        if (!snapshot) return;
 
-        fetch("/api/slide/" + encodeURIComponent(currentSlide) + "/annotate/" + encodeURIComponent(elementId), {
-            method: "DELETE"
-        })
-            .then(jsonOrThrow)
+        stageSlideChange(snapshot, "/annotate/" + encodeURIComponent(elementId), "DELETE", {})
             .then(function () {
+                markAnnotationChanged(snapshot.name);
+                if (snapshot !== currentSnapshot) return;
                 delete slideAnnotations[elementId];
-                markAnnotationChanged(currentSlide);
                 refreshAnnotationVisuals();
                 updateAnnotationList();
                 loadSlides();
@@ -2879,9 +2922,7 @@
             .catch(function (err) { showError(t("err_edit") + err.message); });
     }
 
-    // Tracks every in-flight direct-edit POST so Apply changes can wait for them
-    // to land before /save-all (otherwise a just-sent edit could arrive after the
-    // save and resurrect a pending edit).
+    // Wait for edits and annotations to land before /save-all.
     var inFlightEdits = new Set();
 
     function drainDirectEdits() {
@@ -2893,20 +2934,29 @@
         });
     }
 
-    function stageEditRequest(eid, payload, slideName) {
-        // Pin the slide at call time: a queued nudge may fire after the user has
-        // navigated, and must still POST to the slide it was made on, not the
-        // global currentSlide.
-        var slide = slideName || currentSlide;
+    function stageSlideChange(snapshot, action, method, body) {
+        body.source_digest = snapshot.digest;
+        var p = fetch("/api/slide/" + encodeURIComponent(snapshot.name) + action, {
+            method: method,
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body)
+        }).then(jsonOrThrow);
+        inFlightEdits.add(p);
+        var done = function () { inFlightEdits.delete(p); };
+        p.then(done, done);
+        return p;
+    }
+
+    function stageEditRequest(eid, payload, snapshot) {
+        // Queued nudges retain their original slide and digest across navigation.
+        snapshot = snapshot || currentSnapshot;
+        if (!snapshot) return Promise.reject(new Error(t("reload_banner")));
+        var slide = snapshot.name;
         var body = { element_id: eid };
         if (payload.text !== undefined) body.text = payload.text;
         if (payload.attrs !== undefined) body.attrs = payload.attrs;
         if (payload.promote_tspan !== undefined) body.promote_tspan = payload.promote_tspan;
-        var p = fetch("/api/slide/" + encodeURIComponent(slide) + "/edit", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body)
-        }).then(jsonOrThrow).then(function (data) {
+        return stageSlideChange(snapshot, "/edit", "POST", body).then(function (data) {
             if (data && data.undo_depth !== undefined) {
                 editStackCount[slide] = data.undo_depth;
                 if (slide === currentSlide) updateUndoButton();
@@ -2918,10 +2968,6 @@
             maybeShowSavedHint();
             return data;
         });
-        inFlightEdits.add(p);
-        var done = function () { inFlightEdits.delete(p); };
-        p.then(done, done);
-        return p;
     }
 
     function renderMultiSelectSummary(ids) {

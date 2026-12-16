@@ -51,6 +51,7 @@ configure_utf8_stdio()
 
 # Import finalize helpers from the internal package.
 sys.path.insert(0, str(Path(__file__).parent))
+from pptx_to_svg.preset_shorthand import reject_preset_shorthands  # noqa: E402
 from resource_paths import icon_dir_for_project  # noqa: E402
 from svg_finalize.align_embed_images import (
     align_and_embed_images_in_svg,
@@ -173,6 +174,15 @@ def _publish_candidate_directory(candidate_dir: Path, output_dir: Path) -> None:
             shutil.rmtree(transaction_dir, ignore_errors=True)
 
 
+def _require_expanded_presets(svg_file: Path) -> None:
+    """Reject shorthand geometry on the source copy and the final candidate."""
+    try:
+        root = ET.parse(svg_file).getroot()
+    except ET.ParseError as exc:
+        raise ValueError(f"{svg_file.name}: invalid SVG XML: {exc}") from exc
+    reject_preset_shorthands(root, source=svg_file.name)
+
+
 def _process_candidate_directory(
     candidate_dir: Path,
     *,
@@ -187,6 +197,7 @@ def _process_candidate_directory(
     # Core normalization: downstream image/rect processors read XML geometry.
     geometry_count = 0
     for svg_file in candidate_dir.glob('*.svg'):
+        _require_expanded_presets(svg_file)
         try:
             geometry_count += materialize_inline_geometry_in_file(svg_file)
         except (OSError, ET.ParseError, GeometryStyleError) as exc:
@@ -380,14 +391,16 @@ def finalize_project(
                 image_scale=image_scale,
                 icons_dir=icons_dir,
             )
+            if not candidate_ready:
+                return False
+            # Resource inlining can introduce geometry absent from the source.
+            for svg_file in candidate_dir.glob('*.svg'):
+                _require_expanded_presets(svg_file)
         except Exception as exc:
             safe_print(
                 f"[ERROR] SVG finalization failed before publish: {exc}",
                 file=sys.stderr,
             )
-            return False
-
-        if not candidate_ready:
             return False
 
         try:

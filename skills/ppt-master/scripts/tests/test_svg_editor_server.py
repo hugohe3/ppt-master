@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Regression tests for SVG editor slide-list caching without a running server."""
 
+import json
 import os
 import sys
 import tempfile
@@ -98,12 +99,13 @@ class StagingDraftTests(unittest.TestCase):
         return app.test_client()
 
     def _stage(self, client) -> None:
+        digest = client.get('/api/slide/01.svg').get_json()['source_digest']
         response = client.post('/api/slide/01.svg/annotate', json={
-            'element_id': 'box', 'annotation': 'make it blue',
+            'source_digest': digest, 'element_id': 'box', 'annotation': 'make it blue',
         })
         self.assertIs(response.get_json()['draft_saved'], True)
         response = client.post('/api/slide/01.svg/edit', json={
-            'element_id': 'box', 'attrs': {'fill': '#ff0000'},
+            'source_digest': digest, 'element_id': 'box', 'attrs': {'fill': '#ff0000'},
         })
         self.assertIs(response.get_json()['draft_saved'], True)
 
@@ -155,10 +157,68 @@ class StagingDraftTests(unittest.TestCase):
         self.svg_path.write_text(changed, encoding='utf-8')
 
         response = client.post('/api/save-all')
+        self.assertEqual(response.status_code, 409)
         self.assertIn('changed on disk', response.get_json()['error'])
         self.assertEqual(response.get_json()['files_modified'], [])
         self.assertEqual(self.svg_path.read_text(encoding='utf-8'), changed)
         self.assertTrue(self.draft.exists())
+
+    def test_legacy_draft_counting_preset_layers_is_not_retargeted(self) -> None:
+        self.svg_path.write_text(
+            '<svg><g id="shape" data-pptx-authoring="preset"><path/></g>'
+            '<text>A</text><text>B</text></svg>',
+            encoding='utf-8',
+        )
+        url = '/api/slide/01.svg'
+        slide = self._client().get(url).get_json()
+        # Before generated layers were skipped, _edit_1 addressed A. The
+        # source digest alone cannot tell that this draft predates the change.
+        legacy = {
+            'digest': slide['source_digest'],
+            'edits': [{'element_id': '_edit_1', 'text': 'wrong'}],
+        }
+        self.draft.parent.mkdir(exist_ok=True)
+        self.draft.write_text(json.dumps({'version': 1, 'pages': {'01.svg': legacy}}), encoding='utf-8')
+        client = self._client()
+        startup = client.get('/api/config').get_json()['draft']['startup']
+        self.assertEqual(startup['conflicts'], ['01.svg'])
+        self.assertNotIn('wrong', client.get(url).get_json()['content'])
+
+        response = client.post(url + '/edit', json={
+            'source_digest': slide['source_digest'], 'element_id': '_edit_1', 'text': 'updated B',
+        })
+        self.assertEqual(response.status_code, 200)
+        restored = self._client().get(url).get_json()
+        self.assertIn('>A</text>', restored['content'])
+        self.assertIn('>updated B</text>', restored['content'])
+
+    def test_undo_releases_baseline_for_the_next_snapshot(self) -> None:
+        client = self._client()
+        url = '/api/slide/01.svg'
+        first = client.get(url).get_json()
+        edit = {'element_id': 'box', 'attrs': {'fill': '#228844'}, 'source_digest': first['source_digest']}
+        self.assertEqual(client.post(url + '/edit', json=edit).status_code, 200)
+        self.assertEqual(client.post(url + '/undo').get_json()['undo_depth'], 0)
+        self.svg_path.write_text(SLIDE_SVG.replace('width="10"', 'width="20"'), encoding='utf-8')
+        second = client.get(url).get_json()
+        self.assertNotEqual(first['source_digest'], second['source_digest'])
+        edit['source_digest'] = second['source_digest']
+        self.assertEqual(client.post(url + '/edit', json=edit).status_code, 200)
+        self.assertEqual(client.post('/api/save-all').status_code, 200)
+        self.assertIn('width="20"', self.svg_path.read_text(encoding='utf-8'))
+
+    def test_replay_allows_coalesced_add_then_remove(self) -> None:
+        client = self._client()
+        url = '/api/slide/01.svg'
+        digest = client.get(url).get_json()['source_digest']
+        for transform in ('translate(10 20)', None):
+            response = client.post(url + '/edit', json={
+                'source_digest': digest, 'element_id': 'box', 'attrs': {'transform': transform},
+            })
+            self.assertEqual(response.get_json()['undo_depth'], 1)
+        self.assertNotIn('transform', client.get(url).get_json()['content'])
+        self.assertEqual(self._client().post('/api/save-all').status_code, 200)
+        self.assertNotIn('transform', self.svg_path.read_text(encoding='utf-8'))
 
     def test_unreadable_draft_is_set_aside(self) -> None:
         self.draft.parent.mkdir()
@@ -172,7 +232,8 @@ class StagingDraftTests(unittest.TestCase):
     def test_reverting_all_staged_work_removes_draft(self) -> None:
         client = self._client()
         self._stage(client)
-        client.delete('/api/slide/01.svg/annotate/box')
+        digest = client.get('/api/slide/01.svg').get_json()['source_digest']
+        client.delete('/api/slide/01.svg/annotate/box', json={'source_digest': digest})
         response = client.post('/api/slide/01.svg/undo').get_json()
         self.assertIs(response['draft_saved'], True)
         self.assertFalse(self.draft.exists())
@@ -180,6 +241,7 @@ class StagingDraftTests(unittest.TestCase):
     def test_missing_annotation_target_keeps_page_staged(self) -> None:
         client = self._client()
         client.post('/api/slide/01.svg/annotate', json={
+            'source_digest': client.get('/api/slide/01.svg').get_json()['source_digest'],
             'element_id': 'gone', 'annotation': 'fix this',
         })
         response = client.post('/api/save-all')

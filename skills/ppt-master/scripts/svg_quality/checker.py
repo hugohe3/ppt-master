@@ -27,6 +27,7 @@ from urllib.parse import unquote, urlsplit
 from xml.etree import ElementTree as ET
 
 from native_payloads import NativePayloadError, hydrate_native_payload_refs
+from pptx_to_svg.preset_shorthand import is_preset_shorthand, is_svg_element, reject_preset_shorthands
 from pptx_workspace import (
     NATIVE_STRUCTURE_PATH,
     SOURCE_PPTX_PATH,
@@ -1747,7 +1748,7 @@ class SVGQualityChecker:
         output_index: int,
         source_slide: int,
     ) -> Dict:
-        """Run only edited-text checks for one resolved round-trip page."""
+        """Check one resolved round-trip page, scoping text checks to edited text."""
         result = {
             'file': svg_path.name,
             'path': str(svg_path),
@@ -1771,6 +1772,7 @@ class SVGQualityChecker:
             content = source_bytes.decode('utf-8')
             root = self._parse_xml_root(content, result)
             if root is not None:
+                self._check_preset_shorthands(root, result)
                 self._check_viewbox(root, svg_path, result, None)
                 included_text_ids, unchanged_text_ids = (
                     self._roundtrip_text_diff_ids(
@@ -6121,6 +6123,8 @@ class SVGQualityChecker:
                 continue
             try:
                 icon_root = ET.parse(icon_path).getroot()
+                if not self._check_preset_shorthands(icon_root, result, source=str(icon_path)):
+                    continue
                 hydrated = hydrate_native_payload_refs(icon_root, icon_path)
             except (OSError, ET.ParseError, NativePayloadError) as exc:
                 result['errors'].append(
@@ -6207,36 +6211,27 @@ class SVGQualityChecker:
             f"{preview}{suffix}"
         )
 
+    @staticmethod
+    def _check_preset_shorthands(root: ET.Element, result: Dict, *, source: str = '') -> bool:
+        """Report unexpanded presets before validating native geometry or injecting icons."""
+        try:
+            reject_preset_shorthands(root, source=source or result.get('file', ''))
+        except ValueError as exc:
+            result['errors'].append(str(exc))
+            return False
+        return True
+
     def _check_preset_geometry_metadata(
         self,
         root: ET.Element,
         result: Dict,
     ) -> None:
         """Validate round-trip preset metadata with the exporter's parser."""
-        unexpanded = [
-            elem
-            for elem in root.iter()
-            if elem.get('data-pptx-preset') is not None
-        ]
-        for elem in unexpanded:
-            tag = _local_name(elem)
-            elem_id = elem.get('id')
-            preset = (elem.get('data-pptx-preset') or '').strip()
-            parts = [tag]
-            if elem_id:
-                parts.append(f'id="{elem_id}"')
-            parts.append(f'data-pptx-preset="{preset}"')
-            label = f'<{" ".join(parts)}>'
-            result['errors'].append(
-                f'Unexpanded preset shorthand {label}: run '
-                "'python3 skills/ppt-master/scripts/preset_shape_svg.py expand "
-                "<project_path>' before re-checking"
-            )
-        unexpanded_set = set(unexpanded)
+        self._check_preset_shorthands(root, result)
         marked = [
             elem
             for elem in root.iter()
-            if elem not in unexpanded_set and (
+            if is_svg_element(elem) and not is_preset_shorthand(elem) and (
                 elem.get('data-pptx-prst') is not None
                 or elem.get('data-pptx-frame') is not None
                 or elem.get('data-pptx-geometry-status') is not None

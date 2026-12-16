@@ -7,7 +7,7 @@ Verify inline ``data-pptx-preset`` shorthands across ``preset_shorthand.py``,
 and ``svg_editor/server.py`` Live Preview.
 
 Usage:
-    python3 -m unittest discover -s skills/ppt-master/scripts/tests -p "test_preset_shorthand.py" -v
+    python3 -m unittest tests.test_preset_shorthand
 
 Dependencies:
     Standard library unittest plus local PPT Master script modules (Flask for
@@ -16,29 +16,51 @@ Dependencies:
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
+import os
+import shutil
+import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 from xml.etree import ElementTree as ET
 
 _SCRIPTS_DIR = Path(__file__).resolve().parent.parent
 if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
+import finalize_svg  # noqa: E402
 import preset_shape_svg  # noqa: E402
+from pptx_to_svg import preset_shorthand  # noqa: E402
 from pptx_to_svg.preset_authoring import validate_authored_preset_tree  # noqa: E402
 from pptx_to_svg.preset_shorthand import (  # noqa: E402
+    expand_preset_shorthands_in_file,
     expand_preset_shorthands_in_svg_text,
+    find_preset_shorthands,
 )
+from stamp_native_fallbacks import NativeFallbackStampError, stamp_file  # noqa: E402
 from svg_quality.checker import SVGQualityChecker  # noqa: E402
 from svg_to_pptx.drawingml.converter import (  # noqa: E402
     SvgNativeConversionError,
     convert_svg_to_slide_shapes,
 )
+from svg_to_pptx.shape_boolean import (  # noqa: E402
+    render_boolean_svg_fragments,
+    render_boolean_svg_fragments_from_xml,
+)
+from svg_write_guard import SvgWriteConflict, guarded_svg_replace  # noqa: E402
+
+SVG_NS = "http://www.w3.org/2000/svg"
+BADGE = '<rect id="tag" data-pptx-preset="chevron" width="100" height="50" fill="#123456"/>'
+CLIP = '<clipPath id="cut" data-pptx-preset="hexagon" data-pptx-frame="0 0 100 50"/>'
 
 
 def _base_svg(body: str, *, defs: str = "") -> str:
@@ -311,10 +333,7 @@ class PresetShorthandPipelineTests(unittest.TestCase):
         except ImportError:
             self.skipTest("Flask not installed")
 
-        editor_dir = _SCRIPTS_DIR / "svg_editor"
-        if str(editor_dir) not in sys.path:
-            sys.path.insert(0, str(editor_dir))
-        import server as svg_editor_server  # noqa: E402
+        from svg_editor import server as svg_editor_server
 
         with tempfile.TemporaryDirectory() as tmp:
             proj = Path(tmp) / "live_proj"
@@ -335,7 +354,7 @@ class PresetShorthandPipelineTests(unittest.TestCase):
             )
             slide.write_text(original, encoding="utf-8")
 
-            app = svg_editor_server.create_app(proj)
+            app = svg_editor_server.create_app(proj, idle_timeout=0)
             client = app.test_client()
 
             resp = client.get("/api/slide/01_live.svg")
@@ -356,10 +375,581 @@ class PresetShorthandPipelineTests(unittest.TestCase):
             # Direct edit against unexpanded shorthand is rejected cleanly (400)
             edit_resp = client.post(
                 "/api/slide/01_live.svg/edit",
-                json={"element_id": "hero-tag", "attrs": {"fill": "#000000"}},
+                json={
+                    "source_digest": payload["source_digest"],
+                    "element_id": "hero-tag",
+                    "attrs": {"fill": "#000000"},
+                },
             )
             self.assertEqual(edit_resp.status_code, 400)
             self.assertIn("preset_shape_svg.py expand", edit_resp.get_json()["error"])
+
+
+class _ProjectCase(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.project = Path(tmp.name)
+        self.slide = self.project / "svg_output" / "01.svg"
+        self.slide.parent.mkdir()
+
+
+class ShorthandFileTests(_ProjectCase):
+    def _expand_cli(self, path: Path) -> tuple[int, str, str]:
+        out = io.StringIO()
+        err = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            rc = preset_shape_svg.main(["expand", str(path), "--json"])
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_offsets_ignore_literals_and_preserve_original_utf8_bytes(self) -> None:
+        prefix = (
+            f'\ufeff<svg xmlns="{SVG_NS}">\r\n'
+            f'  <?example > {BADGE} ?>\r\n'
+            f'  <!-- 文本 {BADGE} -->\n'
+            f'  <metadata><![CDATA[{BADGE}]]></metadata>\r\n'
+            '  <g data-doc="literal > data-pptx-preset=ignored">\r\n    '
+        )
+        suffix = '\r\n  </g><!-- leave me -->\n</svg>\r\n'
+        for target in (BADGE, BADGE.replace("/>", ">\r\n    </rect>")):
+            with self.subTest(target=target):
+                self.slide.write_bytes((prefix + target + suffix).encode())
+                self.assertEqual(expand_preset_shorthands_in_file(self.slide).shapes, 1)
+                result = self.slide.read_bytes().decode()
+                self.assertTrue(result.startswith(prefix))
+                self.assertTrue(result.endswith(suffix))
+                inserted = result[len(prefix):-len(suffix)]
+                self.assertIn("\r\n    <path", inserted)
+                self.assertNotIn("\n", inserted.replace("\r\n", ""))
+                self.assertEqual(find_preset_shorthands(ET.fromstring(result)), [])
+                self.assertEqual(expand_preset_shorthands_in_file(self.slide).total, 0)
+
+    def test_inherited_local_and_foreign_namespaces(self) -> None:
+        foreign = '<metadata><rect xmlns="urn:other" data-pptx-preset="unknown"/></metadata>'
+        for root_start, target in (
+            (f'<svg:svg xmlns:svg="{SVG_NS}">', BADGE.replace("<rect", "<svg:rect")),
+            ('<svg>', BADGE.replace("<rect", f'<svg:rect xmlns:svg="{SVG_NS}"')),
+            ('<svg>', BADGE.replace("<rect", f'<rect xmlns="{SVG_NS}"')),
+        ):
+            with self.subTest(target=target):
+                close = "</svg:svg>" if root_start.startswith("<svg:") else "</svg>"
+                clip = CLIP.replace("<clipPath", f'<s:clipPath xmlns:s="{SVG_NS}"')
+                svg = root_start + foreign + target + clip + close
+                result, stats, _ = expand_preset_shorthands_in_svg_text(svg)
+                self.assertEqual((stats.shapes, stats.clips), (1, 1))
+                self.assertIn(foreign, result)
+                root = ET.fromstring(result)
+                self.assertEqual(find_preset_shorthands(root), [])
+                for name in ("g", "clipPath"):
+                    self.assertIsNotNone(root.find(f"{{{SVG_NS}}}{name}/{{{SVG_NS}}}path"))
+
+    def test_invalid_inputs_are_element_scoped_and_do_not_write(self) -> None:
+        cases = [
+            (BADGE.replace('id="tag"', 'id=" preset-chevron-1 "'), "Invalid SVG id"),
+            (BADGE.replace('id="tag"', 'id="tag "'), "Invalid SVG id"),
+            (BADGE.replace("/>", "><!-- keep --></rect>"), "comments"),
+            (BADGE.replace("/>", "><?test > ?></rect>"), "processing instructions"),
+            (BADGE.replace('width="100"', 'width="1e308"'), "EMU"),
+            (BADGE.replace('width="100"', 'width="1e-15"'), "EMU"),
+            (CLIP.replace("100 50", "100 1e308"), "EMU"),
+            (f"<symbol>{BADGE}</symbol>", "symbol"),
+            (f'<g id="ref">{BADGE}</g><use href="#ref"/>', "local <use>"),
+            (BADGE + '<use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#tag"/>', "local <use>"),
+        ]
+        other = BADGE.replace(' id="tag"', "")
+        for broken, expected in cases:
+            with self.subTest(broken=broken):
+                svg = _base_svg(broken + other)
+                self.slide.write_bytes(svg.encode())
+                rc, out, err = self._expand_cli(self.slide)
+                self.assertNotEqual(rc, 0)
+                self.assertIn(expected, err)
+                self.assertIn(expected, json.loads(out)["errors"][0]["error"])
+                self.assertEqual(self.slide.read_bytes(), svg.encode())
+                result, stats, warnings = expand_preset_shorthands_in_svg_text(svg, tolerant=True)
+                self.assertEqual(stats.total, 1)
+                self.assertEqual(len(warnings), 1)
+                self.assertIn(expected, warnings[0]["reason"])
+                self.assertIn(broken, result)
+
+    def test_normalized_frame_and_disabled_markers_survive_native_export(self) -> None:
+        shape = BADGE.replace("chevron", "quadArrow").replace('width="100"', 'width="200.0000000001"')
+        connector = (
+            '<rect id="conn" data-pptx-preset="bentConnector3" width="160" height="80" '
+            'stroke="#112233" marker-start="none" marker-end=" none "/>'
+        )
+        self.slide.write_text(_base_svg(shape + connector), encoding="utf-8")
+        self.assertEqual(expand_preset_shorthands_in_file(self.slide).total, 2)
+        svg = self.slide.read_text(encoding="utf-8")
+        self.assertIn('data-pptx-frame="0 0 200 50"', svg)
+        self.assertNotIn("marker-", svg)
+        self.assertEqual(validate_authored_preset_tree(ET.fromstring(svg)), [])
+        xml = convert_svg_to_slide_shapes(self.slide, resource_root=self.project)[0]
+        self.assertIn('prst="quadArrow"', xml)
+        self.assertNotIn("<a:headEnd", xml)
+        self.assertNotIn("<a:tailEnd", xml)
+
+    def test_strict_expansion_validates_generated_output_before_replacing(self) -> None:
+        original = _base_svg(BADGE)
+        self.slide.write_bytes(original.encode())
+        generated = expand_preset_shorthands_in_svg_text(BADGE)[0]
+        for invalid, message in (
+            (generated.replace("<path ", '<path transform="translate(1)" '), "registry output"),
+            (BADGE, "Unexpanded preset shorthand"),
+        ):
+            with self.subTest(message=message), patch.object(
+                preset_shorthand, "render_preset_shape_fragment", return_value=invalid,
+            ):
+                with self.assertRaisesRegex(ValueError, message):
+                    expand_preset_shorthands_in_file(self.slide)
+                self.assertEqual(self.slide.read_bytes(), original.encode())
+
+    def test_concurrent_writes_keep_the_newer_bytes(self) -> None:
+        original = _base_svg(BADGE).encode()
+        saved = original.replace(b"</svg>", b"<text>New</text></svg>")
+        self.slide.write_bytes(original)
+
+        def expand_while_saving(svg: str, **kwargs):
+            result = expand_preset_shorthands_in_svg_text(svg, **kwargs)
+            guarded_svg_replace(self.slide, hashlib.sha256(original).hexdigest(), saved)
+            return result
+
+        with patch.object(preset_shorthand, "expand_preset_shorthands_in_svg_text", expand_while_saving):
+            with self.assertRaisesRegex(SvgWriteConflict, "changed on disk"):
+                expand_preset_shorthands_in_file(self.slide)
+        self.assertEqual(self.slide.read_bytes(), saved)
+        self.assertFalse(list(self.slide.parent.glob("*.tmp")))
+
+    def test_simultaneous_publications_only_one_wins(self) -> None:
+        original = _base_svg(BADGE).encode()
+        self.slide.write_bytes(original)
+        digest = hashlib.sha256(original).hexdigest()
+        barrier = threading.Barrier(2, timeout=5)
+
+        def publish(payload: bytes) -> bytes | None:
+            barrier.wait()
+            try:
+                guarded_svg_replace(self.slide, digest, payload)
+            except SvgWriteConflict:
+                return None
+            return payload
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(publish, (b"<svg id='a'/>", b"<svg id='b'/>")))
+        self.assertCountEqual(results, [None, self.slide.read_bytes()])
+        self.assertFalse(list(self.slide.parent.glob("*.tmp")))
+
+    def test_symlink_inputs_never_replace_links_or_change_targets(self) -> None:
+        original = _base_svg(BADGE).encode()
+        target = self.project / "target.svg"
+        target.write_bytes(original)
+        linked = self.project / "linked"
+        linked.mkdir()
+        try:
+            self.slide.symlink_to(target)
+            (linked / "svg_output").symlink_to(self.project, target_is_directory=True)
+        except OSError as exc:
+            self.skipTest(f"Cannot create symlinks: {exc}")
+        for path in (self.slide, self.project, linked, linked / "svg_output" / target.name):
+            with self.subTest(path=path):
+                rc, _, err = self._expand_cli(path)
+                self.assertNotEqual(rc, 0)
+                self.assertIn("symlink", err)
+        with self.assertRaisesRegex(ValueError, "symlink"):
+            expand_preset_shorthands_in_file(self.slide)
+        self.assertTrue(self.slide.is_symlink())
+        self.assertEqual(target.read_bytes(), original)
+
+    def test_empty_workspace_does_not_report_success(self) -> None:
+        rc, out, err = self._expand_cli(self.project)
+        self.assertEqual(rc, 1)
+        self.assertIn("No SVG files", err)
+        self.assertEqual(json.loads(out)["files_scanned"], 0)
+
+
+class ShorthandConsumerTests(_ProjectCase):
+    def _add_icon(self, content: str) -> Path:
+        path = self.project / "icons" / "custom" / "badge.svg"
+        path.parent.mkdir(parents=True)
+        path.write_text(
+            f'<svg xmlns="{SVG_NS}" xmlns:m="urn:private" viewBox="0 0 100 50" '
+            f'data-icon-style="preserve-color">{content}</svg>',
+            encoding="utf-8",
+        )
+        self.slide.write_text(
+            _base_svg('<use data-icon="custom/badge" width="100" height="50"/>'), encoding="utf-8",
+        )
+        return path
+
+    def _assert_publish_refused(self, message: str) -> None:
+        previous = self.project / "svg_final" / self.slide.name
+        previous.parent.mkdir(exist_ok=True)
+        previous.write_bytes(b"unchanged")
+        err = io.StringIO()
+        with redirect_stderr(err), redirect_stdout(err):
+            self.assertFalse(finalize_svg.finalize_project(self.project, {"embed_icons": True}, quiet=True))
+        self.assertIn(message, err.getvalue())
+        self.assertEqual(previous.read_bytes(), b"unchanged")
+        self.assertFalse(list(self.project.glob(".svg_final.candidate-*")))
+
+    def test_real_icon_error_identifies_asset_before_and_after_inlining(self) -> None:
+        path = self._add_icon(BADGE)
+        result = SVGQualityChecker().check_file(str(self.slide))
+        self.assertFalse(result["passed"])
+        self.assertTrue(any(str(path) in e and "preset_shape_svg.py expand" in e for e in result["errors"]))
+        with self.assertRaises(SvgNativeConversionError) as raised:
+            convert_svg_to_slide_shapes(self.slide, resource_root=self.project)
+        self.assertIn(str(path), str(raised.exception))
+        self.assertIn("preset_shape_svg.py expand", str(raised.exception))
+        self._assert_publish_refused(str(path))
+
+    def test_injected_tree_is_checked_even_if_resource_loader_did_not_validate(self) -> None:
+        self.slide.write_text(_base_svg(""), encoding="utf-8")
+
+        def inject_element(root, _icons_dir):
+            root.append(ET.fromstring(BADGE))
+            return 1
+
+        def inject_file(candidate, _icons_dir, **kwargs):
+            candidate.write_text(_base_svg(BADGE), encoding="utf-8")
+            return 1
+
+        with patch("svg_to_pptx.use_expander.expand_use_data_icons", inject_element):
+            with self.assertRaisesRegex(SvgNativeConversionError, "preset_shape_svg.py expand"):
+                convert_svg_to_slide_shapes(self.slide, resource_root=self.project)
+        with patch.object(finalize_svg, "embed_icons_in_file", inject_file):
+            self._assert_publish_refused("preset_shape_svg.py expand")
+
+    def test_roundtrip_and_standalone_finalize_reject_shorthand(self) -> None:
+        self.slide.write_text(_base_svg(BADGE), encoding="utf-8")
+        result = SVGQualityChecker()._check_roundtrip_file(
+            self.slide, SimpleNamespace(source_refs={}), ET.fromstring(_base_svg("")), {}, {},
+            output_index=1, source_slide=1,
+        )
+        self.assertFalse(result["passed"])
+        self.assertTrue(any("preset_shape_svg.py expand" in e for e in result["errors"]), result["errors"])
+        self._assert_publish_refused("preset_shape_svg.py expand")
+
+    def test_foreign_metadata_is_ignored_in_slide_and_icon(self) -> None:
+        metadata = '<metadata><m:rect data-pptx-preset="other" data-pptx-frame="private"/></metadata>'
+        self._add_icon(metadata + '<rect width="80" height="40" fill="#112233"/>')
+        page = self.slide.read_text(encoding="utf-8").replace(
+            "<use ", metadata.replace("<metadata>", '<metadata xmlns:m="urn:private">') + "<use ",
+        )
+        self.slide.write_text(page, encoding="utf-8")
+        self.assertEqual(expand_preset_shorthands_in_file(self.slide).total, 0)
+        result = SVGQualityChecker().check_file(str(self.slide))
+        self.assertEqual(result["errors"], [])
+        xml = convert_svg_to_slide_shapes(self.slide, resource_root=self.project)[0]
+        self.assertIn('prst="rect"', xml)
+        self.assertTrue(finalize_svg.finalize_project(self.project, {"embed_icons": True}, quiet=True))
+        final = ET.parse(self.project / "svg_final" / self.slide.name).getroot()
+        self.assertEqual(len(list(final.iter("{urn:private}rect"))), 2)
+
+    def test_boolean_inputs_require_real_preset_geometry(self) -> None:
+        foreign = '<metadata><rect xmlns="urn:other" data-pptx-preset="ignored"/></metadata>'
+        svg = _base_svg(foreign + BADGE + '<rect id="half" width="50" height="50" fill="#000000"/>')
+        self.slide.write_text(svg, encoding="utf-8")
+        options = dict(operation="intersect", source_ids=["tag", "half"], output_id="cut")
+        for render, source in (
+            (render_boolean_svg_fragments, self.slide),
+            (render_boolean_svg_fragments_from_xml, svg),
+        ):
+            with self.subTest(render=render.__name__), self.assertRaisesRegex(ValueError, "preset_shape_svg.py expand"):
+                render(source, **options)
+        expand_preset_shorthands_in_file(self.slide)
+        path = ET.fromstring(render_boolean_svg_fragments(self.slide, **options))
+        self.assertIn("25 25", path.get("d"))
+
+    def test_svg_first_fallback_requires_expansion_before_stamp(self) -> None:
+        payload = {
+            "schema": "ppt-master.semantic-table.v2", "name": "ratings",
+            "x": 0, "y": 0, "width": 100, "height": 50,
+            "header_rows": 0, "column_widths": [100], "row_heights": [50],
+            "rows": [[{"text": "A"}]],
+        }
+        marker = (
+            '<g id="ratings" data-pptx-replace-with="table" data-pptx-bounds="0 0 100 50">'
+            f'<metadata type="application/json">{json.dumps(payload)}</metadata>{BADGE}</g>'
+        )
+        original = _base_svg(marker)
+        self.slide.write_bytes(original.encode())
+        with self.assertRaisesRegex(NativeFallbackStampError, "preset_shape_svg.py expand"):
+            stamp_file(self.slide, write=True)
+        self.assertEqual(self.slide.read_bytes(), original.encode())
+        old_hash = 'data-pptx-fallback-sha256="' + "a" * 64 + '"'
+        expanded, _, _ = expand_preset_shorthands_in_svg_text(original.replace("<g ", f"<g {old_hash} "))
+        self.assertIn(old_hash, expanded)
+        expand_preset_shorthands_in_file(self.slide)
+        self.assertEqual(stamp_file(self.slide, write=True), (1, 0, True))
+        self.assertEqual(stamp_file(self.slide, write=False), (1, 0, False))
+        result = SVGQualityChecker().check_file(str(self.slide))
+        self.assertEqual(result["errors"], [])
+
+
+class PresetPreviewTests(_ProjectCase):
+    endpoint = "/api/slide/01.svg"
+
+    def setUp(self) -> None:
+        super().setUp()
+        try:
+            import flask  # noqa: F401
+        except ImportError:
+            self.skipTest("Flask not installed")
+        from svg_editor import server
+
+        self.server = server
+        self.draft = self.project / "live_preview" / "draft.json"
+        self.svg = _base_svg(BADGE + '<text x="40" y="100">A</text><text x="50" y="150">B</text>')
+        self.slide.write_bytes(self.svg.encode())
+        self.client = self._client()
+
+    def _client(self):
+        with patch.object(self.server.threading.Thread, "start"):
+            app = self.server.create_app(self.project, idle_timeout=0)
+        app.config["TESTING"] = True
+        return app.test_client()
+
+    def _snapshot(self) -> dict:
+        response = self.client.get(self.endpoint)
+        self.assertEqual(response.status_code, 200, response.get_json())
+        result = response.get_json()
+        self.assertEqual(result["source_digest"], hashlib.sha256(self.slide.read_bytes()).hexdigest())
+        return result
+
+    def _post(self, action: str, digest: str, element_id: str, **fields):
+        return self.client.post(
+            self.endpoint + "/" + action,
+            json={"source_digest": digest, "element_id": element_id, **fields},
+        )
+
+    def test_stale_first_edit_and_annotation_cannot_move_to_another_element(self) -> None:
+        mtime = self.slide.stat().st_mtime_ns
+        before = self._snapshot()
+        old = before["source_digest"]
+        self.assertIn('id="_edit_1">B</text>', before["content"])
+        expand_preset_shorthands_in_file(self.slide)
+        os.utime(self.slide, ns=(mtime, mtime))
+        expanded = self.slide.read_bytes()
+        for action, fields in (("edit", {"text": "changed"}), ("annotate", {"annotation": "note"})):
+            with self.subTest(action=action):
+                response = self._post(action, old, "_edit_1", **fields)
+                self.assertEqual(response.status_code, 409)
+                missing = self.client.post(self.endpoint + "/" + action, json={"element_id": "_edit_1", **fields})
+                self.assertEqual(missing.status_code, 409)
+        deleted = self.client.delete(self.endpoint + "/annotate/_edit_1", json={"source_digest": old})
+        self.assertEqual(deleted.status_code, 409)
+        self.assertFalse(self.draft.exists())
+        self.assertEqual(self.client.post("/api/save-all").get_json()["files_modified"], [])
+        self.assertEqual(self.slide.read_bytes(), expanded)
+        fresh = self._snapshot()
+        self.assertNotEqual(fresh["source_digest"], old)
+        self.assertIn('id="_edit_1">B</text>', fresh["content"])
+        self.assertEqual(self._post("edit", fresh["source_digest"], "_edit_1", text="B2").status_code, 200)
+        self.assertEqual(self.client.post("/api/save-all").status_code, 200)
+        saved = ET.parse(self.slide).getroot()
+        self.assertEqual([e.text for e in saved.iter(f"{{{SVG_NS}}}text")], ["A", "B2"])
+        self.assertEqual(validate_authored_preset_tree(saved), [])
+
+    def test_anonymous_shape_and_clip_do_not_shift_following_temp_ids(self) -> None:
+        body = BADGE.replace(' id="tag"', "") + '<text>A</text><text>B</text>'
+        self.slide.write_text(_base_svg(body, defs=CLIP), encoding="utf-8")
+        snapshots = [self._snapshot()]
+        expand_preset_shorthands_in_file(self.slide)
+        snapshots.append(self._snapshot())
+        ids = []
+        for snapshot in snapshots:
+            root = ET.fromstring(snapshot["content"])
+            self.assertTrue(all(node.get("id") is None for node in root.iter(f"{{{SVG_NS}}}path")))
+            ids.append([(node.get("id"), node.text) for node in root.iter(f"{{{SVG_NS}}}text")])
+        self.assertEqual(ids[0], ids[1])
+
+    def test_same_mtime_cache_and_annotation_only_pending_are_bound_to_content(self) -> None:
+        old = self._snapshot()
+        mtime = self.slide.stat().st_mtime_ns
+        self.slide.write_bytes(self.svg.replace(">B<", ">C<").encode())
+        os.utime(self.slide, ns=(mtime, mtime))
+        new = self._snapshot()
+        self.assertIn(">C</text>", new["content"])
+        self.assertNotEqual(old["source_digest"], new["source_digest"])
+        response = self._post("annotate", new["source_digest"], "_edit_1", annotation="note for C")
+        self.assertEqual(response.status_code, 200)
+        self.slide.write_bytes(self.svg.encode())
+        self.assertEqual(self.client.get(self.endpoint).status_code, 409)
+        self.assertEqual(self.client.post("/api/save-all").status_code, 409)
+        self.assertEqual(self.slide.read_bytes(), self.svg.encode())
+
+    def test_server_refuses_stale_pending_and_restored_edits(self) -> None:
+        digest = self._snapshot()["source_digest"]
+        self.assertEqual(self._post("edit", digest, "_edit_1", text="B2").status_code, 200)
+        self.assertIn("B2", self._snapshot()["content"])
+        expand_preset_shorthands_in_file(self.slide)
+        current = self.slide.read_bytes()
+        fresh = hashlib.sha256(current).hexdigest()
+        self.assertEqual(self.client.get(self.endpoint).status_code, 409)
+        self.assertEqual(self._post("edit", fresh, "_edit_1", text="B3").status_code, 409)
+        self.assertEqual(self._post("annotate", fresh, "tag", annotation="note").status_code, 409)
+        self.assertEqual(self.client.post("/api/save-all").status_code, 409)
+        self.assertTrue(self.draft.exists())
+        self.client = self._client()
+        draft = self.client.get("/api/config").get_json()["draft"]
+        self.assertEqual(draft["startup"]["conflicts"], [self.slide.name])
+        self.assertEqual(draft["pending"], {})
+        self.assertNotIn("B2", self._snapshot()["content"])
+        self.assertEqual(self.slide.read_bytes(), current)
+
+    def test_save_race_with_expand_keeps_new_file_and_pending_draft(self) -> None:
+        digest = self._snapshot()["source_digest"]
+        self.assertEqual(self._post("edit", digest, "_edit_1", text="B2").status_code, 200)
+
+        def concurrent_expand(path, expected_digest, payload):
+            expand_preset_shorthands_in_file(path)
+            return guarded_svg_replace(path, expected_digest, payload)
+
+        with patch.object(self.server, "guarded_svg_replace", concurrent_expand):
+            response = self.client.post("/api/save-all")
+        self.assertEqual(response.status_code, 409)
+        self.assertIn(b'data-pptx-authoring="preset"', self.slide.read_bytes())
+        self.assertNotIn(b"B2", self.slide.read_bytes())
+        self.assertIn(b"B2", self.draft.read_bytes())
+
+    def test_annotations_survive_preview_cli_save_and_export(self) -> None:
+        note = 'darker <& "red">\nsecond\tline'
+        self.slide.write_text(_base_svg(BADGE.replace(' id="tag"', ""), defs=CLIP), encoding="utf-8")
+        before = self._snapshot()
+        group = ET.fromstring(before["content"]).find(f"{{{SVG_NS}}}g")
+        element_id = group.get("id")
+        for target in (element_id, "cut"):
+            response = self._post("annotate", before["source_digest"], target, annotation=note)
+            self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(self.client.post("/api/save-all").status_code, 200)
+        self.assertIn(b"data-pptx-preset", self.slide.read_bytes())
+        for on_disk in (False, True):
+            if on_disk:
+                expand_preset_shorthands_in_file(self.slide)
+            snapshot = self._snapshot()
+            self.assertEqual(snapshot["warnings"], [])
+            self.assertEqual({a["element_id"] for a in snapshot["annotations"]}, {element_id, "cut"})
+            root = ET.fromstring(snapshot["content"])
+            for target in (element_id, "cut"):
+                elem = root.find(f'.//*[@id="{target}"]')
+                self.assertEqual(elem.get("data-edit-annotation"), note)
+                self.assertEqual(elem.get("data-edit-target"), "true")
+            self.assertEqual(validate_authored_preset_tree(root), [])
+        self.assertEqual(validate_authored_preset_tree(ET.parse(self.slide).getroot()), [])
+        self.assertEqual(SVGQualityChecker().check_file(str(self.slide))["errors"], [])
+        xml = convert_svg_to_slide_shapes(self.slide, resource_root=self.project)[0]
+        self.assertIn('prst="chevron"', xml)
+        updated = self._post("annotate", snapshot["source_digest"], element_id, annotation="new")
+        self.assertEqual(updated.status_code, 200)
+        self.assertEqual(self.client.post("/api/save-all").status_code, 200)
+        self.assertIn(b'data-edit-annotation="new"', self.slide.read_bytes())
+        self.assertEqual(validate_authored_preset_tree(ET.parse(self.slide).getroot()), [])
+
+    def test_missing_clip_id_and_numeric_errors_are_warnings_on_the_original_elements(self) -> None:
+        styled = BADGE.replace("tag", "styled").replace('width="100"', 'style="width: 100px"')
+        svg = _base_svg(
+            BADGE.replace('width="100"', 'width="1e308"') + styled + BADGE.replace("tag", "valid"),
+            defs=CLIP.replace(' id="cut"', ""),
+        )
+        self.slide.write_text(svg, encoding="utf-8")
+        snapshot = self._snapshot()
+        messages = {w["element_id"]: w["reason"] for w in snapshot["warnings"]}
+        self.assertIn("requires a unique id", messages[""])
+        self.assertIn("EMU", messages["tag"])
+        self.assertIn("style", messages["styled"])
+        self.assertIn('data-pptx-authoring="preset"', snapshot["content"])
+        self.assertEqual(self.slide.read_text(encoding="utf-8"), svg)
+
+    def test_atomic_preset_and_generated_layers_are_protected_in_all_replay_paths(self) -> None:
+        expanded = expand_preset_shorthands_in_svg_text(self.svg)[0]
+        with_child = expanded.replace("<path ", '<path id="layer" ', 1)
+        for source, target in ((self.svg, "tag"), (expanded, "tag"), (with_child, "layer")):
+            with self.subTest(target=target):
+                self.slide.write_bytes(source.encode())
+                digest = hashlib.sha256(source.encode()).hexdigest()
+                record = {"element_id": target, "attrs": {"transform": "translate(10 0)"}}
+                edit = self._post("edit", digest, **record)
+                self.assertEqual(edit.status_code, 400, edit.get_json())
+                if target == "layer":
+                    ann = self._post("annotate", digest, target, annotation="invalid")
+                    self.assertEqual(ann.status_code, 400)
+                self.draft.parent.mkdir(exist_ok=True)
+                self.draft.write_text(json.dumps({
+                    "version": self.server.DRAFT_VERSION,
+                    "pages": {self.slide.name: {"digest": digest, "edits": [record]}},
+                }), encoding="utf-8")
+                self.client = self._client()
+                startup = self.client.get("/api/config").get_json()["draft"]["startup"]
+                self.assertEqual(startup["conflicts"], [self.slide.name])
+                self.assertEqual(self._snapshot()["undo_depth"], 0)
+                config = self.client.application.config
+                config["PENDING_EDITS"][self.slide.name] = [record]
+                config["DRAFT_BASES"][self.slide.name] = {"digest": digest}
+                self.assertEqual(self.client.get(self.endpoint).status_code, 409)
+                self.assertEqual(self.client.post("/api/save-all").status_code, 409)
+                self.assertEqual(self.slide.read_bytes(), source.encode())
+                self.client = self._client()
+
+
+@unittest.skipUnless(shutil.which("node"), "Node.js is required for the editor VM")
+class PresetPreviewScriptTests(unittest.TestCase):
+    def test_preview_clicks_warnings_and_requests_use_the_rendered_snapshot(self) -> None:
+        program = r"""
+const vm = require("vm");
+const source = require("fs").readFileSync(process.argv[1], "utf8");
+const requests = [];
+const listeners = {};
+const context = {
+    navigator: {language: "en"},
+    window: {addEventListener() {}},
+    document: {
+        getElementById(id) {
+            return {addEventListener: (name, fn) => {listeners[id + ":" + name] = fn;}};
+        },
+        addEventListener() {}
+    },
+    fetch(url, options) {
+        requests.push([url, options.method, JSON.parse(options.body).source_digest]);
+        return new Promise(() => {});
+    },
+    listeners,
+    result: {requests}
+};
+const exercise = [
+    'showWarning = message => {result.warning = message;};',
+    'showPreviewWarnings([{icon: "custom/badge"}, {preset: "bad", element_id: "tag", reason: "bad size"}]);',
+    'const layer = {id: "child", closest: s => s.includes("data-pptx-authoring") ? {id: "tag"} : null};',
+    'result.picked = selectableOwner(layer).id;',
+    'currentSnapshot = {name: "01.svg", digest: "old"};',
+    'selectedElementIds.add("tag");',
+    'annotationText.value = "note";',
+    'listeners["btn-add-annotation:click"]();',
+    'removeAnnotation("tag");',
+    'const queued = currentSnapshot;',
+    'currentSnapshot = {name: "02.svg", digest: "new"};',
+    'stageEditRequest("text", {text: "A"}, queued);',
+    'stageEditRequest("text", {text: "B"});',
+    '})();'
+].join("\n");
+vm.runInNewContext(source.slice(0, source.indexOf("//  Boot")) + exercise, context);
+process.stdout.write(JSON.stringify(context.result));
+"""
+        result = subprocess.run(
+            ["node", "-e", program, str(_SCRIPTS_DIR / "svg_editor" / "static" / "app.js")],
+            text=True, capture_output=True, encoding="utf-8",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["picked"], "tag")
+        for fragment in ("1 icon", "custom/badge", "1 preset", "#tag", "bad size"):
+            self.assertIn(fragment, payload["warning"])
+        self.assertEqual(payload["requests"], [
+            ["/api/slide/01.svg/annotate", "POST", "old"],
+            ["/api/slide/01.svg/annotate/tag", "DELETE", "old"],
+            ["/api/slide/01.svg/edit", "POST", "old"],
+            ["/api/slide/02.svg/edit", "POST", "new"],
+        ])
 
 
 if __name__ == "__main__":

@@ -31,6 +31,7 @@ from xml.parsers import expat
 
 from console_encoding import configure_utf8_stdio
 from pptx_shapes import NATIVE_FALLBACK_SHA256_ATTR
+from pptx_to_svg.preset_shorthand import reject_preset_shorthands
 from svg_to_pptx.native_objects import (
     native_json_is_authoritative,
     native_replacement_kind,
@@ -217,6 +218,12 @@ def _validated_svg_first_digests(
         if native_json_is_authoritative(marker):
             json_authoritative += 1
             continue
+        try:
+            reject_preset_shorthands(marker, source=f"{path.name}: {kind} {marker_id}")
+        except ValueError as exc:
+            raise NativeFallbackStampError(
+                f"{exc} Verify the expanded fallback against its JSON before stamping."
+            ) from exc
         digests[marker] = stamp_native_fallback_baseline(
             marker,
             document_root=root,

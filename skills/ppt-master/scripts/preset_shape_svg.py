@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Mapping, Sequence
 
 from console_encoding import configure_utf8_stdio, read_utf8_stdin
-from pptx_shapes import CONNECTOR_PRESET_TYPES, FormulaEvaluationError, get_preset_registry
+from pptx_shapes import CONNECTOR_PRESET_TYPES, get_preset_registry
 from pptx_shapes.semantics import get_preset_shape_semantics
 from pptx_to_svg.preset_authoring import (
     normalize_preset_adjustments,
@@ -389,7 +389,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     eval_h,
                     adjustments=normalized_adjust,
                 )
-            except (ValueError, FormulaEvaluationError) as exc:
+            except (OverflowError, ValueError) as exc:
                 print(f"Error: {exc}", file=sys.stderr)
                 return 1
         angle_refs = {
@@ -515,7 +515,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 filter_id=args.filter_id,
                 rotate=args.rotate,
             )
-    except ValueError as exc:
+    except (OverflowError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
     print(fragment)
@@ -564,6 +564,8 @@ def _style_from_values(item: Mapping[str, object]) -> dict[str, str]:
         if key in {"marker_start", "marker_end"}:
             if not isinstance(value, str):
                 raise ValueError(f"{key} requires a local marker id or url(#id)")
+            if value.strip() == "none":
+                continue
             if not value.startswith("url("):
                 value = f"url(#{value})"
         style[key.replace("_", "-")] = str(value)
@@ -660,7 +662,7 @@ def _render_batch_items(items: Sequence[object]) -> list[str]:
                     ),
                     rotate=raw_item.get("rotate"),
                 )
-        except (TypeError, ValueError) as exc:
+        except (OverflowError, TypeError, ValueError) as exc:
             raise ValueError(f"{label}: {exc}") from exc
         fragments.append(fragment)
     return fragments
@@ -674,7 +676,7 @@ def _run_expand(
 ) -> int:
     try:
         targets = resolve_expand_targets(list(raw_paths))
-    except ValueError as exc:
+    except (OSError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 
@@ -683,11 +685,16 @@ def _run_expand(
     changed_files = 0
     per_file: list[dict[str, object]] = []
     errors: list[dict[str, str]] = []
+    if not targets:
+        errors.append({
+            "file": ", ".join(raw_paths),
+            "error": "No SVG files found. Pass an SVG file or a directory containing SVG files.",
+        })
 
     for svg_path in targets:
         try:
             stats = expand_preset_shorthands_in_file(svg_path, dry_run=dry_run)
-        except (OSError, UnicodeDecodeError, ValueError) as exc:
+        except (OSError, OverflowError, ValueError) as exc:
             errors.append({"file": str(svg_path), "error": str(exc)})
             continue
         if stats.total > 0:

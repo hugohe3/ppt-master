@@ -32,10 +32,7 @@ from pptx_to_svg.preset_authoring import (
     materialize_compact_authored_preset_tree,
     validate_authored_preset_tree,
 )
-from pptx_to_svg.preset_shorthand import (
-    PRESET_SHORTHAND_ATTR,
-    find_preset_shorthands,
-)
+from pptx_to_svg.preset_shorthand import reject_preset_shorthands
 from resource_paths import icon_dir_for_project
 from svg_authoring_view import (
     SEMANTIC_OBJECT_ATTRIBUTE,
@@ -275,6 +272,14 @@ def _require_project_nested_svg_crops(
         f'{Path(svg_path).name}: invalid nested SVG crop wrapper(s): '
         f'{preview}{suffix}'
     )
+
+
+def _require_expanded_presets(root: ET.Element, svg_path: Path) -> None:
+    """Keep shorthand rectangles out of the native primitive dispatcher."""
+    try:
+        reject_preset_shorthands(root, source=svg_path.name)
+    except ValueError as exc:
+        raise SvgNativeConversionError(str(exc)) from exc
 
 
 def _require_project_clip_paths(
@@ -2164,16 +2169,7 @@ def convert_svg_to_slide_shapes(
         slide_count=slide_count,
     )
     _require_project_nested_svg_crops(root, svg_path)
-    unexpanded_shorthands = find_preset_shorthands(root)
-    if unexpanded_shorthands:
-        sample = ", ".join(
-            f'{elem.get("id") or "(no id)"}:{elem.get(PRESET_SHORTHAND_ATTR)}'
-            for elem in unexpanded_shorthands[:3]
-        )
-        raise SvgNativeConversionError(
-            f'Unexpanded {PRESET_SHORTHAND_ATTR} shorthand(s) in {svg_path.name} '
-            f'({sample}); run preset_shape_svg.py expand before exporting'
-        )
+    _require_expanded_presets(root, svg_path)
     _require_project_clip_paths(root, svg_path)
     authored_errors = validate_authored_preset_tree(root)
     if authored_errors:
@@ -2267,7 +2263,7 @@ def convert_svg_to_slide_shapes(
     icons_dir = icon_dir_for_project(resource_root)
     try:
         expanded = expand_use_data_icons(root, icons_dir)
-    except UseExpansionError as exc:
+    except ValueError as exc:
         raise SvgNativeConversionError(
             f'{svg_path.name}: icon expansion failed: {exc}'
         ) from exc
@@ -2341,6 +2337,7 @@ def convert_svg_to_slide_shapes(
     )
 
     # Recheck compiler-injected icon/use wrappers and cloned definition trees.
+    _require_expanded_presets(root, svg_path)
     _require_project_nested_svg_crops(root, svg_path)
     _require_project_images(root, svg_path, resource_root)
     _require_project_clip_paths(root, svg_path)

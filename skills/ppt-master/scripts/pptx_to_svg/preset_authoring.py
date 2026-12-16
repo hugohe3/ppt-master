@@ -39,7 +39,7 @@ from pptx_shapes import (
     validate_ooxml_xfrm,
 )
 
-from .emu_units import EMU_PER_PX, Xfrm, fmt_num
+from .emu_units import ANGLE_UNIT, EMU_PER_PX, Xfrm, fmt_num
 from .preset_registry_to_svg import SvgPresetPath, render_preset_geometry
 from .preset_svg_markup import (
     MARKER_ATTRS,
@@ -51,6 +51,7 @@ from .preset_svg_markup import (
 
 AUTHORING_ATTR = "data-pptx-authoring"
 AUTHORING_VALUE = "preset"
+_FRAME_PRECISION = 8
 _SVG_NAMESPACE = "http://www.w3.org/2000/svg"
 _ID_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_.:-]*")
 _PAINT_RE = re.compile(r"(?:none|#[0-9A-Fa-f]{6})")
@@ -89,6 +90,7 @@ _TEMPLATE_ATOM_ATTRS = (
     "data-pptx-carrier",
     "data-pptx-role",
 )
+_EDITOR_ANNOTATION_ATTRS = ("data-edit-target", "data-edit-annotation")
 
 
 def render_preset_shape_fragment(
@@ -129,15 +131,10 @@ def render_preset_shape_fragment(
             object_kind,
         )
 
-    x, y, width, height = _validate_frame(frame, object_kind)
+    frame = _validate_frame(frame, object_kind, canonicalize=True)
+    x, y, width, height = frame
     adjustment_values = _normalize_adjustments(adjustments or {})
     _validate_adjustments(preset, adjustment_values)
-    registry.evaluate(
-        preset,
-        width,
-        height,
-        adjustments=adjustment_values,
-    )
     rendered = render_preset_geometry(
         preset,
         Xfrm(x=x, y=y, w=width, h=height),
@@ -146,9 +143,7 @@ def render_preset_shape_fragment(
     if not rendered.paths:
         raise ValueError(f"Preset {preset!r} produced no visible SVG paths")
 
-    frame_text = " ".join(
-        fmt_num(value, 8) for value in (x, y, width, height)
-    )
+    frame_text = " ".join(fmt_num(value, _FRAME_PRECISION) for value in frame)
     semantic_attrs = {
         AUTHORING_ATTR: AUTHORING_VALUE,
         "data-pptx-object": object_kind,
@@ -179,19 +174,14 @@ def render_preset_shape_fragment(
             raise ValueError("Authored connector requires a visible stroke")
     _validate_gradient_stroke_layers(preset, rendered.paths, style_attrs)
     rotate_transform: str | None = None
-    if rotate is not None:
-        if isinstance(rotate, bool) or not isinstance(rotate, (int, float)):
-            raise ValueError("rotate must be a finite number of degrees")
-        rotate_deg = float(rotate)
-        if not math.isfinite(rotate_deg):
-            raise ValueError("rotate must be a finite number of degrees")
-        if rotate_deg != 0.0:
-            cx = x + width / 2.0
-            cy = y + height / 2.0
-            rotate_transform = (
-                f"rotate({fmt_num(rotate_deg, 8)} "
-                f"{fmt_num(cx, 8)} {fmt_num(cy, 8)})"
-            )
+    rotate_deg = _rotation_degrees(rotate)
+    if rotate_deg != 0.0:
+        cx = x + width / 2.0
+        cy = y + height / 2.0
+        rotate_transform = (
+            f"rotate({fmt_num(rotate_deg, 8)} "
+            f"{fmt_num(cx, 8)} {fmt_num(cy, 8)})"
+        )
 
     group_attrs = {
         "id": element_id,
@@ -309,22 +299,16 @@ def render_clip_path_fragment(
                 "DrawingML image clipPath maps geometry relative to the image frame"
             )
 
-    rotate_deg = 0.0
-    if rotate is not None:
-        if isinstance(rotate, bool) or not isinstance(rotate, (int, float)):
-            raise ValueError("rotate must be a finite number of degrees")
-        rotate_deg = float(rotate)
-        if not math.isfinite(rotate_deg):
-            raise ValueError("rotate must be a finite number of degrees")
-        if rotate_deg != 0.0:
-            if frame is not None:
-                cx = frame[0] + frame[2] / 2.0
-                cy = frame[1] + frame[3] / 2.0
-            else:
-                cx = (pre_bx0 + pre_bx1) / 2.0
-                cy = (pre_by0 + pre_by1) / 2.0
-            matrix = parse_transform_matrix(f"rotate({rotate_deg} {cx} {cy})")
-            commands = transform_path_commands(commands, matrix)
+    rotate_deg = _rotation_degrees(rotate)
+    if rotate_deg != 0.0:
+        if frame is not None:
+            cx = frame[0] + frame[2] / 2.0
+            cy = frame[1] + frame[3] / 2.0
+        else:
+            cx = (pre_bx0 + pre_bx1) / 2.0
+            cy = (pre_by0 + pre_by1) / 2.0
+        matrix = parse_transform_matrix(f"rotate({rotate_deg} {cx} {cy})")
+        commands = transform_path_commands(commands, matrix)
 
     # Reparse the final decimal spelling before testing SVG and DrawingML geometry.
     serialized_d = _serialize_normalized_clip_commands(commands)
@@ -376,10 +360,9 @@ def render_preset_clip_path_fragment(
         raise ValueError(
             f"Connector preset {preset!r} cannot be emitted with --as-clip-path"
         )
-    x, y, width, height = _validate_frame(frame, "shape")
+    x, y, width, height = _validate_frame(frame, "shape", canonicalize=True)
     adjustment_values = _normalize_adjustments(adjustments or {})
     _validate_adjustments(preset, adjustment_values)
-    registry.evaluate(preset, width, height, adjustments=adjustment_values)
     rendered = render_preset_geometry(
         preset,
         Xfrm(x=x, y=y, w=width, h=height),
@@ -512,7 +495,7 @@ def _validate_compact_authored_preset_group(group: ET.Element) -> list[str]:
 
     try:
         frame = _parse_frame(group.get("data-pptx-frame"), object_kind)
-        canonical_frame = " ".join(fmt_num(value, 8) for value in frame)
+        canonical_frame = " ".join(fmt_num(value, _FRAME_PRECISION) for value in frame)
         if group.get("data-pptx-frame") != canonical_frame:
             raise ValueError(
                 "Compact authored preset data-pptx-frame must use the helper's "
@@ -879,13 +862,39 @@ def materialize_compact_authored_preset_tree(root: ET.Element) -> int:
     return materialized
 
 
+def _rotation_degrees(rotate: float | None) -> float:
+    if rotate is None:
+        return 0.0
+    if isinstance(rotate, bool) or not isinstance(rotate, (int, float)):
+        raise ValueError("rotate must be a finite number of degrees")
+    try:
+        degrees = float(rotate)
+    except OverflowError as exc:
+        raise ValueError("rotate is outside the DrawingML angle range") from exc
+    if not math.isfinite(degrees * ANGLE_UNIT):
+        raise ValueError("rotate must be finite in DrawingML angle units")
+    return degrees
+
+
+def _to_emu(value: float, label: str) -> int:
+    scaled = value * EMU_PER_PX
+    if not math.isfinite(scaled):
+        raise ValueError(f"{label} is outside the DrawingML EMU range")
+    return round(scaled)
+
+
 def _validate_frame(
     frame: tuple[float, float, float, float],
     object_kind: str,
+    *,
+    canonicalize: bool = False,
 ) -> tuple[float, float, float, float]:
     if len(frame) != 4:
         raise ValueError("frame must contain x, y, width, and height")
-    values = tuple(float(value) for value in frame)
+    try:
+        values = tuple(float(value) for value in frame)
+    except OverflowError as exc:
+        raise ValueError("frame values are outside the DrawingML EMU range") from exc
     if not all(math.isfinite(value) for value in values):
         raise ValueError("frame values must be finite")
     width, height = values[2], values[3]
@@ -896,12 +905,14 @@ def _validate_frame(
             )
     elif width <= 0 or height <= 0:
         raise ValueError("shape frame width and height must be positive")
-    validate_ooxml_xfrm(
-        round(values[0] * EMU_PER_PX),
-        round(values[1] * EMU_PER_PX),
-        round(width * EMU_PER_PX),
-        round(height * EMU_PER_PX),
-    )
+    if canonicalize:
+        # Regeneration reads this exact decimal spelling. Preserve the supplied
+        # precision when validating existing expanded (legacy) carriers.
+        values = tuple(round(value, _FRAME_PRECISION) for value in values)
+    emus = tuple(_to_emu(value, "frame") for value in values)
+    validate_ooxml_xfrm(*emus)
+    if (width > 0 and emus[2] == 0) or (height > 0 and emus[3] == 0):
+        raise ValueError("Positive frame dimensions must round to at least one DrawingML EMU")
     return values
 
 
@@ -993,7 +1004,7 @@ def _validate_style(
         width = float(normalized["stroke-width"])
         if not math.isfinite(width) or width < 0:
             raise ValueError("stroke-width must be finite and non-negative")
-        validate_ooxml_line_width(round(width * EMU_PER_PX))
+        validate_ooxml_line_width(_to_emu(width, "stroke-width"))
         normalized["stroke-width"] = fmt_num(width, 6)
     if normalized.get("fill", "none") == "none" and "fill-opacity" in normalized:
         raise ValueError("fill-opacity requires a visible fill paint")
@@ -1056,16 +1067,16 @@ def _parse_human_unit_formula(name: str, token: str) -> str | None:
     """Convert '<num>deg' (60000/deg) or '<num>%' (1000/pct) to DrawingML val."""
     deg_match = _DEG_UNIT_RE.fullmatch(token)
     if deg_match is not None:
-        number = float(deg_match.group(1))
+        number = float(deg_match.group(1)) * ANGLE_UNIT
         if not math.isfinite(number):
             raise ValueError(f"Adjustment {name!r} degree value must be finite")
-        return f"val {int(round(number * 60000))}"
+        return f"val {round(number)}"
     pct_match = _PCT_UNIT_RE.fullmatch(token)
     if pct_match is not None:
-        number = float(pct_match.group(1))
+        number = float(pct_match.group(1)) * 1000
         if not math.isfinite(number):
             raise ValueError(f"Adjustment {name!r} percentage value must be finite")
-        return f"val {int(round(number * 1000))}"
+        return f"val {round(number)}"
     lower = token.lower()
     if lower.endswith("deg") or token.endswith("%"):
         raise ValueError(
@@ -1141,12 +1152,15 @@ def _validate_adjustments(
                     )
     if not adjustments:
         return
-    evaluated = registry.evaluate(
-        preset,
-        100000,
-        100000,
-        adjustments=adjustments,
-    )
+    try:
+        evaluated = registry.evaluate(
+            preset,
+            100000,
+            100000,
+            adjustments=adjustments,
+        )
+    except OverflowError as exc:
+        raise ValueError(f"Adjustment for {preset!r} exceeds the numeric range") from exc
     for name, value in evaluated.adjustments.items():
         if name not in adjustments:
             continue
@@ -1239,6 +1253,7 @@ def _is_unexpected_group_attr(name: str, *, compact: bool) -> bool:
         "data-pptx-preview-sha256",
         "data-pptx-shape-name",
         *_SEMANTIC_ATTRS,
+        *_EDITOR_ANNOTATION_ATTRS,
     }
     if compact:
         allowed.update(_PRESENTATION_ATTRS)

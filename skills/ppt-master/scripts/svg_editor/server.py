@@ -38,7 +38,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Iterable, Optional
 
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, abort, jsonify, make_response, request, send_from_directory
 
 logger = logging.getLogger('svg_editor')
 
@@ -49,6 +49,7 @@ LEGACY_LOCK_FILE_NAME = '.live_preview.lock'
 # Unapplied staged work, rewritten after every staging change (issue #319).
 DRAFT_FILE_NAME = 'draft.json'
 DRAFT_VERSION = 1
+TEMP_ID_VERSION = 2  # Generated preset layers no longer consume positional ids.
 
 # Local — sys.path injection for sibling module (code-style.md §3)
 _SCRIPTS_DIR = Path(__file__).resolve().parent
@@ -66,8 +67,8 @@ if str(_ROOT_SCRIPTS_DIR) not in sys.path:
 
 from console_encoding import configure_utf8_stdio  # noqa: E402
 from pptx_to_svg.preset_shorthand import (  # noqa: E402
-    PRESET_SHORTHAND_ATTR,
-    expand_preset_shorthands_in_svg_text,
+    is_preset_shorthand,
+    prepare_preview_presets,
 )
 from resource_paths import icon_dir_for_project  # noqa: E402
 from slide_roster import discover_slide_svgs  # noqa: E402
@@ -84,6 +85,7 @@ from server_common import (  # noqa: E402
     release_lock as _release_lock,
     validate_port as _validate_port,
 )
+from svg_write_guard import SvgWriteConflict, guarded_svg_replace, reject_svg_symlinks  # noqa: E402
 
 configure_utf8_stdio()
 
@@ -91,7 +93,10 @@ from annotations import (  # noqa: E402
     SVG_NS,
     XLINK_NS,
     assign_temp_ids,
+    generated_preset_layers,
+    is_atomic_preset,
     is_editable_attr,
+    legacy_temp_ids_ambiguous,
     parse_annotations,
     promote_tspan_to_text,
     set_annotation,
@@ -115,11 +120,10 @@ from svg_to_pptx.geometry_properties import (  # noqa: E402
 _USE_ICON_PATTERN = re.compile(r'<use\s+[^>]*data-icon="[^"]*"[^>]*/>')
 _XLINK_HREF = '{http://www.w3.org/1999/xlink}href'
 
-# Per-path mtime caches: key = absolute path str, value = (mtime, payload).
-# Entry is evicted/replaced when the file's mtime changes, so stale data
-# cannot leak. Locks guard concurrent access under Flask's threaded server.
+# Unlike the list cache, rendered content must also match the exact source
+# digest even when a rewrite preserved mtime.
 _SLIDE_CACHE_LOCK = threading.Lock()
-_SLIDE_CACHE: dict = {}  # path -> (mtime, (content, warnings))
+_SLIDE_CACHE: dict = {}  # path -> ((mtime, digest), (content, warnings, annotations, id_to_tag))
 
 _LIST_CACHE_LOCK = threading.Lock()
 _LIST_CACHE: dict = {}  # path -> (mtime, (annotation_count_on_disk, ok, error))
@@ -142,17 +146,17 @@ def _xml_attr(value: object) -> str:
     return html.escape(str(value), quote=True)
 
 
-def _cache_get(cache: dict, lock: threading.Lock, path: str, mtime: float):
+def _cache_get(cache: dict, lock: threading.Lock, path: str, version):
     with lock:
         entry = cache.get(path)
-        if entry is None or entry[0] != mtime:
+        if entry is None or entry[0] != version:
             return None
         return entry[1]
 
 
-def _cache_put(cache: dict, lock: threading.Lock, path: str, mtime: float, value) -> None:
+def _cache_put(cache: dict, lock: threading.Lock, path: str, version, value) -> None:
     with lock:
-        cache[path] = (mtime, value)
+        cache[path] = (version, value)
 
 
 def _normalize_preview_hrefs(root: ET.Element) -> None:
@@ -353,8 +357,22 @@ def _append_annotation_log(project_path: Path, record: dict) -> None:
     _append_live_preview_log(project_path, ANNOTATION_LOG_NAME, record)
 
 
-def _file_digest(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+def _parse_svg(source: bytes) -> ET.Element:
+    """Keep comments and PIs, including those that make a shorthand non-empty."""
+    parser = ET.XMLParser(target=ET.TreeBuilder(insert_comments=True, insert_pis=True))
+    return ET.fromstring(source, parser=parser)
+
+
+def _abort_json(status: int, message: str) -> None:
+    abort(make_response(jsonify({'error': message}), status))
+
+
+def _verified_root(path: Path, expected_digest: str) -> ET.Element:
+    """Validate the exact bytes used for draft replay or publication."""
+    source = path.read_bytes()
+    if hashlib.sha256(source).hexdigest() != expected_digest:
+        raise SvgWriteConflict('SVG changed on disk after staging. Reload the slide and redo the changes.')
+    return _parse_svg(source)
 
 
 def _register_svg_namespaces() -> None:
@@ -392,10 +410,36 @@ def _find_by_id(root: ET.Element, element_id: str) -> Optional[ET.Element]:
     return None
 
 
-def _apply_edit_record(root: ET.Element, record: dict) -> tuple[bool, Optional[str]]:
+def _apply_edit_record(
+    root: ET.Element, record: dict, *, replay: bool = False,
+) -> tuple[bool, Optional[str]]:
     element_id = record.get('element_id')
     if not isinstance(element_id, str):
         return False, 'invalid-record'
+    target = _find_by_id(root, element_id)
+    if target is None:
+        return False, 'not-found'
+    if is_preset_shorthand(target):
+        return False, 'Use annotations for a preset shorthand. Run preset_shape_svg.py expand before export.'
+    if is_atomic_preset(target) or target in generated_preset_layers(root):
+        return False, 'An atomic preset and its generated layers are read-only. Annotate the preset group.'
+    attrs = record.get('attrs')
+    if attrs:
+        if not isinstance(attrs, dict):
+            return False, 'invalid-attributes'
+        # On save, validate against the same effective attributes shown in
+        # preview without materializing untouched styles into the saved SVG.
+        effective = ET.Element(target.tag, target.attrib)
+        try:
+            materialize_inline_geometry_properties(effective)
+        except GeometryStyleError as exc:
+            return False, str(exc)
+        if replay:
+            # Coalescing an addition and removal yields a no-op on the source.
+            attrs = {k: v for k, v in attrs.items() if v is not None or k in effective.attrib}
+        error = _validate_edit_attrs(attrs, set(effective.attrib))
+        if error:
+            return False, error
     promote = record.get('promote_tspan')
     if promote:
         if not isinstance(promote, dict):
@@ -412,11 +456,9 @@ def _apply_edit_record(root: ET.Element, record: dict) -> tuple[bool, Optional[s
         ok, reason = set_text(root, element_id, str(record.get('text') or ''))
         if not ok:
             return ok, reason
-    attrs = record.get('attrs')
     if attrs:
-        target = _find_by_id(root, element_id)
-        if target is None:
-            return False, 'not-found'
+        if promote:
+            target = _find_by_id(root, element_id)
         _strip_edited_inline_geometry(target, attrs.keys())
         ok, reason = set_attributes(root, element_id, attrs)
         if not ok:
@@ -426,7 +468,7 @@ def _apply_edit_record(root: ET.Element, record: dict) -> tuple[bool, Optional[s
 
 def _apply_edit_records(root: ET.Element, records: list[dict]) -> tuple[bool, Optional[str]]:
     for record in records:
-        ok, reason = _apply_edit_record(root, record)
+        ok, reason = _apply_edit_record(root, record, replay=True)
         if not ok:
             return ok, reason
     return True, None
@@ -512,10 +554,8 @@ def create_app(
                 return view(*args, **kwargs)
         return wrapper
 
-    def _note_base(name: str, svg_file: Path, disk_annotations: Optional[dict] = None) -> None:
-        base = app.config['DRAFT_BASES'].setdefault(name, {'digest': None, 'annotations': None})
-        if base['digest'] is None:
-            base['digest'] = _file_digest(svg_file)
+    def _note_base(name: str, digest: str, disk_annotations: Optional[dict] = None) -> None:
+        base = app.config['DRAFT_BASES'].setdefault(name, {'digest': digest, 'annotations': None})
         if disk_annotations is not None and base['annotations'] is None:
             base['annotations'] = dict(disk_annotations)
 
@@ -533,6 +573,7 @@ def create_app(
                 entry['edits'] = pending_edits[name]
             if entry:
                 entry['digest'] = base.get('digest')
+                entry['temp_id_version'] = TEMP_ID_VERSION
                 pages[name] = entry
         return pages
 
@@ -540,6 +581,11 @@ def create_app(
         """Mirror the staged state to live_preview/draft.json; False on failure."""
         draft_file = _draft_file(project_path)
         pages = _draft_pages()
+        # Undoing the last change releases the baseline for the next render.
+        for name in app.config['DRAFT_BASES'].keys() - pages.keys():
+            app.config['DRAFT_BASES'].pop(name)
+            app.config['PENDING_EDITS'].pop(name, None)
+            app.config['ANNOTATIONS'].pop(name, None)
         try:
             if not pages:
                 draft_file.unlink(missing_ok=True)
@@ -572,13 +618,19 @@ def create_app(
         if svg_file is None or not svg_file.exists():
             return None
         try:
-            if _file_digest(svg_file) != entry['digest']:
-                return None
-            root = ET.parse(str(svg_file)).getroot()
+            root = _verified_root(svg_file, entry['digest'])
             materialize_inline_geometry_properties(root)
-        except (OSError, ET.ParseError, GeometryStyleError):
+        except (OSError, ET.ParseError, GeometryStyleError, SvgWriteConflict):
             return None
+        # Old drafts counted generated paths. Even a matching file digest
+        # cannot make their positional addresses safe on a preset slide.
+        if entry.get('temp_id_version') != TEMP_ID_VERSION:
+            targets = list(anns or {}) + [str(e.get('element_id')) for e in edits]
+            if legacy_temp_ids_ambiguous(root, targets):
+                return None
         assign_temp_ids(root)
+        if anns and any(layer.get('id') in anns for layer in generated_preset_layers(root)):
+            return None
         disk_annotations = {
             item['element_id']: item['annotation']
             for item in parse_annotations(root)
@@ -818,72 +870,78 @@ def create_app(
         """
         if '/' in name or '\\' in name or '..' in name:
             return None
-        svg_file = (svg_dir / name).resolve()
+        svg_file = svg_dir / name
         try:
-            svg_file.relative_to(svg_dir.resolve())
-        except ValueError:
+            reject_svg_symlinks(svg_file)
+            svg_file.resolve().relative_to(svg_dir.resolve())
+        except (OSError, ValueError):
             return None
         return svg_file
 
-    def _get_annotation_snapshot(name: str):
-        """Return the page's complete staged annotation state, loading it once."""
-        annotations = app.config['ANNOTATIONS']
-        if name in annotations:
-            return annotations[name], None
-
+    def _request_source(name: str, data: Optional[dict] = None):
+        """Bind a render or mutation to a single read, before replaying any ids."""
         svg_file = _safe_svg_path(name)
         if svg_file is None:
-            return None, (jsonify({'error': 'Invalid slide name'}), 400)
-        if not svg_file.exists():
-            return None, (jsonify({'error': 'Slide not found'}), 404)
-
+            _abort_json(400, 'Invalid slide name or symlink')
         try:
-            root = ET.parse(str(svg_file)).getroot()
-        except ET.ParseError as exc:
-            logger.warning('slide parse failed: %s: %s', name, exc)
-            return None, (jsonify({'error': f'Failed to parse SVG: {exc}'}), 500)
+            with svg_file.open('rb') as stream:
+                source = stream.read()
+                mtime = os.fstat(stream.fileno()).st_mtime
+        except FileNotFoundError:
+            _abort_json(404, 'Slide not found')
+        except OSError as exc:
+            _abort_json(500, f'Failed to read SVG: {exc}')
 
+        digest = hashlib.sha256(source).hexdigest()
+        if data is not None and (not isinstance(data, dict) or data.get('source_digest') != digest):
+            _abort_json(409, 'Missing or stale preview digest. Reload the slide before editing.')
+        if name in app.config['ANNOTATIONS'] or app.config['PENDING_EDITS'].get(name):
+            base = app.config['DRAFT_BASES'].get(name) or {}
+            if base.get('digest') != digest:
+                _abort_json(409, 'SVG changed on disk. Restart Live Preview to set aside the conflicting draft.')
+        return svg_file, source, digest, mtime
+
+    def _get_annotation_snapshot(name: str, element_id: str, data: dict):
+        """Return the staged annotation state after verifying its source version."""
+        _, source, digest, _ = _request_source(name, data)
+        try:
+            root = _parse_svg(source)
+        except ET.ParseError as exc:
+            _abort_json(500, f'Failed to parse SVG: {exc}')
         assign_temp_ids(root)
-        annotations[name] = {
-            item['element_id']: item['annotation']
-            for item in parse_annotations(root)
-        }
-        _note_base(name, svg_file, annotations[name])
-        return annotations[name], None
+        if any(layer.get('id') == element_id for layer in generated_preset_layers(root)):
+            _abort_json(400, 'Annotate the atomic preset group instead of a generated layer.')
+        annotations = app.config['ANNOTATIONS']
+        if name not in annotations:
+            annotations[name] = {
+                item['element_id']: item['annotation']
+                for item in parse_annotations(root)
+            }
+            _note_base(name, digest, annotations[name])
+        return annotations[name]
 
     @app.route('/api/slide/<name>')
     def get_slide(name: str):
-        svg_file = _safe_svg_path(name)
-        if svg_file is None:
-            return jsonify({'error': 'Invalid slide name'}), 400
-        if not svg_file.exists():
-            return jsonify({'error': 'Slide not found'}), 404
-
-        path_str = str(svg_file)
-        try:
-            mtime = svg_file.stat().st_mtime
-        except OSError as exc:
-            logger.warning('stat failed: %s: %s', path_str, exc)
-            return jsonify({'error': f'Failed to stat SVG: {exc}'}), 500
-
         with state_lock:
+            svg_file, source, digest, mtime = _request_source(name)
             pending_edits = [dict(r) for r in app.config['PENDING_EDITS'].get(name) or []]
             staged_annotations = app.config['ANNOTATIONS'].get(name)
             if staged_annotations is not None:
                 staged_annotations = dict(staged_annotations)
+        path_str = str(svg_file)
         cached = None if pending_edits else _cache_get(
-            _SLIDE_CACHE, _SLIDE_CACHE_LOCK, path_str, mtime,
+            _SLIDE_CACHE, _SLIDE_CACHE_LOCK, path_str, (mtime, digest),
         )
         if cached is not None:
             content, warnings, disk_annotations, id_to_tag = cached
         else:
             try:
-                tree = ET.parse(path_str)
-                root = tree.getroot()
+                root = _parse_svg(source)
             except ET.ParseError as exc:
                 logger.warning('slide parse failed: %s: %s', name, exc)
                 return jsonify({'error': f'Failed to parse SVG: {exc}'}), 500
 
+            presets, preset_warnings = prepare_preview_presets(root)
             try:
                 materialize_inline_geometry_properties(root)
             except GeometryStyleError as exc:
@@ -894,7 +952,16 @@ def create_app(
             if pending_edits:
                 ok, reason = _apply_edit_records(root, pending_edits)
                 if not ok:
-                    return jsonify({'error': f'Failed to apply pending edits: {reason}'}), 500
+                    return jsonify({'error': f'Failed to apply pending edits: {reason}'}), 409
+            # Keep the exact source address used for annotations on anonymous
+            # rectangles. Generated layers never participate in id allocation.
+            for elem, replacement in presets.items():
+                if 'id' in elem.attrib:
+                    replacement.set('id', elem.attrib['id'])
+                elem.tag = replacement.tag
+                elem.attrib = replacement.attrib
+                elem.text = replacement.text
+                elem[:] = replacement
             disk_annotations = parse_annotations(root)
             id_to_tag: dict[str, str] = {}
             for elem in root.iter():
@@ -913,15 +980,10 @@ def create_app(
                 icons_dir,
                 svg_file.parent,
             )
-            content, _preset_stats, preset_warnings = expand_preset_shorthands_in_svg_text(
-                content,
-                tolerant=True,
-            )
-            if preset_warnings:
-                warnings.extend(preset_warnings)
+            warnings.extend(preset_warnings)
             if not pending_edits:
                 _cache_put(
-                    _SLIDE_CACHE, _SLIDE_CACHE_LOCK, path_str, mtime,
+                    _SLIDE_CACHE, _SLIDE_CACHE_LOCK, path_str, (mtime, digest),
                     (content, warnings, disk_annotations, id_to_tag),
                 )
 
@@ -947,6 +1009,7 @@ def create_app(
             'content': content,
             'annotations': annotations_list,
             'warnings': warnings,
+            'source_digest': digest,
             'mtime': mtime,
             'undo_depth': len(pending_edits),
         })
@@ -970,10 +1033,7 @@ def create_app(
         if len(annotation) > 10000:
             return jsonify({'error': 'Annotation too long (max 10000 chars)'}), 400
 
-        annotations, error = _get_annotation_snapshot(name)
-        if error is not None:
-            return error
-
+        annotations = _get_annotation_snapshot(name, element_id, data)
         annotations[element_id] = annotation
 
         return jsonify({
@@ -985,9 +1045,7 @@ def create_app(
     @app.route('/api/slide/<name>/annotate/<element_id>', methods=['DELETE'])
     @_with_state_lock
     def delete_annotate(name: str, element_id: str):
-        annotations, error = _get_annotation_snapshot(name)
-        if error is not None:
-            return error
+        annotations = _get_annotation_snapshot(name, element_id, request.get_json(silent=True) or {})
         if element_id in annotations:
             del annotations[element_id]
 
@@ -1002,17 +1060,12 @@ def create_app(
     def post_edit(name: str):
         """Stage a direct (AI-free) edit to one element.
 
-        Body: ``{element_id, text?: str, attrs?: {fill, font-size, ...}}``.
+        Body: ``{element_id, source_digest, text?: str, attrs?: {fill, font-size, ...}}``.
         The edit is visible in preview, but disk writes happen only in
         /api/save-all alongside annotation persistence.
         """
-        svg_file = _safe_svg_path(name)
-        if svg_file is None:
-            return jsonify({'error': 'Invalid slide name'}), 400
-        if not svg_file.exists():
-            return jsonify({'error': 'Slide not found'}), 404
-
         data = request.get_json(silent=True) or {}
+        _, source, digest, _ = _request_source(name, data)
         element_id = data.get('element_id')
         if not isinstance(element_id, str) or not element_id or len(element_id) > 200:
             return jsonify({'error': 'Missing or invalid element_id'}), 400
@@ -1038,8 +1091,7 @@ def create_app(
                     return jsonify({'error': f'invalid promote_tspan.{key}'}), 400
 
         try:
-            tree = ET.parse(str(svg_file))
-            root = tree.getroot()
+            root = _parse_svg(source)
         except ET.ParseError as exc:
             return jsonify({'error': f'Failed to parse SVG: {exc}'}), 500
 
@@ -1052,46 +1104,22 @@ def create_app(
         pending = app.config['PENDING_EDITS'].get(name) or []
         ok, reason = _apply_edit_records(root, pending)
         if not ok:
-            return jsonify({'error': f'Failed to replay pending edits: {reason}'}), 500
+            return jsonify({'error': f'Failed to replay pending edits: {reason}'}), 409
 
         # Locate the target up front to capture old values before mutating —
         # these feed the staged record and eventual edit log.
         target = _find_by_id(root, element_id)
         if target is None:
             return jsonify({'error': 'Element not found'}), 404
-        if target.get(PRESET_SHORTHAND_ATTR) is not None:
-            return jsonify({
-                'error': (
-                    'Unexpanded preset shorthand cannot be direct-edited in '
-                    'preview; run preset_shape_svg.py expand first'
-                ),
-            }), 400
-        if attrs is not None:
-            attr_err = _validate_edit_attrs(attrs, set(target.attrib.keys()))
-            if attr_err:
-                return jsonify({'error': attr_err}), 400
-
         changes = []
         staged: dict = {'element_id': element_id}
         if new_text is not None:
             old_text = target.text or ''
-            ok, reason = set_text(root, element_id, new_text)
-            if not ok:
-                return jsonify({'error': f'Text edit failed: {reason}'}), (
-                    404 if reason == 'not-found' else 400
-                )
             changes.append({'kind': 'text', 'key': None, 'old': old_text, 'new': new_text})
             staged['text'] = new_text
         if attrs:
-            old_attrs = {k: target.get(k) for k in attrs}
-            _strip_edited_inline_geometry(target, attrs.keys())
-            ok, reason = set_attributes(root, element_id, attrs)
-            if not ok:
-                return jsonify({'error': f'Attribute edit failed: {reason}'}), (
-                    404 if reason == 'not-found' else 400
-                )
             for k, v in attrs.items():
-                changes.append({'kind': 'attr', 'key': k, 'old': old_attrs[k], 'new': v})
+                changes.append({'kind': 'attr', 'key': k, 'old': target.get(k), 'new': v})
             staged['attrs'] = attrs
         if promote:
             tag = target.tag.split('}', 1)[1] if '}' in target.tag else target.tag
@@ -1102,11 +1130,6 @@ def create_app(
                 'dy': target.get('dy'),
                 'transform': target.get('transform'),
             }
-            ok, reason = promote_tspan_to_text(root, element_id, promote['x'], promote['y'])
-            if not ok:
-                return jsonify({'error': f'Tspan promotion failed: {reason}'}), (
-                    404 if reason == 'not-found' else 400
-                )
             changes.append({
                 'kind': 'structure',
                 'key': 'promote-tspan',
@@ -1116,7 +1139,10 @@ def create_app(
             staged['promote_tspan'] = promote
 
         staged['changes'] = changes
-        _note_base(name, svg_file)
+        ok, reason = _apply_edit_record(root, staged)
+        if not ok:
+            return jsonify({'error': f'Edit failed: {reason}'}), 400
+        _note_base(name, digest)
         pending = app.config['PENDING_EDITS'].setdefault(name, [])
         # Coalesce a run of edits to the same element+fields into one undo step
         # so repeated nudges/color tries don't pile up replay work or log noise.
@@ -1157,6 +1183,7 @@ def create_app(
         pending_edits = app.config['PENDING_EDITS']
         modified = []
         failures = []
+        conflict = False
 
         filenames = sorted(set(annotations.keys()) | set(pending_edits.keys()))
         for filename in filenames:
@@ -1177,20 +1204,11 @@ def create_app(
             # the SVG changed since staging they would land on other elements.
             staged_digest = (app.config['DRAFT_BASES'].get(filename) or {}).get('digest')
             try:
-                changed_on_disk = bool(staged_digest) and _file_digest(svg_file) != staged_digest
-            except OSError as exc:
-                failures.append(f'{filename}: Failed to read SVG: {exc}')
+                root = _verified_root(svg_file, staged_digest)
+            except SvgWriteConflict as exc:
+                conflict = True
+                failures.append(f'{filename}: {exc}')
                 continue
-            if changed_on_disk:
-                failures.append(
-                    f'{filename}: SVG changed on disk after these changes were staged; '
-                    'reload the slide and redo them'
-                )
-                continue
-
-            try:
-                tree = ET.parse(str(svg_file))
-                root = tree.getroot()
             except ET.ParseError as exc:
                 failures.append(f'{filename}: Failed to parse SVG: {exc}')
                 continue
@@ -1202,7 +1220,14 @@ def create_app(
 
             ok, reason = _apply_edit_records(root, edits)
             if not ok:
+                conflict = True
                 failures.append(f'{filename}: Failed to apply edits: {reason}')
+                continue
+            if has_staged_annotations and any(
+                layer.get('id') in anns for layer in generated_preset_layers(root)
+            ):
+                conflict = True
+                failures.append(f'{filename}: Annotate the preset group, not a generated layer.')
                 continue
 
             old_annotations = {
@@ -1238,9 +1263,12 @@ def create_app(
 
             _register_svg_namespaces()
             try:
-                _atomic_replace(svg_file, lambda tmp: tree.write(
-                    str(tmp), encoding='UTF-8', xml_declaration=True,
-                ))
+                payload = ET.tostring(root, encoding='UTF-8', xml_declaration=True)
+                guarded_svg_replace(svg_file, staged_digest, payload)
+            except SvgWriteConflict as exc:
+                conflict = True
+                failures.append(f'{filename}: {exc}')
+                continue
             except OSError as exc:
                 failures.append(f'{filename}: Failed to write SVG: {exc}')
                 continue
@@ -1278,7 +1306,7 @@ def create_app(
                 'error': 'Failed to save: ' + '; '.join(failures),
                 'files_modified': modified,
                 'draft_saved': draft_saved,
-            }), 500
+            }), 409 if conflict else 500
 
         return jsonify({'status': 'ok', 'files_modified': modified, 'draft_saved': draft_saved})
 

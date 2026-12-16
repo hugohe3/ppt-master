@@ -10,13 +10,15 @@ Usage:
     (library module — imported by server.py and check_annotations.py)
 
 Dependencies:
-    None (only uses standard library)
+    Standard library and the local SVG preset shorthand module
 """
 
-import xml.etree.ElementTree as ET
 import re
+import xml.etree.ElementTree as ET
 from copy import deepcopy
-from typing import Optional
+from typing import Iterable, Optional
+
+from pptx_to_svg.preset_shorthand import is_preset_shorthand
 
 SVG_NS = 'http://www.w3.org/2000/svg'
 XLINK_NS = 'http://www.w3.org/1999/xlink'
@@ -39,34 +41,78 @@ def _referenced_ids(root: ET.Element) -> set[str]:
             referenced.update(match.group(2) for match in _LOCAL_URL_RE.finditer(value))
             if name.rsplit('}', 1)[-1] == 'href' and value.startswith('#'):
                 referenced.add(value[1:])
-        if elem.tag.rsplit('}', 1)[-1] == 'style' and elem.text:
+        if _local_name(elem) == 'style' and elem.text:
             referenced.update(match.group(2) for match in _LOCAL_URL_RE.finditer(elem.text))
             referenced.update(re.findall(r'#(_edit_\d+)\b', elem.text))
     return referenced
 
 
+def is_atomic_preset(elem: ET.Element) -> bool:
+    """Identify a registry-owned group in either authored preset encoding."""
+    return elem.tag in ('g', f'{{{SVG_NS}}}g') and elem.get('data-pptx-authoring') == 'preset'
+
+
+def generated_preset_layers(root: ET.Element) -> set[ET.Element]:
+    """Return the children and nested preview layers of atomic presets."""
+    return {
+        layer
+        for group in root.iter() if is_atomic_preset(group)
+        for child in group
+        for layer in child.iter()
+    }
+
+
+def _is_clip(elem: ET.Element) -> bool:
+    return elem.tag in ('clipPath', f'{{{SVG_NS}}}clipPath')
+
+
+def legacy_temp_ids_ambiguous(root: ET.Element, targets: Iterable[str]) -> bool:
+    """Detect drafts whose numeric addresses may have shifted under new id rules."""
+    return any(_TEMP_ID_RE.fullmatch(eid) for eid in targets) and any(
+        is_atomic_preset(elem) or is_preset_shorthand(elem) or _is_clip(elem)
+        for elem in root.iter()
+    )
+
+
 def assign_temp_ids(root: ET.Element) -> None:
     """Assign deterministic temp ids (_edit_0, _edit_1, ...) to elements without one.
 
-    Clears any leftover _edit_N ids from previous sessions first, to avoid
-    shifted numbering when elements are added/removed between sessions.
+    Clear unreferenced temporary ids from previous sessions. Preset groups
+    own stable ids and their generated descendants never receive new ids.
     """
     referenced = _referenced_ids(root)
+    # A clip shorthand must supply its own id. Generated clip geometry and
+    # preset layers cannot consume slots belonging to later editable siblings.
+    skipped = generated_preset_layers(root)
+    for clip in root.iter():
+        if _is_clip(clip):
+            skipped.update(clip.iter())
+    ordinary = []
+    shorthands = []
     for elem in root.iter():
+        if elem is root or elem in skipped or not isinstance(elem.tag, str):
+            continue
         eid = elem.get('id', '')
+        if is_atomic_preset(elem) and eid:
+            continue
+        if is_preset_shorthand(elem):
+            # Only a rect may omit its source id. Assign these last so that
+            # expansion's persistent group ids never renumber ordinary nodes.
+            if elem.tag in ('rect', f'{{{SVG_NS}}}rect') and elem.get('id') is None:
+                shorthands.append(elem)
+            continue
         if _TEMP_ID_RE.fullmatch(eid) and eid not in referenced:
             elem.attrib.pop('id', None)
+        if elem.get('id') is None:
+            ordinary.append(elem)
 
     retained_ids = {elem.get('id') for elem in root.iter() if elem.get('id')}
     counter = 0
-    for elem in root.iter():
-        if elem is root:
-            continue
-        if elem.get('id') is None:
-            while f'_edit_{counter}' in retained_ids:
-                counter += 1
-            elem.set('id', f'_edit_{counter}')
+    for elem in ordinary + shorthands:
+        while f'_edit_{counter}' in retained_ids:
             counter += 1
+        elem.set('id', f'_edit_{counter}')
+        counter += 1
 
 
 def _find_by_id(root: ET.Element, element_id: str) -> Optional[ET.Element]:
@@ -89,6 +135,8 @@ def _find_with_parent(
 
 
 def _local_name(elem: ET.Element) -> str:
+    if not isinstance(elem.tag, str):
+        return ''
     return elem.tag.split('}', 1)[1] if '}' in elem.tag else elem.tag
 
 
@@ -297,8 +345,7 @@ def set_text(root: ET.Element, element_id: str, text: str) -> tuple[bool, Option
     if elem is None:
         return False, 'not-found'
     for child in elem:
-        ctag = child.tag.split('}', 1)[1] if '}' in child.tag else child.tag
-        if ctag == 'tspan':
+        if _local_name(child) == 'tspan':
             return False, 'has-tspan-children'
     elem.text = text
     return True, None
@@ -352,8 +399,9 @@ def strip_unused_temp_ids(root: ET.Element, keep_ids: set) -> None:
     strips the id an unsaved/saved annotation depends on.
     """
     protected = set(keep_ids) | _referenced_ids(root)
+    layers = generated_preset_layers(root)
     for elem in root.iter():
-        if elem.get('data-edit-target') == 'true':
+        if elem.get('data-edit-target') == 'true' or is_atomic_preset(elem) or _is_clip(elem) or elem in layers:
             eid = elem.get('id')
             if eid:
                 protected.add(eid)

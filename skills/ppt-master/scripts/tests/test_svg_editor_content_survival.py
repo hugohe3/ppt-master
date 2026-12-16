@@ -38,16 +38,19 @@ class EditorContentSurvivalTests(unittest.TestCase):
                 encoding='utf-8',
             )
             client = create_app(str(project), idle_timeout=0).test_client()
-            preview = ET.fromstring(client.get('/api/slide/01.svg').get_json()['content'])
+            slide = client.get('/api/slide/01.svg').get_json()
+            preview = ET.fromstring(slide['content'])
             preview_ids = [elem.get('id') for elem in preview.iter() if elem.get('id')]
             self.assertEqual(len(preview_ids), len(set(preview_ids)))
             for marker in ('_edit_0', '_edit_2', '_edit_3', '_edit_4'):
                 self.assertIn(marker, preview_ids)
             response = client.post('/api/slide/01.svg/edit', json={
+                'source_digest': slide['source_digest'],
                 'element_id': 'box', 'attrs': {'x': '15'},
             })
             self.assertEqual(response.status_code, 200)
             client.post('/api/slide/01.svg/annotate', json={
+                'source_digest': slide['source_digest'],
                 'element_id': 'text', 'annotation': 'ANNOTATION_MARK',
             })
             saved = client.post('/api/save-all').get_json()

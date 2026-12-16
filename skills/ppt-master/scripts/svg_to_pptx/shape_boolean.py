@@ -40,6 +40,7 @@ from pptx_to_svg.preset_authoring import (
     validate_authored_preset_group,
 )
 from pptx_to_svg.preset_registry_to_svg import render_preset_geometry
+from pptx_to_svg.preset_shorthand import reject_preset_shorthands
 from pptx_to_svg.preset_svg_markup import attrs_to_xml
 
 from .drawingml.context import AffineMatrix, IDENTITY_MATRIX
@@ -881,6 +882,7 @@ def _render_boolean_from_root(
         raise ValueError(
             f"Shape Boolean source must have an SVG root: {source_label}"
         )
+    reject_preset_shorthands(root, source=source_label)
     if any(_local_name(element.tag) == "style" for element in root.iter()):
         raise ValueError(
             "Shape Boolean does not resolve embedded CSS; use explicit SVG "

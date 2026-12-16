@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""
+PPT Master - Versioned SVG Writes
+
+Serialize Live Preview and preset expansion at publication time and reject
+writes derived from stale source bytes.
+
+Usage:
+    Import guarded_svg_replace from svg_write_guard.
+
+Examples:
+    guarded_svg_replace(path, digest, payload)
+
+Dependencies:
+    None (only uses the standard library)
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import stat
+import tempfile
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Iterator
+
+
+class SvgWriteConflict(ValueError):
+    """The staged data cannot safely replace the current SVG."""
+
+
+def reject_svg_symlinks(path: Path) -> None:
+    """Reject linked inputs, including a linked project svg_output directory."""
+    for part in (*reversed(path.parents), path):
+        if part.is_symlink() or (hasattr(part, "is_junction") and part.is_junction()):
+            raise SvgWriteConflict(f"Refusing symlink or junction {part}. Use the real SVG path.")
+
+
+@contextmanager
+def _publication_lock(directory: Path) -> Iterator[None]:
+    # Lock a stable object. Locking the SVG inode would lose exclusion on replace.
+    if os.name == "nt":
+        import msvcrt
+
+        lock_path = directory / ".svg-write.lock"
+        reject_svg_symlinks(lock_path)
+        with lock_path.open("a+b") as handle:
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                yield
+            finally:
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+
+        descriptor = os.open(directory, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(descriptor)
+
+
+def guarded_svg_replace(path: Path, expected_digest: str, payload: bytes) -> None:
+    """Publish a sibling temporary file only if the source SHA-256 still matches."""
+    reject_svg_symlinks(path)
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    temporary = Path(name)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(payload)
+        with _publication_lock(path.parent):
+            reject_svg_symlinks(path)
+            try:
+                temporary.chmod(stat.S_IMODE(path.stat().st_mode))
+                current = hashlib.sha256(path.read_bytes()).hexdigest()
+            except FileNotFoundError as exc:
+                raise SvgWriteConflict(f"{path} disappeared. Reload the SVG and retry.") from exc
+            if current != expected_digest:
+                raise SvgWriteConflict(f"{path} changed on disk. Reload the SVG and retry.")
+            os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)

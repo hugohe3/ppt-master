@@ -56,6 +56,7 @@ if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
 from console_encoding import configure_utf8_stdio  # noqa: E402
+from pptx_to_svg.preset_shorthand import PRESET_SHORTHAND_ATTR, reject_preset_shorthands  # noqa: E402
 from resource_paths import icon_dir_for_svg  # noqa: E402
 from svg_to_pptx.drawingml.utils import (  # noqa: E402
     INHERITABLE_ATTRS,
@@ -400,13 +401,24 @@ def extract_paths_from_icon(
         return [], 'fill', 16
 
     content = icon_path.read_text(encoding='utf-8')
+    # Check the complete asset before extraction discards the SVG wrapper
+    # and its namespace declarations. Only real shorthand attributes fail.
+    if PRESET_SHORTHAND_ATTR in content:
+        try:
+            icon_root = ET.fromstring(content)
+        except ET.ParseError as exc:
+            raise ValueError(f'{icon_path}: invalid icon XML: {exc}') from exc
+        reject_preset_shorthands(icon_root, source=str(icon_path))
     if _is_preserve_color_asset(content):
         geometry = _get_viewbox_geometry(content) or (0.0, 0.0, DEFAULT_ICON_BASE_SIZE, DEFAULT_ICON_BASE_SIZE)
         elements = _extract_svg_body(content)
         root_attrs = _root_presentation_attrs(content)
+        # The body may still use prefixes declared on the discarded SVG root,
+        # including foreign metadata that must stay outside the SVG namespace.
+        prefixes = [name for name in root_attrs if name.startswith('xmlns:')]
         inherited = ''.join(
             f' {name}="{_xml_attr(html.unescape(root_attrs[name]))}"'
-            for name in (*INHERITABLE_ATTRS, 'opacity', 'display', 'visibility')
+            for name in (*INHERITABLE_ATTRS, 'opacity', 'display', 'visibility', *prefixes)
             if name in root_attrs
         )
         if elements and inherited:
