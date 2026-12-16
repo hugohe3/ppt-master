@@ -295,12 +295,10 @@ def _valid_wmf_payload(data: bytes) -> bool:
     )
 
 
-def _valid_project_image_payload(img_format: str, img_data: bytes) -> bool:
+def _valid_binary_image_payload(img_format: str, img_data: bytes) -> bool:
     """Return whether bytes are a supported image of the declared format."""
     if not img_data:
         return False
-    if img_format == 'svg':
-        return svg_image_payload_error(img_data) is None
     if img_format == 'emf':
         return _valid_emf_payload(img_data)
     if img_format == 'wmf':
@@ -326,8 +324,18 @@ def _valid_project_image_payload(img_format: str, img_data: bytes) -> bool:
     return actual == expected
 
 
+def _require_image_payload(img_format: str, img_data: bytes, error: str) -> None:
+    """Preserve actionable SVG diagnostics for both data URIs and files."""
+    if img_format == 'svg':
+        reason = svg_image_payload_error(img_data)
+        if reason:
+            raise ValueError(reason)
+    elif not _valid_binary_image_payload(img_format, img_data):
+        raise ValueError(error)
+
+
 def _decode_data_image_uri(href: str) -> tuple[str, bytes] | None:
-    """Decode and validate one closed-project image data URI."""
+    """Decode one image data URI before validating its payload."""
     if not href.startswith('data:') or ',' not in href:
         return None
 
@@ -354,8 +362,6 @@ def _decode_data_image_uri(href: str) -> tuple[str, bytes] | None:
         else:
             img_data = unquote_to_bytes(payload)
     except (ValueError, binascii.Error):
-        return None
-    if not _valid_project_image_payload(img_format, img_data):
         return None
     return img_format, img_data
 
@@ -397,12 +403,11 @@ def load_project_image_source(
     href = _project_image_href(elem)
     if href.startswith('data:'):
         decoded = _decode_data_image_uri(href)
+        error = 'data URI must contain a supported, non-empty image with valid encoding and bytes'
         if decoded is None:
-            raise ValueError(
-                'data URI must contain a supported, non-empty image with '
-                'valid encoding and bytes'
-            )
+            raise ValueError(error)
         img_format, img_data = decoded
+        _require_image_payload(img_format, img_data, error)
         return ProjectImageSource(img_format, img_data)
 
     if svg_dir is None:
@@ -420,11 +425,10 @@ def load_project_image_source(
         img_data = img_path.read_bytes()
     except OSError as exc:
         raise ValueError(f'cannot read external image {href!r}: {exc}') from exc
-    if not _valid_project_image_payload(img_format, img_data):
-        raise ValueError(
-            f'external image {href!r} is empty, corrupt, or does not match '
-            f'its {img_path.suffix} extension'
-        )
+    _require_image_payload(
+        img_format, img_data,
+        f'external image {href!r} is empty, corrupt, or does not match its {img_path.suffix} extension',
+    )
     return ProjectImageSource(img_format, img_data)
 
 

@@ -564,8 +564,6 @@ def _style_from_values(item: Mapping[str, object]) -> dict[str, str]:
         if key in {"marker_start", "marker_end"}:
             if not isinstance(value, str):
                 raise ValueError(f"{key} requires a local marker id or url(#id)")
-            if value.strip() == "none":
-                continue
             if not value.startswith("url("):
                 value = f"url(#{value})"
         style[key.replace("_", "-")] = str(value)

@@ -15,6 +15,102 @@ from pathlib import Path
 APP = Path(__file__).resolve().parents[1] / 'svg_editor' / 'static' / 'app.js'
 
 
+class EditorStagingTests(unittest.TestCase):
+    def _exercise(self, body):
+        program = r'''
+const vm = require("vm");
+const fs = require("fs");
+const app = fs.readFileSync(process.argv[1], "utf8");
+const listeners = {};
+const result = {requests: [], loads: []};
+const context = {
+    result, listeners,
+    navigator: {language: "en"},
+    window: {addEventListener() {}},
+    document: {
+        getElementById(id) {
+            return {style: {}, addEventListener(name, fn) { listeners[id + ":" + name] = fn; }};
+        },
+        addEventListener() {}
+    },
+    async fetch(url, options) {
+        result.requests.push([url, JSON.parse(options.body || "{}")]);
+        if (url === "/api/save-all") {
+            return {ok: false, status: 409, json: async () => ({error: "conflict", files_modified: ["01.svg"]})};
+        }
+        const undo = url.endsWith("/undo");
+        return {ok: true, json: async () => ({
+            status: "ok", undo_depth: undo ? 0 : 1, staging_version: undo ? null : "edited"
+        })};
+    }
+};
+const exercise = `
+    updatePendingStatus = showWarning = () => {};
+    showError = message => {throw new Error(message);};
+    loadSlides = async () => {};
+    selectSlide = name => {
+        result.loads.push(name);
+        currentSnapshot = {name, digest: "refreshed", stagingVersion: null};
+    };
+    currentSlide = "01.svg";
+    currentSnapshot = {name: currentSlide, digest: "original", stagingVersion: "initial"};
+    editStackCount = {"01.svg": 1, "02.svg": 2};
+    return (async () => {
+        ${fs.readFileSync(0, "utf8")}
+    })();
+})();`;
+vm.runInNewContext(app.slice(0, app.indexOf("//  Boot")) + exercise, context)
+    .then(() => process.stdout.write(JSON.stringify(result)));
+'''
+        result = subprocess.run(
+            ['node', '-e', program, str(APP)], input=body, text=True, capture_output=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def test_undo_waits_for_edit_and_uses_the_rendered_slide_version(self) -> None:
+        result = self._exercise('''
+            stageEditRequest("label", {text: "B"});
+            const undo = runUndo();
+            currentSlide = "02.svg";
+            currentSnapshot = {name: currentSlide, digest: "different", stagingVersion: "other"};
+            await undo;
+            result.pending = pendingSlideNames();
+        ''')
+        self.assertEqual(result['requests'][-1], [
+            '/api/slide/01.svg/undo', {'source_digest': 'original', 'staging_version': 'edited'},
+        ])
+        self.assertEqual(result['pending'], ['02.svg'])
+        self.assertEqual(result['loads'], [])
+
+    def test_partial_save_refreshes_successful_slide_and_keeps_conflicts(self) -> None:
+        result = self._exercise('''
+            annotationsDirty = true;
+            annotationEditSlides = {"01.svg": true, "02.svg": true};
+            matrixEditSlides = {"01.svg": true};
+            await listeners["modal-confirm:click"]();
+            result.state = [pendingSlideNames(), pendingDirectEditCount(), pendingAnnotationSlides(),
+                            annotationsDirty, hasPendingMatrixEdits(), modalMessage.textContent];
+            await stageEditRequest("label", {text: "C"});
+        ''')
+        self.assertEqual(result['state'][:5], [['02.svg'], 2, ['02.svg'], True, False])
+        self.assertIn('conflict', result['state'][5])
+        self.assertEqual(result['loads'], ['01.svg'])
+        self.assertEqual(result['requests'][-1][1]['source_digest'], 'refreshed')
+
+    def test_partial_save_leaves_active_conflicting_slide_in_place(self) -> None:
+        result = self._exercise('''
+            currentSlide = "02.svg";
+            currentSnapshot = {name: currentSlide, digest: "conflict", stagingVersion: "other"};
+            annotationsDirty = true;
+            annotationEditSlides = {"01.svg": true};
+            await listeners["modal-confirm:click"]();
+            result.state = [currentSnapshot.digest, annotationsDirty, pendingSlideNames()];
+        ''')
+        self.assertEqual(result['state'], ['conflict', False, ['02.svg']])
+        self.assertEqual(result['loads'], [])
+
+
 class EditorKeyboardTests(unittest.TestCase):
     def _key(self, focus, key, *, selected=True, ctrl=False, meta=False, shift=False):
         program = r'''

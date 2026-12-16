@@ -2,7 +2,7 @@
 """
 PPT Master - Versioned SVG Writes
 
-Serialize Live Preview and preset expansion at publication time and reject
+Serialize Live Preview, preset expansion, and fallback stamping and reject
 writes derived from stale source bytes.
 
 Usage:
@@ -30,10 +30,23 @@ class SvgWriteConflict(ValueError):
     """The staged data cannot safely replace the current SVG."""
 
 
+def _is_junction(path: Path) -> bool:
+    if hasattr(path, "is_junction"):
+        return path.is_junction()
+    # Python 3.10/3.11 expose Windows junctions only as reparse points.
+    mount_point = getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", None)
+    if mount_point is None:
+        return False
+    try:
+        return getattr(os.lstat(path), "st_reparse_tag", None) == mount_point
+    except FileNotFoundError:
+        return False  # The publication lock file may not exist yet.
+
+
 def reject_svg_symlinks(path: Path) -> None:
     """Reject linked inputs, including a linked project svg_output directory."""
     for part in (*reversed(path.parents), path):
-        if part.is_symlink() or (hasattr(part, "is_junction") and part.is_junction()):
+        if part.is_symlink() or _is_junction(part):
             raise SvgWriteConflict(f"Refusing symlink or junction {part}. Use the real SVG path.")
 
 
@@ -71,6 +84,8 @@ def guarded_svg_replace(path: Path, expected_digest: str, payload: bytes) -> Non
     try:
         with os.fdopen(fd, "wb") as handle:
             handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
         with _publication_lock(path.parent):
             reject_svg_symlinks(path)
             try:

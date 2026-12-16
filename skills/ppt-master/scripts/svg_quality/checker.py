@@ -27,7 +27,7 @@ from urllib.parse import unquote, urlsplit
 from xml.etree import ElementTree as ET
 
 from native_payloads import NativePayloadError, hydrate_native_payload_refs
-from pptx_to_svg.preset_shorthand import is_preset_shorthand, is_svg_element, reject_preset_shorthands
+from pptx_to_svg.preset_shorthand import is_preset_shorthand, reject_preset_shorthands
 from pptx_workspace import (
     NATIVE_STRUCTURE_PATH,
     SOURCE_PPTX_PATH,
@@ -42,6 +42,8 @@ from svg_authoring_view import (
     semantic_shape_foreign_children,
     semantic_shape_text_component,
 )
+from svg_finalize.icon_contract import icon_placeholders, reject_icon_presets
+from svg_xml import is_svg_element
 
 from . import svg_contracts
 from .xml_support import (
@@ -585,7 +587,8 @@ def _compact_preset_ancestor_paint(
     affected: list[tuple[str, tuple[str, ...]]] = []
     for group in root.iter():
         if (
-            _authored_preset_encoding(group) != 'compact'
+            not is_svg_element(group, root=root)
+            or _authored_preset_encoding(group) != 'compact'
             or _validate_authored_preset_group(group)
         ):
             continue
@@ -1773,6 +1776,7 @@ class SVGQualityChecker:
             root = self._parse_xml_root(content, result)
             if root is not None:
                 self._check_preset_shorthands(root, result)
+                self._check_icon_placeholders(root, svg_path, result)
                 self._check_viewbox(root, svg_path, result, None)
                 included_text_ids, unchanged_text_ids = (
                     self._roundtrip_text_diff_ids(
@@ -6025,10 +6029,7 @@ class SVGQualityChecker:
 
     def _check_icon_placeholders(self, root: ET.Element, svg_path: Path, result: Dict) -> None:
         """Check that <use data-icon="..."> placeholders resolve."""
-        placeholders = [
-            elem for elem in root.iter()
-            if _local_name(elem).lower() == 'use' and elem.get('data-icon') is not None
-        ]
+        placeholders = icon_placeholders(root)
         if not placeholders:
             return
 
@@ -6123,13 +6124,15 @@ class SVGQualityChecker:
                 continue
             try:
                 icon_root = ET.parse(icon_path).getroot()
-                if not self._check_preset_shorthands(icon_root, result, source=str(icon_path)):
-                    continue
+                reject_icon_presets(icon_root, source=str(icon_path))
                 hydrated = hydrate_native_payload_refs(icon_root, icon_path)
             except (OSError, ET.ParseError, NativePayloadError) as exc:
                 result['errors'].append(
                     f"Icon {icon_name} has invalid native payload metadata: {exc}"
                 )
+                continue
+            except ValueError as exc:
+                result['errors'].append(str(exc))
                 continue
             if _project_mask_errors is not None:
                 result['errors'].extend(
@@ -6212,14 +6215,12 @@ class SVGQualityChecker:
         )
 
     @staticmethod
-    def _check_preset_shorthands(root: ET.Element, result: Dict, *, source: str = '') -> bool:
+    def _check_preset_shorthands(root: ET.Element, result: Dict) -> None:
         """Report unexpanded presets before validating native geometry or injecting icons."""
         try:
-            reject_preset_shorthands(root, source=source or result.get('file', ''))
+            reject_preset_shorthands(root, source=result.get('file', ''))
         except ValueError as exc:
             result['errors'].append(str(exc))
-            return False
-        return True
 
     def _check_preset_geometry_metadata(
         self,
@@ -6231,7 +6232,7 @@ class SVGQualityChecker:
         marked = [
             elem
             for elem in root.iter()
-            if is_svg_element(elem) and not is_preset_shorthand(elem) and (
+            if is_svg_element(elem, root=root) and not is_preset_shorthand(elem, root=root) and (
                 elem.get('data-pptx-prst') is not None
                 or elem.get('data-pptx-frame') is not None
                 or elem.get('data-pptx-geometry-status') is not None
@@ -6266,10 +6267,7 @@ class SVGQualityChecker:
             for error in _validate_preset_geometry_metadata(elem, geometry_context):
                 issues.add(f'{label} has invalid PPTX shape metadata: {error}')
         if _validate_authored_preset_tree is None:
-            if any(
-                elem.get(_AUTHORING_ATTR) is not None
-                for elem in root.iter()
-            ):
+            if any(elem.get(_AUTHORING_ATTR) is not None for elem in marked):
                 issues.add(
                     'Unable to import authored PPTX preset validator'
                 )
@@ -6279,7 +6277,7 @@ class SVGQualityChecker:
         if _resolve_preset_preview_hash is None:
             issues.add('Unable to import PPTX preset preview fingerprint validator')
         else:
-            for elem in root.iter():
+            for elem in marked:
                 if (
                     _local_name(elem) != 'g'
                     or elem.get('data-pptx-object') not in {'shape', 'connector'}
@@ -6310,7 +6308,7 @@ class SVGQualityChecker:
         ):
             expanded = [
                 elem.get('id') or '(no id)'
-                for elem in root.iter()
+                for elem in marked
                 if _authored_preset_encoding(elem) == 'expanded'
                 and not _validate_authored_preset_group(elem)
             ]
@@ -6361,7 +6359,7 @@ class SVGQualityChecker:
         relevant: set[ET.Element] = set()
 
         def mark_relevant(element: ET.Element) -> bool:
-            found = element.get('data-pptx-prst') is not None
+            found = is_svg_element(element, root=root) and element.get('data-pptx-prst') is not None
             for child in element:
                 found = mark_relevant(child) or found
             if found:
@@ -7500,7 +7498,8 @@ class SVGQualityChecker:
         ):
             for group in root.iter():
                 if (
-                    _authored_preset_encoding(group) != 'compact'
+                    not is_svg_element(group, root=root)
+                    or _authored_preset_encoding(group) != 'compact'
                     or _validate_authored_preset_group(group)
                 ):
                     continue

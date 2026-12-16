@@ -438,7 +438,7 @@
 
     // ---- State ------------------------------------------------------
     var currentSlide      = null;   // filename, e.g. "slide_01.svg"
-    var currentSnapshot   = null;   // {name, digest} pinned to the rendered SVG
+    var currentSnapshot   = null;   // {name, digest, stagingVersion} for the rendered SVG
     var slideRequest      = 0;      // discard superseded loads, even on the same slide
     var waitingForSlide   = null;   // current slide is temporarily unreadable in live mode
     var slideNames        = [];     // ordered slide filenames for navigation
@@ -848,7 +848,7 @@
                     return;
                 }
 
-                currentSnapshot = { name: name, digest: data.source_digest };
+                currentSnapshot = { name: name, digest: data.source_digest, stagingVersion: data.staging_version };
                 showPreviewWarnings(data.warnings || []);
 
                 // Record the mtime so the next poll can detect on-disk drift.
@@ -1852,15 +1852,26 @@
 
         // Wait for any just-fired direct edits (drag/nudge) to land first, or
         // save-all could race ahead and leave their edits as a fresh pending set.
-        drainDirectEdits()
+        return drainDirectEdits()
             .then(function () { return fetch("/api/save-all", { method: "POST" }); })
             .then(function (res) { return res.json(); })
             .then(function (data) {
+                var saved = data.files_modified || [];
                 if (data.error) {
                     modalMessage.textContent = t("err_save") + data.error;
+                    // A failed batch may have published other slides. Keep only
+                    // the unsaved work and retire any now-stale rendered digest.
+                    if (!saved.length) return;
+                    saved.forEach(function (name) {
+                        delete editStackCount[name];
+                        delete matrixEditSlides[name];
+                        delete annotationEditSlides[name];
+                    });
+                    annotationsDirty = pendingAnnotationChangeCount() > 0;
+                    if (!hasPendingMatrixEdits()) matrixHintShown = false;
+                    if (!pendingDirectEditCount()) savedHintShown = false;
                 } else {
-                    var nothingApplied = (hadDirectEdits || hadAnnotationChanges) &&
-                        !(data.files_modified || []).length;
+                    var nothingApplied = (hadDirectEdits || hadAnnotationChanges) && !saved.length;
                     if (nothingApplied) {
                         modalMessage.textContent = t("modal_nothing_applied");
                     } else if (hadDirectEdits && hadAnnotationChanges) {
@@ -1878,16 +1889,13 @@
                     savedHintShown = false;
                     annotationsDirty = false;
                     annotationEditSlides = {};
-                    updateUndoButton();
-                    updatePendingStatus();
-                    var activeSlide = currentSlide;
-                    loadSlides().then(function () {
-                        if (activeSlide) {
-                            var item = slideListEl.querySelector('.slide-item[data-name="' + cssAttr(activeSlide) + '"]');
-                            selectSlide(activeSlide, item || undefined);
-                        }
-                    });
                 }
+                updateUndoButton();
+                updatePendingStatus();
+                if (currentSlide && (!data.error || saved.indexOf(currentSlide) !== -1)) {
+                    selectSlide(currentSlide);
+                }
+                loadSlides();
             })
             .catch(function (err) {
                 modalMessage.textContent = t("err_save") + err;
@@ -2084,26 +2092,23 @@
     }
 
     function runUndo() {
-        if (!currentSlide || !editStackCount[currentSlide]) return;
-        fetch("/api/slide/" + encodeURIComponent(currentSlide) + "/undo", { method: "POST" })
-            .then(jsonOrThrow)
+        var snapshot = currentSnapshot;
+        if (!snapshot || !editStackCount[snapshot.name]) return;
+        return drainDirectEdits()
+            .then(function () {
+                return stageSlideChange(snapshot, "/undo", "POST", { staging_version: snapshot.stagingVersion });
+            })
             .then(function (data) {
+                editStackCount[snapshot.name] = data.undo_depth;
+                if (!data.undo_depth) delete matrixEditSlides[snapshot.name];
+                updatePendingStatus();
+                if (snapshot !== currentSnapshot) return;
+                updateUndoButton();
                 if (data.status === "empty") {
-                    editStackCount[currentSlide] = 0;
-                    matrixEditSlides[currentSlide] = false;
-                    updateUndoButton();
-                    updatePendingStatus();
                     showWarning(t("undo_empty"));
                     return;
                 }
-                if (data.mtime !== undefined && data.mtime !== null) {
-                    slideMtimes[currentSlide] = data.mtime;
-                }
-                // Reload the page so the canvas reflects the reverted SVG;
-                // selectSlide refreshes editStackCount + the undo button.
-                var item = slideListEl.querySelector('.slide-item[data-name="' + cssAttr(currentSlide) + '"]');
-                selectSlide(currentSlide, item || undefined);
-                updatePendingStatus();
+                selectSlide(snapshot.name);
                 showWarning(t("undo_done"));
             })
             .catch(function (err) {
@@ -2958,6 +2963,7 @@
         if (payload.promote_tspan !== undefined) body.promote_tspan = payload.promote_tspan;
         return stageSlideChange(snapshot, "/edit", "POST", body).then(function (data) {
             if (data && data.undo_depth !== undefined) {
+                snapshot.stagingVersion = data.staging_version;
                 editStackCount[slide] = data.undo_depth;
                 if (slide === currentSlide) updateUndoButton();
                 updatePendingStatus();

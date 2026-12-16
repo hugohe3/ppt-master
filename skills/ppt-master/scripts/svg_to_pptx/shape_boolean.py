@@ -42,6 +42,7 @@ from pptx_to_svg.preset_authoring import (
 from pptx_to_svg.preset_registry_to_svg import render_preset_geometry
 from pptx_to_svg.preset_shorthand import reject_preset_shorthands
 from pptx_to_svg.preset_svg_markup import attrs_to_xml
+from svg_xml import is_svg_element
 
 from .drawingml.context import AffineMatrix, IDENTITY_MATRIX
 from .drawingml.paths import (
@@ -83,6 +84,7 @@ _DEFINITION_TAGS = frozenset({
     "defs",
     "marker",
     "mask",
+    "metadata",
     "pattern",
     "symbol",
 })
@@ -878,12 +880,12 @@ def _render_boolean_from_root(
     as_clip_path: bool = False,
 ) -> str:
     normalized_operation = operation
-    if _local_name(root.tag) != "svg":
+    if not is_svg_element(root, "svg"):
         raise ValueError(
             f"Shape Boolean source must have an SVG root: {source_label}"
         )
     reject_preset_shorthands(root, source=source_label)
-    if any(_local_name(element.tag) == "style" for element in root.iter()):
+    if any(is_svg_element(elem, "style", root=root) for elem in root.iter()):
         raise ValueError(
             "Shape Boolean does not resolve embedded CSS; use explicit SVG "
             "presentation attributes on the operands"
@@ -1151,6 +1153,11 @@ def _validate_source_location(
         raise ValueError(
             f"Shape Boolean source {_element_label(element)} is inside "
             f"<{_local_name(definition_ancestor.tag)}>"
+        )
+    if any(not is_svg_element(node, root=chain[0]) for node in chain):
+        raise ValueError(
+            f"Shape Boolean source {_element_label(element)} or its ancestor "
+            "is outside the SVG namespace; select SVG geometry on the slide"
         )
     nested_svg_count = sum(
         1 for ancestor in chain if _local_name(ancestor.tag) == "svg"

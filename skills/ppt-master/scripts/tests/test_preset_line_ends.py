@@ -57,9 +57,9 @@ class PresetLineEndTests(unittest.TestCase):
         self.assertEqual(out.getvalue(), "")
         return err.getvalue()
 
-    def _export(self, fragment: str, *, valid: bool = True) -> ET.Element | None:
+    def _export(self, fragment: str, *, valid: bool = True, defs: str = _DEFS) -> ET.Element | None:
         svg = (
-            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">{_DEFS}'
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">{defs}'
             f'<g id="orbit-group" data-pptx-bounds="100 100 200 200">{fragment}</g></svg>'
         )
         with tempfile.TemporaryDirectory() as tmp:
@@ -112,6 +112,16 @@ class PresetLineEndTests(unittest.TestCase):
         self.assertEqual(len(imported.defs), 2)
         self.assertIn("marker-start", imported.attrs)
         self.assertIn("marker-end", imported.attrs)
+
+    def test_none_is_a_bare_marker_id_in_cli_and_batch(self) -> None:
+        cli = self._run("render", "arc", *_CLI_FRAME, "--stroke", "#123456", "--marker-end", "none")
+        batch = self._run("render-batch", "--input", "-", stdin=json.dumps([{
+            "preset": "arc", "id": "orbit", "frame": _FRAME, "stroke": "#123456", "marker_end": "none",
+        }]))
+        self.assertEqual(cli, batch)
+        self.assertIn('marker-end="url(#none)"', cli)
+        slide = self._export(cli, defs=_DEFS.replace('id="dot"', 'id="none"'))
+        self.assertEqual(slide.find(".//a:tailEnd", NS).get("type"), "oval")
 
     def test_batch_single_ends_and_connector(self) -> None:
         items = [

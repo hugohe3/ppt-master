@@ -38,6 +38,7 @@ from pptx_shapes import (
     validate_ooxml_line_width,
     validate_ooxml_xfrm,
 )
+from svg_xml import is_svg_element
 
 from .emu_units import ANGLE_UNIT, EMU_PER_PX, Xfrm, fmt_num
 from .preset_registry_to_svg import SvgPresetPath, render_preset_geometry
@@ -52,7 +53,6 @@ from .preset_svg_markup import (
 AUTHORING_ATTR = "data-pptx-authoring"
 AUTHORING_VALUE = "preset"
 _FRAME_PRECISION = 8
-_SVG_NAMESPACE = "http://www.w3.org/2000/svg"
 _ID_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_.:-]*")
 _PAINT_RE = re.compile(r"(?:none|#[0-9A-Fa-f]{6})")
 _LOCAL_REF_RE = re.compile(r"url\(#[A-Za-z_][A-Za-z0-9_.:-]*\)")
@@ -389,7 +389,7 @@ def render_preset_clip_path_fragment(
 def authored_preset_encoding(group: ET.Element) -> str | None:
     """Return ``compact`` / ``expanded`` for an authored preset group."""
     if (
-        _local_name(group.tag) != "g"
+        not is_svg_element(group, "g")
         or group.get(AUTHORING_ATTR) != AUTHORING_VALUE
     ):
         return None
@@ -426,7 +426,7 @@ def _compact_style(group: ET.Element) -> dict[str, str]:
 def _validate_compact_authored_preset_group(group: ET.Element) -> list[str]:
     """Validate the project-canonical compact authored-preset form."""
     errors: list[str] = []
-    if not _is_svg_element(group, "g"):
+    if not is_svg_element(group, "g"):
         return [f'{AUTHORING_ATTR}="{AUTHORING_VALUE}" requires an SVG <g>']
     element_id = group.get("id")
     if element_id is None:
@@ -461,7 +461,7 @@ def _validate_compact_authored_preset_group(group: ET.Element) -> list[str]:
         )
         return errors
     if any(
-        not _is_svg_element(child, "path")
+        not is_svg_element(child, "path", root=group)
         for child in direct_children
     ):
         errors.append(
@@ -575,7 +575,7 @@ def _validate_expanded_authored_preset_group(group: ET.Element) -> list[str]:
     if group.get(AUTHORING_ATTR) != AUTHORING_VALUE:
         return []
     errors: list[str] = []
-    if not _is_svg_element(group, "g"):
+    if not is_svg_element(group, "g"):
         return [f'{AUTHORING_ATTR}="{AUTHORING_VALUE}" requires an SVG <g>']
     element_id = group.get("id")
     if element_id is None:
@@ -629,9 +629,9 @@ def _validate_expanded_authored_preset_group(group: ET.Element) -> list[str]:
 
     carrier = carriers[0]
     preview = previews[0]
-    if not _is_svg_element(carrier, "path"):
+    if not is_svg_element(carrier, "path", root=group):
         errors.append("Authored preset geometry carrier must be an SVG <path>")
-    if not _is_svg_element(preview, "g"):
+    if not is_svg_element(preview, "g", root=group):
         errors.append("Authored preset geometry preview must be an SVG <g>")
     if carrier.get("visibility") != "hidden":
         errors.append('Authored preset carrier requires visibility="hidden"')
@@ -757,7 +757,7 @@ def validate_authored_preset_tree(root: ET.Element) -> list[str]:
     }
     for element in root.iter():
         authoring = element.get(AUTHORING_ATTR)
-        if authoring is None:
+        if authoring is None or not is_svg_element(element, root=root):
             continue
         tag = _local_name(element.tag)
         label = _element_label(element)
@@ -787,7 +787,7 @@ def validate_authored_preset_tree(root: ET.Element) -> list[str]:
         parent = parents.get(element)
         if (
             parent is None
-            or not _is_svg_element(parent, "g")
+            or not is_svg_element(parent, "g", root=root)
             or parent.get(AUTHORING_ATTR) != AUTHORING_VALUE
         ):
             errors.append(
@@ -806,7 +806,7 @@ def materialize_compact_authored_preset_tree(root: ET.Element) -> int:
     """
     materialized = 0
     for group in list(root.iter()):
-        if authored_preset_encoding(group) != "compact":
+        if not is_svg_element(group, root=root) or authored_preset_encoding(group) != "compact":
             continue
         errors = _validate_compact_authored_preset_group(group)
         if errors:
@@ -1273,13 +1273,6 @@ def _carrier_path(paths) -> str:
 
 def _local_name(tag: str) -> str:
     return tag.rsplit("}", 1)[-1]
-
-
-def _is_svg_element(element: ET.Element, local_name: str) -> bool:
-    return element.tag in {
-        local_name,
-        f"{{{_SVG_NAMESPACE}}}{local_name}",
-    }
 
 
 def _element_label(element: ET.Element) -> str:

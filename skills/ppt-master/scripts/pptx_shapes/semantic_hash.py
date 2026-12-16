@@ -45,6 +45,8 @@ _NATIVE_FALLBACK_IGNORED_ATTRS = frozenset({
     "id",
     "data-name",
     "data-ph-type",
+    "data-edit-target",
+    "data-edit-annotation",
 })
 _URL_ID_RE = re.compile(
     r"url\(\s*(?P<quote>['\"]?)#(?P<id>[^)'\"\s]+)(?P=quote)\s*\)",

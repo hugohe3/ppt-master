@@ -28,12 +28,20 @@ ET.register_namespace('', SVG_NS)
 ET.register_namespace('xlink', XLINK_NS)
 
 
+TEMP_ID_VERSION = 3  # v2 skipped root cleanup when it began skipping preset layers.
 # Only ids this tool generates; a user id like "_edit_gradient" is not transient.
 _TEMP_ID_RE = re.compile(r'_edit_\d+')
 _LOCAL_URL_RE = re.compile(r'''url\(\s*(['"]?)#([^)'"\s]+)\1\s*\)''', re.IGNORECASE)
 
 
-def _referenced_ids(root: ET.Element) -> set[str]:
+def plain_text(elem: ET.Element) -> str:
+    """Read plain text split by comments and PIs, excluding their own content."""
+    return (elem.text or '') + ''.join(
+        child.tail or '' for child in elem if not isinstance(child.tag, str)
+    )
+
+
+def _referenced_ids(root: ET.Element, *, version: int = TEMP_ID_VERSION) -> set[str]:
     """Keep fragment targets even when their authored ids look transient."""
     referenced = set()
     for elem in root.iter():
@@ -41,9 +49,11 @@ def _referenced_ids(root: ET.Element) -> set[str]:
             referenced.update(match.group(2) for match in _LOCAL_URL_RE.finditer(value))
             if name.rsplit('}', 1)[-1] == 'href' and value.startswith('#'):
                 referenced.add(value[1:])
-        if _local_name(elem) == 'style' and elem.text:
-            referenced.update(match.group(2) for match in _LOCAL_URL_RE.finditer(elem.text))
-            referenced.update(re.findall(r'#(_edit_\d+)\b', elem.text))
+        if _local_name(elem) == 'style':
+            # v1's parser joined comment/PI tails, v2 kept only the first run.
+            style = (elem.text or '') if version == 2 else plain_text(elem)
+            referenced.update(match.group(2) for match in _LOCAL_URL_RE.finditer(style))
+            referenced.update(re.findall(r'#(_edit_\d+)\b', style))
     return referenced
 
 
@@ -66,53 +76,73 @@ def _is_clip(elem: ET.Element) -> bool:
     return elem.tag in ('clipPath', f'{{{SVG_NS}}}clipPath')
 
 
-def legacy_temp_ids_ambiguous(root: ET.Element, targets: Iterable[str]) -> bool:
-    """Detect drafts whose numeric addresses may have shifted under new id rules."""
-    return any(_TEMP_ID_RE.fullmatch(eid) for eid in targets) and any(
-        is_atomic_preset(elem) or is_preset_shorthand(elem) or _is_clip(elem)
-        for elem in root.iter()
-    )
-
-
-def assign_temp_ids(root: ET.Element) -> None:
-    """Assign deterministic temp ids (_edit_0, _edit_1, ...) to elements without one.
-
-    Clear unreferenced temporary ids from previous sessions. Preset groups
-    own stable ids and their generated descendants never receive new ids.
-    """
-    referenced = _referenced_ids(root)
+def _temp_id_plan(root: ET.Element, version: int) -> dict[ET.Element, Optional[str]]:
+    """Resolve addresses on the same source elements without mutating them."""
+    referenced = _referenced_ids(root, version=version)
+    ids = {elem: elem.get('id') for elem in root.iter() if isinstance(elem.tag, str)}
     # A clip shorthand must supply its own id. Generated clip geometry and
     # preset layers cannot consume slots belonging to later editable siblings.
-    skipped = generated_preset_layers(root)
-    for clip in root.iter():
-        if _is_clip(clip):
-            skipped.update(clip.iter())
+    skipped = set()
+    document = root if version >= 3 else None
+    if version >= 2:
+        skipped = generated_preset_layers(root)
+        for clip in ids:
+            if _is_clip(clip):
+                skipped.update(clip.iter())
     ordinary = []
     shorthands = []
-    for elem in root.iter():
-        if elem is root or elem in skipped or not isinstance(elem.tag, str):
+    for elem, eid in ids.items():
+        if elem in skipped or (elem is root and version == 2):
             continue
-        eid = elem.get('id', '')
-        if is_atomic_preset(elem) and eid:
+        if version >= 2 and is_atomic_preset(elem) and eid:
             continue
-        if is_preset_shorthand(elem):
+        if version >= 2 and elem is not root and is_preset_shorthand(elem, root=document):
             # Only a rect may omit its source id. Assign these last so that
             # expansion's persistent group ids never renumber ordinary nodes.
-            if elem.tag in ('rect', f'{{{SVG_NS}}}rect') and elem.get('id') is None:
+            if elem.tag in ('rect', f'{{{SVG_NS}}}rect') and eid is None:
                 shorthands.append(elem)
             continue
-        if _TEMP_ID_RE.fullmatch(eid) and eid not in referenced:
-            elem.attrib.pop('id', None)
-        if elem.get('id') is None:
+        if eid and _TEMP_ID_RE.fullmatch(eid) and eid not in referenced:
+            ids[elem] = None
+        if elem is not root and ids[elem] is None:
             ordinary.append(elem)
 
-    retained_ids = {elem.get('id') for elem in root.iter() if elem.get('id')}
+    retained_ids = set(ids.values())
     counter = 0
     for elem in ordinary + shorthands:
         while f'_edit_{counter}' in retained_ids:
             counter += 1
-        elem.set('id', f'_edit_{counter}')
+        ids[elem] = f'_edit_{counter}'
         counter += 1
+    return ids
+
+
+def legacy_temp_ids_ambiguous(root: ET.Element, targets: Iterable[str], version: int = 1) -> bool:
+    """Require every draft address to name the same unique element in both versions."""
+    if version not in (1, 2):
+        return True
+    wanted = set(targets)
+
+    def resolve(plan_version: int) -> Optional[dict[str, ET.Element]]:
+        matched = {}
+        for elem, eid in _temp_id_plan(root, plan_version).items():
+            if eid in wanted:
+                if eid in matched:
+                    return None
+                matched[eid] = elem
+        return matched if matched.keys() == wanted else None
+
+    original = resolve(version)
+    return original is None or original != resolve(TEMP_ID_VERSION)
+
+
+def assign_temp_ids(root: ET.Element) -> None:
+    """Clear unused temporary ids and assign deterministic ids to editable descendants."""
+    for elem, eid in _temp_id_plan(root, TEMP_ID_VERSION).items():
+        if eid is None:
+            elem.attrib.pop('id', None)
+        elif elem.get('id') != eid:
+            elem.set('id', eid)
 
 
 def _find_by_id(root: ET.Element, element_id: str) -> Optional[ET.Element]:
@@ -182,7 +212,7 @@ def _adjust_following_tspan_dy(
     target: ET.Element,
 ) -> None:
     """Keep later line-break tspans visually stable when one sibling is removed."""
-    children = list(text_el)
+    children = [child for child in text_el if isinstance(child.tag, str)]
     try:
         idx = children.index(target)
     except ValueError:
@@ -268,8 +298,9 @@ def promote_tspan_to_text(
 
     parent_index = list(grandparent).index(text_el)
     grandparent.insert(parent_index + 1, new_text)
-    if not (text_el.text or '').strip() and len(list(text_el)) == 0:
-        grandparent.remove(text_el)
+    if not any(isinstance(child.tag, str) for child in text_el) and not plain_text(text_el).strip():
+        # Remove the empty wrapper but keep its comments and PIs in document order.
+        grandparent[parent_index:parent_index + 1] = list(text_el)
     return True, None
 
 
@@ -348,6 +379,9 @@ def set_text(root: ET.Element, element_id: str, text: str) -> tuple[bool, Option
         if _local_name(child) == 'tspan':
             return False, 'has-tspan-children'
     elem.text = text
+    for child in elem:
+        if not isinstance(child.tag, str):
+            child.tail = None
     return True, None
 
 

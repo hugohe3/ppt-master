@@ -28,10 +28,10 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from xml.etree import ElementTree as ET
-from xml.parsers import expat
 
 from pptx_shapes import CONNECTOR_PRESET_TYPES
 from svg_write_guard import guarded_svg_replace, reject_svg_symlinks
+from svg_xml import SVG_NS, SvgElementSpan, is_svg_element, svg_element_spans
 
 from .preset_authoring import (
     _ADJUSTMENT_PREFIX,
@@ -47,7 +47,6 @@ from .preset_svg_markup import MARKER_ATTRS, attrs_to_xml
 
 
 PRESET_SHORTHAND_ATTR = "data-pptx-preset"
-_SVG_NS = "http://www.w3.org/2000/svg"
 
 _FILTER_URL_RE = re.compile(r"^url\(#([A-Za-z_][A-Za-z0-9_.:-]*)\)$")
 _ROTATE_TRANSFORM_RE = re.compile(
@@ -119,20 +118,14 @@ def _element_label(elem: ET.Element) -> str:
     return f"<{' '.join(parts)}>"
 
 
-def is_svg_element(elem: ET.Element) -> bool:
-    """Include SVG and legacy unqualified elements, excluding foreign XML."""
-    tag = elem.tag
-    return isinstance(tag, str) and (not tag.startswith("{") or tag.startswith(f"{{{_SVG_NS}}}"))
-
-
-def is_preset_shorthand(elem: ET.Element) -> bool:
+def is_preset_shorthand(elem: ET.Element, *, root: ET.Element | None = None) -> bool:
     """Recognize SVG and legacy unqualified input, never foreign XML metadata."""
-    return elem.get(PRESET_SHORTHAND_ATTR) is not None and is_svg_element(elem)
+    return elem.get(PRESET_SHORTHAND_ATTR) is not None and is_svg_element(elem, root=root)
 
 
 def find_preset_shorthands(root: ET.Element) -> list[ET.Element]:
     """Find all unexpanded SVG presets, including invalid tags and empty values."""
-    return [elem for elem in root.iter() if is_preset_shorthand(elem)]
+    return [elem for elem in root.iter() if is_preset_shorthand(elem, root=root)]
 
 
 def reject_preset_shorthands(root: ET.Element, *, source: str = "") -> None:
@@ -148,75 +141,11 @@ def reject_preset_shorthands(root: ET.Element, *, source: str = "") -> None:
         )
 
 
-@dataclass
-class _Span:
-    start: int
-    namespace: str | None
-    end: int = 0
-
-
-def _shorthand_spans(source: bytes, root: ET.Element) -> dict[ET.Element, _Span]:
-    """Pair Expat's UTF-8 byte offsets with the full namespace-resolved tree."""
-    elements = iter(elem for elem in root.iter() if isinstance(elem.tag, str))
-    parser = expat.ParserCreate("UTF-8", "}")
-    spans: dict[ET.Element, _Span] = {}
-    stack: list[ET.Element] = []
-    defaults = [""]
-    declared_default: str | None = None
-
-    def declare(prefix: str | None, uri: str | None) -> None:
-        nonlocal declared_default
-        if prefix is None:
-            declared_default = uri or ""
-
-    def start(name: str, attrs: dict[str, str]) -> None:
-        nonlocal declared_default
-        elem = next(elements, None)
-        tag = "{" + name if "}" in name else name
-        if elem is None or elem.tag != tag or elem.get(PRESET_SHORTHAND_ATTR) != attrs.get(PRESET_SHORTHAND_ATTR):
-            raise ValueError("SVG element order or attributes differ between XML parsers")
-        if is_preset_shorthand(elem):
-            offset = parser.CurrentByteIndex
-            if not source.startswith(b"<", offset):
-                raise ValueError("Preset shorthands must be literal SVG elements, not XML entities")
-            # Generated fragments are unprefixed. Restore a namespace binding
-            # if the replaced tag used a prefix or supplied its own default.
-            namespace = _SVG_NS if tag.startswith("{") else ""
-            spans[elem] = _Span(offset, namespace if namespace != defaults[-1] else None)
-        stack.append(elem)
-        defaults.append(declared_default if declared_default is not None else defaults[-1])
-        declared_default = None
-
-    def end(_name: str) -> None:
-        defaults.pop()
-        span = spans.get(stack.pop())
-        if span is None:
-            return
-        offset = parser.CurrentByteIndex
-        # For an empty tag Expat points just past '/>', otherwise at '</'.
-        if source[offset - 2:offset] != b"/>":
-            if not source.startswith(b"</", offset):
-                raise ValueError(f"Invalid SVG closing tag at byte {offset}")
-            offset = source.index(b">", offset) + 1
-        span.end = offset
-
-    parser.StartNamespaceDeclHandler = declare
-    parser.StartElementHandler = start
-    parser.EndElementHandler = end
-    try:
-        parser.Parse(source, True)
-    except expat.ExpatError as exc:
-        raise ValueError(f"Invalid SVG XML: {exc}") from exc
-    if next(elements, None) is not None or stack or list(spans) != find_preset_shorthands(root):
-        raise ValueError("Parsed SVG elements do not match preset shorthand byte offsets")
-    return spans
-
-
 def _local_use_targets(root: ET.Element) -> set[str]:
     return {
         href[1:]
         for elem in root.iter()
-        if is_svg_element(elem) and _local_name(elem.tag) == "use"
+        if is_svg_element(elem, "use", root=root)
         for name in ("href", "{http://www.w3.org/1999/xlink}href")
         if (href := elem.get(name, "").strip()).startswith("#")
     }
@@ -224,12 +153,15 @@ def _local_use_targets(root: ET.Element) -> set[str]:
 
 def _check_reuse(
     elem: ET.Element,
+    root: ET.Element,
     parents: dict[ET.Element, ET.Element],
     targets: set[str],
 ) -> None:
     node = elem
     while node is not None:
-        if is_svg_element(node) and (_local_name(node.tag) == "symbol" or node.get("id") in targets):
+        if is_svg_element(node, root=root) and (
+            _local_name(node.tag) == "symbol" or node.get("id") in targets
+        ):
             raise ValueError(
                 "Preset shorthands cannot appear inside <symbol> or local <use> targets. "
                 "Place the preset directly on the slide or reuse plain SVG geometry."
@@ -526,28 +458,29 @@ def _render_shorthands(
     root: ET.Element,
     *,
     tolerant: bool,
-    spans: dict[ET.Element, _Span] | None = None,
+    spans: dict[ET.Element, SvgElementSpan] | None = None,
 ) -> tuple[dict[ET.Element, str], ExpandStats, list[dict[str, str]]]:
     """Validate source elements before either preview or disk serialization."""
     elements = find_preset_shorthands(root) if spans is None else spans.keys()
     if not elements:
         return {}, ExpandStats(), []
     id_counts = Counter(node.get("id") for node in root.iter() if node.get("id"))
-    used_ids = set(id_counts)
+    targets = _local_use_targets(root)
+    # Do not accidentally bind a dangling local <use> to a new atomic group.
+    used_ids = set(id_counts) | targets
     duplicate_ids = {nid for nid, count in id_counts.items() if count > 1}
     parents = {child: parent for parent in root.iter() for child in parent}
-    targets = _local_use_targets(root)
     warnings: list[dict[str, str]] = []
     fragments: dict[ET.Element, str] = {}
     clips = 0
     for elem in elements:
         try:
-            _check_reuse(elem, parents, targets)
+            _check_reuse(elem, root, parents, targets)
             kind, fragment = _render_shorthand_element(
                 elem, used_ids=used_ids, duplicate_ids=duplicate_ids,
             )
             # A standalone preview fragment needs its own namespace binding.
-            namespace = _SVG_NS if elem.tag.startswith("{") else None
+            namespace = SVG_NS if elem.tag.startswith("{") else None
             if spans is not None:
                 namespace = spans[elem].namespace
             fragments[elem] = _restore_metadata(fragment, elem, namespace)
@@ -586,7 +519,7 @@ def expand_preset_shorthands_in_svg_text(
     tolerant: bool = False,
 ) -> tuple[str, ExpandStats, list[dict[str, str]]]:
     """Expand real shorthand elements or report individual failures in Live Preview."""
-    if PRESET_SHORTHAND_ATTR not in svg_text:
+    if PRESET_SHORTHAND_ATTR not in svg_text and "<!DOCTYPE" not in svg_text:
         return svg_text, ExpandStats(), []
 
     source = svg_text.encode("utf-8")
@@ -595,7 +528,7 @@ def expand_preset_shorthands_in_svg_text(
             encoding="UTF-8", target=ET.TreeBuilder(insert_comments=True, insert_pis=True),
         )
         root = ET.fromstring(source, parser=parser)
-        spans = _shorthand_spans(source, root)
+        spans = svg_element_spans(source, root, find_preset_shorthands(root), "Preset shorthands")
     except (ET.ParseError, ValueError) as exc:
         if tolerant:
             return svg_text, ExpandStats(), [

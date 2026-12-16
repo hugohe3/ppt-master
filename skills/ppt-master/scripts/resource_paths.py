@@ -185,6 +185,13 @@ def _svg_image_payload_error(raw_bytes: bytes, depth: int) -> str | None:
     if root.tag != f'{{{_SVG_NAMESPACE}}}svg':
         return 'root must use the SVG namespace'
 
+    from pptx_to_svg.preset_shorthand import reject_preset_shorthands
+
+    try:
+        reject_preset_shorthands(root, source='SVG image')
+    except ValueError as exc:
+        return str(exc)
+
     stylesheet_error = _xml_stylesheet_error(raw_bytes, depth)
     if stylesheet_error is not None:
         return stylesheet_error

@@ -19,11 +19,9 @@ Dependencies:
 from __future__ import annotations
 
 import argparse
-import os
+import hashlib
 import re
-import stat
 import sys
-import tempfile
 from pathlib import Path
 from typing import Optional
 from xml.etree import ElementTree as ET
@@ -39,6 +37,7 @@ from svg_to_pptx.native_objects import (
     validate_native_object_marker,
 )
 from svg_to_pptx.native_objects.marker_status import native_marker_status_errors
+from svg_write_guard import SvgWriteConflict, guarded_svg_replace, reject_svg_symlinks
 
 
 _FALLBACK_ATTR_BYTES = NATIVE_FALLBACK_SHA256_ATTR.encode("ascii")
@@ -179,6 +178,13 @@ def _validated_svg_first_digests(
     root: ET.Element,
     path: Path,
 ) -> tuple[dict[ET.Element, str], int]:
+    # A fallback may depend on geometry in document-level definitions.
+    try:
+        reject_preset_shorthands(root, source=path.name)
+    except ValueError as exc:
+        raise NativeFallbackStampError(
+            f"{exc} Verify the expanded fallback against its JSON before stamping."
+        ) from exc
     parent_map = {
         child: parent
         for parent in root.iter()
@@ -218,39 +224,11 @@ def _validated_svg_first_digests(
         if native_json_is_authoritative(marker):
             json_authoritative += 1
             continue
-        try:
-            reject_preset_shorthands(marker, source=f"{path.name}: {kind} {marker_id}")
-        except ValueError as exc:
-            raise NativeFallbackStampError(
-                f"{exc} Verify the expanded fallback against its JSON before stamping."
-            ) from exc
         digests[marker] = stamp_native_fallback_baseline(
             marker,
             document_root=root,
         )
     return digests, json_authoritative
-
-
-def _atomic_write(path: Path, payload: bytes) -> None:
-    mode = stat.S_IMODE(path.stat().st_mode)
-    temporary_path: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="wb",
-            dir=path.parent,
-            prefix=f".{path.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as handle:
-            temporary_path = Path(handle.name)
-            handle.write(payload)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.chmod(temporary_path, mode)
-        os.replace(temporary_path, path)
-    finally:
-        if temporary_path is not None and temporary_path.exists():
-            temporary_path.unlink()
 
 
 def prepare_native_fallback_baselines(
@@ -267,18 +245,20 @@ def prepare_native_fallback_baselines(
     return patched, len(digests), json_authoritative, restamped
 
 
-def _prepare_file(path: Path) -> tuple[bytes, int, int, bool]:
+def _prepare_file(path: Path) -> tuple[bytes, str, int, int, bool]:
+    reject_svg_symlinks(path)
+    source = path.read_bytes()
     patched, svg_first, json_authoritative, restamped = (
-        prepare_native_fallback_baselines(path.read_bytes(), path)
+        prepare_native_fallback_baselines(source, path)
     )
-    return patched, svg_first, json_authoritative, restamped > 0
+    return patched, hashlib.sha256(source).hexdigest(), svg_first, json_authoritative, restamped > 0
 
 
 def stamp_file(path: Path, *, write: bool) -> tuple[int, int, bool]:
     """Validate and optionally stamp one SVG without reformatting it."""
-    patched, svg_authoritative, json_authoritative, changed = _prepare_file(path)
+    patched, digest, svg_authoritative, json_authoritative, changed = _prepare_file(path)
     if write and changed:
-        _atomic_write(path, patched)
+        guarded_svg_replace(path, digest, patched)
     return svg_authoritative, json_authoritative, changed
 
 
@@ -309,43 +289,33 @@ def main(argv: Optional[list[str]] = None) -> int:
     configure_utf8_stdio()
     args = build_parser().parse_args(argv)
     try:
-        files = _svg_files(args.input.resolve())
-    except (NativeFallbackStampError, OSError) as exc:
+        reject_svg_symlinks(args.input)
+        files = _svg_files(args.input.absolute())
+    except (NativeFallbackStampError, SvgWriteConflict, OSError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
     # Pages stamp independently: one malformed page is reported without
     # leaving every valid page unstamped.
-    prepared = []
     errors: list[str] = []
+    total_svg_first = 0
+    total_json_first = 0
+    changed_files = 0
     for path in files:
         try:
-            prepared.append((path, *_prepare_file(path)))
+            svg_first, json_first, changed = stamp_file(path, write=args.write)
+        except SvgWriteConflict as exc:
+            errors.append(f"{path}: conflict, not published: {exc}")
+            continue
         except (NativeFallbackStampError, OSError) as exc:
-            errors.append(str(exc))
-    try:
-        if args.write:
-            for path, payload, _svg_first, _json_first, changed in prepared:
-                if changed:
-                    _atomic_write(path, payload)
-        total_svg_first = 0
-        total_json_first = 0
-        changed_files = 0
-        for path, _payload, svg_first, json_first, changed in prepared:
-            total_svg_first += svg_first
-            total_json_first += json_first
-            changed_files += int(changed)
-            if args.write and changed:
-                action = "updated"
-            elif changed:
-                action = "would-update"
-            else:
-                action = "unchanged"
-            print(
-                f"{path}: {action}; SVG-first={svg_first}, JSON-first={json_first}"
-            )
-    except (NativeFallbackStampError, OSError) as exc:
-        print(f"Error: {exc}", file=sys.stderr)
-        return 1
+            errors.append(f"{path}: {exc}")
+            continue
+        total_svg_first += svg_first
+        total_json_first += json_first
+        changed_files += int(changed)
+        action = "unchanged"
+        if changed:
+            action = "updated" if args.write else "would-update"
+        print(f"{path}: {action}; SVG-first={svg_first}, JSON-first={json_first}")
 
     mode = "write" if args.write else "read-only"
     print(

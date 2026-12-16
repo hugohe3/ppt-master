@@ -26,6 +26,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import signal
 import subprocess
 import sys
@@ -49,7 +50,6 @@ LEGACY_LOCK_FILE_NAME = '.live_preview.lock'
 # Unapplied staged work, rewritten after every staging change (issue #319).
 DRAFT_FILE_NAME = 'draft.json'
 DRAFT_VERSION = 1
-TEMP_ID_VERSION = 2  # Generated preset layers no longer consume positional ids.
 
 # Local — sys.path injection for sibling module (code-style.md §3)
 _SCRIPTS_DIR = Path(__file__).resolve().parent
@@ -86,11 +86,13 @@ from server_common import (  # noqa: E402
     validate_port as _validate_port,
 )
 from svg_write_guard import SvgWriteConflict, guarded_svg_replace, reject_svg_symlinks  # noqa: E402
+from svg_xml import svg_element_spans  # noqa: E402
 
 configure_utf8_stdio()
 
 from annotations import (  # noqa: E402
     SVG_NS,
+    TEMP_ID_VERSION,
     XLINK_NS,
     assign_temp_ids,
     generated_preset_layers,
@@ -98,6 +100,7 @@ from annotations import (  # noqa: E402
     is_editable_attr,
     legacy_temp_ids_ambiguous,
     parse_annotations,
+    plain_text,
     promote_tspan_to_text,
     set_annotation,
     set_attributes,
@@ -106,6 +109,7 @@ from annotations import (  # noqa: E402
 )
 from embed_icons import (  # noqa: E402
     collect_svg_ids,
+    icon_placeholders,
     parse_use_element,
     resolve_icon_path,
     extract_paths_from_icon,
@@ -117,7 +121,6 @@ from svg_to_pptx.geometry_properties import (  # noqa: E402
     materialize_inline_geometry_properties,
 )
 
-_USE_ICON_PATTERN = re.compile(r'<use\s+[^>]*data-icon="[^"]*"[^>]*/>')
 _XLINK_HREF = '{http://www.w3.org/1999/xlink}href'
 
 # Unlike the list cache, rendered content must also match the exact source
@@ -193,16 +196,16 @@ def _inline_icons(
     "icon X not found" to the user instead of silently dropping it.
     """
     warnings: list[dict] = []
-    matches = list(_USE_ICON_PATTERN.finditer(content))
-    if not matches:
+    if 'data-icon' not in content:
         return content, warnings
-    new_content = content
-    used_ids = collect_svg_ids(content)
-    for match in reversed(matches):
-        use_str = match.group(0)
+    source = content.encode('utf-8')
+    root = ET.fromstring(source)
+    spans = svg_element_spans(source, root, icon_placeholders(root), 'Icon placeholders')
+    used_ids = collect_svg_ids(root)
+    for elem, span in reversed(spans.items()):
         icon_name: str = ''
         try:
-            attrs = parse_use_element(use_str)
+            attrs = parse_use_element(elem)
             icon_name = str(attrs.get('icon') or '')
             if not icon_name:
                 warnings.append({'icon': '', 'reason': 'missing data-icon attribute'})
@@ -235,8 +238,10 @@ def _inline_icons(
             replacement = replacement.replace(
                 '<g ', f'<g {" ".join(preview_attrs)} ', 1,
             )
-        new_content = new_content[:match.start()] + replacement + new_content[match.end():]
-    return new_content, warnings
+        if span.namespace is not None:
+            replacement = replacement.replace('<g ', f'<g xmlns="{span.namespace}" ', 1)
+        source = source[:span.start] + replacement.encode('utf-8') + source[span.end:]
+    return source.decode('utf-8'), warnings
 
 
 def _strip_edited_inline_geometry(
@@ -290,6 +295,7 @@ def _strip_edited_inline_geometry(
 _UNSAFE_COLOR_RE = re.compile(r'[;:@\\]|url\s*\(', re.IGNORECASE)
 # Generic SVG attribute names: namespaces, hyphenated attrs, and data-* attrs.
 _SAFE_ATTR_NAME_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_.:-]*$')
+_INVALID_XML_CHAR_RE = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]')
 _MAX_ATTR_VALUE_LEN = 256
 _MAX_EDIT_TEXT_LEN = 5000
 _ADDABLE_BATCH_ATTRS = frozenset({
@@ -301,6 +307,11 @@ _ADDABLE_BATCH_ATTRS = frozenset({
 
 def _is_safe_color(value: str) -> bool:
     return len(value) < _MAX_ATTR_VALUE_LEN and not _UNSAFE_COLOR_RE.search(value)
+
+
+def _is_xml_string(value: object) -> bool:
+    """Accept XML 1.0 characters, including tab, LF and CR."""
+    return isinstance(value, str) and not _INVALID_XML_CHAR_RE.search(value)
 
 
 def _validate_edit_attrs(attrs: dict, existing_attrs: set[str]) -> Optional[str]:
@@ -316,8 +327,8 @@ def _validate_edit_attrs(attrs: dict, existing_attrs: set[str]) -> Optional[str]
             if key not in existing_attrs:
                 return f'attribute does not exist on element: {key}'
             continue
-        if not isinstance(value, str):
-            return f'value must be a string: {key}'
+        if not _is_xml_string(value):
+            return f'value must be a valid XML 1.0 string: {key}'
         if len(value) > _MAX_ATTR_VALUE_LEN:
             return f'value too long: {key}'
         if key in ('fill', 'stroke', 'color', 'stop-color', 'flood-color', 'lighting-color'):
@@ -419,7 +430,7 @@ def _apply_edit_record(
     target = _find_by_id(root, element_id)
     if target is None:
         return False, 'not-found'
-    if is_preset_shorthand(target):
+    if is_preset_shorthand(target, root=root):
         return False, 'Use annotations for a preset shorthand. Run preset_shape_svg.py expand before export.'
     if is_atomic_preset(target) or target in generated_preset_layers(root):
         return False, 'An atomic preset and its generated layers are read-only. Annotate the preset group.'
@@ -442,18 +453,20 @@ def _apply_edit_record(
             return False, error
     promote = record.get('promote_tspan')
     if promote:
-        if not isinstance(promote, dict):
+        if not isinstance(promote, dict) or not all(_is_xml_string(promote.get(key)) for key in ('x', 'y')):
             return False, 'invalid-promote'
         ok, reason = promote_tspan_to_text(
             root,
             element_id,
-            str(promote.get('x') or ''),
-            str(promote.get('y') or ''),
+            promote['x'],
+            promote['y'],
         )
         if not ok:
             return ok, reason
     if 'text' in record:
-        ok, reason = set_text(root, element_id, str(record.get('text') or ''))
+        if not _is_xml_string(record['text']):
+            return False, 'Text must be a valid XML 1.0 string.'
+        ok, reason = set_text(root, element_id, record['text'])
         if not ok:
             return ok, reason
     if attrs:
@@ -559,6 +572,13 @@ def create_app(
         if disk_annotations is not None and base['annotations'] is None:
             base['annotations'] = dict(disk_annotations)
 
+    def _advance_undo_version(name: str) -> Optional[str]:
+        # A coalesced edit can replace the stack head without changing depth
+        # or disk digest. A restored draft must also invalidate old tabs.
+        version = secrets.token_hex(16) if app.config['PENDING_EDITS'].get(name) else None
+        app.config['DRAFT_BASES'][name]['staging_version'] = version
+        return version
+
     def _draft_pages() -> dict:
         """Pages whose staged state differs from what is on disk."""
         annotations = app.config['ANNOTATIONS']
@@ -609,7 +629,7 @@ def create_app(
         edits = entry.get('edits') or []
         if anns is not None and not (
             isinstance(anns, dict)
-            and all(isinstance(k, str) and isinstance(v, str) for k, v in anns.items())
+            and all(_is_xml_string(k) and _is_xml_string(v) for k, v in anns.items())
         ):
             return None
         if not isinstance(edits, list) or not all(isinstance(e, dict) for e in edits):
@@ -622,11 +642,11 @@ def create_app(
             materialize_inline_geometry_properties(root)
         except (OSError, ET.ParseError, GeometryStyleError, SvgWriteConflict):
             return None
-        # Old drafts counted generated paths. Even a matching file digest
-        # cannot make their positional addresses safe on a preset slide.
-        if entry.get('temp_id_version') != TEMP_ID_VERSION:
+        # A digest identifies the source bytes, not the temporary id algorithm.
+        version = entry.get('temp_id_version', 1)
+        if version != TEMP_ID_VERSION:
             targets = list(anns or {}) + [str(e.get('element_id')) for e in edits]
-            if legacy_temp_ids_ambiguous(root, targets):
+            if legacy_temp_ids_ambiguous(root, targets, version):
                 return None
         assign_temp_ids(root)
         if anns and any(layer.get('id') in anns for layer in generated_preset_layers(root)):
@@ -646,6 +666,7 @@ def create_app(
             app.config['ANNOTATIONS'][name] = dict(anns)
         if edits:
             app.config['PENDING_EDITS'][name] = edits
+            _advance_undo_version(name)
         return {'annotations': anns is not None, 'edits': len(edits)}
 
     def _restore_draft() -> dict:
@@ -683,7 +704,7 @@ def create_app(
                 payload = json.dumps(
                     {'version': DRAFT_VERSION, 'pages': conflicts},
                     ensure_ascii=False, indent=2,
-                ).encode('utf-8')
+                ).encode('utf-8', errors='backslashreplace')
                 _atomic_replace(aside, lambda tmp: tmp.write_bytes(payload))
                 status['conflict_file'] = aside.name
             except OSError as exc:
@@ -925,6 +946,7 @@ def create_app(
         with state_lock:
             svg_file, source, digest, mtime = _request_source(name)
             pending_edits = [dict(r) for r in app.config['PENDING_EDITS'].get(name) or []]
+            staging_version = app.config['DRAFT_BASES'].get(name, {}).get('staging_version')
             staged_annotations = app.config['ANNOTATIONS'].get(name)
             if staged_annotations is not None:
                 staged_annotations = dict(staged_annotations)
@@ -1010,6 +1032,7 @@ def create_app(
             'annotations': annotations_list,
             'warnings': warnings,
             'source_digest': digest,
+            'staging_version': staging_version,
             'mtime': mtime,
             'undo_depth': len(pending_edits),
         })
@@ -1024,8 +1047,8 @@ def create_app(
         element_id = data['element_id']
         annotation = data['annotation']
 
-        if not isinstance(element_id, str) or not isinstance(annotation, str):
-            return jsonify({'error': 'element_id and annotation must be strings'}), 400
+        if not _is_xml_string(element_id) or not _is_xml_string(annotation):
+            return jsonify({'error': 'element_id and annotation must be valid XML 1.0 strings'}), 400
 
         if len(element_id) > 200:
             return jsonify({'error': 'element_id too long (max 200 chars)'}), 400
@@ -1067,7 +1090,7 @@ def create_app(
         data = request.get_json(silent=True) or {}
         _, source, digest, _ = _request_source(name, data)
         element_id = data.get('element_id')
-        if not isinstance(element_id, str) or not element_id or len(element_id) > 200:
+        if not _is_xml_string(element_id) or not element_id or len(element_id) > 200:
             return jsonify({'error': 'Missing or invalid element_id'}), 400
 
         new_text = data.get('text')
@@ -1114,7 +1137,7 @@ def create_app(
         changes = []
         staged: dict = {'element_id': element_id}
         if new_text is not None:
-            old_text = target.text or ''
+            old_text = plain_text(target)
             changes.append({'kind': 'text', 'key': None, 'old': old_text, 'new': new_text})
             staged['text'] = new_text
         if attrs:
@@ -1146,13 +1169,16 @@ def create_app(
         pending = app.config['PENDING_EDITS'].setdefault(name, [])
         # Coalesce a run of edits to the same element+fields into one undo step
         # so repeated nudges/color tries don't pile up replay work or log noise.
-        if pending and _edit_signature(pending[-1]) == _edit_signature(staged):
+        # Minimal legacy records can be replayed but lack the original values
+        # needed for coalescing. Keep the first new edit separately undoable.
+        if pending and pending[-1].get('changes') and _edit_signature(pending[-1]) == _edit_signature(staged):
             _coalesce_into(pending[-1], staged)
         else:
             pending.append(staged)
         return jsonify({
             'status': 'ok',
             'undo_depth': len(pending),
+            'staging_version': _advance_undo_version(name),
             'draft_saved': _persist_draft(),
         })
 
@@ -1160,19 +1186,19 @@ def create_app(
     @_with_state_lock
     def post_undo(name: str):
         """Drop the most recent staged direct edit on this slide (LIFO)."""
-        svg_file = _safe_svg_path(name)
-        if svg_file is None:
-            return jsonify({'error': 'Invalid slide name'}), 400
-        if not svg_file.exists():
-            return jsonify({'error': 'Slide not found'}), 404
-
+        data = request.get_json(silent=True) or {}
+        _request_source(name, data)
+        version = app.config['DRAFT_BASES'].get(name, {}).get('staging_version')
         stack = app.config['PENDING_EDITS'].get(name) or []
+        if data.get('staging_version') != version or (stack and not version):
+            return jsonify({'error': 'Staged edits changed. Reload the slide before undoing.'}), 409
         if not stack:
             return jsonify({'status': 'empty', 'undo_depth': 0})
         stack.pop()
         return jsonify({
             'status': 'ok',
             'undo_depth': len(stack),
+            'staging_version': _advance_undo_version(name),
             'draft_saved': _persist_draft(),
         })
 
@@ -1264,7 +1290,11 @@ def create_app(
             _register_svg_namespaces()
             try:
                 payload = ET.tostring(root, encoding='UTF-8', xml_declaration=True)
+                _parse_svg(payload)
                 guarded_svg_replace(svg_file, staged_digest, payload)
+            except ET.ParseError as exc:
+                failures.append(f'{filename}: Invalid serialized SVG, file not written: {exc}')
+                continue
             except SvgWriteConflict as exc:
                 conflict = True
                 failures.append(f'{filename}: {exc}')

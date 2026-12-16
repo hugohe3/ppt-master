@@ -43,6 +43,8 @@ from svg_authoring_view import (
     semantic_shape_text_component,
 )
 from svg_compatibility import normalize_single_child_group_filters
+from svg_finalize.icon_contract import preset_markers, reject_icon_presets, require_inlined_icons
+from svg_xml import is_svg_element
 
 from .context import (
     TEXT_FLOW_PRESERVE,
@@ -636,7 +638,7 @@ def _mark_unchanged_txbody_groups(root: ET.Element) -> None:
 def _mark_unchanged_preset_previews(root: ET.Element) -> None:
     """Snapshot visible preset layers before exporter preprocessing."""
     for group in root.iter():
-        if group.tag.replace(f'{{{SVG_NS}}}', '') != 'g':
+        if not is_svg_element(group, 'g', root=root):
             continue
         if (
             group.get('data-pptx-object') not in {'shape', 'connector'}
@@ -2151,6 +2153,16 @@ def convert_svg_to_slide_shapes(
         )
     except CanvasContractError as exc:
         raise SvgNativeConversionError(str(exc)) from exc
+    _require_native_marker_attributes(root, svg_path)
+    # Match the stamp tool's source tree before normalizing filters, lowering
+    # compact presets, or otherwise rewriting visible fallback geometry.
+    if native_objects or any(elem.get('data-pptx-roundtrip-object') is not None for elem in root.iter()):
+        try:
+            snapshot_native_fallback_freshness(root)
+        except NativeMarkerAttributeError as exc:
+            raise SvgNativeConversionError(
+                f'{svg_path.name}: conflicting chart/table replacement metadata: {exc}'
+            ) from exc
     dangerous_normalizations = (
         normalize_single_child_group_filters(root)
         if dangerous_nonconforming_export
@@ -2161,7 +2173,6 @@ def convert_svg_to_slide_shapes(
             '  [DANGEROUS][NORMALIZED] '
             f'{len(dangerous_normalizations)} single-child group filter(s)'
         )
-    _require_native_marker_attributes(root, svg_path)
     _require_inline_formula_markers(root, svg_path)
     _require_project_hyperlinks(
         root,
@@ -2187,18 +2198,6 @@ def convert_svg_to_slide_shapes(
         ) from exc
     _mark_unchanged_txbody_groups(root)
     _mark_unchanged_preset_previews(root)
-    has_roundtrip_object = any(
-        elem.get('data-pptx-roundtrip-object') is not None
-        for elem in root.iter()
-    )
-    if native_objects or has_roundtrip_object:
-        try:
-            snapshot_native_fallback_freshness(root)
-        except NativeMarkerAttributeError as exc:
-            raise SvgNativeConversionError(
-                f'{Path(svg_path).name}: conflicting chart/table replacement '
-                f'metadata: {exc}'
-            ) from exc
     trace_events: list[dict[str, Any]] | None = [] if trace_out is not None else None
     trace_steps: list[dict[str, Any]] = []
 
@@ -2261,8 +2260,11 @@ def convert_svg_to_slide_shapes(
     )
 
     icons_dir = icon_dir_for_project(resource_root)
+    slide_presets = preset_markers(root)
     try:
         expanded = expand_use_data_icons(root, icons_dir)
+        reject_icon_presets(root, source=svg_path.name, existing=slide_presets)
+        require_inlined_icons(root, source=svg_path.name)
     except ValueError as exc:
         raise SvgNativeConversionError(
             f'{svg_path.name}: icon expansion failed: {exc}'

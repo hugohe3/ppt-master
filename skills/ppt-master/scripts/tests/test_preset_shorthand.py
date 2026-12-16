@@ -16,6 +16,7 @@ Dependencies:
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import io
 import json
@@ -39,13 +40,20 @@ if str(_SCRIPTS_DIR) not in sys.path:
 
 import finalize_svg  # noqa: E402
 import preset_shape_svg  # noqa: E402
+import stamp_native_fallbacks  # noqa: E402
+import svg_write_guard  # noqa: E402
+from pptx_shapes import svg_native_fallback_fingerprint  # noqa: E402
 from pptx_to_svg import preset_shorthand  # noqa: E402
-from pptx_to_svg.preset_authoring import validate_authored_preset_tree  # noqa: E402
+from pptx_to_svg.preset_authoring import (  # noqa: E402
+    materialize_compact_authored_preset_tree,
+    validate_authored_preset_tree,
+)
 from pptx_to_svg.preset_shorthand import (  # noqa: E402
     expand_preset_shorthands_in_file,
     expand_preset_shorthands_in_svg_text,
     find_preset_shorthands,
 )
+from resource_paths import svg_data_uri_payload_error, svg_image_payload_error  # noqa: E402
 from stamp_native_fallbacks import NativeFallbackStampError, stamp_file  # noqa: E402
 from svg_quality.checker import SVGQualityChecker  # noqa: E402
 from svg_to_pptx.drawingml.converter import (  # noqa: E402
@@ -161,6 +169,20 @@ class PresetShorthandUnitTests(unittest.TestCase):
         self.assertEqual(validate_authored_preset_tree(root), [])
         ns = {"svg": "http://www.w3.org/2000/svg"}
         self.assertIsNotNone(root.find('.//svg:g[@id="preset-chevron-2"]', ns))
+
+    def test_auto_id_skips_dangling_local_use_references(self) -> None:
+        svg = _base_svg(
+            BADGE.replace(' id="tag"', "")
+            + '<use href="#preset-chevron-1"/>'
+            + '<use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#preset-chevron-2"/>'
+        )
+        expanded, stats, _ = expand_preset_shorthands_in_svg_text(svg)
+        self.assertEqual(stats.shapes, 1)
+        group = ET.fromstring(expanded).find(f"{{{SVG_NS}}}g")
+        self.assertEqual(group.get("id"), "preset-chevron-3")
+        preview, warnings = preset_shorthand.prepare_preview_presets(ET.fromstring(svg))
+        self.assertEqual(warnings, [])
+        self.assertEqual([node.get("id") for node in preview.values()], [group.get("id")])
 
     def test_rejects_invalid_shorthands_with_clear_errors(self) -> None:
         cases = [
@@ -443,6 +465,45 @@ class ShorthandFileTests(_ProjectCase):
                 for name in ("g", "clipPath"):
                     self.assertIsNotNone(root.find(f"{{{SVG_NS}}}{name}/{{{SVG_NS}}}path"))
 
+    def test_unqualified_and_foreign_metadata_are_not_presets(self) -> None:
+        metadata = (
+            '<metadata xmlns:m="urn:private">'
+            '<rect xmlns="" data-pptx-preset="chevron" width="100" height="50"/>'
+            '<g xmlns="" data-pptx-authoring="preset" data-pptx-frame="private"/>'
+            '<m:g data-pptx-authoring="preset" data-pptx-prst="private"/>'
+            '<m:rect data-pptx-authoring="other"/>'
+            '</metadata>'
+        )
+        svg = _base_svg(metadata + BADGE)
+        expanded, stats, _ = expand_preset_shorthands_in_svg_text(svg)
+        self.assertEqual(stats.shapes, 1)
+        self.assertIn(metadata, expanded)
+        root = ET.fromstring(expanded)
+        self.assertEqual(find_preset_shorthands(root), [])
+        self.assertEqual(validate_authored_preset_tree(root), [])
+        self.assertEqual(materialize_compact_authored_preset_tree(root), 1)
+        self.slide.write_text(expanded, encoding="utf-8")
+        self.assertEqual(SVGQualityChecker().check_file(str(self.slide))["errors"], [])
+        xml = convert_svg_to_slide_shapes(self.slide, resource_root=self.project)[0]
+        self.assertIn('prst="chevron"', xml)
+
+        legacy, stats, _ = expand_preset_shorthands_in_svg_text(f"<svg>{BADGE}</svg>")
+        self.assertEqual(stats.shapes, 1)
+        self.assertEqual(ET.fromstring(legacy)[0].tag, "g")
+
+    def test_entity_expanded_shorthand_cannot_bypass_literal_check(self) -> None:
+        encoded = BADGE.replace("preset", "pre&#115;et")
+        svg = f"""<!DOCTYPE svg [<!ENTITY badge '{encoded}'>]><svg xmlns="{SVG_NS}">&badge;</svg>"""
+        self.assertNotIn("data-pptx-preset", svg)
+        self.assertEqual(len(find_preset_shorthands(ET.fromstring(svg))), 1)
+        self.slide.write_bytes(svg.encode())
+        with self.assertRaisesRegex(ValueError, "literal SVG elements.*XML entities"):
+            expand_preset_shorthands_in_file(self.slide)
+        self.assertEqual(self.slide.read_bytes(), svg.encode())
+        result, stats, warnings = expand_preset_shorthands_in_svg_text(svg, tolerant=True)
+        self.assertEqual((result, stats.total), (svg, 0))
+        self.assertIn("XML entities", warnings[0]["reason"])
+
     def test_invalid_inputs_are_element_scoped_and_do_not_write(self) -> None:
         cases = [
             (BADGE.replace('id="tag"', 'id=" preset-chevron-1 "'), "Invalid SVG id"),
@@ -596,18 +657,18 @@ class ShorthandConsumerTests(_ProjectCase):
         path = self._add_icon(BADGE)
         result = SVGQualityChecker().check_file(str(self.slide))
         self.assertFalse(result["passed"])
-        self.assertTrue(any(str(path) in e and "preset_shape_svg.py expand" in e for e in result["errors"]))
+        self.assertTrue(any(str(path) in e and "move native presets onto the slide" in e for e in result["errors"]))
         with self.assertRaises(SvgNativeConversionError) as raised:
             convert_svg_to_slide_shapes(self.slide, resource_root=self.project)
         self.assertIn(str(path), str(raised.exception))
-        self.assertIn("preset_shape_svg.py expand", str(raised.exception))
+        self.assertIn("move native presets onto the slide", str(raised.exception))
         self._assert_publish_refused(str(path))
 
     def test_injected_tree_is_checked_even_if_resource_loader_did_not_validate(self) -> None:
         self.slide.write_text(_base_svg(""), encoding="utf-8")
 
         def inject_element(root, _icons_dir):
-            root.append(ET.fromstring(BADGE))
+            root.append(ET.fromstring(_base_svg(BADGE))[-1])
             return 1
 
         def inject_file(candidate, _icons_dir, **kwargs):
@@ -615,10 +676,10 @@ class ShorthandConsumerTests(_ProjectCase):
             return 1
 
         with patch("svg_to_pptx.use_expander.expand_use_data_icons", inject_element):
-            with self.assertRaisesRegex(SvgNativeConversionError, "preset_shape_svg.py expand"):
+            with self.assertRaisesRegex(SvgNativeConversionError, "move native presets onto the slide"):
                 convert_svg_to_slide_shapes(self.slide, resource_root=self.project)
         with patch.object(finalize_svg, "embed_icons_in_file", inject_file):
-            self._assert_publish_refused("preset_shape_svg.py expand")
+            self._assert_publish_refused("move native presets onto the slide")
 
     def test_roundtrip_and_standalone_finalize_reject_shorthand(self) -> None:
         self.slide.write_text(_base_svg(BADGE), encoding="utf-8")
@@ -646,6 +707,26 @@ class ShorthandConsumerTests(_ProjectCase):
         final = ET.parse(self.project / "svg_final" / self.slide.name).getroot()
         self.assertEqual(len(list(final.iter("{urn:private}rect"))), 2)
 
+    def test_boolean_operands_exclude_foreign_namespaces_and_metadata(self) -> None:
+        rect = '<rect id="target" width="100" height="50"/>'
+        other = '<rect id="half" width="50" height="50"/>'
+        foreign = rect.replace("<rect", '<m:rect xmlns:m="urn:private"')
+        for target, expected in (
+            (f"<metadata>{foreign}</metadata>", "metadata"),
+            (f"<metadata><g>{rect}</g></metadata>", "metadata"),
+            (foreign, "SVG namespace"),
+            (rect.replace("<rect", '<rect xmlns=""'), "SVG namespace"),
+            (f'<m:g xmlns:m="urn:private">{rect}</m:g>', "SVG namespace"),
+        ):
+            svg = _base_svg(target + other)
+            self.slide.write_text(svg, encoding="utf-8")
+            for render, source in (
+                (render_boolean_svg_fragments, self.slide),
+                (render_boolean_svg_fragments_from_xml, svg),
+            ):
+                with self.subTest(target=target, render=render.__name__), self.assertRaisesRegex(ValueError, expected):
+                    render(source, operation="intersect", source_ids=["half", "target"], output_id="combined")
+
     def test_boolean_inputs_require_real_preset_geometry(self) -> None:
         foreign = '<metadata><rect xmlns="urn:other" data-pptx-preset="ignored"/></metadata>'
         svg = _base_svg(foreign + BADGE + '<rect id="half" width="50" height="50" fill="#000000"/>')
@@ -661,18 +742,40 @@ class ShorthandConsumerTests(_ProjectCase):
         path = ET.fromstring(render_boolean_svg_fragments(self.slide, **options))
         self.assertIn("25 25", path.get("d"))
 
+    def test_nested_image_shorthands_never_reach_the_media_package(self) -> None:
+        def data_uri(content: bytes) -> str:
+            return "data:image/svg+xml;base64," + base64.b64encode(content).decode("ascii")
+
+        image = _base_svg(BADGE).encode()
+        nested = _base_svg(f'<image width="100" height="50" href="{data_uri(image)}"/>').encode()
+        self.assertIn("data-pptx-preset", svg_image_payload_error(image))
+        self.assertIn("data-pptx-preset", svg_data_uri_payload_error(data_uri(nested)))
+        (self.slide.parent / "nested.svg").write_bytes(nested)
+        for href in (data_uri(image), data_uri(nested), "nested.svg"):
+            with self.subTest(href=href[:40]):
+                self.slide.write_text(_base_svg(f'<image width="100" height="50" href="{href}"/>'), encoding="utf-8")
+                errors = SVGQualityChecker().check_file(str(self.slide))["errors"]
+                self.assertTrue(any("data-pptx-preset" in error for error in errors), errors)
+                with self.assertRaisesRegex(SvgNativeConversionError, "data-pptx-preset"):
+                    convert_svg_to_slide_shapes(self.slide, resource_root=self.project)
+
+
+def _ratings_table(fallback: str) -> str:
+    payload = {
+        "schema": "ppt-master.semantic-table.v2", "name": "ratings",
+        "x": 0, "y": 0, "width": 100, "height": 50,
+        "header_rows": 0, "column_widths": [100], "row_heights": [50],
+        "rows": [[{"text": "A"}]],
+    }
+    return (
+        '<g id="ratings" data-pptx-replace-with="table" data-pptx-bounds="0 0 100 50">'
+        f'<metadata type="application/json">{json.dumps(payload)}</metadata>{fallback}</g>'
+    )
+
+
+class NativeFallbackTests(_ProjectCase):
     def test_svg_first_fallback_requires_expansion_before_stamp(self) -> None:
-        payload = {
-            "schema": "ppt-master.semantic-table.v2", "name": "ratings",
-            "x": 0, "y": 0, "width": 100, "height": 50,
-            "header_rows": 0, "column_widths": [100], "row_heights": [50],
-            "rows": [[{"text": "A"}]],
-        }
-        marker = (
-            '<g id="ratings" data-pptx-replace-with="table" data-pptx-bounds="0 0 100 50">'
-            f'<metadata type="application/json">{json.dumps(payload)}</metadata>{BADGE}</g>'
-        )
-        original = _base_svg(marker)
+        original = _base_svg(_ratings_table(BADGE))
         self.slide.write_bytes(original.encode())
         with self.assertRaisesRegex(NativeFallbackStampError, "preset_shape_svg.py expand"):
             stamp_file(self.slide, write=True)
@@ -685,6 +788,82 @@ class ShorthandConsumerTests(_ProjectCase):
         self.assertEqual(stamp_file(self.slide, write=False), (1, 0, False))
         result = SVGQualityChecker().check_file(str(self.slide))
         self.assertEqual(result["errors"], [])
+        xml = convert_svg_to_slide_shapes(self.slide, resource_root=self.project, native_objects=True)[0]
+        self.assertIn("<a:tbl>", xml)
+        self.slide.write_bytes(self.slide.read_bytes().replace(b"#123456", b"#654321"))
+        with self.assertRaisesRegex(RuntimeError, "fallback was edited"):
+            convert_svg_to_slide_shapes(self.slide, resource_root=self.project, native_objects=True)
+
+    def test_stamp_rejects_shorthand_in_referenced_defs(self) -> None:
+        marker = _ratings_table('<image width="100" height="50" clip-path="url(#cut)" href="photo.jpg"/>')
+        original = _base_svg(marker, defs=CLIP).encode()
+        self.slide.write_bytes(original)
+        with self.assertRaisesRegex(NativeFallbackStampError, 'clipPath id="cut"'):
+            stamp_file(self.slide, write=True)
+        self.assertEqual(self.slide.read_bytes(), original)
+
+    def test_stamp_never_overwrites_a_newer_file_and_continues_the_directory(self) -> None:
+        original = _base_svg(_ratings_table('<text id="t">A</text>')).replace("\n", "\r\n").encode()
+        saved = original.replace(b">A<", b">saved<")
+        other = self.slide.with_name("02.svg")
+        other.write_bytes(original)
+        prepare = stamp_native_fallbacks._prepare_file
+
+        def save_after_prepare(path):
+            result = prepare(path)
+            if path == self.slide:
+                guarded_svg_replace(path, hashlib.sha256(original).hexdigest(), saved)
+            return result
+
+        for path in (self.slide, self.slide.parent):
+            self.slide.write_bytes(original)
+            out, err = io.StringIO(), io.StringIO()
+            with self.subTest(path=path), redirect_stdout(out), redirect_stderr(err), patch.object(
+                stamp_native_fallbacks, "_prepare_file", save_after_prepare,
+            ):
+                self.assertEqual(stamp_native_fallbacks.main([str(path), "--write"]), 1)
+                self.assertIn("01.svg: conflict, not published", err.getvalue())
+                self.assertNotIn("01.svg: updated", out.getvalue())
+                self.assertEqual(self.slide.read_bytes(), saved)
+        self.assertIn("02.svg: updated", out.getvalue())
+        self.assertIn("changed=1", out.getvalue())
+        self.assertIn(b"data-pptx-fallback-sha256", other.read_bytes())
+        self.assertFalse(list(self.slide.parent.glob("*.tmp")))
+
+    def test_stamp_rejects_linked_input_before_resolving(self) -> None:
+        original = _base_svg(_ratings_table('<text>A</text>')).encode()
+        self.slide.write_bytes(original)
+        link = self.project / "linked.svg"
+        directory = self.project / "linked"
+        try:
+            link.symlink_to(self.slide)
+            directory.symlink_to(self.slide.parent, target_is_directory=True)
+        except OSError as exc:
+            self.skipTest(f"Cannot create symlinks: {exc}")
+        for path in (link, directory, directory / self.slide.name):
+            err = io.StringIO()
+            with self.subTest(path=path), redirect_stderr(err):
+                self.assertEqual(stamp_native_fallbacks.main([str(path), "--write"]), 1)
+                self.assertIn("symlink", err.getvalue())
+        with self.assertRaisesRegex(SvgWriteConflict, "symlink"):
+            stamp_file(link, write=True)
+        self.assertEqual(self.slide.read_bytes(), original)
+
+    def test_windows_junction_without_path_is_junction(self) -> None:
+        mount_point = 0xA0000003
+        parent = SimpleNamespace(is_symlink=lambda: False)
+        child = SimpleNamespace(parents=[parent], is_symlink=lambda: False)
+        with (
+            patch.object(svg_write_guard.stat, "IO_REPARSE_TAG_MOUNT_POINT", mount_point, create=True),
+            patch.object(os, "lstat", return_value=SimpleNamespace(st_reparse_tag=mount_point)) as lstat,
+        ):
+            with self.assertRaisesRegex(SvgWriteConflict, "junction"):
+                svg_write_guard.reject_svg_symlinks(child)
+            lstat.assert_called_once_with(parent)
+            lstat.return_value = SimpleNamespace()
+            svg_write_guard.reject_svg_symlinks(child)
+            lstat.side_effect = FileNotFoundError
+            svg_write_guard.reject_svg_symlinks(child)
 
 
 class PresetPreviewTests(_ProjectCase):
@@ -812,6 +991,36 @@ class PresetPreviewTests(_ProjectCase):
         self.assertIn(b'data-pptx-authoring="preset"', self.slide.read_bytes())
         self.assertNotIn(b"B2", self.slide.read_bytes())
         self.assertIn(b"B2", self.draft.read_bytes())
+
+    def test_annotation_changes_ignore_url_dependencies_but_paint_changes_invalidate(self) -> None:
+        defs = (
+            '<linearGradient id="ink"><stop offset="0%" stop-color="#334455"/>'
+            '<stop offset="100%" stop-color="#778899"/></linearGradient>'
+        )
+        self.slide.write_text(_base_svg(_ratings_table(BADGE), defs=defs), encoding="utf-8")
+        expand_preset_shorthands_in_file(self.slide)
+        stamp_file(self.slide, write=True)
+
+        def fingerprint():
+            root = ET.parse(self.slide).getroot()
+            return svg_native_fallback_fingerprint(root.find('.//*[@id="ratings"]'), document_root=root)
+
+        baseline = fingerprint()
+        for note in ("darker", "use url(#ink)", None):
+            digest = self._snapshot()["source_digest"]
+            if note is None:
+                response = self.client.delete(self.endpoint + "/annotate/tag", json={"source_digest": digest})
+            else:
+                response = self._post("annotate", digest, "tag", annotation=note)
+            self.assertEqual(response.status_code, 200, response.get_json())
+            self.assertEqual(self.client.post("/api/save-all").get_json()["files_modified"], ["01.svg"])
+            self.assertEqual(ET.parse(self.slide).find('.//*[@id="tag"]').get("data-edit-annotation"), note)
+            self.assertEqual(fingerprint(), baseline)
+            self.assertEqual(SVGQualityChecker().check_file(str(self.slide))["errors"], [])
+            xml = convert_svg_to_slide_shapes(self.slide, resource_root=self.project, native_objects=True)[0]
+            self.assertIn("<a:tbl>", xml)
+        self.slide.write_bytes(self.slide.read_bytes().replace(b"#123456", b"#654321"))
+        self.assertNotEqual(fingerprint(), baseline)
 
     def test_annotations_survive_preview_cli_save_and_export(self) -> None:
         note = 'darker <& "red">\nsecond\tline'
