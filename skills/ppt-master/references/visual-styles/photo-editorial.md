@@ -6,12 +6,12 @@ Photo-led editorial — large full-bleed photography dominates the page, text po
 
 ## 1. Shape & decoration
 
-- Shape language: large full-bleed / edge-to-edge image fields are the page's spine; text sits in restrained columns, caption blocks, kickers, or overlay headlines. Minimal chrome — the photograph carries the page.
-- Composition geometry: an L-shaped text zone carved out of the full bleed; a headline straddling the photo edge; a diptych / triptych panel split; one floating caption card breaking the image boundary — moves that serve the photograph, never bury it.
+- Shape language: large full-bleed, edge-to-edge, or subject-shaped image fields are the page's spine; text sits in restrained columns, caption blocks, kickers, overlay headlines, or direct evidence callouts on the photograph. Minimal chrome — the photograph carries the page.
+- Composition geometry: an L-shaped text zone carved out of the full bleed; a headline straddling the photo edge; native callouts or detail lenses anchored directly to visible photographic evidence; a diptych / triptych or purposeful cutout opening; one floating caption block breaking the image boundary — moves that serve the photograph, never bury it.
 - Decoration: thin rules, section numbering, small figure notes; nothing competes with the image.
 - Whitespace: generous around text; the photo fills, the type breathes beside it. Asymmetric magazine composition.
 
-> **No usable image → fall back to `editorial`.** This style's spine is the photograph; when a page has no suitable image available, render it in the `editorial` text-led layout (magazine columns) rather than a full-bleed placeholder — an empty / dashed image frame contradicts the style's whole premise. A deterministic, observable condition, not a judgment call.
+> **No usable image → fall back to `editorial`.** This style's spine is the photograph; when a page has no suitable image available, render it with `editorial` typographic and structural hierarchy rather than a full-bleed placeholder — an empty / dashed image frame contradicts the style's whole premise. A deterministic, observable condition, not a judgment call.
 
 ## 2. Typography character
 
@@ -28,7 +28,7 @@ Photo-led editorial — large full-bleed photography dominates the page, text po
 
 ## 4. Texture / elevation
 
-- Flat — no decorative shadows. The one practical exception: a scrim gradient over an image where overlay text needs legibility. Photography supplies the texture.
+- Flat and uncluttered — avoid decorative shadows. Use directional scrims, tonal washes, or crisp print framing where overlay legibility or physical artifact presence calls for it. Photography supplies the primary texture.
 
 ## 5. Paired image-rendering
 

@@ -6,9 +6,9 @@ Magazine-grade hierarchy. Columns, hairline rules, a serif / sans interplay, str
 
 ## 1. Shape & decoration
 
-- Shape language: a rectilinear editorial scaffold favors thin rules and column dividers over repeated cards. Outlined, compound, or exact native contours remain available when they clarify ownership, contrast, sequence, or emphasis; restraint controls their visual weight, not the contour vocabulary. Rounding, when used, stays visually minimal.
+- Shape language: crisp editorial hierarchy built from typographic proportion, column rhythm, and fine rules rather than repetitive boxed cards. Outlined, compound, or exact native contours remain available whenever they clarify ownership, contrast, sequence, or emphasis; restraint controls their visual weight, not the contour vocabulary.
 - Composition geometry: an oversized drop cap or numeral anchoring the page; a pull quote breaking across columns; a full-height vertical rule the content hangs from; an asymmetric column split instead of mechanically even columns; a figure deliberately crossing a column edge.
-- Decoration: hairline rules, kickers / eyebrows, pull quotes, drop-style emphasis — typographic, not graphic. Sparing.
+- Decoration: hairline rules, kickers / eyebrows, pull quotes, and spare structural accents — purposeful and low in visual weight.
 - Whitespace: structured by columns and baseline rhythm; comfortable but information-rich.
 - Multi-column text flow where content suits.
 
