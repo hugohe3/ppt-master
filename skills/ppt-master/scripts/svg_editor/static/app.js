@@ -805,7 +805,7 @@
                 // single combined toast so users know why something looks off.
                 if (data.warnings && data.warnings.length > 0) {
                     var names = data.warnings.map(function (w) {
-                        return w.icon || "(unknown)";
+                        return w.icon || w.preset || "(unknown)";
                     }).join(", ");
                     showWarning(t("warn_icon_inline", {
                         count: data.warnings.length,

@@ -6213,10 +6213,30 @@ class SVGQualityChecker:
         result: Dict,
     ) -> None:
         """Validate round-trip preset metadata with the exporter's parser."""
+        unexpanded = [
+            elem
+            for elem in root.iter()
+            if elem.get('data-pptx-preset') is not None
+        ]
+        for elem in unexpanded:
+            tag = _local_name(elem)
+            elem_id = elem.get('id')
+            preset = (elem.get('data-pptx-preset') or '').strip()
+            parts = [tag]
+            if elem_id:
+                parts.append(f'id="{elem_id}"')
+            parts.append(f'data-pptx-preset="{preset}"')
+            label = f'<{" ".join(parts)}>'
+            result['errors'].append(
+                f'Unexpanded preset shorthand {label}: run '
+                "'python3 skills/ppt-master/scripts/preset_shape_svg.py expand "
+                "<project_path>' before re-checking"
+            )
+        unexpanded_set = set(unexpanded)
         marked = [
             elem
             for elem in root.iter()
-            if (
+            if elem not in unexpanded_set and (
                 elem.get('data-pptx-prst') is not None
                 or elem.get('data-pptx-frame') is not None
                 or elem.get('data-pptx-geometry-status') is not None

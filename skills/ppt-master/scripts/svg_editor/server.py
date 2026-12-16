@@ -65,6 +65,10 @@ if str(_ROOT_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_ROOT_SCRIPTS_DIR))
 
 from console_encoding import configure_utf8_stdio  # noqa: E402
+from pptx_to_svg.preset_shorthand import (  # noqa: E402
+    PRESET_SHORTHAND_ATTR,
+    expand_preset_shorthands_in_svg_text,
+)
 from resource_paths import icon_dir_for_project  # noqa: E402
 from slide_roster import discover_slide_svgs  # noqa: E402
 from server_common import (  # noqa: E402
@@ -909,6 +913,12 @@ def create_app(
                 icons_dir,
                 svg_file.parent,
             )
+            content, _preset_stats, preset_warnings = expand_preset_shorthands_in_svg_text(
+                content,
+                tolerant=True,
+            )
+            if preset_warnings:
+                warnings.extend(preset_warnings)
             if not pending_edits:
                 _cache_put(
                     _SLIDE_CACHE, _SLIDE_CACHE_LOCK, path_str, mtime,
@@ -1049,6 +1059,13 @@ def create_app(
         target = _find_by_id(root, element_id)
         if target is None:
             return jsonify({'error': 'Element not found'}), 404
+        if target.get(PRESET_SHORTHAND_ATTR) is not None:
+            return jsonify({
+                'error': (
+                    'Unexpanded preset shorthand cannot be direct-edited in '
+                    'preview; run preset_shape_svg.py expand first'
+                ),
+            }), 400
         if attrs is not None:
             attr_err = _validate_edit_attrs(attrs, set(target.attrib.keys()))
             if attr_err:

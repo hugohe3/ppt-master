@@ -2,15 +2,16 @@
 """
 PPT Master - Preset Shape SVG Fragment Tool
 
-Browse and inspect DrawingML presets, or print compact canonical native-preset
-SVG groups to stdout for manual insertion into a hand-authored page or
-template.
+Browse and inspect DrawingML presets, print compact canonical native-preset
+SVG groups to stdout, or expand inline ``data-pptx-preset`` shorthands in place
+into canonical authored presets and ``<clipPath>`` fragments.
 
 Usage:
     python3 scripts/preset_shape_svg.py list [--grouped] [--search QUERY]
     python3 scripts/preset_shape_svg.py describe PRESET [--compact]
     python3 scripts/preset_shape_svg.py render PRESET --id ID --frame X Y W H
     python3 scripts/preset_shape_svg.py render-batch --input FILE_OR_DASH
+    python3 scripts/preset_shape_svg.py expand PATH [PATH ...] [--dry-run] [--json]
 
 Examples:
     python3 scripts/preset_shape_svg.py list --search arrow
@@ -18,6 +19,7 @@ Examples:
     python3 scripts/preset_shape_svg.py render rightArrow --id next-step \
         --frame 160 210 320 112 --fill "#2563EB" --stroke none
     python3 scripts/preset_shape_svg.py render-batch --input shapes.json
+    python3 scripts/preset_shape_svg.py expand projects/my_deck
 
 Dependencies:
     None (only uses standard library and local PPT Master modules)
@@ -38,6 +40,10 @@ from pptx_to_svg.preset_authoring import (
     normalize_preset_adjustments,
     render_preset_clip_path_fragment,
     render_preset_shape_fragment,
+)
+from pptx_to_svg.preset_shorthand import (
+    expand_preset_shorthands_in_file,
+    resolve_expand_targets,
 )
 from svg_to_pptx.drawingml.utils import parse_shape_spec_json
 
@@ -118,8 +124,8 @@ def _format_human_adjustment(formula: str, *, is_angle: bool) -> str | None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Print one compact canonical DrawingML preset SVG group. "
-            "This tool never writes SVG files or page layouts."
+            "Inspect DrawingML presets, print compact canonical preset SVG "
+            "fragments, or expand inline data-pptx-preset shorthands in place."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -306,6 +312,30 @@ def build_parser() -> argparse.ArgumentParser:
             "when any item is invalid."
         ),
     )
+
+    expand_parser = subparsers.add_parser(
+        "expand",
+        help="Expand inline data-pptx-preset shorthands in SVG files in place.",
+    )
+    expand_parser.add_argument(
+        "paths",
+        nargs="+",
+        metavar="PATH",
+        help=(
+            "Project directory (resolves svg_output/*.svg), SVG directory, "
+            "or one or more .svg file paths."
+        ),
+    )
+    expand_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Validate and count expandable shorthands without modifying files.",
+    )
+    expand_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit machine-readable summary JSON to stdout.",
+    )
     return parser
 
 
@@ -457,6 +487,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 1
         print("\n".join(fragments))
         return 0
+
+    if args.command == "expand":
+        return _run_expand(args.paths, dry_run=args.dry_run, as_json=args.json)
 
     try:
         adjustments = _parse_adjustments(args.adjust)
@@ -631,6 +664,67 @@ def _render_batch_items(items: Sequence[object]) -> list[str]:
             raise ValueError(f"{label}: {exc}") from exc
         fragments.append(fragment)
     return fragments
+
+
+def _run_expand(
+    raw_paths: Sequence[str],
+    *,
+    dry_run: bool,
+    as_json: bool,
+) -> int:
+    try:
+        targets = resolve_expand_targets(list(raw_paths))
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    total_shapes = 0
+    total_clips = 0
+    changed_files = 0
+    per_file: list[dict[str, object]] = []
+    errors: list[dict[str, str]] = []
+
+    for svg_path in targets:
+        try:
+            stats = expand_preset_shorthands_in_file(svg_path, dry_run=dry_run)
+        except (OSError, UnicodeDecodeError, ValueError) as exc:
+            errors.append({"file": str(svg_path), "error": str(exc)})
+            continue
+        if stats.total > 0:
+            changed_files += 1
+            total_shapes += stats.shapes
+            total_clips += stats.clips
+            per_file.append({
+                "file": str(svg_path),
+                "shapes": stats.shapes,
+                "clips": stats.clips,
+            })
+
+    if as_json:
+        payload = {
+            "dry_run": dry_run,
+            "files_scanned": len(targets),
+            "files_changed": changed_files,
+            "expanded": total_shapes + total_clips,
+            "shapes": total_shapes,
+            "clips": total_clips,
+            "changed": per_file,
+            "errors": errors,
+        }
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        prefix = "[PRESET-EXPAND] dry-run" if dry_run else "[PRESET-EXPAND]"
+        chg_label = "would_change" if dry_run else "changed"
+        print(
+            f"{prefix} files={len(targets)} {chg_label}={changed_files} "
+            f"expanded={total_shapes + total_clips} "
+            f"(shapes={total_shapes}, clips={total_clips})"
+        )
+    if errors:
+        for err in errors:
+            print(f"Error: {err['file']}: {err['error']}", file=sys.stderr)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

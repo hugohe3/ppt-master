@@ -181,12 +181,12 @@ Read ${SKILL_DIR}/references/visual-styles/<locked-id>.md  # preset or each visu
      ```
   3. Post one compact Design Parameter Confirmation (objective, canvas, body size, palette HEX, font plan, calibration table, and preview URL or failure/disabled note).
 - **Authoring & Cadence (Mandatory)**: hand-write `svg_output/` pages in order (structured routes start from each page's locked prototype SVG per `executor-structured.md`; flat routes follow `executor-base.md` + `semantic-svg.md`). Follow `P01–P05 → early gate (skip if ≤6 pages) → remaining pages → final gate`. Every checker call must follow a gate point or one consolidated repair pass — never run per-page or on individual fixes.
-- **Early gate (rosters ≥7 pages, after P05 before P06)**:
+- **Early gate (rosters ≥7 pages, after P05 before P06)** — If any page uses inline `data-pptx-preset` shorthands (`native-shape-authoring.md` §1), run `python3 ${SKILL_DIR}/scripts/preset_shape_svg.py expand <project_path>` first, then:
   ```bash
   python3 ${SKILL_DIR}/scripts/svg_quality_checker.py <project_path> --canonical-authoring --stage early --json
   ```
   Emit one diagnostic line `gate-signal: method=<rule or none> | page-local=<count> | not-exercised=<list>`: resolve repeated/method-level issues (or recalibrate missing roles) before P06; fix page-local bugs in one consolidated pass.
-- **Final Quality Gate (after all SVGs exist, before notes)**:
+- **Final Quality Gate (after all SVGs exist, before notes)** — Run `python3 ${SKILL_DIR}/scripts/preset_shape_svg.py expand <project_path>` first if any page uses inline `data-pptx-preset` shorthands, then:
   ```bash
   python3 ${SKILL_DIR}/scripts/svg_quality_checker.py <project_path> --canonical-authoring --stage final --json
   ```

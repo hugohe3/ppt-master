@@ -81,14 +81,14 @@ Load the full 20-file Executor reference bundle ([`executor-base.md`](../../refe
   ```
   (Add `--sample "<line>"` for non-CJK/Latin scripts.) Estimate all later pages from this table; never measure per page or trim wording to satisfy an estimate.
 - **Authoring stack** — Apply the loaded Executor bundle across images, shapes, effects, charts, tables, topology, formulas, and hyperlinks. Image to PPTX follows its own [reconstruction stack](./image-to-pptx.md) §§4–7.
-- **Cadence**: hand-author in order without stopping. On rosters of **7+ pages**, run the §4 checker command with `--stage early` after P05 before P06, emit `gate-signal: method=<rule or none> | page-local=<count> | not-exercised=<list>`, resolve method-level issues before P06, and fix page-local bugs in one consolidated pass (`≤6` pages skip early gate). Every checker call must follow a gate point or one consolidated repair pass.
+- **Cadence**: hand-author in order without stopping. On rosters of **7+ pages**, materialize any inline `data-pptx-preset` shorthands (`preset_shape_svg.py expand <project_path>`), then run the §4 checker command with `--stage early` after P05 before P06, emit `gate-signal: method=<rule or none> | page-local=<count> | not-exercised=<list>`, resolve method-level issues before P06, and fix page-local bugs in one consolidated pass (`≤6` pages skip early gate). Every checker call must follow a gate point or one consolidated repair pass.
 
 ---
 
 ## 4. Export
 
 1. **Charts (conditional)**: if data-driven charts exist, run the Quick branch of [`verify-charts`](../stages/verify-charts.md) first.
-2. **Lockless final check (Mandatory)**:
+2. **Lockless final check (Mandatory)** — Run `python3 ${SKILL_DIR}/scripts/preset_shape_svg.py expand <project_path>` first if any page uses inline `data-pptx-preset` shorthands, then:
    ```bash
    python3 ${SKILL_DIR}/scripts/svg_quality_checker.py <project_path> --quick-generate --canonical-authoring --stage final --json
    ```
