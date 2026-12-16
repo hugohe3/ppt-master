@@ -171,7 +171,7 @@ The following three patterns are topologically different and are not interchange
 
 ## 5. Asset-Dependent Treatments
 
-**Prepared-asset gate**: every treatment below consumes its named project-local asset; it does not authorize creation during SVG realization. Embedded lettering belongs to the artwork only when deliberately fixed; authoritative or editable labels remain native SVG. If a required asset is absent, return to the active workflow's preparation owner or choose a native treatment. [`image-base.md`](./image-base.md) §2 maps these ids to preparation paths without auto-triggering them.
+**Prepared-asset gate**: every treatment below consumes its named project-local asset; it does not authorize creation during SVG realization. Embedded lettering belongs to the artwork only when deliberately fixed; authoritative or editable labels remain native SVG. For missing required assets, follow [`executor-base.md`](./executor-base.md) §2.1; native alternatives apply only to optional treatments. [`image-base.md`](./image-base.md) §1 maps these ids to preparation paths without auto-triggering them.
 
 ### 5.1 A1 · Prepared Composites and Appearance
 
@@ -228,7 +228,7 @@ If motion is enabled, [`animations.md`](./animations.md) owns its implementation
 | Prepared asset | Use `A` only when the named project-local composite, cutout, or derivative already exists |
 | Continuity | Add `C` only when adjacent pages deliberately share a persistent state, camera relationship, or matched framing |
 | Integrate | Reuse contours, baselines, gap rhythm, palette, and required registration so the layers read as one composition |
-| Stop | Omit or simplify the next layer when it repeats a job, competes with the message, requires an unavailable asset, or weakens legibility/editability |
+| Stop | Omit or simplify the next optional layer when it repeats a job, competes with the message, requires an unavailable optional asset, or weakens legibility/editability |
 
 ### 7.2 High-Yield Combinations
 

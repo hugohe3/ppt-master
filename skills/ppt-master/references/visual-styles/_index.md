@@ -3,9 +3,10 @@
 A **visual style** is how the deck **looks** — shape language, decoration density, whitespace rhythm, typographic character, texture / elevation. Resolve **one per deck**; Default locks it, while Quick keeps it only in active context. It anchors the aesthetic of the SVG layout itself (cards, dividers, spacing, corner radius, shadow use).
 
 **Hard rule — capability boundary**: A style governs treatment, visual weight,
-density, recurrence, and coherence. It never decides carrier eligibility or
-image source, and never narrows the complete primitive, Office-preset,
-independent-composition, Boolean, or necessary-freeform authoring vocabulary.
+density, recurrence, and coherence across native contours, clipping, overlays,
+and effects. It never decides carrier eligibility or image source, and never
+narrows the complete primitive, Office-preset, independent-composition,
+Boolean, necessary-freeform, image-treatment, or overlay authoring vocabulary.
 Page purpose selects the carriers and construction; the style makes the chosen
 forms belong to one visual system.
 

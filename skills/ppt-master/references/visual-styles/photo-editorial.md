@@ -11,7 +11,7 @@ Photo-led editorial — large full-bleed photography dominates the page, text po
 - Decoration: thin rules, section numbering, small figure notes; nothing competes with the image.
 - Whitespace: generous around text; the photo fills, the type breathes beside it. Asymmetric magazine composition.
 
-> **No usable image → fall back to `editorial`.** This style's spine is the photograph; when a page has no suitable image available, render it with `editorial` typographic and structural hierarchy rather than a full-bleed placeholder — an empty / dashed image frame contradicts the style's whole premise. A deterministic, observable condition, not a judgment call.
+> **No planned image → fall back to `editorial`.** This style's spine is the photograph; when no photograph is planned for the page, render it with `editorial` typographic and structural hierarchy. For declared assets (`Needs-Manual`, `Placeholder`, etc.), follow [`svg-image-embedding.md`](../svg-image-embedding.md) § Image Status Enum. A deterministic, observable condition, not a judgment call.
 
 ## 2. Typography character
 

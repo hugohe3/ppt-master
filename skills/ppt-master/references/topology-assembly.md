@@ -27,7 +27,7 @@ Generative guide for turning a resolved qualitative topology into cleanly regist
 ## 4. `membership`
 
 - **Owned lanes or regions**: parallel lane siblings (shared seam if continuous, gap if separate) enclosing members inside their lane (crossing a seam only for shared ownership/handoff), or distinct zone contours when lanes have asymmetric roles.
-- **Light grouping**: separate `leftBrace` / `bracketPair` facing each group of members with clearance.
+- **Light grouping**: mark each group's extent with clear ownership and clearance.
 
 ## 5. `contrast`
 

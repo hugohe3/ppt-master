@@ -41,7 +41,7 @@ x = x0 - ax × overflow_x;  y = y0 - ay × overflow_y
 
 **Reference — narrative intent before geometry**: decide whether the image is the page (hero / full-bleed: image fills the canvas or dominant zone, title floats over a gradient or scrim — covers, dividers, breathing pages), a canvas for native evidence overlays (`#P2-*`), a backdrop (atmosphere: low-contrast image behind text), a coequal block (image and text read together in adjacent or interlocking regions), or an accent (small image beside related text, no ratio matching); do not default every image page to side-by-side. For side-by-side, the source ratio shapes the item inside its region (§2–§3), not the page split; on portrait canvases (Xiaohongshu, Story, A4) and on 4:3 (`ppt43`, 256 px narrower than 16:9) side columns become narrow, so stacked regions usually serve better.
 
-Complete source, evidence, or edge content → contain; region coverage with a focal-safe crop → fill; complete source plus a detail view → one contain placement plus a separately justified crop; irregular or repeated source windows → the selected region math first, then the owning crop/shape reference.
+Complete source or required edge detail must stay visible → contain; region coverage with all required evidence and focal content preserved → fill; complete source plus a detail view → one contain placement plus a separately justified crop; irregular or repeated source windows → the selected region math first, then the owning crop/shape reference.
 
 ---
 
