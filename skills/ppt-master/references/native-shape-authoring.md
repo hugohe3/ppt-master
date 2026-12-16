@@ -6,22 +6,22 @@ Author natively editable DrawingML presets and PowerPoint-style Boolean contours
 
 ## 1. Inline Preset Shorthand (Default) and Fragment Helpers
 
-**Inline shorthand (zero-Bash default while authoring pages)** — Write any of the 187 presets, connectors, or single-contour `<clipPath>` silhouettes directly inside `svg_output/*.svg` as an empty shorthand element (Live Preview renders it immediately; expand once before each quality gate):
+**Inline shorthand (zero-Bash default in Generate)** — Write any of the 187 presets, connectors, or single-contour `<clipPath>` silhouettes directly inside `svg_output/*.svg` as an empty shorthand element (Live Preview renders it immediately; expand once before each quality gate):
 
 ```xml
 <!-- Drawn shape or connector (connector object_kind inferred automatically; omit id to auto-name) -->
-<rect id="step1" data-pptx-preset="chevron" x="100" y="240" width="220" height="64" fill="#C45A3B" data-pptx-adj="adj=25%"/>
+<rect id="<id>" data-pptx-preset="<preset>" x="..." y="..." width="..." height="..." fill="<paint>" data-pptx-adj="<guide>=<val>; ..."/>
 <!-- Single-contour image clip in <defs> (unique id required; geometry only, no paint/filter) -->
-<clipPath id="arch" data-pptx-preset="round2SameRect" data-pptx-frame="80 120 420 500" data-pptx-adj="adj1=35%; adj2=0%"/>
+<clipPath id="<clip-id>" data-pptx-preset="<preset>" data-pptx-frame="X Y W H" data-pptx-adj="<guide>=<val>; ..."/>
 ```
 
-Materialize every shorthand across the project in place into canonical `<g data-pptx-authoring="preset">` and `<clipPath><path/></clipPath>` fragments before the early and final gates (idempotent — safe to re-run):
+Materialize every shorthand across Generate's `svg_output/` in place into canonical `<g data-pptx-authoring="preset">` and `<clipPath><path/></clipPath>` fragments before the early and final gates (idempotent — safe to re-run; for `Create Template` / `Edit Native PPTX` pass explicit `.svg` or directory paths, or insert `render` / `render-batch` fragments directly):
 
 ```bash
 python3 "${SKILL_DIR}/scripts/preset_shape_svg.py" expand <project_path>
 ```
 
-Shorthand accepts `x`/`y`/`width`/`height` or `data-pptx-frame="X Y W H"` (not both), `data-pptx-adj="NAME=VAL; ..."` or `data-pptx-av-<guide>`, `data-pptx-rotate="<deg>"`, `data-pptx-shape-name`, `filter="url(#id)"`, template atom attrs (`data-pptx-layer`/`editable`/`carrier`/`role`), and direct SVG paint/stroke/marker presentation attributes (no `rx`/`ry`, `opacity`, `style`, or child nodes). Unexpanded shorthands are blocked by both `svg_quality_checker.py` and `svg_to_pptx.py`.
+Shorthand accepts `x`/`y`/`width`/`height` or `data-pptx-frame="X Y W H"` (not both), `data-pptx-adj="NAME=VAL; ..."` or `data-pptx-av-<guide>`, `data-pptx-rotate="<deg>"`, `data-pptx-shape-name`, `filter="url(#id)"`, template atom attrs (`data-pptx-layer`/`editable`/`carrier`/`role`), and direct SVG paint/stroke/marker presentation attributes (no `rx`/`ry`, `opacity`, `style`, or child nodes). **Ordering & reuse boundaries**: expand before any geometry-reading tool (`shape_boolean_svg.py` rejects unexpanded SVG operands — pass `"type": "preset"` to `render-spec` or expand first) and **before** `stamp_native_fallbacks.py --write` inside SVG-first chart/table fallbacks (or use `render` directly; expanding after stamping invalidates the fallback hash). Never place `data-pptx-preset` inside `icons/` or `<symbol>`/`<g>` subtrees referenced by local `<use>`. Unexpanded shorthands are rejected by `svg_quality_checker.py`, `finalize_svg.py`, and `svg_to_pptx.py`.
 
 **Direct fragment helpers** — Use `describe --compact` to inspect guides or the evaluated text rectangle, `render` / `render-batch` when you need immediate expanded `<path>` markup, and `shape_boolean_svg.py` for Booleans (pass JSON to `--input -` on stdin):
 

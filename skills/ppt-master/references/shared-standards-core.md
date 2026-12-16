@@ -34,11 +34,11 @@ Reference local `<symbol>` (finite positive `viewBox`, instance `width`/`height`
 
 ### 1.4 Imported Native PowerPoint Shapes (Conditional)
 
-`pptx_to_svg.py` emits rendering-neutral metadata (`data-pptx-object`, `data-pptx-prst`, `data-pptx-frame`, `data-pptx-av-*`, etc.) for lossless import, mirror, and roundtrip routes only; never author these attributes by hand. Details: [`svg-contract.md`](../scripts/docs/svg-contract.md) §1.4.
+`pptx_to_svg.py` emits rendering-neutral metadata (`data-pptx-object`, `data-pptx-prst`, `data-pptx-frame`, `data-pptx-av-*`, etc.) for lossless import, mirror, and roundtrip routes only; never author these import/canonical attributes by hand (for inline `data-pptx-preset` shorthands prior to `expand`, see [`native-shape-authoring.md`](./native-shape-authoring.md) §1). Details: [`svg-contract.md`](../scripts/docs/svg-contract.md) §1.4.
 
 ### 1.5 Authored Native PowerPoint Presets (Conditional)
 
-Generate compact atomic `<g data-pptx-authoring="preset">` fragments exclusively via `preset_shape_svg.py` ([`native-shape-authoring.md`](./native-shape-authoring.md)). Accepts `none`, six-digit solid HEX, or local `url(#id)` paint references (gradients/patterns for fill; solid/gradient for stroke), optional opacity, `stroke-width`, strict project `stroke-dasharray`, cap, join, and one shape-only `--filter-id`. Never hand-write or hand-edit metadata or registry paths — rerun the helper on any change. Keep text outside the atomic fragment. Details: [`svg-contract.md`](../scripts/docs/svg-contract.md) §1.5.
+Generate compact atomic `<g data-pptx-authoring="preset">` fragments exclusively via `preset_shape_svg.py` (inline `data-pptx-preset` + `expand`, or `render` / `render-batch` per [`native-shape-authoring.md`](./native-shape-authoring.md) §1). Accepts `none`, six-digit solid HEX, or local `url(#id)` paint references (gradients/patterns for fill; solid/gradient for stroke), optional opacity, `stroke-width`, strict project `stroke-dasharray`, cap, join, and one shape-only `--filter-id`. Never hand-write or hand-edit canonical metadata or registry paths — re-expand or rerun the helper on any change. Keep text outside the atomic fragment. Details: [`svg-contract.md`](../scripts/docs/svg-contract.md) §1.5.
 
 ---
 

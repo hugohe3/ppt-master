@@ -84,7 +84,7 @@ Sources: `none` (no meaningful image job), `provided` (user/extracted authoritat
   | Mood darkening/lifting, contrast shift, or display-size downscale | `image_treat.py` (`--brightness`, `--contrast`, `--fit`, opaque `.jpg`) | `Derived from` row |
   | Blurred atmospheric backdrop or frosted-panel base | `image_treat.py --blur` | `Derived from` row |
   | Palette-harmonized two-tone or receded/monochrome comparison base | `image_treat.py --duotone` / `--desaturate` / `--grayscale` | `Derived from` row |
-  | Photographic/material texture for editable picture-filled title/numeral | `image_treat.py` tonal/cropped source texture | Source row for `data-pptx-text-image-fill` |
+  | Photographic/material texture for editable picture-filled title/numeral | Existing asset or `image_treat.py` tonal derivative (SVG handles crop) | Placed image row (or `Derived from` child; `Type: Source` only for unplaced parent) for `data-pptx-text-image-fill` |
   | Transparent ornaments, illustrated icons, or exact-string decorative lettering | `Illustration Sheet` (`ai`) + `slice_images.py` | Placed `slice` rows (`images/`, never `icons/`) |
   | Foreground subject crossing native content or layered base + subject | Clean full-canvas base + registered `no-crop` RGBA layers | Matching-frame base + RGBA rows |
   | Real or AI animated loop | Supplied or supported-backend `.gif` (`no-crop`) | Placed `.gif` row |
