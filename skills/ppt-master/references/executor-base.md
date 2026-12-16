@@ -4,7 +4,7 @@ Always-loaded Executor authority for flat SVG page authoring, shared by Default 
 
 ## Executor Reference Bundle
 
-Load all **20 universal authoring references** in one batch before P01 (so every native PPT capability is known before drawing begins):
+Load all **20 universal authoring references** in one batch before P01 (so every native PPT capability is known before drawing begins; continuous Default runs with intact context already hold `preset-shape-vocabulary.md`, `image-layout-patterns.md`, and `executor-structure.md` from Step 4.3):
 
 - **Core & SVG physics**: [`shared-standards-core.md`](./shared-standards-core.md), `executor-base.md`, [`semantic-svg.md`](./semantic-svg.md), [`preset-shape-vocabulary.md`](./preset-shape-vocabulary.md)
 - **Shapes, effects & native data**: [`native-shape-authoring.md`](./native-shape-authoring.md), [`svg-effects.md`](./svg-effects.md), [`native-data-interface.md`](./native-data-interface.md)

@@ -51,11 +51,17 @@ content out are owned by [`prompt-layers.md`](prompt-layers.md).
 
 Default Strategist's planning bundle covers resource/preparation and high-level
 expression options without local authoring parameters, because those choices are
-persisted into artifacts other roles consume. Only post-selection mechanics whose
-trigger is independently observable stay conditional: an actual `ai` / `slice`
-resource row triggers Image_Generator backend, prompt-assembly, and per-image
-type details after planning, and those mechanics are not a missing Strategist
-capability.
+persisted into artifacts other roles consume. Its Stage-2 capability batch also
+reads Executor's three pure-capability vocabularies (`image-layout-patterns.md`,
+`preset-shape-vocabulary.md`, and `executor-structure.md`) for upstream
+execution awareness — so style behavior, prepared derivatives/layers, `Image
+pattern` hints, `Relationships`, and continuity moves reflect what Executor can
+realize natively, without moving any SVG syntax, authoring parameters, or
+execution-only selections into planning artifacts. Only post-selection mechanics
+whose trigger is independently observable stay conditional: an actual `ai` /
+`slice` resource row triggers Image_Generator backend, prompt-assembly, and
+per-image type details after planning, and those mechanics are not a missing
+Strategist capability.
 
 **Hard rule — native shapes are authoring capabilities, not prepared
 resources**: a prepared resource needs a stable project-local file/path before

@@ -29,7 +29,7 @@ Analyze sources, lead two-stage user confirmation, and author `design_spec.md` p
 | Reference | Starting sketch: Executor adapts or replaces freely without upstream repair or stated reason; add `(binding)` after the field label only when user, template, or resource contract mandates it |
 | Permission / default | Allowed candidate/source boundary or preference; may go unused with no quota |
 
-**Authority chain**: Strategist owns sufficiency, roster/content, `Relationships`, prepared resources (`images/`, synced `icons/`), structured-template routing, fonts, palette/spacing anchors, crop bans, and optional Chart/Table references. Native shapes, carriers, geometry, and authoring methods belong exclusively to Executor. Missing required material returns upstream; never fabricate or substitute.
+**Authority chain**: Strategist owns sufficiency, roster/content, `Relationships`, prepared resources (`images/`, synced `icons/`), structured-template routing, fonts, palette/spacing anchors, crop bans, and optional Chart/Table references. Step 4.3 also loads [`image-layout-patterns.md`](./image-layout-patterns.md), [`preset-shape-vocabulary.md`](./preset-shape-vocabulary.md), and [`executor-structure.md`](./executor-structure.md) strictly for **execution awareness** — so Stage-2 directions, §VIII prepared derivatives/layers/`Image pattern` hints, and §IX `Relationships`/`Composition`/`Motion suggestion` reflect what Executor can realize natively. Concrete presets, carriers, geometry, and SVG authoring methods belong exclusively to Executor and never enter `design_spec.md` or `spec_lock.md`. Missing required material returns upstream; never fabricate or substitute.
 
 ### a. Canvas Format Confirmation
 
