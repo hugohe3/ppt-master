@@ -58,7 +58,7 @@ Choose contours from the full 187-shape vocabulary by communication job, not syn
 
 ### 2.1 Shared Cutter
 
-**Independent results** — Keep separate siblings when units must remain editable. Use compound geometry only when it clarifies the relationship. Open typography can carry the page on its own.
+**Independent results** — Keep separate siblings when units must remain editable. Use compound geometry when shared seams, cuts, or unified contours clarify the relationship.
 
 **`render-spec`** — Define the cutter once in `shared` so every subtraction uses the same boundary. Write one item per semantic unit. A `$ref` may override individual operand fields. Shared definitions cannot nest references.
 

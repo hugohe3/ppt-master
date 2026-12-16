@@ -38,16 +38,19 @@ Compact composition vocabulary for prepared images and illustrations. Use the pa
 
 ## 2. Situation Router
 
+Start from the page's visual-evidence job and combine layers through §7.1 (`Skeleton P → Job → Modifier M → Prepared A → Continuity C`); the rows below index common situations rather than an exhaustive list:
+
 | Page need | Pattern options |
 |---|---|
-| Quiet, direct evidence | `#P1-11` negative space, `#P1-12` framed figure, `#P3-04` small multiples, `#P3-03` comparison |
+| Audience must locate, inspect, or compare verifiable details inside one photo | `#P2-01` annotated evidence, `#P2-02` hotspots, `#P2-03` detail lens, `#P2-04` overview + zoom callout |
+| Quiet, direct evidence or peer comparison | `#P1-11` negative space, `#P1-12` framed figure, `#P3-04` small multiples, `#P3-03` comparison |
 | One visual should become the page canvas | `#P2-01`–`#P2-10` native overlays |
-| One source should span unusual geometry | `#M1-10` multi-window reveal, `#M1-11` addressable pictures, `#M1-12` glyph-shaped picture, `#A3-01` sharp subject over receded copy |
-| Several visuals should read as one system | `#P3-05` grid, `#P3-14` mosaic with text cell, `#P3-20` tessellation, `#P3-21` split tiling, `#P3-22` curve array, `#P3-23` depth row, `#P3-24` curved photo wall |
+| A photo's silhouette, diagonal edge, or opening should carry hierarchy instead of a plain box | `#M1-01` geometric crop, `#M1-02` custom-path crop, `#P1-08` diagonal split, `#M1-06`/`#M1-07` cutout opening, `#M1-10` multi-window reveal, `#M1-11` addressable crops, `#M1-12` glyph-shaped picture |
+| Several visuals should read as one system | `#P3-05` grid, `#P3-11` asymmetric collage, `#P3-14` mosaic with text cell, `#P3-20` tessellation, `#P3-21` split tiling, `#P3-22` curve array, `#P3-23` depth row, `#P3-24` curved photo wall |
 | A foreground needs an opening or reveal | `#M1-06` true hole, `#M1-07` cut scrim, `#M1-08` background-registered fill, `#M1-05` text subtraction |
-| Text needs contrast without discarding the visual | `#M2-01` directional scrim, `#M2-05` spotlight, `#A3-02` prepared frosted panel, `#M2-09` grid scrim |
+| Text or a focal subject needs contrast without discarding the scene | `#M2-01` directional scrim, `#M2-05` spotlight, `#M2-08` edge fade, `#A3-01` sharp subject over receded copy, `#A3-02` prepared frosted panel, `#M2-09` grid scrim |
 | A subject should cross or re-layer around native content | `#A2-02` frame breakout or `#A2-03` registered reconstruction group |
-| A screenshot or interface needs a credible physical carrier | `#A2-04` registered device or frame mockup |
+| A screenshot, print artifact, or book spread needs physical presence | `#A2-04` registered device/frame mockup, `#M3-02` repeated photo-print frames, `#M3-04` lifted panel, `#M3-05` contour echo |
 | A cover, divider, or promotional page needs image-led structure | `#P1-01`, `#P1-04`, `#P1-13`, or `#P3-15`–`#P3-19` |
 | Consecutive pages should share one visual world | `#C1-01` persistent state, `#C2-01` pan, `#C2-02` push/pull, or `#C3-01` matched framing |
 

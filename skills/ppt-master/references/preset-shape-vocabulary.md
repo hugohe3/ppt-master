@@ -7,9 +7,9 @@ what each contour objectively depicts; the current page's meaning, visual
 system, and composition determine whether and how to use it.
 
 **Reference — not a constraint**: the order and families are browse aids, not
-rankings, recommendations, whitelists, quotas, or automatic selections. A
-primitive, compound construction, necessary freeform, or no drawn carrier may
-still be the best result.
+rankings, recommendations, whitelists, quotas, or automatic selections. Choose
+by objective contour fit alongside primitives, compound geometry, and necessary
+freeforms.
 
 **Hard rule — registered identities and behavior boundaries**:
 

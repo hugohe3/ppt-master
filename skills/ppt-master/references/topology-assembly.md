@@ -4,7 +4,7 @@
 
 Generative guide for turning a resolved qualitative topology into cleanly registered native-shape components before assigning coordinates. Loaded in the Executor bundle; apply alongside `executor-structure.md` on `topology=yes` pages.
 
-- **Two-step assembly test**: (1) split every piece that needs independent editing, paint, movement, animation, or reuse; (2) pick the minimal construction — single shape, shape + dividers, stacked/seamed siblings, overlapping siblings, or Boolean `fragment` regions.
+- **Two-step assembly test**: (1) split every piece that needs independent editing, paint, contour identity, movement, animation, or reuse; (2) select the minimal native construction (purposeful contour siblings, seamed/overlapping shapes, shared dividers, or Boolean `fragment` regions) that makes the relationship unmistakable from geometry without relying on body prose alone.
 - **Registration closure**: align every contact, seam, shared datum/center/taper, nesting margin, and full-crossing cutter so individual shapes read as one unified construct.
 - **Semantic counts only**: derive piece counts, extents, taper, and gaps purely from actual units and meaning (never copy a pattern below mechanically or force equal sizes/symmetry). Value-driven geometry stays Chart; row×column facts stay Table.
 
@@ -26,12 +26,12 @@ Generative guide for turning a resolved qualitative topology into cleanly regist
 
 ## 4. `membership`
 
-- **Owned lanes**: parallel `rect` lane siblings (shared seam if continuous, gap if separate) + `roundRect` members inside their lane (crossing a seam only for shared ownership/handoff), or one `rect` + `line` dividers when lanes are one indivisible field.
-- **Light grouping**: separate `leftBrace` facing each group of members with clearance.
+- **Owned lanes or regions**: parallel lane siblings (shared seam if continuous, gap if separate) enclosing members inside their lane (crossing a seam only for shared ownership/handoff), or distinct zone contours when lanes have asymmetric roles.
+- **Light grouping**: separate `leftBrace` / `bracketPair` facing each group of members with clearance.
 
 ## 5. `contrast`
 
-- **Opposing fields**: parallel `rect` siblings on a shared baseline separated by a semantic gap or `line` divider (no accidental offset that implies rank), or one `rect` + divider line for a single field.
+- **Opposing fields**: opposing or diverging carriers on a shared baseline separated by a semantic gap, rule, or counterpoint contour (no accidental offset that implies rank).
 - **Tapered rank / pyramid**: stacked `trapezoid` siblings sharing one continuous outer taper and full-width seams for independent tiers; one `triangle` + full-width `line` dividers for a single-duty stack; or `triangle` + full-crossing `rect` strips → Boolean `fragment` when one outer silhouette AND independent regions are both needed.
 
 ## 6. `overlap`
