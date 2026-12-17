@@ -19,7 +19,11 @@ from __future__ import annotations
 import math
 from itertools import combinations
 from typing import Iterable
+from xml.etree import ElementTree as ET
 
+from compact_svg_coordinates import format_coordinate as fmt
+
+from .colors import tint_toward
 from .geometry import (
     ARROW,
     ARROW_CLEARANCE,
@@ -102,7 +106,7 @@ def _port(placed, target, theme):
         elif style == "chevron":
             along = _ratio(w - metrics.notch, ux - slope * uy)
     distance = min(along, _ratio(h, uy))
-    if style in ("card", "pill"):
+    if style in ("card", "pill", "capsule"):
         # The rect is inset by half its stroke. Clip at the outside of that stroke.
         radius = min(w, h)
         if style == "card":
@@ -174,6 +178,10 @@ def _wraps(spec, metrics):
 
 def solve(spec: Spec, metrics: list[Metrics]) -> Layout:
     """Prefer unwrapped text, then try narrower labels on symmetric clock positions."""
+    if spec.variant == "segmented-ring":
+        from . import circular
+
+        return circular.solve(spec, spec.frame)
     count = len(metrics) - int(spec.center is not None)
     orientations = []
     for offset in (0, math.pi / count if count % 2 == 0 else math.pi / (2 * count)):
@@ -197,6 +205,24 @@ def solve(spec: Spec, metrics: list[Metrics]) -> Layout:
             if best is None or scale < cost:
                 best, cost = layout, scale
     return best
+
+
+def render_halo(group: ET.Element, spec: Spec, layout: Layout) -> None:
+    """Nest two tints in the radial hub clearance, behind the native spokes."""
+    if spec.variant != "radial":
+        return
+    hub = layout.nodes[spec.center]
+    node = hub.item.metrics.node
+    if not spec.theme.palette and node.item_style not in ("capsule", "icon-medallion"):
+        return
+    space = min(_MARGIN, spec.gap / 2)
+    if space < 1:
+        return
+    for pad, ratio in ((space, 0.87), (space / 2, 0.68)):
+        x, y, w, h = hub.box
+        ET.SubElement(group, "rect", x=fmt(x - pad), y=fmt(y - pad), width=fmt(w + 2 * pad),
+                      height=fmt(h + 2 * pad), rx=fmt(min(w, h) / 2 + pad),
+                      fill=tint_toward(node.accent, spec.theme.surface, ratio))
 
 
 def route_issues(spec: Spec, layout: Layout, edge: Edge, route: list[Point]) -> Iterable[str]:

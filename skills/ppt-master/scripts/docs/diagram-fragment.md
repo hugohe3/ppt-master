@@ -14,7 +14,7 @@ python3 scripts/diagram_fragment_svg.py render --input diagram.json --json-summa
 python3 scripts/diagram_fragment_svg.py render --input - < diagram.json
 ```
 
-- `describe [KIND]` prints a compact JSON field reference for one or all six kinds. The first direction and connector in each list are the defaults.
+- `describe [KIND]` prints a compact JSON field reference for one or all seven kinds. The first variant, direction and connector in each list are the defaults.
 - `render` prints SVG. `--json-summary` also prints the layout summary to stderr.
 - `--check-only` runs the same checks and prints just the summary to stdout. It includes `status`, `kind`, `frame`, `used_bounds`, `node_count`, `edge_count` and `nodes: [{id, box}]`. Nodes follow input order except that a cycle hub comes last and positioned quadrants follow reading order. Edge counts include implicit sequence and ring edges (even with `none`), each branch on a shared bus, axes and leaders.
 
@@ -34,20 +34,24 @@ Each visible edge is one compact Office preset with a source-to-target name in t
 
 Elbows use `data-pptx-fixed-route="1"` to retain the prescribed path when an importer would otherwise reroute an unattached connector. The preset's local X axis follows the first leg. Each adjustment is a fraction of its local axis in units of 1/100000. Rotation and reflection place the result on the page. Ordinary connector presets without this option retain their `p:cxnSp` export.
 
-An arrowed fragment defines one `<marker id="ID--arrow">` directly inside its own `<defs>`. The stroked path references it with `marker-end="url(#ID--arrow)"`. The exporter turns that reference into `<a:tailEnd type="triangle" w="lg" len="lg"/>` inside the object's `<a:ln>`. A bidirectional spoke adds `marker-start` for a matching `a:headEnd` on the same line. The marker creates no separate PowerPoint shape.
+An arrowed fragment defines a marker per stroke color inside its own `<defs>`. The first uses `marker-end="url(#ID--arrow)"`. The exporter turns that reference into `<a:tailEnd type="triangle" w="lg" len="lg"/>` inside the object's `<a:ln>`. A bidirectional spoke adds `marker-start` for a matching `a:headEnd` on the same line. The marker creates no separate PowerPoint shape.
 
 ## Shared input
 
 | Field | Contract |
 |---|---|
-| `id` | SVG identifier beginning with a letter or underscore. The suffixes `--node-N`, `--shape-N`, `--edge-N` and `--arrow` are reserved for generated IDs. |
-| `kind` | `sequence`, `hierarchy`, `swimlane`, `cycle`, `quadrant` or `pyramid` |
+| `id` | SVG identifier beginning with a letter or underscore. The suffixes `--node-N`, `--shape-N`, `--edge-N`, `--arrow`, `--arrow-N` and `--shadow` are reserved for generated IDs. |
+| `kind` | `sequence`, `hierarchy`, `swimlane`, `cycle`, `quadrant`, `pyramid` or `compare` |
 | `frame` | `[x, y, width, height]` in page pixels with nonnegative origin. Each extent must round to at least one EMU. The right and bottom edges must fit the DrawingML coordinate range. |
 | `theme` | Supply `font_family`, `title_size`, `body_size`, `accent`, `text`, `secondary_text`, `surface` or `bg`, and at least one of `border` and `connector`. Sizes are positive pixels. Six-digit hex colors accept either case and emit uppercase `#RRGGBB`. |
 | `item_style` | Default style for the nodes, chosen from the table below |
-| `gap` | Optional nonnegative separation in pixels. Defaults to 28, 6 for interlock or 8 for pyramid. A minimum clearance of 1 px and space for any arrowhead are reserved. |
+| `gap` | Optional nonnegative separation in pixels. Defaults to 28, 6 for interlock, 8 for pyramid or 16 for compare. A minimum clearance of 1 px and space for any arrowhead are reserved. |
 
 `theme.title_font_family` defaults to `font_family`. The surface defaults to `bg` if omitted. When only one line color is supplied, it serves both borders and connectors.
+
+- Optional `theme.palette` takes 2–8 `#RRGGBB` strings, for example `["#127B74", "#D49737", "#BA5038", "#3F647E"]`. Colors cycle in display order, with separate rules below for branches and sides. Without it, the caller's accent supplies the primary. An explicit node accent or fill takes precedence where that paint is used.
+- Match `theme.surface` to the page canvas for the new styles. Tinted surfaces mix 12% primary into a light canvas or 21% into a dark one. Borders use 30%. Saturated badges and banners use white or dark ink selected by relative luminance. Small accent labels adjust toward contrasting ink when needed.
+- `theme.shadow` is a boolean, default `false`. Enabling it defines a single local `ID--shadow` [drop shadow](svg-contract.md#64-shadows-and-glow) shared by card, badge-card, ribbon-step and capsule containers, roadmap panels, steps and pyramid tiers. Each painted target exports one native `a:outerShdw`. Allow surrounding whitespace for the soft edge.
 
 Each node requires a unique nonempty string `id` and at least one of `title` and `body`. Optional fields are `item_style`, `badge` (string), `icon`, `stroke_width`, `accent`, `fill`, `text_color` and `alt`. The fill paints the surface. The accent colors the stripe, badge and icon. A text override applies to title and body. Alternative text becomes `data-pptx-alt` on the node group.
 
@@ -64,16 +68,28 @@ Every `tabler-outline` placeholder carries an explicit `stroke-width` on its `<u
 | `chevron` | Native Office chevron with inset text |
 | `homePlate` | Native Office pentagon with a flat back and pointed front |
 | `minimal-line` | Hairline frame, unfilled unless the node supplies `fill` |
+| `badge-card` | Rounded tinted card with a circular medallion across the leading edge |
+| `icon-medallion` | Centered disc and halo above a borderless, centered title and body |
+| `ribbon-step` | Saturated title band and contrasting step badge over a tinted body |
+| `capsule` | Solid pill with a contrasting inset disc at the left |
+| `underline` | Open text with a leading dot, icon or badge and a short rule under the title |
+
+A medallion uses the prepared icon, a single-line badge, or a two-digit index, in that order. If both are supplied, the icon sits inside the disc and the badge stays with the text. Use short badges. The disc expands to enclose the full measured label. Specialized compositions such as circular panels, milestone tracks and pyramid tiers own their own surfaces and badge positions.
 
 Text wraps with [`text_measure.py`](../text_measure.py) at the supplied font sizes. Use `\n` for explicit line breaks. Ordinary whitespace within a line follows the wrapper's collapsing rules. Protected words and nonbreaking spaces stay together. Layout reserves 5% beyond the measured text and uses the checker’s baseline envelope. Continuation lines use positioned `<tspan>` elements.
 
 ## Sequence
 
-Supply `nodes` in reading order. Adjacent nodes form the edges.
+Supply `nodes` in reading order. For `variant: "standard"` (default), adjacent nodes form the edges.
 
 - `direction` accepts `horizontal` (default), `vertical` or `switchback`. Alternating rows reverse travel. The last node's bottom center connects to the next row's first top center. Aligned centers use one downward straight connector. Offset centers use one elbow with a horizontal rail halfway across the row gap. The full frame width is available to the rows. Set `per_row` to an integer of at least 2 for a fixed split, or omit it to try balanced splits. `row_gap` defaults to 36 px and reserves at least 28 px for arrowed turns.
 - `sizing` accepts `content` (default) or `equal`. Content sizing gives longer labels more horizontal room or taller vertical boxes. Equal sizing uses uniform boxes large enough for the largest wrapped peer.
 - `connector` accepts `arrow` (default), `line`, `none` or `interlock`. Interlock requires horizontal `chevron` or `homePlate` items. The gap is the horizontal seam. A receiving chevron admits the preceding tip by exactly the notch depth, so its rectangular bounds can overlap its neighbor's bounds. A receiving homePlate keeps the gap to its flat edge.
+
+Two additional variants place each icon or index at the milestone. Omit `sizing`, `row_gap` and `per_row`, and omit `connector` or use `none`. Summary boxes describe the captions. The track and stems are graphical elements and contribute no directed edges to `edge_count`.
+
+- `roadmap` places 2–8 stations on a horizontal or vertical track. Opposite banks alternate. Each caption has a native straight stem. The track's dashed centerline is a separate straight connector.
+- `ascending-steps` places 3–7 pillars left to right with a common base and equal rises. The shortest pillar reserves space for the tallest caption. Use `fill` to override an individual pillar's primary.
 
 ```bash
 python3 scripts/diagram_fragment_svg.py render --input - <<'JSON'
@@ -97,6 +113,8 @@ JSON
 ## Hierarchy
 
 Supply a nested `tree` (one node with optional `children` arrays), or flat `nodes` and `edges`. Each edge is `["parent", "child"]`, `{"from":"parent","to":"child"}` or `{"source":"parent","target":"child"}`. An optional flat `root` names the unique source. Omit it when several sources converge. The graph must be connected and acyclic. Use a shared target ID to merge branches.
+
+Use `"level_styles": ["capsule", "badge-card", "underline"]` for a prominent root, tinted branches and open leaves. The nonempty list starts at depth zero and repeats its last entry for deeper levels. A node's own `item_style` wins. With a palette, roots use the theme accent. Direct children take successive primaries and pass them down the subtree. At a merge, the first incoming edge in input order determines the inherited color. An explicit accent starts a new color for that node and its descendants. Connectors follow the receiving node.
 
 - `direction` accepts `top-down` (default) or `left-right`. `gap` separates sibling subtrees. `level_gap` defaults to 48 px and expands when buses or arrowheads need more clearance.
 - `connector` accepts `elbow` (default) or `elbow-arrow`. Each branch keeps its complete route. Branches on the same bus share a rail Y in top-down layouts or a rail X in left-right layouts.
@@ -167,6 +185,9 @@ Supply 3–8 peer `nodes` in clockwise order. The solver measures each item, spa
 
 - `variant: "ring"` (default) connects the last peer back to the first. The center is optional and has no spokes. Choose `arrow` (default), `line` or `none`.
 - `variant: "radial"` requires the center. Choose `arrow` (outward, default), `inward`, `bidirectional` or `line`. Each spoke is one object.
+- `variant: "segmented-ring"` uses 3–8 native `blockArc` shapes with a common square frame and 4° seams. Omit `connector` or use `none`. Each medallion sits at the angular and radial midpoint. Each flank keeps the labels in polar order. Provide `center` for a concentric title hub. Its `subtitle` aliases `body`. The summary describes the flanking labels and optional hub.
+
+Office measures `adj1` and `adj2` clockwise from three o'clock in 60,000 units per degree. `adj3` is thickness divided by **diameter**, in units of 1/100000. The ring uses 16667 for an inner radius of approximately two thirds of the outer radius. Every segment uses the same center even across the zero-angle seam.
 
 ```bash
 python3 scripts/diagram_fragment_svg.py render --input - <<'JSON'
@@ -192,7 +213,9 @@ JSON
 
 Supply four `quadrants` in top-left, top-right, bottom-left, bottom-right order. Alternatively give all four unique `position` values using those names. Each quadrant takes an `id`, a `title`, shared node fields, optional `subtitle` and an optional `items` array of strings. Subtitle, body and bulleted points wrap in that order.
 
-Omit `axes` for two equal-width columns and two independently measured rows separated by `gap`. Supplying even `axes: {}` places two perpendicular lines at the exact frame center. The larger row determines both row heights. Optional `x_low`, `x_high`, `y_low` and `y_high` captions sit outside the grid. The positive ends carry optional `x_label` and `y_label` names. Set `arrows: true` to point right and up.
+The default `grid` uses two equal-width columns and two independently measured rows separated by `gap`. Choose `quarter-circular` for four native 90° `blockArc` wedges with `adj3=48000`, canvas-colored seams and medallions at the quarter-disc centroids. Two measured panels flank each side. Their summary boxes exclude the central artwork.
+
+Supplying even `axes: {}` places two perpendicular lines at the exact frame center. The larger row determines both row heights. Optional `x_low`, `x_high`, `y_low` and `y_high` captions sit outside the composition. The positive ends carry optional `x_label` and `y_label` names. Set `arrows: true` to point right and up.
 
 ```bash
 python3 scripts/diagram_fragment_svg.py render --input - <<'JSON'
@@ -216,11 +239,40 @@ python3 scripts/diagram_fragment_svg.py render --input - <<'JSON'
 JSON
 ```
 
+## Compare
+
+Supply exactly two `sides` in left-to-right order. Each requires a unique `id`, a `title` and a nonempty `items` list. Optional fields are `subtitle`, `icon`, `badge`, `accent` (banner and row accents) and `fill` (row surfaces). Each item needs a globally unique `id` and a `title`, with optional `body`, `icon`, `badge` and `alt`. Matching rows share the larger measured height. Extra rows remain in their own column.
+
+`paired-cards` (default) uses the selected item style with colored header banners. Choose `badge-card` to face the medallions inward. `mirror-bars` uses opposing native `homePlate` rows. Both reserve an independent column for the vertical divider, concentric medallion and wrapped `center_label` (default `VS`). The summary includes each header and its items in side order.
+
+```json
+{
+  "id": "workflow", "kind": "compare", "frame": [60, 150, 1160, 480],
+  "item_style": "badge-card",
+  "theme": {
+    "font_family": "Arial", "title_size": 24, "body_size": 18,
+    "surface": "#FCFAF5", "accent": "#143438", "text": "#143438",
+    "secondary_text": "#435756", "border": "#B1C4C2",
+    "palette": ["#B34B37", "#126D67"], "shadow": true
+  },
+  "sides": [
+    {"id": "before", "title": "File exchange", "items": [
+      {"id": "mail", "title": "Email a draft", "body": "Collect replies in separate files."},
+      {"id": "merge", "title": "Merge changes by hand"}
+    ]},
+    {"id": "after", "title": "Shared editing", "items": [
+      {"id": "share", "title": "Share one link", "body": "Discuss changes in context."},
+      {"id": "publish", "title": "Publish the approved revision"}
+    ]}
+  ]
+}
+```
+
 ## Pyramid
 
 Supply 3–6 `nodes` (alias `tiers`) in top-to-bottom order. `direction: "up"` (default) puts the narrowest tier first. `down` makes a funnel and preserves input order. The tier surface always uses a native `trapezoid` with the node fill. Set `apex: "triangle"` to replace the narrowest tier with a native triangle. The default is `flat`.
 
-- `label_mode: "side"` (default) uses 45% of the width for the taper. Each tier contains its `badge` or a two-digit index in the accent color. One plain horizontal leader runs from its sloped side to an aligned callout carrying the title, body and any icon. Summary boxes describe the callouts.
+- `label_mode: "side"` (default) uses 45% of the width for the taper. Each tier contains its `badge` or a two-digit index in the accent color. One horizontal leader runs from its sloped side to an aligned callout carrying the title, body and any icon. With a palette, tiers take successive solid primaries, the icon or number moves into a contrasting circular disc, and the leader and title carry the tier color. Summary boxes describe the callouts.
 - `label_mode: "inside"` centers the content in each tier. Wrapping reserves a conservative inner chord and the verifier checks the narrow end of the padded label against the quantized preset. Summary boxes describe the inner stacks.
 
 The shared slope is the horizontal inset per vertical pixel across the full envelope, including gaps. The Office definition uses `x2 = min(width, height) × adj / 100000`. Each [authored preset](../pptx_to_svg/preset_authoring.py) therefore receives `adj = round(100000 × slope × height / min(width, height))`. Downward tiers rotate 180 degrees independently of the text.

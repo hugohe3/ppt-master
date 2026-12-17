@@ -25,6 +25,7 @@ from .geometry import (
     centered,
 )
 from .measure import Metrics, fit
+from .milestones import solve_milestones
 from .spec import Box, Spec
 
 
@@ -129,6 +130,8 @@ def _rows(spec, metrics, count):
 
 def solve(spec: Spec, metrics: list[Metrics]) -> Layout:
     """Prefer balanced full rows, trying other splits if the preferred one cannot fit."""
+    if spec.variant in ("roadmap", "ascending-steps"):
+        return solve_milestones(spec)
     if spec.direction == "vertical":
         return _vertical(spec, metrics)
     n = len(metrics)

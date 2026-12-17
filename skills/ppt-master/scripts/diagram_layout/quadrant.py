@@ -44,33 +44,47 @@ def _captions(spec):
     return captions
 
 
-def solve(spec: Spec, metrics: list[Metrics]) -> Layout:
-    """Reserve symmetrical margins, then fit each cell at its final column width."""
+def _grid(spec, metrics, frame):
     axes = spec.axes is not None
     gap = max(spec.gap, 2 * ARROW_CLEARANCE if axes else 1)
-    captions = _captions(spec)
-    margin_x = max((v.width for k, v in captions.items() if k.startswith("x")), default=0)
-    margin_y = max((v.height for k, v in captions.items() if k.startswith("y")), default=0)
-    grid_w = max(spec.frame.w - 2 * margin_x, 2 * max(m.minimum for m in metrics) + gap,
-                 max((v.width for k, v in captions.items() if k.startswith("y")), default=0))
+    grid_w = max(frame.w, 2 * max(m.minimum for m in metrics) + gap)
     col = (grid_w - gap) / 2
     items = [fit(m, spec.theme, col) for m in metrics]
     top, bottom = (max(i.height for i in row) for row in (items[:2], items[2:]))
     if axes:
         # Cross at the frame center even if only one quadrant needs more lines.
-        side = max((v.height for k, v in captions.items() if k.startswith("x")), default=0)
-        top = bottom = max(top, bottom, (side - gap) / 2)
-    extra = max(0, spec.frame.h - 2 * margin_y - top - bottom - gap) / 2
+        top = bottom = max(top, bottom)
+    extra = max(0, frame.h - top - bottom - gap) / 2
     top, bottom = top + extra, bottom + extra
     grid_h = top + bottom + gap
-    bounds = centered(spec.frame, grid_w + 2 * margin_x, grid_h + 2 * margin_y)
-    grid = centered(bounds, grid_w, grid_h)
-    layout = Layout(bounds, {}, {})
+    grid = centered(frame, grid_w, grid_h)
+    layout = Layout(grid, {}, {})
     for index, item in enumerate(items):
         x = grid.x if index % 2 == 0 else grid.right - col
         y, h = (grid.y, top) if index < 2 else (grid.bottom - bottom, bottom)
         layout.nodes[item.metrics.node.id] = Placement(item, Box(x, y, col, h))
-    if axes:
+    return layout
+
+
+def solve(spec: Spec, metrics: list[Metrics]) -> Layout:
+    """Keep both the rectangular grid and the disc centered between axis labels."""
+    captions = _captions(spec)
+    horizontal = [v for k, v in captions.items() if k.startswith("x")]
+    vertical = [v for k, v in captions.items() if k.startswith("y")]
+    margin_x = max((v.width for v in horizontal), default=0)
+    margin_y = max((v.height for v in vertical), default=0)
+    width = max([spec.frame.w - 2 * margin_x, *(v.width for v in vertical)])
+    height = max([spec.frame.h - 2 * margin_y, *(v.height for v in horizontal)])
+    frame = centered(spec.frame, width, height)
+    if spec.variant == "quarter-circular":
+        from . import circular
+
+        layout = circular.solve(spec, frame)
+    else:
+        layout = _grid(spec, metrics, frame)
+    if spec.axes is not None:
+        grid = layout.bounds
+        layout.bounds = centered(grid, grid.w + 2 * margin_x, grid.h + 2 * margin_y)
         cx, cy = grid.x + grid.w / 2, grid.y + grid.h / 2
         layout.routes = {
             ("x_low", "x_high"): [(grid.x, cy), (grid.right, cy)],

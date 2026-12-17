@@ -48,6 +48,8 @@ NS = {
     "p": "http://schemas.openxmlformats.org/presentationml/2006/main",
 }
 FONT_FAMILY = "Arial, Microsoft YaHei"
+PALETTE = ["#145C58", "#B34732", "#235485", "#693A73"]
+ICON = "tabler-outline/compass"
 
 
 def _spec(**changes) -> dict:
@@ -116,6 +118,32 @@ def _pyramid(**changes) -> dict:
     return {**spec, **changes}
 
 
+def _compare(**changes) -> dict:
+    spec = _spec(kind="compare", item_style="badge-card", sides=[
+        dict(id="left", title="传统", subtitle="逐项执行",
+             items=[dict(id="a", title="汇总", body="整理来源", badge="A", alt="手工汇总"),
+                    dict(id="b", title="复核")]),
+        dict(id="right", title="协作", items=[dict(id="c", title="同步", body="共用数据")]),
+    ])
+    del spec["nodes"]
+    return {**spec, **changes}
+
+
+def _native_shapes(xml: ET.Element, preset: str) -> list[ET.Element]:
+    return [props for props in xml.findall(".//p:spPr", NS)
+            if props.find(f"a:prstGeom[@prst='{preset}']", NS) is not None]
+
+
+def _circle(props: ET.Element) -> tuple[float, float, float]:
+    """Recover center and outer radius in page units for a circular preset."""
+    off, ext = props.find("a:xfrm/a:off", NS), props.find("a:xfrm/a:ext", NS)
+    diameter = int(ext.get("cx"))
+    if diameter != int(ext.get("cy")):
+        raise AssertionError("Expected a square preset frame")
+    r = diameter / EMU_PER_PX / 2
+    return int(off.get("x")) / EMU_PER_PX + r, int(off.get("y")) / EMU_PER_PX + r, r
+
+
 def _compact(text: str) -> str:
     return "".join(text.split())
 
@@ -163,32 +191,47 @@ class DiagramFragmentTests(unittest.TestCase):
         root, summary = ET.fromstring(svg), json.loads(stderr)
         self.assertEqual((root.tag, root.get("id")), ("g", spec["id"]))
         self.assertEqual(len(root.attrib["data-pptx-bounds"].split()), 4)
+        self.assertIsNone(root.find(".//foreignObject"))
+        self.assertIsNone(root.find(".//image"))
         self.assertIsNone(root.find(".//polygon"))
         self.assertIsNone(root.find(".//line"))
         edges = root.findall("./g[@data-pptx-object='connector']")
         visible = spec.get("connector") not in ("none", "interlock")
-        self.assertEqual(len(edges), summary["edge_count"] if visible else 0)
+        # Milestone stems are decorations, not directed edges between steps.
+        milestones = spec.get("variant") in ("roadmap", "ascending-steps")
+        if not milestones:
+            self.assertEqual(len(edges), summary["edge_count"] if visible else 0)
         default = {"sequence": "arrow", "swimlane": "elbow-arrow", "cycle": "arrow"}.get(spec["kind"])
+        if milestones:
+            default = "none"
         arrowed = spec.get("connector", default) in ("arrow", "elbow-arrow", "inward", "bidirectional")
         arrowed = arrowed or spec.get("axes", {}).get("arrows", False)
         markers = root.findall("./defs/marker")
-        self.assertEqual(len(markers), int(arrowed and bool(edges)))
+        colors = {e.get("stroke") for e in edges if e.find("path[@marker-end]") is not None}
+        self.assertEqual(bool(markers), arrowed and bool(edges))
+        self.assertEqual(len(markers), len(colors))
         if markers:
             self.assertEqual(markers[0].get("id"), spec["id"] + "--arrow")
-            self.assertIsNotNone(markers[0].find("path"))
+        tips = {f"url(#{m.get('id')})": m.find("path").get("fill") for m in markers}
+        self.assertEqual(set(tips.values()), colors)
         ends = root.findall(".//path[@marker-end]")
         if not arrowed or spec["kind"] != "hierarchy":
             self.assertEqual(len(ends), len(edges) if arrowed else 0)
-        for path in ends:
-            self.assertEqual(path.get("marker-end"), f"url(#{spec['id']}--arrow)")
+        for edge in edges:
+            path = edge.find("path[@marker-end]")
+            if path is not None:
+                self.assertEqual(tips[path.get("marker-end")], edge.get("stroke"))
         self.assertEqual(summary["status"], "ok")
         self.assertEqual(summary["frame"], spec["frame"])
         boxes = _boxes(summary)
         self.assertEqual(len(boxes), summary["node_count"])
         if "nodes" in spec and spec["kind"] in ("sequence", "hierarchy"):
             self.assertEqual(set(boxes), {n["id"] for n in spec["nodes"]})
-            self.assertEqual(summary["edge_count"], len(spec["edges"]) if "edges" in spec else len(boxes) - 1)
+            expected = len(spec["edges"]) if "edges" in spec else len(boxes) - 1
+            self.assertEqual(summary["edge_count"], 0 if milestones else expected)
             labels = [node[k] for node in spec["nodes"] for k in ("title", "body", "badge") if k in node]
+            if milestones:
+                labels.extend(f"{i:02d}" for i, n in enumerate(spec["nodes"], 1) if not ("badge" in n or "icon" in n))
             self.assertCountEqual(
                 (_compact("".join(el.itertext())) for el in root.iter("text")),
                 map(_compact, labels),
@@ -373,7 +416,7 @@ class DiagramFragmentTests(unittest.TestCase):
                 self.assertIn("frame", diagnostic["issues"][0]["message"])
 
     def test_describe_file_stdin_check_only_and_repeatability(self) -> None:
-        all_kinds = ("sequence", "hierarchy", "swimlane", "cycle", "quadrant", "pyramid")
+        all_kinds = ("sequence", "hierarchy", "swimlane", "cycle", "quadrant", "pyramid", "compare")
         for kinds in ((), *((k,) for k in all_kinds)):
             code, out, err = _invoke("describe", *kinds)
             self.assertEqual((code, err), (0, ""))
@@ -529,6 +572,106 @@ class DiagramFragmentTests(unittest.TestCase):
                 self.assertIn(nodes[0]["alt"], [el.get("data-pptx-alt") for el in root.iter()])
                 self.assertIn(nodes[0]["text_color"], [el.get("fill") for el in root.iter()])
                 self._export(root)
+
+    def test_rich_styles_preserve_icons_badges_and_one_native_shadow_per_container(self) -> None:
+        self._prepare_icon(ICON)
+        for style in ("card", "badge-card", "ribbon-step", "capsule", "icon-medallion", "underline"):
+            with self.subTest(style=style):
+                shadow = style in ("card", "badge-card", "ribbon-step", "capsule")
+                spec = _spec(variant="standard", item_style=style, nodes=[
+                    dict(id="a", title="选择目标", icon=ICON, stroke_width=1.5, alt="方向", badge="A1"),
+                    dict(id="b", title="确定计划", body="明确范围\n约定交付日", badge="B2"),
+                ])
+                spec["theme"].update(palette=PALETTE, shadow=shadow)
+                root, _ = self._render(spec)
+                icon, = root.iter("use")
+                self.assertEqual((icon.get("data-icon"), icon.get("stroke-width")), (ICON, "1.5"))
+                self.assertIsNotNone(root.find(".//g[@data-pptx-alt='方向']"))
+                self.assertEqual(len(root.findall("./defs/filter")), int(shadow))
+                if shadow:
+                    self.assertIsNotNone(root.find("./defs/filter[@id='flow--shadow']/feDropShadow"))
+                    self.assertEqual(len(root.findall(".//*[@filter='url(#flow--shadow)']")), 2)
+                xml = self._export(root)
+                self.assertEqual(len(xml.findall(".//a:outerShdw", NS)), 2 if shadow else 0)
+                self.assertIsNotNone(xml.find(".//a:custGeom", NS))
+                if style == "icon-medallion":
+                    self.assertGreaterEqual(len(_native_shapes(xml, "ellipse")), 4)
+                if shadow:
+                    self.assertGreaterEqual(len(_native_shapes(xml, "roundRect")), 2)
+
+    def test_long_medallion_reserves_its_whole_halo(self) -> None:
+        spec = _spec(item_style="icon-medallion", frame=[0, 0, 342, 375],
+                     nodes=[dict(id="a", title="A", badge="CUSTOMER EXPERIENCE")])
+        needed = self._error(spec)["min_required"]
+        spec["frame"][2:] = [needed["width"], needed["height"]]
+        root, _ = self._render(spec)
+        halo = next(root.iter("circle"))
+        cx, cy, r = (float(halo.get(k)) for k in ("cx", "cy", "r"))
+        self.assertGreaterEqual(cx - r, 0)
+        self.assertLessEqual(cx + r, needed["width"])
+        title = root.find(".//text[.='A']")
+        self.assertLess(cy + r, float(title.get("y")) - 0.85 * spec["theme"]["title_size"])
+
+    def test_reverse_rows_keep_discs_inside_non_directional_nodes(self) -> None:
+        for style in ("badge-card", "ribbon-step", "underline"):
+            with self.subTest(style=style):
+                spec = _spec(item_style=style, direction="switchback", per_row=2,
+                             nodes=[dict(id=str(i), title="尝试", badge="T") for i in range(4)])
+                root, summary = self._render(spec)
+                for i, box in enumerate(_boxes(summary).values(), 1):
+                    for disc in root.findall(f"./g[@id='flow--node-{i}']/circle"):
+                        self.assertGreaterEqual(float(disc.get("cx")) - float(disc.get("r")), box[0])
+
+    def test_palette_derives_tints_and_preserves_explicit_node_paints(self) -> None:
+        for bg, accent, low, high in (("#FFFFFF", "#000000", 0.10, 0.14), ("#000000", "#FFFFFF", 0.18, 0.24)):
+            with self.subTest(bg=bg):
+                spec = _spec(nodes=[dict(id=k, title=k) for k in "abc"])
+                spec["theme"].update(surface=bg, palette=[accent, "#307ec2"], text=accent)
+                spec["nodes"][1].update(fill="#F7F7F7", accent="#654321", badge="X", text_color="#222222")
+                root, _ = self._render(spec)
+                cards = root.findall("./g/rect")
+                self.assertEqual(cards[0].get("fill"), cards[2].get("fill"))
+                self.assertEqual(cards[1].get("fill"), "#F7F7F7")
+                self.assertIsNotNone(root.find(".//text[@fill='#654321']"))
+                for paint, lo, hi in (("fill", low, high), ("stroke", 0.25, 0.35)):
+                    channel = int(cards[0].get(paint)[1:3], 16)
+                    ratio = abs(channel - int(bg[1:3], 16)) / 255
+                    self.assertTrue(lo <= ratio <= hi, (paint, ratio))
+                self.assertIsNone(root.find(".//filter"))
+                self._export(root)
+
+        spec = _spec(item_style="capsule", nodes=[dict(id=k, title=k, badge=k.lower()) for k in "ABC"])
+        spec["theme"]["palette"] = ["#0E2829", "#FFE999", "#777777"]
+        root, _ = self._render(spec)
+        titles = {t.text: t.get("fill") for t in root.iter("text")}
+        self.assertEqual(titles["A"], "#FFFFFF")
+        self.assertLess(int(titles["B"][1:3], 16), 64)
+        self.assertEqual(titles["C"], "#000000")
+        self._export(root)
+
+    def test_hierarchy_clamps_level_styles_and_colors_subtree_connectors(self) -> None:
+        tree = dict(id="r", title="计划", children=[
+            dict(id="a", title="设计", children=[dict(id="x", title="原型", children=[dict(id="z", title="测试")])]),
+            dict(id="b", title="发布", children=[dict(id="y", title="排期"),
+                                               dict(id="w", title="完成", item_style="homePlate")]),
+        ])
+        spec = _spec(kind="hierarchy", direction="left-right", connector="elbow-arrow", tree=tree,
+                     level_styles=["capsule", "badge-card", "underline"])
+        del spec["nodes"]
+        spec["theme"].update(palette=PALETTE, shadow=True)
+        root, summary = self._render(spec)
+        self.assertEqual(summary["edge_count"], 6)
+        xml = self._export(root)
+        self.assertEqual(len(_native_shapes(xml, "homePlate")), 1)
+        self.assertEqual(len(xml.findall(".//a:outerShdw", NS)), 3)
+        self.assertGreaterEqual(len(_native_shapes(xml, "bentConnector3")), 2)
+        self.assertEqual(len(xml.findall(".//a:tailEnd", NS)), 6)
+        for index, color in ((3, PALETTE[0]), (4, PALETTE[0]), (6, PALETTE[1])):
+            node = root.find(f"./g[@id='flow--node-{index}']")
+            self.assertIsNotNone(node.find(f".//*[@fill='{color}']"))
+            self.assertIsNone(node.find(".//rect[@filter]"))
+        strokes = [ln.find("a:solidFill/a:srgbClr", NS).get("val") for ln in xml.findall(".//a:ln[a:tailEnd]", NS)]
+        self.assertEqual(strokes, [PALETTE[0][1:]] * 3 + [PALETTE[1][1:]] * 3)
 
     def test_two_fragments_namespace_all_ids_including_presets(self) -> None:
         first, _ = self._render(_spec(item_style="chevron", frame=[50, 30, 1180, 310]))
@@ -847,6 +990,92 @@ class DiagramFragmentTests(unittest.TestCase):
                                                   max(0, abs(y - cy) - h / 2 + r))
                             self.assertAlmostEqual(distance, r, delta=0.04)
 
+    def test_radial_capsule_keeps_a_halo_and_native_spokes(self) -> None:
+        spec = _cycle(4, variant="radial", item_style="icon-medallion",
+                      center=dict(id="hub", title="计划", item_style="capsule"))
+        spec["theme"]["palette"] = PALETTE
+        root, _ = self._render(spec)
+        xml = self._export(root)
+        self.assertGreaterEqual(len(_native_shapes(xml, "roundRect")), 3)
+        self.assertGreaterEqual(len(_native_shapes(xml, "ellipse")), 8)
+        self.assertEqual(len(_native_shapes(xml, "straightConnector1")), 4)
+        self.assertEqual(len(xml.findall(".//a:tailEnd", NS)), 4)
+
+    def _assert_arcs(self, xml: ET.Element, count: int, *, quadrant: bool = False) -> None:
+        """Check the OOXML angles, seams and medallion centers after quantization."""
+        arcs = _native_shapes(xml, "blockArc")
+        self.assertEqual(len(arcs), count)
+        frame, = {_circle(a) for a in arcs}
+        cx, cy, radius = frame
+        self.assertAlmostEqual(cx, 640, delta=0.02)
+        self.assertAlmostEqual(cy, 360, delta=0.02)
+        discs = [_circle(p) for p in _native_shapes(xml, "ellipse")]
+        starts, thicknesses = [], set()
+        for arc in arcs:
+            guides = {g.get("name"): int(g.get("fmla").split()[1])
+                      for g in arc.findall("a:prstGeom/a:avLst/a:gd", NS)}
+            start, end = (guides[k] / ANGLE_UNIT for k in ("adj1", "adj2"))
+            sweep = (end - start) % 360
+            self.assertTrue(0 <= start < 360 and 0 <= end < 360)
+            self.assertTrue(0 < guides["adj3"] <= 50000)
+            starts.append(start)
+            thicknesses.add(guides["adj3"])
+            angle = math.radians(start + sweep / 2)
+            if quadrant:
+                # Quarter-disc centroids lie 4R/(3π) from the two axes.
+                self.assertEqual(sweep, 90)
+                self.assertIsNotNone(arc.find("a:ln/a:solidFill", NS))
+                mid = radius * 4 * math.sqrt(2) / (3 * math.pi)
+            else:
+                # The guide uses the full diameter, not the radius, as its unit.
+                self.assertTrue(0 < sweep < 360 / count)
+                mid = radius * (1 - guides["adj3"] / 100000)
+            seat = cx + mid * math.cos(angle), cy + mid * math.sin(angle)
+            self.assertTrue(any(r >= 10 and math.dist((x, y), seat) < 0.05 for x, y, r in discs), seat)
+        self.assertEqual(len(thicknesses), 1)
+        starts.sort()
+        for a, b in zip(starts, starts[1:]):
+            self.assertAlmostEqual(b - a, 360 / count, delta=0.001)
+
+    def test_segmented_ring_preserves_callouts_and_native_arc_midpoints(self) -> None:
+        for count in range(3, 9):
+            with self.subTest(count=count):
+                spec = _cycle(count, variant="segmented-ring")
+                spec["theme"]["palette"] = PALETTE
+                if count == 3:
+                    spec["item_style"] = "capsule"
+                spec["center"]["subtitle"] = "每周更新"
+                spec["nodes"][0].update(badge="A", body="第一轮\n检查结果", alt="访谈记录")
+                root, _ = self._render(spec)
+                self.assertIsNotNone(root.find(".//g[@data-pptx-alt='访谈记录']"))
+                self.assertNotEqual(root.find(".//text[.='发现']").get("fill"), "#FFFFFF")
+                xml = self._export(root)
+                self._assert_arcs(xml, count)
+                text = "".join(t.text or "" for t in xml.findall(".//a:t", NS))
+                for label in ("每周更新", "用户需求", "第一轮检查结果", "A", *(n["title"] for n in spec["nodes"])):
+                    self.assertIn(label, text)
+                colors = [a.find("a:solidFill/a:srgbClr", NS).get("val") for a in _native_shapes(xml, "blockArc")]
+                self.assertEqual(colors, [PALETTE[i % len(PALETTE)][1:] for i in range(count)])
+
+    def test_quarter_circular_keeps_icons_bullets_axes_and_grid_alternative(self) -> None:
+        self._prepare_icon(ICON)
+        for variant in ("quarter-circular", "grid"):
+            with self.subTest(variant=variant):
+                spec = _quadrant(variant=variant, item_style="badge-card")
+                spec["theme"].update(palette=PALETTE, shadow=True)
+                for node in spec["quadrants"]:
+                    node.update(icon=ICON, stroke_width=3)
+                root, _ = self._render(spec)
+                self.assertEqual([u.get("stroke-width") for u in root.iter("use")], ["3"] * 4)
+                xml = self._export(root)
+                self.assertEqual(len(xml.findall(".//a:buChar", NS)), 8)
+                self.assertEqual(len(xml.findall(".//a:tailEnd", NS)), 2)
+                self.assertIsNotNone(xml.find(".//a:custGeom", NS))
+                if variant == "quarter-circular":
+                    self._assert_arcs(xml, 4, quadrant=True)
+                else:
+                    self.assertEqual(len(xml.findall(".//a:outerShdw", NS)), 4)
+
     def test_quadrant_axes_cross_at_center_and_plain_grid_keeps_row_heights(self) -> None:
         spec = _quadrant()
         positions = ("top-left", "top-right", "bottom-left", "bottom-right")
@@ -922,6 +1151,120 @@ class DiagramFragmentTests(unittest.TestCase):
                     self.assertEqual(start[1], end[1])
                     self.assertLess(start[0], end[0])
                     self.assertAlmostEqual(start[0], edges[0][2] + slope * (start[1] - edges[0][0]), delta=0.03)
+
+    def test_comparison_pairs_asymmetric_rows_around_a_native_label(self) -> None:
+        self._prepare_icon(ICON)
+        for options in ({}, {"variant": "mirror-bars", "center_label": "对照"}):
+            with self.subTest(options=options):
+                spec = _compare(**options)
+                spec["theme"].update(palette=PALETTE, shadow=True)
+                spec["sides"][0].update(icon=ICON, fill="#F8F8F8")
+                spec["sides"][1]["items"][0].update(icon=ICON)
+                root, summary = self._render(spec)
+                boxes = _boxes(summary)
+                self.assertEqual(set(boxes), {"left", "right", "a", "b", "c"})
+                self.assertEqual(boxes["a"][1::2], boxes["c"][1::2])
+                self.assertLess(boxes["a"][0] + boxes["a"][2], 640)
+                self.assertGreater(boxes["c"][0], 640)
+                self.assertIsNotNone(root.find(".//g[@data-pptx-alt='手工汇总']"))
+                self.assertEqual(len(root.findall(".//use")), 2)
+                xml = self._export(root)
+                text = [t.text for t in xml.findall(".//a:t", NS)]
+                for label in ("传统", "逐项执行", "汇总", "A", "复核", "协作", "同步", "共用数据",
+                              options.get("center_label", "VS")):
+                    self.assertIn(label, text)
+                self.assertGreaterEqual(sum(abs(_circle(p)[0] - 640) < 0.05
+                                            for p in _native_shapes(xml, "ellipse")), 2)
+                if options:
+                    bars = _native_shapes(xml, "homePlate")
+                    self.assertEqual(len(bars), 3)
+                    self.assertEqual(sum(int(p.find("a:xfrm", NS).get("rot", 0)) == 180 * ANGLE_UNIT
+                                         for p in bars), 1)
+
+    def test_compare_wraps_center_label_and_adapts_to_dark_side_without_palette(self) -> None:
+        spec = _compare(variant="mirror-bars", center_label="Before\nAfter")
+        spec["sides"][0]["fill"] = spec["theme"]["text"]
+        root, _ = self._render(spec)
+        xml = self._export(root)
+        self.assertIsNotNone(xml.find(".//a:t[.='Before']", NS))
+        self.assertIsNotNone(xml.find(".//a:t[.='After']", NS))
+        self.assertNotEqual(root.find(".//text[.='汇总']").get("fill"), spec["theme"]["text"])
+
+    def test_roadmap_alternates_callouts_and_steps_rise_left_to_right(self) -> None:
+        self._prepare_icon(ICON)
+        for variant, direction in (("roadmap", "horizontal"), ("roadmap", "vertical"),
+                                   ("ascending-steps", "horizontal")):
+            with self.subTest(variant=variant, direction=direction):
+                nodes = [dict(id=k, title=k) for k in "ABCDE"]
+                if variant == "roadmap":
+                    nodes[0].update(icon=ICON)
+                nodes[1]["body"] = "定稿"
+                spec = _spec(variant=variant, direction=direction, nodes=nodes)
+                spec["theme"].update(palette=PALETTE, shadow=True)
+                root, summary = self._render(spec)
+                xml = self._export(root)
+                self.assertGreaterEqual(len(_native_shapes(xml, "ellipse")), len(nodes))
+                self.assertIsNotNone(xml.find(".//a:outerShdw", NS))
+                boxes = list(_boxes(summary).values())
+                if variant == "roadmap":
+                    self.assertIsNotNone(xml.find(".//a:custGeom", NS))
+                    self.assertGreaterEqual(len(_native_shapes(xml, "straightConnector1")), len(nodes))
+                    axis = int(direction == "horizontal")
+                    mid = (640, 360)[axis]
+                    sides = [b[axis] + b[axis + 2] / 2 > mid for b in boxes]
+                    self.assertTrue(all(a != b for a, b in zip(sides, sides[1:])))
+                else:
+                    self.assertGreaterEqual(len(_native_shapes(xml, "roundRect")), len(nodes))
+                    for a, b in zip(boxes, boxes[1:]):
+                        self.assertLess(a[0], b[0])
+                        self.assertGreater(a[1], b[1])
+
+    def test_pyramid_palette_survives_as_native_tiers_with_medallions(self) -> None:
+        self._prepare_icon(ICON)
+        spec = _pyramid()
+        spec["theme"].update(palette=PALETTE, shadow=True)
+        spec["nodes"][0]["icon"] = ICON
+        root, _ = self._render(spec)
+        xml = self._export(root)
+        tiers = _native_shapes(xml, "trapezoid")
+        fills = [tier.find("a:solidFill/a:srgbClr", NS).get("val") for tier in tiers]
+        self.assertEqual(fills, [c[1:] for c in PALETTE])
+        self.assertGreaterEqual(len(_native_shapes(xml, "ellipse")), 4)
+        self.assertIsNotNone(xml.find(".//a:custGeom", NS))
+        self.assertIsNotNone(xml.find(".//a:t[.='01']", NS))
+        self.assertEqual(len(xml.findall(".//a:outerShdw", NS)), 4)
+        self.assertEqual(len(_native_routes(xml)), 4)
+
+    def test_rich_compositions_retry_cramped_frames_and_reject_invalid_options(self) -> None:
+        for spec in (_cycle(variant="segmented-ring"), _quadrant(variant="quarter-circular"),
+                     _compare(), _compare(variant="mirror-bars"), _spec(variant="ascending-steps"),
+                     _spec(variant="roadmap")):
+            with self.subTest(kind=spec["kind"], variant=spec.get("variant")):
+                for i, node in enumerate(spec.get("nodes", []), 1):
+                    node["badge"] = f"0{i}"
+                spec["frame"] = [60, 60, 20, 10]
+                minimum = self._error(spec)["min_required"]
+                self.assertGreater(minimum["width"], 20)
+                self.assertGreater(minimum["height"], 10)
+                spec["frame"][2:] = [minimum["width"], minimum["height"]]
+                self._render(spec)
+
+        sides = _compare()["sides"]
+        for spec in (_compare(sides=sides[:1]), _compare(sides=[sides[0]] * 2), _compare(center_label=" "),
+                     _compare(sides=[sides[0], dict(sides[1], items=[])]),
+                     _cycle(variant="segmented-ring", connector="arrow"), _quadrant(variant="circle"),
+                     _spec(variant="roadmap", direction="switchback"), _spec(id="flow--shadow"),
+                     _spec(variant="ascending-steps", direction="vertical"),
+                     _spec(variant="ascending-steps", nodes=_cycle(8)["nodes"]),
+                     _spec(variant="roadmap", nodes=[dict(id="a", title="A")])):
+            with self.subTest(spec=spec):
+                self._error(spec)
+        for value in ([], "capsule", ["unknown"], [None]):
+            self._error(_spec(kind="hierarchy", edges=[["start", "review"], ["review", "end"]], level_styles=value))
+        for value in (None, [], "red", PALETTE[:1], PALETTE * 3, ["#112233", "#bad"], [0, "#123456"]):
+            self._error(_spec(theme=dict(_spec()["theme"], palette=value)))
+        for value in (0, 1, None, "true"):
+            self._error(_spec(theme=dict(_spec()["theme"], shadow=value)))
 
     def test_new_kinds_fail_closed_and_retry_at_reported_size(self) -> None:
         for spec in (_swimlane(), _swimlane(direction="vertical"), _cycle(), _cycle(6, variant="radial"),

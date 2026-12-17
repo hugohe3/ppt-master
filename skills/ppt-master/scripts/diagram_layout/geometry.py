@@ -87,7 +87,7 @@ class Placement(NamedTuple):
         x, y = self.port("top" if down else "left")
         style = self.item.metrics.node.item_style
         span = self.box.w if down else self.box.h
-        if style == "pill":
+        if style in ("pill", "capsule"):
             span = max(0, self.box.w - self.box.h) if down else 0
         elif style == "chevron" and not down:
             span = 0
@@ -109,13 +109,13 @@ class Placement(NamedTuple):
         if down:
             return x + shift, y
         inset = self.item.metrics.notch * abs(shift) * 2 / self.box.h
-        if self.item.metrics.node.item_style == "pill":
+        if self.item.metrics.node.item_style in ("pill", "capsule"):
             radius = self.box.h / 2
             inset = radius - math.sqrt(radius ** 2 - shift ** 2)
         return x - inset, y + shift
 
     def content_origin(self) -> Point:
-        offset = self.item.metrics.right - self.item.metrics.left if self.reverse else 0
+        offset = self.item.metrics.right - self.item.metrics.left if self.reverse and self.item.metrics.notch else 0
         return self.box.x + offset, self.box.y + (self.box.h - self.item.height) / 2
 
 

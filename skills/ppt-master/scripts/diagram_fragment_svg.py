@@ -34,6 +34,7 @@ from console_encoding import configure_utf8_stdio, read_utf8_stdin  # noqa: E402
 configure_utf8_stdio()
 
 from diagram_layout import (  # noqa: E402
+    compare,
     cycle,
     hierarchy,
     items,
@@ -62,7 +63,7 @@ from diagram_layout.spec import (  # noqa: E402
 from diagram_layout.verify import verify  # noqa: E402
 
 ENGINES = {"sequence": sequence, "hierarchy": hierarchy, "swimlane": swimlane,
-           "cycle": cycle, "quadrant": quadrant, "pyramid": pyramid}
+           "cycle": cycle, "quadrant": quadrant, "pyramid": pyramid, "compare": compare}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -86,24 +87,30 @@ def _describe(kind):
         "frame": ["x", "y", "width", "height"],
         "item_style": STYLES,
         "theme": ["font_family", "title_font_family?", "title_size", "body_size", "surface or bg",
-                  "accent", "text", "secondary_text", "border or connector", "icon_stroke_width?"],
+                  "accent", "text", "secondary_text", "border or connector", "icon_stroke_width?",
+                  "palette? (2 to 8 #RRGGBB colors)", "shadow? (boolean)"],
         "node": {"required": ["id", "title or body"], "fields": list(Node.__annotations__)},
         "gap": "nonnegative pixels",
     }
     options = {
         "sequence": dict(nodes="ordered array", sizing=SIZINGS, per_row="switchback integer >= 2",
-                         row_gap="pixels"),
+                         row_gap="pixels", roadmap="2 to 8 horizontal or vertical milestones",
+                         **{"ascending-steps": "3 to 7 horizontal steps"}),
         "hierarchy": dict(inputs="tree with children, or nodes + edges [[from, to], ...] and optional root",
-                          level_gap="pixels"),
+                          level_gap="pixels", level_styles="nonempty item_style array, last repeats"),
         "swimlane": dict(lanes=list(Lane.__annotations__), nodes="lane id, optional stage on all or none",
                          edges="acyclic pairs [from, to], {from, to} or {source, target}"),
-        "cycle": dict(nodes="3 to 8 peers", center="node, required for radial", variant=VARIANTS,
-                      connector={v: CONNECTORS[v] for v in VARIANTS}),
+        "cycle": dict(nodes="3 to 8 peers", center="node, required for radial, subtitle aliases body",
+                      connector={v: CONNECTORS[v] for v in VARIANTS["cycle"]}),
         "quadrant": dict(quadrants="4 nodes with title and optional subtitle, body, items[]",
                          position=POSITIONS, axes=[*AXIS_LABELS, "arrows"]),
         "pyramid": dict(nodes="3 to 6 tiers, top to bottom (alias tiers)", label_mode=LABEL_MODES, apex=APEXES),
+        "compare": dict(sides="two objects: id, title, subtitle?, accent?, fill?, icon?, badge?, items",
+                        items="nonempty array: id, title, body?, icon?, badge?, alt?", center_label="VS"),
     }
     for name in ([kind] if kind else INPUTS):
+        if name in VARIANTS:
+            options[name]["variant"] = VARIANTS[name]
         if name in DIRECTIONS:
             options[name]["direction"] = DIRECTIONS[name]
         if name in CONNECTORS:

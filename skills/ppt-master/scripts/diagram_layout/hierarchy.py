@@ -28,7 +28,31 @@ from .geometry import (
     centered,
 )
 from .measure import Metrics, fit
-from .spec import Box, Spec
+from .spec import RICH_STYLES, Box, Spec
+
+
+def branch_styles(spec: Spec, items: list[dict], levels: list[str]) -> list[dict]:
+    """Assign primaries in input order and propagate the first incoming branch at a merge."""
+    parents = defaultdict(list)
+    for source, target in spec.edges:
+        parents[target].append(source)
+    nodes = {item["id"]: dict(item) for item in items}
+    branch = 0
+    for key in sorted(nodes, key=spec.depth.get):
+        depth = spec.depth[key]
+        node = nodes[key]
+        node.setdefault("item_style", levels[min(depth, len(levels) - 1)])
+        if not spec.theme.palette:
+            continue
+        if not depth:
+            color = spec.theme.accent
+        elif any(spec.depth[parent] == 0 for parent in parents[key]):
+            color = spec.theme.primary(branch)
+            branch += 1
+        else:
+            color = nodes[parents[key][0]]["accent"]
+        node.setdefault("accent", color)
+    return list(nodes.values())
 
 
 def _ranks(spec):
@@ -168,6 +192,12 @@ def solve(spec: Spec, metrics: list[Metrics]) -> Layout:
         else:
             hi = mid - 1
     sizes = widths(lo)
+    if not down:
+        # Align the leading discs and text along one vertical per rich level.
+        columns = level_sizes(sizes)
+        for m in metrics:
+            if m.node.item_style in RICH_STYLES:
+                sizes[m.node.id] = columns[spec.depth[m.node.id]]
     items = {m.node.id: fit(m, spec.theme, sizes[m.node.id]) for m in metrics}
     heights = {key: item.height for key, item in items.items()}
     breadth, centers = _subtrees(levels, children, roots, sizes if down else heights, gap)

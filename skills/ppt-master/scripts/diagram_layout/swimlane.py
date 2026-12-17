@@ -110,7 +110,7 @@ def _entry(placed, down, offset):
     """Project an incoming port onto the receiving edge, including curved caps."""
     x, y = placed.port("top" if down else "left")
     style = placed.item.metrics.node.item_style
-    if style == "pill":
+    if style in ("pill", "capsule"):
         radius = placed.box.h / 2
         shift = max(0, abs(offset) - (placed.box.w / 2 - radius)) if down else abs(offset)
         inset = radius - math.sqrt(radius ** 2 - shift ** 2)
@@ -213,7 +213,7 @@ def solve(spec: Spec, metrics: list[Metrics]) -> Layout:
     incoming = Counter(b for a, b in spec.edges)
     for m in metrics:
         key = m.node.id
-        if incoming[key] > 1 and (down or m.node.item_style == "pill"):
+        if incoming[key] > 1 and (down or m.node.item_style in ("pill", "capsule")):
             ports = ARROW_CLEARANCE * (incoming[key] + 1) + 2 * m.notch
             m = replace(m, minimum=max(m.minimum, ports), preferred=max(m.preferred, ports))
         columns[(track if down else stage)[key]].append(m)

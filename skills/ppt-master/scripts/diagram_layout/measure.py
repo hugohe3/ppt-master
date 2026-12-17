@@ -17,12 +17,14 @@ Dependencies:
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from text_measure import measure_text, text_box, wrap_text
 
+from . import medallion
 from .spec import (
     PRESETS,
+    RICH_STYLES,
     Box,
     Node,
     Theme,
@@ -55,6 +57,7 @@ class Metrics:
     left: float
     right: float
     notch: float
+    diameter: float = 0
 
 
 @dataclass
@@ -65,6 +68,19 @@ class Item:
     safe: Box
     blocks: list[Block]
     icon: Box | None
+    seal: Box | None = None
+    divider: float = 0
+
+    def seal_bounds(self) -> Box:
+        """Include concentric halos in the collision test."""
+        seal = self.seal
+        style = self.metrics.node.item_style
+        pad = 0
+        if style == "icon-medallion":
+            pad = seal.w * 0.1
+        elif style in ("badge-card", "ribbon-step"):
+            pad = min(4, seal.y, seal.x, self.width - seal.right)
+        return Box(seal.x - pad, seal.y - pad, seal.w + 2 * pad, seal.h + 2 * pad)
 
     def tight_width(self) -> int:
         """Find the smallest width preserving these lines and header decorations."""
@@ -91,6 +107,9 @@ def _block(role, value, theme, width):
 
 
 def _header(node, theme):
+    if node.item_style in RICH_STYLES:
+        # The disc takes the icon first. Preserve a second, explicit badge as text.
+        node = replace(node, icon="", badge=node.badge if node.icon else "")
     badge = _block("badge", node.badge, theme, math.inf) if node.badge else None
     icon = math.ceil(theme.body_size * 1.8) if node.icon else 0
     space = math.ceil(theme.body_size * 0.6) if icon and badge else 0
@@ -114,6 +133,27 @@ def measure(node: Node, theme: Theme) -> Metrics:
     notch = pad if node.item_style in PRESETS else 0
     left = pad + (notch if node.item_style == "chevron" else 0)
     right = pad + notch
+    diameter = 0
+    style = node.item_style
+    if style in RICH_STYLES:
+        scale = {"icon-medallion": 3.6, "ribbon-step": 3, "underline": 1.7}.get(style, 2.6)
+        diameter = math.ceil(scale * pad)
+        if style == "underline" and not (node.icon or node.badge):
+            diameter = math.ceil(pad / 2)
+        else:
+            diameter = medallion.diameter(node, theme, 1, diameter)
+        if style == "icon-medallion":
+            minimum = max(minimum, diameter * 1.2)
+            preferred = max(minimum, preferred)
+        else:
+            left = diameter + pad
+            if style in ("badge-card", "ribbon-step"):
+                left += math.ceil(pad * 0.6)
+            if style == "capsule":
+                minimum = max(minimum, min(preferred, 8 * pad))
+                height = _content(node, theme, math.ceil(minimum * 1.05))[2]
+                right = max(diameter // 2, math.ceil(height * 0.53)) + pad
+                left = max(left, right + diameter // 2)
     if node.item_style == "pill":
         # Reserve the caps for the tallest permitted wrap of this capsule.
         minimum = max(minimum, min(preferred, 8 * theme.body_size))
@@ -122,7 +162,7 @@ def measure(node: Node, theme: Theme) -> Metrics:
     # Keep even a tiny label large enough for a centered arrowhead on either axis.
     return Metrics(node=node, minimum=max(10, math.ceil(minimum * 1.05) + left + right),
                    preferred=max(10, math.ceil(preferred * 1.05) + left + right),
-                   left=left, right=right, notch=notch)
+                   left=left, right=right, notch=notch, diameter=diameter)
 
 
 def _content(node, theme, width, center=None):
@@ -158,9 +198,57 @@ def _content(node, theme, width, center=None):
     return blocks, icon, y
 
 
+def _rich_item(metrics, theme, width, available):
+    node, d = metrics.node, metrics.diameter
+    style = node.item_style
+    stacked = style == "icon-medallion"
+    blocks, _, height = _content(node, theme, available, center=stacked)
+    pad = math.ceil(theme.body_size * 0.8)
+    sx = (width - d) / 2 if stacked else metrics.left - d - pad / 2
+    divider = 0
+    if stacked:
+        sy = max(pad / 2, d * 0.1)
+        shift = sy + d * 1.1 + pad
+        h = shift + height + pad / 2
+    elif style == "ribbon-step":
+        sx = pad / 2
+        body = blocks[-1] if blocks[-1].role == "body" and len(blocks) > 1 else None
+        head = blocks[-2].envelope().bottom if body else height
+        divider = max(d + pad, head + 2 * pad)
+        shift = (divider - head) / 2
+        sy = (divider - d) / 2
+        h = divider
+        if body:
+            body.baseline = divider + pad + 0.85 * body.size - shift
+            h += body.envelope().h + 2 * pad
+    else:
+        if style == "badge-card":
+            sx = pad / 2
+        if style == "underline":
+            divider = next((b.envelope().bottom for b in blocks if b.role == "title"), height) + pad / 3
+            if blocks[-1].role == "body" and node.title:
+                blocks[-1].baseline += pad * 0.7
+            height += pad * 0.7
+            pad /= 2
+        h = max(height + 2 * pad, d + pad)
+        shift = (h - height) / 2
+        sy = (h - d) / 2
+        if style == "underline":
+            divider += shift
+            if node.body:
+                sy = max(0, min(h - d, divider - pad - d / 2 - blocks[0].size / 2))
+    for block in blocks:
+        block.x += metrics.left
+        block.baseline += shift
+    return Item(metrics, width, h, Box(metrics.left, 0, available, h), blocks, None,
+                Box(sx, sy, d, d), divider)
+
+
 def fit(metrics: Metrics, theme: Theme, width: float, *, center: bool | None = None) -> Item:
     """Wrap without scaling and keep a five percent allowance around the line stack."""
     available = width - metrics.left - metrics.right
+    if metrics.diameter:
+        return _rich_item(metrics, theme, width, available)
     blocks, icon, height = _content(metrics.node, theme, available, center)
     pad = math.ceil(theme.body_size * 0.7)
     h = max(10, math.ceil(height * 1.05) + 2 * pad)

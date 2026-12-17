@@ -49,7 +49,9 @@ def _overlap(a, b, margin=0):
 def _item_issues(item):
     node = item.metrics.node
     expected = {k: getattr(node, k) for k in ("badge", "title", "body") if getattr(node, k)}
-    if len(item.blocks) != len(expected) or bool(node.icon) != bool(item.icon):
+    if item.seal and not node.icon:
+        expected.pop("badge", None)
+    if len(item.blocks) != len(expected) or (not item.seal and bool(node.icon) != bool(item.icon)):
         yield "missing or extra content"
     envelopes = [item.icon] if item.icon else []
     for block in item.blocks:
@@ -59,6 +61,11 @@ def _item_issues(item):
         envelopes.append(block.envelope())
     if any(not _contains(item.safe, box) for box in envelopes):
         yield "content outside padded box"
+    if item.seal:
+        bounds = item.seal_bounds()
+        if not _contains(Box(0, 0, item.width, item.height), bounds):
+            yield "medallion outside node"
+        envelopes.append(bounds)
     if any(_overlap(a, b) for a, b in combinations(envelopes, 2)):
         yield "overlapping content"
 
@@ -201,7 +208,15 @@ def verify(spec: Spec, layout: Layout) -> list[dict]:
                 continue
         if _overlap(first.box, second.box, margin=1):
             issues.append({"nodes": [a, b], "message": "insufficient node clearance"})
-    if spec.kind == "pyramid":
+    if spec.variant in ("segmented-ring", "quarter-circular"):
+        from .circular import verify_circular
+
+        issues.extend(verify_circular(spec, layout))
+    elif spec.variant in ("roadmap", "ascending-steps"):
+        from .milestones import verify_milestones
+
+        issues.extend(verify_milestones(spec, layout))
+    elif spec.kind == "pyramid":
         issues.extend(pyramid.verify_tiers(spec, layout))
         return issues
     entries, parents = {}, defaultdict(set)

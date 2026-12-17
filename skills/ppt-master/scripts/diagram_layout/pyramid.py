@@ -23,6 +23,8 @@ from xml.etree import ElementTree as ET
 
 from pptx_to_svg.preset_authoring import render_preset_shape_fragment
 
+from . import medallion
+from .colors import contrast_text, readable
 from .geometry import Layout, Placement, centered
 from .measure import Metrics, fit, measure
 from .spec import Box, Spec
@@ -34,6 +36,7 @@ class Tier:
     preset: str
     adj: int
     label: Placement
+    diameter: float = 0
 
     def chord(self, y: float, down: bool) -> float:
         """Return the rendered width at page y, including Office guide quantization."""
@@ -46,22 +49,34 @@ class Tier:
 
 def _labels(spec, metrics):
     """Keep the full callout and transfer its badge into the shape in side mode."""
-    inner, outer = [], []
+    inner, outer, sizes = [], [], []
     for index, m in enumerate(metrics, 1):
         # These labels need symmetric padding, independent of the node style's cutouts.
         node = replace(m.node, item_style="card")
+        size = 0
         if spec.label_mode == "side":
-            outer.append(measure(replace(node, badge=""), spec.theme))
-            node = replace(node, title="", body="", icon="", badge=node.badge or f"{index:02d}")
-        inner.append(m if node == m.node else measure(node, spec.theme))
-    return inner, outer
+            if spec.theme.palette:
+                size = medallion.diameter(node, spec.theme, index, 2.8 * spec.theme.body_size)
+                outer.append(measure(replace(node, icon="", badge=node.badge if node.icon else "",
+                                             fill=spec.theme.surface), spec.theme))
+                node = replace(node, title="", body="", badge="" if node.icon else node.badge or f"{index:02d}")
+            else:
+                outer.append(measure(replace(node, badge=""), spec.theme))
+                node = replace(node, title="", body="", icon="", badge=node.badge or f"{index:02d}")
+        elif spec.theme.palette:
+            node = replace(node, text_color=node.text_color or contrast_text(node.fill),
+                           accent=contrast_text(node.fill))
+        metric = measure(node, spec.theme)
+        inner.append(replace(metric, minimum=max(metric.minimum, size)))
+        sizes.append(size)
+    return inner, outer, sizes
 
 
 def solve(spec: Spec, metrics: list[Metrics]) -> Layout:
     """Compute conservative chord widths before wrapping, then solve the common pitch."""
     down = spec.direction == "down"
     triangle = spec.apex == "triangle"
-    inner, outer = _labels(spec, metrics)
+    inner, outer, sizes = _labels(spec, metrics)
     share = 0.45 if outer else 1
     cap = 0 if triangle else 0.30
     gap = max(1, spec.gap)
@@ -79,6 +94,8 @@ def solve(spec: Spec, metrics: list[Metrics]) -> Layout:
     width = max(spec.frame.w, math.ceil(minimum - 1e-8))
     base = width * share
     labels = [fit(m, spec.theme, base * f, center=True) for m, f in zip(inner, fractions)]
+    for label, size in zip(labels, sizes):
+        label.height = max(label.height, size)
     callouts = [fit(m, spec.theme, width - base - leader, center=False) for m in outer]
     height = max(spec.frame.h, slots * max(it.height for it in labels + callouts) + (slots - 1) * gap)
     area = centered(spec.frame, width, height)
@@ -98,7 +115,7 @@ def solve(spec: Spec, metrics: list[Metrics]) -> Layout:
             cy += (-1 if down else 1) * pitch / 2
         placed = Placement(label, Box(cx - label.width / 2, cy - label.height / 2, label.width, label.height))
         adj = 50000 if apex else round(100000 * slope * h / min(w, h))
-        tier = Tier(box, "triangle" if apex else "trapezoid", adj, placed)
+        tier = Tier(box, "triangle" if apex else "trapezoid", adj, placed, sizes[i])
         tiers.append(tier)
         key = label.metrics.node.id
         if outer:
@@ -125,7 +142,10 @@ def verify_tiers(spec: Spec, layout: Layout) -> Iterable[dict]:
             yield {"node": node.id, "message": "label exceeds the narrow tier chord"}
         if spec.label_mode == "side":
             item = tier.label.item
-            if len(item.blocks) != 1 or item.blocks[0].width > item.safe.w + 1e-6:
+            if tier.diameter:
+                if tier.diameter > min(label.w, label.h) + 1e-6:
+                    yield {"node": node.id, "message": "medallion exceeds tier"}
+            elif len(item.blocks) != 1 or item.blocks[0].width > item.safe.w + 1e-6:
                 yield {"node": node.id, "message": "badge exceeds tier"}
             callout = layout.nodes[node.id].box
             cy = callout.y + callout.h / 2
@@ -148,9 +168,17 @@ def render_tiers(group: ET.Element, spec: Spec, layout: Layout) -> None:
             tier.preset, tuple(tier.box), element_id=f"{spec.id}--shape-{index}",
             rotate=180 if spec.direction == "down" else None,
             adjustments={"adj": tier.adj},
+            filter_id=f"{spec.id}--shadow" if spec.theme.shadow else None,
             style={"fill": spec.theme.surface if node.fill == "none" else node.fill, "stroke": "none"},
         )
         parent.append(ET.fromstring(fragment))
-        paint_content(parent, tier.label, spec.theme)
+        if tier.diameter:
+            box = tier.label.box
+            face = contrast_text(node.fill)
+            medallion.paint(parent, node, spec.theme, index, box.x + box.w / 2, box.y + box.h / 2,
+                            tier.diameter, face, readable(node.accent, face))
+        else:
+            paint_content(parent, tier.label, spec.theme)
         if spec.label_mode == "side":
-            paint_content(parent, layout.nodes[node.id], spec.theme)
+            title = readable(node.accent, spec.theme.surface) if spec.theme.palette else None
+            paint_content(parent, layout.nodes[node.id], spec.theme, title_color=title)
