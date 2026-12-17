@@ -2,6 +2,24 @@
 
 [`diagram_fragment_svg.py`](../diagram_fragment_svg.py) lays out one diagram in SVG page coordinates. It reads UTF-8 JSON from a file or stdin and writes one `<g id="…" data-pptx-bounds="x y w h">` to stdout. It uses the standard library and existing PPT Master modules. It never opens a project for writing, fetches icons, or generates a page.
 
+## Supported layouts
+
+The first variant in each row is the default. Standard numeric bar, column, line and pie charts use the separate Excel-backed native chart exporter.
+
+| Kind | Variants or layout options |
+|---|---|
+| [Sequence](#sequence) | `standard`, `roadmap`, `ascending-steps`, `zigzag-diamonds`, `winding-road`, `funnel`, `color-snake`, `stairs-front`, `waterfall`, `zigzag-vertical`, `interaction`, `filter-mesh`, `ribbon-overlap`, `cylinders-3d`, `ascending-stairs-3d`, `zigzag-pucks-3d`, `mountain` |
+| [Hierarchy](#hierarchy) | `standard`, `mindmap`, `architecture` |
+| [Swimlane](#swimlane) | Horizontal or vertical lanes |
+| [Relation](#relation) | `network`, `dagre-flow` |
+| [Wordcloud](#wordcloud) | Horizontal or mixed orientation |
+| [Cycle](#cycle) | `ring`, `radial`, `segmented-ring`, `circle-arrows` |
+| [Quadrant](#quadrant) | `grid`, `quarter-circular` |
+| [Pyramid](#pyramid) | Up or down, inside or side labels |
+| [Compare](#compare) | `paired-cards`, `mirror-bars`, `opposing-arrows`, `venn`, `hierarchy-left-right` |
+| [Grid](#grid) | Two to five columns |
+| [Columns](#columns) | `banner-columns`, `pillar-cards` |
+
 ## CLI
 
 Run from the skill root, or use the absolute path to the script.
@@ -14,7 +32,7 @@ python3 scripts/diagram_fragment_svg.py render --input diagram.json --json-summa
 python3 scripts/diagram_fragment_svg.py render --input - < diagram.json
 ```
 
-- `describe [KIND]` prints a compact JSON field reference for one or all nine kinds. The first variant is the default. Direction and connector defaults depend on the variant.
+- `describe [KIND]` prints a compact JSON field reference for one or all eleven kinds. Direction and connector defaults depend on the variant.
 - `render` prints SVG. `--json-summary` also prints the layout summary to stderr.
 - `--check-only` runs the same checks and prints just the summary to stdout. It includes `status`, `kind`, `frame`, `used_bounds`, `node_count`, `edge_count` and `nodes: [{id, box}]`. Nodes follow input order except that a cycle hub or Venn intersection comes last and positioned quadrants follow reading order. Edge counts include implicit sequence and ring edges, individual branches, architecture membership, axes, vertical zigzag arms and funnel or pyramid leaders. An edge can be present with `connector: "none"`. Decorative tracks and Venn callouts have no directed edges.
 
@@ -43,11 +61,11 @@ An arrowed fragment defines a marker per stroke color inside its own `<defs>`. T
 | Field | Contract |
 |---|---|
 | `id` | SVG identifier beginning with a letter or underscore. The suffixes `--node-N`, `--shape-N`, `--edge-N`, `--arrow`, `--arrow-N` and `--shadow` are reserved for generated IDs. |
-| `kind` | `sequence`, `hierarchy`, `swimlane`, `cycle`, `quadrant`, `pyramid`, `compare`, `grid` or `columns` |
+| `kind` | Lowercase kind name from [Supported layouts](#supported-layouts) |
 | `frame` | `[x, y, width, height]` in page pixels with nonnegative origin. Each extent must round to at least one EMU. The right and bottom edges must fit the DrawingML coordinate range. |
 | `theme` | Supply `font_family`, `title_size`, `body_size`, `accent`, `text`, `secondary_text`, `surface` or `bg`, and at least one of `border` and `connector`. Sizes are positive pixels. Six-digit hex colors accept either case and emit uppercase `#RRGGBB`. |
-| `item_style` | Default style for the nodes, chosen from the table below |
-| `gap` | Optional nonnegative separation in pixels. Defaults to 28, with 6 for interlock, 8 for pyramid and funnel, 14 for architecture, 16 for compare, columns, color-snake and stairs-front, and 20 for grid and zigzag-vertical. The solver reserves minimum clearance and room for arrowheads. |
+| `item_style` | Default style from the table below. Relation defaults to `card`. Wordcloud, interaction and filter-mesh have their own fixed styles and can omit this field. |
+| `gap` | Optional nonnegative separation in pixels. Defaults to 28, with 5 for wordcloud, 6 for interlock, 8 for pyramid and funnel, 14 for architecture, 16 for compare, columns, color-snake, stairs-front, ribbon-overlap, the three 3D tracks and mountain, and 20 for grid and zigzag-vertical. The solver reserves minimum clearance and room for arrowheads. |
 
 `theme.title_font_family` defaults to `font_family`. The surface defaults to `bg` if omitted. When only one line color is supplied, it serves both borders and connectors.
 
@@ -90,6 +108,32 @@ A medallion uses the prepared icon, a single-line badge, or a two-digit index, i
 
 Text wraps with [`text_measure.py`](../text_measure.py) at the supplied font sizes. Use `\n` for explicit line breaks. Ordinary whitespace within a line follows the wrapper's collapsing rules. Protected words and nonbreaking spaces stay together. Layout reserves 5% beyond the measured text and uses the checker’s baseline envelope. Continuation lines use positioned `<tspan>` elements.
 
+## Relation
+
+Supply `nodes` with unique IDs and titles, and a nonempty `edges` array. Use `["sourceId","targetId"]` or `{"from":"sourceId","to":"targetId","label":"Pass"}`. Keep labels short and on one line. A measured pill covers the middle of a clear connector segment. The solver can shift it along the segment to avoid other labels, endpoints and unrelated edges. Unknown endpoints, duplicate directed pairs and self-loops fail validation.
+
+### Network
+
+Use 3–12 nodes with `card`, `pill`, `badge-card` or `icon-medallion`. Nodes can also supply `body`, `icon`, `badge`, `accent` and other shared presentation fields. A network may contain cycles. Each edge is one straight arrow clipped to its endpoints. Edge objects also accept `accent`, `dashed` and `bidirectional`. Combine opposite directions into one bidirectional edge.
+
+- `layout: "ring"` places peers around an ellipse. This is the default without a hub.
+- Mark one node with `hub: true` or `center: true`, or pass its ID as top-level `center`, to select `hub` automatically. Explicit `layout: "hub"` without a marked node centers the most connected peer, breaking ties in input order.
+- `layout: "force"` relaxes a deterministic seed with attraction and repulsion. Alternate positions and line wraps preserve clearance for the measured boxes and straight links.
+
+### Dagre flow
+
+Set `variant: "dagre-flow"` for 3–14 nodes and acyclic edges. Choose `direction: "left-right"` (default) or `"top-down"`. A node with `shape: "diamond"` places its content in the inscribed central rectangle of a native decision gate. Other nodes use ordinary item styles.
+
+Longest-path ranks determine the layers. Barycenter sweeps order peers within layers. Adjacent layers use a straight link or a fixed three-leg elbow. Edges skipping layers get separate outside lanes and five-leg elbows. The verifier reconstructs the rounded DrawingML routes and rejects shared collinear spans or paths through unrelated nodes.
+
+## Wordcloud
+
+Supply 6–45 `words`, each with single-line `text`, finite positive `weight` and optional `accent` and `alt`. Use `orientation: "horizontal"` (default) or `"mixed"` for occasional quarter turns. Each word remains one editable text box. The summary uses stable IDs `word-1`, `word-2`, … in input order and reports the bounds after rotation.
+
+The requested size range goes from `min_font_size` (default `theme.body_size`) to `max_font_size` (default three times `theme.title_size`) in pixels. Weight interpolates within this range. Equal weights use the midpoint. Heavier terms receive bold type and stronger palette tones. Colors adjust for contrast against the theme surface.
+
+The largest term starts at the frame center. An Archimedean spiral searches outward for each successive measured box. Crowding restarts the entire layout at a smaller scale, including the requested minimum, down to the one-point Office limit. The solver keeps every term and leaves clearance even when `gap` is zero. This is the only kind that scales type to fit.
+
 ## Grid
 
 Supply 2–12 `nodes` in row-major order. Set `columns` to an integer from 2 to 5 or omit it for a count-based layout. Six nodes default to two rows of three. An incomplete last row uses the same column tracks. `col_gap` overrides `gap` horizontally. `row_gap` defaults to 20 px.
@@ -114,7 +158,7 @@ Example column for a SWOT board, with the shared diagram fields supplied at the 
 
 ## Sequence
 
-Supply `nodes` in reading order. For `variant: "standard"` (default), adjacent nodes form the edges.
+Supply `nodes` in reading order except for the [interaction and filter inputs](#interaction-and-filter-inputs). For `variant: "standard"` (default), adjacent nodes form the edges.
 
 - `direction` accepts `horizontal` (default), `vertical` or `switchback`. Alternating rows reverse travel. The last node's bottom center connects to the next row's first top center. Aligned centers use one downward straight connector. Offset centers use one elbow with a horizontal rail halfway across the row gap. The full frame width is available to the rows. Set `per_row` to an integer of at least 2 for a fixed split, or omit it to try balanced splits. `row_gap` defaults to 36 px and reserves at least 28 px for arrowed turns.
 - `sizing` accepts `content` (default) or `equal`. Content sizing gives longer labels more horizontal room or taller vertical boxes. Equal sizing uses uniform boxes large enough for the largest wrapped peer.
@@ -129,6 +173,15 @@ For all other variants omit `sizing`, `row_gap` and `per_row`. Omit `direction` 
 | `stairs-front` | 3–7 | `horizontal` | `none` | Shaded horizontal bands with equal rises from left to right. Each exposed tread carries a disc below its caption. |
 | `waterfall` | 3–6 | `horizontal` | `elbow-arrow` (default) or `elbow` | Equal cards descend to the right. One fixed-rail `bentConnector3` joins each pair of neighbors. |
 | `zigzag-vertical` | 3–8 | `vertical` | `line` | Cards alternate from the left down a central spine. Each circular stop has one horizontal `straightConnector1` arm. |
+| `interaction` | 2–3 actors, 2–7 steps | `horizontal` | `arrow` | Dashed lifelines and one numbered message per row |
+| `filter-mesh` | 3–6 inputs, 1–3 filters, 1–3 outputs | `horizontal` | `arrow` | Input badges converge through perforated gates into outcome cards |
+| `ribbon-overlap` | 3–6 | `horizontal` | `none` | Overlapping native `parallelogram` panels with upright icons and indices in the exposed central rectangle |
+| `cylinders-3d` | 3–6 | `horizontal` | `none` | Rising `can` shapes with badges on the top ellipses and a common caption row |
+| `ascending-stairs-3d` | 3–6 | `horizontal` | `none` | Native `cube` steps with front-face badges and captions above each step |
+| `zigzag-pucks-3d` | 3–7 | `horizontal` | `line` | Shallow `can` discs alternate with their captions across a dashed diagonal path |
+| `mountain` | 3–6 | `horizontal` | `none` | Overlapping native triangles, editable snowcaps and facets, summit pins and a shared baseline |
+
+Ribbons always show an index or explicit `badge` and may add an icon. The 3D shapes and mountain pins use the icon, badge or two-digit index in that order. Turn on `theme.shadow` for native drop shadows. The presets are already expanded with `data-pptx-prst` and integer adjustment guides. The `can` top ellipse has a maximum height of half the cylinder height. Pucks use this limit and an inset oval for readable white text.
 
 The **funnel** uses the [pyramid taper](#pyramid) with 180° rotation and a bottom edge one quarter of the top width. Omit `label_mode`. Titles alone fill the funnel without leaders. A body, icon, badge or value label on any node enables right-side cards for all stages. The taper then uses 55% of the width and each stage has one straight leader.
 
@@ -159,6 +212,12 @@ python3 scripts/diagram_fragment_svg.py render --input - <<'JSON'
 }
 JSON
 ```
+
+### Interaction and filter inputs
+
+For `interaction`, provide `actors` with `id`, `title` and optional `subtitle`, `icon`, `accent` and `alt`. Supply either `steps` or `interactions` in chronological order. Each message needs a unique `id`, two distinct actor IDs in `from` and `to`, and a `title`. Optional fields include `body`, `badge`, `bidirectional` and `alt`. Each message is an independent arrow, including repeated exchanges between the same pair. The summary counts messages as edges and excludes lifelines.
+
+For `filter-mesh`, supply three arrays named `inputs`, `filters` and `outputs`. All entries require `id` and `title` and may specify `body`, `icon`, `badge`, `accent` or `alt`. Each input connects to the first gate. Consecutive gates connect in array order, and the last gate connects to every output. Both variants infer all edges, use one ID namespace and omit `nodes`.
 
 ## Hierarchy
 
@@ -375,4 +434,4 @@ JSON
 
 An input or layout failure exits **2**, leaves stdout empty and writes one JSON object to stderr. The object contains `status: "error"`, `kind`, `frame`, `min_required: {width, height}` and `issues`. Node and route failures identify the affected `node`, `nodes` or `edge`. Crossing buses report the conflicting target IDs in `nodes`. Overlapping routes report both directed pairs in `edges`, for example `[["a0","b2"],["b0","c2"]]`. Unavailable dimensions are `null` for failures before layout.
 
-For an undersized frame, retry with both reported dimensions at the original origin. They describe the required extent of the selected wrap and row split, rounded up to whole pixels. Other aspect ratios can admit different wraps. If the expanded area would intersect another page element, change the layout or the allocated region first. The tool never truncates labels, shrinks fonts or drops branches to make a drawing fit.
+For an undersized frame, retry with both reported dimensions at the original origin. They describe the required extent of the selected wrap and row split, rounded up to whole pixels. Other aspect ratios can admit different wraps. If the expanded area would intersect another page element, change the layout or the allocated region first. The tool preserves labels and branches. Only wordcloud permits uniform type scaling.

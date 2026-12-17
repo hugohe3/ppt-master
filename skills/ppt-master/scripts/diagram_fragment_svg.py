@@ -47,6 +47,7 @@ from diagram_layout import (  # noqa: E402
 )
 from diagram_layout.geometry import LayoutError  # noqa: E402
 from diagram_layout.measure import measure  # noqa: E402
+from diagram_layout.relation import NETWORK_STYLES  # noqa: E402
 from diagram_layout.spec import (  # noqa: E402
     APEXES,
     AXIS_LABELS,
@@ -88,7 +89,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _describe(kind):
     result = {
-        "required": ["id", "kind", "frame", "theme", "item_style"],
+        "required": ["id", "kind", "frame", "theme"],
+        "style_required": "item_style required except for relation, wordcloud, interaction and filter-mesh",
         "frame": ["x", "y", "width", "height"],
         "item_style": STYLES,
         "theme": ["font_family", "title_font_family?", "title_size", "body_size", "surface or bg",
@@ -101,6 +103,16 @@ def _describe(kind):
     }
     rows = "nonempty array: id, title, body?, icon?, badge?, alt?"
     options = {
+        "relation": {
+            "edges": "[from, to] or {from, to, label?}",
+            "network": dict(nodes="3 to 12, optional hub or center boolean", center="optional node id",
+                            layout=["ring", "hub", "force"], item_style=NETWORK_STYLES,
+                            edge_options=["accent", "dashed", "bidirectional"]),
+            "dagre-flow": dict(nodes="3 to 14, optional shape diamond", edges="acyclic",
+                               direction=DIRECTIONS["relation"]),
+        },
+        "wordcloud": dict(words="6 to 45: text, positive weight, accent?, alt?",
+                          orientation=["horizontal", "mixed"], min_font_size="pixels", max_font_size="pixels"),
         "sequence": dict(nodes="ordered array", sizing=SIZINGS, per_row="switchback integer >= 2",
                          row_gap="pixels", roadmap="2 to 8 horizontal or vertical milestones",
                          **{"ascending-steps": "3 to 7 horizontal steps",
@@ -110,7 +122,16 @@ def _describe(kind):
                             "color-snake": "3 to 8 horizontal steps, connector none",
                             "stairs-front": "3 to 7 horizontal steps, connector none",
                             "waterfall": dict(nodes="3 to 6 horizontal", connector=CONNECTORS["waterfall"]),
-                            "zigzag-vertical": "3 to 8 vertical stops, line arms"}),
+                            "zigzag-vertical": "3 to 8 vertical stops, line arms",
+                            "interaction": dict(actors="2 to 3: id, title, subtitle?, icon?, accent?",
+                                                steps="2 to 7: id, from, to, title, body?, badge?, bidirectional?",
+                                                alias="interactions instead of steps"),
+                            "filter-mesh": dict(inputs="3 to 6 nodes", filters="1 to 3 nodes", outputs="1 to 3 nodes"),
+                            "ribbon-overlap": "3 to 6 overlapping parallelograms",
+                            "cylinders-3d": "3 to 6 ascending cans",
+                            "ascending-stairs-3d": "3 to 6 rising cubes",
+                            "zigzag-pucks-3d": "3 to 7 alternating discs, dashed line",
+                            "mountain": "3 to 6 layered peaks"}),
         "grid": dict(nodes="2 to 12", columns="optional integer 2 to 5", col_gap="pixels", row_gap="pixels"),
         "columns": dict(columns="2 to 5: id, title, subtitle?, emblem? or badge?, accent?, fill?, icon?, items",
                         items=rows + ", item_style?, value?, value_label?, done?"),
@@ -136,7 +157,7 @@ def _describe(kind):
     for name in ([kind] if kind else INPUTS):
         if name in VARIANTS:
             options[name]["variant"] = VARIANTS[name]
-        if name in DIRECTIONS:
+        if name in DIRECTIONS and name != "relation":
             options[name]["direction"] = DIRECTIONS[name]
         if name in CONNECTORS:
             options[name]["connector"] = CONNECTORS[name]
@@ -182,7 +203,7 @@ def main(argv: list[str] | None = None) -> int:
             diagnostic.update(kind=raw.get("kind"), frame=raw.get("frame"))
         spec = parse_spec(raw)
         metrics = [measure(node, spec.theme) for node in spec.nodes]
-        engine = VARIANT_ENGINES.get(spec.variant, ENGINES[spec.kind])
+        engine = VARIANT_ENGINES.get(spec.variant or spec.kind) or ENGINES[spec.kind]
         layout = engine.solve(spec, metrics)
         diagnostic["min_required"] = dict(width=math.ceil(layout.bounds.w - 1e-8),
                                           height=math.ceil(layout.bounds.h - 1e-8))

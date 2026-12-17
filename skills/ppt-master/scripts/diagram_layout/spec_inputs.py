@@ -183,7 +183,8 @@ def milestones(spec: Spec, raw: dict) -> None:
     variant = spec.variant
     low = 2 if variant == "roadmap" else 3
     high = {"roadmap": 8, "winding-road": 8, "color-snake": 8, "zigzag-vertical": 8,
-            "waterfall": 6}.get(variant, 7)
+            "waterfall": 6, "ribbon-overlap": 6, "cylinders-3d": 6, "ascending-stairs-3d": 6,
+            "mountain": 6}.get(variant, 7)
     if not low <= len(raw["nodes"]) <= high:
         raise ValueError(f"{variant} requires {low} to {high} nodes")
     allowed = ("horizontal", "vertical") if variant == "roadmap" else (

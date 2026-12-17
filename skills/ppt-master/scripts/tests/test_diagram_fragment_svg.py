@@ -161,6 +161,40 @@ def _wave_three() -> dict[str, dict]:
     return specs
 
 
+def _wave_four() -> dict[str, dict]:
+    nodes = [dict(id=k, title=t) for k, t in zip("abcdefgh", ("选题", "通过", "初审", "面谈", "修订", "核实", "汇总", "发布"))]
+    network = _spec(kind="relation", variant="network", nodes=[dict(nodes[0], hub=True), *nodes[1:6]],
+                    edges=[{"from": "a", "to": "b", "label": "约稿", "bidirectional": True,
+                            "dashed": True, "accent": "#ad4321"}, ["b", "c"], ["a", "c"],
+                           ["a", "d"], ["e", "a"], ["a", "f"], ["f", "b"]])
+    dag = _spec(kind="relation", variant="dagre-flow", nodes=[nodes[0], dict(nodes[1], shape="diamond"), *nodes[2:]],
+                edges=[["a", "b"], {"from": "b", "to": "c", "label": "Pass"},
+                       {"from": "b", "to": "d", "label": "Retry"}, ["c", "e"],
+                       ["d", "f"], ["e", "g"], ["f", "g"], ["g", "h"]])
+    base = _spec()
+    del base["nodes"]
+    cloud = dict(base, kind="wordcloud", words=[
+        dict(text=("话题" if i % 2 else "Word") + str(i), weight=i + 1) for i in range(24)
+    ])
+    actors = [dict(n, subtitle="参与人") for n in nodes[:3]]
+    messages = [{"id": f"step{i}", "from": a, "to": b, "title": "确认", "body": "回复日期",
+                 "bidirectional": i == 1} for i, (a, b) in enumerate(("ab", "bc", "ca", "ab"))]
+    specs = {
+        "network": network, "dagre-flow": dag, "wordcloud": cloud,
+        "interaction": dict(base, variant="interaction", actors=actors, steps=messages),
+        "filter-mesh": dict(base, variant="filter-mesh", inputs=nodes[:4], filters=nodes[4:6], outputs=nodes[6:]),
+    }
+    for variant, count in (("ribbon-overlap", 4), ("cylinders-3d", 5), ("ascending-stairs-3d", 5),
+                           ("zigzag-pucks-3d", 5), ("mountain", 4)):
+        rows = [dict(n, body="整理资料\n核对原文") for n in nodes[:count]]
+        if variant == "ribbon-overlap":
+            rows[0]["icon"] = ICON
+        specs[variant] = _spec(variant=variant, nodes=rows)
+    for spec in specs.values():
+        spec["theme"].update(palette=PALETTE, shadow=True)
+    return specs
+
+
 def _card_grid() -> dict:
     nodes = [
         dict(id="ring", title="完成率", value=63.5, item_style="circular-progress"),
@@ -180,6 +214,17 @@ def _card_grid() -> dict:
 def _native_shapes(xml: ET.Element, preset: str) -> list[ET.Element]:
     return [props for props in xml.findall(".//p:spPr", NS)
             if props.find(f"a:prstGeom[@prst='{preset}']", NS) is not None]
+
+
+def _native_box(props: ET.Element) -> tuple[float, float, float, float]:
+    """Read the page bounds of a native shape or a quarter-turned textbox."""
+    transform = props.find("a:xfrm", NS)
+    offset, extent = transform.find("a:off", NS), transform.find("a:ext", NS)
+    x, y = (int(offset.get(k)) / EMU_PER_PX for k in ("x", "y"))
+    w, h = (int(extent.get(k)) / EMU_PER_PX for k in ("cx", "cy"))
+    if int(transform.get("rot", "0")) % (180 * ANGLE_UNIT):
+        return x + (w - h) / 2, y + (h - w) / 2, h, w
+    return x, y, w, h
 
 
 def _columns(**changes) -> dict:
@@ -254,14 +299,18 @@ class DiagramFragmentTests(unittest.TestCase):
         self.assertIsNone(root.find(".//polygon"))
         self.assertIsNone(root.find(".//line"))
         edges = root.findall("./g[@data-pptx-object='connector']")
+        if spec.get("variant") == "interaction":
+            edges = [e for e in edges if "--edge-" in e.get("id")]
         visible = spec.get("connector") not in ("none", "interlock") and spec.get("variant") != "architecture"
         # Milestone stems are decorations, not directed edges between steps.
         variant = spec.get("variant")
-        milestones = variant in ("roadmap", "ascending-steps", "winding-road", "color-snake", "stairs-front")
-        zigzag = spec.get("variant") == "zigzag-diamonds"
+        milestones = variant in ("roadmap", "ascending-steps", "winding-road", "color-snake", "stairs-front",
+                                 "ribbon-overlap", "cylinders-3d", "ascending-stairs-3d", "mountain")
+        zigzag = variant in ("zigzag-diamonds", "zigzag-pucks-3d")
         if not milestones:
             self.assertEqual(len(edges), summary["edge_count"] if visible else 0)
-        default = {"sequence": "arrow", "swimlane": "elbow-arrow", "cycle": "arrow"}.get(spec["kind"])
+        default = {"sequence": "arrow", "swimlane": "elbow-arrow", "cycle": "arrow",
+                   "relation": "arrow"}.get(spec["kind"])
         if milestones:
             default = "none"
         if zigzag or variant in ("funnel", "zigzag-vertical"):
@@ -298,9 +347,11 @@ class DiagramFragmentTests(unittest.TestCase):
             labels = [node[k] for node in spec["nodes"] for k in ("title", "body", "badge", "value_label")
                       if k in node]
             if milestones or variant == "zigzag-vertical" or spec["item_style"] == "indexed-card":
-                labels.extend(f"{i:02d}" for i, n in enumerate(spec["nodes"], 1) if not ("badge" in n or "icon" in n))
+                labels.extend(f"{i:02d}" for i, n in enumerate(spec["nodes"], 1)
+                              if "badge" not in n and ("icon" not in n or variant == "ribbon-overlap"))
             if zigzag:
-                labels.extend(f"{i:02d}" for i, n in enumerate(spec["nodes"], 1) if "badge" not in n)
+                labels.extend(f"{i:02d}" for i, n in enumerate(spec["nodes"], 1)
+                              if "badge" not in n and ("icon" not in n or variant == "zigzag-diamonds"))
             self.assertCountEqual(
                 (_compact("".join(el.itertext())) for el in root.iter("text")),
                 map(_compact, labels),
@@ -314,7 +365,7 @@ class DiagramFragmentTests(unittest.TestCase):
                 self.assertTrue(x + w <= u or u + a <= x or y + h <= v or v + b <= y, boxes)
         return root, summary
 
-    def _export(self, *fragments: ET.Element, host_attrs: str = "",
+    def _export(self, *fragments: ET.Element, host_attrs: str = "", facets: int = 0,
                 view_box: str = "0 0 1280 720") -> ET.Element:
         body = "".join(ET.tostring(el, encoding="unicode") for el in fragments)
         slide = self.project / "svg_output/01_flow.svg"
@@ -344,11 +395,11 @@ class DiagramFragmentTests(unittest.TestCase):
         self.assertIsNone(xml.find(".//p:pic", NS))
         self.assertIsNone(xml.find(".//{*}foreignObject"))
         self.assertIsNotNone(xml.find(".//p:sp", NS))
-        # Icons, check strokes and the continuous road centerline may use native freeforms.
+        # Icons, check strokes, mountain facets and the continuous road may use native freeforms.
         if not any(f.find(".//use") is not None for f in fragments):
             lines = sum(len(f.findall("./path[@stroke-dasharray]")) for f in fragments)
             checks = sum(len(f.findall(".//g/path[@stroke-linejoin='round']")) for f in fragments)
-            self.assertEqual(len(xml.findall(".//a:custGeom", NS)), lines + checks)
+            self.assertEqual(len(xml.findall(".//a:custGeom", NS)), lines + checks + facets)
         starts = sum(edge.find("path[@marker-start]") is not None for edge in expected)
         self.assertEqual(len(xml.findall(".//a:headEnd", NS)), starts)
         self.assertEqual(len(xml.findall(".//a:tailEnd", NS)), arrows)
@@ -488,7 +539,8 @@ class DiagramFragmentTests(unittest.TestCase):
                 self.assertIn("frame", diagnostic["issues"][0]["message"])
 
     def test_describe_file_stdin_check_only_and_repeatability(self) -> None:
-        all_kinds = ("sequence", "hierarchy", "swimlane", "cycle", "quadrant", "pyramid", "compare", "grid", "columns")
+        all_kinds = ("sequence", "hierarchy", "swimlane", "cycle", "quadrant", "pyramid", "compare",
+                     "grid", "columns", "relation", "wordcloud")
         for kinds in ((), *((k,) for k in all_kinds)):
             code, out, err = _invoke("describe", *kinds)
             self.assertEqual((code, err), (0, ""))
@@ -1506,6 +1558,217 @@ class DiagramFragmentTests(unittest.TestCase):
         for spec in malformed:
             with self.subTest(spec=spec):
                 self._error(spec)
+
+    def test_wave_four_discovery_determinism_and_exact_size_retry(self) -> None:
+        schema = json.loads(_invoke("describe")[1])
+        for variant, spec in _wave_four().items():
+            with self.subTest(variant=variant):
+                if variant == "wordcloud":
+                    self.assertIn("words", schema[variant])
+                else:
+                    self.assertIn(variant, schema[spec["kind"]]["variant"])
+                root, summary = self._render(spec)
+                repeat, second = self._render(spec)
+                self.assertEqual(ET.tostring(root), ET.tostring(repeat))
+                self.assertEqual(summary, second)
+                size = self._error(dict(spec, frame=[30, 40, 1, 1]))["min_required"]
+                self.assertGreater(size["width"], 1)
+                self.assertGreater(size["height"], 1)
+                self._render(dict(spec, frame=[30, 40, size["width"], size["height"]]))
+
+    def test_network_native_chords_labels_and_bidirectional_tips(self) -> None:
+        spec = _wave_four()["network"]
+        root, summary = self._render(spec)
+        x, y, w, h = _boxes(summary)["a"]
+        self.assertAlmostEqual(x + w / 2, 640)
+        self.assertAlmostEqual(y + h / 2, 360)
+        xml = self._export(root)
+        edges = _native_shapes(xml, "straightConnector1")
+        self.assertEqual(len(edges), len(spec["edges"]))
+        self.assertEqual(len(xml.findall(".//a:headEnd", NS)), 1)
+        self.assertIsNotNone(edges[0].find("a:ln/a:solidFill/a:srgbClr[@val='AD4321']", NS))
+        self.assertIsNotNone(edges[0].find("a:ln/a:custDash", NS))
+        self.assertIn("约稿", [t.text for t in xml.findall(".//a:t", NS)])
+        for layout, style in (("force", "pill"), ("ring", "icon-medallion"), ("hub", "badge-card")):
+            with self.subTest(layout=layout):
+                graph = dict(spec, layout=layout, item_style=style)
+                self.assertEqual(self._render(graph)[1], self._render(graph)[1])
+
+    def test_dagre_flow_branch_merge_and_skipping_rails_never_overlap(self) -> None:
+        spec = _wave_four()["dagre-flow"]
+        spec["edges"].append(["a", "h"])
+        for direction in ("left-right", "top-down"):
+            with self.subTest(direction=direction):
+                root, summary = self._render(dict(spec, direction=direction))
+                xml = self._export(root)
+                self.assertEqual(len(_native_shapes(xml, "diamond")), 1)
+                self.assertTrue(_native_shapes(xml, "bentConnector3"))
+                self.assertEqual(len(_native_shapes(xml, "bentConnector5")), 1)
+                self.assertEqual(len(xml.findall(".//a:tailEnd", NS)), len(spec["edges"]))
+                self.assertTrue({"Pass", "Retry"} <= {t.text for t in xml.findall(".//a:t", NS)})
+                segments = []
+                for edge, route in zip(spec["edges"], _native_routes(xml)):
+                    ends = edge if isinstance(edge, list) else (edge["from"], edge["to"])
+                    for p, q in zip(route, route[1:]):
+                        self.assertTrue(p[0] == q[0] or p[1] == q[1])
+                        axis = 0 if p[0] == q[0] else 1
+                        lo, hi = sorted((p[1 - axis], q[1 - axis]))
+                        for other, pos, start, stop in segments:
+                            if axis == other and abs(pos - p[axis]) < 0.1:
+                                self.assertLessEqual(min(hi, stop), max(lo, start))
+                        segments.append((axis, p[axis], lo, hi))
+                        for key, (x, y, w, h) in _boxes(summary).items():
+                            if key in ends:
+                                continue
+                            u, v, a, b = (x, y, w, h) if axis == 0 else (y, x, h, w)
+                            self.assertFalse(u < p[axis] < u + a and lo < v + b and hi > v, (key, p, q))
+
+    def test_wordcloud_each_text_frame_is_separate_even_after_rotation(self) -> None:
+        spec = _wave_four()["wordcloud"]
+        spec.pop("item_style")
+        spec["words"][0].update(alt="Alternative", accent="#13569a")
+        for orientation in ("horizontal", "mixed"):
+            with self.subTest(orientation=orientation):
+                root, summary = self._render(dict(spec, orientation=orientation))
+                terms = root.findall(".//text")
+                self.assertCountEqual([t.text for t in terms], [w["text"] for w in spec["words"]])
+                self.assertEqual(terms[0].get("font-weight"), "bold")
+                self.assertEqual(terms[-1].get("fill"), "#13569A")
+                xml = self._export(root)
+                self.assertIsNotNone(xml.find(".//p:cNvPr[@descr='Alternative']", NS))
+                shapes = xml.findall(".//p:sp[p:txBody]", NS)
+                self.assertEqual(len(shapes), summary["node_count"])
+                self.assertEqual(any(s.find("p:spPr/a:xfrm", NS).get("rot") for s in shapes),
+                                 orientation == "mixed")
+                boxes = [_native_box(s.find("p:spPr", NS)) for s in shapes]
+                for (x, y, w, h), (u, v, a, b) in combinations(boxes, 2):
+                    self.assertTrue(x + w <= u or u + a <= x or y + h <= v or v + b <= y)
+                for box, node in zip(boxes, reversed(summary["nodes"])):
+                    for actual, expected in zip(box, node["box"]):
+                        self.assertAlmostEqual(actual, expected, delta=0.03)
+
+    def test_wordcloud_crowding_scales_all_terms_without_dropping_ties(self) -> None:
+        spec = _wave_four()["wordcloud"]
+        words = [dict(text=f"术语{i}", weight=1e250) for i in range(45)]
+        root, summary = self._render(dict(spec, words=words, frame=[50, 70, 400, 205],
+                                          min_font_size=30, max_font_size=110))
+        self.assertEqual(summary["node_count"], 45)
+        sizes = {float(t.get("font-size")) for t in root.iter("text")}
+        self.assertEqual(len(sizes), 1)
+        self.assertLess(sizes.pop(), 30)
+
+    def test_native_messages_lifelines_repeated_endpoints_and_filter_banks(self) -> None:
+        fixtures = _wave_four()
+        spec = fixtures["interaction"]
+        spec["interactions"] = spec.pop("steps")
+        spec["actors"][0]["icon"] = ICON
+        self._prepare_icon(ICON)
+        root, summary = self._render(spec)
+        self.assertEqual(summary["edge_count"], 4)
+        xml = self._export(root)
+        self.assertEqual(len(_native_shapes(xml, "straightConnector1")), 7)
+        self.assertEqual(len(xml.findall(".//a:tailEnd", NS)), 4)
+        self.assertEqual(len(xml.findall(".//a:headEnd", NS)), 1)
+        self.assertEqual(len(xml.findall(".//a:custDash", NS)), 3)
+        routes = _native_routes(xml)
+        self.assertEqual(sum(a[0] == b[0] for a, b in routes), 3)
+        self.assertEqual(sum(a[1] == b[1] for a, b in routes), 4)
+        root, summary = self._render(fixtures["filter-mesh"])
+        xml = self._export(root)
+        self.assertEqual((summary["node_count"], summary["edge_count"]), (8, 7))
+        self.assertEqual(len(xml.findall(".//a:tailEnd", NS)), 7)
+        self.assertEqual(len(_native_shapes(xml, "bentConnector3")), 6)
+        self.assertGreaterEqual(len(_native_shapes(xml, "roundRect")), 52)
+
+    def test_native_ribbon_clearance_solids_and_mountain_caps(self) -> None:
+        self._prepare_icon(ICON)
+        fixtures = _wave_four()
+        for variant, preset in (("ribbon-overlap", "parallelogram"), ("cylinders-3d", "can"),
+                                ("ascending-stairs-3d", "cube"), ("zigzag-pucks-3d", "can"),
+                                ("mountain", "triangle")):
+            with self.subTest(variant=variant):
+                spec = fixtures[variant]
+                root, summary = self._render(spec)
+                facets = 2 * len(spec["nodes"]) if variant == "mountain" else 0
+                xml = self._export(root, facets=facets)
+                solids = _native_shapes(xml, preset)
+                self.assertEqual(len(solids), len(spec["nodes"]))
+                self.assertGreaterEqual(len(xml.findall(".//a:outerShdw", NS)), len(solids))
+                boxes = list(map(_native_box, solids))
+                if preset == "triangle":
+                    self.assertEqual(len(xml.findall(".//a:custGeom", NS)), 2 * len(solids))
+                    self.assertEqual(len(_native_shapes(xml, "straightConnector1")), len(solids))
+                    self.assertGreaterEqual(len(_native_shapes(xml, "ellipse")), len(solids))
+                else:
+                    guides = [int(s.find("a:prstGeom/a:avLst/a:gd[@name='adj']", NS).get("fmla").split()[1])
+                              for s in solids]
+                    self.assertTrue(all(0 < g <= 50000 for g in guides))
+                if preset == "parallelogram":
+                    for i, (x, y, w, h) in enumerate(boxes):
+                        inset = min(w, h) * guides[i] / 100000
+                        left, _, width, _ = summary["nodes"][i]["box"]
+                        self.assertGreater(left, x + inset)
+                        self.assertLess(left + width, x + w - inset)
+                        if i + 1 < len(boxes):
+                            self.assertLess(left + width, boxes[i + 1][0])
+                            self.assertGreater(x + w - inset, boxes[i + 1][0])
+                elif variant == "zigzag-pucks-3d":
+                    self.assertEqual(guides, [50000] * len(boxes))
+                    self.assertTrue(all(w > h for x, y, w, h in boxes))
+                    self.assertEqual(len(xml.findall(".//a:custDash", NS)), len(boxes) - 1)
+                    self.assertLess(max(b[1] for b in boxes[::2]), min(b[1] for b in boxes[1::2]))
+                else:
+                    self.assertTrue(all(a[1] > b[1] for a, b in zip(boxes, boxes[1:])))
+
+    def test_wave_four_rejects_invalid_schemas_and_nonfinite_weights(self) -> None:
+        fixtures = _wave_four()
+        net, dag, cloud = (fixtures[k] for k in ("network", "dagre-flow", "wordcloud"))
+        exchange, mesh = fixtures["interaction"], fixtures["filter-mesh"]
+        invalid = [dict(net, center="missing"), dict(net, layout="random"), dict(net, edges=[["a", "a"]]),
+                   dict(net, edges=[{"from": "a", "to": "b", "dashed": 1}]), dict(net, edges=[["a", "x"]]),
+                   dict(net, nodes=[dict(n, hub=True) for n in net["nodes"]]),
+                   dict(dag, edges=dag["edges"] + [["h", "a"]]), dict(dag, layout="ring"),
+                   dict(cloud, words=cloud["words"][:5]), dict(cloud, words=cloud["words"] * 2),
+                   dict(cloud, min_font_size=56, max_font_size=22), dict(cloud, max_font_size=1e12),
+                   dict(cloud, orientation="diagonal"), dict(exchange, actors=exchange["actors"][:1]),
+                   dict(exchange, steps=exchange["steps"] * 2), dict(exchange, interactions=[]),
+                   dict(exchange, steps=[dict(s, to="unknown") for s in exchange["steps"]]),
+                   dict(mesh, inputs=[]), dict(mesh, filters=[]), dict(mesh, outputs=mesh["outputs"] * 2)]
+        for weight in (0, -1, True, math.nan, math.inf, "10"):
+            invalid.append(dict(cloud, words=[dict(text="Sample", weight=weight)] * 6))
+        for variant in ("ribbon-overlap", "cylinders-3d", "ascending-stairs-3d", "zigzag-pucks-3d", "mountain"):
+            for count in (2, 8 if variant == "zigzag-pucks-3d" else 7):
+                invalid.append(_spec(variant=variant, nodes=_cycle(count)["nodes"]))
+        for case in invalid:
+            with self.subTest(case=case):
+                self._error(case)
+
+    def test_wave_four_maximum_counts_with_short_labels(self) -> None:
+        nodes = [dict(id=f"n{i}", title=f"N{i}") for i in range(14)]
+        fixtures = _wave_four()
+        for variant, count in (("network", 12), ("dagre-flow", 14)):
+            spec = dict(fixtures[variant], nodes=nodes[:count], frame=[10, 10, 2300, 900])
+            spec["edges"] = [[f"n{i}", f"n{i+1}"] for i in range(count - 1)]
+            with self.subTest(variant=variant):
+                self.assertEqual(self._render(spec)[1]["node_count"], count)
+        mesh = dict(fixtures["filter-mesh"], inputs=nodes[:6], filters=nodes[6:9], outputs=nodes[9:12])
+        self.assertEqual(self._render(mesh)[1]["edge_count"], 11)
+        messages = [{"id": f"m{i}", "from": "a", "to": "b", "title": "通知"} for i in range(7)]
+        exchange = fixtures["interaction"]
+        two_actors = dict(exchange, actors=exchange["actors"][:2], steps=messages)
+        self.assertEqual(self._render(two_actors)[1]["edge_count"], 7)
+        for variant in ("ribbon-overlap", "cylinders-3d", "ascending-stairs-3d", "zigzag-pucks-3d", "mountain"):
+            with self.subTest(variant=variant):
+                count = 7 if variant == "zigzag-pucks-3d" else 6
+                spec = dict(fixtures[variant], nodes=nodes[:count])
+                self.assertEqual(self._render(spec)[1]["node_count"], count)
+
+    def test_wordcloud_one_point_floor_can_use_a_single_tight_row(self) -> None:
+        spec = _wave_four()["wordcloud"]
+        words = [dict(text="ABC", weight=2)] * 6
+        root, summary = self._render(dict(spec, frame=[30, 40, 24, 2], words=words, max_font_size=10))
+        self.assertEqual(summary["node_count"], 6)
+        self.assertTrue(all(float(t.get("font-size")) >= 1.33 for t in root.iter("text")))
 
     def test_wave_three_discovery_and_retry_at_reported_dimensions(self) -> None:
         schema = json.loads(_invoke("describe")[1])

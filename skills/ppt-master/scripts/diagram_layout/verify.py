@@ -203,7 +203,10 @@ def verify(spec: Spec, layout: Layout) -> list[dict]:
         key = item.metrics.node.id
         if not _contains(spec.frame, box):
             issues.append({"node": key, "message": "outside frame"})
-        if box.w < item.width - _EPS or box.h < item.height - _EPS:
+        width, height = item.width, item.height
+        if spec.kind == "wordcloud" and key in layout.rotated:
+            width, height = height, width
+        if box.w < width - _EPS or box.h < height - _EPS:
             issues.append({"node": key, "message": "measured size exceeds node"})
         for message in _item_issues(item):
             issues.append({"node": key, "message": message})
@@ -221,7 +224,7 @@ def verify(spec: Spec, layout: Layout) -> list[dict]:
                 continue
         if _overlap(first.box, second.box, margin=1):
             issues.append({"nodes": [a, b], "message": "insufficient node clearance"})
-    engine = VARIANT_ENGINES.get(spec.variant)
+    engine = VARIANT_ENGINES.get(spec.variant or spec.kind)
     if engine:
         return issues + engine.verify(spec, layout)
     if spec.variant in ("zigzag-diamonds", "winding-road"):

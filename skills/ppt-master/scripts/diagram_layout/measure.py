@@ -97,6 +97,15 @@ def _style(role, theme):
                 weight="normal" if role == "body" else "bold")
 
 
+def measure_word(metrics: Metrics, theme: Theme, size: float, bold: bool) -> Item:
+    """Measure one unwrapped term, keeping the same envelope for SVG and Office."""
+    text = metrics.node.title
+    width = measure_text(text, size=size, family=theme.font_family, weight="bold" if bold else "normal")
+    block = Block("title", [text], width, size, 0, width / 2, 0.85 * size, "middle")
+    box = block.envelope()
+    return Item(metrics, box.w, box.h, box, [block], None)
+
+
 def _block(role, value, theme, width, *, size=None):
     style = _style(role, theme)
     if size is not None:

@@ -133,7 +133,7 @@ def _item(parent, placed, index, spec):
         _rich_surface(group, placed, spec, index)
     else:
         _surface(group, placed, f"{spec.id}--shape-{index}", spec)
-    adaptive = spec.kind in ("compare", "grid") or spec.variant in ("mindmap", "architecture")
+    adaptive = spec.kind in ("compare", "grid", "relation") or spec.variant in ("mindmap", "architecture")
     paint_content(group, placed, spec.theme, ensure_contrast=adaptive)
 
 
@@ -187,6 +187,7 @@ def _connectors(group, spec, layout):
         return
     tips = {}
     arrowed = spec.connector in ("arrow", "elbow-arrow", "inward", "bidirectional")
+    reverse = spec.connector == "bidirectional" or any(o.get("bidirectional") for o in spec.edge_options.values())
     markers = {}
 
     def marker_ref(color):
@@ -194,7 +195,7 @@ def _connectors(group, spec, layout):
             return markers[color]
         marker_id = f"{spec.id}--arrow" + (f"-{len(markers)}" if markers else "")
         size, half = fmt(ARROW / STROKE), fmt(ARROW / (2 * STROKE))
-        orient = "auto-start-reverse" if spec.connector == "bidirectional" else "auto"
+        orient = "auto-start-reverse" if reverse else "auto"
         marker = ET.SubElement(ET.SubElement(group, "defs"), "marker", id=marker_id,
                                orient=orient, markerWidth=size, markerHeight=size, refX=size, refY=half)
         ET.SubElement(marker, "path", d=f"M 0 0 L {size} {half} L 0 {size} Z", fill=color)
@@ -212,7 +213,8 @@ def _connectors(group, spec, layout):
 
     leader = spec.kind == "pyramid" or spec.variant == "funnel"
     for index, (edge, route) in enumerate(layout.routes.items(), 1):
-        color = spec.theme.connector
+        options = spec.edge_options.get(edge, {})
+        color = options.get("accent", spec.theme.connector)
         if spec.variant == "circle-arrows":
             color = layout.nodes[edge[0]].item.metrics.node.accent
         elif (spec.theme.palette and spec.kind in ("hierarchy", "pyramid")) or spec.variant in (
@@ -221,11 +223,11 @@ def _connectors(group, spec, layout):
         style = {"fill": "none", "stroke": color, "stroke-width": "1" if leader else fmt(STROKE)}
         if spec.variant == "circle-arrows":
             style["stroke-width"] = fmt(layout.radius * 0.026)
-        if spec.variant == "zigzag-diamonds":
+        if spec.variant in ("zigzag-diamonds", "zigzag-pucks-3d") or options.get("dashed"):
             style.update({"stroke-dasharray": "8 6", "stroke-linecap": "round"})
         if arrowed and (not tips or tips[route[-1]][1] == edge):
             style["marker-end"] = marker_ref(color)
-        if spec.connector == "bidirectional":
+        if spec.connector == "bidirectional" or options.get("bidirectional"):
             style["marker-start"] = style["marker-end"]
         preset, frame, matrix, guides = connector_geometry(route)
         name = f"{edge[0]} leader" if leader else f"{edge[0]} → {edge[1]}"
@@ -240,7 +242,7 @@ def _connectors(group, spec, layout):
 
 
 def _draw(group, spec, layout):
-    engine = VARIANT_ENGINES.get(spec.variant)
+    engine = VARIANT_ENGINES.get(spec.variant or spec.kind)
     if engine:
         _connectors(group, spec, layout)
         return engine.render(group, spec, layout)

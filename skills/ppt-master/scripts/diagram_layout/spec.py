@@ -36,6 +36,8 @@ CARD_STYLES = ("circular-progress", "progress-card", "indexed-card", "done-list"
 STYLES = ("card", "top-rule", "left-accent", "pill", "chevron", "homePlate", "minimal-line",
           *RICH_STYLES, *CARD_STYLES)
 INPUTS = {
+    "relation": {"variant", "nodes", "edges", "layout", "center", "direction"},
+    "wordcloud": {"words", "orientation", "min_font_size", "max_font_size"},
     "sequence": {"nodes", "direction", "connector", "sizing", "per_row", "row_gap", "variant"},
     "hierarchy": {"nodes", "direction", "connector", "edges", "root", "tree", "level_gap", "level_styles",
                   "variant", "layers"},
@@ -48,12 +50,16 @@ INPUTS = {
     "columns": {"columns", "variant"},
 }
 DIRECTIONS = {
+    "relation": ("left-right", "top-down"),
     "sequence": ("horizontal", "vertical", "switchback"),
     "hierarchy": ("top-down", "left-right"),
     "swimlane": ("horizontal", "vertical"),
     "pyramid": ("up", "down"),
 }
 CONNECTORS = {
+    "interaction": ("arrow",),
+    "filter-mesh": ("arrow",),
+    "zigzag-pucks-3d": ("line",),
     "sequence": ("arrow", "line", "interlock", "none"),
     "hierarchy": ("elbow", "elbow-arrow"),
     "swimlane": ("elbow-arrow", "elbow"),
@@ -68,12 +74,15 @@ CONNECTORS = {
     "funnel": ("line",),
     "zigzag-vertical": ("line",),
 }
+SCENES = ("ribbon-overlap", "cylinders-3d", "ascending-stairs-3d", "zigzag-pucks-3d", "mountain")
+EXCHANGES = {"interaction": {"actors", "steps", "interactions"}, "filter-mesh": {"inputs", "filters", "outputs"}}
 VARIANTS = {
+    "relation": ("network", "dagre-flow"),
     "hierarchy": ("standard", "mindmap", "architecture"),
     "cycle": ("ring", "radial", "segmented-ring", "circle-arrows"),
     "quadrant": ("grid", "quarter-circular"),
     "sequence": ("standard", "roadmap", "ascending-steps", "zigzag-diamonds", "winding-road",
-                 "funnel", "color-snake", "stairs-front", "waterfall", "zigzag-vertical"),
+                 "funnel", "color-snake", "stairs-front", "waterfall", "zigzag-vertical", *EXCHANGES, *SCENES),
     "compare": ("paired-cards", "mirror-bars", "opposing-arrows", "venn", "hierarchy-left-right"),
     "columns": ("banner-columns", "pillar-cards"),
 }
@@ -180,6 +189,15 @@ class Spec:
     split_at: int = 0
     center_label: str = ""
     column_starts: list[int] = field(default_factory=list)
+    layout: str = ""
+    edge_options: dict[Edge, dict] = field(default_factory=dict)
+    diamonds: set[str] = field(default_factory=set)
+    actor_count: int = 0
+    messages: list[tuple[str, str, bool]] = field(default_factory=list)
+    filter_count: int = 0
+    orientation: str = ""
+    min_font_size: float = 0
+    max_font_size: float = 0
 
 
 def _fields(raw, allowed, path):
@@ -461,14 +479,30 @@ def _quadrants(spec, raw):
     return [by_position[p] for p in POSITIONS]
 
 
+def _validate_nodes(spec):
+    libraries = {node.icon.partition("/")[0] for node in spec.nodes if node.icon} - {"simple-icons"}
+    if len(libraries) > 1:
+        raise ValueError(f"Choose one stylistic icon library, found mixed libraries: {sorted(libraries)}")
+    ids = [node.id for node in spec.nodes]
+    if len(set(ids)) != len(ids):
+        raise ValueError(f"Duplicate node id: {next(k for k in ids if ids.count(k) > 1)}")
+    return ids
+
+
 def parse_spec(raw: dict) -> Spec:
     """Normalize each input into ordered content, directed edges and layout options."""
     from . import spec_inputs
+    from .variants import INPUT_PARSERS
 
     if not isinstance(raw, dict):
         raise ValueError("Expected a diagram object")
     kind = _choice(raw.get("kind"), INPUTS, "kind")
-    _fields(raw, INPUTS[kind] | {"kind", "id", "theme", "frame", "item_style", "gap"}, "diagram")
+    variants = VARIANTS.get(kind, ("",))
+    variant = _choice(raw.get("variant", variants[0]), variants, "variant")
+    fields = INPUTS[kind]
+    if variant in EXCHANGES:
+        fields = EXCHANGES[variant] | {"variant", "connector", "direction"}
+    _fields(raw, fields | {"kind", "id", "theme", "frame", "item_style", "gap"}, "diagram")
     key = _string(raw.get("id"), "id")
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.:-]*", key):
         raise ValueError("id must be a valid SVG identifier")
@@ -483,10 +517,10 @@ def parse_spec(raw: dict) -> Spec:
     if px_to_emu(min(box.w, box.h)) == 0:
         raise ValueError("Each frame dimension must round to at least one DrawingML EMU")
     theme = _theme(raw.get("theme"))
-    style = _choice(raw.get("item_style"), STYLES, "item_style")
+    parser = INPUT_PARSERS.get(kind) or INPUT_PARSERS.get(variant)
+    default_style = "card" if parser else None
+    style = _choice(raw.get("item_style", default_style), STYLES, "item_style")
     directions = DIRECTIONS.get(kind, ("",))
-    variants = VARIANTS.get(kind, ("",))
-    variant = _choice(raw.get("variant", variants[0]), variants, "variant")
     default_direction = "vertical" if variant in VERTICAL_TRACKS else directions[0]
     if variant == "mindmap":
         default_direction = "left-right"
@@ -498,15 +532,19 @@ def parse_spec(raw: dict) -> Spec:
     if "per_row" in raw and (direction != "switchback" or type(per_row) is not int or per_row < 2):
         raise ValueError("per_row requires switchback and an integer >= 2")
 
-    gaps = {"pyramid": 8, "compare": 16, "columns": 16, "grid": 20}
+    gaps = {"pyramid": 8, "compare": 16, "columns": 16, "grid": 20, "wordcloud": 5}
     variant_gaps = {"funnel": 8, "architecture": 14, "color-snake": 16, "stairs-front": 16,
-                    "zigzag-vertical": 20}
+                    "zigzag-vertical": 20, **dict.fromkeys(SCENES, 16)}
     default_gap = 6 if connector == "interlock" else variant_gaps.get(variant, gaps.get(kind, 28))
     spec = Spec(id=key, kind=kind, frame=box, theme=theme, nodes=[], edges=[], depth={},
                 direction=direction, connector=connector, sizing=sizing, per_row=per_row, variant=variant,
                 gap=_number(raw.get("gap", default_gap), "gap"),
                 row_gap=_number(raw.get("row_gap", 20 if kind == "grid" else 36), "row_gap"),
                 level_gap=_number(raw.get("level_gap", 48), "level_gap"))
+    if parser:
+        parser(spec, raw, style)
+        _validate_nodes(spec)
+        return spec
     items, pairs = raw.get("nodes"), raw.get("edges", [])
     if variant == "architecture":
         items = spec_inputs.architecture(spec, raw)
@@ -553,13 +591,8 @@ def parse_spec(raw: dict) -> Spec:
             _fields(item, {*Node.__annotations__, "lane", "stage"}, f"nodes[{i}]")
             item = {k: v for k, v in item.items() if k not in ("lane", "stage")}
         spec.nodes.append(_node(item, i, spec, style))
-    libraries = {node.icon.partition("/")[0] for node in spec.nodes if node.icon} - {"simple-icons"}
-    if len(libraries) > 1:
-        raise ValueError(f"Choose one stylistic icon library, found mixed libraries: {sorted(libraries)}")
-    ids = [node.id for node in spec.nodes]
-    if len(set(ids)) != len(ids):
-        raise ValueError(f"Duplicate node id: {next(k for k in ids if ids.count(k) > 1)}")
-    if kind == "sequence" and variant in ("standard", "zigzag-diamonds", "waterfall"):
+    ids = _validate_nodes(spec)
+    if kind == "sequence" and variant in ("standard", "zigzag-diamonds", "waterfall", "zigzag-pucks-3d"):
         spec.edges = list(zip(ids, ids[1:]))
     elif variant == "funnel":
         spec.label_mode = "side" if any(n.value_label or n.badge or n.body or n.icon for n in spec.nodes) else "inside"
