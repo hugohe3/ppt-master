@@ -2427,6 +2427,10 @@
         "reason": "Standalone geographic basemap tool reference; generation roles follow image-base.md for the minimal geo_map.py contract."
       },
       {
+        "glob": "skills/ppt-master/scripts/docs/diagram-fragment.md",
+        "reason": "Standalone tool reference for diagram_fragment_svg.py; executor-base.md carries the minimal invocation contract and runtime discovery uses 'describe'."
+      },
+      {
         "glob": "skills/ppt-master/templates/charts/charts_index.json",
         "reason": "Machine registry consumed by visualization validation and optional recall; planning roles load chart-vocabulary.md instead."
       },
