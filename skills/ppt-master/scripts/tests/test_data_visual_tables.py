@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""
+PPT Master - Data Visual Table Regression Tests
+
+Exercise measured table fragments and their native DrawingML conversion.
+
+Usage:
+    python3 -m unittest tests.test_data_visual_tables
+
+Examples:
+    Run the module with the scripts directory on the Python import path.
+
+Dependencies:
+    Standard library and local PPT Master modules.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from xml.etree import ElementTree as ET
+
+SCRIPTS_DIR = Path(__file__).resolve().parents[1]
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+from semantic_table import SEMANTIC_TABLE_SCHEMA, expand_semantic_table_payload
+from svg_to_pptx.drawingml.converter import convert_svg_to_slide_shapes
+from visualization_layout import render
+from visualization_layout.spec import LayoutError
+
+
+class DataVisualTableTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.spec = {
+            "type": "record_table", "key": "sales",
+            "frame": {"x": 40, "y": 140, "width": 560, "height": 280},
+            "headers": ["Channel", "Sales", "Growth"],
+            "rows": [["Retail & Online", 28, "+3.2%"], ["Stores", 13.5, "−2%"], ["Orders", -7, "0%"]],
+        }
+
+    def _render(self, **changes):
+        root = ET.fromstring(render({**self.spec, **changes}))
+        self.assertEqual(root.get("data-pptx-replace-with"), "table")
+        self.assertRegex(root.get("data-pptx-fallback-sha256"), "^[0-9a-f]{64}$")
+        payload = json.loads(root.findtext("metadata"))
+        self.assertEqual(payload["schema"], SEMANTIC_TABLE_SCHEMA)
+        return root, expand_semantic_table_payload(payload)
+
+    def test_record_alignment_banding_and_highlight(self) -> None:
+        root, payload = self._render(highlight_row=2)
+        header, rows = payload["columns"], payload["rows"]
+        self.assertEqual([cell["align"] for cell in header], ["l", "r", "r"])
+        self.assertNotEqual(rows[0][0]["fill"], rows[1][0]["fill"])
+        self.assertEqual(len({cell["fill"] for cell in rows[2]}), 1)
+        self.assertTrue(all(cell["bold"] for cell in rows[2]))
+        self.assertEqual([cell["align"] for cell in rows[2]], ["l", "r", "r"])
+        self.assertEqual([line.get("y1") for line in root.findall("line")],
+                         [line.get("y2") for line in root.findall("line")])
+        numbers = [text for text in root.findall("text") if text.text in {"28", "13.5", "-7"}]
+        self.assertEqual(len(numbers), 3)
+        self.assertEqual({text.get("text-anchor") for text in numbers}, {"end"})
+        self.assertEqual(len({text.get("x") for text in numbers}), 1)
+
+    def test_comparison_wraps_cjk_and_latin_in_native_paragraphs(self) -> None:
+        root, payload = self._render(
+            type="comparison_matrix", headers=["Plan", "Support", "Cost"],
+            rows=[["Plus", "Remote office hours for regional teams", 28],
+                  ["Pro", "现场培训与远程专属服务按月安排", 60]],
+            column_widths=[1, 2, 1], highlight_column=1, theme={"surface": "#FFFFFF"},
+            frame={"x": 30, "y": 100, "width": 380, "height": 290},
+        )
+        self.assertEqual(payload["column_widths"], [95, 190, 95])
+        visible = [node.text for node in root.findall("text")]
+        for row in payload["rows"]:
+            lines = [p["text"] for p in row[1]["paragraphs"]]
+            self.assertGreater(len(lines), 1)
+            self.assertTrue(all(line in visible for line in lines))
+            self.assertNotEqual(row[1]["fill"], row[0]["fill"])
+            self.assertTrue(row[1]["bold"])
+        self.assertAlmostEqual(sum(payload["row_heights"]), 290, places=3)
+        self.assertGreater(payload["row_heights"][1], payload["row_heights"][0])
+
+    def test_merged_headers_and_indents_survive_native_export(self) -> None:
+        root, payload = self._render(
+            type="hierarchical_table", headers=["Region", "Revenue", ""],
+            rows=[["", "2025", "2026"], ["East", 28, 34], ["Shanghai", 13, 16]],
+            header_rows=2, indents=[0, 1],
+            merges=[{"row": 0, "col": 0, "row_span": 2}, {"row": 0, "col": 1, "col_span": 2}],
+        )
+        self.assertTrue(payload["columns"][2]["merge_continuation"])
+        self.assertTrue(payload["rows"][0][0]["merge_continuation"])
+        self.assertEqual(payload["columns"][0]["borders"]["bottom"],
+                         payload["rows"][1][0]["borders"]["top"])
+        self.assertEqual(payload["columns"][1]["align"], "ctr")
+        self.assertGreater(payload["rows"][2][0]["padding_left"], payload["style"]["padding"]["left"])
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "sales.svg"
+            svg = ET.Element("svg", {"xmlns": "http://www.w3.org/2000/svg", "viewBox": "0 0 1280 720"})
+            svg.append(root)
+            source.write_bytes(ET.tostring(svg, encoding="utf-8"))
+            xml, *_ = convert_svg_to_slide_shapes(source, resource_root=source.parent, native_objects=True)
+        table = ET.fromstring(xml).find(".//{*}tbl")
+        rows = [row.findall("{*}tc") for row in table.findall("{*}tr")]
+        self.assertEqual(rows[0][0].get("rowSpan"), "2")
+        self.assertEqual(rows[0][1].get("gridSpan"), "2")
+        self.assertEqual(rows[0][2].get("hMerge"), "1")
+        self.assertEqual(rows[1][0].get("vMerge"), "1")
+        margins = [int(row[0].find("{*}tcPr").get("marL")) for row in rows]
+        self.assertGreater(margins[3], margins[2])
+
+    def test_shape_only_keeps_identical_visible_grid(self) -> None:
+        marked, _ = self._render()
+        shapes = ET.fromstring(render({**self.spec, "native": False}))
+        self.assertIsNone(shapes.find("metadata"))
+        self.assertIsNone(shapes.get("data-pptx-replace-with"))
+        self.assertIsNone(shapes.get("data-pptx-fallback-sha256"))
+        marked.remove(marked.find("metadata"))
+        self.assertEqual([ET.tostring(node) for node in marked], [ET.tostring(node) for node in shapes])
+
+    def test_bad_grid_merge_and_weights_rejected(self) -> None:
+        for changes in (
+            {"rows": [["short"]]}, {"rows": [["A", True, 3]]}, {"column_widths": [1, 2]},
+            {"column_widths": [1, 0, 1]}, {"highlight_row": 3}, {"highlight_column": -1},
+            {"indents": [2]}, {"indents": [1, 0, -1]}, {"header_rows": 4},
+            {"merges": [{"row": 0, "col": 0, "col_span": 2}]},
+            {"merges": [{"row": 0, "col": 2, "col_span": 2}]},
+            {"merges": [{"row": 0, "col": 1, "row_span": 1}]},
+            {"headers": ["A", "", ""], "merges": [
+                {"row": 0, "col": 0, "col_span": 2}, {"row": 0, "col": 1, "col_span": 2},
+            ]},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                render({**self.spec, **changes})
+
+    def test_minimum_frame_is_retryable_with_fixed_weights(self) -> None:
+        spec = {**self.spec, "column_widths": [2, 1, 1], "frame": {"x": 0, "y": 0, "width": 120, "height": 80}}
+        with self.assertRaises(LayoutError) as failure:
+            render(spec)
+        required = failure.exception.min_required
+        self.assertGreater(required["width"], 120)
+        self.assertGreater(required["height"], 80)
+        spec["frame"].update(required)
+        self.assertEqual(ET.fromstring(render(spec)).get("id"), "sales")

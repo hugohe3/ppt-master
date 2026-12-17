@@ -1,0 +1,161 @@
+# Measured Charts and Tables
+
+[`data_visual_svg.py`](../data_visual_svg.py) lays out one editable SVG group
+from one JSON object. It measures Latin and CJK text, computes the marks or
+cell grid and derives the PowerPoint data from the same input. For a
+[`visualization-generator` resolution](./visualization-recall.md#validate-selected-references),
+use `generator.type` as `type`. The separate `chart/word_cloud` entry routes to
+[`diagram_fragment_svg.py describe wordcloud`](./diagram-fragment.md#wordcloud)
+and uses that tool's input format.
+
+## Commands
+
+With `SKILL_DIR` pointing to the installed `skills/ppt-master` directory,
+inspect all schemas, a family (`chart` or `table`), or one exact type.
+
+```bash
+python3 "${SKILL_DIR}/scripts/data_visual_svg.py" describe
+python3 "${SKILL_DIR}/scripts/data_visual_svg.py" describe table
+python3 "${SKILL_DIR}/scripts/data_visual_svg.py" describe dual_axis_line_chart
+```
+
+Save the following example as `sales.json`.
+
+```json
+{
+  "type": "dual_axis_line_chart",
+  "key": "sales-margin",
+  "frame": {"x": 80, "y": 160, "width": 1120, "height": 440},
+  "theme": {"palette": ["#007875", "#A84522"], "font_family": "Arial"},
+  "categories": ["Q1", "Q2", "Q3", "Q4"],
+  "series": [
+    {"name": "Sales", "values": [210, 248, 271, 324]},
+    {"name": "Margin", "values": [18, 19, 17, 22]}
+  ],
+  "primary_type": "column",
+  "value_title": "Sales in USD thousands",
+  "secondary_title": "Operating margin",
+  "secondary_unit": "%"
+}
+```
+
+```bash
+python3 "${SKILL_DIR}/scripts/data_visual_svg.py" render --input - --check-only < sales.json
+python3 "${SKILL_DIR}/scripts/data_visual_svg.py" render --input sales.json
+```
+
+`--input -` reads UTF-8 JSON from stdin. Both forms run the same layout and
+validation. `--check-only` prints a JSON receipt with `ok`, `key` and `native`.
+Normal rendering prints the complete `<g>` for insertion at slide coordinates.
+
+## Inline expansion
+
+Place a declaration directly under the page `<svg>` or inside untransformed
+slide groups. Use only the two attributes shown and one JSON metadata child.
+Its `id` supplies `key`. If the JSON also supplies `key`, the two must agree.
+Escape XML text characters such as `&` and `<` as `&amp;` and `&lt;`. JSON
+quotes remain literal.
+
+```xml
+<g id="team-sales" data-pptx-visual-spec="1">
+  <metadata type="application/json">{
+    "type": "hierarchical_table",
+    "frame": {"x": 80, "y": 160, "width": 640, "height": 300},
+    "headers": ["Team", "Sales", ""],
+    "header_rows": 2,
+    "rows": [["", "Q1", "Q2"], ["Retail", 36, 42], ["Stores", 20, 25], ["Online", 16, 17]],
+    "merges": [{"row": 0, "col": 0, "row_span": 2}, {"row": 0, "col": 1, "col_span": 2}],
+    "indents": [0, 1, 1]
+  }</metadata>
+</g>
+```
+
+```bash
+python3 "${SKILL_DIR}/scripts/preset_shape_svg.py" expand "${PROJECT}"
+python3 "${SKILL_DIR}/scripts/data_visual_svg.py" expand "${PROJECT}"
+```
+
+Use a project (`svg_output/*.svg`), an SVG directory or a single SVG file.
+Expansion validates the selected files before writing, replaces only declared
+groups, checks generated IDs and verifies native fingerprints against each
+completed document, including referenced definitions. The receipt counts
+`checked` files, `changed` files and `expanded` groups. A second pass leaves
+unchanged pages byte-identical. To revise the data, replace the generated
+group with a revised declaration or render again.
+
+## Input fields
+
+Use the closed JSON schema from `describe` for the selected type. Rendering
+also checks array lengths, span topology, numeric ranges and measured fit.
+
+| Shared field | Meaning |
+|---|---|
+| `key` | Unique page-local lowercase kebab-case ID beginning with a letter |
+| `frame` | Absolute `x`, `y`, `width`, `height` in SVG units. Reserve the entire frame including labels and legend. |
+| `native` | Defaults to `true`. Set `false` for Shape-only SVG without replacement metadata or hash. |
+| `font_size` | Base text size, default 16, minimum 8 |
+| `theme` | Optional `bg`, `surface`, `accent`, `text`, `secondary_text`, nonempty `palette` array and `font_family`. Use uppercase `#RRGGBB` colors. |
+
+### Category charts
+
+Supply string `categories` and one or more named `series` with one finite
+number in `values` per category. Axis charts accept `value_title` and `unit`.
+Units are literal suffixes, so a value of 18 with unit `%` reads 18%.
+
+| Type | Data and options |
+|---|---|
+| `column_chart`, `horizontal_bar_chart` | One signed series, zero baseline. `labels` defaults to `all` and also accepts `none`. |
+| `grouped_bar_chart`, `stacked_bar_chart` | At least two series. `orientation` is `vertical` (default) or `horizontal`. Set `labels` to `all` for grouped values or `show_totals` to `true` for stack totals. |
+| `line_chart` | `null` breaks the line. Keep a number in every series. `labels` accepts `end` (default), `all` or `none`. |
+| `area_chart`, `stacked_area_chart` | At least two categories. Stacking requires multiple series. Paired area and line plots preserve fills and top strokes. |
+| `dual_axis_line_chart` | Exactly two series. `primary_type` is `column` (default) or `line`. The second is a line with its own right-hand scale, `secondary_title` and `secondary_unit`. |
+| `pie_chart`, `donut_chart` | One strictly positive series. The donut accepts `center`, `center_title` and integer `hole_size` from 10 to 90 percent. |
+
+### Numeric scatter
+
+Give each series a name and matching numeric `x` and `y` arrays. Optional
+point `labels` follow the same order. Use `x_title` and `x_unit` for X,
+`value_title` and `unit` for Y. Guides take numeric axis values.
+
+```json
+{
+  "type": "scatter_chart",
+  "key": "stores",
+  "frame": {"x": 80, "y": 140, "width": 600, "height": 400},
+  "series": [{"name": "Stores", "x": [8, 19, 22], "y": [13, 9, 18], "labels": ["East", "West", "North"]}],
+  "reference_x": 15, "reference_y": 12
+}
+```
+
+### Text grids
+
+`record_table`, `comparison_matrix` and `hierarchical_table` take string
+`headers` and equal-width `rows` of strings or numbers. Use strings to preserve
+display precision. The layout wraps text and aligns numbers to the right.
+
+- `header_rows` counts all header bands including `headers` (default 1).
+  Put additional bands at the start of `rows`. Leave at least one body row.
+- `column_widths` supplies one positive relative weight per column. Omit it
+  to fit columns to the measured text.
+- `highlight_row` indexes body rows. `highlight_column` indexes columns.
+  `indents` gives one nonnegative first-column depth per body row.
+- All indices start at zero. Each `merges` entry anchors a rectangle at
+  `row`, `col` counting from the first header. Provide `row_span` or
+  `col_span` greater than one. Keep covered cells empty (`""`) and spans
+  disjoint.
+
+## Verification and errors
+
+Charts include a keyed `chart-plot-area` comment. Native-ready groups carry
+a single inline JSON projection and `data-pptx-fallback-sha256`. The tool
+checks the replacement marker and projection in process. The default exporter
+keeps editable DrawingML shapes. [Native export](./native-data.md) with
+`--native-charts-and-tables` produces charts with embedded workbooks or real
+tables from `ppt-master.semantic-table.v2`. Office can reflow native labels.
+Keep page-level chart verification and the final quality check.
+
+Invalid input, projection errors and impossible layouts exit 2 with JSON on
+stderr. Layout errors include `min_required` with suggested `width` and
+`height`. Recheck the adjusted frame. Invalid declarations and overflow
+leave the selected SVGs unchanged. The checker and exporter reject any
+unexpanded declarations.

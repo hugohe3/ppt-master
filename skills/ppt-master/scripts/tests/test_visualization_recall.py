@@ -166,7 +166,10 @@ class VisualizationRecallTests(unittest.TestCase):
         self.assertTrue(review["no_template_match"]["allowed"])
         catalog = review["semantic_fallback"]["catalog"]
         self.assertEqual(len(catalog), 6)
-        self.assertEqual(set(catalog["table/record_table"]), {"family", "key", "path", "summary"})
+        self.assertEqual(set(catalog["table/metric_table"]), {"family", "key", "path", "summary"})
+        self.assertEqual(set(catalog["table/record_table"]), {
+            "family", "key", "kind", "generator", "summary",
+        })
 
     def test_brief_matches_default_ranking_and_reduces_output(self) -> None:
         verbose_size = brief_size = 0
@@ -181,13 +184,15 @@ class VisualizationRecallTests(unittest.TestCase):
                 self.assertEqual(set(default), {
                     "page", "family_filter", "semantic_tags", "confidence", "candidates", "no_template_match",
                 })
-                self.assertEqual(set(default["candidates"][0]), {
-                    "family", "key", "reference", "path", "summary", "score", "matched_tags",
-                })
+                for item in default["candidates"]:
+                    resolution = {"kind", "generator"} if "generator" in item else {"path"}
+                    self.assertEqual(set(item), resolution | {
+                        "family", "key", "reference", "summary", "score", "matched_tags",
+                    })
                 self.assertEqual(json.loads(brief), {
                     "confidence": default["confidence"],
                     "candidates": [
-                        [item["reference"], item["score"], "visualization-svg"]
+                        [item["reference"], item["score"], item.get("kind", "visualization-svg")]
                         for item in default["candidates"]
                     ],
                 })
@@ -237,4 +242,6 @@ class VisualizationRecallTests(unittest.TestCase):
         result = json.loads(ranked.stdout)
         self.assertNotIn("family_filter", result)
         self.assertEqual(result["candidates"][0]["key"], "line_chart")
-        self.assertEqual(set(result["candidates"][0]), {"key", "summary", "path", "score", "matched_tags"})
+        self.assertEqual(set(result["candidates"][0]), {
+            "key", "summary", "kind", "generator", "score", "matched_tags",
+        })

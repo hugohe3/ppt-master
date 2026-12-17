@@ -415,6 +415,33 @@ class SemanticShapeForeignChildrenGuardTests(unittest.TestCase):
 
 
 class PseudoMarkerAndNativeDeliveryGuardTests(unittest.TestCase):
+    def test_unexpanded_visual_stubs_block_both_export_routes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            slide = project / "input" / "01_data.svg"
+            slide.parent.mkdir()
+            slide.write_text(
+                f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">'
+                '<rect width="1280" height="720" fill="#FFFFFF"/>'
+                '<g id="sales" data-pptx-visual-spec="1">'
+                '<metadata type="application/json">{"type":"column_chart"}</metadata>'
+                '</g></svg>',
+                encoding="utf-8",
+            )
+            action = "data_visual_svg.py expand"
+            errors = SVGQualityChecker().check_file(str(slide))["errors"]
+            self.assertTrue(any(action in err for err in errors), errors)
+            with self.assertRaisesRegex(SvgNativeConversionError, action):
+                convert_svg_to_slide_shapes(slide, resource_root=project)
+            output = project / "out.pptx"
+            for flags in ([], ["--native-charts-and-tables"]):
+                stderr = io.StringIO()
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(stderr):
+                    code = export_main([str(project), "--source", "input", *flags, "-o", str(output)])
+                self.assertEqual(code, 1)
+                self.assertIn(action, stderr.getvalue())
+                self.assertFalse(output.exists())
+
     def test_pseudo_marker_attributes_are_rejected_in_checker_and_cli(self) -> None:
         for attr in (
             "data-pptx-chart",

@@ -96,6 +96,11 @@ REPLACEMENT_STATUS_CODES = frozenset({
 def native_marker_status_errors(elem: ET.Element) -> list[str]:
     """Return invalid or contradictory replacement status declarations."""
     errors: list[str] = []
+    if elem.get("data-pptx-visual-spec") is not None:
+        errors.append(
+            "Unexpanded data-pptx-visual-spec requires "
+            "`data_visual_svg.py expand <svg-file>` before processing."
+        )
     for attr in sorted(PSEUDO_REPLACEMENT_ATTRS):
         if elem.get(attr) is not None:
             kind_hint = attr.rsplit("-", 1)[-1]

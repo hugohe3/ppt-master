@@ -32,11 +32,11 @@ from .geometry import (
     Placement,
     centered,
     projected_route,
+    segment_crosses_box,
 )
 from .measure import Metrics, fit, measure
 from .milestones import _gradient
 from .spec import CARD_STYLES, Box, Spec
-from .zigzag import _crosses
 
 
 @dataclass
@@ -175,7 +175,7 @@ def verify(spec: Spec, layout: Steps) -> list[dict]:
             issues.append({"node": node.id, "message": "solid crosses caption"})
     for edge, route in layout.routes.items():
         native = projected_route(route)
-        if any(_crosses(native, p.box, 2) for p in layout.nodes.values()):
+        if any(segment_crosses_box(native, p.box, 2) for p in layout.nodes.values()):
             issues.append({"edge": edge, "message": "diagonal crosses caption"})
     return issues
 

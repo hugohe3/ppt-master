@@ -701,7 +701,7 @@ def _scatter_series_style_xml(scatter_style: str, color: str) -> tuple[str, str,
     marker_symbol = "circle" if has_marker else "none"
     return (
         _series_color_xml(color, line=has_line),
-        f'<c:marker><c:symbol val="{marker_symbol}"/></c:marker>',
+        _marker_xml(marker_symbol, color=color),
         f'<c:smooth val="{_bool_attr(smooth)}"/>',
     )
 

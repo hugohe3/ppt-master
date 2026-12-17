@@ -39,6 +39,18 @@ ARROW_CLEARANCE = ARROW + 2 * STROKE
 _MAX_GUIDE = 2147483647  # bentConnector3/5 handle limits in presetShapeDefinitions.xml
 
 
+def segment_crosses_box(route: tuple[Point, Point], box: Box, pad: float) -> bool:
+    """Test the box against the segment axes and the diagonal's normal."""
+    (x, y), (u, v) = route
+    dx, dy = u - x, v - y
+    if max(x, u) < box.x - pad or min(x, u) > box.right + pad:
+        return False
+    if max(y, v) < box.y - pad or min(y, v) > box.bottom + pad:
+        return False
+    dist = abs(dx * (box.y + box.h / 2 - y) - dy * (box.x + box.w / 2 - x))
+    return dist <= (abs(dx) * box.h + abs(dy) * box.w) / 2 + pad * math.hypot(dx, dy)
+
+
 def _coordinate(value):
     # Remove accumulated noise before rounding both ends to slide precision.
     return round(round(value, 6), COORDINATE_DECIMAL_PLACES)

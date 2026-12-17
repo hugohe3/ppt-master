@@ -37,6 +37,7 @@ from visualization_catalog import (  # noqa: E402
     resolve_visualization_reference,
     visualization_resolution_payload,
 )
+from visualization_layout.spec import CHARTS, TABLES  # noqa: E402
 
 
 def _write_project(project: Path, mapping: str) -> None:
@@ -81,14 +82,31 @@ class VisualizationCatalogTests(unittest.TestCase):
         current = catalog.load_visualization_catalog()
         self.assertEqual(len(current.entries), 39)
         self.assertEqual(len(current.aliases), 7)
+        generated = set()
         for reference in current.entries:
             with self.subTest(reference=reference):
                 entry = resolve_visualization_reference(reference)
                 self.assertEqual(entry.reference, reference)
+                if entry.kind == "visualization-generator":
+                    generated.add(reference)
+                    self.assertIsNone(entry.path)
+                    self.assertNotIn("path", visualization_resolution_payload(entry))
+                    self.assertEqual(entry.generator, (
+                        {"tool": "diagram_fragment_svg.py", "kind": "wordcloud"}
+                        if reference == "chart/word_cloud"
+                        else {"tool": "data_visual_svg.py", "type": entry.key}
+                    ))
+                    self.assertTrue((SCRIPTS_DIR / entry.generator["tool"]).is_file())
+                    continue
                 self.assertEqual(entry.kind, "visualization-svg")
                 self.assertTrue(entry.path.is_file())
                 self.assertIsNone(entry.generator)
                 self.assertNotIn("generator", visualization_resolution_payload(entry))
+        self.assertEqual(generated, (
+            {f"chart/{key}" for key in CHARTS}
+            | {f"table/{key}" for key in TABLES}
+            | {"chart/word_cloud"}
+        ))
         for alias, target in current.aliases.items():
             with self.subTest(alias=alias):
                 bare = alias.split("/")[1]
@@ -116,12 +134,19 @@ class VisualizationCatalogTests(unittest.TestCase):
     def test_page_context_keeps_svg_file_tracking_separate_from_intent(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             project = Path(temp)
-            _write_project(project, "## page_visualizations\n- P01: chart/line_chart")
+            _write_project(project, "## page_visualizations\n- P01: chart/pareto_chart")
             result = page_context.build_page_context(project, "P01")
             ref = result.context["reference_set"][-1]
-            self.assertEqual(ref["path"], "templates/charts/line_chart.svg")
+            self.assertEqual(ref["path"], "templates/charts/pareto_chart.svg")
             self.assertEqual(len(ref["sha256"]), 64)
             self.assertIn(SCRIPTS_DIR.parent / ref["path"], result.inputs)
+
+            _write_project(project, "## page_visualizations\n- P01: chart/word_cloud")
+            result = page_context.build_page_context(project, "P01")
+            self.assertEqual(result.context["reference_set"][-1]["generator"], {
+                "tool": "diagram_fragment_svg.py", "kind": "wordcloud",
+            })
+            self.assertEqual({p.name for p in result.inputs}, {"spec_lock.md", "design_spec.md"})
 
             _write_project(project, "## page_charts\n- P01: process_flow")
             result = page_context.build_page_context(project, "P01")

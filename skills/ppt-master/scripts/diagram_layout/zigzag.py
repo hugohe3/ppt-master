@@ -29,6 +29,7 @@ from .geometry import (
     Placement,
     centered,
     projected_route,
+    segment_crosses_box,
 )
 from .measure import fit, measure
 from .spec import Box, Spec
@@ -107,18 +108,6 @@ def solve(spec: Spec) -> Zigzag:
     return layout
 
 
-def _crosses(route, box, pad):
-    """Test the box against the segment axes and the diagonal's normal."""
-    (x, y), (u, v) = route
-    dx, dy = u - x, v - y
-    if max(x, u) < box.x - pad or min(x, u) > box.right + pad:
-        return False
-    if max(y, v) < box.y - pad or min(y, v) > box.bottom + pad:
-        return False
-    dist = abs(dx * (box.y + box.h / 2 - y) - dy * (box.x + box.w / 2 - x))
-    return dist <= (abs(dx) * box.h + abs(dy) * box.w) / 2 + pad * math.hypot(dx, dy)
-
-
 def verify(spec: Spec, layout: Zigzag) -> list[dict]:
     """Check the complete diamonds and the quantized native route against the captions."""
     from .verify import _contains, _overlap
@@ -138,7 +127,7 @@ def verify(spec: Spec, layout: Zigzag) -> list[dict]:
         if any(math.dist(p, q) > 0.02 for p, q in zip(route, expected)):
             issues.append({"edge": edge, "message": "connector misses diamond"})
         pad = ARROW_CLEARANCE / 2 if spec.connector == "arrow" else 2
-        if any(_crosses(route, placed.box, pad) for placed in layout.nodes.values()):
+        if any(segment_crosses_box(route, placed.box, pad) for placed in layout.nodes.values()):
             issues.append({"edge": edge, "message": "diagonal crosses caption"})
     return issues
 

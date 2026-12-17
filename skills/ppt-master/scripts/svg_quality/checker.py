@@ -6776,6 +6776,7 @@ class SVGQualityChecker:
             has_status = any(
                 elem.get(name) is not None
                 for name in (
+                    'data-pptx-visual-spec',
                     'data-pptx-replace-with',
                     'data-pptx-native',
                     'data-pptx-fallback-kind',
