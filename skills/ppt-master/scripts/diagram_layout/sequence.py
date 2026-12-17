@@ -141,6 +141,6 @@ def solve(spec: Spec, metrics: list[Metrics]) -> Layout:
         scale = max(layout.bounds.w / spec.frame.w, layout.bounds.h / spec.frame.h)
         if scale <= 1 + 1e-9:
             return layout
-        if scale < cost:
+        if best is None or scale < cost:
             best, cost = layout, scale
     return best

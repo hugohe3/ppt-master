@@ -25,6 +25,7 @@ from .geometry import (
     ARROW_CLEARANCE,
     STROKE,
     Layout,
+    LayoutError,
     Placement,
     Point,
     centered,
@@ -88,7 +89,8 @@ def _port(placed, target, theme):
     dx, dy = target[0] - cx, target[1] - cy
     length = math.hypot(dx, dy)
     if not length or not math.isfinite(length):
-        raise ValueError("Cannot resolve distinct cycle ports. Use smaller page coordinates.")
+        raise LayoutError("Cannot resolve distinct cycle ports. Use smaller page coordinates.",
+                          nodes=[placed.item.metrics.node.id])
     ux, uy = abs(dx) / length, abs(dy) / length
     metrics = placed.item.metrics
     style = metrics.node.item_style

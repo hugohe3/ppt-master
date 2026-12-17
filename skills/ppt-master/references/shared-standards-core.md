@@ -38,7 +38,9 @@ Reference local `<symbol>` (finite positive `viewBox`, instance `width`/`height`
 
 ### 1.5 Authored Native PowerPoint Presets (Conditional)
 
-Generate compact atomic `<g data-pptx-authoring="preset">` fragments exclusively via `preset_shape_svg.py` (inline `data-pptx-preset` + `expand`, or `render` / `render-batch` per [`native-shape-authoring.md`](./native-shape-authoring.md) §1). Accepts `none`, six-digit solid HEX, or local `url(#id)` paint references (gradients/patterns for fill; solid/gradient for stroke), optional opacity, `stroke-width`, strict project `stroke-dasharray`, cap, join, and one shape-only `--filter-id`. Never hand-write or hand-edit canonical metadata or registry paths — re-expand or rerun the helper on any change. Keep text outside the atomic fragment. Details: [`svg-contract.md`](../scripts/docs/svg-contract.md) §1.5.
+Generate compact atomic `<g data-pptx-authoring="preset">` fragments only via `preset_shape_svg.py` or `diagram_fragment_svg.py`, which share the preset renderer ([`native-shape-authoring.md`](./native-shape-authoring.md) §1). Never hand-write or hand-edit canonical metadata or registry paths — re-expand or rerun the helper on any change. Keep text outside the atomic fragment.
+
+**Preset paint** — Use `none`, six-digit solid HEX, or local `url(#id)` paint references (gradients/patterns for fill, solid/gradient for stroke), optional opacity, `stroke-width`, strict project `stroke-dasharray`, cap, join, and one shape-only `--filter-id`. See [`svg-contract.md`](../scripts/docs/svg-contract.md) §1.5.
 
 ---
 

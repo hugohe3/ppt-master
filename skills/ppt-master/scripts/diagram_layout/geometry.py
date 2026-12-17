@@ -21,6 +21,8 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, NamedTuple
 
 from compact_svg_coordinates import COORDINATE_DECIMAL_PLACES
+from pptx_to_svg.emu_units import PERCENT_UNIT
+from svg_to_pptx.drawingml.utils import EMU_PER_PX, px_to_emu, rect_to_dml_xfrm
 
 from .measure import Item
 from .spec import Box, Edge
@@ -34,6 +36,36 @@ STROKE = 2
 ARROW = 5 * STROKE
 # Native large line ends can extend beyond the SVG marker's nominal size.
 ARROW_CLEARANCE = ARROW + 2 * STROKE
+_MAX_GUIDE = 2147483647  # bentConnector3/5 handle limits in presetShapeDefinitions.xml
+
+
+def _coordinate(value):
+    # Remove accumulated noise before rounding both ends to slide precision.
+    return round(round(value, 6), COORDINATE_DECIMAL_PLACES)
+
+
+def _needs_offset(start, end, lane):
+    """Test the transverse guide after both SVG rounding and EMU quantization."""
+    start, end, lane = map(_coordinate, (start, end, lane))
+    if lane in (start, end):
+        return False
+    span = end - start
+    extent = px_to_emu(span)
+    if not extent:
+        return True
+    guide = round(PERCENT_UNIT * (lane - start) / span)
+    if abs(guide) > _MAX_GUIDE:
+        return True
+    projected = start + extent * guide / (EMU_PER_PX * PERCENT_UNIT)
+    return abs(projected - lane) > 10 ** -COORDINATE_DECIMAL_PLACES
+
+
+class LayoutError(ValueError):
+    """Carry input identifiers when a solver cannot build a complete layout."""
+
+    def __init__(self, message: str, *, nodes: list[str]) -> None:
+        super().__init__(message)
+        self.nodes = nodes
 
 
 class Placement(NamedTuple):
@@ -71,9 +103,7 @@ class Placement(NamedTuple):
         """Leave room for an outside lane when a long edge returns to its axis."""
         x, y = self.port("bottom" if down else "right")
         across = x if down else y
-        # A zero transverse extent also zeros bentConnector5's adj2 guide.
-        precision = 10 ** -COORDINATE_DECIMAL_PLACES
-        if abs(across - end[0 if down else 1]) >= precision or abs(lane - across) < precision:
+        if not _needs_offset(across, end[0 if down else 1], lane):
             return x, y
         shift = math.copysign(min(ARROW, (self.box.w if down else self.box.h) / 4), lane - across)
         if down:
@@ -106,11 +136,7 @@ def centered(frame: Box, width: float, height: float) -> Box:
 
 def connector_geometry(route: list[Point]) -> tuple[str, Box, tuple[float, ...], dict[str, int]]:
     """Map a page route to the local axes in presetShapeDefinitions.xml."""
-    def coordinate(value):
-        # Remove accumulated noise before rounding both ends to slide precision.
-        return round(round(value, 6), COORDINATE_DECIMAL_PLACES)
-
-    route = [(coordinate(x), coordinate(y)) for x, y in route]
+    route = [(_coordinate(x), _coordinate(y)) for x, y in route]
     start, end = route[0], route[-1]
     # Each interior pair is one trip along a bus.
     bends = []
@@ -118,7 +144,7 @@ def connector_geometry(route: list[Point]) -> tuple[str, Box, tuple[float, ...],
         if a != b:
             bends.extend((a, b))
 
-    dx, dy = end[0] - start[0], end[1] - start[1]
+    dx, dy = _coordinate(end[0] - start[0]), _coordinate(end[1] - start[1])
     sx, sy = (-1 if dx < 0 else 1), (-1 if dy < 0 else 1)
     if not bends:
         return "straightConnector1", Box(0, 0, abs(dx), abs(dy)), (sx, 0, 0, sy, *start), {}
@@ -133,6 +159,30 @@ def connector_geometry(route: list[Point]) -> tuple[str, Box, tuple[float, ...],
     guides = {}
     for index, point in enumerate(bends[:-1]):
         axis = (index + int(vertical)) % 2
-        ratio = (point[axis] - start[axis]) / (end[axis] - start[axis])
-        guides[f"adj{index + 1}"] = round(100000 * ratio)
+        guide = round(PERCENT_UNIT * (point[axis] - start[axis]) / (end[axis] - start[axis]))
+        if abs(guide) > _MAX_GUIDE:
+            raise ValueError("Bend exceeds the Office adjustment range. Reorder sibling nodes.")
+        guides[f"adj{index + 1}"] = guide
     return f"bentConnector{len(bends) + 1}", Box(0, 0, w, h), (*matrix, *start), guides
+
+
+def projected_route(route: list[Point]) -> list[Point]:
+    """Reconstruct the native path from the exporter's integer offset and extents."""
+    _, frame, matrix, guides = connector_geometry(route)
+    _, x, y, w, h, _ = rect_to_dml_xfrm(*frame, matrix, preserve_degenerate_axes=True)
+    local = [(0, 0)]
+    if guides:
+        first = w * guides["adj1"] / PERCENT_UNIT
+        last = w * guides.get("adj3", guides["adj1"]) / PERCENT_UNIT
+        local.append((first, 0))
+        if "adj2" in guides:
+            lane = h * guides["adj2"] / PERCENT_UNIT
+            local.extend([(first, lane), (last, lane)])
+        local.append((last, h))
+    local.append((w, h))
+    # The signed permutation in the SVG matrix is the native flip/rotation
+    # about the quantized frame center. Its translation is already in x/y.
+    a, b, c, d = matrix[:4]
+    cx, cy = x + w / 2, y + h / 2
+    return [((cx + a * (u - w / 2) + c * (v - h / 2)) / EMU_PER_PX,
+             (cy + b * (u - w / 2) + d * (v - h / 2)) / EMU_PER_PX) for u, v in local]

@@ -275,15 +275,16 @@ than byte-identical OOXML.
 
 ## §1.5 Authored native PowerPoint presets — machine contract
 
-Selection behavior lives in
-[`native-shape-authoring.md`](../../references/native-shape-authoring.md);
-this section owns the machine contract of the compact canonical fragment that
-`preset_shape_svg.py` prints.
+For contour selection see
+[`native-shape-authoring.md`](../../references/native-shape-authoring.md).
+`preset_shape_svg.py` and `diagram_fragment_svg.py` both use
+`render_preset_shape_fragment()` to emit each compact canonical preset.
 
 | Metadata / structure | Required behavior |
 |---|---|
 | `data-pptx-authoring="preset"` | Appears once on the logical `<g>`; distinguishes strict project authoring from legacy/imported metadata. |
-| `data-pptx-object` | `shape` or `connector`; connector-family presets must use `connector`, and `connector` must use a connector-family preset. Authored connectors require `fill="none"` plus a visible stroke and export as unconnected `p:cxnSp`. |
+| `data-pptx-object` | Use `connector` for connector-family presets and `shape` for all other presets. Authored connectors require `fill="none"` plus a visible stroke. By default they export as unconnected `p:cxnSp`. |
+| `data-pptx-fixed-route="1"` | Optional on `bentConnector*` presets only. The logical group and expanded carrier must agree. Export uses a native `p:sp` with the same `a:prstGeom` to lock the explicit bend guides and prevent connector rerouting. |
 | `data-pptx-prst`, `data-pptx-frame`, `data-pptx-av-*` | Generated together from the locked registry and written once on the logical group. The frame is the helper's exact four-part, space-separated ordinary-decimal spelling and remains authoritative even when visible path bounds differ; commas, scientific notation, leading `+`, and redundant decimal spellings are rejected. `preset_shape_svg.py` also accepts human adjustment units (`<num>deg` = `60000/deg`, `<num>%` = `1000/pct`, unclamped for presets such as `teardrop` that accept `>100%`), `--rotate` / batch `"rotate"` (emits center `transform="rotate(deg cx cy)"`), and `--as-clip-path` / batch `"as_clip_path": true` (emits a `<defs>`-ready single-contour `<clipPath>` with any rotation baked into the path and rejects connectors, paint/filter flags, multi-layer/hole presets, or out-of-frame contours). |
 | Local `fill` / `stroke` plus supported paint attributes | Base paint is written once on the group; a visible stroke also carries an explicit width. Canonical page/template authoring keeps channel paint local. Compatible ancestor paint/opacity may compose under the general SVG rules and receives a recommendation warning. |
 | Miter limit | `--stroke-miterlimit` or batch `stroke_miterlimit` uses §6.6. Requires a stroke and is unavailable in clip mode. |

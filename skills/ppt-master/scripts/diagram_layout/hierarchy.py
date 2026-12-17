@@ -23,6 +23,7 @@ from .geometry import (
     ARROW_CLEARANCE,
     STROKE,
     Layout,
+    LayoutError,
     Placement,
     centered,
 )
@@ -114,7 +115,11 @@ def _tracks(level, parents, centers):
     try:
         order = tuple(TopologicalSorter(dependencies).static_order())
     except CycleError as exc:
-        raise ValueError(f"Cannot separate crossing buses for {level}. Reorder sibling nodes.") from exc
+        # A pass-through lane is (source, target, depth), never a public node ID.
+        conflicts = set(exc.args[1])
+        targets = [key for key in level if frozenset(parents[key]) in conflicts]
+        nodes = list(dict.fromkeys(key if isinstance(key, str) else key[1] for key in targets))
+        raise LayoutError(f"Cannot separate crossing buses for {nodes}. Reorder sibling nodes.", nodes=nodes) from exc
     for sources in order:
         slot = max((slots[p] + 1 for p in before[sources]), default=0)
         low, high = intervals[sources]

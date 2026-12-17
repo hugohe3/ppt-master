@@ -64,6 +64,8 @@ def _rails(spec, stage, track):
         occupied[track[key]].add(i)
     rails = [[] for _ in range(max(stage.values()))]
     detours = defaultdict(list)
+    departures = defaultdict(set)
+    arrivals = []
     for a, b in spec.edges:
         first, last = stage[a], stage[b] - 1
         while first < last and first + 1 not in occupied[track[a]]:
@@ -72,11 +74,17 @@ def _rails(spec, stage, track):
             last -= 1
         if first < last:
             detours[track[a]].append((a, b))
-            rails[stage[a]].append((a, b))
-            rails[stage[b] - 1].append((a, b))
-        elif track[a] != track[b]:
-            rails[first].append((a, b))
-    return rails, detours
+            first, last = stage[a], stage[b] - 1
+            rails[last].append((a, b))
+        elif track[a] == track[b]:
+            continue
+        rails[first].append((a, b))
+        # A stub occupies every stage gap between its port and its turn.
+        # Opposing stubs can meet even when the turns use different rails.
+        departures[track[a]].update(range(stage[a], first + 1))
+        arrivals.append((b, range(last, stage[b])))
+    opposing = {b for b, gaps in arrivals if not departures[track[b]].isdisjoint(gaps)}
+    return rails, detours, opposing
 
 
 def _widths(columns, available, headers, down, tracks):
@@ -115,7 +123,7 @@ def _entry(placed, down, offset):
     return (x + offset, y) if down else (x, y + offset)
 
 
-def _routes(spec, nodes, rails, gutters):
+def _routes(spec, nodes, rails, gutters, opposing):
     down = spec.direction == "vertical"
     axis = 0 if down else 1
     parents, positions = defaultdict(list), defaultdict(list)
@@ -132,12 +140,7 @@ def _routes(spec, nodes, rails, gutters):
         span = abs(across(a) - across(b))
         return span if len(parents[b]) > 1 else -span
 
-    opposing = set()
     for edges, center in rails:
-        # A swap between two occupied tracks can otherwise make unrelated
-        # incoming and outgoing stubs look like a single aligned handoff.
-        starts = {across(a) for a, _ in edges}
-        opposing.update(b for _, b in edges if across(b) in starts)
         for i, edge in enumerate(sorted(edges, key=rail_order)):
             positions[edge].append(center + (i - (len(edges) - 1) / 2) * _SPACING)
 
@@ -195,7 +198,7 @@ def solve(spec: Spec, metrics: list[Metrics]) -> Layout:
     """Measure columns first, then fit rows and place the lane header bands."""
     down = spec.direction == "vertical"
     stage, tracks, track = _tracks(spec)
-    rails, detours = _rails(spec, stage, track)
+    rails, detours, opposing = _rails(spec, stage, track)
     gaps = [max(spec.gap, 2 * ARROW_CLEARANCE + _SPACING * max(0, len(edges) - 1)) for edges in rails]
     padding = ARROW_CLEARANCE
     ranks = range(len(rails) + 1)
@@ -286,5 +289,5 @@ def solve(spec: Spec, metrics: list[Metrics]) -> Layout:
         x, y = (u, v) if down else (v, u)
         node = Box(x - item.width / 2, y - heights[key] / 2, item.width, heights[key])
         layout.nodes[key] = Placement(item, node)
-    layout.routes = _routes(spec, layout.nodes, turns, gutters)
+    layout.routes = _routes(spec, layout.nodes, turns, gutters, opposing)
     return layout

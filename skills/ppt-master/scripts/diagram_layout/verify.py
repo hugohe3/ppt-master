@@ -17,11 +17,19 @@ Dependencies:
 from __future__ import annotations
 
 import math
-from collections import Counter
-from itertools import combinations
+from collections import defaultdict
+from itertools import combinations, product
+from typing import NamedTuple
+
+from compact_svg_coordinates import COORDINATE_DECIMAL_PLACES
 
 from . import cycle, pyramid, swimlane
-from .geometry import ARROW, STROKE, Layout
+from .geometry import (
+    ARROW,
+    STROKE,
+    Layout,
+    projected_route,
+)
 from .spec import Box, Spec
 
 
@@ -84,6 +92,10 @@ def _route_issues(spec, layout, edge, route, entries):
         for key, point in ((a, route[0]), (b, route[-1])):
             if not any(point == layout.nodes[key].port(side) for side in ("left", "right", "top", "bottom")):
                 yield f"connector misses port of {key}"
+    yield from _path_issues(spec, layout, edge, route)
+
+
+def _path_issues(spec, layout, edge, route):
     pieces = []
     for start, end in zip(route, route[1:]):
         if start == end:
@@ -109,6 +121,47 @@ def _route_issues(spec, layout, edge, route, entries):
             yield f"connector crosses node {key}"
     if any(_overlap(label.box, piece) for label in layout.labels for piece in pieces):
         yield "connector crosses label"
+
+
+class _Segment(NamedTuple):
+    axis: int
+    position: float
+    low: float
+    high: float
+    first: bool
+    last: bool
+
+
+def _segments(route):
+    # Two native guides at a common junction can differ by a fraction of
+    # a slide coordinate unit. Compare their visible spans at SVG precision.
+    route = [tuple(round(v, COORDINATE_DECIMAL_PLACES) for v in point) for point in route]
+    for i, (start, end) in enumerate(zip(route, route[1:])):
+        if start == end:
+            continue
+        axis = 0 if start[0] == end[0] else 1
+        low, high = sorted((start[1 - axis], end[1 - axis]))
+        yield _Segment(axis, start[axis], low, high, i == 0, i == len(route) - 2)
+
+
+def _conflicts(spec, routes, parents):
+    """Compare whole orthogonal paths, allowing intentional forks and collectors."""
+    paths = {edge: list(_segments(route)) for edge, route in routes.items()}
+    for (first, left), (second, right) in combinations(paths.items(), 2):
+        a, b = first
+        c, d = second
+        for s, t in product(left, right):
+            if s.axis != t.axis or s.position != t.position or min(s.high, t.high) <= max(s.low, t.low):
+                continue
+            if (s.first and t.first and a == c) or (s.last and t.last and b == d):
+                continue
+            # Hierarchy buses deliberately join every parent to every target
+            # with that same parent set. Only transverse rails share that bus.
+            if spec.kind == "hierarchy" and s.axis == int(spec.direction == "top-down"):
+                if a == c or parents[b] == parents[d]:
+                    continue
+            yield {"edges": [first, second], "message": "Overlapping connector segments. Reorder nodes."}
+            break
 
 
 def verify(spec: Spec, layout: Layout) -> list[dict]:
@@ -151,11 +204,27 @@ def verify(spec: Spec, layout: Layout) -> list[dict]:
     if spec.kind == "pyramid":
         issues.extend(pyramid.verify_tiers(spec, layout))
         return issues
-    entries = {}
+    entries, parents = {}, defaultdict(set)
     if spec.kind == "hierarchy":
-        for key, count in Counter(b for a, b in spec.edges).items():
-            entries[key] = layout.nodes[key].entry_ports(spec.direction == "top-down", count)
+        for a, b in spec.edges:
+            parents[b].add(a)
+        for key, sources in parents.items():
+            entries[key] = layout.nodes[key].entry_ports(spec.direction == "top-down", len(sources))
     for edge, route in layout.routes.items():
         for message in _route_issues(spec, layout, edge, route, entries):
             issues.append({"edge": edge, "message": message})
+    if spec.kind in ("hierarchy", "swimlane", "sequence") and spec.connector not in ("none", "interlock"):
+        issues.extend(_conflicts(spec, layout.routes, parents))
+        if issues:
+            return issues
+        native = {}
+        for edge, route in layout.routes.items():
+            try:
+                native[edge] = projected_route(route)
+            except ValueError as exc:
+                issues.append({"edge": edge, "message": str(exc)})
+                continue
+            for message in _path_issues(spec, layout, edge, native[edge]):
+                issues.append({"edge": edge, "message": f"DrawingML {message}"})
+        issues.extend(_conflicts(spec, native, parents))
     return issues

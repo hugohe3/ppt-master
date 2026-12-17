@@ -18,7 +18,9 @@ python3 scripts/diagram_fragment_svg.py render --input - < diagram.json
 - `render` prints SVG. `--json-summary` also prints the layout summary to stderr.
 - `--check-only` runs the same checks and prints just the summary to stdout. It includes `status`, `kind`, `frame`, `used_bounds`, `node_count`, `edge_count` and `nodes: [{id, box}]`. Nodes follow input order except that a cycle hub comes last and positioned quadrants follow reading order. Edge counts include implicit sequence and ring edges (even with `none`), each branch on a shared bus, axes and leaders.
 
-Insert the whole group at the chosen z-order, in page coordinates, under a host `<svg>` whose direct `font-family` matches `theme.font_family`. The fragment inherits that default and keeps real overrides. Reserve the full input frame on the page. Use a distinct fragment ID for each insertion. Keep the optional `<defs>` inside the group. Run the canonical checker on the assembled page to check neighboring content, project assets, fonts and contrast.
+Insert the whole group at the chosen z-order, in page coordinates, under a host `<svg>` whose direct `font-family` matches `theme.font_family`. The fragment inherits that family. Its root group restores the measured defaults with `text-anchor="start" font-weight="normal" font-style="normal" letter-spacing="0"`. Centered labels and bold titles keep their own overrides.
+
+Reserve the full input frame on the page. Use a distinct fragment ID for each insertion. Keep the optional `<defs>` inside the group. Run the canonical checker on the assembled page to check neighboring content, project assets, fonts and contrast.
 
 ## Native connectors
 
@@ -40,8 +42,8 @@ An arrowed fragment defines one `<marker id="ID--arrow">` directly inside its ow
 |---|---|
 | `id` | SVG identifier beginning with a letter or underscore. The suffixes `--node-N`, `--shape-N`, `--edge-N` and `--arrow` are reserved for generated IDs. |
 | `kind` | `sequence`, `hierarchy`, `swimlane`, `cycle`, `quadrant` or `pyramid` |
-| `frame` | `[x, y, width, height]` in page pixels, with nonnegative origin and positive extents |
-| `theme` | Supply `font_family`, `title_size`, `body_size`, `accent`, `text`, `secondary_text`, `surface` or `bg`, and at least one of `border` and `connector`. Sizes are positive pixels. Colors are `#RRGGBB`. |
+| `frame` | `[x, y, width, height]` in page pixels with nonnegative origin. Each extent must round to at least one EMU. The right and bottom edges must fit the DrawingML coordinate range. |
+| `theme` | Supply `font_family`, `title_size`, `body_size`, `accent`, `text`, `secondary_text`, `surface` or `bg`, and at least one of `border` and `connector`. Sizes are positive pixels. Six-digit hex colors accept either case and emit uppercase `#RRGGBB`. |
 | `item_style` | Default style for the nodes, chosen from the table below |
 | `gap` | Optional nonnegative separation in pixels. Defaults to 28, 6 for interlock or 8 for pyramid. A minimum clearance of 1 px and space for any arrowhead are reserved. |
 
@@ -49,7 +51,9 @@ An arrowed fragment defines one `<marker id="ID--arrow">` directly inside its ow
 
 Each node requires a unique nonempty string `id` and at least one of `title` and `body`. Optional fields are `item_style`, `badge` (string), `icon`, `stroke_width`, `accent`, `fill`, `text_color` and `alt`. The fill paints the surface. The accent colors the stripe, badge and icon. A text override applies to title and body. Alternative text becomes `data-pptx-alt` on the node group.
 
-Use an exact bundled icon ID such as `tabler-outline/compass`. Prepare it separately in the host project's `icons/` with [`icon_sync.py`](../icon_sync.py) before checking or exporting. The helper validates the bundled key offline and emits a local `<use data-icon="…" fill="…">` placeholder. Only `tabler-outline` accepts `stroke_width` (1.5, 2 or 3).
+Use an exact bundled icon ID such as `tabler-outline/compass`. Prepare it separately in the host project's `icons/` with [`icon_sync.py`](../icon_sync.py) before checking or exporting. The helper validates the bundled key offline and rejects mixed primary stylistic libraries within a fragment. [`simple-icons` brand marks](../../templates/icons/README.md) may accompany any primary library.
+
+Every `tabler-outline` placeholder carries an explicit `stroke-width` on its `<use>` element. The node's `stroke_width` overrides `theme.icon_stroke_width`, which defaults to 2. Both accept 1.5, 2 or 3. Only outline nodes accept `stroke_width`. For a project with `icons.stroke_width` in `spec_lock.md`, pass the matching value once in the theme (for example, `"icon_stroke_width": 1.5`) or on each outline node. The helper does not read the project lock.
 
 | Style | Geometry |
 |---|---|
@@ -97,7 +101,7 @@ Supply a nested `tree` (one node with optional `children` arrays), or flat `node
 - `direction` accepts `top-down` (default) or `left-right`. `gap` separates sibling subtrees. `level_gap` defaults to 48 px and expands when buses or arrowheads need more clearance.
 - `connector` accepts `elbow` (default) or `elbow-arrow`. Each branch keeps its complete route. Branches on the same bus share a rail Y in top-down layouts or a rail X in left-right layouts.
 - Incoming branches use evenly spaced entry ports in lane order. Three branches on a sufficiently wide flat edge enter at 25%, 50% and 75%. If the side lacks enough flat space, all branches share the center port and only the straight or nearest branch carries the arrowhead.
-- Edges spanning several levels receive an empty routing lane. A detour returning to the same axis shifts its exit along the source boundary to keep a nonzero transverse extent. Keep related siblings adjacent. A crossing that cannot be separated into unambiguous buses requires reordering the input.
+- Edges spanning several levels receive an empty routing lane. Nearly aligned ports can amplify rounding when Office stores the connector extent in EMUs. The solver shifts the exit along the source boundary when the bend guide would exceed its range or move the rail beyond SVG precision. The verifier checks the projected DrawingML route against node clearance. Keep related siblings adjacent. A crossing that cannot be separated into unambiguous buses requires reordering the input.
 
 ```bash
 python3 scripts/diagram_fragment_svg.py render --input - <<'JSON'
@@ -130,6 +134,7 @@ Supply a nonempty `lanes` array in display order. Each lane needs a unique `id` 
 - `direction` defaults to `horizontal` for stacked lanes progressing right. Use `vertical` for columns progressing down.
 - Omit `stage` on all nodes for longest-path depth from the sources, or supply a nonnegative integer on each node. Every edge must advance to a later stage. Only occupied stage numbers consume space. Concurrent nodes in one cell occupy parallel tracks in input order.
 - `connector` accepts `elbow-arrow` (default) or `elbow`. Aligned handoffs stay straight. A cross-lane route turns in a stage gutter. Occupied intermediate tracks can require a five-leg detour along the lane edge.
+- When incoming and outgoing legs share a track across stage gaps, the solver offsets the entry port. The verifier rejects any remaining ambiguous collinear overlap along the complete routes.
 
 ```bash
 python3 scripts/diagram_fragment_svg.py render --input - <<'JSON'
@@ -242,6 +247,6 @@ JSON
 
 ## Failure and retry
 
-An input or layout failure exits **2**, leaves stdout empty and writes one JSON object to stderr. The object contains `status: "error"`, `kind`, `frame`, `min_required: {width, height}` and `issues`. Geometry issues identify the affected `node`, `nodes` or `edge`. Unavailable dimensions are `null` for failures before layout.
+An input or layout failure exits **2**, leaves stdout empty and writes one JSON object to stderr. The object contains `status: "error"`, `kind`, `frame`, `min_required: {width, height}` and `issues`. Node and route failures identify the affected `node`, `nodes` or `edge`. Crossing buses report the conflicting target IDs in `nodes`. Overlapping routes report both directed pairs in `edges`, for example `[["a0","b2"],["b0","c2"]]`. Unavailable dimensions are `null` for failures before layout.
 
 For an undersized frame, retry with both reported dimensions at the original origin. They describe the required extent of the selected wrap and row split, rounded up to whole pixels. Other aspect ratios can admit different wraps. If the expanded area would intersect another page element, change the layout or the allocated region first. The tool never truncates labels, shrinks fonts or drops branches to make a drawing fit.

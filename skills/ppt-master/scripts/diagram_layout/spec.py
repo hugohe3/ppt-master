@@ -24,8 +24,9 @@ from pathlib import Path
 from typing import NamedTuple
 
 from compact_svg_styles import is_canonical_presentation_value
+from pptx_shapes import OOXML_COORDINATE_MAX
 from svg_finalize.embed_icons import resolve_icon_path
-from svg_to_pptx.drawingml.utils import font_px_to_hpt
+from svg_to_pptx.drawingml.utils import EMU_PER_PX, font_px_to_hpt, px_to_emu
 
 
 STYLES = ("card", "top-rule", "left-accent", "pill", "chevron", "homePlate", "minimal-line")
@@ -57,6 +58,7 @@ LABEL_MODES = ("side", "inside")
 APEXES = ("flat", "triangle")
 SIZINGS = ("content", "equal")
 PRESETS = ("chevron", "homePlate")
+_MAX_PX = OOXML_COORDINATE_MAX / EMU_PER_PX
 _ICONS = Path(__file__).resolve().parents[2] / "templates" / "icons"
 _XML_INVALID_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
 Edge = tuple[str, str]
@@ -89,6 +91,7 @@ class Theme:
     secondary_text: str
     border: str
     connector: str
+    icon_stroke_width: float
 
 
 @dataclass
@@ -165,18 +168,26 @@ def _number(value, path, *, positive=False):
         raise ValueError(f"{path} must be a finite number")
     if value < 0 or (positive and not value):
         raise ValueError(f"{path} must be {'positive' if positive else 'nonnegative'}")
+    if value > _MAX_PX:
+        raise ValueError(f"{path} exceeds the DrawingML coordinate range")
     return value
 
 
 def _color(value, path):
     if not isinstance(value, str) or not re.fullmatch("#[0-9a-fA-F]{6}", value):
         raise ValueError(f"{path} must be a #RRGGBB color")
+    return value.upper()
+
+
+def _icon_stroke_width(value, path):
+    if _number(value, path) not in (1.5, 2, 3):
+        raise ValueError(f"{path} must be 1.5, 2 or 3")
     return value
 
 
 def _theme(raw):
     _fields(raw, {*Theme.__annotations__, "bg"}, "theme")
-    values = dict(raw)
+    values = {"icon_stroke_width": 2, **raw}
     for key, fallback in (("surface", "bg"), ("connector", "border"), ("border", "connector"),
                           ("title_font_family", "font_family")):
         values.setdefault(key, raw.get(fallback))
@@ -188,8 +199,10 @@ def _theme(raw):
                 raise ValueError(f"{path} must be a literal font family")
         elif key.endswith("_size"):
             font_px_to_hpt(_number(value, path, positive=True))
+        elif key == "icon_stroke_width":
+            _icon_stroke_width(value, path)
         else:
-            _color(value, path)
+            values[key] = _color(value, path)
     values.pop("bg", None)
     for key in Theme.__annotations__:
         if key not in values:
@@ -210,20 +223,22 @@ def _node(raw, index, theme, default_style):
     for name in ("title", "body", "badge", "alt", "icon"):
         if name in raw:
             _string(raw[name], path + "." + name)
+    values = {"item_style": style, "accent": theme.accent,
+              "fill": "none" if style == "minimal-line" else theme.surface, **raw}
     for name in ("accent", "fill", "text_color"):
         if name in raw:
-            _color(raw[name], path + "." + name)
+            values[name] = _color(raw[name], path + "." + name)
     if "icon" in raw:
         icon, _ = resolve_icon_path(raw["icon"], _ICONS)
         if not icon.is_file():
             raise ValueError(f"{path}: unknown bundled icon {raw['icon']!r}")
-    if "stroke_width" in raw:
-        width = _number(raw["stroke_width"], path + ".stroke_width")
-        if not raw.get("icon", "").startswith("tabler-outline/") or width not in (1.5, 2, 3):
-            raise ValueError(f"{path}: stroke_width requires tabler-outline and 1.5, 2 or 3")
-    defaults = dict(item_style=style, accent=theme.accent,
-                    fill="none" if style == "minimal-line" else theme.surface)
-    return Node(**{**defaults, **raw})
+    if raw.get("icon", "").startswith("tabler-outline/"):
+        values["stroke_width"] = _icon_stroke_width(
+            raw.get("stroke_width", theme.icon_stroke_width), path + ".stroke_width"
+        )
+    elif "stroke_width" in raw:
+        raise ValueError(f"{path}: stroke_width requires a tabler-outline icon")
+    return Node(**values)
 
 
 def _flatten(tree):
@@ -381,6 +396,10 @@ def parse_spec(raw: dict) -> Spec:
     if not isinstance(frame, list) or len(frame) != 4:
         raise ValueError("frame must be [x, y, width, height]")
     box = Box(*(_number(n, f"frame[{i}]", positive=i >= 2) for i, n in enumerate(frame)))
+    if max(box.right, box.bottom) > _MAX_PX:
+        raise ValueError("Keep the entire frame within the DrawingML coordinate range")
+    if px_to_emu(min(box.w, box.h)) == 0:
+        raise ValueError("Each frame dimension must round to at least one DrawingML EMU")
     theme = _theme(raw.get("theme"))
     style = _choice(raw.get("item_style"), STYLES, "item_style")
     directions = DIRECTIONS.get(kind, ("",))
@@ -429,6 +448,9 @@ def parse_spec(raw: dict) -> Spec:
             _fields(item, {*Node.__annotations__, "lane", "stage"}, f"nodes[{i}]")
             item = {k: v for k, v in item.items() if k not in ("lane", "stage")}
         spec.nodes.append(_node(item, i, theme, style))
+    libraries = {node.icon.partition("/")[0] for node in spec.nodes if node.icon} - {"simple-icons"}
+    if len(libraries) > 1:
+        raise ValueError(f"Choose one stylistic icon library, found mixed libraries: {sorted(libraries)}")
     ids = [node.id for node in spec.nodes]
     if len(set(ids)) != len(ids):
         raise ValueError(f"Duplicate node id: {next(k for k in ids if ids.count(k) > 1)}")

@@ -42,6 +42,7 @@ from diagram_layout import (  # noqa: E402
     sequence,
     swimlane,
 )
+from diagram_layout.geometry import LayoutError  # noqa: E402
 from diagram_layout.measure import measure  # noqa: E402
 from diagram_layout.spec import (  # noqa: E402
     APEXES,
@@ -85,7 +86,7 @@ def _describe(kind):
         "frame": ["x", "y", "width", "height"],
         "item_style": STYLES,
         "theme": ["font_family", "title_font_family?", "title_size", "body_size", "surface or bg",
-                  "accent", "text", "secondary_text", "border or connector"],
+                  "accent", "text", "secondary_text", "border or connector", "icon_stroke_width?"],
         "node": {"required": ["id", "title or body"], "fields": list(Node.__annotations__)},
         "gap": "nonnegative pixels",
     }
@@ -156,6 +157,8 @@ def main(argv: list[str] | None = None) -> int:
         issues = verify(spec, layout)
         if not issues:
             fragment = items.render(spec, layout)
+    except LayoutError as exc:
+        issues = [{"nodes": exc.nodes, "message": str(exc)}]
     except (OSError, ValueError, OverflowError, RecursionError) as exc:
         issues = [{"message": str(exc)}]
     if issues:

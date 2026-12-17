@@ -150,6 +150,9 @@ def render(spec: Spec, layout: Layout) -> str:
     host = ET.Element("svg", {"font-family": spec.theme.font_family})
     group = ET.SubElement(host, "g", id=spec.id)
     group.set("data-pptx-bounds", " ".join(map(fmt, spec.frame)))
+    # The host may set typography defaults that differ from the measured text.
+    group.attrib.update({"text-anchor": "start", "font-weight": "normal",
+                         "font-style": "normal", "letter-spacing": "0"})
     for box, color, opacity in layout.rects:
         rect = ET.SubElement(group, "rect", _rect_attrs(box), fill=color)
         if opacity != 1:

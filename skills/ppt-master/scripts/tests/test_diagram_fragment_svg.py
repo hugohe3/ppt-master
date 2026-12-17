@@ -202,12 +202,13 @@ class DiagramFragmentTests(unittest.TestCase):
                 self.assertTrue(x + w <= u or u + a <= x or y + h <= v or v + b <= y, boxes)
         return root, summary
 
-    def _export(self, *fragments: ET.Element) -> ET.Element:
+    def _export(self, *fragments: ET.Element, host_attrs: str = "",
+                view_box: str = "0 0 1280 720") -> ET.Element:
         body = "".join(ET.tostring(el, encoding="unicode") for el in fragments)
         slide = self.project / "svg_output/01_flow.svg"
         slide.write_text(
-            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" '
-            f'lang="zh-CN" font-family="{FONT_FAMILY}" data-pptx-page-role="content">{body}</svg>',
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{view_box}" lang="zh-CN" '
+            f'font-family="{FONT_FAMILY}" data-pptx-page-role="content" {host_attrs}>{body}</svg>',
             encoding="utf-8",
         )
         result = SVGQualityChecker(quick_generate=True, canonical_authoring=True).check_file(str(slide))
@@ -272,6 +273,105 @@ class DiagramFragmentTests(unittest.TestCase):
         self.assertTrue(diagnostic["issues"])
         return diagnostic
 
+    def test_host_typography_preserves_measured_text_frames(self) -> None:
+        card = {"id": "a", "title": "Sample with long title", "body": "Body text for card"}
+        root, _ = self._render(_spec(frame=[60, 60, 450, 300], nodes=[card]))
+        for name, expected in (("text-anchor", "start"), ("font-weight", "normal"),
+                               ("font-style", "normal"), ("letter-spacing", "0")):
+            self.assertEqual(root.get(name), expected)
+        self.assertEqual(root.find(".//text").get("font-weight"), "bold")
+
+        def text_frames(xml):
+            return [ET.tostring(shape.find("p:spPr/a:xfrm", NS))
+                    for shape in xml.findall(".//p:sp[p:txBody]", NS)]
+
+        reference = text_frames(self._export(root))
+        self.assertEqual(len(reference), 2)
+        for attrs in ('text-anchor="middle"', 'text-anchor="end"', 'letter-spacing="10"',
+                      'font-weight="bold" font-style="italic"'):
+            with self.subTest(host=attrs):
+                self.assertEqual(text_frames(self._export(root, host_attrs=attrs)), reference)
+
+        peers, _ = self._render(_spec(frame=[60, 60, 730, 300],
+                                     nodes=[card, dict(card, id="b", item_style="pill")]))
+        self.assertIsNotNone(peers.find(".//text[@text-anchor='middle']"))
+        self._export(peers, host_attrs='letter-spacing="10"')
+
+    def test_lowercase_hex_is_canonical_in_markers_nodes_and_lanes(self) -> None:
+        for spec in (_spec(), _swimlane()):
+            with self.subTest(kind=spec["kind"]):
+                spec["theme"]["connector"] = "#1a2b3c"
+                if spec["kind"] == "swimlane":
+                    spec["theme"].update(surface="#f1f5f8", border="#b7c7d2", text="#103a45")
+                    spec["nodes"][0].update(badge="01", accent="#037d5a", fill="#fcffee", text_color="#103a45")
+                    spec["lanes"][0].update(accent="#125a67", fill="#eafbff", text_color="#213c4a")
+                root, _ = self._render(spec)
+                self.assertEqual(root.find("./defs/marker/path").get("fill"), "#1A2B3C")
+                for element in root.iter():
+                    for paint in (element.get("fill", ""), element.get("stroke", "")):
+                        if paint.startswith("#"):
+                            self.assertEqual(paint, paint.upper())
+                self._export(root)
+
+    def _prepare_icon(self, icon: str) -> None:
+        asset = Path("icons") / f"{icon}.svg"
+        (self.project / asset).parent.mkdir(parents=True, exist_ok=True)
+        (self.project / asset).write_bytes((SCRIPTS_DIR.parent / "templates" / asset).read_bytes())
+
+    def test_one_stylistic_icon_library_allows_brand_marks(self) -> None:
+        first, second = "tabler-outline/compass", "tabler-filled/home"
+        self._prepare_icon(first)
+        self._prepare_icon(second)
+        spec = _spec(nodes=[dict(id="a", title="Start", icon=first), dict(id="b", title="End", icon=second)])
+        self.assertIn("libraries", self._error(spec)["issues"][0]["message"])
+        spec["nodes"][1]["icon"] = "simple-icons/github"
+        self._prepare_icon("simple-icons/github")
+        root, _ = self._render(spec)
+        outline, brand = root.iter("use")
+        self.assertEqual(outline.get("stroke-width"), "2")
+        self.assertIsNone(brand.get("stroke-width"))
+        self._export(root)
+
+    def test_outline_icon_stroke_width_defaults_overrides_and_lock(self) -> None:
+        icon = "tabler-outline/compass"
+        self._prepare_icon(icon)
+        spec = _spec(nodes=[dict(id="a", title="Start", icon=icon), dict(id="b", title="End", icon=icon)])
+        (self.project / "spec_lock.md").write_text(
+            "# Execution Lock\n\n## icons\n- library: tabler-outline\n- stroke_width: 1.5\n",
+            encoding="utf-8",
+        )
+        slide = self.project / "svg_output/01_flow.svg"
+        root, _ = self._render(spec)
+        self._export(root)
+        # The explicit default still differs from a non-default project lock.
+        result = SVGQualityChecker(canonical_authoring=True).check_file(str(slide))
+        self.assertEqual(result["errors"], [])
+        self.assertEqual(len(result["warnings"]), 1)
+        self.assertIn("stroke-width differs from spec_lock", result["warnings"][0])
+
+        spec["theme"]["icon_stroke_width"] = 4
+        self.assertIn("icon_stroke_width", self._error(spec)["issues"][0]["message"])
+        spec["theme"]["icon_stroke_width"] = 1.5
+        spec["nodes"][0]["stroke_width"] = 3
+        root, _ = self._render(spec)
+        self.assertEqual([use.get("stroke-width") for use in root.iter("use")], ["3", "1.5"])
+        del spec["nodes"][0]["stroke_width"]
+        root, _ = self._render(spec)
+        self.assertEqual([use.get("stroke-width") for use in root.iter("use")], ["1.5", "1.5"])
+        self._export(root)
+        result = SVGQualityChecker(canonical_authoring=True).check_file(str(slide))
+        self.assertEqual(result["errors"], [])
+        self.assertEqual(result["warnings"], [])
+
+    def test_extreme_frames_return_one_json_diagnostic(self) -> None:
+        for spec in (_spec(direction="switchback", frame=[0, 0, 1e-308, 100]),
+                     _spec(frame=[0, 0, 1e10, 300], nodes=[{"id": "a", "title": "A"}]),
+                     _spec(frame=[2e9, 0, 2e9, 300])):
+            with self.subTest(frame=spec["frame"]):
+                diagnostic = self._error(spec)
+                self.assertEqual(diagnostic["frame"], spec["frame"])
+                self.assertIn("frame", diagnostic["issues"][0]["message"])
+
     def test_describe_file_stdin_check_only_and_repeatability(self) -> None:
         all_kinds = ("sequence", "hierarchy", "swimlane", "cycle", "quadrant", "pyramid")
         for kinds in ((), *((k,) for k in all_kinds)):
@@ -324,9 +424,7 @@ class DiagramFragmentTests(unittest.TestCase):
 
     def test_switchback_icons_turns_and_auto_split(self) -> None:
         icon = "tabler-outline/compass"
-        asset = Path("icons") / f"{icon}.svg"
-        (self.project / asset).parent.mkdir(parents=True)
-        (self.project / asset).write_bytes((SCRIPTS_DIR.parent / "templates" / asset).read_bytes())
+        self._prepare_icon(icon)
         nodes = [
             {"id": f"s{i}", "title": title, "icon": icon, "stroke_width": 1.5, "badge": f"0{i}"}
             for i, title in enumerate(("界定问题", "收集样本", "方案设计", "试点验证", "评估反馈", "推广应用"), 1)
@@ -387,6 +485,18 @@ class DiagramFragmentTests(unittest.TestCase):
         self.assertNotIn("data-pptx-fixed-route", group.attrib)
         group.set("data-pptx-fixed-route", "0")
         self.assertTrue(validate_authored_preset_group(group))
+
+    def test_diagram_emits_canonical_presets_and_locks_only_elbows(self) -> None:
+        root, _ = self._render(_swimlane(item_style="homePlate"))
+        presets = root.findall(".//g[@data-pptx-authoring='preset']")
+        self.assertEqual(len(presets), 7)
+        for group in presets:
+            self.assertEqual(validate_authored_preset_group(group), [])
+            bent = group.get("data-pptx-prst").startswith("bentConnector")
+            self.assertEqual(group.get("data-pptx-fixed-route"), "1" if bent else None)
+        xml = self._export(root)
+        self.assertEqual(len(xml.findall(".//p:sp/p:spPr/a:prstGeom[@prst='bentConnector3']", NS)), 2)
+        self.assertEqual(len(xml.findall(".//p:cxnSp/p:spPr/a:prstGeom[@prst='straightConnector1']", NS)), 1)
 
     def test_presets_keep_even_seams_through_native_export(self) -> None:
         for style in ("chevron", "homePlate"):
@@ -519,6 +629,21 @@ class DiagramFragmentTests(unittest.TestCase):
         complete, _ = self._render({**spec, "edges": edges + [["a", "y"]]})
         self.assertNotEqual(ET.tostring(partial), ET.tostring(complete))
 
+    def test_crossing_bus_failure_identifies_the_conflicting_nodes(self) -> None:
+        spec = _spec(kind="hierarchy", nodes=[{"id": k, "title": k.upper()} for k in "abxy"],
+                     edges=[["a", "x"], ["b", "x"], ["a", "y"]])
+        issue, = self._error(spec)["issues"]
+        self.assertIn("crossing buses", issue["message"])
+        self.assertEqual(issue["nodes"], ["x", "y"])
+
+    def test_native_rounding_at_a_shared_bus_junction_is_not_an_overlap(self) -> None:
+        spec = _spec(kind="hierarchy", direction="left-right",
+                     nodes=[dict(id=k, title=k.upper()) for k in "abcdfh"],
+                     edges=[["a", k] for k in "bcdfh"] + [["b", "d"], ["c", "d"], ["c", "h"]])
+        root, _ = self._render(spec)
+        routes = _native_routes(self._export(root))
+        self.assertEqual(routes[5][1], routes[6][-2])
+
     def test_unequal_paths_converge_through_an_empty_lane(self) -> None:
         nodes = [{"id": name, "title": name.upper()} for name in "rabxy"]
         edges = [["r", "a"], ["r", "b"], ["a", "x"], ["x", "y"], ["b", "y"]]
@@ -544,6 +669,23 @@ class DiagramFragmentTests(unittest.TestCase):
                 self.assertEqual(route[2][axis], route[3][axis])
                 self.assertLess(route[1][1 - axis], (x, y)[1 - axis])
                 self.assertGreater(route[4][1 - axis], (x + w, y + h)[1 - axis])
+
+    def test_near_coaxial_detour_keeps_its_native_rail_clear_of_the_middle_node(self) -> None:
+        spec = _spec(kind="hierarchy", frame=[60, 60, 1800, 960], gap=1.18, connector="elbow-arrow",
+                     nodes=[{"id": k, "title": v} for k, v in zip("ADBEC", ("A", "D", "W" * 64, "A", "W" * 10))],
+                     edges=[["A", "B"], ["D", "E"], ["A", "C"], ["B", "C"], ["D", "C"], ["E", "C"]])
+        root, summary = self._render(spec)
+        xml = self._export(root, view_box="0 0 1920 1080")
+        for guide in xml.findall(".//a:prstGeom[@prst='bentConnector5']/a:avLst/a:gd", NS):
+            self.assertLessEqual(abs(int(guide.get("fmla").split()[1])), 2147483647)
+        route = _native_routes(xml)[2]
+        self.assertEqual(len(route), 6)
+        x, y, w, h = _boxes(summary)["B"]
+        self.assertLess(route[2][1], y)
+        self.assertGreater(route[3][1], y + h)
+        self.assertEqual(route[2][0], route[3][0])
+        self.assertGreater(route[2][0] - 1, x + w)
+        self.assertAlmostEqual(route[2][0], x + w + spec["gap"] + 1, delta=0.01)
 
     def test_aligned_skip_level_preserves_the_outside_lane(self) -> None:
         spec = _spec(kind="hierarchy", connector="elbow-arrow",
@@ -610,6 +752,38 @@ class DiagramFragmentTests(unittest.TestCase):
                 axis = int(direction == "horizontal")
                 self.assertNotEqual(first[0][axis], second[-1][axis])
                 self.assertNotEqual(second[0][axis], first[-1][axis])
+
+    def test_swimlane_cross_stage_stubs_do_not_invent_a_handoff(self) -> None:
+        for direction in ("vertical", "horizontal"):
+            with self.subTest(direction=direction):
+                spec = _swimlane(
+                    direction=direction, lanes=[dict(id=k, label=k.upper()) for k in "abc"],
+                    nodes=[dict(id=k, title=k.upper(), lane=k[0], stage=int(k[1]))
+                           for k in ("a0", "b0", "a1", "b2", "c2")],
+                    edges=[["a0", "b2"], ["b0", "c2"]],
+                )
+                root, _ = self._render(spec)
+                first, second = _native_routes(self._export(root))
+                axis = int(direction == "horizontal")
+                self.assertEqual([len(first), len(second)], [4, 4])
+                self.assertLess(first[-2][1 - axis], second[1][1 - axis])
+                self.assertGreater(abs(first[-1][axis] - second[0][axis]), 2)
+
+                # Reintroduce the original center port after solving. The independent
+                # verifier must still reject the layout and identify both routes.
+                solve = diagram_fragment_svg.swimlane.solve
+
+                def overlapping(spec, metrics):
+                    layout = solve(spec, metrics)
+                    route = layout.routes["a0", "b2"]
+                    x, y = layout.nodes["b2"].port("top" if direction == "vertical" else "left")
+                    route[-2] = (x, route[-2][1]) if direction == "vertical" else (route[-2][0], y)
+                    route[-1] = (x, y)
+                    return layout
+
+                with patch.object(diagram_fragment_svg.swimlane, "solve", overlapping):
+                    issue, = self._error(spec)["issues"]
+                    self.assertEqual(issue["edges"], spec["edges"])
 
     def test_swimlane_single_native_detour_clears_occupied_stage(self) -> None:
         for direction in ("horizontal", "vertical"):
