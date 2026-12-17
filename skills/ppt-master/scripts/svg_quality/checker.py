@@ -75,10 +75,12 @@ from svg_to_pptx.canvas_contract import (
 
 try:
     from project_management.project_specs import (
+        IMAGE_TERMINAL_STATUSES,
         parse_spec_lock as _parse_spec_lock,
         parse_spec_lock_image_value as _parse_spec_lock_image_value,
     )
 except ImportError:
+    IMAGE_TERMINAL_STATUSES = {}
     _parse_spec_lock = None  # spec_lock anchor comparison will be skipped
     _parse_spec_lock_image_value = None
 
@@ -1266,7 +1268,7 @@ class SVGQualityChecker:
         canonical_authoring: bool = False,
     ):
         self.template_mode = template_mode
-        self._image_pixel_sizes: Dict[Path, Tuple[int, int]] = {}
+        self._image_pixel_sizes: Dict[Path, Tuple[float, float]] = {}
         self.scan_banner = True
         self.quick_generate = quick_generate
         self.canonical_authoring = canonical_authoring
@@ -9613,17 +9615,22 @@ class SVGQualityChecker:
     def _measure_image_pixels(
         self,
         paths: set[Path] | None,
-    ) -> Tuple[int, int] | None:
-        """Return the EXIF-oriented pixel size of the first readable file."""
+    ) -> Tuple[float, float] | None:
+        """Return the SVG viewport or EXIF-oriented raster size used at export."""
         for path in sorted(paths or ()):
             cached = self._image_pixel_sizes.get(path)
             if cached is not None:
                 return cached
             try:
-                from PIL import Image, ImageOps  # type: ignore
-                with Image.open(path) as image:
-                    oriented = ImageOps.exif_transpose(image)
-                    size = (int(oriented.width), int(oriented.height))
+                if path.suffix.lower() == '.svg' and _dml_read_image_size is not None:
+                    width, height = _dml_read_image_size(path.read_bytes())
+                    if width is None or height is None:
+                        continue
+                    size = (width, height)
+                else:
+                    from PIL import Image, ImageOps  # type: ignore
+                    with Image.open(path) as image:
+                        size = ImageOps.exif_transpose(image).size
             except Exception:  # noqa: BLE001 - unreadable files are reported elsewhere
                 continue
             if size[0] > 0 and size[1] > 0:
@@ -9634,7 +9641,7 @@ class SVGQualityChecker:
     @staticmethod
     def _stretch_deviation(
         geometry: Tuple[float, float, float, float] | None,
-        source_size: Tuple[int, int] | None,
+        source_size: Tuple[float, float] | None,
     ) -> float | None:
         """Return how far a ``none`` placement departs from the source aspect."""
         if geometry is None or source_size is None:
@@ -9761,32 +9768,8 @@ class SVGQualityChecker:
                 "image hrefs so every placement closes through Design Spec "
                 "§VIII and spec_lock.md.",
             ))
-        valid_acquisitions = {
-            'ai',
-            'web',
-            'user',
-            'formula',
-            'placeholder',
-            'slice',
-        }
-        valid_statuses = {
-            'pending',
-            'failed',
-            'generated',
-            'sourced',
-            'rendered',
-            'needs-manual',
-            'existing',
-            'placeholder',
-        }
-        terminal_by_acquisition = {
-            'ai': {'generated', 'needs-manual'},
-            'web': {'sourced', 'needs-manual'},
-            'user': {'existing', 'needs-manual'},
-            'formula': {'rendered', 'needs-manual'},
-            'placeholder': {'placeholder'},
-            'slice': {'generated', 'needs-manual'},
-        }
+        non_terminal = {'pending', 'failed'}
+        valid_statuses = non_terminal.union(*IMAGE_TERMINAL_STATUSES.values())
         current_image_contract = (
             any('Crop Policy' in row for row in rows)
             or any(
@@ -9840,7 +9823,7 @@ class SVGQualityChecker:
                     "or no-crop.",
                 ))
 
-            if acquire not in valid_acquisitions:
+            if acquire not in IMAGE_TERMINAL_STATUSES:
                 self._illustration_issues.append((
                     'error',
                     'planned_image_invalid_acquisition',
@@ -9856,7 +9839,7 @@ class SVGQualityChecker:
                     f"Status {row.get('Status', '').strip()!r}.",
                 ))
                 continue
-            if status in {'pending', 'failed'}:
+            if status in non_terminal:
                 self._illustration_issues.append((
                     'error',
                     'planned_image_not_terminal',
@@ -9864,8 +9847,8 @@ class SVGQualityChecker:
                     f"Status {row.get('Status', '').strip()!r}; finish the "
                     "owning acquisition or mark it Needs-Manual before export.",
                 ))
-            elif status not in terminal_by_acquisition[acquire]:
-                expected = ', '.join(sorted(terminal_by_acquisition[acquire]))
+            elif status not in IMAGE_TERMINAL_STATUSES[acquire]:
+                expected = ', '.join(sorted(IMAGE_TERMINAL_STATUSES[acquire]))
                 self._illustration_issues.append((
                     'error',
                     'planned_image_status_mismatch',
@@ -9885,8 +9868,7 @@ class SVGQualityChecker:
         placed_rows = [
             row for row in rows
             if self._row_type(row).lower() not in {'illustration sheet', 'source'}
-            and self._row_acquire(row)
-            in {'ai', 'web', 'user', 'formula', 'placeholder', 'slice'}
+            and self._row_acquire(row) in IMAGE_TERMINAL_STATUSES
         ]
         rows_by_filename = {
             self._row_filename(row): row

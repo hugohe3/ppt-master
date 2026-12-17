@@ -118,9 +118,17 @@ _IMAGE_PATH_SUFFIXES = frozenset(
         ".wmf",
     }
 )
-_IMAGE_ACQUISITION_SOURCES = frozenset(
-    {"ai", "web", "user", "formula", "placeholder", "slice"}
-)
+# The lock projects the acquisition key. Only the final checker requires a
+# terminal status, since planned images can still be Pending at lock time.
+IMAGE_TERMINAL_STATUSES = {
+    "ai": ("generated", "needs-manual"),
+    "web": ("sourced", "needs-manual"),
+    "user": ("existing", "needs-manual"),
+    "formula": ("rendered", "needs-manual"),
+    "script": ("rendered", "needs-manual"),
+    "placeholder": ("placeholder",),
+    "slice": ("generated", "needs-manual"),
+}
 _IMAGE_CROP_POLICIES = frozenset({"adaptive", "no-crop"})
 _LEGACY_IMAGE_METADATA_KEYS = frozenset(
     {
@@ -257,7 +265,7 @@ def parse_spec_lock_image_value(key: str, value: str) -> dict[str, str]:
         path_part = normalized_key
     elif (
         len(parts) >= 2
-        and parts[0].casefold() in _IMAGE_ACQUISITION_SOURCES
+        and parts[0].casefold() in IMAGE_TERMINAL_STATUSES
         and _looks_like_image_path(parts[1])
     ):
         path_part = parts[1]
@@ -325,8 +333,8 @@ def parse_spec_lock_image_value(key: str, value: str) -> dict[str, str]:
         )
 
     source = metadata["source"].casefold()
-    if source not in _IMAGE_ACQUISITION_SOURCES:
-        allowed = ", ".join(sorted(_IMAGE_ACQUISITION_SOURCES))
+    if source not in IMAGE_TERMINAL_STATUSES:
+        allowed = ", ".join(sorted(IMAGE_TERMINAL_STATUSES))
         raise ValueError(f"source must be one of {allowed}, got {metadata['source']!r}")
     if "pattern" in metadata and not metadata["pattern"]:
         raise ValueError("pattern must be non-empty")

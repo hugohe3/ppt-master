@@ -12,6 +12,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 from xml.etree import ElementTree as ET
+from zipfile import ZipFile
 
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[1]
@@ -44,12 +45,12 @@ def _empty_result() -> dict:
 
 
 class ReleaseQualityReceiptTests(unittest.TestCase):
-    def _check(self, project: Path, *flags: str) -> dict:
+    def _check(self, project: Path, *flags: str, expected_exit: int = 0) -> dict:
         argv = ['svg_quality_checker.py', str(project), *flags, '--stage', 'final', '--json']
         log = io.StringIO()
         with patch.object(sys, 'argv', argv), redirect_stdout(log), self.assertRaises(SystemExit) as result:
             check_main()
-        self.assertEqual(result.exception.code, 0, log.getvalue())
+        self.assertEqual(result.exception.code, expected_exit, log.getvalue())
         report = project / 'validation' / 'svg_quality_report.json'
         return json.loads(report.read_text(encoding='utf-8'))
 
@@ -59,6 +60,134 @@ class ReleaseQualityReceiptTests(unittest.TestCase):
         with redirect_stdout(log), redirect_stderr(log):
             code = export_main([str(project), *flags, '-o', str(output)])
         return code, log.getvalue()
+
+    @staticmethod
+    def _script_assets(project: Path, *, quick: bool = False) -> None:
+        from PIL import Image
+
+        images = project / 'images'
+        images.mkdir()
+        for name in ('map.png', 'detail.jpg'):
+            Image.new('RGB', (100, 100)).save(images / name)
+        (images / 'land.svg').write_text(
+            f'<svg xmlns="{SVG_NS}" viewBox="0 0 100 100"><path d="M0 0L100 100L0 100Z"/></svg>',
+            encoding='utf-8',
+        )
+        page = project / 'svg_output' / '01.svg'
+        page.parent.mkdir()
+        page.write_text(
+            f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720" lang="en-US" '
+            'data-pptx-page-role="cover">'
+            '<g id="maps" data-pptx-bounds="50 50 700 100">'
+            '<image x="50" y="50" width="100" height="100" href="../images/map.png" '
+            'preserveAspectRatio="xMidYMid slice"/>'
+            '<image x="250" y="50" width="100" height="100" href="../images/detail.jpg"/>'
+            '<image x="450" y="50" width="100" height="100" href="../images/land.svg"/>'
+            '<svg x="650" y="50" width="100" height="100" viewBox="0.25 0.25 0.5 0.5" '
+            'preserveAspectRatio="none" overflow="hidden">'
+            '<image x="0" y="0" width="1" height="1" href="../images/land.svg" '
+            'preserveAspectRatio="none"/></svg></g></svg>',
+            encoding='utf-8',
+        )
+        if quick:
+            return
+        (project / 'design_spec.md').write_text(
+            '<!-- ppt-master-schema: design-spec/v1 -->\n## VIII. Image Resource List\n'
+            '| Filename | Type | Acquire Via | Status | Crop Policy |\n|---|---|---|---|---|\n'
+            '| map.png | Map | script | Rendered | adaptive |\n'
+            '| detail.jpg | Map | script | Rendered | adaptive |\n'
+            '| land.svg | Map | script | Rendered | no-crop |\n'
+            '| pending.svg | Map | script | Needs-Manual | no-crop |\n'
+            '## IX. Content Outline\n### Slide 01\n'
+            '- Audience move: Locate sites\n- Relationships: none\n',
+            encoding='utf-8',
+        )
+        (project / 'spec_lock.md').write_text(
+            '<!-- ppt-master-schema: spec-lock/v1 -->\n## canvas\n- viewBox: 0 0 1280 720\n'
+            '## communication\n- audience: Readers\n- objective: Locate sites\n'
+            '- core_message: Locations\n## pptx_structure\n- mode: flat\n'
+            '## typography\n- title: 36\n- body: 20\n- font_family: Arial\n'
+            '## colors\n- accent: #112233\n## images\n'
+            '- map: images/map.png | source=script | crop=adaptive\n'
+            '- detail: images/detail.jpg | source=script | crop=adaptive\n'
+            '- land: images/land.svg | source=script | crop=no-crop\n'
+            '- pending: images/pending.svg | source=script | crop=no-crop\n',
+            encoding='utf-8',
+        )
+
+    def test_script_images_export_without_ai_or_web_manifests(self) -> None:
+        for flags in ([], ['--quick-generate']):
+            with self.subTest(flags=flags), tempfile.TemporaryDirectory() as tmp:
+                project = Path(tmp)
+                self._script_assets(project, quick=bool(flags))
+                self._check(project, *flags, '--canonical-authoring')
+                output = project / 'release.pptx'
+                code, log = self._export(project, output, *flags)
+                self.assertEqual(code, 0, log)
+                with ZipFile(output) as package:
+                    media = {
+                        Path(f).suffix for f in package.namelist() if f.startswith('ppt/media/')
+                    }
+                    self.assertEqual(media, {'.png', '.jpg', '.svg'})
+
+    def test_script_images_reject_nonterminal_and_wrong_terminal_statuses(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            self._script_assets(project)
+            spec = project / 'design_spec.md'
+            original = spec.read_text(encoding='utf-8')
+            for status, expected in (
+                ('Pending', 'planned_image_not_terminal'),
+                ('Failed', 'planned_image_not_terminal'),
+                ('Generated', 'planned_image_status_mismatch'),
+                ('Sourced', 'planned_image_status_mismatch'),
+                ('Existing', 'planned_image_status_mismatch'),
+                ('Placeholder', 'planned_image_status_mismatch'),
+                ('Other', 'planned_image_invalid_status'),
+            ):
+                with self.subTest(status=status):
+                    spec.write_text(original.replace('Rendered', status, 1), encoding='utf-8')
+                    report = self._check(project, expected_exit=1)
+                    issues = report['project_issues']['illustration']
+                    self.assertEqual([issue['kind'] for issue in issues], [expected])
+
+    def test_script_images_require_matching_lock_files_and_unstretched_details(self) -> None:
+        for name, before, after, expected in (
+            ('spec_lock.md', 'source=script', 'source=user', 'locked_image_source_mismatch'),
+            ('spec_lock.md', 'crop=adaptive', 'crop=no-crop', 'locked_image_crop_mismatch'),
+            ('spec_lock.md', '- pending:', 'pending:', 'planned_image_missing_lock'),
+            ('design_spec.md', 'Needs-Manual', 'Rendered', 'locked_image_file_missing'),
+            ('svg_output/01.svg', '0.5 0.5', '0.4 0.5', 'no_crop_image_fit_mismatch'),
+        ):
+            with self.subTest(expected=expected), tempfile.TemporaryDirectory() as tmp:
+                project = Path(tmp)
+                self._script_assets(project)
+                path = project / name
+                original = path.read_text(encoding='utf-8')
+                path.write_text(original.replace(before, after, 1), encoding='utf-8')
+                report = self._check(project, expected_exit=1)
+                issues = report['project_issues']['illustration']
+                self.assertIn(expected, [issue['kind'] for issue in issues])
+
+    def test_script_images_keep_explicit_web_attribution(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            self._script_assets(project)
+            item = {
+                'filename': 'map.png', 'license_tier': 'attribution-required',
+                'author': 'Atlas', 'license_name': 'CC BY 4.0',
+                'attribution_text': 'Atlas CC BY 4.0',
+            }
+            manifest = project / 'images' / 'image_sources.json'
+            manifest.write_text(json.dumps({'items': [item]}), encoding='utf-8')
+            report = self._check(project, expected_exit=1)
+            errors = report['files'][0]['errors']
+            self.assertTrue(any('Missing image-specific inline attribution' in e for e in errors))
+            page = project / 'svg_output' / '01.svg'
+            credit = '<text x="50" y="220" font-size="20">Atlas CC BY 4.0</text>'
+            original = page.read_text(encoding='utf-8')
+            page.write_text(original.replace('</g>', f'</g>{credit}'), encoding='utf-8')
+            self._check(project)
 
     def test_default_and_quick_exports_require_a_canonical_final_receipt(self) -> None:
         svg = (
