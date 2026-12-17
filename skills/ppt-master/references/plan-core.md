@@ -81,10 +81,10 @@ Sources: `none` (no meaningful image job), `provided` (user/extracted authoritat
 
   | Pre-authoring need (cannot be created at draw time) | Preparation path ([`image-base.md`](./image-base.md) §1) | Handoff |
   |---|---|---|
-  | Focal-point aspect crop for wide banners, strips, or tight aspect slots | `image_treat.py --crop-aspect W:H\|WxH --focal FX,FY` (runs before tone/blur/`--fit`) | `Derived from` row |
   | Mood darkening/lifting, contrast shift, or display-size downscale | `image_treat.py` (`--brightness`, `--contrast`, `--fit`, opaque `.jpg`) | `Derived from` row |
   | Blurred atmospheric backdrop or frosted-panel base | `image_treat.py --blur` | `Derived from` row |
   | Palette-harmonized two-tone or receded/monochrome comparison base | `image_treat.py --duotone` / `--desaturate` / `--grayscale` | `Derived from` row |
+  | Focal-point aspect crop for wide rectangular banners/strips or tight aspect slots | `image_treat.py --crop-aspect W:H\|WxH --focal FX,FY` (runs before tone/blur/`--fit`) | `Derived from` row |
   | Photographic/material texture for editable picture-filled title/numeral | Existing asset or `image_treat.py` tonal derivative (`stretch`/`tile` fill only) | Placed image row (or `Derived from` child; `Type: Source` only for unplaced parent) for `data-pptx-text-image-fill` |
   | Geographic basemap with exact image-space overlay coordinates | `geo_map.py` (unlabeled basemap PNG/SVG + `--coords-out` JSON for Executor's native SVG pins, arcs, and labels) | Placed `script` row (`Status: Rendered`) + coords JSON under `analysis/` |
   | Non-chart deterministic visual plate (QR/barcode plate, procedural/geometric reference visual) | Saved reproducible generator in `project/scripts/` emitting one asset into `project/images/` | Placed `script` row (`Status: Rendered`; never a whole slide, value-driven Chart, Table, or multi-photo composite) |
@@ -92,7 +92,7 @@ Sources: `none` (no meaningful image job), `provided` (user/extracted authoritat
   | Foreground subject crossing native content or layered base + subject | Clean full-canvas base + registered `no-crop` RGBA layers | Matching-frame base + RGBA rows |
   | Real or AI animated loop | Supplied or supported-backend `.gif` (`no-crop`) | Placed `.gif` row |
 
-  Purely native treatments — ordinary `<clipPath>` shaping, image-as-canvas annotations/detail lenses, foreground cutouts, scrims, print framing, 187 Office presets, and 6 Booleans — require no prepared file and remain open to Executor.
+  Purely native treatments — non-rectangular `<clipPath>` / preset / Boolean image shaping (`M1`), directional scrims/fades (`M2`), print framing and contour echoes (`M3`), image-as-canvas annotations/detail lenses (`P2`), foreground cutouts, 54 preset patterns, 187 Office presets, and 6 Booleans — require no prepared file and remain first-class Executor tools; use `--crop-aspect` only where a fixed rectangular banner or strip needs pre-cropped focus, never as a default substitute for native shaping or tonal craft.
 - **Illustration families, illustrated icons & decorative lettering**: batch compatible transparent AI illustrations, illustrated-icon cues, or exact-string decorative lettering through Illustration Sheets ([`image-generator.md`](./image-generator.md) §4.3) when AI is permitted and they win over plain text/icons. Selecting zero is always valid; never trim titles to feel wordmark-like; keep a separate native title whenever searchable/outline text is needed; chrome and body stay native.
 
 ### 5.2 Chart and Table References
