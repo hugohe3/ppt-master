@@ -73,7 +73,7 @@ Optional data sections: `images`, `page_visualizations` (Chart/Table only; never
 - `*_references`: comma-separated exact deduplicated catalog IDs (`custom` only; omit for novel custom).
 - `stroke_width`: `1.5`, `2`, or `3` (`tabler-outline` only).
 - `page_rhythm`: `P<NN>: anchor|dense|breathing`.
-- `page_visualizations`: `P<NN>: <chart|table>/<key>` resolving to one live catalog SVG (legacy `page_charts` read-only, never in new locks or dual-declared).
+- `page_visualizations`: `P<NN>: <chart|table>/<key>` resolving to one live SVG or generator reference (legacy `page_charts` read-only, never in new locks or dual-declared).
 - Structured maps: `pptx_masters` (`<master_key>: <name>`); `pptx_layouts` (`<layout_key>: <master_key> | <name> | <prototype>`); `page_pptx_layouts` (`P<NN>: <layout_key>`); `page_layouts` (`P<NN>: <complete slide SVG basename>` — `layout_*` definition-only files are obsolete).
 
 ```markdown

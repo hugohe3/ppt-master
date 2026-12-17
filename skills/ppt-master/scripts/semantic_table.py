@@ -454,10 +454,19 @@ def _factor_cell_styles(
 def compact_semantic_table_payload(payload: dict[str, Any]) -> dict[str, Any]:
     """Return a deterministic, lossless semantic-table.v2 representation."""
     source = _require_object(payload, "payload")
-    if "schema" in source:
-        working = expand_semantic_table_payload(source)
-    else:
-        working = copy.deepcopy(source)
+    original = {"schema": SEMANTIC_TABLE_SCHEMA, **source}
+    expanded = expand_semantic_table_payload(original)
+    baseline = _canonical_json(expanded)
+    # Preserve the importer's shorthand cells and paragraphs on schema-less input.
+    working = expanded if "schema" in source else copy.deepcopy(source)
+
+    # These run defaults also reach cells via _expand_cell. Check coverage before
+    # factoring out cell defaults, while explicit cell overrides are still present.
+    run_fields = tuple(
+        field for field in _RUN_DEFAULT_FIELDS
+        if field not in _PLAIN_TEXT_RUN_FIELDS
+        or all(field in cell for cell in _iter_cells(expanded))
+    )
 
     defaults: dict[str, dict[str, Any]] = {
         "cell": {},
@@ -504,7 +513,7 @@ def compact_semantic_table_payload(payload: dict[str, Any]) -> dict[str, Any]:
             defaults,
             "run",
             runs,
-            _RUN_DEFAULT_FIELDS,
+            run_fields,
         )
 
     _compact_plain_paragraphs(working)
@@ -526,5 +535,10 @@ def compact_semantic_table_payload(payload: dict[str, Any]) -> dict[str, Any]:
     if "rows" in working:
         result["rows"] = working["rows"]
 
-    expand_semantic_table_payload(result)
+    try:
+        candidate = expand_semantic_table_payload(result)
+    except RuntimeError:
+        return copy.deepcopy(original)
+    if _canonical_json(candidate) != baseline:
+        return copy.deepcopy(original)
     return result

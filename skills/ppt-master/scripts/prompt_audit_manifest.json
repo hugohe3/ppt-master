@@ -189,7 +189,7 @@
       "max_tokens": 14000
     },
     "route.generate.planning": {
-      "description": "Generate-PPTX planning through Strategist, including the fixed capability-decision batch, complete Chart/Table and shared image/shape/structure expression vocabularies (read-only execution awareness), and a conservative audit envelope for only the exact custom bases selected afterward; schemas and optional scaffolds are tool-consumed.",
+      "description": "Strategist planning includes the fixed capability batch, complete Chart/Table vocabularies and shared image/shape/structure vocabularies for execution awareness. The audit reserves the selected custom bases and counts all of native-data-interface.md for the conditional Native-ready check of §2. Tools consume schemas and optional scaffolds.",
       "scope": "cumulative",
       "include": [
         "bootstrap.routing"
@@ -198,6 +198,7 @@
         "skills/ppt-master/workflows/generate-pptx.md",
         "skills/ppt-master/references/strategist.md",
         "skills/ppt-master/references/plan-core.md",
+        "skills/ppt-master/references/native-data-interface.md",
         "skills/ppt-master/references/strategist-image.md",
         "skills/ppt-master/references/canvas-formats.md",
         "skills/ppt-master/templates/design_spec_reference.md",
@@ -1176,7 +1177,7 @@
       "max_tokens": 125000
     },
     "stage.generate.executor.chart": {
-      "description": "Conditional value-driven chart execution rules.",
+      "description": "Resident Executor rules for value-driven charts.",
       "scope": "incremental",
       "files": [
         "skills/ppt-master/references/executor-chart.md"
@@ -1184,7 +1185,7 @@
       "max_tokens": 3500
     },
     "stage.generate.executor.visualization": {
-      "description": "Conditional selected visualization-reference resolution and flexible page-local adaptation rules.",
+      "description": "Resident Executor rules for resolving selected SVG or generator references and adapting them to the page.",
       "scope": "incremental",
       "files": [
         "skills/ppt-master/references/executor-visualization.md"
@@ -1192,7 +1193,7 @@
       "max_tokens": 1250
     },
     "stage.generate.executor.table": {
-      "description": "Conditional semantic cell-grid construction rules. Ceiling raised after the native projection step was added (BUDGET_FILE/BUDGET_LOAD_SET reported 1022 tokens).",
+      "description": "Resident Executor rules for semantic cell grids. Ceiling raised after the native projection step was added (BUDGET_FILE/BUDGET_LOAD_SET reported 1022 tokens).",
       "scope": "incremental",
       "files": [
         "skills/ppt-master/references/executor-table.md"
@@ -1208,7 +1209,7 @@
       "max_tokens": 3000
     },
     "stage.generate.executor.native-data": {
-      "description": "Conditional preset-pattern and native chart/table metadata interface. Ceiling raised after BUDGET_FILE and BUDGET_LOAD_SET reported 6774 tokens. Ceiling raised again after the table-payload completeness and ChartEx title clauses were added (7573 tokens).",
+      "description": "Resident Executor interface for preset patterns and native chart/table metadata. Ceiling raised after BUDGET_FILE and BUDGET_LOAD_SET reported 6774 tokens. Ceiling raised again after the table-payload completeness and ChartEx title clauses were added (7573 tokens).",
       "scope": "incremental",
       "files": [
         "skills/ppt-master/references/native-data-interface.md"
@@ -2163,7 +2164,7 @@
             {
               "path": "skills/ppt-master/references/executor-visualization.md",
               "role": "compatibility",
-              "fingerprint": "84c1c8a6bec5",
+              "fingerprint": "68bc926b12c4",
               "reason": "This site documents a legacy or omission compatibility boundary."
             },
             {
@@ -2175,7 +2176,7 @@
             {
               "path": "skills/ppt-master/templates/spec_lock_reference.md",
               "role": "compatibility",
-              "fingerprint": "e61e3f1a02f4",
+              "fingerprint": "227adf397f21",
               "reason": "This site documents a legacy or omission compatibility boundary."
             }
           ]
@@ -2265,7 +2266,7 @@
             {
               "path": "skills/ppt-master/references/executor-visualization.md",
               "role": "consumer",
-              "fingerprint": "35b3aa28bcad",
+              "fingerprint": "063f2d19543f",
               "reason": "This consumer needs the field contract for deterministic execution."
             },
             {
@@ -2277,7 +2278,7 @@
             {
               "path": "skills/ppt-master/templates/spec_lock_reference.md",
               "role": "reference",
-              "fingerprint": "093d31a99a75",
+              "fingerprint": "814fc4e1c7d7",
               "reason": "This reference mirrors the owner field grammar or ownership boundary."
             },
             {
@@ -2456,11 +2457,11 @@
       },
       {
         "glob": "skills/ppt-master/scripts/docs/chart-recall.md",
-        "reason": "Legacy compatibility note; current planning reads the live Chart/Table registries directly."
+        "reason": "Legacy wrapper documentation. Current planning reads both Chart/Table vocabularies and validates selected references with visualization_recall.py."
       },
       {
         "glob": "skills/ppt-master/scripts/docs/visualization-recall.md",
-        "reason": "Optional diagnostic-tool documentation; runtime planning reads the complete live registries directly and uses only canonical validation."
+        "reason": "Tool reference for validation and optional bilingual recall diagnostics. Planning selects from both complete vocabularies and runs visualization_recall.py validate."
       },
       {
         "glob": "skills/ppt-master/scripts/pptx_shapes/data/NOTICE.md",
@@ -2516,7 +2517,7 @@
       },
       {
         "glob": "skills/ppt-master/scripts/docs/native-data.md",
-        "reason": "Closed Chart/Table payload grammar for checker/exporter behavior; native-data-interface.md carries the canonical forms, and generation roles open this file only when a payload check fails."
+        "reason": "Checker/exporter payload grammar outside the fixed prompt bundle. Planning may consult individual families for Native-ready decisions under plan-core.md §5.2. Executor can consult them after payload check failures."
       }
     ]
   }

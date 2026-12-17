@@ -13,23 +13,21 @@ Master/Layout, page-type, slot, and placeholder contracts belong in
 
 [`charts_index.json`](./charts_index.json) is the sole chart registry. Its
 `charts` object maps each canonical key to one selection-rule `summary` in the
-form `Pick for ... Skip if ...`. The key matches `<key>.svg`; `meta.total`
-matches the canonical SVG roster.
+form `Pick for ... Skip if ...`. `meta.total` counts canonical keys. All current
+entries resolve to `<key>.svg`.
 
 [`chart-vocabulary.md`](./chart-vocabulary.md) is the complete planning
 projection. It lists all 33 exact `chart/<key>` references by information
 relationship and states only what each encoding represents. It contains no
 chart-authoring instructions and does not prescribe selection.
 
-Default Strategist and Quick read the vocabulary together with the Table
-registry before planning, choose through their own judgment, then use
-[`visualization_recall.py`](../../scripts/visualization_recall.py) `validate`
-to resolve selected canonical references. Its `recall` mode remains an
-optional diagnostic helper over the machine registry, not the runtime
-capability gate. Default writes `chart/<key>` to `page_visualizations`; Quick
-keeps the selected reference in active context. Executor then reads only the
-selected SVG and execution references. [`chart_recall.py`](../../scripts/chart_recall.py)
-and bare keys remain legacy compatibility only.
+Default Strategist and Quick read this vocabulary and the complete
+[`table-vocabulary.md`](../tables/table-vocabulary.md) before planning, then
+resolve their selections with `visualization_recall.py validate`. Default
+writes `chart/<key>` to `page_visualizations`. Quick keeps it in active context.
+See [`visualization-recall.md`](../../scripts/docs/visualization-recall.md) for
+SVG and generator resolutions, optional bilingual `recall --brief` diagnostics
+and legacy bare keys.
 
 ## Authoring contract
 
@@ -54,7 +52,7 @@ Structure built from those relationships.
 
 ## Runtime boundary
 
-One selected SVG is a flexible reference for one mapped page. Design Spec §IX
+One selected chart is a flexible reference for one mapped page. Design Spec §IX
 or the Quick active-context decision plus source data owns final semantics.
 Project palette, typography, chrome, grouping, capacity, and geometry remain
 adaptable. Selecting a chart reference does not itself select native output;

@@ -28,73 +28,24 @@ import argparse
 import json
 import re
 import sys
-import unicodedata
 from typing import Optional
 
 from console_encoding import configure_utf8_stdio
+from recall_matching import normalize_tag
 from visualization_catalog import (
-    LEGACY_STRUCTURE_INTENT_KIND,
     VISUALIZATION_SVG_KIND,
     VisualizationCatalogError,
     VisualizationEntry,
     load_visualization_entries,
     resolve_visualization_reference,
     visualization_families,
+    visualization_resolution_payload,
 )
+from visualization_matching import match_confidence, score_candidate
 
 configure_utf8_stdio()
 
-_TOKEN_RE = re.compile(r"[a-z0-9]+")
 _PAGE_RE = re.compile(r"^P\d{2,}$")
-_SKIP_RE = re.compile(r"\bskip\s+(?:if|for)\b", re.IGNORECASE)
-_STOP_WORDS = {
-    "a",
-    "an",
-    "and",
-    "as",
-    "at",
-    "by",
-    "for",
-    "from",
-    "if",
-    "in",
-    "into",
-    "of",
-    "on",
-    "or",
-    "per",
-    "the",
-    "to",
-    "use",
-    "with",
-}
-
-
-def _normalize(text: str) -> str:
-    normalized = unicodedata.normalize("NFKC", text).casefold().replace("_", " ")
-    return " ".join(_TOKEN_RE.findall(normalized))
-
-
-def _stem(token: str) -> str:
-    if len(token) > 5 and token.endswith("ies"):
-        return token[:-3] + "y"
-    if len(token) > 5 and token.endswith("ing"):
-        return token[:-3]
-    if len(token) > 4 and token.endswith("ed"):
-        return token[:-2]
-    if len(token) > 4 and token.endswith("es"):
-        return token[:-2]
-    if len(token) > 3 and token.endswith("s"):
-        return token[:-1]
-    return token
-
-
-def _tokens(text: str) -> set[str]:
-    return {
-        _stem(token)
-        for token in _TOKEN_RE.findall(_normalize(text))
-        if token not in _STOP_WORDS
-    }
 
 
 def _selected_families(family: str) -> tuple[str, ...]:
@@ -108,51 +59,15 @@ def load_catalog(family: str = "all") -> dict[str, VisualizationEntry]:
     )
 
 
-def _score_candidate(
-    key: str,
-    summary: str,
-    tags: list[str],
-) -> tuple[int, list[str]]:
-    skip_match = _SKIP_RE.search(summary)
-    if skip_match is None:
-        pick_clause, skip_clause = summary, ""
-    else:
-        pick_clause = summary[:skip_match.start()]
-        skip_clause = summary[skip_match.start():]
-    key_text = _normalize(key)
-    pick_text = _normalize(pick_clause)
-    skip_text = _normalize(skip_clause)
-    key_tokens = _tokens(key)
-    pick_tokens = _tokens(pick_clause)
-    skip_tokens = _tokens(skip_clause)
-    score = 0
-    matched_tags: list[str] = []
-
-    for tag in tags:
-        tag_text = _normalize(tag)
-        tag_tokens = _tokens(tag)
-        positive_score = 0
-        negative_score = 0
-        if tag_text and tag_text in key_text:
-            positive_score += 20
-        elif tag_text and tag_text in pick_text:
-            positive_score += 14
-        if tag_text and tag_text in skip_text:
-            negative_score += 12
-
-        for token in tag_tokens:
-            if token in key_tokens:
-                positive_score += 9
-            elif token in pick_tokens:
-                positive_score += 5
-            if token in skip_tokens:
-                negative_score += 6
-
-        if positive_score:
-            matched_tags.append(tag)
-        score += positive_score - negative_score
-
-    return score, matched_tags
+def _catalog_payload(entry: VisualizationEntry, *, include_reference: bool = False) -> dict[str, object]:
+    """Preserve the original SVG fields in candidates and fallback catalogs."""
+    payload = visualization_resolution_payload(entry)
+    if entry.kind == VISUALIZATION_SVG_KIND:
+        del payload["kind"]
+    if not include_reference:
+        del payload["reference"]
+    payload["summary"] = entry.summary
+    return payload
 
 
 def _candidate_payload(
@@ -162,41 +77,10 @@ def _candidate_payload(
     *,
     legacy_output: bool,
 ) -> dict[str, object]:
-    payload: dict[str, object] = {
-        "key": entry.key,
-        "path": entry.display_path,
-        "summary": entry.summary,
-        "score": score,
-        "matched_tags": matched_tags,
-    }
-    if not legacy_output:
-        payload.update(
-            {
-                "family": entry.family,
-                "reference": entry.reference,
-            }
-        )
-    return payload
-
-
-def _validation_payload(entry: VisualizationEntry) -> dict[str, object]:
-    """Describe one resolution without inventing an asset for intent-only keys."""
-    payload: dict[str, object] = {
-        "family": entry.family,
-        "key": entry.key,
-        "kind": entry.kind,
-    }
-    if entry.kind == VISUALIZATION_SVG_KIND:
-        payload.update(
-            {
-                "path": entry.display_path,
-                "reference": entry.reference,
-            }
-        )
-    elif entry.kind != LEGACY_STRUCTURE_INTENT_KIND:
-        raise VisualizationCatalogError(
-            f"{entry.key!r} resolves to unsupported kind {entry.kind!r}"
-        )
+    payload = _catalog_payload(entry, include_reference=not legacy_output)
+    if legacy_output:
+        del payload["family"]
+    payload.update(score=score, matched_tags=matched_tags)
     return payload
 
 
@@ -208,15 +92,26 @@ def recall_candidates(
     family: str = "all",
     force_semantic_fallback: bool = False,
     legacy_output: bool = False,
+    brief: bool = False,
 ) -> dict[str, object]:
     """Recall a deterministic shortlist for one page."""
     entries = load_catalog(family)
     scored: list[tuple[int, VisualizationEntry, list[str]]] = []
     for entry in entries.values():
-        score, matched_tags = _score_candidate(entry.key, entry.summary, tags)
+        score, matched_tags = score_candidate(entry.key, entry.summary, tags)
         if score > 0 and matched_tags:
             scored.append((score, entry, matched_tags))
-    scored.sort(key=lambda item: (-item[0], item[1].family, item[1].key))
+    # Prefer more independent evidence, then fewer structural qualifiers.
+    # The live catalog's stable order breaks any remaining ties.
+    scored.sort(key=lambda item: (-item[0], -len(item[2]), item[1].key.count("_")))
+    confidence = match_confidence([score for score, _, _ in scored[:2]])
+    if brief:
+        return {
+            "confidence": confidence,
+            "candidates": [
+                [entry.reference, score, entry.kind] for score, entry, _ in scored[:limit]
+            ],
+        }
 
     candidates = [
         _candidate_payload(
@@ -227,16 +122,6 @@ def recall_candidates(
         )
         for score, entry, matched_tags in scored[:limit]
     ]
-
-    top_score = candidates[0]["score"] if candidates else 0
-    if top_score >= 35:
-        confidence = "high"
-    elif top_score >= 15:
-        confidence = "medium"
-    elif top_score > 0:
-        confidence = "low"
-    else:
-        confidence = "none"
 
     fallback_required_before_no_match = (
         confidence in {"low", "none"} and not force_semantic_fallback
@@ -277,12 +162,7 @@ def recall_candidates(
             }
         else:
             catalog = {
-                entry.reference: {
-                    "family": entry.family,
-                    "key": entry.key,
-                    "path": entry.display_path,
-                    "summary": entry.summary,
-                }
+                entry.reference: _catalog_payload(entry)
                 for entry in sorted(
                     entries.values(),
                     key=lambda item: (item.family, item.key),
@@ -301,39 +181,32 @@ def recall_candidates(
     return result
 
 
-def _dedupe(values: list[str]) -> list[str]:
-    result: list[str] = []
-    seen: set[str] = set()
-    for value in values:
-        stripped = value.strip()
-        normalized = _normalize(stripped)
-        if not stripped or not normalized or normalized in seen:
-            continue
-        seen.add(normalized)
-        result.append(stripped)
-    return result
-
-
 def _run_recall(args: argparse.Namespace) -> int:
     page = args.page.upper()
     if not _PAGE_RE.fullmatch(page):
         print("Error: --page must match P<NN>, for example P03.", file=sys.stderr)
         return 2
 
-    tags = _dedupe(args.tag)
-    if not 3 <= len(tags) <= 8:
-        print("Error: recall requires 3-8 distinct non-empty --tag values.", file=sys.stderr)
+    distinct: dict[str, str] = {}
+    for tag in args.tag:
+        distinct.setdefault(normalize_tag(tag), tag.strip())
+    if "" in distinct or not 1 <= len(distinct) <= 8:
+        print("Error: recall requires 1-8 distinct non-empty --tag values.", file=sys.stderr)
         return 2
 
     result = recall_candidates(
         page,
-        tags,
+        list(distinct.values()),
         args.limit,
         family=args.family,
         force_semantic_fallback=args.semantic_fallback,
         legacy_output=args.legacy_output,
+        brief=args.brief,
     )
-    print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+    if args.brief:
+        print(json.dumps(result, ensure_ascii=False, separators=(",", ":")))
+    else:
+        print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
     return 0
 
 
@@ -354,29 +227,28 @@ def _resolve_validation_value(
 
 
 def _run_validate(args: argparse.Namespace) -> int:
-    selected = _dedupe(args.keys)
     invalid: list[str] = []
-    valid_entries: list[tuple[str, VisualizationEntry]] = []
-    for value in selected:
+    resolved: dict[str, tuple[str, VisualizationEntry]] = {}
+    for raw in dict.fromkeys(args.keys):
+        value = raw.strip()
         try:
-            valid_entries.append(
-                (
-                    value,
-                    _resolve_validation_value(
-                        value,
-                        args.family,
-                        allow_legacy_bare=args.legacy_bare,
-                    ),
-                )
+            entry = _resolve_validation_value(
+                value,
+                args.family,
+                allow_legacy_bare=args.legacy_bare,
             )
         except VisualizationCatalogError:
-            invalid.append(value)
+            invalid.append(raw)
+        else:
+            # Only deduplicate successfully resolved identifiers by case.
+            resolved.setdefault(value.casefold(), (value, entry))
 
+    valid_entries = resolved.values()
     if args.legacy_output:
         valid: object = sorted(raw for raw, _entry in valid_entries)
     else:
         valid = [
-            _validation_payload(entry)
+            visualization_resolution_payload(entry)
             for _raw, entry in sorted(
                 valid_entries,
                 key=lambda item: (item[1].kind, item[1].family, item[1].key),
@@ -385,7 +257,7 @@ def _run_validate(args: argparse.Namespace) -> int:
     result: dict[str, object] = {"invalid": sorted(invalid), "valid": valid}
     if args.legacy_output:
         result["resolved"] = [
-            {"input": raw, **_validation_payload(entry)}
+            {"input": raw, **visualization_resolution_payload(entry)}
             for raw, entry in sorted(valid_entries, key=lambda item: item[0])
         ]
     print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
@@ -433,7 +305,7 @@ def build_parser(*, legacy_output: bool = False) -> argparse.ArgumentParser:
         "--tag",
         action="append",
         required=True,
-        help="English semantic content-shape tag; repeat 3-8 times.",
+        help="Chinese or English semantic tag; repeat for 1-8 distinct tags.",
     )
     recall.add_argument(
         "--limit",
@@ -443,7 +315,13 @@ def build_parser(*, legacy_output: bool = False) -> argparse.ArgumentParser:
         metavar="3..8",
         help="Candidate count (default: 6).",
     )
-    recall.add_argument(
+    output = recall.add_mutually_exclusive_group()
+    output.add_argument(
+        "--brief",
+        action="store_true",
+        help="Return only confidence and [reference, score, kind] candidates.",
+    )
+    output.add_argument(
         "--semantic-fallback",
         action="store_true",
         help="Include the selected live catalogs after a low-confidence review.",

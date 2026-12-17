@@ -131,9 +131,12 @@ explicit diagnostic, routing check, or context-usage measurement.
 Each invocation deliberately includes the bounded `global` anchor set as a
 cross-page continuity view, not a color/font allowlist. `lock_source` binds that projection to the current
 `spec_lock.md` SHA. `page_context` contains the current §IX brief, rhythm,
-resources, and conditional template/chart assignment. `reference_set` contains
-`kind`, scoped path, SHA, and `once-per-execution-context` policy for the
-project/template Design Specs and selected prototype/chart SVGs. The project
+resources, and conditional template or visualization assignment. In
+`reference_set`, file entries carry `kind`, scoped path, SHA, and
+`once-per-execution-context` policy for Design Specs, prototype SVGs and
+selected Chart/Table SVGs. A `visualization-generator` entry carries its
+canonical reference and generator metadata without a file path or SHA.
+Retired Structure keys appear only as page-local legacy intent. The project
 Design Spec additionally carries
 `same_context_edit_policy: targeted-readback-and-rebind`: when the current main
 agent makes a bounded repair in a valid uncompacted context that preserves

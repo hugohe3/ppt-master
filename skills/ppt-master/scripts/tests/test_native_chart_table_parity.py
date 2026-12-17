@@ -26,7 +26,7 @@ from svg_to_pptx.native_objects.table import (  # noqa: E402
     _table_border_xml,
     _validate_table_payload,
 )
-from semantic_table import expand_semantic_table_payload  # noqa: E402
+from semantic_table import compact_semantic_table_payload, expand_semantic_table_payload  # noqa: E402
 from svg_to_pptx.pptx_package.cli import (  # noqa: E402
     _native_object_preflight_findings,
 )
@@ -532,6 +532,35 @@ class NativeProjectionCheckerTests(unittest.TestCase):
 
 
 class NativeTablePayloadRoundTripTest(unittest.TestCase):
+    def test_compaction_keeps_partial_run_styles_off_plain_cells(self) -> None:
+        detail = {"color": "#66625B", "font_size": 11, "bold": False, "italic": True}
+        payload = {
+            "schema": "ppt-master.semantic-table.v2",
+            "style": {"header_text": "#F3EFE8", "body_text": "#262A2E", "font_size": 13},
+            "columns": [{"text": "Work", "bold": True}, {"text": "Details", "bold": True}],
+            "rows": [
+                ["Museum", {"paragraphs": ["Architect", {"runs": [{"text": "1995", **detail}]}]}],
+                [{"text": "Library", "color": "#181C20"},
+                 {"paragraphs": ["Location", {"runs": [{"text": "2026", **detail}]}]}],
+            ],
+        }
+        expected = expand_semantic_table_payload(payload)
+        compact = compact_semantic_table_payload(payload)
+        self.assertEqual(expand_semantic_table_payload(compact), expected)
+        self.assertEqual(compact["defaults"]["run"], {"italic": True})
+
+    def test_compaction_falls_back_when_padding_inherits_an_extra_side(self) -> None:
+        # Padding objects merge by side. A shared left inset must not reach the last cell.
+        rows = [[
+            {"text": "A", "padding": {"left": 10, "right": 8}},
+            {"text": "B", "padding": {"left": 10, "right": 8}},
+            {"text": "C", "padding": {"right": 4}},
+        ]]
+        expected = {"schema": "ppt-master.semantic-table.v2", "rows": rows}
+        for payload in (expected, {"rows": rows}):
+            with self.subTest(imported="schema" not in payload):
+                self.assertEqual(compact_semantic_table_payload(payload), expected)
+
     def test_marker_validation_keeps_original_table_payload(self):
         """The converter re-expands the payload; validation must not hand back an expanded copy."""
         import xml.etree.ElementTree as ET

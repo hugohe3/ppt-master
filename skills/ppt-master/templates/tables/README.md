@@ -13,21 +13,19 @@ Master/Layout systems belong in [`layouts/`](../layouts/).
 ## Source of truth
 
 [`tables_index.json`](./tables_index.json) is the machine registry. Its
-`tables` object maps each canonical key to one diagnostic-recall `summary`;
-keys match `<key>.svg`, and `meta.total` matches the canonical SVG roster.
+`tables` object maps each canonical key to one diagnostic-recall `summary`.
+`meta.total` counts canonical keys. All current entries resolve to `<key>.svg`.
 [`table-vocabulary.md`](./table-vocabulary.md) projects the same six keys as
 objective planning-side information relationships without execution details or
 selection conclusions.
 
-Default Strategist and Quick read the complete Table vocabulary together with
-the Chart vocabulary before planning. They compare every objective
-relationship, then use
-[`visualization_recall.py`](../../scripts/visualization_recall.py) `validate`
-to resolve selected canonical references. Its `recall` mode remains an optional
-diagnostic helper over the machine registry, not the runtime capability gate.
-Default writes
-`table/<key>` to `page_visualizations`; Quick keeps the selected reference in
-active context.
+Default Strategist and Quick read this vocabulary and the complete
+[`chart-vocabulary.md`](../charts/chart-vocabulary.md) before planning, then
+resolve their selections with `visualization_recall.py validate`. Default
+writes `table/<key>` to `page_visualizations`. Quick keeps it in active context.
+See [`visualization-recall.md`](../../scripts/docs/visualization-recall.md) for
+SVG and generator resolutions, optional bilingual `recall --brief` diagnostics
+and legacy bare keys.
 
 ## Authoring contract
 

@@ -16,9 +16,9 @@ Dependencies:
 
 from __future__ import annotations
 
-import re
-import unicodedata
 from typing import NamedTuple
+
+from recall_matching import contains_phrase, normalize_tag
 
 from .capabilities import INPUTS, VARIANTS
 
@@ -177,26 +177,20 @@ _STYLE_ALIASES = {
 }
 
 
-def _normalize(value: str) -> str:
-    value = unicodedata.normalize("NFKC", value).casefold()
-    return " ".join(re.findall(r"[a-z0-9]+|[\u3400-\u9fff]+", value))
-
-
 def _score(tags, terms, *, exact_only=False):
     """Count each tag once. Favor exact phrases and keep Latin word boundaries."""
     score = 0
     for tag in tags:
         if tag in terms:
             score += 3
-        elif not exact_only:
-            if any(term in tag if not term.isascii() else f" {term} " in f" {tag} " for term in terms):
-                score += 1
+        elif not exact_only and any(contains_phrase(tag, term) for term in terms):
+            score += 1
     return score
 
 
 def recall(tags: list[str], limit: int = 5) -> dict:
     """Return matching structures, breaking equal scores in schema order."""
-    tags = list(dict.fromkeys(_normalize(tag) for tag in tags))
+    tags = list(dict.fromkeys(normalize_tag(tag) for tag in tags))
     if not tags or "" in tags:
         raise ValueError("Supply nonempty --tag values")
     if limit < 1:
@@ -204,7 +198,7 @@ def recall(tags: list[str], limit: int = 5) -> dict:
 
     # A compound style name such as progress-card does not request plain cards.
     style_scores = {
-        style: _score(tags, [_normalize(style), *aliases.split("|")], exact_only=style == "card")
+        style: _score(tags, [normalize_tag(style), *aliases.split("|")], exact_only=style == "card")
         for style, aliases in _STYLE_ALIASES.items()
     }
     ranked = []
@@ -214,9 +208,9 @@ def recall(tags: list[str], limit: int = 5) -> dict:
             intent = _INTENTS[kind, variant]
             terms = intent.aliases.split("|")
             if variant:
-                terms.append(_normalize(f"{kind} {variant}"))
+                terms.append(normalize_tag(f"{kind} {variant}"))
                 if variant not in INPUTS:
-                    terms.append(_normalize(variant))
+                    terms.append(normalize_tag(variant))
             styles = sorted(intent.styles, key=style_scores.get, reverse=True)
             # A structural match takes precedence over a compatible item style.
             score = 4 * (kind_score + _score(tags, terms)) + (style_scores[styles[0]] if styles else 0)

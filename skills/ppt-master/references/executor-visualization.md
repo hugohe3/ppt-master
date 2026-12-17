@@ -2,42 +2,46 @@
 
 # Executor Visualization Reference Branch
 
-Executor authority (loaded in the Executor bundle; apply when triggered) for resolving one page-local Chart/Table `family/key` SVG reference and adapting it without turning the catalog preview into a page specification.
+Executor authority for resolving and adapting one page-local Chart/Table `family/key` reference.
 
-**Trigger**: Default `spec_lock.md page_visualizations` maps the current page to a canonical Chart/Table reference, a legacy `page_charts` row resolves to a live Chart/Table SVG, or Quick already selected one canonical reference in active context.
+**Trigger** — Default `spec_lock.md page_visualizations` or legacy `page_charts` maps the current page, or Quick selected a canonical reference in active context.
 
 ---
 
 ## 1. Canonical Reference Resolution
 
-| Family | Canonical reference | SVG root | Construction authority |
-|---|---|---|---|
-| `chart` | `chart/<key>` | `templates/charts/<key>.svg` | [`executor-chart.md`](./executor-chart.md) |
-| `table` | `table/<key>` | `templates/tables/<key>.svg` | [`executor-table.md`](./executor-table.md) |
+| Canonical reference | Construction authority |
+|---|---|
+| `chart/<key>` | [`executor-chart.md`](./executor-chart.md) |
+| `table/<key>` | [`executor-table.md`](./executor-table.md) |
 
 | Active profile | Resolve from |
 |---|---|
 | Default Generate | The current `P<NN>: family/key` row in retained `spec_lock.md page_visualizations`, then that page's `Page \| Family \| Template \| Usage` row in Design Spec §VII; a legacy `page_charts` row and its §VII Usage only when the canonical row is absent |
 | Quick Generate | The canonical `family/key` and page-local purpose already selected in active context before SVG authoring |
 
-**Mandatory — shared resolution**: resolve through `visualization_recall.py validate` and consume its canonical `reference` and `path`; never guess a family or build a path from the input string. Add `--legacy-bare` only for a value read from legacy `page_charts`.
+**Mandatory** — Resolve through `visualization_recall.py validate`. Add `--legacy-bare` only for a value read from legacy `page_charts`. Never guess a family or build a path from the key.
 
 ```bash
-python3 ${SKILL_DIR}/scripts/visualization_recall.py validate <family/key>
-python3 ${SKILL_DIR}/scripts/visualization_recall.py validate --legacy-bare <legacy-key>
+python3 "${SKILL_DIR}/scripts/visualization_recall.py" validate <family/key>
+python3 "${SKILL_DIR}/scripts/visualization_recall.py" validate --legacy-bare <legacy-key>
 ```
 
-**Hard rule — one primary reference per page**: one page resolves at most one catalog SVG, guiding one dominant reusable Chart/Table structure; secondary objects are authored from their content through the applicable branch without another catalog SVG, keeping their §IX or Quick object keys for native/verification contracts. New `page_visualizations` and Quick selections accept only canonical `chart/<key>` or `table/<key>`; a bare key is read-compatible only from legacy `page_charts` and must resolve unambiguously, otherwise stop for upstream correction. Canonical and legacy rows for one page stop on the duplicate contract even when both resolve to the same SVG.
+**Hard rule** — Resolve at most one primary catalog reference per page for the dominant Chart/Table structure. Author secondary objects from their content through the applicable branch without another reference, keeping their §IX or Quick object keys for native and verification contracts. New `page_visualizations` and Quick selections accept only canonical `chart/<key>` or `table/<key>`. Stop for upstream correction on unresolved or ambiguous keys or duplicate canonical and legacy rows for one page, even if both resolve identically.
 
-**Legacy Structure boundary**: a retired Structure bare key is semantic intent, not a visualization reference — do not resolve it through the catalog; recover the relationship from §IX and apply [`executor-structure.md`](./executor-structure.md) when the per-page topology decision is yes, or return upstream when §IX lacks meaning.
+| Returned `kind` | Action |
+|---|---|
+| `visualization-svg` | Use the canonical `reference`. Read its `path` once before first use and reuse until the file changes. |
+| `visualization-generator` | Use the canonical `reference` and assess its `generator` capability against the page. Executor decides whether to use it. No SVG path is required. |
+| `legacy-structure-intent` | Recover the retired bare key's relationship from §IX. Apply [`executor-structure.md`](./executor-structure.md) when topology is yes, or return upstream if §IX lacks meaning. |
 
-Read the resolver-returned SVG once before first use and reuse that reading until a known file change; do not reopen indexes or scan family directories during realization — the planning owner already reviewed the live registries.
+Do not reopen indexes or scan family directories during realization.
 
 ---
 
 ## 2. Flexible Page-local Adaptation
 
-**Hard rule — reference, not lock**: the selected SVG is a page-local construction reference. The §IX page block or Quick page decision plus authoritative content owns the final information structure; the preview locks no visualization type, geometry, styling, or native replacement.
+**Hard rule** — Treat the selection as a flexible page-local construction reference. The §IX page block or Quick page decision plus authoritative content owns the final information structure. A reference locks no visualization type, geometry, styling, or native replacement.
 
 | Preserve | Adapt freely |
 |---|---|

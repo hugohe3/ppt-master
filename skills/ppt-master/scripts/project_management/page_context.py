@@ -41,10 +41,10 @@ from svg_to_pptx.pptx_package.template_structure import (
 )
 from visualization_catalog import (
     LEGACY_STRUCTURE_INTENT_KIND,
-    VISUALIZATION_SVG_KIND,
     VisualizationCatalogError,
     VisualizationEntry,
     resolve_visualization_reference,
+    visualization_resolution_payload,
 )
 
 
@@ -402,9 +402,9 @@ def _reference_payload(
     scope: str,
     display_path: str,
     same_context_edit_policy: str | None = None,
-) -> dict[str, str]:
+) -> dict[str, object]:
     """Describe one large reference without injecting its contents per page."""
-    payload = {
+    payload: dict[str, object] = {
         "kind": kind,
         "scope": scope,
         "path": display_path,
@@ -420,51 +420,28 @@ def _visualization_reference(
     value: str,
     *,
     allow_legacy_bare: bool,
-) -> tuple[dict[str, str] | None, Path | None, VisualizationEntry]:
-    """Resolve one live asset or one legacy intent-only Structure key."""
+) -> tuple[dict[str, object], VisualizationEntry]:
+    """Attach file tracking only to a file-backed visualization."""
     source_section = "page_charts" if allow_legacy_bare else "page_visualizations"
     try:
         entry = resolve_visualization_reference(
             value,
             allow_legacy_bare=allow_legacy_bare,
         )
+        payload = visualization_resolution_payload(entry)
     except VisualizationCatalogError as exc:
         raise PageContextError(
             f"{source_section} value {value!r} cannot resolve a visualization: {exc}"
         ) from exc
-    if entry.kind == LEGACY_STRUCTURE_INTENT_KIND:
-        if not allow_legacy_bare or entry.path is not None:
-            raise PageContextError(
-                f"{source_section} value {value!r} has an invalid legacy "
-                "Structure intent resolution"
-            )
-        return None, None, entry
-    if entry.kind != VISUALIZATION_SVG_KIND or entry.path is None:
-        raise PageContextError(
-            f"{source_section} value {value!r} resolves to unsupported kind "
-            f"{entry.kind!r}"
-        )
-    path = Path(entry.path).resolve()
-    try:
-        display_path = path.relative_to(_SKILL_DIR.resolve()).as_posix()
-    except ValueError as exc:
-        raise PageContextError(
-            f"{source_section} value {value!r} resolves outside the Skill: {path}"
-        ) from exc
-    payload = _reference_payload(
-        entry.kind,
-        path,
-        scope="skill",
-        display_path=display_path,
-    )
-    payload.update(
-        {
-            "reference": entry.reference,
-            "family": entry.family,
-            "key": entry.key,
-        }
-    )
-    return payload, path, entry
+    if entry.path is not None:
+        # Keep the file fields first so existing context digests remain stable.
+        payload = _reference_payload(
+            entry.kind,
+            entry.path,
+            scope="skill",
+            display_path=str(payload["path"]),
+        ) | payload
+    return payload, entry
 
 
 def build_page_context(project: str | Path, raw_page: str) -> PageContextResult:
@@ -558,7 +535,7 @@ def build_page_context(project: str | Path, raw_page: str) -> PageContextResult:
         resolved_filenames,
     )
     inputs = [lock_path, design_path]
-    reference_set: list[dict[str, str]] = [
+    reference_set: list[dict[str, object]] = [
         _reference_payload(
             "design-spec",
             design_path,
@@ -595,14 +572,13 @@ def build_page_context(project: str | Path, raw_page: str) -> PageContextResult:
         else legacy_chart_key
     )
     if selected_visualization is not None:
-        visualization_reference, visualization_path, visualization_entry = (
-            _visualization_reference(
-                selected_visualization,
-                allow_legacy_bare=visualization_value is None,
-            )
+        visualization_reference, visualization_entry = _visualization_reference(
+            selected_visualization,
+            allow_legacy_bare=visualization_value is None,
         )
-        if visualization_path is not None and visualization_reference is not None:
-            inputs.append(visualization_path)
+        if visualization_entry.path is not None:
+            inputs.append(visualization_entry.path)
+        if visualization_entry.kind != LEGACY_STRUCTURE_INTENT_KIND:
             reference_set.append(visualization_reference)
     mode_fields = _section_fields(lock_sections, "mode")
     visual_style_fields = _section_fields(lock_sections, "visual_style")
@@ -634,16 +610,11 @@ def build_page_context(project: str | Path, raw_page: str) -> PageContextResult:
         "rhythm": rhythm,
         "image_selection": image_selection,
     }
-    if (
-        visualization_entry is not None
-        and visualization_entry.kind == VISUALIZATION_SVG_KIND
-    ):
-        current_page["visualization"] = visualization_entry.reference
-    elif (
-        visualization_entry is not None
-        and visualization_entry.kind == LEGACY_STRUCTURE_INTENT_KIND
-    ):
-        current_page["structure_intent"] = visualization_entry.key
+    if visualization_entry is not None:
+        if visualization_entry.kind == LEGACY_STRUCTURE_INTENT_KIND:
+            current_page["structure_intent"] = visualization_entry.key
+        else:
+            current_page["visualization"] = visualization_entry.reference
     if legacy_chart_key is not None:
         current_page["chart"] = legacy_chart_key
     if selected_images:
