@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""
+PPT Master - Native Diagram SVG Fragments
+
+Solve a sequence or hierarchy in page coordinates and emit a single group.
+See docs/diagram-fragment.md for the input and diagnostic contracts.
+
+Usage:
+    python3 scripts/diagram_fragment_svg.py describe [sequence|hierarchy]
+    python3 scripts/diagram_fragment_svg.py render --input FILE_OR_DASH [--check-only] [--json-summary]
+
+Examples:
+    python3 scripts/diagram_fragment_svg.py render --input - < stages.json
+    python3 scripts/diagram_fragment_svg.py render --input tree.json --check-only
+
+Dependencies:
+    Standard library and local PPT Master modules.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import sys
+from pathlib import Path
+
+_SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+from console_encoding import configure_utf8_stdio, read_utf8_stdin  # noqa: E402
+
+configure_utf8_stdio()
+
+from diagram_layout import hierarchy, items, sequence  # noqa: E402
+from diagram_layout.measure import measure  # noqa: E402
+from diagram_layout.spec import (  # noqa: E402
+    CONNECTORS,
+    DIRECTIONS,
+    SIZINGS,
+    STYLES,
+    Node,
+    parse_spec,
+)
+from diagram_layout.verify import verify  # noqa: E402
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="Print a native diagram SVG group, or check its layout without writing files.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+    describe = commands.add_parser("describe", help="Print a compact JSON schema reference.")
+    describe.add_argument("kind", choices=tuple(DIRECTIONS), nargs="?")
+    render = commands.add_parser("render", help="Solve and verify one diagram.")
+    render.add_argument("--input", required=True, metavar="FILE_OR_DASH", help="UTF-8 JSON file or - for stdin.")
+    render.add_argument("--check-only", action="store_true", help="Print the layout summary instead of SVG.")
+    render.add_argument("--json-summary", action="store_true", help="Also write the layout summary to stderr.")
+    return parser
+
+
+def _describe(kind):
+    result = {
+        "required": ["id", "kind", "frame", "theme", "item_style"],
+        "frame": ["x", "y", "width", "height"],
+        "item_style": STYLES,
+        "theme": ["font_family", "title_font_family?", "title_size", "body_size", "surface or bg",
+                  "accent", "text", "secondary_text", "border or connector"],
+        "node": {"required": ["id", "title or body"], "fields": list(Node.__annotations__)},
+        "gap": "nonnegative pixels",
+    }
+    for name in ([kind] if kind else DIRECTIONS):
+        options = {"direction": DIRECTIONS[name], "connector": CONNECTORS[name]}
+        if name == "sequence":
+            options.update(nodes="ordered array", sizing=SIZINGS, per_row="switchback integer >= 2",
+                           row_gap="pixels")
+        else:
+            options.update(inputs="tree with children, or nodes + edges [[from, to], ...] and optional root",
+                           level_gap="pixels")
+        result[name] = options
+    return result
+
+
+def _unique_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"Duplicate JSON field {key!r}")
+        result[key] = value
+    return result
+
+
+def _finite(token):
+    value = float(token)
+    if not math.isfinite(value):
+        raise ValueError(f"Expected a finite number, got {token}")
+    return value
+
+
+def _json(value):
+    return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+
+
+def _box(box):
+    return [round(value, 6) for value in box]
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    if args.command == "describe":
+        print(_json(_describe(args.kind)))
+        return 0
+
+    diagnostic = dict(status="error", kind=None, frame=None, min_required=dict(width=None, height=None))
+    try:
+        data = read_utf8_stdin() if args.input == "-" else Path(args.input).read_text(encoding="utf-8")
+        raw = json.loads(data, object_pairs_hook=_unique_keys, parse_float=_finite, parse_constant=_finite)
+        if isinstance(raw, dict):
+            diagnostic.update(kind=raw.get("kind"), frame=raw.get("frame"))
+        spec = parse_spec(raw)
+        metrics = [measure(node, spec.theme) for node in spec.nodes]
+        engine = sequence if spec.kind == "sequence" else hierarchy
+        layout = engine.solve(spec, metrics)
+        diagnostic["min_required"] = dict(width=math.ceil(layout.bounds.w - 1e-8),
+                                          height=math.ceil(layout.bounds.h - 1e-8))
+        issues = verify(spec, layout)
+        if not issues:
+            fragment = items.render(spec, layout)
+    except (OSError, ValueError, OverflowError, RecursionError) as exc:
+        issues = [{"message": str(exc)}]
+    if issues:
+        print(_json(dict(diagnostic, issues=issues)), file=sys.stderr)
+        return 2
+
+    summary = _json(dict(status="ok", kind=spec.kind, frame=spec.frame, used_bounds=_box(layout.bounds),
+                         node_count=len(layout.nodes), edge_count=len(layout.routes),
+                         nodes=[dict(id=n.id, box=_box(layout.nodes[n.id].box)) for n in spec.nodes]))
+    if args.json_summary:
+        print(summary, file=sys.stderr)
+    print(summary if args.check_only else fragment)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

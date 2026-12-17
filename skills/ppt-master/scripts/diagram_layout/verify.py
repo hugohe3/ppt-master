@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""
+PPT Master - Diagram Geometry Checks
+
+Reject incomplete, overlapping or out-of-frame layouts before serialization.
+
+Usage:
+    Internal module for diagram_fragment_svg.py.
+
+Examples:
+    python3 scripts/diagram_fragment_svg.py render --input diagram.json
+
+Dependencies:
+    Standard library and local PPT Master modules.
+"""
+
+from __future__ import annotations
+
+import math
+from itertools import combinations
+
+from .geometry import (
+    ARROW,
+    STROKE,
+    Layout,
+    arrowhead,
+)
+from .spec import Box, Spec
+
+
+_EPS = 1e-6
+
+
+def _contains(outer, inner):
+    return (outer.x <= inner.x + _EPS and outer.y <= inner.y + _EPS
+            and inner.right <= outer.right + _EPS and inner.bottom <= outer.bottom + _EPS)
+
+
+def _overlap(a, b, margin=0):
+    return (min(a.right, b.right) - max(a.x, b.x) > _EPS - margin
+            and min(a.bottom, b.bottom) - max(a.y, b.y) > _EPS - margin)
+
+
+def _item_issues(item):
+    node = item.metrics.node
+    expected = {k: getattr(node, k) for k in ("badge", "title", "body") if getattr(node, k)}
+    if len(item.blocks) != len(expected) or bool(node.icon) != bool(item.icon):
+        yield "missing or extra content"
+    envelopes = [item.icon] if item.icon else []
+    for block in item.blocks:
+        source = expected.get(block.role, "")
+        if "".join(source.split()) != "".join("".join(block.lines).split()):
+            yield f"changed {block.role} content"
+        envelopes.append(block.envelope())
+    if any(not _contains(item.safe, box) for box in envelopes):
+        yield "content outside padded box"
+    if any(_overlap(a, b) for a, b in combinations(envelopes, 2)):
+        yield "overlapping content"
+
+
+def _bounds(points, pad_x=0, pad_y=0):
+    xs, ys = zip(*points)
+    return Box(min(xs) - pad_x, min(ys) - pad_y,
+               max(xs) - min(xs) + 2 * pad_x, max(ys) - min(ys) + 2 * pad_y)
+
+
+def _route_issues(spec, layout, edge, route):
+    if spec.connector in ("none", "interlock"):
+        return
+    if len(route) < 2:
+        yield "missing connector"
+        return
+    a, b = edge
+    for key, point in ((a, route[0]), (b, route[-1])):
+        if not any(point == layout.nodes[key].port(side) for side in ("left", "right", "top", "bottom")):
+            yield f"connector misses port of {key}"
+    pieces = []
+    for start, end in zip(route, route[1:]):
+        if start == end:
+            continue
+        if start[0] != end[0] and start[1] != end[1]:
+            yield "non-orthogonal segment"
+        vertical = start[0] == end[0]
+        pieces.append(_bounds((start, end), STROKE / 2 if vertical else 0, 0 if vertical else STROKE / 2))
+    if spec.connector in ("arrow", "elbow-arrow"):
+        if math.dist(route[-2], route[-1]) <= ARROW:
+            yield "insufficient arrow clearance"
+        _, left, right = arrowhead(route[-2], route[-1])
+        pieces.append(_bounds((route[-1], left, right)))
+    if any(not _contains(spec.frame, piece) for piece in pieces):
+        yield "connector outside frame"
+    for key, other in layout.nodes.items():
+        if key not in edge and any(_overlap(other.box, piece) for piece in pieces):
+            yield f"connector crosses node {key}"
+
+
+def verify(spec: Spec, layout: Layout) -> list[dict]:
+    """Check the logical paths before coalescing their shared bus intervals."""
+    issues = []
+    if set(layout.nodes) != {n.id for n in spec.nodes}:
+        issues.append({"message": "layout node set differs from input"})
+    if set(layout.routes) != set(spec.edges):
+        issues.append({"message": "layout edge set differs from input"})
+    if issues:
+        return issues
+    for key, placed in layout.nodes.items():
+        item, box = placed.item, placed.box
+        if not _contains(spec.frame, box):
+            issues.append({"node": key, "message": "outside frame"})
+        if box.w < item.width - _EPS or box.h < item.height - _EPS:
+            issues.append({"node": key, "message": "measured size exceeds node"})
+        for message in _item_issues(item):
+            issues.append({"node": key, "message": message})
+    for a, b in combinations(layout.nodes, 2):
+        first, second = layout.nodes[a], layout.nodes[b]
+        if spec.connector == "interlock" and (a, b) in layout.routes:
+            # The bounding rectangles can intersect only in the matching V cut.
+            notch = second.item.metrics.notch if second.item.metrics.node.item_style == "chevron" else 0
+            if (first.box.y == second.box.y and first.box.h == second.box.h
+                    and second.box.x + notch - first.box.right >= max(1, spec.gap) - _EPS):
+                continue
+        if _overlap(first.box, second.box, margin=1):
+            issues.append({"nodes": [a, b], "message": "insufficient node clearance"})
+    for edge, route in layout.routes.items():
+        for message in _route_issues(spec, layout, edge, route):
+            issues.append({"edge": edge, "message": message})
+    return issues
