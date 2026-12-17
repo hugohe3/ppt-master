@@ -13,7 +13,8 @@ This directory contains user-facing scripts for conversion, project setup, SVG p
 - `scripts/template_import/`: internal PPTX reference-preparation helpers used by `pptx_template_import.py`
 - `scripts/pptx_ooxml/`: shared OOXML intake, cloning, and package primitives
 - `scripts/svg_finalize/`: internal post-processing helpers used by `finalize_svg.py`
-- `scripts/diagram_layout/`: pure-Python sequence and hierarchy layout modules used by `diagram_fragment_svg.py`
+- `scripts/diagram_layout/`: pure-Python diagram layouts, including weighted word clouds, used by `diagram_fragment_svg.py`
+- `scripts/visualization_layout/`: chart and table layout, native projection and inline expansion for `data_visual_svg.py`
 - `scripts/docs/`: topic-focused script documentation
 - `scripts/prompt_audit.py` + `scripts/prompt_audit_manifest.json`: maintainer-only prompt budget/governance lint (see [`docs/prompt_audit.md`](docs/prompt_audit.md)); the manifest is audit-only and never loaded as prompt context
 - `scripts/geo_data/`: bundled Natural Earth 110m Public Domain land polygons (`ne_110m_land.json`) consumed by `geo_map.py`
@@ -55,6 +56,7 @@ python3 scripts/update_repo.py
 |------|-----------------|---------------|
 | Conversion | `source_to_md.py`, `source_to_md/pdf_to_md.py`, `source_to_md/doc_to_md.py`, `source_to_md/excel_to_md.py`, `source_to_md/ppt_to_md.py`, `source_to_md/web_to_md.py`, `pptx_intake.py`, `pptx_to_svg.py` | [docs/conversion.md](./docs/conversion.md) |
 | Project management | `project_manager.py`, `workflow_log.py`, `workflow_transcript.py`, `batch_validate.py`, `generate_examples_index.py`, `error_helper.py`, `pptx_template_import.py`, `pptx_delivery_check.py` | [docs/project.md](./docs/project.md) |
+| Data visuals | `data_visual_svg.py` | [docs/data-visual.md](./docs/data-visual.md) |
 | SVG pipeline | `preset_shape_svg.py`, `shape_boolean_svg.py`, `diagram_fragment_svg.py`, `svg_authoring_view.py`, `authoring_roundtrip.py`, `compact_svg_coordinates.py`, `compact_svg_styles.py`, `stamp_native_fallbacks.py`, `mirror_template_materialize.py`, `finalize_svg.py`, `svg_to_pptx.py`, `template_preview_pptx.py`, `total_md_split.py`, `svg_quality_checker.py`, `extract_svg_assets.py`, `extract_svg_pictures.py`, `animation_config.py`, `notes_to_audio.py`, `narration_sync.py` | [docs/svg-pipeline.md](./docs/svg-pipeline.md); [docs/diagram-fragment.md](./docs/diagram-fragment.md); [native shape authoring](../references/native-shape-authoring.md) |
 | PPTX transitions | `pptx_transitions.py` | [docs/pptx-transitions.md](./docs/pptx-transitions.md) |
 | PPTX animations | `pptx_animations.py`, `animation_config.py` | [docs/pptx-animations.md](./docs/pptx-animations.md) |
@@ -101,9 +103,9 @@ in `spec_lock.md` for Default Generate or the first SVG for Quick Generate.
 `page-context` is an on-demand read-only current-page projection for diagnostics,
 routing checks, or context measurement; normal generation retains the complete
 Design Spec and lock once per valid execution context. Each invocation includes
-the global lock projection as a continuity anchor set, not a color/font allowlist; large Design Specs,
-prototype, and selected family visualization references are emitted only as scoped
-path/SHA fingerprints and are read once per execution context. `--bundle` is a
+the global lock projection as a continuity anchor set. Large Design Specs,
+prototypes and selected SVG references use scoped path/SHA fingerprints.
+Generator references carry the tool and type or kind without a file path. `--bundle` is a
 deprecated compatibility no-op. `--record-usage` writes one derived snapshot
 under `analysis/page-context/`; exact `o200k_base` token counts are optional and
 degrade to `tokens: null` when `tiktoken` is absent. Telemetry may be partial.
@@ -113,6 +115,16 @@ Optional visualization-recall diagnostics and canonical validation:
 ```bash
 python3 scripts/visualization_recall.py recall --page P03 --tag "time series" --tag "three metrics" --tag "direction over time"
 python3 scripts/visualization_recall.py validate chart/line_chart
+```
+
+Of 39 canonical references, 24 resolve to static SVGs and 15 to generators.
+Use `diagram_fragment_svg.py describe wordcloud` for `chart/word_cloud`.
+For 11 chart types and three text tables, inspect the input schema and expand
+the declared objects before the quality gate.
+
+```bash
+python3 scripts/data_visual_svg.py describe line_chart
+python3 scripts/data_visual_svg.py expand <project_path>
 ```
 
 Template source import:
@@ -451,6 +463,7 @@ copy `.env`, `projects/`, and `skills/ppt-master/templates/local/` (if present).
 - [Project Tools](./docs/project.md)
 - [SVG Pipeline Tools](./docs/svg-pipeline.md)
 - [Native Diagram Fragments](./docs/diagram-fragment.md)
+- [Measured Charts and Tables](./docs/data-visual.md)
 - [PPTX Transition Core](./docs/pptx-transitions.md)
 - [Image Tools](./docs/image.md)
 - [Geographic Basemap Tool](./docs/geo-map.md)

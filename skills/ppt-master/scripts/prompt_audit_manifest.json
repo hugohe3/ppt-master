@@ -2432,6 +2432,10 @@
         "reason": "Standalone tool reference for diagram_fragment_svg.py; executor-base.md carries the minimal invocation contract and runtime discovery uses 'describe'."
       },
       {
+        "glob": "skills/ppt-master/scripts/docs/data-visual.md",
+        "reason": "Standalone data_visual_svg.py reference. Executor uses the invocation contract in executor-base.md and discovers input schemas with describe."
+      },
+      {
         "glob": "skills/ppt-master/templates/charts/charts_index.json",
         "reason": "Machine registry consumed by visualization validation and optional recall; planning roles load chart-vocabulary.md instead."
       },

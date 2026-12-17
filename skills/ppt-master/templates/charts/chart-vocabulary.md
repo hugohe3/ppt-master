@@ -18,7 +18,7 @@ Chart selections remains valid.
 | `chart/line_chart` | Values positioned along a continuous axis, with connected marks showing change or direction. |
 | `chart/area_chart` | A continuous series whose filled area emphasizes magnitude across the axis. |
 | `chart/stacked_area_chart` | Multiple filled series whose layers encode both total magnitude and changing composition. |
-| `chart/dual_axis_line_chart` | Two continuous series measured on separate value scales. |
+| `chart/dual_axis_line_chart` | Two measures share ordered categories or dates, each on its own value scale. |
 | `chart/stock_chart` | Open, high, low, and close values across ordered dates. |
 | `chart/waterfall_chart` | Sequential positive and negative contributions connecting a starting value to an ending value. |
 

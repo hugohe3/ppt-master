@@ -18,4 +18,4 @@ Table selections remains valid.
 | `table/comparison_matrix` | Criteria and alternatives form the two grid axes, with exact values, prose, or mixed facts at their intersections. |
 | `table/feature_matrix` | Capabilities and offerings form the two grid axes, with supported, unsupported, partial, or exception states in cells. |
 | `table/rating_matrix` | Criteria and alternatives form the two grid axes, with one repeated ordinal scale encoded across their intersections. |
-| `table/hierarchical_table` | Grouped or indented rows preserve a detail hierarchy across stable measure columns, including subtotals and totals. |
+| `table/hierarchical_table` | Shared headings group related columns, or indented rows show detail, subtotals and totals across stable measures. |

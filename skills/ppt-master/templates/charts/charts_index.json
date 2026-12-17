@@ -8,14 +8,19 @@
     "filePattern": "{key}.svg",
     "libraryPositioning": "Data-driven visualization templates whose source values determine geometry or visual encoding.",
     "summaryGrammar": "Each chart summary is a selection rule, not a description. Format: 'Pick for <content shape + scale>. Skip if <reason → alternative>'.",
-    "updated": "2026-08-10"
+    "updated": "2026-12-17"
   },
   "aliases": {
     "project_schedule_table": "gantt_chart"
   },
   "charts": {
     "area_chart": {
-      "summary": "Pick for 1-2 cumulative trend series emphasizing volume over time. Skip for >=3 series (use stacked_area_chart) or pure direction without volume (use line_chart)."
+      "summary": "Pick for 1-2 cumulative trend series emphasizing volume over time. Skip for >=3 series (use stacked_area_chart) or pure direction without volume (use line_chart).",
+      "kind": "visualization-generator",
+      "generator": {
+        "tool": "data_visual_svg.py",
+        "type": "area_chart"
+      }
     },
     "bar_of_pie_chart": {
       "summary": "Pick for pie composition where small long-tail slices should be expanded into a stacked bar detail. Skip if secondary detail should stay circular (use pie_of_pie_chart) or flat shares suffice (use pie_chart)."
@@ -33,13 +38,28 @@
       "summary": "Pick for two mirrored datasets sharing a common axis (age pyramid, A/B, income vs expense). Skip for >2 sides (use grouped_bar_chart)."
     },
     "column_chart": {
-      "summary": "Pick for single-series category value comparison, 3-8 categories. Skip for >12 long-label items (use horizontal_bar_chart) or multi-series (use grouped_bar_chart)."
+      "summary": "Pick for single-series category value comparison, 3-8 categories. Skip for >12 long-label items (use horizontal_bar_chart) or multi-series (use grouped_bar_chart).",
+      "kind": "visualization-generator",
+      "generator": {
+        "tool": "data_visual_svg.py",
+        "type": "column_chart"
+      }
     },
     "donut_chart": {
-      "summary": "Pick for 3-6 part proportions where a center KPI/total deserves emphasis. Skip if no center value to feature (use pie_chart)."
+      "summary": "Pick for 3-6 part proportions where a center KPI/total deserves emphasis. Skip if no center value to feature (use pie_chart).",
+      "kind": "visualization-generator",
+      "generator": {
+        "tool": "data_visual_svg.py",
+        "type": "donut_chart"
+      }
     },
     "dual_axis_line_chart": {
-      "summary": "Pick for comparing 2 metrics with different units/scales over time. Skip if both metrics share the same unit (use line_chart)."
+      "summary": "Pick for comparing 2 metrics with different units/scales over time. Skip if both metrics share the same unit (use line_chart).",
+      "kind": "visualization-generator",
+      "generator": {
+        "tool": "data_visual_svg.py",
+        "type": "dual_axis_line_chart"
+      }
     },
     "dumbbell_chart": {
       "summary": "Pick for before-vs-after or two-state difference across 5-10 items. Skip for single snapshot (use column_chart) or 3+ states (use grouped_bar_chart)."
@@ -54,7 +74,12 @@
       "summary": "Pick for one bounded metric against an explicit target or threshold on a known domain. Skip for an unbounded hero number (build a KPI-led Structure) or multiple metrics (use bullet_chart for target+actual or progress_bar_chart for completion %)."
     },
     "grouped_bar_chart": {
-      "summary": "Pick for 2-4 series side-by-side across the same categories (e.g. YoY/QoQ). Skip if showing composition within each category (use stacked_bar_chart)."
+      "summary": "Pick for 2-4 series side-by-side across the same categories (e.g. YoY/QoQ). Skip if showing composition within each category (use stacked_bar_chart).",
+      "kind": "visualization-generator",
+      "generator": {
+        "tool": "data_visual_svg.py",
+        "type": "grouped_bar_chart"
+      }
     },
     "heatmap_chart": {
       "summary": "Pick for 2D matrix where each cell is an intensity value (activity grid, correlation matrix). Skip for ranked categories (use column_chart)."
@@ -63,10 +88,20 @@
       "summary": "Pick for numeric distribution across many observations or bins. Skip if comparing named categories (use column_chart) or comparing distributions per group (use box_plot_chart)."
     },
     "horizontal_bar_chart": {
-      "summary": "Pick for ranking 5-12 items, especially with long labels. Skip if <=8 short-label items (use column_chart)."
+      "summary": "Pick for ranking 5-12 items, especially with long labels. Skip if <=8 short-label items (use column_chart).",
+      "kind": "visualization-generator",
+      "generator": {
+        "tool": "data_visual_svg.py",
+        "type": "horizontal_bar_chart"
+      }
     },
     "line_chart": {
-      "summary": "Pick for 1-3 time-series on a continuous axis showing direction. Skip if cumulative volume matters (use area_chart) or different units (use dual_axis_line_chart)."
+      "summary": "Pick for 1-3 time-series on a continuous axis showing direction. Skip if cumulative volume matters (use area_chart) or different units (use dual_axis_line_chart).",
+      "kind": "visualization-generator",
+      "generator": {
+        "tool": "data_visual_svg.py",
+        "type": "line_chart"
+      }
     },
     "matrix_2x2": {
       "summary": "Pick for 4-10 items whose x and y positions encode two dimensions and whose bubble radius encodes a third magnitude inside a 2×2 quadrant frame. Skip for fixed qualitative regions with text assigned to zones (build a Structure from the page relationships)."
@@ -75,7 +110,12 @@
       "summary": "Pick for showing 80/20 contribution with descending bars and a cumulative line. Skip if the cumulative line is not the message (use column_chart)."
     },
     "pie_chart": {
-      "summary": "Pick for simple 3-6 part proportions of one whole. Skip for >=7 flat parts (use horizontal_bar_chart) or hierarchical composition (use treemap_chart)."
+      "summary": "Pick for simple 3-6 part proportions of one whole. Skip for >=7 flat parts (use horizontal_bar_chart) or hierarchical composition (use treemap_chart).",
+      "kind": "visualization-generator",
+      "generator": {
+        "tool": "data_visual_svg.py",
+        "type": "pie_chart"
+      }
     },
     "pie_of_pie_chart": {
       "summary": "Pick for pie composition where small slices need a secondary pie detail. Skip if the secondary detail is easier to compare as bars (use bar_of_pie_chart) or hierarchy matters (use sunburst_chart)."
@@ -90,13 +130,28 @@
       "summary": "Pick for 3-stage flow with magnitude (sources -> nodes -> sinks). Skip for simple linear conversion without splits (use funnel_chart)."
     },
     "scatter_chart": {
-      "summary": "Pick for x-y correlation, cluster, or outlier scan. Skip if a size dimension also matters (use bubble_chart)."
+      "summary": "Pick for x-y correlation, cluster, or outlier scan. Skip if a size dimension also matters (use bubble_chart).",
+      "kind": "visualization-generator",
+      "generator": {
+        "tool": "data_visual_svg.py",
+        "type": "scatter_chart"
+      }
     },
     "stacked_area_chart": {
-      "summary": "Pick for 2-4 series showing both total and composition over time. Skip if individual series matter more than total (use line_chart)."
+      "summary": "Pick for 2-4 series showing both total and composition over time. Skip if individual series matter more than total (use line_chart).",
+      "kind": "visualization-generator",
+      "generator": {
+        "tool": "data_visual_svg.py",
+        "type": "stacked_area_chart"
+      }
     },
     "stacked_bar_chart": {
-      "summary": "Pick for categories split into 2-4 internal parts when each total still matters. Skip if only comparing totals (use column_chart)."
+      "summary": "Pick for categories split into 2-4 internal parts when each total still matters. Skip if only comparing totals (use column_chart).",
+      "kind": "visualization-generator",
+      "generator": {
+        "tool": "data_visual_svg.py",
+        "type": "stacked_bar_chart"
+      }
     },
     "stock_chart": {
       "summary": "Pick for open-high-low-close price movement over dates. Skip if showing only close-price direction (use line_chart) or category volume comparison (use column_chart)."
@@ -111,7 +166,12 @@
       "summary": "Pick for stepwise additive/subtractive breakdown bridging a starting value to an ending value. Skip if no running total (use column_chart)."
     },
     "word_cloud": {
-      "summary": "Pick for 20-30 keywords whose font size encodes frequency or weight. Skip if items are equal peers without value-driven sizing (build a Structure from the page relationships)."
+      "summary": "Pick for 20-30 keywords whose font size encodes frequency or weight. Skip if items are equal peers without value-driven sizing (build a Structure from the page relationships).",
+      "kind": "visualization-generator",
+      "generator": {
+        "tool": "diagram_fragment_svg.py",
+        "kind": "wordcloud"
+      }
     }
   }
 }

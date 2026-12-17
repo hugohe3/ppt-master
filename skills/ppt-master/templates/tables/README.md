@@ -14,7 +14,9 @@ Master/Layout systems belong in [`layouts/`](../layouts/).
 
 [`tables_index.json`](./tables_index.json) is the machine registry. Its
 `tables` object maps each canonical key to one diagnostic-recall `summary`.
-`meta.total` counts canonical keys. All current entries resolve to `<key>.svg`.
+`meta.total` counts six canonical keys. `record_table`, `comparison_matrix` and
+`hierarchical_table` use [`data_visual_svg.py`](../../scripts/docs/data-visual.md)
+for text grids. The other three resolve to `<key>.svg`.
 [`table-vocabulary.md`](./table-vocabulary.md) projects the same six keys as
 objective planning-side information relationships without execution details or
 selection conclusions.

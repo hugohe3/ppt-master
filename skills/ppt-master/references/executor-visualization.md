@@ -32,7 +32,7 @@ python3 "${SKILL_DIR}/scripts/visualization_recall.py" validate --legacy-bare <l
 | Returned `kind` | Action |
 |---|---|
 | `visualization-svg` | Use the canonical `reference`. Read its `path` once before first use and reuse until the file changes. |
-| `visualization-generator` | Use the canonical `reference` and assess its `generator` capability against the page. Executor decides whether to use it. No SVG path is required. |
+| `visualization-generator` | Follow `generator.tool` in [`executor-base.md`](./executor-base.md) Page Expression Core. For `data_visual_svg.py`, use `describe <type>` with `generator.type`, then inline expansion or `render --input -`. For `chart/word_cloud`, use `diagram_fragment_svg.py describe wordcloud` and render with `kind:"wordcloud"`. |
 | `legacy-structure-intent` | Recover the retired bare key's relationship from §IX. Apply [`executor-structure.md`](./executor-structure.md) when topology is yes, or return upstream if §IX lacks meaning. |
 
 Do not reopen indexes or scan family directories during realization.

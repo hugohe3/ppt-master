@@ -1,4 +1,4 @@
-> Default Generate also loads [`executor-base.md`](./executor-base.md); a selected chart-family SVG is adapted through [`executor-visualization.md`](./executor-visualization.md), while native readiness and metadata remain exclusively in [`native-data-interface.md`](./native-data-interface.md).
+> Resolve a Chart reference via [`executor-visualization.md`](./executor-visualization.md). Native readiness and metadata belong to [`native-data-interface.md`](./native-data-interface.md).
 
 # Executor Chart Branch
 
@@ -28,9 +28,9 @@ Scale the background bar to the task's duration. Start the foreground at the sam
 
 **Reference — chart color and annotation conventions**: a monochromatic depth scheme reads cleaner than rainbow — the primary series in the full theme color, a comparison series in a lighter shade (or ~60% alpha on SVG visual charts and native `area` series, since native column/bar/line series carry no `fill_opacity`), baselines as a gray dashed line (solid and lighter on a native-marked chart, whose series carry no dash), the accent color only on the key data points; positive / warning / negative trends use the deck's green / yellow / red polarity roles. Place direct data labels at bar ends or beside points instead of a legend where they stay legible; annotate genuine inflection points in words ("policy change", "product launch"); mark an industry average or target as a gray dashed comparison baseline; keep units and precision consistent within one chart; add a muted source note where attribution or provenance matters.
 
-**Per-object completeness**: preserve every authoritative series, category, point, label, unit, qualifier, source, and scale cue. For a `<object-key>=yes` chart, the JSON mirrors the drawn fallback item by item in the same edit — legend labels verbatim, point-level exception colors as `point_colors`, the axis scale, `plot_area` from the plot-area marker, visible data labels or summary figures as `data_labels` or companion text, actual label/axis/grid colors (omit `text_color` and siblings rather than guess). When the source cannot determine a required scale or derived value, return the ambiguity upstream in Default or resolve it from explicit source facts in Quick; never fabricate at draw time.
+**Per-object completeness** — Preserve every authoritative series, category, point, label, unit, qualifier, source and scale cue. Use `data_visual_svg.py` for supported bars, lines, areas, dual scales, pie/donut and scatter per [`executor-base.md`](./executor-base.md) Page Expression Core. For custom or edited native-ready charts project the full fallback, including verbatim legends, point colors, axis scales, plot bounds and labels, in the same edit. Resolve missing source facts upstream in Default or from explicit evidence in Quick.
 
-**Selected reference**: with a `chart/<key>` primary reference, [`executor-visualization.md`](./executor-visualization.md) owns resolution and adaptation; this branch still owns the value-to-geometry calculation. A chart authored from scratch follows the same contract. An incidental microvisual (small trend or indicator) is drawn accurately but enters §2 and verification only when Default §IX or the Quick active-context decision promotes it to a coordinate-verified object.
+**Scope** — The same contract covers custom and generated charts. Draw incidental microvisuals accurately. Apply §2 and verification to them only when promoted in Default §IX or Quick active context.
 
 ---
 
@@ -38,7 +38,7 @@ Scale the background bar to the task's duration. Start the foreground at the sam
 
 ### 2.1 Chart Plot-Area Marker (Mandatory per verified chart object)
 
-**Hard rule — object-scoped marker**: every Default chart object keyed in §IX `Visualization`, and every Quick chart object promoted for coordinate verification, has one page-local `kebab-case` object key. Wrap it in `<g id="<object-key>">`; place exactly one marker inside its plot-area group `id="<object-key>-chartArea"`, after the axes and before the first data mark, with payload prefix `object=<object-key> |`. A legacy unscoped marker with `<g id="chartArea">` is accepted only when the page has exactly one verified chart object.
+**Hard rule — object-scoped marker**: every Default chart object keyed in §IX `Visualization`, and every Quick chart object promoted for coordinate verification, has one page-local `kebab-case` object key. Wrap it in `<g id="<object-key>">` with exactly one marker inside `id="<object-key>-chartArea"`. Keep the generator's `object=<object-key> x=… y=… width=… height=…` plot bounds. For hand-authored charts place the marker after the axes and before the first mark as below. A legacy unscoped marker with `<g id="chartArea">` is accepted only on a single verified chart page.
 
 ```xml
 <g id="revenue-trend">
@@ -63,11 +63,11 @@ Scale the background bar to the task's duration. Start the foreground at the sam
 | `cx, cy` | Absolute center after containing translate transforms |
 | `r`, `r1`, `r2` | Visible outer/inner radii of the authored radial geometry |
 
-Calculator-supported SVGs in `templates/charts/` carry the same comment. A qualitative structure or cell-grid table gains no marker merely because it contains numbers. A missing marker invokes the verify stage's declared fallback and adds avoidable derivation work.
+For `chart/word_cloud` wrap the measured diagram fragment in the keyed chart and plot-area groups. Mark its assigned frame and preserve term weights for verification. A qualitative structure or cell-grid table gains no marker merely because it contains numbers.
 
 ### 2.2 Authoring-time Check
 
-After each page containing verified charts: `rg -n "chart-plot-area" <project_path>/svg_output/<current_page>.svg` — marker count equals promoted chart objects and each marker sits under its object wrapper.
+After inline expansion on each chart page, run `rg -n "chart-plot-area" <project_path>/svg_output/<current_page>.svg`. Check the marker count against promoted chart objects and each marker against its object wrapper.
 
 **Native layout handoff**: for a native-ready classic chart whose authored plot rectangle must stay fixed, copy that absolute rectangle into metadata `plot_area`; omit it for PowerPoint automatic layout. The comment alone does not affect export. See [`native-data-interface.md`](./native-data-interface.md) §2 for the chart schema and ChartEx value labels.
 

@@ -1,10 +1,9 @@
 # 可视化模板编写指南
 
-这是供维护者审阅的中文指南，因此放在两个 Visualization catalog 的共同父目录，
-而不是归某一个 family 所有。`templates/charts/` 和 `templates/tables/` 共同组成
-page-local Visualization 模板库；模板负责数据编码或单元格关系，不负责最终项目
-风格。模板必须保持源码可读、独立可渲染，并允许 Executor 根据项目 Design Spec
-与 `spec_lock.md` 重做字体、配色和装饰。
+`templates/charts/` 和 `templates/tables/` 共同维护页内可视化参考。
+索引中的每个规范引用对应一个生成器入口或一份静态 SVG。独立预览文件的画布、
+背景和源码可读性要求只适用于静态 SVG。生成器按项目数据、可用空间和主题
+输出可嵌入页面的 `<g>`。两种方式都允许 Executor 按项目要求调整视觉呈现。
 
 | 分类 | 定义 | 判定边界 |
 |---|---|---|
@@ -96,7 +95,7 @@ family 与信息模型：Chart 的数值映射、Table 的行 × 列事实网格
 
 ### 2.1 独立可渲染
 
-**硬规则**：每个模板保持完整 `<svg>`、`viewBox="0 0 1280 720"` 和一个直接的白色全画布背景，使文件无需外部样式即可打开审阅。
+**硬规则**：每份静态模板保持完整 `<svg>`、`viewBox="0 0 1280 720"` 和一个直接的白色全画布背景，使文件无需外部样式即可打开审阅。
 
 ```xml
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720"
@@ -331,7 +330,9 @@ Catalog 模板本身只有一个主 Chart，可保留上述 unscoped marker 与
 
 ```json
 "line_chart": {
-  "summary": "Pick for 1-3 time-series on a continuous axis showing direction. Skip if cumulative volume matters (use area_chart)."
+  "summary": "Pick for 1-3 time-series on a continuous axis showing direction. Skip if cumulative volume matters (use area_chart) or different units (use dual_axis_line_chart).",
+  "kind": "visualization-generator",
+  "generator": {"tool": "data_visual_svg.py", "type": "line_chart"}
 }
 ```
 
@@ -339,17 +340,20 @@ Catalog 模板本身只有一个主 Chart，可保留上述 unscoped marker 与
 规划主路径不读取这些记录。Chart 与 Table 的规划词汇表必须完整列出各自同一组
 canonical `family/<key>`，只说明信息关系，不写 SVG 实现、布局参数或选择结论。
 
-**硬规则**：`key` 与同 family 文件名一致，`meta.total` 与该 family catalog
-数量一致；每份 planning vocabulary 与 owning index 的成员集合必须精确一致。
-除此以外不要建立跨 family 的第二份成员清单。
+**硬规则**：每个分类的 `meta.total` 统计规范引用，规划词汇表的成员集合须与索引完全一致。
+省略 `kind` 的静态条目必须有同目录的 `<key>.svg`。生成器条目声明 `generator`，
+不填 `path`，不再保留同名 SVG。不要建立第二份成员清单。
 
 ---
 
 ## 8. 迁移边界
 
-本指南是新建和修改 Chart/Table 模板的目标合同。当前两个 catalog family 共
-39 个 SVG：Chart 33 个、Table 6 个。各 live index 是成员清单的唯一权威；
-Structure 不再有固定 SVG roster、index 或 canonical key。
+两个分类保留 39 个规范引用，其中 Chart 33 个、Table 6 个。静态 SVG 共 24 份，
+包括 21 份图表和 3 份表格。其余 15 份同名静态预览已退役，规范引用保持有效。
+其中 11 种图表和 3 种表格由 [`data_visual_svg.py`](../scripts/docs/data-visual.md)
+根据同一份输入计算可见图形和原生投影。`chart/word_cloud` 使用
+[`diagram_fragment_svg.py`](../scripts/docs/diagram-fragment.md#wordcloud) 的
+`wordcloud` 类型。两份索引分别维护成员清单。
 
 **硬规则——拓扑由现场生成，不从目录召回**：从来源 deck 吸收的是 Shape
 grammar 和构形思维，而不是页面示例清单。先还原顺序、层级、分组、分区、连接、
@@ -437,7 +441,7 @@ Table；日期或持续时间决定 `x`/`width` 的排期是 `chart/gantt_chart`
 
 ### 9.4 目录
 
-- [ ] 新模板只登记到 owning family index，index object、`meta.total` 与 SVG roster 一致。
+- [ ] 每项只在所属分类登记一次，索引与词汇表一致，生成器和静态 SVG 条目数之和等于 `meta.total`。
 - [ ] 修改 key/summary 后通过 `visualization_recall.py validate` 和 recall 烟测。
 - [ ] 前后可见文本差异已审阅，非重复内容没有意外丢失或改写。
 - [ ] 前后渲染对比确认结构仍可读。
@@ -448,14 +452,18 @@ Table；日期或持续时间决定 `x`/`width` 的排期是 `chart/gantt_chart`
 ## 10. 验证命令
 
 ```bash
-# 单文件 SVG 合同
+# 静态 SVG
 python3 skills/ppt-master/scripts/svg_quality_checker.py \
   skills/ppt-master/templates/<family-directory>/<key>.svg \
   --canonical-authoring
 
-# Canonical family/key
+# 解析规范引用
 python3 skills/ppt-master/scripts/visualization_recall.py validate \
   <family>/<key>
+
+# 生成器条目
+python3 skills/ppt-master/scripts/data_visual_svg.py describe line_chart
+python3 skills/ppt-master/scripts/diagram_fragment_svg.py describe wordcloud
 
 # 作者态必须已紧凑；Checker 只读验证，不在检查后重写
 ```

@@ -47,7 +47,14 @@ Never use these axes as synonyms or expose them as a mode matrix; a mirror-creat
 
 ## Visualization Templates
 
-Page-local Shape-first catalog families, not kinds: Chart — value-driven geometry (33), planning map [`chart-vocabulary.md`](./charts/chart-vocabulary.md), index [`charts_index.json`](./charts/charts_index.json); Table — row × column fact grid (6), [`table-vocabulary.md`](./tables/table-vocabulary.md), [`tables_index.json`](./tables/tables_index.json). [`VISUALIZATION_TEMPLATE_AUTHORING.md`](./VISUALIZATION_TEMPLATE_AUTHORING.md) is the maintainer authoring contract. Qualitative Structure is a Slide-local Executor method, not a catalog; only Layout and Deck own reusable Master/Layout, page types, slots, and placeholders.
+These Shape-first references apply to individual pages.
+
+| Family | Planning map | Registry | Generator keys | Static SVGs |
+|---|---|---|---:|---:|
+| Chart · value-driven geometry | [33 keys](./charts/chart-vocabulary.md) | [`charts_index.json`](./charts/charts_index.json) | 12 | 21 |
+| Table · row × column facts | [6 keys](./tables/table-vocabulary.md) | [`tables_index.json`](./tables/tables_index.json) | 3 | 3 |
+
+See [`VISUALIZATION_TEMPLATE_AUTHORING.md`](./VISUALIZATION_TEMPLATE_AUTHORING.md) for maintenance. Executor composes qualitative Structure on the slide. Only Layout and Deck own reusable Master/Layout, page types, slots and placeholders.
 
 ## Icon Library
 
