@@ -34,8 +34,10 @@ from console_encoding import configure_utf8_stdio, read_utf8_stdin  # noqa: E402
 configure_utf8_stdio()
 
 from diagram_layout import (  # noqa: E402
+    columns,
     compare,
     cycle,
+    grid,
     hierarchy,
     items,
     pyramid,
@@ -53,6 +55,7 @@ from diagram_layout.spec import (  # noqa: E402
     INPUTS,
     LABEL_MODES,
     POSITIONS,
+    RING_LABEL_MODES,
     SIZINGS,
     STYLES,
     VARIANTS,
@@ -63,7 +66,8 @@ from diagram_layout.spec import (  # noqa: E402
 from diagram_layout.verify import verify  # noqa: E402
 
 ENGINES = {"sequence": sequence, "hierarchy": hierarchy, "swimlane": swimlane,
-           "cycle": cycle, "quadrant": quadrant, "pyramid": pyramid, "compare": compare}
+           "cycle": cycle, "quadrant": quadrant, "pyramid": pyramid, "compare": compare,
+           "columns": columns, "grid": grid}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -92,21 +96,29 @@ def _describe(kind):
         "node": {"required": ["id", "title or body"], "fields": list(Node.__annotations__)},
         "gap": "nonnegative pixels",
     }
+    rows = "nonempty array: id, title, body?, icon?, badge?, alt?"
     options = {
         "sequence": dict(nodes="ordered array", sizing=SIZINGS, per_row="switchback integer >= 2",
                          row_gap="pixels", roadmap="2 to 8 horizontal or vertical milestones",
-                         **{"ascending-steps": "3 to 7 horizontal steps"}),
+                         **{"ascending-steps": "3 to 7 horizontal steps",
+                            "zigzag-diamonds": dict(nodes="3 to 7 horizontal", connector=CONNECTORS["zigzag-diamonds"]),
+                            "winding-road": "3 to 8 vertical stops, connector none"}),
+        "grid": dict(nodes="2 to 12", columns="optional integer 2 to 5", col_gap="pixels", row_gap="pixels"),
+        "columns": dict(columns="2 to 5: id, title, subtitle?, emblem? or badge?, accent?, fill?, icon?, items",
+                        items=rows),
         "hierarchy": dict(inputs="tree with children, or nodes + edges [[from, to], ...] and optional root",
                           level_gap="pixels", level_styles="nonempty item_style array, last repeats"),
         "swimlane": dict(lanes=list(Lane.__annotations__), nodes="lane id, optional stage on all or none",
                          edges="acyclic pairs [from, to], {from, to} or {source, target}"),
         "cycle": dict(nodes="3 to 8 peers", center="node, required for radial, subtitle aliases body",
-                      connector={v: CONNECTORS[v] for v in VARIANTS["cycle"]}),
+                      connector={v: CONNECTORS[v] for v in VARIANTS["cycle"]},
+                      label_mode={"segmented-ring": RING_LABEL_MODES}),
         "quadrant": dict(quadrants="4 nodes with title and optional subtitle, body, items[]",
                          position=POSITIONS, axes=[*AXIS_LABELS, "arrows"]),
         "pyramid": dict(nodes="3 to 6 tiers, top to bottom (alias tiers)", label_mode=LABEL_MODES, apex=APEXES),
         "compare": dict(sides="two objects: id, title, subtitle?, accent?, fill?, icon?, badge?, items",
-                        items="nonempty array: id, title, body?, icon?, badge?, alt?", center_label="VS"),
+                        items=rows, center_label="VS for paired-cards and mirror-bars, optional for venn",
+                        intersection="venn only: title, body?, icon? or use center_label"),
     }
     for name in ([kind] if kind else INPUTS):
         if name in VARIANTS:

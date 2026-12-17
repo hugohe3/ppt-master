@@ -208,6 +208,15 @@ def verify(spec: Spec, layout: Layout) -> list[dict]:
                 continue
         if _overlap(first.box, second.box, margin=1):
             issues.append({"nodes": [a, b], "message": "insufficient node clearance"})
+    if spec.variant in ("zigzag-diamonds", "winding-road"):
+        from . import winding_road, zigzag
+
+        engine = zigzag if spec.variant == "zigzag-diamonds" else winding_road
+        return issues + engine.verify(spec, layout)
+    if spec.variant in ("opposing-arrows", "venn"):
+        from . import compare
+
+        return issues + compare.verify(spec, layout)
     if spec.variant in ("segmented-ring", "quarter-circular"):
         from .circular import verify_circular
 

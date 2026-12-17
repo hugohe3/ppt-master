@@ -44,7 +44,7 @@ def _angles(spec):
     if spec.kind == "quadrant":
         return (225, 315, 135, 45)  # TL, TR, BL, BR
     count = len(spec.nodes) - int(spec.center is not None)
-    start = -90 + (90 if count % 2 else 180) / count
+    start = -90 + (90 if count % 2 and spec.label_mode != "inside" else 180) / count
     return tuple(start + i * 360 / count for i in range(count))
 
 
@@ -104,6 +104,10 @@ def _disc_ratio(spec):
 def solve(spec: Spec, frame: Box) -> CircularLayout:
     """Trade arc radius for more text width, down to the badge and hub limits."""
     angles = _angles(spec)
+    if spec.label_mode == "inside":
+        from .sectors import solve_inside
+
+        return solve_inside(spec, angles)
     theme = spec.theme
     peers = spec.nodes[:len(angles)]
     metrics = [measure(replace(n, item_style="minimal-line", fill="none", icon="", badge=n.badge if n.icon else ""), theme)
@@ -130,6 +134,10 @@ def solve(spec: Spec, frame: Box) -> CircularLayout:
 def verify_circular(spec: Spec, layout: CircularLayout) -> list[dict]:
     """Check the space consumed by the shapes beyond the measured text boxes."""
     issues = []
+    if spec.label_mode == "inside":
+        from .sectors import verify_inside
+
+        return verify_inside(spec, layout, _angles(spec))
     r = layout.radius
     cx, cy = spec.frame.x + spec.frame.w / 2, spec.frame.y + spec.frame.h / 2
     if 2.14 * r > min(spec.frame.w, spec.frame.h) + 1e-6:
@@ -150,20 +158,21 @@ def verify_circular(spec: Spec, layout: CircularLayout) -> list[dict]:
     return issues
 
 
-def _arc(group, spec, box, angle, count, index, node):
+def _arc(group, spec, box, angle, count, index, node, *, thickness=_RING_THICKNESS, gap=4):
     # Office measures thickness against the diameter. Keep a nonzero inner
     # radius for the quadrant's central seam, and a 2:3 inner radius for rings.
     quadrant = spec.kind == "quadrant"
-    half = 45 if quadrant else 180 / count - 2
+    half = 45 if quadrant else 180 / count - gap / 2
     guides = {"adj1": round((angle - half) % 360 * ANGLE_UNIT),
               "adj2": round((angle + half) % 360 * ANGLE_UNIT),
-              "adj3": 48000 if quadrant else _RING_THICKNESS}
+              "adj3": 48000 if quadrant else thickness}
     style = {"fill": node.accent, "stroke": "none"}
     if quadrant:
         style.update({"stroke": spec.theme.surface, "stroke-width": fmt(box.w * 0.017)})
     fragment = render_preset_shape_fragment(
         "blockArc", tuple(box), element_id=f"{spec.id}--shape-{index}",
         adjustments=guides, style=style,
+        filter_id=f"{spec.id}--shadow" if spec.label_mode == "inside" and spec.theme.shadow else None,
     )
     group.append(ET.fromstring(fragment))
 
@@ -197,6 +206,10 @@ def render(group: ET.Element, spec: Spec, layout: CircularLayout) -> None:
     box = centered(spec.frame, 2 * r, 2 * r)
     cx, cy = box.x + r, box.y + r
     angles = _angles(spec)
+    if spec.label_mode == "inside":
+        from .sectors import render_inside
+
+        return render_inside(group, spec, layout, angles)
     for i, (node, angle) in enumerate(zip(spec.nodes, angles), 1):
         _arc(group, spec, box, angle, len(angles), i, node)
     _connectors(group, spec, layout)

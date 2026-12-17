@@ -134,6 +134,14 @@ def _native_shapes(xml: ET.Element, preset: str) -> list[ET.Element]:
             if props.find(f"a:prstGeom[@prst='{preset}']", NS) is not None]
 
 
+def _columns(**changes) -> dict:
+    spec = _compare()
+    groups = spec.pop("sides")
+    groups[0].update(emblem="S", fill="#E9F2FC")
+    groups[1].update(badge="W", accent="#2B6D8D")
+    return dict(spec, kind="columns", columns=groups, **changes)
+
+
 def _circle(props: ET.Element) -> tuple[float, float, float]:
     """Recover center and outer radius in page units for a circular preset."""
     off, ext = props.find("a:xfrm/a:off", NS), props.find("a:xfrm/a:ext", NS)
@@ -190,6 +198,8 @@ class DiagramFragmentTests(unittest.TestCase):
         self.assertEqual(code, 0, stderr)
         root, summary = ET.fromstring(svg), json.loads(stderr)
         self.assertEqual((root.tag, root.get("id")), ("g", spec["id"]))
+        self.assertEqual([root.get(k) for k in ("text-anchor", "font-weight", "font-style", "letter-spacing")],
+                         ["start", "normal", "normal", "0"])
         self.assertEqual(len(root.attrib["data-pptx-bounds"].split()), 4)
         self.assertIsNone(root.find(".//foreignObject"))
         self.assertIsNone(root.find(".//image"))
@@ -198,12 +208,15 @@ class DiagramFragmentTests(unittest.TestCase):
         edges = root.findall("./g[@data-pptx-object='connector']")
         visible = spec.get("connector") not in ("none", "interlock")
         # Milestone stems are decorations, not directed edges between steps.
-        milestones = spec.get("variant") in ("roadmap", "ascending-steps")
+        milestones = spec.get("variant") in ("roadmap", "ascending-steps", "winding-road")
+        zigzag = spec.get("variant") == "zigzag-diamonds"
         if not milestones:
             self.assertEqual(len(edges), summary["edge_count"] if visible else 0)
         default = {"sequence": "arrow", "swimlane": "elbow-arrow", "cycle": "arrow"}.get(spec["kind"])
         if milestones:
             default = "none"
+        if zigzag:
+            default = "line"
         arrowed = spec.get("connector", default) in ("arrow", "elbow-arrow", "inward", "bidirectional")
         arrowed = arrowed or spec.get("axes", {}).get("arrows", False)
         markers = root.findall("./defs/marker")
@@ -232,6 +245,8 @@ class DiagramFragmentTests(unittest.TestCase):
             labels = [node[k] for node in spec["nodes"] for k in ("title", "body", "badge") if k in node]
             if milestones:
                 labels.extend(f"{i:02d}" for i, n in enumerate(spec["nodes"], 1) if not ("badge" in n or "icon" in n))
+            if zigzag:
+                labels.extend(f"{i:02d}" for i, n in enumerate(spec["nodes"], 1) if "badge" not in n)
             self.assertCountEqual(
                 (_compact("".join(el.itertext())) for el in root.iter("text")),
                 map(_compact, labels),
@@ -273,17 +288,19 @@ class DiagramFragmentTests(unittest.TestCase):
             xml = ET.parse(unpacked / "ppt/slides/slide1.xml").getroot()
         self.assertEqual(validate_slide_animation_structure(xml), [])
         self.assertIsNone(xml.find(".//p:pic", NS))
+        self.assertIsNone(xml.find(".//{*}foreignObject"))
         self.assertIsNotNone(xml.find(".//p:sp", NS))
-        # Icons inside nodes may have custom paths. No edge or arrow may use one.
+        # Icons and the continuous road centerline may use native freeforms.
         if not any(f.find(".//use") is not None for f in fragments):
-            self.assertIsNone(xml.find(".//a:custGeom", NS))
+            lines = sum(len(f.findall("./path[@stroke-dasharray]")) for f in fragments)
+            self.assertEqual(len(xml.findall(".//a:custGeom", NS)), lines)
         starts = sum(edge.find("path[@marker-start]") is not None for edge in expected)
         self.assertEqual(len(xml.findall(".//a:headEnd", NS)), starts)
         self.assertEqual(len(xml.findall(".//a:tailEnd", NS)), arrows)
         actual = [el for group in xml.findall("p:cSld/p:spTree/p:grpSp", NS)
                   for el in group if el.tag in (f"{{{NS['p']}}}sp", f"{{{NS['p']}}}cxnSp")
-                  and (el.tag.endswith("cxnSp") or "Connector" in
-                       el.find("p:spPr/a:prstGeom", NS).get("prst"))]
+                  and (el.tag.endswith("cxnSp") or any("Connector" in g.get("prst")
+                       for g in el.findall("p:spPr/a:prstGeom", NS)))]
         self.assertEqual(len(actual), len(expected))
         for edge, obj in zip(expected, actual):
             props = obj.find("p:spPr", NS)
@@ -416,7 +433,7 @@ class DiagramFragmentTests(unittest.TestCase):
                 self.assertIn("frame", diagnostic["issues"][0]["message"])
 
     def test_describe_file_stdin_check_only_and_repeatability(self) -> None:
-        all_kinds = ("sequence", "hierarchy", "swimlane", "cycle", "quadrant", "pyramid", "compare")
+        all_kinds = ("sequence", "hierarchy", "swimlane", "cycle", "quadrant", "pyramid", "compare", "grid", "columns")
         for kinds in ((), *((k,) for k in all_kinds)):
             code, out, err = _invoke("describe", *kinds)
             self.assertEqual((code, err), (0, ""))
@@ -1234,6 +1251,221 @@ class DiagramFragmentTests(unittest.TestCase):
         self.assertIsNotNone(xml.find(".//a:t[.='01']", NS))
         self.assertEqual(len(xml.findall(".//a:outerShdw", NS)), 4)
         self.assertEqual(len(_native_routes(xml)), 4)
+
+    def test_grid_wraps_on_aligned_tracks_and_exports_native_cards(self) -> None:
+        self._prepare_icon(ICON)
+        for style in diagram_fragment_svg.STYLES:
+            with self.subTest(style=style):
+                spec = _spec(kind="grid", item_style=style, nodes=_cycle(6)["nodes"], row_gap=25, col_gap=21)
+                spec["theme"].update(palette=PALETTE, shadow=True)
+                spec["nodes"][0].update(icon=ICON, body="First line\nSecond line")
+                root, summary = self._render(spec)
+                cells = list(_boxes(summary).values())
+                for row in (cells[:3], cells[3:]):
+                    self.assertEqual(len({(y, w, h) for _, y, w, h in row}), 1)
+                x, y, w, h = cells[0]
+                self.assertAlmostEqual(cells[1][0] - (x + w), 21, places=4)
+                self.assertAlmostEqual(cells[3][1] - (y + h), 25, places=4)
+                if style in ("badge-card", "icon-medallion"):
+                    xml = self._export(root)
+                    self.assertEqual(len(_native_shapes(xml, "roundRect")), 6)
+                    self.assertEqual(len(xml.findall(".//a:outerShdw", NS)), 6)
+                    self.assertEqual(len(root.findall(".//use")), 1)
+                    self.assertIn("06", [t.text for t in xml.findall(".//a:t", NS)])
+        nodes = [dict(id=str(i), title=str(i)) for i in range(12)]
+        _, summary = self._render(_spec(kind="grid", columns=5, nodes=nodes))
+        boxes = list(_boxes(summary).values())
+        self.assertEqual(len({b[0] for b in boxes}), 5)
+        self.assertEqual(len({b[1] for b in boxes}), 3)
+
+    def test_columns_native_headers_and_pillars_align_asymmetric_items(self) -> None:
+        self._prepare_icon(ICON)
+        for variant in ("banner-columns", "pillar-cards"):
+            spec = _columns(variant=variant)
+            spec["theme"].update(shadow=True)
+            spec["columns"][0]["icon"] = ICON
+            spec["columns"][1]["items"][0]["icon"] = ICON
+            root, summary = self._render(spec)
+            boxes = _boxes(summary)
+            self.assertEqual(boxes["left"][1:], boxes["right"][1:])
+            self.assertEqual(boxes["a"][1], boxes["c"][1])
+            xml = self._export(root)
+            self.assertEqual(len(xml.findall(".//a:outerShdw", NS)), 2)
+            self.assertGreaterEqual(len(_native_shapes(xml, "roundRect")), 4)
+            self.assertIn("S", [t.text for t in xml.findall(".//a:t", NS)])
+            if variant == "banner-columns":
+                emblem = next(t for t in root.iter("text") if t.text == "S")
+                self.assertGreater(float(emblem.get("font-size")), spec["theme"]["title_size"] * 2)
+            else:
+                self.assertGreaterEqual(len(_native_shapes(xml, "ellipse")), 5)
+
+    def test_arrows_face_inward_and_share_native_row_heights(self) -> None:
+        self._prepare_icon(ICON)
+        spec = _compare(variant="opposing-arrows")
+        spec["sides"][0].update(icon=ICON, accent="#FFE878")
+        spec["sides"][1]["items"][0].update(icon=ICON, body="One\nTwo\nThree")
+        root, summary = self._render(spec)
+        boxes = _boxes(summary)
+        self.assertEqual(boxes["a"][1:], boxes["c"][1:])
+        self.assertGreater(boxes["b"][1], boxes["a"][1] + boxes["a"][3])
+        xml = self._export(root)
+        for preset in ("rightArrow", "leftArrow"):
+            self.assertEqual(len(_native_shapes(xml, preset)), 1)
+        self.assertEqual(len(_native_shapes(xml, "roundRect")), 3)
+        self.assertGreaterEqual(len(_native_shapes(xml, "ellipse")), 3)
+        self.assertEqual(next(t for t in root.iter("text") if t.text == "传统").get("fill"), "#FFFFFF")
+
+    def test_venn_centers_the_lens_and_keeps_crescents_clear(self) -> None:
+        self._prepare_icon(ICON)
+        spec = _compare(variant="venn", intersection=dict(title="重叠", body="共识", icon=ICON))
+        spec["sides"][0]["icon"] = ICON
+        spec["theme"]["palette"] = PALETTE
+        root, summary = self._render(spec)
+        xml = self._export(root)
+        self.assertEqual(len(_native_shapes(xml, "straightConnector1")), 3)
+        circles = [p for p in _native_shapes(xml, "ellipse")
+                   if p.find("a:solidFill/a:srgbClr/a:alpha[@val='72000']", NS) is not None]
+        self.assertEqual(len(circles), 2)
+        for key, circle in zip(("left", "right"), circles):
+            cx, cy, r = _circle(circle)
+            for name, (x, y, w, h) in _boxes(summary).items():
+                if name in (key, "intersection"):
+                    far = math.hypot(max(abs(x - cx), abs(x + w - cx)), max(abs(y - cy), abs(y + h - cy)))
+                    self.assertLess(far, r - 2)
+                else:
+                    near = math.hypot(max(0, x - cx, cx - x - w), max(0, y - cy, cy - y - h))
+                    self.assertGreater(near, r + 2)
+        root, _ = self._render(_compare(variant="venn", center_label="Both"))
+        self.assertIn("Both", [t.text for t in root.iter("text")])
+        _, empty = self._render(_compare(variant="venn"))
+        self.assertNotIn("intersection", _boxes(empty))
+
+    def test_zigzag_preserves_upright_icons_and_clips_native_diagonals(self) -> None:
+        self._prepare_icon(ICON)
+        nodes = [dict(node, icon=ICON, body="Action") for node in _cycle(5)["nodes"]]
+        for connector in ("arrow", "line", "none"):
+            spec = _spec(variant="zigzag-diamonds", connector=connector, nodes=nodes)
+            root, summary = self._render(spec)
+            xml = self._export(root)
+            diamonds = [_circle(p) for p in _native_shapes(xml, "diamond")]
+            self.assertEqual(len(diamonds), 5)
+            self.assertEqual(len(root.findall("./g/use")), 5)
+            self.assertTrue(all("transform" not in e.attrib for e in [*root.iter("text"), *root.iter("use")]))
+            for i, ((_, cy, _), (_, y, _, h)) in enumerate(zip(diamonds, _boxes(summary).values())):
+                self.assertTrue(y + h < cy if i % 2 else cy < y)
+            routes = _native_routes(xml)
+            self.assertEqual(len(routes), 0 if connector == "none" else 4)
+            for i, route in enumerate(routes):
+                self.assertNotEqual(route[0][1], route[1][1])
+                for (x, y), (cx, cy, r) in zip(route, diamonds[i:i + 2]):
+                    self.assertAlmostEqual(abs(x - cx) + abs(y - cy), r, delta=0.04)
+
+    def test_road_bends_meet_bars_and_share_one_dashed_centerline(self) -> None:
+        spec = _spec(variant="winding-road", nodes=_cycle(6)["nodes"])
+        spec["theme"].update(palette=PALETTE, shadow=True)
+        root, _ = self._render(spec)
+        xml = self._export(root)
+        arcs = _native_shapes(xml, "blockArc")
+        self.assertEqual(len(arcs), 6)
+        self.assertEqual(len(xml.findall(".//a:outerShdw", NS)), 6)
+        self.assertEqual(len(root.findall("./path[@stroke-dasharray]")), 1)
+        centerline, = xml.findall(".//p:spPr[a:custGeom]", NS)
+        self.assertTrue(any(centerline.find("a:ln/a:" + dash, NS) is not None for dash in ("prstDash", "custDash")))
+        bars = [p for p in _native_shapes(xml, "rect") if p.find("a:solidFill", NS) is not None]
+        self.assertEqual(len(bars), 7)
+        for i, arc in enumerate(arcs):
+            cx, cy, radius = _circle(arc)
+            g = {k.get("name"): int(k.get("fmla").split()[1]) for k in arc.findall(".//a:gd", NS)}
+            self.assertEqual((g["adj2"] - g["adj1"]) % (360 * ANGLE_UNIT), 180 * ANGLE_UNIT)
+            self.assertEqual(g["adj1"], (270 if i % 2 else 90) * ANGLE_UNIT)
+            width = 2 * radius * g["adj3"] / 100000
+            for bar, top in zip(bars[i:i + 2], (cy - radius, cy + radius - width)):
+                offset, extent = bar.find("a:xfrm/a:off", NS), bar.find("a:xfrm/a:ext", NS)
+                self.assertAlmostEqual(int(offset.get("y")) / EMU_PER_PX, top, delta=0.02)
+                self.assertAlmostEqual(int(extent.get("cy")) / EMU_PER_PX, width, delta=0.02)
+                left = int(offset.get("x")) / EMU_PER_PX
+                right = left + int(extent.get("cx")) / EMU_PER_PX
+                self.assertAlmostEqual(right if i % 2 else left, cx, delta=0.99)
+
+    def test_inside_ring_bounds_each_label_by_arc_and_radial_edges(self) -> None:
+        self._prepare_icon(ICON)
+        for count in range(3, 9):
+            spec = _cycle(count, variant="segmented-ring", label_mode="inside")
+            spec["theme"].update(palette=PALETTE, shadow=True)
+            for node in spec["nodes"]:
+                node["icon"] = ICON
+            spec["center"].update(subtitle="Core", icon=ICON)
+            spec["nodes"][0]["subtitle"] = "A"
+            root, summary = self._render(spec)
+            xml = self._export(root)
+            arcs = _native_shapes(xml, "blockArc")
+            self.assertEqual(len(arcs), count)
+            self.assertEqual(len(xml.findall(".//a:outerShdw", NS)), count + 1)
+            for arc, (x, y, w, h) in zip(arcs, _boxes(summary).values()):
+                cx, cy, r = _circle(arc)
+                g = {k.get("name"): int(k.get("fmla").split()[1]) for k in arc.findall(".//a:gd", NS)}
+                self.assertEqual(g["adj3"], 30000)
+                start, end = (math.radians(g[k] / ANGLE_UNIT) for k in ("adj1", "adj2"))
+                self.assertGreater(math.hypot(max(0, x - cx, cx - x - w), max(0, y - cy, cy - y - h)), 0.4 * r)
+                for u in (x - cx, x + w - cx):
+                    for v in (y - cy, y + h - cy):
+                        self.assertLess(math.hypot(u, v), r)
+                        self.assertGreater(v * math.cos(start) - u * math.sin(start), 0)
+                        self.assertGreater(u * math.sin(end) - v * math.cos(end), 0)
+        old = _cycle(variant="segmented-ring")
+        self.assertEqual(self._render(old)[1], self._render(dict(old, label_mode="outside"))[1])
+
+    def test_wave_two_overflow_fails_closed_and_retries_at_reported_size(self) -> None:
+        for spec in (_spec(kind="grid", item_style="badge-card"), _columns(), _columns(variant="pillar-cards"),
+                     _compare(variant="opposing-arrows"), _compare(variant="venn", center_label="Both"),
+                     _spec(variant="zigzag-diamonds"), _spec(variant="winding-road"),
+                     _cycle(variant="segmented-ring", label_mode="inside")):
+            with self.subTest(kind=spec["kind"], variant=spec.get("variant")):
+                spec["frame"] = [12, 16, 20, 10]
+                required = self._error(spec)["min_required"]
+                self.assertGreater(required["width"], 20)
+                self.assertGreater(required["height"], 10)
+                spec["frame"][2:] = [required["width"], required["height"]]
+                self._render(spec)
+        spec = _cycle(variant="segmented-ring", label_mode="inside")
+        spec["nodes"][0]["title"] = "W" * 80
+        self.assertGreater(self._error(spec)["min_required"]["height"], 600)
+
+    def test_wave_two_rejects_invalid_or_conflicting_inputs(self) -> None:
+        groups = _columns()["columns"]
+        malformed = [_spec(kind="grid", columns=v) for v in (0, 1, 6, 3.0, True, "3")]
+        malformed.extend([_spec(kind="grid", nodes=[]), _spec(kind="grid", col_gap=-1),
+                          _spec(kind="grid", nodes=_cycle(7)["nodes"] * 2),
+                          _spec(kind="grid", row_gap=10 ** 20), _spec(kind="grid", col_gap=float("inf")),
+                          dict(_columns(), columns=groups[:1]), dict(_columns(), columns=groups * 3),
+                          dict(_columns(), columns=[dict(groups[0], items=[]), groups[1]]),
+                          dict(_columns(), columns=[dict(groups[0], badge="A"), groups[1]]),
+                          _compare(intersection={"title": "A"}), _compare(variant="venn", intersection={}),
+                          _compare(variant="venn", intersection=dict(title="A"), center_label="B"),
+                          _cycle(label_mode="inside"), _cycle(variant="segmented-ring", label_mode="side"),
+                          _spec(variant="zigzag-diamonds", nodes=_cycle(8)["nodes"]),
+                          _spec(variant="zigzag-diamonds", direction="vertical"),
+                          _spec(variant="winding-road", direction="horizontal"),
+                          _spec(variant="winding-road", connector="arrow"),
+                          _spec(variant="winding-road", nodes=_cycle(2)["nodes"])])
+        for spec in malformed:
+            with self.subTest(spec=spec):
+                self._error(spec)
+
+    def test_badges_reserve_width_only_on_the_lines_they_share(self) -> None:
+        self._prepare_icon(ICON)
+        nodes = [dict(id=k, title="A", body="NativeDiagram", icon=ICON) for k in "ab"]
+        grid = _spec(kind="grid", frame=[0, 0, 416, 220], columns=2, col_gap=16,
+                     nodes=nodes, item_style="badge-card")
+        grid["theme"].update(body_size=19, title_size=25)
+        root, _ = self._render(grid)
+        self._export(root)
+        groups = [dict(id=k, title="A", emblem="T", items=[
+            dict(id=k + "1", title="试", icon=ICON, badge="01")]) for k in "xy"]
+        board = dict(_columns(), columns=groups, frame=[0, 0, 256, 320])
+        board["theme"].update(body_size=17, title_size=22)
+        root, _ = self._render(board)
+        self._export(root)
 
     def test_rich_compositions_retry_cramped_frames_and_reject_invalid_options(self) -> None:
         for spec in (_cycle(variant="segmented-ring"), _quadrant(variant="quarter-circular"),

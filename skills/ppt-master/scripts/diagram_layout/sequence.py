@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import math
 
+from . import winding_road, zigzag
 from .geometry import (
     ARROW_CLEARANCE,
     Layout,
@@ -130,6 +131,10 @@ def _rows(spec, metrics, count):
 
 def solve(spec: Spec, metrics: list[Metrics]) -> Layout:
     """Prefer balanced full rows, trying other splits if the preferred one cannot fit."""
+    if spec.variant == "zigzag-diamonds":
+        return zigzag.solve(spec)
+    if spec.variant == "winding-road":
+        return winding_road.solve(spec)
     if spec.variant in ("roadmap", "ascending-steps"):
         return solve_milestones(spec)
     if spec.direction == "vertical":

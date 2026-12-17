@@ -37,10 +37,12 @@ INPUTS = {
     "sequence": {"nodes", "direction", "connector", "sizing", "per_row", "row_gap", "variant"},
     "hierarchy": {"nodes", "direction", "connector", "edges", "root", "tree", "level_gap", "level_styles"},
     "swimlane": {"nodes", "direction", "connector", "lanes", "edges"},
-    "cycle": {"nodes", "variant", "center", "connector"},
+    "cycle": {"nodes", "variant", "center", "connector", "label_mode"},
     "quadrant": {"quadrants", "axes", "variant"},
     "pyramid": {"nodes", "tiers", "direction", "label_mode", "apex"},
-    "compare": {"sides", "variant", "center_label"},
+    "compare": {"sides", "variant", "center_label", "intersection"},
+    "grid": {"nodes", "columns", "col_gap", "row_gap"},
+    "columns": {"columns", "variant"},
 }
 DIRECTIONS = {
     "sequence": ("horizontal", "vertical", "switchback"),
@@ -55,16 +57,19 @@ CONNECTORS = {
     "ring": ("arrow", "line", "none"),
     "radial": ("arrow", "inward", "bidirectional", "line"),
     "segmented-ring": ("none",),
+    "zigzag-diamonds": ("line", "arrow", "none"),
 }
 VARIANTS = {
     "cycle": ("ring", "radial", "segmented-ring"),
     "quadrant": ("grid", "quarter-circular"),
-    "sequence": ("standard", "roadmap", "ascending-steps"),
-    "compare": ("paired-cards", "mirror-bars"),
+    "sequence": ("standard", "roadmap", "ascending-steps", "zigzag-diamonds", "winding-road"),
+    "compare": ("paired-cards", "mirror-bars", "opposing-arrows", "venn"),
+    "columns": ("banner-columns", "pillar-cards"),
 }
 POSITIONS = ("top-left", "top-right", "bottom-left", "bottom-right")
 AXIS_LABELS = ("x_low", "x_high", "y_low", "y_high", "x_label", "y_label")
 LABEL_MODES = ("side", "inside")
+RING_LABEL_MODES = ("outside", "inside")
 APEXES = ("flat", "triangle")
 SIZINGS = ("content", "equal")
 PRESETS = ("chevron", "homePlate")
@@ -158,6 +163,7 @@ class Spec:
     apex: str = ""
     split_at: int = 0
     center_label: str = ""
+    column_starts: list[int] = field(default_factory=list)
 
 
 def _fields(raw, allowed, path):
@@ -256,7 +262,8 @@ def _node(raw, index, spec, default_style):
             values[name] = _color(raw[name], path + "." + name)
     accent = values["accent"]
     fill = theme.surface
-    structural = spec.variant in ("roadmap", "ascending-steps", "segmented-ring", "quarter-circular")
+    structural = ((spec.kind == "sequence" and spec.variant != "standard")
+                  or spec.variant in ("segmented-ring", "quarter-circular"))
     if spec.variant == "ascending-steps" or (spec.kind == "pyramid" and theme.palette):
         fill = accent
     elif structural:
@@ -284,41 +291,6 @@ def _node(raw, index, spec, default_style):
     elif "stroke_width" in raw:
         raise ValueError(f"{path}: stroke_width requires a tabler-outline icon")
     return Node(**values)
-
-
-def _sides(spec, raw):
-    sides = raw.get("sides")
-    if not isinstance(sides, list) or len(sides) != 2:
-        raise ValueError("Supply exactly two comparison sides")
-    spec.center_label = _string(raw.get("center_label", "VS"), "center_label")
-    nodes = []
-    for i, side in enumerate(sides):
-        path = f"sides[{i}]"
-        _fields(side, ("id", "title", "subtitle", "accent", "fill", "icon", "badge", "items"), path)
-        _string(side.get("title"), path + ".title")
-        header = dict(side)
-        rows = header.pop("items", None)
-        if not isinstance(rows, list) or not rows:
-            raise ValueError(f"{path}.items must be a nonempty array")
-        if "subtitle" in header:
-            header["body"] = header.pop("subtitle")
-        color = _color(header.get("accent", spec.theme.primary(i)), path + ".accent")
-        header.update(accent=color, item_style="capsule" if "icon" in side or "badge" in side else "card",
-                      fill=color, text_color=contrast_text(color))
-        nodes.append(header)
-        for j, row in enumerate(rows):
-            field = f"{path}.items[{j}]"
-            _fields(row, ("id", "title", "body", "icon", "badge", "alt"), field)
-            _string(row.get("title"), field + ".title")
-            node = dict(row, accent=color, fill=side.get("fill", surface(color, spec.theme.surface)))
-            if spec.variant == "mirror-bars":
-                node["item_style"] = "homePlate"
-            elif raw["item_style"] == "badge-card" and not ("icon" in row or "badge" in row):
-                node["badge"] = f"{j + 1:02d}"
-            nodes.append(node)
-        if not i:
-            spec.split_at = len(nodes)
-    return nodes
 
 
 def _flatten(tree):
@@ -463,6 +435,8 @@ def _quadrants(spec, raw):
 
 def parse_spec(raw: dict) -> Spec:
     """Normalize each input into ordered content, directed edges and layout options."""
+    from . import spec_inputs
+
     if not isinstance(raw, dict):
         raise ValueError("Expected a diagram object")
     kind = _choice(raw.get("kind"), INPUTS, "kind")
@@ -483,9 +457,10 @@ def parse_spec(raw: dict) -> Spec:
     theme = _theme(raw.get("theme"))
     style = _choice(raw.get("item_style"), STYLES, "item_style")
     directions = DIRECTIONS.get(kind, ("",))
-    direction = _choice(raw.get("direction", directions[0]), directions, "direction")
     variants = VARIANTS.get(kind, ("",))
     variant = _choice(raw.get("variant", variants[0]), variants, "variant")
+    default_direction = "vertical" if variant == "winding-road" else directions[0]
+    direction = _choice(raw.get("direction", default_direction), directions, "direction")
     connectors = CONNECTORS.get(kind if variant in ("", "standard") else variant, ("none",))
     connector = _choice(raw.get("connector", connectors[0]), connectors, "connector")
     sizing = _choice(raw.get("sizing", "content"), SIZINGS, "sizing")
@@ -493,11 +468,12 @@ def parse_spec(raw: dict) -> Spec:
     if "per_row" in raw and (direction != "switchback" or type(per_row) is not int or per_row < 2):
         raise ValueError("per_row requires switchback and an integer >= 2")
 
-    default_gap = 6 if connector == "interlock" else {"pyramid": 8, "compare": 16}.get(kind, 28)
+    gaps = {"pyramid": 8, "compare": 16, "columns": 16, "grid": 20}
+    default_gap = 6 if connector == "interlock" else gaps.get(kind, 28)
     spec = Spec(id=key, kind=kind, frame=box, theme=theme, nodes=[], edges=[], depth={},
                 direction=direction, connector=connector, sizing=sizing, per_row=per_row, variant=variant,
                 gap=_number(raw.get("gap", default_gap), "gap"),
-                row_gap=_number(raw.get("row_gap", 36), "row_gap"),
+                row_gap=_number(raw.get("row_gap", 20 if kind == "grid" else 36), "row_gap"),
                 level_gap=_number(raw.get("level_gap", 48), "level_gap"))
     items, pairs = raw.get("nodes"), raw.get("edges", [])
     if "tree" in raw:
@@ -506,8 +482,10 @@ def parse_spec(raw: dict) -> Spec:
         items, pairs = _flatten(raw["tree"])
     elif kind == "quadrant":
         items = _quadrants(spec, raw)
-    elif kind == "compare":
-        items = _sides(spec, raw)
+    elif kind in ("compare", "columns"):
+        items = spec_inputs.boards(spec, raw)
+    elif kind == "grid":
+        spec_inputs.grid(spec, raw)
     elif kind == "pyramid":
         if "tiers" in raw and "nodes" in raw:
             raise ValueError("Supply nodes or tiers, not both")
@@ -517,29 +495,11 @@ def parse_spec(raw: dict) -> Spec:
         spec.label_mode = _choice(raw.get("label_mode", "side"), LABEL_MODES, "label_mode")
         spec.apex = _choice(raw.get("apex", "flat"), APEXES, "apex")
     elif kind == "cycle":
-        if not isinstance(items, list) or not 3 <= len(items) <= 8:
-            raise ValueError("Supply 3 to 8 cycle nodes")
-        if "center" in raw or variant == "radial":
-            center = raw.get("center")
-            _fields(center, {*Node.__annotations__, "subtitle"}, "center")
-            _string(center.get("title"), "center.title")
-            center = dict(center)
-            if "subtitle" in center:
-                if "body" in center:
-                    raise ValueError("Supply center.subtitle or center.body, not both")
-                center["body"] = center.pop("subtitle")
-            center.setdefault("accent", theme.accent)
-            items = [*items, center]
+        items = spec_inputs.cycle(spec, raw)
     if not isinstance(items, list) or not items:
         raise ValueError("nodes must be a nonempty array")
-    if variant in ("roadmap", "ascending-steps"):
-        low, high = (2, 8) if variant == "roadmap" else (3, 7)
-        if not low <= len(items) <= high:
-            raise ValueError(f"{variant} requires {low} to {high} nodes")
-        if direction == "switchback" or (variant == "ascending-steps" and direction != "horizontal"):
-            raise ValueError(f"Unsupported {variant} direction: {direction}")
-        if raw.keys() & {"row_gap", "sizing"}:
-            raise ValueError("row_gap and sizing require a standard sequence")
+    if kind == "sequence" and variant != "standard":
+        spec_inputs.milestones(spec, raw)
     if kind == "hierarchy":
         from .hierarchy import branch_styles
 
@@ -563,7 +523,7 @@ def parse_spec(raw: dict) -> Spec:
     ids = [node.id for node in spec.nodes]
     if len(set(ids)) != len(ids):
         raise ValueError(f"Duplicate node id: {next(k for k in ids if ids.count(k) > 1)}")
-    if variant == "standard":
+    if variant in ("standard", "zigzag-diamonds"):
         spec.edges = list(zip(ids, ids[1:]))
     elif kind == "swimlane":
         _swimlane(spec, raw, items)

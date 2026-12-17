@@ -244,13 +244,14 @@ def _rich_item(metrics, theme, width, available):
                 Box(sx, sy, d, d), divider)
 
 
-def fit(metrics: Metrics, theme: Theme, width: float, *, center: bool | None = None) -> Item:
+def fit(metrics: Metrics, theme: Theme, width: float, *, center: bool | None = None,
+        padding: float | None = None) -> Item:
     """Wrap without scaling and keep a five percent allowance around the line stack."""
     available = width - metrics.left - metrics.right
     if metrics.diameter:
         return _rich_item(metrics, theme, width, available)
     blocks, icon, height = _content(metrics.node, theme, available, center)
-    pad = math.ceil(theme.body_size * 0.7)
+    pad = math.ceil(theme.body_size * 0.7) if padding is None else padding
     h = max(10, math.ceil(height * 1.05) + 2 * pad)
     safe = Box(metrics.left, pad, available, h - 2 * pad)
     shift = (h - height) / 2
