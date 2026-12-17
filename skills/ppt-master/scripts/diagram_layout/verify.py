@@ -17,14 +17,10 @@ Dependencies:
 from __future__ import annotations
 
 import math
+from collections import Counter
 from itertools import combinations
 
-from .geometry import (
-    ARROW,
-    STROKE,
-    Layout,
-    arrowhead,
-)
+from .geometry import ARROW, STROKE, Layout
 from .spec import Box, Spec
 
 
@@ -64,16 +60,24 @@ def _bounds(points, pad_x=0, pad_y=0):
                max(xs) - min(xs) + 2 * pad_x, max(ys) - min(ys) + 2 * pad_y)
 
 
-def _route_issues(spec, layout, edge, route):
+def _route_issues(spec, layout, edge, route, entries):
     if spec.connector in ("none", "interlock"):
         return
-    if len(route) < 2:
+    if len(route) < (4 if spec.kind == "hierarchy" else 2):
         yield "missing connector"
         return
     a, b = edge
-    for key, point in ((a, route[0]), (b, route[-1])):
-        if not any(point == layout.nodes[key].port(side) for side in ("left", "right", "top", "bottom")):
-            yield f"connector misses port of {key}"
+    if spec.kind == "hierarchy":
+        down = spec.direction == "top-down"
+        lane = route[2][0 if down else 1]
+        if route[0] != layout.nodes[a].exit_port(down, route[-1], lane):
+            yield f"connector misses port of {a}"
+        if route[-1] not in entries[b]:
+            yield f"connector misses port of {b}"
+    else:
+        for key, point in ((a, route[0]), (b, route[-1])):
+            if not any(point == layout.nodes[key].port(side) for side in ("left", "right", "top", "bottom")):
+                yield f"connector misses port of {key}"
     pieces = []
     for start, end in zip(route, route[1:]):
         if start == end:
@@ -85,8 +89,13 @@ def _route_issues(spec, layout, edge, route):
     if spec.connector in ("arrow", "elbow-arrow"):
         if math.dist(route[-2], route[-1]) <= ARROW:
             yield "insufficient arrow clearance"
-        _, left, right = arrowhead(route[-2], route[-1])
-        pieces.append(_bounds((route[-1], left, right)))
+        (sx, sy), (x, y) = route[-2:]
+        if x == sx:
+            base = (x, y - math.copysign(ARROW, y - sy))
+            pieces.append(_bounds((base, (x, y)), pad_x=ARROW / 2))
+        else:
+            base = (x - math.copysign(ARROW, x - sx), y)
+            pieces.append(_bounds((base, (x, y)), pad_y=ARROW / 2))
     if any(not _contains(spec.frame, piece) for piece in pieces):
         yield "connector outside frame"
     for key, other in layout.nodes.items():
@@ -95,7 +104,7 @@ def _route_issues(spec, layout, edge, route):
 
 
 def verify(spec: Spec, layout: Layout) -> list[dict]:
-    """Check the logical paths before coalescing their shared bus intervals."""
+    """Check each complete directed route, including its native line end."""
     issues = []
     if set(layout.nodes) != {n.id for n in spec.nodes}:
         issues.append({"message": "layout node set differs from input"})
@@ -121,7 +130,11 @@ def verify(spec: Spec, layout: Layout) -> list[dict]:
                 continue
         if _overlap(first.box, second.box, margin=1):
             issues.append({"nodes": [a, b], "message": "insufficient node clearance"})
+    entries = {}
+    if spec.kind == "hierarchy":
+        for key, count in Counter(b for a, b in spec.edges).items():
+            entries[key] = layout.nodes[key].entry_ports(spec.direction == "top-down", count)
     for edge, route in layout.routes.items():
-        for message in _route_issues(spec, layout, edge, route):
+        for message in _route_issues(spec, layout, edge, route, entries):
             issues.append({"edge": edge, "message": message})
     return issues

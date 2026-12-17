@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import re
 import sys
 import tempfile
@@ -36,8 +37,11 @@ if str(SCRIPTS_DIR) not in sys.path:
 import diagram_fragment_svg  # noqa: E402
 from pptx_animations import validate_slide_animation_structure  # noqa: E402
 from pptx_opc_validation import verify_internal_relationships  # noqa: E402
+from pptx_to_svg.emu_units import ANGLE_UNIT, EMU_PER_PX  # noqa: E402
+from pptx_to_svg.preset_authoring import render_preset_shape_fragment, validate_authored_preset_group  # noqa: E402
 from svg_quality.checker import SVGQualityChecker  # noqa: E402
 from svg_to_pptx import create_pptx_with_native_svg  # noqa: E402
+from svg_to_pptx.drawingml.converter import convert_svg_to_slide_shapes  # noqa: E402
 
 NS = {
     "a": "http://schemas.openxmlformats.org/drawingml/2006/main",
@@ -79,6 +83,36 @@ def _compact(text: str) -> str:
     return "".join(text.split())
 
 
+def _native_routes(xml: ET.Element) -> list[list[tuple[float, float]]]:
+    """Recover page vertices from exported Office guides, flips and center rotation."""
+    routes = []
+    for props in xml.findall(".//p:spPr", NS):
+        geom = props.find("a:prstGeom", NS)
+        if geom is None or geom.get("prst") not in ("straightConnector1", "bentConnector3", "bentConnector5"):
+            continue
+        transform = props.find("a:xfrm", NS)
+        off, ext = transform.find("a:off", NS), transform.find("a:ext", NS)
+        w, h = (int(ext.get(k)) / EMU_PER_PX for k in ("cx", "cy"))
+        cx, cy = int(off.get("x")) / EMU_PER_PX + w / 2, int(off.get("y")) / EMU_PER_PX + h / 2
+        angle = math.radians(int(transform.get("rot", 0)) / ANGLE_UNIT)
+        cos, sin = math.cos(angle), math.sin(angle)
+        adj = {g.get("name"): int(g.get("fmla").split()[1]) / 100000 for g in geom.findall("a:avLst/a:gd", NS)}
+        points = [(0, 0)]
+        if geom.get("prst") == "bentConnector3":
+            points.extend([(w * adj["adj1"], 0), (w * adj["adj1"], h)])
+        elif geom.get("prst") == "bentConnector5":
+            x1, y2, x3 = w * adj["adj1"], h * adj["adj2"], w * adj["adj3"]
+            points.extend([(x1, 0), (x1, y2), (x3, y2), (x3, h)])
+        points.append((w, h))
+        route = []
+        for x, y in points:
+            dx = (x - w / 2) * (-1 if transform.get("flipH") == "1" else 1)
+            dy = (y - h / 2) * (-1 if transform.get("flipV") == "1" else 1)
+            route.append((round(cx + dx * cos - dy * sin, 2), round(cy + dx * sin + dy * cos, 2)))
+        routes.append(route)
+    return routes
+
+
 class DiagramFragmentTests(unittest.TestCase):
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory()
@@ -92,7 +126,23 @@ class DiagramFragmentTests(unittest.TestCase):
         root, summary = ET.fromstring(svg), json.loads(stderr)
         self.assertEqual((root.tag, root.get("id")), ("g", spec["id"]))
         self.assertEqual(len(root.attrib["data-pptx-bounds"].split()), 4)
-        self.assertIsNone(root.find(".//defs"))
+        self.assertIsNone(root.find(".//polygon"))
+        self.assertIsNone(root.find(".//line"))
+        edges = root.findall("./g[@data-pptx-object='connector']")
+        visible = spec.get("connector") not in ("none", "interlock")
+        self.assertEqual(len(edges), summary["edge_count"] if visible else 0)
+        default = "arrow" if spec["kind"] == "sequence" else "elbow"
+        arrowed = spec.get("connector", default) in ("arrow", "elbow-arrow")
+        markers = root.findall("./defs/marker")
+        self.assertEqual(len(markers), int(arrowed and bool(edges)))
+        if markers:
+            self.assertEqual(markers[0].get("id"), spec["id"] + "--arrow")
+            self.assertIsNotNone(markers[0].find("path"))
+        ends = root.findall(".//path[@marker-end]")
+        if not arrowed or spec["kind"] == "sequence":
+            self.assertEqual(len(ends), len(edges) if arrowed else 0)
+        for path in ends:
+            self.assertEqual(path.get("marker-end"), f"url(#{spec['id']}--arrow)")
         self.assertEqual(summary["status"], "ok")
         self.assertEqual(summary["frame"], spec["frame"])
         boxes = _boxes(summary)
@@ -125,6 +175,9 @@ class DiagramFragmentTests(unittest.TestCase):
         result = SVGQualityChecker(quick_generate=True, canonical_authoring=True).check_file(str(slide))
         self.assertEqual(result["errors"], [])
         self.assertEqual(result["warnings"], [])
+        expected = [el for f in fragments for el in f.findall("./g[@data-pptx-object='connector']")]
+        arrows = sum(edge.find("path[@marker-end]") is not None for edge in expected)
+        self.assertEqual(result["info"]["carrier_receipt"]["geometry"]["marker_uses"]["end"], arrows)
         output = self.project / "flow.pptx"
         self.assertTrue(create_pptx_with_native_svg(
             [slide], output, resource_root=self.project, pptx_structure="flat", verbose=False,
@@ -139,6 +192,25 @@ class DiagramFragmentTests(unittest.TestCase):
         self.assertEqual(validate_slide_animation_structure(xml), [])
         self.assertIsNone(xml.find(".//p:pic", NS))
         self.assertIsNotNone(xml.find(".//p:sp", NS))
+        # Icons inside nodes may have custom paths. No edge or arrow may use one.
+        if not any(f.find(".//use") is not None for f in fragments):
+            self.assertIsNone(xml.find(".//a:custGeom", NS))
+        self.assertIsNone(xml.find(".//a:headEnd", NS))
+        self.assertEqual(len(xml.findall(".//a:tailEnd", NS)), arrows)
+        actual = [el for group in xml.findall("p:cSld/p:spTree/p:grpSp", NS)
+                  for el in group if el.tag in (f"{{{NS['p']}}}sp", f"{{{NS['p']}}}cxnSp")]
+        self.assertEqual(len(actual), len(expected))
+        for edge, obj in zip(expected, actual):
+            props = obj.find("p:spPr", NS)
+            self.assertIsNone(props.find("a:custGeom", NS))
+            preset = props.find("a:prstGeom", NS).get("prst")
+            self.assertIn(preset, ("straightConnector1", "bentConnector3", "bentConnector5"))
+            self.assertEqual(preset, edge.get("data-pptx-prst"))
+            self.assertEqual(obj.find(".//p:cNvPr", NS).get("name"), edge.get("data-pptx-shape-name"))
+            self.assertEqual(obj.tag.split("}")[-1], "cxnSp" if preset == "straightConnector1" else "sp")
+            ends = props.findall("a:ln/a:tailEnd", NS)
+            self.assertEqual([end.get("type") for end in ends],
+                             ["triangle"] if edge.find("path[@marker-end]") is not None else [])
         original = [_compact("".join(t.itertext())) for f in fragments for t in f.iter("text")]
         native = [_compact("".join(t.text or "" for t in block.findall(".//a:t", NS)))
                   for block in xml.findall(".//p:txBody", NS)]
@@ -176,7 +248,7 @@ class DiagramFragmentTests(unittest.TestCase):
         root, summary = self._render(_spec())
         boxes = _boxes(summary)
         self.assertGreater(boxes["review"][2], boxes["start"][2])
-        self.assertEqual(len(list(root.iter("polygon"))), 2)
+        self.assertEqual(len(root.findall(".//path[@marker-end]")), 2)
         self.assertIsNotNone(root.find(".//text/tspan[@dy]"))
         xml = self._export(root)
         self.assertIsNotNone(xml.find(".//a:br", NS))
@@ -188,8 +260,8 @@ class DiagramFragmentTests(unittest.TestCase):
         boxes = _boxes(summary)
         self.assertGreater(boxes["review"][3], boxes["start"][3])
         self.assertLess(boxes["review"][1], boxes["end"][1])
-        self.assertEqual(len(list(root.iter("line"))), 2)
-        self.assertIsNone(root.find(".//polygon"))
+        self.assertEqual(len(root.findall(".//g[@data-pptx-prst='straightConnector1']")), 2)
+        self.assertIsNone(root.find(".//defs"))
         self._export(root)
 
     def test_wraps_mixed_text_without_losing_latin_words(self) -> None:
@@ -216,19 +288,58 @@ class DiagramFragmentTests(unittest.TestCase):
         root, summary = self._render(spec)
         a, b, c, d, e, f = [_boxes(summary)[n["id"]] for n in nodes]
         self.assertTrue(a[0] < b[0] < c[0] and d[0] > e[0] > f[0] and c[1] < d[1])
-        self.assertEqual(len(list(root.iter("polygon"))), 5)
+        self.assertEqual(len(root.findall(".//path[@marker-end]")), 5)
         uses = list(root.iter("use"))
         self.assertEqual(len(uses), 6)
         for use in uses:
             self.assertEqual(use.get("data-icon"), icon)
             self.assertEqual(float(use.get("stroke-width")), 1.5)
             self.assertEqual(use.get("fill"), spec["theme"]["accent"])
-        self._export(root)
+        routes = _native_routes(self._export(root))
+        self.assertEqual([len(r) for r in routes], [2] * 5)
+        self.assertEqual(routes[2], [(round(c[0] + c[2] / 2, 2), c[1] + c[3]),
+                                     (round(d[0] + d[2] / 2, 2), d[1])])
+        self.assertGreater(routes[3][0][0], routes[3][-1][0])
         del spec["per_row"]
         spec["frame"] = [120, 60, 650, 600]
         auto, summary = self._render(spec)
         self.assertGreater(len({b[1] for b in _boxes(summary).values()}), 1)
         self._export(auto)
+
+    def test_offset_switchback_uses_one_downward_elbow_in_the_row_gap(self) -> None:
+        root, summary = self._render(_spec(direction="switchback", per_row=2, row_gap=0))
+        a, b = (_boxes(summary)[k] for k in ("review", "end"))
+        x1, y1 = a[0] + a[2] / 2, a[1] + a[3]
+        x2, y2 = b[0] + b[2] / 2, b[1]
+        self.assertNotEqual(x1, x2)
+        rail = (y1 + y2) / 2
+        routes = _native_routes(self._export(root))
+        self.assertEqual(routes[1], [(x1, y1), (x1, rail), (x2, rail), (x2, y2)])
+
+    def test_equal_rows_stay_aligned_across_fractional_rounding_ties(self) -> None:
+        spec = _spec(direction="switchback", per_row=3, sizing="equal", frame=[60, 60, 1000.01, 600],
+                     nodes=[{"id": str(i), "title": "A"} for i in range(6)])
+        root, _ = self._render(spec)
+        turn = _native_routes(self._export(root))[2]
+        self.assertEqual(len(turn), 2)
+        self.assertEqual(turn[0][0], turn[1][0])
+
+    def test_fixed_routing_is_opt_in_for_bent_presets_only(self) -> None:
+        attrs = dict(element_id="edge", object_kind="connector",
+                     style={"fill": "none", "stroke": "#123456", "stroke-width": "2"})
+        frame = (100, 100, 80, 100)
+        with self.assertRaisesRegex(ValueError, "fixed-route"):
+            render_preset_shape_fragment("straightConnector1", frame, fixed_route=True, **attrs)
+        fragment = render_preset_shape_fragment("bentConnector3", frame, **attrs)
+        slide = self.project / "svg_output/01_default.svg"
+        slide.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">'
+                         f'{fragment}</svg>', encoding="utf-8")
+        xml = ET.fromstring(convert_svg_to_slide_shapes(slide, resource_root=self.project)[0])
+        self.assertIsNotNone(xml.find(".//p:cxnSp/p:spPr/a:prstGeom[@prst='bentConnector3']", NS))
+        group = ET.fromstring(fragment)
+        self.assertNotIn("data-pptx-fixed-route", group.attrib)
+        group.set("data-pptx-fixed-route", "0")
+        self.assertTrue(validate_authored_preset_group(group))
 
     def test_presets_keep_even_seams_through_native_export(self) -> None:
         for style in ("chevron", "homePlate"):
@@ -289,8 +400,14 @@ class DiagramFragmentTests(unittest.TestCase):
         self.assertLess(boxes["research"][1], boxes["ops"][1])
         self.assertGreater(boxes["ops"][3], boxes["design"][3])
         self.assertLess(boxes["dev"][0] + boxes["dev"][2], boxes["hiring"][0])
-        self.assertEqual(len(list(root.iter("polygon"))), 6)
-        self._export(root)
+        self.assertEqual(len(root.findall(".//path[@marker-end]")), 6)
+        routes = _native_routes(self._export(root))
+        for edge, route in zip(("research", "design", "ops", "dev", "hr", "hiring"), routes):
+            x, y, w, _ = boxes[edge]
+            self.assertEqual(route[-1], (x + w / 2, y))
+            self.assertEqual(route[0][0], route[1][0])
+        self.assertEqual(routes[0][1][1], routes[4][1][1])
+        self.assertEqual(routes[1][1][1], routes[3][1][1])
 
     def test_left_right_tree_and_three_way_collection_bus(self) -> None:
         nodes = [{"id": name, "title": name.upper()} for name in ("root", "a", "b", "c", "outcome")]
@@ -304,42 +421,43 @@ class DiagramFragmentTests(unittest.TestCase):
         root, summary = self._render(spec)
         boxes = _boxes(summary)
         start, end = boxes["root"], boxes["outcome"]
-        lines = [tuple(float(line.get(k)) for k in ("x1", "y1", "x2", "y2")) for line in root.iter("line")]
-        # One shared bus per fan-out or fan-in. Never redraw a common segment per edge.
-        intervals = []
-        for x, y, u, v in lines:
-            self.assertNotEqual(x == u, y == v)
-            axis, at, lo, hi = ("h", y, *sorted((x, u))) if y == v else ("v", x, *sorted((y, v)))
-            for other_axis, other_at, start_pos, stop_pos in intervals:
-                if axis == other_axis and at == other_at:
-                    self.assertLessEqual(min(hi, stop_pos), max(lo, start_pos))
-            intervals.append((axis, at, lo, hi))
-            for bx, by, bw, bh in boxes.values():
-                if axis == "v":
-                    bx, by, bw, bh = by, bx, bh, bw
-                if by < at < by + bh:
-                    self.assertTrue(hi <= bx + 0.01 or lo >= bx + bw - 0.01, lines)
-        for name in ("a", "b", "c"):
+        routes = _native_routes(self._export(root))
+        self.assertEqual([len(route) for route in routes], [4, 2, 4, 4, 2, 4])
+        for fork, merge, name, fraction in zip(routes[:3], routes[3:], "abc", (0.25, 0.5, 0.75)):
             x, y, w, h = boxes[name]
-            self.assertTrue(start[0] + start[2] < x < x + w < end[0])
-            for port in (x, x + w):
-                self.assertTrue(any(abs(px - port) < 0.01 and abs(py - y - h / 2) < 0.01
-                                    for line in lines for px, py in (line[:2], line[2:])), lines)
-        self.assertEqual(sum(abs(max(x, u) - end[0]) < 0.01 for x, _, u, _ in lines), 1)
-        self._export(root)
+            self.assertEqual(fork[0], (start[0] + start[2], start[1] + start[3] / 2))
+            self.assertEqual(fork[-1], (x, y + h / 2))
+            self.assertEqual(merge[0], (x + w, y + h / 2))
+            self.assertEqual(merge[-1], (end[0], end[1] + end[3] * fraction))
+        for top, bottom in ((routes[0], routes[2]), (routes[3], routes[5])):
+            self.assertEqual(len({point[0] for r in (top, bottom) for point in r[1:3]}), 1)
+        arrowed, _ = self._render({**spec, "connector": "elbow-arrow"})
+        xml = self._export(arrowed)
+        self.assertEqual(_native_routes(xml), routes)
+        self.assertEqual(len(xml.findall(".//a:ln/a:tailEnd[@type='triangle']", NS)), 6)
 
-    def test_top_down_merge_has_one_arrowhead_on_the_shared_target(self) -> None:
+    def test_top_down_merge_has_distinct_native_tips_in_lane_order(self) -> None:
         spec = _spec(
             kind="hierarchy", connector="elbow-arrow",
             nodes=[{"id": name, "title": name} for name in ("Design", "Cost", "Time", "Approve")],
-            edges=[["Design", "Approve"], ["Cost", "Approve"], ["Time", "Approve"]],
+            edges=[["Design", "Approve"], ["Time", "Approve"], ["Cost", "Approve"]],
         )
         root, summary = self._render(spec)
         boxes = _boxes(summary)
         for key in ("Design", "Cost", "Time"):
             self.assertLess(boxes[key][1] + boxes[key][3], boxes["Approve"][1])
-        self.assertEqual(len(list(root.iter("polygon"))), 1)
-        self._export(root)
+        routes = _native_routes(self._export(root))
+        x, y, w, _ = boxes["Approve"]
+        self.assertEqual([r[-1] for r in routes], [(x + w * f, y) for f in (0.25, 0.75, 0.5)])
+        self.assertEqual(len(root.findall(".//path[@marker-end]")), 3)
+
+        # A capsule's left cap has one entry port even with three parents.
+        spec.update(direction="left-right")
+        spec["nodes"][-1]["item_style"] = "pill"
+        shared, _ = self._render(spec)
+        xml = self._export(shared)
+        self.assertEqual(len(_native_routes(xml)), 3)
+        self.assertEqual(len(xml.findall(".//a:tailEnd", NS)), 1)
 
     def test_partial_merge_leaves_the_independent_branch_before_collection(self) -> None:
         nodes = [{"id": name, "title": name.upper()} for name in "rabxy"]
@@ -348,23 +466,50 @@ class DiagramFragmentTests(unittest.TestCase):
         partial, summary = self._render(spec)
         boxes = _boxes(summary)
         bottom = boxes["a"][1] + boxes["a"][3]
-        tracks = {float(line.get("y1")) for line in partial.iter("line")
-                  if line.get("y1") == line.get("y2") and float(line.get("y1")) > bottom}
+        routes = _native_routes(self._export(partial))
+        tracks = {r[1][1] for r in routes if len(r) == 4 and r[1][1] > bottom}
         self.assertEqual(len(tracks), 2)
         complete, _ = self._render({**spec, "edges": edges + [["a", "y"]]})
         self.assertNotEqual(ET.tostring(partial), ET.tostring(complete))
-        self._export(partial)
 
     def test_unequal_paths_converge_through_an_empty_lane(self) -> None:
         nodes = [{"id": name, "title": name.upper()} for name in "rabxy"]
         edges = [["r", "a"], ["r", "b"], ["a", "x"], ["x", "y"], ["b", "y"]]
         root, summary = self._render(_spec(kind="hierarchy", nodes=nodes, edges=edges,
                                            connector="elbow-arrow"))
-        self.assertEqual(len(list(root.iter("polygon"))), 4)
+        self.assertEqual(len(root.findall(".//path[@marker-end]")), 5)
         boxes = _boxes(summary)
         self.assertLess(boxes["x"][1], boxes["y"][1])
         self.assertLess(boxes["x"][0] + boxes["x"][2], boxes["b"][0] + boxes["b"][2] / 2)
         self._export(root)
+
+    def test_skip_level_keeps_all_five_segments_in_one_native_elbow(self) -> None:
+        edges = [["start", "review"], ["review", "end"], ["start", "end"]]
+        for direction in ("top-down", "left-right"):
+            with self.subTest(direction=direction):
+                root, summary = self._render(_spec(kind="hierarchy", direction=direction,
+                                                   edges=edges, connector="elbow-arrow"))
+                route = _native_routes(self._export(root))[2]
+                self.assertEqual(len(route), 6)
+                x, y, w, h = _boxes(summary)["review"]
+                axis = 0 if direction == "top-down" else 1
+                self.assertGreater(route[2][axis], (x + w, y + h)[axis])
+                self.assertEqual(route[2][axis], route[3][axis])
+                self.assertLess(route[1][1 - axis], (x, y)[1 - axis])
+                self.assertGreater(route[4][1 - axis], (x + w, y + h)[1 - axis])
+
+    def test_aligned_skip_level_preserves_the_outside_lane(self) -> None:
+        spec = _spec(kind="hierarchy", connector="elbow-arrow",
+                     nodes=[{"id": k, "title": "A"} for k in "abcde"],
+                     edges=[["a", "c"], ["b", "c"], ["b", "e"], ["c", "e"], ["d", "e"]])
+        root, summary = self._render(spec)
+        route = _native_routes(self._export(root))[2]
+        self.assertEqual(len(route), 6)
+        x, y, w, h = _boxes(summary)["b"]
+        self.assertTrue(x < route[0][0] < x + w)
+        self.assertEqual(route[0][1], y + h)
+        self.assertEqual(route[-1][0], x + w / 2)
+        self.assertGreater(route[2][0], x + w)
 
     def test_reverse_row_rotates_only_the_native_preset(self) -> None:
         nodes = [{"id": key, "title": key.upper()} for key in "abcdef"]
@@ -411,6 +556,7 @@ class DiagramFragmentTests(unittest.TestCase):
             {"nodes": [{"id": "x", "title": "A", "accent": "url(#paint)"}]},
             {"direction": "diagonal"}, {"gap": -1}, {"direction": "switchback", "per_row": 1},
             {"id": "flow--node-1"}, {"id": "flow--shape-2"}, {"id": ""},
+            {"id": "flow--edge-1"}, {"id": "flow--arrow"},
             {"nodes": [{"id": "x", "body": "text", "icon": "tabler-outline/no-such-bundled-icon"}]},
             {"item_style": "rainbow"}, {"connector": "elbow"}, {"frame": [0, 0, True, 500]},
             {"connector": "interlock"}, {"kind": "hierarchy", "tree": {"id": "b", "title": "B"}},

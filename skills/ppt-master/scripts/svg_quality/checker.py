@@ -2948,16 +2948,15 @@ class SVGQualityChecker:
                 if self._carrier_page_frame_role(element, root, parent_by_id):
                     page_frame_geometry += 1
                 continue
-            if tag not in geometry_counts or self._has_preset_ancestor(
-                element,
-                root,
-                parent_by_id,
-            ):
+            if tag not in geometry_counts:
                 continue
 
-            geometry_counts[tag] += 1
-            if self._carrier_page_frame_role(element, root, parent_by_id):
-                page_frame_geometry += 1
+            # A preset's visible path owns its markers, but its geometry has
+            # already been counted as one native preset above.
+            if not self._has_preset_ancestor(element, root, parent_by_id):
+                geometry_counts[tag] += 1
+                if self._carrier_page_frame_role(element, root, parent_by_id):
+                    page_frame_geometry += 1
             style_values = (
                 _parse_inline_style(element.get('style'))
                 if _parse_inline_style is not None

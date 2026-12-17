@@ -2,7 +2,7 @@
 """
 PPT Master - Sequence Layout
 
-Allocate measured rows, vertical stacks and alternating rows with outside turns.
+Allocate measured rows, vertical stacks and alternating rows with inter-row turns.
 
 Usage:
     Internal module for diagram_fragment_svg.py.
@@ -19,8 +19,7 @@ from __future__ import annotations
 import math
 
 from .geometry import (
-    ARROW,
-    STROKE,
+    ARROW_CLEARANCE,
     Layout,
     Placement,
     centered,
@@ -31,7 +30,7 @@ from .spec import Box, Spec
 
 def _gap(spec):
     if spec.connector == "arrow":
-        return max(spec.gap, ARROW + STROKE)
+        return max(spec.gap, ARROW_CLEARANCE)
     return max(spec.gap, 1)
 
 
@@ -78,14 +77,11 @@ def _offset(spec, metrics):
 def _rows(spec, metrics, count):
     rows = [metrics[i:i + count] for i in range(0, len(metrics), count)]
     spaces = [sum(_offset(spec, m) for m in row[1:]) for row in rows]
-    turn = max(ARROW + STROKE, _gap(spec) * 0.6) if spec.connector != "none" else 0
-    left = turn + STROKE / 2 if len(rows) > 2 and turn else 0
-    right = turn + STROKE / 2 if len(rows) > 1 and turn else 0
     equal = spec.sizing == "equal"
     minimum = max(m.minimum for m in metrics)
     needed = max(s + (minimum * len(row) if equal else sum(m.minimum for m in row))
                  for row, s in zip(rows, spaces))
-    width = max(needed, spec.frame.w - left - right)
+    width = max(needed, spec.frame.w)
     uniform = (width - spaces[0]) / len(rows[0])
     items, heights = [], []
     for row, space in zip(rows, spaces):
@@ -95,15 +91,16 @@ def _rows(spec, metrics, count):
         heights.append(max(it.height for it in fitted))
     if equal:
         heights = [max(heights)] * len(rows)
-    row_gap = max(1, spec.row_gap)
+    # An offset turn has two vertical legs, each spanning half the gap.
+    row_gap = max(spec.row_gap, 2 * ARROW_CLEARANCE if spec.connector == "arrow" else 1)
     height = sum(heights) + row_gap * (len(rows) - 1)
-    area = centered(spec.frame, width + left + right, height)
+    area = centered(spec.frame, width, height)
     nodes, routes = {}, {}
     y = area.y
     previous = None
     for index, (row, h) in enumerate(zip(items, heights)):
         reverse = index % 2 == 1
-        x = area.right - right if reverse else area.x + left
+        x = area.right if reverse else area.x
         for column, item in enumerate(row):
             key = item.metrics.node.id
             if column:
@@ -114,14 +111,14 @@ def _rows(spec, metrics, count):
             if previous is not None:
                 route = []
                 if spec.connector not in ("none", "interlock"):
-                    entry = "right" if reverse else "left"
-                    exit_side = ("left" if reverse else "right") if column else entry
-                    start = nodes[previous].port(exit_side)
-                    end = nodes[key].port(entry)
-                    route = [start, end]
-                    if not column:
-                        lane = area.right - STROKE / 2 if reverse else area.x + STROKE / 2
-                        route = [start, (lane, start[1]), (lane, end[1]), end]
+                    if column:
+                        route = [nodes[previous].port("left" if reverse else "right"),
+                                 nodes[key].port("right" if reverse else "left")]
+                    else:
+                        start = nodes[previous].port("bottom")
+                        end = nodes[key].port("top")
+                        lane = (start[1] + end[1]) / 2
+                        route = [start, (start[0], lane), (end[0], lane), end]
                 routes[previous, key] = route
             previous = key
             if not reverse:

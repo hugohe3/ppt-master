@@ -51,6 +51,7 @@ from .preset_svg_markup import (
 
 
 AUTHORING_ATTR = "data-pptx-authoring"
+FIXED_ROUTE_ATTR = "data-pptx-fixed-route"
 AUTHORING_VALUE = "preset"
 _FRAME_PRECISION = 8
 _ID_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_.:-]*")
@@ -80,6 +81,7 @@ _EFFECT_ATTRS = ("filter",)
 _PRESENTATION_ATTRS = (*_STYLE_ATTRS, *_EFFECT_ATTRS)
 _SEMANTIC_ATTRS = (
     AUTHORING_ATTR,
+    FIXED_ROUTE_ATTR,
     "data-pptx-object",
     "data-pptx-prst",
     "data-pptx-frame",
@@ -93,12 +95,18 @@ _TEMPLATE_ATOM_ATTRS = (
 _EDITOR_ANNOTATION_ATTRS = ("data-edit-target", "data-edit-annotation")
 
 
+def _validate_fixed_route(preset: str, value: str | None) -> None:
+    if value is not None and (value != "1" or not preset.startswith("bentConnector")):
+        raise ValueError(f'{FIXED_ROUTE_ATTR}="1" requires a bent connector preset')
+
+
 def render_preset_shape_fragment(
     preset: str,
     frame: tuple[float, float, float, float],
     *,
     adjustments: Mapping[str, str | int | float] | None = None,
     object_kind: str = "shape",
+    fixed_route: bool = False,
     element_id: str,
     name: str | None = None,
     style: Mapping[str, str] | None = None,
@@ -150,6 +158,9 @@ def render_preset_shape_fragment(
         "data-pptx-prst": preset,
         "data-pptx-frame": frame_text,
     }
+    if fixed_route:
+        _validate_fixed_route(preset, "1")
+        semantic_attrs[FIXED_ROUTE_ATTR] = "1"
     if name:
         semantic_attrs["data-pptx-shape-name"] = name
     for guide_name, formula in adjustment_values.items():
@@ -494,6 +505,7 @@ def _validate_compact_authored_preset_group(group: ET.Element) -> list[str]:
         )
 
     try:
+        _validate_fixed_route(preset, group.get(FIXED_ROUTE_ATTR))
         frame = _parse_frame(group.get("data-pptx-frame"), object_kind)
         canonical_frame = " ".join(fmt_num(value, _FRAME_PRECISION) for value in frame)
         if group.get("data-pptx-frame") != canonical_frame:
@@ -681,6 +693,7 @@ def _validate_expanded_authored_preset_group(group: ET.Element) -> list[str]:
             f"Authored connector requires a connector preset, got {preset!r}"
         )
     try:
+        _validate_fixed_route(preset, carrier.get(FIXED_ROUTE_ATTR))
         frame = _parse_frame(carrier.get("data-pptx-frame"), object_kind)
         adjustments = {
             name[len(_ADJUSTMENT_PREFIX):]: value

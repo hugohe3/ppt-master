@@ -2,7 +2,7 @@
 """
 PPT Master - Diagram Geometry
 
-Track logical edge routes separately from shared visible bus segments and arrowheads.
+Keep one directed route per edge and map its bends to Office adjustment guides.
 
 Usage:
     Internal module for diagram_fragment_svg.py.
@@ -16,16 +16,21 @@ Dependencies:
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import NamedTuple
 
+from compact_svg_coordinates import COORDINATE_DECIMAL_PLACES
+
 from .measure import Item
-from .spec import Box, Edge, Spec
+from .spec import Box, Edge
 
 
 Point = tuple[float, float]
 STROKE = 2
-ARROW = 9
+ARROW = 5 * STROKE
+# Native large line ends can extend beyond the SVG marker's nominal size.
+ARROW_CLEARANCE = ARROW + 2 * STROKE
 
 
 class Placement(NamedTuple):
@@ -41,6 +46,40 @@ class Placement(NamedTuple):
                 return x + (0 if self.reverse else notch), y + h / 2
             return x + w - (notch if self.reverse else 0), y + h / 2
         return x + w / 2, y if side == "top" else y + h
+
+    def entry_ports(self, down: bool, count: int) -> list[Point]:
+        """Spread incoming edges across a flat side when their tips fit."""
+        x, y = self.port("top" if down else "left")
+        style = self.item.metrics.node.item_style
+        span = self.box.w if down else self.box.h
+        if style == "pill":
+            span = max(0, self.box.w - self.box.h) if down else 0
+        elif style == "chevron" and not down:
+            span = 0
+        elif down:
+            span -= 2 * self.item.metrics.notch
+        step = span / (count + 1)
+        if step < ARROW_CLEARANCE:
+            return [(x, y)] * count
+        offsets = [(i - (count - 1) / 2) * step for i in range(count)]
+        return [(x + d, y) if down else (x, y + d) for d in offsets]
+
+    def exit_port(self, down: bool, end: Point, lane: float) -> Point:
+        """Leave room for an outside lane when a long edge returns to its axis."""
+        x, y = self.port("bottom" if down else "right")
+        across = x if down else y
+        # A zero transverse extent also zeros bentConnector5's adj2 guide.
+        precision = 10 ** -COORDINATE_DECIMAL_PLACES
+        if abs(across - end[0 if down else 1]) >= precision or abs(lane - across) < precision:
+            return x, y
+        shift = math.copysign(min(ARROW, (self.box.w if down else self.box.h) / 4), lane - across)
+        if down:
+            return x + shift, y
+        inset = self.item.metrics.notch * abs(shift) * 2 / self.box.h
+        if self.item.metrics.node.item_style == "pill":
+            radius = self.box.h / 2
+            inset = radius - math.sqrt(radius ** 2 - shift ** 2)
+        return x - inset, y + shift
 
     def content_origin(self) -> Point:
         offset = self.item.metrics.right - self.item.metrics.left if self.reverse else 0
@@ -59,43 +98,35 @@ def centered(frame: Box, width: float, height: float) -> Box:
     return Box(frame.x + (frame.w - width) / 2, frame.y + (frame.h - height) / 2, width, height)
 
 
-def arrowhead(start: Point, tip: Point) -> tuple[Point, Point, Point]:
-    """Return the shaft endpoint and two corners perpendicular to an axis-aligned edge."""
-    dx = (tip[0] > start[0]) - (tip[0] < start[0])
-    dy = (tip[1] > start[1]) - (tip[1] < start[1])
-    x, y = tip[0] - dx * ARROW, tip[1] - dy * ARROW
-    return (x, y), (x - dy * 5, y + dx * 5), (x + dy * 5, y - dx * 5)
+def connector_geometry(route: list[Point]) -> tuple[str, Box, tuple[float, ...], dict[str, int]]:
+    """Map a page route to the local axes in presetShapeDefinitions.xml."""
+    def coordinate(value):
+        # Remove accumulated noise before rounding both ends to slide precision.
+        return round(round(value, 6), COORDINATE_DECIMAL_PLACES)
 
+    route = [(coordinate(x), coordinate(y)) for x, y in route]
+    start, end = route[0], route[-1]
+    # Each interior pair is one trip along a bus.
+    bends = []
+    for a, b in zip(route[1:-1:2], route[2:-1:2]):
+        if a != b:
+            bends.extend((a, b))
 
-def strokes(spec: Spec, layout: Layout) -> tuple[list[tuple[Point, Point]], list[tuple[Point, ...]]]:
-    """Coalesce coincident bus intervals and emit each target arrow exactly once."""
-    tracks = {}
-    heads = {}
-    for route in layout.routes.values():
-        if not route:
-            continue
-        points = route.copy()
-        if spec.connector in ("arrow", "elbow-arrow"):
-            tip = points[-1]
-            points[-1], left, right = arrowhead(points[-2], tip)
-            heads[tip] = (tip, left, right)
-        for a, b in zip(points, points[1:]):
-            if a == b:
-                continue
-            axis = 1 if a[0] == b[0] else 0
-            track = (axis, a[1 - axis])
-            tracks.setdefault(track, []).append(sorted((a[axis], b[axis])))
-    lines = []
-    for (axis, fixed), intervals in tracks.items():
-        merged = []
-        for low, high in sorted(intervals):
-            if merged and low <= merged[-1][1]:
-                merged[-1][1] = max(high, merged[-1][1])
-            else:
-                merged.append([low, high])
-        for low, high in merged:
-            if axis == 0:
-                lines.append(((low, fixed), (high, fixed)))
-            else:
-                lines.append(((fixed, low), (fixed, high)))
-    return lines, list(heads.values())
+    dx, dy = end[0] - start[0], end[1] - start[1]
+    sx, sy = (-1 if dx < 0 else 1), (-1 if dy < 0 else 1)
+    if not bends:
+        return "straightConnector1", Box(0, 0, abs(dx), abs(dy)), (sx, 0, 0, sy, *start), {}
+
+    # Office elbows begin along local x. Swap the axes for a vertical first leg.
+    vertical = route[1][0] == start[0]
+    matrix = (0, sy, sx, 0) if vertical else (sx, 0, 0, sy)
+    w, h = (abs(dy), abs(dx)) if vertical else (abs(dx), abs(dy))
+    if len(bends) > 4 or not w or not h:
+        raise ValueError("Cannot express this route as one native elbow. Reorder sibling nodes.")
+    # adj1 and adj3 locate the two rails along local x, adj2 the lane along y.
+    guides = {}
+    for index, point in enumerate(bends[:-1]):
+        axis = (index + int(vertical)) % 2
+        ratio = (point[axis] - start[axis]) / (end[axis] - start[axis])
+        guides[f"adj{index + 1}"] = round(100000 * ratio)
+    return f"bentConnector{len(bends) + 1}", Box(0, 0, w, h), (*matrix, *start), guides

@@ -266,8 +266,8 @@ def parse_spec(raw: dict) -> Spec:
     key = _string(raw.get("id"), "id")
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.:-]*", key):
         raise ValueError("id must be a valid SVG identifier")
-    if re.search(r"--(?:node|shape)-[0-9]+$", key):
-        raise ValueError("id uses a reserved diagram node or shape suffix")
+    if re.search(r"--(?:(?:node|shape|edge)-[0-9]+|arrow)$", key):
+        raise ValueError("id uses a reserved diagram suffix")
     frame = raw.get("frame")
     if not isinstance(frame, list) or len(frame) != 4:
         raise ValueError("frame must be [x, y, width, height]")

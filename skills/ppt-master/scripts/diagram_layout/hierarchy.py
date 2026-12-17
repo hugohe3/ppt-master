@@ -20,7 +20,7 @@ from collections import defaultdict
 from graphlib import CycleError, TopologicalSorter
 
 from .geometry import (
-    ARROW,
+    ARROW_CLEARANCE,
     STROKE,
     Layout,
     Placement,
@@ -132,7 +132,7 @@ def solve(spec: Spec, metrics: list[Metrics]) -> Layout:
     levels, children, roots, chains, parents = _ranks(spec)
     down = spec.direction == "top-down"
     gap = max(spec.gap, 1)
-    level_gap = max(spec.level_gap, 2 * (ARROW + STROKE) if spec.connector == "elbow-arrow" else 2)
+    level_gap = max(spec.level_gap, 2 * ARROW_CLEARANCE if spec.connector == "elbow-arrow" else 2)
     spacing = 4 * STROKE
     # Non-identical source sets can need separate tracks in a shared gap.
     # Reserve that space before sizing columns so extending the frame is a stable retry.
@@ -140,7 +140,7 @@ def solve(spec: Spec, metrics: list[Metrics]) -> Layout:
     for level in levels[1:]:
         groups = {frozenset(parents[key]) for key in level}
         allowance = spacing * (len(groups) - 1) if any(len(g) > 1 for g in groups) else 0
-        gaps.append(max(level_gap, 2 * (ARROW + STROKE) + allowance) if allowance else level_gap)
+        gaps.append(max(level_gap, 2 * ARROW_CLEARANCE + allowance) if allowance else level_gap)
 
     def level_sizes(sizes):
         return [max(sizes.get(k, 0) for k in level) for level in levels]
@@ -172,10 +172,12 @@ def solve(spec: Spec, metrics: list[Metrics]) -> Layout:
     area = centered(spec.frame, breadth, length) if down else centered(spec.frame, length, breadth)
 
     def point(across, along):
-        return (area.x + across, area.y + along) if down else (area.x + along, area.y + across)
+        return (across, along) if down else (along, across)
+
+    centers = {key: value + (area.x if down else area.y) for key, value in centers.items()}
 
     nodes, buses = {}, {}
-    cursor = 0
+    cursor = area.y if down else area.x
     for rank, (level, length) in enumerate(zip(levels, lengths)):
         for key in level:
             if key in items:
@@ -190,11 +192,22 @@ def solve(spec: Spec, metrics: list[Metrics]) -> Layout:
             buses.update({key: first + spacing * slot for key, slot in slots.items()})
             cursor += gaps[rank]
 
+    # Order ports by the actual incoming lanes, independent of JSON edge order.
+    entries = {}
+    for key, node in nodes.items():
+        sources = sorted(parents[key], key=centers.get)
+        entries[key] = dict(zip(sources, node.entry_ports(down, len(sources))))
+
     routes = {}
+    axis = 0 if down else 1
     for (a, b), chain in chains.items():
-        route = [nodes[a].port("bottom" if down else "right")]
-        for source, target in zip(chain, chain[1:]):
-            route.extend((point(centers[source], buses[target]), point(centers[target], buses[target])))
-        route.append(nodes[b].port("top" if down else "left"))
-        routes[a, b] = route
+        end = entries[b][chain[-2]]
+        # Intermediate ranks reserve a continuous empty lane for this edge.
+        lane = centers[chain[1]] if len(chain) > 2 else end[axis]
+        start = nodes[a].exit_port(down, end, lane)
+        first, last = buses[chain[1]], buses[b]
+        route = [start, point(start[axis], first)]
+        if len(chain) > 2:
+            route.extend((point(lane, first), point(lane, last)))
+        routes[a, b] = [*route, point(end[axis], last), end]
     return Layout(bounds=area, nodes=nodes, routes=routes)

@@ -22,7 +22,7 @@ from compact_svg_coordinates import format_coordinate as fmt
 from pptx_to_svg.preset_authoring import render_preset_shape_fragment
 from svg_authoring_contract import normalize_compact_authoring_tree
 
-from .geometry import STROKE, Layout, strokes
+from .geometry import ARROW, STROKE, Layout, connector_geometry
 from .spec import PRESETS, Box, Spec
 
 
@@ -88,21 +88,45 @@ def _item(parent, placed, index, spec):
             ET.SubElement(text, "tspan", x=tx, dy=fmt(block.dy)).text = line
 
 
+def _connectors(group, spec, layout):
+    if not spec.edges or spec.connector in ("none", "interlock"):
+        return
+    marker_id = f"{spec.id}--arrow"
+    tips = {}
+    if spec.connector in ("arrow", "elbow-arrow"):
+        size, half = fmt(ARROW / STROKE), fmt(ARROW / (2 * STROKE))
+        marker = ET.SubElement(ET.SubElement(group, "defs"), "marker", id=marker_id,
+                               orient="auto", markerWidth=size, markerHeight=size, refX=size, refY=half)
+        ET.SubElement(marker, "path", d=f"M 0 0 L {size} {half} L 0 {size} Z", fill=spec.theme.connector)
+        # Give a shared tip to the straight branch, or the closest elbow.
+        axis = 0 if spec.direction == "top-down" else 1
+        for edge, route in layout.routes.items():
+            tip = route[-1]
+            distance = abs(tip[axis] - route[0][axis])
+            if tip not in tips or distance < tips[tip][0]:
+                tips[tip] = (distance, edge)
+
+    for index, (edge, route) in enumerate(layout.routes.items(), 1):
+        style = {"fill": "none", "stroke": spec.theme.connector, "stroke-width": fmt(STROKE)}
+        if tips and tips[route[-1]][1] == edge:
+            style["marker-end"] = f"url(#{marker_id})"
+        preset, frame, matrix, guides = connector_geometry(route)
+        fragment = render_preset_shape_fragment(
+            preset, tuple(frame), object_kind="connector", element_id=f"{spec.id}--edge-{index}",
+            name=f"{edge[0]} → {edge[1]}", adjustments=guides, style=style,
+            fixed_route=preset.startswith("bentConnector"),
+        )
+        connector = ET.fromstring(fragment)
+        connector.set("transform", "matrix(" + " ".join(map(fmt, matrix)) + ")")
+        group.append(connector)
+
+
 def render(spec: Spec, layout: Layout) -> str:
     """Compact against the host slide's required default family and return just the group."""
     host = ET.Element("svg", {"font-family": spec.theme.font_family})
     group = ET.SubElement(host, "g", id=spec.id)
     group.set("data-pptx-bounds", " ".join(map(fmt, spec.frame)))
-    lines, heads = strokes(spec, layout)
-    if lines:
-        links = ET.SubElement(group, "g")
-        for (x1, y1), (x2, y2) in lines:
-            line = ET.SubElement(links, "line", x1=fmt(x1), y1=fmt(y1), x2=fmt(x2), y2=fmt(y2),
-                                 stroke=spec.theme.connector)
-            line.set("stroke-width", fmt(STROKE))
-        for points in heads:
-            ET.SubElement(links, "polygon", fill=spec.theme.connector,
-                          points=" ".join(f"{fmt(x)},{fmt(y)}" for x, y in points))
+    _connectors(group, spec, layout)
     for index, node in enumerate(spec.nodes, 1):
         _item(group, layout.nodes[node.id], index, spec)
     normalize_compact_authoring_tree(host, compact_native_frames=False)

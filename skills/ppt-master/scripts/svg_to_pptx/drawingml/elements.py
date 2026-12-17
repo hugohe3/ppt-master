@@ -31,7 +31,7 @@ from pptx_effects import (
     preserved_native_effect_xml,
 )
 from hyperlink_contract import svg_hyperlink_href
-from pptx_to_svg.preset_authoring import AUTHORING_ATTR, AUTHORING_VALUE
+from pptx_to_svg.preset_authoring import AUTHORING_ATTR, AUTHORING_VALUE, FIXED_ROUTE_ATTR
 from resource_paths import (
     resolve_external_image_reference,
     svg_image_payload_error,
@@ -593,7 +593,10 @@ def _wrap_geometry_object(
     name = shape_display_name(elem, name)
     shape_style_xml = _decode_shape_style(elem)
     object_kind = elem.get('data-pptx-object')
-    if object_kind != 'connector':
+    # Keep the explicit bend guides on a native preset shape when the author
+    # needs fixed rails. Unattached cxnSp objects can be rerouted on import.
+    fixed_route = elem.get(AUTHORING_ATTR) == AUTHORING_VALUE and elem.get(FIXED_ROUTE_ATTR) == '1'
+    if object_kind != 'connector' or fixed_route:
         return _wrap_shape(
             shape_id,
             name,
