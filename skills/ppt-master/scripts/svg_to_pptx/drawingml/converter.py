@@ -1222,6 +1222,20 @@ def _roundtrip_graphic_frame(
 # Group handling
 # ---------------------------------------------------------------------------
 
+def _set_first_cnvpr_descr(xml: str, description: str) -> str:
+    """Replace or insert @descr on the first cNvPr tag regardless of attribute order."""
+    def _rewrite_cnvpr(match: re.Match[str]) -> str:
+        opening = re.sub(r'''\s+descr=(?:"[^"]*"|'[^']*')''', '', match.group(1))
+        return opening + description + match.group(2)
+
+    return re.sub(
+        r'(<(?:[A-Za-z0-9_-]+:)?cNvPr\b[^>]*?)(\s*/?>)',
+        _rewrite_cnvpr,
+        xml,
+        count=1,
+    )
+
+
 def convert_g(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
     """Convert SVG <g> to DrawingML group shape <p:grpSp>.
 
@@ -1286,12 +1300,7 @@ def convert_g(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
         if description:
             # Only the first cNvPr belongs to the replacement itself. A
             # picture-effect carrier and its image share this single owner.
-            result.xml = re.sub(
-                r'(<p:cNvPr id="\d+" name="[^"]*")(?: descr="[^"]*")?',
-                lambda match: match.group(1) + description,
-                result.xml,
-                count=1,
-            )
+            result.xml = _set_first_cnvpr_descr(result.xml, description)
         return result
 
     visual_children = [

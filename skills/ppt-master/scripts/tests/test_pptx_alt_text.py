@@ -125,3 +125,38 @@ class AltTextTests(unittest.TestCase):
         self.assertEqual(report['errors'] + report['warnings'], [])
         self.assertIsNone(slide.find('.//p:grpSp', NS))
         self.assertEqual(slide.find('.//p:sp/p:nvSpPr/p:cNvPr', NS).get('descr'), 'Roof detail')
+
+    def test_source_chart_frame_replaces_descr_regardless_of_attr_order(self) -> None:
+        import xml.etree.ElementTree as ET
+        from svg_to_pptx.native_objects import _source_chart_frame_xml
+        from svg_to_pptx.drawingml.converter import _set_first_cnvpr_descr
+
+        pml = 'http://schemas.openxmlformats.org/presentationml/2006/main'
+        dml = 'http://schemas.openxmlformats.org/drawingml/2006/main'
+        rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+        cht = 'http://schemas.openxmlformats.org/drawingml/2006/chart'
+        for attrs in (
+            'id="1" name="Chart 1" descr="old"',
+            'name="Chart 1" id="1" descr="old"',
+            'id="1" name="Chart 1" title="Summary" descr="old"',
+        ):
+            with self.subTest(attrs=attrs):
+                raw_frame = (
+                    f'<p:graphicFrame xmlns:p="{pml}" xmlns:a="{dml}" xmlns:r="{rel}" xmlns:c="{cht}">'
+                    f'<p:nvGraphicFramePr><p:cNvPr {attrs}/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>'
+                    f'<a:graphic><a:graphicData uri="{cht}"><c:chart r:id="rId1"/></a:graphicData></a:graphic>'
+                    f'</p:graphicFrame>'
+                )
+                xml = _source_chart_frame_xml(
+                    ET.fromstring(raw_frame), shape_id=9, rel_id='rId5', alt_text='New & <alt>',
+                )
+                parsed = ET.fromstring(xml)
+                cnvpr = parsed.find(f'{{{pml}}}nvGraphicFramePr/{{{pml}}}cNvPr')
+                self.assertEqual(cnvpr.get('id'), '9')
+                self.assertEqual(cnvpr.get('descr'), 'New & <alt>')
+                rewritten = _set_first_cnvpr_descr(raw_frame, ' descr="Override &amp; check"')
+                parsed2 = ET.fromstring(rewritten)
+                self.assertEqual(
+                    parsed2.find(f'{{{pml}}}nvGraphicFramePr/{{{pml}}}cNvPr').get('descr'),
+                    'Override & check',
+                )

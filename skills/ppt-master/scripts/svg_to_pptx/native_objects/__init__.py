@@ -264,6 +264,7 @@ def _source_chart_frame_xml(
     *,
     shape_id: int,
     rel_id: str,
+    alt_text: str = "",
 ) -> str:
     pml_ns = "http://schemas.openxmlformats.org/presentationml/2006/main"
     rel_ns = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -282,6 +283,8 @@ def _source_chart_frame_xml(
             "Native PPTX chart source frame has unsupported relationships"
         )
     c_nv_pr.set("id", str(shape_id))
+    if alt_text:
+        c_nv_pr.set("descr", alt_text)
     chart_refs[0].set(f"{{{rel_ns}}}id", rel_id)
     return ET.tostring(frame, encoding="unicode")
 
@@ -494,6 +497,7 @@ def _build_native_chart(elem: ET.Element, ctx: ConvertContext, payload: dict[str
             source_frame,
             shape_id=shape_id,
             rel_id=rel_id,
+            alt_text=elem.get("data-pptx-alt", "").strip(),
         )
         if source_package is not None
         else f'''<p:graphicFrame>
