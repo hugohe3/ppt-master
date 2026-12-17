@@ -389,6 +389,16 @@ class GapAndFillTests(unittest.TestCase):
         xml = _render(payload)
         self.assertIn('<a:ln w="28575">', xml[xml.index("<c:ser>"):xml.index("</c:ser>")])
 
+    def test_area_sharing_requires_explicit_matching_plots(self) -> None:
+        payload = {"type": "combo", "categories": ["A", "B"], "plots": [
+            {"type": kind, "series": [{"name": "S", "values": [1, 2]}]} for kind in ("area", "line")
+        ]}
+        self.assertIn("Sheet1!$C$2:$C$3", _render(payload))
+        payload["share_area_data"] = True
+        payload["plots"][1]["series"][0]["values"][0] = 3
+        with self.assertRaisesRegex(RuntimeError, "share_area_data"):
+            _chart_data(payload)
+
     def test_area_warnings_report_translucency_and_overlaid_lines(self) -> None:
         fallback = (
             '<path d="M0 0 L10 10 L20 0 Z" fill="#111111" fill-opacity="0.14"/>'

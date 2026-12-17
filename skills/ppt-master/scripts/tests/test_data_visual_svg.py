@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
 from xml.etree import ElementTree as ET
@@ -22,6 +23,10 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 from data_visual_svg import main
 from pptx_shapes.semantic_hash import svg_native_fallback_fingerprint
+from pptx_ooxml.ooxml import NS
+from svg_position_calculator import ChartArea, CoordinateSystem, LineChartCalculator, parse_xy_data_string
+from svg_to_pptx.drawingml.converter import convert_svg_to_slide_shapes
+from svg_to_pptx.drawingml.utils import px_to_emu
 from svg_to_pptx.native_objects import validate_native_object_marker_with_warnings
 from visualization_layout import render
 from visualization_layout.spec import CHARTS, TABLES
@@ -64,7 +69,78 @@ def _payload(group):
     return json.loads(group.findtext("metadata"))
 
 
+def _native(fragment):
+    with tempfile.TemporaryDirectory() as tmp:
+        page = Path(tmp) / "01.svg"
+        page.write_text(PAPER + fragment + "</svg>", encoding="utf-8")
+        slide, _, _, _, parts, _ = convert_svg_to_slide_shapes(page, resource_root=Path(tmp), native_objects=True)
+    chart, = (ET.fromstring(data) for name, data in parts.items() if name.startswith("ppt/charts/chart"))
+    return ET.fromstring(slide), chart
+
+
 class DataVisualTests(unittest.TestCase):
+    def test_small_axis_has_uniform_native_and_svg_ticks(self):
+        spec = dict(key="test", type="column_chart", frame=dict(x=40, y=30, width=1050, height=560),
+                    categories=["A", "B"], series=[dict(name="Data", values=[0, 1e-9])])
+        fragment = render(spec)
+        group = ET.fromstring(fragment)
+        _, chart = _native(fragment)
+        axis = chart.find(".//c:valAx", NS)
+        lo, hi, step = [Decimal(axis.find(tag, NS).get("val"))
+                        for tag in ("c:scaling/c:min", "c:scaling/c:max", "c:majorUnit")]
+        self.assertEqual((lo, hi, step), (0, Decimal("1.25e-9"), Decimal("2.5e-10")))
+        self.assertEqual(axis.find("c:numFmt", NS).get("formatCode"), "0.00000000000")
+        ticks = group.findall(".//*[@id='test-value-axis']/text")
+        self.assertEqual([Decimal(t.text) for t in ticks], [lo + i * step for i in range(6)])
+        lines = sorted(float(t.get("y1")) for t in group.findall(".//line"))
+        self.assertEqual(len(lines), 6)
+        for a, b in zip(lines, lines[1:]):
+            self.assertAlmostEqual(b - a, _payload(group)["plot_area"]["height"] / 5, delta=0.02)
+
+    def test_nonzero_line_endpoint_keeps_its_precision(self):
+        spec = dict(_spec("line_chart"), categories=["A", "B"], series=[dict(name="Data", values=[1, 2e-11])])
+        fragment = render(spec)
+        text = ET.fromstring(fragment).find(".//*[@id='net-sales-lines']/text").text
+        self.assertEqual(Decimal(text), Decimal("2e-11"))
+        _, chart = _native(fragment)
+        self.assertEqual(chart.find(".//c:dLbl/c:numFmt", NS).get("formatCode"), "0.00000000000")
+
+    def test_extreme_scale_returns_a_json_error(self):
+        for values in ([0, 1e-310], [1, 1e-100], [-1e308, 1e308], [1e15 + 1.2, 1e15 + 2]):
+            with self.subTest(values=values):
+                spec = dict(_spec("line_chart"), categories=["A", "B"], series=[dict(name="Data", values=values)])
+                code, out, error = _cli("render", "--input", "-", "--check-only", stdin=json.dumps(spec))
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn("rescale", json.loads(error)["error"].lower())
+
+    def test_mixed_precision_and_sums_do_not_expose_binary_rounding(self):
+        spec = dict(_spec("line_chart"), categories=["A", "B"], labels="all",
+                    frame=dict(FRAME, width=1050), series=[dict(name="Data", values=[1.2, 2e-20])])
+        group = ET.fromstring(render(spec))
+        labels = group.findall(".//*[@id='net-sales-lines']/text")
+        self.assertEqual([Decimal(t.text) for t in labels], [Decimal("1.2"), Decimal("2e-20")])
+        spec = dict(_spec("stacked_bar_chart"), categories=["A", "B"], show_totals=True,
+                    series=[dict(name="X", values=[0.1, 0.2]), dict(name="Y", values=[0.2, 0.1])])
+        sums = _payload(ET.fromstring(render(spec)))["notes"]
+        self.assertEqual([n["text"] for n in sums], ["Σ 0.3", "Σ 0.3"])
+
+    def test_scatter_companions_match_point_anchors_even_when_ticks_repeat(self):
+        for labels in (["0", "abc"], ["0", "0"], ["2", "2"]):
+            with self.subTest(labels=labels):
+                fragment = render(dict(key="test", type="scatter_chart", frame=dict(x=40, y=30, width=1050, height=560),
+                                       series=[dict(name="Data", x=[1, 8], y=[2, 9], labels=labels)]))
+                points = ET.fromstring(fragment).findall(".//*[@id='test-points']/text")
+                slide, _ = _native(fragment)
+                notes = slide.findall(".//p:sp", NS)
+                self.assertEqual([n.findtext(".//a:t", namespaces=NS) for n in notes], labels)
+                self.assertEqual(len(points), len(notes))
+                for point, note in zip(points, notes):
+                    off = note.find("p:spPr/a:xfrm/a:off", NS)
+                    ext = note.find("p:spPr/a:xfrm/a:ext", NS)
+                    self.assertEqual(int(off.get("x")), px_to_emu(float(point.get("x"))))
+                    self.assertAlmostEqual(int(off.get("y")) + int(ext.get("cy")),
+                                           px_to_emu(float(point.get("y")) + 16 * 0.25), delta=1)
+
     def test_closed_schemas_and_both_projection_modes(self):
         for family, kinds in (("chart", CHARTS), ("table", TABLES)):
             family_schema = json.loads(_cli("describe", family)[1])
@@ -167,6 +243,33 @@ class DataVisualTests(unittest.TestCase):
         self.assertEqual(len(group.findall(".//circle")), 4)
         self.assertEqual(_payload(group)["series"][0]["values"], values)
 
+    def test_gap_verification_uses_original_slots_and_preserves_breaks(self):
+        spec = dict(_spec("line_chart"), frame=dict(x=0, y=0, width=500, height=300),
+                    categories=list("abc"), series=[dict(name="Data", values=[1, None, 3])])
+        group = ET.fromstring(render(spec))
+        plot = _payload(group)["plot_area"]
+        area = ChartArea(plot["x"], plot["y"], plot["x"] + plot["width"], plot["y"] + plot["height"])
+        calc = LineChartCalculator(CoordinateSystem(chart_area=area))
+        points = calc.calculate(parse_xy_data_string("0.5:1,2.5:3"), x_range=(0, 3), y_range=(0.5, 3.5))
+        self.assertFalse(group.findall(".//path"))
+        markers = group.findall(".//circle")
+        self.assertEqual(len(markers), 2)
+        for mark, point in zip(markers, points):
+            self.assertAlmostEqual(float(mark.get("cx")), point.svg_x, delta=0.06)
+            self.assertAlmostEqual(float(mark.get("cy")), point.svg_y, delta=0.06)
+
+    def test_signed_area_closes_at_zero_then_at_the_previous_cumulative_boundary(self):
+        spec = dict(_spec("area_chart"), frame=dict(x=0, y=0, width=500, height=300),
+                    categories=list("abc"), series=[dict(name="Data", values=[-1, 2, 3])])
+        group = ET.fromstring(render(spec))
+        path = group.find(".//path").get("d").split()
+        self.assertEqual([float(y) for y in path[11::3]], [180.8] * 3)
+        spec["type"] = "stacked_area_chart"
+        spec["series"].append(dict(name="Second", values=[2, 1, 3]))
+        fills = ET.fromstring(render(spec)).findall(".//path")[:2]
+        first, second = [p.get("d").split() for p in fills]
+        self.assertEqual(second[11::3], first[2:9:3][::-1])
+
     def test_area_boundaries_are_cumulative(self):
         group = ET.fromstring(render(_spec("stacked_area_chart")))
         data = _payload(group)
@@ -175,6 +278,22 @@ class DataVisualTests(unittest.TestCase):
         area, axis = data["plot_area"], data["axes"]["value"]
         self.assertAlmostEqual(y, area["y"] + area["height"] * (1 - 404 / axis["maximum"]), delta=0.02)
 
+    def test_area_stroke_shares_workbook_source_but_has_a_distinct_series_id(self):
+        for kind, columns in (("area_chart", "B"), ("stacked_area_chart", "BC")):
+            with self.subTest(kind=kind):
+                # Identical source series must stay independent of one another.
+                spec = dict(_spec(kind), categories=["A", "B"],
+                            series=[dict(name="Data", values=[1, 2]) for _ in columns])
+                _, chart = _native(render(spec))
+                ids = [n.get("val") for n in chart.findall(".//c:ser/c:idx", NS)]
+                self.assertEqual(len(set(ids)), 2 * len(columns))
+                for tag in ("areaChart", "lineChart"):
+                    series = chart.findall(f".//c:{tag}/c:ser", NS)
+                    self.assertEqual(len(series), len(columns))
+                    for col, item in zip(columns, series):
+                        self.assertEqual(item.findtext("c:tx//c:f", namespaces=NS), f"Sheet1!${col}$1")
+                        self.assertEqual(item.findtext("c:val//c:f", namespaces=NS), f"Sheet1!${col}$2:${col}$3")
+
     def test_line_labels_avoid_the_stroke_at_a_valley(self):
         spec = dict(_spec("line_chart"), labels="all", categories=list("ABCDEF"),
                     frame=dict(FRAME, width=460, height=300),
@@ -182,6 +301,25 @@ class DataVisualTests(unittest.TestCase):
         group = ET.fromstring(render(spec))
         points = _payload(group)["series"][0]["data_labels"]["points"]
         self.assertEqual([p["position"] for p in points[1::2]], ["below"] * 3)
+
+    def test_descending_line_labels_clear_bottom_axis_and_category_ticks(self):
+        spec = dict(_spec("line_chart"), labels="all", unit="元", value_title="元 / 每百万请求",
+                    frame=dict(x=64, y=208, width=908, height=366), font_size=14,
+                    theme={"font_family": "Microsoft YaHei"},
+                    categories=[f"{year} Q{q}" for year in (2025, 2026) for q in range(1, 5)],
+                    series=[dict(name="Cost", values=[18.4, 17.6, 16.9, 16.2, 15.1, 14.3, 13.5, 12.6])])
+        fragment = render(spec)
+        group = ET.fromstring(fragment)
+        area = _payload(group)["plot_area"]
+        labels = group.findall(".//*[@id='net-sales-lines']/text")
+        self.assertEqual(len(labels), 8)
+        for label in labels:
+            bottom = float(label.get("y")) + 0.35 * spec["font_size"]
+            self.assertLessEqual(bottom, area["y"] + area["height"] - 3)
+        last = float(group.findall(".//circle")[-1].get("cy"))
+        self.assertLess(float(labels[-1].get("y")), last)
+        _, chart = _native(fragment)
+        self.assertEqual(chart.findall(".//c:dLblPos", NS)[-1].get("val"), "t")
 
     def test_sector_and_center_are_measured_and_editable(self):
         spec = dict(_spec("donut_chart"), center="10", center_title="Total")
@@ -195,6 +333,27 @@ class DataVisualTests(unittest.TestCase):
         r = area["width"] / 2
         self.assertAlmostEqual(float(end[0]), area["x"] + r * (1 + math.sin(math.tau / 10)), delta=0.02)
         self.assertAlmostEqual(float(end[1]), area["y"] + r * (1 - math.cos(math.tau / 10)), delta=0.02)
+
+    def test_large_pie_and_donut_use_finite_shares_in_both_modes(self):
+        for kind in ("pie_chart", "donut_chart"):
+            for value in (1e307, 1e308):
+                with self.subTest(kind=kind, value=value):
+                    spec = dict(_spec(kind), categories=["A", "B"], series=[dict(name="Data", values=[value] * 2)])
+                    fragment = render(spec)
+                    group = ET.fromstring(fragment)
+                    shapes = ET.fromstring(render(dict(spec, native=False)))
+                    self.assertEqual(_payload(group)["series"], spec["series"])
+                    self.assertEqual([n.text for n in shapes.findall(".//text")], ["A", "50%", "B", "50%"])
+                    arcs = [n.get("d") for n in group.findall(".//path")]
+                    self.assertEqual(arcs, [n.get("d") for n in shapes.findall(".//path")])
+                    self.assertEqual(len(arcs), 2)
+                    # The outer arc of each semicircle ends at the start of the other.
+                    for path, other in zip(arcs, reversed(arcs)):
+                        self.assertEqual(path.partition(" L ")[0].split()[-2:], other.split()[1:3])
+                    slide, chart = _native(fragment)
+                    self.assertEqual([n.text for n in slide.findall(".//a:t", NS)].count("50%"), 2)
+                    self.assertEqual([float(n.text) for n in chart.findall(".//c:numCache/c:pt/c:v", NS)],
+                                     [value, value])
 
     def test_measured_multiline_categories_retain_text_and_units(self):
         categories = ["华东地区旗舰门店", "West coast team", "线上直营旗舰店", "East coast team"]

@@ -44,8 +44,17 @@ def pie(v: Visual) -> dict:
     names = data["categories"]
     d = Drawing(v, len(names))
     values = data["series"][0]["values"]
-    total = sum(values)
-    percents = [f"{100 * a / total:.1f}".removesuffix(".0") + "%" for a in values]
+    largest = max(values)
+    weights = [value / largest for value in values]
+    total = math.fsum(weights)
+    shares = [weight / total for weight in weights]
+    if not all(0 < share <= 1 for share in shares):
+        raise ValueError("Rescale the data to keep every sector representable")
+    percents = []
+    for share in shares:
+        percent = share * 100
+        digits = max(1, -math.floor(math.log10(percent)))
+        percents.append(f"{percent:.{digits}f}".removesuffix(".0") + "%")
     label_width = max(d.width(n, True) for n in names) + max(d.width(n, True) for n in percents) + s
     pitch = min(2.6 * s, v.height / len(names))
     side = min(v.width - label_width - 1.8 * s, v.height)
@@ -64,8 +73,8 @@ def pie(v: Visual) -> dict:
     cx, cy = v.x + r, v.y + v.height / 2
     d.plot(v.x, cy - r, side, side)
     angle = -math.pi / 2
-    for value, color in zip(values, d.colors):
-        next_angle = angle + math.tau * value / total
+    for share, color in zip(shares, d.colors):
+        next_angle = angle + math.tau * share
         if (next_angle - angle) * r < 0.02:
             raise LayoutError("Sector below SVG precision", v.width * 2, v.height * 2)
         element(d.root, "path", d=_sector(cx, cy, r, ratio * r, angle, next_angle), fill=color)

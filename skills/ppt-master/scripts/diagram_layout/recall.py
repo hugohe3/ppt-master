@@ -29,6 +29,9 @@ class _Intent(NamedTuple):
     styles: tuple[str, ...] = ("card",)
 
 
+_LOOP_ALIASES = "loop|cyclic|lifecycle|feedback|flywheel|循环|闭环|周期|飞轮"
+_ARC_PREFERENCE = {"circle-arrows": 2, "segmented-ring": 1}
+
 # Keys mirror the input contract. An empty variant means the caller omits it.
 _INTENTS = {
     ("sequence", "standard"): _Intent(
@@ -109,16 +112,16 @@ _INTENTS = {
         "word cloud|keywords|tag cloud|词云|关键词|词频", ()),
     ("cycle", "ring"): _Intent(
         "Connect the final stage back to the first.",
-        "loop|cyclic|lifecycle|feedback|循环|闭环|周期|环形", ("pill", "badge-card")),
+        f"{_LOOP_ALIASES}|环形", ("pill", "badge-card")),
     ("cycle", "radial"): _Intent(
         "Connect peers to a central hub with spokes.",
         "hub|spokes|hub and spoke|放射|辐射|中心发散", ("icon-medallion", "pill")),
     ("cycle", "segmented-ring"): _Intent(
         "Label sectors of a ring around a shared center.",
-        "segments|sectors|分段环|分环|环形分区"),
+        f"{_LOOP_ALIASES}|segments|sectors|分段环|分环|环形分区"),
     ("cycle", "circle-arrows"): _Intent(
         "Show direction with arrows between circular segments.",
-        "circular arrows|flywheel|循环箭头|环形箭头|飞轮", ("indexed-card", "card")),
+        f"{_LOOP_ALIASES}|circular arrows|循环箭头|环形箭头", ("indexed-card", "card")),
     ("quadrant", "grid"): _Intent(
         "Arrange four groups on two optional axes.",
         "quadrants|2x2|2 2|priority matrix|象限|四格|优先级矩阵", ("left-accent", "card")),
@@ -213,7 +216,11 @@ def recall(tags: list[str], limit: int = 5) -> dict:
                     terms.append(normalize_tag(variant))
             styles = sorted(intent.styles, key=style_scores.get, reverse=True)
             # A structural match takes precedence over a compatible item style.
-            score = 4 * (kind_score + _score(tags, terms)) + (style_scores[styles[0]] if styles else 0)
+            structure = kind_score + _score(tags, terms)
+            score = 4 * structure + (style_scores[styles[0]] if styles else 0)
+            # Favor native blockArc loops without outweighing an explicit variant.
+            if kind == "cycle" and structure:
+                score += _ARC_PREFERENCE.get(variant, 0)
             if score:
                 ranked.append((score, dict(
                     kind=kind, variant=variant or None, summary=intent.summary,

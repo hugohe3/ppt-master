@@ -164,7 +164,7 @@ def _require_native_marker_attributes(
     """Reject contradictory native marker aliases before conversion."""
     errors: list[str] = []
     for elem in root.iter():
-        if elem.tag.rsplit('}', 1)[-1] == 'metadata':
+        if elem.tag.rsplit('}', 1)[-1] == 'metadata' and 'data-pptx-visual-spec' not in elem.attrib:
             continue
         marker_errors = native_marker_status_errors(elem)
         if marker_errors:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import re
 from collections import defaultdict, deque
+from decimal import Decimal
 from itertools import combinations
 from typing import Any
 from xml.etree import ElementTree as ET
@@ -1280,7 +1281,9 @@ def _format_number_like_excel(number: float, number_format: str) -> str | None:
     prefix = match.group("prefix") or ""
     suffix = match.group("suffix") or ""
     grouping, _integers, decimals, percent = match.groups()[1:5]
-    value = number * 100 if percent else number
+    value = Decimal(str(number))
+    if percent:
+        value *= 100
     digits = len(decimals or "")
     text = f"{value:,.{digits}f}" if grouping == "#,##" else f"{value:.{digits}f}"
     return f"{prefix}{text}{'%' if percent else ''}{suffix}"
@@ -1318,6 +1321,19 @@ def _chart_number_formats(chart_data: dict[str, Any]) -> list[str]:
     for axis in (chart_data.get("axes") or {}).values():
         add(axis)
     return formats
+
+
+def _axis_ticks(config):
+    """Project the decimal step written to OOXML without a fixed rounding cutoff."""
+    limits = [_maybe_number(config.get(key)) for key in ("minimum", "maximum", "major_unit")]
+    if None in limits or limits[2] <= 0:
+        return
+    minimum, maximum, step = (Decimal(str(n)) for n in limits)
+    for index in range(1000):
+        value = minimum + index * step
+        if value > maximum + step * Decimal("1e-6"):
+            break
+        yield float(value)
 
 
 def _chart_projected_texts(
@@ -1415,20 +1431,7 @@ def _chart_projected_texts(
         if not isinstance(config, dict) or not visible_axis(role):
             continue
         axis_fmt = _extract_number_format(config)
-        minimum = _maybe_number(config.get("minimum"))
-        maximum = _maybe_number(config.get("maximum"))
-        major_unit = _maybe_number(config.get("major_unit"))
-        if (
-            minimum is None
-            or maximum is None
-            or major_unit is None
-            or major_unit <= 0
-        ):
-            continue
-        for index in range(1000):
-            value = round(minimum + index * major_unit, 10)
-            if value > maximum + major_unit * 1e-6:
-                break
+        for value in _axis_ticks(config):
             add_plain(value, axis_fmt)
     return projected
 
@@ -1892,15 +1895,8 @@ def _native_chart_data_attribution_warnings(
     for cfg in axes.values():
         if not isinstance(cfg, dict):
             continue
-        mn = _maybe_number(cfg.get("minimum"))
-        mx = _maybe_number(cfg.get("maximum"))
-        step = _maybe_number(cfg.get("major_unit"))
-        if mn is not None and mx is not None and step is not None and step > 0:
-            for step_i in range(1000):
-                val = round(mn + step_i * step, 10)
-                if val > mx + step * 1e-6:
-                    break
-                tick_texts.update(_chart_value_variants(val, number_formats))
+        for val in _axis_ticks(cfg):
+            tick_texts.update(_chart_value_variants(val, number_formats))
 
     sorted_centers = sorted(slot_centers.values()) if len(slot_centers) == len(categories) else []
     min_center = sorted_centers[0] if sorted_centers else 0.0
@@ -2297,7 +2293,7 @@ def _chart_companion_shapes(
 ) -> list[ShapeResult]:
     """Resolve identical boxes in preflight and export. Only export supplies paint.
 
-    Pair repeated labels in document order. Bottom anchoring puts the text
+    Disambiguate repeated labels by box position when available. Bottom anchoring puts the text
     baseline a quarter em above the box edge regardless of font ascent.
     """
     title_bounded = _chart_title_is_bounded(payload)
@@ -2357,15 +2353,23 @@ def _chart_companion_shapes(
         anchor = "t"
         matches = fallback_texts[_normalized_fallback_text(text)]
         if matches:
-            record = matches.popleft()
             font_px = font_size / 100 / 0.75
-            anchor_x = ctx_x(record.x, ctx)
-            baseline_y = ctx_y(record.y, ctx)
             width_px = ext_cx / px_to_emu(1)
-            left_px = {
-                "middle": anchor_x - width_px / 2,
-                "end": anchor_x - width_px,
-            }.get(record.anchor, anchor_x)
+
+            def left_edge(candidate):
+                shift = {"middle": width_px / 2, "end": width_px}.get(candidate.anchor, 0)
+                return ctx_x(candidate.x, ctx) - shift
+
+            if explicit_box is not None and len(matches) > 1:
+                # A numeric point label can share its text with both axis ticks.
+                x = off_x / px_to_emu(1)
+                y = (off_y + ext_cy / 2) / px_to_emu(1) + font_px * 0.25
+                record = min(matches, key=lambda r: math.hypot(left_edge(r) - x, ctx_y(r.y, ctx) - y))
+                matches.remove(record)
+            else:
+                record = matches.popleft()
+            left_px = left_edge(record)
+            baseline_y = ctx_y(record.y, ctx)
             bottom_px = baseline_y + font_px * 0.25
             off_x = _powerpoint_emu_value(px_to_emu(left_px), "companion text x")
             off_y = _powerpoint_emu_value(px_to_emu(bottom_px - font_px * 1.6), "companion text y")

@@ -162,7 +162,7 @@ def _font(v, cell):
     return {"size": v.size, "family": v.theme["font_family"], "weight": "bold" if cell["bold"] else "normal"}
 
 
-def _columns(v, grid, pad):
+def _columns(v, grid, pad, width):
     """Interpolate between unbreakable and single-line widths, or honor exact weights."""
     cols = len(grid[0])
     minimum = [2 * pad] * cols
@@ -191,29 +191,51 @@ def _columns(v, grid, pad):
         required = max(required, 2 * pad * total / min(weights))
         if not math.isfinite(required):
             raise ValueError("Reduce the range of column_widths weights")
-        return [max(required, v.width) * w / total for w in weights]
-    space = max(0, v.width - sum(minimum))
+        return [max(required, width) * w / total for w in weights]
+    space = max(0, width - sum(minimum))
     gaps = [max(0, p - m) for p, m in zip(preferred, minimum)]
     spare = max(0, space - sum(gaps)) / cols
     ratio = min(1, space / sum(gaps)) if sum(gaps) else 0
     return [m + ratio * gap + spare for m, gap in zip(minimum, gaps)]
 
 
-def _layout(v, grid, pad):
-    widths = _columns(v, grid, pad)
+def _measure(v, grid, pad, frame_width):
+    """Keep source cells intact until the chosen widths and wrapping fit."""
+    widths = _columns(v, grid, pad, frame_width)
     heights = [2.2 * v.size] * len(grid)
+    wrapped = []
     for r, c, cell in sorted(_anchors(grid), key=lambda a: a[2].get("row_span", 1)):
         width = sum(widths[c:c + cell.get("col_span", 1)]) - pad - cell.get("padding_left", pad)
         lines = []
-        for line in cell.pop("text").split("\n"):
+        for line in cell["text"].split("\n"):
             lines.extend(wrap_text(line, max_width=width / 1.05, **_font(v, cell))[0])
+        wrapped.append((cell, lines))
+        _grow(heights, r, cell.get("row_span", 1), (1.4 * len(lines) + 0.8) * v.size)
+    return widths, heights, wrapped
+
+
+def _layout(v, grid, pad):
+    widths, heights, wrapped = _measure(v, grid, pad, v.width)
+    if sum(widths) > v.width + 1e-6 or sum(heights) > v.height + 1e-6:
+        # Widen within the page when wrapping at the minimum width is too tall.
+        # Re-solve at the exact integer width a caller will receive.
+        limit = math.floor(v.available_width)
+        width = min(limit, math.ceil(sum(widths) - 1e-6))
+        while width > 0:
+            retry_widths, retry_heights, _ = _measure(v, grid, pad, width)
+            height = math.ceil(sum(retry_heights))
+            if sum(retry_widths) <= width + 1e-6 and height <= v.available_height:
+                raise LayoutError("Enlarge the table frame or rebalance column widths", width, height)
+            if width == limit:
+                break
+            width = min(limit, 2 * width)
+        raise ValueError(f"{v.key}: table cannot fit the remaining page space. Move it or split the table")
+    for cell, lines in wrapped:
         if len(lines) == 1:
             cell["text"] = lines[0]
         else:
+            del cell["text"]
             cell["paragraphs"] = lines
-        _grow(heights, r, cell.get("row_span", 1), (1.4 * len(lines) + 0.8) * v.size)
-    if sum(widths) > v.width + 1e-6 or sum(heights) > v.height + 1e-6:
-        raise LayoutError("Enlarge the table frame or rebalance column widths", sum(widths), sum(heights))
     _grow(heights, 0, len(grid), v.height)
     return widths, heights
 

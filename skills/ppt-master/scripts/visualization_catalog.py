@@ -173,6 +173,32 @@ def _normalize_families(families: Iterable[str] | None) -> tuple[str, ...]:
     return tuple(normalized)
 
 
+def _validate_generator(family: str, key: str, generator: dict[str, object]) -> None:
+    """Check built-in routes while leaving extension metadata to its owner."""
+    tool = generator.get("tool")
+    if generator.keys() & {"tool", "type", "kind"} and (not isinstance(tool, str) or not tool.strip()):
+        raise VisualizationCatalogError(f"{family}/{key} needs a non-empty generator tool for this route")
+    if tool == "data_visual_svg.py":
+        from visualization_layout.spec import CHARTS, TABLES
+
+        supported = CHARTS if family == "chart" else TABLES
+        if key not in supported or generator.get("type") != key:
+            raise VisualizationCatalogError(
+                f"{family}/{key} requires a supported {family} generator type matching its key "
+                f"for {tool}, got {generator.get('type')!r}"
+            )
+    elif tool == "diagram_fragment_svg.py":
+        from diagram_layout.capabilities import INPUTS
+
+        # Other diagram kinds describe qualitative structures outside this catalog.
+        kind = generator.get("kind")
+        if (family, key) != ("chart", "word_cloud") or kind != "wordcloud" or kind not in INPUTS:
+            raise VisualizationCatalogError(
+                f"{family}/{key} cannot use {tool} with generator kind {kind!r}. "
+                "Only chart/word_cloud uses kind 'wordcloud'."
+            )
+
+
 def _load_family(family: str) -> tuple[dict[str, VisualizationEntry], dict[str, str]]:
     directory_name, index_name, object_key = _FAMILY_SPECS[family]
     family_dir = _TEMPLATES_DIR / directory_name
@@ -216,6 +242,7 @@ def _load_family(family: str) -> tuple[dict[str, VisualizationEntry], dict[str, 
                 raise VisualizationCatalogError(
                     f"{family}/{raw_key} requires a non-empty generator object and no path"
                 )
+            _validate_generator(family, raw_key, generator)
             path = None
         elif kind == VISUALIZATION_SVG_KIND and generator is None:
             path = (family_dir / f"{raw_key}.svg").resolve()

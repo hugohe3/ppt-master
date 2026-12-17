@@ -1315,7 +1315,7 @@ Analyze and review supported chart coordinates after SVG generation.
 
 Numeric parameters and data values must be finite; NaN and either Infinity sign exit non-zero with the offending parameter or data point identified.
 
-Use this after `svg_quality_checker.py` passes, and only for chart types supported by this script: `bar`, `pie` / `donut`, `radar`, `line` / `area` / `scatter`, and `grid`. Area charts do not have a separate calculator mode: use `calc line` for the upper boundary points, then close the filled region to the plot area's bottom baseline (`y_max`) in the SVG.
+Use this after `svg_quality_checker.py` passes for `bar`, `pie` / `donut`, `radar`, `line` / `area` / `scatter`, and `grid`. Use `calc line` for area boundaries.
 
 ### Calculate expected coordinates
 
@@ -1327,10 +1327,12 @@ python3 scripts/svg_position_calculator.py calc pie --data "A:35,B:25,C:20" --ce
 python3 scripts/svg_position_calculator.py calc grid --rows 2 --cols 3 --area "50,150,1230,670"
 ```
 
-For an area chart, use the line output as the top boundary:
+For a category line with values `[1, null, 3]`, use `--data "0.5:1,2.5:3" --x-range=0,3`. Compare the two coordinates separately and keep the gap in the SVG.
+
+For an area chart, compute `y_zero` at value zero on the same Y scale. It equals `y_max` only when the value axis starts at zero.
 
 ```svg
-M first_x,first_y ... L last_x,last_y L last_x,y_max L first_x,y_max Z
+M first_x,first_y ... L last_x,last_y L last_x,y_zero L first_x,y_zero Z
 ```
 
 Manually compare the calculator output with the coordinates already present in the generated SVG. If coordinates differ, update the SVG from the `calc` output, rerun `svg_quality_checker.py`, then repeat the coordinate review. The tool intentionally does not rewrite SVG files automatically.

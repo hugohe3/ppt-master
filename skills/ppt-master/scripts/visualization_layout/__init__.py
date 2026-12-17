@@ -20,29 +20,35 @@ import json
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from compact_svg_styles import compact_svg_style_tree
-from stamp_native_fallbacks import prepare_native_fallback_baselines
-from svg_to_pptx.native_objects import validate_native_object_marker_with_warnings
-
-from .spec import TABLES, parse
+from .spec import TABLES, LayoutError, parse
 
 
 def verify(marker: ET.Element, root: ET.Element) -> None:
     """Apply both the fallback baseline and the native export projection gate."""
+    from svg_to_pptx.native_objects import validate_native_object_marker_with_warnings
+
     findings = validate_native_object_marker_with_warnings(marker, document_root=root)
     if findings:
         raise ValueError(f"{marker.get('id')}: " + " | ".join(findings))
 
 
-def build_group(data: dict) -> ET.Element:
+def build_group(data: dict, *, canvas: tuple[float, float] | None = None) -> ET.Element:
     """Lay out a group before signing it in its final document context."""
-    v = parse(data)
+    from compact_svg_styles import compact_svg_style_tree
+
+    v = parse(data, canvas=canvas)
     if v.kind in TABLES:
         from .tables import table
         kind, payload = "table", table(v)
     else:
         from .charts import chart
-        kind, payload = "chart", chart(v)
+        try:
+            kind, payload = "chart", chart(v)
+        except LayoutError as exc:
+            size = exc.min_required
+            if size["width"] > v.available_width or size["height"] > v.available_height:
+                raise ValueError(f"{v.key}: {exc}. Move the chart or free more page space") from exc
+            raise
     if data.get("native", True):
         v.group.set("data-pptx-replace-with", kind)
         metadata = ET.Element("metadata", type="application/json")
@@ -62,6 +68,8 @@ def render(data: dict) -> str:
     group = build_group(data)
     svg = b"<svg>" + ET.tostring(group, encoding="utf-8") + b"</svg>"
     if data.get("native", True):
+        from stamp_native_fallbacks import prepare_native_fallback_baselines
+
         svg, _, _, _ = prepare_native_fallback_baselines(svg, Path(data["key"] + ".svg"))
         root = ET.fromstring(svg)
         verify(root[0], root)

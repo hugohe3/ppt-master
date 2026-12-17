@@ -125,7 +125,7 @@ _CHART_TYPE_EXTRA_TOP_LEVEL_KEYS: dict[str, frozenset[str]] = {
     "radar": _CATEGORY_SHARED_TOP_LEVEL_KEYS | frozenset({"radar_style", "radarStyle"}),
     "combo": frozenset({
         "axes", "categories", "category_numeric", "chart_plots",
-        "data_labels", "dataLabels", "lang", "plot_area", "plots", "series",
+        "data_labels", "dataLabels", "lang", "plot_area", "plots", "series", "share_area_data",
     }),
     "stock": frozenset({
         "axes", "categories", "close", "data_labels", "dataLabels",
@@ -1664,6 +1664,20 @@ def _combo_chart_data(payload: dict[str, Any]) -> dict[str, Any]:
     if not flat_series:
         raise RuntimeError("Native PPTX combo chart requires at least one series")
 
+    # A generated area and its top edge have distinct IDs and a single editable source.
+    share = payload.get("share_area_data", False)
+    if not isinstance(share, bool):
+        raise RuntimeError("Native PPTX combo share_area_data must be a boolean")
+    if share:
+        def source(plot):
+            return [(item["name"], item["values"]) for item in plot["series"]]
+
+        if (independent_categories or [p["type"] for p in plots] != ["area", "line"]
+                or plots[0]["axis"] != plots[1]["axis"] or plots[0]["grouping"] != plots[1]["grouping"]
+                or source(plots[0]) != source(plots[1])):
+            raise RuntimeError("share_area_data requires matching area and line plots on the same axis")
+        plots[1]["start_column"] = 2
+
     return {
         "axes": axes,
         "categories": categories,
@@ -1672,6 +1686,7 @@ def _combo_chart_data(payload: dict[str, Any]) -> dict[str, Any]:
         "kind": "combo",
         "plots": plots,
         "series": flat_series,
+        "workbook_series": plots[0]["series"] if share else flat_series,
         "type": "combo",
     }
 

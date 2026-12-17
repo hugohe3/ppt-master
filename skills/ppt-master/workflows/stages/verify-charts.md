@@ -27,7 +27,7 @@ Incidental microvisuals not promoted by the profile authority are not inferred i
 | Mode | `charts_index.json` keys | Notes |
 |------|--------------------------|-------|
 | `direct-calc` | `column_chart`, `horizontal_bar_chart`, `histogram_chart` | `calc bar`; `--horizontal` for horizontal bars; histogram bins are contiguous bars on the numeric x-axis |
-| `direct-calc` | `line_chart`, `area_chart`, `scatter_chart` | `calc line`; area uses the line output as the top boundary, then closes to `y_max` |
+| `direct-calc` | `line_chart`, `area_chart`, `scatter_chart` | `calc line`. Close areas to data zero, including on signed axes. Close each stacked band to the prior cumulative series, starting at zero. |
 | `direct-calc` | `pie_chart`, `donut_chart` | `calc pie`; donut passes `--inner-radius` |
 | `direct-calc` | `radar_chart` | `calc radar` (separate subcommand) |
 | `decomposable-calc` | `stacked_bar_chart`, `stacked_area_chart`, `grouped_bar_chart`, `dumbbell_chart`, `pareto_chart`, `dual_axis_line_chart`, `bullet_chart`, `butterfly_chart`, `waterfall_chart`, `box_plot_chart`, `gantt_chart`, `bar_of_pie_chart`, `pie_of_pie_chart`, `stock_chart` | Repeated direct calculations per the [verification recipes](../../scripts/docs/svg-pipeline.md#verification-recipes) |
@@ -56,10 +56,12 @@ If the list is empty, output `verify-charts: active profile declares no data-dri
 
    ```bash
    python3 "${SKILL_DIR}/scripts/svg_position_calculator.py" calc bar --data "L1:V1,L2:V2" --area "x_min,y_min,x_max,y_max" --bar-width 120 --value-range=0,axis_max   # a Native-ready bar/column passes --gap-width <payload gap_width, default 150> instead of --bar-width so the category axis follows the PowerPoint slot model the parity gate checks
-   python3 "${SKILL_DIR}/scripts/svg_position_calculator.py" calc line --data "x1:y1,x2:y2" --area "x_min,y_min,x_max,y_max" --y-range=0,max   # a Native-ready category line/area adds --slot-midpoints: PowerPoint centres each point in its category slot (payload `cross_between: "between"`); the edge-to-edge default is the scatter / numeric-axis model and a `mid_category` payload
+   python3 "${SKILL_DIR}/scripts/svg_position_calculator.py" calc line --data "x1:y1,x2:y2" --area "x_min,y_min,x_max,y_max" --y-range=min,max
    python3 "${SKILL_DIR}/scripts/svg_position_calculator.py" calc pie --data "S1:V1,S2:V2" --center "cx,cy" --radius 200 [--inner-radius 120] --start-angle -90
    python3 "${SKILL_DIR}/scripts/svg_position_calculator.py" calc radar --data "D1:V1,D2:V2,D3:V3" --center "cx,cy" --radius 200 --max-value 100
    ```
+
+   Use `--slot-midpoints` for complete category lines and areas with `cross_between: "between"`. For `null` gaps, omit that flag and pass only valid points at `x = i + 0.5` using original zero-based indices and `--x-range=0,N` for all N slots. Compare points and preserve breaks. Scatter, numeric and `mid_category` axes use the default edge-to-edge model.
 
 6. **Scale-aware comparison**: before declaring a mismatch, confirm every invocation used the axis range, plot area, center/radius, start angle, or size scale the SVG visually declares — for `calc bar` the header must show `Value scale: axis ticks (...)` when the SVG has ticks; `auto (max*1.1)` means go back to step 3. Never update the SVG with mismatched-scale output. When the scale matches and coordinates genuinely differ, regenerate that object from corrected input or repair it by hand, keeping native projections synchronized. Never use regex or bulk replacement. On a signed bar chart the calculator starts every bar at the axis minimum, so compare `x_min + width` against the drawn far edge from the zero baseline rather than its `X`.
 

@@ -17,6 +17,7 @@ Dependencies:
 
 from __future__ import annotations
 
+from decimal import Decimal
 from itertools import accumulate, groupby
 
 from compact_svg_coordinates import format_coordinate as fmt
@@ -145,8 +146,8 @@ def _axes(d, left, other, horizontal):
         if side and not scatter:
             config.update(position="right", label_position="high")
         axes[role] = config
-        for n, text in zip(sc.ticks, sc.labels):
-            offset = sc.fraction(n)
+        for index, (n, text) in enumerate(zip(sc.ticks, sc.labels)):
+            offset = index / (len(sc.ticks) - 1)
             if along_x:
                 px = x + offset * w
                 ends = dict(x1=px, x2=px, y1=y, y2=y + h)
@@ -181,7 +182,8 @@ def _bar_plot(d, series, axis, horizontal, stacked=False):
     totals = v.data.get("show_totals", False)
     rows = list(zip(*(item["values"] for item in series)))
     unit = v.data.get("unit", "")
-    digits, code = number_format([sum(r) for r in rows] if totals else [a for r in rows for a in r], unit)
+    sums = [sum(Decimal(str(a)) for a in row) for row in rows] if totals else []
+    digits, code = number_format(sums or [a for row in rows for a in row], unit)
     if show:
         plot["data_labels"] = dict(show_value=True, number_format=code, position="outside_end",
                                    font_size=s, color=v.theme["text"], bold=True)
@@ -212,7 +214,7 @@ def _bar_plot(d, series, axis, horizontal, stacked=False):
                 element(group, "rect", x=box[0], y=box[1], width=box[2], height=box[3], fill=d.colors[j])
                 d.markers.append(box)
             if show or (totals and j == len(row) - 1):
-                number = sum(row) if totals else value
+                number = sums[index] if totals else Decimal(str(value))
                 if totals:
                     b = position(pos if number >= 0 else neg)
                 sign = 1 if number >= 0 else -1
@@ -239,6 +241,7 @@ def _line_plot(d, series, axis, color_index=0):
     rows = []
     group = element(d.root, "g", id=v.key + ("-secondary-lines" if color_index else "-lines"))
     mode = v.data.get("labels", "end" if v.kind == "line_chart" else "none")
+    unit = v.data.get("unit", "")
     pending = []
     for j, row in enumerate(series):
         color, values = d.colors[color_index + j], row["values"]
@@ -254,6 +257,8 @@ def _line_plot(d, series, axis, color_index=0):
         item = dict(row, line_width=3)
         rows.append(item)
         end = max(i for i, a in enumerate(values) if a is not None)
+        if mode != "none":
+            digits, code = number_format([a for a in values if a is not None], unit)
         for i, point in enumerate(points):
             if point is None:
                 continue
@@ -261,13 +266,16 @@ def _line_plot(d, series, axis, color_index=0):
             element(group, "circle", cx=x, cy=y, r=4, fill=color)
             d.markers.append((x - 5, y - 5, 10, 10))
             if mode == "all" or (mode == "end" and i == end):
-                pending.append((item, i, x, y, color))
-    for item, i, x, y, color in pending:
-        unit = v.data.get("unit", "")
-        digits, code = number_format([a for a in item["values"] if a is not None], unit)
-        text = f"{item['values'][i]:.{digits}f}{unit}"
+                text = f"{Decimal(str(values[i])):.{digits}f}{unit}"
+                pending.append((item, i, x, y, color, text, code))
+    # Keep the measured half-height plus a quarter em clear of the category axis.
+    lowest = d.y + d.h - (0.6 + 0.25) * s
+    for item, i, x, y, color, text, code in pending:
         for direction, offset in (("above", -1), ("below", 1), ("above", -1.3), ("below", 1.3)):
-            if d.label(group, text, x, y + offset * (s + 4), color=color, bold=True, optional=True):
+            cy = min(y + offset * (s + 4), lowest)
+            if direction == "below" and cy <= y:
+                continue
+            if d.label(group, text, x, cy, color=color, bold=True, optional=True):
                 config = item.setdefault("data_labels", dict(font_size=s, number_format=code,
                                                              bold=True, color=color, points=[]))
                 config["points"].append(dict(idx=i, position=direction, show_value=True))
@@ -297,7 +305,7 @@ def _area_plot(d, series, axis, stacked):
         element(group, "path", d=path, stroke=color, fill="none", stroke_width=2, stroke_linejoin="round")
     d.style["colors"] = d.colors * 2
     grouping = "stacked" if stacked else "standard"
-    return dict(type="combo", plots=[
+    return dict(type="combo", share_area_data=True, plots=[
         dict(type="area", grouping=grouping, series=[dict(r, fill_opacity=opacity) for r in series]),
         dict(type="line", grouping=grouping, series=[dict(r, line_width=2) for r in series]),
     ])
@@ -329,6 +337,8 @@ def _scatter(d, series, x_scale, y_scale):
 
 def chart(v: Visual) -> dict:
     """Resolve one or two domains before painting marks in the same plot area."""
+    if v.width < 4 * v.size or v.height < 2 * v.size:
+        raise LayoutError("Increase the visual frame", max(v.width, 12 * v.size), max(v.height, 12 * v.size))
     kind, data = v.kind, v.data
     series = data["series"]
     if kind in ROUND:

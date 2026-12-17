@@ -22,6 +22,8 @@ from dataclasses import dataclass
 from xml.etree import ElementTree as ET
 
 from compact_svg_coordinates import format_coordinate as fmt
+from svg_to_pptx.canvas_contract import PPTX_SLIDE_EMU_MAX
+from svg_to_pptx.drawingml.utils import EMU_PER_PX
 
 BARS = ("column_chart", "horizontal_bar_chart", "grouped_bar_chart", "stacked_bar_chart")
 AREAS = ("area_chart", "stacked_area_chart")
@@ -39,6 +41,7 @@ _COLOR = {"type": "string", "pattern": "^#[0-9A-F]{6}$"}
 _STRING = {"type": "string", "pattern": r"^\S(?:.*\S)?$"}
 _NUMBER = {"type": "number"}
 _BOOL = {"type": "boolean"}
+_MAX_SIDE = PPTX_SLIDE_EMU_MAX // EMU_PER_PX
 
 
 class LayoutError(ValueError):
@@ -61,6 +64,8 @@ class Visual:
     y: float
     width: float
     height: float
+    available_width: float
+    available_height: float
 
 
 def _array(items, count=1):
@@ -73,7 +78,9 @@ def _object(fields, required=()):
 
 
 def _common():
-    frame = {"x": _NUMBER, "y": _NUMBER, "width": _NUMBER, "height": _NUMBER}
+    origin = {**_NUMBER, "minimum": 0, "maximum": _MAX_SIDE}
+    extent = {**_NUMBER, "exclusiveMinimum": 0, "maximum": _MAX_SIDE}
+    frame = {"x": origin, "y": origin, "width": extent, "height": extent}
     theme = dict.fromkeys(THEME, _COLOR)
     theme.update(palette=_array(_COLOR), font_family=_STRING)
     return {
@@ -182,9 +189,16 @@ def _validate(value, rule, path):
     elif kind == "string":
         if not isinstance(value, str) or ("pattern" in rule and not re.fullmatch(rule["pattern"], value)):
             raise ValueError(f"{path} must be a string matching {rule.get('pattern', 'text')}")
+        if value and rule.get("pattern") in (None, _STRING["pattern"]):
+            from text_measure import measure_text
+
+            if not value.strip() or any(measure_text(line.strip(), size=16) <= 0 for line in value.split("\n") if line):
+                raise ValueError(f"{path} needs visible text with measurable width")
     elif kind == "boolean":
         if type(value) is not bool:
             raise ValueError(f"{path} must be boolean")
+    elif type(value) is int and abs(value) > 2**53:
+        raise ValueError(f"{path}: integer exceeds safe Excel precision. Adjust the units or scale")
     elif (type(value) not in (int, float) or not math.isfinite(value)
           or (kind == "integer" and type(value) is not int)
           or not rule.get("minimum", -math.inf) <= value <= rule.get("maximum", math.inf)
@@ -201,7 +215,7 @@ def _validate_series(data):
             raise ValueError("Match values to categories and provide at least one number per series")
 
 
-def parse(data: dict) -> Visual:
+def parse(data: dict, *, canvas: tuple[float, float] | None = None) -> Visual:
     """Validate before measuring and isolate each group from page typography."""
     if not isinstance(data, dict) or data.get("type") not in CHARTS + TABLES:
         raise ValueError("Expected a supported type. Run data_visual_svg.py describe")
@@ -211,17 +225,20 @@ def parse(data: dict) -> Visual:
     if kind in CHARTS:
         _validate_series(data)
     frame, key = data["frame"], data["key"]
+    width, height = canvas or (_MAX_SIDE, _MAX_SIDE)
+    width, height = min(width, _MAX_SIDE), min(height, _MAX_SIDE)
+    if frame["x"] + frame["width"] > width or frame["y"] + frame["height"] > height:
+        raise ValueError(f"{key}: move or resize the frame inside the {width} × {height} page")
     size = data.get("font_size", 16)
     theme = {**THEME, **data.get("theme", {})}
     if "palette" not in data.get("theme", {}):
         theme["palette"] = [theme["accent"], *THEME["palette"][1:]]
-    if kind in CHARTS and (frame["width"] < 4 * size or frame["height"] < 2 * size):
-        raise LayoutError("Increase the visual frame", max(frame["width"], 12 * size),
-                          max(frame["height"], 12 * size))
     group = ET.Element("g", {
         "id": key, "data-pptx-bounds": " ".join(fmt(frame[k]) for k in ("x", "y", "width", "height")),
         "font-family": theme["font_family"], "font-size": fmt(size), "fill": theme["text"],
         "text-anchor": "start", "font-weight": "normal", "font-style": "normal",
         "letter-spacing": "0", "stroke": "none", "stroke-width": "1",
+        "fill-opacity": "1", "stroke-opacity": "1",
     })
-    return Visual(key, kind, data, group, theme, size, **frame)
+    return Visual(key, kind, data, group, theme, size, **frame,
+                  available_width=width - frame["x"], available_height=height - frame["y"])

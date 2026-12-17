@@ -50,8 +50,11 @@ Normal rendering prints the complete `<g>` for insertion at slide coordinates.
 
 ## Inline expansion
 
-Place a declaration directly under the page `<svg>` or inside untransformed
-slide groups. Use only the two attributes shown and one JSON metadata child.
+Use a UTF-8 SVG with a valid zero-origin `viewBox`. Place a declaration
+directly under the page `<svg>` or inside untransformed slide groups.
+Keep native replacements outside translucent groups. Keep the declaration,
+its ancestors and generated IDs out of local `<use>` targets.
+Use only the two attributes shown and one JSON metadata child.
 Its `id` supplies `key`. If the JSON also supplies `key`, the two must agree.
 Escape XML text characters such as `&` and `<` as `&amp;` and `&lt;`. JSON
 quotes remain literal.
@@ -87,11 +90,13 @@ group with a revised declaration or render again.
 
 Use the closed JSON schema from `describe` for the selected type. Rendering
 also checks array lengths, span topology, numeric ranges and measured fit.
+Keep integer inputs within ±2^53 for workbook precision. Rescale measurements
+if fixed-point labels would require more than 30 decimal places.
 
 | Shared field | Meaning |
 |---|---|
 | `key` | Unique page-local lowercase kebab-case ID beginning with a letter |
-| `frame` | Absolute `x`, `y`, `width`, `height` in SVG units. Reserve the entire frame including labels and legend. |
+| `frame` | Nonnegative `x`, `y` and positive `width`, `height` in SVG units. Keep the full frame inside the page and within 5,376 px on each axis. |
 | `native` | Defaults to `true`. Set `false` for Shape-only SVG without replacement metadata or hash. |
 | `font_size` | Base text size, default 16, minimum 8 |
 | `theme` | Optional `bg`, `surface`, `accent`, `text`, `secondary_text`, nonempty `palette` array and `font_family`. Use uppercase `#RRGGBB` colors. |
@@ -107,7 +112,7 @@ Units are literal suffixes, so a value of 18 with unit `%` reads 18%.
 | `column_chart`, `horizontal_bar_chart` | One signed series, zero baseline. `labels` defaults to `all` and also accepts `none`. |
 | `grouped_bar_chart`, `stacked_bar_chart` | At least two series. `orientation` is `vertical` (default) or `horizontal`. Set `labels` to `all` for grouped values or `show_totals` to `true` for stack totals. |
 | `line_chart` | `null` breaks the line. Keep a number in every series. `labels` accepts `end` (default), `all` or `none`. |
-| `area_chart`, `stacked_area_chart` | At least two categories. Stacking requires multiple series. Paired area and line plots preserve fills and top strokes. |
+| `area_chart`, `stacked_area_chart` | At least two categories. Stacking requires multiple series. The fill and top stroke share one workbook column per input series. |
 | `dual_axis_line_chart` | Exactly two series. `primary_type` is `column` (default) or `line`. The second is a line with its own right-hand scale, `secondary_title` and `secondary_unit`. |
 | `pie_chart`, `donut_chart` | One strictly positive series. The donut accepts `center`, `center_title` and integer `hole_size` from 10 to 90 percent. |
 
@@ -155,7 +160,8 @@ tables from `ppt-master.semantic-table.v2`. Office can reflow native labels.
 Keep page-level chart verification and the final quality check.
 
 Invalid input, projection errors and impossible layouts exit 2 with JSON on
-stderr. Layout errors include `min_required` with suggested `width` and
-`height`. Recheck the adjusted frame. Invalid declarations and overflow
-leave the selected SVGs unchanged. The checker and exporter reject any
-unexpanded declarations.
+stderr. When present, `min_required` suggests a `width` and `height` to retry.
+Move or split a table that cannot fit the remaining page. Invalid declarations
+and overflow leave the selected SVGs unchanged. If publication fails, the
+tool restores pages whose expanded bytes still match and reports any pages
+it could not restore. The checker and exporter reject unexpanded declarations.

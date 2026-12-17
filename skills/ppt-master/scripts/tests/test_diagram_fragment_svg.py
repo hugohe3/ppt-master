@@ -2333,7 +2333,7 @@ class DiagramFragmentTests(unittest.TestCase):
             ("swimlane", None, "team handoffs", "泳道"),
             ("pyramid", None, "tiers", "金字塔"),
             ("quadrant", "grid", "quadrants", "象限"),
-            ("cycle", "ring", "feedback loop", "循环"),
+            ("cycle", "circle-arrows", "feedback loop", "循环"),
         )
         for kind, variant, english, chinese in cases:
             for tag in (english, chinese):
@@ -2344,6 +2344,20 @@ class DiagramFragmentTests(unittest.TestCase):
                     self.assertEqual((match["kind"], match["variant"]), (kind, variant))
                     self.assertEqual(match["describe_cmd"], f"diagram_fragment_svg.py describe {kind}")
                     self.assertTrue(match["summary"])
+
+    def test_recall_prefers_block_arc_loops_and_preserves_explicit_ring(self) -> None:
+        for tag in ("五步闭环", "治理闭环", "闭环", "循环", "飞轮", "cycle", "loop", "flywheel",
+                    "closed loop cycle", "governance loop"):
+            with self.subTest(tag=tag):
+                code, out, err = _invoke("recall", "--tag", tag)
+                self.assertEqual((code, err), (0, ""))
+                matches = json.loads(out)["matches"]
+                self.assertEqual([m["variant"] for m in matches[:3]], ["circle-arrows", "segmented-ring", "ring"])
+        for tag in ("ring", "cycle/ring"):
+            with self.subTest(tag=tag):
+                code, out, err = _invoke("recall", "--tag", tag, "--limit", "1")
+                self.assertEqual((code, err), (0, ""))
+                self.assertEqual(json.loads(out)["matches"][0]["variant"], "ring")
 
     def test_recall_covers_all_structures_and_styles(self) -> None:
         from diagram_layout import capabilities
@@ -2370,7 +2384,7 @@ class DiagramFragmentTests(unittest.TestCase):
         args = ("recall", "--tag", "cycle", "--tag", "辐射", "--limit", "2")
         code, out, err = _invoke(*args)
         self.assertEqual((code, err), (0, ""))
-        self.assertEqual([m["variant"] for m in json.loads(out)["matches"]], ["radial", "ring"])
+        self.assertEqual([m["variant"] for m in json.loads(out)["matches"]], ["radial", "circle-arrows"])
         self.assertEqual(_invoke(*args, "--tag", "ＣＹＣＬＥ"), (code, out, err))
         self.assertEqual(json.loads(_invoke("recall", "--tag", "engineering")[1]), {"matches": []})
         for options in (("--tag", " "), ("--tag", "cycle", "--limit", "0")):

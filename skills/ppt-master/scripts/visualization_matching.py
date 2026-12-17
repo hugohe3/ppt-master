@@ -144,6 +144,7 @@ def score_candidate(key: str, summary: str, tags: list[str]) -> tuple[int, list[
     pick = _phrase(pick)
     pick_words = set(pick.split())
     exclusions = _phrase(_ALTERNATIVE_RE.sub(" ", skip[0])) if skip else ""
+    conditions = {part.strip() for part in re.split(r"^(?:if|for) |\bor\b", exclusions)}
     intent = _INTENTS.get(key, _Intent("", ""))
     name = _phrase(key)
     names = {name, name.removesuffix(" chart"), *intent.names.split("|")} - {""}
@@ -162,6 +163,11 @@ def score_candidate(key: str, summary: str, tags: list[str]) -> tuple[int, list[
     for tag, phrase in phrases.items():
         words = set(phrase.split()) - _NOISE
         if not words:
+            continue
+        # Only a whole Skip condition overrides positive cues. For example,
+        # "no running total" excludes a waterfall, but "running total" supports it.
+        if phrase in conditions and not contains_phrase(pick, phrase):
+            total -= 10
             continue
         # A longer structural match (e.g. grouped bar within a sales tag)
         # carries more evidence than an embedded generic mark such as bar.

@@ -150,7 +150,7 @@ def _minimal_category_chart_workbook(chart_data: dict[str, Any]) -> bytes:
         return _minimal_workbook(rows)
 
     categories = chart_data["categories"]
-    series = chart_data["series"]
+    series = chart_data.get("workbook_series", chart_data["series"])
     rows: list[list[Any]] = [[None] + [item["name"] for item in series]]
     for row_index, category in enumerate(categories):
         rows.append([category] + [item["values"][row_index] for item in series])

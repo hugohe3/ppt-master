@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from decimal import Decimal
 from xml.etree import ElementTree as ET
 
 from compact_svg_coordinates import format_coordinate as fmt
@@ -38,13 +39,17 @@ def element(parent: ET.Element, tag: str, **attrs) -> ET.Element:
 def number_format(values: list, unit: str) -> tuple[int, str]:
     if '"' in unit:
         raise ValueError("Units cannot contain double quotes")
-    digits = max((len(f"{v:.10f}".rstrip("0").partition(".")[2]) for v in values), default=0)
+    exponents = (Decimal(str(v)).normalize().as_tuple().exponent for v in values)
+    digits = max(0, -min(exponents, default=0))
+    if digits > 30:
+        raise ValueError("Rescale the data to fit Excel's fixed-point decimal precision")
     return digits, "0" + ("." + "0" * digits if digits else "") + (f'"{unit}"' if unit else "")
 
 
-def _nice(value):
-    power = 10 ** math.floor(math.log10(value))
-    return next(f * power for f in (1, 2, 2.5, 3, 4, 5, 10) if f * power >= value * (1 - 1e-12))
+def _nice(value: Decimal) -> Decimal:
+    power = Decimal(1).scaleb(value.adjusted())
+    steps = (Decimal(f) * power for f in (1, 2, 2.5, 3, 4, 5, 10))
+    return next(step for step in steps if step >= value)
 
 
 @dataclass
@@ -59,26 +64,32 @@ class Scale:
 
 def scale(values: list, unit: str, *, zero: bool, reference: float | None = None) -> Scale:
     """Center an optional quadrant guide on a real native major gridline."""
-    lo, hi = min(values), max(values)
+    lo, hi = Decimal(str(min(values))), Decimal(str(max(values)))
+    if not lo.is_finite() or not hi.is_finite():
+        raise ValueError("Rescale the data to keep axis limits finite")
     if zero:
-        lo, hi = min(lo, 0), max(hi, 0)
+        lo, hi = min(lo, Decimal(0)), max(hi, Decimal(0))
     if hi == lo:
-        hi += max(1, abs(lo) * 0.2)
+        hi += max(1, abs(lo) / 5)
     if reference is not None:
-        step = _nice(max(hi - reference, reference - lo) * 1.06)
-        start, count = reference - step, 2
+        center = Decimal(str(reference))
+        step = _nice(max(hi - center, center - lo) * Decimal("1.06"))
+        start, count = center - step, 2
     else:
-        pad = (hi - lo) * 0.06
+        pad = (hi - lo) * Decimal("0.06")
         low, high = lo - (pad if lo != 0 else 0), hi + (pad if hi != 0 else 0)
         step = _nice((high - low) / 5)
-        start = math.floor(low / step) * step
-        count = math.ceil(high / step) - math.floor(low / step)
-    ticks = [round(start + i * step, 10) for i in range(count + 1)]
-    if len(set(ticks)) != len(ticks):
-        raise ValueError("Rescale the data to keep axis steps above numeric precision")
+        first = math.floor(low / step)
+        start, count = first * step, math.ceil(high / step) - first
+    exact = [start + i * step for i in range(count + 1)]
+    ticks = [float(n) for n in exact]
+    if (not math.isfinite(ticks[-1] - ticks[0]) or float(step) <= 0
+            or any(not math.isclose(b - a, float(step)) for a, b in zip(ticks, ticks[1:]))
+            or any(Decimal(str(n)) != target for n, target in zip(ticks, exact))):
+        raise ValueError("Rescale the data to keep axis ticks representable")
     digits, code = number_format(ticks, unit)
-    labels = [f"{n:.{digits}f}{unit}" for n in ticks]
-    return Scale(ticks, labels, dict(minimum=ticks[0], maximum=ticks[-1], major_unit=step,
+    labels = [f"{n:.{digits}f}{unit}" for n in exact]
+    return Scale(ticks, labels, dict(minimum=ticks[0], maximum=ticks[-1], major_unit=float(step),
                                      number_format=code, label_position="low"))
 
 

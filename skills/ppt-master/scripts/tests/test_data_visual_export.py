@@ -122,6 +122,8 @@ class DataVisualExportTests(unittest.TestCase):
             root = ET.fromstring(workbook.read("xl/workbook.xml"))
             self.assertIsNotNone(root.find(".//{*}sheet"))
             cells = ET.fromstring(workbook.read("xl/worksheets/sheet1.xml"))
+            if kind in {"area_chart", "stacked_area_chart"}:
+                self.assertEqual(len(cells.findall(".//{*}row[@r='2']/{*}c")), len(series) + 1)
             # XY charts start at column A. Category charts reserve A for the category.
             if kind == "scatter_chart":
                 columns = {"A": series[0]["x"], "B": series[0]["y"]}

@@ -21,7 +21,7 @@ import json
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -250,6 +250,39 @@ class GeneratorCatalogTests(unittest.TestCase):
         _write_project(self.project, "## page_visualizations\n- P01: chart/line_chart")
         errors, _ = project_specs.validate_project_artifacts(self.project, include_design=False)
         self.assertTrue(any("has no SVG asset" in error for error in errors), errors)
+
+    def test_corrupt_builtin_generators_fail_validate_lock_and_page_context(self) -> None:
+        data = {"tool": "data_visual_svg.py"}
+        diagram = {"tool": "diagram_fragment_svg.py"}
+        for reference, generator in (
+            ("chart/line_chart", {"type": "line_chart"}),
+            ("chart/word_cloud", {"kind": "wordcloud"}),
+            ("chart/line_chart", data),
+            ("chart/line_chart", dict(data, type="line_chrat")),
+            ("chart/line_chart", dict(data, type="record_table")),
+            ("chart/line_chart", dict(data, type="area_chart")),
+            ("chart/word_cloud", diagram),
+            ("chart/word_cloud", dict(diagram, kind="wordclod")),
+            ("chart/word_cloud", dict(diagram, kind="cycle")),
+            ("table/record_table", dict(diagram, kind="wordcloud")),
+            ("table/record_table", dict(data, type="line_chart")),
+        ):
+            with self.subTest(reference=reference, generator=generator):
+                family, key = reference.split("/")
+                index = self.project / f"{family}s/{family}s_index.json"
+                original = index.read_text(encoding="utf-8")
+                entry = {"summary": "Pick for testing.", "generator": generator}
+                index.write_text(json.dumps({f"{family}s": {key: entry}}), encoding="utf-8")
+                stream = io.StringIO()
+                with redirect_stdout(stream), redirect_stderr(io.StringIO()):
+                    self.assertEqual(visualization_recall.main(["validate", reference]), 1)
+                self.assertEqual(json.loads(stream.getvalue()), {"valid": [], "invalid": [reference]})
+                _write_project(self.project, f"## page_visualizations\n- P01: {reference}")
+                errors, _ = project_specs.validate_project_artifacts(self.project, include_design=False)
+                self.assertTrue(any("generator" in error and reference in error for error in errors), errors)
+                with self.assertRaisesRegex(page_context.PageContextError, "generator"):
+                    page_context.build_page_context(self.project, "P01")
+                index.write_text(original, encoding="utf-8")
 
     def test_registry_rejects_invalid_or_conflicting_kinds(self) -> None:
         for fields in (

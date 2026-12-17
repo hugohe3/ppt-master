@@ -6771,7 +6771,7 @@ class SVGQualityChecker:
         invalid_status_elements: set[ET.Element] = set()
         for elem in root.iter():
             marker_id = elem.get('id') or elem.get('data-name') or '<unnamed>'
-            if elem.tag.rsplit('}', 1)[-1] == 'metadata':
+            if elem.tag.rsplit('}', 1)[-1] == 'metadata' and 'data-pptx-visual-spec' not in elem.attrib:
                 continue
             has_status = any(
                 elem.get(name) is not None

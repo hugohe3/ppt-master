@@ -1,9 +1,13 @@
 # Legacy Chart Recall Compatibility
 
-`chart_recall.py` preserves the historical broad visualization-recall CLI for
-existing projects and external callers. It delegates to
-`visualization_recall.py`, reads the same live Chart/Table registries, and emits
-the legacy bare-key JSON shape.
+`chart_recall.py` keeps bare keys for existing callers and delegates to
+`visualization_recall.py` using the same live Chart/Table registries.
+
+**Breaking change for callers that read `candidate["path"]`**. In the default
+JSON, `visualization-generator` candidates omit `path`. Check for `generator`
+first and route by `generator.tool` using `generator.type` or `generator.kind`.
+Only SVG candidates have a `path`. The first example returns a generated
+`line_chart` whose schema is available from `data_visual_svg.py describe line_chart`.
 
 ```bash
 python3 skills/ppt-master/scripts/chart_recall.py recall \

@@ -110,10 +110,12 @@ A Default `no-template-match` page appears in neither §VII nor
 
 ## Legacy compatibility
 
-`chart_recall.py` remains a compatibility wrapper for existing callers. It
-uses the same scorer and live Chart/Table registries, preserves bare-key
-validation and the historical JSON shape, and exposes each resolution in
-`resolved` on validation. New prompts and automation use `visualization_recall.py`.
+`chart_recall.py` uses the same scorer and live Chart/Table registries. It keeps
+bare keys and exposes each validation result in `resolved`. In both CLIs, the
+default `recall` JSON omits `path` for `visualization-generator` candidates.
+Callers that assumed every candidate had a path must check for `generator`
+first and use the tool routing above. Read `path` only for SVG candidates.
+New prompts and automation use `visualization_recall.py`.
 
 When `validate --legacy-bare` receives one of the 36 retired canonical Structure
 bare keys, the shared resolver returns `kind=legacy-structure-intent`,

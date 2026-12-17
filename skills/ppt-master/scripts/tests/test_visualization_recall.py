@@ -158,6 +158,20 @@ class VisualizationRecallTests(unittest.TestCase):
         score, tags = score_candidate("example", "Pick for series and values.", ["series", "value", "sery", "valu"])
         self.assertEqual(tags, ["series", "value"])
 
+    def test_skip_phrase_outweighs_signals_but_preserves_pick_evidence(self) -> None:
+        condition = "milestones without duration"
+        result = self._recall(condition, "--brief")
+        self.assertEqual(result, {"confidence": "none", "candidates": []})
+        gantt = self._recall("project schedule/duration/" + condition)["candidates"][0]
+        self.assertEqual(gantt["reference"], "chart/gantt_chart")
+        self.assertEqual(gantt["matched_tags"], ["project schedule", "duration"])
+        baseline = self._recall("project schedule/duration")["candidates"][0]
+        self.assertLess(gantt["score"], baseline["score"])
+        self.assertEqual(self._recall("running total")["candidates"][0]["key"], "waterfall_chart")
+        self.assertNotIn("waterfall_chart", [c["key"] for c in self._recall("no running total")["candidates"]])
+        shared = "Pick for duration and dependencies. Skip if duration or milestones."
+        self.assertEqual(score_candidate("gantt_chart", shared, ["duration"]), (10, ["duration"]))
+
     def test_ambiguous_matches_and_fallback(self) -> None:
         self.assertEqual(self._recall("line")["confidence"], "high")
         self.assertEqual(self._recall("line/pie")["confidence"], "low")
@@ -245,3 +259,21 @@ class VisualizationRecallTests(unittest.TestCase):
         self.assertEqual(set(result["candidates"][0]), {
             "key", "summary", "kind", "generator", "score", "matched_tags",
         })
+
+    def test_both_recall_clis_distinguish_generator_and_svg_candidates(self) -> None:
+        for script in ("chart_recall.py", "visualization_recall.py"):
+            with self.subTest(script=script):
+                result = subprocess.run(
+                    [sys.executable, str(SCRIPTS_DIR / script), "recall", "--page", "P03",
+                     "--tag", "time series", "--tag", "three metrics", "--tag", "direction over time"],
+                    capture_output=True, check=True,
+                )
+                candidates = json.loads(result.stdout)["candidates"]
+                first = candidates[0]
+                self.assertEqual(first["key"], "line_chart")
+                self.assertEqual(first["kind"], "visualization-generator")
+                self.assertEqual(first["generator"], {"tool": "data_visual_svg.py", "type": "line_chart"})
+                self.assertNotIn("path", first)
+                svg = next(candidate for candidate in candidates if "path" in candidate)
+                self.assertNotIn("generator", svg)
+                self.assertTrue((SCRIPTS_DIR.parent / svg["path"]).is_file())
