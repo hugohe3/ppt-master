@@ -74,11 +74,16 @@ def _labels(spec, metrics):
 
 def solve(spec: Spec, metrics: list[Metrics]) -> Layout:
     """Compute conservative chord widths before wrapping, then solve the common pitch."""
-    down = spec.direction == "down"
-    triangle = spec.apex == "triangle"
     inner, outer, sizes = _labels(spec, metrics)
-    share = 0.45 if outer else 1
-    cap = 0 if triangle else 0.30
+    return solve_tiers(spec, inner, outer, sizes, share=0.45, cap=0 if spec.apex == "triangle" else 0.30)
+
+
+def solve_tiers(spec: Spec, inner: list[Metrics], outer: list[Metrics], sizes: list[float],
+                *, share: float, cap: float) -> Layout:
+    """Slice a single tapered envelope, accounting for the gaps between tiers."""
+    down = spec.direction == "down" or spec.variant == "funnel"
+    triangle = spec.apex == "triangle"
+    share = share if outer else 1
     gap = max(1, spec.gap)
     count = len(inner)
     ranks = list(reversed(range(count))) if down else range(count)
@@ -132,7 +137,7 @@ def verify_tiers(spec: Spec, layout: Layout) -> Iterable[dict]:
     if len(layout.tiers) != len(spec.nodes):
         yield {"message": "missing or extra tier"}
         return
-    down = spec.direction == "down"
+    down = spec.direction == "down" or spec.variant == "funnel"
     for node, tier in zip(spec.nodes, layout.tiers):
         box, label = tier.box, tier.label.box
         cx = box.x + box.w / 2
@@ -156,6 +161,18 @@ def verify_tiers(spec: Spec, layout: Layout) -> Iterable[dict]:
                 yield {"node": node.id, "message": "leader misses the tier or its callout"}
 
 
+def paint_tier(parent: ET.Element, spec: Spec, tier: Tier, index: int, fill: str) -> None:
+    """Rotate the native shape independently of all text."""
+    fragment = render_preset_shape_fragment(
+        tier.preset, tuple(tier.box), element_id=f"{spec.id}--shape-{index}",
+        rotate=180 if spec.direction == "down" or spec.variant == "funnel" else None,
+        adjustments={"adj": tier.adj},
+        filter_id=f"{spec.id}--shadow" if spec.theme.shadow else None,
+        style={"fill": spec.theme.surface if fill == "none" else fill, "stroke": "none"},
+    )
+    parent.append(ET.fromstring(fragment))
+
+
 def render_tiers(group: ET.Element, spec: Spec, layout: Layout) -> None:
     """Group the preset, its horizontal label and any callout into one editable tier."""
     from .items import paint_content
@@ -164,14 +181,7 @@ def render_tiers(group: ET.Element, spec: Spec, layout: Layout) -> None:
         parent = ET.SubElement(group, "g", id=f"{spec.id}--node-{index}")
         if node.alt:
             parent.set("data-pptx-alt", node.alt)
-        fragment = render_preset_shape_fragment(
-            tier.preset, tuple(tier.box), element_id=f"{spec.id}--shape-{index}",
-            rotate=180 if spec.direction == "down" else None,
-            adjustments={"adj": tier.adj},
-            filter_id=f"{spec.id}--shadow" if spec.theme.shadow else None,
-            style={"fill": spec.theme.surface if node.fill == "none" else node.fill, "stroke": "none"},
-        )
-        parent.append(ET.fromstring(fragment))
+        paint_tier(parent, spec, tier, index, node.fill)
         if tier.diameter:
             box = tier.label.box
             face = contrast_text(node.fill)

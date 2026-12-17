@@ -35,7 +35,7 @@ from .measure import (
     fit,
     measure,
 )
-from .spec import Box, Spec
+from .spec import CARD_STYLES, Box, Spec
 
 
 def _emblem(node, theme):
@@ -78,12 +78,15 @@ def _bullet_metrics(metrics, theme):
     display = replace(theme, title_size=theme.body_size)
     diameters = [
         medallion.diameter(m.node, display, 1, math.ceil(2 * theme.body_size))
-        if m.node.icon or m.node.badge else max(3, 0.52 * theme.body_size)
+        if m.node.item_style not in CARD_STYLES and (m.node.icon or m.node.badge) else max(3, 0.52 * theme.body_size)
         for m in metrics
     ]
     gutter = max(diameters) + math.ceil(theme.body_size * 0.65)
     result = []
     for m, d in zip(metrics, diameters):
+        if m.node.item_style in CARD_STYLES:
+            result.append(m)
+            continue
         caption = measure(_caption(m.node), theme) if m.node.icon or m.node.badge else m
         result.append(replace(m, minimum=caption.minimum + gutter, left=m.left + gutter, diameter=d))
     return result
@@ -115,7 +118,9 @@ def solve(spec: Spec, metrics: list[Metrics]) -> Layout:
             for start, end in zip(starts, [*starts[1:], len(metrics)])]
     if pillar:
         heads = [measure(replace(m.node, item_style="icon-medallion"), theme) for m in heads]
-    minimum = max(m.minimum for col in [heads, *rows] for m in col)
+    inset = theme.body_size * 0.75
+    minimum = max(m.minimum + (2 * inset if m.node.item_style in CARD_STYLES else 0)
+                  for col in [heads, *rows] for m in col)
     if not pillar:
         emblems = [_emblem(m.node, theme) for m in heads]
         minimum = max(minimum, max(e[2] + 2 * m.left for m, e in zip(heads, emblems)))
@@ -123,7 +128,8 @@ def solve(spec: Spec, metrics: list[Metrics]) -> Layout:
     width = max((spec.frame.w - gaps) / len(starts), minimum)
     headers = ([fit(m, theme, width) for m in heads] if pillar else
                [_banner(m, theme, width, e) for m, e in zip(heads, emblems)])
-    columns = [[_bullet(m, theme, width) for m in column] for column in rows]
+    columns = [[fit(m, theme, width - 2 * inset) if m.node.item_style in CARD_STYLES else _bullet(m, theme, width)
+                for m in column] for column in rows]
     header = max(item.height for item in headers)
     heights = [max(item.height for item in row if item) for row in zip_longest(*columns)]
     # Bound the optional space in sparse boards. Keep one full text line between dense rows.
@@ -139,7 +145,8 @@ def solve(spec: Spec, metrics: list[Metrics]) -> Layout:
         layout.nodes[head.metrics.node.id] = Placement(head, Box(x, area.y, width, header))
         y = area.y + header + spacing
         for item, h in zip(column, heights):
-            layout.nodes[item.metrics.node.id] = Placement(item, Box(x, y, width, item.height))
+            box = Box(x + (width - item.width) / 2, y, item.width, item.height)
+            layout.nodes[item.metrics.node.id] = Placement(item, box)
             y += h + spacing
     return layout
 
@@ -169,7 +176,7 @@ def _panel(group, spec, layout, node, placed):
 
 def render(group: ET.Element, spec: Spec, layout: Layout) -> None:
     """Keep each panel and its nodes together in the PowerPoint Selection Pane."""
-    from .items import paint_content
+    from .items import _item, paint_content
 
     theme = spec.theme
     small = replace(theme, title_size=theme.body_size)
@@ -179,6 +186,9 @@ def render(group: ET.Element, spec: Spec, layout: Layout) -> None:
         if header:
             column = ET.SubElement(group, "g", id=f"{spec.id}--shape-{i + 1}")
             _panel(column, spec, layout, node, placed)
+        elif node.item_style in CARD_STYLES:
+            _item(column, placed, i + 1, spec)
+            continue
         part = ET.SubElement(column, "g", id=f"{spec.id}--node-{i + 1}")
         if node.alt:
             part.set("data-pptx-alt", node.alt)

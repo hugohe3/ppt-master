@@ -32,11 +32,13 @@ from .geometry import (
     connector_geometry,
 )
 from .spec import (
+    CARD_STYLES,
     PRESETS,
     Box,
     Spec,
     Theme,
 )
+from .variants import VARIANT_ENGINES
 
 
 def _rect_attrs(box):
@@ -123,11 +125,16 @@ def _item(parent, placed, index, spec):
     group = ET.SubElement(parent, "g", id=f"{spec.id}--node-{index}")
     if node.alt:
         group.set("data-pptx-alt", node.alt)
-    if placed.item.seal:
+    if node.item_style in CARD_STYLES:
+        from .item_cards import paint_card
+
+        paint_card(group, placed, index, spec)
+    elif placed.item.seal:
         _rich_surface(group, placed, spec, index)
     else:
         _surface(group, placed, f"{spec.id}--shape-{index}", spec)
-    paint_content(group, placed, spec.theme, ensure_contrast=spec.kind in ("compare", "grid"))
+    adaptive = spec.kind in ("compare", "grid") or spec.variant in ("mindmap", "architecture")
+    paint_content(group, placed, spec.theme, ensure_contrast=adaptive)
 
 
 def paint_content(group: ET.Element, placed: Placement, theme: Theme, *, title_color: str | None = None,
@@ -137,21 +144,25 @@ def paint_content(group: ET.Element, placed: Placement, theme: Theme, *, title_c
     node = item.metrics.node
     x, y = placed.content_origin()
     bg = theme.surface if node.fill == "none" or node.item_style in ("icon-medallion", "underline") else node.fill
-    adaptive = item.seal or theme.palette or ensure_contrast
+    card = node.item_style in CARD_STYLES
+    adaptive = item.seal or theme.palette or ensure_contrast or card
+    accent = readable(node.accent, bg) if adaptive else node.accent
+    heading = "#FFFFFF" if node.item_style == "candy-card" else accent
     if item.icon:
         icon = item.icon
         attrs = _rect_attrs(Box(x + icon.x, y + icon.y, icon.w, icon.h))
         attrs["data-icon"] = node.icon
         if node.stroke_width:
             attrs["stroke-width"] = fmt(node.stroke_width)
-        ET.SubElement(group, "use", attrs, fill=readable(node.accent, bg) if adaptive else node.accent)
+        ET.SubElement(group, "use", attrs, fill=heading)
     colors = {"title": node.text_color or title_color or theme.text, "body": node.text_color or theme.secondary_text,
-              "badge": node.accent}
+              "badge": heading, "value_label": accent}
     if adaptive:
-        if not node.text_color:
+        if not node.text_color or card:
             colors["title"] = readable(colors["title"], bg)
             colors["body"] = readable(colors["body"], bg)
-        colors["badge"] = readable(node.accent, bg)
+        if node.item_style == "candy-card":
+            colors["title"] = heading
         if node.item_style == "ribbon-step":
             colors["title"] = colors["badge"] = contrast_text(node.accent)
             if len(item.blocks) == 1:
@@ -199,12 +210,17 @@ def _connectors(group, spec, layout):
             if tip not in tips or distance < tips[tip][0]:
                 tips[tip] = (distance, edge)
 
-    leader = spec.kind == "pyramid"
+    leader = spec.kind == "pyramid" or spec.variant == "funnel"
     for index, (edge, route) in enumerate(layout.routes.items(), 1):
         color = spec.theme.connector
-        if spec.theme.palette and spec.kind in ("hierarchy", "pyramid"):
+        if spec.variant == "circle-arrows":
+            color = layout.nodes[edge[0]].item.metrics.node.accent
+        elif (spec.theme.palette and spec.kind in ("hierarchy", "pyramid")) or spec.variant in (
+                "mindmap", "hierarchy-left-right", "waterfall", "zigzag-vertical", "funnel"):
             color = layout.nodes[edge[1]].item.metrics.node.accent
         style = {"fill": "none", "stroke": color, "stroke-width": "1" if leader else fmt(STROKE)}
+        if spec.variant == "circle-arrows":
+            style["stroke-width"] = fmt(layout.radius * 0.026)
         if spec.variant == "zigzag-diamonds":
             style.update({"stroke-dasharray": "8 6", "stroke-linecap": "round"})
         if arrowed and (not tips or tips[route[-1]][1] == edge):
@@ -224,6 +240,10 @@ def _connectors(group, spec, layout):
 
 
 def _draw(group, spec, layout):
+    engine = VARIANT_ENGINES.get(spec.variant)
+    if engine:
+        _connectors(group, spec, layout)
+        return engine.render(group, spec, layout)
     if spec.kind in ("grid", "columns"):
         from . import columns, grid
 

@@ -63,6 +63,7 @@ from diagram_layout.spec import (  # noqa: E402
     Node,
     parse_spec,
 )
+from diagram_layout.variants import VARIANT_ENGINES  # noqa: E402
 from diagram_layout.verify import verify  # noqa: E402
 
 ENGINES = {"sequence": sequence, "hierarchy": hierarchy, "swimlane": swimlane,
@@ -93,7 +94,9 @@ def _describe(kind):
         "theme": ["font_family", "title_font_family?", "title_size", "body_size", "surface or bg",
                   "accent", "text", "secondary_text", "border or connector", "icon_stroke_width?",
                   "palette? (2 to 8 #RRGGBB colors)", "shadow? (boolean)"],
-        "node": {"required": ["id", "title or body"], "fields": list(Node.__annotations__)},
+        "node": {"required": ["id", "title or body"], "fields": list(Node.__annotations__),
+                 "value": "finite 0 to 100, default 0", "value_label": "display string",
+                 "done": "boolean, default true", "side": "left or right, mindmap branches only"},
         "gap": "nonnegative pixels",
     }
     rows = "nonempty array: id, title, body?, icon?, badge?, alt?"
@@ -102,23 +105,33 @@ def _describe(kind):
                          row_gap="pixels", roadmap="2 to 8 horizontal or vertical milestones",
                          **{"ascending-steps": "3 to 7 horizontal steps",
                             "zigzag-diamonds": dict(nodes="3 to 7 horizontal", connector=CONNECTORS["zigzag-diamonds"]),
-                            "winding-road": "3 to 8 vertical stops, connector none"}),
+                            "winding-road": "3 to 8 vertical stops, connector none",
+                            "funnel": "3 to 7 vertical stages, badge or value_label, line leaders",
+                            "color-snake": "3 to 8 horizontal steps, connector none",
+                            "stairs-front": "3 to 7 horizontal steps, connector none",
+                            "waterfall": dict(nodes="3 to 6 horizontal", connector=CONNECTORS["waterfall"]),
+                            "zigzag-vertical": "3 to 8 vertical stops, line arms"}),
         "grid": dict(nodes="2 to 12", columns="optional integer 2 to 5", col_gap="pixels", row_gap="pixels"),
         "columns": dict(columns="2 to 5: id, title, subtitle?, emblem? or badge?, accent?, fill?, icon?, items",
-                        items=rows),
+                        items=rows + ", item_style?, value?, value_label?, done?"),
         "hierarchy": dict(inputs="tree with children, or nodes + edges [[from, to], ...] and optional root",
-                          level_gap="pixels", level_styles="nonempty item_style array, last repeats"),
+                          level_gap="pixels", level_styles="nonempty item_style array, last repeats",
+                          mindmap="left-right tree, 2 or 3 levels, optional side on main branches",
+                          architecture="2 to 6 top-down layers (alias nodes), 1 to 8 children each, connector none"),
         "swimlane": dict(lanes=list(Lane.__annotations__), nodes="lane id, optional stage on all or none",
                          edges="acyclic pairs [from, to], {from, to} or {source, target}"),
         "cycle": dict(nodes="3 to 8 peers", center="node, required for radial, subtitle aliases body",
                       connector={v: CONNECTORS[v] for v in VARIANTS["cycle"]},
-                      label_mode={"segmented-ring": RING_LABEL_MODES}),
+                      label_mode={"segmented-ring": RING_LABEL_MODES},
+                      **{"circle-arrows": "3 to 6 peers, optional center"}),
         "quadrant": dict(quadrants="4 nodes with title and optional subtitle, body, items[]",
                          position=POSITIONS, axes=[*AXIS_LABELS, "arrows"]),
         "pyramid": dict(nodes="3 to 6 tiers, top to bottom (alias tiers)", label_mode=LABEL_MODES, apex=APEXES),
         "compare": dict(sides="two objects: id, title, subtitle?, accent?, fill?, icon?, badge?, items",
                         items=rows, center_label="VS for paired-cards and mirror-bars, optional for venn",
-                        intersection="venn only: title, body?, icon? or use center_label"),
+                        intersection="venn only: title, body?, icon? or use center_label",
+                        **{"hierarchy-left-right": "styled rows as in paired-cards, elbow, center_label defaults to VS",
+                           "paired-cards": "rows also accept item_style, value, value_label and done"}),
     }
     for name in ([kind] if kind else INPUTS):
         if name in VARIANTS:
@@ -169,7 +182,7 @@ def main(argv: list[str] | None = None) -> int:
             diagnostic.update(kind=raw.get("kind"), frame=raw.get("frame"))
         spec = parse_spec(raw)
         metrics = [measure(node, spec.theme) for node in spec.nodes]
-        engine = ENGINES[spec.kind]
+        engine = VARIANT_ENGINES.get(spec.variant, ENGINES[spec.kind])
         layout = engine.solve(spec, metrics)
         diagnostic["min_required"] = dict(width=math.ceil(layout.bounds.w - 1e-8),
                                           height=math.ceil(layout.bounds.h - 1e-8))

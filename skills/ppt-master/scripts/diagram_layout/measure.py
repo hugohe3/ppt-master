@@ -23,6 +23,7 @@ from text_measure import measure_text, text_box, wrap_text
 
 from . import medallion
 from .spec import (
+    CARD_STYLES,
     PRESETS,
     RICH_STYLES,
     Box,
@@ -70,6 +71,7 @@ class Item:
     icon: Box | None
     seal: Box | None = None
     divider: float = 0
+    indicator: Box | None = None
 
     def seal_bounds(self) -> Box:
         """Include concentric halos in the collision test."""
@@ -95,8 +97,10 @@ def _style(role, theme):
                 weight="normal" if role == "body" else "bold")
 
 
-def _block(role, value, theme, width):
+def _block(role, value, theme, width, *, size=None):
     style = _style(role, theme)
+    if size is not None:
+        style["size"] = size
     lines, widths = [], []
     for paragraph in value.splitlines():
         wrapped, sizes, _ = wrap_text(paragraph, max_width=width / 1.05, **style)
@@ -116,18 +120,26 @@ def _header(node, theme):
     return badge, icon, space
 
 
+def _widths(node, role, theme):
+    value = getattr(node, role)
+    if not value:
+        return 0, 0
+    # A zero budget exposes exactly the indivisible units used by wrap_text.
+    minimum = _block(role, value, theme, 0).width
+    preferred = max(measure_text(line, **_style(role, theme)) for line in value.splitlines())
+    return minimum, preferred
+
+
 def measure(node: Node, theme: Theme) -> Metrics:
     """Find unbreakable and single-line widths, including decorations and cutouts."""
+    if node.item_style in CARD_STYLES:
+        from .item_cards import measure_card
+
+        return measure_card(node, theme)
     badge, icon, space = _header(node, theme)
-    minimum = preferred = icon + space + (badge.width if badge else 0)
-    for role in ("title", "body"):
-        value = getattr(node, role)
-        if not value:
-            continue
-        # A zero budget exposes exactly the indivisible units used by wrap_text.
-        minimum = max(minimum, _block(role, value, theme, 0).width)
-        for line in value.splitlines():
-            preferred = max(preferred, measure_text(line, **_style(role, theme)))
+    header = icon + space + (badge.width if badge else 0)
+    title, body = (_widths(node, role, theme) for role in ("title", "body"))
+    minimum, preferred = (max(header, t, b) for t, b in zip(title, body))
 
     pad = math.ceil(theme.body_size)
     notch = pad if node.item_style in PRESETS else 0
@@ -247,6 +259,10 @@ def _rich_item(metrics, theme, width, available):
 def fit(metrics: Metrics, theme: Theme, width: float, *, center: bool | None = None,
         padding: float | None = None) -> Item:
     """Wrap without scaling and keep a five percent allowance around the line stack."""
+    if metrics.node.item_style in CARD_STYLES:
+        from .item_cards import fit_card
+
+        return fit_card(metrics, theme, width)
     available = width - metrics.left - metrics.right
     if metrics.diameter:
         return _rich_item(metrics, theme, width, available)

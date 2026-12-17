@@ -23,11 +23,12 @@ from xml.etree import ElementTree as ET
 from compact_svg_coordinates import format_coordinate as fmt
 from pptx_to_svg.emu_units import ANGLE_UNIT, PERCENT_UNIT
 from pptx_to_svg.preset_authoring import render_preset_shape_fragment
+from svg_to_pptx.drawingml.utils import font_px_to_hpt
 
 from . import medallion
 from .colors import readable, tint_toward
 from .geometry import Layout, Placement, centered
-from .measure import fit, measure
+from .measure import Metrics, fit, measure
 from .spec import Box, Spec
 
 
@@ -48,7 +49,7 @@ def _angles(spec):
     return tuple(start + i * 360 / count for i in range(count))
 
 
-def _place_column(layout, column, left, gap, quadrant):
+def _place_column(layout, column, left, gap, quadrant, cards):
     """Keep polar order and reserve space for every remaining wrapped label."""
     frame, r = layout.bounds, layout.radius
     cy = frame.y + frame.h / 2
@@ -61,7 +62,7 @@ def _place_column(layout, column, left, gap, quadrant):
         y = max(top, min(latest, cy + dy - item.height / 2))
         x = frame.x if left else frame.right - item.width
         box = Box(x, y, item.width, item.height)
-        if left and not quadrant:
+        if left and not quadrant and not cards:
             for block in item.blocks:
                 block.anchor = "end"
                 block.x = item.safe.right
@@ -72,8 +73,9 @@ def _place_column(layout, column, left, gap, quadrant):
 
 def _arrange(spec, frame, radius, metrics, angles):
     quadrant = spec.kind == "quadrant"
+    cards = spec.variant == "circle-arrows"
     # Borderless labels already have vertical breathing room in the measured box.
-    gap = max(spec.gap, spec.theme.body_size) if quadrant else max(2, spec.gap - 1.4 * spec.theme.body_size)
+    gap = max(spec.gap, spec.theme.body_size) if quadrant or cards else max(2, spec.gap - 1.4 * spec.theme.body_size)
     gutter = radius * 0.1 + max(spec.gap, spec.theme.body_size)
     width = max(frame.w / 2 - radius - gutter, max(m.minimum for m in metrics))
     columns = ([], [])
@@ -93,7 +95,7 @@ def _arrange(spec, frame, radius, metrics, angles):
     bounds = centered(frame, 2 * (width + radius + gutter), max(frame.h, height, 2.14 * radius))
     layout = CircularLayout(bounds, {}, {}, radius=radius)
     for i, column in enumerate(columns):
-        _place_column(layout, column, i == 0, gap, quadrant)
+        _place_column(layout, column, i == 0, gap, quadrant, cards)
     return layout
 
 
@@ -101,7 +103,7 @@ def _disc_ratio(spec):
     return 0.48 if spec.kind == "quadrant" else 0.34
 
 
-def solve(spec: Spec, frame: Box) -> CircularLayout:
+def solve(spec: Spec, frame: Box, *, cards: list[Metrics] | None = None) -> CircularLayout:
     """Trade arc radius for more text width, down to the badge and hub limits."""
     angles = _angles(spec)
     if spec.label_mode == "inside":
@@ -110,14 +112,23 @@ def solve(spec: Spec, frame: Box) -> CircularLayout:
         return solve_inside(spec, angles)
     theme = spec.theme
     peers = spec.nodes[:len(angles)]
-    metrics = [measure(replace(n, item_style="minimal-line", fill="none", icon="", badge=n.badge if n.icon else ""), theme)
-               for n in peers]
-    minimum = max(medallion.diameter(n, theme, i, 2 * theme.body_size)
-                  for i, n in enumerate(peers, 1)) / _disc_ratio(spec)
+    if cards is not None:
+        metrics = cards[:len(peers)]
+        minimum = max(80, theme.body_size * 6)
+    else:
+        labels = [replace(n, item_style="minimal-line", fill="none", icon="", badge=n.badge if n.icon else "")
+                  for n in peers]
+        metrics = [measure(n, theme) for n in labels]
+        minimum = max(medallion.diameter(n, theme, i, 2 * theme.body_size)
+                      for i, n in enumerate(peers, 1)) / _disc_ratio(spec)
     if spec.center is not None:
-        hub = measure(replace(spec.nodes[-1], item_style="minimal-line", fill="none"), theme)
-        width = max(hub.minimum, min(hub.preferred, 9 * theme.title_size))
-        core = fit(hub, theme, width, center=True)
+        display = theme
+        if cards is not None:
+            display = replace(theme, title_size=round(theme.title_size * 1.32, 2))
+            font_px_to_hpt(display.title_size)
+        hub = measure(replace(spec.nodes[-1], item_style="minimal-line", fill="none"), display)
+        width = max(hub.minimum, min(hub.preferred, 9 * display.title_size))
+        core = fit(hub, display, width, center=True)
         minimum = max(minimum, math.hypot(core.width, core.height) / 1.04)
     target = min(frame.w * 0.21, frame.h * 0.46)
     # The last candidate is independent of the frame, including on an exact-size retry.
@@ -147,7 +158,8 @@ def verify_circular(spec: Spec, layout: CircularLayout) -> list[dict]:
         distance = box.x - cx if math.cos(math.radians(angle)) > 0 else cx - box.right
         if distance < 1.07 * r:
             issues.append({"node": node.id, "message": "callout crosses circle"})
-        if medallion.diameter(node, spec.theme, i, 0) > r * _disc_ratio(spec) + 1e-6:
+        if (spec.variant != "circle-arrows"
+                and medallion.diameter(node, spec.theme, i, 0) > r * _disc_ratio(spec) + 1e-6):
             issues.append({"node": node.id, "message": "badge exceeds disc"})
     if spec.center is not None:
         box = layout.nodes[spec.center].box

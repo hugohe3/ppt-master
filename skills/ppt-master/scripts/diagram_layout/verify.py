@@ -31,6 +31,7 @@ from .geometry import (
     projected_route,
 )
 from .spec import Box, Spec
+from .variants import VARIANT_ENGINES
 
 
 _EPS = 1e-6
@@ -49,6 +50,8 @@ def _overlap(a, b, margin=0):
 def _item_issues(item):
     node = item.metrics.node
     expected = {k: getattr(node, k) for k in ("badge", "title", "body") if getattr(node, k)}
+    if node.item_style in ("progress-card", "circular-progress"):
+        expected["value_label"] = node.value_label
     if item.seal and not node.icon:
         expected.pop("badge", None)
     if len(item.blocks) != len(expected) or (not item.seal and bool(node.icon) != bool(item.icon)):
@@ -58,7 +61,17 @@ def _item_issues(item):
         source = expected.get(block.role, "")
         if "".join(source.split()) != "".join("".join(block.lines).split()):
             yield f"changed {block.role} content"
-        envelopes.append(block.envelope())
+        box = block.envelope()
+        if block.role == "value_label" and node.item_style == "circular-progress":
+            ring = item.indicator
+            dx = abs(box.x + box.w / 2 - ring.x - ring.w / 2)
+            dy = abs(box.y + box.h / 2 - ring.y - ring.h / 2)
+            if math.hypot(dx + box.w / 2, dy + box.h / 2) > ring.w * 0.4:
+                yield "progress label crosses ring"
+        else:
+            envelopes.append(box)
+    if item.indicator:
+        envelopes.append(item.indicator)
     if any(not _contains(item.safe, box) for box in envelopes):
         yield "content outside padded box"
     if item.seal:
@@ -208,6 +221,9 @@ def verify(spec: Spec, layout: Layout) -> list[dict]:
                 continue
         if _overlap(first.box, second.box, margin=1):
             issues.append({"nodes": [a, b], "message": "insufficient node clearance"})
+    engine = VARIANT_ENGINES.get(spec.variant)
+    if engine:
+        return issues + engine.verify(spec, layout)
     if spec.variant in ("zigzag-diamonds", "winding-road"):
         from . import winding_road, zigzag
 

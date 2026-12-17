@@ -67,6 +67,28 @@ def _badge_card(metrics, theme, width):
     return Item(metrics, width, y + pad, Box(pad, pad, width - 2 * pad, y - pad), blocks, None, seal)
 
 
+def _stretch_card(item, height):
+    """Share spare row space across the header, body and optional bottom bar."""
+    extra = height - item.height
+    if extra <= 0:
+        return
+    node = item.metrics.node
+    if node.item_style in ("candy-card", "indexed-card") and not node.body:
+        return
+    # A short title remains centered in the cap when a neighboring card is taller.
+    shift = extra / 6 if node.item_style == "candy-card" else extra / 4
+    item.divider += 2 * shift
+    if item.icon:
+        item.icon = item.icon._replace(y=item.icon.y + shift)
+    body_shift = extra / 2 if item.indicator else extra / 2 + shift
+    for block in item.blocks:
+        block.baseline += body_shift if block.role == "body" else shift
+    if item.indicator:
+        item.indicator = item.indicator._replace(y=item.indicator.y + extra - shift)
+    item.height = height
+    item.safe = item.safe._replace(h=item.safe.h + extra)
+
+
 def solve(spec: Spec, metrics: list[Metrics]) -> Layout:
     """Keep short final rows on the same column tracks as their predecessors."""
     count = min(spec.per_row, len(metrics))
@@ -90,6 +112,8 @@ def solve(spec: Spec, metrics: list[Metrics]) -> Layout:
         for column, item in enumerate(row):
             if item.metrics.node.item_style in ("badge-card", "icon-medallion"):
                 item.height = row_height
+            elif item.metrics.node.item_style in ("candy-card", "progress-card", "indexed-card"):
+                _stretch_card(item, height)
             box = Box(area.x + column * (width + dx), y, width, height)
             layout.nodes[item.metrics.node.id] = Placement(item, box)
         y += height + dy
