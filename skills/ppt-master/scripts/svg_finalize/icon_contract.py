@@ -27,6 +27,11 @@ def icon_placeholders(root: ET.Element) -> list[ET.Element]:
     ]
 
 
+def preserves_icon_color(element: ET.Element) -> bool:
+    """Recognize the opt-in on a project icon root or one placement."""
+    return element.get('data-icon-style', '').strip().lower() == 'preserve-color'
+
+
 def require_inlined_icons(root: ET.Element, *, source: str) -> None:
     """Block publication when icon expansion leaves a placeholder behind."""
     remaining = icon_placeholders(root)

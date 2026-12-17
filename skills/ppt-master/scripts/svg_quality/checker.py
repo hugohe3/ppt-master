@@ -42,7 +42,7 @@ from svg_authoring_view import (
     semantic_shape_foreign_children,
     semantic_shape_text_component,
 )
-from svg_finalize.icon_contract import icon_placeholders, reject_icon_presets
+from svg_finalize.icon_contract import icon_placeholders, preserves_icon_color, reject_icon_presets
 from svg_xml import is_svg_element
 
 from . import svg_contracts
@@ -427,10 +427,12 @@ except ImportError:
 
 try:
     from svg_finalize.embed_icons import (
+        parse_use_element as _parse_icon_use,
         resolve_icon_path as _resolve_icon_path,
         suggest_icon_name as _suggest_icon_name,
     )
 except ImportError:
+    _parse_icon_use = None
     _resolve_icon_path = None
     _suggest_icon_name = None
 
@@ -6101,16 +6103,25 @@ class SVGQualityChecker:
                             f"{icon_name}={raw_instance_sw}"
                         )
 
-            if icon_name in seen:
+            try:
+                _parse_icon_use(elem)
+            except ValueError as exc:
+                result['errors'].append(f'Icon {icon_name}: {exc}')
                 continue
-            seen.add(icon_name)
+
+            # One local drawing can be used both as original artwork and as
+            # a recolored glyph. Validate the geometry in each requested mode.
+            key = (icon_name, preserves_icon_color(elem))
+            if key in seen:
+                continue
+            seen.add(key)
 
             try:
                 icon_path, _ = _resolve_icon_path(icon_name, icons_dir)
             except ValueError as exc:
                 result['errors'].append(str(exc))
                 continue
-            if not icon_path.exists():
+            if not icon_path.is_file():
                 suggestion = (
                     _suggest_icon_name(icon_name, icons_dir)
                     if _suggest_icon_name is not None else None
@@ -6128,7 +6139,10 @@ class SVGQualityChecker:
                 icon_root = ET.parse(icon_path).getroot()
                 reject_icon_presets(icon_root, source=str(icon_path))
                 hydrated = hydrate_native_payload_refs(icon_root, icon_path)
-            except (OSError, ET.ParseError, NativePayloadError) as exc:
+            except (OSError, ET.ParseError) as exc:
+                result['errors'].append(f'Icon {icon_name}: cannot read SVG: {exc}')
+                continue
+            except NativePayloadError as exc:
                 result['errors'].append(
                     f"Icon {icon_name} has invalid native payload metadata: {exc}"
                 )
@@ -6145,7 +6159,7 @@ class SVGQualityChecker:
             # asset's actual expanded strokes once, including root defaults.
             if _expand_use_data_icons is not None:
                 expanded = ET.Element('svg')
-                ET.SubElement(expanded, 'use', {'data-icon': icon_name})
+                ET.SubElement(expanded, 'use', elem.attrib)
                 try:
                     _expand_use_data_icons(expanded, icons_dir)
                 except (OSError, ValueError) as exc:
@@ -8035,12 +8049,13 @@ class SVGQualityChecker:
             if tag == 'use' and elem.get('data-icon') is not None:
                 if next_special or warnings_added >= 5:
                     return
-                if (elem.get('data-icon-style') or '').strip().lower() == 'preserve-color':
+                if preserves_icon_color(elem):
                     return
                 ux = _parse_float(elem.get('x'), 0.0)
                 uy = _parse_float(elem.get('y'), 0.0)
-                uw = _parse_float(elem.get('width'), 24.0)
-                uh = _parse_float(elem.get('height'), 24.0)
+                size = _parse_float(elem.get('size'), 24.0)
+                uw = _parse_float(elem.get('width'), size)
+                uh = _parse_float(elem.get('height'), size)
                 if ux is None or uy is None or not uw or not uh:
                     return
                 bg = _bg_at_point(ux + ntx + uw / 2.0, uy + nty + uh / 2.0)

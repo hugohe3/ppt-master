@@ -9,7 +9,10 @@ Placeholder syntax (every SVG must include the exact project-local namespace):
     <use data-icon="tabler-filled/home" x="100" y="200" width="48" height="48" fill="#0076A8"/>
     <use data-icon="tabler-outline/home" x="100" y="200" width="48" height="48" fill="#0076A8"/>
     <use data-icon="tabler-outline/home" x="100" y="200" width="48" height="48" fill="#0076A8" stroke-width="3"/>
+    <use data-icon="custom/arch_section" x="100" y="200" width="600" height="200" data-icon-style="preserve-color"/>
     <use data-icon="imported/layered_slide_06_ill01"/>
+
+Use size="48" alone to scale the longer edge to 48. Explicit dimensions take precedence.
 
 Optional `stroke-width` (stroke-style libraries only — e.g. tabler-outline):
     Default 2 (matches the source). Pass 1.5 for thin, 3 for bold.
@@ -27,6 +30,7 @@ Project icon namespaces (subdirectories of <project>/icons/):
     phosphor-duotone/  - 1200+ duotone icons, 256x256 viewBox (single color + 0.2-opacity backplate)
     simple-icons/      - 3400+ brand logos, 24x24 viewBox (brand-inset library — used alongside the chosen primary library, NOT as a standalone library for generic icons)
     imported/          - extracted vector illustrations with data-icon-style="preserve-color"; preserve source colors and natural viewBox aspect ratio
+    custom/            - project drawings; mark the SVG root or its use with data-icon-style="preserve-color"
 
 Bundled icons must first be copied into the project with icon_sync.py. This
 tool never reads templates/icons directly and never accepts a bare icon name.
@@ -61,6 +65,7 @@ from console_encoding import configure_utf8_stdio  # noqa: E402
 from resource_paths import icon_dir_for_svg  # noqa: E402
 from svg_finalize.icon_contract import (  # noqa: E402
     icon_placeholders,
+    preserves_icon_color,
     preset_markers,
     reject_icon_presets,
     require_inlined_icons,
@@ -71,6 +76,7 @@ from svg_to_pptx.drawingml.utils import (  # noqa: E402
     parse_inline_style,
     parse_project_geometry_length,
 )
+from svg_to_pptx.use_expander import parse_use_viewbox  # noqa: E402
 from svg_xml import svg_element_spans  # noqa: E402
 
 configure_utf8_stdio()
@@ -129,27 +135,10 @@ def _get_viewbox_size(content: str) -> float:
     return 0
 
 
-def _get_viewbox_geometry(content: str) -> tuple[float, float, float, float] | None:
-    """Extract full viewBox geometry as (min_x, min_y, width, height)."""
-    match = re.search(r'viewBox=["\']([^"\']+)["\']', content)
-    if not match:
-        return None
-    parts = re.split(r'[\s,]+', match.group(1).strip())
-    if len(parts) < 4:
-        return None
-    try:
-        min_x, min_y, width, height = [float(part) for part in parts[:4]]
-    except ValueError:
-        return None
-    if width <= 0 or height <= 0:
-        return None
-    return min_x, min_y, width, height
-
-
 def _format_number(value: object) -> str:
     """Format SVG numeric values compactly without losing meaningful precision."""
     if isinstance(value, float):
-        return f'{value:g}'
+        return f'{value:.12g}'
     return str(value)
 
 
@@ -158,21 +147,6 @@ def _base_geometry(base_size: BaseGeometry) -> tuple[float, float, float, float]
     if isinstance(base_size, tuple):
         return base_size
     return 0.0, 0.0, float(base_size), float(base_size)
-
-
-# Either quote style: a single-quoted marker silently fell back to a recolored
-# monochrome icon, dropping the asset's text, colors, and group transforms.
-_PRESERVE_COLOR_RE = re.compile(r'data-icon-style\s*=\s*["\']preserve-color["\']')
-
-
-def _is_preserve_color_asset(content: str) -> bool:
-    """Project illustrations are vector assets, not recolorable monochrome icons.
-
-    The `data-icon-style="preserve-color"` marker is stamped by
-    extract_svg_assets.py and is the single source of truth — hand-authored
-    multi-color assets must carry it to keep their colors and aspect ratio.
-    """
-    return _PRESERVE_COLOR_RE.search(content) is not None
 
 
 def _detect_icon_style(content: str) -> str:
@@ -396,6 +370,7 @@ def extract_paths_from_icon(
     target_color: str = '#000000',
     *,
     target_dir: Path | None = None,
+    use_element: ET.Element | None = None,
 ) -> tuple[list[str], str, BaseGeometry]:
     """
     Extract drawable elements from an icon SVG file.
@@ -418,8 +393,11 @@ def extract_paths_from_icon(
         raise ValueError(f'{icon_path}: invalid icon XML: {exc}') from exc
     reject_icon_presets(icon_root, source=str(icon_path))
     require_inlined_icons(icon_root, source=str(icon_path))
-    if _is_preserve_color_asset(content):
-        geometry = _get_viewbox_geometry(content) or (0.0, 0.0, DEFAULT_ICON_BASE_SIZE, DEFAULT_ICON_BASE_SIZE)
+    if preserves_icon_color(icon_root) or (use_element is not None and preserves_icon_color(use_element)):
+        geometry = (
+            parse_use_viewbox(icon_root) if 'viewBox' in icon_root.attrib
+            else _base_geometry(DEFAULT_ICON_BASE_SIZE)
+        )
         elements = _extract_svg_body(content)
         root_attrs = _root_presentation_attrs(content)
         # The body may still use prefixes declared on the discarded SVG root,
@@ -490,6 +468,11 @@ def parse_use_element(use_match: str | ET.Element) -> dict[str, str | float]:
         value = values.get(attr)
         if value is not None:
             attrs[attr] = parse_project_geometry_length(value, attr)
+    if 'size' in values:
+        size = parse_project_geometry_length(values['size'], 'size')
+        if size <= 0:
+            raise ValueError('Icon size must be positive')
+        attrs['size'] = size
 
     # Extract fill color
     fill_value = values.get('fill')
@@ -627,13 +610,20 @@ def generate_icon_group(
     min_x, min_y, base_width, base_height = _base_geometry(base_size)
     x = attrs.get('x', 0)
     y = attrs.get('y', 0)
-    width = attrs.get('width', base_width)
-    height = attrs.get('height', base_height)
     color = resolve_icon_color(attrs, style)
     icon_name = attrs.get('icon', 'unknown')
 
-    scale_x = float(width) / base_width
-    scale_y = float(height) / base_height
+    scale_x = float(attrs.get('width', base_width)) / base_width
+    scale_y = float(attrs.get('height', base_height)) / base_height
+    if 'size' in attrs and 'width' not in attrs and 'height' not in attrs:
+        scale_x = scale_y = float(attrs['size']) / max(base_width, base_height)
+    elif style == 'preserve':
+        # A single dimension scales the illustration uniformly. Two dimensions
+        # keep the original explicit mapping, including deliberate stretching.
+        if 'width' not in attrs:
+            scale_x = scale_y
+        elif 'height' not in attrs:
+            scale_y = scale_x
 
     if attrs.get('transform'):
         # This transform is authoritative: the editor computes it from the
@@ -766,6 +756,7 @@ def process_svg_file(
         elements, style, base_size = extract_paths_from_icon(
             icon_path,
             target_dir=svg_path.parent,
+            use_element=elem,
         )
         color = resolve_icon_color(attrs, style)
         if not elements:

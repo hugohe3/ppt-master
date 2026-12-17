@@ -211,11 +211,10 @@ def _inline_icons(
                 warnings.append({'icon': '', 'reason': 'missing data-icon attribute'})
                 continue
             icon_path, _ = resolve_icon_path(icon_name, icons_dir)
-            color = str(attrs.get('fill', '#000000'))
             elements, style, base_size = extract_paths_from_icon(
                 icon_path,
-                color,
                 target_dir=target_dir,
+                use_element=elem,
             )
             if elements:
                 replacement = generate_icon_group(attrs, elements, style, base_size, used_ids=used_ids)
@@ -955,7 +954,7 @@ def create_app(
             _SLIDE_CACHE, _SLIDE_CACHE_LOCK, path_str, (mtime, digest),
         )
         if cached is not None:
-            content, warnings, disk_annotations, id_to_tag = cached
+            content, preset_warnings, disk_annotations, id_to_tag = cached
         else:
             try:
                 root = _parse_svg(source)
@@ -997,17 +996,15 @@ def create_app(
             with state_lock:
                 _register_svg_namespaces()
                 content = ET.tostring(root, encoding='unicode', xml_declaration=False)
-            content, warnings = _inline_icons(
-                content,
-                icons_dir,
-                svg_file.parent,
-            )
-            warnings.extend(preset_warnings)
             if not pending_edits:
                 _cache_put(
                     _SLIDE_CACHE, _SLIDE_CACHE_LOCK, path_str, (mtime, digest),
-                    (content, warnings, disk_annotations, id_to_tag),
+                    (content, preset_warnings, disk_annotations, id_to_tag),
                 )
+
+        # Icon files can change independently of the cached slide source.
+        content, warnings = _inline_icons(content, icons_dir, svg_file.parent)
+        warnings.extend(preset_warnings)
 
         if staged_annotations is not None:
             merged = staged_annotations

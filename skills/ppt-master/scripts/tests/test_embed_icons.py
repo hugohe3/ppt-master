@@ -311,6 +311,36 @@ class IconContractTests(unittest.TestCase):
 
 
 class PreserveColorMarkerTests(unittest.TestCase):
+    def test_instance_marker_keeps_offset_viewbox_and_respects_single_dimension(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            asset = project / 'icons' / 'custom' / 'section.svg'
+            asset.parent.mkdir(parents=True)
+            asset.write_text(
+                '<svg viewBox = "-5, 10, 100, 300"><rect x="-5" y="10" width="100" height="300" '
+                'fill="#FFA500" stroke="#334455" stroke-width="3"/></svg>', encoding='utf-8',
+            )
+            slide = project / '01.svg'
+            for dimensions in ('size="600px"', 'width="200"', 'height="600"', 'size="20" width="200" height="600"'):
+                with self.subTest(dimensions=dimensions):
+                    slide.write_text(
+                        f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720"><use data-icon="custom/section" '
+                        f'x="30" y="40" {dimensions} data-icon-style="preserve-color"/></svg>', encoding='utf-8',
+                    )
+                    process_svg_file(slide, project / 'icons')
+                    group = ET.parse(slide).getroot()[0]
+                    self.assertEqual(group.get('transform'), 'translate(30, 40) scale(2)')
+                    self.assertEqual(group[0].get('transform'), 'translate(5, -10)')
+                    rect = group[0][0]
+                    self.assertEqual(rect.get('fill'), '#FFA500')
+                    self.assertEqual(rect.get('stroke'), '#334455')
+                    self.assertEqual(rect.get('stroke-width'), '3')
+
+    def test_size_is_positive_and_uses_project_lengths(self) -> None:
+        for size in ('0', '-1', 'NaN', '10%', '24pt'):
+            with self.subTest(size=size), self.assertRaises(ValueError):
+                parse_use_element(f'<use data-icon="custom/section" size="{size}"/>')
+
     def test_preserved_root_paint_survives_both_expanders(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
