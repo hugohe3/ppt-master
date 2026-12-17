@@ -79,7 +79,7 @@ Plan prepared resources during roster authoring per [`plan-core.md`](./plan-core
 
 ### h. Image Source Recommendation
 
-Follow [`plan-core.md`](./plan-core.md) §5.1 for sources and visual grounding. Use current `analysis/image_analysis.csv` when images exist. Apply [`strategist-image.md`](./strategist-image.md) §2 to every direction and include illustrated-icon and lettering needs in `image_notes.value`. Map confirmed `ai→ai`, `web→web`, `provided→user`, `placeholder→placeholder` into §VIII `Acquire Via`. Confirmed `none` writes no §VIII rows.
+Follow [`plan-core.md`](./plan-core.md) §5.1 for sources and visual grounding. Use current `analysis/image_analysis.csv` when images exist. Apply [`strategist-image.md`](./strategist-image.md) §2 to every direction and include illustrated-icon, lettering, and any planned local `script` visual needs (e.g., `geo_map.py` basemaps) in `image_notes.value` (Confirm UI `image_usage` uses only `ai`, `web`, `provided`, `placeholder`, or `none`; authorize local `script` assets via `provided` + `image_notes.value`). Map confirmed `ai→ai`, `web→web`, `provided→user`, `placeholder→placeholder` into §VIII `Acquire Via`, adding `Acquire Via: script` rows only when authorized by confirmed `provided` and retained in `image_notes`. Confirmed `none` writes no §VIII rows.
 
 ### Speaker Notes Requirements
 

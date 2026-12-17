@@ -19,7 +19,7 @@ python3 skills/ppt-master/scripts/icon_sync.py <project_path> tabler-outline/hom
 ```
 
 Missing names or mixing the four stylistic libraries exit non-zero (`simple-icons` may coexist).
-- **Custom icons**: place `.svg` files in `<project>/icons/<lib>/` (e.g. `custom/`) and use `data-icon="<lib>/<name>"`. Add `data-icon-style="preserve-color"` on multi-color SVGs so `<use fill>` does not recolor them; size `<use>` to match its viewBox aspect ratio and keep `clip-path` off its groups.
+- **Custom icons & reusable vector diagrams**: place project `.svg` drawings in `<project>/icons/custom/` (or another custom namespace) and reference `data-icon="custom/<name>"`. `custom/` coexists freely with any chosen primary stylistic library without triggering a mixed-library error. Mark `data-icon-style="preserve-color"` on either the custom `<svg>` root or the `<use>` placement so `<use fill>` is not required and per-element strokes/fills plus arbitrary non-square `viewBox` proportions export intact as native editable shapes (preserving grouping for multi-element drawings; single-shape drawings without description or animation flatten cleanly); pass matching `width`/`height`, one dimension alone (scales proportionally), or `size="..."` (scales the longest edge), and keep `clip-path` off its groups. Reserve `icons/custom/` for reusable project marks or multi-slide schematic diagrams — never to fabricate a missing bundled icon lookup.
 - **Imported vectors**: `create-template` reserves `icons/imported/` (`data-icon="imported/<name>"`); never duplicate under `templates/`.
 
 ## Authoring Syntax
@@ -28,6 +28,7 @@ Missing names or mixing the four stylistic libraries exit non-zero (`simple-icon
 <use data-icon="chunk-filled/home" x="100" y="200" width="48" height="48" fill="#0076A8"/>
 <use data-icon="phosphor-duotone/house" x="100" y="200" width="48" height="48" fill="#0076A8"/>
 <use data-icon="simple-icons/github" x="100" y="200" width="48" height="48" fill="#181717"/>
+<use data-icon="custom/arch_section" x="100" y="170" width="600" height="200" data-icon-style="preserve-color"/>
 ```
 
 Always write complete case-sensitive `library/name` (bundled names are lowercase; bare names or unsynced paths fail). Typical size: 32–48 px on a 1280-wide canvas (scale with width). `finalize_svg.py` embeds placeholders automatically.

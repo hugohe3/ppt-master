@@ -53,7 +53,7 @@
     "skills/ppt-master/references/canvas-formats.md": 1250,
     "skills/ppt-master/workflows/routing.md": 3000,
     "skills/ppt-master/references/artifact-ownership.md": 4500,
-    "skills/ppt-master/workflows/governance/failure-recovery.md": 2750,
+    "skills/ppt-master/workflows/governance/failure-recovery.md": 3000,
     "skills/ppt-master/workflows/stages/resume-execute.md": 1750,
     "skills/ppt-master/workflows/stages/refine-spec.md": 1500,
     "skills/ppt-master/workflows/stages/verify-charts.md": 2500,
@@ -2421,6 +2421,10 @@
       {
         "glob": "skills/ppt-master/scripts/docs/image.md",
         "reason": "Standalone image-tool command reference; generation roles load the owning image contracts directly, and its formula renderer section is legacy-only."
+      },
+      {
+        "glob": "skills/ppt-master/scripts/docs/geo-map.md",
+        "reason": "Standalone geographic basemap tool reference; generation roles follow image-base.md for the minimal geo_map.py contract."
       },
       {
         "glob": "skills/ppt-master/templates/charts/charts_index.json",

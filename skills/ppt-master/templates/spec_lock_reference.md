@@ -69,7 +69,7 @@ Optional data sections: `images`, `page_visualizations` (Chart/Table only; never
 - Size anchors: positive finite unitless px ([`executor-base.md`](../references/executor-base.md) §2.1 band & display rules).
 - `icons.library`: `chunk-filled`, `tabler-filled`, `tabler-outline`, `phosphor-duotone`, or `none`; illustrated-icon slices belong under `images`, not `icons`.
 - `image_rendering`: catalog ID or `custom` + `image_rendering_behavior`.
-- `images`: `- <key>: images/<filename> | source=<via> | crop=<adaptive|no-crop>` (omit unplaced `Source` / `Illustration Sheet` rows; `Image pattern` stays in §VIII).
+- `images`: `- <key>: images/<filename> | source=<ai|web|user|script|placeholder|slice> | crop=<adaptive|no-crop>` (omit unplaced `Source` / `Illustration Sheet` rows; `Image pattern` stays in §VIII).
 - `*_references`: comma-separated exact deduplicated catalog IDs (`custom` only; omit for novel custom).
 - `stroke_width`: `1.5`, `2`, or `3` (`tabler-outline` only).
 - `page_rhythm`: `P<NN>: anchor|dense|breathing`.

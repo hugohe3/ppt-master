@@ -310,9 +310,9 @@ the highest measured tolerance, while content reaching a cell edge still fails.
 
 ## `image_treat.py`
 
-Create a non-destructive PNG derivative from one bitmap already prepared under
-`<project_path>/images/`. Use this only when a slide needs a baked bitmap effect;
-crop, mask, rotation, mirror, opacity, shadow, scrim, outline, and overlap remain
+Create a non-destructive PNG or opaque JPEG derivative from one raster bitmap already prepared under
+`<project_path>/images/` (SVG inputs are unsupported; choose a PNG parent when downstream pixel treatment is planned). Use this only when a slide needs a deterministic pre-cropped focal aspect (`--crop-aspect` / `--focal`) or a baked bitmap effect;
+ordinary `<clipPath>` / `slice` cropping, mask, rotation, mirror, opacity, shadow, scrim, outline, and overlap remain
 native SVG/PPT treatments. This tool does not perform semantic background
 removal: use `slice_images.py --alpha --bg <key> --strict-alpha` for flat-color
 keys (a pure red/green/blue key also recovers soft alpha and removes spill from
@@ -336,6 +336,9 @@ registered subject/base layers.
 
 ```bash
 python3 scripts/image_treat.py projects/demo hero.jpg \
+  --output banner.png --crop-aspect 920x228 --focal 0.5,0.25 --fit 920x228
+
+python3 scripts/image_treat.py projects/demo hero.jpg \
   --output hero_soft.png --brightness 0.9 --contrast 1.1 --blur 12
 
 python3 scripts/image_treat.py projects/demo hero.jpg \
@@ -345,24 +348,16 @@ python3 scripts/image_treat.py projects/demo title_art.png \
   --output title_art_fit.png --fit 920x228
 ```
 
-Supported operations are brightness, contrast, desaturation/grayscale,
-duotone, Gaussian blur, and `--fit WxH` (downscale to fit inside a pixel
-box, aspect ratio and alpha preserved; never upscales). They compose in a
-fixed order: brightness → contrast → tone treatment → blur → fit. For a cropped
-(cover) placement, pass the size the uncropped image takes when it covers the
-slot: a 1776x592 source cropped into a 920x228 slot takes `--fit 920x307`;
-`--fit 920x228` would leave 684x228 and force an upscale. Desaturation, grayscale, and duotone are
-mutually exclusive. At least one option must produce a real change; animated
-sources are rejected rather than reduced to one frame, while a camera
-multi-picture JPEG (MPO) contributes its primary frame.
+Supported operations are focal-point aspect cropping (`--crop-aspect W:H|WxH`, optional `--focal FX,FY` with `0 <= FX,FY <= 1`, default `0.5,0.5`, clamping to the largest unscaled matching rectangle inside source bounds), brightness, contrast, desaturation/grayscale, duotone, Gaussian blur, and `--fit WxH` (downscale to fit inside a pixel box, aspect ratio and alpha preserved; never upscales). After EXIF orientation, they compose in a fixed order: focal aspect crop → brightness → contrast → tone treatment → blur → fit. `--focal` requires `--crop-aspect`. For an uncropped cover placement, pass the size the uncropped image takes when it covers the slot: a 1776x592 source cropped into a 920x228 slot takes `--fit 920x307`; `--fit 920x228` would leave 684x228 and force an upscale (or pair `--crop-aspect 920x228 --focal 0.5,0.5 --fit 920x228` to produce an exact pre-cropped strip). Desaturation, grayscale, and duotone are mutually exclusive. At least one treatment option must be supplied; animated sources are rejected rather than reduced to one frame, while a camera multi-picture JPEG (MPO) contributes its primary frame.
 Before treatments, 16-bit grayscale uses the same depth normalization as
 [`slice_images.py`](#slice_imagespy), including for a `--fit`-only derivative.
 
 Both input and output are bare filenames directly under `images/`; output must
-be a new `.png` file, or a new `.jpg` file when the source is opaque (a
-photograph downscaled with `--fit` keeps its weight in check that way; a
-source with transparency is refused for `.jpg`). The tool keeps the EXIF-corrected display dimensions,
-leaves any alpha mask unchanged, and never overwrites the source or an existing
+be a new `.png` file, or a new `.jpg` file when the **post-crop visible region** is opaque (a
+photograph cropped/downscaled with `--crop-aspect` or `--fit` keeps its weight in check that way; a
+post-crop region containing transparency is refused for `.jpg`). The tool applies EXIF orientation before
+cropping/resizing, preserves the post-crop alpha channel in PNG (resampled with `--fit` when downscaled),
+and never overwrites the source or an existing
 derivative. If `images/image_sources.json` contains the source filename, the
 new record inherits that legal provenance and records `derived_from` plus the
 ordered `treatments`. Run `analyze_images.py` after all planned derivatives are

@@ -15,6 +15,7 @@ This directory contains user-facing scripts for conversion, project setup, SVG p
 - `scripts/svg_finalize/`: internal post-processing helpers used by `finalize_svg.py`
 - `scripts/docs/`: topic-focused script documentation
 - `scripts/prompt_audit.py` + `scripts/prompt_audit_manifest.json`: maintainer-only prompt budget/governance lint (see [`docs/prompt_audit.md`](docs/prompt_audit.md)); the manifest is audit-only and never loaded as prompt context
+- `scripts/geo_data/`: bundled Natural Earth 110m Public Domain land polygons (`ne_110m_land.json`) consumed by `geo_map.py`
 - `scripts/assets/`: static assets consumed by scripts
 
 ## Quick Start
@@ -60,6 +61,7 @@ python3 scripts/update_repo.py
 | Spec maintenance | `update_spec.py`, `visualization_recall.py`; legacy `chart_recall.py` | [docs/update_spec.md](./docs/update_spec.md); [docs/visualization-recall.md](./docs/visualization-recall.md) |
 | Spec review | `spec_review/server.py`, `check_spec_annotations.py` | [docs/spec_review.md](./docs/spec_review.md) |
 | Image tools | `image_gen.py`, `image_treat.py`, `analyze_images.py`, `image_ocr.py`, `image_layers.py`, `gemini_watermark_remover.py` | [docs/image.md](./docs/image.md) |
+| Geographic maps | `geo_map.py` (`geo_data/ne_110m_land.json`) | [docs/geo-map.md](./docs/geo-map.md) |
 | Maintenance smokes | Inline temporary-project commands | [advanced image and motion](./docs/advanced-image-motion-smoke.md); [mask and gradient](./docs/mask-gradient-smoke.md); [multilingual text](./docs/multilingual-text-smoke.md) |
 | Repo maintenance | `update_repo.py` | README install/update section |
 | Troubleshooting | validation, preview, export, dependency issues | [docs/troubleshooting.md](./docs/troubleshooting.md) |
@@ -449,6 +451,7 @@ copy `.env`, `projects/`, and `skills/ppt-master/templates/local/` (if present).
 - [SVG Pipeline Tools](./docs/svg-pipeline.md)
 - [PPTX Transition Core](./docs/pptx-transitions.md)
 - [Image Tools](./docs/image.md)
+- [Geographic Basemap Tool](./docs/geo-map.md)
 - [Troubleshooting](./docs/troubleshooting.md)
 - [Skill Entry](../SKILL.md)
 

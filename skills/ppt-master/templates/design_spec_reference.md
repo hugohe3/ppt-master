@@ -152,7 +152,7 @@ With an active template workspace, append `- **Template Application**: <plan>` i
 ```
 
 - **§VII**: ≤1 `chart|table` reference per page (drop §VII if empty). Independent data charts/tables get page-local `kebab-case` keys + `Native-ready` (`<key>=yes|no`) in §IX.
-- **§VIII**: every planned/required image (`Image pattern` optional non-binding visual-role hint; `Reference` carries grounded subject/evidence/focal notes or derivative lineage; `Crop Policy` `adaptive|no-crop`; `Acquire Via` `ai|web|user|placeholder|slice`; `Type` `Source` for unplaced derivative parent, `Illustration Sheet` for slice parent; keep unresolved required assets `Pending` / `Needs-Manual`).
+- **§VIII**: every planned/required image (`Image pattern` optional non-binding visual-role hint; `Reference` carries grounded subject/evidence/focal notes, script specification, or derivative lineage; `Crop Policy` `adaptive|no-crop`; `Acquire Via` `ai|web|user|script|placeholder|slice`; `Type` `Source` for unplaced derivative parent, `Illustration Sheet` for slice parent; keep unresolved required assets `Pending` / `Needs-Manual`).
 
 ### 2.4 Complete Page Roster and Notes
 
