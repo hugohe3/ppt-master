@@ -11,7 +11,7 @@ Backend selection (`IMAGE_BACKEND` in `.env` or the current process environment)
   IMAGE_BACKEND=stability   -> Stability AI backend
   IMAGE_BACKEND=bfl         -> Black Forest Labs FLUX backend
   IMAGE_BACKEND=ideogram    -> Ideogram backend
-  IMAGE_BACKEND=qwen        -> Alibaba Qwen image backend
+  IMAGE_BACKEND=qwen        -> Alibaba Cloud Model Studio / DashScope
   IMAGE_BACKEND=zhipu       -> Zhipu GLM-Image backend
   IMAGE_BACKEND=volcengine  -> Volcengine Seedream backend
   IMAGE_BACKEND=tencent     -> Tencent Cloud TokenHub backend
@@ -125,11 +125,11 @@ BACKEND_REGISTRY = {
     "qwen": {
         "module": "backend_qwen",
         "tier": "core",
-        "label": "Alibaba Qwen Image",
-        "default_model": "qwen-image-2.0-pro",
+        "label": "Alibaba Cloud Model Studio / DashScope",
+        "default_model": "qwen-image-3.0",
         "default_image_size": "1K",
         "key_hint": "QWEN_API_KEY / DASHSCOPE_API_KEY",
-        "aliases": ["alibaba", "dashscope"],
+        "aliases": ["alibaba", "dashscope", "bailian"],
     },
     "zhipu": {
         "module": "backend_zhipu",
@@ -349,7 +349,7 @@ def _print_backend_resolution() -> None:
     print(f"Configuration source: {source}")
 
 
-def _print_backend_list() -> None:
+def _print_backend_list(override: str | None = None) -> None:
     """Print supported backends grouped by support tier."""
     print("Supported image backends:\n")
     tiers = ("core", "extended", "experimental")
@@ -365,14 +365,30 @@ def _print_backend_list() -> None:
                 model_label = f"default={info['default_model']}"
             else:
                 model_label = f"model=required via {info['model_hint']}"
+            aliases = [alias for alias in info.get("aliases", []) if alias != name]
             print(
                 f"  {name:<12} {info['label']} | "
                 f"{model_label} | "
                 f"size={info['default_image_size']} | keys={info['key_hint']}"
+                + (f" | aliases={', '.join(aliases)}" if aliases else "")
             )
         print()
     print("Recommendation: prefer CORE backends for everyday PPT generation.")
-    _print_backend_resolution()
+    if override:
+        print(f"Resolved backend: {override}")
+        print("Configuration source: --backend")
+    else:
+        _print_backend_resolution()
+
+
+def _backend_arg(value: str) -> str:
+    """Resolve CLI names and aliases with the same lookup as IMAGE_BACKEND."""
+    canonical = BACKEND_ALIASES.get(value.strip().lower())
+    if not canonical:
+        raise argparse.ArgumentTypeError(
+            f"Unknown backend '{value}'. Run --list-backends for supported names and aliases."
+        )
+    return canonical
 
 
 def _aspect_ratio_arg(value: str) -> str:
@@ -559,6 +575,12 @@ VALID_IMAGE_TYPES = (
 )
 
 
+def _reject_image_uri(value: str, field_name: str) -> None:
+    """Keep inline images and signed URLs out of local path diagnostics."""
+    if re.match(r"\s*(?:data:|[a-z][a-z0-9+.-]*://)", value, re.IGNORECASE):
+        raise ValueError(f"{field_name} requires a local file. URLs and data URIs are unsupported.")
+
+
 def _validate_bare_output_name(
     value: str,
     *,
@@ -567,6 +589,7 @@ def _validate_bare_output_name(
     reject_parent_marker: bool = False,
 ) -> Path:
     """Require one cross-platform-safe basename, optionally with an extension."""
+    _reject_image_uri(value, field_name)
     value_path = Path(value)
     if (
         not value.strip()
@@ -1136,7 +1159,7 @@ def _run_manifest(manifest: dict, manifest_path: str, backend_module, *,
                 if not getattr(backend_module, "SUPPORTS_REFERENCE_IMAGE", False):
                     raise ValueError(
                         "backend does not support 'reference_image' edits. "
-                        "Use a backend that does (currently: gemini, openai)."
+                        "Use gemini, openai, or qwen with an editing model."
                     )
                 ref_name = item["reference_image"]
                 dep = producer_by_name.get(ref_name.casefold())
@@ -1524,8 +1547,8 @@ def main() -> None:
         help="Model name. Default depends on backend."
     )
     parser.add_argument(
-        "--backend", "-b", default=None, choices=SUPPORTED_BACKENDS,
-        help="Override IMAGE_BACKEND env var."
+        "--backend", "-b", default=None, type=_backend_arg,
+        help="Override IMAGE_BACKEND by name or alias (case-insensitive, see --list-backends)."
     )
     parser.add_argument(
         "--list-backends", action="store_true",
@@ -1554,11 +1577,11 @@ def main() -> None:
         ),
     )
     parser.add_argument(
-        "--reference-image", dest="reference_image", default=None, metavar="PATH",
+        "--reference-image", "--ref", dest="reference_image", default=None, metavar="PATH",
         help=(
             "Source image for image-to-image editing (single-image mode only). "
-            "When set, the prompt is used as the edit instruction. Only backends "
-            "that support editing accept this (currently: gemini, openai). Not "
+            "When set, the prompt is used as the edit instruction. Requires an "
+            "editing model on gemini, openai, or qwen. Not "
             "valid with --manifest / --render-md / --list-backends."
         ),
     )
@@ -1645,6 +1668,7 @@ def main() -> None:
         from image_backends.backend_common import validate_reference_image
 
         try:
+            _reject_image_uri(args.reference_image, "--reference-image")
             validate_reference_image(
                 args.reference_image,
                 field_name="--reference-image",
@@ -1653,7 +1677,7 @@ def main() -> None:
             parser.error(str(exc))
 
     if args.list_backends:
-        _print_backend_list()
+        _print_backend_list(args.backend)
         return
 
     if args.render_md:
@@ -1744,8 +1768,7 @@ def main() -> None:
         if not getattr(backend, "SUPPORTS_REFERENCE_IMAGE", False):
             print(
                 f"Error: backend '{backend_name}' does not support image editing "
-                "(--reference-image). Use a backend that does "
-                "(currently: gemini, openai)."
+                "(--reference-image). Use gemini, openai, or qwen with an editing model."
             )
             sys.exit(1)
         gen_kwargs["reference_image"] = args.reference_image

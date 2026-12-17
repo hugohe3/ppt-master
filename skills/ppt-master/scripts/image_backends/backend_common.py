@@ -387,6 +387,17 @@ def validate_reference_image(path: str, *, field_name: str = "reference_image") 
     raise ValueError(f"{field_name} must be an image file, got {path}")
 
 
+def validate_image_bytes(image_bytes: bytes) -> None:
+    """Decode the result before a bad or truncated response can overwrite an output."""
+    if not HAS_PIL:
+        raise RuntimeError("Install Pillow to verify generated images: pip install Pillow")
+    try:
+        with PILImage.open(io.BytesIO(image_bytes)) as image:
+            image.load()
+    except (OSError, ValueError, SyntaxError, PILImage.DecompressionBombError):
+        raise ValueError("The generated image is empty, damaged or unreadable.") from None
+
+
 def validate_image_file(path: str) -> str:
     """Require an existing regular file that Pillow can read as an image."""
     image_path = Path(path)
@@ -717,13 +728,16 @@ def retry_delay(attempt: int, rate_limited: bool, exc: Exception = None) -> int:
     return 5
 
 
-def download_image(url: str, path: str, headers: dict = None, timeout: int = 180) -> str:
-    """Download an image URL and save it to disk."""
+def download_image(url: str, path: str, headers: dict = None, timeout: int = 180,
+                   *, verify_image: bool = False) -> str:
+    """Download an image URL and optionally check the bytes before saving."""
     try:
         response = requests.get(url, headers=headers or {}, timeout=timeout)
         response.raise_for_status()
     except requests.RequestException as exc:
         raise _RetryableBackendError(f"Image download failed: {exc}") from exc
+    if verify_image:
+        validate_image_bytes(response.content)
     return save_image_bytes(
         response.content,
         path,
