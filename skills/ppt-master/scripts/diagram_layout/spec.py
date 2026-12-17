@@ -26,67 +26,22 @@ from typing import NamedTuple
 from compact_svg_styles import is_canonical_presentation_value
 from pptx_shapes import OOXML_COORDINATE_MAX
 from svg_finalize.embed_icons import resolve_icon_path
+from svg_to_pptx.canvas_contract import PPTX_SLIDE_EMU_MAX
 from svg_to_pptx.drawingml.utils import EMU_PER_PX, font_px_to_hpt, px_to_emu
 
+from .capabilities import (
+    CARD_STYLES,
+    INPUTS,
+    PROGRESS_STYLES,
+    RICH_STYLES,
+    SCENES,
+    STYLES,
+    VARIANTS,
+    capability,
+)
 from .colors import contrast_text, surface
 
 
-RICH_STYLES = ("badge-card", "icon-medallion", "ribbon-step", "capsule", "underline")
-CARD_STYLES = ("circular-progress", "progress-card", "indexed-card", "done-list", "candy-card")
-STYLES = ("card", "top-rule", "left-accent", "pill", "chevron", "homePlate", "minimal-line",
-          *RICH_STYLES, *CARD_STYLES)
-INPUTS = {
-    "relation": {"variant", "nodes", "edges", "layout", "center", "direction"},
-    "wordcloud": {"words", "orientation", "min_font_size", "max_font_size"},
-    "sequence": {"nodes", "direction", "connector", "sizing", "per_row", "row_gap", "variant"},
-    "hierarchy": {"nodes", "direction", "connector", "edges", "root", "tree", "level_gap", "level_styles",
-                  "variant", "layers"},
-    "swimlane": {"nodes", "direction", "connector", "lanes", "edges"},
-    "cycle": {"nodes", "variant", "center", "connector", "label_mode"},
-    "quadrant": {"quadrants", "axes", "variant"},
-    "pyramid": {"nodes", "tiers", "direction", "label_mode", "apex"},
-    "compare": {"sides", "variant", "center_label", "intersection"},
-    "grid": {"nodes", "columns", "col_gap", "row_gap"},
-    "columns": {"columns", "variant"},
-}
-DIRECTIONS = {
-    "relation": ("left-right", "top-down"),
-    "sequence": ("horizontal", "vertical", "switchback"),
-    "hierarchy": ("top-down", "left-right"),
-    "swimlane": ("horizontal", "vertical"),
-    "pyramid": ("up", "down"),
-}
-CONNECTORS = {
-    "interaction": ("arrow",),
-    "filter-mesh": ("arrow",),
-    "zigzag-pucks-3d": ("line",),
-    "sequence": ("arrow", "line", "interlock", "none"),
-    "hierarchy": ("elbow", "elbow-arrow"),
-    "swimlane": ("elbow-arrow", "elbow"),
-    "ring": ("arrow", "line", "none"),
-    "radial": ("arrow", "inward", "bidirectional", "line"),
-    "segmented-ring": ("none",),
-    "zigzag-diamonds": ("line", "arrow", "none"),
-    "mindmap": ("elbow", "elbow-arrow"),
-    "hierarchy-left-right": ("elbow",),
-    "circle-arrows": ("arrow",),
-    "waterfall": ("elbow-arrow", "elbow"),
-    "funnel": ("line",),
-    "zigzag-vertical": ("line",),
-}
-SCENES = ("ribbon-overlap", "cylinders-3d", "ascending-stairs-3d", "zigzag-pucks-3d", "mountain")
-EXCHANGES = {"interaction": {"actors", "steps", "interactions"}, "filter-mesh": {"inputs", "filters", "outputs"}}
-VARIANTS = {
-    "relation": ("network", "dagre-flow"),
-    "hierarchy": ("standard", "mindmap", "architecture"),
-    "cycle": ("ring", "radial", "segmented-ring", "circle-arrows"),
-    "quadrant": ("grid", "quarter-circular"),
-    "sequence": ("standard", "roadmap", "ascending-steps", "zigzag-diamonds", "winding-road",
-                 "funnel", "color-snake", "stairs-front", "waterfall", "zigzag-vertical", *EXCHANGES, *SCENES),
-    "compare": ("paired-cards", "mirror-bars", "opposing-arrows", "venn", "hierarchy-left-right"),
-    "columns": ("banner-columns", "pillar-cards"),
-}
-VERTICAL_TRACKS = ("winding-road", "funnel", "zigzag-vertical")
 POSITIONS = ("top-left", "top-right", "bottom-left", "bottom-right")
 AXIS_LABELS = ("x_low", "x_high", "y_low", "y_high", "x_label", "y_label")
 LABEL_MODES = ("side", "inside")
@@ -94,6 +49,7 @@ RING_LABEL_MODES = ("outside", "inside")
 APEXES = ("flat", "triangle")
 SIZINGS = ("content", "equal")
 PRESETS = ("chevron", "homePlate")
+MAX_PAGE_PX = PPTX_SLIDE_EMU_MAX / EMU_PER_PX
 _MAX_PX = OOXML_COORDINATE_MAX / EMU_PER_PX
 _ICONS = Path(__file__).resolve().parents[2] / "templates" / "icons"
 _XML_INVALID_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
@@ -211,6 +167,9 @@ def _fields(raw, allowed, path):
 def _string(value, path):
     if not isinstance(value, str) or not value.strip() or _XML_INVALID_RE.search(value):
         raise ValueError(f"{path} must be a nonempty XML-safe string")
+    if (value.endswith(("\r", "\n", "\x85", "\u2028", "\u2029"))
+            or any(not line.strip() for line in value.splitlines())):
+        raise ValueError(f"{path} cannot contain blank lines")
     return value
 
 
@@ -284,7 +243,10 @@ def _node(raw, index, spec, default_style):
     path += f" ({key})"
     if key != key.strip():
         raise ValueError(f"{path}.id must not have surrounding whitespace")
-    style = _choice(raw.get("item_style", default_style), STYLES, path + ".item_style")
+    caps = capability(spec.kind, spec.variant)
+    style = _choice(raw["item_style"], caps.styles, path + ".item_style") if "item_style" in raw else default_style
+    if caps.title_required and "title" not in raw:
+        raise ValueError(f"{path} needs a title")
     if not ("title" in raw or "body" in raw):
         raise ValueError(f"{path} needs a title or body")
     for name in ("title", "body", "badge", "alt", "icon", "value_label"):
@@ -294,6 +256,12 @@ def _node(raw, index, spec, default_style):
         raise ValueError(f"{path}.value must be between 0 and 100")
     if "done" in raw and type(raw["done"]) is not bool:
         raise ValueError(f"{path}.done must be a boolean")
+    if "value" in raw and style not in PROGRESS_STYLES:
+        raise ValueError(f"{path}.value requires progress-card or circular-progress")
+    if "value_label" in raw and style not in PROGRESS_STYLES and spec.variant != "funnel":
+        raise ValueError(f"{path}.value_label requires progress-card, circular-progress or funnel")
+    if "done" in raw and style != "done-list":
+        raise ValueError(f"{path}.done requires done-list")
     if "side" in raw:
         if spec.variant != "mindmap" or spec.depth.get(key) != 1:
             raise ValueError(f"{path}.side requires a first-level mindmap branch")
@@ -308,8 +276,10 @@ def _node(raw, index, spec, default_style):
                   or spec.variant in ("segmented-ring", "quarter-circular"))
     if spec.variant == "ascending-steps" or (spec.kind == "pyramid" and theme.palette):
         fill = accent
-    elif structural:
+    elif structural or style in PRESETS or spec.kind == "pyramid":
         fill = surface(accent, theme.surface)
+    elif spec.variant == "architecture":
+        fill = theme.surface
     elif style == "minimal-line":
         fill = "none"
     elif style == "capsule":
@@ -319,7 +289,7 @@ def _node(raw, index, spec, default_style):
     values.setdefault("fill", fill)
     if style == "indexed-card":
         values.setdefault("badge", f"{index + 1:02d}")
-    if style in ("progress-card", "circular-progress"):
+    if style in PROGRESS_STYLES:
         values.setdefault("value_label", f"{round(raw.get('value', 0))}%")
     if style == "capsule" and not structural and spec.kind != "pyramid":
         values.setdefault("text_color", contrast_text(values["fill"]))
@@ -447,8 +417,7 @@ def _swimlane(spec, raw, items):
 
 def _quadrants(spec, raw):
     items = raw.get("quadrants")
-    if not isinstance(items, list) or len(items) != 4:
-        raise ValueError("Supply exactly four quadrants")
+    capability(spec.kind, spec.variant).check_count(items, "quadrants")
     explicit = any(isinstance(item, dict) and "position" in item for item in items)
     by_position = {}
     for i, item in enumerate(items):
@@ -499,10 +468,11 @@ def parse_spec(raw: dict) -> Spec:
     kind = _choice(raw.get("kind"), INPUTS, "kind")
     variants = VARIANTS.get(kind, ("",))
     variant = _choice(raw.get("variant", variants[0]), variants, "variant")
-    fields = INPUTS[kind]
-    if variant in EXCHANGES:
-        fields = EXCHANGES[variant] | {"variant", "connector", "direction"}
-    _fields(raw, fields | {"kind", "id", "theme", "frame", "item_style", "gap"}, "diagram")
+    caps = capability(kind, variant)
+    fields = {"kind", "id", "theme", "frame", "item_style", "gap", *caps.options}
+    if variant:
+        fields.add("variant")
+    _fields(raw, fields, "diagram")
     key = _string(raw.get("id"), "id")
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.:-]*", key):
         raise ValueError("id must be a valid SVG identifier")
@@ -514,18 +484,16 @@ def parse_spec(raw: dict) -> Spec:
     box = Box(*(_number(n, f"frame[{i}]", positive=i >= 2) for i, n in enumerate(frame)))
     if max(box.right, box.bottom) > _MAX_PX:
         raise ValueError("Keep the entire frame within the DrawingML coordinate range")
+    if max(box.right, box.bottom) > MAX_PAGE_PX:
+        raise ValueError(f"Keep the entire frame within the {MAX_PAGE_PX:g} px PowerPoint page limit")
     if px_to_emu(min(box.w, box.h)) == 0:
         raise ValueError("Each frame dimension must round to at least one DrawingML EMU")
     theme = _theme(raw.get("theme"))
     parser = INPUT_PARSERS.get(kind) or INPUT_PARSERS.get(variant)
-    default_style = "card" if parser else None
-    style = _choice(raw.get("item_style", default_style), STYLES, "item_style")
-    directions = DIRECTIONS.get(kind, ("",))
-    default_direction = "vertical" if variant in VERTICAL_TRACKS else directions[0]
-    if variant == "mindmap":
-        default_direction = "left-right"
-    direction = _choice(raw.get("direction", default_direction), directions, "direction")
-    connectors = CONNECTORS.get(kind if variant in ("", "standard") else variant, ("none",))
+    style = _choice(raw.get("item_style", caps.default_style), caps.styles, "item_style")
+    directions = caps.directions or ("",)
+    direction = _choice(raw.get("direction", directions[0]), directions, "direction")
+    connectors = caps.connectors or (caps.fixed_connector,)
     connector = _choice(raw.get("connector", connectors[0]), connectors, "connector")
     sizing = _choice(raw.get("sizing", "content"), SIZINGS, "sizing")
     per_row = raw.get("per_row")
@@ -548,8 +516,6 @@ def parse_spec(raw: dict) -> Spec:
     items, pairs = raw.get("nodes"), raw.get("edges", [])
     if variant == "architecture":
         items = spec_inputs.architecture(spec, raw)
-    elif "layers" in raw:
-        raise ValueError("layers requires hierarchy variant architecture")
     elif "tree" in raw:
         if raw.keys() & {"nodes", "edges", "root"}:
             raise ValueError("Use tree alone or nodes + edges with optional root")
@@ -564,16 +530,12 @@ def parse_spec(raw: dict) -> Spec:
         if "tiers" in raw and "nodes" in raw:
             raise ValueError("Supply nodes or tiers, not both")
         items = raw.get("tiers", items)
-        if not isinstance(items, list) or not 3 <= len(items) <= 6:
-            raise ValueError("Supply 3 to 6 pyramid tiers in top-to-bottom order")
         spec.label_mode = _choice(raw.get("label_mode", "side"), LABEL_MODES, "label_mode")
         spec.apex = _choice(raw.get("apex", "flat"), APEXES, "apex")
     elif kind == "cycle":
         items = spec_inputs.cycle(spec, raw)
-    if not isinstance(items, list) or not items:
-        raise ValueError("nodes must be a nonempty array")
-    if kind == "sequence" and variant != "standard":
-        spec_inputs.milestones(spec, raw)
+    if kind in ("sequence", "swimlane", "pyramid", "hierarchy") and variant != "architecture":
+        caps.check_count(items, variant if variant and variant != "standard" else kind)
     if kind == "hierarchy" and variant != "architecture":
         from .hierarchy import branch_styles
 
@@ -595,7 +557,9 @@ def parse_spec(raw: dict) -> Spec:
     if kind == "sequence" and variant in ("standard", "zigzag-diamonds", "waterfall", "zigzag-pucks-3d"):
         spec.edges = list(zip(ids, ids[1:]))
     elif variant == "funnel":
-        spec.label_mode = "side" if any(n.value_label or n.badge or n.body or n.icon for n in spec.nodes) else "inside"
+        has_detail = any(n.value_label or n.badge or n.body or n.icon or n.item_style == "done-list"
+                         for n in spec.nodes)
+        spec.label_mode = "side" if has_detail else "inside"
         if spec.label_mode == "side":
             spec.edges = [(key, key) for key in ids]
     elif variant == "zigzag-vertical":

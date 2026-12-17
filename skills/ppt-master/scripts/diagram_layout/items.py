@@ -65,7 +65,8 @@ def _rich_surface(group, placed, spec, index):
         medallion.disc(group, cx, cy, item.seal_bounds().w / 2, halo)
         medallion.disc(group, cx, cy, r * 1.07, ring)
     elif style == "underline":
-        rule = Box(x + item.safe.x, y + item.divider, min(80, item.safe.w), 3)
+        local = item.underline()
+        rule = local._replace(x=x + local.x, y=y + local.y)
         ET.SubElement(group, "rect", _rect_attrs(rule), fill=face)
         if not node.icon and not node.badge:
             medallion.disc(group, cx, cy, r, face)
@@ -112,7 +113,7 @@ def _surface(group, placed, ident, spec):
         if style == "card":
             _shadow(rect, spec)
         if style != "minimal-line":
-            rect.set("rx", fmt(shape.h / 2 if style == "pill" else theme.body_size * 0.4))
+            rect.set("rx", fmt(shape.h / 2 if style == "pill" else item.metrics.corner_radius))
         return
     ET.SubElement(group, "rect", _rect_attrs(box), fill=node.fill)
     thickness = max(1, round(theme.body_size * 0.22))
@@ -298,8 +299,8 @@ def render(spec: Spec, layout: Layout) -> str:
     host = ET.Element("svg", {"font-family": spec.theme.font_family})
     group = ET.SubElement(host, "g", id=spec.id)
     group.set("data-pptx-bounds", " ".join(map(fmt, spec.frame)))
-    # The host may set typography defaults that differ from the measured text.
-    group.attrib.update({"text-anchor": "start", "font-weight": "normal",
+    # Isolate the measured outlines and text from the host group's defaults.
+    group.attrib.update({"stroke": "none", "stroke-width": "1", "text-anchor": "start", "font-weight": "normal",
                          "font-style": "normal", "letter-spacing": "0"})
     if spec.theme.shadow:
         effect = ET.SubElement(ET.SubElement(group, "defs"), "filter", id=f"{spec.id}--shadow")

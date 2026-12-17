@@ -441,7 +441,8 @@ class DiagramFragmentTests(unittest.TestCase):
 
     def test_host_typography_preserves_measured_text_frames(self) -> None:
         card = {"id": "a", "title": "Sample with long title", "body": "Body text for card"}
-        root, _ = self._render(_spec(frame=[60, 60, 450, 300], nodes=[card]))
+        root, _ = self._render(_spec(frame=[60, 60, 450, 300], direction="vertical",
+                                     nodes=[card, dict(id="b", title="End")]))
         for name, expected in (("text-anchor", "start"), ("font-weight", "normal"),
                                ("font-style", "normal"), ("letter-spacing", "0")):
             self.assertEqual(root.get(name), expected)
@@ -452,7 +453,7 @@ class DiagramFragmentTests(unittest.TestCase):
                     for shape in xml.findall(".//p:sp[p:txBody]", NS)]
 
         reference = text_frames(self._export(root))
-        self.assertEqual(len(reference), 2)
+        self.assertEqual(len(reference), 3)
         for attrs in ('text-anchor="middle"', 'text-anchor="end"', 'letter-spacing="10"',
                       'font-weight="bold" font-style="italic"'):
             with self.subTest(host=attrs):
@@ -580,7 +581,8 @@ class DiagramFragmentTests(unittest.TestCase):
 
     def test_wraps_mixed_text_without_losing_latin_words(self) -> None:
         body = "重建证据链并检查每个字段的来源 Validate evidence before closing the review"
-        spec = _spec(frame=[110, 110, 264, 480], nodes=[{"id": "a", "body": body}])
+        spec = _spec(frame=[110, 110, 264, 480], direction="vertical",
+                     nodes=[dict(id="a", body=body), dict(id="b", title="B")])
         root, _ = self._render(spec)
         lines = list(root.find(".//text").itertext())
         self.assertGreater(len(lines), 1)
@@ -725,7 +727,8 @@ class DiagramFragmentTests(unittest.TestCase):
 
     def test_long_medallion_reserves_its_whole_halo(self) -> None:
         spec = _spec(item_style="icon-medallion", frame=[0, 0, 342, 375],
-                     nodes=[dict(id="a", title="A", badge="CUSTOMER EXPERIENCE")])
+                     direction="vertical", nodes=[dict(id="a", title="A", badge="CUSTOMER EXPERIENCE"),
+                                                  dict(id="b", title="B", item_style="card")])
         needed = self._error(spec)["min_required"]
         spec["frame"][2:] = [needed["width"], needed["height"]]
         root, _ = self._render(spec)
@@ -1794,7 +1797,7 @@ class DiagramFragmentTests(unittest.TestCase):
                              ("value", math.inf), ("value", math.nan), ("value_label", " "),
                              ("value_label", 2), ("done", 1), ("done", "false"), ("side", "right")):
             with self.subTest(field=field, value=value):
-                self._error(_spec(nodes=[dict(id="a", title="A", **{field: value})]))
+                self._error(_spec(nodes=[dict(id="a", title="A", **{field: value}), dict(id="b", title="B")]))
         for variant, maximum in (("funnel", 7), ("circle-arrows", 6), ("stairs-front", 7),
                                  ("waterfall", 6), ("color-snake", 8), ("zigzag-vertical", 8)):
             for count in (2, maximum + 1):
@@ -2128,6 +2131,8 @@ class DiagramFragmentTests(unittest.TestCase):
             {"kind": "hierarchy", "edges": [["start", "review"]]},
         ):
             with self.subTest(changes=changes):
+                if len(changes.get("nodes", [])) == 1:
+                    changes["nodes"].append(dict(id="peer", title="B"))
                 self._error(_spec(**changes))
         code, out, err = _invoke("render", "--input", "-", stdin="{")
         self.assertEqual((code, out), (2, ""))
@@ -2136,3 +2141,390 @@ class DiagramFragmentTests(unittest.TestCase):
             code, out, err = _invoke("render", "--input", "-", stdin=raw)
             self.assertEqual((code, out), (2, ""))
             self.assertTrue(json.loads(err)["issues"])
+
+    def test_fixed_slots_reject_unrendered_progress_and_state_fields(self) -> None:
+        nodes = [dict(id=k, title=k, value=75, value_label="9/12") for k in "ABC"]
+        for variant in ("roadmap", "ascending-steps", "zigzag-diamonds", "winding-road", "ribbon-overlap"):
+            with self.subTest(variant=variant):
+                self._error(_spec(variant=variant, item_style="progress-card", nodes=nodes))
+                case = _spec(variant=variant)
+                case["nodes"][0].update(item_style="done-list", done=False)
+                self._error(case)
+        for field in ({"value": 0}, {"value_label": "A"}, {"done": False}):
+            for spec in (_spec(), _pyramid(), _cycle(variant="segmented-ring"),
+                         _quadrant(variant="quarter-circular")):
+                with self.subTest(kind=spec["kind"], field=field):
+                    spec.get("nodes", spec.get("quadrants"))[0].update(field)
+                    self.assertIn(next(iter(field)), self._error(spec)["issues"][0]["message"])
+        fixtures = _wave_three()
+        dag = _wave_four()["dagre-flow"]
+        for spec, slot in ((fixtures["architecture"], fixtures["architecture"]["layers"][0]),
+                           (fixtures["mindmap"], fixtures["mindmap"]["tree"]),
+                           (fixtures["circle-arrows"], fixtures["circle-arrows"]["center"]),
+                           (dag, dag["nodes"][1])):
+            slot.update(item_style="progress-card", value=10)
+            self._error(spec)
+        nodes = [dict(n, body="Detail") for n in nodes]
+        funnel, _ = self._render(_spec(variant="funnel", item_style="progress-card", nodes=nodes))
+        self.assertEqual([t.text for t in funnel.iter("text")].count("9/12"), 3)
+
+    def test_frame_extents_respect_powerpoint_page_limit(self) -> None:
+        nodes = [dict(id=k, title=k) for k in "ab"]
+        for x, y in ((1e9, 0), (4876.001, 0), (0, 5226.001)):
+            with self.subTest(x=x, y=y):
+                case = _spec(frame=[x, y, 500, 150], nodes=nodes)
+                self.assertIn("PowerPoint", self._error(case)["issues"][0]["message"])
+        self._render(_spec(frame=[4876, 5226, 500, 150], nodes=nodes))
+
+    def test_describe_exposes_variant_specific_options_and_defaults(self) -> None:
+        schema = json.loads(_invoke("describe")[1])
+        standard = schema["sequence"]["standard"]
+        self.assertEqual(standard["default_connector"], "arrow")
+        self.assertIn("interlock", standard["connector"])
+        roadmap = schema["sequence"]["roadmap"]
+        self.assertEqual((roadmap["default_connector"], roadmap["connector"]), ("none", ["none"]))
+        self.assertNotIn("progress-card", roadmap["item_style"])
+        self.assertNotIn("sizing", roadmap["fields"])
+        self.assertEqual((roadmap["min_nodes"], roadmap["max_nodes"]), (2, 8))
+        self._error(_spec(variant="roadmap", connector="arrow"))
+        self._error(_spec(variant="roadmap", sizing="equal"))
+        self.assertEqual(schema["hierarchy"]["mindmap"]["direction"], ["left-right"])
+        self.assertEqual(schema["hierarchy"]["architecture"]["connector"], ["none"])
+        for variant in ("network", "dagre-flow"):
+            graph = schema["relation"][variant]
+            self.assertEqual(graph["node_required"], ["id", "title"])
+            self.assertNotIn("connector", graph["fields"])
+            self.assertEqual("direction" in graph["fields"], variant == "dagre-flow")
+            spec = _wave_four()[variant]
+            spec["nodes"][0]["body"] = spec["nodes"][0].pop("title")
+            self.assertIn("title", self._error(spec)["issues"][0]["message"])
+
+    def test_structural_relationships_require_at_least_two_nodes(self) -> None:
+        node = dict(id="A", title="A")
+        tree = _spec(kind="hierarchy", tree=node)
+        del tree["nodes"]
+        lane = _swimlane(lanes=[dict(id="L", label="Lane")], nodes=[dict(node, lane="L")], edges=[])
+        for case in (_spec(nodes=[node]), _spec(kind="hierarchy", nodes=[node], edges=[]), tree, lane):
+            with self.subTest(case=case):
+                self.assertIn("at least 2", self._error(case)["issues"][0]["message"])
+        lane["nodes"].append(dict(id="B", title="B", lane="L"))
+        lane["edges"] = [["A", "B"]]
+        self._render(lane)
+
+    def test_blank_paragraphs_are_rejected_before_drawingml_export(self) -> None:
+        for value in ("A\n\nB", "甲\n \n乙", "\nA", "A\n", "A\r\n\r\nB"):
+            with self.subTest(value=value):
+                spec = _spec(nodes=[dict(id="A", title=value), dict(id="B", title="B")])
+                self.assertIn("blank lines", self._error(spec)["issues"][0]["message"])
+        spec = _spec(nodes=[dict(id="A", title="A\nB"), dict(id="B", title="甲\n乙")])
+        self.assertEqual(len(self._export(self._render(spec)[0]).findall(".//a:br", NS)), 2)
+
+    def test_waterfall_arrow_clears_medallion_even_if_drop_is_corrupted(self) -> None:
+        from diagram_layout import waterfall
+
+        spec = _spec(variant="waterfall", item_style="ribbon-step", nodes=[dict(id=k, title=k) for k in "ABC"])
+        code, svg, err = _invoke("render", "--input", "-", stdin=json.dumps(spec))
+        self.assertEqual(code, 0, err)
+        root = ET.fromstring(svg)
+        for i, route in enumerate(_native_routes(self._export(root)), 2):
+            rim = root.find(f"./g[@id='flow--node-{i}']/circle")
+            cx, cy, radius = (float(rim.get(k)) for k in ("cx", "cy", "r"))
+            self.assertAlmostEqual(route[-1][0], cx - radius, delta=0.02)
+            self.assertAlmostEqual(route[-1][1], cy, delta=0.02)
+
+        drop = waterfall._drop
+
+        def buried(a, b):
+            route = drop(a, b)
+            route[-1] = b.seal_circle()[0]
+            return route
+
+        with patch.object(waterfall, "_drop", buried):
+            self.assertIn("arrowhead obscured", str(self._error(spec)["issues"]))
+
+    def test_native_ports_hit_notches_rounded_badge_panels_and_offset_ribbons(self) -> None:
+        spec = _spec(kind="relation", variant="dagre-flow", item_style="chevron",
+                     nodes=[dict(id=k, title=k) for k in "ABC"], edges=[["A", "B"], ["B", "C"]])
+        spec["theme"].update(title_size=20, body_size=16)
+        root, summary = self._render(spec)
+        for key, route in zip("BC", _native_routes(self._export(root))):
+            self.assertAlmostEqual(route[-1][0], _boxes(summary)[key][0] + 16, delta=0.02)
+
+        ring = _spec(kind="cycle", variant="ring", item_style="badge-card",
+                     nodes=[dict(id=k, title=k, body="x\ny") for k in "ABCD"])
+        root, _ = self._render(ring)
+        for i, route in zip((2, 3, 4, 1), _native_routes(self._export(root))):
+            node = root.find(f"./g[@id='flow--node-{i}']")
+            cx, cy, r = (float(node.find("circle").get(k)) for k in ("cx", "cy", "r"))
+            x, y, w, h, radius = (float(node.find("rect").get(k)) for k in ("x", "y", "width", "height", "rx"))
+            tx, ty = route[-1]
+            dx = max(0, abs(tx - x - w / 2) - w / 2 + radius)
+            dy = max(0, abs(ty - y - h / 2) - h / 2 + radius)
+            distance = min(math.hypot(tx - cx, ty - cy) - r, math.hypot(dx, dy) - radius - 0.5)
+            self.assertAlmostEqual(distance, 0, delta=0.03)
+
+        tree = _spec(kind="hierarchy", direction="left-right", connector="elbow-arrow", edges=[["A", "B"]],
+                     nodes=[dict(id="A", title="A"),
+                            dict(id="B", title="B", body="x\ny\nz", item_style="ribbon-step", badge="02")])
+        root, _ = self._render(tree)
+        route, = _native_routes(self._export(root))
+        panel = root.find("./g[@id='flow--node-2']/rect")
+        self.assertAlmostEqual(route[-1][0], float(panel.get("x")) - 0.5, delta=0.02)
+
+    def test_dagre_fan_in_reserves_projected_arrow_envelopes(self) -> None:
+        from diagram_layout import dagre_flow
+        from diagram_layout.geometry import ARROW_CLEARANCE
+
+        spec = _spec(kind="relation", variant="dagre-flow", frame=[0, 0, 900, 480],
+                     nodes=[dict(id=k, title=k) for k in "ABCDEFG"], edges=[[k, "G"] for k in "ABCDEF"])
+        spec["theme"].update(title_size=20, body_size=16)
+        for direction, axis, width, height in (("left-right", 1, 900, 480), ("top-down", 0, 960, 480)):
+            with self.subTest(direction=direction):
+                graph = dict(spec, direction=direction, frame=[0, 0, width, height])
+                root, summary = self._render(graph)
+                self.assertGreaterEqual(_boxes(summary)["G"][axis + 2], 6 * ARROW_CLEARANCE)
+                tips = sorted(r[-1][axis] for r in _native_routes(self._export(root)))
+                self.assertEqual(len(tips), 6)
+                self.assertGreaterEqual(min(b - a for a, b in zip(tips, tips[1:])), ARROW_CLEARANCE - 0.02)
+
+        project = dagre_flow.projected_route
+
+        def crowded(route):
+            points = project(route)
+            for i in (-1, -2):
+                x, y = points[i]
+                points[i] = (x, 240 + (y - 240) / 2)
+            return points
+
+        with patch.object(dagre_flow, "projected_route", crowded):
+            self.assertIn("Overlapping flow arrowheads", str(self._error(spec)["issues"]))
+
+    def test_dagre_decision_miters_stay_inside_the_frame(self) -> None:
+        spec = _spec(kind="relation", variant="dagre-flow", frame=[0, 0, 900, 480],
+                     nodes=[dict(id=k, title=k, shape="diamond") for k in "ABC"], edges=[["A", "B"], ["B", "C"]])
+        for direction in ("left-right", "top-down"):
+            with self.subTest(direction=direction):
+                root, _ = self._render(dict(spec, direction=direction))
+                gates = _native_shapes(self._export(root), "diamond")
+                self.assertEqual(len(gates), 3)
+                for gate in gates:
+                    x, y, w, h = _native_box(gate)
+                    half = int(gate.find("a:ln", NS).get("w")) / (2 * EMU_PER_PX)
+                    dx, dy = half * math.hypot(w, h) / h, half * math.hypot(w, h) / w
+                    self.assertTrue(dx <= x and x + w + dx <= 900)
+                    self.assertTrue(dy <= y and y + h + dy <= 480)
+
+    def test_recall_english_and_chinese_intents(self) -> None:
+        cases = (
+            ("sequence", "funnel", "conversion funnel", "销售转化漏斗"),
+            ("sequence", "roadmap", "project milestones", "里程碑时间线"),
+            ("sequence", "winding-road", "winding road", "公路"),
+            ("sequence", "stairs-front", "stairs", "阶梯"),
+            ("sequence", "cylinders-3d", "cylinders", "圆柱"),
+            ("sequence", "mountain", "peaks", "山峰"),
+            ("hierarchy", "architecture", "layered architecture", "系统分层架构"),
+            ("hierarchy", "mindmap", "mind map", "思维导图"),
+            ("columns", "banner-columns", "SWOT", "四列"),
+            ("compare", "paired-cards", "pros/cons", "优缺点对比"),
+            ("compare", "venn", "intersection", "韦恩图交集"),
+            ("relation", "network", "network", "关系网"),
+            ("relation", "dagre-flow", "branching flowchart", "分支流程图"),
+            ("wordcloud", None, "word cloud", "词云"),
+            ("swimlane", None, "team handoffs", "泳道"),
+            ("pyramid", None, "tiers", "金字塔"),
+            ("quadrant", "grid", "quadrants", "象限"),
+            ("cycle", "ring", "feedback loop", "循环"),
+        )
+        for kind, variant, english, chinese in cases:
+            for tag in (english, chinese):
+                with self.subTest(tag=tag):
+                    code, out, err = _invoke("recall", "--tag", tag)
+                    self.assertEqual((code, err), (0, ""))
+                    match = json.loads(out)["matches"][0]
+                    self.assertEqual((match["kind"], match["variant"]), (kind, variant))
+                    self.assertEqual(match["describe_cmd"], f"diagram_fragment_svg.py describe {kind}")
+                    self.assertTrue(match["summary"])
+
+    def test_recall_covers_all_structures_and_styles(self) -> None:
+        from diagram_layout import capabilities
+
+        for kind in capabilities.INPUTS:
+            for variant in capabilities.VARIANTS.get(kind, ("",)):
+                tag = f"{kind}/{variant}" if variant else kind
+                with self.subTest(tag=tag):
+                    code, out, err = _invoke("recall", "--tag", tag, "--limit", "1")
+                    self.assertEqual((code, err), (0, ""))
+                    match, = json.loads(out)["matches"]
+                    self.assertEqual((match["kind"], match["variant"]), (kind, variant or None))
+                    allowed = capabilities.capability(kind, variant).styles
+                    self.assertTrue(set(match["recommended_item_styles"]).issubset(allowed))
+        aliases = {"progress-card": ("progress", "进度"), "done-list": ("checklist", "清单")}
+        for style in capabilities.STYLES:
+            for tag in (style, *aliases.get(style, ())):
+                with self.subTest(tag=tag):
+                    code, out, err = _invoke("recall", "--tag", tag)
+                    self.assertEqual((code, err), (0, ""))
+                    self.assertEqual(json.loads(out)["matches"][0]["recommended_item_styles"][0], style)
+
+    def test_recall_combines_distinct_tags_and_handles_empty_results(self) -> None:
+        args = ("recall", "--tag", "cycle", "--tag", "辐射", "--limit", "2")
+        code, out, err = _invoke(*args)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual([m["variant"] for m in json.loads(out)["matches"]], ["radial", "ring"])
+        self.assertEqual(_invoke(*args, "--tag", "ＣＹＣＬＥ"), (code, out, err))
+        self.assertEqual(json.loads(_invoke("recall", "--tag", "engineering")[1]), {"matches": []})
+        for options in (("--tag", " "), ("--tag", "cycle", "--limit", "0")):
+            code, out, err = _invoke("recall", *options)
+            self.assertEqual((code, out), (2, ""))
+            self.assertTrue(json.loads(err)["issues"])
+
+    def test_zero_width_words_fail_before_scaling_or_native_frame_emission(self) -> None:
+        spec = _spec(kind="wordcloud", words=[{"text": "\u00ad", "weight": 1}] * 6)
+        del spec["nodes"]
+        for frame in ([0, 0, 1, 1], spec["frame"]):
+            with self.subTest(frame=frame):
+                spec["frame"] = frame
+                diagnostic = self._error(spec)
+                self.assertIn("word-1", diagnostic["issues"][0]["message"])
+                self.assertEqual(diagnostic["issues"][0]["nodes"], ["word-1"])
+                self.assertIn("width", diagnostic["issues"][0]["message"])
+        with patch("diagram_layout.measure.measure_text", return_value=0.004):
+            self.assertIn("word-1", str(self._error(spec)["issues"]))
+
+    def test_wordcloud_indistinguishable_float_weights_use_the_midpoint(self) -> None:
+        words = [dict(text=k, weight=9007199254740993 if k == "A" else 9007199254740992.0) for k in "ABCDEF"]
+        spec = _spec(kind="wordcloud", words=words)
+        del spec["nodes"]
+        root, _ = self._render(spec)
+        self.assertEqual([el.text for el in root.iter("text")], list("ABCDEF"))
+        sizes = {float(el.get("font-size", root.get("font-size"))) for el in root.iter("text")}
+        self.assertEqual(sizes, {45})
+        self._export(root)
+
+    def test_verifier_detects_loss_before_measurement_and_after_painting(self) -> None:
+        spec = _spec(nodes=[dict(id=k, title=k, value=75, value_label="9/12") for k in "ABC"],
+                     item_style="progress-card")
+        parse = diagram_fragment_svg.parse_spec
+
+        def corrupt(raw):
+            parsed = parse(raw)
+            parsed.nodes[1].value = 0
+            return parsed
+
+        with patch.object(diagram_fragment_svg, "parse_spec", corrupt):
+            self.assertIn("value", str(self._error(spec)["issues"]))
+        paint = diagram_fragment_svg.items.render
+        with patch.object(diagram_fragment_svg.items, "render",
+                          lambda *args: paint(*args).replace("9/12", "9", 1)):
+            self.assertIn("9/12", str(self._error(spec)["issues"]))
+        with patch.object(diagram_fragment_svg.items, "render",
+                          lambda *args: paint(*args).replace(">A</text>", ">A</text><text>A</text>", 1)):
+            self.assertIn("Duplicate", str(self._error(spec)["issues"]))
+        checklist = _spec(item_style="done-list", nodes=[dict(id=k, title=k, done=True) for k in "ab"])
+        with patch("diagram_layout.item_cards._check"):
+            self.assertIn("done", str(self._error(checklist)["issues"]))
+
+    def test_equal_wording_with_different_hard_breaks_survives_soft_wraps(self) -> None:
+        spec = _spec(sizing="equal", frame=[0, 0, 160, 580],
+                     nodes=[dict(id="a", title="甲乙\n丙丁戊", body="甲\n乙丙\n丁戊"), dict(id="b", title="完")])
+        spec["theme"].update(title_size=32, body_size=14)
+        root, _ = self._render(spec)
+        self.assertEqual(len(self._export(root).findall(".//a:br", NS)), 6)
+        paint = diagram_fragment_svg.items.render
+        with patch.object(diagram_fragment_svg.items, "render",
+                          lambda *args: paint(*args).replace(" dy=", " data-dy=")):
+            self.assertIn("line breaks", str(self._error(spec)["issues"]))
+
+    def test_funnel_keeps_one_alt_per_stage_and_rejects_subpixel_progress_loss(self) -> None:
+        spec = _spec(variant="funnel", nodes=[dict(id=k, title=k, body="Detail", alt=k) for k in "ABC"])
+        root, _ = self._render(spec)
+        self.assertEqual([el.get("data-pptx-alt") for el in root.iter() if el.get("data-pptx-alt")], list("ABC"))
+        spec = _spec(item_style="progress-card", frame=[0, 0, 350, 190],
+                     nodes=[dict(id=k, title=k, value=0.001, value_label="small") for k in "AB"])
+        self.assertIn("indicator", str(self._error(spec)["issues"]))
+
+    def test_host_stroke_width_cannot_expand_card_borders(self) -> None:
+        spec = _spec(nodes=[dict(id=k, title=k) for k in "ab"], connector="none", gap=1)
+        root, _ = self._render(spec)
+        self.assertEqual((root.get("stroke"), root.get("stroke-width")), ("none", "1"))
+        host = ET.Element("g", id="stage", **{"data-pptx-bounds": "0 0 1280 720", "stroke-width": "12"})
+        host.append(root)
+        xml = self._export(host)
+        self.assertEqual([int(p.find("a:ln", NS).get("w")) for p in _native_shapes(xml, "roundRect")],
+                         [EMU_PER_PX, EMU_PER_PX])
+
+    def test_borderless_structures_tint_the_canvas_without_a_palette(self) -> None:
+        from diagram_layout.colors import surface
+
+        for style in ("chevron", "homePlate", "pyramid"):
+            with self.subTest(style=style):
+                nodes = [dict(id=k, title=k) for k in "ABC"]
+                nodes[1]["fill"] = "#112233"
+                spec = (_pyramid(nodes=nodes) if style == "pyramid" else
+                        _spec(item_style=style, connector="interlock", nodes=nodes))
+                root, _ = self._render(spec)
+                preset = "trapezoid" if style == "pyramid" else style
+                theme = spec["theme"]
+                tint = surface(theme["accent"], theme["surface"])
+                self.assertNotEqual(tint, theme["surface"])
+                painted = root.findall(f".//g[@data-pptx-prst='{preset}']")
+                self.assertEqual([s.get("fill") for s in painted], [tint, "#112233", tint])
+
+    def test_retry_sizes_are_verified_with_labels_and_reflow(self) -> None:
+        nodes = [dict(id=k, title=k) for k in "ABCDEFG"]
+        dag = _spec(kind="relation", variant="dagre-flow", nodes=nodes[:4],
+                    edges=[{"from": "A", "to": k, "label": "OK"} for k in "BCD"])
+        star = _spec(kind="relation", variant="network", nodes=nodes,
+                     edges=[["A", k] for k in "BCDEFG"])
+        cans = _spec(variant="cylinders-3d", nodes=nodes[:3])
+        for spec in (dag, star, cans):
+            with self.subTest(variant=spec["variant"]):
+                spec["theme"].update(title_size=20, body_size=80 if spec is cans else 16)
+                spec["frame"] = [0, 0, 120, 100]
+                required = self._error(spec)["min_required"]
+                self.assertTrue(all(type(v) is int and v > 0 for v in required.values()))
+                spec["frame"][2:] = [required["width"], required["height"]]
+                root, _ = self._render(spec)
+                if spec is dag:
+                    self.assertEqual([el.text for el in root.iter("text")].count("OK"), 3)
+        dag["frame"] = [5256, 5276, 120, 100]
+        failure = self._error(dag)
+        self.assertEqual(failure["min_required"], dict(width=None, height=None))
+        self.assertIn("No verified retry", str(failure["issues"]))
+
+    def test_tiny_progress_fill_remains_a_native_round_rect(self) -> None:
+        spec = _spec(item_style="progress-card", sizing="equal", frame=[0, 0, 350, 140],
+                     nodes=[dict(id=k, title=k, value=3) for k in "ab"])
+        code, svg, err = _invoke("render", "--input", "-", stdin=json.dumps(spec))
+        self.assertEqual(code, 0, err)
+        root = ET.fromstring(svg)
+        self.assertEqual(len(root.findall(".//rect[@width='3.75'][@rx='1.87']")), 2)
+        for bar in root.findall(".//rect[@rx]"):
+            self.assertLessEqual(2 * float(bar.get("rx")), min(float(bar.get(k)) for k in ("width", "height")))
+        self.assertEqual(len(_native_shapes(self._export(root), "roundRect")), 6)
+
+    def test_underline_rule_is_part_of_the_measured_frame(self) -> None:
+        spec = _spec(item_style="underline", frame=[0, 0, 400, 33], nodes=[dict(id=k, title=k) for k in "AB"])
+        spec["theme"].update(title_size=24, body_size=2)
+        size = self._error(spec)["min_required"]
+        self.assertGreater(size["height"], 33)
+        spec["frame"][2:] = [size["width"], size["height"]]
+        root, _ = self._render(spec)
+        bars = root.findall(".//rect[@height='3']")
+        self.assertEqual(len(bars), 2)
+        self.assertTrue(all(float(b.get("y")) + 3 <= size["height"] for b in bars))
+
+    def test_multi_parent_inherits_first_incoming_branch_before_direct_root(self) -> None:
+        spec = _spec(kind="hierarchy", nodes=[dict(id=k, title=k) for k in "ABC"],
+                     edges=[["A", "B"], ["B", "C"], ["A", "C"]])
+        spec["theme"]["palette"] = ["#112233", "#223344"]
+        parsed = diagram_fragment_svg.parse_spec(spec)
+        self.assertEqual([n.accent for n in parsed.nodes[1:]], ["#112233", "#112233"])
+        self._render(spec)
+
+    def test_indexed_tracks_emit_exactly_one_index_per_node(self) -> None:
+        for variant in ("color-snake", "stairs-front", "zigzag-vertical", "cylinders-3d"):
+            with self.subTest(variant=variant):
+                spec = _spec(variant=variant, item_style="indexed-card", nodes=[dict(id=k, title=k) for k in "ABC"])
+                root, _ = self._render(spec)
+                self.assertCountEqual([t.text for t in root.iter("text")], ["01", "02", "03", "A", "B", "C"])

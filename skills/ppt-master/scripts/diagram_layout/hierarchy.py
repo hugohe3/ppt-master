@@ -19,6 +19,7 @@ from __future__ import annotations
 from collections import defaultdict
 from graphlib import CycleError, TopologicalSorter
 
+from .capabilities import STRUCTURAL_STYLES
 from .colors import contrast_text, surface
 from .geometry import (
     ARROW_CLEARANCE,
@@ -31,7 +32,6 @@ from .geometry import (
 from .measure import Metrics, fit
 from .spec import (
     RICH_STYLES,
-    STYLES,
     Box,
     Spec,
     _choice,
@@ -46,8 +46,6 @@ def branch_styles(spec: Spec, items: list[dict], levels: list[str]) -> list[dict
         parents[target].append(source)
     nodes = {item["id"]: dict(item) for item in items}
     mindmap = spec.variant == "mindmap"
-    if mindmap and spec.direction != "left-right":
-        raise ValueError("mindmap requires left-right direction")
     if mindmap and (not 1 <= max(spec.depth.values()) <= 2
                     or list(spec.depth.values()).count(0) != 1 or any(len(p) != 1 for p in parents.values())):
         raise ValueError("mindmap requires one root, main branches and optional leaves with one parent each")
@@ -55,12 +53,16 @@ def branch_styles(spec: Spec, items: list[dict], levels: list[str]) -> list[dict
     for key in sorted(nodes, key=spec.depth.get):
         depth = spec.depth[key]
         node = nodes[key]
-        node.setdefault("item_style", levels[min(depth, len(levels) - 1)])
+        if mindmap and not depth:
+            _choice(node.get("item_style", "pill"), STRUCTURAL_STYLES, f"{key}.item_style")
+            node["item_style"] = "pill"
+        else:
+            node.setdefault("item_style", levels[min(depth, len(levels) - 1)])
         if not spec.theme.palette and not mindmap:
             continue
         if not depth:
             color = spec.theme.accent
-        elif any(spec.depth[parent] == 0 for parent in parents[key]):
+        elif len(parents[key]) == 1 and depth == 1:
             color = spec.theme.primary(branch)
             branch += 1
         else:
@@ -68,9 +70,6 @@ def branch_styles(spec: Spec, items: list[dict], levels: list[str]) -> list[dict
         node.setdefault("accent", color)
         if mindmap:
             accent = _color(node["accent"], f"{key}.accent")
-            if not depth:
-                _choice(node["item_style"], STYLES, f"{key}.item_style")
-                node["item_style"] = "pill"
             if depth <= 1 and node["item_style"] in ("card", "pill"):
                 fill = _color(node.setdefault("fill", accent), f"{key}.fill")
                 node.setdefault("text_color", contrast_text(fill))

@@ -19,6 +19,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, replace
 
+from compact_svg_coordinates import format_coordinate
 from text_measure import measure_text, text_box, wrap_text
 
 from . import medallion
@@ -30,6 +31,9 @@ from .spec import (
     Node,
     Theme,
 )
+
+
+_RULE_HEIGHT = 3
 
 
 @dataclass
@@ -59,6 +63,7 @@ class Metrics:
     right: float
     notch: float
     diameter: float = 0
+    corner_radius: float = 0
 
 
 @dataclass
@@ -72,6 +77,10 @@ class Item:
     seal: Box | None = None
     divider: float = 0
     indicator: Box | None = None
+
+    def underline(self) -> Box:
+        """Use the same local rule for measurement, verification and painting."""
+        return Box(self.safe.x, self.divider, min(80, self.safe.w), _RULE_HEIGHT)
 
     def seal_bounds(self) -> Box:
         """Include concentric halos in the collision test."""
@@ -101,6 +110,11 @@ def measure_word(metrics: Metrics, theme: Theme, size: float, bold: bool) -> Ite
     """Measure one unwrapped term, keeping the same envelope for SVG and Office."""
     text = metrics.node.title
     width = measure_text(text, size=size, family=theme.font_family, weight="bold" if bold else "normal")
+    if not math.isfinite(width) or width <= 0 or float(format_coordinate(width)) <= 0:
+        from .geometry import LayoutError
+
+        raise LayoutError(f"{metrics.node.id}: {text!r} has no measurable width. Supply a visible word.",
+                          nodes=[metrics.node.id])
     block = Block("title", [text], width, size, 0, width / 2, 0.85 * size, "middle")
     box = block.envelope()
     return Item(metrics, box.w, box.h, box, [block], None)
@@ -183,7 +197,8 @@ def measure(node: Node, theme: Theme) -> Metrics:
     # Keep even a tiny label large enough for a centered arrowhead on either axis.
     return Metrics(node=node, minimum=max(10, math.ceil(minimum * 1.05) + left + right),
                    preferred=max(10, math.ceil(preferred * 1.05) + left + right),
-                   left=left, right=right, notch=notch, diameter=diameter)
+                   left=left, right=right, notch=notch, diameter=diameter,
+                   corner_radius=theme.body_size * 0.4 if style == "card" else 0)
 
 
 def _content(node, theme, width, center=None):
@@ -247,9 +262,10 @@ def _rich_item(metrics, theme, width, available):
             sx = pad / 2
         if style == "underline":
             divider = next((b.envelope().bottom for b in blocks if b.role == "title"), height) + pad / 3
+            space = max(pad * 0.7, pad / 3 + _RULE_HEIGHT)
             if blocks[-1].role == "body" and node.title:
-                blocks[-1].baseline += pad * 0.7
-            height += pad * 0.7
+                blocks[-1].baseline += space
+            height += space
             pad /= 2
         h = max(height + 2 * pad, d + pad)
         shift = (h - height) / 2

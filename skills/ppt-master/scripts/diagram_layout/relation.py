@@ -23,6 +23,7 @@ from itertools import combinations
 from xml.etree import ElementTree as ET
 
 from . import cycle, relation_labels
+from .capabilities import STRUCTURAL_STYLES, capability
 from .geometry import (
     ARROW_CLEARANCE,
     Layout,
@@ -32,7 +33,6 @@ from .geometry import (
 )
 from .measure import Metrics
 from .spec import (
-    STYLES,
     Spec,
     _choice,
     _color,
@@ -41,9 +41,6 @@ from .spec import (
     _node,
     _string,
 )
-
-
-NETWORK_STYLES = ("icon-medallion", "badge-card", "pill", "card")
 
 
 def _edges(spec, raw, ids):
@@ -82,25 +79,18 @@ def _edges(spec, raw, ids):
 def parse(spec: Spec, raw: dict, default_style: str) -> None:
     """Resolve optional hub flags and reuse the longest-path DAG ranker."""
     network = spec.variant == "network"
-    limit = 12 if network else 14
+    caps = capability(spec.kind, spec.variant)
     nodes = raw.get("nodes")
-    if not isinstance(nodes, list) or not 3 <= len(nodes) <= limit:
-        raise ValueError(f"{spec.variant} needs 3 to {limit} nodes")
-    if network and "direction" in raw:
-        raise ValueError("direction requires dagre-flow")
-    if not network and raw.keys() & {"center", "layout"}:
-        raise ValueError("center and layout require a network")
-    spec.connector = "arrow" if network else "elbow-arrow"
+    caps.check_count(nodes, spec.variant)
     if "center" in raw:
         spec.center = _string(raw["center"], "center")
     for i, source in enumerate(nodes):
         path = f"nodes[{i}]"
-        if not isinstance(source, dict) or "title" not in source:
-            raise ValueError(f"{path} needs a title")
+        if not isinstance(source, dict):
+            raise ValueError(f"{path} must be an object")
         item = source.copy()
         key = _string(item.get("id"), f"{path}.id")
         if network:
-            _choice(item.get("item_style", default_style), NETWORK_STYLES, path + ".item_style")
             for flag in ("hub", "center"):
                 value = item.pop(flag, False)
                 if type(value) is not bool:
@@ -111,7 +101,7 @@ def parse(spec: Spec, raw: dict, default_style: str) -> None:
                     spec.center = key
         elif "shape" in item:
             _choice(item.pop("shape"), ("diamond",), path + ".shape")
-            _choice(item.get("item_style", default_style), STYLES, path + ".item_style")
+            _choice(item.get("item_style", "card"), STRUCTURAL_STYLES, path + ".item_style")
             spec.diamonds.add(key)
             item["item_style"] = "card"
         spec.nodes.append(_node(item, i, spec, default_style))
@@ -194,42 +184,6 @@ def _stretch(seed, items, frame):
     return unit
 
 
-def _badge_port(placed, point):
-    """Clip a ray to the outer union of the inset card and its projecting seal."""
-    item, box = placed.item, placed.box
-    if item.metrics.node.item_style != "badge-card":
-        return point
-    cx, cy = cycle._center(box)
-    left = box.x + item.seal.x + item.seal.w / 2
-    radius = min(12.5, (box.right - left) / 2, box.h / 2)
-    dx, dy = point[0] - cx, point[1] - cy
-    # The measured center lies inside the rounded card. Find the last point
-    # on the ray inside its straight sides or a quarter-circle corner.
-    low, high = 0.0, 1.0
-    for _ in range(20):
-        t = (low + high) / 2
-        x = cx + t * dx
-        u = max(0, left + radius - x, x - box.right + radius)
-        v = max(0, abs(t * dy) - box.h / 2 + radius)
-        if math.hypot(u, v) <= radius:
-            low = t
-        else:
-            high = t
-    if dx < 0:
-        # A tangent to the seal can exit the card and enter the disc again.
-        distance = cx - left
-        length = math.hypot(dx, dy)
-        chord = (item.seal_bounds().w / 2) ** 2 - (distance * dy / length) ** 2
-        if chord >= 0:
-            low = max(low, (math.sqrt(chord) - distance * dx / length) / length)
-    return cx + dx * low, cy + dy * low
-
-
-def _clip(layout):
-    for edge, route in layout.routes.items():
-        layout.routes[edge] = [_badge_port(layout.nodes[k], p) for k, p in zip(edge, route)]
-
-
 def solve(spec: Spec, metrics: list[Metrics]) -> Layout:
     """Try alternate clock positions and wraps before enlarging the required frame."""
     labels = relation_labels.measure_labels(spec)
@@ -250,7 +204,6 @@ def solve(spec: Spec, metrics: list[Metrics]) -> Layout:
                 scale = max(width / spec.frame.w, height / spec.frame.h)
                 if scale >= cost:
                     break
-                _clip(layout)
                 if relation_labels.place(layout, labels):
                     if scale <= 1 + 1e-9:
                         return layout
@@ -271,12 +224,7 @@ def verify(spec: Spec, layout: Layout) -> list[dict]:
     for edge, route in layout.routes.items():
         both = spec.edge_options[edge].get("bidirectional")
         trial = replace(spec, connector="bidirectional" if both else "arrow")
-        a, b = (layout.nodes[k] for k in edge)
-        chord = cycle._chord(a, b, spec.theme)
-        if route != [_badge_port(a, chord[0]), _badge_port(b, chord[1])]:
-            issues.append({"edge": edge, "message": "Connector misses node boundary"})
-        # The extra distance to the seal lies entirely inside its own node box.
-        for message in cycle.route_issues(trial, layout, edge, chord):
+        for message in cycle.route_issues(trial, layout, edge, route):
             issues.append({"edge": edge, "message": message})
     return issues
 

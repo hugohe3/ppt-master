@@ -29,7 +29,6 @@ from .geometry import (
     ARROW_CLEARANCE,
     STROKE,
     Layout,
-    LayoutError,
     Placement,
     Point,
     centered,
@@ -86,40 +85,10 @@ def _center(box):
     return box.x + box.w / 2, box.y + box.h / 2
 
 
-def _port(placed, target, theme):
-    """Intersect the outward ray with a flat, slanted or circular boundary."""
-    cx, cy = _center(placed.box)
-    w, h = placed.box.w / 2, placed.box.h / 2
-    dx, dy = target[0] - cx, target[1] - cy
-    length = math.hypot(dx, dy)
-    if not length or not math.isfinite(length):
-        raise LayoutError("Cannot resolve distinct cycle ports. Use smaller page coordinates.",
-                          nodes=[placed.item.metrics.node.id])
-    ux, uy = abs(dx) / length, abs(dy) / length
-    metrics = placed.item.metrics
-    style = metrics.node.item_style
-    along = _ratio(w, ux)
-    if metrics.notch:
-        slope = metrics.notch / h
-        if dx > 0:
-            along = _ratio(w, ux + slope * uy)
-        elif style == "chevron":
-            along = _ratio(w - metrics.notch, ux - slope * uy)
-    distance = min(along, _ratio(h, uy))
-    if style in ("card", "pill", "capsule"):
-        # The rect is inset by half its stroke. Clip at the outside of that stroke.
-        radius = min(w, h)
-        if style == "card":
-            radius = min(radius, theme.body_size * 0.4 + 0.5)
-        x, y = w - radius, h - radius
-        if ux * distance > x and uy * distance > y:
-            chord = math.sqrt(max(0, radius ** 2 - (x * uy - y * ux) ** 2))
-            distance = x * ux + y * uy + chord
-    return cx + dx * distance / length, cy + dy * distance / length
-
-
-def _chord(a, b, theme):
-    return [_port(a, _center(b.box), theme), _port(b, _center(a.box), theme)]
+def _chord(a, b):
+    start, end = _center(a.box), _center(b.box)
+    dx, dy = end[0] - start[0], end[1] - start[1]
+    return [a.contact(start, (dx, dy)), b.contact(end, (-dx, -dy))]
 
 
 def _arrange(spec, items, unit):
@@ -146,7 +115,7 @@ def _arrange(spec, items, unit):
         box = Box(cx + dx - item.width / 2, cy + dy - item.height / 2, item.width, item.height)
         nodes[key] = Placement(item, box)
     bounds = centered(frame, width + 2 * _MARGIN, height + 2 * _MARGIN)
-    routes = {(a, b): [] if spec.connector == "none" else _chord(nodes[a], nodes[b], spec.theme)
+    routes = {(a, b): [] if spec.connector == "none" else _chord(nodes[a], nodes[b])
               for a, b in spec.edges}
     return Layout(bounds=bounds, nodes=nodes, routes=routes)
 
@@ -236,7 +205,7 @@ def route_issues(spec: Spec, layout: Layout, edge: Edge, route: list[Point]) -> 
         return
     start, end = route
     a, b = (layout.nodes[key] for key in edge)
-    if route != _chord(a, b, spec.theme):
+    if route != _chord(a, b):
         yield "connector misses node boundary"
     heads = 2 if spec.connector == "bidirectional" else 1
     if spec.connector != "line" and math.dist(start, end) <= ARROW * heads:

@@ -16,9 +16,11 @@ Dependencies:
 
 from __future__ import annotations
 
+import math
 from xml.etree import ElementTree as ET
 
 from .geometry import (
+    ARROW,
     ARROW_CLEARANCE,
     Layout,
     Placement,
@@ -32,12 +34,11 @@ from .spec import Box, Spec
 def _drop(previous, current):
     start = previous.port("right")
     x, y = current.port("left")
-    item = current.item
-    if item.metrics.node.item_style == "badge-card":
-        x += item.seal_bounds().x
-    elif item.metrics.node.item_style == "ribbon-step":
-        # The ribbon seal sits on the header, above the center of the panel.
-        x += item.seal.x + item.seal.w / 2
+    if current.item.metrics.node.item_style == "ribbon-step":
+        # A nearly tangent approach can clip a wing even when the tip is clear.
+        (_, cy), radius = current.seal_circle()
+        if 0.8 * radius < y - cy < radius + ARROW / 2:
+            x, y = current.port("left", cy + radius + ARROW / 2 - y)
     rail = (start[0] + current.box.x) / 2
     return [start, (rail, start[1]), (rail, y), (x, y)]
 
@@ -71,6 +72,15 @@ def verify(spec: Spec, layout: Layout) -> list[dict]:
         if (len(actual) != 4 or not a.box.right < actual[1][0] < b.box.x
                 or actual[1][1] >= actual[2][1] or route != _drop(a, b)):
             issues.append({"edge": edge, "message": "elbow misses waterfall gutter"})
+        if spec.connector == "elbow-arrow" and b.item.metrics.node.item_style in ("badge-card", "ribbon-step"):
+            # Independently project the disc center onto the nearer triangle
+            # side (tip + t * (-1, ±0.5)). The panel starts at the seal axis.
+            (cx, cy), radius = b.seal_circle()
+            x, y = actual[-1]
+            dx, dy = cx - x, abs(cy - y)
+            t = min(ARROW, max(0, (0.5 * dy - dx) / 1.25))
+            if dx < -0.02 or math.hypot(dx + t, dy - t / 2) < radius - 0.02:
+                issues.append({"edge": edge, "message": "arrowhead obscured by the receiving card or seal"})
         issues.extend({"edge": edge, "message": msg} for msg in _path_issues(spec, layout, edge, actual))
     return issues
 

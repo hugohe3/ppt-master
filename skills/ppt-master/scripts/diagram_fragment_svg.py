@@ -6,6 +6,7 @@ Solve a measured diagram in page coordinates and emit a single group.
 See docs/diagram-fragment.md for the input and diagnostic contracts.
 
 Usage:
+    python3 scripts/diagram_fragment_svg.py recall --tag TAG [--tag TAG ...] [--limit 5]
     python3 scripts/diagram_fragment_svg.py describe [KIND]
     python3 scripts/diagram_fragment_svg.py render --input FILE_OR_DASH [--check-only] [--json-summary]
 
@@ -45,16 +46,15 @@ from diagram_layout import (  # noqa: E402
     sequence,
     swimlane,
 )
+from diagram_layout.capabilities import STRUCTURAL_STYLES, capability  # noqa: E402
 from diagram_layout.geometry import LayoutError  # noqa: E402
 from diagram_layout.measure import measure  # noqa: E402
-from diagram_layout.relation import NETWORK_STYLES  # noqa: E402
 from diagram_layout.spec import (  # noqa: E402
     APEXES,
     AXIS_LABELS,
-    CONNECTORS,
-    DIRECTIONS,
     INPUTS,
     LABEL_MODES,
+    MAX_PAGE_PX,
     POSITIONS,
     RING_LABEL_MODES,
     SIZINGS,
@@ -65,7 +65,7 @@ from diagram_layout.spec import (  # noqa: E402
     parse_spec,
 )
 from diagram_layout.variants import VARIANT_ENGINES  # noqa: E402
-from diagram_layout.verify import verify  # noqa: E402
+from diagram_layout.verify import verify, verify_rendered  # noqa: E402
 
 ENGINES = {"sequence": sequence, "hierarchy": hierarchy, "swimlane": swimlane,
            "cycle": cycle, "quadrant": quadrant, "pyramid": pyramid, "compare": compare,
@@ -78,8 +78,11 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     commands = parser.add_subparsers(dest="command", required=True)
+    search = commands.add_parser("recall", help="Rank offline diagram matches for English or Chinese tags.")
+    search.add_argument("--tag", action="append", required=True, help="Repeat for additional semantic tags.")
+    search.add_argument("--limit", type=int, default=5, help="Maximum matches (default 5).")
     describe = commands.add_parser("describe", help="Print a compact JSON schema reference.")
-    describe.add_argument("kind", choices=tuple(INPUTS), nargs="?")
+    describe.add_argument("kind", choices=INPUTS, nargs="?")
     render = commands.add_parser("render", help="Solve and verify one diagram.")
     render.add_argument("--input", required=True, metavar="FILE_OR_DASH", help="UTF-8 JSON file or - for stdin.")
     render.add_argument("--check-only", action="store_true", help="Print the layout summary instead of SVG.")
@@ -87,81 +90,104 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _describe_options(kind, variant, details):
+    caps = capability(kind, variant)
+    details.update(fields=caps.options, required=caps.required)
+    if caps.default_style:
+        details["default_item_style"] = caps.default_style
+    if caps.styles != STYLES:
+        details["item_style"] = caps.styles
+    if caps.styles == STRUCTURAL_STYLES:
+        details["style_scope"] = "fixed geometry, no card indicators"
+    if caps.directions:
+        details.update(direction=caps.directions, default_direction=caps.directions[0])
+    if caps.connectors:
+        details.update(connector=caps.connectors, default_connector=caps.connectors[0])
+    elif caps.fixed_connector != "none":
+        details["fixed_connector"] = caps.fixed_connector
+    if caps.min_nodes:
+        details["min_nodes"] = caps.min_nodes
+    if caps.max_nodes:
+        details["max_nodes"] = caps.max_nodes
+    if kind != "wordcloud":
+        details["node_required"] = ["id", "title" if caps.title_required else "title or body"]
+    return details
+
+
 def _describe(kind):
     result = {
         "required": ["id", "kind", "frame", "theme"],
-        "style_required": "item_style required except for relation, wordcloud, interaction and filter-mesh",
+        "options": "Only listed fields apply beyond shared fields. The first variant is the default.",
+        "style_required": "Supply item_style unless default_item_style is listed. Variant choices take precedence.",
         "frame": ["x", "y", "width", "height"],
         "item_style": STYLES,
         "theme": ["font_family", "title_font_family?", "title_size", "body_size", "surface or bg",
                   "accent", "text", "secondary_text", "border or connector", "icon_stroke_width?",
                   "palette? (2 to 8 #RRGGBB colors)", "shadow? (boolean)"],
-        "node": {"required": ["id", "title or body"], "fields": list(Node.__annotations__),
-                 "value": "finite 0 to 100, default 0", "value_label": "display string",
-                 "done": "boolean, default true", "side": "left or right, mindmap branches only"},
+        "node": {"fields": list(Node.__annotations__),
+                 "value": "progress-card or circular-progress only, finite 0 to 100, default 0",
+                 "value_label": "progress-card, circular-progress or funnel metric",
+                 "done": "done-list only, boolean, default true",
+                 "side": "left or right, mindmap branches only",
+                 "text": "nonempty lines only"},
         "gap": "nonnegative pixels",
     }
-    rows = "nonempty array: id, title, body?, icon?, badge?, alt?"
+    rows = "nonempty array of id, title, body?, icon?, badge?, alt?"
+    styled = rows + ", item_style?, value?, value_label?, done?"
+    tree = dict(inputs="tree with children or nodes + edges with optional root", level_gap="pixels",
+                level_styles="nonempty style array, last repeats")
     options = {
         "relation": {
-            "edges": "[from, to] or {from, to, label?}",
-            "network": dict(nodes="3 to 12, optional hub or center boolean", center="optional node id",
-                            layout=["ring", "hub", "force"], item_style=NETWORK_STYLES,
-                            edge_options=["accent", "dashed", "bidirectional"]),
-            "dagre-flow": dict(nodes="3 to 14, optional shape diamond", edges="acyclic",
-                               direction=DIRECTIONS["relation"]),
+            "edges": "nonempty array of [from, to] or {from, to, label?}",
+            "network": dict(nodes="optional hub or center boolean", center="optional node id",
+                            layout=["ring", "hub", "force"], edge_options=["accent", "dashed", "bidirectional"]),
+            "dagre-flow": dict(nodes="optional shape diamond with fixed geometry", edges="acyclic"),
         },
         "wordcloud": dict(words="6 to 45: text, positive weight, accent?, alt?",
                           orientation=["horizontal", "mixed"], min_font_size="pixels", max_font_size="pixels"),
-        "sequence": dict(nodes="ordered array", sizing=SIZINGS, per_row="switchback integer >= 2",
-                         row_gap="pixels", roadmap="2 to 8 horizontal or vertical milestones",
-                         **{"ascending-steps": "3 to 7 horizontal steps",
-                            "zigzag-diamonds": dict(nodes="3 to 7 horizontal", connector=CONNECTORS["zigzag-diamonds"]),
-                            "winding-road": "3 to 8 vertical stops, connector none",
-                            "funnel": "3 to 7 vertical stages, badge or value_label, line leaders",
-                            "color-snake": "3 to 8 horizontal steps, connector none",
-                            "stairs-front": "3 to 7 horizontal steps, connector none",
-                            "waterfall": dict(nodes="3 to 6 horizontal", connector=CONNECTORS["waterfall"]),
-                            "zigzag-vertical": "3 to 8 vertical stops, line arms",
-                            "interaction": dict(actors="2 to 3: id, title, subtitle?, icon?, accent?",
-                                                steps="2 to 7: id, from, to, title, body?, badge?, bidirectional?",
-                                                alias="interactions instead of steps"),
-                            "filter-mesh": dict(inputs="3 to 6 nodes", filters="1 to 3 nodes", outputs="1 to 3 nodes"),
-                            "ribbon-overlap": "3 to 6 overlapping parallelograms",
-                            "cylinders-3d": "3 to 6 ascending cans",
-                            "ascending-stairs-3d": "3 to 6 rising cubes",
-                            "zigzag-pucks-3d": "3 to 7 alternating discs, dashed line",
-                            "mountain": "3 to 6 layered peaks"}),
-        "grid": dict(nodes="2 to 12", columns="optional integer 2 to 5", col_gap="pixels", row_gap="pixels"),
+        "sequence": {
+            "standard": dict(nodes="ordered array", sizing=SIZINGS, per_row="switchback integer >= 2",
+                             row_gap="pixels", interlock="horizontal chevron or homePlate nodes only"),
+            "funnel": dict(metric="badge or value_label"),
+            "interaction": dict(actors="2 to 3: id, title, subtitle?, icon?, stroke_width?, accent?, alt?",
+                                steps="2 to 7: id, from, to, title, body?, badge?, bidirectional?, alt?",
+                                alias="interactions instead of steps"),
+            "filter-mesh": dict(inputs="3 to 6", filters="1 to 3", outputs="1 to 3",
+                                entries="id, title, body?, icon?, badge?, stroke_width?, accent?, alt?"),
+        },
+        "grid": dict(columns="optional integer 2 to 5", col_gap="pixels", row_gap="pixels"),
         "columns": dict(columns="2 to 5: id, title, subtitle?, emblem? or badge?, accent?, fill?, icon?, items",
-                        items=rows + ", item_style?, value?, value_label?, done?"),
-        "hierarchy": dict(inputs="tree with children, or nodes + edges [[from, to], ...] and optional root",
-                          level_gap="pixels", level_styles="nonempty item_style array, last repeats",
-                          mindmap="left-right tree, 2 or 3 levels, optional side on main branches",
-                          architecture="2 to 6 top-down layers (alias nodes), 1 to 8 children each, connector none"),
+                        items=styled),
+        "hierarchy": dict(standard=tree, mindmap=dict(tree, levels="fixed root pill, branches, optional leaves"),
+                          architecture=dict(layers="2 to 6 (alias nodes), id, title and 1 to 8 children each",
+                                            styles="leaf modules only")),
         "swimlane": dict(lanes=list(Lane.__annotations__), nodes="lane id, optional stage on all or none",
                          edges="acyclic pairs [from, to], {from, to} or {source, target}"),
-        "cycle": dict(nodes="3 to 8 peers", center="node, required for radial, subtitle aliases body",
-                      connector={v: CONNECTORS[v] for v in VARIANTS["cycle"]},
-                      label_mode={"segmented-ring": RING_LABEL_MODES},
-                      **{"circle-arrows": "3 to 6 peers, optional center"}),
+        "cycle": {"center": "requires id and title, subtitle aliases body",
+                  "segmented-ring": dict(label_mode=RING_LABEL_MODES, inside="title required, subtitle aliases body"),
+                  "circle-arrows": dict(styles="peer cards only, fixed center disc")},
         "quadrant": dict(quadrants="4 nodes with title and optional subtitle, body, items[]",
-                         position=POSITIONS, axes=[*AXIS_LABELS, "arrows"]),
-        "pyramid": dict(nodes="3 to 6 tiers, top to bottom (alias tiers)", label_mode=LABEL_MODES, apex=APEXES),
-        "compare": dict(sides="two objects: id, title, subtitle?, accent?, fill?, icon?, badge?, items",
-                        items=rows, center_label="VS for paired-cards and mirror-bars, optional for venn",
-                        intersection="venn only: title, body?, icon? or use center_label",
-                        **{"hierarchy-left-right": "styled rows as in paired-cards, elbow, center_label defaults to VS",
-                           "paired-cards": "rows also accept item_style, value, value_label and done"}),
+                         position=POSITIONS, axes=[*AXIS_LABELS, "arrows"],
+                         automatic_connector="none without axes, line with axes, arrow with axes.arrows"),
+        "pyramid": dict(nodes="top to bottom (alias tiers)", label_mode=LABEL_MODES, apex=APEXES,
+                        automatic_connector="line for side labels, none for inside"),
+        "compare": {
+            "sides": "two objects: id, title, subtitle?, accent?, fill?, icon?, badge?, items",
+            "paired-cards": dict(items=styled, center_label="defaults to VS"),
+            "hierarchy-left-right": dict(items=styled, center_label="defaults to VS"),
+            "mirror-bars": dict(items=rows, center_label="defaults to VS"),
+            "opposing-arrows": dict(items=rows),
+            "venn": dict(items=rows, intersection="optional title, body?, icon? or use center_label"),
+        },
     }
     for name in ([kind] if kind else INPUTS):
+        section = result[name] = options[name]
         if name in VARIANTS:
-            options[name]["variant"] = VARIANTS[name]
-        if name in DIRECTIONS and name != "relation":
-            options[name]["direction"] = DIRECTIONS[name]
-        if name in CONNECTORS:
-            options[name]["connector"] = CONNECTORS[name]
-        result[name] = options[name]
+            section["variant"] = VARIANTS[name]
+            for variant in VARIANTS[name]:
+                section[variant] = _describe_options(name, variant, section.get(variant, {}))
+        else:
+            _describe_options(name, "", section)
     return result
 
 
@@ -189,8 +215,53 @@ def _box(box):
     return [round(value, 6) for value in box]
 
 
+def _solve(raw):
+    """Run the same preflight on the requested frame and every proposed retry."""
+    spec = parse_spec(raw)
+    metrics = [measure(node, spec.theme) for node in spec.nodes]
+    engine = VARIANT_ENGINES.get(spec.variant or spec.kind) or ENGINES[spec.kind]
+    layout = engine.solve(spec, metrics)
+    issues = verify(spec, layout)
+    fragment = "" if issues else items.render(spec, layout)
+    if not issues:
+        verify_rendered(raw, spec, layout, fragment)
+    return spec, layout, fragment, issues
+
+
+def _retry_size(raw, bounds):
+    """Re-solve at integer sizes because wrapping, routes and labels depend on both axes."""
+    x, y, width, height = raw["frame"]
+    limit = (math.floor(MAX_PAGE_PX - x), math.floor(MAX_PAGE_PX - y))
+    previous = (width, height)
+    for attempt in range(8):
+        size = tuple(math.ceil(n - 1e-8) for n in bounds[2:])
+        # Try the exact measured size first. Grow geometrically when a label
+        # is still blocked or the new aspect ratio keeps moving the bounds.
+        if attempt > 1 or all(n <= p for n, p in zip(size, previous)):
+            size = tuple(min(cap, max(n, math.ceil(p * 1.25))) for n, p, cap in zip(size, previous, limit))
+        if size[0] > limit[0] or size[1] > limit[1] or size == previous:
+            break
+        try:
+            _, layout, _, issues = _solve(dict(raw, frame=[x, y, *size]))
+        except (ValueError, OverflowError, RecursionError):
+            break
+        if not issues:
+            return dict(width=size[0], height=size[1])
+        previous, bounds = size, layout.bounds
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.command == "recall":
+        from diagram_layout.recall import recall
+
+        try:
+            print(_json(recall(args.tag, args.limit)))
+        except ValueError as exc:
+            print(_json(dict(status="error", issues=[{"message": str(exc)}])), file=sys.stderr)
+            return 2
+        return 0
     if args.command == "describe":
         print(_json(_describe(args.kind)))
         return 0
@@ -201,15 +272,14 @@ def main(argv: list[str] | None = None) -> int:
         raw = json.loads(data, object_pairs_hook=_unique_keys, parse_float=_finite, parse_constant=_finite)
         if isinstance(raw, dict):
             diagnostic.update(kind=raw.get("kind"), frame=raw.get("frame"))
-        spec = parse_spec(raw)
-        metrics = [measure(node, spec.theme) for node in spec.nodes]
-        engine = VARIANT_ENGINES.get(spec.variant or spec.kind) or ENGINES[spec.kind]
-        layout = engine.solve(spec, metrics)
-        diagnostic["min_required"] = dict(width=math.ceil(layout.bounds.w - 1e-8),
-                                          height=math.ceil(layout.bounds.h - 1e-8))
-        issues = verify(spec, layout)
-        if not issues:
-            fragment = items.render(spec, layout)
+        spec, layout, fragment, issues = _solve(raw)
+        if issues and (spec.kind == "relation" or layout.bounds.w > spec.frame.w + 1e-6
+                       or layout.bounds.h > spec.frame.h + 1e-6):
+            retry = _retry_size(raw, layout.bounds)
+            if retry:
+                diagnostic["min_required"] = retry
+            else:
+                issues.append({"message": "No verified retry size found. Revise the layout or content."})
     except LayoutError as exc:
         issues = [{"nodes": exc.nodes, "message": str(exc)}]
     except (OSError, ValueError, OverflowError, RecursionError) as exc:

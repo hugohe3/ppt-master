@@ -106,23 +106,6 @@ def _widths(columns, available, headers, down, tracks):
     return {k: size + (preferred[k] - size) * free / need for k, size in minimum.items()}
 
 
-def _entry(placed, down, offset):
-    """Project an incoming port onto the receiving edge, including curved caps."""
-    x, y = placed.port("top" if down else "left")
-    style = placed.item.metrics.node.item_style
-    if style in ("pill", "capsule"):
-        radius = placed.box.h / 2
-        shift = max(0, abs(offset) - (placed.box.w / 2 - radius)) if down else abs(offset)
-        inset = radius - math.sqrt(radius ** 2 - shift ** 2)
-        if down:
-            y += inset
-        else:
-            x += inset
-    elif not down and style == "chevron":
-        x -= placed.item.metrics.notch * abs(offset) * 2 / placed.box.h
-    return (x + offset, y) if down else (x, y + offset)
-
-
 def _routes(spec, nodes, rails, gutters, opposing):
     down = spec.direction == "vertical"
     axis = 0 if down else 1
@@ -162,7 +145,7 @@ def _routes(spec, nodes, rails, gutters, opposing):
         elif b in opposing and count % 2:
             middle += 0.5
         for i, a in enumerate(sources):
-            entries[a, b] = _entry(nodes[b], down, (i - middle) * ARROW_CLEARANCE)
+            entries[a, b] = nodes[b].port("top" if down else "left", (i - middle) * ARROW_CLEARANCE)
 
     routes = {}
     for a, b in spec.edges:
@@ -190,7 +173,7 @@ def port_issues(spec: Spec, layout: Layout, edge: Edge, route: list[Point]) -> I
         yield f"connector misses port of {a}"
     target = layout.nodes[b]
     offset = end[axis] - target.port("top" if down else "left")[axis]
-    if abs(offset) >= target.box[axis + 2] / 2 or math.dist(end, _entry(target, down, offset)) > 1e-6:
+    if abs(offset) >= target.box[axis + 2] / 2 or math.dist(end, target.port("top" if down else "left", offset)) > 1e-6:
         yield f"connector misses port of {b}"
 
 

@@ -25,6 +25,7 @@ The first variant in each row is the default. Standard numeric bar, column, line
 Run from the skill root, or use the absolute path to the script.
 
 ```bash
+python3 scripts/diagram_fragment_svg.py recall --tag "milestones" --tag "timeline" --limit 3
 python3 scripts/diagram_fragment_svg.py describe
 python3 scripts/diagram_fragment_svg.py describe hierarchy
 python3 scripts/diagram_fragment_svg.py render --input diagram.json --check-only
@@ -32,19 +33,27 @@ python3 scripts/diagram_fragment_svg.py render --input diagram.json --json-summa
 python3 scripts/diagram_fragment_svg.py render --input - < diagram.json
 ```
 
-- `describe [KIND]` prints a compact JSON field reference for one or all eleven kinds. Direction and connector defaults depend on the variant.
+- `recall --tag TAG [--tag TAG ...] [--limit 5]` ranks English and Chinese tags offline. Repeat `--tag` for additional cues. The limit must be positive. The compact JSON object contains a `matches` array in score order, with ties in schema order. Each entry has `kind`, `variant` (null when omitted), `summary`, `recommended_item_styles` and `describe_cmd`. The example above ranks `sequence/roadmap` first and returns `diagram_fragment_svg.py describe sequence` as its next command. Unknown tags can return an empty array.
+- `describe [KIND]` prints the parser's shared and variant-specific options for one or all eleven kinds. Look up the variant under its kind. Read `fields`, `required`, `node_required`, count limits and any style restrictions there. The first variant is the default. Only listed direction and connector choices are settable. For example, standard sequences default to `arrow`, roadmaps accept only `none`, and a `fixed_connector` is selected internally.
 - `render` prints SVG. `--json-summary` also prints the layout summary to stderr.
 - `--check-only` runs the same checks and prints just the summary to stdout. It includes `status`, `kind`, `frame`, `used_bounds`, `node_count`, `edge_count` and `nodes: [{id, box}]`. Nodes follow input order except that a cycle hub or Venn intersection comes last and positioned quadrants follow reading order. Edge counts include implicit sequence and ring edges, individual branches, architecture membership, axes, vertical zigzag arms and funnel or pyramid leaders. An edge can be present with `connector: "none"`. Decorative tracks and Venn callouts have no directed edges.
 
-Insert the whole group at the chosen z-order, in page coordinates, under a host `<svg>` whose direct `font-family` matches `theme.font_family`. The fragment inherits that family. Its root group restores the measured defaults with `text-anchor="start" font-weight="normal" font-style="normal" letter-spacing="0"`. Centered labels and bold titles keep their own overrides.
+### Using a measured reference
 
-Reserve the full input frame on the page. Use a distinct fragment ID for each insertion. Keep the optional `<defs>` inside the group. Run the canonical checker on the assembled page to check neighboring content, project assets, fonts and contrast.
+Handwrite bespoke editorial pages. When readers need to trace a relationship, optionally recall a structure and inspect its fields. Choose a unique ID, a free frame, the deck palette, title and body sizes, an item style and any synced icons at the deck's stroke width. Match `theme.font_family` to the host `<svg>` element's direct `font-family`. Run `render --input - --check-only`, resolve any [diagnostics](#failure-and-retry), then pass identical JSON to `render --input -`.
+
+The measured group is an editable reference. It leaves the page composition open and adds no lock fields. Preserve the authoritative content and relationships in either approach.
+
+- Insert the complete group with its local `<defs>` at page coordinates, free of inherited paint and transforms. Compose the page around it. The root resets `stroke="none" stroke-width="1" text-anchor="start" font-weight="normal" font-style="normal" letter-spacing="0"`. Individual objects retain their overrides.
+- Recompose the page using the verified geometry, native presets and connectors as a starting point. Recheck clearances and endpoints after edits.
+
+Reserve the full frame for each insertion. Run the canonical checker on the assembled page to check neighboring content, project assets, fonts and contrast.
 
 Preserve preset metadata through [preset expansion](../preset_shape_svg.py) and native export. Geometry and text remain editable DrawingML objects. Fragments contain no `foreignObject`, raster fallback, detached polygon arrowheads or connectors assembled from individual lines.
 
 ## Native connectors
 
-Each visible edge is one compact Office preset with a source-to-target name in the PowerPoint Selection Pane. Its SVG path previews the route. The exporter writes one DrawingML object per edge inside the diagram group. Endpoints are positioned geometrically without PowerPoint attachment sites, so moving a node independently does not reroute its neighbors.
+Each visible edge is one compact Office preset with a source-to-target name in the PowerPoint Selection Pane. Its SVG path previews the route. The exporter writes one DrawingML object per edge inside the diagram group. Ports account for notches, rounded panels and projecting medallions. Waterfall arrows must clear the next panel and disc. Endpoints are positioned geometrically without PowerPoint attachment sites, so moving a node independently does not reroute its neighbors.
 
 | Route | DrawingML object | Geometry |
 |---|---|---|
@@ -62,7 +71,7 @@ An arrowed fragment defines a marker per stroke color inside its own `<defs>`. T
 |---|---|
 | `id` | SVG identifier beginning with a letter or underscore. The suffixes `--node-N`, `--shape-N`, `--edge-N`, `--arrow`, `--arrow-N` and `--shadow` are reserved for generated IDs. |
 | `kind` | Lowercase kind name from [Supported layouts](#supported-layouts) |
-| `frame` | `[x, y, width, height]` in page pixels with nonnegative origin. Each extent must round to at least one EMU. The right and bottom edges must fit the DrawingML coordinate range. |
+| `frame` | Finite `[x, y, width, height]` in page pixels with nonnegative origin. Each positive extent must round to at least one EMU. Keep the right and bottom edges within the slide and the PowerPoint limit of 5,376 px (51,206,400 EMU) per axis. |
 | `theme` | Supply `font_family`, `title_size`, `body_size`, `accent`, `text`, `secondary_text`, `surface` or `bg`, and at least one of `border` and `connector`. Sizes are positive pixels. Six-digit hex colors accept either case and emit uppercase `#RRGGBB`. |
 | `item_style` | Default style from the table below. Relation defaults to `card`. Wordcloud, interaction and filter-mesh have their own fixed styles and can omit this field. |
 | `gap` | Optional nonnegative separation in pixels. Defaults to 28, with 5 for wordcloud, 6 for interlock, 8 for pyramid and funnel, 14 for architecture, 16 for compare, columns, color-snake, stairs-front, ribbon-overlap, the three 3D tracks and mountain, and 20 for grid and zigzag-vertical. The solver reserves minimum clearance and room for arrowheads. |
@@ -70,13 +79,13 @@ An arrowed fragment defines a marker per stroke color inside its own `<defs>`. T
 `theme.title_font_family` defaults to `font_family`. The surface defaults to `bg` if omitted. When only one line color is supplied, it serves both borders and connectors.
 
 - Optional `theme.palette` takes 2–8 `#RRGGBB` strings, for example `["#127B74", "#D49737", "#BA5038", "#3F647E"]`. Colors cycle in display order, with separate rules below for branches and sides. Without it, the caller's accent supplies the primary. An explicit node accent or fill takes precedence where that paint is used.
-- Match `theme.surface` to the page canvas. Tinted surfaces mix 12% primary into a light canvas or 21% into a dark one. Saturated badges and banners use white or dark ink selected by relative luminance. Small accent labels adjust toward contrasting ink when needed.
+- Match `theme.surface` to the page canvas. Tinted surfaces mix 12% primary into a light canvas or 21% into a dark one. Without a palette, borderless chevrons, home plates and pyramid tiers use this tint unless given an explicit fill. Saturated badges and banners use white or dark ink selected by relative luminance. Small accent labels adjust toward contrasting ink when needed.
 - `theme.shadow` is a boolean, default `false`. Enabling it defines a single local `ID--shadow` [drop shadow](svg-contract.md#64-shadows-and-glow) shared by supported surfaces including cards, mind map roots, comparison headers, step badges, cycle hubs, funnel stages and pyramid tiers. Each painted target exports one native `a:outerShdw`. Allow surrounding whitespace for the soft edge.
 
 Each node requires a unique nonempty string `id` and at least one of `title` and `body`. Optional fields are `item_style`, `badge` (string), `icon`, `stroke_width`, `accent`, `fill`, `text_color` and `alt`. The fill paints the surface. The accent colors the stripe, badge and icon. A text override applies to title and body. Alternative text becomes `data-pptx-alt` on the node group.
 
 - `value` is a finite number from 0 to 100 inclusive, default 0. It controls progress geometry. Optional `value_label` is a nonempty display string, also usable as a funnel metric. Both progress styles default to `round(value)` followed by `%`. For example, `{"id":"review","title":"Reviewed","item_style":"progress-card","value":75,"value_label":"9 of 12"}` fills three quarters of the track.
-- `done` is a boolean, default `true`, for checklist rows. `side` accepts `left` or `right` only on direct children of a mind map root.
+- Only `progress-card` and `circular-progress` accept `value`. They both accept `value_label`. A funnel also accepts a standalone `value_label` as its stage metric. Only `done-list` accepts the boolean `done` (default `true`). Incompatible fields fail even for zero or false. A nonzero bar width or arc sweep that rounds to zero fails verification. `side` accepts `left` or `right` only on direct children of a mind map root.
 
 Use an exact bundled icon ID such as `tabler-outline/compass`. Prepare it separately in the host project's `icons/` with [`icon_sync.py`](../icon_sync.py) before checking or exporting. The helper validates the bundled key offline and rejects mixed primary stylistic libraries within a fragment. [`simple-icons` brand marks](../../templates/icons/README.md) may accompany any primary library.
 
@@ -102,11 +111,11 @@ Every `tabler-outline` placeholder carries an explicit `stroke-width` on its `<u
 | `done-list` | Filled circle and native check stroke for `true`, muted hollow ring for `false`, beside the title and description |
 | `candy-card` | Rounded accent cap with white title and optional badge or icon, above a light body panel |
 
-The last five card styles can be mixed per node in ordinary item slots and the specialized callouts described below. Structural headers, center discs, step badges and tracks keep their own geometry.
+The last five card styles can be mixed per node in ordinary item slots and the specialized callouts described below. Fixed layouts reject these styles on roadmaps, ascending steps, diamond zigzags, winding roads, overlapping ribbons, segmented rings, circular quadrants, pyramids, mirror bars, opposing arrows and Venn diagrams. Fixed slots include mind map roots, architecture containers, decision diamonds and circle-arrow centers. Inspect `describe` for the allowed styles before choosing a slot.
 
 A medallion uses the prepared icon, a single-line badge, or a two-digit index, in that order. If both are supplied, the icon sits inside the disc and the badge stays with the text. Use short badges. The disc expands to enclose the full measured label. Specialized compositions such as circular panels, milestone tracks and pyramid tiers own their own surfaces and badge positions.
 
-Text wraps with [`text_measure.py`](../text_measure.py) at the supplied font sizes. Use `\n` for explicit line breaks. Ordinary whitespace within a line follows the wrapper's collapsing rules. Protected words and nonbreaking spaces stay together. Layout reserves 5% beyond the measured text and uses the checker’s baseline envelope. Continuation lines use positioned `<tspan>` elements.
+Text wraps with [`text_measure.py`](../text_measure.py) at the supplied font sizes. Use `\n` between nonempty lines. Leading, trailing and internal blank lines, including whitespace-only paragraphs, fail validation because native export collapses them. Ordinary whitespace within a line follows the wrapper's collapsing rules. Protected words and nonbreaking spaces stay together. Layout reserves 5% beyond the measured text and uses the checker’s baseline envelope. Continuation lines use positioned `<tspan>` elements. Both render modes check original content, explicit breaks, text counts and icons against the finished fragment.
 
 ## Relation
 
@@ -122,7 +131,7 @@ Use 3–12 nodes with `card`, `pill`, `badge-card` or `icon-medallion`. Nodes ca
 
 ### Dagre flow
 
-Set `variant: "dagre-flow"` for 3–14 nodes and acyclic edges. Choose `direction: "left-right"` (default) or `"top-down"`. A node with `shape: "diamond"` places its content in the inscribed central rectangle of a native decision gate. Other nodes use ordinary item styles.
+Set `variant: "dagre-flow"` for 3–14 nodes and acyclic edges. Choose `direction: "left-right"` (default) or `"top-down"`. A node with `shape: "diamond"` places its content in the inscribed central rectangle of a native decision gate. Other nodes use ordinary item styles. The layout reserves the diamond's mitered stroke and enough receiving space for each incoming arrow. The verifier checks projected arrowhead envelopes and all edge labels.
 
 Longest-path ranks determine the layers. Barycenter sweeps order peers within layers. Adjacent layers use a straight link or a fixed three-leg elbow. Edges skipping layers get separate outside lanes and five-leg elbows. The verifier reconstructs the rounded DrawingML routes and rejects shared collinear spans or paths through unrelated nodes.
 
@@ -130,7 +139,7 @@ Longest-path ranks determine the layers. Barycenter sweeps order peers within la
 
 Supply 6–45 `words`, each with single-line `text`, finite positive `weight` and optional `accent` and `alt`. Use `orientation: "horizontal"` (default) or `"mixed"` for occasional quarter turns. Each word remains one editable text box. The summary uses stable IDs `word-1`, `word-2`, … in input order and reports the bounds after rotation.
 
-The requested size range goes from `min_font_size` (default `theme.body_size`) to `max_font_size` (default three times `theme.title_size`) in pixels. Weight interpolates within this range. Equal weights use the midpoint. Heavier terms receive bold type and stronger palette tones. Colors adjust for contrast against the theme surface.
+The requested size range goes from `min_font_size` (default `theme.body_size`) to `max_font_size` (default three times `theme.title_size`) in pixels. Weight interpolates within this range. Weights indistinguishable at floating-point precision use the midpoint when the whole range collapses. A word must have positive width both before and after SVG rounding. Heavier terms receive bold type and stronger palette tones. Colors adjust for contrast against the theme surface.
 
 The largest term starts at the frame center. An Archimedean spiral searches outward for each successive measured box. Crowding restarts the entire layout at a smaller scale, including the requested minimum, down to the one-point Office limit. The solver keeps every term and leaves clearance even when `gap` is zero. This is the only kind that scales type to fit.
 
@@ -158,7 +167,7 @@ Example column for a SWOT board, with the shared diagram fields supplied at the 
 
 ## Sequence
 
-Supply `nodes` in reading order except for the [interaction and filter inputs](#interaction-and-filter-inputs). For `variant: "standard"` (default), adjacent nodes form the edges.
+Supply at least two `nodes` in reading order except for the [interaction and filter inputs](#interaction-and-filter-inputs). For `variant: "standard"` (default), adjacent nodes form the edges.
 
 - `direction` accepts `horizontal` (default), `vertical` or `switchback`. Alternating rows reverse travel. The last node's bottom center connects to the next row's first top center. Aligned centers use one downward straight connector. Offset centers use one elbow with a horizontal rail halfway across the row gap. The full frame width is available to the rows. Set `per_row` to an integer of at least 2 for a fixed split, or omit it to try balanced splits. `row_gap` defaults to 36 px and reserves at least 28 px for arrowed turns.
 - `sizing` accepts `content` (default) or `equal`. Content sizing gives longer labels more horizontal room or taller vertical boxes. Equal sizing uses uniform boxes large enough for the largest wrapped peer.
@@ -185,9 +194,9 @@ Ribbons always show an index or explicit `badge` and may add an icon. The 3D sha
 
 The **funnel** uses the [pyramid taper](#pyramid) with 180° rotation and a bottom edge one quarter of the top width. Omit `label_mode`. Titles alone fill the funnel without leaders. A body, icon, badge or value label on any node enables right-side cards for all stages. The taper then uses 55% of the width and each stage has one straight leader.
 
-Progress labels and `indexed-card` badges stay on their cards. Of the remaining fields, the stage takes `value_label` first, then `badge`, then `title` if there is also a body. Otherwise it uses a two-digit index. The card carries the remaining text and any icon.
+Progress labels stay on their cards. Of the remaining fields, the stage takes `value_label` first, then `badge`, then `title` if there is also a body. Otherwise it uses a two-digit index. The card carries the remaining text and any icon. Checklist states require side cards.
 
-The snake, front stairs and vertical zigzag use a disc for the icon, badge or number. The five card styles above can replace plain captions. The following tracks use `connector: "none"` unless specified.
+The snake, front stairs and vertical zigzag use a disc for the icon, badge or number. A badge or index appears once per node. The five card styles above can replace plain captions. The following tracks use `connector: "none"` unless specified.
 
 - `roadmap` places 2–8 stations on a horizontal or vertical track. Opposite banks alternate. Each caption has a native straight stem. The track's dashed centerline is a separate straight connector.
 - `ascending-steps` places 3–7 pillars left to right with a common base and equal rises. The shortest pillar reserves space for the tallest caption. Use `fill` to override an individual pillar's primary.
@@ -221,7 +230,7 @@ For `filter-mesh`, supply three arrays named `inputs`, `filters` and `outputs`. 
 
 ## Hierarchy
 
-For `standard` (default) and `mindmap`, supply a nested `tree` (one node with optional `children` arrays), or flat `nodes` and `edges`. Each edge is `["parent", "child"]`, `{"from":"parent","to":"child"}` or `{"source":"parent","target":"child"}`. An optional flat `root` names the unique source. The graph must be connected and acyclic. Only `standard` allows merges. Use a shared target ID and omit `root` when several sources converge.
+For `standard` (default) and `mindmap`, supply at least two nodes as a nested `tree` with `children` arrays or flat `nodes` and `edges`. Each edge is `["parent", "child"]`, `{"from":"parent","to":"child"}` or `{"source":"parent","target":"child"}`. An optional flat `root` names the unique source. The graph must be connected and acyclic. Only `standard` allows merges. Use a shared target ID and omit `root` when several sources converge.
 
 - `mindmap` requires one root, main branches and optional leaves, with one parent per non-root node. Direction is `left-right`. A central pill sends fixed elbows to either side, with straight connections at equal heights. Set `side` on main branches to pin them. Unpinned branches fill the less populated side in input order, starting on the left for ties. Leaves inherit their branch's side and accent. Left labels face right and right labels face left.
 - `architecture` takes 2–6 top-down `layers` (alias `nodes`). Each layer needs `id`, `title` and 1–8 `children`. A child may itself be a named group with 1–8 modules. Use unique IDs throughout. Each tinted band has a colored header strip and equal-width module slots. Leaf modules accept item styles. Membership is implicit, with `connector: "none"`. Omit `tree`, `root`, `edges` and `level_styles`.
@@ -271,7 +280,7 @@ JSON
 
 ## Swimlane
 
-Supply a nonempty `lanes` array in display order. Each lane needs a unique `id` and a `label`. Optional `fill` colors the header, `text_color` its title and `accent` the edge stripe and lightly tinted track. Set each node's `lane` to its lane ID. Supply an acyclic `edges` array using the same pair formats as hierarchy. Independent starts and disconnected lanes are allowed.
+Supply a nonempty `lanes` array in display order and at least two nodes overall, even for a single lane. Each lane needs a unique `id` and a `label`. Optional `fill` colors the header, `text_color` its title and `accent` the edge stripe and lightly tinted track. Set each node's `lane` to its lane ID. Supply an acyclic `edges` array using the same pair formats as hierarchy. Independent starts and disconnected lanes are allowed.
 
 - `direction` defaults to `horizontal` for stacked lanes progressing right. Use `vertical` for columns progressing down.
 - Omit `stage` on all nodes for longest-path depth from the sources, or supply a nonnegative integer on each node. Every edge must advance to a later stage. Only occupied stage numbers consume space. Concurrent nodes in one cell occupy parallel tracks in input order.
@@ -370,7 +379,7 @@ JSON
 
 Supply exactly two `sides` in left-to-right order. Each requires a unique `id`, a `title` and a nonempty `items` list. Optional fields are `subtitle`, `icon`, `badge`, `accent` (banner and row accents) and `fill` (row surfaces). Each item needs a globally unique `id` and a `title`, with optional `body`, `icon`, `badge` and `alt`. Paired rows share the larger measured height. Extra rows remain in their own column.
 
-`paired-cards` and `hierarchy-left-right` rows also accept `item_style`, `value`, `value_label` and `done`. In `hierarchy-left-right`, two colored headers flank the `center_label` (default `VS`). Side-colored straight connectors or fixed elbows run outward to circular badges. Rows default to inward-facing badge cards. The five card styles in [Shared input](#shared-input) retain their own content and get a separate numbered branch disc.
+`paired-cards` and `hierarchy-left-right` rows also accept `item_style`, `value`, `value_label` and `done`. In `hierarchy-left-right`, two colored headers flank the `center_label` (default `VS`). Side-colored straight connectors or fixed elbows run outward to circular badges. Rows default to inward-facing badge cards. For the five card styles in [Shared input](#shared-input), the branch disc carries the badge or automatic row number once.
 
 `opposing-arrows` uses inward-facing native `rightArrow` and `leftArrow` headers with white text. The shaft reserves the full arrowhead depth. Each tinted row faces its circular icon, badge or two-digit index toward the middle. Omit `center_label`.
 
@@ -434,4 +443,4 @@ JSON
 
 An input or layout failure exits **2**, leaves stdout empty and writes one JSON object to stderr. The object contains `status: "error"`, `kind`, `frame`, `min_required: {width, height}` and `issues`. Node and route failures identify the affected `node`, `nodes` or `edge`. Crossing buses report the conflicting target IDs in `nodes`. Overlapping routes report both directed pairs in `edges`, for example `[["a0","b2"],["b0","c2"]]`. Unavailable dimensions are `null` for failures before layout.
 
-For an undersized frame, retry with both reported dimensions at the original origin. They describe the required extent of the selected wrap and row split, rounded up to whole pixels. Other aspect ratios can admit different wraps. If the expanded area would intersect another page element, change the layout or the allocated region first. The tool preserves labels and branches. Only wordcloud permits uniform type scaling.
+If both dimensions are present, reserve that integer size at the original origin and recheck. The solver has rerun the same input at that size, including label placement, geometry verification and rendering. Other aspect ratios may also work. If either dimension is null, no verified retry size is available. Resolve the reported issue before retrying. If more space would overlap another page element, change the layout or allocated region first. Only wordcloud permits uniform type scaling.

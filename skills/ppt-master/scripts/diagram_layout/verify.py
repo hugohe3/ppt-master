@@ -17,17 +17,21 @@ Dependencies:
 from __future__ import annotations
 
 import math
-from collections import defaultdict
-from itertools import combinations, product
+from collections import Counter, defaultdict
+from itertools import accumulate, combinations, product
 from typing import NamedTuple
+from xml.etree import ElementTree as ET
 
-from compact_svg_coordinates import COORDINATE_DECIMAL_PLACES
+from compact_svg_coordinates import COORDINATE_DECIMAL_PLACES, format_coordinate
+from pptx_to_svg.emu_units import ANGLE_UNIT
 
-from . import cycle, pyramid, swimlane
+from . import cycle, pyramid, quadrant, swimlane
+from .capabilities import CARD_STYLES, PROGRESS_STYLES, SCENES
 from .geometry import (
     ARROW,
     STROKE,
     Layout,
+    arrow_bounds,
     projected_route,
 )
 from .spec import Box, Spec
@@ -45,6 +49,148 @@ def _contains(outer, inner):
 def _overlap(a, b, margin=0):
     return (min(a.right, b.right) - max(a.x, b.x) > _EPS - margin
             and min(a.bottom, b.bottom) - max(a.y, b.y) > _EPS - margin)
+
+
+def _records(value):
+    """Visit the original objects, including nested tree nodes and board rows."""
+    if isinstance(value, dict):
+        yield value
+        for child in value.values():
+            yield from _records(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from _records(child)
+
+
+def _index_label(spec, node, index):
+    """Account for automatic indices painted outside the measured caption."""
+    if node.badge or node.id == spec.center:
+        return ""
+    if spec.variant == "hierarchy-left-right" and node.item_style in CARD_STYLES:
+        return f"{index - 1 - (spec.split_at if index > spec.split_at else 0):02d}"
+    if spec.variant == "funnel":
+        metric = node.value_label and node.item_style not in PROGRESS_STYLES
+        numbered = not metric and not (node.title and (node.body or spec.label_mode == "inside"))
+    elif spec.kind == "pyramid":
+        numbered = spec.label_mode == "side" and not (node.icon and spec.theme.palette)
+    elif spec.variant in ("zigzag-diamonds", "ribbon-overlap"):
+        numbered = True
+    else:
+        tracks = ("roadmap", "ascending-steps", "winding-road", "color-snake", "stairs-front",
+                  "zigzag-vertical", "quarter-circular", "segmented-ring", *SCENES)
+        numbered = spec.variant in tracks and spec.label_mode != "inside" and not node.icon
+    return f"{index:02d}" if numbered else ""
+
+
+def _text_key(lines):
+    """Ignore soft wrapping while retaining the offsets of all line breaks."""
+    parts = ["".join(line.split()) for line in lines]
+    return "".join(parts), frozenset(accumulate(map(len, parts[:-1])))
+
+
+def _check_text(labels, root):
+    """Match identical wording one-to-one, even with different authored breaks."""
+    actual = defaultdict(list)
+    expected = defaultdict(list)
+    for text in root.iter("text"):
+        lines = [text.text or ""]
+        for span in text:
+            if span.get("dy") and span.get("x"):
+                lines.append(span.text or "")
+            else:
+                lines[-1] += span.text or ""
+        key, breaks = _text_key(lines)
+        actual[key].append(breaks)
+    for label in labels:
+        if label:
+            key, breaks = _text_key(label.splitlines())
+            expected[key].append(breaks)
+    for key, required in expected.items():
+        if len(actual[key]) < len(required) or not _preserves_breaks(required, actual[key]):
+            raise ValueError(f"Missing or changed text or line breaks for {key!r}")
+    for key, labels in actual.items():
+        if len(labels) > len(expected[key]):
+            raise ValueError(f"Duplicate or unexpected rendered text {key!r}")
+
+
+def _preserves_breaks(expected, actual):
+    if not any(expected):
+        return True
+    assigned = {}
+
+    def assign(required, seen):
+        # Soft wraps can make one rendered label fit multiple originals.
+        # Reassign its previous match when another label has fewer options.
+        for i, offsets in enumerate(actual):
+            if i in seen or not required <= offsets:
+                continue
+            seen.add(i)
+            if i not in assigned or assign(assigned[i], seen):
+                assigned[i] = required
+                return True
+        return False
+
+    return all(assign(required, set()) for required in expected if required)
+
+
+def _indicator_matches(group, item, source):
+    """Check the emitted state, including zero progress and unchecked rows."""
+    if group is None or item.indicator is None:
+        return False
+    node = item.metrics.node
+    if "done" in source:
+        checked = group.find("path[@stroke-linejoin='round']") is not None
+        return (node.item_style == "done-list" and node.done == source["done"] == checked
+                and group.find("circle") is not None)
+    value = source["value"]
+    if node.value != value:
+        return False
+    if node.item_style == "progress-card":
+        track = item.indicator.w
+        fill = format_coordinate(track * value / 100)
+        expected = [format_coordinate(track)] + ([fill] if value else [])
+        return [r.get("width") for r in group.findall("rect")[1:]] == expected
+    if node.item_style == "circular-progress" and group.find("circle") is not None:
+        arc = group.find("g[@data-pptx-prst='blockArc']")
+        sweep = round(value / 100 * (360 * ANGLE_UNIT))
+        if not sweep:
+            return not value and arc is None
+        end = (270 * ANGLE_UNIT + sweep) % (360 * ANGLE_UNIT)
+        return arc is not None and arc.get("data-pptx-av-adj2") == f"val {end}"
+    return False
+
+
+def verify_rendered(raw: dict, spec: Spec, layout: Layout, fragment: str) -> None:
+    """Compare final SVG with the caller's fields before any layout substitutions."""
+    root = ET.fromstring(fragment)
+    records = list(_records(raw))
+    sources = {r["id"]: r for r in records if "id" in r and ("title" in r or "body" in r)}
+    labels = [r["label"] for r in records if "label" in r]
+    labels.extend(quadrant.axis_labels(raw.get("axes", {})).values())
+    if spec.variant in ("paired-cards", "mirror-bars", "hierarchy-left-right"):
+        labels.append(raw.get("center_label", "VS"))
+    if spec.variant == "venn" and spec.center:
+        sources[spec.center] = raw.get("intersection", {"title": raw.get("center_label")})
+    if spec.kind == "wordcloud":
+        sources = {f"word-{i}": {"title": word["text"]} for i, word in enumerate(raw["words"], 1)}
+    if set(sources) != set(layout.nodes):
+        raise ValueError("Rendered nodes differ from the original input")
+    for i, node in enumerate(spec.nodes, 1):
+        source = sources[node.id]
+        body = [source[k] for k in ("subtitle", "body") if k in source]
+        if spec.kind == "quadrant":
+            body.extend("•" + point for point in source.get("items", []))
+        labels.extend((source.get("title"), "\n".join(body), source.get("badge", source.get("emblem", node.badge)),
+                       source.get("value_label", node.value_label), _index_label(spec, node, i)))
+        if "done" in source or "value" in source:
+            group = root.find(f".//g[@id='{spec.id}--node-{i}']")
+            if not _indicator_matches(group, layout.nodes[node.id].item, source):
+                raise ValueError(f"{node.id}: rendered indicator differs from the original value or done state")
+    for field, attribute in (("icon", "data-icon"), ("alt", "data-pptx-alt")):
+        requested = Counter(r[field] for r in records if field in r)
+        if requested != Counter(el.get(attribute) for el in root.iter() if attribute in el.attrib):
+            raise ValueError(f"Rendered {field} fields differ from the original input")
+    _check_text(labels, root)
 
 
 def _item_issues(item):
@@ -72,6 +218,8 @@ def _item_issues(item):
             envelopes.append(box)
     if item.indicator:
         envelopes.append(item.indicator)
+    if node.item_style == "underline":
+        envelopes.append(item.underline())
     if any(not _contains(item.safe, box) for box in envelopes):
         yield "content outside padded box"
     if item.seal:
@@ -127,13 +275,7 @@ def _path_issues(spec, layout, edge, route):
     if spec.connector in ("arrow", "elbow-arrow"):
         if math.dist(route[-2], route[-1]) <= ARROW:
             yield "insufficient arrow clearance"
-        (sx, sy), (x, y) = route[-2:]
-        if x == sx:
-            base = (x, y - math.copysign(ARROW, y - sy))
-            pieces.append(_bounds((base, (x, y)), pad_x=ARROW / 2))
-        else:
-            base = (x - math.copysign(ARROW, x - sx), y)
-            pieces.append(_bounds((base, (x, y)), pad_y=ARROW / 2))
+        pieces.append(arrow_bounds(route))
     if any(not _contains(spec.frame, piece) for piece in pieces):
         yield "connector outside frame"
     for key, other in layout.nodes.items():

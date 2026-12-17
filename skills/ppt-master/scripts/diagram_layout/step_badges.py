@@ -40,7 +40,7 @@ def captions(spec: Spec, metrics: list[Metrics]) -> list[Metrics]:
     result = []
     for m in metrics:
         source = m.node
-        badge = source.badge if source.icon or source.item_style == "indexed-card" else ""
+        badge = source.badge if source.icon else ""
         node = replace(source, icon="", badge=badge)
         if node.item_style not in CARD_STYLES:
             node = replace(node, item_style="card", fill=spec.theme.surface)
@@ -48,7 +48,7 @@ def captions(spec: Spec, metrics: list[Metrics]) -> list[Metrics]:
     return result
 
 
-def paint_disc(group: ET.Element, spec: Spec, disc: Box, index: int) -> None:
+def paint_disc(group: ET.Element, spec: Spec, disc: Box, index: int, *, plain: bool = False) -> None:
     """Keep the white rim and optional shadow outside the measured face."""
     from .items import _shadow
 
@@ -57,6 +57,9 @@ def paint_disc(group: ET.Element, spec: Spec, disc: Box, index: int) -> None:
     cx, cy = disc.x + r, disc.y + r
     _shadow(medallion.disc(group, cx, cy, r, "#FFFFFF"), spec)
     face = 2 * (r - _RIM * spec.theme.body_size)
+    if plain:
+        medallion.disc(group, cx, cy, face / 2, node.accent)
+        return
     medallion.paint(group, node, spec.theme, index, cx, cy, face, node.accent, contrast_text(node.accent))
 
 

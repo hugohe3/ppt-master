@@ -17,12 +17,12 @@ Dependencies:
 
 from __future__ import annotations
 
+from .capabilities import STRUCTURAL_STYLES, capability
 from .colors import contrast_text, surface
 from .spec import (
     CARD_STYLES,
     RING_LABEL_MODES,
     STYLES,
-    VERTICAL_TRACKS,
     Node,
     Spec,
     _choice,
@@ -36,8 +36,7 @@ from .spec import (
 def grid(spec: Spec, raw: dict) -> None:
     """Pick a balanced column count when the caller omits it."""
     nodes = raw.get("nodes")
-    if not isinstance(nodes, list) or not 2 <= len(nodes) <= 12:
-        raise ValueError("Supply 2 to 12 grid nodes")
+    capability(spec.kind, spec.variant).check_count(nodes, "grid")
     count = len(nodes)
     # Prefer two rows through ten items, keeping nine in a square.
     default = count if count <= 3 else (count + 1) // 2
@@ -52,8 +51,6 @@ def grid(spec: Spec, raw: dict) -> None:
 
 def architecture(spec: Spec, raw: dict) -> list[dict]:
     """Flatten named layers and optional module groups in display order."""
-    if raw.keys() & {"tree", "edges", "root", "level_styles"} or spec.direction != "top-down":
-        raise ValueError("architecture uses top-down layers with nested children")
     layers = raw.get("layers", raw.get("nodes"))
     if "layers" in raw and "nodes" in raw or not isinstance(layers, list) or not 2 <= len(layers) <= 6:
         raise ValueError("Supply 2 to 6 layers (or nodes) for architecture")
@@ -71,11 +68,10 @@ def architecture(spec: Spec, raw: dict) -> list[dict]:
         accent = _color(node.setdefault("accent", accent), f"{key}.accent")
         if children:
             _string(node.get("title"), f"{key}.title")
-            _choice(node.get("item_style", "card"), STYLES, f"{key}.item_style")
+            _choice(node.get("item_style", "card"), STRUCTURAL_STYLES, f"{key}.item_style")
             node["item_style"] = "card"
         if depth:
             spec.edges.append((parent, key))
-            node.setdefault("fill", spec.theme.surface)
         else:
             fill = _color(node.setdefault("fill", accent), f"{key}.fill")
             node.setdefault("text_color", contrast_text(fill))
@@ -91,10 +87,6 @@ def architecture(spec: Spec, raw: dict) -> list[dict]:
 
 def _intersection(spec, raw, nodes):
     if spec.variant != "venn":
-        if "intersection" in raw:
-            raise ValueError("intersection requires the venn variant")
-        if spec.variant == "opposing-arrows" and "center_label" in raw:
-            raise ValueError("Omit center_label for opposing-arrows")
         spec.center_label = _string(raw.get("center_label", "VS"), "center_label")
         return
     if "intersection" not in raw and "center_label" not in raw:
@@ -178,24 +170,6 @@ def boards(spec: Spec, raw: dict) -> list[dict]:
     return nodes
 
 
-def milestones(spec: Spec, raw: dict) -> None:
-    """Reject row-layout options that cannot apply to a track."""
-    variant = spec.variant
-    low = 2 if variant == "roadmap" else 3
-    high = {"roadmap": 8, "winding-road": 8, "color-snake": 8, "zigzag-vertical": 8,
-            "waterfall": 6, "ribbon-overlap": 6, "cylinders-3d": 6, "ascending-stairs-3d": 6,
-            "mountain": 6}.get(variant, 7)
-    if not low <= len(raw["nodes"]) <= high:
-        raise ValueError(f"{variant} requires {low} to {high} nodes")
-    allowed = ("horizontal", "vertical") if variant == "roadmap" else (
-        ("vertical",) if variant in VERTICAL_TRACKS else ("horizontal",)
-    )
-    if spec.direction not in allowed:
-        raise ValueError(f"Unsupported {variant} direction: {spec.direction}")
-    if raw.keys() & {"row_gap", "sizing", "per_row"}:
-        raise ValueError("row_gap, per_row and sizing require a standard sequence")
-
-
 def _subtitle(item, path):
     _fields(item, {*Node.__annotations__, "subtitle"}, path)
     _string(item.get("title"), path + ".title")
@@ -210,21 +184,16 @@ def _subtitle(item, path):
 def cycle(spec: Spec, raw: dict) -> list[dict]:
     """Keep the optional center last, outside the peer count."""
     items = raw.get("nodes")
-    if not isinstance(items, list) or not 3 <= len(items) <= 8:
-        raise ValueError("Supply 3 to 8 cycle nodes")
-    if spec.variant == "circle-arrows" and len(items) > 6:
-        raise ValueError("circle-arrows requires 3 to 6 peers")
+    capability(spec.kind, spec.variant).check_count(items, spec.variant)
     if spec.variant == "segmented-ring":
         spec.label_mode = _choice(raw.get("label_mode", "outside"), RING_LABEL_MODES, "label_mode")
         if spec.label_mode == "inside":
             items = [_subtitle(item, f"nodes[{i}]") for i, item in enumerate(items)]
-    elif "label_mode" in raw:
-        raise ValueError("cycle.label_mode requires segmented-ring")
     if "center" in raw or spec.variant == "radial":
         center = _subtitle(raw.get("center"), "center")
         center.setdefault("accent", spec.theme.accent)
         if spec.variant == "circle-arrows":
-            _choice(center.get("item_style", "card"), STYLES, "center.item_style")
+            _choice(center.get("item_style", "card"), STRUCTURAL_STYLES, "center.item_style")
             center["item_style"] = "card"
         items = [*items, center]
     return items

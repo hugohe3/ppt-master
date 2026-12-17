@@ -17,7 +17,7 @@ Dependencies:
 from __future__ import annotations
 
 import math
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import replace
 from itertools import combinations
 from xml.etree import ElementTree as ET
@@ -26,9 +26,12 @@ from pptx_to_svg.preset_authoring import render_preset_shape_fragment
 
 from . import relation_labels
 from .geometry import (
+    ARROW,
     ARROW_CLEARANCE,
+    STROKE,
     Layout,
     Placement,
+    arrow_bounds,
     centered,
     projected_route,
 )
@@ -37,6 +40,16 @@ from .spec import Box, Spec
 
 
 _PITCH = 10
+_NUDGE = 4
+
+
+def _diamond_bounds(box, pad=0.02):
+    """Expand each vertex by the half-stroke divided by its half-angle sine."""
+    diagonal = math.hypot(box.w, box.h)
+    # Allow for independent rounding of SVG origin and dimensions.
+    dx = STROKE / 2 * diagonal / box.h + pad
+    dy = STROKE / 2 * diagonal / box.w + pad
+    return centered(box, box.w + 2 * dx, box.h + 2 * dy)
 
 
 def _layers(spec):
@@ -100,7 +113,7 @@ def _rail_sizes(edges, labels):
     return widths, space + (len(edges) - 1) * _PITCH
 
 
-def _items(spec, metrics, levels, gaps, margin, down):
+def _items(spec, metrics, levels, gaps, margin, down, faces):
     """Balance measured widths, keeping the center half of a decision gate clear."""
     sizes = {}
     for m in metrics:
@@ -108,17 +121,24 @@ def _items(spec, metrics, levels, gaps, margin, down):
             # A centered rectangle of half the width and half the height is inscribed.
             m = replace(m, minimum=2 * (m.minimum - m.left - m.right + 8),
                         preferred=2 * (m.preferred - m.left - m.right + 8))
+        if down and m.node.id in faces:
+            width = faces[m.node.id]
+            if m.node.item_style in ("badge-card", "ribbon-step"):
+                width += m.diameter + math.ceil(spec.theme.body_size * 0.8)
+            m = replace(m, minimum=max(m.minimum, width), preferred=max(m.preferred, width))
         sizes[m.node.id] = m
     widths = {}
     if down:
         for level in levels:
             available = spec.frame.w - 2 * margin - (len(level) - 1) * max(8, spec.gap)
+            # Height >= 0.65 * width limits each horizontal miter to < 2 px.
+            available -= 4 * len(spec.diamonds.intersection(level))
             cap = min(available / len(level), 14 * spec.theme.body_size)
             for k in level:
                 target = max(8 * spec.theme.body_size, sizes[k].preferred)
                 widths[k] = max(sizes[k].minimum, min(cap, target))
     else:
-        available = spec.frame.w - sum(gaps)
+        available = spec.frame.w - sum(gaps) - 4 * sum(not spec.diamonds.isdisjoint(level) for level in levels)
         limits = [max(sizes[k].minimum for k in level) for level in levels]
         preferred = [max(8 * spec.theme.body_size, *(sizes[k].preferred for k in level)) for level in levels]
         # Raise the cap monotonically so intrinsically wide labels retain their space.
@@ -151,16 +171,14 @@ def _items(spec, metrics, levels, gaps, margin, down):
 
 
 def _port(placed, down, source, offset, diamond):
-    """Intersect a parallel stub with a sloping decision gate or rounded pill."""
-    x, y, w, h = placed.box
+    """Return a visible port in rank and transverse coordinates."""
+    if not diamond:
+        entry, exit_side = ("top", "bottom") if down else ("left", "right")
+        x, y = placed.port(exit_side if source else entry, offset)
+        return (y, x) if down else (x, y)
+    x, y, w, h = _diamond_bounds(placed.box, pad=0)
     along, across = (h, w) if down else (w, h)
-    inset = 0
-    if diamond:
-        inset = abs(offset) * along / across
-    elif placed.item.metrics.node.item_style in ("pill", "capsule"):
-        r = min(w, h) / 2
-        d = max(0, abs(offset) - (across / 2 - r))
-        inset = r - math.sqrt(max(0, r * r - d * d))
+    inset = abs(offset) * along / across
     u = (y if down else x) + (along - inset if source else inset)
     v = (x if down else y) + across / 2 + offset
     return u, v
@@ -181,21 +199,21 @@ def _ports(spec, layout, lanes, down):
             node = layout.nodes[key]
             across = node.box.w if down else node.box.h
             step = min(ARROW_CLEARANCE + 2, (across - 4) / len(fan))
-            for i, edge in enumerate(fan):
-                offset = (i - (len(fan) - 1) / 2) * step
-                if index:
-                    # A stub entering a rank must not share a line with a different
-                    # departure. A bypass also needs nonzero transverse extent.
-                    near = departures[spec.depth[key] - 1]
-                    avoid = [v for other, v in near if other != edge]
-                    if edge in lanes:
-                        avoid.append(ports[edge, 0][1])
-                    shift = min(4, step / 3)
-                    for delta in (0, shift, -shift):
-                        if all(abs(centers[key] + offset + delta - v) >= shift - 1e-6 for v in avoid):
-                            offset += delta
-                            break
-                else:
+            offsets = [(i - (len(fan) - 1) / 2) * step for i in range(len(fan))]
+            if index:
+                # Shift the whole fan to avoid departures and degenerate bypass
+                # guides. Moving tips independently can collapse their spacing.
+                near = departures[spec.depth[key] - 1]
+                avoid = [v - centers[key] - offset for edge, offset in zip(fan, offsets)
+                         for other, v in near if other != edge]
+                avoid.extend(ports[e, 0][1] - centers[key] - d for e, d in zip(fan, offsets) if e in lanes)
+                shift = min(_NUDGE, step / 3)
+                for delta in (0, shift, -shift):
+                    if all(abs(delta - v) >= shift - 1e-6 for v in avoid):
+                        offsets = [d + delta for d in offsets]
+                        break
+            for edge, offset in zip(fan, offsets):
+                if not index:
                     departures[spec.depth[key]].append((edge, centers[key] + offset))
                 ports[edge, index] = _port(node, down, index == 0, offset, key in spec.diamonds)
     return ports
@@ -245,9 +263,16 @@ def _arrange(spec, metrics, levels, rails, bypass, labels):
         straight = len(edges) == len(levels[i]) == len(levels[i + 1]) == 1
         clearance = ARROW_CLEARANCE + 2 if straight else 2 * ARROW_CLEARANCE
         gaps.append(clearance + span)
-    items = _items(spec, metrics, levels, gaps, margin, down)
-    along = {k: item.height if down else item.width for k, item in items.items()}
-    across = {k: item.width if down else item.height for k, item in items.items()}
+    incoming = Counter(b for a, b in spec.edges)
+    faces = {k: count * ARROW_CLEARANCE + 2 * _NUDGE for k, count in incoming.items()}
+    items = _items(spec, metrics, levels, gaps, margin, down, faces)
+    heights = {k: item.height if down else max(item.height, faces.get(k, 0)) for k, item in items.items()}
+    along, across = {}, {}
+    for k, item in items.items():
+        box = Box(0, 0, item.width, heights[k])
+        if k in spec.diamonds:
+            box = _diamond_bounds(box)
+        along[k], across[k] = (box.h, box.w) if down else (box.w, box.h)
     lengths = [max(along[k] for k in level) for level in levels]
     length, breadth = (spec.frame.h, spec.frame.w) if down else (spec.frame.w, spec.frame.h)
     length = max(length, sum(lengths) + sum(gaps))
@@ -266,7 +291,8 @@ def _arrange(spec, metrics, levels, rails, bypass, labels):
             pos = u + (lengths[rank] - along[k]) / 2
             x, y = (cursor, pos) if down else (pos, cursor)
             item = items[k]
-            layout.nodes[k] = Placement(item, Box(x, y, item.width, item.height))
+            outer = Box(x, y, across[k], along[k]) if down else Box(x, y, along[k], across[k])
+            layout.nodes[k] = Placement(item, centered(outer, item.width, heights[k]))
             cursor += across[k] + spacing
         u += lengths[rank]
         if rank < len(gaps):
@@ -288,23 +314,30 @@ def solve(spec: Spec, metrics: list[Metrics]) -> Layout:
     layout = _arrange(spec, metrics, levels, rails, bypass, {})
     if not relation_labels.place(layout, labels):
         layout = _arrange(spec, metrics, levels, rails, bypass, labels)
-        relation_labels.place(layout, labels)
+        if not relation_labels.place(layout, labels):
+            layout.labels.clear()
     return layout
 
 
 def verify(spec: Spec, layout: Layout) -> list[dict]:
     """Check obstacle clearance and collinearity after Office guide rounding."""
-    from .verify import _path_issues, _segments
+    from .verify import _contains, _overlap, _path_issues, _segments
 
     routes = {edge: projected_route(route) for edge, route in layout.routes.items()}
     issues = relation_labels.verify(spec, replace(layout, routes=routes))
     obstacles = replace(layout, labels=[])
+    for key in spec.diamonds:
+        if not _contains(spec.frame, _diamond_bounds(layout.nodes[key].box)):
+            issues.append({"node": key, "message": "Decision gate stroke exceeds frame"})
+    heads = {edge: arrow_bounds(path) for edge, path in routes.items()}
     paths = {}
     for edge, path in routes.items():
         paths[edge] = list(_segments(path))
         for msg in _path_issues(spec, obstacles, edge, path):
             issues.append({"edge": edge, "message": msg})
     for (a, first), (b, second) in combinations(paths.items(), 2):
+        if _overlap(heads[a], heads[b], margin=ARROW_CLEARANCE - ARROW - 0.02):
+            issues.append({"edges": [a, b], "message": "Overlapping flow arrowheads. Increase the spacing."})
         if any(s.axis == t.axis and abs(s.position - t.position) < 1
                and min(s.high, t.high) > max(s.low, t.low) + 0.01 for s in first for t in second):
             issues.append({"edges": [a, b], "message": "Overlapping flow rails. Increase the spacing."})
@@ -324,9 +357,13 @@ def render(group: ET.Element, spec: Spec, layout: Layout) -> None:
         gate = ET.SubElement(group, "g", id=f"{spec.id}--node-{index}")
         if node.alt:
             gate.set("data-pptx-alt", node.alt)
+        # Preserve the acute tips of tall, tightly wrapped decision gates.
+        w, h = placed.box.w, placed.box.h
+        limit = math.ceil(math.hypot(w, h) / min(w, h)) + 1
         shape = render_preset_shape_fragment(
             "diamond", tuple(placed.box), element_id=f"{spec.id}--shape-{index}",
-            style={"fill": node.fill, "stroke": node.accent, "stroke-width": "2"},
+            style={"fill": node.fill, "stroke": node.accent, "stroke-width": str(STROKE),
+                   "stroke-linejoin": "miter", "stroke-miterlimit": str(limit)},
             filter_id=f"{spec.id}--shadow" if spec.theme.shadow else None,
         )
         gate.append(ET.fromstring(shape))

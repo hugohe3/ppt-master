@@ -26,18 +26,23 @@ from .measure import Metrics, fit, measure
 from .spec import Box, Node, Spec
 
 
-def _captions(spec):
+def axis_labels(axes: dict) -> dict[str, str]:
     """Keep the axis name with its high endpoint, outside the matrix."""
-    axes = spec.axes or {}
-    theme = spec.theme
-    captions = {}
+    labels = {}
     for key in ("x_low", "x_high", "y_low", "y_high"):
         name = axes.get(key[0] + "_label") if key.endswith("_high") else None
         words = [s for s in (name, axes.get(key)) if s]
         if not words:
             continue
         # Stack horizontal captions in the margin. Keep vertical captions on one line.
-        value = ("\n" if key.startswith("x") else "  ").join(words)
+        labels[key] = ("\n" if key.startswith("x") else "  ").join(words)
+    return labels
+
+
+def _captions(spec):
+    theme = spec.theme
+    captions = {}
+    for key, value in axis_labels(spec.axes or {}).items():
         node = Node(key, "minimal-line", theme.accent, "none", body=value, text_color=theme.text)
         metrics = measure(node, theme)
         captions[key] = fit(metrics, theme, metrics.preferred, center=True)

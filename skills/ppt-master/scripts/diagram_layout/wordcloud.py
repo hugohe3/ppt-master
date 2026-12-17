@@ -78,10 +78,12 @@ def parse(spec: Spec, raw: dict, default_style: str) -> None:
             raise ValueError(f"{path}.weight must be positive and finite")
         color = _color(word["accent"], path + ".accent") if "accent" in word else ""
         alt = _string(word["alt"], path + ".alt") if "alt" in word else ""
-        spec.nodes.append(Node(f"word-{i + 1}", "card", color, "none", title=text, value=weight, alt=alt))
+        spec.nodes.append(Node(f"word-{i + 1}", "card", color, "none", title=text, value=float(weight), alt=alt))
     low, high = min(n.value for n in spec.nodes), max(n.value for n in spec.nodes)
+    span = high - low
+    distinct = math.isfinite(span) and span > 0
     for i, node in enumerate(spec.nodes):
-        node.value = (node.value - low) / (high - low) if high != low else 0.5
+        node.value = (node.value - low) / span if distinct else 0.5
         ink = node.accent or tint_toward(spec.theme.primary(i), spec.theme.secondary_text, 0.6 * (1 - node.value))
         node.accent = readable(ink, spec.theme.surface)
 
@@ -186,6 +188,8 @@ def solve(spec: Spec, metrics: list[Metrics]) -> Cloud:
         if items[0].blocks[0].size <= _MIN_SIZE and gap <= _MIN_GAP:
             return _minimum_rows(spec.frame, items)
         area = sum(i.width * i.height for i in items)
+        if not math.isfinite(area) or area <= 0:
+            raise ValueError("Word area must be positive and finite. Check the words and font sizes.")
         scale *= min(0.9, math.sqrt(spec.frame.w * spec.frame.h / area))
 
 

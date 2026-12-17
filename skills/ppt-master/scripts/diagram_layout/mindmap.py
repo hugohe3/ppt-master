@@ -16,7 +16,6 @@ Dependencies:
 
 from __future__ import annotations
 
-import math
 from collections import Counter, defaultdict
 from dataclasses import replace
 from xml.etree import ElementTree as ET
@@ -104,20 +103,15 @@ def _route(layout, source, target, side, ratio):
     """Fan the colored branches out from separate ports on the root capsule."""
     a, b = layout.nodes[source], layout.nodes[target]
     sx, sy = a.port(side)
-    tx, ty = b.port("right" if side == "left" else "left")
+    offset = 0
     if b.item.metrics.node.item_style in ("badge-card", "ribbon-step"):
-        # Stop on the white rim, which sits inside the measured card bounds.
-        x, y = b.content_origin()
-        rim = b.item.seal_bounds()
-        tx = x + (rim.right if side == "left" else rim.x)
-        ty = y + rim.y + rim.h / 2
+        offset = b.seal_circle()[0][1] - b.box.y - b.box.h / 2
+    tx, ty = b.port("right" if side == "left" else "left", offset)
     rail = sx + (tx - sx) * (0.65 - 0.3 * abs(ratio) if ratio else 0.5)
     if ratio:
         radius = min(a.box.w, a.box.h) / 2
         offset = min(radius * 0.55, abs(ty - sy) * 0.8) * ratio
-        inset = radius - math.sqrt(radius ** 2 - offset ** 2)
-        sx += inset if side == "left" else -inset
-        sy += offset
+        sx, sy = a.port(side, offset)
     layout.routes[source, target] = [(sx, sy), (rail, sy), (rail, ty), (tx, ty)]
 
 

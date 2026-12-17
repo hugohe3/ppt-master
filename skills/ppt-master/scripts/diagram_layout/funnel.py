@@ -31,11 +31,10 @@ def solve(spec: Spec, metrics: list[Metrics]) -> Layout:
     inner, outer = [], []
     for index, metric in enumerate(metrics, 1):
         node = metric.node
-        # Each field belongs to one side. Card metrics and editorial numbers
-        # stay on their own cards, even if no separate stage metric was given.
+        # Each field belongs to one side. Progress labels stay on their cards.
         progress = node.item_style in ("circular-progress", "progress-card")
         value = "" if progress else node.value_label
-        keep_badge = bool(value) or node.item_style == "indexed-card"
+        keep_badge = bool(value)
         if not keep_badge:
             value = node.badge
         use_title = not value and node.title and (spec.label_mode == "inside" or node.body)
@@ -46,11 +45,12 @@ def solve(spec: Spec, metrics: list[Metrics]) -> Layout:
         m = measure(label, spec.theme)
         inner.append(replace(m, minimum=m.preferred) if value else m)
         if spec.label_mode == "side":
-            detail = replace(node, title="" if use_title else node.title, badge=node.badge if keep_badge else "")
+            detail = replace(node, alt="", title="" if use_title else node.title,
+                             badge=node.badge if keep_badge else "")
             if detail.item_style in RICH_STYLES and detail.item_style != "underline" and not (
                 detail.icon or detail.badge
             ):
-                detail.badge = f"{index:02d}"
+                detail.item_style = "card"
             outer.append(measure(detail, spec.theme))
     return pyramid.solve_tiers(spec, inner, outer, [0] * len(inner), share=0.55, cap=0.25)
 

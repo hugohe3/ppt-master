@@ -20,7 +20,7 @@ import math
 from typing import NamedTuple
 from xml.etree import ElementTree as ET
 
-from compact_svg_coordinates import format_coordinate as fmt
+from compact_svg_coordinates import COORDINATE_DECIMAL_PLACES, format_coordinate as fmt
 from pptx_shapes import validate_ooxml_line_width
 from pptx_to_svg.emu_units import ANGLE_UNIT, PERCENT_UNIT
 from pptx_to_svg.preset_authoring import render_preset_shape_fragment
@@ -211,4 +211,9 @@ def paint_card(group: ET.Element, placed: Placement, index: int, spec: Spec) -> 
             ET.SubElement(group, "rect", _rect_attrs(area), fill=track, rx=fmt(area.h / 2))
             fill = area._replace(w=area.w * node.value / 100)
             if fmt(fill.w) != "0":
-                ET.SubElement(group, "rect", _rect_attrs(fill), fill=node.accent, rx=fmt(min(fill.w, fill.h) / 2))
+                # Floor half the serialized short side. Rounding up makes Office
+                # clamp just one radius and converts the bar to a freeform.
+                units = 10 ** COORDINATE_DECIMAL_PLACES
+                short = round(float(fmt(min(fill.w, fill.h))) * units)
+                rx = fmt((short // 2) / units)
+                ET.SubElement(group, "rect", _rect_attrs(fill), fill=node.accent, rx=rx)

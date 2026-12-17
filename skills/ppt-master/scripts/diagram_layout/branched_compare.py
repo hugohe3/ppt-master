@@ -52,11 +52,11 @@ def solve(spec: Spec, metrics: list[Metrics]) -> Comparison:
         rows = []
         for index, m in enumerate(column[1:], 1):
             if m.node.item_style in CARD_STYLES:
-                # Keep the card's own icon, badge and metric independent of its branch number.
-                number = replace(m.node, icon="", badge="")
+                # The branch disc owns the index. Never repeat it in the card.
+                number = replace(m.node, icon="")
                 face = medallion.diameter(number, theme, index, 2.6 * theme.body_size)
                 discs[m.node.id] = math.ceil(face + 2 * _RIM * theme.body_size)
-                rows.append(m)
+                rows.append(measure(replace(m.node, badge=""), theme) if number.badge else m)
             else:
                 rows.append(measure(replace(m.node, item_style="badge-card"), theme))
         sides.append(rows)
@@ -113,7 +113,8 @@ def _numbered_card(group, spec, placed, i):
     theme = spec.theme
     left = i < spec.split_at
     position = i if left else i - spec.split_at
-    number = replace(spec.nodes[i], icon="", badge="")
+    node = spec.nodes[i]
+    number = replace(node, icon="")
     item, box, _ = placed
     r = (box.w - item.width) / 2
     cx, cy = box.right - r if left else box.x + r, box.y + box.h / 2

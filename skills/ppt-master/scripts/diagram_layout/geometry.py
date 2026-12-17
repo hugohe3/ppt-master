@@ -25,7 +25,7 @@ from pptx_to_svg.emu_units import PERCENT_UNIT
 from svg_to_pptx.drawingml.utils import EMU_PER_PX, px_to_emu, rect_to_dml_xfrm
 
 from .measure import Item
-from .spec import Box, Edge
+from .spec import CARD_STYLES, Box, Edge
 
 if TYPE_CHECKING:
     from .pyramid import Tier
@@ -68,36 +68,116 @@ class LayoutError(ValueError):
         self.nodes = nodes
 
 
+def _disc(origin, direction, center, radius):
+    """Return the far intersection along a unit ray, including tangencies."""
+    x, y = center[0] - origin[0], center[1] - origin[1]
+    dx, dy = direction
+    chord = radius ** 2 - (x * dy - y * dx) ** 2
+    return x * dx + y * dy + math.sqrt(chord) if chord >= 0 else -math.inf
+
+
+def _panel(origin, direction, box, radius):
+    """Clip to a straight side or the outermost of the four rounded corners."""
+    x, y = origin
+    dx, dy = direction
+    r = min(radius, box.w / 2, box.h / 2)
+    if dx:
+        t = ((box.right if dx > 0 else box.x) - x) / dx
+        if box.y + r <= y + t * dy <= box.bottom - r:
+            return t
+    if dy:
+        t = ((box.bottom if dy > 0 else box.y) - y) / dy
+        if box.x + r <= x + t * dx <= box.right - r:
+            return t
+    return max(_disc(origin, direction, (cx, cy), r)
+               for cx in (box.x + r, box.right - r) for cy in (box.y + r, box.bottom - r))
+
+
+def _preset(origin, direction, placed):
+    """Intersect every edge so an oblique ray can re-enter a chevron notch."""
+    box = placed.box
+    notch = placed.item.metrics.notch
+    cut = notch if placed.item.metrics.node.item_style == "chevron" else 0
+    x, y, w, h = box
+    dx, dy = direction
+    if placed.reverse:
+        x, w, cut, notch = box.right, -w, -cut, -notch
+    corners = [(x, y), (x + w - notch, y), (x + w, y + h / 2),
+               (x + w - notch, y + h), (x, y + h), (x + cut, y + h / 2)]
+    distance = -math.inf
+    for (a, b), (c, d) in zip(corners, corners[1:] + corners[:1]):
+        u, v = c - a, d - b
+        a -= origin[0]
+        b -= origin[1]
+        cross = dx * v - dy * u
+        if cross and -1e-9 <= (a * dy - b * dx) / cross <= 1 + 1e-9:
+            distance = max(distance, (a * v - b * u) / cross)
+    return distance
+
+
 class Placement(NamedTuple):
     item: Item
     box: Box
     reverse: bool = False
 
-    def port(self, side: str) -> Point:
+    def seal_circle(self) -> tuple[Point, float]:
+        """Include the visible rim and any vertical centering within a taller row."""
+        x, y = self.content_origin()
+        seal = self.item.seal_bounds()
+        return (x + seal.x + seal.w / 2, y + seal.y + seal.h / 2), seal.w / 2
+
+    def contact(self, origin: Point, vector: Point) -> Point:
+        """Find the outermost visible boundary along a chord or offset stub."""
+        length = math.hypot(*vector)
+        if not length or not math.isfinite(length):
+            raise LayoutError("Cannot resolve distinct connector ports.", nodes=[self.item.metrics.node.id])
+        direction = vector[0] / length, vector[1] / length
+        metrics, box = self.item.metrics, self.box
+        style = metrics.node.item_style
+        if metrics.notch:
+            distance = _preset(origin, direction, self)
+        elif style in ("badge-card", "ribbon-step"):
+            center, radius = self.seal_circle()
+            left = self.item.seal.x < self.item.safe.x
+            panel = (Box(center[0], box.y, box.right - center[0], box.h) if left
+                     else box._replace(w=center[0] - box.x))
+            distance = max(_panel(origin, direction, panel, 12.5), _disc(origin, direction, center, radius))
+        else:
+            # Include the outside half of the one-pixel inset stroke.
+            radius = metrics.corner_radius + 0.5 if metrics.corner_radius else 0
+            if style in ("pill", "capsule"):
+                radius = box.h / 2
+            elif style in CARD_STYLES:
+                radius = 14.5
+            distance = _panel(origin, direction, box, radius)
+        if not math.isfinite(distance):
+            raise LayoutError("Connector misses the visible face. Increase the node width.", nodes=[metrics.node.id])
+        return origin[0] + direction[0] * distance, origin[1] + direction[1] * distance
+
+    def port(self, side: str, offset: float = 0) -> Point:
         x, y, w, h = self.box
         if side in ("left", "right"):
-            notch = self.item.metrics.notch if self.item.metrics.node.item_style == "chevron" else 0
-            if side == "left":
-                return x + (0 if self.reverse else notch), y + h / 2
-            return x + w - (notch if self.reverse else 0), y + h / 2
-        return x + w / 2, y if side == "top" else y + h
+            return self.contact((x + w / 2, y + h / 2 + offset), (-1 if side == "left" else 1, 0))
+        return self.contact((x + w / 2 + offset, y + h / 2), (0, -1 if side == "top" else 1))
 
     def entry_ports(self, down: bool, count: int) -> list[Point]:
         """Spread incoming edges across a flat side when their tips fit."""
-        x, y = self.port("top" if down else "left")
+        side = "top" if down else "left"
         style = self.item.metrics.node.item_style
         span = self.box.w if down else self.box.h
         if style in ("pill", "capsule"):
             span = max(0, self.box.w - self.box.h) if down else 0
         elif style == "chevron" and not down:
             span = 0
+        elif down and style in ("badge-card", "ribbon-step"):
+            span = 2 * abs(self.seal_circle()[0][0] - self.box.x - self.box.w / 2)
         elif down:
             span -= 2 * self.item.metrics.notch
         step = span / (count + 1)
         if step < ARROW_CLEARANCE:
-            return [(x, y)] * count
+            return [self.port(side)] * count
         offsets = [(i - (count - 1) / 2) * step for i in range(count)]
-        return [(x + d, y) if down else (x, y + d) for d in offsets]
+        return [self.port(side, d) for d in offsets]
 
     def exit_port(self, down: bool, end: Point, lane: float) -> Point:
         """Leave room for an outside lane when a long edge returns to its axis."""
@@ -106,13 +186,7 @@ class Placement(NamedTuple):
         if not _needs_offset(across, end[0 if down else 1], lane):
             return x, y
         shift = math.copysign(min(ARROW, (self.box.w if down else self.box.h) / 4), lane - across)
-        if down:
-            return x + shift, y
-        inset = self.item.metrics.notch * abs(shift) * 2 / self.box.h
-        if self.item.metrics.node.item_style in ("pill", "capsule"):
-            radius = self.box.h / 2
-            inset = radius - math.sqrt(radius ** 2 - shift ** 2)
-        return x - inset, y + shift
+        return self.port("bottom" if down else "right", shift)
 
     def content_origin(self) -> Point:
         offset = self.item.metrics.right - self.item.metrics.left if self.reverse and self.item.metrics.notch else 0
@@ -132,6 +206,14 @@ class Layout:
 def centered(frame: Box, width: float, height: float) -> Box:
     """Keep an oversize layout intact for the diagnostic and exact-size retry."""
     return Box(frame.x + (frame.w - width) / 2, frame.y + (frame.h - height) / 2, width, height)
+
+
+def arrow_bounds(route: list[Point]) -> Box:
+    """Bound the entire triangle on the last leg of an orthogonal connector."""
+    (sx, sy), (x, y) = route[-2:]
+    if x == sx:
+        return Box(x - ARROW / 2, y - (ARROW if y > sy else 0), ARROW, ARROW)
+    return Box(x - (ARROW if x > sx else 0), y - ARROW / 2, ARROW, ARROW)
 
 
 def connector_geometry(route: list[Point]) -> tuple[str, Box, tuple[float, ...], dict[str, int]]:

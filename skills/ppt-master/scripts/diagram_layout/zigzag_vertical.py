@@ -27,25 +27,21 @@ from .compare import _mirror
 from .geometry import Placement, centered, projected_route
 from .measure import Metrics, fit, measure
 from .milestones import Milestones, _gradient, verify_milestones
-from .spec import Box, Spec
+from .spec import RICH_STYLES, Box, Spec
 
 
 def _card(m, theme):
     """Let the spine carry the icon or number while preserving styled card headers."""
     node = m.node
-    if node.item_style in ("badge-card", "capsule", "icon-medallion", "ribbon-step"):
+    if node.item_style in RICH_STYLES and node.item_style != "underline":
         return m
-    badge = node.badge if node.icon or node.item_style == "indexed-card" else ""
+    badge = node.badge if node.icon else ""
     return measure(replace(node, icon="", badge=badge), theme)
 
 
 def _arm(disc, placed, left):
     start = (disc.x if left else disc.right, disc.y + disc.h / 2)
     end = placed.port("right" if left else "left")
-    item = placed.item
-    if item.metrics.node.item_style == "badge-card":
-        seal = item.seal_bounds()
-        end = (placed.box.x + (seal.right if left else seal.x), end[1])
     return [start, end]
 
 
@@ -106,5 +102,6 @@ def render(group: ET.Element, spec: Spec, layout: Milestones) -> None:
     ET.SubElement(group, "rect", x=fmt(first.x + r - 2), y=fmt(first.y + r),
                   width="4", height=fmt(last.y - first.y), rx="2", fill=fill)
     for i, (node, disc) in enumerate(zip(spec.nodes, layout.discs), 1):
-        step_badges.paint_disc(group, spec, disc, i)
+        own_seal = node.item_style in RICH_STYLES and node.item_style != "underline"
+        step_badges.paint_disc(group, spec, disc, i, plain=own_seal)
         _item(group, layout.nodes[node.id], i, spec)
