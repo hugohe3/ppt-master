@@ -79,6 +79,43 @@ def _boxes(summary: dict) -> dict:
     return {node["id"]: node["box"] for node in summary["nodes"]}
 
 
+def _swimlane(**changes) -> dict:
+    spec = _spec(
+        kind="swimlane", lanes=[{"id": "a", "label": "策划"}, {"id": "b", "label": "发行"}],
+        nodes=[{"id": k, "title": title, "lane": lane} for k, title, lane in
+               (("w", "接收选题", "a"), ("x", "初审", "a"), ("y", "排期", "b"), ("z", "复盘", "a"))],
+        edges=[["w", "x"], {"source": "x", "target": "y"}, {"from": "y", "to": "z"}],
+    )
+    return {**spec, **changes}
+
+
+def _cycle(count: int = 5, **changes) -> dict:
+    steps = ("发现", "访谈", "构思", "原型", "验证", "上线", "追踪", "反馈")
+    spec = _spec(kind="cycle", nodes=[{"id": t, "title": t} for t in steps[:count]],
+                 center={"id": "hub", "title": "用户需求", "item_style": "pill"})
+    return {**spec, **changes}
+
+
+def _quadrant(**changes) -> dict:
+    spec = _spec(
+        kind="quadrant", item_style="left-accent",
+        quadrants=[{"id": k, "title": t, "items": ["核对来源", "检查日期"]}
+                   for k, t in zip("SWOT", ("优势", "劣势", "机会", "风险"))],
+        axes=dict(x_low="低", x_high="高", y_low="外部", y_high="内部",
+                  x_label="影响", y_label="来源", arrows=True),
+    )
+    del spec["nodes"]
+    return {**spec, **changes}
+
+
+def _pyramid(**changes) -> dict:
+    spec = _spec(kind="pyramid", nodes=[
+        {"id": k, "title": t, "body": "分层说明", "badge": f"0{i}"}
+        for i, (k, t) in enumerate(zip("abcd", ("目标", "策略", "执行", "基础")), 1)
+    ])
+    return {**spec, **changes}
+
+
 def _compact(text: str) -> str:
     return "".join(text.split())
 
@@ -131,15 +168,16 @@ class DiagramFragmentTests(unittest.TestCase):
         edges = root.findall("./g[@data-pptx-object='connector']")
         visible = spec.get("connector") not in ("none", "interlock")
         self.assertEqual(len(edges), summary["edge_count"] if visible else 0)
-        default = "arrow" if spec["kind"] == "sequence" else "elbow"
-        arrowed = spec.get("connector", default) in ("arrow", "elbow-arrow")
+        default = {"sequence": "arrow", "swimlane": "elbow-arrow", "cycle": "arrow"}.get(spec["kind"])
+        arrowed = spec.get("connector", default) in ("arrow", "elbow-arrow", "inward", "bidirectional")
+        arrowed = arrowed or spec.get("axes", {}).get("arrows", False)
         markers = root.findall("./defs/marker")
         self.assertEqual(len(markers), int(arrowed and bool(edges)))
         if markers:
             self.assertEqual(markers[0].get("id"), spec["id"] + "--arrow")
             self.assertIsNotNone(markers[0].find("path"))
         ends = root.findall(".//path[@marker-end]")
-        if not arrowed or spec["kind"] == "sequence":
+        if not arrowed or spec["kind"] != "hierarchy":
             self.assertEqual(len(ends), len(edges) if arrowed else 0)
         for path in ends:
             self.assertEqual(path.get("marker-end"), f"url(#{spec['id']}--arrow)")
@@ -147,7 +185,7 @@ class DiagramFragmentTests(unittest.TestCase):
         self.assertEqual(summary["frame"], spec["frame"])
         boxes = _boxes(summary)
         self.assertEqual(len(boxes), summary["node_count"])
-        if "nodes" in spec:
+        if "nodes" in spec and spec["kind"] in ("sequence", "hierarchy"):
             self.assertEqual(set(boxes), {n["id"] for n in spec["nodes"]})
             self.assertEqual(summary["edge_count"], len(spec["edges"]) if "edges" in spec else len(boxes) - 1)
             labels = [node[k] for node in spec["nodes"] for k in ("title", "body", "badge") if k in node]
@@ -195,10 +233,13 @@ class DiagramFragmentTests(unittest.TestCase):
         # Icons inside nodes may have custom paths. No edge or arrow may use one.
         if not any(f.find(".//use") is not None for f in fragments):
             self.assertIsNone(xml.find(".//a:custGeom", NS))
-        self.assertIsNone(xml.find(".//a:headEnd", NS))
+        starts = sum(edge.find("path[@marker-start]") is not None for edge in expected)
+        self.assertEqual(len(xml.findall(".//a:headEnd", NS)), starts)
         self.assertEqual(len(xml.findall(".//a:tailEnd", NS)), arrows)
         actual = [el for group in xml.findall("p:cSld/p:spTree/p:grpSp", NS)
-                  for el in group if el.tag in (f"{{{NS['p']}}}sp", f"{{{NS['p']}}}cxnSp")]
+                  for el in group if el.tag in (f"{{{NS['p']}}}sp", f"{{{NS['p']}}}cxnSp")
+                  and (el.tag.endswith("cxnSp") or "Connector" in
+                       el.find("p:spPr/a:prstGeom", NS).get("prst"))]
         self.assertEqual(len(actual), len(expected))
         for edge, obj in zip(expected, actual):
             props = obj.find("p:spPr", NS)
@@ -208,11 +249,17 @@ class DiagramFragmentTests(unittest.TestCase):
             self.assertEqual(preset, edge.get("data-pptx-prst"))
             self.assertEqual(obj.find(".//p:cNvPr", NS).get("name"), edge.get("data-pptx-shape-name"))
             self.assertEqual(obj.tag.split("}")[-1], "cxnSp" if preset == "straightConnector1" else "sp")
+            if preset.startswith("bent"):
+                self.assertEqual(edge.get("data-pptx-fixed-route"), "1")
+            heads = props.findall("a:ln/a:headEnd", NS)
+            self.assertEqual([head.get("type") for head in heads],
+                             ["triangle"] if edge.find("path[@marker-start]") is not None else [])
             ends = props.findall("a:ln/a:tailEnd", NS)
             self.assertEqual([end.get("type") for end in ends],
                              ["triangle"] if edge.find("path[@marker-end]") is not None else [])
         original = [_compact("".join(t.itertext())) for f in fragments for t in f.iter("text")]
-        native = [_compact("".join(t.text or "" for t in block.findall(".//a:t", NS)))
+        native = [_compact("".join(t.get("char", t.text or "") for t in block.iter()
+                                   if t.tag in (f"{{{NS['a']}}}buChar", f"{{{NS['a']}}}t")))
                   for block in xml.findall(".//p:txBody", NS)]
         self.assertCountEqual(filter(None, native), original)
         return xml
@@ -226,11 +273,11 @@ class DiagramFragmentTests(unittest.TestCase):
         return diagnostic
 
     def test_describe_file_stdin_check_only_and_repeatability(self) -> None:
-        for kinds in ((), ("sequence",), ("hierarchy",)):
+        all_kinds = ("sequence", "hierarchy", "swimlane", "cycle", "quadrant", "pyramid")
+        for kinds in ((), *((k,) for k in all_kinds)):
             code, out, err = _invoke("describe", *kinds)
             self.assertEqual((code, err), (0, ""))
-            for kind in kinds or ("sequence", "hierarchy"):
-                self.assertIn(kind, out)
+            self.assertEqual(set(all_kinds).intersection(json.loads(out)), set(kinds or all_kinds))
         spec = _spec()
         payload = json.dumps(spec, ensure_ascii=False)
         source = self.project / "input.json"
@@ -522,6 +569,219 @@ class DiagramFragmentTests(unittest.TestCase):
                 self.assertFalse(any(t.get("transform") for t in root.iter("text")))
                 xml = self._export(root)
                 self.assertEqual(len(xml.findall(f".//a:prstGeom[@prst='{style}']", NS)), 6)
+
+    def test_swimlane_native_handoffs_follow_longest_path_in_both_directions(self) -> None:
+        for direction in ("horizontal", "vertical"):
+            with self.subTest(direction=direction):
+                spec = _swimlane(direction=direction)
+                spec["nodes"].reverse()
+                root, summary = self._render(spec)
+                self.assertEqual((summary["node_count"], summary["edge_count"]), (4, 3))
+                boxes = _boxes(summary)
+                axis = int(direction == "vertical")
+                for a, b in zip("wxy", "xyz"):
+                    self.assertLess(boxes[a][axis] + boxes[a][axis + 2], boxes[b][axis])
+                xml = self._export(root)
+                routes = _native_routes(xml)
+                self.assertEqual([len(r) for r in routes], [2, 4, 4])
+                self.assertEqual(len(xml.findall(".//a:ln/a:tailEnd", NS)), 3)
+                for route, a, b in zip(routes[1:], "xy", "yz"):
+                    self.assertEqual(route[1][axis], route[2][axis])
+                    self.assertGreater(route[1][axis], boxes[a][axis] + boxes[a][axis + 2])
+                    self.assertLess(route[1][axis], boxes[b][axis])
+
+    def test_swimlane_parallel_merge_keeps_the_direct_edge_and_each_arrow(self) -> None:
+        spec = _swimlane(edges=[["w", "z"], ["x", "z"], ["y", "z"]])
+        spec["nodes"][-1].update(item_style="pill", badge="3", body="验收", alt="三方会签")
+        root, summary = self._render(spec)
+        self.assertEqual(_boxes(summary)["w"][0], _boxes(summary)["x"][0])
+        self.assertIn("三方会签", [el.get("data-pptx-alt") for el in root])
+        routes = _native_routes(self._export(root))
+        self.assertEqual([len(r) for r in routes], [2, 4, 4])
+        self.assertEqual(len({r[-1] for r in routes}), 3)
+
+    def test_swimlane_swap_separates_opposing_stubs(self) -> None:
+        for direction in ("horizontal", "vertical"):
+            with self.subTest(direction=direction):
+                spec = _swimlane(direction=direction, edges=[["A", "D"], ["B", "C"]],
+                                 nodes=[dict(id=k, title=k, lane=lane) for k, lane in zip("ABCD", "abab")])
+                root, _ = self._render(spec)
+                first, second = _native_routes(self._export(root))
+                axis = int(direction == "horizontal")
+                self.assertNotEqual(first[0][axis], second[-1][axis])
+                self.assertNotEqual(second[0][axis], first[-1][axis])
+
+    def test_swimlane_single_native_detour_clears_occupied_stage(self) -> None:
+        for direction in ("horizontal", "vertical"):
+            with self.subTest(direction=direction):
+                spec = _swimlane(direction=direction, connector="elbow", edges=[["w", "y"]])
+                for i, node in enumerate(spec["nodes"]):
+                    node.update(stage=10 * i, lane="a")
+                root, summary = self._render(spec)
+                route, = _native_routes(self._export(root))
+                self.assertEqual(len(route), 6)
+                middle = _boxes(summary)["x"]
+                axis = int(direction == "horizontal")
+                self.assertGreater(route[2][axis], middle[axis] + middle[axis + 2])
+                self.assertEqual(route[2][axis], route[3][axis])
+
+    def test_ring_without_hub_supports_three_through_eight_peers(self) -> None:
+        for count in range(3, 9):
+            with self.subTest(count=count):
+                spec = _cycle(count)
+                del spec["center"]
+                spec["nodes"][0].update(item_style="pill", title="访谈 Interview")
+                root, summary = self._render(spec)
+                self.assertEqual((summary["node_count"], summary["edge_count"]), (count, count))
+                self.assertEqual(len(_native_routes(self._export(root))), count)
+
+    def test_ring_clockwise_chords_and_radial_native_line_ends(self) -> None:
+        for variant, count, connectors in (("ring", 5, ("arrow", "line", "none")),
+                                           ("radial", 6, ("arrow", "inward", "bidirectional", "line"))):
+            for connector in connectors:
+                with self.subTest(variant=variant, connector=connector):
+                    spec = _cycle(count, variant=variant)
+                    if connector != "arrow":
+                        spec["connector"] = connector
+                    root, summary = self._render(spec)
+                    self.assertEqual((summary["node_count"], summary["edge_count"]), (count + 1, count))
+                    boxes = _boxes(summary)
+                    centers = {k: (x + w / 2, y + h / 2) for k, (x, y, w, h) in boxes.items()}
+                    self.assertEqual(centers["hub"], (640, 360))
+                    peers = [n["id"] for n in spec["nodes"]]
+                    radii = [math.dist(centers[k], centers["hub"]) for k in peers]
+                    self.assertLess(max(radii) - min(radii), 0.001)
+                    xml = self._export(root)
+                    routes = _native_routes(xml)
+                    self.assertEqual([len(r) for r in routes], [2] * (0 if connector == "none" else count))
+                    self.assertEqual(len(xml.findall(".//a:headEnd", NS)), count if connector == "bidirectional" else 0)
+                    for i, (start, end) in enumerate(routes):
+                        if variant == "ring":
+                            a, b = peers[i], peers[(i + 1) % count]
+                            (x, y), (u, v) = centers[a], centers[b]
+                            self.assertGreater((x - 640) * (v - 360) - (y - 360) * (u - 640), 0)
+                        else:
+                            a, b = ("hub", peers[i]) if connector != "inward" else (peers[i], "hub")
+                        length = math.dist(centers[a], centers[b])
+                        self.assertAlmostEqual(math.dist(centers[a], start) + math.dist(start, end)
+                                               + math.dist(end, centers[b]), length, delta=0.04)
+                        for key, (x, y) in ((a, start), (b, end)):
+                            cx, cy = centers[key]
+                            w, h = boxes[key][2:]
+                            r = h / 2 if key == "hub" else 18 * 0.4 + 0.5
+                            distance = math.hypot(max(0, abs(x - cx) - w / 2 + r),
+                                                  max(0, abs(y - cy) - h / 2 + r))
+                            self.assertAlmostEqual(distance, r, delta=0.04)
+
+    def test_quadrant_axes_cross_at_center_and_plain_grid_keeps_row_heights(self) -> None:
+        spec = _quadrant()
+        positions = ("top-left", "top-right", "bottom-left", "bottom-right")
+        for item, position in zip(spec["quadrants"], positions):
+            item["position"] = position
+        spec["quadrants"].reverse()
+        spec["quadrants"][0].update(subtitle="外部因素", body="市场变化")
+        root, summary = self._render(spec)
+        self.assertEqual(list(_boxes(summary)), list("SWOT"))
+        self.assertEqual("".join(root.itertext()).count("•"), 8)
+        self.assertIsNotNone(root.find(".//text/tspan"))
+        xml = self._export(root)
+        horizontal, vertical = _native_routes(xml)
+        self.assertEqual(len(xml.findall(".//a:buChar[@char='•']", NS)), 8)
+        self.assertEqual([p[1] for p in horizontal], [360, 360])
+        self.assertEqual([p[0] for p in vertical], [640, 640])
+        self.assertLess(horizontal[0][0], horizontal[1][0])
+        self.assertGreater(vertical[0][1], vertical[1][1])
+        self.assertEqual(len(xml.findall(".//a:tailEnd", NS)), 2)
+        del spec["axes"]
+        root, summary = self._render(spec)
+        self.assertFalse(_native_routes(self._export(root)))
+        tl, tr, bl, br = _boxes(summary).values()
+        self.assertEqual((tl[3], bl[3]), (tr[3], br[3]))
+        self.assertLess(tl[3], bl[3])
+        self.assertEqual(tr[0] - tl[0] - tl[2], bl[1] - tl[1] - tl[3])
+
+    def test_quadrant_minimum_keeps_bullets_attached_to_text(self) -> None:
+        spec = _quadrant(frame=[60, 60, 20, 10])
+        for item in spec["quadrants"]:
+            item["items"] = ["Keypoints", "检查版本号和日期"]
+        required = self._error(spec)["min_required"]
+        spec["frame"][2:] = [required["width"], required["height"]]
+        root, _ = self._render(spec)
+        for block in root.iter("text"):
+            self.assertNotIn("•", [line.strip() for line in block.itertext()])
+        self.assertEqual(len(self._export(root).findall(".//a:buChar", NS)), 8)
+
+    def test_shared_pyramid_taper_is_collinear_in_native_drawingml(self) -> None:
+        for direction, mode, apex in (("up", "side", "flat"), ("down", "inside", "flat"),
+                                      ("down", "side", "triangle"), ("up", "inside", "triangle")):
+            with self.subTest(direction=direction, mode=mode, apex=apex):
+                spec = _pyramid(direction=direction, label_mode=mode, apex=apex)
+                if mode == "inside":
+                    spec["tiers"] = spec.pop("nodes")
+                    for node in spec["tiers"]:
+                        del node["badge"]
+                root, _ = self._render(spec)
+                xml = self._export(root)
+                routes = _native_routes(xml)
+                self.assertEqual([len(r) for r in routes], [2] * (4 if mode == "side" else 0))
+                edges = []
+                for props in xml.findall(".//p:spPr", NS):
+                    geom = props.find("a:prstGeom", NS)
+                    if geom is None or geom.get("prst") not in ("trapezoid", "triangle"):
+                        continue
+                    xf = props.find("a:xfrm", NS)
+                    self.assertEqual(int(xf.get("rot", 0)), (180 if direction == "down" else 0) * ANGLE_UNIT)
+                    x, y = (int(xf.find("a:off", NS).get(k)) / EMU_PER_PX for k in ("x", "y"))
+                    w, h = (int(xf.find("a:ext", NS).get(k)) / EMU_PER_PX for k in ("cx", "cy"))
+                    guide = geom.find("a:avLst/a:gd[@name='adj']", NS)
+                    inset = (w / 2 if geom.get("prst") == "triangle"
+                             else min(w, h) * int(guide.get("fmla").split()[1]) / 100000)
+                    lo, hi = (inset, 0) if direction == "up" else (0, inset)
+                    edges.extend([(y, x + lo, x + w - lo), (y + h, x + hi, x + w - hi)])
+                self.assertEqual(len(edges), 8)
+                self.assertEqual(len(xml.findall(".//a:prstGeom[@prst='triangle']", NS)), int(apex == "triangle"))
+                for i in (1, 2):
+                    slope = (edges[-1][i] - edges[0][i]) / (edges[-1][0] - edges[0][0])
+                    for pt in edges:
+                        self.assertAlmostEqual(pt[i], edges[0][i] + slope * (pt[0] - edges[0][0]), delta=0.02)
+                for start, end in routes:
+                    self.assertEqual(start[1], end[1])
+                    self.assertLess(start[0], end[0])
+                    self.assertAlmostEqual(start[0], edges[0][2] + slope * (start[1] - edges[0][0]), delta=0.03)
+
+    def test_new_kinds_fail_closed_and_retry_at_reported_size(self) -> None:
+        for spec in (_swimlane(), _swimlane(direction="vertical"), _cycle(), _cycle(6, variant="radial"),
+                     _quadrant(), _pyramid(), _pyramid(direction="down", label_mode="inside")):
+            with self.subTest(kind=spec["kind"], direction=spec.get("direction"), variant=spec.get("variant")):
+                spec["frame"] = [60, 60, 20, 10]
+                required = self._error(spec)["min_required"]
+                self.assertGreater(required["width"], 20)
+                self.assertGreater(required["height"], 10)
+                spec["frame"][2:] = [required["width"], required["height"]]
+                root, _ = self._render(spec)
+                self.assertEqual({float(e.get("font-size")) for e in root.iter() if e.get("font-size")}, {18, 24}
+                                 if spec["kind"] in ("quadrant", "pyramid") else {24})
+
+    def test_new_kinds_reject_incomplete_or_ambiguous_inputs(self) -> None:
+        no_hub = _cycle(variant="radial")
+        del no_hub["center"]
+        malformed = [_swimlane(lanes=[]), _swimlane(lanes=[{"id": "a", "label": "A"}] * 2),
+                     _swimlane(edges=[["w", "x"], ["x", "w"]]), _swimlane(edges=[["w", "missing"]]),
+                     _cycle(2), no_hub, _cycle(connector="inward"), _cycle(center=None),
+                     _quadrant(quadrants=[]), _quadrant(axes={"arrows": 1}), _quadrant(axes={"x": "X"}),
+                     _pyramid(tiers=[]), _pyramid(nodes=[]), _pyramid(apex="round"), _pyramid(direction="left")]
+        for attr in (dict(lane="other"), dict(stage=1), dict(stage=-1), dict(stage=True)):
+            spec = _swimlane()
+            spec["nodes"][0].update(attr)
+            malformed.append(spec)
+        for attr in (dict(position="top-left"), dict(items=["A", 1])):
+            spec = _quadrant()
+            for item in spec["quadrants"]:
+                item.update(attr)
+            malformed.append(spec)
+        for spec in malformed:
+            with self.subTest(spec=spec):
+                self._error(spec)
 
     def test_fractional_gap_and_indivisible_words_have_a_retryable_minimum(self) -> None:
         spec = _spec(frame=[0, 0, 20, 40], gap=37.2, connector="line",

@@ -2,11 +2,11 @@
 """
 PPT Master - Native Diagram SVG Fragments
 
-Solve a sequence or hierarchy in page coordinates and emit a single group.
+Solve a measured diagram in page coordinates and emit a single group.
 See docs/diagram-fragment.md for the input and diagnostic contracts.
 
 Usage:
-    python3 scripts/diagram_fragment_svg.py describe [sequence|hierarchy]
+    python3 scripts/diagram_fragment_svg.py describe [KIND]
     python3 scripts/diagram_fragment_svg.py render --input FILE_OR_DASH [--check-only] [--json-summary]
 
 Examples:
@@ -33,17 +33,35 @@ from console_encoding import configure_utf8_stdio, read_utf8_stdin  # noqa: E402
 
 configure_utf8_stdio()
 
-from diagram_layout import hierarchy, items, sequence  # noqa: E402
+from diagram_layout import (  # noqa: E402
+    cycle,
+    hierarchy,
+    items,
+    pyramid,
+    quadrant,
+    sequence,
+    swimlane,
+)
 from diagram_layout.measure import measure  # noqa: E402
 from diagram_layout.spec import (  # noqa: E402
+    APEXES,
+    AXIS_LABELS,
     CONNECTORS,
     DIRECTIONS,
+    INPUTS,
+    LABEL_MODES,
+    POSITIONS,
     SIZINGS,
     STYLES,
+    VARIANTS,
+    Lane,
     Node,
     parse_spec,
 )
 from diagram_layout.verify import verify  # noqa: E402
+
+ENGINES = {"sequence": sequence, "hierarchy": hierarchy, "swimlane": swimlane,
+           "cycle": cycle, "quadrant": quadrant, "pyramid": pyramid}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -53,7 +71,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     commands = parser.add_subparsers(dest="command", required=True)
     describe = commands.add_parser("describe", help="Print a compact JSON schema reference.")
-    describe.add_argument("kind", choices=tuple(DIRECTIONS), nargs="?")
+    describe.add_argument("kind", choices=tuple(INPUTS), nargs="?")
     render = commands.add_parser("render", help="Solve and verify one diagram.")
     render.add_argument("--input", required=True, metavar="FILE_OR_DASH", help="UTF-8 JSON file or - for stdin.")
     render.add_argument("--check-only", action="store_true", help="Print the layout summary instead of SVG.")
@@ -71,15 +89,25 @@ def _describe(kind):
         "node": {"required": ["id", "title or body"], "fields": list(Node.__annotations__)},
         "gap": "nonnegative pixels",
     }
-    for name in ([kind] if kind else DIRECTIONS):
-        options = {"direction": DIRECTIONS[name], "connector": CONNECTORS[name]}
-        if name == "sequence":
-            options.update(nodes="ordered array", sizing=SIZINGS, per_row="switchback integer >= 2",
-                           row_gap="pixels")
-        else:
-            options.update(inputs="tree with children, or nodes + edges [[from, to], ...] and optional root",
-                           level_gap="pixels")
-        result[name] = options
+    options = {
+        "sequence": dict(nodes="ordered array", sizing=SIZINGS, per_row="switchback integer >= 2",
+                         row_gap="pixels"),
+        "hierarchy": dict(inputs="tree with children, or nodes + edges [[from, to], ...] and optional root",
+                          level_gap="pixels"),
+        "swimlane": dict(lanes=list(Lane.__annotations__), nodes="lane id, optional stage on all or none",
+                         edges="acyclic pairs [from, to], {from, to} or {source, target}"),
+        "cycle": dict(nodes="3 to 8 peers", center="node, required for radial", variant=VARIANTS,
+                      connector={v: CONNECTORS[v] for v in VARIANTS}),
+        "quadrant": dict(quadrants="4 nodes with title and optional subtitle, body, items[]",
+                         position=POSITIONS, axes=[*AXIS_LABELS, "arrows"]),
+        "pyramid": dict(nodes="3 to 6 tiers, top to bottom (alias tiers)", label_mode=LABEL_MODES, apex=APEXES),
+    }
+    for name in ([kind] if kind else INPUTS):
+        if name in DIRECTIONS:
+            options[name]["direction"] = DIRECTIONS[name]
+        if name in CONNECTORS:
+            options[name]["connector"] = CONNECTORS[name]
+        result[name] = options[name]
     return result
 
 
@@ -121,7 +149,7 @@ def main(argv: list[str] | None = None) -> int:
             diagnostic.update(kind=raw.get("kind"), frame=raw.get("frame"))
         spec = parse_spec(raw)
         metrics = [measure(node, spec.theme) for node in spec.nodes]
-        engine = sequence if spec.kind == "sequence" else hierarchy
+        engine = ENGINES[spec.kind]
         layout = engine.solve(spec, metrics)
         diagnostic["min_required"] = dict(width=math.ceil(layout.bounds.w - 1e-8),
                                           height=math.ceil(layout.bounds.h - 1e-8))

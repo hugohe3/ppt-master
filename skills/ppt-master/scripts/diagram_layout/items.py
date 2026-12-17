@@ -22,8 +22,19 @@ from compact_svg_coordinates import format_coordinate as fmt
 from pptx_to_svg.preset_authoring import render_preset_shape_fragment
 from svg_authoring_contract import normalize_compact_authoring_tree
 
-from .geometry import ARROW, STROKE, Layout, connector_geometry
-from .spec import PRESETS, Box, Spec
+from .geometry import (
+    ARROW,
+    STROKE,
+    Layout,
+    Placement,
+    connector_geometry,
+)
+from .spec import (
+    PRESETS,
+    Box,
+    Spec,
+    Theme,
+)
 
 
 def _rect_attrs(box):
@@ -57,12 +68,18 @@ def _surface(group, placed, ident, theme):
 
 
 def _item(parent, placed, index, spec):
-    item = placed.item
-    node, theme = item.metrics.node, spec.theme
+    node = placed.item.metrics.node
     group = ET.SubElement(parent, "g", id=f"{spec.id}--node-{index}")
     if node.alt:
         group.set("data-pptx-alt", node.alt)
-    _surface(group, placed, f"{spec.id}--shape-{index}", theme)
+    _surface(group, placed, f"{spec.id}--shape-{index}", spec.theme)
+    paint_content(group, placed, spec.theme)
+
+
+def paint_content(group: ET.Element, placed: Placement, theme: Theme) -> None:
+    """Paint measured text and icons independently of the enclosing surface."""
+    item = placed.item
+    node = item.metrics.node
     x, y = placed.content_origin()
     if item.icon:
         icon = item.icon
@@ -93,11 +110,14 @@ def _connectors(group, spec, layout):
         return
     marker_id = f"{spec.id}--arrow"
     tips = {}
-    if spec.connector in ("arrow", "elbow-arrow"):
+    arrowed = spec.connector in ("arrow", "elbow-arrow", "inward", "bidirectional")
+    if arrowed:
         size, half = fmt(ARROW / STROKE), fmt(ARROW / (2 * STROKE))
+        orient = "auto-start-reverse" if spec.connector == "bidirectional" else "auto"
         marker = ET.SubElement(ET.SubElement(group, "defs"), "marker", id=marker_id,
-                               orient="auto", markerWidth=size, markerHeight=size, refX=size, refY=half)
+                               orient=orient, markerWidth=size, markerHeight=size, refX=size, refY=half)
         ET.SubElement(marker, "path", d=f"M 0 0 L {size} {half} L 0 {size} Z", fill=spec.theme.connector)
+    if arrowed and spec.kind == "hierarchy":
         # Give a shared tip to the straight branch, or the closest elbow.
         axis = 0 if spec.direction == "top-down" else 1
         for edge, route in layout.routes.items():
@@ -106,14 +126,18 @@ def _connectors(group, spec, layout):
             if tip not in tips or distance < tips[tip][0]:
                 tips[tip] = (distance, edge)
 
+    leader = spec.kind == "pyramid"
     for index, (edge, route) in enumerate(layout.routes.items(), 1):
-        style = {"fill": "none", "stroke": spec.theme.connector, "stroke-width": fmt(STROKE)}
-        if tips and tips[route[-1]][1] == edge:
+        style = {"fill": "none", "stroke": spec.theme.connector, "stroke-width": "1" if leader else fmt(STROKE)}
+        if arrowed and (not tips or tips[route[-1]][1] == edge):
             style["marker-end"] = f"url(#{marker_id})"
+        if spec.connector == "bidirectional":
+            style["marker-start"] = style["marker-end"]
         preset, frame, matrix, guides = connector_geometry(route)
+        name = f"{edge[0]} leader" if leader else f"{edge[0]} → {edge[1]}"
         fragment = render_preset_shape_fragment(
             preset, tuple(frame), object_kind="connector", element_id=f"{spec.id}--edge-{index}",
-            name=f"{edge[0]} → {edge[1]}", adjustments=guides, style=style,
+            name=name, adjustments=guides, style=style,
             fixed_route=preset.startswith("bentConnector"),
         )
         connector = ET.fromstring(fragment)
@@ -126,8 +150,19 @@ def render(spec: Spec, layout: Layout) -> str:
     host = ET.Element("svg", {"font-family": spec.theme.font_family})
     group = ET.SubElement(host, "g", id=spec.id)
     group.set("data-pptx-bounds", " ".join(map(fmt, spec.frame)))
+    for box, color, opacity in layout.rects:
+        rect = ET.SubElement(group, "rect", _rect_attrs(box), fill=color)
+        if opacity != 1:
+            rect.set("fill-opacity", fmt(opacity))
     _connectors(group, spec, layout)
-    for index, node in enumerate(spec.nodes, 1):
-        _item(group, layout.nodes[node.id], index, spec)
+    for label in layout.labels:
+        paint_content(group, label, spec.theme)
+    if spec.kind == "pyramid":
+        from .pyramid import render_tiers
+
+        render_tiers(group, spec, layout)
+    else:
+        for index, node in enumerate(spec.nodes, 1):
+            _item(group, layout.nodes[node.id], index, spec)
     normalize_compact_authoring_tree(host, compact_native_frames=False)
     return ET.tostring(group, encoding="unicode")

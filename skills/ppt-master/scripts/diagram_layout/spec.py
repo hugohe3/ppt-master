@@ -19,7 +19,7 @@ from __future__ import annotations
 import math
 import re
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NamedTuple
 
@@ -29,10 +29,32 @@ from svg_to_pptx.drawingml.utils import font_px_to_hpt
 
 
 STYLES = ("card", "top-rule", "left-accent", "pill", "chevron", "homePlate", "minimal-line")
-DIRECTIONS = {"sequence": ("horizontal", "vertical", "switchback"),
-              "hierarchy": ("top-down", "left-right")}
-CONNECTORS = {"sequence": ("arrow", "line", "interlock", "none"),
-              "hierarchy": ("elbow", "elbow-arrow")}
+INPUTS = {
+    "sequence": {"nodes", "direction", "connector", "sizing", "per_row", "row_gap"},
+    "hierarchy": {"nodes", "direction", "connector", "edges", "root", "tree", "level_gap"},
+    "swimlane": {"nodes", "direction", "connector", "lanes", "edges"},
+    "cycle": {"nodes", "variant", "center", "connector"},
+    "quadrant": {"quadrants", "axes"},
+    "pyramid": {"nodes", "tiers", "direction", "label_mode", "apex"},
+}
+DIRECTIONS = {
+    "sequence": ("horizontal", "vertical", "switchback"),
+    "hierarchy": ("top-down", "left-right"),
+    "swimlane": ("horizontal", "vertical"),
+    "pyramid": ("up", "down"),
+}
+CONNECTORS = {
+    "sequence": ("arrow", "line", "interlock", "none"),
+    "hierarchy": ("elbow", "elbow-arrow"),
+    "swimlane": ("elbow-arrow", "elbow"),
+    "ring": ("arrow", "line", "none"),
+    "radial": ("arrow", "inward", "bidirectional", "line"),
+}
+VARIANTS = ("ring", "radial")
+POSITIONS = ("top-left", "top-right", "bottom-left", "bottom-right")
+AXIS_LABELS = ("x_low", "x_high", "y_low", "y_high", "x_label", "y_label")
+LABEL_MODES = ("side", "inside")
+APEXES = ("flat", "triangle")
 SIZINGS = ("content", "equal")
 PRESETS = ("chevron", "homePlate")
 _ICONS = Path(__file__).resolve().parents[2] / "templates" / "icons"
@@ -85,6 +107,15 @@ class Node:
 
 
 @dataclass
+class Lane:
+    id: str
+    label: str
+    accent: str
+    fill: str
+    text_color: str
+
+
+@dataclass
 class Spec:
     id: str
     kind: str
@@ -100,6 +131,13 @@ class Spec:
     gap: float
     row_gap: float
     level_gap: float
+    lanes: list[Lane] = field(default_factory=list)
+    lane_of: dict[str, str] = field(default_factory=dict)
+    variant: str = ""
+    center: str | None = None
+    axes: dict[str, str] | None = None
+    label_mode: str = ""
+    apex: str = ""
 
 
 def _fields(raw, allowed, path):
@@ -205,9 +243,9 @@ def _flatten(tree):
     return nodes, edges
 
 
-def _hierarchy_edges(raw, ids, root):
-    if not isinstance(raw, list) or (len(ids) > 1 and not raw):
-        raise ValueError("hierarchy requires edges between nodes")
+def _dag(raw, ids, *, hierarchy, root=None):
+    if not isinstance(raw, list) or (hierarchy and len(ids) > 1 and not raw):
+        raise ValueError("Supply an edges array between nodes")
     children = {key: [] for key in ids}
     parents = {key: [] for key in ids}
     edges = []
@@ -239,7 +277,9 @@ def _hierarchy_edges(raw, ids, root):
             if not degree[key]:
                 queue.append(key)
     if any(degree.values()):
-        raise ValueError(f"Cycle in hierarchy involving {[k for k in ids if degree[k]]}")
+        raise ValueError(f"Cycle involving {[k for k in ids if degree[k]]}")
+    if not hierarchy:
+        return edges, depth
     if root is not None and [k for k in ids if not parents[k]] != [root]:
         raise ValueError(f"root {root!r} must be the unique source")
     seen = set()
@@ -254,15 +294,84 @@ def _hierarchy_edges(raw, ids, root):
     return edges, depth
 
 
+def _swimlane(spec, raw, items):
+    lanes = raw.get("lanes")
+    if not isinstance(lanes, list) or not lanes:
+        raise ValueError("lanes must be a nonempty array")
+    ids = set()
+    for i, lane in enumerate(lanes):
+        path = f"lanes[{i}]"
+        _fields(lane, Lane.__annotations__, path)
+        key = _string(lane.get("id"), path + ".id")
+        if key in ids:
+            raise ValueError(f"Duplicate lane id {key!r}")
+        ids.add(key)
+        spec.lanes.append(Lane(
+            key, _string(lane.get("label"), path + ".label"),
+            _color(lane.get("accent", spec.theme.accent), path + ".accent"),
+            _color(lane.get("fill", spec.theme.surface), path + ".fill"),
+            _color(lane.get("text_color", spec.theme.text), path + ".text_color"),
+        ))
+    explicit = {}
+    for node, item in zip(spec.nodes, items):
+        lane = _string(item.get("lane"), node.id + ".lane")
+        if lane not in ids:
+            raise ValueError(f"Unknown lane {lane!r} for {node.id}")
+        spec.lane_of[node.id] = lane
+        if "stage" in item:
+            stage = item["stage"]
+            if type(stage) is not int or stage < 0:
+                raise ValueError(f"{node.id}.stage must be a nonnegative integer")
+            explicit[node.id] = stage
+    if explicit and len(explicit) != len(items):
+        raise ValueError("Supply stage on every node or omit it on all nodes")
+    spec.edges, depths = _dag(raw.get("edges"), list(spec.lane_of), hierarchy=False)
+    spec.depth = explicit or depths
+    for a, b in spec.edges:
+        if spec.depth[a] >= spec.depth[b]:
+            raise ValueError(f"Edge {a} -> {b} must advance to a later stage")
+
+
+def _quadrants(spec, raw):
+    items = raw.get("quadrants")
+    if not isinstance(items, list) or len(items) != 4:
+        raise ValueError("Supply exactly four quadrants")
+    explicit = any(isinstance(item, dict) and "position" in item for item in items)
+    by_position = {}
+    for i, item in enumerate(items):
+        path = f"quadrants[{i}]"
+        _fields(item, {*Node.__annotations__, "position", "subtitle", "items"}, path)
+        node = dict(item)
+        _string(node.get("title"), path + ".title")
+        position = _choice(node.pop("position", None), POSITIONS, path + ".position") if explicit else POSITIONS[i]
+        if position in by_position:
+            raise ValueError(f"Duplicate quadrant position {position}")
+        paragraphs = [_string(node.pop(k), path + "." + k) for k in ("subtitle", "body") if k in node]
+        points = node.pop("items", [])
+        if not isinstance(points, list):
+            raise ValueError(f"{path}.items must be a list of strings")
+        # Keep the bullet and first word together, including at the retry width.
+        paragraphs.extend("•\u00a0" + _string(point, path + ".items").lstrip() for point in points)
+        if paragraphs:
+            node["body"] = "\n".join(paragraphs)
+        by_position[position] = node
+    if "axes" in raw:
+        axes = raw["axes"]
+        _fields(axes, (*AXIS_LABELS, "arrows"), "axes")
+        if type(axes.get("arrows", False)) is not bool:
+            raise ValueError("axes.arrows must be a boolean")
+        spec.axes = {k: _string(axes[k], "axes." + k) for k in AXIS_LABELS if k in axes}
+        spec.connector = "arrow" if axes.get("arrows") else "line"
+        spec.edges = [("x_low", "x_high"), ("y_low", "y_high")]
+    return [by_position[p] for p in POSITIONS]
+
+
 def parse_spec(raw: dict) -> Spec:
-    """Normalize nested trees and implicit sequence edges without changing node order."""
+    """Normalize each input into ordered content, directed edges and layout options."""
     if not isinstance(raw, dict):
         raise ValueError("Expected a diagram object")
-    kind = _choice(raw.get("kind"), DIRECTIONS, "kind")
-    sequence = kind == "sequence"
-    options = {"sizing", "per_row", "row_gap"} if sequence else {"edges", "root", "tree", "level_gap"}
-    _fields(raw, options | {"kind", "id", "theme", "frame", "nodes", "connector", "item_style",
-                            "gap", "direction"}, "diagram")
+    kind = _choice(raw.get("kind"), INPUTS, "kind")
+    _fields(raw, INPUTS[kind] | {"kind", "id", "theme", "frame", "item_style", "gap"}, "diagram")
     key = _string(raw.get("id"), "id")
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.:-]*", key):
         raise ValueError("id must be a valid SVG identifier")
@@ -274,35 +383,74 @@ def parse_spec(raw: dict) -> Spec:
     box = Box(*(_number(n, f"frame[{i}]", positive=i >= 2) for i, n in enumerate(frame)))
     theme = _theme(raw.get("theme"))
     style = _choice(raw.get("item_style"), STYLES, "item_style")
-    direction = _choice(raw.get("direction", DIRECTIONS[kind][0]), DIRECTIONS[kind], "direction")
-    connector = _choice(raw.get("connector", CONNECTORS[kind][0]), CONNECTORS[kind], "connector")
+    directions = DIRECTIONS.get(kind, ("",))
+    direction = _choice(raw.get("direction", directions[0]), directions, "direction")
+    variant = _choice(raw.get("variant", "ring"), VARIANTS, "variant") if kind == "cycle" else ""
+    connectors = CONNECTORS.get(variant or kind, ("none",))
+    connector = _choice(raw.get("connector", connectors[0]), connectors, "connector")
     sizing = _choice(raw.get("sizing", "content"), SIZINGS, "sizing")
     per_row = raw.get("per_row")
     if "per_row" in raw and (direction != "switchback" or type(per_row) is not int or per_row < 2):
         raise ValueError("per_row requires switchback and an integer >= 2")
 
+    default_gap = 6 if connector == "interlock" else 8 if kind == "pyramid" else 28
+    spec = Spec(id=key, kind=kind, frame=box, theme=theme, nodes=[], edges=[], depth={},
+                direction=direction, connector=connector, sizing=sizing, per_row=per_row, variant=variant,
+                gap=_number(raw.get("gap", default_gap), "gap"),
+                row_gap=_number(raw.get("row_gap", 36), "row_gap"),
+                level_gap=_number(raw.get("level_gap", 48), "level_gap"))
     items, pairs = raw.get("nodes"), raw.get("edges", [])
     if "tree" in raw:
         if raw.keys() & {"nodes", "edges", "root"}:
             raise ValueError("Use tree alone or nodes + edges with optional root")
         items, pairs = _flatten(raw["tree"])
+    elif kind == "quadrant":
+        items = _quadrants(spec, raw)
+    elif kind == "pyramid":
+        if "tiers" in raw and "nodes" in raw:
+            raise ValueError("Supply nodes or tiers, not both")
+        items = raw.get("tiers", items)
+        if not isinstance(items, list) or not 3 <= len(items) <= 6:
+            raise ValueError("Supply 3 to 6 pyramid tiers in top-to-bottom order")
+        spec.label_mode = _choice(raw.get("label_mode", "side"), LABEL_MODES, "label_mode")
+        spec.apex = _choice(raw.get("apex", "flat"), APEXES, "apex")
+    elif kind == "cycle":
+        if not isinstance(items, list) or not 3 <= len(items) <= 8:
+            raise ValueError("Supply 3 to 8 cycle nodes")
+        if "center" in raw or variant == "radial":
+            center = raw.get("center")
+            _fields(center, Node.__annotations__, "center")
+            _string(center.get("title"), "center.title")
+            items = [*items, center]
     if not isinstance(items, list) or not items:
         raise ValueError("nodes must be a nonempty array")
-    nodes = [_node(item, i, theme, style) for i, item in enumerate(items)]
-    ids = [node.id for node in nodes]
+    for i, item in enumerate(items):
+        if kind == "swimlane":
+            _fields(item, {*Node.__annotations__, "lane", "stage"}, f"nodes[{i}]")
+            item = {k: v for k, v in item.items() if k not in ("lane", "stage")}
+        spec.nodes.append(_node(item, i, theme, style))
+    ids = [node.id for node in spec.nodes]
     if len(set(ids)) != len(ids):
         raise ValueError(f"Duplicate node id: {next(k for k in ids if ids.count(k) > 1)}")
-    root = _string(raw["root"], "root") if "root" in raw else None
-    if sequence:
-        edges, depth = list(zip(ids, ids[1:])), {}
-    else:
-        edges, depth = _hierarchy_edges(pairs, ids, root)
+    if kind == "sequence":
+        spec.edges = list(zip(ids, ids[1:]))
+    elif kind == "hierarchy":
+        root = _string(raw["root"], "root") if "root" in raw else None
+        spec.edges, spec.depth = _dag(pairs, ids, hierarchy=True, root=root)
+    elif kind == "swimlane":
+        _swimlane(spec, raw, items)
+    elif kind == "cycle":
+        if "center" in raw:
+            spec.center = ids.pop()
+        if variant == "ring":
+            spec.edges = list(zip(ids, ids[1:] + ids[:1]))
+        else:
+            spec.edges = [(k, spec.center) if connector == "inward" else (spec.center, k) for k in ids]
+    elif kind == "pyramid" and spec.label_mode == "side":
+        spec.connector = "line"
+        spec.edges = [(k, k) for k in ids]
     if connector == "interlock" and (
-        direction != "horizontal" or any(n.item_style not in PRESETS for n in nodes)
+        direction != "horizontal" or any(n.item_style not in PRESETS for n in spec.nodes)
     ):
         raise ValueError("interlock requires horizontal chevron or homePlate nodes")
-    gap = _number(raw.get("gap", 6 if connector == "interlock" else 28), "gap")
-    return Spec(id=key, kind=kind, frame=box, theme=theme, nodes=nodes, edges=edges, depth=depth,
-                direction=direction, connector=connector, sizing=sizing, per_row=per_row,
-                gap=gap, row_gap=_number(raw.get("row_gap", 36), "row_gap"),
-                level_gap=_number(raw.get("level_gap", 48), "level_gap"))
+    return spec

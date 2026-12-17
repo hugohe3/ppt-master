@@ -17,13 +17,16 @@ Dependencies:
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
-from typing import NamedTuple
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, NamedTuple
 
 from compact_svg_coordinates import COORDINATE_DECIMAL_PLACES
 
 from .measure import Item
 from .spec import Box, Edge
+
+if TYPE_CHECKING:
+    from .pyramid import Tier
 
 
 Point = tuple[float, float]
@@ -91,6 +94,9 @@ class Layout:
     bounds: Box
     nodes: dict[str, Placement]
     routes: dict[Edge, list[Point]]
+    rects: list[tuple[Box, str, float]] = field(default_factory=list)
+    labels: list[Placement] = field(default_factory=list)
+    tiers: list[Tier] = field(default_factory=list)
 
 
 def centered(frame: Box, width: float, height: float) -> Box:

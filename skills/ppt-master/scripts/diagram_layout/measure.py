@@ -66,6 +66,11 @@ class Item:
     blocks: list[Block]
     icon: Box | None
 
+    def tight_width(self) -> int:
+        """Find the smallest width preserving these lines and header decorations."""
+        content = math.ceil(max(block.width for block in self.blocks) * 1.05)
+        return max(self.metrics.minimum, content + self.metrics.left + self.metrics.right)
+
 
 def _style(role, theme):
     title = role == "title"
@@ -120,9 +125,10 @@ def measure(node: Node, theme: Theme) -> Metrics:
                    left=left, right=right, notch=notch)
 
 
-def _content(node, theme, width):
+def _content(node, theme, width, center=None):
     """Stack the header, title and body in local padded coordinates."""
-    center = node.item_style in ("pill", *PRESETS)
+    if center is None:
+        center = node.item_style in ("pill", *PRESETS)
     badge, size, space = _header(node, theme)
     header_width = size + space + (badge.width if badge else 0)
     y = max(size, badge.envelope().h if badge else 0)
@@ -131,6 +137,9 @@ def _content(node, theme, width):
     blocks = []
     if badge:
         badge.x = x + size + space
+        if center and not icon:
+            badge.anchor = "middle"
+            badge.x = width / 2
         badge.baseline = (y - badge.envelope().h) / 2 + 0.85 * badge.size
         blocks.append(badge)
     for role in ("title", "body"):
@@ -149,10 +158,10 @@ def _content(node, theme, width):
     return blocks, icon, y
 
 
-def fit(metrics: Metrics, theme: Theme, width: float) -> Item:
+def fit(metrics: Metrics, theme: Theme, width: float, *, center: bool | None = None) -> Item:
     """Wrap without scaling and keep a five percent allowance around the line stack."""
     available = width - metrics.left - metrics.right
-    blocks, icon, height = _content(metrics.node, theme, available)
+    blocks, icon, height = _content(metrics.node, theme, available, center)
     pad = math.ceil(theme.body_size * 0.7)
     h = max(10, math.ceil(height * 1.05) + 2 * pad)
     safe = Box(metrics.left, pad, available, h - 2 * pad)
