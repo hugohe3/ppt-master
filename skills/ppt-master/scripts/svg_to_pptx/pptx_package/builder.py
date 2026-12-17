@@ -29,6 +29,7 @@ from pptx import Presentation
 
 from pptx_embedded_fonts import (
     FONT_CONTENT_TYPE,
+    FONT_PRESENTATION_ATTRIBUTES,
     FONT_REL_TYPE,
     PML_NS as EMBEDDED_FONT_PML_NS,
     REL_NS as EMBEDDED_FONT_REL_NS,
@@ -6705,6 +6706,11 @@ def _install_source_embedded_fonts(
             else len(presentation_root)
         )
     presentation_root.insert(insertion_index, font_list)
+    if bundle.presentation_attributes is not None:
+        # The generated base deck may supply flags omitted by the source.
+        for name in FONT_PRESENTATION_ATTRIBUTES:
+            presentation_root.attrib.pop(name, None)
+        presentation_root.attrib.update(bundle.presentation_attributes)
     _write_xml_tree(presentation_path, presentation_tree)
     _write_xml_tree(presentation_rels_path, rels_tree)
 

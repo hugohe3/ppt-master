@@ -1,27 +1,13 @@
-"""In-memory flattening of positional ``<tspan>`` elements.
+"""Lower positional SVG tspans in memory using the exporter's text flow.
 
-DrawingML's text-run model has no way to express "jump to a new x/y inside
-the same paragraph". Every ``<tspan>`` carrying ``x``, ``y`` or non-zero
-``dy`` is therefore a layout instruction this converter cannot honour
-inline — without flattening, a 4-line dy-stacked block collapses onto a
-single baseline and an x-anchored tspan jumps to the wrong column.
+For compatible blocks in ``svg_output/``, Preserve (the export default)
+keeps visual lines in one frame with DrawingML breaks. Reflow joins soft
+wraps within each paragraph. Split emits independent frames per line.
+Incompatible positioning still requires separate text elements.
 
-The on-disk ``finalize_svg`` pipeline solves this by promoting each
-positional tspan to an independent ``<text>`` element. This module
-performs the same transformation in memory so ``svg_to_pptx`` can consume
-``svg_output/`` directly without that disk step.
-
-Public API:
-    classify_paragraph_block(text_el, preserve_line_breaks=False)
-        Classify compatible positioned paragraphs without mutating the SVG.
-
-    flatten_positional_tspans(tree) -> bool
-        Walk the SVG element tree, replace every positional ``<tspan>``
-        with an independent ``<text>``, and return whether anything
-        changed.
-
-Heavy lifting is delegated to ``svg_finalize.flatten_tspan`` so the two
-pipelines stay behaviourally aligned.
+The shared ``svg_finalize.flatten_tspan`` implementation also serves the
+on-disk preview, where flattening defaults to Split. Once split, those
+paragraph relationships cannot be recovered from ``svg_final/``.
 """
 
 from __future__ import annotations
@@ -45,7 +31,7 @@ def flatten_positional_tspans(
     merge_paragraphs: bool = False,
     preserve_line_breaks: bool = False,
 ) -> bool:
-    """Flatten positional ``<tspan>`` elements into independent ``<text>``.
+    """Lower positioned lines to paragraph blocks or independent text elements.
 
     Delegates to ``svg_finalize.flatten_tspan.flatten_text_with_tspans`` so
     the in-memory transform exactly matches the on-disk one. When

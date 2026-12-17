@@ -27,6 +27,7 @@ FONT_REL_TYPE = (
 FONT_CONTENT_TYPE = "application/x-fontdata"
 FONT_BUNDLE_DIR = PurePosixPath("native-payloads/embedded-fonts")
 FONT_MANIFEST_PATH = FONT_BUNDLE_DIR / "manifest.json"
+FONT_PRESENTATION_ATTRIBUTES = ("embedTrueTypeFonts", "saveSubsetFonts")
 _FONT_STYLE_TAGS = frozenset({"regular", "bold", "italic", "boldItalic"})
 
 
@@ -45,10 +46,12 @@ class EmbeddedFontPart:
 
 @dataclass(frozen=True)
 class EmbeddedFontBundle:
-    """Presentation font-list XML plus all referenced font parts."""
+    """Source embedding settings, font-list XML and all referenced font parts."""
 
     font_list_xml: bytes
     parts: tuple[EmbeddedFontPart, ...]
+    # Older v1 sidecars did not record whether either attribute was present.
+    presentation_attributes: Mapping[str, str] | None = None
 
 
 def _local_name(tag: str) -> str:
@@ -98,6 +101,15 @@ def _font_relationship_ids(root: ET.Element) -> tuple[str, ...]:
 
 def _validate_bundle(bundle: EmbeddedFontBundle) -> ET.Element:
     """Validate XML/part correspondence and return the parsed font list."""
+    attributes = bundle.presentation_attributes
+    if attributes is not None and (
+        not isinstance(attributes, Mapping)
+        or any(
+            name not in FONT_PRESENTATION_ATTRIBUTES or value not in ("0", "1", "false", "true")
+            for name, value in attributes.items()
+        )
+    ):
+        raise EmbeddedFontError("Invalid embedded font presentationAttributes")
     try:
         root = ET.fromstring(bundle.font_list_xml)
     except ET.ParseError as exc:
@@ -192,6 +204,11 @@ def capture_embedded_fonts(
     bundle = EmbeddedFontBundle(
         font_list_xml=font_list_xml,
         parts=tuple(parts),
+        presentation_attributes={
+            name: presentation_root.attrib[name]
+            for name in FONT_PRESENTATION_ATTRIBUTES
+            if name in presentation_root.attrib
+        },
     )
     _validate_bundle(bundle)
     return bundle
@@ -236,6 +253,8 @@ def write_embedded_font_bundle(
         },
         "parts": part_entries,
     }
+    if bundle.presentation_attributes is not None:
+        manifest["presentationAttributes"] = dict(bundle.presentation_attributes)
     manifest_relative = FONT_MANIFEST_PATH.as_posix()
     (output_root / manifest_relative).write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
@@ -358,6 +377,7 @@ def load_embedded_font_bundle(
     bundle = EmbeddedFontBundle(
         font_list_xml=font_list_xml,
         parts=tuple(parts),
+        presentation_attributes=manifest.get("presentationAttributes"),
     )
     _validate_bundle(bundle)
     expected_count = descriptor.get("partCount")

@@ -2960,6 +2960,13 @@ Recorded narration:
     # Native DrawingML is the only PPTX product. ``svg_output/`` is the default;
     # ``-s`` selects another project-relative SVG directory.
     native_source = args.source or 'output'
+    if native_source in {'final', 'svg_final'}:
+        print(
+            'Warning: finalize_svg.py normally flattens multi-line <tspan> paragraphs '
+            'in svg_final into separate single-line shapes. Use svg_output for '
+            'editable paragraphs and text reflow.',
+            file=sys.stderr,
+        )
     native_files, native_source_dir = find_svg_files(
         project_path,
         native_source,

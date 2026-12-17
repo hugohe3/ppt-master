@@ -1,6 +1,6 @@
 {
   "schema": "ppt-master.font-metrics.v1",
-  "source": "Raw OpenType head, hhea, OS/2 and name tables. Unprefixed source_file names identify fonts bundled with Microsoft PowerPoint for Mac 16.113.2 (26092012); paths identify supplemental macOS system fonts or the Office CloudFonts cache. Numeric metrics only; no font outlines. Family keys use English legacy name ID 1, keeping weight variants separate. hhea/typo descents are signed; win descents are unsigned. SHA-256 identifies the complete source file, and face_index identifies a collection face.",
+  "source": "Raw OpenType head, hhea, OS/2 and name tables. Unprefixed source_file names identify fonts bundled with Microsoft PowerPoint for Mac 16.113.2 (26092012); paths identify supplemental macOS system fonts, the Office CloudFonts cache or local Windows fonts under ppt-master-imported/. Numeric metrics only; no font outlines. Family keys use English legacy name ID 1, keeping weight variants separate. hhea/typo descents are signed; win descents are unsigned. SHA-256 identifies the complete source file, and face_index identifies a collection face.",
   "families": {
     "aptos": {
       "regular": {
@@ -406,6 +406,20 @@
         "fsSelection": 32
       }
     },
+    "dengxian light": {
+      "regular": {
+        "face": "DengXian Light",
+        "source_file": "ppt-master-imported/Dengl.ttf",
+        "face_index": 0,
+        "font_version": "Version 1.21",
+        "sha256": "a950894abb1ceb1be0d9460b26e5a6167cafc3fc3330eab7f6b21db8b96cd080",
+        "units_per_em": 2048,
+        "hhea": [1659, -475, 0],
+        "typo": [1659, -475, 0],
+        "win": [1659, 475],
+        "fsSelection": 0
+      }
+    },
     "fangsong": {
       "regular": {
         "face": "FangSong",
@@ -558,6 +572,20 @@
         "typo": [1638, -410, 0],
         "win": [2229, 495],
         "fsSelection": 32
+      }
+    },
+    "malgun gothic semilight": {
+      "regular": {
+        "face": "Malgun Gothic Semilight",
+        "source_file": "ppt-master-imported/malgunsl.ttf",
+        "face_index": 0,
+        "font_version": "Version 1.24",
+        "sha256": "8ea245744db3d107dfa877cc0b80627f17e557179ecce49fe5017870e78aee37",
+        "units_per_em": 2048,
+        "hhea": [2229, -495, 0],
+        "typo": [1638, -410, 0],
+        "win": [2229, 495],
+        "fsSelection": 256
       }
     },
     "meiryo": {
@@ -1116,6 +1144,34 @@
         "typo": [1802, -246, 1024],
         "win": [2024, 612],
         "fsSelection": 32
+      }
+    },
+    "yu gothic light": {
+      "regular": {
+        "face": "Yu Gothic Light",
+        "source_file": "ppt-master-imported/YuGothL.ttc",
+        "face_index": 0,
+        "font_version": "Version 1.85",
+        "sha256": "1b37623738025cedf57bd5970ce093e6080a1bc82465df51cdfa23b5bb5f37fc",
+        "units_per_em": 2048,
+        "hhea": [1802, -455, 1024],
+        "typo": [1802, -246, 1024],
+        "win": [2026, 610],
+        "fsSelection": 0
+      }
+    },
+    "yu gothic medium": {
+      "regular": {
+        "face": "Yu Gothic Medium",
+        "source_file": "ppt-master-imported/YuGothM.ttc",
+        "face_index": 0,
+        "font_version": "Version 1.85",
+        "sha256": "2b586ca104b51a4ebc8beab1ed99acfa4cd0cfdf38bcb60f6b86841d9cd47854",
+        "units_per_em": 2048,
+        "hhea": [1802, -455, 1024],
+        "typo": [1802, -246, 1024],
+        "win": [2028, 608],
+        "fsSelection": 0
       }
     },
     "yu gothic ui": {

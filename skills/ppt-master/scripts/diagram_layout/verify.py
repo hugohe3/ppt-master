@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter, defaultdict
-from itertools import accumulate, combinations, product
+from itertools import combinations, product
 from typing import NamedTuple
 from xml.etree import ElementTree as ET
 
@@ -82,55 +82,27 @@ def _index_label(spec, node, index):
     return f"{index:02d}" if numbered else ""
 
 
-def _text_key(lines):
-    """Ignore soft wrapping while retaining the offsets of all line breaks."""
-    parts = ["".join(line.split()) for line in lines]
-    return "".join(parts), frozenset(accumulate(map(len, parts[:-1])))
+def _text_key(paragraphs):
+    """Ignore wrapping whitespace while retaining authored boundaries."""
+    return tuple("".join(paragraph.split()) for paragraph in paragraphs)
 
 
 def _check_text(labels, root):
     """Match identical wording one-to-one, even with different authored breaks."""
-    actual = defaultdict(list)
-    expected = defaultdict(list)
+    actual = Counter()
+    expected = Counter(_text_key(label.splitlines()) for label in labels if label)
     for text in root.iter("text"):
-        lines = [text.text or ""]
+        paragraphs = [text.text or ""]
         for span in text:
-            if span.get("dy") and span.get("x"):
-                lines.append(span.text or "")
+            if span.get("dy") and span.get("x") and span.get("data-paragraph-soft-break") == "0":
+                paragraphs.append(span.text or "")
             else:
-                lines[-1] += span.text or ""
-        key, breaks = _text_key(lines)
-        actual[key].append(breaks)
-    for label in labels:
-        if label:
-            key, breaks = _text_key(label.splitlines())
-            expected[key].append(breaks)
-    for key, required in expected.items():
-        if len(actual[key]) < len(required) or not _preserves_breaks(required, actual[key]):
-            raise ValueError(f"Missing or changed text or line breaks for {key!r}")
-    for key, labels in actual.items():
-        if len(labels) > len(expected[key]):
-            raise ValueError(f"Duplicate or unexpected rendered text {key!r}")
-
-
-def _preserves_breaks(expected, actual):
-    if not any(expected):
-        return True
-    assigned = {}
-
-    def assign(required, seen):
-        # Soft wraps can make one rendered label fit multiple originals.
-        # Reassign its previous match when another label has fewer options.
-        for i, offsets in enumerate(actual):
-            if i in seen or not required <= offsets:
-                continue
-            seen.add(i)
-            if i not in assigned or assign(assigned[i], seen):
-                assigned[i] = required
-                return True
-        return False
-
-    return all(assign(required, set()) for required in expected if required)
+                paragraphs[-1] += span.text or ""
+        actual[_text_key(paragraphs)] += 1
+    for key in expected - actual:
+        raise ValueError(f"Missing or changed text or line breaks for {key!r}")
+    for key in actual - expected:
+        raise ValueError(f"Duplicate or unexpected rendered text {key!r}")
 
 
 def _indicator_matches(group, item, source):

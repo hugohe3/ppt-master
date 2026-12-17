@@ -23,9 +23,9 @@ from xml.etree import ElementTree as ET
 
 from compact_svg_coordinates import format_coordinate as fmt
 from diagram_layout.colors import readable, tint_toward
-from diagram_layout.measure import measure_text, wrap_text
 from semantic_table import compact_semantic_table_payload
 from svg_to_pptx.native_objects.table import _resolve_table_merge_layout
+from text_measure import _normalize_wrap_whitespace, measure_text, wrap_text
 
 from .spec import LayoutError, Visual
 
@@ -203,14 +203,14 @@ def _measure(v, grid, pad, frame_width):
     """Keep source cells intact until the chosen widths and wrapping fit."""
     widths = _columns(v, grid, pad, frame_width)
     heights = [2.2 * v.size] * len(grid)
-    wrapped = []
+    wrapped = {}
     for r, c, cell in sorted(_anchors(grid), key=lambda a: a[2].get("row_span", 1)):
         width = sum(widths[c:c + cell.get("col_span", 1)]) - pad - cell.get("padding_left", pad)
-        lines = []
-        for line in cell["text"].split("\n"):
-            lines.extend(wrap_text(line, max_width=width / 1.05, **_font(v, cell))[0])
-        wrapped.append((cell, lines))
-        _grow(heights, r, cell.get("row_span", 1), (1.4 * len(lines) + 0.8) * v.size)
+        paragraphs = [wrap_text(p, max_width=width / 1.05, **_font(v, cell))[0]
+                      for p in cell["text"].split("\n")]
+        wrapped[r, c] = paragraphs
+        line_count = sum(map(len, paragraphs))
+        _grow(heights, r, cell.get("row_span", 1), (1.4 * line_count + 0.8) * v.size)
     return widths, heights, wrapped
 
 
@@ -230,14 +230,8 @@ def _layout(v, grid, pad):
                 break
             width = min(limit, 2 * width)
         raise ValueError(f"{v.key}: table cannot fit the remaining page space. Move it or split the table")
-    for cell, lines in wrapped:
-        if len(lines) == 1:
-            cell["text"] = lines[0]
-        else:
-            del cell["text"]
-            cell["paragraphs"] = lines
     _grow(heights, 0, len(grid), v.height)
-    return widths, heights
+    return widths, heights, wrapped
 
 
 def _runs(row, key):
@@ -250,7 +244,24 @@ def _runs(row, key):
         start = end
 
 
-def _draw(v, grid, widths, heights, pad):
+def _draw_paragraph(group, attrs, baseline, dy, source, lines):
+    """Keep one fallback text record per authored paragraph for native attribution."""
+    if not lines[0]:
+        return
+    text = ET.SubElement(group, "text", attrs, y=fmt(baseline))
+    value = _normalize_wrap_whitespace(source)
+    cursor = 0
+    for i, line in enumerate(lines):
+        # Put spaces consumed by wrapping on the unanchored end of the line.
+        end = value.index(line, cursor) + len(line)
+        if "text-anchor" not in attrs and value.startswith(" ", end):
+            end += 1
+        span = ET.SubElement(text, "tspan", x=attrs["x"], dy=fmt(dy)) if i else text
+        span.text = value[cursor:end]
+        cursor = end
+
+
+def _draw(v, grid, widths, heights, wrapped, pad):
     xs = list(accumulate(widths, initial=v.x))
     ys = list(accumulate(heights, initial=v.y))
     for r, row in enumerate(grid):
@@ -275,21 +286,24 @@ def _draw(v, grid, widths, heights, pad):
             attrs["font-weight"] = "bold"
         if cell["align"] != "l":
             attrs["text-anchor"] = _ANCHORS[cell["align"]]
-        lines = cell["paragraphs"] if "paragraphs" in cell else [cell["text"]]
-        for i, text in enumerate(lines):
-            if text:
-                baseline = center + (i - (len(lines) - 1) / 2) * 1.4 * v.size + 0.33 * v.size
-                ET.SubElement(v.group, "text", attrs, y=fmt(baseline)).text = text
+        paragraphs = wrapped[r, c]
+        dy = 1.4 * v.size
+        baseline = center - (sum(map(len, paragraphs)) - 1) / 2 * dy + 0.33 * v.size
+        for source, lines in zip(cell["text"].split("\n"), paragraphs):
+            _draw_paragraph(v.group, attrs, baseline, dy, source, lines)
+            baseline += len(lines) * dy
 
 
-def _native_borders(grid):
-    """Mirror each shared edge, including the outside of vertically merged cells."""
+def _native_cells(grid):
+    """Keep hard breaks only and mirror the shared edges of each cell."""
     for above, below in zip(grid, grid[1:]):
         for previous, cell in zip(above, below):
             rule = previous.get("borders", {}).get("bottom")
             if rule:
                 cell.setdefault("borders", {})["top"] = rule
     for r, c, cell in _anchors(grid):
+        if "\n" in cell["text"]:
+            cell["paragraphs"] = cell.pop("text").split("\n")
         end = r + cell.get("row_span", 1) - 1
         if end > r:
             cell.setdefault("borders", {})["bottom"] = grid[end][c]["borders"]["bottom"]
@@ -301,9 +315,9 @@ def table(v: Visual) -> dict:
     pad = round(0.8 * v.size, 2)
     grid, indents = _grid(v, header_rows)
     _style(v, grid, indents, header_rows, pad)
-    widths, heights = _layout(v, grid, pad)
-    _draw(v, grid, widths, heights, pad)
-    _native_borders(grid)
+    widths, heights, wrapped = _layout(v, grid, pad)
+    _draw(v, grid, widths, heights, wrapped, pad)
+    _native_cells(grid)
     vertical = round(0.4 * v.size, 2)
     return compact_semantic_table_payload({
         "header_rows": header_rows, "strict_grid": True,

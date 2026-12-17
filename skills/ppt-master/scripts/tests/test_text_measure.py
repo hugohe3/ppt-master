@@ -7,8 +7,10 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from xml.etree import ElementTree as ET
 
 
@@ -53,6 +55,56 @@ def _run_cli(*args: str) -> subprocess.CompletedProcess[str]:
 
 
 class CalibrateRoleWeightTests(unittest.TestCase):
+    def test_preview_diagnostics_separate_font_coverage_from_bundled_widths(self) -> None:
+        from text_measure import _font_diagnostics, _format_font_diagnostic
+
+        roles = {
+            'title': {'family': 'Georgia, Microsoft YaHei Light'},
+            'subtitle': {'family': 'Missing Family'},
+        }
+        with patch('text_measure.subprocess.run') as run:
+            run.side_effect = [
+                subprocess.CompletedProcess([], 0, 'Georgia\n20-7e'),
+                subprocess.CompletedProcess([], 0, 'Microsoft YaHei,Microsoft YaHei Light\n4e00-9fff'),
+                subprocess.CompletedProcess([], 0, 'Verdana\n20-7e 2192'),
+                subprocess.CompletedProcess([], 0, 'Microsoft YaHei\n4e00-9fff'),
+            ]
+            title, east_asian, subtitle, _ = _font_diagnostics(roles, ['A→中'])
+        self.assertEqual(title['advance_source'], 'bundled')
+        self.assertEqual(title['missing_glyphs'], ['→'])
+        self.assertEqual(len(title['digit_widths_em']), 9)
+        message = _format_font_diagnostic(title)
+        for phrase in ('old-style', '0.430–0.614em', 'U+2192'):
+            self.assertIn(phrase, message)
+        self.assertFalse(east_asian['substituted'])
+        self.assertEqual(east_asian['missing_glyphs'], [])
+        self.assertEqual(subtitle['advance_source'], 'heuristic')
+        self.assertTrue(subtitle['substituted'])
+        self.assertEqual(subtitle['preview'], 'Verdana')
+        self.assertEqual(subtitle['missing_glyphs'], [])
+
+    def test_calibration_without_fontconfig_keeps_tabular_digit_metrics(self) -> None:
+        from text_measure import _font_diagnostics
+
+        roles = {name: {'family': name} for name in ('Cambria', 'Arial', 'Consolas')}
+        with patch('text_measure.subprocess.run', side_effect=FileNotFoundError):
+            diagnostics = _font_diagnostics(roles, ['A→'])
+        for info, width in zip(diagnostics, (0.5537, 0.5562, 0.55)):
+            self.assertIsNone(info['preview'])
+            self.assertIsNone(info['missing_glyphs'])
+            self.assertEqual(info['digit_widths_em'], [width])
+            self.assertFalse(info['old_style_numerals'])
+
+    def test_calibration_cli_reports_target_and_digit_source(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            result = _run_cli('calibrate', tmp, '--role', 'title:Georgia:40', '--sample', '→')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for phrase in ('target=Georgia', 'preview=', 'advances=bundled', 'old-style'):
+                self.assertIn(phrase, result.stdout)
+            path = Path(tmp) / 'validation' / 'text_calibration.json'
+            info, = json.loads(path.read_text(encoding='utf-8'))['font_diagnostics']
+            self.assertEqual(info['target'], 'Georgia')
+
     def test_role_argument_accepts_a_bold_suffix(self) -> None:
         from text_measure import _role_argument
 
@@ -60,8 +112,6 @@ class CalibrateRoleWeightTests(unittest.TestCase):
         self.assertEqual(_role_argument('title:Arial:36:bold'), ('title', 'Arial', 36.0, 'bold'))
 
     def test_bold_role_calibrates_wider(self) -> None:
-        import tempfile
-        from pathlib import Path
         from text_measure import _calibration_payload
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -386,6 +436,27 @@ class TextMeasureTests(unittest.TestCase):
                     measure_text(text, size=16, family=family, include_headroom=False),
                     crude,
                 )
+
+    def test_cjk_latin_advances_match_unscaled_hmtx(self) -> None:
+        from svg_to_pptx.drawingml.utils import get_font_advances
+
+        # Sum of hmtx advances at 40px, without kerning or frame headroom.
+        for family, weight, expected in (
+            ('Microsoft YaHei', 'normal', 503.49609375),
+            ('Microsoft YaHei', 'bold', 526.015625),
+            ('Microsoft YaHei Light', 'normal', 480.13671875),
+            ('SimSun', 'normal', 460.0),
+            ('DengXian', 'normal', 441.42578125),
+            ('DengXian', 'bold', 461.50390625),
+            ('DengXian Light', 'normal', 432.578125),
+        ):
+            with self.subTest(family=family, weight=weight):
+                advances = get_font_advances(family, weight)
+                self.assertTrue({chr(n) for n in range(32, 127)} <= advances.keys())
+                self.assertTrue(set('¥€£–—·\u00a0“”‘’…') <= advances.keys())
+                width = measure_text('FY2026 Cloud FinOps 43%', size=40, family=family,
+                                     weight=weight, include_headroom=False)
+                self.assertLess(abs(width / expected - 1), 0.005)
 
     def test_bundled_families_use_each_run_style(self) -> None:
         # Sum of the supplied A, i, W, and e-acute advances in each face.

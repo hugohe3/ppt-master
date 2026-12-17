@@ -46,6 +46,7 @@ class Block:
     x: float = 0
     baseline: float = 0
     anchor: str = "start"
+    paragraph_starts: frozenset[int] = frozenset()
 
     def envelope(self) -> Box:
         """Use the checker's line ascent, descent and full measured width."""
@@ -125,12 +126,16 @@ def _block(role, value, theme, width, *, size=None):
     if size is not None:
         style["size"] = size
     lines, widths = [], []
+    starts = set()
     for paragraph in value.splitlines():
+        if lines:
+            starts.add(len(lines))
         wrapped, sizes, _ = wrap_text(paragraph, max_width=width / 1.05, **style)
         lines.extend(wrapped)
         widths.extend(sizes)
     size = style["size"]
-    return Block(role=role, lines=lines, width=max(widths), size=size, dy=round(size * 1.4, 2))
+    return Block(role=role, lines=lines, width=max(widths), size=size, dy=round(size * 1.4, 2),
+                 paragraph_starts=frozenset(starts))
 
 
 def _header(node, theme):

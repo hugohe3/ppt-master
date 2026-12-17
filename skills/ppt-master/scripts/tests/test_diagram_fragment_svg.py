@@ -570,6 +570,36 @@ class DiagramFragmentTests(unittest.TestCase):
         _, equal = self._render(_spec(sizing="equal", direction="horizontal", connector="none"))
         self.assertEqual(len({tuple(b[2:]) for b in _boxes(equal).values()}), 1)
 
+    def test_authored_and_wrapped_lines_only_diverge_on_reflow(self) -> None:
+        from diagram_layout.measure import _block
+
+        hard, soft = "第一段\n第二段", "第一段第二段"
+        spec = _spec(sizing="equal", direction="vertical", frame=[0, 0, 108, 450],
+                     nodes=[dict(id="a", body=hard), dict(id="b", body=soft)])
+        spec["theme"]["body_size"] = 20
+        theme = diagram_fragment_svg.parse_spec(spec).theme
+        authored, wrapped = _block("body", hard, theme, 500), _block("body", soft, theme, 68)
+        self.assertEqual(authored.lines, wrapped.lines)
+        self.assertEqual(authored.envelope(), wrapped.envelope())
+        self.assertEqual(authored.paragraph_starts, {1})
+        self.assertFalse(wrapped.paragraph_starts)
+
+        root, _ = self._render(spec)
+        spans = root.findall(".//text/tspan")
+        self.assertEqual([t.get("data-paragraph-soft-break") for t in spans], ["0", None])
+        bodies = self._export(root).findall(".//p:txBody", NS)
+        self.assertEqual(len(bodies), 2)
+        for body in bodies:
+            self.assertEqual(body.find("a:bodyPr", NS).get("wrap"), "none")
+            self.assertEqual(len(body.findall("a:p/a:br", NS)), 1)
+            self.assertEqual([t.text for t in body.findall(".//a:t", NS)], hard.splitlines())
+        slide = self.project / "svg_output/01_flow.svg"
+        xml, *_ = convert_svg_to_slide_shapes(slide, resource_root=self.project, text_flow="reflow")
+        bodies = ET.fromstring(xml).findall(".//p:txBody", NS)
+        self.assertEqual([[p.findtext("a:r/a:t", namespaces=NS) for p in body.findall("a:p", NS)]
+                          for body in bodies], [hard.splitlines(), [soft]])
+        self.assertFalse(any(body.findall(".//a:br", NS) for body in bodies))
+
     def test_vertical_measures_each_height(self) -> None:
         root, summary = self._render(_spec(direction="vertical", connector="line"))
         boxes = _boxes(summary)
@@ -2447,6 +2477,9 @@ class DiagramFragmentTests(unittest.TestCase):
         paint = diagram_fragment_svg.items.render
         with patch.object(diagram_fragment_svg.items, "render",
                           lambda *args: paint(*args).replace(" dy=", " data-dy=")):
+            self.assertIn("line breaks", str(self._error(spec)["issues"]))
+        with patch.object(diagram_fragment_svg.items, "render",
+                          lambda *args: paint(*args).replace(' data-paragraph-soft-break="0"', "", 1)):
             self.assertIn("line breaks", str(self._error(spec)["issues"]))
 
     def test_funnel_keeps_one_alt_per_stage_and_rejects_subpixel_progress_loss(self) -> None:

@@ -54,7 +54,7 @@ def _table_text_run(
     color: str | None,
     bold: bool | None,
     font_size: int | None,
-    font_face: str | None,
+    font_xml: str,
     language: str | None,
     default_language: str | None,
     theme_color_spec: ThemeColorSpec | None,
@@ -62,7 +62,6 @@ def _table_text_run(
     underline: bool | None = None,
     strike: bool | None = None,
     alt_language: str | None = None,
-    exact_font_face: bool = False,
     baseline: int | None = None,
     outline: _TableBorderSpec | None = None,
 ) -> str:
@@ -87,15 +86,6 @@ def _table_text_run(
         f'<a:solidFill>{color_node_xml(color, theme_color_spec, "text")}</a:solidFill>'
         if color else ""
     )
-    if exact_font_face and font_face:
-        escaped_face = _xml_escape(font_face)
-        font_xml = (
-            f'<a:latin typeface="{escaped_face}"/>'
-            f'<a:ea typeface="{escaped_face}"/>'
-            f'<a:cs typeface="{escaped_face}"/>'
-        )
-    else:
-        font_xml = _font_face_xml(font_face, default_language)
     outline_xml = ""
     if outline is not None and outline.style == "solid":
         assert outline.color is not None and outline.width is not None
@@ -2105,6 +2095,8 @@ def _build_native_table(elem: ET.Element, ctx: ConvertContext, payload: dict[str
         font_face = _most_common_value(
             _fallback_text_attr_values(elem, "font-family", inherited.get("font-family"))
         )
+    theme_font_spec = None if preserve_source_style else ctx.theme_font_spec
+    default_font_xml = _font_face_xml(font_face, ctx.primary_language, theme_font_spec)
     body_font_size = _font_size_hpt(style.get("font_size"), 18)
     band_rows_enabled = _table_bool(
         style.get("band_row"),
@@ -2232,7 +2224,7 @@ def _build_native_table(elem: ET.Element, ctx: ConvertContext, payload: dict[str
                     color=color,
                     bold=bold,
                     font_size=cell_font_size,
-                    font_face=font_face,
+                    font_xml=default_font_xml,
                     language=language,
                     default_language=ctx.primary_language,
                     theme_color_spec=ctx.theme_color_spec,
@@ -2265,7 +2257,7 @@ def _build_native_table(elem: ET.Element, ctx: ConvertContext, payload: dict[str
                             color=color,
                             bold=bold,
                             font_size=cell_font_size,
-                            font_face=font_face,
+                            font_xml=default_font_xml,
                             language=language,
                             default_language=ctx.primary_language,
                             theme_color_spec=ctx.theme_color_spec,
@@ -2281,7 +2273,12 @@ def _build_native_table(elem: ET.Element, ctx: ConvertContext, payload: dict[str
                                     if run.font_size is not None
                                     else cell_font_size
                                 ),
-                                font_face=run.font_family or font_face,
+                                font_xml=(
+                                    _font_face_xml(
+                                        run.font_family, theme_font_spec=theme_font_spec, exact_font_face=True,
+                                    )
+                                    if run.font_family else default_font_xml
+                                ),
                                 language=run.lang or language,
                                 default_language=ctx.primary_language,
                                 theme_color_spec=ctx.theme_color_spec,
@@ -2289,7 +2286,6 @@ def _build_native_table(elem: ET.Element, ctx: ConvertContext, payload: dict[str
                                 underline=run.underline,
                                 strike=run.strike,
                                 alt_language=run.alt_lang,
-                                exact_font_face=run.font_family is not None,
                                 baseline=run.baseline,
                                 outline=run.outline,
                             )

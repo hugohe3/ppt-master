@@ -9,7 +9,7 @@ Examples:
     python3 scripts/text_measure.py measure "Editable text" --size 22
     python3 scripts/text_measure.py calibrate projects/example --outline
 Dependencies:
-    Standard library and PPT Master sibling modules
+    Standard library and PPT Master sibling modules. Optional fc-match for preview diagnostics.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ import html
 import json
 import math
 import re
+import subprocess
 import sys
 import unicodedata
 from datetime import datetime, timezone
@@ -32,8 +33,12 @@ if str(_SCRIPTS_DIR) not in sys.path:
 
 from console_encoding import configure_utf8_stdio, read_utf8_stdin  # noqa: E402
 from project_specs import parse_markdown_artifact, parse_spec_lock  # noqa: E402
-from svg_to_pptx.drawingml.elements import estimate_single_line_text_frame_width  # noqa: E402
-from svg_to_pptx.drawingml.utils import split_project_text_clusters  # noqa: E402
+from svg_to_pptx.drawingml.elements import (  # noqa: E402
+    _monospace_advance_em, estimate_single_line_text_frame_width,
+)
+from svg_to_pptx.drawingml.utils import (  # noqa: E402
+    get_font_advances, is_cjk_char, parse_font_family, split_project_text_clusters,
+)
 
 
 _CLOSING_PUNCTUATION = frozenset(',.;:!?)]}、，。；：！？）》」』】”’،؛؟')
@@ -684,6 +689,105 @@ def _calibration_payload(
     }
 
 
+def _preview_face(target: str, weight: str, characters: set[str]) -> dict:
+    """Check the matched face's own coverage before any glyph fallback."""
+    pattern = target + (':weight=bold' if weight == 'bold' else '')
+    try:
+        result = subprocess.run(
+            ['fc-match', '-f', '%{family}\n%{charset}', '--', pattern],
+            capture_output=True, check=True, timeout=3, encoding='utf-8',
+        )
+        families, charset = result.stdout.split('\n', 1)
+        if not families or not charset.strip():
+            raise ValueError('incomplete fc-match output')
+        aliases = families.split(',')
+        matched = next((f for f in aliases if f.casefold() == target.casefold()), None)
+        missing = set(characters)
+        for item in charset.split():
+            if not missing:
+                break
+            first, _, last = item.partition('-')
+            start, end = int(first, 16), int(last or first, 16)
+            missing = {ch for ch in missing if not start <= ord(ch) <= end}
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return {'preview': None, 'substituted': None, 'missing_glyphs': None}
+    return {
+        'preview': matched or aliases[0],
+        'substituted': matched is None,
+        'missing_glyphs': sorted(missing),
+    }
+
+
+def _digit_diagnostics(family: str, weight: str, target: str) -> dict:
+    """Keep proportional widths separate from known old-style figure shapes."""
+    fixed = _monospace_advance_em({'font_family': family})
+    advances = get_font_advances(family, weight)
+    if fixed is not None:
+        source, widths = 'fixed-pitch', [fixed]
+    elif advances:
+        source = 'bundled'
+        widths = sorted({advances[d] for d in _CALIBRATION_DIGITS_SAMPLE})
+    else:
+        source, widths = 'heuristic', []
+    return {
+        'advance_source': source,
+        'digit_widths_em': widths,
+        'old_style_numerals': target.casefold() == 'georgia',
+    }
+
+
+def _font_diagnostics(roles: dict, samples: list[str]) -> list[dict]:
+    """Report local preview and target digit metrics independently of layout."""
+    characters = {ch for sample in samples for ch in sample if ch.isprintable() and not ch.isspace()}
+    east_asian = {ch for ch in characters if is_cjk_char(ch)}
+    previews = {}
+    diagnostics = []
+    for name, row in roles.items():
+        family, weight = row['family'], row.get('weight', 'normal')
+        fonts = parse_font_family(family)
+        samples_by_slot = {'latin': characters}
+        if east_asian and fonts['ea'] != fonts['latin']:
+            samples_by_slot = {'latin': characters - east_asian, 'ea': east_asian}
+        for slot, chars in samples_by_slot.items():
+            target = fonts[slot]
+            key = target, weight, frozenset(chars)
+            if key not in previews:
+                previews[key] = _preview_face(target, weight, chars)
+            info = dict(role=name, slot=slot, target=target, weight=weight, **previews[key])
+            if slot == 'latin':
+                info.update(_digit_diagnostics(family, weight, target))
+            diagnostics.append(info)
+    return diagnostics
+
+
+def _format_font_diagnostic(info: dict) -> str:
+    preview = info['preview'] or 'unavailable'
+    parts = [
+        f"[FONT] {info['role']} {info['slot']} ({info['weight']})",
+        f"target={info['target']}", f"fc-match preview={preview}",
+    ]
+    if info['substituted']:
+        parts.append('WARNING: local font substitution')
+    if info['missing_glyphs']:
+        glyphs = info['missing_glyphs']
+        missing = ' '.join(f'{ch} (U+{ord(ch):04X})' for ch in glyphs[:12])
+        if len(glyphs) > 12:
+            missing += f' and {len(glyphs) - 12} more'
+        parts.append(f'WARNING: missing preview glyphs: {missing}')
+    if 'advance_source' in info:
+        parts.append(f"advances={info['advance_source']}")
+        widths = info['digit_widths_em']
+        if len(widths) == 1:
+            parts.append(f'tabular digits 0–9: {widths[0]:.3f}em')
+        elif widths:
+            parts.append(f'WARNING: digits 0–9 have {len(widths)} widths ({widths[0]:.3f}–{widths[-1]:.3f}em)')
+        else:
+            parts.append('digit widths unknown')
+        if info['old_style_numerals']:
+            parts.append('WARNING: old-style numerals have varying heights')
+    return ' | '.join(parts)
+
+
 def _fallback_notes(
     roles: dict[str, tuple[str, float]],
     fallbacks: dict[str, str],
@@ -742,6 +846,7 @@ def _render_calibration_table(payload: dict[str, object], *, include_outline: bo
                 else f'{planned["px"]:.1f}px, {planned["slide"]}, {planned["text"]}'
             )
         lines.append(' | '.join(row))
+    lines.extend(_format_font_diagnostic(info) for info in payload.get('font_diagnostics', []))
     for note in payload.get('notes') or []:
         lines.append(f'[NOTE] {note}')
     lines.append(
@@ -846,6 +951,7 @@ def _run_calibrate(args: argparse.Namespace) -> int:
         merged_roles = dict(previous_roles)
         merged_roles.update(payload['roles'])
         payload['roles'] = merged_roles
+        payload['font_diagnostics'] = _font_diagnostics(merged_roles, args.sample)
         payload['notes'] = _fallback_notes(
             {name: (row['family'], row['size']) for name, row in merged_roles.items()},
             {
@@ -928,8 +1034,8 @@ def build_parser() -> argparse.ArgumentParser:
         action='append',
         default=[],
         metavar='TEXT',
-        help='Planned text in a non-Latin, non-CJK script (Thai, Devanagari, '
-             'Arabic, Hebrew, Cyrillic, ...) measured as its own rate column; repeatable. The '
+        help='Check sample glyph coverage with fc-match. Non-Latin, non-CJK scripts '
+             'such as Thai or Arabic get their own rate column. Repeatable. The '
              'design_spec.md outline is scanned for such scripts automatically.',
     )
     calibrate.add_argument(

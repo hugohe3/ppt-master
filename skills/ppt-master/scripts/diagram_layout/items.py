@@ -179,8 +179,12 @@ def paint_content(group: ET.Element, placed: Placement, theme: Theme, *, title_c
         if block.anchor != "start":
             text.set("text-anchor", block.anchor)
         text.text = block.lines[0]
-        for line in block.lines[1:]:
-            ET.SubElement(text, "tspan", x=tx, dy=fmt(block.dy)).text = line
+        for index, line in enumerate(block.lines[1:], 1):
+            span = ET.SubElement(text, "tspan", x=tx, dy=fmt(block.dy))
+            if index in block.paragraph_starts:
+                span.set("data-paragraph-soft-break", "0")
+                span.set("data-paragraph-line-break", "1")
+            span.text = line
 
 
 def _connectors(group, spec, layout):

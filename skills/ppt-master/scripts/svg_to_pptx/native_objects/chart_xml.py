@@ -5,9 +5,10 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
-from typing import Any
+from typing import Any, TypedDict
 from xml.etree import ElementTree as ET
 
+from ..drawingml.theme_fonts import ThemeFontSpec
 from ..drawingml.utils import (
     _xml_escape,
     detect_text_lang,
@@ -64,6 +65,15 @@ from .marker_common import (
     _hex_or_none,
     _powerpoint_line_width_emu,
 )
+
+
+class _PlotStyle(TypedDict):
+    axis_color: str | None
+    grid_color: str | None
+    text_color: str | None
+    font_face: str | None
+    primary_language: str | None
+    theme_font_spec: ThemeFontSpec | None
 
 
 def _string_cache(values: list[str]) -> str:
@@ -210,6 +220,7 @@ def _data_label_custom_text_xml(
     bold: bool,
     font_face: str | None,
     language: str | None,
+    theme_font_spec: ThemeFontSpec | None,
 ) -> str:
     fill_xml = (
         f'<a:solidFill><a:srgbClr val="{color}"/></a:solidFill>'
@@ -223,7 +234,7 @@ def _data_label_custom_text_xml(
         run_rtl = '<a:rtl val="1"/>' if text_has_rtl_characters(line) else ""
         paragraphs.append(
             f'<a:p><a:pPr{rtl_attr}/><a:r><a:rPr lang="{lang}" '
-            f'sz="{font_size}"{bold_attr}>{fill_xml}{_font_face_xml(font_face, language)}'
+            f'sz="{font_size}"{bold_attr}>{fill_xml}{_font_face_xml(font_face, language, theme_font_spec)}'
             f'{run_rtl}</a:rPr><a:t>{_xml_escape(line)}</a:t></a:r></a:p>'
         )
     return (
@@ -243,6 +254,7 @@ def _data_labels_xml(
     default_color: str | None,
     default_font_face: str | None,
     language: str | None = None,
+    theme_font_spec: ThemeFontSpec | None = None,
 ) -> str:
     if config is None:
         return ""
@@ -269,6 +281,7 @@ def _data_labels_xml(
         bold=bold,
         font_face=font_face,
         language=language,
+        theme_font_spec=theme_font_spec,
     )
     num_fmt = _extract_number_format(config)
     num_fmt_xml = (
@@ -313,6 +326,7 @@ def _data_labels_xml(
                 bold=item_bold,
                 font_face=item_font_face,
                 language=language,
+                theme_font_spec=theme_font_spec,
             )
             custom_text_xml = ""
             if item.get("text") is not None:
@@ -323,6 +337,7 @@ def _data_labels_xml(
                     bold=item_bold,
                     font_face=item_font_face,
                     language=language,
+                    theme_font_spec=theme_font_spec,
                 )
             point_label_xml += (
                 f'<c:dLbl><c:idx val="{idx}"/>'
@@ -351,10 +366,14 @@ def _data_labels_xml(
     point_label_xml = ""
     for idx, label_color in enumerate(label_colors):
         position_xml = f'<c:dLblPos val="{position}"/>' if position else ""
+        label_tx_pr = _chart_tx_pr_xml(
+            label_font_size, label_color, bold=bold, font_face=font_face,
+            language=language, theme_font_spec=theme_font_spec,
+        )
         point_label_xml += (
             f'<c:dLbl><c:idx val="{idx}"/>'
             f"{num_fmt_xml}"
-            f"{_chart_tx_pr_xml(label_font_size, label_color, bold=bold, font_face=font_face, language=language)}"
+            f"{label_tx_pr}"
             f"{position_xml}"
             f"{flags_xml}"
             "</c:dLbl>"
@@ -454,6 +473,7 @@ def _series_xml(
     data_label_color: str | None = None,
     data_label_font_face: str | None = None,
     language: str | None = None,
+    theme_font_spec: ThemeFontSpec | None = None,
     category_column: int = 1,
     color_start_index: int | None = None,
     series_indices: list[int] | None = None,
@@ -547,6 +567,7 @@ def _series_xml(
                 default_color=data_label_color,
                 default_font_face=data_label_font_face,
                 language=language,
+                theme_font_spec=theme_font_spec,
             )
             if (
                 item_data_labels is not None
@@ -582,6 +603,7 @@ def _chart_title_paragraph_xml(
     color: str | None = None,
     font_face: str | None = None,
     primary_language: str | None = None,
+    theme_font_spec: ThemeFontSpec | None = None,
 ) -> str:
     fill_xml = (
         f'<a:solidFill><a:srgbClr val="{color}"/></a:solidFill>'
@@ -596,7 +618,7 @@ def _chart_title_paragraph_xml(
     run_rtl = '<a:rtl val="1"/>' if text_has_rtl_characters(text) else ''
     return (
         f'<a:p><a:pPr{rtl_attr}/><a:r><a:rPr lang="{lang}" '
-        f'sz="{font_size}">{fill_xml}{_font_face_xml(font_face, primary_language)}'
+        f'sz="{font_size}">{fill_xml}{_font_face_xml(font_face, primary_language, theme_font_spec)}'
         f'{run_rtl}</a:rPr>'
         f"<a:t>{_xml_escape(text)}</a:t></a:r></a:p>"
     )
@@ -611,6 +633,7 @@ def _chart_title_xml(
     subtitle_font_size: int | None = None,
     font_face: str | None = None,
     primary_language: str | None = None,
+    theme_font_spec: ThemeFontSpec | None = None,
 ) -> str:
     title_entry = _chart_text_entry(title)
     subtitle_entry = _chart_text_entry(subtitle)
@@ -625,6 +648,7 @@ def _chart_title_xml(
             color=_chart_text_entry_color(item, color),
             font_face=_chart_text_entry_font_face(item, font_face),
             primary_language=primary_language,
+            theme_font_spec=theme_font_spec,
         ))
     if subtitle_entry is not None:
         text, item = subtitle_entry
@@ -634,6 +658,7 @@ def _chart_title_xml(
             color=_chart_text_entry_color(item, color),
             font_face=_chart_text_entry_font_face(item, font_face),
             primary_language=primary_language,
+            theme_font_spec=theme_font_spec,
         ))
     return (
         "<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/>"
@@ -669,6 +694,7 @@ def _chart_legend_xml(
     color: str | None = None,
     font_face: str | None = None,
     primary_language: str | None = None,
+    theme_font_spec: ThemeFontSpec | None = None,
 ) -> str:
     style = payload.get("style") if isinstance(payload.get("style"), dict) else {}
     show_legend = payload.get("show_legend", style.get("show_legend", False))
@@ -686,10 +712,13 @@ def _chart_legend_xml(
         "t": "t",
     }
     position = positions.get(position_key, "b")
+    legend_tx_pr = _chart_tx_pr_xml(
+        font_size, color, font_face=font_face, language=primary_language, theme_font_spec=theme_font_spec,
+    )
     return (
         f'<c:legend><c:legendPos val="{position}"/><c:layout/>'
         '<c:overlay val="0"/>'
-        f'{_chart_tx_pr_xml(font_size, color, font_face=font_face, language=primary_language)}'
+        f'{legend_tx_pr}'
         '</c:legend>'
     )
 
@@ -885,7 +914,7 @@ def _axis_major_gridlines_xml(
 def _axis_tx_pr_xml(
     config: dict[str, Any],
     font_size: int,
-    chart_style: dict[str, str | None],
+    chart_style: _PlotStyle,
 ) -> str:
     """Apply per-axis tick-label overrides to the shared chart text defaults."""
     return _chart_tx_pr_xml(
@@ -893,6 +922,7 @@ def _axis_tx_pr_xml(
         config.get("color") or chart_style.get("text_color"),
         font_face=config.get("font_family") or chart_style.get("font_face"),
         language=chart_style.get("primary_language"),
+        theme_font_spec=chart_style["theme_font_spec"],
     )
 
 
@@ -903,7 +933,7 @@ def _axis_pair_xml(
     axis_font_size: int,
     axis_title_font_size: int,
     axis_titles: dict[str, Any],
-    chart_style: dict[str, str | None],
+    chart_style: _PlotStyle,
     chart_type: str,
     grouping: str | None,
     show_value_axis_labels: bool,
@@ -940,6 +970,7 @@ def _axis_pair_xml(
         color=chart_style.get("text_color"),
         font_face=chart_style.get("font_face"),
         primary_language=primary_language,
+        theme_font_spec=chart_style["theme_font_spec"],
     )
     value_title_key = "secondary_value" if secondary else "value"
     value_title = axis_titles.get(value_title_key)
@@ -951,6 +982,7 @@ def _axis_pair_xml(
         color=chart_style.get("text_color"),
         font_face=chart_style.get("font_face"),
         primary_language=primary_language,
+        theme_font_spec=chart_style["theme_font_spec"],
     )
     cat_gridlines = _axis_major_gridlines_xml(
         category,
@@ -1026,7 +1058,7 @@ def _secondary_axis_xml(
     axis_font_size: int,
     axis_title_font_size: int,
     axis_titles: dict[str, Any],
-    chart_style: dict[str, str | None],
+    chart_style: _PlotStyle,
     grouping: str | None = None,
     axes: dict[str, dict[str, Any]] | None = None,
 ) -> str:
@@ -1067,7 +1099,7 @@ def _combo_plot_xml(
     axis_font_size: int,
     axis_title_font_size: int,
     axis_titles: dict[str, Any],
-    chart_style: dict[str, str | None],
+    chart_style: _PlotStyle,
 ) -> str:
     axes = chart_data.get("axes") or {}
     primary_cat_ax_id = "2068027336"
@@ -1100,6 +1132,7 @@ def _combo_plot_xml(
             data_label_color=chart_style.get("text_color"),
             data_label_font_face=chart_style.get("font_face"),
             language=chart_style.get("primary_language"),
+            theme_font_spec=chart_style["theme_font_spec"],
             line_style=plot.get("line_style", "line"),
             marker_size=plot.get("marker_size"),
             category_column=int(plot.get("category_column", 1)),
@@ -1119,6 +1152,7 @@ def _combo_plot_xml(
                 default_color=chart_style.get("text_color"),
                 default_font_face=chart_style.get("font_face"),
                 language=chart_style.get("primary_language"),
+                theme_font_spec=chart_style["theme_font_spec"],
             )
             if not _series_scoped_data_labels(data_labels)
             else ""
@@ -1180,7 +1214,7 @@ def _chart_plot_xml(
     axis_font_size: int,
     axis_title_font_size: int,
     axis_titles: dict[str, Any],
-    chart_style: dict[str, str | None],
+    chart_style: _PlotStyle,
 ) -> str:
     chart_type = chart_data["type"]
     cat_ax_id = "2068027336"
@@ -1305,6 +1339,7 @@ def _chart_plot_xml(
         data_label_color=chart_style.get("text_color"),
         data_label_font_face=chart_style.get("font_face"),
         language=chart_style.get("primary_language"),
+        theme_font_spec=chart_style["theme_font_spec"],
     )
     data_labels_xml = (
         _data_labels_xml(
@@ -1316,6 +1351,7 @@ def _chart_plot_xml(
             default_color=chart_style.get("text_color"),
             default_font_face=chart_style.get("font_face"),
             language=chart_style.get("primary_language"),
+            theme_font_spec=chart_style["theme_font_spec"],
         )
         if chart_type in _DATA_LABEL_CHART_TYPES
         and not _series_scoped_data_labels(chart_data.get("data_labels"))
@@ -1431,7 +1467,7 @@ def _axis_xml(
     axis_font_size: int,
     axis_title_font_size: int,
     axis_titles: dict[str, Any],
-    chart_style: dict[str, str | None],
+    chart_style: _PlotStyle,
     chart_type: str,
     grouping: str | None = None,
     show_value_axis_labels: bool = True,
@@ -1459,7 +1495,7 @@ def _xy_axis_xml(
     axis_font_size: int,
     axis_title_font_size: int,
     axis_titles: dict[str, Any],
-    chart_style: dict[str, str | None],
+    chart_style: _PlotStyle,
     axes: dict[str, dict[str, Any]] | None = None,
 ) -> str:
     primary_language = chart_style.get("primary_language")
@@ -1473,6 +1509,7 @@ def _xy_axis_xml(
         color=chart_style.get("text_color"),
         font_face=chart_style.get("font_face"),
         primary_language=primary_language,
+        theme_font_spec=chart_style["theme_font_spec"],
     )
     y_title_xml = _axis_title_xml(
         _first_present(axis_titles.get("y"), axis_titles.get("value")),
@@ -1480,6 +1517,7 @@ def _xy_axis_xml(
         color=chart_style.get("text_color"),
         font_face=chart_style.get("font_face"),
         primary_language=primary_language,
+        theme_font_spec=chart_style["theme_font_spec"],
     )
 
     def value_axis_xml(
@@ -1574,7 +1612,7 @@ def _stock_axis_xml(
     axis_font_size: int,
     axis_title_font_size: int,
     axis_titles: dict[str, Any],
-    chart_style: dict[str, str | None],
+    chart_style: _PlotStyle,
     axes: dict[str, dict[str, Any]] | None = None,
 ) -> str:
     normalized_axes = dict(axes or {})
@@ -1631,13 +1669,13 @@ def _chart_xml(
     chart_bounds: tuple[int, int, int, int],
     inherited_styles: dict[str, str] | None = None,
     primary_language: str | None = None,
+    theme_font_spec: ThemeFontSpec | None = None,
 ) -> bytes:
     primary_language = _chart_language(payload) or primary_language
     colors = _chart_colors(payload)
     text_sizes = _chart_text_sizes(payload, elem, inherited_styles)
     axis_titles = _axis_titles(payload)
     chart_style = _classic_chart_style(payload, elem, inherited_styles)
-    chart_style["primary_language"] = primary_language
     if not native_json_is_authoritative(elem):
         chart_data = _chart_data_with_fallback_geometry(elem, chart_data)
     plot_xml = _chart_plot_xml(
@@ -1646,7 +1684,14 @@ def _chart_xml(
         axis_font_size=text_sizes["axis"],
         axis_title_font_size=text_sizes["axis_title"],
         axis_titles=axis_titles,
-        chart_style=chart_style,
+        chart_style={
+            "axis_color": chart_style.get("axis_color"),
+            "grid_color": chart_style.get("grid_color"),
+            "text_color": chart_style.get("text_color"),
+            "font_face": chart_style.get("font_face"),
+            "primary_language": primary_language,
+            "theme_font_spec": theme_font_spec,
+        },
     )
     bounded_title = _chart_title_is_bounded(payload)
     title_xml = _chart_title_xml(
@@ -1657,6 +1702,7 @@ def _chart_xml(
         subtitle_font_size=text_sizes["subtitle"],
         font_face=chart_style.get("font_face"),
         primary_language=primary_language,
+        theme_font_spec=theme_font_spec,
     )
     legend_xml = _chart_legend_xml(
         payload,
@@ -1664,6 +1710,7 @@ def _chart_xml(
         color=chart_style.get("text_color"),
         font_face=chart_style.get("font_face"),
         primary_language=primary_language,
+        theme_font_spec=theme_font_spec,
     )
     chart_language = primary_language or "en-US"
     base_text_properties_xml = _chart_tx_pr_xml(
@@ -1671,6 +1718,7 @@ def _chart_xml(
         chart_style.get("text_color"),
         font_face=chart_style.get("font_face"),
         language=primary_language,
+        theme_font_spec=theme_font_spec,
     )
     xml = f'''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"

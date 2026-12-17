@@ -28,7 +28,9 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 from semantic_table import SEMANTIC_TABLE_SCHEMA, expand_semantic_table_payload
+from stamp_native_fallbacks import prepare_native_fallback_baselines
 from svg_to_pptx.drawingml.converter import convert_svg_to_slide_shapes
+from svg_to_pptx.native_objects import validate_native_object_marker_with_warnings
 from visualization_layout import render
 from visualization_layout.spec import LayoutError
 
@@ -65,24 +67,42 @@ class DataVisualTableTests(unittest.TestCase):
         self.assertEqual({text.get("text-anchor") for text in numbers}, {"end"})
         self.assertEqual(len({text.get("x") for text in numbers}), 1)
 
-    def test_comparison_wraps_cjk_and_latin_in_native_paragraphs(self) -> None:
+    def _native_table(self, root):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "sales.svg"
+            svg = ET.Element("svg", {"xmlns": "http://www.w3.org/2000/svg", "viewBox": "0 0 1280 720"})
+            svg.append(root)
+            source.write_bytes(ET.tostring(svg, encoding="utf-8"))
+            self.assertEqual(prepare_native_fallback_baselines(source.read_bytes(), source)[1:], (1, 0, 0))
+            self.assertEqual(validate_native_object_marker_with_warnings(root, document_root=svg), [])
+            xml, *_ = convert_svg_to_slide_shapes(source, resource_root=source.parent, native_objects=True)
+        return ET.fromstring(xml).find(".//{*}tbl")
+
+    def test_comparison_keeps_cjk_and_latin_soft_wraps_in_one_native_paragraph(self) -> None:
+        prose = ["Remote office hours for regional teams", "现场培训与远程专属服务按月安排"]
+        header = ["2026 目标", "销量(万辆)"]
         root, payload = self._render(
-            type="comparison_matrix", headers=["Plan", "Support", "Cost"],
-            rows=[["Plus", "Remote office hours for regional teams", 28],
-                  ["Pro", "现场培训与远程专属服务按月安排", 60]],
+            type="comparison_matrix", headers=["Plan", "\n".join(header), "Cost"],
+            rows=[["Plus", prose[0], 28], ["Pro", prose[1], 60]],
             column_widths=[1, 2, 1], highlight_column=1, theme={"surface": "#FFFFFF"},
             frame={"x": 30, "y": 100, "width": 380, "height": 290},
         )
         self.assertEqual(payload["column_widths"], [95, 190, 95])
-        visible = [node.text for node in root.findall("text")]
-        for row in payload["rows"]:
-            lines = [p["text"] for p in row[1]["paragraphs"]]
-            self.assertGreater(len(lines), 1)
-            self.assertTrue(all(line in visible for line in lines))
+        self.assertEqual([p["text"] for p in payload["columns"][1]["paragraphs"]], header)
+        visible = [node for node in root.findall("text") if node.find("tspan[@dy]") is not None]
+        self.assertEqual(["".join(node.itertext()) for node in visible], prose)
+        for row, source in zip(payload["rows"], prose):
+            self.assertEqual(row[1]["text"], source)
+            self.assertNotIn("paragraphs", row[1])
             self.assertNotEqual(row[1]["fill"], row[0]["fill"])
             self.assertTrue(row[1]["bold"])
         self.assertAlmostEqual(sum(payload["row_heights"]), 290, places=3)
         self.assertGreater(payload["row_heights"][1], payload["row_heights"][0])
+        table = self._native_table(root)
+        cells = [row.findall("{*}tc")[1] for row in table.findall("{*}tr")]
+        self.assertEqual([[p.findtext(".//{*}t") for p in cell.findall(".//{*}p")] for cell in cells],
+                         [header, [prose[0]], [prose[1]]])
+        self.assertIsNone(table.find(".//{*}br"))
 
     def test_merged_headers_and_indents_survive_native_export(self) -> None:
         root, payload = self._render(
@@ -97,13 +117,7 @@ class DataVisualTableTests(unittest.TestCase):
                          payload["rows"][1][0]["borders"]["top"])
         self.assertEqual(payload["columns"][1]["align"], "ctr")
         self.assertGreater(payload["rows"][2][0]["padding_left"], payload["style"]["padding"]["left"])
-        with tempfile.TemporaryDirectory() as directory:
-            source = Path(directory) / "sales.svg"
-            svg = ET.Element("svg", {"xmlns": "http://www.w3.org/2000/svg", "viewBox": "0 0 1280 720"})
-            svg.append(root)
-            source.write_bytes(ET.tostring(svg, encoding="utf-8"))
-            xml, *_ = convert_svg_to_slide_shapes(source, resource_root=source.parent, native_objects=True)
-        table = ET.fromstring(xml).find(".//{*}tbl")
+        table = self._native_table(root)
         rows = [row.findall("{*}tc") for row in table.findall("{*}tr")]
         self.assertEqual(rows[0][0].get("rowSpan"), "2")
         self.assertEqual(rows[0][1].get("gridSpan"), "2")

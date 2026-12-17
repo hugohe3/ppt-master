@@ -57,10 +57,17 @@ INHERITABLE_ATTRS = [
     'text-anchor', 'letter-spacing', 'text-decoration',
 ]
 
+# Windows legacy family names selectable independently of the bold toggle.
+_WINDOWS_EA_FACES = {
+    'Microsoft YaHei', 'Microsoft YaHei Light', 'DengXian', 'DengXian Light',
+    'Yu Gothic', 'Yu Gothic Light', 'Yu Gothic Medium',
+    'Malgun Gothic', 'Malgun Gothic Semilight',
+}
+
 # Known East Asian fonts
-EA_FONTS = {
+EA_FONTS = _WINDOWS_EA_FACES | {
     'PingFang SC', 'PingFang TC', 'PingFang HK',
-    'Microsoft YaHei', 'Microsoft JhengHei',
+    'Microsoft JhengHei',
     'SimSun', 'SimHei', 'FangSong', 'KaiTi', 'STKaiti',
     'STHeiti', 'STSong', 'STFangsong', 'STXihei', 'STZhongsong',
     'Hiragino Sans', 'Hiragino Sans GB', 'Hiragino Mincho ProN',
@@ -78,7 +85,7 @@ EA_FONTS = {
     'YouYuan', 'LiSu', 'HuaWenKaiTi',
     'Heiti TC', 'Kaiti TC', 'Songti SC', 'Songti TC',
     # Windows 10/11 + Office default / common Simplified Chinese
-    'DengXian', 'DengXian Light', 'DengXian Bold', 'Microsoft YaHei UI',
+    'DengXian Bold', 'Microsoft YaHei UI',
     # Office display Chinese (华文 / 方正) — usually title-only, not on every client
     'STXingkai', 'STLiti', 'STXinwei', 'STHupo', 'STCaiyun',
     'FZShuTi', 'FZYaoti',
@@ -87,11 +94,11 @@ EA_FONTS = {
     'MingLiU-ExtB', 'PMingLiU-ExtB',
     'Microsoft JhengHei UI',
     # Japanese fonts (Windows-available)
-    'Yu Gothic', 'Yu Gothic UI', 'Yu Mincho',
+    'Yu Gothic UI', 'Yu Mincho',
     'Meiryo', 'Meiryo UI', 'メイリオ',
     'MS Gothic', 'MS Mincho', 'MS PGothic', 'MS PMincho', 'MS UI Gothic',
     # Korean
-    'Malgun Gothic', 'Gulim', 'Dotum', 'Batang',
+    'Gulim', 'Dotum', 'Batang',
     'Noto Sans KR', 'Noto Serif KR',
 }
 SYSTEM_FONTS = {'system-ui', '-apple-system', 'BlinkMacSystemFont'}
@@ -180,16 +187,16 @@ _SERIF_LATIN = {
 # corresponding target locale. Actual playback availability remains
 # target-specific; keep these examples aligned with strategist.md §g.
 PPT_SAFE_FONTS = frozenset({
-    'microsoft yahei', 'simhei', 'simsun', 'kaiti', 'fangsong',
-    'dengxian',
+    *(name.lower() for name in _WINDOWS_EA_FACES),
+    'simhei', 'simsun', 'kaiti', 'fangsong',
     'microsoft jhenghei', 'microsoft jhenghei ui', 'pmingliu', 'mingliu',
     'mingliu_hkscs', 'dfkai-sb',
     'pingfang sc', 'heiti sc', 'songti sc', 'stsong',
     'pingfang tc', 'pingfang hk', 'heiti tc', 'songti tc', 'kaiti tc',
-    'yu gothic', 'yu gothic ui', 'yu mincho',
+    'yu gothic ui', 'yu mincho',
     'meiryo', 'meiryo ui',
     'ms gothic', 'ms mincho', 'ms pgothic', 'ms pmincho', 'ms ui gothic',
-    'malgun gothic', 'gulim', 'dotum', 'batang',
+    'gulim', 'dotum', 'batang',
     'nirmala ui', 'mangal', 'kokila', 'aparajita', 'utsaah',
     'leelawadee ui', 'leelawadee', 'cordia new', 'angsana new', 'browallia new',
     'david', 'miriam', 'frank ruehl', 'gisha', 'levenim mt', 'narkisim', 'aharoni',
@@ -3733,6 +3740,23 @@ def text_uses_rtl(text: str, default_language: str | None = None) -> bool:
     return bool(default_language and language_uses_rtl(default_language))
 
 
+_GREEK_CHAR_RE = re.compile(r'[\u0370-\u03ff\u1f00-\u1fff]')
+_MATH_SYMBOL_RE = re.compile(r'[±µΩ∆∑]')
+
+
+def _has_greek_word(text: str) -> bool:
+    """Require adjacent Greek letters so isolated variables stay language-neutral."""
+    previous = False
+    for ch in text:
+        if unicodedata.category(ch) == 'Mn':
+            continue
+        current = ch.isalpha() and _GREEK_CHAR_RE.match(ch) is not None
+        if current and previous:
+            return True
+        previous = current
+    return False
+
+
 def detect_text_lang(
     text: str,
     default_language: str | None = None,
@@ -3815,15 +3839,13 @@ def detect_text_lang(
             frozenset({'be', 'bg', 'kk', 'ky', 'mk', 'mn', 'ru', 'sr', 'uk'}),
             'ru-RU',
         )
-    if _contains_codepoint_range(text, (
-        (0x0370, 0x03FF),
-        (0x1F00, 0x1FFF),
-    )):
-        return _default_language_for_script(
-            default_language,
-            frozenset({'el'}),
-            'el-GR',
-        )
+    if _GREEK_CHAR_RE.search(text) or _MATH_SYMBOL_RE.search(text):
+        if _has_greek_word(text):
+            return _default_language_for_script(default_language, frozenset({'el'}), 'el-GR')
+        # Ignore variables and unit suffixes in "Σ 76M", but let ordinary
+        # words in "Revenue Δ 2026" reach the usual Latin-script check.
+        text = _MATH_SYMBOL_RE.sub('', _GREEK_CHAR_RE.sub('', text))
+        text = re.sub(r'(?<=\d)\s*[A-Za-z]+', '', text)
     if (
         default_language
         and language_base(default_language) in _NON_LATIN_SCRIPT_BASES

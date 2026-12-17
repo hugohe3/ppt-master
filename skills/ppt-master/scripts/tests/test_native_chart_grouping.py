@@ -198,6 +198,23 @@ class NativeChartGroupingTests(unittest.TestCase):
         self.assertEqual(ctx.trace_events[-1]["shape_id"], _shape_id(group))
         return group
 
+    def test_companion_math_labels_inherit_language_but_greek_words_keep_theirs(self) -> None:
+        labels = ["Σ 76M", "Σ 115M", "Δ +3.2%", "μ = 12.5", "±2%", "Ω", "∑ 16 kg"]
+        words = ["Ελληνικά", "Αθήνα"]
+        for language in ("zh-CN", "en-US"):
+            with self.subTest(language=language):
+                _, root, _ = self._convert(
+                    _marker(_payload(notes=labels + words + ["Revenue Δ 2026"])), primary_language=language,
+                )
+                actual = {
+                    run.findtext("a:t", namespaces=NS): run.find("a:rPr", NS).get("lang")
+                    for run in root.findall(".//p:sp/p:txBody//a:r", NS)
+                }
+                self.assertEqual(actual, {
+                    **dict.fromkeys(labels, language), **dict.fromkeys(words, "el-GR"),
+                    "Revenue Δ 2026": "en-US",
+                })
+
     def test_classic_companions_keep_text_style_and_union_bounds(self) -> None:
         payload = _payload(
             name='Sales & "margin"',

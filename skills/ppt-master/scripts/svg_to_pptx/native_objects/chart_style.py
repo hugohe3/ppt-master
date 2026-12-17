@@ -13,6 +13,7 @@ from xml.etree import ElementTree as ET
 from .marker_attributes import native_import_source, native_json_is_authoritative
 
 from ..drawingml.context import ConvertContext, ShapeResult
+from ..drawingml.theme_fonts import ThemeFontSpec, theme_font_tokens
 from ..drawingml.utils import (
     _xml_escape,
     ctx_x,
@@ -420,9 +421,30 @@ def _major_gridlines_xml(color: str | None) -> str:
 _THEME_FONT_TOKEN = re.compile(r"^\+(mn|mj)-(lt|ea|cs)$")
 
 
-def _font_face_xml(font_face: str | None, language: str | None = None) -> str:
+def _font_face_xml(
+    font_face: str | None,
+    language: str | None = None,
+    theme_font_spec: ThemeFontSpec | None = None,
+    *,
+    exact_font_face: bool = False,
+) -> str:
     if not font_face:
         return ""
+    if exact_font_face:
+        # A rich table run names one literal face for all three slots.
+        fonts = dict.fromkeys(("latin", "ea", "cs"), font_face)
+    else:
+        fonts = _font_stack_slots(font_face, language)
+    # Mixed explicit tokens (including a CS-only override) own their slots.
+    if theme_font_spec and not any(_THEME_FONT_TOKEN.match(face) for face in fonts.values()):
+        fonts = theme_font_tokens(fonts, theme_font_spec) or fonts
+    return "".join(
+        f'<a:{slot} typeface="{_xml_escape(fonts[slot])}"/>'
+        for slot in ("latin", "ea", "cs")
+    )
+
+
+def _font_stack_slots(font_face: str, language: str | None) -> dict[str, str]:
     # Imported charts keep theme font tokens such as ``+mn-lt, +mn-ea``;
     # each token owns its own slot and named faces fill the rest.
     tokens: dict[str, str] = {}
@@ -444,11 +466,7 @@ def _font_face_xml(font_face: str | None, language: str | None = None) -> str:
     cs_font = tokens.get("cs") or (
         latin_font.replace("-lt", "-cs") if _THEME_FONT_TOKEN.match(latin_font) else latin_font
     )
-    return (
-        f'<a:latin typeface="{_xml_escape(latin_font)}"/>'
-        f'<a:ea typeface="{_xml_escape(ea_font)}"/>'
-        f'<a:cs typeface="{_xml_escape(cs_font)}"/>'
-    )
+    return {"latin": latin_font, "ea": ea_font, "cs": cs_font}
 
 
 def _chart_tx_pr_xml(
@@ -458,6 +476,7 @@ def _chart_tx_pr_xml(
     bold: bool = False,
     font_face: str | None = None,
     language: str | None = None,
+    theme_font_spec: ThemeFontSpec | None = None,
 ) -> str:
     fill_xml = (
         f'<a:solidFill><a:srgbClr val="{color}"/></a:solidFill>'
@@ -469,7 +488,7 @@ def _chart_tx_pr_xml(
     return (
         f"<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr{rtl_attr}>"
         f'<a:defRPr lang="{resolved_language}" sz="{font_size}"{bold_attr}>'
-        f'{fill_xml}{_font_face_xml(font_face, language)}</a:defRPr>'
+        f'{fill_xml}{_font_face_xml(font_face, language, theme_font_spec)}</a:defRPr>'
         f'</a:pPr><a:endParaRPr lang="{resolved_language}"/></a:p></c:txPr>'
     )
 
@@ -542,11 +561,13 @@ def _axis_title_xml(
     color: str | None = None,
     font_face: str | None = None,
     primary_language: str | None = None,
+    theme_font_spec: ThemeFontSpec | None = None,
 ) -> str:
     entry = _chart_text_entry(title)
     if entry is None:
         return ""
     text, item = entry
+    font_face = _chart_text_entry_font_face(item, font_face)
     text_color = _chart_text_entry_color(item, color)
     fill_xml = (
         f'<a:solidFill><a:srgbClr val="{text_color}"/></a:solidFill>'
@@ -563,7 +584,7 @@ def _axis_title_xml(
         "<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/>"
         f'<a:p><a:pPr{rtl_attr}/><a:r><a:rPr lang="{lang}" '
         f'sz="{_chart_text_entry_font_size(item, font_size)}">'
-        f"{fill_xml}{_font_face_xml(_chart_text_entry_font_face(item, font_face), primary_language)}"
+        f"{fill_xml}{_font_face_xml(font_face, primary_language, theme_font_spec)}"
         f"{run_rtl}</a:rPr>"
         f"<a:t>{_xml_escape(text)}</a:t></a:r></a:p>"
         "</c:rich></c:tx><c:layout/><c:overlay val=\"0\"/></c:title>"
@@ -2168,6 +2189,7 @@ def _text_box_xml(
     align: str = "l",
     bold: bool = False,
     font_face: str | None = None,
+    theme_font_spec: ThemeFontSpec | None = None,
     anchor: str = "t",
 ) -> str:
     shape_id = ctx.next_id()
@@ -2190,7 +2212,7 @@ def _text_box_xml(
     lang = detect_text_lang(text, ctx.primary_language)
     run_rtl = '<a:rtl val="1"/>' if text_has_rtl_characters(text) else ''
     run_properties_xml = (
-        f'{fill_xml}{_font_face_xml(font_face, ctx.primary_language)}'
+        f'{fill_xml}{_font_face_xml(font_face, ctx.primary_language, theme_font_spec)}'
         f'{run_rtl}'
     )
     rtl_attr = (
@@ -2289,6 +2311,7 @@ def _chart_companion_shapes(
     is_chartex: bool,
     text_sizes: dict[str, int],
     chart_style: dict[str, str | None] | None = None,
+    theme_font_spec: ThemeFontSpec | None = None,
     check_viewport: bool = True,
 ) -> list[ShapeResult]:
     """Resolve identical boxes in preflight and export. Only export supplies paint.
@@ -2401,6 +2424,7 @@ def _chart_companion_shapes(
             align=align,
             bold=bold,
             font_face=font_face,
+            theme_font_spec=theme_font_spec,
             anchor=anchor,
         )
         shapes.append(ShapeResult(

@@ -463,7 +463,12 @@ def _classify_paragraph_block(
             PARAGRAPH_SOFT_BREAK_ATTR
         )
         if explicit_soft_break == "0":
-            break_kind = "paragraph"
+            # Diagrams also mark a visual line so Preserve retains the same
+            # breaks. Imported paragraph markers have no such override.
+            keep_line = preserve_line_breaks and reflow_candidate and (
+                line_groups[idx][0].get(PARAGRAPH_LINE_BREAK_ATTR) == "1"
+            )
+            break_kind = "line" if keep_line else "paragraph"
         elif explicit_soft_break == "1":
             break_kind = "soft"
         elif reflow_candidate:

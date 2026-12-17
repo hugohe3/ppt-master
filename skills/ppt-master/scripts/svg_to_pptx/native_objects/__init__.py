@@ -393,6 +393,9 @@ def _build_native_chart(elem: ET.Element, ctx: ConvertContext, payload: dict[str
     if source_package is None:
         chart_style = _classic_chart_style(payload, elem, ctx.inherited_styles)
         is_chartex = chart_data is not None and chart_data["kind"] == "chartex"
+        theme_font_spec = (
+            None if is_chartex or native_import_source(elem) == "pptx" else ctx.theme_font_spec
+        )
         chart_pattern = "chartEx{}.xml" if is_chartex else "chart{}.xml"
         patterns = (
             f"ppt/charts/{chart_pattern}",
@@ -474,6 +477,7 @@ def _build_native_chart(elem: ET.Element, ctx: ConvertContext, payload: dict[str
             chart_data=chart_data,
             inherited_styles=ctx.inherited_styles,
             primary_language=ctx.primary_language,
+            theme_font_spec=theme_font_spec,
             chart_bounds=(off_x, off_y, ext_cx, ext_cy),
         )
         parts[chart_rels_part] = _chart_rels_xml(f"../embeddings/{workbook_name}")
@@ -525,6 +529,7 @@ def _build_native_chart(elem: ET.Element, ctx: ConvertContext, payload: dict[str
         chart_style=chart_style,
         text_sizes=text_sizes,
         is_chartex=is_chartex,
+        theme_font_spec=theme_font_spec,
     )
     if not companions:
         return ShapeResult(xml=chart_frame_xml, bounds_emu=chart_bounds)
