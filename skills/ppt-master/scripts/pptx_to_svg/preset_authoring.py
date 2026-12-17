@@ -1252,6 +1252,7 @@ def _is_unexpected_group_attr(name: str, *, compact: bool) -> bool:
         "transform",
         "data-pptx-preview-sha256",
         "data-pptx-shape-name",
+        "data-pptx-alt",
         *_SEMANTIC_ATTRS,
         *_EDITOR_ANNOTATION_ATTRS,
     }

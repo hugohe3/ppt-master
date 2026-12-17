@@ -103,6 +103,7 @@ from .styles import (
 )
 from .elements import (
     complete_preset_adjustments,
+    shape_description_attr,
     shape_display_name,
     empty_clip_path_reason,
     convert_rect, convert_circle, convert_ellipse,
@@ -1184,6 +1185,8 @@ def _roundtrip_graphic_frame(
             'round-trip graphic-frame payload has no p:cNvPr'
         )
     c_nv_pr.set('id', str(shape_id))
+    if alt := elem.get('data-pptx-alt', '').strip():
+        c_nv_pr.set('descr', alt)
     raw_frame = elem.get('data-pptx-frame')
     try:
         values = tuple(
@@ -1223,7 +1226,8 @@ def convert_g(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
     """Convert SVG <g> to DrawingML group shape <p:grpSp>.
 
     Preserves group structure so elements can be selected and moved together
-    in PowerPoint. Single-child groups are flattened to avoid unnecessary nesting.
+    in PowerPoint. Keep a described group separate from its sole child so
+    both objects can carry independent alternative text.
 
     Uses identity coordinate mapping (chOff/chExt == off/ext) so child shapes
     keep their absolute slide coordinates unchanged.
@@ -1271,6 +1275,25 @@ def convert_g(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
         and (not is_chrome or elem_id in ctx.animation_group_overrides)
         and elem.get('data-pptx-layer') is None
     )
+    description = shape_description_attr(elem)
+
+    def finish_carrier(result: ShapeResult) -> ShapeResult:
+        """Keep the group's semantics on its single native replacement."""
+        if should_animate_group and elem_id:
+            shape_match = re.search(r'<p:cNvPr id="(\d+)"', result.xml)
+            if shape_match:
+                ctx.anim_targets.append((int(shape_match.group(1)), elem_id))
+        if description:
+            # Only the first cNvPr belongs to the replacement itself. A
+            # picture-effect carrier and its image share this single owner.
+            result.xml = re.sub(
+                r'(<p:cNvPr id="\d+" name="[^"]*")(?: descr="[^"]*")?',
+                lambda match: match.group(1) + description,
+                result.xml,
+                count=1,
+            )
+        return result
+
     visual_children = [
         child for child in elem
         if child.tag.replace(f'{{{SVG_NS}}}', '') not in _NON_VISUAL_TAGS
@@ -1345,11 +1368,7 @@ def convert_g(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
         native_result = convert_native_object(elem, child_ctx)
         if native_result:
             ctx.sync_from_child(child_ctx)
-            if should_animate_group:
-                shape_match = re.search(r'<p:cNvPr id="(\d+)"', native_result.xml)
-                if shape_match:
-                    ctx.anim_targets.append((int(shape_match.group(1)), elem_id))
-            return native_result
+            return finish_carrier(native_result)
 
     if hidden_reason is None and elem.get(SEMANTIC_OBJECT_ATTRIBUTE) == SEMANTIC_SHAPE_KIND:
         geometry_ctx = child_ctx
@@ -1367,11 +1386,7 @@ def convert_g(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
             raise SvgNativeConversionError(
                 'Semantic shape marker did not produce a native shape'
             )
-        if should_animate_group and elem_id:
-            shape_match = re.search(r'<p:cNvPr id="(\d+)"', semantic_result.xml)
-            if shape_match:
-                ctx.anim_targets.append((int(shape_match.group(1)), elem_id))
-        return semantic_result
+        return finish_carrier(semantic_result)
 
     if (
         hidden_reason is None
@@ -1408,11 +1423,7 @@ def convert_g(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
                 elem, restored, geometry_result, geometry_ctx,
             )
             ctx.sync_from_child(geometry_ctx)
-        if should_animate_group and elem_id:
-            shape_match = re.search(r'<p:cNvPr id="(\d+)"', restored.xml)
-            if shape_match:
-                ctx.anim_targets.append((int(shape_match.group(1)), elem_id))
-        return restored
+        return finish_carrier(restored)
 
     child_results: list[ShapeResult] = []
     for child in elem:
@@ -1449,17 +1460,13 @@ def convert_g(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
         and (matrix_supported or not angle_deg)
         and not explicit_native_group
         and (
-            not should_animate_group
+            (not should_animate_group and not description)
             or logical_native_shape_group
             or logical_picture_effect_group
         )
     ):
         restored_child = _restore_placeholder_sp_pr(child_results[0], elem)
-        if should_animate_group and elem_id:
-            shape_match = re.search(r'<p:cNvPr id="(\d+)"', restored_child.xml)
-            if shape_match:
-                ctx.anim_targets.append((int(shape_match.group(1)), elem_id))
-        return restored_child
+        return finish_carrier(restored_child)
 
     # Multiple children, or a top-level semantic one-child group: wrap in
     # <p:grpSp> so PowerPoint can animate the group as one unit.
@@ -1541,7 +1548,7 @@ def convert_g(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
 
     return ShapeResult(xml=f'''<p:grpSp>
 <p:nvGrpSpPr>
-<p:cNvPr id="{group_id}" name="{_xml_escape(shape_display_name(elem, f'Group {group_id}'))}"/>
+<p:cNvPr id="{group_id}" name="{_xml_escape(shape_display_name(elem, f'Group {group_id}'))}"{description}/>
 <p:cNvGrpSpPr/>
 <p:nvPr/>
 </p:nvGrpSpPr>

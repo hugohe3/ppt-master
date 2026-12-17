@@ -2120,41 +2120,52 @@ def _direct_conditions(ctn: ET.Element) -> list[ET.Element]:
 def _shape_index(
     slide_root: ET.Element,
 ) -> tuple[dict[int, tuple[str, bool]], list[str]]:
-    parent_map = {
-        child: parent
-        for parent in slide_root.iter()
-        for child in list(parent)
-    }
+    """Index slide-local shapes, allowing IDs shared by alternative renderings."""
     index: dict[int, tuple[str, bool]] = {}
     errors: list[str] = []
-    shape_tags = {'sp', 'grpSp', 'pic', 'graphicFrame', 'cxnSp', 'contentPart'}
-    for non_visual in slide_root.iter(_qn(PML_NS, 'cNvPr')):
-        shape_id = _int_attribute(
-            non_visual,
-            'id',
-            'p:cNvPr@id',
-            errors,
-            minimum=1,
-            maximum=MAX_OOXML_UNSIGNED_INT,
-        )
-        if shape_id is None:
-            continue
-        owner = parent_map.get(non_visual)
-        while owner is not None and _local_name(owner.tag) not in shape_tags:
-            owner = parent_map.get(owner)
-        kind = _local_name(owner.tag) if owner is not None else 'unknown'
-        has_text = bool(
-            owner is not None
-            and kind == 'sp'
-            and any(
+    shape_tags = {
+        _qn(PML_NS, kind) for kind in ('sp', 'grpSp', 'pic', 'graphicFrame', 'cxnSp', 'contentPart')
+    }
+    alternate = _qn(_MC_NS, 'AlternateContent')
+    non_visual = _qn(PML_NS, 'cNvPr')
+
+    def visit(node: ET.Element, owner: ET.Element, seen: set[int]) -> None:
+        if node.tag == alternate:
+            # Choice and Fallback cannot coexist. Check each branch separately,
+            # then reserve the union of its IDs against the surrounding tree.
+            alternatives: set[int] = set()
+            for branch in node:
+                branch_ids: set[int] = set()
+                visit(branch, owner, branch_ids)
+                alternatives.update(branch_ids)
+            for duplicate in sorted(seen & alternatives):
+                errors.append(f'duplicate p:cNvPr@id {duplicate}')
+            seen.update(alternatives)
+            return
+        if node.tag in shape_tags:
+            owner = node
+        if node.tag == non_visual:
+            shape_id = _int_attribute(
+                node, 'id', 'p:cNvPr@id', errors, minimum=1, maximum=MAX_OOXML_UNSIGNED_INT,
+            )
+            if shape_id is None:
+                return
+            if shape_id in seen:
+                errors.append(f'duplicate p:cNvPr@id {shape_id}')
+            seen.add(shape_id)
+            kind = _local_name(owner.tag)
+            has_text = kind == 'sp' and any(
                 _local_name(element.tag) == 't' and (element.text or '').strip()
                 for element in owner.iter()
             )
-        )
-        if shape_id in index:
-            errors.append(f'duplicate p:cNvPr@id {shape_id}')
-        else:
-            index[shape_id] = (kind, has_text)
+            index.setdefault(shape_id, (kind, has_text))
+            return
+        for child in node:
+            visit(child, owner, seen)
+
+    tree = slide_root.find(f"{_qn(PML_NS, 'cSld')}/{_qn(PML_NS, 'spTree')}")
+    if tree is not None:
+        visit(tree, tree, set())
     return index, errors
 
 
@@ -2939,7 +2950,7 @@ def validate_slide_animation_structure(
     *,
     require_supported_effects: bool = False,
 ) -> list[str]:
-    """Return root timing, target, and generated-object structure errors."""
+    """Return shape ID errors on all slides and timing errors on animated slides."""
     errors: list[str] = []
     if slide_root.tag != _qn(PML_NS, 'sld'):
         return ['animation validation requires a PresentationML p:sld root']
@@ -2960,6 +2971,8 @@ def validate_slide_animation_structure(
         errors.append(
             f'slide has {len(direct_timings)} root p:timing elements; expected at most 1'
         )
+    shape_index, shape_errors = _shape_index(slide_root)
+    errors.extend(shape_errors)
     if not direct_timings:
         return errors
 
@@ -3036,8 +3049,6 @@ def validate_slide_animation_structure(
             f'p:timing must contain exactly one tmRoot time node; found {len(roots)}'
         )
 
-    shape_index, shape_errors = _shape_index(slide_root)
-    errors.extend(shape_errors)
     for target in timing.iter(_qn(PML_NS, 'spTgt')):
         shape_id = _int_attribute(
             target,
