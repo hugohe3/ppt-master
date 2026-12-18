@@ -374,6 +374,32 @@ class DataVisualTests(unittest.TestCase):
                     self.assertAlmostEqual(float(b.get("x")) + float(b.get("width")), zero, delta=0.02)
                     self.assertLess(float(a.get("y")), float(b.get("y")))
 
+    def test_horizontal_value_title_clears_ticks_with_and_without_legend(self):
+        size = 18
+        for kind in ("horizontal_bar_chart", "grouped_bar_chart", "stacked_bar_chart"):
+            with self.subTest(kind=kind):
+                spec = dict(_spec(kind), font_size=size, unit="万")
+                if kind == "horizontal_bar_chart":
+                    spec["series"][0]["values"] = [18, 45, 68, 100]
+                else:
+                    spec["orientation"] = "horizontal"
+                untitled = _payload(ET.fromstring(render(spec)))["plot_area"]
+                group = ET.fromstring(render(dict(spec, value_title="Sales")))
+                data = _payload(group)
+                self.assertEqual(data["axis_titles"], {"value": "Sales"})
+                labels = group.findall(".//*[@id='net-sales-value-axis']/text")
+                title, = (t for t in labels if t.text == "Sales")
+                lowest_tick = max(float(t.get("y")) for t in labels if t.text.endswith("万"))
+                self.assertGreater(float(title.get("y")) - 0.85 * size, lowest_tick + 0.35 * size)
+                self.assertEqual(float(title.get("x")), FRAME["x"] + FRAME["width"] / 2)
+                self.assertEqual(title.get("text-anchor"), "middle")
+                self.assertEqual(title.get("font-weight"), "bold")
+                self.assertEqual(title.get("fill"), data["style"]["colors"][0])
+                area = data["plot_area"]
+                self.assertEqual(area["y"], untitled["y"])
+                bottom = FRAME["y"] + FRAME["height"] - area["y"] - area["height"]
+                self.assertAlmostEqual(bottom, 4.05 * size, delta=0.01)
+
     def test_horizontal_group_and_signed_stacks(self):
         for kind in ("grouped_bar_chart", "stacked_bar_chart"):
             spec = dict(_spec(kind), orientation="horizontal")

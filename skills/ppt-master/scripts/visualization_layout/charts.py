@@ -83,9 +83,10 @@ def _axes(d, left, other, horizontal):
     titles = {}
     primary = data.get("value_title")
     secondary = data.get("secondary_title")
-    if primary or secondary:
+    if primary:
+        titles["y" if scatter else "value"] = primary
+    if not horizontal and (primary or secondary):
         if primary:
-            titles["y" if scatter else "value"] = primary
             d.label(axis, primary, v.x, v.y + top + s * 0.7, "start", bold=True, color=d.colors[0])
         if secondary:
             titles["secondary_value"] = secondary
@@ -94,7 +95,11 @@ def _axes(d, left, other, horizontal):
     bottom = 2.25 * s
     if data.get("x_title"):
         titles["x"] = data["x_title"]
-        d.label(axis, titles["x"], v.x + v.width / 2, v.y + v.height - 0.7 * s, bold=True)
+    # The native bar value axis shares the bottom edge with the scatter X axis.
+    bottom_title = primary if horizontal else titles.get("x")
+    if bottom_title:
+        d.label(axis, bottom_title, v.x + v.width / 2, v.y + v.height - 0.7 * s,
+                bold=True, color=d.colors[0] if horizontal else None)
         bottom += 1.8 * s
     if titles:
         d.payload["axis_titles"] = titles

@@ -27,7 +27,7 @@ description: Generate source-intake stage that fills factual gaps and records ad
 |---|---|
 | Topic / scope / outcome | From the request; otherwise broad overview |
 | Supplied-material baseline | Facts and claims already available |
-| Research gaps | Only facts needed to support the outcome |
+| Research gaps | Only facts that materially affect audience decisions or support planned slides. Skip macroeconomic and industry statistics unless the outcome requires them. |
 | External-source boundary | External enrichment allowed; supplied facts remain authoritative |
 | Output language | Match user input |
 | Audience / communication intent | Use what is explicit; Default leaves confirmation to Strategist, Quick resolves routine gaps in context |
@@ -49,11 +49,13 @@ Default bundles only genuinely missing scope or research-boundary decisions into
 
 ## Step 2: Gather factual sources
 
-Use the search and fetch tools available in the research context (a `source_to_md.py` / `web_to_md.py` fetch takes `--no-images`, so no `_files/` sidecar lands beside the Markdown to enter the image pool on import); an isolated worker without them returns `blocked: web-tools-unavailable`. With no usable search/fetch context, pause and ask the user for authoritative URLs covering the gaps, then fetch each with `python3 ${SKILL_DIR}/scripts/source_to_md/web_to_md.py <URL> -o projects/<research_slug>_web_sources/<source_slug>.md --no-images` (remote image links stay in the Markdown; nothing is downloaded).
+Use available search and fetch tools. Pass `--no-images` to `source_to_md.py` / `web_to_md.py` to keep image links remote and `_files/` out of the image pool. An isolated worker without tools returns `blocked: web-tools-unavailable`. If no context has search/fetch tools, pause for authoritative URLs from the user, then fetch each with `python3 ${SKILL_DIR}/scripts/source_to_md/web_to_md.py <URL> -o projects/<research_slug>_web_sources/<source_slug>.md --no-images`.
 
-Orient (map authoritative sources to the gaps) → deep fetch (read the highest-signal primary pages in full) → targeted fill (search only for gaps still unsupported). Prefer primary sources (an encyclopedia page is a pointer — chase its claim one level to the source it cites and record that source), official sites, institutional releases, standards, and original research; then authoritative reference works and academic sources; then reputable reporting; avoid unsourced reposts, unverifiable summaries, and stock-aggregator pages.
+**Retrieval budget** — For a 10–15 slide topic-only deck, use approximate ceilings of 15–25 focused web searches and 10–15 deep fetches. About 20–40 high-signal facts typically suffice. Never set fact quotas. Stop once the declared gaps are covered. Scale up only for long or data-heavy decks.
 
-**Adopted webpage boundary**: record a URL only in the matching fact's `source_url`, and only when it materially supports that fact — never because its images may be useful, and never from unopened search results or a separate image-search pass. Stop when every declared gap has enough sourced evidence for the content owner to decide inclusion; do not add overview/history/outlook sections to look complete.
+Map gaps to sources → read the strongest primary pages in full → search only remaining gaps. Prefer official sites, institutional releases, standards and original research. Follow citations from encyclopedias, academic references and reputable reporting to the originals. Avoid unsourced reposts, unverifiable summaries and stock aggregators.
+
+**Adopted webpage boundary** — Verify each claim on a live primary page you fetched and read, or drop it. Record only that page in the matching fact's `source_url`. Never cite unfetched search snippets, unreadable pages, 403/404 responses, timeouts or image leads.
 
 ---
 
@@ -61,7 +63,9 @@ Orient (map authoritative sources to the gaps) → deep fetch (read the highest-
 
 Write `projects/<research_slug>.md` and `projects/<research_slug>.facts.json` — under `projects/`, never the repository root; never overwrite an existing user file; no research-image manifest or downloaded images.
 
-The Markdown begins with a compact `## Research Brief` (baseline, declared gaps, known audience/intent, requested outcome), then organizes the body by gap with concrete facts only, flags material conflicts, and cites claims by `fact_id`; no `## Sources` or URLs — the JSON is the only URL authority. The JSON records every externally sourced claim that may enter the deck (especially quantitative, date, ranking, attribution, and named-entity claims) with immutable sequential IDs — correct a claim under the same ID, never reuse a removed ID; no user-supplied claims or invented scenario values; an empty `facts` array when nothing external is retained.
+Start Markdown with a compact `## Research Brief` (baseline, declared gaps, known audience/intent, requested outcome). Group concrete facts by gap, flag material conflicts and cite claims by `fact_id`. Omit background filler, `## Sources` and URLs.
+
+Record every external claim that may enter the deck in JSON, especially numbers, dates, rankings, attributions and named entities. Preserve applicability qualifiers (peak vs off-peak prices, effective dates, transit transfer restrictions) in each `claim`. Assign immutable sequential IDs. Keep IDs on correction and never reuse removed IDs. Exclude user-supplied claims and invented scenarios. Use `"facts": []` when none remain.
 
 ```json
 {

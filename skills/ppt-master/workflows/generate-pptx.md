@@ -176,7 +176,7 @@ Read ${SKILL_DIR}/references/visual-styles/<locked-id>.md  # preset or each visu
 - **Context & roster discipline**: reuse retained spec/lock while context is intact; on fresh/compacted context reload once (`failure-recovery.md`). Re-read `spec_lock.md` once silently after P05, P10, P15, … when more pages follow. §IX is the exact ordered roster (count/order invariant without upstream repair within Stage-1 range). Trust latest `analysis/image_analysis.csv`.
 - **Calibration & Live Preview (Mandatory before P01)**:
   1. Run `python3 ${SKILL_DIR}/scripts/text_measure.py calibrate <project_path> --outline` (writes `validation/text_calibration.json`; estimate all later pages from this table — no per-page measuring, never trim copy to satisfy an estimate).
-  2. Start live preview (unless forbidden by run instructions) and keep it running through Step 7 without waiting:
+  2. Start live preview (unless forbidden by run instructions) and keep it running through Step 7 without waiting (preview checks per `executor-base.md` §3):
      ```bash
      python3 ${SKILL_DIR}/scripts/svg_editor/server.py <project_path> --live --daemon
      ```
