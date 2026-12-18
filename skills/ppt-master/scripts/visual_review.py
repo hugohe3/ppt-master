@@ -22,7 +22,8 @@ Exit codes (per references/visual-review.md §7):
     3 — rendering backend (playwright + chromium) missing or unable to launch
     4 — one or more page-level render failures (details in stderr)
 
-Output: JSON summary printed to stdout, PNGs written to <project>/.preview/.
+Output: JSON summary on stdout, PNGs in <project>/.preview/ and optional
+pixel warnings on stderr. See scripts/docs/svg-pipeline.md.
 """
 
 from __future__ import annotations
@@ -54,6 +55,11 @@ configure_utf8_stdio()
 # color bucket holds >= ALL_BG_THRESHOLD of pixels. Guards against blank
 # renders without false-firing on legitimate sparse dark layouts.
 ALL_BG_THRESHOLD = 0.99
+_NEAR_BACKGROUND = 0.985
+_CHANNEL_TOLERANCE = 8
+_INK_CONTRAST = 32
+_HIGH_CHROMA = 200
+_HIGH_CHROMA_COVERAGE = 0.55
 
 
 def _safe_print(msg: str) -> None:
@@ -94,27 +100,56 @@ def file_lock(lock_path: Path, timeout: float = 30.0):
             pass
 
 
-def is_all_background(png_bytes: bytes) -> bool:
-    """Histogram check: quantize each channel to 4 bits, count dominant bucket.
-    Returns True only when the PNG is essentially monochrome (blank render)."""
+def inspect_png(png_bytes: bytes) -> tuple[bool, list[str]]:
+    """Return the blank-render flag and independent advisory pixel findings."""
     try:
-        from PIL import Image
+        from PIL import Image, ImageChops, ImageStat
     except ImportError:
-        # PIL not installed — skip this check, the rubric subagent will
-        # re-validate visually.
-        return False
+        return False, []
 
-    img = Image.open(io.BytesIO(png_bytes)).convert('RGB')
-    pixels = img.getdata()
-    total = img.width * img.height
-    if total == 0:
-        return True
-    counts: dict[tuple[int, int, int], int] = {}
-    for r, g, b in pixels:
-        key = (r >> 4, g >> 4, b >> 4)
-        counts[key] = counts.get(key, 0) + 1
-    dominant = max(counts.values())
-    return dominant / total >= ALL_BG_THRESHOLD
+    with Image.open(io.BytesIO(png_bytes)) as png:
+        rgb = png.convert('RGB')
+    # Preserve the full-resolution 4-bit dispatch check. Averaging pixels can
+    # turn complementary stripes into a uniform gray page.
+    buckets = rgb.point([v >> 4 for v in range(256)] * 3).getcolors(4096)
+    total = rgb.width * rgb.height
+    all_background = max(buckets)[0] / total >= ALL_BG_THRESHOLD
+    warnings = []
+
+    # Channel medians tolerate small foregrounds and 4-bit bucket boundaries.
+    channels = rgb.split()
+    red, green, blue = (
+        channel.point([abs(v - base) for v in range(256)])
+        for channel, base in zip(channels, ImageStat.Stat(rgb).median)
+    )
+    distance = ImageChops.lighter(ImageChops.lighter(red, green), blue)
+    histogram = distance.histogram()
+    near = sum(histogram[:_CHANNEL_TOLERANCE + 1]) / total
+    if all_background or near > _NEAR_BACKGROUND:
+        # Sparse lettering has gaps across its ink bounds. A tiny solid loading
+        # artifact or a few stray pixels should still count as a blank render.
+        ink = sum(histogram[_INK_CONTRAST + 1:])
+        bounds = distance.point([255 if v > _INK_CONTRAST else 0 for v in range(256)]).getbbox()
+        if bounds and ink / total >= 0.0005 and (bounds[2] - bounds[0]) * (bounds[3] - bounds[1]) > 2 * ink:
+            all_background = False
+        elif all_background:
+            warnings.append('PNG rendered but is all-background')
+        else:
+            warnings.append(f'nearly uniform PNG ({near:.1%} background), check for missing content')
+
+    red, green, blue = channels
+    light = ImageChops.lighter(ImageChops.lighter(red, green), blue)
+    dark = ImageChops.darker(ImageChops.darker(red, green), blue)
+    spread = ImageChops.subtract(light, dark).histogram()
+    saturated = sum(spread[_HIGH_CHROMA:]) / total
+    if saturated > _HIGH_CHROMA_COVERAGE:
+        warnings.append(f'high saturation across {saturated:.1%} of the page, check if intentional')
+    return all_background, warnings
+
+
+def is_all_background(png_bytes: bytes) -> bool:
+    """Return the legacy blank-render flag for callers that only need that signal."""
+    return inspect_png(png_bytes)[0]
 
 
 def fetch_slide_content(server_url: str, page_name: str, timeout: float = 5.0) -> str:
@@ -220,10 +255,17 @@ def render_pages(server_url: str, pages: list[str], preview_dir: Path) -> list[d
                     out_path.write_bytes(png_bytes)
                     rec['path'] = str(out_path)
                     rec['bytes'] = len(png_bytes)
-                    rec['all_background'] = is_all_background(png_bytes)
-                    rec['ok'] = True
                 except Exception as e:  # noqa: BLE001 — best-effort per-page
                     rec['error'] = f'{type(e).__name__}: {e}'
+                else:
+                    rec['ok'] = True
+                    try:
+                        rec['all_background'], warnings = inspect_png(png_bytes)
+                    except Exception as exc:  # noqa: BLE001 — optional analysis cannot fail a saved render
+                        rec['all_background'] = False
+                        warnings = [f'pixel check skipped ({exc})']
+                    if warnings:
+                        rec['pixel_warnings'] = warnings
                 finally:
                     if pg is not None:
                         try:
@@ -373,8 +415,8 @@ def main() -> int:
     for rec in records:
         if not rec['ok']:
             _safe_print(f"[FAIL] {rec['page']}: {rec.get('error')}")
-        elif rec.get('all_background'):
-            _safe_print(f"[WARN] {rec['page']}: PNG rendered but is all-background")
+        elif rec.get('pixel_warnings'):
+            _safe_print(f"[WARN] {rec['page']}: {', '.join(rec['pixel_warnings'])}")
 
     summary = {
         'project': str(project_path),

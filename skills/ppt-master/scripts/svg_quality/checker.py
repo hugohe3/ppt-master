@@ -39,6 +39,7 @@ from svg_authoring_contract import canonical_authoring_errors
 from svg_authoring_view import (
     SEMANTIC_OBJECT_ATTRIBUTE,
     SEMANTIC_SHAPE_KIND,
+    SEMANTIC_TABLE_KIND,
     preset_preview_matches_carrier,
     semantic_shape_foreign_children,
     semantic_shape_text_component,
@@ -119,6 +120,7 @@ try:
         PROJECT_TEXT_IMAGE_FILL_ATTR as _TEXT_IMAGE_FILL_ATTR,
         accumulated_transform_matrix as _accumulated_matrix,
         detect_text_lang as _detect_text_lang,
+        font_px_to_hpt as _font_px_to_hpt,
         is_cjk_char as _is_cjk_char,
         is_nonuniform_scale_matrix as _is_nonuniform_scale_matrix,
         is_picture_effect_carrier as _is_picture_effect_carrier,
@@ -149,6 +151,7 @@ except ImportError:
     _TEXT_IMAGE_FILL_ATTR = 'data-pptx-text-image-fill'
     _accumulated_matrix = None
     _detect_text_lang = None
+    _font_px_to_hpt = None
     _is_cjk_char = None
     _is_nonuniform_scale_matrix = None
     _is_picture_effect_carrier = None
@@ -1569,13 +1572,13 @@ class SVGQualityChecker:
                         result,
                     )
 
-                # 11. Advisory low-contrast check where local background is a
-                #     deterministically opaque solid color.
+                # 11. Advisory contrast and reading-size checks.
                 if not self.template_mode:
                     self._check_solid_background_contrast(
                         root,
                         result,
                     )
+                    self._check_readability(root, svg_path, result)
 
             # Determine pass/fail
             if self.template_mode:
@@ -4351,6 +4354,8 @@ class SVGQualityChecker:
     def _is_invisible_text_paint(
         element: ET.Element,
         parent_by_id: Dict[int, ET.Element],
+        *,
+        check_color_alpha: bool = False,
     ) -> bool:
         """Return whether a text element has neither visible fill nor visible stroke."""
         fill = (_effective_presentation_value(element, 'fill', parent_by_id) or '#000000').strip().lower()
@@ -4381,6 +4386,9 @@ class SVGQualityChecker:
             except ValueError:
                 stroke_w = 1.0
         has_stroke = stroke not in {'none', 'transparent'} and stroke_op > 0.0 and stroke_w > 0.0
+        if check_color_alpha and _parse_export_color is not None:
+            has_fill = has_fill and _parse_export_color(fill)[1] > 0
+            has_stroke = has_stroke and _parse_export_color(stroke)[1] > 0
         return not has_fill and not has_stroke
 
     @classmethod
@@ -5013,12 +5021,9 @@ class SVGQualityChecker:
             current = parent_by_id.get(id(current))
         return False
 
-    @classmethod
-    def _visible_image_elements(
-        cls,
-        root: ET.Element,
-    ) -> Tuple[ET.Element, Dict[int, ET.Element], List[ET.Element]]:
-        """Return rendered image instances after expanding static local uses."""
+    @staticmethod
+    def _expanded_svg_tree(root: ET.Element) -> Tuple[ET.Element, Dict[int, ET.Element]]:
+        """Expand static local uses on a copy and index the resulting parents."""
         working_root = copy.deepcopy(root)
         if (
             _expand_local_use_references is not None
@@ -5035,6 +5040,15 @@ class SVGQualityChecker:
             for parent in working_root.iter()
             for child in list(parent)
         }
+        return working_root, parent_by_id
+
+    @classmethod
+    def _visible_image_elements(
+        cls,
+        root: ET.Element,
+    ) -> Tuple[ET.Element, Dict[int, ET.Element], List[ET.Element]]:
+        """Return rendered image instances after expanding static local uses."""
+        working_root, parent_by_id = cls._expanded_svg_tree(root)
         images = [
             element
             for element in working_root.iter(f'{{{SVG_NS}}}image')
@@ -7331,6 +7345,117 @@ class SVGQualityChecker:
                 return data
         return None
 
+    def _readability_mode(self, svg_path: Path, root: ET.Element) -> str:
+        """Honor the reading contract, defaulting portrait documents to close reading."""
+        lock = self._get_spec_lock(svg_path) or {}
+        communication = lock.get('communication', {})
+        mode = (
+            communication.get('consumption_mode') or communication.get('delivery_purpose', '')
+        ).strip().lower()
+        if mode in {'presentation', 'balanced', 'text', 'handout'}:
+            return mode
+        canvas = _parse_viewbox_values(root.get('viewBox', ''))
+        return 'text' if canvas and canvas[3] > canvas[2] else 'balanced'
+
+    @classmethod
+    def _readability_runs(cls, root: ET.Element):
+        """Yield (PowerPoint points, visible characters, table owner) per painted run."""
+        if not (_resolve_project_font_sizes and _font_px_to_hpt and _split_project_text_clusters):
+            return
+        root, parents = cls._expanded_svg_tree(root)
+        try:
+            sizes = _resolve_project_font_sizes(root)
+        except ValueError:
+            return  # Invalid sizes belong to the existing property checks.
+
+        canvas = _parse_viewbox_values(root.get('viewBox', ''))
+
+        def visit(node, table=None, in_text=False):
+            tag = _local_name(node)
+            if tag in _NON_VISUAL_SVG_TAGS or tag in {'clipPath', 'mask', 'filter', 'pattern', 'symbol', 'marker'}:
+                return
+            if canvas and cls._is_off_canvas_morph_group(node, canvas):
+                return
+            if (
+                cls._carrier_native_replacement_kind(node) == 'table'
+                or node.get(SEMANTIC_OBJECT_ATTRIBUTE) == SEMANTIC_TABLE_KIND
+                or node.get('role') == 'table'
+                or node.get('data-pptx-role') == 'table'
+                or tag == 'table'
+            ):
+                table = node
+            in_text = in_text or tag == 'text'
+            if (
+                in_text
+                and not cls._is_hidden_element(node, parents)
+                and not cls._has_zero_opacity(node, parents)
+                and not cls._is_invisible_text_paint(node, parents, check_color_alpha=True)
+            ):
+                pt = _font_px_to_hpt(sizes[id(node)]) / 100
+                # A child's tail inherits its parent's size and visibility.
+                for raw in (node.text, *(child.tail for child in node)):
+                    if raw and raw.strip():
+                        count = sum(not ch.isspace() for ch in _split_project_text_clusters(raw))
+                        yield pt, count, table
+            for child in node:
+                yield from visit(child, table, in_text)
+
+        yield from visit(root)
+
+    @staticmethod
+    def _weighted_median_pt(counts: Counter, total: int) -> float:
+        """Average the middle character sizes without expanding the histogram."""
+        cumulative = 0
+        lower = None
+        for size, count in sorted(counts.items()):
+            cumulative += count
+            if lower is None and cumulative * 2 >= total:
+                lower = size
+            if cumulative * 2 > total:
+                return round((lower + size) / 2, 2)
+
+    def _check_readability(self, root: ET.Element, svg_path: Path, result: Dict) -> None:
+        """Report voluntary layout decisions independently of locked typography."""
+        mode = self._readability_mode(svg_path, root)
+        if mode == 'presentation':
+            small_pt, limit_pct, table_pt = 10.0, 25, 10.0
+        elif mode in {'text', 'handout'}:
+            small_pt, limit_pct, table_pt = 8.0, 45, 7.5
+        else:
+            small_pt, limit_pct, table_pt = 10.0, 45, 9.0
+
+        counts = Counter()
+        small_runs = defaultdict(list)
+        for pt, chars, table in self._readability_runs(root):
+            counts[pt] += chars
+            if table is not None and pt < table_pt:
+                small_runs[table].append(pt)
+
+        total = sum(counts.values())
+        small = sum(count for pt, count in counts.items() if pt < small_pt)
+        if small * 100 > total * limit_pct:
+            ratio = round(small * 100 / total, 2)
+            diagnostics.record(
+                result, 'warning',
+                f'{ratio}% of visible characters are below {small_pt:g} pt ({mode}, advisory limit {limit_pct}%).',
+                rule='readability_small_text_ratio', repair_kind='layout_decision',
+                metrics=dict(
+                    consumption_mode=mode, small_threshold_pt=small_pt, small_char_ratio_pct=ratio,
+                    limit_pct=limit_pct, median_pt=self._weighted_median_pt(counts, total), min_pt=min(counts),
+                ),
+                fix_hint='Consider trimming copy or enlarging body text. Ignore for intentional dense reading.',
+            )
+        for table, runs in small_runs.items():
+            diagnostics.record(
+                result, 'warning',
+                f'{_element_label(table)} has {len(runs)} table text run(s) below {table_pt:g} pt '
+                f'({mode}, minimum {min(runs):g} pt).',
+                rule='native_table_small_font', repair_kind='layout_decision',
+                element_id=table.get('id'), group_id=table.get('id') if _local_name(table) == 'g' else None,
+                metrics=dict(consumption_mode=mode, min_pt=min(runs), threshold_pt=table_pt, small_runs=len(runs)),
+                fix_hint='Consider shortening cell text or enlarging it. Ignore for intentional dense reading.',
+            )
+
     def _prototype_drift_allowances(
         self,
     ) -> Tuple[set[str], set[str], set[str]]:
@@ -8306,20 +8431,7 @@ class SVGQualityChecker:
     @classmethod
     def _visible_svg_text_blocks(cls, root: ET.Element) -> List[str]:
         """Return rendered text blocks, excluding hidden/non-visual content."""
-        working_root = copy.deepcopy(root)
-        if (
-            _expand_local_use_references is not None
-            and _UseExpansionError is not None
-        ):
-            try:
-                _expand_local_use_references(working_root)
-            except _UseExpansionError:
-                working_root = copy.deepcopy(root)
-        parent_by_id = {
-            id(child): parent
-            for parent in working_root.iter()
-            for child in list(parent)
-        }
+        working_root, parent_by_id = cls._expanded_svg_tree(root)
 
         blocks: List[str] = []
         for element in working_root.iter(f'{{{SVG_NS}}}text'):
