@@ -13,13 +13,16 @@ Dependencies:
     Standard library plus local PPT Master validation modules.
 """
 
+import argparse
 import json
 import sys
 from xml.etree import ElementTree as ET
 from pathlib import Path
 
 from attribution_guard import require_skill_integrity
+from compact_svg_styles import compact_mechanical
 from slide_roster import discover_slide_svgs
+from svg_write_guard import reject_svg_symlinks
 
 from .checker import SVGQualityChecker
 
@@ -43,7 +46,7 @@ def _early_targets(target: str) -> list[Path]:
     return discover_slide_svgs(svg_root) if svg_root.is_dir() else []
 
 
-def _page_target(target: str, page: str) -> str:
+def _page_target(target: str, page: str, *, writing: bool = False) -> str:
     """Resolve one requested page while keeping it inside ``svg_output/``."""
     target_path = Path(target).resolve()
     svg_root = (
@@ -76,6 +79,8 @@ def _page_target(target: str, page: str) -> str:
         if resolved not in inside_candidates:
             inside_candidates.append(resolved)
         if resolved.is_file() and resolved.suffix.casefold() == ".svg":
+            if writing:
+                reject_svg_symlinks(candidate)
             return str(resolved)
 
     if not inside_candidates:
@@ -84,6 +89,17 @@ def _page_target(target: str, page: str) -> str:
     if candidate.suffix.casefold() != ".svg":
         raise ValueError(f"--page must name an SVG file: {page}")
     raise ValueError(f"--page SVG does not exist: {page}")
+
+
+def _fix_mechanical(files: list[Path], checker: SVGQualityChecker) -> None:
+    """Normalize only the selected pages before computing any roster facts or hashes."""
+    changed = 0
+    for path in files:
+        try:
+            changed += compact_mechanical(path, write=True)
+        except (OSError, ValueError) as exc:
+            checker.input_error(f"Cannot compact {path}: {exc}")
+    print(f"[FIX] --fix-mechanical: {changed}/{len(files)} SVG file(s) changed (styles only)")
 
 
 def _default_json_report_path(
@@ -139,7 +155,9 @@ def print_usage() -> None:
     print("                                  complete declared page roster.")
     print("  --page <basename|path>         Required with --stage page; must resolve under")
     print("                                  the target project's svg_output/ directory.")
-    print("  --json                         Write a machine-readable quality report")
+    print("  --json                         Write a quality report with diagnostics and repair hints")
+    print("  --fix-mechanical               Compact safe inherited styles in place before checking")
+    print("                                  the selected authored SVGs. Never adjust layout or data.")
     print("  --slot-capacity-report         With --template-mode: print advisory slot JSON only")
     print("  --json-output <path>           Override the JSON report path")
     print("  --export                       Write a plain-text quality report")
@@ -153,7 +171,7 @@ def print_usage() -> None:
     print("                                  generated-project/template-only contracts.")
     print("  --canonical-authoring          Check compact syntax and require data-pptx-bounds")
     print("                                  on visible root groups (except compact preset atoms).")
-    print("                                  The checker never rewrites source SVG.")
+    print("                                  Read-only unless --fix-mechanical is requested.")
     print("  --template-mode               Validate a template workspace's templates/ directory:")
     print("                                  Brand/Style validate their portable workspace contracts;")
     print("                                  Layout/Deck glob *.svg directly, skip spec_lock checks,")
@@ -166,6 +184,25 @@ def print_usage() -> None:
     print("  only errors make the command exit with status 1.")
 
 
+def _options() -> argparse.Namespace:
+    """Resolve all arguments before a write, including --stage=page and report paths."""
+    parser = argparse.ArgumentParser(allow_abbrev=False, add_help=False)
+    targets = parser.add_mutually_exclusive_group(required=True)
+    targets.add_argument("target", nargs="?")
+    targets.add_argument("--all", nargs="?", const="projects", metavar="DIR")
+    parser.add_argument("--stage", choices=("early", "first-page", "page", "final"))
+    parser.add_argument("--page")
+    parser.add_argument("--format")
+    parser.add_argument("--json-output", type=Path)
+    parser.add_argument("--output", type=Path, default=Path("svg_quality_report.txt"))
+    for option in (
+        "--json", "--export", "--fix-mechanical", "--canonical-authoring",
+        "--template-mode", "--quick-generate", "--roundtrip", "--slot-capacity-report",
+    ):
+        parser.add_argument(option, action="store_true")
+    return parser.parse_args()
+
+
 def main() -> None:
     """Run the CLI entry point."""
     require_skill_integrity()
@@ -173,7 +210,7 @@ def main() -> None:
         print_usage()
         sys.exit(0)
 
-    if sys.argv[1] in {"-h", "--help", "help"}:
+    if sys.argv[1] == "help" or {"-h", "--help"}.intersection(sys.argv[1:]):
         print_usage()
         sys.exit(0)
 
@@ -182,14 +219,19 @@ def main() -> None:
         print_usage()
         sys.exit(1)
 
-    template_mode = "--template-mode" in sys.argv
-    if "--slot-capacity-report" in sys.argv:
-        if not template_mode:
+    args = _options()
+    template_mode = args.template_mode
+    fix = args.fix_mechanical
+    if fix and (args.all is not None or template_mode or args.roundtrip or args.slot_capacity_report):
+        print("[ERROR] --fix-mechanical requires a single authored project, directory or SVG", file=sys.stderr)
+        sys.exit(1)
+    if args.slot_capacity_report:
+        if not template_mode or args.target is None:
             print("[ERROR] --slot-capacity-report requires --template-mode", file=sys.stderr)
             sys.exit(1)
         from .slot_capacity import slot_capacity_report
 
-        target = Path(sys.argv[1])
+        target = Path(args.target)
         source = target / "templates" if (target / "templates").is_dir() else target
         files = [source] if source.is_file() else sorted(source.glob("*.svg"))
         if not files:
@@ -201,9 +243,9 @@ def main() -> None:
             print(f"[ERROR] Cannot read template slots: {exc}", file=sys.stderr)
             sys.exit(1)
         sys.exit(0)
-    quick_generate = "--quick-generate" in sys.argv
-    canonical_authoring = "--canonical-authoring" in sys.argv
-    roundtrip = "--roundtrip" in sys.argv
+    quick_generate = args.quick_generate
+    canonical_authoring = args.canonical_authoring
+    roundtrip = args.roundtrip
     if template_mode and quick_generate:
         print("[ERROR] --template-mode cannot be combined with --quick-generate")
         sys.exit(1)
@@ -219,42 +261,23 @@ def main() -> None:
         canonical_authoring=canonical_authoring,
     )
 
-    target = sys.argv[1]
-    expected_format = None
-    stage = "final"
-    page = None
-
-    if "--format" in sys.argv:
-        idx = sys.argv.index("--format")
-        if idx + 1 < len(sys.argv):
-            expected_format = sys.argv[idx + 1]
-    if "--stage" in sys.argv:
-        idx = sys.argv.index("--stage")
-        if idx + 1 >= len(sys.argv) or sys.argv[idx + 1].startswith("--"):
-            print("[ERROR] --stage requires early, first-page, page, or final")
-            sys.exit(1)
-        stage = sys.argv[idx + 1]
-        if stage not in {"early", "first-page", "page", "final"}:
-            print(f"[ERROR] Unsupported quality-check stage: {stage}")
-            sys.exit(1)
-    if "--page" in sys.argv:
-        idx = sys.argv.index("--page")
-        if idx + 1 >= len(sys.argv) or sys.argv[idx + 1].startswith("--"):
-            print("[ERROR] --page requires a basename or path under svg_output/")
-            sys.exit(1)
-        page = sys.argv[idx + 1]
+    target = args.target if args.all is None else "--all"
+    expected_format = args.format
+    stage = args.stage or "final"
+    page = args.page
     if stage == "page" and page is None:
         print("[ERROR] --stage page requires --page <basename or path under svg_output/>")
         sys.exit(1)
     if stage != "page" and page is not None:
         print("[ERROR] --page is supported only with --stage page")
         sys.exit(1)
-    if roundtrip and any(
-        option in sys.argv
-        for option in ("--format", "--stage", "--page")
-    ):
+    if roundtrip and any(value is not None for value in (expected_format, args.stage, page)):
         print("[ERROR] --roundtrip does not support --format, --stage, or --page")
         sys.exit(1)
+
+    json_output = args.json_output
+    if args.json and json_output is None:
+        json_output = _default_json_report_path(checker, target, stage, roundtrip=roundtrip)
 
     if target == "--all":
         if roundtrip:
@@ -266,7 +289,7 @@ def main() -> None:
         if stage != "final":
             print(f"[ERROR] --stage {stage} does not support --all")
             sys.exit(1)
-        base_dir = sys.argv[2] if len(sys.argv) > 2 else "projects"
+        base_dir = args.all
         from project_utils import find_all_projects
 
         projects = find_all_projects(base_dir)
@@ -278,6 +301,20 @@ def main() -> None:
             checker.check_directory(str(project))
     else:
         checker.partial_roster = stage in {"early", "page", "first-page"}
+        if fix:
+            try:
+                reject_svg_symlinks(Path(target))
+                if (Path(target) / "svg_output").is_dir():
+                    reject_svg_symlinks(Path(target) / "svg_output")
+                for report in (json_output, args.output if args.export else None):
+                    if report is None:
+                        continue
+                    reject_svg_symlinks(report)
+                    if report.suffix.lower() == ".svg" or report.is_dir():
+                        raise ValueError(f"Expected a non-SVG report file: {report}")
+            except ValueError as exc:
+                print(f"[ERROR] {exc}", file=sys.stderr)
+                sys.exit(1)
         if roundtrip:
             checker.check_roundtrip_workspace(target)
         elif stage == "early":
@@ -285,6 +322,8 @@ def main() -> None:
             if not early_files:
                 print("[ERROR] --stage early found no authored SVG pages")
                 sys.exit(1)
+            if fix:
+                _fix_mechanical(early_files, checker)
             print(
                 f"\n[SCAN] Checking {len(early_files)} authored SVG page(s) "
                 "for the early gate...\n"
@@ -298,12 +337,14 @@ def main() -> None:
                 check_target = _first_page_target(target)
             elif stage == "page":
                 try:
-                    check_target = _page_target(target, page or "")
+                    check_target = _page_target(target, page or "", writing=fix)
                 except ValueError as exc:
                     print(f"[ERROR] {exc}")
                     sys.exit(1)
             else:
                 check_target = target
+            if fix:
+                _fix_mechanical(_early_targets(check_target), checker)
             checker.check_directory(check_target, expected_format)
 
     if not roundtrip and stage == "final" and Path(target).is_dir():
@@ -326,25 +367,10 @@ def main() -> None:
 
     checker.print_summary()
 
-    if "--export" in sys.argv:
-        output_file = "svg_quality_report.txt"
-        if "--output" in sys.argv:
-            idx = sys.argv.index("--output")
-            if idx + 1 < len(sys.argv):
-                output_file = sys.argv[idx + 1]
-        checker.export_report(output_file)
+    if args.export:
+        checker.export_report(str(args.output))
 
-    if "--json" in sys.argv or "--json-output" in sys.argv:
-        if "--json-output" in sys.argv:
-            idx = sys.argv.index("--json-output")
-            if idx + 1 >= len(sys.argv):
-                print("[ERROR] --json-output requires a path")
-                sys.exit(1)
-            json_output = Path(sys.argv[idx + 1])
-        else:
-            json_output = _default_json_report_path(
-                checker, target, stage, roundtrip=roundtrip,
-            )
+    if json_output is not None:
         checker.export_json_report(
             str(json_output),
             target=target,

@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""
+PPT Master - Project Command Reference
+
+Render command examples without running tools or reading project contents.
+See docs/svg-pipeline.md for usage.
+
+Usage:
+    python3 scripts/project_manager.py next-commands <project_path> [--stage STAGE]
+
+Examples:
+    python3 scripts/project_manager.py next-commands projects/demo --stage author
+
+Dependencies:
+    Standard library and project_management.paths.
+"""
+
+from __future__ import annotations
+
+import shlex
+from pathlib import Path
+
+from .paths import SCRIPTS_DIR
+
+
+_SCAFFOLD = "manual only, needs format in folder name and absent file"
+_QUICK = "Quick adds --quick-generate"
+_PREFLIGHT = ("render", "--input", "-", "--check-only")
+_COMMANDS = {
+    "strategy": (
+        (("project_manager.py", "scaffold-spec", "{project}"), _SCAFFOLD),
+        (("project_manager.py", "scaffold-lock", "{project}"), _SCAFFOLD),
+        (("project_manager.py", "validate", "{project}"), "after writing spec and lock"),
+    ),
+    "assets": (
+        (("image_search.py", "--batch", "{project}/images/image_queries.json",
+          "-o", "{project}/images", "--save-candidates"), "omit --save-candidates without vision"),
+    ),
+    "author": (
+        (("data_visual_svg.py", *_PREFLIGHT), "describe TYPE for stdin JSON, omit --check-only to emit SVG"),
+        (("diagram_fragment_svg.py", *_PREFLIGHT), "describe KIND for stdin JSON, omit --check-only to emit SVG"),
+        (("svg_quality_checker.py", "{project}", "--canonical-authoring", "--stage", "early", "--json"),
+         f"after P05 for 7+ pages, {_QUICK}"),
+        (("svg_quality_checker.py", "{project}", "--canonical-authoring", "--stage", "final", "--json"), _QUICK),
+    ),
+    "finalize": (
+        (("animation_config.py", "list-groups", "{project}"), "custom motion"),
+        (("animation_config.py", "validate", "{project}"), "with animations.json"),
+        (("finalize_svg.py", "{project}"), "Default only"),
+        (("svg_to_pptx.py", "{project}"), _QUICK),
+    ),
+}
+COMMAND_STAGES = ("all", *_COMMANDS)
+
+
+def _command(script: str, *args: str) -> str:
+    return shlex.join(["python3", (SCRIPTS_DIR / script).as_posix(), *args])
+
+
+def next_commands_hint(project: str, stage: str = "all") -> str:
+    """Point human-readable receipts at one project-bound command list."""
+    path = Path(project).resolve().as_posix()
+    return "Next commands: " + _command("project_manager.py", "next-commands", path, "--stage", stage)
+
+
+def next_commands(project: Path, stage: str = "all") -> str:
+    """Show selected examples in workflow order, quoting each argument independently."""
+    path = project.resolve().as_posix()
+    if path.splitlines() != [path]:
+        raise ValueError("next-commands requires a single-line project path")
+    stages = _COMMANDS if stage == "all" else (stage,)
+    lines = []
+    for key in stages:
+        for (script, *args), note in _COMMANDS[key]:
+            command = _command(script, *(arg.format(project=path) for arg in args))
+            lines.append(f"{command}  # {note}")
+    return "\n".join(lines)

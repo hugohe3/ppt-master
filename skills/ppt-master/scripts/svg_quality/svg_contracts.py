@@ -22,6 +22,7 @@ from collections import Counter, defaultdict
 from typing import Dict, List
 from xml.etree import ElementTree as ET
 
+from .diagnostics import record
 from .xml_support import (
     XLINK_NS,
     element_label as _element_label,
@@ -644,7 +645,14 @@ def check_marker_contract(
             'will still validate line-end markers.'
         )
         return
-    result['errors'].extend(_project_marker_errors(root))
+    for error in _project_marker_errors(root):
+        record(
+            result, 'error', error, rule='line_end_marker',
+            fix_hint=(
+                'Set marker-start or marker-end to url(#id) on <line> or <path>. Define '
+                '<defs><marker id="…" orient="auto-start-reverse"> with one tip matching stroke.'
+            ),
+        )
 
 
 def check_clip_path_contract(

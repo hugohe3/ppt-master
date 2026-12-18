@@ -16,6 +16,14 @@ The mandatory `finalize_svg.py` step separately creates self-contained
 PowerPoint as SVG pictures. There is no SVG-image PPTX output, and PowerPoint's
 manual Convert-to-Shape operation is unsupported.
 
+## `project_manager.py next-commands`
+
+`python3 scripts/project_manager.py next-commands <project_path> [--stage all|strategy|assets|author|finalize]`
+prints up to 12 shell examples with absolute paths. The default is `all`.
+The command reads no project content and runs no listed tool. Follow the
+selected route's gates and Quick exceptions. The `init` and `validate`
+receipts link to this [command list](../project_management/commands.py).
+
 ## `svg_authoring_view.py`
 
 Create a lightweight editable authoring IR bundle from one PPTX-imported SVG or
@@ -627,22 +635,14 @@ exceptions. The same pass removes any supported inheritable presentation
 attribute or inline declaration that exactly repeats its effective parent
 value; it never invents a paint, size, weight, or other non-font default.
 
-PPTX import projections and mirror materialization call the same tree-level
-implementation before publishing their authoring SVG. Standard workflows do
-not rewrite completed SVG: they pass `--canonical-authoring` to
-`svg_quality_checker.py`, which reports any remaining deterministic change as an
-advisory warning (run `compact_svg_styles.py <svg_output> --inplace` for
-style findings or `compact_svg_coordinates.py <svg_output> --inplace
---keep-native-frames` for page-space metadata on authored project pages, re-run `stamp_native_fallbacks.py --write` on pages
-that carry Chart/Table fallbacks because the rewrite changes their
-fingerprinted subtree, then rerun the final gate to normalize, or keep the
-explicit form). Structured template rosters keep their explicit form: per-slide
-compaction would make shared Master/Layout atoms diverge and shift native
-fallback hashes, so the normalizer is not applied to them; mirror
-materialization compacts its own tree before publication. SVG-to-PPTX accepts
-valid explicit declarations either way; canonical compact
-authoring is a generated-source contract, not a compatibility restriction on
-external SVG input.
+PPTX imports and mirror materialization compact before publication. Standard
+checks leave completed SVG unchanged. `--canonical-authoring` reports compact
+syntax suggestions as advisories. Explicit declarations remain valid.
+For authored pages the checker's `--fix-mechanical` uses a conservative subset
+of this tool. Keep structured template rosters explicit so shared Master/Layout
+atoms stay consistent. After any independent manual migration, verify native
+data against the visible fallback before renewing its fingerprint and rerun
+the final gate.
 
 ## `extract_svg_assets.py`
 
@@ -1270,6 +1270,7 @@ python3 scripts/svg_quality_checker.py projects/project
 python3 scripts/svg_quality_checker.py projects/project --stage early
 python3 scripts/svg_quality_checker.py projects/project --stage final --json
 python3 scripts/svg_quality_checker.py projects/project --canonical-authoring --stage final --json
+python3 scripts/svg_quality_checker.py projects/project --canonical-authoring --fix-mechanical --stage final --json
 python3 scripts/svg_quality_checker.py projects/project --format ppt169
 python3 scripts/svg_quality_checker.py --all projects
 python3 scripts/svg_quality_checker.py projects/project --export
@@ -1301,6 +1302,26 @@ prototype-identical diagnostics (`inherited`), and source-conversion losses
 mistake a stale report for the current export gate. On a successful run, use the
 checker exit status and terminal summary; do not load the complete JSON unless a
 failure investigation or explicit audit requires targeted fields.
+
+The JSON report's `diagnostics` array covers every blocking error and introduced
+warning. Each entry has `rule`, `severity` (`error` or `warning`), `page` (filename),
+`element_id`, `group_id`, `message`, `metrics`, `repair_kind` and a one-line
+`fix_hint`. Unavailable IDs and deck-wide pages are null. Bounds use page-space
+pixels before display rounding. Minimum dimensions cover the measured text from
+the declared origin or the earlier content edge. `overlap_px` is the smaller
+intersection depth. Use `layout_decision` for placement or reflow and
+`semantic_decision` for content, provenance and native metadata review.
+Only `mechanical_auto` points to automatic cleanup.
+
+`--fix-mechanical` opts into in-place inherited style cleanup on the selected
+SVGs before the normal checks and fingerprinting. It reports changed and
+inspected file counts. It skips uncertain inheritance, protected native
+objects and structured pages. It never shrinks type, edits visible text,
+changes geometry or restamps native data. All layout and semantic checks
+remain active. Use a single authored file, directory or project. Template,
+round-trip and `--all` runs cannot request writes. `--stage page --page 02.svg`
+limits both operations to that page and writes a separate page report with
+`--json`. Early and final gates and required rechecks still apply.
 
 Template mode accepts the same compact canonical preset groups as generated
 pages: one atomic `<g data-pptx-authoring="preset">` with direct visible paths.

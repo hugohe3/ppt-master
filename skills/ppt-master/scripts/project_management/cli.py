@@ -8,6 +8,7 @@ Usage:
     python3 scripts/project_manager.py scaffold-spec <project_path>
     python3 scripts/project_manager.py scaffold-lock <project_path>
     python3 scripts/project_manager.py validate <project_path>
+    python3 scripts/project_manager.py next-commands <project_path> [--stage STAGE]
     python3 scripts/project_manager.py info <project_path>
     python3 scripts/project_manager.py page-context <project_path> P07 [--record-usage]
     python3 scripts/project_manager.py page-context-report <project_path>
@@ -40,6 +41,7 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlparse
 
+from .commands import COMMAND_STAGES, next_commands, next_commands_hint
 from .page_context import (
     build_page_context,
     page_context_usage_report,
@@ -1489,6 +1491,14 @@ def build_parser() -> argparse.ArgumentParser:
     validate = subparsers.add_parser("validate", help="Validate a project directory")
     validate.add_argument("project_path", help="Project directory")
 
+    commands = subparsers.add_parser(
+        "next-commands",
+        help="Print read-only command examples for the selected stage",
+        description="List command forms only. Follow the selected route's gates before running any tool.",
+    )
+    commands.add_argument("project_path", type=Path, help="Project directory")
+    commands.add_argument("--stage", choices=COMMAND_STAGES, default="all")
+
     info = subparsers.add_parser("info", help="Print project metadata")
     info.add_argument("project_path", help="Project directory")
 
@@ -1564,6 +1574,14 @@ def main(argv: list[str] | None = None) -> int:
                     f"[WARN] Workflow audit unavailable: {exc}",
                     file=sys.stderr,
                 )
+            print(next_commands_hint(project_path, "author" if args.quick_generate else "strategy"))
+            return 0
+
+        if args.command == "next-commands":
+            if not args.project_path.is_dir():
+                print(f"[ERROR] Project directory does not exist: {args.project_path}", file=sys.stderr)
+                return 1
+            print(next_commands(args.project_path, args.stage))
             return 0
 
         if args.command == "import-sources":
@@ -1649,8 +1667,9 @@ def main(argv: list[str] | None = None) -> int:
                 print("\n[OK] Project structure is valid, with warnings.")
             else:
                 print("\n[ERROR] Project structure is invalid.")
-                return 1
-            return 0
+            if Path(project_path).is_dir():
+                print(next_commands_hint(project_path))
+            return 0 if is_valid else 1
 
         if args.command == "info":
             project_path = args.project_path

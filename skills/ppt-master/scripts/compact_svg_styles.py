@@ -4,7 +4,8 @@ PPT Master - Legacy SVG Inherited Style Migration
 
 Diagnose or migrate older SVG authoring files to root/group defaults plus local
 overrides. New authoring code calls the tree-level implementation before its
-first write; the CLI is not a standard post-generation step.
+first write. The checker's opt-in mechanical pass uses a conservative subset
+on existing pages (see scripts/docs/svg-pipeline.md).
 
 Usage:
     python3 scripts/compact_svg_styles.py <svg-file-or-directory> [--inplace]
@@ -20,6 +21,8 @@ Dependencies:
 from __future__ import annotations
 
 import argparse
+import copy
+import hashlib
 import json
 import os
 import re
@@ -31,10 +34,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 from xml.etree import ElementTree as ET
+from xml.sax.saxutils import quoteattr
 
 from console_encoding import configure_utf8_stdio
 from pptx_to_svg.preset_authoring import authored_preset_encoding
+from svg_to_pptx.drawingml.text_properties import project_text_property_errors, resolve_project_font_sizes
 from svg_to_pptx.drawingml.utils import INHERITABLE_ATTRS
+from svg_write_guard import guarded_svg_replace
+from svg_xml import is_svg_element, svg_element_spans
 
 configure_utf8_stdio()
 
@@ -483,13 +490,16 @@ def _remove_redundant_inherited_styles(
         _remove_redundant_inherited_styles(child, effective, stats)
 
 
-def compact_svg_style_tree(root: ET.Element) -> StyleCompactionStats:
+def compact_svg_style_tree(
+    root: ET.Element, *, promote_root_font: bool = True,
+) -> StyleCompactionStats:
     """Compact inherited declarations without changing effective SVG styles."""
     if _local_name(root.tag) != "svg":
         raise ValueError("Style compaction requires an SVG root element")
     stats = StyleCompactionStats()
     _normalize_container_inherited_styles(root, stats)
-    _normalize_root_font_family(root, stats)
+    if promote_root_font:
+        _normalize_root_font_family(root, stats)
     _promote_common_group_defaults(root, stats)
     _remove_redundant_inherited_styles(root, {}, stats)
     return stats
@@ -581,6 +591,168 @@ def _write_atomic(path: Path, payload: bytes) -> None:
     except OSError:
         temporary_path.unlink(missing_ok=True)
         raise
+
+
+def _static_styles(element: ET.Element) -> bool:
+    """Exclude cascading overrides and values whose meaning depends on placement."""
+    declarations = _style_declarations(element.get("style"))
+    if declarations is None:
+        return False
+    values = _style_values(declarations)
+    if len(values) != len(declarations) or any(
+        name not in INHERITABLE_ATTRIBUTES or element.get(name, value) != value
+        for name, value in values.items()
+    ):
+        return False
+    for name in INHERITABLE_ATTRIBUTES:
+        value = values.get(name, element.get(name))
+        if value is None:
+            continue
+        if not is_canonical_presentation_value(value, property_name=name):
+            return False
+        # Equal relative sizes can compound down the tree. SVG decorations
+        # propagate to runs differently from ordinary inherited properties.
+        if name == "text-decoration" or not re.fullmatch(r"""[\w #.,'"+-]+""", value):
+            return False
+        if name in {"font-size", "letter-spacing", "stroke-width", "stroke-dasharray"} and not re.fullmatch(
+            r"[-+.\d, ]+(?:px)?", value
+        ):
+            return False
+        if name == "font-weight" and value.strip().lower() in {"bolder", "lighter"}:
+            return False
+    return True
+
+
+def _mechanical_page(root: ET.Element) -> bool:
+    """Compact independent static branches, preserving shared and native subtrees."""
+    if (
+        not is_svg_element(root, "svg")
+        or not _static_styles(root)
+        or {"data-pptx-replace-with", "data-pptx-native", "data-pptx-fallback-sha256"} & root.attrib.keys()
+    ):
+        return False
+    referenced_ids = set()
+    for node in root.iter():
+        tag = _local_name(node.tag)
+        if (
+            tag in {"style", "script", "link", "set", "foreignObject"}
+            or tag.startswith("animate")
+            or (tag == "use" and node.get("data-icon") is None)
+            or {"class", "data-pptx-master", "data-pptx-layout", "data-pptx-layer"} & node.attrib.keys()
+        ):
+            return False
+        for name, value in node.attrib.items():
+            if name.lower().startswith("on"):
+                return False
+            if _local_name(name) == "href" and value.startswith("#"):
+                referenced_ids.add(value[1:])
+            for url in _URL_FUNCTION_RE.findall(value):
+                referenced_ids.add(url[4:-1].strip(" \t\r\n'\"#"))
+
+    def eligible(node: ET.Element) -> bool:
+        return (
+            is_svg_element(node, root=root)
+            and _local_name(node.tag) not in _DEFINITION_SUBTREES | {"metadata", "svg"}
+            and node.get("id") not in referenced_ids
+            and not any(
+                key.startswith("data-pptx-") and key not in {"data-pptx-role", "data-pptx-bounds", "data-pptx-alt"}
+                for key in node.attrib
+            )
+            and _static_styles(node)
+        )
+
+    # Share only eligible children with the working root. A missing root
+    # typeface may be inferred only if the pass sees the entire page.
+    working = ET.Element(root.tag, root.attrib)
+    working.extend(child for child in root if all(eligible(node) for node in child.iter()))
+    complete = len(working) == len(root)
+    stats = compact_svg_style_tree(working, promote_root_font=complete)
+    if complete:
+        root.attrib = working.attrib
+    return bool(stats.changed_declarations)
+
+
+_TAG_NAME_RE = re.compile(rb"<[^\s/>]+")
+_ATTRIBUTE_RE = re.compile(rb"""\s+([^\s=/>]+)\s*=\s*(?:"[^"]*"|'[^']*')""")
+
+
+def _patched_styles(source: bytes, root: ET.Element, candidate: ET.Element) -> bytes:
+    """Patch changed style attributes at XML byte offsets, leaving all other bytes intact."""
+    changes = {
+        node: {
+            name: updated.get(name)
+            for name in (*INHERITABLE_ATTRIBUTES, "style")
+            if node.get(name) != updated.get(name)
+        }
+        for node, updated in zip(root.iter(), candidate.iter())
+        if node.attrib != updated.attrib
+    }
+    spans = svg_element_spans(source, root, list(changes), "Style changes")
+    chunks = []
+    cursor = 0
+    for node, values in changes.items():
+        index = _TAG_NAME_RE.match(source, spans[node].start).end()
+        while attr := _ATTRIBUTE_RE.match(source, index):
+            if attr[1].decode("utf-8") in values:
+                chunks.append(source[cursor:index])
+                cursor = attr.end()
+            index = attr.end()
+        chunks.append(source[cursor:index])
+        cursor = index
+        for name, value in values.items():
+            if value is not None:
+                chunks.append(f" {name}={quoteattr(value)}".encode("utf-8"))
+    chunks.append(source[cursor:])
+    return b"".join(chunks)
+
+
+def _text_sizes(root: ET.Element) -> list[float]:
+    sizes = resolve_project_font_sizes(root)
+    return [sizes[id(node)] for node in root.iter() if _local_name(node.tag) in {"text", "tspan"}]
+
+
+def mechanical_style_patch(original: bytes, root: ET.Element) -> bytes | None:
+    """Return only a verified style patch for this exact source tree."""
+    if b"<!DOCTYPE" in original or re.search(rb"<\?(?!xml\s)", original):
+        return None
+    try:
+        candidate = copy.deepcopy(root)
+        if not _mechanical_page(candidate):
+            return None
+        # A declaration can be redundant yet illegal on its original carrier.
+        if project_text_property_errors(root) != project_text_property_errors(candidate):
+            return None
+        if _text_sizes(root) != _text_sizes(candidate):
+            return None
+        payload = _patched_styles(original, root, candidate)
+        if payload == original:
+            return None
+        actual = ET.fromstring(payload.decode("utf-8"))
+        if any(
+            (a.tag, a.attrib, a.text, a.tail) != (b.tag, b.attrib, b.text, b.tail)
+            for a, b in zip(candidate.iter(), actual.iter(), strict=True)
+        ):
+            return None
+    except (ET.ParseError, ValueError):
+        return None
+    return payload
+
+
+def compact_mechanical(path: Path, *, write: bool = False) -> bool:
+    """Detect or atomically apply safe style reductions. Leave malformed SVG for validation."""
+    if path.is_symlink() or path.suffix.lower() != ".svg":
+        return False
+    original = path.read_bytes()
+    try:
+        root = ET.fromstring(original.decode("utf-8"))
+    except (ET.ParseError, ValueError):
+        return False
+    payload = mechanical_style_patch(original, root)
+    if payload is None:
+        return False
+    if write:
+        guarded_svg_replace(path, hashlib.sha256(original).hexdigest(), payload)
+    return True
 
 
 def build_parser() -> argparse.ArgumentParser:

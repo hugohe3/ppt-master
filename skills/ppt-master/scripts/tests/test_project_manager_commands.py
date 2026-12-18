@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""
+PPT Master - Project Command Reference Tests
+
+Check stage filtering, CLI examples and project receipt compatibility.
+
+Usage:
+    python3 -m unittest tests.test_project_manager_commands
+
+Examples:
+    python3 -m unittest tests.test_project_manager_commands.ProjectCommandsTests
+
+Dependencies:
+    Same as the project, diagram, image search and animation CLIs.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import shlex
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+
+SCRIPTS_DIR = Path(__file__).resolve().parents[1]
+# Discovery may otherwise import svg_to_pptx/animation_config.py as the CLI.
+if not sys.path or sys.path[0] != str(SCRIPTS_DIR):
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import animation_config  # noqa: E402
+import data_visual_svg  # noqa: E402
+import diagram_fragment_svg  # noqa: E402
+import image_search  # noqa: E402
+import project_manager  # noqa: E402
+
+
+class ProjectCommandsTests(unittest.TestCase):
+    def _run(self, *args, expected=0):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = project_manager.main(list(map(str, args)))
+        self.assertEqual(code, expected, out.getvalue() + err.getvalue())
+        return out.getvalue()
+
+    def test_stages_partition_the_compact_read_only_reference(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "deck's #1 $demo"
+            project.mkdir()
+            relative = os.path.relpath(project)
+            output = self._run("next-commands", relative)
+            self.assertLessEqual(len(output.splitlines()), 12)
+            self.assertEqual(output, self._run("next-commands", project, "--stage", "all"))
+            stages = {
+                "strategy": {"project_manager.py"},
+                "assets": {"image_search.py"},
+                "author": {"data_visual_svg.py", "diagram_fragment_svg.py", "svg_quality_checker.py"},
+                "finalize": {"animation_config.py", "finalize_svg.py", "svg_to_pptx.py"},
+            }
+            parts = []
+            for stage, scripts in stages.items():
+                part = self._run("next-commands", relative, "--stage", stage)
+                parts.append(part)
+                commands = [shlex.split(line, comments=True) for line in part.splitlines()]
+                self.assertEqual({Path(argv[1]) for argv in commands}, {SCRIPTS_DIR / name for name in scripts})
+            self.assertEqual("".join(parts), output)
+            self.assertEqual(list(project.iterdir()), [])
+
+    def test_examples_match_tool_parsers_and_resolve_paths(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="project space ") as tmp:
+            root = Path(tmp).resolve().as_posix()
+            output = self._run("next-commands", tmp)
+            commands = [shlex.split(line, comments=True) for line in output.splitlines()]
+            args = [argv[2:] for argv in commands if Path(argv[1]).name == "project_manager.py"]
+            parsed = [project_manager.build_parser().parse_args(argv) for argv in args]
+            self.assertTrue({"scaffold-spec", "scaffold-lock"} <= {item.command for item in parsed})
+            self.assertTrue(all(item.project_path == root for item in parsed))
+            for _, script, *argv in commands:
+                name = Path(script).name
+                if name == "image_search.py":
+                    search = image_search.build_parser().parse_args(argv)
+                    self.assertEqual(search.batch, f"{root}/images/image_queries.json")
+                    self.assertEqual(search.output, f"{root}/images")
+                elif name == "animation_config.py":
+                    self.assertEqual(animation_config.build_parser().parse_args(argv).project_path, root)
+                elif name in {"data_visual_svg.py", "diagram_fragment_svg.py"}:
+                    if name == "diagram_fragment_svg.py":
+                        diagram_fragment_svg.build_parser().parse_args(argv)
+                    else:
+                        chart = dict(
+                            key="sales", type="column_chart", categories=["A", "B"],
+                            series=[dict(name="Sales", values=[3, 4])],
+                            frame=dict(x=40, y=40, width=680, height=360),
+                        )
+                        receipt = io.StringIO()
+                        with patch("sys.stdin", io.StringIO(json.dumps(chart))), redirect_stdout(receipt):
+                            self.assertEqual(data_visual_svg.main(argv), 0)
+                        self.assertTrue(json.loads(receipt.getvalue())["ok"])
+                    self.assertEqual(argv, ["render", "--input", "-", "--check-only"])
+                elif name == "svg_quality_checker.py":
+                    self.assertEqual(argv[0], root)
+                    self.assertIn("--canonical-authoring", argv)
+                    self.assertIn("--json", argv)
+                elif name in {"svg_to_pptx.py", "finalize_svg.py"}:
+                    self.assertEqual(argv, [root])
+
+    def test_init_and_validate_append_hints_without_changing_json_or_status(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "demo_20261218"
+            init = self._run("init", project.name, "--dir", tmp)
+            self.assertIn(f"[OK] Project initialized: {project}\nNext:\n", init)
+            self.assertIn("3. Generate SVG files into svg_output/\nNext commands:", init)
+            self.assertTrue(init.rstrip().endswith("--stage strategy"))
+            valid = self._run("validate", project)
+            self.assertIn("[OK] Project structure is valid, with warnings.\nNext commands:", valid)
+            self.assertIn("next-commands", valid.splitlines()[-1])
+            quick = self._run("init", "quick_20261218", "--dir", tmp, "--quick-generate")
+            self.assertIn("2. Run the Quick Generate final checker and exporter\nNext commands:", quick)
+            self.assertTrue(quick.rstrip().endswith("--stage author"))
+            invalid = self._run("validate", tmp, expected=1)
+            self.assertIn("[ERROR] Project structure is invalid.\nNext commands:", invalid)
+            report = json.loads(self._run("page-context-report", project))
+            self.assertEqual(report["project"], project.name)
+
+    def test_missing_directory_and_invalid_stage_do_not_create_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = Path(tmp) / "missing"
+            self._run("next-commands", missing, expected=1)
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+                project_manager.main(["next-commands", str(missing), "--stage", "typo"])
+            self.assertEqual(error.exception.code, 2)
+            self.assertFalse(missing.exists())

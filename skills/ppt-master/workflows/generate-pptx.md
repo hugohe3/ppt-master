@@ -146,7 +146,7 @@ Verify every §VIII row is terminal (no `Pending`, `Failed`, or `Needs-Selection
 
 🚧 **GATE**: Step 4 (and Step 5 if triggered) complete.
 
-Load the full 20-file Executor reference bundle ([`executor-base.md`](../references/executor-base.md)) + exact locked mode/style files (+ `executor-structured.md` only when `pptx_structure.mode: structured`, and any resolved Chart/Table catalog entry via `executor-visualization.md`) in **one batch** before P01 (in a continuous session with intact context, `preset-shape-vocabulary.md`, `image-layout-patterns.md`, and `executor-structure.md` are already loaded from Step 4.3; fresh, split, or compacted sessions load all 20; never reopen indexes or read unselected siblings):
+Before P01 load the full 20-file [Executor Reference Bundle](../references/executor-base.md) and exact locked mode/style files in **one parallel batch**. Include `executor-structured.md` only for `pptx_structure.mode: structured` and any Chart/Table entry resolved via `executor-visualization.md`. Continuous sessions with intact context reuse Step 4.3's three Executor references. Fresh, split or compacted sessions load all 20. Never reopen indexes or read unselected siblings.
 
 ```
 Read ${SKILL_DIR}/references/executor-base.md
@@ -191,7 +191,7 @@ Read ${SKILL_DIR}/references/visual-styles/<locked-id>.md  # preset or each visu
   ```bash
   python3 ${SKILL_DIR}/scripts/svg_quality_checker.py <project_path> --canonical-authoring --stage final --json
   ```
-  `--json` writes `validation/svg_quality_report.json` (required by export); stdout stays the compact summary (never `cat` the JSON on success; extract only `categories.blocking.issues` if truncated). Ensure every `Native-ready` `=yes` object has its marker/JSON (and stamped `data-pptx-fallback-sha256` for SVG-first). Apply the `[CARRIERS]` review in `executor-base.md` §3. Consolidate fixes and re-verify once.
+  Export requires `validation/svg_quality_report.json` from `--json`. Use the stdout summary on success. For truncated failures extract only `diagnostics` with `severity=error`. Ensure every `Native-ready` `=yes` object has its marker/JSON (and stamped `data-pptx-fallback-sha256` for SVG-first). Apply the `[CARRIERS]` review in `executor-base.md` §3. Consolidate fixes and re-verify once.
 - **Conditional late stages (before Step 7)**:
   - **Speaker Notes**: if §I Speaker Notes is enabled, follow [`executor-notes.md`](../references/executor-notes.md) to validate frozen `notes/total.md` or author it from final SVGs.
   - **Charts**: if data charts exist, run [`verify-charts`](stages/verify-charts.md).

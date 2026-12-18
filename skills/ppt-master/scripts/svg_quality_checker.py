@@ -12,6 +12,7 @@ Usage:
 
 Examples:
     python3 scripts/svg_quality_checker.py projects/demo --stage final --json
+    python3 scripts/svg_quality_checker.py projects/demo --canonical-authoring --fix-mechanical --json
     python3 scripts/svg_quality_checker.py /path/to/import --roundtrip
 
 Dependencies:

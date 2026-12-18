@@ -20,16 +20,16 @@ metadata:
 
 # PPT Master Skill
 
-PPT Master is a routed presentation workflow. This entry owns global execution discipline and route entry only; the selected route owns its procedure.
+Each route owns its procedure.
 
 ## Mandatory Load Order
 
-**Hard rule — paths before commands**: retain the host-provided absolute directory containing this file as `SKILL_DIR`. Per tool call, expand `${SKILL_DIR}` and replace any `skills/ppt-master/` prefix with it. Never `cd`, rely on CWD, or assume a repo checkout. If unavailable, ask; never guess.
+**Hard rule — paths before commands**: retain this file's host-provided absolute directory as `SKILL_DIR`. Expand `${SKILL_DIR}` and replace any `skills/ppt-master/` prefix with it per call. Never `cd`, rely on CWD or assume a checkout. Ask if missing.
 
 1. Read this file.
 2. Run `python3 "${SKILL_DIR}/scripts/attribution_guard.py"`. Any non-zero exit stops the Skill immediately — do not inspect, repair, or bypass it. On Windows, if the WindowsApps `python3` stub exits `9009` with no output, rerun with `python` first.
-3. Read [`workflows/routing.md`](workflows/routing.md) via `${SKILL_DIR}/workflows/routing.md`.
-4. Select exactly one top-level route and active profile from `routing.md`.
+3. Read [`workflows/routing.md`](workflows/routing.md).
+4. Select exactly one route and profile per `routing.md`.
 5. Read only that runtime authority and its triggered supporting files.
 
 | Selected route / profile | Runtime authority |
@@ -45,7 +45,7 @@ PPT Master is a routed presentation workflow. This entry owns global execution d
 
 ## Authored Expression Range
 
-**Reference** — Native PowerPoint capabilities owned by PPT Master (syntax and boundaries live in the route and Executor references):
+**Reference** — Native PowerPoint capabilities (syntax and boundaries in route and Executor references):
 
 - **Text** — Editable `<text>` frames; mixed non-positional `<tspan>` runs (independent fill, alpha, weight, size, italic, underline, strike, tracking, `baseline-shift="super|sub"`, inline `dx`); solid text outlines; gradient and single-image picture/texture text fills (`data-pptx-text-image-fill`); native bullets (`· • ● ▪ ■ ◆ ◇ ◦ ‣`); `xml:space="preserve"`; rotated text; text outer shadow or glow.
 - **Shapes, Drawing & Reuse** — Native primitives (`rect`, `roundRect`, `ellipse`, `line`); **187 Office presets** and unconnected native connectors (`preset_shape_svg.py` with `deg`/`%` adjustments, center `--rotate`, solid/gradient/pattern fill, solid/gradient/dash stroke, open-stroke markers, filter, `--as-clip-path`); **6 Boolean operations** (`shape_boolean_svg.py`: `union`/`combine`/`fragment`/`intersect`/`subtract`/`partition` on closed geometry or LTR glyph cutouts, plus `--as-clip-path`); freeform `<path>`/`<polygon>`/`<polyline>`; static same-document `<use>`/`<symbol>` reuse.
@@ -70,11 +70,12 @@ PPT Master is a routed presentation workflow. This entry owns global execution d
 
 ## Global Execution Discipline
 
-1. **Serial execution** — follow the selected authority's steps in order; completed non-blocking steps continue directly.
-2. **Blocking means stop** — wait for explicit user confirmation at every `⛔ BLOCKING` gate; never decide on the user's behalf.
-3. **No cross-phase bundling or speculative execution** — verify every prerequisite before entry; do not prepare later-phase artifacts early.
-4. **Deterministic routing** — do not ask a route-choice question when `routing.md` resolves the request; if a prerequisite is missing, state it and stop.
-5. **Act at the owning layer** — fix faults at the shallowest owning layer (page SVG, Plan artifact, or source artifact) and resume from the route's declared pointer; never silently downgrade a required artifact.
+1. **Serial execution** — follow route steps in order, continuing immediately after non-blocking steps. Issue each required batch of `Read` calls in parallel in one turn, including Generate Executor's full 20-file bundle.
+2. **Blocking** — await explicit user confirmation at every `⛔ BLOCKING` gate.
+3. **Phase boundaries** — verify prerequisites before entry. Never bundle phases or prepare later artifacts early.
+4. **Routing** — never ask what `routing.md` resolves. State missing prerequisites and stop.
+5. **Recovery** — fix the shallowest owning layer (page SVG, Plan or source) and resume at the route pointer. Never silently downgrade required artifacts.
+6. **Tool contracts & references** — only read other projects under `projects/` when the user explicitly names them as references; never search past projects or `scripts/` Python sources on your own for CLI flags, spec formats or checker rules. Use `project_manager.py next-commands <project_path>`, tool `--help`/`describe`, spec references and `svg_quality_checker.py` diagnostics.
 
 ## Global Communication Rules
 
