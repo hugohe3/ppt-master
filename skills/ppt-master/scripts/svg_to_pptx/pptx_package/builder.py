@@ -93,6 +93,7 @@ from ..animation_config import (
     resolve_morph_pairs,
     resolve_slide_animation_config,
 )
+from ..canvas_contract import slide_size_type as _slide_size_type
 from ..drawingml.context import resolve_text_flow
 from ..drawingml.converter import convert_svg_to_slide_shapes
 from ..drawingml.theme_colors import (
@@ -177,19 +178,6 @@ THEME_REL_TYPE = (
 )
 THEME_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.theme+xml"
 PML_NS = "http://schemas.openxmlformats.org/presentationml/2006/main"
-
-# ST_SlideSizeType tokens for the standard screen ratios; every other canvas
-# (portrait story, banner, print) is ``custom``. python-pptx's default
-# template says ``screen4x3`` whatever cx/cy are set to afterwards.
-_SLIDE_SIZE_TYPES = ((4, 3, "screen4x3"), (16, 9, "screen16x9"), (16, 10, "screen16x10"))
-
-
-def _slide_size_type(width_emu: int, height_emu: int) -> str:
-    """Return the ``p:sldSz type`` token matching a slide size."""
-    for ratio_w, ratio_h, token in _SLIDE_SIZE_TYPES:
-        if abs(width_emu * ratio_h - height_emu * ratio_w) <= max(width_emu, height_emu) // 200:
-            return token
-    return "custom"
 
 
 def _set_slide_size_type(presentation, width_emu: int, height_emu: int) -> None:

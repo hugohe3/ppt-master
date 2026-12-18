@@ -30,9 +30,10 @@ _PRESENTATIONML_NS = (
 _OFFICE_REL_NS = (
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 )
-_EXPLICIT_REL_ATTRS = {
-    f"{{{_OFFICE_REL_NS}}}{name}": f"r:{name}" for name in ("id", "embed", "link")
-}
+_REL_ATTR_PREFIXES = (
+    f"{{{_OFFICE_REL_NS}}}",
+    "{http://purl.oclc.org/ooxml/officeDocument/relationships}",
+)
 _OPC_UNRESERVED = frozenset(
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
 )
@@ -308,10 +309,17 @@ def _explicit_relationship_problems(
     missing = set()
     for element in root.iter():
         for name, value in element.items():
-            if name in _EXPLICIT_REL_ATTRS:
-                rid = value.strip()
-                if rid and rid not in ids:
-                    missing.add((_EXPLICIT_REL_ATTRS[name], rid))
+            # Include diagram relIds (dm, lo, qs, cs) and extension references.
+            if not name.startswith(_REL_ATTR_PREFIXES):
+                continue
+            rid = value.strip()
+            attr = name.split("}", 1)[1]
+            if not rid and attr == "id" and element.tag in {
+                f"{{{_DRAWINGML_NS}}}hlinkClick", f"{{{_DRAWINGML_NS}}}hlinkMouseOver",
+            }:
+                continue
+            if rid not in ids:
+                missing.add((f"r:{attr}", rid))
     return [
         f"{part_rel} -> <missing relationship {attr}={rid!r} in "
         f"{rels_path.relative_to(extract_dir).as_posix()}>"

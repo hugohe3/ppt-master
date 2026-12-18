@@ -6,6 +6,7 @@ workbook parsing out of the slide-library analyzer.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 from xml.etree import ElementTree as ET
 
@@ -15,6 +16,38 @@ from .ooxml import NS, _paragraph_texts
 # A chart dimension can reference a full Excel column. Reject larger sparse
 # declarations before expanding them into a JSON-compatible list.
 _MAX_CACHE_POINTS = 1_048_576
+_RANGE_RE = re.compile(r"(?:'((?:[^']|'')+)'|([^!]+))!\$?([A-Z]+)\$?([1-9][0-9]*)"
+                       r"(?::\$?([A-Z]+)\$?([1-9][0-9]*))?")
+
+
+def chart_range_cells(formula: str) -> tuple[str, list[str]]:
+    """Resolve one bounded A1 row or column for cache verification or editing."""
+    match = _RANGE_RE.fullmatch(formula)
+    if match is None:
+        raise RuntimeError(f"Cannot patch chart workbook range {formula!r}; use a single A1 row or column range")
+    quoted, plain, col, row, last_col, last_row = match.groups()
+    sheet = quoted.replace("''", "'") if quoted is not None else plain
+    last_col, last_row = last_col or col, last_row or row
+
+    def number(label):
+        value = 0
+        for char in label:
+            value = value * 26 + ord(char) - ord("A") + 1
+        return value
+
+    def label(value):
+        result = ""
+        while value:
+            value, digit = divmod(value - 1, 26)
+            result = chr(ord("A") + digit) + result
+        return result
+
+    c1, c2, r1, r2 = number(col), number(last_col), int(row), int(last_row)
+    if c2 < c1 or r2 < r1 or (c1 != c2 and r1 != r2):
+        raise RuntimeError(f"Cannot patch non-linear chart workbook range {formula!r}")
+    if c2 > 16384 or r2 > 1048576 or max(c2 - c1, r2 - r1) > 1_000_000:
+        raise RuntimeError(f"Chart workbook range exceeds worksheet bounds: {formula!r}")
+    return sheet, [f"{label(c)}{r}" for r in range(r1, r2 + 1) for c in range(c1, c2 + 1)]
 
 
 def empty_chart_data() -> dict[str, Any]:

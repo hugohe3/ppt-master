@@ -1,0 +1,373 @@
+#!/usr/bin/env python3
+"""
+PPT Master - Delivery Check Regression Tests
+
+Exercise the public audit and both CLI report formats with synthetic packages.
+
+Usage:
+    python3 -m unittest tests.test_pptx_delivery_check
+
+Examples:
+    python3 -m unittest tests.test_pptx_delivery_check.DeliveryTests
+
+Dependencies:
+    Standard library, repository scripts and optional PyMuPDF for PDF fixtures.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import sys
+import tempfile
+import unittest
+import zipfile
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+
+_SCRIPTS_DIR = Path(__file__).resolve().parents[1]
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+from pptx_delivery_check import audit_pptx_delivery, main  # noqa: E402
+from pptx_ooxml.ooxml import (  # noqa: E402
+    CHART_CONTENT_TYPE,
+    CT_NS,
+    NS,
+    REL_NS,
+    SLIDE_CONTENT_TYPE,
+    XLSX_CONTENT_TYPE,
+)
+
+
+_SLIDE = "ppt/slides/slide1.xml"
+_SLIDE_RELS = "ppt/slides/_rels/slide1.xml.rels"
+_CHART = "ppt/charts/chart1.xml"
+_CHART_RELS = "ppt/charts/_rels/chart1.xml.rels"
+_BOOK = "ppt/embeddings/data.xlsx"
+_PRES = "ppt/presentation.xml"
+_TYPES = "[Content_Types].xml"
+_S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+_XMLNS = " ".join(f'xmlns:{prefix}="{uri}"' for prefix, uri in NS.items())
+
+
+def _archive(parts: dict[str, str | bytes]) -> bytes:
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as package:
+        for name, payload in parts.items():
+            package.writestr(name, payload)
+    return data.getvalue()
+
+
+def _rels(*items: tuple[str, str, str]) -> str:
+    entries = "".join(
+        f'<Relationship Id="{rid}" Type="{NS["r"]}/{kind}" Target="{target}"/>'
+        for rid, kind, target in items
+    )
+    return f'<Relationships xmlns="{REL_NS}">{entries}</Relationships>'
+
+
+def _types(overrides: dict[str, str]) -> str:
+    entries = "".join(
+        f'<Override PartName="/{name}" ContentType="{kind}"/>' for name, kind in overrides.items()
+    )
+    return (
+        f'<Types xmlns="{CT_NS}"><Default Extension="xml" ContentType="application/xml"/>'
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        f'{entries}</Types>'
+    )
+
+
+def _workbook() -> bytes:
+    return _archive({
+        _TYPES: _types({
+            "xl/workbook.xml": XLSX_CONTENT_TYPE + ".main+xml",
+            "xl/worksheets/data.xml": "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml",
+            "xl/sharedStrings.xml": "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml",
+        }),
+        "_rels/.rels": _rels(("root", "officeDocument", "xl/workbook.xml")),
+        "xl/workbook.xml": (
+            f'<workbook xmlns="{_S}" xmlns:r="{NS["r"]}"><sheets>'
+            '<sheet name="Data set" sheetId="1" r:id="ws"/></sheets></workbook>'
+        ),
+        "xl/_rels/workbook.xml.rels": _rels(
+            ("ws", "worksheet", "/xl/worksheets/data.xml"), ("str", "sharedStrings", "sharedStrings.xml"),
+        ),
+        "xl/sharedStrings.xml": f'<sst xmlns="{_S}"><si><r><t>Fir</t></r><r><t>st</t></r></si></sst>',
+        "xl/worksheets/data.xml": f'''<worksheet xmlns="{_S}"><sheetData>
+          <row r="2"><c r="A2" t="s"><v>0</v></c><c r="B2"><v>3.5</v></c></row>
+          <row r="3"><c r="A3" t="inlineStr"><is><t>Last</t></is></c><c r="B3"><v>7</v></c></row>
+        </sheetData></worksheet>''',
+    })
+
+
+def _deck() -> dict[str, str | bytes]:
+    return {
+        _TYPES: _types({
+            _PRES: "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml",
+            _SLIDE: SLIDE_CONTENT_TYPE, _CHART: CHART_CONTENT_TYPE, _BOOK: XLSX_CONTENT_TYPE,
+        }),
+        "_rels/.rels": _rels(("root", "officeDocument", _PRES)),
+        _PRES: f'''<p:presentation {_XMLNS}>
+          <p:sldIdLst><p:sldId id="256" r:id="page"/></p:sldIdLst>
+          <p:sldSz cx="12192000" cy="6858000" type="screen16x9"/>
+        </p:presentation>''',
+        "ppt/_rels/presentation.xml.rels": _rels(("page", "slide", "slides/slide1.xml")),
+        _SLIDE: f'''<p:sld {_XMLNS}><p:cSld><p:spTree>
+          <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
+          <p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/>
+            <a:chOff x="-1" y="0"/><a:chExt cx="200" cy="150"/></a:xfrm></p:grpSpPr>
+          <p:sp><p:nvSpPr><p:cNvPr id="2" name="Label"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
+          <p:spPr><a:xfrm><a:off x="1" y="2"/><a:ext cx="300" cy="400"/></a:xfrm>
+            <a:custGeom><a:gdLst><a:gd name="start" fmla="val 1"/></a:gdLst>
+              <a:pathLst><a:path w="8" h="9"><a:moveTo><a:pt x="start" y="t"/></a:moveTo>
+              <a:lnTo><a:pt x="-2" y="9"/></a:lnTo></a:path></a:pathLst></a:custGeom>
+            <a:solidFill><a:srgbClr val="12aBcD"/></a:solidFill>
+            <a:extLst><a:ext uri="example"/></a:extLst></p:spPr>
+          <p:txBody><a:bodyPr/><a:p><a:r><a:t>Revenue</a:t></a:r></a:p></p:txBody></p:sp>
+          <p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="3" name="Graph"/>
+          <p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>
+          <p:xfrm><a:off x="0" y="0"/><a:ext cx="3000" cy="4000"/></p:xfrm>
+          <a:graphic><a:graphicData uri="{NS['c']}"><c:chart r:id="graph"/></a:graphicData></a:graphic>
+          </p:graphicFrame></p:spTree></p:cSld>
+          <p:timing><p:tnLst><p:par><p:cTn id="1" nodeType="tmRoot">
+          <p:childTnLst><p:seq><p:cTn id="2" nodeType="mainSeq"><p:childTnLst>
+          <p:animEffect transition="in" filter="fade"><p:cBhvr><p:cTn id="3" dur="500"/>
+          <p:tgtEl><p:spTgt spid="2"/></p:tgtEl></p:cBhvr></p:animEffect>
+          </p:childTnLst></p:cTn></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst>
+          <p:bldLst><p:bldP spid="2" grpId="0"/></p:bldLst></p:timing><p:extLst/></p:sld>''',
+        _SLIDE_RELS: _rels(("graph", "chart", "../charts/chart1.xml")),
+        _CHART: f'''<c:chartSpace {_XMLNS}><c:chart><c:plotArea><c:barChart><c:barDir val="col"/>
+          <c:ser><c:idx val="0"/><c:order val="0"/>
+          <c:cat><c:strRef><c:f>'Data set'!$A$2:$A$3</c:f><c:strCache><c:ptCount val="2"/>
+          <c:pt idx="0"><c:v>First</c:v></c:pt><c:pt idx="1"><c:v>Last</c:v></c:pt>
+          </c:strCache></c:strRef></c:cat>
+          <c:val><c:numRef><c:f>'Data set'!$B$2:$B$3</c:f><c:numCache><c:ptCount val="2"/>
+          <c:pt idx="1"><c:v>7</c:v></c:pt><c:pt idx="0"><c:v>3.5000001</c:v></c:pt>
+          </c:numCache></c:numRef></c:val></c:ser><c:axId val="5"/><c:axId val="6"/></c:barChart>
+          <c:catAx><c:axId val="5"/><c:scaling/><c:axPos val="b"/><c:crossAx val="6"/></c:catAx>
+          <c:valAx><c:axId val="6"/><c:scaling/><c:axPos val="l"/>
+          <c:majorGridlines><c:spPr/></c:majorGridlines><c:crossAx val="5"/></c:valAx>
+          </c:plotArea></c:chart><c:spPr/><c:externalData r:id="book"/></c:chartSpace>''',
+        _CHART_RELS: _rels(("book", "package", "../embeddings/./data.xlsx")),
+        _BOOK: _workbook(),
+    }
+
+
+class DeliveryTests(unittest.TestCase):
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.deck = Path(folder.name) / "fixture.pptx"
+        self.pdf = self.deck.with_suffix(".pdf")
+        self.parts = _deck()
+        self.deck.write_bytes(_archive(self.parts))
+
+    def _change(self, part: str, old: str, new: str) -> dict:
+        original = self.parts[part]
+        self.assertIn(old, original)
+        self.deck.write_bytes(_archive({**self.parts, part: original.replace(old, new, 1)}))
+        return audit_pptx_delivery(self.deck)
+
+    def _blocked(self, report: dict, code: str, detail: str = "") -> None:
+        self.assertEqual(report["status"], "failed", report["errors"])
+        matches = [entry for entry in report["errors"] if entry["code"] == code]
+        self.assertTrue(matches, report["errors"])
+        self.assertIn(detail, str(matches))
+
+    def _cli(self, *args: str, status: int = 0) -> dict:
+        output = io.StringIO()
+        with redirect_stdout(output):
+            result = main([str(self.deck), *args])
+        self.assertEqual(result, status, output.getvalue())
+        if "--json" in args:
+            self.assertEqual(len(output.getvalue().splitlines()), 1)
+        else:
+            self.assertIn('\n  "schema": ', output.getvalue())
+        return json.loads(output.getvalue())
+
+    def test_valid_package_and_report_formats(self) -> None:
+        original = self.deck.read_bytes()
+        report = self._cli()
+        self.assertEqual(report["status"], "passed")
+        self.assertEqual(report["schema"], "ppt-master.pptx-delivery-check.v1")
+        self.assertEqual(report["package"]["zip_integrity"], "passed")
+        self.assertEqual(report["slides"]["count"], 1)
+        self.assertEqual(report["motion"]["object_animations"]["timing_slides"], [1])
+        self.assertNotIn("checks", report)
+        compact = self._cli("--json")
+        self.assertEqual(compact["issues"], [])
+        self.assertEqual((compact["blocking_count"], compact["warning_count"]), (0, 0))
+        self.assertEqual(compact["checks"]["pdf"]["status"], "skipped")
+        self.assertEqual(compact["checks"]["charts"]["status"], "passed")
+        self.assertEqual(self.deck.read_bytes(), original)
+
+    def test_crc_and_invalid_zip(self) -> None:
+        self.deck.write_bytes(self.deck.read_bytes().replace(b"Revenue", b"RevenUe", 1))
+        self._blocked(audit_pptx_delivery(self.deck), "zip_integrity_failed", _SLIDE)
+        self.deck.write_bytes(b"unreadable")
+        summary = self._cli("--json", status=1)
+        self.assertEqual(summary["checks"]["opc"]["status"], "failed")
+        self.assertEqual(summary["checks"]["slides"]["status"], "skipped")
+
+    def test_relationships_and_content_types(self) -> None:
+        report = self._change(_SLIDE_RELS, "../charts/chart1.xml", "../missing.xml")
+        self._blocked(report, "dangling_internal_relationship", "ppt/missing.xml")
+        report = self._change(_SLIDE_RELS, "</Relationships>", '<Relationship Id="graph" '
+                              'Type="image" TargetMode="External" Target="https://example.org"/></Relationships>')
+        self._blocked(report, "invalid_internal_relationship", "duplicate relationship Id")
+        for attr in ("id", "link", "embed", "dm", "lo", "qs", "cs"):
+            with self.subTest(attribute=attr):
+                report = self._change(_SLIDE, 'r:id="graph"', f'r:{attr}="page"')
+                self._blocked(report, "invalid_internal_relationship", f"r:{attr}=")
+        self.deck.write_bytes(_archive({**self.parts, "extra.xyz": b"unknown"}))
+        self._blocked(audit_pptx_delivery(self.deck), "missing_part_content_type", "extra.xyz")
+
+    def test_external_link_requires_no_local_target(self) -> None:
+        self.parts[_SLIDE_RELS] = self.parts[_SLIDE_RELS].replace(
+            "</Relationships>", f'<Relationship Id="link" Type="{NS["r"]}/hyperlink" '
+            'TargetMode="External" Target="https://example.org"/></Relationships>',
+        )
+        report = self._change(_SLIDE, "<a:r>", '<a:r><a:rPr><a:hlinkClick r:id="link"/></a:rPr>')
+        self.assertEqual(report["errors"], [])
+
+    def test_chart_markup(self) -> None:
+        for old, new, code in (
+            ('axId val="5"', 'axId val="-1"', "chart_invalid_axis_id"),
+            ('crossAx val="6"', 'crossAx val="4294967296"', "chart_invalid_axis_id"),
+            ('crossAx val="5"', 'crossAx val="7.2"', "chart_invalid_axis_id"),
+            ("</c:chart><c:spPr/>", "</c:chart><c:extLst/>", "chart_space_order"),
+            ("<c:majorGridlines><c:spPr/>", "<c:majorGridlines><a:spPr/>", "chart_invalid_sppr_namespace"),
+            ('r:id="book"', 'r:id="bad"', "chart_invalid_external_data"),
+            ('<c:externalData r:id="book"/>', "", "chart_invalid_external_data"),
+        ):
+            with self.subTest(value=new):
+                self._blocked(self._change(_CHART, old, new), code, _CHART)
+
+    def test_malformed_chart_still_returns_json(self) -> None:
+        self.deck.write_bytes(_archive({**self.parts, _CHART: "<wrong/>"}))
+        self._blocked(self._cli(status=1), "chart_invalid_root")
+        invalid = '<?xml version="1.0" encoding="unknown-codec"?><wrong/>'
+        self.deck.write_bytes(_archive({**self.parts, _CHART: invalid}))
+        summary = self._cli("--json", status=1)
+        self.assertEqual(summary["issues"][0]["code"], "invalid_xml_encoding")
+
+    def test_workbook_target(self) -> None:
+        for old, new in (("/package", "/image"), ("Target=", 'TargetMode="External" Target=')):
+            with self.subTest(value=new):
+                self._blocked(self._change(_CHART_RELS, old, new), "chart_invalid_external_data")
+        self.deck.write_bytes(_archive({**self.parts, _BOOK: b"bad zip"}))
+        self._blocked(audit_pptx_delivery(self.deck), "chart_invalid_workbook")
+
+    def test_workbook_cache(self) -> None:
+        for old, new, code, location in (
+            ("3.5000001", "3.51", "chart_cache_mismatch", "B2"),
+            ("Last", "Lost", "chart_cache_mismatch", "A3"),
+            ('idx="1"', 'idx="0"', "chart_cache_index", "A$3"),
+            ('ptCount val="2"', 'ptCount val="1"', "chart_cache_length", "A$2"),
+            ('<c:pt idx="1"><c:v>7</c:v></c:pt>', "", "chart_cache_mismatch", "B3"),
+            ("$A$3", "$B$3", "chart_invalid_range", "A$2"),
+            ("Data set", "Missing", "chart_invalid_range", "Missing"),
+        ):
+            with self.subTest(value=old):
+                self._blocked(self._change(_CHART, old, new), code, location)
+
+    def test_slide_ids_and_time_tree(self) -> None:
+        for old, new, detail in (
+            ('id="3" name', 'id="2" name', "duplicate p:cNvPr"),
+            ('id="3" dur', 'id="2" dur', "duplicate p:cTn"),
+            ('spTgt spid="2"', 'spTgt spid="9"', "p:spTgt references missing"),
+            ('bldP spid="2"', 'bldP spid="9"', "p:bldP references missing"),
+        ):
+            with self.subTest(detail=detail):
+                self._blocked(self._change(_SLIDE, old, new), "invalid_animation_structure", detail)
+
+    def test_child_order(self) -> None:
+        report = self._change(_SLIDE, "<p:cSld>", "<p:clrMapOvr/><p:cSld>")
+        self._blocked(report, "slide_child_order")
+        for old, new, element in (
+            ("</p:childTnLst>", "</p:childTnLst><p:stCondLst/>", "cTn"),
+            ("<p:seq>", "<p:seq><p:nextCondLst/>", "seq"),
+            ("<p:cBhvr>", "<p:progress/><p:cBhvr>", "animEffect"),
+        ):
+            with self.subTest(element=element):
+                self._blocked(self._change(_SLIDE, old, new), "timing_child_order", element)
+
+    def test_renamed_slide_still_checks_shape_ids(self) -> None:
+        parts = {
+            name.replace("slide1.xml", "page.xml"): (
+                data.replace("slide1.xml", "page.xml") if isinstance(data, str) else data
+            ) for name, data in self.parts.items()
+        }
+        self.parts = parts
+        report = self._change("ppt/slides/page.xml", 'id="3" name', 'id="2" name')
+        self._blocked(report, "invalid_animation_structure", "duplicate p:cNvPr")
+
+    def test_geometry_and_color(self) -> None:
+        for old, new in (
+            ('x="1"', 'x="1.25"'), ('cx="300"', 'cx="-2"'), ('x="-1"', 'x="1e2"'),
+            ('cy="150"', 'cy="-1"'), ('x="-2"', 'x="1.2"'), ('w="8"', 'w="0.3"'),
+        ):
+            with self.subTest(value=new):
+                self._blocked(self._change(_SLIDE, old, new), "drawing_invalid_emu", _SLIDE)
+        self._blocked(self._change(_SLIDE, "12aBcD", "A00GG1"), "drawing_invalid_color")
+
+    def test_size_advisory_and_blocking_summary(self) -> None:
+        self._change(_PRES, "screen16x9", "screen4x3")
+        summary = self._cli("--json")
+        self.assertEqual(summary["status"], "passed-with-advisories")
+        self.assertEqual(summary["warning_count"], 1)
+        self.assertEqual(summary["issues"][0]["code"], "slide_size_type_mismatch")
+        self._change(_CHART, "3.5000001", "8")
+        summary = self._cli("--json", status=1)
+        self.assertEqual(summary["blocking_count"], 1)
+        self.assertEqual(summary["checks"]["charts"]["blocking_count"], 1)
+        self.assertEqual(summary["issues"][0]["severity"], "error")
+
+    def test_optional_pdf_dependency(self) -> None:
+        with patch.dict(sys.modules, {"pymupdf": None, "fitz": None}):
+            report = self._cli("--pdf", str(self.pdf), "--json")
+        self.assertEqual(report["checks"]["pdf"]["status"], "skipped")
+        self.assertEqual(report["issues"][0]["code"], "pdf_unavailable")
+
+    def _render(self, text: str, *, x: int = 10, pages: int = 1, replace: bool = False) -> None:
+        try:
+            import pymupdf
+        except ImportError:
+            try:
+                import fitz as pymupdf
+            except ImportError:
+                self.skipTest("PyMuPDF is optional")
+        with pymupdf.open() as doc:
+            page = doc.new_page(width=200, height=120)
+            page.insert_text((x, 35), text)
+            if replace:
+                # Map X to U+FFFD independently of fonts installed on the host.
+                font = page.get_fonts()[0][0]
+                cmap = doc.get_new_xref()
+                doc.update_object(cmap, "<<>>")
+                doc.update_stream(cmap, b"begincmap\n1 begincodespacerange\n<00> <ff>\nendcodespacerange\n"
+                                        b"1 beginbfchar\n<58> <fffd>\nendbfchar\nendcmap")
+                doc.xref_set_key(font, "ToUnicode", f"{cmap} 0 R")
+            for _ in range(pages - 1):
+                doc.new_page()
+            doc.save(str(self.pdf))
+
+    def test_pdf_normalization_and_tolerance(self) -> None:
+        self._change(_SLIDE, "Revenue", "\uff32e ve nue \u2192")
+        self._render("Revenue", x=-2)
+        report = self._cli("--pdf", str(self.pdf), "--json")
+        self.assertEqual(report["checks"]["pdf"]["status"], "passed")
+
+    def test_pdf_missing_and_overflowing_text(self) -> None:
+        self._render("Different", x=196)
+        report = self._cli("--pdf", str(self.pdf), "--json", status=1)
+        self.assertEqual({item["code"] for item in report["issues"]},
+                         {"pdf_missing_text", "pdf_text_out_of_bounds"})
+
+    def test_pdf_page_count_and_replacement(self) -> None:
+        self._render("X", pages=2, replace=True)
+        report = self._cli("--pdf", str(self.pdf), status=1)
+        self._blocked(report, "pdf_page_count_mismatch")
+        self._blocked(report, "pdf_replacement_character")

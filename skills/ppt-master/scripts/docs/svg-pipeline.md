@@ -1223,6 +1223,30 @@ The import-only normalization and transparency boundary are owned by
 
 **Compatibility**: the package uses standard editable Office Math and keeps the PowerPoint 2010+ target; the executable profile is pinned to the documentation versions above. Repository verification covers compilation, OMML structure, and PPTX packaging, not a Microsoft 365 UI rendering/editability certification. Earlier PowerPoint versions are not the source-profile baseline; WPS, Keynote, LibreOffice, and other clients receive only the native-shape preview fallback. Reverse import is described in [`conversion.md`](conversion.md#native-formula-reverse-import).
 
+## `pptx_delivery_check.py`
+
+```bash
+python3 scripts/pptx_delivery_check.py deck.pptx
+python3 scripts/pptx_delivery_check.py deck.pptx --json --pdf deck.pdf
+```
+
+The read-only audit prints the full v1 JSON report by default. Use `--json`
+for one line with `status`, `blocking_count`, `warning_count`, per-category
+`checks` and `issues`. Blocking errors exit 1. Warnings alone exit 0.
+
+- Checks ZIP integrity, content types, internal targets, part-local relationship
+  IDs and XML references, slide and timing order, shape and animation IDs,
+  animation targets, integer geometry and RGB colors. A screen preset that
+  conflicts with the slide dimensions produces a warning.
+- Checks classic chart order, shape-property namespaces and unsigned axis IDs.
+  Embedded XLSX links must resolve. Classic string and number caches must match
+  stored worksheet values in single-cell, row or column A1 ranges (absolute
+  numeric tolerance `1e-6`). The checker does not recalculate formulas.
+- Optional `--pdf` checks an existing render for page count, U+FFFD, words
+  more than 3 pt outside a page and missing extractable slide text. It compares
+  static runs in slide order after Unicode normalization, ignoring whitespace,
+  symbols and chart internals. Missing PyMuPDF skips PDF checks with a warning.
+
 ## `visual_review.py`
 
 Pure render-and-validate tool for the [`visual-review`](../../workflows/stages/visual-review.md) stage; it never edits SVGs and reads no rubric rule.

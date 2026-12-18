@@ -16,6 +16,15 @@ class CanvasContractError(ValueError):
 
 PPTX_SLIDE_EMU_MIN = 914400
 PPTX_SLIDE_EMU_MAX = 51206400
+SCREEN_RATIOS = {"screen4x3": (4, 3), "screen16x9": (16, 9), "screen16x10": (16, 10)}
+
+
+def slide_size_type(width_emu: int, height_emu: int) -> str:
+    """Return the screen preset matching the slide size, allowing for EMU rounding."""
+    for token, (ratio_w, ratio_h) in SCREEN_RATIOS.items():
+        if abs(width_emu * ratio_h - height_emu * ratio_w) <= max(width_emu, height_emu) // 200:
+            return token
+    return "custom"
 
 
 _SVG_NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
