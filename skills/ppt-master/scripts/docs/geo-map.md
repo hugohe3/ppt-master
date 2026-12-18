@@ -1,12 +1,18 @@
 # Geographic Basemap Tool (`geo_map.py`)
 
-Zero-GIS-dependency geographic basemap renderer and coordinate projector for `Acquire Via: script` map visuals.
+Use [`geo_map.py`](../geo_map.py) to prepare a basemap and registered overlay coordinates for an `Acquire Via: script` visual. No source requires an API key or a GIS package.
 
 ## Purpose & Split-Layer Workflow
 
-`geo_map.py` renders an **unlabeled** land basemap (PNG and/or SVG) from the bundled Natural Earth 110m Public Domain dataset (`scripts/geo_data/ne_110m_land.json`, 0.1° precision, 127 land polygons) and simultaneously exports exact projected coordinates (`--coords-out`) for pins and connecting arcs.
+| `--source` | Content and inputs | Projection | Image output |
+|---|---|---|---|
+| `natural-earth` (default) | Bundled public-domain Natural Earth 110m land (`geo_data/ne_110m_land.json`, 127 polygons at 0.1° precision) | `robinson` (default) or `equirectangular` | SVG and PNG |
+| `city` | [OpenFreeMap](https://openfreemap.org/quick_start/) vector tiles for a city or scenic area. Supply `--bounds` or `--points` | `mercator` only | SVG and PNG |
+| `esri-light` / `esri-dark` | Esri Gray Canvas base tiles without a separate reference layer. Supply `--bounds` or `--points` | `mercator` only | PNG |
+| `china-admin` | [DataV GeoAtlas](https://datav.aliyun.com/portal/school/atlas/area_selector) administrative boundaries. Supply `--adcode` | `mercator` (default), `equirectangular` or `robinson` | SVG and PNG |
+| `geojson` | Offline `--geojson PATH` with longitude/latitude coordinates in degrees | Same as `china-admin` | SVG and PNG |
 
-Keep pins, callout leader lines, legend badges, and text labels **out of the basemap** and author them as **native editable SVG elements** over `<image href="../images/world_map.png" .../>`. That gives every map real coastlines plus 100% editable PowerPoint pins, curves, and typography.
+Keep pins, callout leaders, legends and text **out of the basemap**. Author them as native editable SVG elements over `<image href="../images/world_map.png" .../>` using `--coords-out`. The renderer adds no labels or credits. Check the selected provider's terms and include required attribution on the slide. For OpenFreeMap, credit OpenFreeMap, OpenMapTiles and [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
 
 ### Coordinate Mapping Across Pipeline Stages
 
@@ -17,7 +23,21 @@ Keep pins, callout leader lines, legend badges, and text labels **out of the bas
 ## Dependencies
 
 - `--svg-out` and `--coords-out`: Python standard library only.
-- `--output` (PNG): requires Matplotlib (`Agg` backend).
+- Vector sources use Matplotlib (Agg) for `--output`. Esri rasters use Pillow (LANCZOS).
+
+## Source Selection and Network Use
+
+**Public place lookup** — Follow the [Nominatim usage policy](https://operations.osmfoundation.org/policies/nominatim/). Use `query` only for a small, one-off set of public places, with attribution to OpenStreetMap contributors. Avoid personal or confidential data, parallel runs, bulk searches and scheduled queries. The tool sends only the search string and optional region to Nominatim, caches results and spaces uncached lookups by at least 1.05 seconds within a run. Verify the first match before placing a pin. Use explicit `lon` and `lat` to avoid lookup, including for all offline `geojson` runs.
+
+**City geometry** — [`geo_map_sources.py`](../geo_map_sources.py) reads [TileJSON](https://tiles.openfreemap.org/planet) and decodes versioned MVT tiles with the standard library. Paint order runs from optional green space to water polygons and waterways, optional boundaries, then transport. Island holes use even-odd SVG fills. Transport includes optional rail/transit, secondary and primary roads, trunks, motorways and bridges. Local streets, paths, buildings and POI labels are omitted.
+
+**Tile coverage** — With no explicit bounds, city and Esri sources pad the projected point span by 20% per side and expand the shorter axis to fill `--size`. A single location gets a neighborhood view. Explicit crops preserve aspect ratio with centered padding. Vector zoom ranges from 10 to 14 and raster zoom from 10 to 16. The tool targets up to 24 tiles, allowing at most 32 per provider and 64 including fallback. Narrow the crop if this limit is exceeded. Coordinates alone skip tile downloads.
+
+**Raster fallback** — If OpenFreeMap is unavailable for a PNG request, `city` warns on stderr and uses Esri Light Gray or Dark Gray for `--theme dark`. The raster keeps the same Web Mercator registration and the provider's own colors. An SVG request requires a vector source and stops with an error if vector data is unavailable.
+
+**Regions** — DataV tries `{adcode}_full.json` for child areas, then `{adcode}.json` for a leaf. Local input can be a FeatureCollection, a Feature or a bare Polygon, MultiPolygon, LineString or MultiLineString. Omitted bounds include 5% padding per side. Highlights match `properties.name` exactly. Polygon features add `regions` to the coordinates file, with `name`, `adcode` (null if absent), `image_x`, `image_y`, `slide_x` and `slide_y`. Each centroid weights projected polygon areas and subtracts holes. For concave or disconnected regions the centroid can fall outside the fill.
+
+**Cache** — HTTPS requests are limited to the four providers, with same-host redirects, a 12-second timeout and a 16 MiB response limit. Cached data is keyed by URL in `--cache-dir`. The planet index refreshes after a day. Select a fresh directory to refresh all data. Natural Earth with explicit coordinates and local GeoJSON need no network access.
 
 ## CLI Usage
 
@@ -46,6 +66,25 @@ python3 scripts/geo_map.py \
   --coast "#52616B" \
   --svg-out images/europe_map.svg
 
+# City map fitted to a few public places
+python3 scripts/geo_map.py \
+  --source city --theme light --size 1600x900 \
+  --points analysis/places.json --geocode-region "Chongqing" \
+  --water "#4D9ABB" --road "#D4C4AE" --boundary "#A3AFAC" \
+  --svg-out images/city.svg --output images/city.png \
+  --coords-out analysis/city_coords.json
+
+# Administrative map with names matching a local GeoJSON file
+python3 scripts/geo_map.py \
+  --source geojson --geojson sources/districts.geojson \
+  --highlight "North,Central" --highlight-fill "#C65236" \
+  --svg-out images/districts.svg --coords-out analysis/districts_coords.json
+
+# Chongqing districts from the six-digit municipality code
+python3 scripts/geo_map.py \
+  --source china-admin --adcode 500000 --size 1200x1000 \
+  --output images/region.png --coords-out analysis/region_coords.json
+
 # Direct slide-space projection when the exact same-aspect frame is fixed
 python3 scripts/geo_map.py \
   --size 1160x440 \
@@ -62,18 +101,26 @@ At least one of `--output`, `--svg-out`, or `--coords-out` is required. Maps fit
 
 | Flag | Default | Description |
 |---|---|---|
-| `--projection` | `robinson` | `robinson` (19-row PROJ interpolation table) or `equirectangular` |
-| `--bounds LON_MIN,LAT_MIN,LON_MAX,LAT_MAX` | `-180,-60,180,82` | Geographic bounding box in degrees (`-180 <= west < east <= 180`, `-90 <= south < north <= 90`) |
+| `--source` | `natural-earth` | Choose from the source table above |
+| `--projection` | Per source | `robinson` (19-row interpolation table), `equirectangular` or `mercator` (Web Mercator) |
+| `--bounds LON_MIN,LAT_MIN,LON_MAX,LAT_MAX` | `-180,-60,180,82` for Natural Earth, otherwise automatic | Degrees with `-180 <= west < east <= 180` and `-90 <= south < north <= 90`. Web Mercator latitude is limited to about ±85.05113° |
+| `--cache-dir PATH` | `<tempdir>/ppt_master_geo_cache` | Disk cache for tiles, TileJSON, DataV and geocoder responses |
+| `--adcode CODE` / `--geojson PATH` | — | DataV code (six ASCII digits) or local GeoJSON file |
+| `--highlight NAMES` / `--highlight-fill HEX` | No highlights | Comma-separated region names and fill color |
 | `--include-antarctica` | off | Extends default southern bound to `-90` (explicit `--bounds` takes precedence) |
 | `--size WxH` | `1160x440` | Exact pixel canvas for PNG/SVG output |
 | `--dpi` | `200` | PNG resolution in DPI |
-| `--bg` | `transparent` | Canvas background `#RRGGBB` or `transparent` |
+| `--theme` | Off | `light` or `dark` vector palette. Explicit colors take precedence |
+| `--bg` | `transparent`, light canvas for `city` | Canvas color `#RRGGBB` or `transparent`. City uses `--land` as its ground if supplied without `--bg` |
 | `--land` | `#B6C8D5` | Land polygon fill `#RRGGBB` |
-| `--coast` | `none` | Coastline stroke `#RRGGBB` or `none` |
+| `--coast` | `none` for Natural Earth, `#536C7C` for regions | Coastline or region outline `#RRGGBB` or `none` |
+| `--water` / `--road` | `#93C7DB` / `#D0C5B7` | City water and major roads, each `#RRGGBB` or `none` |
+| `--park` / `--boundary` / `--rail` | `none` | Optional city features, each `#RRGGBB` or `none`. A theme enables parks. Regional lines use `--boundary` or inherit `--coast` |
 | `--coast-width` | `0.7` | Coastline stroke width in pixels (`>= 0`) |
 | `--grid` | `none` | 30-degree meridian/parallel graticule `#RRGGBB` or `none` |
 | `--equator` | `none` | Dashed equator line `#RRGGBB` or `none` |
-| `--points PATH` | — | JSON array of point objects (requires `--coords-out`) |
+| `--points PATH` | — | JSON array of point objects. Requires `--coords-out` except when fitting a tiled map |
+| `--geocode-region TEXT` | — | Append context to queries of at most 40 characters unless already present |
 | `--arcs PATH` | — | JSON array of arc objects referencing `--points` IDs (requires `--points` and `--coords-out`) |
 | `--slide-frame X,Y,W,H` | `0,0,width,height` | On-slide rectangle for `slide_x`/`slide_y` and arc coordinates (requires `--coords-out`; `W > 0`, `H > 0`; match `--size` aspect ratio for `meet`) |
 | `--output PATH` | — | Output PNG basemap path |
@@ -81,6 +128,15 @@ At least one of `--output`, `--svg-out`, or `--coords-out` is required. Maps fit
 | `--coords-out PATH` | — | Output JSON with projected image-space and slide-space coordinates |
 
 ## Input & Output JSON Schemas
+
+Each point has a unique string `id`, an optional `label` and either numeric `lon` and `lat` or a `query` string. For example, `analysis/places.json` for the city command can contain the following public places.
+
+```json
+[
+  {"id": "pier", "query": "Chaotianmen Square"},
+  {"id": "station", "query": "Liziba Station"}
+]
+```
 
 `--points` input (`JSON` array):
 

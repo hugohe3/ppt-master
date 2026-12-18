@@ -2,8 +2,8 @@
 """
 PPT Master - Geographic Basemap
 
-Render unlabeled Natural Earth land and export matching coordinates for native
-slide overlays. All outputs share a centered, aspect-preserving viewport.
+Render unlabeled world, city and regional maps with matching coordinates for
+native slide overlays. See scripts/docs/geo-map.md for sources and attribution.
 
 Usage:
     python3 scripts/geo_map.py [--output PATH] [--svg-out PATH] [--coords-out PATH] [options]
@@ -11,11 +11,13 @@ Usage:
 Examples:
     python3 scripts/geo_map.py --size 1160x440 --output images/world.png --bg transparent
     python3 scripts/geo_map.py --bounds=-10,35,40,65 --svg-out images/europe.svg
+    python3 scripts/geo_map.py --source china-admin --adcode 500000 --svg-out images/region.svg
     python3 scripts/geo_map.py --points cities.json --arcs routes.json --coords-out coords.json \
         --slide-frame 60,140,1160,440 --output images/world.png
 
 Dependencies:
-    Standard library for SVG and coordinates. PNG additionally requires Matplotlib (Agg).
+    Standard library for SVG and coordinates. Vector PNG uses Matplotlib (Agg).
+    Esri raster PNG uses Pillow.
 """
 
 from __future__ import annotations
@@ -25,6 +27,8 @@ import json
 import math
 import re
 import sys
+import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -32,11 +36,25 @@ _SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
+import geo_map_sources as sources  # noqa: E402
 from console_encoding import configure_utf8_stdio  # noqa: E402
 
 configure_utf8_stdio()
 
 _LAND = _SCRIPTS_DIR / "geo_data" / "ne_110m_land.json"
+_TILED = ("city", "esri-light", "esri-dark")
+_REGIONAL = ("china-admin", "geojson")
+_VECTOR_REQUIRED = (
+    "--svg-out requires a vector source: natural-earth, city via OpenFreeMap, "
+    "china-admin or geojson. Omit --svg-out for an Esri PNG."
+)
+_THEMES = {
+    "light": dict(bg="#F6F5F0", water="#93C7DB", road="#D0C5B7", park="#DCE9D8",
+                  land="#D6DFE4", coast="#FAFAF8", highlight_fill="#327B9B"),
+    "dark": dict(bg="#172332", water="#285776", road="#687B8C", park="#203F3D",
+                 land="#374D60", coast="#91A7B9", highlight_fill="#ECA462"),
+}
+_Pixel = Callable[[float, float], sources.Point]
 # Robinson's parallel length and ordinate at 5-degree intervals from the equator.
 # Reference values: https://github.com/OSGeo/PROJ/blob/master/src/projections/robin.cpp
 _ROBINSON = (
@@ -54,6 +72,8 @@ def project(lon: float, lat: float, projection: str = "robinson") -> tuple[float
         raise ValueError("longitude must be in [-180,180] and latitude in [-90,90]")
     if projection == "equirectangular":
         return math.radians(lon), math.radians(lat)
+    if projection == "mercator":
+        return sources.mercator(lon, lat)
     if projection != "robinson":
         raise ValueError(f"Unknown projection: {projection}")
     band = abs(lat) / 5
@@ -108,10 +128,7 @@ def _number(value, field):
     return value
 
 
-def _coordinates(args, pixel):
-    west, south, east, north = args.bounds
-    width, height = args.size
-    x, y, w, h = args.slide_frame
+def _points(args: argparse.Namespace) -> dict[str, dict]:
     points = {}
     for i, row in enumerate(_records(args.points, "--points")):
         key, label = row.get("id"), row.get("label", "")
@@ -119,15 +136,43 @@ def _coordinates(args, pixel):
             raise ValueError(f"--points[{i}].id must be a unique, non-empty string")
         if not isinstance(label, str):
             raise ValueError(f"--points[{i}].label must be a string")
-        lon = _number(row.get("lon"), f"--points[{i}].lon")
-        lat = _number(row.get("lat"), f"--points[{i}].lat")
-        px, py = pixel(lon, lat)
-        points[key] = {
-            "id": key, "label": label, "lon": lon, "lat": lat,
-            "image_x": px, "image_y": py,
-            "slide_x": x + px * (w / width), "slide_y": y + py * (h / height),
-            "in_bounds": west <= lon <= east and south <= lat <= north,
-        }
+        resolved_name = None
+        if "query" in row:
+            if args.source == "geojson":
+                raise ValueError("Offline --source geojson requires explicit lon and lat")
+            if "lon" in row or "lat" in row or not isinstance(row["query"], str) or not row["query"].strip():
+                raise ValueError(f"--points[{i}] requires either lon and lat or a non-empty query")
+            lon, lat, resolved_name = sources.geocode(
+                row["query"], args.geocode_region, args.cache_dir, bounds=args.bounds,
+            )
+        else:
+            lon = _number(row.get("lon"), f"--points[{i}].lon")
+            lat = _number(row.get("lat"), f"--points[{i}].lat")
+        project(lon, lat, args.projection)
+        if args.projection == "mercator" and abs(lat) > sources.MERCATOR_LIMIT:
+            raise ValueError(f"--points[{i}].lat is outside Web Mercator")
+        entry = {"id": key, "label": label, "lon": lon, "lat": lat}
+        if resolved_name:
+            entry["resolved_name"] = resolved_name
+        points[key] = entry
+    return points
+
+
+def _position(args: argparse.Namespace, px: float, py: float) -> dict[str, float]:
+    width, height = args.size
+    x, y, w, h = args.slide_frame
+    return {
+        "image_x": px, "image_y": py,
+        "slide_x": x + px * (w / width), "slide_y": y + py * (h / height),
+    }
+
+
+def _coordinates(args: argparse.Namespace, pixel: _Pixel, points: dict[str, dict]) -> dict:
+    west, south, east, north = args.bounds
+    for point in points.values():
+        lon, lat = point["lon"], point["lat"]
+        point.update(_position(args, *pixel(lon, lat)))
+        point["in_bounds"] = west <= lon <= east and south <= lat <= north
 
     arcs = []
     for i, row in enumerate(_records(args.arcs, "--arcs")):
@@ -155,11 +200,12 @@ def _coordinates(args, pixel):
 
 @dataclass
 class _Layer:
-    paths: list[list[tuple[float, float]]]
+    paths: list[sources.Line]
     stroke: str
     width: float
     fill: str = "none"
     dashed: bool = False
+    even_odd: bool = False
 
 
 def _layers(args, pixel, latitudes):
@@ -188,6 +234,76 @@ def _layers(args, pixel, latitudes):
                      width=1, dashed=True)
 
 
+def _city_layers(args: argparse.Namespace, grid: sources.TileGrid) -> list[_Layer]:
+    """Order the complete map by layer, independent of tile and feature order."""
+    styles = {
+        "park": (args.park, 0), "water": (args.water, 0), "waterway": (args.water, 1.2),
+        "boundary": (args.boundary, 0.6), "rail": (args.rail, 0.8),
+        "secondary": (args.road, 0.8), "primary": (args.road, 1.2),
+        "trunk": (args.road, 1.6), "motorway": (args.road, 2.1), "bridge": (args.road, 2.3),
+    }
+    groups = {key: [] for key, (color, _) in styles.items() if color != "none"}
+    if not groups:
+        return []
+    for key, paths in sources.city_paths(grid, args.cache_dir, set(groups)):
+        groups[key].append(paths)
+    layers = []
+    for key, features in groups.items():
+        color, width = styles[key]
+        if not width:
+            # Each feature owns its holes. Overlapping tile buffers must not
+            # cancel one another under the SVG even-odd rule.
+            layers.extend(_Layer(paths=p, stroke="none", width=0, fill=color, even_odd=True)
+                          for p in features)
+        elif features:
+            paths = [path for feature in features for path in feature]
+            layers.append(_Layer(paths=paths, stroke=color, width=width, dashed=key == "rail"))
+    return layers
+
+
+def _ring_moments(ring: sources.Line) -> tuple[float, float, float]:
+    """Return signed double area and area-weighted centroid in image space."""
+    area = mx = my = 0.0
+    for (x, y), (u, v) in zip(ring, ring[1:]):
+        cross = x * v - u * y
+        area += cross
+        mx += (x + u) * cross
+        my += (y + v) * cross
+    return area, mx / 3, my / 3
+
+
+def _region_layers(args: argparse.Namespace, pixel: _Pixel,
+                   features: list[sources.Region]) -> tuple[list[_Layer], list[dict]]:
+    layers, regions, lines = [], [], []
+    for feature in features:
+        fill = args.highlight_fill if feature.name in args.highlight else args.land
+        area = mx = my = 0.0
+        for polygon in feature.polygons:
+            rings = []
+            for i, points in enumerate(polygon):
+                ring = [pixel(*p) for p in points]
+                a, x, y = _ring_moments(ring)
+                # Agg uses non-zero winding. Normalize GeoJSON holes even when
+                # the source did not follow the right-hand rule.
+                if (i == 0 and a < 0) or (i > 0 and a > 0):
+                    ring.reverse()
+                    a, x, y = -a, -x, -y
+                rings.append(ring)
+                area += a
+                mx += x
+                my += y
+            layers.append(_Layer(paths=rings, stroke=args.coast, width=args.coast_width,
+                                 fill=fill, even_odd=True))
+        if area > 0:
+            regions.append({"name": feature.name, "adcode": feature.adcode,
+                            **_position(args, mx / area, my / area)})
+        lines.extend([pixel(*p) for p in line] for line in feature.lines)
+    if lines:
+        color = args.boundary if args.boundary != "none" else args.coast
+        layers.append(_Layer(paths=lines, stroke=color, width=args.coast_width))
+    return layers, regions
+
+
 def _svg_path(points, closed):
     path = "M" + " L".join(f"{x:.4f},{y:.4f}" for x, y in points)
     return path + " Z" if closed else path
@@ -205,8 +321,9 @@ def _write_svg(args, border, layers):
     for layer in layers:
         d = " ".join(_svg_path(path, layer.fill != "none") for path in layer.paths)
         dash = ' stroke-dasharray="5 4"' if layer.dashed else ""
+        rule = ' fill-rule="evenodd"' if layer.even_odd else ""
         parts.append(
-            f'<path fill="{layer.fill}" stroke="{layer.stroke}" stroke-width="{layer.width}"{dash} d="{d}"/>'
+            f'<path fill="{layer.fill}" stroke="{layer.stroke}" stroke-width="{layer.width}"{dash}{rule} d="{d}"/>'
         )
     parts.extend(["</g>", "</svg>", ""])
     args.svg_out.write_text("\n".join(parts), encoding="utf-8")
@@ -280,36 +397,48 @@ def _color(value, keyword=None):
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Render an unlabeled land map and coordinates for native slide overlays.",
+        description="Render an unlabeled geographic basemap and coordinates for native slide overlays.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         allow_abbrev=False,
         epilog=(
-            "Select one or more outputs. Only PNG requires Matplotlib.\n"
+            "Select one or more outputs. Vector PNG uses Matplotlib. Esri PNG uses Pillow.\n"
             "Maps fit --size without stretching. Points and arcs appear only in the JSON.\n"
             "Arc start_x/y, end_x/y and ctrl_x/y are slide coordinates. Positive lift offsets\n"
             "the control point upward by a fraction of the chord length (default 0.15)."
         ),
     )
-    parser.add_argument("--projection", choices=("robinson", "equirectangular"), default="robinson",
-                        help="Map projection (default: robinson).")
+    parser.add_argument("--source", choices=("natural-earth", *_TILED, *_REGIONAL),
+                        default="natural-earth", help="Basemap source (default: offline natural-earth).")
+    parser.add_argument("--projection", choices=("robinson", "equirectangular", "mercator"),
+                        help="Natural Earth defaults to Robinson. Other sources default to Web Mercator.")
     parser.add_argument("--bounds", type=_rectangle, metavar="LON_MIN,LAT_MIN,LON_MAX,LAT_MAX",
-                        help="Geographic crop in degrees (default: -180,-60,180,82).")
+                        help="Crop in degrees (Natural Earth: -180,-60,180,82). Otherwise fit points or regions.")
+    parser.add_argument("--cache-dir", type=Path, help="Public data cache (default: <tempdir>/ppt_master_geo_cache).")
+    parser.add_argument("--adcode", help="Six-digit DataV administrative code for china-admin.")
+    parser.add_argument("--geojson", type=Path, help="Local GeoJSON for --source geojson.")
+    parser.add_argument("--highlight", help="Comma-separated region names to highlight.")
+    parser.add_argument("--highlight-fill", type=_color, help="Highlight color #RRGGBB.")
     parser.add_argument("--include-antarctica", action="store_true",
                         help="Extend the default southern limit to -90. Explicit --bounds takes precedence.")
     parser.add_argument("--size", type=_size, default=(1160, 440), metavar="WxH",
                         help="Exact pixel canvas (default: 1160x440).")
     parser.add_argument("--dpi", type=int, default=200, help="PNG resolution in DPI (default: 200).")
-    parser.add_argument("--bg", type=lambda s: _color(s, "transparent"), default="transparent",
-                        help="Canvas color #RRGGBB or transparent (default).")
-    parser.add_argument("--land", type=_color, default="#B6C8D5", help="Land fill #RRGGBB.")
-    parser.add_argument("--coast", type=lambda s: _color(s, "none"), default="none",
-                        help="Coastline #RRGGBB or none (default).")
+    parser.add_argument("--theme", choices=("light", "dark"), help="Vector palette, overridden by explicit colors.")
+    parser.add_argument("--bg", type=lambda s: _color(s, "transparent"), help="Canvas color #RRGGBB or transparent.")
+    parser.add_argument("--land", type=_color, help="Land fill #RRGGBB.")
+    for name, description in (
+        ("coast", "Coastline or regional border"), ("water", "City water"),
+        ("park", "City green space"), ("road", "Major roads and bridges"),
+        ("boundary", "City boundaries or regional lines"), ("rail", "Rail and transit"),
+    ):
+        parser.add_argument(f"--{name}", type=lambda s: _color(s, "none"), help=f"{description} #RRGGBB or none.")
     parser.add_argument("--coast-width", type=float, default=0.7, help="Coastline width in pixels (default: 0.7).")
     parser.add_argument("--grid", type=lambda s: _color(s, "none"), default="none",
                         help="30-degree graticule #RRGGBB or none (default).")
     parser.add_argument("--equator", type=lambda s: _color(s, "none"), default="none",
                         help="Dashed equator #RRGGBB or none (default).")
-    parser.add_argument("--points", type=Path, help='JSON array of {"id":"01","label":"City","lon":10,"lat":30}.')
+    parser.add_argument("--points", type=Path, help="JSON array with id, optional label, and lon/lat or query.")
+    parser.add_argument("--geocode-region", default="", help="Append a region to short Nominatim queries.")
     parser.add_argument("--arcs", type=Path, help='JSON array of {"from":"01","to":"02","lift":0.15}.')
     parser.add_argument("--slide-frame", type=_rectangle, metavar="X,Y,W,H",
                         help="On-slide rectangle (default: 0,0,width,height).")
@@ -319,24 +448,64 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _validate(args):
+def _defaults(args: argparse.Namespace) -> None:
+    world = args.source == "natural-earth"
+    args.projection = args.projection or ("robinson" if world else "mercator")
+    args.cache_dir = args.cache_dir or Path(tempfile.gettempdir()) / "ppt_master_geo_cache"
+    if world and not args.bounds:
+        args.bounds = (-180, -90 if args.include_antarctica else -60, 180, 82)
+    palette = _THEMES.get(args.theme, {})
+    if not args.bg and args.source == "city":
+        args.bg = args.land or (palette or _THEMES["light"])["bg"]
+    args.bg = args.bg or palette.get("bg", "transparent")
+    args.land = args.land or palette.get("land", "#B6C8D5")
+    args.coast = args.coast or palette.get("coast", "#536C7C" if args.source in _REGIONAL else "none")
+    args.park = args.park or palette.get("park", "none")
+    colors = palette or _THEMES["light"]
+    args.water = args.water or colors["water"]
+    args.road = args.road or colors["road"]
+    args.rail = args.rail or "none"
+    args.boundary = args.boundary or "none"
+    args.highlight_fill = args.highlight_fill or colors["highlight_fill"]
+    args.highlight = {s.strip() for s in (args.highlight or "").split(",") if s.strip()}
+
+
+def _validate(args: argparse.Namespace) -> list[Path]:
+    if args.source == "natural-earth" and args.projection == "mercator":
+        raise ValueError("Natural Earth supports --projection robinson or equirectangular")
+    if args.source in _TILED and args.projection != "mercator":
+        raise ValueError(f"--source {args.source} requires --projection mercator")
+    if args.source.startswith("esri-") and args.svg_out:
+        raise ValueError(_VECTOR_REQUIRED)
+    if args.source == "geojson" and not args.geojson:
+        raise ValueError("--source geojson requires --geojson PATH")
+    if args.geojson and args.source != "geojson":
+        raise ValueError("--geojson requires --source geojson")
+    if args.source == "china-admin":
+        sources.validate_adcode(args.adcode)
+    elif args.adcode is not None:
+        raise ValueError("--adcode requires --source china-admin")
+    if args.highlight and args.source not in _REGIONAL:
+        raise ValueError("--highlight requires --source china-admin or geojson")
     outputs = [p for p in (args.output, args.svg_out, args.coords_out) if p is not None]
     if not outputs:
         raise ValueError("select at least one of --output, --svg-out or --coords-out")
-    if (args.points or args.arcs or args.slide_frame) and not args.coords_out:
+    if (args.arcs or args.slide_frame or (args.points and args.source not in _TILED)) and not args.coords_out:
         raise ValueError("use --coords-out to save --points, --arcs or --slide-frame coordinates")
     if args.arcs and not args.points:
         raise ValueError("--arcs requires --points for endpoint IDs")
-    reserved = {_LAND.resolve(), *(p.resolve() for p in (args.points, args.arcs) if p)}
+    reserved = {_LAND.resolve(), *(p.resolve() for p in (args.points, args.arcs, args.geojson) if p)}
     for path in outputs:
         resolved = path.resolve()
         if resolved in reserved or path.is_dir():
             raise ValueError(f"select a distinct output file for each input and output: {path}")
         reserved.add(resolved)
-    args.bounds = args.bounds or (-180, -90 if args.include_antarctica else -60, 180, 82)
-    west, south, east, north = args.bounds
-    if not (-180 <= west < east <= 180 and -90 <= south < north <= 90):
-        raise ValueError("--bounds requires -180 <= west < east <= 180 and -90 <= south < north <= 90")
+    if args.bounds:
+        west, south, east, north = args.bounds
+        if not (-180 <= west < east <= 180 and -90 <= south < north <= 90):
+            raise ValueError("--bounds requires -180 <= west < east <= 180 and -90 <= south < north <= 90")
+        if args.projection == "mercator" and max(abs(south), abs(north)) > sources.MERCATOR_LIMIT:
+            raise ValueError("Web Mercator --bounds must lie between latitudes -85.05112878 and 85.05112878")
     args.slide_frame = args.slide_frame or (0, 0, *args.size)
     if min(args.slide_frame[2:]) <= 0:
         raise ValueError("--slide-frame width and height must be positive")
@@ -350,6 +519,23 @@ def _validate(args):
     return outputs
 
 
+def _render_tiles(args: argparse.Namespace, border: sources.Line) -> list[_Layer] | None:
+    """Return vector layers or write the raster-only output directly."""
+    if args.source == "city":
+        grid = sources.tile_grid(args.bounds, args.size)
+        try:
+            return _city_layers(args, grid)
+        except sources.SourceError as exc:
+            if args.svg_out:
+                raise RuntimeError(f"OpenFreeMap unavailable ({exc}). {_VECTOR_REQUIRED}") from exc
+            print(f"OpenFreeMap unavailable ({exc}). Using Esri Gray Canvas PNG.", file=sys.stderr)
+    dark = args.source == "esri-dark" or (args.source == "city" and args.theme == "dark")
+    grid = sources.tile_grid(args.bounds, args.size, max_zoom=16)
+    image = sources.esri_image(grid, args.cache_dir, dark, args.size, border, args.bg)
+    image.save(args.output, format="PNG", dpi=(args.dpi, args.dpi))
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     # argparse otherwise interprets a leading negative CSV value as an option.
@@ -361,19 +547,35 @@ def main(argv: list[str] | None = None) -> int:
             tokens.append(arg)
     args = parser.parse_args(tokens)
     try:
+        _defaults(args)
         outputs = _validate(args)
+        points = _points(args)
+        if args.source in _REGIONAL:
+            features = sources.regions(args.geojson, args.adcode, args.cache_dir)
+            args.bounds = args.bounds or sources.region_bounds(features, args.projection)
+        elif args.source in _TILED and not args.bounds:
+            args.bounds = sources.point_bounds([(p["lon"], p["lat"]) for p in points.values()], args.size)
         pixel, latitudes, border = _viewport(args.projection, args.bounds, args.size)
-        coords = _coordinates(args, pixel)
-        if args.coords_out:
-            payload = json.dumps(coords, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
-        if args.output or args.svg_out:
-            layers = list(_layers(args, pixel, latitudes))
+        coords = _coordinates(args, pixel, points)
         for path in outputs:
             path.parent.mkdir(parents=True, exist_ok=True)
-        if args.output:
-            _write_png(args, border, layers)
-        if args.svg_out:
-            _write_svg(args, border, layers)
+        layers = None
+        if args.source in _REGIONAL:
+            layers, regions = _region_layers(args, pixel, features)
+            if regions:
+                coords["regions"] = regions
+        elif args.output or args.svg_out:
+            if args.source in _TILED:
+                layers = _render_tiles(args, border)
+            else:
+                layers = list(_layers(args, pixel, latitudes))
+        if args.coords_out:
+            payload = json.dumps(coords, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+        if layers is not None:
+            if args.output:
+                _write_png(args, border, layers)
+            if args.svg_out:
+                _write_svg(args, border, layers)
         if args.coords_out:
             args.coords_out.write_text(payload, encoding="utf-8")
     except MemoryError:
