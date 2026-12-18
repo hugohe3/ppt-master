@@ -9,6 +9,7 @@ Usage:
     python3 scripts/diagram_fragment_svg.py recall --tag TAG [--tag TAG ...] [--limit 5]
     python3 scripts/diagram_fragment_svg.py describe [KIND]
     python3 scripts/diagram_fragment_svg.py render --input FILE_OR_DASH [--check-only] [--json-summary]
+    python3 scripts/diagram_fragment_svg.py batch --input FILE_OR_DASH [--check-only] [--output-dir DIR]
 
 Examples:
     python3 scripts/diagram_fragment_svg.py render --input - < stages.json
@@ -66,6 +67,7 @@ from diagram_layout.spec import (  # noqa: E402
 )
 from diagram_layout.variants import VARIANT_ENGINES  # noqa: E402
 from diagram_layout.verify import verify, verify_rendered  # noqa: E402
+from fragment_batch import add_batch_parser, run_batch  # noqa: E402
 
 ENGINES = {"sequence": sequence, "hierarchy": hierarchy, "swimlane": swimlane,
            "cycle": cycle, "quadrant": quadrant, "pyramid": pyramid, "compare": compare,
@@ -87,6 +89,7 @@ def build_parser() -> argparse.ArgumentParser:
     render.add_argument("--input", required=True, metavar="FILE_OR_DASH", help="UTF-8 JSON file or - for stdin.")
     render.add_argument("--check-only", action="store_true", help="Print the layout summary instead of SVG.")
     render.add_argument("--json-summary", action="store_true", help="Also write the layout summary to stderr.")
+    add_batch_parser(commands)
     return parser
 
 
@@ -251,8 +254,38 @@ def _retry_size(raw, bounds):
     return None
 
 
+def _preflight(raw, diagnostic):
+    spec, layout, fragment, issues = _solve(raw)
+    if issues and (spec.kind == "relation" or layout.bounds.w > spec.frame.w + 1e-6
+                   or layout.bounds.h > spec.frame.h + 1e-6):
+        retry = _retry_size(raw, layout.bounds)
+        if retry:
+            diagnostic["min_required"] = retry
+        else:
+            issues.append({"message": "No verified retry size found. Revise the layout or content."})
+    return spec, layout, fragment, issues
+
+
+def _batch_diagram(data, result):
+    raw = dict(data)
+    raw.setdefault("id", raw.pop("key"))
+    if isinstance(raw.get("kind"), str):
+        result["layout"] = raw["kind"]
+    try:
+        _, layout, fragment, issues = _preflight(raw, result)
+    except LayoutError as exc:
+        result["nodes"] = exc.nodes
+        raise
+    result["bounds"] = _box(layout.bounds)
+    if issues:
+        raise ValueError(" | ".join(dict.fromkeys(issue["message"] for issue in issues)))
+    return fragment
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.command == "batch":
+        return run_batch(args, _batch_diagram, layout=None)
     if args.command == "recall":
         from diagram_layout.recall import recall
 
@@ -272,14 +305,7 @@ def main(argv: list[str] | None = None) -> int:
         raw = json.loads(data, object_pairs_hook=_unique_keys, parse_float=_finite, parse_constant=_finite)
         if isinstance(raw, dict):
             diagnostic.update(kind=raw.get("kind"), frame=raw.get("frame"))
-        spec, layout, fragment, issues = _solve(raw)
-        if issues and (spec.kind == "relation" or layout.bounds.w > spec.frame.w + 1e-6
-                       or layout.bounds.h > spec.frame.h + 1e-6):
-            retry = _retry_size(raw, layout.bounds)
-            if retry:
-                diagnostic["min_required"] = retry
-            else:
-                issues.append({"message": "No verified retry size found. Revise the layout or content."})
+        spec, layout, fragment, issues = _preflight(raw, diagnostic)
     except LayoutError as exc:
         issues = [{"nodes": exc.nodes, "message": str(exc)}]
     except (OSError, ValueError, OverflowError, RecursionError) as exc:

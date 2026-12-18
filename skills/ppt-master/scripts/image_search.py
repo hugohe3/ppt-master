@@ -3,7 +3,7 @@
 
 Sister tool to ``image_gen.py``: search openly-licensed providers, either
 download one metadata-ranked original or prepare a thumbnail-only visual
-shortlist and defer the original until ``--promote``.
+shortlist and defer originals until ``--promote`` or ``--promote-batch``.
 
 Workflow:
     1. Build an :class:`ImageSearchRequest` from CLI args.
@@ -17,7 +17,7 @@ Workflow:
          downloaded.
     3. Best-only mode downloads the chosen original into ``--output``.
        Thumbnail mode saves provider previews and stops for visual selection.
-    4. Best-only / ``--promote`` appends a record to ``image_sources.json``
+    4. Best-only / promotion appends a record to ``image_sources.json``
        (the single source of truth for downstream credit rendering).
 
 Examples:
@@ -35,6 +35,10 @@ Examples:
     python3 scripts/image_search.py "executive meeting" \
         --filename team.jpg --provider pexels \
         --orientation landscape -o projects/demo/images
+
+    # Promote reviewed candidates and reconcile their query rows
+    python3 scripts/image_search.py --promote-batch selections.json \
+        --batch projects/demo/images/image_queries.json -o projects/demo/images
 """
 
 from __future__ import annotations
@@ -50,6 +54,7 @@ import sys
 import tempfile
 import threading
 import warnings
+from contextlib import redirect_stdout
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -62,14 +67,17 @@ _SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
-from console_encoding import configure_utf8_stdio  # noqa: E402
+from console_encoding import configure_utf8_stdio, read_utf8_stdin  # noqa: E402
 from config import load_prefixed_env_file  # noqa: E402
 from image_backends.backend_common import download_image, save_image_bytes  # noqa: E402
 from image_sources.provider_common import (  # noqa: E402
     AssetCandidate,
     ImageSearchRequest,
+    LICENSE_TIER_ATTRIBUTION_REQUIRED,
+    LICENSE_TIER_NO_ATTRIBUTION,
     USER_AGENT,
     build_attribution_text,
+    classify_license,
     ensure_json_parent,
     missing_required_terms,
     score_candidate,
@@ -1523,7 +1531,35 @@ def promote_candidate(
     candidate_filename: str,
     manifest_path: Optional[Path] = None,
     queries_manifest_path: Optional[Path] = None,
+    *,
+    purpose: str = "",
+    slide: str = "",
+    strict_no_attribution: bool = False,
 ) -> int:
+    """Run a single promotion and report any failure to stderr."""
+    try:
+        _promote_candidate(
+            output_dir, target_filename, candidate_filename,
+            manifest_path=manifest_path, queries_manifest_path=queries_manifest_path,
+            purpose=purpose, slide=slide, strict_no_attribution=strict_no_attribution,
+        )
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _promote_candidate(
+    output_dir: Path,
+    target_filename: str,
+    candidate_filename: str,
+    *,
+    manifest_path: Optional[Path],
+    queries_manifest_path: Optional[Path],
+    purpose: str,
+    slide: str,
+    strict_no_attribution: bool,
+) -> None:
     """Download one selected candidate original and commit its provenance.
 
     Steps:
@@ -1539,25 +1575,21 @@ def promote_candidate(
         candidate_filename, field_name="candidate filename"
     )
     mpath = manifest_path or default_manifest_path(str(output_dir))
+    if queries_manifest_path and mpath.resolve() == queries_manifest_path.resolve():
+        raise ValueError("Use separate files for the query and provenance manifests.")
     stem = Path(target_filename).stem
     cand_dir = output_dir / "candidates" / stem
     cand_meta_path = cand_dir / "candidates.json"
 
     if not cand_meta_path.is_file():
-        print(f"Error: {cand_meta_path} not found.", file=sys.stderr)
-        return 1
+        raise ValueError(f"{cand_meta_path} not found.")
 
     try:
         meta = json.loads(cand_meta_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
-        print(f"Error: cannot read {cand_meta_path}: {exc}", file=sys.stderr)
-        return 1
+        raise ValueError(f"cannot read {cand_meta_path}: {exc}") from exc
     if not isinstance(meta, dict) or not isinstance(meta.get("candidates"), list):
-        print(
-            f"Error: {cand_meta_path} must contain a candidates array.",
-            file=sys.stderr,
-        )
-        return 1
+        raise ValueError(f"{cand_meta_path} must contain a candidates array.")
     candidates = meta.get("candidates", [])
 
     entry = next(
@@ -1575,27 +1607,25 @@ def promote_candidate(
             for candidate in candidates
             if isinstance(candidate, dict) and candidate.get("filename")
         ]
-        print(
-            f"Error: '{candidate_filename}' not found. Available: {', '.join(names)}",
-            file=sys.stderr,
-        )
-        return 1
+        raise ValueError(f"'{candidate_filename}' not found. Available: {', '.join(names)}")
 
     dst_path = output_dir / target_filename
     declared_target = meta.get("target_filename")
     if declared_target != target_filename:
-        print(
-            f"Error: candidate pool targets {declared_target!r}, not "
-            f"{target_filename!r}.",
-            file=sys.stderr,
+        raise ValueError(
+            f"candidate pool targets {declared_target!r}, not {target_filename!r}."
         )
-        return 1
 
     request_meta = meta.get("request")
     if not isinstance(request_meta, dict):
         request_meta = {}
-    min_width = int(request_meta.get("min_width") or 0)
-    min_height = int(request_meta.get("min_height") or 0)
+    try:
+        min_width = int(request_meta.get("min_width") or 0)
+        min_height = int(request_meta.get("min_height") or 0)
+        width = int(entry.get("width") or 0)
+        height = int(entry.get("height") or 0)
+    except (ValueError, TypeError, OverflowError) as exc:
+        raise ValueError(f"invalid dimensions in {cand_meta_path}: {exc}") from exc
     selected_candidate = AssetCandidate(
         provider=str(entry.get("provider") or ""),
         title=str(entry.get("title") or ""),
@@ -1603,19 +1633,24 @@ def promote_candidate(
         license_name=str(entry.get("license_name") or ""),
         license_url=str(entry.get("license_url") or ""),
         license_tier=str(entry.get("license_tier") or ""),
-        width=int(entry.get("width") or 0),
-        height=int(entry.get("height") or 0),
+        width=width,
+        height=height,
         download_url=str(entry.get("download_url") or ""),
         preview_url=str(entry.get("preview_url") or ""),
         discovery_query=str(entry.get("matched_query") or ""),
         author=str(entry.get("author") or ""),
     )
     if not selected_candidate.download_url:
-        print(
-            f"Error: {candidate_filename} has no original download URL.",
-            file=sys.stderr,
-        )
-        return 1
+        raise ValueError(f"{candidate_filename} has no original download URL.")
+    if not selected_candidate.license_tier:
+        selected_candidate.license_tier = classify_license(
+            selected_candidate.license_name, selected_candidate.license_url, selected_candidate.provider
+        ) or ""
+    if strict_no_attribution or meta.get("license_stage") == "no-attribution-only":
+        if selected_candidate.license_tier != LICENSE_TIER_NO_ATTRIBUTION or entry.get("attribution_required"):
+            raise ValueError(
+                f"{candidate_filename} lacks a no-attribution license. Select a different candidate."
+            )
 
     metadata_dimensions = (
         (selected_candidate.width, selected_candidate.height)
@@ -1646,10 +1681,14 @@ def promote_candidate(
                 metadata_dimensions=metadata_dimensions,
             )
 
+        if selected_candidate.license_tier not in (LICENSE_TIER_NO_ATTRIBUTION, LICENSE_TIER_ATTRIBUTION_REQUIRED):
+            raise ValueError("Missing or unknown candidate license tier. Refresh the candidate pool.")
+        if entry.get("attribution_required") and selected_candidate.license_tier == LICENSE_TIER_NO_ATTRIBUTION:
+            raise ValueError("Conflicting attribution evidence. Refresh the candidate pool.")
         item_args = argparse.Namespace(
             filename=target_filename,
-            slide=str(request_meta.get("slide") or ""),
-            purpose=str(request_meta.get("purpose") or ""),
+            slide=slide or str(request_meta.get("slide") or ""),
+            purpose=purpose or str(request_meta.get("purpose") or ""),
             query=str(request_meta.get("query") or ""),
             orientation=str(request_meta.get("orientation") or "any"),
             required_terms=_parse_required_terms(
@@ -1677,8 +1716,7 @@ def promote_candidate(
     except Exception as exc:
         if not _is_recoverable_image_error(exc):
             raise
-        print(f"Error: candidate promotion failed: {exc}", file=sys.stderr)
-        return 1
+        raise RuntimeError(f"candidate promotion failed: {exc}") from exc
     finally:
         if staged_path is not None:
             try:
@@ -1694,12 +1732,9 @@ def promote_candidate(
     try:
         _write_json_atomic(cand_meta_path, meta)
     except OSError as exc:
-        print(
-            f"Error: image was promoted, but {cand_meta_path} could not be updated: "
-            f"{exc}",
-            file=sys.stderr,
-        )
-        return 1
+        raise RuntimeError(
+            f"image was promoted, but {cand_meta_path} could not be updated: {exc}"
+        ) from exc
 
     if queries_manifest_path is not None:
         try:
@@ -1723,12 +1758,9 @@ def promote_candidate(
             _clear_candidate_selection_outputs(query_row)
             save_search_manifest(str(queries_manifest_path), queries_manifest)
         except (OSError, RuntimeError, ValueError) as exc:
-            print(
-                f"Error: image was promoted, but query status could not be "
-                f"updated: {exc}",
-                file=sys.stderr,
-            )
-            return 1
+            raise RuntimeError(
+                f"image was promoted, but query status could not be updated: {exc}"
+            ) from exc
         print(
             f"  query status updated: {queries_manifest_path}",
             file=sys.stderr,
@@ -1737,7 +1769,61 @@ def promote_candidate(
     review = _write_review_copy(dst_path, output_dir / ".review", target_filename)
     if review is not None:
         print(f"  review copy: {review}", file=sys.stderr)
-    return 0
+
+
+def _promote_batch(args: argparse.Namespace) -> int:
+    """Commit reviewed selections serially so each item sees the latest provenance."""
+    try:
+        source = args.promote_batch
+        data = json.loads(read_utf8_stdin() if source == "-" else Path(source).read_text(encoding="utf-8"))
+        items = data.get("items") if isinstance(data, dict) else data
+        if not isinstance(items, list) or not items:
+            raise ValueError("expected a non-empty array or an object with an 'items' array")
+    except (OSError, ValueError) as exc:
+        print(f"Error: --promote-batch {args.promote_batch}: {exc}", file=sys.stderr)
+        return 1
+
+    output_dir = Path(args.output)
+    manifest = Path(args.manifest) if args.manifest else None
+    queries = Path(args.batch) if args.batch else None
+    targets: set[str] = set()
+    results = []
+    for item in items:
+        result = {"filename": None, "candidate": None, "status": "ok"}
+        try:
+            if not isinstance(item, dict):
+                raise ValueError("each selection must be an object")
+            for key in ("filename", "candidate", "purpose"):
+                value = item.get(key)
+                if not isinstance(value, str) or not value.strip():
+                    raise ValueError(f"{key} must be a non-empty string")
+                if key in result:
+                    result[key] = value
+            slide = item.get("slide")
+            if isinstance(slide, int) and not isinstance(slide, bool) and slide > 0:
+                slide = str(slide)
+            if not isinstance(slide, str) or not slide.strip():
+                raise ValueError("slide must be a non-empty identifier or positive integer")
+            strict = item.get("strict_no_attribution", False)
+            if not isinstance(strict, bool):
+                raise ValueError("strict_no_attribution must be a boolean")
+            target = item["filename"].casefold()
+            if target in targets:
+                raise ValueError("duplicate target filename (case-insensitive)")
+            targets.add(target)
+            # The shared image saver prints paths and dimensions to stdout.
+            with redirect_stdout(sys.stderr):
+                _promote_candidate(
+                    output_dir, item["filename"], item["candidate"],
+                    manifest_path=manifest, queries_manifest_path=queries,
+                    purpose=item["purpose"], slide=slide,
+                    strict_no_attribution=args.strict_no_attribution or strict,
+                )
+        except (OSError, ValueError, RuntimeError) as exc:
+            result.update(status="error", error=str(exc))
+        results.append(result)
+    print(json.dumps({"items": results}, ensure_ascii=False, separators=(",", ":")))
+    return int(any(row["status"] == "error" for row in results))
 
 
 # ---------------------------------------------------------------------------
@@ -2438,7 +2524,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
             "Search openly-licensed web images, shortlist thumbnails, or "
-            "download one selected original. Sister to image_gen.py."
+            "download selected originals. Sister to image_gen.py."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -2464,7 +2550,7 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Local filename for the chosen image (e.g. cover_bg.jpg). "
             "Required for single-query, --promote, and --from-url modes; "
-            "ignored only during batch search."
+            "supply per item in batch modes."
         ),
     )
     parser.add_argument(
@@ -2542,8 +2628,8 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Process a batch of search requests from an image_queries.json "
             "manifest concurrently, writing provenance into image_sources.json "
-            "and status back into the queries manifest. In --promote mode, "
-            "reconcile the selected row to Sourced."
+            "and status back into the queries manifest. With --promote or "
+            "--promote-batch, reconcile selected rows to Sourced."
         ),
     )
     parser.add_argument(
@@ -2563,7 +2649,7 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Thumbnail-selection mode: save one ranked page of review-eligible "
             "previews and a labeled contact sheet, but download no original. "
-            "Use --promote after visual selection."
+            "Use --promote or --promote-batch after visual selection."
         ),
     )
     parser.add_argument(
@@ -2592,6 +2678,15 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Download one selected candidate original and make it primary. "
             "Example: --promote candidate_03.jpg --filename 05_wulong.jpg -o images/"
+        ),
+    )
+    parser.add_argument(
+        "--promote-batch",
+        metavar="JSON_FILE_OR_DASH",
+        help=(
+            "Promote a JSON array of reviewed selections (or an items object) "
+            "from a file or '-' for stdin. Each row needs candidate, filename, "
+            "purpose and slide, with optional strict_no_attribution."
         ),
     )
     parser.add_argument(
@@ -2651,6 +2746,12 @@ def main(argv: Optional[list[str]] = None) -> int:
     output_dir = Path(args.output)
 
     # --- Promote mode ---
+    if args.promote_batch is not None:
+        if args.query or args.promote or args.from_url or args.save_candidates:
+            parser.error("--promote-batch cannot be combined with search or single-image modes")
+        if args.filename or args.purpose or args.slide:
+            parser.error("--promote-batch requires filename, purpose and slide in each item")
+        return _promote_batch(args)
     if args.promote:
         if not args.filename:
             parser.error("--filename is required in --promote mode")
@@ -2660,6 +2761,9 @@ def main(argv: Optional[list[str]] = None) -> int:
             args.promote,
             manifest_path=Path(args.manifest) if args.manifest else None,
             queries_manifest_path=Path(args.batch) if args.batch else None,
+            purpose=args.purpose,
+            slide=args.slide,
+            strict_no_attribution=args.strict_no_attribution,
         )
 
     # --- Manual URL replacement ---
@@ -2729,7 +2833,7 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     # --- Single-query search mode ---
     if not args.query:
-        parser.error("query is required unless --batch, --promote, or --from-url is used")
+        parser.error("query is required unless --batch, --promote, --promote-batch or --from-url is used")
     if not args.filename:
         parser.error("--filename is required in single-query mode")
 

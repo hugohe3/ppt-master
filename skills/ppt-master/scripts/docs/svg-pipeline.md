@@ -19,10 +19,15 @@ manual Convert-to-Shape operation is unsupported.
 ## `project_manager.py next-commands`
 
 `python3 scripts/project_manager.py next-commands <project_path> [--stage all|strategy|assets|author|finalize]`
-prints up to 12 shell examples with absolute paths. The default is `all`.
+prints up to 14 shell examples with absolute paths. The default is `all`.
 The command reads no project content and runs no listed tool. Follow the
 selected route's gates and Quick exceptions. The `init` and `validate`
 receipts link to this [command list](../project_management/commands.py).
+
+The `assets` stage includes [`image_search.py --promote-batch`](./image.md#reviewed-selections).
+The `author` stage includes [`data_visual_svg.py batch`](./data-visual.md#batch-fragments),
+[`diagram_fragment_svg.py batch`](./diagram-fragment.md#cli) and
+[`data_visual_svg.py verify`](./data-visual.md#independent-geometry-check).
 
 ## `svg_authoring_view.py`
 
@@ -1336,7 +1341,7 @@ Analyze and review supported chart coordinates after SVG generation.
 
 Numeric parameters and data values must be finite; NaN and either Infinity sign exit non-zero with the offending parameter or data point identified.
 
-Use this after `svg_quality_checker.py` passes for `bar`, `pie` / `donut`, `radar`, `line` / `area` / `scatter`, and `grid`. Use `calc line` for area boundaries.
+Follow [verify-charts](../../workflows/stages/verify-charts.md) for checker order and coverage. The calculator supports `bar`, `pie` / `donut`, `radar`, `line` / `area` / `scatter`, and `grid`. Use `calc line` for area boundaries.
 
 ### Calculate expected coordinates
 
@@ -1356,7 +1361,7 @@ For an area chart, compute `y_zero` at value zero on the same Y scale. It equals
 M first_x,first_y ... L last_x,last_y L last_x,y_zero L first_x,y_zero Z
 ```
 
-Manually compare the calculator output with the coordinates already present in the generated SVG. If coordinates differ, update the SVG from the `calc` output, rerun `svg_quality_checker.py`, then repeat the coordinate review. The tool intentionally does not rewrite SVG files automatically.
+The calculator reports expected coordinates for manual comparison. It leaves the SVG unchanged.
 
 ### Analyze (inspect existing SVG)
 

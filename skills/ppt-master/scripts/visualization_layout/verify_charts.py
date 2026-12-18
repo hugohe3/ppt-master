@@ -1,0 +1,397 @@
+#!/usr/bin/env python3
+"""
+PPT Master - Native Chart Geometry Verification
+
+Reproject workbook values onto the declared axes and compare the actual SVG marks.
+See scripts/docs/data-visual.md for the verification contract.
+
+Usage:
+    Import verify_charts from visualization_layout.verify_charts.
+
+Examples:
+    python3 scripts/data_visual_svg.py verify projects/demo --json
+
+Dependencies:
+    Standard library and local PPT Master modules.
+"""
+
+from __future__ import annotations
+
+import math
+from collections import defaultdict, deque
+from itertools import groupby
+from pathlib import Path
+from xml.etree import ElementTree as ET
+
+from pptx_to_svg.preset_shorthand import resolve_expand_targets
+from slide_roster import sort_slide_paths
+from svg_position_calculator import ChartArea, CoordinateSystem
+from svg_to_pptx.drawingml.paths import parse_svg_path, parse_svg_points, svg_path_to_absolute
+from svg_to_pptx.drawingml.utils import accumulated_transform_matrix, svg_hidden_reason, transform_point
+from svg_to_pptx.native_objects.chart_data import _category_axis_reversed, _chart_data
+from svg_to_pptx.native_objects.chart_xml import _chart_data_with_fallback_geometry
+from svg_to_pptx.native_objects.marker_attributes import native_json_is_authoritative, native_replacement_kind
+from svg_to_pptx.native_objects.marker_common import _load_payload
+from svg_xml import is_svg_element
+
+
+def _payload(marker):
+    # Native readers consume comment-free XML. Only missing SVG-first slot settings
+    # (gap, overlap, tick crossing) follow the exporter. Recompute every data mark.
+    source = ET.fromstring(ET.tostring(marker, encoding="utf-8"))
+    data = _chart_data(_load_payload(source, "chart"))
+    if not native_json_is_authoritative(marker):
+        data = _chart_data_with_fallback_geometry(source, data)
+    return data
+
+
+def _number(value):
+    if value is None or not math.isfinite(result := float(value)):
+        raise ValueError(f"Expected a finite SVG coordinate, got {value!r}")
+    return result
+
+
+def _plot_comment(text, key):
+    body = text.split(":", 1)[1].strip()
+    if body.startswith("object="):
+        name, body = body.split(maxsplit=1)
+        if name != f"object={key}":
+            raise ValueError(f"Plot marker {name} does not match {key}")
+    body = body.strip(" |")
+    if body.startswith("x="):
+        fields = dict(token.split("=", 1) for token in body.split())
+        if set(fields) != {"x", "y", "width", "height"}:
+            raise ValueError("Expected plot x, y, width and height")
+        return tuple(_number(fields[k]) for k in ("x", "y", "width", "height"))
+    if "|" in body:
+        # Hand-authored radial marker, with an absolute center and outer radius.
+        _, *parts = body.split("|")
+        fields = dict(part.strip().split(":", 1) for part in parts)
+        x, y = map(_number, fields.get("center", "").split(","))
+        radius = _number(fields.get("outer-radius", fields.get("radius")))
+        return x - radius, y - radius, radius * 2, radius * 2
+    x, y, right, bottom = map(_number, body.split(","))
+    return x, y, right - x, bottom - y
+
+
+def _plot_area(marker, data, tolerance):
+    comments = [node.text.strip() for node in marker.iter(ET.Comment)
+                if node.text and node.text.strip().startswith("chart-plot-area:")]
+    area = data.get("plot_area")
+    if len(comments) > 1 or not (comments or area):
+        raise ValueError("Supply one scoped chart-plot-area marker or JSON plot_area")
+    box = tuple(area[k] for k in ("x", "y", "width", "height")) if area else None
+    if comments:
+        drawn = _plot_comment(comments[0], marker.get("id"))
+        if box:
+            drift = max(abs(a - b) for a, b in zip(box, drawn))
+            if drift > tolerance:
+                raise ValueError(f"Plot marker and plot_area differ by {drift:g} px")
+        box = drawn
+    x, y, width, height = box
+    if width <= 0 or height <= 0:
+        raise ValueError("Plot dimensions must be positive")
+    return ChartArea(x, y, x + width, y + height)
+
+
+def _marks(group):
+    """Preserve paint order within each mark family and exclude chart chrome."""
+    for child in group:
+        if not is_svg_element(child):
+            continue
+        tag = child.tag.rsplit("}", 1)[-1]
+        if tag == "g":
+            if not child.get("id", "").endswith(("-legend", "-grid", "-axis", "-categories")):
+                yield from _marks(child)
+        elif tag in ("circle", "ellipse", "rect", "path", "polygon", "polyline"):
+            yield tag, child
+
+
+class _Comparison:
+    """Keep the worst discrepancy per series without returning coordinate dumps."""
+
+    def __init__(self, marker, parents, area):
+        self.parents = parents
+        self.coord = CoordinateSystem(chart_area=area)
+        self.pending = defaultdict(deque)
+        scope_id = f"{marker.get('id')}-chartArea"
+        scope = next((node for node in marker.iter() if node.get("id") == scope_id), marker)
+        for tag, node in _marks(scope):
+            family = {"ellipse": "circle", "polyline": "path", "polygon": "path"}.get(tag, tag)
+            self.pending[family].append(node)
+        self.worst = {}
+
+    def take(self, tag, name):
+        if not self.pending[tag]:
+            raise ValueError(f"{name}: missing {tag} mark")
+        node = self.pending[tag].popleft()
+        hidden = svg_hidden_reason(node, self.parents)
+        if hidden:
+            raise ValueError(f"{name}: hidden {tag} mark ({hidden})")
+        matrix = accumulated_transform_matrix(node, self.parents)
+        a, b, c, d = matrix[:4]
+        if a * d == b * c:
+            raise ValueError(f"{name}: collapsed {tag} transform")
+        return node, matrix
+
+    def compare(self, name, point, actual, expected):
+        deltas = [abs(a - b) for a, b in zip(actual, expected)]
+        if not all(map(math.isfinite, deltas)):
+            raise ValueError(f"{name}: non-finite projection")
+        drift = max(deltas)
+        if name not in self.worst or drift > self.worst[name]["drift_px"]:
+            self.worst[name] = dict(series=name, point=point, drift_px=drift)
+
+    def dot(self, name, index, expected):
+        node, matrix = self.take("circle", name)
+        radii = ("r",) if is_svg_element(node, "circle") else ("rx", "ry")
+        if any(_number(node.get(attr, 0)) <= 0 for attr in radii):
+            raise ValueError(f"{name}: non-positive radius at point {index}")
+        actual = transform_point(matrix, _number(node.get("cx", 0)), _number(node.get("cy", 0)))
+        self.compare(name, index, actual, expected)
+
+    def path(self, name, points, closed):
+        node, matrix = self.take("path", name)
+        if is_svg_element(node, "path"):
+            commands = svg_path_to_absolute(parse_svg_path(node.get("d", "")))
+            pattern = "".join(c.cmd for c in commands)
+            if pattern != "M" + "L" * (len(points) - 1) + ("Z" if closed else ""):
+                raise ValueError(f"{name}: expected {len(points)} connected vertices, check gaps and closure")
+            vertices = [c.args for c in commands if c.cmd != "Z"]
+        else:
+            vertices = parse_svg_points(node.get("points", ""))
+            if len(vertices) != len(points) or is_svg_element(node, "polygon") != closed:
+                raise ValueError(f"{name}: wrong vertex count or closure")
+        for (index, expected), actual in zip(points, vertices):
+            self.compare(name, index, transform_point(matrix, *actual), expected)
+
+    def finish(self, result, tolerance):
+        extras = [f"{len(queue)} extra {tag}" for tag, queue in self.pending.items() if queue]
+        if extras:
+            raise ValueError(", ".join(extras))
+        worst = max((row["drift_px"] for row in self.worst.values()), default=0)
+        result["max_drift_px"] = round(worst, 6)
+        if worst > tolerance:
+            result.update(status="error", error="Geometry drift exceeds tolerance",
+                          deviations=[dict(row, drift_px=round(row["drift_px"], 6))
+                                      for row in self.worst.values() if row["drift_px"] > tolerance])
+
+
+def _domain(axes, role):
+    config = axes.get(role, {})
+    if "minimum" not in config or "maximum" not in config:
+        raise ValueError(f"Missing axes.{role} range, verify against the visible ticks")
+    limits = config["minimum"], config["maximum"]
+    return limits[::-1] if config.get("reverse") else limits
+
+
+def _bars(check, plot, limits, reverse):
+    horizontal = plot["type"] == "bar"
+    stacked = plot["grouping"] == "stacked"
+    area = check.coord.chart_area
+    project = check.coord.data_to_svg_x if horizontal else check.coord.data_to_svg_y
+    origin = area.y_min if horizontal else area.x_min
+    count = len(plot["categories"])
+    slot = (area.height if horizontal else area.width) / count
+    gap = 150 if plot["gap_width"] is None else plot["gap_width"]
+    spacing = 0 if stacked else 1 - (plot["overlap"] or 0) / 100
+    series = plot["series"]
+    width = slot / (1 + (len(series) - 1) * spacing + gap / 100)
+    for i in range(count):
+        j = count - 1 - i if reverse != horizontal else i
+        offsets = {True: 0, False: 0}
+        for k, row in enumerate(series):
+            value = row["values"][i]
+            if not value:
+                continue
+            base = offsets[value > 0]
+            if stacked:
+                offsets[value > 0] += value
+            a, b = sorted(project(v, limits) for v in (base, base + value))
+            cross = origin + j * slot + width * (gap / 200 + k * spacing)
+            name = row["name"]
+            node, matrix = check.take("rect", name)
+            x, y = (_number(node.get(attr, 0)) for attr in ("x", "y"))
+            w, h = (_number(node.get(attr)) for attr in ("width", "height"))
+            if w <= 0 or h <= 0:
+                raise ValueError(f"{name}: non-positive bar dimensions")
+            left, top, right, bottom = (a, cross, b, cross + width) if horizontal else (cross, a, cross + width, b)
+            for px, ex in ((x, left), (x + w, right)):
+                for py, ey in ((y, top), (y + h, bottom)):
+                    check.compare(name, i, transform_point(matrix, px, py), (ex, ey))
+
+
+def _lines(check, plot, axes, role, reverse):
+    xy = plot["type"] == "scatter"
+    area = plot["type"] == "area"
+    style = plot.get("scatter_style") if xy else plot.get("line_style")
+    y_range = _domain(axes, "y" if xy else role)
+    between = axes.get(role, {}).get("cross_between") != "midCat"
+    bases = [0] * len(plot.get("categories", []))
+    for row in plot["series"]:
+        name = row["name"]
+        if xy:
+            values, xs, x_range = row["y"], row["x"], _domain(axes, "x")
+        else:
+            values = row["values"]
+            count = len(values)
+            xs = [i + 0.5 if between or count == 1 else i for i in range(count)]
+            x_range = (0, count if between or count == 1 else count - 1)
+            if reverse:
+                x_range = x_range[::-1]
+        points, lower = [], []
+        marked = set()
+        for i, (x, value) in enumerate(zip(xs, values)):
+            if value is None:
+                points.append(None)
+                continue
+            base = 0 if xy else bases[i]
+            point = check.coord.data_to_svg(x, base + value, x_range, y_range)
+            points.append((i, point))
+            if area:
+                lower.append((i, check.coord.data_to_svg(x, base, x_range, y_range)))
+            if plot.get("grouping") == "stacked":
+                bases[i] += value
+            colors = row.get("point_colors")
+            if style in ("lineMarker", "marker", "smoothMarker") or (colors and colors[i]):
+                check.dot(name, i, point)
+                marked.add(i)
+        if area:
+            if None in points:
+                raise ValueError(f"{name}: verify area gaps manually")
+            check.path(name, points + lower[::-1], True)
+        elif style != "marker":
+            for visible, group in groupby(points, key=lambda item: item is not None):
+                if not visible:
+                    continue
+                run = list(group)
+                if len(run) > 1:
+                    check.path(name, run, False)
+                elif run[0][0] not in marked:
+                    raise ValueError(f"{name}: isolated point {run[0][0]} has no visible marker")
+
+
+def _sectors(check, data):
+    box = check.coord.chart_area
+    cx, cy = box.center
+    radius = min(box.width, box.height) / 2
+    hole = radius * (data["hole_size"] or 0) / 100
+    row, = data["series"]
+    name, values = row["name"], row["values"]
+    if min(values) <= 0:
+        raise ValueError(f"{name}: expected positive sector values")
+    largest = max(values)
+    weights = [value / largest for value in values]
+    total = math.fsum(weights)
+
+    def point(r, fraction):
+        return cx + r * math.sin(math.tau * fraction), cy - r * math.cos(math.tau * fraction)
+
+    start = 0
+    for i, weight in enumerate(weights):
+        end = start + weight / total
+        node, matrix = check.take("path", name)
+        commands = svg_path_to_absolute(parse_svg_path(node.get("d", "")))
+        pattern = "".join(c.cmd for c in commands)
+        if pattern in ("MLAZ", "MLAAZ"):
+            # A pie path may start at the center instead of ending there.
+            commands = [*commands[1:-1], commands[0], commands[-1]]
+            pattern = "M" + pattern[2:-1] + "LZ"
+        elif pattern in ("MLALAZ", "MLAALAAZ"):
+            check.compare(name, i, transform_point(matrix, *commands[0].args), point(hole, start))
+            commands = commands[1:]
+            pattern = "M" + pattern[2:]
+        if pattern not in (("MALAZ", "MAALAAZ") if hole else ("MALZ", "MAALZ")):
+            raise ValueError(f"{name}: malformed sector {i}, check arcs and closure")
+        arcs = pattern.index("L") - 1
+        if arcs == 1 and len(values) == 1:
+            raise ValueError(f"{name}: a full circle requires two arcs")
+        for j, command in enumerate(commands[:-1]):
+            inner = j > arcs
+            r = hole if inner else radius
+            step = j - arcs - 1 if inner else j
+            fraction = step / arcs
+            t = end - (end - start) * fraction if inner else start + (end - start) * fraction
+            if command.cmd == "A":
+                rx, ry, _, large, sweep = command.args[:5]
+                if sweep != int(not inner) or large != int(weight / total / arcs > 0.5):
+                    raise ValueError(f"{name}: wrong sector {i} sweep or large-arc flag")
+                a, b, c, d = matrix[:4]
+                if a * d <= b * c or not math.isclose(a * c + b * d, 0, abs_tol=1e-9):
+                    raise ValueError(f"{name}: reflected or skewed sector {i}")
+                check.compare(name, i, (rx * math.hypot(a, b), ry * math.hypot(c, d)), (r, r))
+            actual = transform_point(matrix, *command.args[-2:])
+            check.compare(name, i, actual, point(r, t))
+        start = end
+
+
+def _check_chart(marker, parents, result, tolerance):
+    data = _payload(marker)
+    result["type"] = data["type"]
+    if data["type"] not in ("column", "bar", "line", "area", "scatter", "pie", "doughnut", "combo"):
+        raise ValueError(f"Verify {data['type']} manually, no automatic geometry model")
+    check = _Comparison(marker, parents, _plot_area(marker, data, tolerance))
+    axes = data.get("axes", {})
+    for plot in data.get("plots", [data]):
+        kind = plot["type"]
+        prefix = "secondary_" if plot.get("axis") == "secondary" else ""
+        role = prefix + "value"
+        category = axes.get(prefix + "category", {})
+        reverse = _category_axis_reversed(category, kind)
+        if plot.get("grouping") == "percentStacked":
+            series = plot["series"]
+            totals = [sum(abs(v or 0) for v in values) for values in zip(*(r["values"] for r in series))]
+            plot = dict(plot, grouping="stacked", series=[
+                dict(row, values=[v / total if v else v for v, total in zip(row["values"], totals)])
+                for row in series
+            ])
+        if kind in ("column", "bar"):
+            _bars(check, plot, _domain(axes, role), reverse)
+        elif kind in ("line", "area", "scatter"):
+            _lines(check, plot, axes, role, reverse)
+        elif kind in ("pie", "doughnut"):
+            _sectors(check, plot)
+    check.finish(result, tolerance)
+
+
+def verify_charts(path: Path, tolerance: float) -> dict:
+    """Check every native chart in the selection, isolating page and object errors."""
+    if not math.isfinite(tolerance) or tolerance < 0:
+        raise ValueError("--tolerance must be finite and nonnegative")
+    pages = sort_slide_paths(resolve_expand_targets([str(path)]))
+    if not pages:
+        raise ValueError(f"No SVG files in {path}")
+    results = []
+    for page in pages:
+        try:
+            parser = ET.XMLParser(target=ET.TreeBuilder(insert_comments=True))
+            root = ET.parse(page, parser=parser).getroot()
+        except (OSError, ET.ParseError, LookupError, ValueError) as exc:
+            results.append(dict(page=page.name, status="error", error=str(exc)))
+            continue
+        parents = {id(child): parent for parent in root.iter() for child in parent}
+        for marker in root.iter():
+            if not is_svg_element(marker):
+                continue
+            row = dict(page=page.name, key=marker.get("id"), status="ok")
+            try:
+                if native_replacement_kind(marker) != "chart":
+                    continue
+                _check_chart(marker, parents, row, tolerance)
+            except (ValueError, RuntimeError, ArithmeticError, ET.ParseError) as exc:
+                row.update(status="error", error=str(exc))
+            results.append(row)
+    failed = sum(row["status"] == "error" for row in results)
+    return dict(ok=not failed, checked=len(results), failed=failed, tolerance_px=tolerance, results=results)
+
+
+def summary(report: dict) -> str:
+    """Show a short receipt per chart and identify the affected series."""
+    lines = [f"Checked {report['checked']}, failed {report['failed']} (tolerance {report['tolerance_px']:g} px)"]
+    for row in report["results"]:
+        label = f"{row['page']} {row.get('key') or '-'}"
+        info = row.get("error") or f"max drift {row['max_drift_px']:g} px"
+        lines.append(f"{label}: {row['status']} {info}")
+        for issue in row.get("deviations", []):
+            lines.append(f"  {issue['series']}[{issue['point']}]: {issue['drift_px']:g} px")
+    return "\n".join(lines)

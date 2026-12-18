@@ -8,7 +8,9 @@ See docs/data-visual.md for the authoring contract.
 Usage:
     python3 scripts/data_visual_svg.py describe [chart|table|TYPE]
     python3 scripts/data_visual_svg.py render --input FILE_OR_DASH [--check-only]
+    python3 scripts/data_visual_svg.py batch --input FILE_OR_DASH [--check-only] [--output-dir DIR]
     python3 scripts/data_visual_svg.py expand PROJECT_OR_SVG
+    python3 scripts/data_visual_svg.py verify PROJECT_OR_SVG [--tolerance PX] [--json]
 
 Examples:
     python3 scripts/data_visual_svg.py describe column_chart
@@ -26,13 +28,40 @@ import sys
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from console_encoding import configure_utf8_stdio, read_utf8_stdin
+_SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+from console_encoding import configure_utf8_stdio, read_utf8_stdin  # noqa: E402
 
 configure_utf8_stdio()
 
-from visualization_layout import render
-from visualization_layout.expand import expand, load_spec
-from visualization_layout.spec import CHARTS, TABLES, LayoutError, describe
+from fragment_batch import add_batch_parser, run_batch  # noqa: E402
+from visualization_layout import render  # noqa: E402
+from visualization_layout.expand import expand, load_spec  # noqa: E402
+from visualization_layout.spec import (  # noqa: E402
+    CHARTS,
+    TABLES,
+    LayoutError,
+    describe,
+)
+
+
+def _batch_visual(data, result):
+    kind = data.get("type")
+    if isinstance(kind, str):
+        result["type"] = kind
+        if kind in CHARTS + TABLES:
+            result["kind"] = "chart" if kind in CHARTS else "table"
+    try:
+        fragment = render(data)
+    except LayoutError as exc:
+        result["min_required"] = exc.min_required
+        raise
+    group = ET.fromstring(fragment)
+    result["bounds"] = [float(n) for n in group.get("data-pptx-bounds").split()]
+    result["native_ready"] = "data-pptx-replace-with" in group.attrib
+    return fragment
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -43,14 +72,28 @@ def main(argv: list[str] | None = None) -> int:
     generate = commands.add_parser("render", help="Emit one measured SVG group")
     generate.add_argument("--input", required=True, help="JSON file, or - for stdin")
     generate.add_argument("--check-only", action="store_true", help="Return only a preflight receipt")
+    add_batch_parser(commands)
     apply = commands.add_parser("expand", help="Expand keyed JSON stubs in place")
     apply.add_argument("path", type=Path, help="Project, SVG directory or SVG file")
+    verify = commands.add_parser("verify", help="Recompute native chart geometry and compare final SVG marks")
+    verify.add_argument("path", type=Path, help="Project, SVG directory or SVG file")
+    verify.add_argument("--tolerance", type=float, default=0.5, metavar="PX",
+                        help="Maximum coordinate drift in pixels (default 0.5)")
+    verify.add_argument("--json", action="store_true", help="Print a compact JSON report")
     args = parser.parse_args(argv)
+    if args.command == "batch":
+        return run_batch(args, _batch_visual, kind=None, type=None, native_ready=False)
     try:
         if args.command == "describe":
             result = describe(args.scope)
         elif args.command == "expand":
             result = expand(args.path)
+        elif args.command == "verify":
+            from visualization_layout.verify_charts import summary, verify_charts
+
+            report = verify_charts(args.path, args.tolerance)
+            print(json.dumps(report, ensure_ascii=False, separators=(",", ":")) if args.json else summary(report))
+            return int(not report["ok"])
         else:
             source = read_utf8_stdin() if args.input == "-" else Path(args.input).read_text(encoding="utf-8")
             data = load_spec(source)

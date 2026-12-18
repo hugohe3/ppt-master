@@ -286,6 +286,54 @@ class DiagramFragmentTests(unittest.TestCase):
         self.project = Path(temporary.name)
         (self.project / "svg_output").mkdir()
 
+    def test_batch_writes_sequence_and_cycle_groups(self) -> None:
+        source = self.project / "diagrams.json"
+        sequence = _spec(key="steps")
+        del sequence["id"]
+        source.write_text(json.dumps([sequence, _cycle(key="loop", id="review")]), encoding="utf-8")
+        folder = self.project / "fragments"
+        code, out, err = _invoke("batch", "--input", str(source), "--output-dir", str(folder))
+        self.assertEqual((code, err), (0, ""))
+        report = json.loads(out)
+        self.assertEqual((report["ok"], report["failed"]), (2, 0))
+        for result, (key, group_id, kind) in zip(report["results"], (("steps", "steps", "sequence"),
+                                                                   ("loop", "review", "cycle"))):
+            path = folder / f"{key}.svg"
+            self.assertEqual((result["key"], result["status"], result["layout"]), (key, "ok", kind))
+            self.assertEqual(result["output_path"], str(path))
+            group = ET.parse(path).getroot()
+            self.assertEqual((group.tag, group.get("id")), ("g", group_id))
+            self.assertEqual(len(result["bounds"]), 4)
+            self.assertTrue(all(n > 0 for n in result["bounds"][2:]))
+
+    def test_batch_keeps_retry_and_layout_error_diagnostics(self) -> None:
+        tiny = _spec(key="tiny", frame=[0, 0, 20, 10])
+        invisible = _spec(key="cloud", kind="wordcloud", words=[{"text": "\u00ad", "weight": 1}] * 6)
+        del invisible["nodes"]
+        folder = self.project / "fragments"
+        code, out, err = _invoke("batch", "--input", "-", "--check-only", "--output-dir", str(folder),
+                                 stdin=json.dumps({"objects": [tiny, invisible, _spec(key="valid")]}))
+        self.assertEqual((code, err), (1, ""))
+        self.assertFalse(folder.exists())
+        small, cloud, valid = json.loads(out)["results"]
+        self.assertEqual([r["status"] for r in (small, cloud, valid)], ["error", "error", "ok"])
+        self.assertTrue(small["fix_hint"] and cloud["fix_hint"])
+        self.assertGreater(small["min_required"]["width"], 20)
+        self.assertEqual(cloud["nodes"], ["word-1"])
+        self.assertIn("width", cloud["error"])
+        self.assertIsNone(cloud["min_required"])
+        self.assertIsNone(valid["output_path"])
+
+    def test_batch_rejects_paths_and_duplicate_keys_without_losing_other_fragments(self) -> None:
+        objects = [_spec(key=k) for k in ("one", "../escape", "one", "two")]
+        folder = self.project / "fragments"
+        code, out, err = _invoke("batch", "--input", "-", "--output-dir", str(folder),
+                                 stdin=json.dumps(objects))
+        self.assertEqual((code, err), (1, ""))
+        self.assertEqual([r["status"] for r in json.loads(out)["results"]], ["ok", "error", "error", "ok"])
+        self.assertFalse((self.project / "escape.svg").exists())
+        self.assertEqual({p.name for p in folder.iterdir()}, {"one.svg", "two.svg"})
+
     def _render(self, spec: dict) -> tuple[ET.Element, dict]:
         code, svg, stderr = _invoke("render", "--input", "-", "--json-summary", stdin=json.dumps(spec))
         self.assertEqual(code, 0, stderr)

@@ -1,6 +1,6 @@
 # Native Diagram Fragments
 
-[`diagram_fragment_svg.py`](../diagram_fragment_svg.py) lays out one diagram in SVG page coordinates. It reads UTF-8 JSON from a file or stdin and writes one `<g id="…" data-pptx-bounds="x y w h">` to stdout. It uses the standard library and existing PPT Master modules. It never opens a project for writing, fetches icons, or generates a page.
+[`diagram_fragment_svg.py`](../diagram_fragment_svg.py) lays out diagrams in SVG page coordinates. It reads UTF-8 JSON from a file or stdin. Each fragment is one `<g id="…" data-pptx-bounds="x y w h">`. It uses the standard library and existing PPT Master modules and never fetches icons or generates a page.
 
 ## Supported layouts
 
@@ -31,11 +31,13 @@ python3 scripts/diagram_fragment_svg.py describe hierarchy
 python3 scripts/diagram_fragment_svg.py render --input diagram.json --check-only
 python3 scripts/diagram_fragment_svg.py render --input diagram.json --json-summary
 python3 scripts/diagram_fragment_svg.py render --input - < diagram.json
+python3 scripts/diagram_fragment_svg.py batch --input diagrams.json --output-dir fragments
 ```
 
 - `recall --tag TAG [--tag TAG ...] [--limit 5]` ranks English and Chinese tags offline. Repeat `--tag` for additional cues. The limit must be positive. The compact JSON object contains a `matches` array in score order, with ties in schema order. Each entry has `kind`, `variant` (null when omitted), `summary`, `recommended_item_styles` and `describe_cmd`. The example above ranks `sequence/roadmap` first and returns `diagram_fragment_svg.py describe sequence` as its next command. Unknown tags can return an empty array.
 - `describe [KIND]` prints the parser's shared and variant-specific options for one or all eleven kinds. Look up the variant under its kind. Read `fields`, `required`, `node_required`, count limits and any style restrictions there. The first variant is the default. Only listed direction and connector choices are settable. For example, standard sequences default to `arrow`, roadmaps accept only `none`, and a `fixed_connector` is selected internally.
 - `render` prints SVG. `--json-summary` also prints the layout summary to stderr.
+- `batch` uses the [shared fragment batch contract](./data-visual.md#batch-fragments). Add a unique filename-safe `key` to each diagram input. It also supplies `id` when omitted. Each result includes `layout` (the diagram kind) and measures the used bounds.
 - `--check-only` runs the same checks and prints just the summary to stdout. It includes `status`, `kind`, `frame`, `used_bounds`, `node_count`, `edge_count` and `nodes: [{id, box}]`. Nodes follow input order except that a cycle hub or Venn intersection comes last and positioned quadrants follow reading order. Edge counts include implicit sequence and ring edges, individual branches, architecture membership, axes, vertical zigzag arms and funnel or pyramid leaders. An edge can be present with `connector: "none"`. Decorative tracks and Venn callouts have no directed edges.
 
 ### Using a measured reference

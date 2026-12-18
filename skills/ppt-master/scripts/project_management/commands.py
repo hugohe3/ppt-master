@@ -25,7 +25,9 @@ from .paths import SCRIPTS_DIR
 
 _SCAFFOLD = "manual only, needs format in folder name and absent file"
 _QUICK = "Quick adds --quick-generate"
-_PREFLIGHT = ("render", "--input", "-", "--check-only")
+_PREFLIGHT = ("batch", "--input", "-", "--check-only")
+_FRAGMENTS = "array, replace --check-only with --output-dir DIR for fragments"
+_QUERIES = ("--batch", "{project}/images/image_queries.json", "-o", "{project}/images")
 _COMMANDS = {
     "strategy": (
         (("project_manager.py", "scaffold-spec", "{project}"), _SCAFFOLD),
@@ -33,15 +35,16 @@ _COMMANDS = {
         (("project_manager.py", "validate", "{project}"), "after writing spec and lock"),
     ),
     "assets": (
-        (("image_search.py", "--batch", "{project}/images/image_queries.json",
-          "-o", "{project}/images", "--save-candidates"), "omit --save-candidates without vision"),
+        (("image_search.py", *_QUERIES, "--save-candidates"), "omit --save-candidates without vision"),
+        (("image_search.py", "--promote-batch", "-", *_QUERIES), "reviewed candidate, filename, purpose, slide"),
     ),
     "author": (
-        (("data_visual_svg.py", *_PREFLIGHT), "describe TYPE for stdin JSON, omit --check-only to emit SVG"),
-        (("diagram_fragment_svg.py", *_PREFLIGHT), "describe KIND for stdin JSON, omit --check-only to emit SVG"),
+        (("data_visual_svg.py", *_PREFLIGHT), f"describe TYPE, render for one, {_FRAGMENTS}"),
+        (("diagram_fragment_svg.py", *_PREFLIGHT), f"describe KIND, render for one, {_FRAGMENTS}"),
         (("svg_quality_checker.py", "{project}", "--canonical-authoring", "--stage", "early", "--json"),
          f"after P05 for 7+ pages, {_QUICK}"),
         (("svg_quality_checker.py", "{project}", "--canonical-authoring", "--stage", "final", "--json"), _QUICK),
+        (("data_visual_svg.py", "verify", "{project}", "--json"), "native charts, before final checker in Quick"),
     ),
     "finalize": (
         (("animation_config.py", "list-groups", "{project}"), "custom motion"),

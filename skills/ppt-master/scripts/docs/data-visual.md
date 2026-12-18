@@ -48,6 +48,27 @@ python3 "${SKILL_DIR}/scripts/data_visual_svg.py" render --input sales.json
 validation. `--check-only` prints a JSON receipt with `ok`, `key` and `native`.
 Normal rendering prints the complete `<g>` for insertion at slide coordinates.
 
+### Batch fragments
+
+```bash
+python3 "${SKILL_DIR}/scripts/data_visual_svg.py" batch --input visuals.json --check-only
+python3 "${SKILL_DIR}/scripts/data_visual_svg.py" batch --input - --output-dir fragments < visuals.json
+```
+
+Pass mixed chart and table `render` inputs as an array or `{"objects":[...]}`.
+Use unique keys (case-insensitive). [Diagram batches](./diagram-fragment.md#cli)
+share the envelope and flags.
+
+JSON reports `ok` and `failed` counts plus ordered `results` with `key`,
+`status` (`ok` or `error`), `bounds` (`[x,y,width,height]`) and `output_path`.
+Data visuals add `kind` (`chart` or `table`), `type` and `native_ready`.
+Failures add `error`, `fix_hint` and nullable `min_required`. Exit 0 means
+all succeeded, 1 means some failed, 2 means invalid batch input.
+
+`--output-dir` writes each successful `<key>.svg` independently. Keep fragments
+outside the page roster. With `--check-only` or no directory, nothing is
+written and `output_path` is null.
+
 ## Inline expansion
 
 Use a UTF-8 SVG with a valid zero-origin `viewBox`. Place a declaration
@@ -151,6 +172,29 @@ display precision. The layout wraps text and aligns numbers to the right.
 
 ## Verification and errors
 
+### Independent geometry check
+
+```bash
+python3 "${SKILL_DIR}/scripts/data_visual_svg.py" verify "${PROJECT}" --json
+python3 "${SKILL_DIR}/scripts/data_visual_svg.py" verify "${PROJECT}/svg_output/03_sales.svg" --tolerance 0.5
+```
+
+`verify` scans native charts in `svg_output/`, an SVG directory or one SVG
+without editing files. It projects embedded series using the scoped plot
+comment or JSON `plot_area`, axis ranges and native slots. Missing SVG-first
+spacing and tick crossing follow [native export](./native-data.md) §2.
+It compares bar edges, line vertices and markers, area boundaries, scatter
+centers and pie/doughnut arcs in SVG paint order after transforms.
+Tolerance is finite and nonnegative, default 0.5 px per coordinate.
+
+`--json` reports `checked`, `failed`, `tolerance_px` and per-page/key `results`
+with the worst `drift_px` and zero-based `point` per failing series.
+Exit 1 flags drift, missing marks, unsupported geometry or unavailable scales.
+Invalid selections or tolerances exit 2. See [verify-charts](../../workflows/stages/verify-charts.md)
+for source checks, shape-only charts and receipts.
+
+### Native projection and layout errors
+
 Charts include a keyed `chart-plot-area` comment. Native-ready groups carry
 a single inline JSON projection and `data-pptx-fallback-sha256`. The tool
 checks the replacement marker and projection in process. The default exporter
@@ -159,7 +203,7 @@ keeps editable DrawingML shapes. [Native export](./native-data.md) with
 tables from `ppt-master.semantic-table.v2`. Office can reflow native labels.
 Keep page-level chart verification and the final quality check.
 
-Invalid input, projection errors and impossible layouts exit 2 with JSON on
+For `render` and `expand`, invalid input, projection errors and impossible layouts exit 2 with JSON on
 stderr. When present, `min_required` suggests a `width` and `height` to retry.
 Move or split a table that cannot fit the remaining page. Invalid declarations
 and overflow leave the selected SVGs unchanged. If publication fails, the

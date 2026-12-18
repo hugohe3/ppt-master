@@ -79,6 +79,190 @@ def _native(fragment):
 
 
 class DataVisualTests(unittest.TestCase):
+    def test_verify_project_reprojects_every_measured_chart_and_ignores_tables(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pages = Path(tmp) / "svg_output"
+            pages.mkdir()
+            specs = [_spec(kind) for kind in CHARTS]
+            specs += [dict(_spec("dual_axis_line_chart"), primary_type="line"),
+                      dict(_spec("line_chart"), series=[dict(name="Gaps", values=[1, None, 4, 5])]),
+                      dict(_spec("donut_chart"), categories=["Total"], series=[dict(name="All", values=[1])])]
+            for kind in ("grouped_bar_chart", "stacked_bar_chart"):
+                spec = dict(_spec(kind), orientation="horizontal")
+                spec["series"][1]["values"] = [3, -1, 4, 6]
+                specs.append(spec)
+            for i, spec in enumerate(specs):
+                (pages / f"{i}.svg").write_text(PAPER + render(spec) + "</svg>", encoding="utf-8")
+            other = render(_spec("record_table")) + render(dict(_spec(), key="shape", native=False))
+            (pages / "others.svg").write_text(PAPER + other + "</svg>", encoding="utf-8")
+            (Path(tmp) / "ignored.svg").write_text("not a page", encoding="utf-8")
+            code, out, err = _cli("verify", tmp, "--json", "--tolerance", "0.05")
+            self.assertEqual((code, err), (0, ""), out)
+            report = json.loads(out)
+            self.assertEqual((report["checked"], report["failed"]), (len(specs), 0))
+            self.assertEqual([r["page"] for r in report["results"]], [f"{i}.svg" for i in range(len(specs))])
+
+    def test_verify_measures_drift_independently_of_digest_and_renderer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            svg = Path(tmp) / "03_sales.svg"
+            groups = []
+            cases = [
+                ("column_chart", "bars", "rect", "height", "R&D"),
+                ("line_chart", "lines", "circle", "cy", "R&D"),
+                ("dual_axis_line_chart", "secondary-lines", "circle", "cx", "Services"),
+                ("scatter_chart", "points", "circle", "cy", "A"),
+            ]
+            for i, (kind, suffix, tag, attr, _) in enumerate(cases):
+                key = f"chart-{i}"
+                group = ET.fromstring(render(dict(_spec(kind), key=key)))
+                del group.attrib[DIGEST]
+                mark = group.find(f".//*[@id='{key}-{suffix}']/{tag}")
+                mark.set(attr, str(float(mark.get(attr)) + 9))
+                groups.append(ET.tostring(group, encoding="unicode"))
+            groups.append(render(dict(_spec(), key="control")))
+            svg.write_text(PAPER + "".join(groups) + "</svg>", encoding="utf-8")
+            before = svg.read_bytes()
+            with patch("visualization_layout.charts.chart", side_effect=AssertionError("must not render")):
+                code, out, err = _cli("verify", str(svg), "--json")
+            self.assertEqual((code, err), (1, ""))
+            report = json.loads(out)
+            self.assertEqual((report["checked"], report["failed"]), (5, 4))
+            for row, case in zip(report["results"], cases):
+                self.assertEqual(row["page"], svg.name)
+                issue, = row["deviations"]
+                self.assertEqual((issue["series"], issue["point"]), (case[-1], 0))
+                self.assertAlmostEqual(issue["drift_px"], 9, delta=0.02)
+            self.assertEqual(report["results"][-1]["status"], "ok")
+            code, out, err = _cli("verify", str(svg))
+            self.assertEqual((code, err), (1, ""))
+            self.assertIn("03_sales.svg", out)
+            self.assertIn("Services[0]", out)
+            self.assertIn(" px", out)
+            self.assertEqual(_cli("verify", str(svg), "--tolerance", "10")[0], 0)
+            self.assertEqual(svg.read_bytes(), before)
+
+    def test_verify_checks_path_vertices_area_closure_and_sector_arcs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            svg = Path(tmp) / "02_mix.svg"
+            for kind, index in (("line_chart", 2), ("area_chart", -2), ("pie_chart", 9), ("donut_chart", -2)):
+                with self.subTest(kind=kind):
+                    group = ET.fromstring(render(_spec(kind)))
+                    mark = group.find(".//path")
+                    tokens = mark.get("d").split()
+                    tokens[index] = str(float(tokens[index]) - 6)
+                    mark.set("d", " ".join(tokens))
+                    svg.write_text(ET.tostring(group, encoding="unicode"), encoding="utf-8")
+                    code, out, err = _cli("verify", str(svg), "--json")
+                    self.assertEqual((code, err), (1, ""), out)
+                    issue, = json.loads(out)["results"][0]["deviations"]
+                    self.assertAlmostEqual(issue["drift_px"], 6, delta=0.02)
+
+    def test_verify_uses_scoped_marker_nested_transforms_and_original_values(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            svg = Path(tmp) / "translated.svg"
+            payload = dict(type="line", categories=["A", "B"], series=[dict(name="Units", values=[0, 20])],
+                           axes=dict(value=dict(minimum=0, maximum=20, cross_between="mid_category")))
+            text = ('<g id="trend" data-pptx-replace-with="chart">'
+                    '<!-- chart-plot-area: object=trend | 10,20,110,120 -->'
+                    f'<metadata type="application/json">{json.dumps(payload)}</metadata>'
+                    '<g transform="translate(10,20)"><polyline points="0,100 100,0"/></g></g>')
+            svg.write_text(text, encoding="utf-8")
+            self.assertEqual(_cli("verify", str(svg), "--tolerance", "0")[0], 0)
+            svg.write_text(text.replace("[0, 20]", "[0, 19]"), encoding="utf-8")
+            code, out, err = _cli("verify", str(svg))
+            self.assertEqual((code, err), (1, ""))
+            self.assertIn("Units[1]: 5 px", out)
+            for tolerance in ("-1", "nan", "inf"):
+                self.assertEqual(_cli("verify", str(svg), "--tolerance", tolerance)[0], 2)
+
+    def test_verify_infers_only_missing_slot_settings_for_svg_first_bars(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            svg = Path(tmp) / "bars.svg"
+            group = ET.fromstring(render(_spec()))
+            data = _payload(group)
+            del data["gap_width"]
+            group.find("metadata").text = json.dumps(data)
+            svg.write_text(ET.tostring(group, encoding="unicode"), encoding="utf-8")
+            self.assertEqual(_cli("verify", str(svg))[0], 0)
+            bar = group.find(".//rect")
+            bar.set("height", str(float(bar.get("height")) - 7))
+            svg.write_text(ET.tostring(group, encoding="unicode"), encoding="utf-8")
+            code, out, err = _cli("verify", str(svg), "--json")
+            self.assertEqual((code, err), (1, ""))
+            drift = json.loads(out)["results"][0]["max_drift_px"]
+            self.assertAlmostEqual(drift, 7, delta=0.02)
+
+    def test_verify_rejects_non_drawing_scatter_points(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            svg = Path(tmp) / "points.svg"
+            for attr, value in (("r", "0"), ("visibility", "hidden"), ("transform", "scale(0)")):
+                with self.subTest(attr=attr):
+                    group = ET.fromstring(render(_spec("scatter_chart")))
+                    group.find(".//circle").set(attr, value)
+                    svg.write_text(ET.tostring(group, encoding="unicode"), encoding="utf-8")
+                    code, out, err = _cli("verify", str(svg), "--json")
+                    self.assertEqual((code, err), (1, ""), out)
+                    self.assertEqual(json.loads(out)["failed"], 1)
+
+    def test_verify_percent_stack_with_zero_slot_and_scoped_plot(self):
+        data = dict(type="column", categories=["A", "B"], grouping="percentStacked",
+                    series=[dict(name="Used", values=[3, 0]), dict(name="Free", values=[9, 0])],
+                    axes=dict(value=dict(minimum=0, maximum=1)), gap_width=0,
+                    plot_area=dict(x=0, y=0, width=200, height=100))
+        chart = ('<g id="ratio" data-pptx-native="chart">'
+                 f'<metadata type="application/json">{json.dumps(data)}</metadata>'
+                 '<rect width="240" height="150"/><g id="ratio-chartArea">'
+                 '<rect x="0" y="75" width="100" height="25"/>'
+                 '<rect x="0" y="0" width="100" height="75"/></g></g>')
+        with tempfile.TemporaryDirectory() as tmp:
+            svg = Path(tmp) / "ratio.svg"
+            svg.write_text(chart, encoding="utf-8")
+            self.assertEqual(_cli("verify", str(svg), "--tolerance", "0")[0], 0)
+            svg.write_text(chart.replace('height="75"', 'height="80"'), encoding="utf-8")
+            code, out, err = _cli("verify", str(svg))
+            self.assertEqual((code, err), (1, ""))
+            self.assertIn("Free[0]: 5 px", out)
+
+    def test_verify_rejects_wrong_arc_direction_conflicting_plot_and_unknown_model(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            svg = Path(tmp) / "review.svg"
+            pie = render(_spec("pie_chart"))
+            radar = dict(type="radar", categories=["A", "B", "C"], series=[dict(name="Fit", values=[1, 2, 3])])
+            svg.write_text(PAPER + pie.replace(" 0 0 1 ", " 0 0 0 ", 1)
+                           + render(dict(_spec(), key="sales")).replace("object=sales x=", "object=wrong x=")
+                           + '<g id="fit" data-pptx-replace-with="chart">'
+                           + f'<metadata type="application/json">{json.dumps(radar)}</metadata></g></svg>',
+                           encoding="utf-8")
+            code, out, err = _cli("verify", str(svg), "--json")
+            self.assertEqual((code, err), (1, ""))
+            first, second, third = json.loads(out)["results"]
+            self.assertIn("sweep", first["error"])
+            self.assertIn("does not match", second["error"])
+            self.assertIn("manually", third["error"])
+
+    def test_verify_reports_unverifiable_geometry_and_continues_to_later_pages(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "1.svg").write_text("<svg>", encoding="utf-8")
+            group = ET.fromstring(render(_spec("line_chart")))
+            marks = group.find(".//*[@id='net-sales-lines']")
+            marks.remove(marks.find("path"))
+            (Path(tmp) / "2.svg").write_text(ET.tostring(group, encoding="unicode"), encoding="utf-8")
+            data = dict(type="line", categories=list("ABCD"), series=[dict(name="Trend", values=[0, 5, None, 7])],
+                        axes=dict(value=dict(minimum=0, maximum=10, cross_between="between")),
+                        plot_area=dict(x=0, y=0, width=400, height=100))
+            (Path(tmp) / "2a.svg").write_text(
+                '<g id="trend" data-pptx-replace-with="chart">'
+                f'<metadata type="application/json">{json.dumps(data)}</metadata>'
+                '<polyline points="50,100 150,50"/></g>', encoding="utf-8")
+            (Path(tmp) / "2b.svg").write_bytes(b'<?xml version="1.0" encoding="gbk"?><svg/>')
+            (Path(tmp) / "3.svg").write_text(render(_spec()), encoding="utf-8")
+            code, out, err = _cli("verify", tmp, "--json")
+            self.assertEqual((code, err), (1, ""))
+            rows = json.loads(out)["results"]
+            self.assertEqual([row["status"] for row in rows], ["error"] * 4 + ["ok"])
+            self.assertIn("missing path", rows[1]["error"])
+            self.assertIn("isolated point 3", rows[2]["error"])
+
     def test_small_axis_has_uniform_native_and_svg_ticks(self):
         spec = dict(key="test", type="column_chart", frame=dict(x=40, y=30, width=1050, height=560),
                     categories=["A", "B"], series=[dict(name="Data", values=[0, 1e-9])])
@@ -372,6 +556,68 @@ class DataVisualTests(unittest.TestCase):
         self.assertEqual(code, 2)
         spec["frame"].update(json.loads(err)["min_required"])
         self.assertTrue(render(spec))
+
+    def test_batch_writes_verified_chart_and_table_groups(self):
+        objects = [_spec(), dict(_spec("record_table"), key="regions"),
+                   dict(_spec("line_chart"), key="trend", native=False)]
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "visuals.json"
+            source.write_text(json.dumps({"objects": objects}), encoding="utf-8")
+            folder = Path(tmp) / "fragments"
+            code, out, err = _cli("batch", "--input", str(source), "--output-dir", str(folder))
+            self.assertEqual((code, err), (0, ""))
+            report = json.loads(out)
+            self.assertEqual((report["ok"], report["failed"]), (3, 0))
+            for data, result, kind in zip(objects, report["results"], ["chart", "table", "chart"]):
+                path = folder / (data["key"] + ".svg")
+                self.assertEqual(result, dict(key=data["key"], status="ok", type=data["type"], kind=kind,
+                                              bounds=[40, 110, 680, 360], native_ready=data.get("native", True),
+                                              output_path=str(path)))
+                self.assertEqual(path.read_text(encoding="utf-8").strip(), render(data))
+
+    def test_batch_preflight_isolates_layout_and_schema_errors(self):
+        tiny = dict(_spec(), key="tiny", frame=dict(FRAME, width=35, height=14))
+        broken = dict(_spec(), key="mismatch", categories=["Only one"])
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "fragments"
+            code, out, err = _cli("batch", "--input", "-", "--check-only", "--output-dir", str(folder),
+                                  stdin=json.dumps([tiny, broken, _spec()]))
+            self.assertFalse(folder.exists())
+        self.assertEqual((code, err), (1, ""))
+        first, second, last = json.loads(out)["results"]
+        self.assertEqual([r["status"] for r in (first, second, last)], ["error", "error", "ok"])
+        self.assertGreater(first["min_required"]["width"], 35)
+        self.assertGreater(first["min_required"]["height"], 14)
+        self.assertIn("categories", second["error"])
+        self.assertTrue(first["fix_hint"] and second["fix_hint"])
+        self.assertIsNone(last["output_path"])
+
+    def test_batch_publishes_after_layout_and_output_failures(self):
+        objects = [dict(_spec(), key="tiny", frame=dict(FRAME, width=35, height=14)),
+                   dict(_spec(), key="blocked"), _spec("record_table")]
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "blocked.svg").mkdir()
+            code, out, err = _cli("batch", "--input", "-", "--output-dir", tmp, stdin=json.dumps(objects))
+            self.assertEqual((code, err), (1, ""))
+            tiny, blocked, table = json.loads(out)["results"]
+            self.assertEqual([r["status"] for r in (tiny, blocked, table)], ["error", "error", "ok"])
+            self.assertIsNone(blocked["output_path"])
+            self.assertEqual({p.name for p in Path(tmp).iterdir()}, {"net-sales.svg", "blocked.svg"})
+            self.assertEqual(ET.parse(table["output_path"]).getroot().get("data-pptx-replace-with"), "table")
+
+    def test_batch_rejects_duplicate_fields_and_isolates_invalid_json_values(self):
+        source = '[{"key":"a","frame":{"x":1,"x":2}},{"key":"b","n":1e999},null,' + json.dumps(_spec()) + ']'
+        code, out, err = _cli("batch", "--input", "-", stdin=source)
+        self.assertEqual((code, err), (1, ""))
+        a, b, c, d = json.loads(out)["results"]
+        self.assertIn("Duplicate JSON field", a["error"])
+        self.assertIn("finite", b["error"])
+        self.assertEqual((c["status"], d["status"]), ("error", "ok"))
+        for invalid in ("[", "{}", '{"objects":42}'):
+            with self.subTest(invalid=invalid):
+                code, out, err = _cli("batch", "--input", "-", stdin=invalid)
+                self.assertEqual((code, out), (2, ""))
+                self.assertTrue(json.loads(err)["error"])
 
     def test_cli_stdout_and_check_only(self):
         spec = json.dumps(_spec())

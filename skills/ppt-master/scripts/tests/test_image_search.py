@@ -9,7 +9,7 @@ import secrets
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -130,6 +130,188 @@ class ImageSearchPromotionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BatchPromotionTests(unittest.TestCase):
+    def setUp(self) -> None:
+        from PIL import Image
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.output = Path(tmp.name)
+        self.sources = self.output / "image_sources.json"
+        buffer = io.BytesIO()
+        Image.new("RGB", (960, 640), "navy").save(buffer, "JPEG")
+        self.original = buffer.getvalue()
+
+        def download(_url: str, destination: str, **_kwargs) -> None:
+            Path(destination).write_bytes(self.original)
+
+        mock_download = patch.object(image_search, "download_image", side_effect=download)
+        self.download = mock_download.start()
+        self.addCleanup(mock_download.stop)
+
+    def _selection(self, stem: str, *, credit: bool = False, legacy: bool = False) -> dict:
+        pool = self.output / "candidates" / stem
+        pool.mkdir(parents=True)
+        target = f"{stem}.jpg"
+        candidate = "candidate_03.jpg"
+        if legacy:
+            (pool / candidate).write_bytes(self.original)
+        metadata = {
+            "target_filename": target,
+            "candidate_storage": "original" if legacy else "thumbnail-only",
+            "request": {"query": stem, "purpose": "old", "slide": "01", "min_width": 800},
+            "candidates": [{
+                "filename": candidate, "provider": "wikimedia", "title": stem,
+                "author": "A. Photographer",
+                "source_page_url": f"https://example.invalid/{stem}",
+                "download_url": f"https://example.invalid/{target}",
+                "license_tier": "attribution-required" if credit else "no-attribution",
+                "license_name": "CC BY 4.0" if credit else "CC0",
+                "license_url": f"https://example.invalid/licenses/{stem}",
+            }],
+        }
+        (pool / "candidates.json").write_text(json.dumps(metadata), encoding="utf-8")
+        return {"filename": target, "candidate": candidate, "purpose": "hero", "slide": "04_scene"}
+
+    def _run(self, payload: list | dict, *extra: str, from_file: bool = False) -> tuple[int, list]:
+        contents = json.dumps(payload)
+        source = "-"
+        if from_file:
+            path = self.output / "selections.json"
+            path.write_text(contents, encoding="utf-8")
+            source = str(path)
+        with (
+            patch.object(sys, "stdin", io.StringIO(contents)),
+            redirect_stdout(io.StringIO()) as stdout,
+            redirect_stderr(io.StringIO()),
+        ):
+            code = image_search.main(["--promote-batch", source, "-o", str(self.output), *extra])
+        return code, json.loads(stdout.getvalue())["items"]
+
+    def test_promote_file_downloads_only_selected_original_and_reconciles_queries(self) -> None:
+        river = self._selection("river", credit=True)
+        lake = self._selection("lake", legacy=True)
+        lake.update(strict_no_attribution=True, slide=5)
+        queries = self.output / "image_queries.json"
+        queries.write_text(json.dumps({"items": [
+            {"filename": row["filename"], "status": "Needs-Selection", "query": "water"}
+            for row in (river, lake)
+        ]}), encoding="utf-8")
+        code, rows = self._run({"items": [river, lake]}, "--batch", str(queries), from_file=True)
+        self.assertEqual(code, 0, rows)
+        self.assertEqual([row["status"] for row in rows], ["ok", "ok"])
+        self.download.assert_called_once()
+        self.assertEqual(self.download.call_args.args[0], "https://example.invalid/river.jpg")
+        sources = json.loads(self.sources.read_text(encoding="utf-8"))["items"]
+        self.assertEqual([row["slide"] for row in sources], ["04_scene", "5"])
+        self.assertEqual([row["attribution_required"] for row in sources], [True, False])
+        self.assertEqual([row["license_name"] for row in sources], ["CC BY 4.0", "CC0"])
+        for row, stem in zip(sources, ("river", "lake")):
+            self.assertEqual(row["filename"], f"{stem}.jpg")
+            self.assertEqual(row["purpose"], "hero")
+            self.assertEqual(row["search_query"], stem)
+            self.assertEqual(row["provider"], "wikimedia")
+            self.assertEqual(row["source_page_url"], f"https://example.invalid/{stem}")
+            self.assertEqual(row["download_url"], f"https://example.invalid/{stem}.jpg")
+            self.assertEqual(row["license_url"], f"https://example.invalid/licenses/{stem}")
+            self.assertEqual(row["author"], "A. Photographer")
+            self.assertIn(row["author"], row["attribution_text"])
+            self.assertIn(row["license_name"], row["attribution_text"])
+            self.assertEqual((row["width"], row["height"]), (960, 640))
+            self.assertEqual(row["status"], "promoted")
+            self.assertTrue((self.output / row["filename"]).is_file())
+            meta = self.output / "candidates" / stem / "candidates.json"
+            self.assertEqual(json.loads(meta.read_text(encoding="utf-8"))["selected"], "candidate_03.jpg")
+        statuses = json.loads(queries.read_text(encoding="utf-8"))["items"]
+        self.assertEqual([row["status"] for row in statuses], ["Sourced", "Sourced"])
+
+    def test_stdin_isolates_invalid_rows_and_rejects_strict_credit_before_download(self) -> None:
+        first = self._selection("river")
+        credit = self._selection("city", credit=True)
+        last = self._selection("lake")
+        code, rows = self._run([
+            first, None, dict(last, filename="../lake.jpg"), dict(credit, strict_no_attribution=True),
+            dict(last, slide=False), dict(last, strict_no_attribution="false"), first, last,
+        ])
+        self.assertEqual(code, 1)
+        self.assertEqual([row["status"] for row in rows], ["ok"] + ["error"] * 6 + ["ok"])
+        self.assertIn("no-attribution", rows[3]["error"])
+        self.assertIn("duplicate", rows[6]["error"])
+        self.assertEqual(self.download.call_count, 2)
+        sources = json.loads(self.sources.read_text(encoding="utf-8"))["items"]
+        self.assertEqual([row["filename"] for row in sources], ["river.jpg", "lake.jpg"])
+        self.assertFalse((self.output / "city.jpg").exists())
+
+    def test_cli_strict_flag_also_applies_to_single_and_cannot_be_weakened_by_row(self) -> None:
+        credit = self._selection("city", credit=True)
+        with redirect_stderr(io.StringIO()):
+            code = image_search.main([
+                "--promote", credit["candidate"], "--filename", credit["filename"],
+                "-o", str(self.output), "--strict-no-attribution",
+            ])
+        self.assertEqual(code, 1)
+        code, rows = self._run([dict(credit, strict_no_attribution=False)], "--strict-no-attribution")
+        self.assertEqual(code, 1)
+        self.assertIn("no-attribution", rows[0]["error"])
+        self.download.assert_not_called()
+        self.assertFalse(self.sources.exists())
+
+    def test_promote_preserves_credit_for_legacy_pool_without_tier(self) -> None:
+        items = [self._selection(stem, credit=True) for stem in ("missing", "legacy")]
+        for stem in ("missing", "legacy"):
+            path = self.output / "candidates" / stem / "candidates.json"
+            pool = json.loads(path.read_text(encoding="utf-8"))
+            entry, = pool["candidates"]
+            del entry["license_tier"]
+            if stem == "missing":
+                del entry["license_name"], entry["license_url"]
+            path.write_text(json.dumps(pool), encoding="utf-8")
+        code, rows = self._run(items)
+        self.assertEqual(code, 1)
+        self.assertEqual([row["status"] for row in rows], ["error", "ok"])
+        self.assertFalse((self.output / "missing.jpg").exists())
+        source, = json.loads(self.sources.read_text(encoding="utf-8"))["items"]
+        self.assertEqual(source["filename"], "legacy.jpg")
+        self.assertTrue(source["attribution_required"])
+
+    def test_reject_shared_query_and_provenance_path(self) -> None:
+        self.sources.write_bytes(b'{"items":[]}')
+        code, rows = self._run([self._selection("river")], "--batch", str(self.sources))
+        self.assertEqual(code, 1)
+        self.assertIn("separate files", rows[0]["error"])
+        self.download.assert_not_called()
+        self.assertEqual(self.sources.read_bytes(), b'{"items":[]}')
+
+    def test_atomic_manifest_failure_restores_image_and_keeps_prior_and_later_successes(self) -> None:
+        selections = [self._selection(stem) for stem in ("river", "city", "lake")]
+        city = self.output / "city.jpg"
+        city.write_bytes(b"prior image")
+        custom = self.output / "custom.json"
+        prior = {"filename": "city.jpg", "author": "Original"}
+        custom.write_text(json.dumps({"items": [prior]}), encoding="utf-8")
+        replace = image_search.os.replace
+
+        def fail_city_provenance(source, destination) -> None:
+            if destination == custom:
+                records = json.loads(Path(source).read_text(encoding="utf-8"))["items"]
+                if records[-1]["filename"] == "city.jpg":
+                    raise OSError("simulated write failure")
+            replace(source, destination)
+
+        with patch.object(image_search.os, "replace", side_effect=fail_city_provenance):
+            code, rows = self._run(selections, "--manifest", str(custom))
+        self.assertEqual(code, 1)
+        self.assertEqual([row["status"] for row in rows], ["ok", "error", "ok"])
+        self.assertIn("simulated write failure", rows[1]["error"])
+        self.assertEqual(city.read_bytes(), b"prior image")
+        meta = self.output / "candidates" / "city" / "candidates.json"
+        self.assertNotIn("selected", json.loads(meta.read_text(encoding="utf-8")))
+        sources = json.loads(custom.read_text(encoding="utf-8"))["items"]
+        self.assertEqual(sources[0], prior)
+        self.assertEqual([row["filename"] for row in sources[1:]], ["river.jpg", "lake.jpg"])
+        self.assertFalse(self.sources.exists())
 
 
 class CandidatePoolContinuationTests(unittest.TestCase):

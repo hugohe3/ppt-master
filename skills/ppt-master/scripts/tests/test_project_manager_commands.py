@@ -53,7 +53,7 @@ class ProjectCommandsTests(unittest.TestCase):
             project.mkdir()
             relative = os.path.relpath(project)
             output = self._run("next-commands", relative)
-            self.assertLessEqual(len(output.splitlines()), 12)
+            self.assertLessEqual(len(output.splitlines()), 14)
             self.assertEqual(output, self._run("next-commands", project, "--stage", "all"))
             stages = {
                 "strategy": {"project_manager.py"},
@@ -75,6 +75,11 @@ class ProjectCommandsTests(unittest.TestCase):
             root = Path(tmp).resolve().as_posix()
             output = self._run("next-commands", tmp)
             commands = [shlex.split(line, comments=True) for line in output.splitlines()]
+            examples = {(Path(script).name, args[0]) for _, script, *args in commands}
+            self.assertTrue({
+                ("data_visual_svg.py", "batch"), ("diagram_fragment_svg.py", "batch"),
+                ("data_visual_svg.py", "verify"), ("image_search.py", "--promote-batch"),
+            } <= examples)
             args = [argv[2:] for argv in commands if Path(argv[1]).name == "project_manager.py"]
             parsed = [project_manager.build_parser().parse_args(argv) for argv in args]
             self.assertTrue({"scaffold-spec", "scaffold-lock"} <= {item.command for item in parsed})
@@ -85,11 +90,16 @@ class ProjectCommandsTests(unittest.TestCase):
                     search = image_search.build_parser().parse_args(argv)
                     self.assertEqual(search.batch, f"{root}/images/image_queries.json")
                     self.assertEqual(search.output, f"{root}/images")
+                    if not search.save_candidates:
+                        self.assertEqual(search.promote_batch, "-")
                 elif name == "animation_config.py":
                     self.assertEqual(animation_config.build_parser().parse_args(argv).project_path, root)
                 elif name in {"data_visual_svg.py", "diagram_fragment_svg.py"}:
                     if name == "diagram_fragment_svg.py":
                         diagram_fragment_svg.build_parser().parse_args(argv)
+                    elif argv[0] == "verify":
+                        self.assertEqual(argv, ["verify", root, "--json"])
+                        continue
                     else:
                         chart = dict(
                             key="sales", type="column_chart", categories=["A", "B"],
@@ -97,10 +107,10 @@ class ProjectCommandsTests(unittest.TestCase):
                             frame=dict(x=40, y=40, width=680, height=360),
                         )
                         receipt = io.StringIO()
-                        with patch("sys.stdin", io.StringIO(json.dumps(chart))), redirect_stdout(receipt):
+                        with patch("sys.stdin", io.StringIO(json.dumps([chart]))), redirect_stdout(receipt):
                             self.assertEqual(data_visual_svg.main(argv), 0)
-                        self.assertTrue(json.loads(receipt.getvalue())["ok"])
-                    self.assertEqual(argv, ["render", "--input", "-", "--check-only"])
+                        self.assertEqual(json.loads(receipt.getvalue())["ok"], 1)
+                    self.assertEqual(argv, ["batch", "--input", "-", "--check-only"])
                 elif name == "svg_quality_checker.py":
                     self.assertEqual(argv[0], root)
                     self.assertIn("--canonical-authoring", argv)

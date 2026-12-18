@@ -601,9 +601,9 @@ The full role-level reference (intent → query translation, on-slide attributio
 
 | Parameter | Default | Description |
 |---|---|---|
-| `query` (positional, required) | — | Simplified internally |
+| `query` (positional) | — | Required for single searches, simplified internally |
 | `--query-variant` | — | Repeatable alias/translation; batch rows use `query_variants` |
-| `--filename` (required) | — | Output filename matching the resource list |
+| `--filename` | — | Output filename matching the resource list, supplied per item in batches |
 | `-o / --output` | `.` | Output directory; manifest defaults to `<output>/image_sources.json` |
 | `--slide`, `--purpose`, `--orientation` | `""`, `""`, `any` | Recorded slide id; `background` / `hero` / `side` / `accent`; `landscape` / `portrait` / `square` |
 | `--min-width / --min-height` | `1200 / 800` | Downloaded-pixel floors; `--from-url` honors explicit lower overrides |
@@ -614,8 +614,30 @@ The full role-level reference (intent → query translation, on-slide attributio
 | `--max-candidates` | `8` | Page size; `0` = complete pool, debugging only |
 | `--candidate-page` | `1` | Ranked page; page 2 starts at rank 9. Single-query continuation inherits the saved pool request; batch reruns every `Needs-Selection` row at that page |
 | `--promote <candidate>` | — | Download exactly one selected original, enforce gates, write provenance |
+| `--promote-batch <file or ->` | — | Promote reviewed selections from JSON or stdin |
 | `--from-url <url>` | — | Manual replacement recorded as `license_tier: manual`; works without vision |
-| `--manifest <path>` | `images/image_queries.json` | Override the manifest path |
+| `--manifest <path>` | `<output>/image_sources.json` | Override the provenance path |
+| `--batch <path>` | — | Search a query manifest or reconcile its rows during promotion |
+
+### Reviewed selections
+
+```bash
+python3 scripts/image_search.py --promote-batch selections.json -o images --batch images/image_queries.json
+```
+
+Supply a JSON array or an `items` object. Use bare filenames from the reviewed
+pool for each target. Omit `--batch` for standalone pools.
+
+```json
+{"items":[{"candidate":"candidate_03.jpg","filename":"river.jpg","purpose":"hero","slide":"04","strict_no_attribution":true}]}
+```
+
+Each row requires `candidate`, `filename`, `purpose` and `slide`. The optional
+boolean `strict_no_attribution` can tighten the pool or CLI requirement.
+Promotions run in order through the single-selection checks. Each successful
+image has its own atomic provenance update. A later failure preserves earlier
+records. Check stdout `items` for each target's `status` and any `error`,
+including failures to reconcile an already promoted image. Any failure exits 1.
 
 ### Batch runner and ranking
 
