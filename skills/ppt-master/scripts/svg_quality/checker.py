@@ -44,7 +44,12 @@ from svg_authoring_view import (
     semantic_shape_text_component,
 )
 from svg_finalize.icon_contract import icon_placeholders, preserves_icon_color, reject_icon_presets
-from svg_xml import is_svg_element
+from svg_xml import (
+    COMPONENT_ATTR,
+    COMPONENT_FIX,
+    component_stubs,
+    is_svg_element,
+)
 
 from . import diagnostics, svg_contracts
 from .xml_support import (
@@ -1782,7 +1787,7 @@ class SVGQualityChecker:
             content = source_bytes.decode('utf-8')
             root = self._parse_xml_root(content, result)
             if root is not None:
-                self._check_preset_shorthands(root, result)
+                self._check_authoring_stubs(root, result)
                 self._check_icon_placeholders(root, svg_path, result)
                 self._check_viewbox(root, svg_path, result, None)
                 included_text_ids, unchanged_text_ids = (
@@ -6288,8 +6293,14 @@ class SVGQualityChecker:
         )
 
     @staticmethod
-    def _check_preset_shorthands(root: ET.Element, result: Dict) -> None:
-        """Report unexpanded presets before validating native geometry or injecting icons."""
+    def _check_authoring_stubs(root: ET.Element, result: Dict) -> None:
+        """Report unexpanded objects before validating native geometry or injecting icons."""
+        for elem in component_stubs(root):
+            diagnostics.record(
+                result, 'error', f"Unexpanded {COMPONENT_ATTR} on {_element_label(elem)}.",
+                rule='unexpanded_component', fix_hint=COMPONENT_FIX, element_id=elem.get('id'),
+                group_id=elem.get('id') if _local_name(elem) == 'g' else None,
+            )
         try:
             reject_preset_shorthands(root, source=result.get('file', ''))
         except ValueError as exc:
@@ -6301,7 +6312,7 @@ class SVGQualityChecker:
         result: Dict,
     ) -> None:
         """Validate round-trip preset metadata with the exporter's parser."""
-        self._check_preset_shorthands(root, result)
+        self._check_authoring_stubs(root, result)
         marked = [
             elem
             for elem in root.iter()

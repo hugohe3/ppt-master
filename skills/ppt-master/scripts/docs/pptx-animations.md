@@ -59,8 +59,8 @@ The same effective input produces the same `random` choices. When enabled,
 `--conversion-trace` records each resolved row and effect, so a generated deck
 can be audited without replaying the resolver.
 
-`animation_config.py scaffold` is neutral: object defaults are `none`, and
-empty `{}` group placeholders inherit no motion until populated.
+`animation_config.py scaffold` defaults to neutral `{}` rows and object effect `none`.
+For staggered entries see [`--auto-plan`](./svg-pipeline.md#animation-candidates).
 
 Bundled sound discovery/materialization is a workflow concern, not part of the
 animation core. After the SVG and object-motion solution are complete,

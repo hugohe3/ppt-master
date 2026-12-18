@@ -17,12 +17,16 @@ Dependencies:
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from xml.etree import ElementTree as ET
 from xml.parsers import expat
 
 
 SVG_NS = "http://www.w3.org/2000/svg"
+COMPONENT_ATTR = "data-pptx-component"
+COMPONENT_FIX = "Run svg_components.py expand <project> before processing the slide."
+_XML_ENCODING_RE = re.compile(r"""<\?xml\s+[^?]*?encoding\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
 
 
 def is_svg_element(
@@ -40,6 +44,32 @@ def is_svg_element(
     if root is not None and root.tag.startswith("{"):
         return False
     return local_name is None or tag == local_name
+
+
+def parse_expansion_svg(source: bytes) -> ET.Element:
+    """Check the host encoding before splicing UTF-8 fragments into the original bytes."""
+    try:
+        text = source.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise ValueError("Save the SVG as UTF-8 before expanding") from exc
+    declared = _XML_ENCODING_RE.match(text)
+    if "\x00" in text or (declared and declared.group(1).lower() != "utf-8"):
+        raise ValueError("Save the SVG and its XML declaration as UTF-8 before expanding")
+    root = ET.fromstring(source)
+    if not is_svg_element(root, "svg"):
+        raise ValueError("Expected an SVG document")
+    return root
+
+
+def component_stubs(root: ET.Element) -> list[ET.Element]:
+    """Include misplaced and empty markers, excluding materialized provenance."""
+    return [elem for elem in root.iter() if COMPONENT_ATTR in elem.attrib]
+
+
+def reject_component_stubs(root: ET.Element, *, source: str) -> None:
+    """Keep consumers independent of project-local component definitions."""
+    if component_stubs(root):
+        raise ValueError(f"{source}: Unexpanded {COMPONENT_ATTR}. {COMPONENT_FIX}")
 
 
 @dataclass

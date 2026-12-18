@@ -41,13 +41,13 @@ _COMMANDS = {
     "author": (
         (("data_visual_svg.py", *_PREFLIGHT), f"describe TYPE, render for one, {_FRAGMENTS}"),
         (("diagram_fragment_svg.py", *_PREFLIGHT), f"describe KIND, render for one, {_FRAGMENTS}"),
-        (("svg_quality_checker.py", "{project}", "--canonical-authoring", "--stage", "early", "--json"),
-         f"after P05 for 7+ pages, {_QUICK}"),
-        (("svg_quality_checker.py", "{project}", "--canonical-authoring", "--stage", "final", "--json"), _QUICK),
+        (("svg_components.py", "expand", "{project}"), "project-local fragments only, describe for syntax"),
+        (("svg_quality_checker.py", "{project}", "--canonical-authoring", "--stage", "final", "--json"),
+         f"use --stage early after P05 for 7+ pages, {_QUICK}"),
         (("data_visual_svg.py", "verify", "{project}", "--json"), "native charts, before final checker in Quick"),
     ),
     "finalize": (
-        (("animation_config.py", "list-groups", "{project}"), "custom motion"),
+        (("animation_config.py", "scaffold", "{project}", "--auto-plan"), "new motion, list-groups for hints"),
         (("animation_config.py", "validate", "{project}"), "with animations.json"),
         (("finalize_svg.py", "{project}"), "Default only"),
         (("svg_to_pptx.py", "{project}"), _QUICK),

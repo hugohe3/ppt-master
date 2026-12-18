@@ -38,18 +38,11 @@ To regenerate with different settings, rerun the final checker when its report i
 
 ## 2. Custom Object-Level Animation
 
-`-a auto` enables generic entrance reveals deck-wide with no config. A specific lifecycle — enter, move, emphasize, exit — uses the optional `animations.json` sidecar: the SVG stays the visual source, the custom stage may regroup, rename, and re-bound anchors without changing visible output, and the sidecar controls PPTX behavior.
+`-a auto` enables generic deck-wide entrances without a config. For a specific lifecycle (enter, move, emphasize, exit), `animations.json` controls playback and the SVG supplies every visible state.
 
 **When the custom stage runs**: run [`customize-animations`](../workflows/stages/customize-animations.md) when `animations.json` exists, when the user asks to tune order/effects/timing/object reveals, when the effective Custom Animations outcome in `design_spec.md §I` is enabled, or when Quick's active-context Custom Animations decision is enabled. A §IX `Motion suggestion` informs an active pass but never triggers it.
 
-**Hard rule — semantic anchors before object-targeted entries**: derive motion units and duties from page meaning and narration, regroup coarse or fragmented Slide-local content without changing appearance, and target only post-regroup top-level ids.
-
-```bash
-python3 skills/ppt-master/scripts/animation_config.py list-groups <project>   # real anchors after regrouping
-python3 skills/ppt-master/scripts/animation_config.py scaffold <project>      # neutral editable scaffold (effect: none, {} placeholders)
-python3 skills/ppt-master/scripts/animation_config.py validate <project>      # before export
-python3 skills/ppt-master/scripts/svg_to_pptx.py <project>                    # reads <project>/animations.json automatically
-```
+Use final top-level IDs (§5). Export reads `<project>/animations.json` automatically.
 
 Sparse sidecar (unlisted slides inherit resolved defaults):
 
@@ -235,7 +228,7 @@ A shared Start rhythm supports continuity across a slide (mix freely for simulta
 
 Animations anchor on unique top-level `<g id>` content groups (`cover-title`, `card-1`). A single-effect group yields one Animation Pane row, `effects[]` several, each inheriting the slide Start unless it declares `trigger`; nested groups stay anonymous and untargeted.
 
-**Hard rule — existing groups are not custom-animation intent**: during the custom stage derive one group per logical motion unit from claims, comparisons, sequence, causality, and narration — splitting coarse wrappers and merging fragments without changing appearance, never to hit a count — and run `list-groups` only after that rewrite.
+For first-pass units follow [`shared-standards-core.md`](./shared-standards-core.md) §4.3. For candidate planning and local repairs follow [`customize-animations`](../workflows/stages/customize-animations.md) §2.
 
 **Chrome stays static by default**: a `data-pptx-layer` group is structural and never animates, and a full-canvas background rect becomes the slide background, which cannot animate either. Hidden groups (`display="none"` / `visibility="hidden"` / zero opacity) are not exported and cannot animate; groups carrying a hyperlink cannot serve as a `trigger_shape` source (`list-groups` labels every non-ordinary bucket). A static role/placeholder marker or a chrome-name id (background, header/footer, decor, watermark, page number, nav, logo, or a bare `rule` / decorative-line `hairline-rule`; a content group such as `commit-rule` is not chrome) keeps a group out of automatic animation and the scaffold; a sidecar entry that names it animates it — a background field panning (§4.1), a cover band sliding in — judged per page, never by category. Wrap logical sections in `<g id>` ([`shared-standards-core.md`](./shared-standards-core.md) §4.3); a root with no top-level group falls back to a bounded primitive set ([`svg-pipeline.md`](../scripts/docs/svg-pipeline.md)).
 

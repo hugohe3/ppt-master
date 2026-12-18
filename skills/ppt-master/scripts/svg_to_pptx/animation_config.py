@@ -1948,7 +1948,11 @@ def _lock_structure_mode(project_path: Path) -> str | None:
     return mode.group(1).lower() if mode else None
 
 
-def build_scaffold(project_path: Path) -> dict[str, Any]:
+def _content_group_ids(targets: list[GroupTarget]) -> list[str]:
+    return [t.group_id for t in targets if not t.chrome and not t.hidden_reason]
+
+
+def build_scaffold(project_path: Path, *, auto_plan: bool = False) -> dict[str, Any]:
     """Build an editable animation override scaffold from current SVGs.
 
     Chrome groups are omitted — layer/slide-number placeholder semantics are
@@ -1956,7 +1960,8 @@ def build_scaffold(project_path: Path) -> dict[str, Any]:
     remains only for marker-free legacy SVGs. Listing static page framing in
     the scaffold would be pure noise. A ``defaults`` stub is emitted up front
     to remind the editor that deck-wide overrides exist and most pages should
-    inherit them.
+    inherit them. With auto_plan, stagger only the named, visible content
+    groups in SVG order. Leave unlisted targets and primitive fallbacks still.
     """
     transition_defaults = {
         'effect': 'fade',
@@ -1965,22 +1970,29 @@ def build_scaffold(project_path: Path) -> dict[str, Any]:
     }
     animation_defaults = {
         'effect': 'none',
-        'duration': 0.4,
+        'duration': 0.5 if auto_plan else 0.4,
         'stagger': 0.2,
         'trigger': 'after-previous',
     }
-    targets_by_slide, _anonymous = scan_project_targets(project_path)
+    # Validation checks duplicate ids even on hidden groups.
+    targets_by_slide, _anonymous = scan_project_targets(project_path, include_hidden=auto_plan)
+    if auto_plan and not targets_by_slide:
+        raise ValueError('No slide SVGs found. Author pages in svg_output/ before planning animations.')
     slides: dict[str, Any] = {}
     for slide_name, targets in targets_by_slide.items():
         _require_unique_target_ids(slide_name, targets)
-        groups: dict[str, Any] = {}
-        for target in targets:
-            if target.chrome:
-                continue
-            groups[target.group_id] = {}
-        slides[slide_name] = {
-            'groups': groups,
+        ids = _content_group_ids(targets)
+        # With Previous delays use the beat start, not the preceding row.
+        groups = {
+            group_id: {
+                'effect': 'entrance_fade',
+                'trigger': 'with-previous',
+                'order': index + 1,
+                'delay': index * 0.25,
+            } if auto_plan else {}
+            for index, group_id in enumerate(ids)
         }
+        slides[slide_name] = {'groups': groups}
     return {
         'version': 1,
         'defaults': {
@@ -1991,20 +2003,22 @@ def build_scaffold(project_path: Path) -> dict[str, Any]:
     }
 
 
-def build_group_listing(project_path: Path) -> tuple[list[str], list[str]]:
+def build_group_listing(
+    project_path: Path, *, include_hints: bool = False,
+) -> tuple[list[str], list[str]]:
     """Return one compact line per slide: ``<slide>: id1, id2, id3``.
 
     Chrome groups are excluded from the main list — matches ``build_scaffold``'s
     policy so the listing reflects ordinary overrides while surfacing explicit
     chrome, structural layers, hidden groups, and hyperlink-bearing groups
     (which cannot serve as ``trigger_shape`` click sources). Returns
-    ``(lines, anonymous_warnings)``.
+    ``(lines, anonymous_warnings)``. The CLI adds advisory granularity hints.
     """
     targets_by_slide, anonymous = scan_project_targets(project_path, include_hidden=True)
     lines: list[str] = []
     for slide_name, targets in targets_by_slide.items():
         _require_unique_target_ids(slide_name, targets)
-        ids = [t.group_id for t in targets if not t.chrome and not t.hidden_reason]
+        ids = _content_group_ids(targets)
         chrome_ids = [
             t.group_id
             for t in targets
@@ -2035,6 +2049,13 @@ def build_group_listing(project_path: Path) -> tuple[list[str], list[str]]:
             line += f'  [hyperlink, not valid trigger_shape: {", ".join(hyperlink_ids)}]'
         if hidden_ids:
             line += f'  [hidden, not exported: {", ".join(hidden_ids)}]'
+        if include_hints:
+            if not ids:
+                line += '  [hint: no-groups]'
+            elif len(ids) == 1:
+                line += '  [hint: single-group]'
+            elif len(ids) > 12:
+                line += f'  [hint: fragmented({len(ids)})]'
         lines.append(line)
     return lines, anonymous
 
@@ -2044,6 +2065,7 @@ def write_scaffold(
     output_path: str | None = None,
     *,
     force: bool = False,
+    auto_plan: bool = False,
 ) -> Path:
     """Write ``animations.json`` scaffold and return its path."""
     if output_path:
@@ -2055,7 +2077,7 @@ def write_scaffold(
     if path.exists() and not force:
         raise FileExistsError(f'Animation config already exists: {path}')
 
-    scaffold = build_scaffold(project_path)
+    scaffold = build_scaffold(project_path, auto_plan=auto_plan)
     path.write_text(
         json.dumps(scaffold, ensure_ascii=False, indent=2) + '\n',
         encoding='utf-8',

@@ -1,20 +1,29 @@
 #!/usr/bin/env python3
 """Unit tests for animation_config scaffold, group listing, and trigger_shape guards."""
 
+import io
+import json
 import sys
 import tempfile
 import unittest
+import zipfile
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[1]
-if str(SCRIPTS_DIR) not in sys.path:
+# Resolve the CLI before the same-named module under svg_to_pptx/.
+if not sys.path or sys.path[0] != str(SCRIPTS_DIR):
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+from animation_config import main as animation_main  # noqa: E402
+from pptx_animations import read_slide_animation_sequence  # noqa: E402
+from pptx_transitions import read_slide_transition_xml  # noqa: E402
 from svg_to_pptx.animation_config import (  # noqa: E402
     build_group_listing,
     build_scaffold,
     validate_animation_config,
 )
+from svg_to_pptx.pptx_package import cli  # noqa: E402
 
 
 def _write_svg(project: Path, name: str, body: str) -> Path:
@@ -37,6 +46,93 @@ class AnimationConfigToolingTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
+
+    def _run(self, command: str, *args: str, expected: int = 0) -> str:
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with redirect_stdout(stdout), redirect_stderr(stderr):
+            code = animation_main([command, str(self.root), *args])
+        self.assertEqual(code, expected, stderr.getvalue())
+        return stderr.getvalue() if expected else stdout.getvalue()
+
+    def test_auto_plan_validates_and_uses_only_visible_content_in_svg_order(self) -> None:
+        _write_svg(
+            self.root, '01',
+            '<g id="mast" data-pptx-layer="master"><rect width="90" height="20"/></g>'
+            '<g id="z"><g id="nested"><rect width="90" height="40"/></g></g>'
+            '<g id="framing" data-pptx-role="decoration"><circle r="20"/></g>'
+            '<g id="hidden" display="none"><circle r="10"/></g>'
+            '<a href="https://example.com"><g id="link"><circle r="40"/></g></a>'
+            '<g id="footer"><path d="M10 20H50"/></g>'
+            '<g id="a"><rect width="90" height="40"/></g>',
+        )
+        _write_svg(self.root, '02', '<rect id="primitive" width="50" height="50"/>')
+        _write_svg(self.root, '03', '<g id="solo"><circle r="20"/></g>')
+        self._run('scaffold', '--auto-plan')
+        self.assertIn('validated successfully', self._run('validate'))
+        config = json.loads((self.root / 'animations.json').read_text(encoding='utf-8'))
+        self.assertEqual(config['defaults']['transition']['effect'], 'fade')
+        self.assertEqual(config['defaults']['animation']['effect'], 'none')
+        slides = config['slides']
+        groups = slides['01']['groups']
+        self.assertEqual(list(groups), ['z', 'link', 'a'])
+        self.assertEqual([row['order'] for row in groups.values()], [1, 2, 3])
+        self.assertEqual([row['delay'] for row in groups.values()], [0, 0.25, 0.5])
+        for row in groups.values():
+            self.assertEqual(row['effect'], 'entrance_fade')
+            self.assertEqual(row['trigger'], 'with-previous')
+        self.assertEqual(slides['02']['groups'], {})
+        self.assertEqual(slides['03']['groups']['solo']['delay'], 0)
+
+    def test_auto_plan_exports_staggered_native_entrances(self) -> None:
+        _write_svg(self.root, '01', ''.join(
+            f'<g id="{name}"><rect x="{x}" y="50" width="40" height="40" fill="#102030"/></g>'
+            for name, x in [('first', 20), ('logo', 80), ('second', 140), ('third', 200)]
+        ))
+        self._run('scaffold', '--auto-plan')
+        output = self.root / 'planned.pptx'
+        log = io.StringIO()
+        with redirect_stdout(log), redirect_stderr(log):
+            code = cli.main([str(self.root), '-s', 'svg_output', '-o', str(output)])
+        self.assertEqual(code, 0, log.getvalue())
+        with zipfile.ZipFile(output) as deck:
+            slide = deck.read('ppt/slides/slide1.xml')
+        transition = read_slide_transition_xml(slide)
+        self.assertEqual((transition.effect, transition.duration_ms), ('fade', 400))
+        rows = read_slide_animation_sequence(slide, require_supported_effects=True).rows
+        self.assertEqual([row.offset_ms for row in rows], [0, 250, 500])
+        self.assertEqual([row.duration_ms for row in rows], [500, 500, 500])
+
+    def test_auto_plan_preserves_neutral_scaffold_and_overwrite_guard(self) -> None:
+        _write_svg(self.root, '01', '<g id="solo"><circle r="20"/></g>')
+        self._run('scaffold')
+        path = self.root / 'animations.json'
+        original = path.read_bytes()
+        self.assertEqual(json.loads(original)['slides']['01']['groups'], {'solo': {}})
+        self.assertIn('--force', self._run('scaffold', '--auto-plan', expected=1))
+        self._run('scaffold', '--auto-plan', '-o', 'candidate.json')
+        self._run('validate', '-c', 'candidate.json')
+        self.assertEqual(path.read_bytes(), original)
+        self._run('scaffold', '--auto-plan', '--force')
+        self.assertEqual(path.read_bytes(), (self.root / 'candidate.json').read_bytes())
+
+    def test_auto_plan_rejects_absent_slides_and_ambiguous_targets_before_write(self) -> None:
+        self.assertIn('svg_output', self._run('scaffold', '--auto-plan', expected=1))
+        _write_svg(self.root, '01', '<g id="same"/><g id="same" display="none"/>')
+        self.assertIn('duplicate', self._run('scaffold', '--auto-plan', expected=1))
+        self.assertFalse((self.root / 'animations.json').exists())
+
+    def test_list_groups_hints_count_visible_content_only(self) -> None:
+        for count in (0, 1, 2, 12, 13):
+            body = '<g id="footer"/><g id="hidden" visibility="hidden"><circle r="10"/></g>'
+            body += ''.join(f'<g id="item-{i}"><circle r="20"/></g>' for i in range(count))
+            _write_svg(self.root, f'{count:02d}', body)
+        lines = self._run('list-groups').splitlines()
+        self.assertEqual(len(lines), 5)
+        self.assertIn('[hint: no-groups]', lines[0])
+        self.assertIn('[hint: single-group]', lines[1])
+        self.assertNotIn('[hint:', lines[2])
+        self.assertNotIn('[hint:', lines[3])
+        self.assertIn('[hint: fragmented(13)]', lines[4])
 
     def test_scaffold_keeps_slides_sparse_so_deck_defaults_inherit(self) -> None:
         _write_svg(

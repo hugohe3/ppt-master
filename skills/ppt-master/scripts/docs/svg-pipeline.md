@@ -26,8 +26,83 @@ receipts link to this [command list](../project_management/commands.py).
 
 The `assets` stage includes [`image_search.py --promote-batch`](./image.md#reviewed-selections).
 The `author` stage includes [`data_visual_svg.py batch`](./data-visual.md#batch-fragments),
-[`diagram_fragment_svg.py batch`](./diagram-fragment.md#cli) and
+[`diagram_fragment_svg.py batch`](./diagram-fragment.md#cli),
+[`svg_components.py expand`](#project-local-svg-components) and
 [`data_visual_svg.py verify`](./data-visual.md#independent-geometry-check).
+
+## Project-local SVG components
+
+Use `svg_components.py` for repeated geometry within hand-authored
+pages. Define only the fragments this project needs in `<project>/svg_components.json`.
+There is no global library or page generator.
+
+```bash
+python3 scripts/svg_components.py describe
+python3 scripts/svg_components.py expand <project_path>
+python3 scripts/svg_components.py expand <project_path>/svg_output/01.svg
+```
+
+`describe` prints the manifest format, instance syntax and supported elements as JSON.
+For example, a local label with a required string and optional numeric default uses
+
+```json
+{
+  "components": {
+    "label": {
+      "template": "<text x=\"0\" y=\"24\" font-size=\"{{size}}\">{{caption}}</text>",
+      "params": {
+        "caption": {"type": "string", "required": true},
+        "size": {"type": "number", "default": 20}
+      },
+      "x": 0, "y": 40
+    }
+  }
+}
+```
+
+Place an empty group in `svg_output/` at the intended paint order.
+
+```xml
+<g id="topic" data-pptx-bounds="80 40 160 48" data-pptx-component="label"
+   data-pptx-component-x="80" data-pptx-component-params='{"caption":"R&amp;D"}'/>
+```
+
+- Each `params` field defaults to `string` and is required unless it declares a
+  matching `default`. Use finite numbers for `number`. Reserved `x` and `y` are
+  translation offsets, initially zero. Override each axis once through instance
+  JSON or `data-pptx-component-x` / `data-pptx-component-y`. Offsets use up to two
+  decimals and append to any group transform. Keep root bounds in page coordinates.
+- Use plain shape and text fragments. Only parsed text and attribute values accept
+  `{{name}}`. Values are XML-escaped once. Expressions, raw markup insertion and
+  nested components are unsupported. Missing or unknown parameters, unknown
+  components, cycles, linked paths and conflicting IDs fail before publication.
+- Expand before preview and checking. The tool checks all selected pages first
+  and replaces only stub spans using digest-guarded atomic writes. It preserves
+  IDs and adds `data-pptx-component-expanded` for review. Repeating expansion leaves
+  materialized geometry untouched. Edit it directly or restore an explicit stub.
+- Remaining `data-pptx-component` attributes block the checker, Live Preview,
+  finalization and native conversion. These consumers never read the manifest.
+
+## Animation candidates
+
+```bash
+python3 scripts/animation_config.py scaffold <project_path> --auto-plan
+python3 scripts/animation_config.py list-groups <project_path>
+python3 scripts/animation_config.py validate <project_path>
+```
+
+[`scaffold`](../animation_config.py) without the flag keeps neutral `{}` rows.
+`--auto-plan` writes `animations.json` with an inherited 0.4 s fade transition.
+Visible top-level content groups receive 0.5 s `entrance_fade` entries in SVG
+order, using `with-previous` delays of 0, 0.25, 0.5 s and so on from the beat
+start. Chrome, structural layers, hidden groups and anonymous objects stay out.
+Pages without eligible IDs inherit just the transition. No SVG is rewritten.
+Tune emphasis, Morph pairs and narration cues separately. Use `-o candidate.json`
+and `validate <project_path> -c candidate.json` to preserve an existing sidecar.
+Overwriting requires `--force`.
+
+`list-groups` flags zero, one or more than twelve eligible groups with
+`no-groups`, `single-group` or `fragmented(N)`. These are review hints only.
 
 ## `svg_authoring_view.py`
 
@@ -1093,7 +1168,7 @@ Behavior:
   `--animation-stagger`
   supplies the default gap between successive non-trigger-shape rows in
   `after-previous` mode (default `0.2`)
-- Optional object-level overrides live in `<project>/animations.json` or a path passed via `--animation-config`; build and validate them with `animation_config.py scaffold|validate`. The scaffold is neutral (`defaults.animation.effect: none`, untouched groups `{}`). A populated group uses either the fully compatible legacy single-effect fields or a non-empty `effects[]`, never both; every `effects[]` row names an explicit effect
+- Optional object overrides live in `<project>/animations.json` or a path passed via `--animation-config`. See [Animation candidates](#animation-candidates). Each populated group uses either single-effect fields or a non-empty `effects[]` with an explicit effect per row.
 - Transition/object sound remains off by default. After SVG and visual motion are complete and one row has a concrete auditory job, read the complete [`sound-vocabulary.md`](../../templates/sounds/sound-vocabulary.md), then copy only selected ids with `sound_sync.py <project> <namespace>/<sound_id> [...]`; `list --query <term>` is optional exact filtering after that review. `transition.sound` references a project-relative `.wav`; object-animation `sound` accepts the existing `.m4a`/`.mp3`/`.wav` path contract, while bundled selections use the synced project-relative `.wav`. With no selected cue, do not create `<project>/sounds/`. Export never resolves ids or reads `templates/sounds/` directly. Generated cues require complete PCM samples or a decodable audio frame (ffprobe for compressed streams and RF64)
 - One `effects[]` row becomes one Animation Pane record on the group's shape target. Each row may independently set sequence `order`, `delay`, `duration`, `trigger`, and `trigger_shape`; ordinary rows use page-wide order, while `trigger_shape` rows keep relative order in separate interactive sequences and imply `on-click`
 - Animation configuration is strict: unknown effects/modes/triggers, invalid finite/range/order values, missing slides/groups, and structural-layer targets fail export without fallback or silent omission

@@ -44,7 +44,7 @@ from svg_authoring_view import (
 )
 from svg_compatibility import normalize_single_child_group_filters
 from svg_finalize.icon_contract import preset_markers, reject_icon_presets, require_inlined_icons
-from svg_xml import is_svg_element
+from svg_xml import is_svg_element, reject_component_stubs
 
 from .context import (
     TEXT_FLOW_PRESERVE,
@@ -277,9 +277,10 @@ def _require_project_nested_svg_crops(
     )
 
 
-def _require_expanded_presets(root: ET.Element, svg_path: Path) -> None:
-    """Keep shorthand rectangles out of the native primitive dispatcher."""
+def _require_expanded_objects(root: ET.Element, svg_path: Path) -> None:
+    """Keep authoring stubs out of the native primitive dispatcher."""
     try:
+        reject_component_stubs(root, source=svg_path.name)
         reject_preset_shorthands(root, source=svg_path.name)
     except ValueError as exc:
         raise SvgNativeConversionError(str(exc)) from exc
@@ -2196,7 +2197,7 @@ def convert_svg_to_slide_shapes(
         slide_count=slide_count,
     )
     _require_project_nested_svg_crops(root, svg_path)
-    _require_expanded_presets(root, svg_path)
+    _require_expanded_objects(root, svg_path)
     _require_project_clip_paths(root, svg_path)
     authored_errors = validate_authored_preset_tree(root)
     if authored_errors:
@@ -2355,7 +2356,7 @@ def convert_svg_to_slide_shapes(
     )
 
     # Recheck compiler-injected icon/use wrappers and cloned definition trees.
-    _require_expanded_presets(root, svg_path)
+    _require_expanded_objects(root, svg_path)
     _require_project_nested_svg_crops(root, svg_path)
     _require_project_images(root, svg_path, resource_root)
     _require_project_clip_paths(root, svg_path)

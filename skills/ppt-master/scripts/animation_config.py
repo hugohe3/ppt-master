@@ -5,12 +5,12 @@ PPT Master - Animation Config Tool
 Create and validate optional PPTX animation and deterministic Morph sidecars.
 
 Usage:
-    python3 scripts/animation_config.py scaffold <project_path>
+    python3 scripts/animation_config.py scaffold <project_path> [--auto-plan]
     python3 scripts/animation_config.py list-groups <project_path>
     python3 scripts/animation_config.py validate <project_path>
 
 Examples:
-    python3 scripts/animation_config.py scaffold projects/demo --force
+    python3 scripts/animation_config.py scaffold projects/demo --auto-plan
     python3 scripts/animation_config.py list-groups projects/demo
     python3 scripts/animation_config.py validate projects/demo
 
@@ -53,14 +53,16 @@ def build_parser() -> argparse.ArgumentParser:
         help='scan svg_output/*.svg and write animations.json scaffold',
     )
     scaffold.add_argument('project_path', help='Project directory')
+    scaffold.add_argument(
+        '--auto-plan', action='store_true',
+        help='plan staggered fades for visible content groups in SVG order',
+    )
     scaffold.add_argument('-o', '--output', default=None, help='Output path; default: <project>/animations.json')
     scaffold.add_argument('--force', action='store_true', help='Overwrite an existing output file')
 
     list_groups = subparsers.add_parser(
         'list-groups',
-        help='print one compact line per slide listing animatable group ids '
-             '(chrome groups excluded); use during planning to avoid reading '
-             'the full scaffold file',
+        help='list animatable group ids and granularity hints per slide (chrome excluded)',
     )
     list_groups.add_argument('project_path', help='Project directory')
 
@@ -96,6 +98,7 @@ def main(argv: list[str] | None = None) -> int:
                 project_path,
                 output_path=args.output,
                 force=args.force,
+                auto_plan=args.auto_plan,
             )
         except (FileExistsError, ValueError) as exc:
             print(f'Error: {exc}', file=sys.stderr)
@@ -107,7 +110,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == 'list-groups':
         try:
-            lines, anonymous = build_group_listing(project_path)
+            lines, anonymous = build_group_listing(project_path, include_hints=True)
         except ValueError as exc:
             print(f'Error: {exc}', file=sys.stderr)
             return 1

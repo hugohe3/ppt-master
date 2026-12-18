@@ -67,6 +67,15 @@ def _check_values(value):
         raise ValueError("Expected a finite number")
 
 
+def load_fragment_object(text: str) -> dict:
+    """Parse one JSON object with unique fields and finite values."""
+    value = json.loads(text, object_pairs_hook=_Object)
+    if not isinstance(value, dict):
+        raise ValueError("Expected one JSON object")
+    _check_values(value)
+    return value
+
+
 def _read_objects(source):
     text = read_utf8_stdin() if source == "-" else Path(source).read_text(encoding="utf-8")
     objects = json.loads(text, object_pairs_hook=_Object)

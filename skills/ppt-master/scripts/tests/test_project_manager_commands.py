@@ -37,6 +37,7 @@ import data_visual_svg  # noqa: E402
 import diagram_fragment_svg  # noqa: E402
 import image_search  # noqa: E402
 import project_manager  # noqa: E402
+import svg_components  # noqa: E402
 
 
 class ProjectCommandsTests(unittest.TestCase):
@@ -58,7 +59,8 @@ class ProjectCommandsTests(unittest.TestCase):
             stages = {
                 "strategy": {"project_manager.py"},
                 "assets": {"image_search.py"},
-                "author": {"data_visual_svg.py", "diagram_fragment_svg.py", "svg_quality_checker.py"},
+                "author": {"data_visual_svg.py", "diagram_fragment_svg.py", "svg_components.py",
+                           "svg_quality_checker.py"},
                 "finalize": {"animation_config.py", "finalize_svg.py", "svg_to_pptx.py"},
             }
             parts = []
@@ -74,11 +76,14 @@ class ProjectCommandsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="project space ") as tmp:
             root = Path(tmp).resolve().as_posix()
             output = self._run("next-commands", tmp)
+            self.assertIn("--stage early", output)
+            self.assertIn("list-groups", output)
             commands = [shlex.split(line, comments=True) for line in output.splitlines()]
             examples = {(Path(script).name, args[0]) for _, script, *args in commands}
             self.assertTrue({
                 ("data_visual_svg.py", "batch"), ("diagram_fragment_svg.py", "batch"),
                 ("data_visual_svg.py", "verify"), ("image_search.py", "--promote-batch"),
+                ("svg_components.py", "expand"), ("animation_config.py", "scaffold"),
             } <= examples)
             args = [argv[2:] for argv in commands if Path(argv[1]).name == "project_manager.py"]
             parsed = [project_manager.build_parser().parse_args(argv) for argv in args]
@@ -93,7 +98,12 @@ class ProjectCommandsTests(unittest.TestCase):
                     if not search.save_candidates:
                         self.assertEqual(search.promote_batch, "-")
                 elif name == "animation_config.py":
-                    self.assertEqual(animation_config.build_parser().parse_args(argv).project_path, root)
+                    motion = animation_config.build_parser().parse_args(argv)
+                    self.assertEqual(motion.project_path, root)
+                    if motion.command == "scaffold":
+                        self.assertTrue(motion.auto_plan)
+                elif name == "svg_components.py":
+                    self.assertEqual(svg_components.build_parser().parse_args(argv).path, Path(root))
                 elif name in {"data_visual_svg.py", "diagram_fragment_svg.py"}:
                     if name == "diagram_fragment_svg.py":
                         diagram_fragment_svg.build_parser().parse_args(argv)

@@ -86,7 +86,7 @@ from server_common import (  # noqa: E402
     validate_port as _validate_port,
 )
 from svg_write_guard import SvgWriteConflict, guarded_svg_replace, reject_svg_symlinks  # noqa: E402
-from svg_xml import svg_element_spans  # noqa: E402
+from svg_xml import reject_component_stubs, svg_element_spans  # noqa: E402
 
 configure_utf8_stdio()
 
@@ -958,6 +958,9 @@ def create_app(
         else:
             try:
                 root = _parse_svg(source)
+                reject_component_stubs(root, source=name)
+            except ValueError as exc:
+                return jsonify({'error': str(exc)}), 400
             except ET.ParseError as exc:
                 logger.warning('slide parse failed: %s: %s', name, exc)
                 return jsonify({'error': f'Failed to parse SVG: {exc}'}), 500

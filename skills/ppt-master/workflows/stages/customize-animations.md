@@ -4,7 +4,7 @@ description: Optional post-processing stage for per-slide and per-object animati
 
 # Customize Animations Stage
 
-> Optional Generate-PPTX post-processing stage for per-slide or per-object motion. Run when `<project_path>/animations.json` exists, the user explicitly asks for slide-specific motion, object order, effects, timing, or reveals, or the effective Custom Animations outcome in `design_spec.md §I` is enabled. Deck-wide transitions, auto-advance, and deck-wide per-element settings without page-specific motion or a sidecar use [`animations.md`](../../references/animations.md) directly. Quick may activate either path from the request/deck in active context without a Design Spec or interaction. The sidecar grammar is documented in [`pptx-animations.md`](../../scripts/docs/pptx-animations.md).
+> Generate stage after final SVG validation and any notes pass, before export. Quick resolves intent from active context. See [`animations.md`](../../references/animations.md) for capabilities and [`pptx-animations.md`](../../scripts/docs/pptx-animations.md) for sidecar grammar.
 
 ## When to Run
 
@@ -32,7 +32,7 @@ Before editing `animations.json`, read every semantic file that exists — `desi
 |---|---|
 | Explicit Custom Animations disable | Preserve and validate the sidecar; return `-a none` |
 | Explicit all-motion disable | Preserve and bypass it; return `--no-animations` |
-| Explicit regeneration / rewrite / replacement | Rebuild the grouping plan and replace `animations.json`; prior choreography is not a constraint |
+| Explicit regeneration / rewrite / replacement | Replace `animations.json` using the final SVG anchors. Prior choreography may change |
 | Explicit adjustment / tuning / repair | Validate first; preserve valid semantic units; migrate affected references after regrouping |
 | Stage activated with a sidecar and new §IX suggestions, no replacement request | Validate first; preserve valid choreography, adjust only affected units |
 | Sidecar with no new instruction | Validate and preserve unchanged; repair an invalid sidecar/group reference before export |
@@ -41,9 +41,9 @@ Before editing `animations.json`, read every semantic file that exists — `desi
 
 Unless an all-motion disable bypasses it, validate an existing sidecar first: `python3 ${SKILL_DIR}/scripts/animation_config.py validate <project_path>`.
 
-**Hard rule**: semantic files determine motion intent and unit boundaries; the current `svg_output/*.svg` supplies visible content and implementation structure, and its existing `<g>` hierarchy is never accepted as the plan merely because it exists.
+**Hard rule** — Derive intent and unit boundaries from semantic context. Use final SVG groups as targets and check proposed motion against meaning and narration.
 
-**Decision ownership — understand, then design**: a §IX `Motion suggestion` supplies the communication job and relationship; it neither activates this stage nor locks implementation. Bind recorded Morph candidates alongside any in-slide changes (enter, emphasize, move, exit, or click-to-reveal) derived from the final SVG's semantic units, visible states, composition, and speaker flow — never a mechanical mapping. Executor owns effects, order, and timing; explicit user requirements bind; never alter page content to justify motion.
+**Decision ownership** — Executor binds recorded Morph candidates, in-slide effects, order and timing to the final composition and speaker flow. A §IX suggestion describes the communication job. Explicit requirements bind. Never alter content to justify motion.
 
 **Hard rule — existing visible-layer boundary**: regroup only under §2 visual equivalence; never create or modify a crop, comparison layer, scrim, lens, hotspot, annotation, or other visible image state for motion. When a required state is missing and ordinary Slide-local authoring can supply it, return to Generate Step 6, rerun the final gate (and notes when enabled), then resume; when a structural boundary prevents that, simplify a non-binding suggestion to legal units, a page transition, or `none`, and let an explicit requirement follow failure recovery.
 
@@ -51,26 +51,17 @@ Unless an all-motion disable bypasses it, validate an existing sidecar first: `p
 
 ---
 
-## 2. Rebuild Semantic Motion Units When Needed, Then List IDs
+## 2. Start from the Final SVG Anchors
 
-**Mandatory when object-targeted motion is in scope — content-first grouping audit**: inspect each affected slide's visible content against its communication job and speaker flow before treating any top-level `<g>` as an anchor. The affected set includes units chosen in this pass, units named by an adopted suggestion or explicit request, and both endpoints of each Morph pair; untouched pages need no audit; a transition-only plan without Morph pairs skips regrouping and listing. Keep a group unchanged only when it already represents one audience-facing motion unit or continuing Morph object.
+**New object motion** — Prefer `python3 "${SKILL_DIR}/scripts/animation_config.py" scaffold <project_path> --auto-plan` for a candidate. Tune only where narration, emphasis or continuity requires it. Follow §1 for existing sidecars. Use `--force` only for explicit replacement. Transition-only plans without Morph need no groups.
 
-| Content condition | Grouping action |
-|---|---|
-| One group holds several independently narrated rows, cards, steps, claims, or stages | Split into descriptive direct-root siblings, one per unit |
-| One unit is scattered across groups or root primitives | Merge or wrap its background, icon, label, value, and text into one direct-root group |
-| A connector or arrow explains entry into a node or stage | Keep it with the relationship or target that makes it intelligible |
-| A hero visual, overview graphic, takeaway, or warning has its own role | Its own group |
-| The same object continues across adjacent Morph pages | Isolate each endpoint as one direct-root `<g>` of compatible kinds; a root primitive carrying a static role (`decoration`, `background`) cannot be paired — wrap it as a group first |
-| Two narrated stages interlock geometrically (a fitted preset joint, a deliberate overlap) | Keep them as separate direct-root siblings when narrated sequentially (overlapping bounding boxes are allowed while visible text does not collide), or keep one group when they act as a single animated unit |
-| Several atoms express one inseparable idea | Keep them together |
-| Page chrome, structural layers, static framing | Preserve; use [`animations.md`](../../references/animations.md) §5 for target eligibility |
+**Review** — Use `animation_config.py list-groups <project_path>` for actual keys and advisory hints ([eligibility](../../references/animations.md) §5). Check affected units and both Morph endpoints against speaker flow and visible content. Inspect individual SVGs only where targets need clarification. Counts never dictate structure.
 
-**Hard rule — visual equivalence**: regrouping changes object boundaries only — preserve every visible pixel, paint order, coordinate, transform, inherited paint, opacity, clip, filter, reference, and native metadata; keep rendering-bearing wrappers nested when flattening could change appearance. **Hard rule — structural boundary**: never split or merge across `data-pptx-layer`, `data-pptx-placeholder`, native chart/table carrier, native preset, or imported logical-object boundaries; wrapping a whole preset with its label in one bounded parent group is not a merge across it; ordinary direct-root groups follow [`shared-standards-core.md`](../../references/shared-standards-core.md) §4.3 (descriptive unique `id`, positive root-coordinate `data-pptx-bounds`, no bounds on nested groups).
+**Hard rule — local repairs only** — Never regroup checked pages en masse. Only when a required semantic unit lacks an anchor, minimally wrap or separate it on that page under [`shared-standards-core.md`](../../references/shared-standards-core.md) §4.3. Keep inseparable parts together. A continuing Morph object needs compatible direct-root groups on both pages.
 
-**Forbidden — group-list-first choreography**: choosing effects or order from `list-groups` before the audit; keeping a coarse wrapper because it has an `id`; splitting one idea into shapes or lines to raise the count; merging unrelated ideas to lower it; adding animation `data-*` attributes to SVG. There is no target group count.
+**Hard rule — visual equivalence** — Preserve every pixel, paint order, coordinates, transforms, inherited paint, opacity, clips, filters, references and native metadata. Keep rendering wrappers nested. Never cross layer, placeholder, native chart/table, preset or imported object boundaries. A whole preset and its label may share a bounded parent.
 
-After any regrouping, rerun the owning final gate (`svg_quality_checker.py <project_path> --canonical-authoring --stage final --json`; Quick inserts `--quick-generate` before `--stage`), then run `animation_config.py list-groups <project_path>` on the final SVGs as the sole source of slide and group keys for §§3–4. Target eligibility (chrome, structural layers, hyperlinks, hidden groups) is owned by [`animations.md`](../../references/animations.md) §5. `animation_config.py scaffold <project_path>` optionally creates a sparse starter file with deck-level `defaults` and empty `{}` group placeholders.
+After a repair rerun the owning final gate (`svg_quality_checker.py <project_path> --canonical-authoring --stage final --json`, adding `--quick-generate` for Quick). Refresh `list-groups` and update affected references before validation.
 
 ---
 
@@ -80,7 +71,7 @@ After any regrouping, rerun the owning final gate (`svg_quality_checker.py <proj
 
 **Per-affected-page motion brief**: use the page-relationship and object-lifecycle playbooks in [`animations.md`](../../references/animations.md) §§3–4 to decide what the audience sees, what changes, and in what order. Coordinate the lead carrier with its framing: a headline framing several units precedes them, a caption or reading line interpreting a moving unit enters with or after it, framing stays consistent across the deck, and supporting ornaments stay still. Title timing may be immediate, delayed, synchronized, post-hero, or narration-cued (§5 of the reference). Inherit unaffected layers; choose Start rhythm, timing, and simultaneous or click-driven beats from speaker flow, content density, and the weight of each change — never from a quota.
 
-**Playback pacing**: unless click-driven steps (`on-click`) or narration sync are explicitly requested, automatic slide-entry builds should open promptly and unfold at a calm, readable pace — never frantic and never dead-stalled. Start the lead entry promptly (`delay: 0` or a light `0.1 s` settle; the slide transition already supplied the pause — avoid a `0.25–0.5 s` dead hold before a lone late-appearing block) with deliberate single-element durations (typically `0.45–0.6 s`). Pace sibling units within one group using readable `with-previous` waves (`0.25–0.35 s` apart so the viewer's eye can register each unit rather than an `80–100 ms` flash), and separate distinct narrative beats (e.g., hero visual → analysis cards → closing takeaway) with `after-previous` plus a light breathing gap (`0.15–0.25 s`) rather than compressing the whole slide under one second. Keep static-vs-animated roles aligned with visual hierarchy — never leave secondary ornaments or captions static while the page's primary title or hero visual waits hidden behind a blank hole. After a Morph transition (`0.7–0.85 s`), let the continuity carry the page and add only a few calm follow-up reveals rather than a long serial queue.
+**Playback pacing** — Use automatic entry unless clicks (`on-click`) or narration sync are explicitly requested. Start promptly (`delay: 0` or `0.1 s`) with deliberate `0.45–0.6 s` durations. Space sibling `with-previous` entries `0.25–0.35 s` apart. Separate narrative beats with `after-previous` and `0.15–0.25 s` of breathing room. Keep titles and hero visuals prominent from the start so secondary captions or ornaments never frame a blank space. After Morph (`0.7–0.85 s`), add only a few calm follow-up reveals.
 
 ### 3.1 Supported Page Transitions
 
@@ -98,7 +89,7 @@ Only after visual transition, lifecycle, effect, order, and timing are complete,
 
 ## 4. Edit `animations.json`
 
-**Hard rule — sparse overrides reference real targets**: write only affected slides and only fields that differ from exporter or sidecar defaults; an unlisted SVG inherits deck-wide settings; a listed slide carries only the `transition`, `animation`, `groups`, or `morph` fields it overrides; `defaults` is optional and deck-wide only; target eligibility follows [`animations.md`](../../references/animations.md) §5. **Forbidden**: a slide absent from `svg_output/`; a missing, ambiguous, or structural group; enumerating every group to restate the slide default; animation `data-*` attributes in SVG.
+**Hard rule — real targets** — Keep candidate rows that carry intended timing and order. Write manual overrides sparsely. Unlisted pages inherit deck defaults ([`animations.md`](../../references/animations.md) §5). Never reference absent slides or missing, ambiguous or structural groups, enumerate groups just to repeat defaults, or add animation `data-*` to SVG.
 
 **Hard rule — one group representation**: a populated `groups.<id>` uses either the legacy single-effect fields or `effects[]`, never both; an untouched scaffold `{}` is neutral; omitted row values inherit the resolved slide values. Every field, its range, and its inheritance are [`pptx-animations.md`](../../scripts/docs/pptx-animations.md) §8; run `pptx_animations.py --describe <canonical_effect>` before writing a parameterized effect, and give Change Font one target-installed face, never a CSS stack. Use the multi-category `effects[]` example in `animations.md` §2 and the two-slide Morph example in §2.1 (never copy the source group into the destination `groups` to establish identity); keep the legacy object for one-row overrides and never convert old sidecars mechanically.
 
@@ -119,7 +110,7 @@ When a downstream renderer will enhance the deck, have Step 7.3 append `--conver
 ## ✅ Customize Animations Complete
 
 - [x] Semantic context and motion intent resolved
-- [x] Adopted object targets use real post-regroup SVG ids when object motion is in scope
+- [x] Object motion targets use final SVG IDs
 - [x] Sparse `animations.json` overrides valid when present; a no-op path creates none
 - [x] Any regrouped SVG passed the final quality gate
 - [x] Control returned to Generate Step 7; any video plan waits for the final resolved trace

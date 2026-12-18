@@ -1,0 +1,290 @@
+#!/usr/bin/env python3
+"""
+PPT Master - Project-local SVG Components
+
+Materialize explicit fragment instances while authoring slides.
+See docs/svg-pipeline.md for the manifest and placement contract.
+
+Usage:
+    python3 scripts/svg_components.py describe
+    python3 scripts/svg_components.py expand PROJECT_OR_SVG
+
+Examples:
+    python3 scripts/svg_components.py expand projects/demo/svg_output/01.svg
+
+Dependencies:
+    Standard library and local PPT Master modules.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import re
+import sys
+from collections import Counter
+from copy import deepcopy
+from pathlib import Path
+from xml.etree import ElementTree as ET
+
+_SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+from console_encoding import configure_utf8_stdio  # noqa: E402
+
+configure_utf8_stdio()
+
+from compact_svg_coordinates import format_coordinate  # noqa: E402
+from fragment_batch import load_fragment_object  # noqa: E402
+from slide_roster import discover_slide_svgs  # noqa: E402
+from svg_write_guard import guarded_svg_batch, reject_svg_symlinks  # noqa: E402
+from svg_xml import (  # noqa: E402
+    COMPONENT_ATTR,
+    component_stubs,
+    is_svg_element,
+    parse_expansion_svg,
+    reject_component_stubs,
+    svg_element_spans,
+)
+
+_MANIFEST = "svg_components.json"
+_PARAMS = COMPONENT_ATTR + "-params"
+_EXPANDED = COMPONENT_ATTR + "-expanded"
+_INPUTS = {COMPONENT_ATTR, _PARAMS, COMPONENT_ATTR + "-x", COMPONENT_ATTR + "-y"}
+_TAGS = {"g", "rect", "circle", "ellipse", "line", "polyline", "polygon", "path", "text", "tspan"}
+_SLOT_RE = re.compile(r"\{\{([\w.-]+)\}\}|\{\{|\}\}")
+
+
+def describe() -> dict:
+    """Describe the local declaration format without creating a component library."""
+    return {
+        "file": f"<project>/{_MANIFEST}",
+        "manifest": {"components": {"NAME": {
+            "template": '<text x="0" y="0" font-size="{{size}}">{{label}}</text>',
+            "params": {"label": {"type": "string", "required": True},
+                       "size": {"type": "number", "default": 20}},
+            "x": 0, "y": 0,
+        }}},
+        "stub": """<g data-pptx-component="NAME" data-pptx-component-params='{"label":"A"}'/>""",
+        "placement": "Optional numeric x/y in params or data-pptx-component-x/-y override defaults per axis.",
+        "slots": "Use {{name}} only in text or attribute values. Supply every parameter without a default.",
+        "elements": sorted(_TAGS),
+        "output": "Run expand on the project or a slide in svg_output before preview and checking.",
+    }
+
+
+def _check_object(value, allowed, label):
+    if not isinstance(value, dict):
+        raise ValueError(f"{label}: expected a JSON object")
+    unknown = value.keys() - allowed
+    if unknown:
+        raise ValueError(f"{label}: unknown field(s) {', '.join(sorted(unknown))}")
+
+
+def _value(value, kind, label):
+    if kind == "string" and isinstance(value, str):
+        return value
+    if kind == "number" and type(value) in (int, float) and math.isfinite(value):
+        return str(value)
+    raise ValueError(f"{label}: expected {kind}")
+
+
+def _template(name, source):
+    if not isinstance(source, str):
+        raise ValueError(f"{name}: supply an SVG fragment string in template")
+    group = ET.fromstring(f"<g>{source}</g>")
+    if component_stubs(group):
+        raise ValueError(f"{name}: nested or recursive components are forbidden. Inline the geometry.")
+    for node in group.iter():
+        if node.tag not in _TAGS:
+            raise ValueError(f"{name}: use plain SVG geometry instead of <{node.tag}>")
+        for child in node:
+            if node.tag in {"text", "tspan"}:
+                valid = child.tag == "tspan"
+            else:
+                valid = node.tag == "g" and child.tag != "tspan"
+            if not valid:
+                raise ValueError(f"{name}: invalid <{child.tag}> inside <{node.tag}>")
+        for attr in node.attrib:
+            if (attr.lower().startswith(("on", "data-pptx-", "{"))
+                    or attr.lower() in {"style", "class", "href", "display", "visibility"}):
+                raise ValueError(f"{name}: unsupported template attribute {attr!r}")
+        if node.tag not in {"text", "tspan"} and (
+            (node.text or "").strip() or any((child.tail or "").strip() for child in node)
+        ):
+            raise ValueError(f"{name}: put text inside <text> or <tspan>")
+    if not any(node.tag not in {"g", "tspan"} for node in group.iter()):
+        raise ValueError(f"{name}: template must contain geometry or text")
+    return group
+
+
+def _load_components(path):
+    reject_svg_symlinks(path)
+    manifest = load_fragment_object(path.read_text(encoding="utf-8"))
+    _check_object(manifest, {"components"}, _MANIFEST)
+    components = manifest.get("components")
+    if not isinstance(components, dict) or not components:
+        raise ValueError(f"{_MANIFEST}: define a nonempty components object")
+    for name, spec in components.items():
+        if not name.strip():
+            raise ValueError(f"{_MANIFEST}: name each component")
+        _check_object(spec, {"template", "params", "x", "y"}, name)
+        spec["template"] = _template(name, spec.get("template"))
+        for axis in ("x", "y"):
+            _value(spec.get(axis, 0), "number", f"{name}.{axis}")
+        params = spec.setdefault("params", {})
+        if not isinstance(params, dict):
+            raise ValueError(f"{name}.params: expected a parameter map")
+        for key, field in params.items():
+            if not re.fullmatch(r"[\w.-]+", key) or key in {"x", "y"}:
+                raise ValueError(f"{name}: invalid or reserved parameter {key!r}")
+            label = f"{name}.params.{key}"
+            _check_object(field, {"type", "required", "default"}, label)
+            kind = field.setdefault("type", "string")
+            if kind not in ("string", "number"):
+                raise ValueError(f"{label}: choose string or number")
+            required = "default" not in field
+            if field.get("required", required) is not required:
+                raise ValueError(f"{label}: required parameters omit default, optional ones need a default")
+            if "default" in field:
+                _value(field["default"], kind, label)
+    return components
+
+
+def _position(stub, params, spec, axis):
+    attr = f"{COMPONENT_ATTR}-{axis}"
+    if attr in stub.attrib:
+        if axis in params:
+            raise ValueError(f"Set {axis} only once, in params or {attr}")
+        return format_coordinate(stub.get(attr))
+    value = params.get(axis, spec.get(axis, 0))
+    return format_coordinate(_value(value, "number", axis))
+
+
+def _render(stub, components, namespace):
+    name = stub.get(COMPONENT_ATTR)
+    if name not in components:
+        raise ValueError(f"Unknown component {name!r}. Define it in {_MANIFEST}.")
+    spec = components[name]
+    params = load_fragment_object(stub.get(_PARAMS, "{}"))
+    _check_object(params, spec["params"].keys() | {"x", "y"}, f"{name} parameters")
+    values = {}
+    for key, field in spec["params"].items():
+        if key not in params and "default" not in field:
+            raise ValueError(f"{name}: missing required parameter {key!r}")
+        values[key] = _value(params.get(key, field.get("default")), field["type"], f"{name}.{key}")
+
+    def substitute(match):
+        key = match[1]
+        if key not in values:
+            raise ValueError(f"{name}: invalid or undeclared slot {match[0]!r}")
+        return values[key]
+
+    # Substitute once in parsed values. The XML writer owns escaping and tag boundaries.
+    group = deepcopy(spec["template"])
+    for node in group.iter():
+        if node.text:
+            node.text = _SLOT_RE.sub(substitute, node.text)
+        if node.tail:
+            node.tail = _SLOT_RE.sub(substitute, node.tail)
+        for attr, value in node.items():
+            node.set(attr, _SLOT_RE.sub(substitute, value))
+    for key, value in stub.items():
+        if key not in _INPUTS:
+            if key.startswith(COMPONENT_ATTR + "-"):
+                raise ValueError(f"{name}: unexpected instance attribute {key!r}")
+            group.set(key, value)
+    group.set(_EXPANDED, name)
+    if namespace is not None:
+        group.set("xmlns", namespace)
+    x, y = (_position(stub, params, spec, axis) for axis in ("x", "y"))
+    if (x, y) != ("0", "0"):
+        group.set("transform", f"{group.get('transform', '')} translate({x} {y})".strip())
+    return ET.tostring(group, encoding="utf-8")
+
+
+def _materialize(source, root, stubs, components):
+    spans = svg_element_spans(source, root, stubs, "Component stubs")
+    parents = {child: node for node in root.iter() for child in node}
+    chunks = []
+    offset = 0
+    for stub, span in spans.items():
+        if not is_svg_element(stub, "g", root=root) or len(stub) or (stub.text or "").strip():
+            raise ValueError(f"Use {COMPONENT_ATTR} only on an empty SVG <g>")
+        ancestor = parents[stub]
+        while ancestor is not root:
+            if not any(is_svg_element(ancestor, tag, root=root) for tag in ("g", "a")):
+                raise ValueError("Place component instances directly on the slide or in visible groups")
+            ancestor = parents[ancestor]
+        chunks.extend((source[offset:span.start], _render(stub, components, span.namespace)))
+        offset = span.end
+    result = b"".join([*chunks, source[offset:]])
+    host = ET.fromstring(result)
+    reject_component_stubs(host, source="Expanded SVG")
+    ids = Counter(e.get("id") for e in host.iter() if e.get("id"))
+    for key, count in ids.items():
+        if count > 1:
+            raise ValueError(f"Duplicate id {key!r}. Use a unique parameter per instance.")
+    return result
+
+
+def expand(path: Path) -> dict:
+    """Preflight all selected slides, then publish changed siblings under one guard."""
+    reject_svg_symlinks(path)
+    path = path.resolve()
+    if path.is_file():
+        if path.parent.name != "svg_output" or path.suffix != ".svg":
+            raise ValueError("Select a project or one <project>/svg_output/*.svg")
+        directory, pages = path.parent, [path]
+    else:
+        directory = path / "svg_output"
+        reject_svg_symlinks(directory)
+        pages = discover_slide_svgs(directory)
+    if not pages:
+        raise ValueError(f"No slides in {directory}")
+    components = None
+    plans = []
+    total = 0
+    for page in pages:
+        reject_svg_symlinks(page)
+        original = page.read_bytes()
+        try:
+            root = parse_expansion_svg(original)
+            stubs = component_stubs(root)
+            if not stubs:
+                continue
+            if components is None:
+                components = _load_components(directory.parent / _MANIFEST)
+            result = _materialize(original, root, stubs, components)
+        except (ValueError, ET.ParseError) as exc:
+            raise ValueError(f"{page.name}: {exc}") from exc
+        plans.append((page, original, result))
+        total += len(stubs)
+    guarded_svg_batch(plans)
+    return {"expanded": total, "changed": len(plans), "checked": len(pages)}
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Materialize project-local SVG components.")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("describe", help="Print the manifest and instance contract as JSON")
+    apply = commands.add_parser("expand", help="Expand explicit empty groups in svg_output")
+    apply.add_argument("path", type=Path, help="Project directory or one svg_output slide")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        result = describe() if args.command == "describe" else expand(args.path)
+    except (ValueError, OSError, OverflowError, RecursionError) as exc:
+        print(json.dumps({"error": str(exc)}), file=sys.stderr)
+        return 2
+    print(json.dumps(result, ensure_ascii=False, separators=(",", ":")))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
