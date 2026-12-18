@@ -57,6 +57,8 @@ CONNECTOR_PRESET_TYPES = frozenset(
         "curvedConnector5",
     }
 )
+# PowerPoint rejects lineInv on p:cxnSp; export rewrites it to flipped straightConnector1.
+CXNSP_PRESET_TYPES = CONNECTOR_PRESET_TYPES - {"lineInv"}
 
 
 class PresetShapeRegistry:

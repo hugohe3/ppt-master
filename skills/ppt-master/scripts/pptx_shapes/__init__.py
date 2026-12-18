@@ -52,6 +52,7 @@ from .models import (
 )
 from .registry import (
     CONNECTOR_PRESET_TYPES,
+    CXNSP_PRESET_TYPES,
     PresetShapeRegistry,
     get_preset_registry,
 )
@@ -85,6 +86,7 @@ __all__ = [
     "BUNDLED_SHAPE_TYPES_PATH",
     "BUNDLED_SHAPE_TYPES_SHA256",
     "CONNECTOR_PRESET_TYPES",
+    "CXNSP_PRESET_TYPES",
     "DRAWINGML_NS",
     "EXPECTED_SHAPE_COUNT",
     "FULL_CIRCLE",

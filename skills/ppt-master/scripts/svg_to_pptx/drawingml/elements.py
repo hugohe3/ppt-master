@@ -543,6 +543,28 @@ def _wrap_shape(
 </p:sp>'''
 
 
+_XFRM_FLIP_V_RE = re.compile(r'\s+flipV="([^"]*)"')
+_PRST_LINE_INV_RE = re.compile(r'(<a:prstGeom\b[^>]*\bprst=")lineInv(")')
+
+
+def _toggle_xfrm_flip_v(xfrm_attr: str) -> str:
+    """Toggle DrawingML flipV in an ``a:xfrm`` attribute string."""
+    match = _XFRM_FLIP_V_RE.search(xfrm_attr)
+    if match is None:
+        return f'{xfrm_attr} flipV="1"'
+    if match.group(1) in {'1', 'true'}:
+        return xfrm_attr[:match.start()] + xfrm_attr[match.end():]
+    return xfrm_attr[:match.start()] + ' flipV="1"' + xfrm_attr[match.end():]
+
+
+def _normalize_connector_geometry(geom_xml: str, xfrm_attr: str) -> tuple[str, str]:
+    """Rewrite PowerPoint-rejected ``lineInv`` connectors to flipped ``straightConnector1``."""
+    updated, count = _PRST_LINE_INV_RE.subn(r'\1straightConnector1\2', geom_xml, count=1)
+    if not count:
+        return geom_xml, xfrm_attr
+    return updated, _toggle_xfrm_flip_v(xfrm_attr)
+
+
 def _wrap_connector(
     shape_id: int,
     name: str,
@@ -560,6 +582,7 @@ def _wrap_connector(
     extra_xml: str = '',
 ) -> str:
     """Wrap DrawingML content into a native ``p:cxnSp`` connector."""
+    geom_xml, xfrm_attr = _normalize_connector_geometry(geom_xml, xfrm_attr)
     rot_attr = f' rot="{rot}"' if rot else ''
     xfrm_attrs = f'{xfrm_attr}{rot_attr}'
     return f'''<p:cxnSp>
@@ -1703,7 +1726,7 @@ def convert_line(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
             flip_attrs = []
             if x1 > x2:
                 flip_attrs.append(' flipH="1"')
-            if y1 > y2:
+            if (y1 > y2) != (elem.get('data-pptx-prst') == 'lineInv'):
                 flip_attrs.append(' flipV="1"')
             xfrm_attr += ''.join(flip_attrs)
         size = _gradient_size(elem, ctx, (w_emu, h_emu))

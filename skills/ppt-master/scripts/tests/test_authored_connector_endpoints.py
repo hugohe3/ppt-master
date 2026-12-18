@@ -155,8 +155,37 @@ class AuthoredConnectorTests(unittest.TestCase):
         inverse = _LINE.replace('id="link"', 'id="link" data-pptx-prst="lineInv" data-pptx-shape-id="8"')
         inverse = inverse.replace('y1="140"', 'y1="280"').replace('y2="280"', 'y2="140"')
         root = self._export(cards + inverse)
-        self.assertEqual(root.find(".//p:cxnSp/p:spPr/a:xfrm", NS).attrib, {})
+        props = root.find(".//p:cxnSp/p:spPr", NS)
+        self.assertEqual(props.find("a:prstGeom", NS).get("prst"), "straightConnector1")
+        self.assertEqual(props.find("a:xfrm", NS).attrib, {"flipV": "1"})
         self.assertEqual(self._bindings(root), [("stCxn", "left", 3), ("endCxn", "right", 1)])
+        downward_inverse = _LINE.replace('id="link"', 'id="link" data-pptx-prst="lineInv"')
+        root = self._export(_LEFT + _RIGHT + downward_inverse)
+        props = root.find(".//p:cxnSp/p:spPr", NS)
+        self.assertEqual(props.find("a:prstGeom", NS).get("prst"), "straightConnector1")
+        self.assertEqual(props.find("a:xfrm", NS).attrib, {})
+        self.assertEqual(self._bindings(root), [("stCxn", "left", 3), ("endCxn", "right", 1)])
+        preset_inverse = render_preset_shape_fragment(
+            "lineInv", (200, 140, 200, 140), element_id="edge", object_kind="connector",
+            start_target=("left", 3), end_target=("right", 1),
+            style={"fill": "none", "stroke": "#123456"},
+        )
+        root = self._export(cards + preset_inverse)
+        props = root.find(".//p:cxnSp/p:spPr", NS)
+        self.assertEqual(props.find("a:prstGeom", NS).get("prst"), "straightConnector1")
+        self.assertEqual(props.find("a:xfrm", NS).attrib, {"flipV": "1"})
+        self.assertEqual(self._bindings(root), [("stCxn", "left", 3), ("endCxn", "right", 1)])
+        reflected_inverse = ET.fromstring(render_preset_shape_fragment(
+            "lineInv", (0, 0, 200, 140), element_id="edge", object_kind="connector",
+            start_target=("right", 1), end_target=("left", 3),
+            style={"fill": "none", "stroke": "#123456"},
+        ))
+        reflected_inverse.set("transform", "matrix(-1 0 0 1 400 140)")
+        root = self._export(_LEFT + _RIGHT + ET.tostring(reflected_inverse, encoding="unicode"))
+        props = root.find(".//p:cxnSp/p:spPr", NS)
+        self.assertEqual(props.find("a:prstGeom", NS).get("prst"), "straightConnector1")
+        self.assertEqual(props.find("a:xfrm", NS).attrib, {"flipH": "1", "flipV": "1"})
+        self.assertEqual(self._bindings(root), [("stCxn", "right", 1), ("endCxn", "left", 3)])
 
     def test_edited_roundtrip_preserves_numeric_attachments(self) -> None:
         before = self._bindings(self._export(_LINE + _LEFT + _RIGHT))

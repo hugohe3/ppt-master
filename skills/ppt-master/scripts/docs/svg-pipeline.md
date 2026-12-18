@@ -454,7 +454,9 @@ or 0/2/4/6 on ellipses and circles.
 Checker and export reject missing or ambiguous targets, ordinary groups and
 endpoints off their selected site, allowing for stroke and rounding. Export
 reserves IDs before traversal, resolves either drawing order and writes
-`a:stCxn` before `a:endCxn` under `p:cNvCxnSpPr`. Imported numeric IDs retain their part scope.
+`a:stCxn` before `a:endCxn` under `p:cNvCxnSpPr`. Authored `lineInv` connectors
+export as vertically flipped `straightConnector1` because PowerPoint rejects
+`lineInv` on `p:cxnSp`. Imported numeric IDs retain their part scope.
 
 ## Shape Boolean maintenance smoke
 
@@ -1261,8 +1263,9 @@ for one line with `status`, `blocking_count`, `warning_count`, per-category
   IDs and XML references, slide and timing order, shape and animation IDs,
   animation targets, integer geometry and RGB colors. A screen preset that
   conflicts with the slide dimensions produces a warning.
-- Checks connector endpoint order, uniqueness, same-slide `p:sp` targets and
-  site indices against the target's preset or explicit connection table.
+- Checks connector preset compatibility on `p:cxnSp`, endpoint order, uniqueness,
+  same-slide `p:sp` targets and site indices against the target's preset or
+  explicit connection table.
 - Checks classic chart order, shape-property namespaces and unsigned axis IDs.
   Embedded XLSX links must resolve. Classic string and number caches must match
   stored worksheet values in single-cell, row or column A1 ranges (absolute

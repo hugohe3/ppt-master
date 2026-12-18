@@ -22,7 +22,7 @@ from xml.etree import ElementTree as ET
 
 from pptx_animations import validate_slide_animation_structure
 from pptx_ooxml.ooxml import NS
-from pptx_shapes import get_preset_registry
+from pptx_shapes import CXNSP_PRESET_TYPES, get_preset_registry
 from pptx_shapes.formula import OOXML_COORDINATE_MAX, OOXML_COORDINATE_MIN, build_builtin_guides
 from pptx_transitions import MAX_OOXML_UNSIGNED_INT
 from svg_to_pptx.canvas_contract import (
@@ -128,6 +128,23 @@ def _site_count(shape: ET.Element) -> int | None:
     return len(custom.findall("a:cxnLst/a:cxn", NS)) if custom is not None else None
 
 
+def _check_connector_preset(part: str, connector: ET.Element, errors: list) -> None:
+    """Reject preset geometries that PowerPoint repairs on p:cxnSp."""
+    preset = connector.find("p:spPr/a:prstGeom", NS)
+    if preset is None:
+        return
+    prst = preset.get("prst", "")
+    if prst not in CXNSP_PRESET_TYPES:
+        nv = connector.find("p:nvCxnSpPr/p:cNvPr", NS)
+        errors.append(issue(
+            "slide_connector_preset",
+            f"Use a PowerPoint connector preset on p:cxnSp, not {prst!r}.",
+            part=part,
+            connector_id=nv.get("id") if nv is not None else None,
+            preset=prst,
+        ))
+
+
 def _check_connections(part: str, root: ET.Element, endpoints: list[ET.Element], errors: list) -> None:
     """Resolve forward and backward references against actual shapes on this slide."""
     shapes = {}
@@ -201,6 +218,8 @@ def check_markup(
             ))
         elif node.tag in _SEQUENCES:
             _check_sequence(part, node, errors)
+        elif node.tag == _P + "cxnSp":
+            _check_connector_preset(part, node, errors)
         elif node.tag in _ENDPOINTS:
             endpoints.append(node)
         pending.extend((child, guides) for child in reversed(node))

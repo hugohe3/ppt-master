@@ -285,7 +285,7 @@ class DeliveryTests(unittest.TestCase):
             with self.subTest(detail=detail):
                 self._blocked(self._change(_SLIDE, old, new), "invalid_animation_structure", detail)
 
-    def _connections(self, endpoints: str, *, status: int = 0) -> dict:
+    def _connections(self, endpoints: str, *, preset: str = "straightConnector1", status: int = 0) -> dict:
         markup = f'''<p:grpSp>
           <p:nvGrpSpPr><p:cNvPr id="4" name="Nodes"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
           <p:grpSpPr/>
@@ -293,7 +293,7 @@ class DeliveryTests(unittest.TestCase):
             <p:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:sp>
           <p:cxnSp><p:nvCxnSpPr><p:cNvPr id="5" name="Arrow"/>
             <p:cNvCxnSpPr>{endpoints}</p:cNvCxnSpPr><p:nvPr/></p:nvCxnSpPr>
-            <p:spPr><a:prstGeom prst="straightConnector1"><a:avLst/></a:prstGeom></p:spPr></p:cxnSp>
+            <p:spPr><a:prstGeom prst="{preset}"><a:avLst/></a:prstGeom></p:spPr></p:cxnSp>
           <p:sp><p:nvSpPr><p:cNvPr id="7" name="Oval"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
             <p:spPr><a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom></p:spPr></p:sp>
         </p:grpSp>'''
@@ -323,6 +323,24 @@ class DeliveryTests(unittest.TestCase):
                 report = self._connections(ends, status=1)
                 self.assertEqual(report["checks"]["slides"]["blocking_count"], 1)
                 self.assertEqual(report["issues"][0]["code"], code)
+
+    def test_connector_preset_compatibility(self) -> None:
+        for preset in (
+            "line", "straightConnector1", "bentConnector2", "bentConnector3",
+            "bentConnector4", "bentConnector5", "curvedConnector2",
+            "curvedConnector3", "curvedConnector4", "curvedConnector5",
+        ):
+            with self.subTest(valid_preset=preset):
+                report = self._connections(_START + _END, preset=preset)
+                self.assertEqual((report["blocking_count"], report["warning_count"]), (0, 0))
+        for ends in ("", _START + _END):
+            for bad_preset in ("lineInv", "rect", ""):
+                with self.subTest(ends=ends, bad_preset=bad_preset):
+                    report = self._connections(ends, preset=bad_preset, status=1)
+                    self.assertEqual(report["checks"]["slides"]["blocking_count"], 1)
+                    item = report["issues"][0]
+                    self.assertEqual((item["code"], item["connector_id"], item["preset"]),
+                                     ("slide_connector_preset", "5", bad_preset))
 
     def test_connector_target_must_be_a_shape_on_this_slide(self) -> None:
         other = "ppt/slides/slide2.xml"
