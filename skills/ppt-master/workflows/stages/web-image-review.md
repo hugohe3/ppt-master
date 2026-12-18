@@ -4,7 +4,7 @@ description: Conditional isolated multimodal review of bounded web-image thumbna
 
 # Web Image Review Stage
 
-> Supporting Generate stage for choosing from thumbnail pages already prepared by the web-image acquisition path. It reviews pixels only: it never searches, downloads, changes the locked image intent, or writes project artifacts.
+> Review prepared thumbnails only. Never search, download, change locked intent or write project artifacts.
 
 ## When to Run
 
@@ -12,7 +12,7 @@ After `--save-candidates` has produced `Needs-Selection` rows and before any `--
 
 | Review capability | Action |
 |---|---|
-| An isolated worker can inspect the declared local images | Dispatch exactly one reviewer for all pending sheets in the current batch; reuse it for later candidate pages of the same run when the host supports follow-up messages — never one reviewer per row |
+| An isolated worker can inspect local images | Use one reviewer for all pending sheets. Reuse it via follow-up messages when possible. Otherwise batch all remaining `no-pass` rows' next-page sheets into one reviewer call per round, never one per row |
 | Only the active image owner can inspect images | Read this stage and review the same batch locally |
 | No available context can inspect images | Skip; use the strict metadata-only acquisition path |
 
@@ -50,4 +50,4 @@ Return one compact table, no embedded images, under 200 words:
 | <id> | selected / no-pass / blocked | candidate_NN.jpg / — | <short evidence> | promote / next-page / pool-exhausted / repair-input |
 ```
 
-`selected` names exactly one candidate from the row's current page; `no-pass` uses `next-page` when `has_more_candidates` is true, otherwise `pool-exhausted`. The image owner validates every selected filename against `candidates.json`, runs `--promote`, and verifies the downloaded original's dimensions and provenance; a no-pass row advances to the next ranked page before query replacement; an invalid receipt returns to the same reviewer and never authorizes an arbitrary promotion.
+`selected` names one current-page candidate. For `no-pass`, return `next-page` if `has_more_candidates`, else `pool-exhausted`. The image owner applies [`image-searcher.md`](../../references/image-searcher.md) §5 pagination limits, checks selections against `candidates.json`, runs `--promote` and verifies original dimensions and provenance. Return invalid receipts for correction by the same reviewer when available. Never promote arbitrarily.

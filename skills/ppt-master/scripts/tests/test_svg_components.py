@@ -63,6 +63,13 @@ class ComponentTests(unittest.TestCase):
     def _define(self, **components):
         self.manifest.write_text(json.dumps({"components": components}), encoding="utf-8")
 
+    def _fragment(self, xml, **fields):
+        path = self.project / "fragments" / "item.svg"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(xml, encoding="utf-8")
+        self._define(item={"file": "fragments/item.svg", **fields})
+        return path
+
     def _cli(self, *args, expected=0):
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err):
@@ -82,10 +89,141 @@ class ComponentTests(unittest.TestCase):
     def test_describe_supplies_an_executable_example(self) -> None:
         description = self._cli("describe")
         self.assertIn("svg_components.json", description["file"])
+        self.assertIn("svg_draft.py", description["source"])
         self.manifest.write_text(json.dumps(description["manifest"]), encoding="utf-8")
         self.slide.write_bytes(_page(description["stub"]))
         self.assertEqual(self._cli("expand", self.slide)["expanded"], 1)
         self.assertEqual(ET.parse(self.slide).findtext(".//{*}text"), "A")
+
+    def test_file_scopes_defs_and_internal_ids_without_reformatting_host(self) -> None:
+        self._fragment(
+            f'<svg xmlns="{SVG_NS}" viewBox="0 0 40 40" font-family="Arial"><defs>'
+            '<linearGradient id="paint"><stop offset="0" stop-color="#123456"/>'
+            '<stop offset="1" stop-color="#FFFFFF" stop-opacity="0.4"/></linearGradient>'
+            '<radialGradient id="light"><stop offset="0" stop-color="#000000"/>'
+            '<stop offset="1" stop-color="#FFFFFF"/></radialGradient>'
+            '<clipPath id="window"><rect id="clip" width="20" height="20" fill="url(#paint)"/></clipPath>'
+            '</defs><g id="local" transform="translate(3 2)"><g id="housing">'
+            '<path id="edge" fill-rule="evenodd" stroke-linecap="round" stroke-linejoin="bevel" '
+            'stroke-dasharray="2 3" d="M0 0L10 0L10 10Z" fill="url(#paint)" stroke="url(#light)" '
+            'fill-opacity="0.4" stroke-opacity="0.5" opacity="0.8" clip-path="url(#window)"/>'
+            '</g></g></svg>', x=5, y=10,
+        )
+        a = _instance({"x": 15}, attrs='id="left" data-pptx-bounds="15 10 40 40" transform="scale(2)"')
+        b = _instance({}, attrs='id="right" data-pptx-component-y="22"')
+        original = '<linearGradient id="paint"><!-- keep gradient --></linearGradient>'
+        for host in ("", f'<defs data-note="x > y">{original}</defs>', "<defs/>"):
+            with self.subTest(host=host):
+                source = _page(host + a + '<!-- divider -->' + b).replace(b"<svg ", b'<svg data-note="a > b" ')
+                self.slide.write_bytes(source)
+                self.assertEqual(self._cli("expand", self.project)["expanded"], 2)
+                data = self.slide.read_bytes()
+                self.assertIn(b"<!-- divider -->", data)
+                self.assertIn(b"\r\n<!-- keep bytes -->", data)
+                self.assertTrue(data.endswith(b"\r\n</svg>\r\n"))
+                if original in host:
+                    self.assertIn(original.encode(), data)
+                root = ET.fromstring(data)
+                defs, left, right = root
+                self.assertEqual(defs.tag, f"{{{SVG_NS}}}defs")
+                self.assertEqual(len(defs), 6 + int(original in host))
+                ids = [node.get("id") for node in root.iter() if node.get("id")]
+                self.assertEqual(len(ids), len(set(ids)))
+                self.assertEqual([left.get("id"), right.get("id")], ["left", "right"])
+                self.assertEqual(left.get("data-pptx-bounds"), "15 10 40 40")
+                self.assertEqual(left.get("transform"), "scale(2) translate(15 10) translate(3 2)")
+                self.assertEqual(right.get("transform"), "translate(5 22) translate(3 2)")
+                for index, group in enumerate((left, right), 1):
+                    prefix = f"cmp_item_{index}_"
+                    self.assertEqual(group.get("font-family"), "Arial")
+                    self.assertEqual(group[0].get("id"), prefix + "housing")
+                    path = group[0][0]
+                    for attr, ref in [("fill", "paint"), ("stroke", "light"), ("clip-path", "window")]:
+                        self.assertEqual(path.get(attr), f"url(#{prefix}{ref})")
+                        self.assertIsNotNone(defs.find(f"./*[@id='{prefix}{ref}']"))
+                    clip = defs.find(f"./*[@id='{prefix}window']")
+                    self.assertEqual(clip[0].get("fill"), path.get("fill"))
+                self.assertEqual(self._cli("expand", self.slide)["changed"], 0)
+                self.assertEqual(self.slide.read_bytes(), data)
+
+    def test_bare_group_params_and_collision_with_existing_and_inline_ids(self) -> None:
+        self._fragment(
+            '<g id="original"><rect id="panel" width="5" height="6"/><circle id="inline" r="1"/>'
+            '<text id="legend" x="0" y="8" font-size="12" font-weight="bold" text-anchor="start">'
+            '<tspan dx="1" dy="2">{{label}}</tspan></text></g>'
+        )
+        self._define(item={"file": "fragments/item.svg", "params": {"label": {}}},
+                     other={"template": '<rect id="inline" width="1" height="1"/>'})
+        self.slide.write_bytes(_page('<g id="panel"/><g id="cmp_item_1_panel"/>' +
+                                    _instance({"label": "A & B"}) + _instance({}, "other")))
+        self._cli("expand", self.project)
+        root = ET.parse(self.slide).getroot()
+        self.assertEqual(len(root), 4)
+        self.assertEqual(root[2].get("id"), "original")
+        self.assertNotIn(root[2][0].get("id"), {"panel", "cmp_item_1_panel"})
+        self.assertNotEqual(root[2][1].get("id"), "inline")
+        self.assertEqual(root[3][0].get("id"), "inline")
+        self.assertEqual(root[2][2].get("id"), "legend")
+        self.assertEqual(root[2][2][0].text, "A & B")
+
+    def test_template_defs_in_prefixed_svg_and_empty_defs(self) -> None:
+        self._define(item={"template": '<defs><linearGradient id="a"><stop offset="0" stop-color="{{color}}"/>'
+                                      '</linearGradient></defs><rect id="face" fill="url(#a)"/>',
+                           "params": {"color": {"default": "#ABCDEF"}}})
+        for host in ("", "<s:defs />", "<s:defs><!-- retained --></s:defs>"):
+            with self.subTest(host=host):
+                self.slide.write_text(
+                    f'<s:svg xmlns:s="{SVG_NS}">{host}<s:g data-pptx-component="item"/></s:svg>',
+                    encoding="utf-8",
+                )
+                self._cli("expand", self.slide)
+                defs, group = ET.parse(self.slide).getroot()
+                self.assertTrue(all(n.tag.startswith(f"{{{SVG_NS}}}") for n in defs.iter()))
+                self.assertEqual(defs[0][0].get("stop-color"), "#ABCDEF")
+                self.assertEqual(group[0].get("fill"), f"url(#{defs[0].get('id')})")
+
+    def test_file_exclusivity_and_project_relative_paths(self) -> None:
+        path = self._fragment("<g><rect/></g>")
+        path.with_suffix(".txt").write_bytes(path.read_bytes())
+        for spec in ({}, {"template": "<rect/>", "file": "fragments/item.svg"}):
+            self._define(item=spec)
+            self.assertIn("exactly one", self._reject(_instance({})))
+        for source in (None, 1, str(path), "../outside.svg", "fragments/../fragments/item.svg",
+                       "C:/tmp/item.svg", r"..\outside.svg", "fragments/item.txt", "fragments/missing.svg"):
+            with self.subTest(source=source):
+                self._define(item={"file": source})
+                self.assertIn("project", self._reject(_instance({})))
+
+    def test_linked_file_or_parent_is_rejected(self) -> None:
+        path = self._fragment("<g><rect/></g>")
+        try:
+            (self.project / "alias.svg").symlink_to(path)
+            (self.project / "alias").symlink_to(path.parent, target_is_directory=True)
+        except OSError as exc:
+            self.skipTest(f"Symlinks unavailable: {exc}")
+        for source in ("alias.svg", "alias/item.svg"):
+            self._define(item={"file": source})
+            self.assertIn("symlink", self._reject(_instance({})))
+
+    def test_rejects_invalid_file_content_including_defs_before_publication(self) -> None:
+        for source in (
+            '<!DOCTYPE g [<!ENTITY a "boom">]><g><text>&a;</text></g>', "<g>", "<rect/>", "<svg><g/></svg>",
+            "<svg><g><rect/></g><g><rect/></g></svg>", "<g><script/></g>", "<g><image/></g>",
+            '<svg style="color:red"><g><rect/></g></svg>', '<g><rect style="fill:#111111"/></g>',
+            '<g><rect fill="url(https://example.com/image.svg#x)"/></g>',
+            '<g xmlns="urn:foreign"><rect/></g>', '<g><text onClick="foo">A</text></g>',
+            '<g><rect data-pptx-role="title"/></g>', '<g><g data-pptx-component="item"/></g>',
+            '<g id="part" data-pptx-object="group"><rect/></g>',
+            '<g><rect id="same"/><rect id="same"/></g>', '<g visibility="hidden"><rect/></g>',
+            '<g><defs><clipPath id="a"><script/></clipPath></defs><rect/></g>',
+            '<g><defs><linearGradient id="a"><stop class="x"/></linearGradient></defs><rect/></g>',
+            '<g><defs><linearGradient id="a" href="#b"/></defs><rect/></g>',
+            '<g xmlns:xlink="http://www.w3.org/1999/xlink"><rect xlink:href="#b"/></g>',
+            '<g><defs><radialGradient/></defs><rect/></g>', '<g><rect display="none"/></g>',
+        ):
+            with self.subTest(source=source):
+                self._fragment(source)
+                self._reject(_instance({}))
 
     def test_offsets_defaults_idempotence_and_byte_preservation(self) -> None:
         first = _instance({"label": "One"}, attrs='id="step" data-pptx-bounds="0 0 100 80"')

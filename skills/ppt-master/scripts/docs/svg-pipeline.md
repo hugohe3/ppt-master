@@ -32,9 +32,10 @@ The `author` stage includes [`data_visual_svg.py batch`](./data-visual.md#batch-
 
 ## Project-local SVG components
 
-Use `svg_components.py` for repeated geometry within hand-authored
-pages. Define only the fragments this project needs in `<project>/svg_components.json`.
-There is no global library or page generator.
+Use [`svg_components.py`](../svg_components.py) for local illustrations or repeated geometry within
+hand-authored pages. Each entry in `<project>/svg_components.json` takes exactly
+one source, an inline `"template"` or a project-relative `"file"` such as
+`{"file":"fragments/hardware.svg"}`. Expansion reads SVG only and never runs scripts.
 
 ```bash
 python3 scripts/svg_components.py describe
@@ -71,17 +72,50 @@ Place an empty group in `svg_output/` at the intended paint order.
   matching `default`. Use finite numbers for `number`. Reserved `x` and `y` are
   translation offsets, initially zero. Override each axis once through instance
   JSON or `data-pptx-component-x` / `data-pptx-component-y`. Offsets use up to two
-  decimals and append to any group transform. Keep root bounds in page coordinates.
+  decimals and apply between the stub transform and the fragment's local transform.
+  Keep root bounds in page coordinates.
+- Supply a UTF-8 `.svg` file containing a single `<g>` or an `<svg>` with optional
+  `<defs>` and one visible `<g>`. Use local coordinates without viewport scaling.
+  Absolute paths, `..`, symlinks, DTDs, external references, CSS, event handlers
+  and `data-pptx-*` attributes in files are unsupported.
 - Use plain shape and text fragments. Only parsed text and attribute values accept
   `{{name}}`. Values are XML-escaped once. Expressions, raw markup insertion and
   nested components are unsupported. Missing or unknown parameters, unknown
-  components, cycles, linked paths and conflicting IDs fail before publication.
-- Expand before preview and checking. The tool checks all selected pages first
-  and replaces only stub spans using digest-guarded atomic writes. It preserves
-  IDs and adds `data-pptx-component-expanded` for review. Repeating expansion leaves
-  materialized geometry untouched. Edit it directly or restore an explicit stub.
+  components, cycles, linked paths and unresolved ID conflicts fail before publication.
+- Expansion lifts gradients and clip paths into the slide's top-level `<defs>`
+  with per-instance IDs and rewrites local `url(#id)` references. File components
+  and templates with definitions also scope repeated or conflicting internal IDs.
+  Native clipping still applies only to images ([`svg-contract.md`](./svg-contract.md) §1.2).
+- Expand before preview and checking. The tool validates every selected page
+  before digest-guarded atomic writes. Only stub spans and definition insertions
+  change. Stub IDs and bounds survive alongside `data-pptx-component-expanded`.
+  Repeating expansion leaves materialized geometry untouched. Edit it directly
+  or restore an explicit stub.
 - Remaining `data-pptx-component` attributes block the checker, Live Preview,
   finalization and native conversion. These consumers never read the manifest.
+
+## Procedural vector drafting (`svg_draft.py`)
+
+Run [`python3 scripts/svg_draft.py describe`](../svg_draft.py) for signatures and the handoff.
+Place the skill's `scripts/` on the Python import path when running a project-local
+script such as `<project>/scripts/hardware.py`.
+
+```python
+from pathlib import Path
+from svg_draft import Draft
+
+d = Draft("hardware", 240, 160)
+steel = d.linear_gradient("steel", [(0, "#CBD5E1"), (1, ("#64748B", 0.8))])
+d.iso_box(0, 0, 0, 90, 70, 20, ox=110, oy=60, top_fill=steel, group_id="base")
+d.dots([(80, 80), (110, 95), (140, 80)], 3)
+d.save(Path(__file__).resolve().parents[1] / "fragments" / "hardware.svg")
+```
+
+Use `group` for editable assemblies and `lines` or `dots` for one compound path
+per batch. After validating the file, expansion preserves named single-child groups
+with the native group marker. Angles increase clockwise. Isometric axes point down-right, down-left
+and up. Cylinder and slab coordinates mark the top center. Declare the saved
+file as above, hand-place its stub, then run `svg_components.py expand`.
 
 ## Animation candidates
 
