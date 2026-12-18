@@ -70,22 +70,37 @@
 <table>
   <tr>
     <td align="center" width="33%">
-      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_solar_terms_year"><img src="docs/assets/screenshots/preview_solar_terms_year.webp" alt="节气手账 — 二十四节气·全年手账" /></a><br/>
-      <sub><b>节气手账</b> — 二十四节气 31 页：AI 透明水彩切片、106 个原生形状、Morph 与真超链接</sub>
+      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_01_dunhuang_art&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_01_dunhuang_art.webp" alt="敦煌壁画艺术 — 敦煌色谱（DeepSeek-Flash 实测）" /></a><br/>
+      <sub><b>敦煌壁画艺术</b> — 博物馆策展美学：12 处真实壁画摄影、原生 Excel 图表与表格</sub>
     </td>
     <td align="center" width="33%">
-      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_attention_is_all_you_need"><img src="docs/assets/screenshots/preview_attention_is_all_you_need.webp" alt="技术蓝图 — Attention Is All You Need" /></a><br/>
-      <sub><b>技术蓝图</b> — Transformer 论文精读：原生公式、原生图表与表格、Morph 及点击交互动画</sub>
+      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_06_bauhaus_design&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_06_bauhaus_design.webp" alt="包豪斯百年设计史 — BAUHAUS 100（DeepSeek-Flash 实测）" /></a><br/>
+      <sub><b>包豪斯百年设计史</b> — 国际构成主义网格：红黄蓝黑几何视觉与历史建筑图</sub>
     </td>
     <td align="center" width="33%">
-      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_apple_fy2025_review"><img src="docs/assets/screenshots/preview_apple_fy2025_review.webp" alt="财经复盘 — Apple FY2025 经营复盘" /></a><br/>
-      <sub><b>财经复盘</b> — Apple FY2025 官方财报直出：零 AI 生图，纯原生瀑布图、图表、表格与公式</sub>
+      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_07_quantum_blueprint&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_07_quantum_blueprint.webp" alt="超导量子工程蓝图（DeepSeek-Flash 实测）" /></a><br/>
+      <sub><b>超导量子工程蓝图</b> — 深海蓝工程图纸：全矢量制冷机结构图与原生 Excel 图表</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_08_indie_game_launch&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_08_indie_game_launch.webp" alt="独立游戏像素发布会 — 星港纪事（DeepSeek-Flash 实测）" /></a><br/>
+      <sub><b>独立游戏像素发布会</b> — 复古波普刊物风：AI 像素插画、4 张原生 Excel 图表与表格</sub>
+    </td>
+    <td align="center" width="33%">
+      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_02_glp1_biotech&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_02_glp1_biotech.webp" alt="GLP-1 医药投研报告（DeepSeek-Flash 实测）" /></a><br/>
+      <sub><b>GLP-1 医药投研报告</b> — 机构研报范式：原生漏斗结构、Excel 数据图表与表格</sub>
+    </td>
+    <td align="center" width="33%">
+      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_10_garden_ink&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_10_garden_ink.webp" alt="江南园林与宋代山水 — 咫尺千里（DeepSeek-Flash 实测）" /></a><br/>
+      <sub><b>江南园林与宋代山水</b> — 东方宣纸留白美学：实拍园林、古画与原生结构图</sub>
     </td>
   </tr>
 </table>
 
 <p align="center">
-  <sub>每份示例都是一次性生成、未经精修；下载任意一份 .pptx 在 PowerPoint 里打开，是感受真实产出水平最快的方式。<br/><a href="https://hugohe3.github.io/ppt-master-examples/">在线翻看全部示例 →</a> · <a href="https://github.com/hugohe3/ppt-master-examples">示例仓库</a> · <a href="./docs/zh/why-ppt-master.md">为什么选 PPT Master？</a></sub>
+  <strong>以上 6 套示例全部由平价快模型 DeepSeek-Flash（Qoder CLI）单次盲跑直出、未经任何人工精修</strong>——连 DeepSeek 都有这样的生成素质，换上更强的旗舰模型只会更惊艳。<br/>
+  <sub>下载任意一份 .pptx 在 PowerPoint 里打开，是感受真实原生编辑深度最快的方式。<br/><a href="https://hugohe3.github.io/ppt-master-examples/?filter=deepseek-flash"><strong>查看全部 10 套 DeepSeek-Flash 专项实测（含提示词与积分消耗）→</strong></a> · <a href="https://hugohe3.github.io/ppt-master-examples/">全部 77 套在线示例</a> · <a href="https://github.com/hugohe3/ppt-master-examples">示例仓库</a> · <a href="./docs/zh/why-ppt-master.md">为什么选 PPT Master？</a></sub>
 </p>
 
 ---
@@ -104,17 +119,17 @@
 
 - **成本透明可控** — 工具免费开源，唯一成本是你自己的 AI 模型用量，不在此之外增加任何订阅费用
 - **数据不出本地** — 除与 AI 模型的对话及你主动启用的搜索、生图、语音服务外，全流程在你的电脑上完成
-- **不锁定平台** — 任何具备 Agent 能力的 AI 工具均可驱动；Kimi、Gemini、GPT、Claude 等模型均可使用
+- **不锁定平台** — Agent 由你选，DeepSeek、Kimi、Gemini、GPT、Claude 等主流模型都能用，既支持轻量实惠的 DeepSeek-Flash，也支持长上下文旗舰模型
 
 为什么选它、以及它不适合的场景 → [为什么选 PPT Master](./docs/zh/why-ppt-master.md)；这些承诺背后的长期能力边界 → [项目定位与能力边界](./docs/zh/project-positioning.md)。
 
 > [!IMPORTANT]
 > ### 这是一个工具，不是一个许愿池
-> `harness + model = agent`——PPT Master 只负责工作流，产出上限由模型决定。推荐 **Kimi K3.1（或 Gemini）大上下文窗口（~100 万 token）+ AI 生图（`gpt-image-2.6-sunburst` 或 Google `gemini-nano-banana-3`）**；其他模型能跑通流程，但有质量差距。
+> **主流模型都能胜任，不必再用昂贵的旗舰模型。** 从 v7.3.0 起，PPT Master 的本地 Python 引擎负责计算 39 种原生信息图的布局，测量中日韩文字和拉丁字母的字宽，并让内嵌 Excel 数据的图表和原生表格与预览保持同步。
 >
-> 也别指望一把就拿到完美成品。它的价值是帮你把大部分枯燥的活儿干掉，剩下的打磨交给你——做原生可编辑的 PPT，本就是为了让你接着改，而不是甩给你一张改不动的图。**廉价模型做不出推荐配置的效果，这是模型的差距，不是 PPT Master 的 bug。** 模型越便宜，要补的人工就越多；效果不理想，先升级模型，再对照[快速入门](./docs/zh/getting-started.md)和[示例工程](https://hugohe3.github.io/ppt-master-examples/)检查用法。
+> 从敦煌壁画导览到量子计算机工程蓝图，[DeepSeek-Flash 生成的 10 套示例](https://hugohe3.github.io/ppt-master-examples/?filter=deepseek-flash)风格各异，版面达到出版水准。Qoder 实测**错峰时段平均每套约 24 积分，高峰时段约 60 积分**。PPT Master 免费开源，帮你做完繁琐的排版。你可以专心核对内容，在 PowerPoint 里逐个调整形状、图表和表格。
 >
-> token 消耗高是这个方案的取舍，不是缺陷：工具本身免费开源，但模型的 token 费用由你自己承担；这个方案用更多的 token 换逐页设计的效果和原生可编辑性。想要不付出投入，却拿到极好的效果，这就是许愿，目前实现不了；如果这个取舍不适合你，其他技术路线的工具或手动制作都是合适的选择。
+> 按预算选就好。连平价快模型 DeepSeek-Flash 都能直出上面这些成品，换上 Kimi K3.1、Gemini、GPT、Claude 等更强的旗舰模型只会更惊艳——尤其在处理超长文档或需要细致打磨措辞时优势更明显。以照片为主的演示文稿还可以按需开启 AI 生图，补充定制配图。
 
 ---
 
@@ -223,7 +238,7 @@ PPT Master 在**任何具备 agent 能力**（可读写文件、执行命令、�
 | **IDE 插件 / 扩展** | [Claude Code](https://claude.ai/code)（VS Code / JetBrains 扩展）、[GitHub Copilot](https://github.com/features/copilot)、[Cline](https://cline.bot/)、通义灵码 等 | 装在 VS Code / JetBrains 等宿主里使用 |
 | **CLI agent** | [Claude Code](https://claude.ai/code) CLI、[Codex CLI](https://github.com/openai/codex)、Gemini CLI 等 | 终端里运行，适合脚本化 / 远程 / 服务器场景 |
 
-> **模型推荐**：追求最佳效果，语言模型选 **[Kimi K3.1](https://www.kimi.com/code/?aff=ppt-master)**（或 Gemini）驱动流程，搭配 AI 生图 —— **`gpt-image-2.6-sunburst`**（OpenAI）或 **`gemini-nano-banana-3`**（Google）。本项目赞助商 Kimi Code 支持按量调用，很适合上手。
+> **模型选择** — 主流模型都能用。看重性价比，可以试试 **Qoder CLI 上的 DeepSeek-Flash**。处理长文档，推荐 **[Kimi K3.1](https://www.kimi.com/code/?aff=ppt-master)**、Gemini、GPT 或 Claude。本项目赞助商 Kimi Code 支持按量调用。需要 AI 生图时，可选 OpenAI 的 `gpt-image-2.6-sunburst`、Google 的 `gemini-nano-banana-3`，或通过阿里云百炼（DashScope）使用 Qwen Image。
 
 **🔑 想用 Gemini / GPT / Claude 但还没有渠道？** 本项目赞助商 **[PackyCode](https://www.packyapi.ai/register?aff=ppt-master)**、**[APIKEY.FAN](https://apikey.fan/register?aff=PPT-MASTER)** 与 **[RunAPI](https://runapi.site/register?aff=WMLJ)** 均支持按量调用 Gemini、GPT、Claude 等主流模型，无需订阅、支持国内支付，并为本项目用户提供专属优惠（详情见页首）。
 

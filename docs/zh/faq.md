@@ -294,20 +294,13 @@ python3 skills/ppt-master/scripts/svg_to_pptx.py <project> -a auto --animation-t
 
 ## Q: 推荐用什么 AI 模型？
 
-推荐使用 **[Kimi K3.1](https://www.kimi.com/code/?aff=ppt-master)** 或 **Gemini**（搭配 ~100 万 token 大上下文窗口）驱动工作流。SVG 排版需要在绝对坐标系中完成精确的几何与字号度量计算（字号 × 字数 × 容器宽度），同时把前序页面留在同一上下文里以保持整份演示文稿的视觉一致性。
+只要能通过 Agent 读写文件、执行命令，主流模型都能驱动 PPT Master。看重速度和成本，可以试试 **Qoder CLI 上的 DeepSeek-Flash**。在 v7.3.0 中，本地 Python 工具负责信息图布局、文字度量，还能把图表和表格数据转换成 PowerPoint 原生可编辑对象。
 
-其他旗舰模型（如 **GPT**、**Claude** 等）同样可以驱动流程。较早期或较小参数的模型更容易出现文字溢出容器、元素错位或坐标偏差；遇到单页排版问题时，可以告知 AI 修正对应页面，或切换至更强的模型。
+处理超长文档或细致打磨措辞时，推荐 **[Kimi K3.1](https://www.kimi.com/code/?aff=ppt-master)**、Gemini、GPT 或 Claude 等长上下文模型，方便同时参考更多原始材料。需要定制照片或插画时，还可以按需开启 [AI 生图](./image-generation.md)。
 
 ## Q: 有人说 PPT Master "只是个玩具"——这个评价准确吗？
 
-不准确。PPT Master 是演示文稿工作流，不是模型，也不是完整 agent。它提供演示文稿专用的推理、合同、项目状态、确定性转换与质量门；最终质量上限仍由所选模型决定。用弱模型或小上下文窗口来评价这套工作流，就好比挂着一档开跑车然后说它跑不快。
-
-**发挥完整实力的组合：**
-
-- **Kimi K3.1（或 Gemini）大上下文窗口**（推荐 ~100 万 token 级别）：大上下文让 Executor 在同一个会话里看到全部已生成页面，在不拆分运行的前提下保持整份 deck 的视觉一致性。上下文不足时被迫走拆分模式，两段之间会出现明显的风格漂移。
-- **AI 生图，推荐 `gpt-image-2.6-sunburst` 或 `gemini-nano-banana-3`**：配图水平是 deck 整体观感的最大变量。用占位级的网络图片和用真正贴合内容的 AI 生成图，视觉效果完全是两个量级。
-
-如果你看到的效果差强人意，先对照以下几点检查你的配置，再下结论：用的什么模型？上下文开了多大？有没有接入图片生成 API？同样的工作流，Kimi K3.1（或 Gemini）配 100 万 token 上下文再配 `gpt-image-2.6-sunburst` / `gemini-nano-banana-3` 的结果，和小参数开源模型配零配置的结果，是截然不同的体验。
+可以直接在 PowerPoint 里试试。从 [DeepSeek-Flash 专项实测的 10 套示例](https://hugohe3.github.io/ppt-master-examples/?filter=deepseek-flash)中，下载 GLP-1 报告里以 `_native_charts_tables.pptx` 结尾的版本。在第 3 页选中图表，点击**编辑数据**，就能修改内嵌 Excel 工作簿里的数值。到第 5 页，还可以直接编辑表格单元格。每套示例都附有原始材料和提示词，方便对照成稿。
 
 > **还没有模型接入渠道？** 用 Kimi K3.1 可直接选本项目赞助商 [Kimi Code](https://www.kimi.com/code/?aff=ppt-master)；想按量调用 Gemini、GPT、Claude 等多家主流模型，赞助商 [PackyCode](https://www.packyapi.ai/register?aff=ppt-master)、[APIKEY.FAN](https://apikey.fan/register?aff=PPT-MASTER) 与 [RunAPI](https://runapi.site/register?aff=WMLJ) 均提供无需订阅、支持国内支付的聚合接入服务。各家专属优惠见 [README](../../README_CN.md)。
 
@@ -315,12 +308,12 @@ python3 skills/ppt-master/scripts/svg_to_pptx.py <project> -a auto --animation-t
 
 ## Q: 文字超出边框 / 元素错位怎么办？
 
-原因取决于偏差出现在哪一层。如果源 SVG 本身已经溢出或错位，通常属于创作 / 排版问题：模型需要准确计算坐标、字体度量和容器尺寸。如果 SVG 预览正确、导出的 PPTX 却不同，则可能是转换器或渲染器问题，应连同两份产物一起反馈。
+如果源 SVG 本身已经溢出或错位，先检查文字换行、容器尺寸和对象位置。如果 SVG 预览正确、导出的 PPTX 却不同，则可能是转换器或渲染器问题，应连同两份产物一起反馈。
 
 **解决办法**：
 1. 对比 `svg_output/` 中的页面与导出 PPTX，先区分创作问题和转换问题
 2. 告诉 AI 哪一页有问题、具体是什么问题——它可以单独重新生成某一页
-3. 如果 SVG 本身持续出错，换更强的模型，或让 AI 直接修正坐标
+3. 如果 SVG 仍然溢出，让 AI 重新测量文字、调整布局并复查该页
 4. 记住：生成的 PPTX 是**高质量、可编辑的草稿**，不是封闭的最终成品——在 PowerPoint 中做少量收尾是正常的
 
 ## Q: 生成一份 PPT 要多久？

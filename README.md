@@ -70,22 +70,37 @@ Thanks to [Kimi](https://www.kimi.com/code/?aff=ppt-master) for sponsoring this 
 <table>
   <tr>
     <td align="center" width="33%">
-      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_solar_terms_year"><img src="docs/assets/screenshots/preview_solar_terms_year.webp" alt="Editorial journal — 24 Solar Terms" /></a><br/>
-      <sub><b>Editorial Journal</b> — 24 Solar Terms: AI watercolor sheets, 106 native shapes, Morph &amp; live links</sub>
+      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_01_dunhuang_art&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_01_dunhuang_art.webp" alt="Museum editorial — Dunhuang Murals (DeepSeek-Flash)" /></a><br/>
+      <sub><b>Dunhuang Murals</b> — Museum editorial: 12 archival mural details, native Excel charts &amp; tables</sub>
     </td>
     <td align="center" width="33%">
-      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_attention_is_all_you_need"><img src="docs/assets/screenshots/preview_attention_is_all_you_need.webp" alt="Technical blueprint — Attention Is All You Need" /></a><br/>
-      <sub><b>Technical Blueprint</b> — Transformer paper walkthrough: native formulas, charts, tables &amp; click animations</sub>
+      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_06_bauhaus_design&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_06_bauhaus_design.webp" alt="Constructivist design — Bauhaus Centennial (DeepSeek-Flash)" /></a><br/>
+      <sub><b>Bauhaus Centennial</b> — Constructivist grid: bold primary geometry &amp; archival architecture</sub>
     </td>
     <td align="center" width="33%">
-      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_apple_fy2025_review"><img src="docs/assets/screenshots/preview_apple_fy2025_review.webp" alt="Financial review — Apple FY2025 operating review" /></a><br/>
-      <sub><b>Financial Review</b> — Apple FY2025 from official spreadsheets: zero AI images, native charts, waterfall &amp; formulas</sub>
+      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_07_quantum_blueprint&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_07_quantum_blueprint.webp" alt="Engineering blueprint — Superconducting Quantum Computer (DeepSeek-Flash)" /></a><br/>
+      <sub><b>Quantum Blueprint</b> — Engineering schematic: pure-vector cryostat diagrams &amp; native charts</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_08_indie_game_launch&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_08_indie_game_launch.webp" alt="Retro-zine pitch deck — Starport Chronicles (DeepSeek-Flash)" /></a><br/>
+      <sub><b>Indie Game Launch</b> — Retro-zine pitch deck: AI pixel art, 4 native Excel charts &amp; tables</sub>
+    </td>
+    <td align="center" width="33%">
+      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_02_glp1_biotech&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_02_glp1_biotech.webp" alt="Institutional biotech report — GLP-1 Wave (DeepSeek-Flash)" /></a><br/>
+      <sub><b>GLP-1 Biotech Report</b> — Institutional research: native funnel, Excel charts &amp; tables</sub>
+    </td>
+    <td align="center" width="33%">
+      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_10_garden_ink&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_10_garden_ink.webp" alt="Ink-wash aesthetics — Jiangnan Gardens &amp; Song Painting (DeepSeek-Flash)" /></a><br/>
+      <sub><b>Jiangnan Gardens</b> — Ink-wash aesthetics: Suzhou garden photography &amp; Song painting</sub>
     </td>
   </tr>
 </table>
 
 <p align="center">
-  <sub>Every example is a single pass with no manual polish; downloading a .pptx and opening it in PowerPoint is the fastest way to see what it can really do.<br/><a href="https://hugohe3.github.io/ppt-master-examples/">Flip through all examples online →</a> · <a href="https://github.com/hugohe3/ppt-master-examples">Source repository</a> · <a href="./docs/why-ppt-master.md">Why PPT Master?</a></sub>
+  <strong>All 6 previews above were generated in a single unedited pass by DeepSeek-Flash (Qoder CLI)</strong> — if a fast, affordable model already delivers decks of this caliber, stronger frontier models will only look even more impressive.<br/>
+  <sub>Downloading any .pptx and opening it in PowerPoint is the fastest way to feel real native editability.<br/><a href="https://hugohe3.github.io/ppt-master-examples/?filter=deepseek-flash"><strong>Explore all 10 DeepSeek-Flash showcase decks (with prompts &amp; credit costs) →</strong></a> · <a href="https://hugohe3.github.io/ppt-master-examples/">All 77 live examples</a> · <a href="https://github.com/hugohe3/ppt-master-examples">Source repository</a> · <a href="./docs/why-ppt-master.md">Why PPT Master?</a></sub>
 </p>
 
 ---
@@ -104,17 +119,17 @@ On top of that native depth, this form comes with three promises:
 
 - **Transparent, predictable cost** — free and open source; the only cost is your AI model usage, with no PPT subscription on top
 - **Data stays local** — apart from AI model calls and the search, image, and speech services you choose to enable, the entire pipeline runs on your machine
-- **No platform lock-in** — any agent-capable AI tool can drive it; Kimi, Gemini, GPT, Claude, and other models all work
+- **No platform lock-in** — bring your own agent and model. DeepSeek, Kimi, Gemini, GPT, and Claude all work, from fast, affordable DeepSeek-Flash to long-context flagships
 
 Why you'd choose it, and where it isn't the right fit → [Why PPT Master](./docs/why-ppt-master.md); the long-term capability boundaries behind these promises → [Project Positioning](./docs/project-positioning.md).
 
 > [!IMPORTANT]
 > ### This is a tool, not a wishing well
-> `harness + model = agent` — PPT Master only owns the workflow; the model sets the ceiling. Recommended: **Kimi K3.1 (or Gemini) with a large context window (~1M tokens) + AI image generation (`gpt-image-2.6-sunburst` or Google `gemini-nano-banana-3`)**; other models can run the pipeline, with a quality gap.
+> **You no longer need an expensive flagship model.** Any mainstream model can handle the workflow. In v7.3.0, PPT Master's local Python tools calculate layouts for 39 native infographic structures, measure CJK and Latin text, and keep Excel-backed charts and native tables in sync with their previews.
 >
-> And don't expect a finished, perfect deck in one shot. The tool's value is taking most of the tedious work off your plate; the polishing that's left is yours — a natively editable deck exists precisely so you can keep working on it, not a flat image you can't touch. **A cheap model won't match the recommended setup — that gap is the model's, not a PPT Master bug.** The cheaper the model, the more there is to do; if results disappoint, upgrade the model first, then check your usage against [Getting Started](./docs/getting-started.md) and the [example projects](https://hugohe3.github.io/ppt-master-examples/).
+> The [10-deck DeepSeek-Flash Showcase](https://hugohe3.github.io/ppt-master-examples/?filter=deepseek-flash) ranges from a guide to the Dunhuang murals to a quantum computer blueprint. These publication-ready decks averaged **about 24 Qoder credits per deck off-peak and 60 at peak**. PPT Master is open source and handles the layout work. You can review the content and fine-tune every shape, chart, and table directly in PowerPoint.
 >
-> High token use is this solution's trade-off, not a defect: the tool itself is free and open source, but model token costs are yours to cover, and this solution spends more tokens to deliver page-by-page design and native editability. Wanting excellent results without putting anything in is wishing, and that isn't achievable today; if this trade-off doesn't suit you, tools built on other approaches, or making the slides by hand, are perfectly good choices.
+> Choose any model that fits your budget. If a fast, affordable model like DeepSeek-Flash already delivers the decks shown above, stepping up to a stronger frontier model — such as Kimi K3.1, Gemini, GPT, or Claude — pushes the ceiling even higher, especially on very long documents or finely tailored writing. Optional AI image generation can add custom visuals to photo-heavy decks.
 
 ---
 
@@ -223,7 +238,7 @@ Never used one of these? Don't worry — in this project they play exactly one r
 | **IDE plugin / extension** | [Claude Code](https://claude.ai/code) (VS Code / JetBrains extension), [GitHub Copilot](https://github.com/features/copilot), [Cline](https://cline.bot/), etc. | Installed inside hosts like VS Code or JetBrains |
 | **CLI agent** | [Claude Code](https://claude.ai/code) CLI, [Codex CLI](https://github.com/openai/codex), Gemini CLI, etc. | Runs in the terminal; suits scripting, remote, or server use |
 
-> **Model recommendation**: for the best results, use **[Kimi K3.1](https://www.kimi.com/code/?aff=ppt-master)** (or Gemini) to drive the pipeline, paired with AI image generation — **`gpt-image-2.6-sunburst`** (OpenAI) or **`gemini-nano-banana-3`** (Google). Kimi Code, the project sponsor, is a great pick for pay-as-you-go access.
+> **Model choice** — Any mainstream model works. Try **DeepSeek-Flash on Qoder CLI** for low-cost runs. For long documents, we recommend **[Kimi K3.1](https://www.kimi.com/code/?aff=ppt-master)**, Gemini, GPT, or Claude. Project sponsor Kimi Code offers pay-as-you-go access. For optional AI images, use OpenAI's `gpt-image-2.6-sunburst`, Google's `gemini-nano-banana-3`, or Qwen Image via Alibaba Cloud DashScope.
 
 **🔑 Want to use Gemini / GPT / Claude but don't have access yet?** Project sponsors **[PackyCode](https://www.packyapi.ai/register?aff=ppt-master)**, **[APIKEY.FAN](https://apikey.fan/register?aff=PPT-MASTER)** and **[RunAPI](https://runapi.site/register?aff=WMLJ)** offer pay-as-you-go access to Gemini, GPT, Claude and more — no subscription required, with exclusive discounts for our users (details at the top of this page).
 

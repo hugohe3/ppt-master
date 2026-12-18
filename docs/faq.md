@@ -303,20 +303,13 @@ For common commands, Start-mode guidance, and object-level customization, see [A
 
 ## Q: Which AI model works best?
 
-**[Kimi K3.1](https://www.kimi.com/code/?aff=ppt-master)** and **Gemini** (with a ~1M-token context window) are the recommended models for driving the workflow. SVG layout requires exact absolute-coordinate calculations (font size × character count × container width) while holding prior pages in context so the whole deck stays visually consistent.
+Any mainstream model that can work with your agent's file and command tools can drive PPT Master. For a fast, low-cost option, try **DeepSeek-Flash on Qoder CLI**. In v7.3.0, local Python tools handle diagram layout, text measurement, and the conversion of chart and table data to editable PowerPoint objects.
 
-Other frontier models — including **GPT** and **Claude** — can also drive the pipeline. Earlier or smaller models are more likely to produce overflowing text, misaligned elements, or coordinate drift; if issues appear on a slide, tell the AI which page to fix or switch to a stronger model.
+For very long documents or nuanced editing, a long-context model such as **[Kimi K3.1](https://www.kimi.com/code/?aff=ppt-master)**, Gemini, GPT, or Claude can keep more source material in view. [AI image generation](./image-generation.md) is optional and can help when a deck needs custom photography or illustrations.
 
 ## Q: Someone said PPT Master is "just a toy" — is that fair?
 
-No. PPT Master is a presentation workflow, not a model or a complete agent. It supplies presentation-specific reasoning, contracts, project state, deterministic conversion, and quality gates; the selected model still sets the quality ceiling. Evaluating the workflow with a weak or small-context model is like test-driving a sports car in first gear and concluding it is slow.
-
-**The full-power combination:**
-
-- **Kimi K3.1 (or Gemini) with a large context window** (ideally ~1M tokens): a large context window lets the Executor see every previously generated page in the same session, maintaining visual consistency across the entire deck without splitting runs. Smaller windows force split-mode execution, which introduces visible style drift between phases.
-- **AI image generation with `gpt-image-2.6-sunburst` or `gemini-nano-banana-3`**: placeholder-grade stock images are the single biggest reason decks look generic. Replacing them with on-brand AI-generated illustrations changes the perceived quality immediately.
-
-If the results you've seen look mediocre, check your setup before concluding anything about the tool: What model? What context size? Was image generation enabled? PPT Master + Kimi K3.1 (or Gemini) at 1M context + `gpt-image-2.6-sunburst` / `gemini-nano-banana-3` images is a genuinely different experience from PPT Master + a small open-source model with no image API configured.
+Try a real edit in PowerPoint. In the [10-deck DeepSeek-Flash Showcase](https://hugohe3.github.io/ppt-master-examples/?filter=deepseek-flash), download the GLP-1 deck ending in `_native_charts_tables.pptx`. On slide 3, select the chart and choose **Edit Data** to change a value in the embedded Excel workbook. On slide 5, edit a table cell directly. Each example includes the brief and prompt so you can compare the input with the finished slides.
 
 > **Need model access?** For Kimi K3.1, project sponsor [Kimi Code](https://www.kimi.com/code/?aff=ppt-master) offers direct pay-as-you-go access; for multi-provider pay-as-you-go access across Gemini, GPT, Claude, and other mainstream models without a subscription, check sponsors [PackyCode](https://www.packyapi.ai/register?aff=ppt-master), [APIKEY.FAN](https://apikey.fan/register?aff=PPT-MASTER) and [RunAPI](https://runapi.site/register?aff=WMLJ). See the [README](../README.md) for each sponsor's exclusive perks.
 
@@ -324,12 +317,12 @@ One last thing: this is a free, solo-maintained open-source project. If it fits 
 
 ## Q: Text overflows or elements are misaligned — what can I do?
 
-The cause depends on where the mismatch appears. If the source SVG already overflows or is misaligned, it is usually an authoring/layout problem: the model must calculate coordinates, font metrics, and container sizes correctly. If the SVG preview is correct but the exported PPTX differs, that may be a converter or renderer bug and should be reported with both artifacts.
+If the source SVG already overflows or is misaligned, check the text wrapping, container size, and object positions. If the SVG preview is correct but the exported PPTX differs, that may be a converter or renderer bug and should be reported with both artifacts.
 
 **Fixes to try**:
 1. Compare the page in `svg_output/` with the exported PPTX to isolate authoring from conversion
 2. Tell the AI which specific page has the problem and describe the issue — it can regenerate individual pages
-3. If the SVG itself is repeatedly wrong, use a stronger model or ask the AI to fix its coordinates directly
+3. If the SVG still overflows, ask the AI to measure the text, adjust the layout, and rerun the slide checks
 4. Remember: the generated PPTX is a **high-quality editable draft**, not a sealed final deliverable — minor finishing adjustments in PowerPoint are expected
 
 ## Q: How long does a presentation take to generate?
