@@ -204,6 +204,7 @@ except ImportError:
     _parse_pattern_colors = None
 
 try:
+    from svg_to_pptx.drawingml.connectors import resolve_connector_targets as _resolve_connector_targets
     from svg_to_pptx.drawingml.context import ConvertContext as _ConvertContext
     from svg_to_pptx.drawingml.elements import (
         _read_image_size as _dml_read_image_size,
@@ -221,6 +222,7 @@ try:
         validate_preset_geometry_metadata as _validate_preset_geometry_metadata,
     )
 except ImportError:
+    _resolve_connector_targets = None
     _ConvertContext = None
     _dml_read_image_size = None
     _resolve_image_meet_fit = None
@@ -6327,6 +6329,11 @@ class SVGQualityChecker:
     ) -> None:
         """Validate round-trip preset metadata with the exporter's parser."""
         self._check_authoring_stubs(root, result)
+        if _resolve_connector_targets is not None:
+            try:
+                _resolve_connector_targets(root)
+            except ValueError as exc:
+                result['errors'].append(str(exc))
         marked = [
             elem
             for elem in root.iter()

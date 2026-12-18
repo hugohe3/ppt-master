@@ -50,6 +50,8 @@ _PRES = "ppt/presentation.xml"
 _TYPES = "[Content_Types].xml"
 _S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 _XMLNS = " ".join(f'xmlns:{prefix}="{uri}"' for prefix, uri in NS.items())
+_START = '<a:stCxn id="6" idx="3"/>'
+_END = '<a:endCxn id="7" idx="6"/>'
 
 
 def _archive(parts: dict[str, str | bytes]) -> bytes:
@@ -282,6 +284,73 @@ class DeliveryTests(unittest.TestCase):
         ):
             with self.subTest(detail=detail):
                 self._blocked(self._change(_SLIDE, old, new), "invalid_animation_structure", detail)
+
+    def _connections(self, endpoints: str, *, status: int = 0) -> dict:
+        markup = f'''<p:grpSp>
+          <p:nvGrpSpPr><p:cNvPr id="4" name="Nodes"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
+          <p:grpSpPr/>
+          <p:sp><p:nvSpPr><p:cNvPr id="6" name="Box"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
+            <p:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:sp>
+          <p:cxnSp><p:nvCxnSpPr><p:cNvPr id="5" name="Arrow"/>
+            <p:cNvCxnSpPr>{endpoints}</p:cNvCxnSpPr><p:nvPr/></p:nvCxnSpPr>
+            <p:spPr><a:prstGeom prst="straightConnector1"><a:avLst/></a:prstGeom></p:spPr></p:cxnSp>
+          <p:sp><p:nvSpPr><p:cNvPr id="7" name="Oval"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
+            <p:spPr><a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom></p:spPr></p:sp>
+        </p:grpSp>'''
+        slide = self.parts[_SLIDE].replace("</p:spTree>", markup + "</p:spTree>")
+        self.deck.write_bytes(_archive({**self.parts, _SLIDE: slide}))
+        return self._cli("--json", status=status)
+
+    def test_connector_endpoints(self) -> None:
+        for ends in ("", _START, _END, _START + _END):
+            with self.subTest(ends=ends):
+                report = self._connections(ends)
+                self.assertEqual((report["blocking_count"], report["warning_count"]), (0, 0))
+
+        for ends, code in (
+            (_END + _START, "slide_connector_order"),
+            (_START + _START, "slide_connector_order"),
+            (_END + _END, "slide_connector_order"),
+            (f"<a:extLst>{_END}</a:extLst>", "slide_connector_parent"),
+            (_START.replace(' id="6"', ""), "slide_connector_target"),
+            (_END.replace(' idx="6"', ""), "slide_connector_site"),
+            (_START.replace('idx="3"', 'idx="4"'), "slide_connector_site"),
+            (_END.replace('idx="6"', 'idx="-1"'), "slide_connector_site"),
+            (_END.replace('idx="6"', 'idx="1.5"'), "slide_connector_site"),
+            ('<a:endCxn id="2" idx="4294967296"/>', "slide_connector_site"),
+        ):
+            with self.subTest(ends=ends):
+                report = self._connections(ends, status=1)
+                self.assertEqual(report["checks"]["slides"]["blocking_count"], 1)
+                self.assertEqual(report["issues"][0]["code"], code)
+
+    def test_connector_target_must_be_a_shape_on_this_slide(self) -> None:
+        other = "ppt/slides/slide2.xml"
+        self.parts[_TYPES] = self.parts[_TYPES].replace(
+            "</Types>", f'<Override PartName="/{other}" ContentType="{SLIDE_CONTENT_TYPE}"/></Types>',
+        )
+        self.parts[_PRES] = self.parts[_PRES].replace(
+            "</p:sldIdLst>", '<p:sldId id="257" r:id="other"/></p:sldIdLst>',
+        )
+        self.parts["ppt/_rels/presentation.xml.rels"] = _rels(
+            ("page", "slide", "slides/slide1.xml"), ("other", "slide", "slides/slide2.xml"),
+        )
+        self.parts[other] = f'''<p:sld {_XMLNS}><p:cSld><p:spTree>
+          <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>
+          <p:sp><p:nvSpPr><p:cNvPr id="8" name="Other"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
+            <p:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:sp>
+        </p:spTree></p:cSld></p:sld>'''
+        self.assertEqual(self._connections(_START + _END)["issues"], [])
+        # Chart, group, connector, shape on another slide, absent ID.
+        for target in ("3", "4", "5", "8", "999"):
+            with self.subTest(target=target):
+                ends = (_START + _END).replace('id="6"', f'id="{target}"').replace('id="7"', f'id="{target}"')
+                report = self._connections(ends, status=1)
+                self.assertEqual(report["blocking_count"], 2)
+                self.assertEqual([i["endpoint"] for i in report["issues"]], ["stCxn", "endCxn"])
+                for item in report["issues"]:
+                    self.assertEqual(item["code"], "slide_connector_target")
+                    self.assertEqual((item["part"], item["connector_id"], item["target_id"]), (_SLIDE, "5", target))
 
     def test_child_order(self) -> None:
         report = self._change(_SLIDE, "<p:cSld>", "<p:clrMapOvr/><p:cSld>")

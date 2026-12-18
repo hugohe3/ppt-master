@@ -31,12 +31,18 @@ from pptx_effects import (
     preserved_native_effect_xml,
 )
 from hyperlink_contract import svg_hyperlink_href
-from pptx_to_svg.preset_authoring import AUTHORING_ATTR, AUTHORING_VALUE, FIXED_ROUTE_ATTR
+from pptx_to_svg.preset_authoring import (
+    AUTHORING_ATTR,
+    AUTHORING_VALUE,
+    FIXED_ROUTE_ATTR,
+    connector_target,
+)
 from resource_paths import (
     resolve_external_image_reference,
     svg_image_payload_error,
 )
 
+from .connectors import STRAIGHT_PRESETS
 from .context import (
     TEXT_FLOW_PRESERVE,
     TEXT_FLOW_SPLIT,
@@ -596,7 +602,8 @@ def _wrap_geometry_object(
     # Keep the explicit bend guides on a native preset shape when the author
     # needs fixed rails. Unattached cxnSp objects can be rerouted on import.
     fixed_route = elem.get(AUTHORING_ATTR) == AUTHORING_VALUE and elem.get(FIXED_ROUTE_ATTR) == '1'
-    if object_kind != 'connector' or fixed_route:
+    connections = _connector_connection_xml(elem, ctx) if object_kind == 'connector' else ''
+    if object_kind != 'connector' or (fixed_route and not connections):
         return _wrap_shape(
             shape_id,
             name,
@@ -615,7 +622,7 @@ def _wrap_geometry_object(
 
     prst = elem.get('data-pptx-prst')
     is_custom = elem.get('data-pptx-geometry-kind') == 'custom'
-    if prst is None and not is_custom:
+    if prst is None and not is_custom and not (connections and elem.tag.rsplit('}', 1)[-1] == 'line'):
         raise ValueError(
             'data-pptx-object="connector" requires preset or preserved '
             'custom geometry'
@@ -632,7 +639,7 @@ def _wrap_geometry_object(
         stroke_xml,
         effect_xml,
         xfrm_attr=xfrm_attr,
-        connection_xml=_connector_connection_xml(elem, ctx),
+        connection_xml=connections,
         extra_xml=shape_style_xml,
     )
 
@@ -716,38 +723,30 @@ def _decode_shape_style(elem: ET.Element) -> str:
 
 
 def _connector_connection_xml(elem: ET.Element, ctx: ConvertContext) -> str:
-    """Restore connector endpoint attachment using the reserved source id map."""
+    """Write the optional endpoints in CT_NonVisualConnectorProperties order."""
     parts: list[str] = []
     for endpoint, tag in (('start', 'stCxn'), ('end', 'endCxn')):
-        raw_shape_id = elem.get(f'data-pptx-{endpoint}-shape-id')
-        raw_site = elem.get(f'data-pptx-{endpoint}-site')
-        if raw_shape_id is None and raw_site is None:
+        binding = connector_target(elem.attrib, endpoint)
+        if binding is None:
             continue
-        if raw_shape_id is None or raw_site is None:
-            raise ValueError(
-                f'Connector {endpoint} endpoint requires both shape-id and site'
-            )
+        raw_shape_id, site = binding
         target_scope = (
             elem.get(f'data-pptx-{endpoint}-shape-scope')
             or elem.get('data-pptx-shape-scope')
             or 'slide'
         )
-        target_id = ctx.reference_shape_id(raw_shape_id, target_scope)
-        try:
-            site = int(raw_site)
-        except ValueError as exc:
-            raise ValueError(
-                f'Invalid connector {endpoint} site {raw_site!r}'
-            ) from exc
-        if site < 0 or site > 0xFFFFFFFF:
-            raise ValueError(
-                f'Connector {endpoint} site is outside unsigned integer range: {site}'
-            )
+        target_id = ctx.reference_shape_id(raw_shape_id, target_scope if raw_shape_id.isdecimal() else 'slide')
         parts.append(f'<a:{tag} id="{target_id}" idx="{site}"/>')
     return ''.join(parts)
 
 
 def _claim_element_shape_id(elem: ET.Element, ctx: ConvertContext) -> int:
+    if ctx.source_shape_id_map and elem.get('data-pptx-shape-id') is None:
+        # Compact presets own the SVG id on the group and emit just the carrier.
+        owner = ctx.parent_by_id.get(id(elem)) if elem.get('data-pptx-part') == 'geometry' else elem
+        name = owner.get('id') if owner is not None else None
+        if name and not name.isdecimal() and ('slide', name) in ctx.source_shape_id_map:
+            return ctx.claim_shape_id(name)
     return ctx.claim_shape_id(
         elem.get('data-pptx-shape-id'),
         elem.get('data-pptx-shape-scope'),
@@ -1044,23 +1043,10 @@ def validate_preset_geometry_metadata(
     if scope is not None and re.fullmatch(r'[A-Za-z0-9_.-]{1,64}', scope) is None:
         errors.append(f'Invalid data-pptx-shape-scope {scope!r}')
     for endpoint in ('start', 'end'):
-        target = elem.get(f'data-pptx-{endpoint}-shape-id')
-        site = elem.get(f'data-pptx-{endpoint}-site')
-        if (target is None) != (site is None):
-            errors.append(
-                f'Connector {endpoint} endpoint requires both shape-id and site'
-            )
-        if target is not None:
-            try:
-                target_id = int(target)
-                site_id = int(site or '')
-            except ValueError:
-                errors.append(f'Invalid connector {endpoint} endpoint metadata')
-            else:
-                if target_id < 2 or target_id > 0xFFFFFFFF:
-                    errors.append(f'Connector {endpoint} shape-id is out of range')
-                if site_id < 0 or site_id > 0xFFFFFFFF:
-                    errors.append(f'Connector {endpoint} site is out of range')
+        try:
+            connector_target(elem.attrib, endpoint)
+        except ValueError as exc:
+            errors.append(str(exc))
     return errors
 
 
@@ -1694,10 +1680,12 @@ def convert_line(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
     off_x = px_to_emu(min_x)
     off_y = px_to_emu(min_y)
 
-    if preset_geom is not None:
-        # The preserved logical frame, not the rendered stroke/marker bounds,
-        # owns the native shape size. Horizontal/vertical connectors retain a
-        # one-EMU extent on the degenerate axis as required by DrawingML.
+    target_names = (elem.get('data-pptx-start-shape-id'), elem.get('data-pptx-end-shape-id'))
+    bound_line = elem.get('data-pptx-prst') in STRAIGHT_PRESETS and any(
+        name and (not name.isdecimal() or preset_geom is None) for name in target_names
+    )
+    if preset_geom is not None and not bound_line:
+        # Preserve the imported logical frame, including any zero axis.
         raw_w = abs(raw_x2 - raw_x1)
         raw_h = abs(raw_y2 - raw_y1)
         resolved_w = abs(x2 - x1)
@@ -1740,16 +1728,25 @@ def convert_line(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
     # The line preset runs from (0, 0) to (w, h). Flips preserve the SVG
     # direction for dashes and arrowheads, even with reversed endpoints.
     width, height = abs(x2 - x1), abs(y2 - y1)
-    w_emu = max(1, px_to_emu(width))
-    h_emu = max(1, px_to_emu(height))
-    flip_attr = (' flipH="1"' if x1 > x2 else '') + (' flipV="1"' if y1 > y2 else '')
+    minimum = 0 if bound_line else 1
+    w_emu = max(minimum, px_to_emu(width))
+    h_emu = max(minimum, px_to_emu(height))
+    flip_v = (y1 > y2) != (elem.get('data-pptx-prst') == 'lineInv')
+    flip_attr = (' flipH="1"' if x1 > x2 else '') + (' flipV="1"' if flip_v else '')
     stroke = build_stroke_xml(elem, ctx, stroke_op, gradient_size=(width, height))
-    xml = _wrap_shape(
-        shape_id, f'Line {shape_id}',
-        off_x, off_y, w_emu, h_emu,
-        '<a:prstGeom prst="line"><a:avLst/></a:prstGeom>',
-        '<a:noFill/>', stroke, xfrm_attr=flip_attr,
-    )
+    geom = preset_geom or '<a:prstGeom prst="line"><a:avLst/></a:prstGeom>'
+    if bound_line:
+        if not w_emu and not h_emu:
+            raise ValueError('Bound line endpoints must be distinct')
+        xml = _wrap_geometry_object(
+            elem, ctx, shape_id, f'Connector {shape_id}',
+            off_x, off_y, w_emu, h_emu, geom, '<a:noFill/>', stroke, xfrm_attr=flip_attr,
+        )
+    else:
+        xml = _wrap_shape(
+            shape_id, f'Line {shape_id}', off_x, off_y, w_emu, h_emu,
+            geom, '<a:noFill/>', stroke, xfrm_attr=flip_attr,
+        )
 
     return ShapeResult(xml=xml, bounds_emu=(off_x, off_y, off_x + w_emu, off_y + h_emu))
 

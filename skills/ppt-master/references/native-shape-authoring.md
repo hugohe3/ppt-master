@@ -44,12 +44,12 @@ python3 "${SKILL_DIR}/scripts/shape_boolean_svg.py" render - --operation subtrac
 | Fields | Contract |
 |---|---|
 | `preset`, `id`, `frame` | Required. Use unique IDs and `[x, y, w, h]` |
-| `object_kind`, `name`, `rotate`, `as_clip_path`, `adjustments` | Optional. Supply adjustments as a guide map or array of `NAME=FORMULA` strings |
+| `object_kind`, `name`, `rotate`, `start_target`, `end_target`, `as_clip_path`, `adjustments` | Optional. Supply adjustments as a guide map or array of `NAME=FORMULA` strings |
 | `fill`, `fill_opacity`, `stroke`, `stroke_width`, `stroke_opacity`, `stroke_dasharray`, `stroke_linecap`, `stroke_linejoin`, `stroke_miterlimit`, `marker_start`, `marker_end`, `filter_id` | Optional paint and effects. Use visible paint for drawn objects. Omit all styling for clips |
 
 **Preset paint** — Follow [`shared-standards-core.md`](./shared-standards-core.md) §1.5. Use solid HEX strokes for horizontal or vertical line components. Multi-path gradient presets export as `Native-normalized` (`a:prstGeom` + `a:gradFill`).
 
-**Connectors** — For `preset_shape_svg.py render`, pass `--object-kind connector --fill none` and a visible stroke. Connectors normally export as unconnected `p:cxnSp`. Bent connectors marked `data-pptx-fixed-route="1"` by `diagram_fragment_svg.py` export as native `p:sp` to preserve the routed bends.
+**Connectors** — Use `--object-kind connector --fill none` and a visible stroke. To attach either end, align it with a same-slide shape site (`describe --frame`) and pass `--start-target ID:IDX` or `--end-target ID:IDX`. Unattached diagram elbows use fixed routes.
 
 **Line syntax** — `--stroke-dasharray` accepts preset sequences or a custom pair of positive unitless decimals separated by spaces or a single comma. Set an explicit miter limit with `--stroke-linejoin miter --stroke-miterlimit <limit>`.
 
@@ -112,7 +112,7 @@ Choose from the full 187-shape vocabulary by communication job. Use native primi
 | Concern | Behavior |
 |---|---|
 | Shape text | Stays outside atomic preset fragments as editable sibling `<text>` |
-| Open strokes | For an unfilled `arc` or connector, add `--marker-start "url(#tip)"` or `--marker-end "url(#tip)"` to the stroked preset. Define the matching marker in page `<defs>` per [`shared-standards-core.md`](./shared-standards-core.md) §1.1. Connectors stay unconnected. |
+| Open strokes | For an unfilled `arc` or connector, add `--marker-start "url(#tip)"` or `--marker-end "url(#tip)"`. Define the marker in page `<defs>` per [`shared-standards-core.md`](./shared-standards-core.md) §1.1. |
 | Gradient / pattern / dash | Supported directly on `preset_shape_svg.py` (solid/gradient/pattern fill; solid/gradient/dash stroke); exports as native `a:gradFill`, `a:pattFill`, and line dashes |
 | Shadows & glows | Pass one page-defined filter via `--filter-id` (shape presets only, [`svg-effects.md`](./svg-effects.md) §6.4) |
 | Booleans in PPTX | Export as editable `a:custGeom` (discarding operand history); keep siblings independent when separate editing or Morphing matters |

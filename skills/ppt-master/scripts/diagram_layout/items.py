@@ -16,11 +16,14 @@ Dependencies:
 
 from __future__ import annotations
 
+import math
 from xml.etree import ElementTree as ET
 
 from compact_svg_coordinates import format_coordinate as fmt
 from pptx_to_svg.preset_authoring import render_preset_shape_fragment
 from svg_authoring_contract import normalize_compact_authoring_tree
+from svg_to_pptx.drawingml.connectors import connection_sites, connection_tolerance
+from svg_to_pptx.drawingml.utils import transform_point
 
 from . import medallion
 from .colors import contrast_text, readable, tint_toward
@@ -187,9 +190,51 @@ def paint_content(group: ET.Element, placed: Placement, theme: Theme, *, title_c
             span.text = line
 
 
-def _connectors(group, spec, layout):
+def _node_sites(group, spec, layout):
+    """Index actual node surfaces only for routes that connect two nodes."""
+    if spec.kind not in ("hierarchy", "relation", "swimlane") and spec.variant not in (
+            "standard", "waterfall", "filter-mesh", "hierarchy-left-right", "ring", "radial"):
+        return {}
+    groups = {child.get("id"): child for child in group.findall("g")}
+    targets = {}
+    for index, node in enumerate(spec.nodes, 1):
+        style = layout.nodes[node.id].item.metrics.node.item_style
+        if style == "underline":
+            continue
+        # Node painters draw the backing surface first. A projecting seal may
+        # be the actual contact on a badge card, independently of the panel.
+        part_id = f"{spec.id}--node-{index}"
+        part = groups[part_id]
+        surfaces = [part[0]]
+        seal = part.find("circle")
+        if style in ("badge-card", "ribbon-step") and seal is not None:
+            surfaces.append(seal)
+        targets[node.id] = []
+        for layer, shape in enumerate(surfaces, 1):
+            # The progress arc already owns the diagram-level shape id.
+            ident = f"{spec.id}--shape-{index}"
+            if layer > 1 or style == "circular-progress":
+                ident = f"{part_id}--shape-{layer}"
+            ident = shape.attrib.setdefault("id", ident)
+            targets[node.id].append((ident, connection_sites(shape), connection_tolerance(shape)))
+    return targets
+
+
+def _endpoint(targets, key, point):
+    """Allow the stroke overhang but never snap a spread port to a side midpoint."""
+    for ident, sites, tolerance in targets.get(key, ()):
+        for index, (x, y) in enumerate(sites):
+            dx, dy = abs(point[0] - x), abs(point[1] - y)
+            if min(dx, dy) <= 0.02 and math.hypot(dx, dy) <= tolerance:
+                return ident, index
+    return None
+
+
+def _connectors(group, spec, layout, offset=None):
+    targets = _node_sites(group, spec, layout)
     if not spec.edges or spec.connector in ("none", "interlock"):
         return
+    layer = ET.Element("g")
     tips = {}
     arrowed = spec.connector in ("arrow", "elbow-arrow", "inward", "bidirectional")
     reverse = spec.connector == "bidirectional" or any(o.get("bidirectional") for o in spec.edge_options.values())
@@ -201,7 +246,7 @@ def _connectors(group, spec, layout):
         marker_id = f"{spec.id}--arrow" + (f"-{len(markers)}" if markers else "")
         size, half = fmt(ARROW / STROKE), fmt(ARROW / (2 * STROKE))
         orient = "auto-start-reverse" if reverse else "auto"
-        marker = ET.SubElement(ET.SubElement(group, "defs"), "marker", id=marker_id,
+        marker = ET.SubElement(ET.SubElement(layer, "defs"), "marker", id=marker_id,
                                orient=orient, markerWidth=size, markerHeight=size, refX=size, refY=half)
         ET.SubElement(marker, "path", d=f"M 0 0 L {size} {half} L 0 {size} Z", fill=color)
         markers[color] = f"url(#{marker_id})"
@@ -236,21 +281,33 @@ def _connectors(group, spec, layout):
             style["marker-start"] = style["marker-end"]
         preset, frame, matrix, guides = connector_geometry(route)
         name = f"{edge[0]} leader" if leader else f"{edge[0]} → {edge[1]}"
+        start = _endpoint(targets, edge[0], transform_point(matrix, frame.x, frame.y))
+        end = _endpoint(targets, edge[1], transform_point(matrix, frame.right, frame.bottom))
         fragment = render_preset_shape_fragment(
             preset, tuple(frame), object_kind="connector", element_id=f"{spec.id}--edge-{index}",
             name=name, adjustments=guides, style=style,
-            fixed_route=preset.startswith("bentConnector"),
+            start_target=start, end_target=end,
+            fixed_route=preset.startswith("bentConnector") and start is None and end is None,
         )
         connector = ET.fromstring(fragment)
         connector.set("transform", "matrix(" + " ".join(map(fmt, matrix)) + ")")
-        group.append(connector)
+        layer.append(connector)
+    # Keep the original stacking order, above lane backgrounds and below cards.
+    if offset is None:
+        offset = len(group)
+    group[offset:offset] = layer
 
 
 def _draw(group, spec, layout):
     engine = VARIANT_ENGINES.get(spec.variant or spec.kind)
+    if spec.variant in ("zigzag-diamonds", "winding-road"):
+        from . import winding_road, zigzag
+
+        engine = zigzag if spec.variant == "zigzag-diamonds" else winding_road
     if engine:
-        _connectors(group, spec, layout)
-        return engine.render(group, spec, layout)
+        offset = len(group)
+        engine.render(group, spec, layout)
+        return _connectors(group, spec, layout, offset)
     if spec.kind in ("grid", "columns"):
         from . import columns, grid
 
@@ -260,12 +317,6 @@ def _draw(group, spec, layout):
         from . import compare
 
         return compare.render(group, spec, layout)
-    if spec.variant in ("zigzag-diamonds", "winding-road"):
-        from . import winding_road, zigzag
-
-        _connectors(group, spec, layout)
-        engine = zigzag if spec.variant == "zigzag-diamonds" else winding_road
-        return engine.render(group, spec, layout)
     if spec.variant in ("segmented-ring", "quarter-circular"):
         from . import circular
 
@@ -286,7 +337,7 @@ def _draw(group, spec, layout):
         rect = ET.SubElement(group, "rect", _rect_attrs(box), fill=color)
         if opacity != 1:
             rect.set("fill-opacity", fmt(opacity))
-    _connectors(group, spec, layout)
+    offset = len(group)
     for label in layout.labels:
         paint_content(group, label, spec.theme)
     if spec.kind == "pyramid":
@@ -296,6 +347,7 @@ def _draw(group, spec, layout):
     else:
         for index, node in enumerate(spec.nodes, 1):
             _item(group, layout.nodes[node.id], index, spec)
+    _connectors(group, spec, layout, offset)
 
 
 def render(spec: Spec, layout: Layout) -> str:

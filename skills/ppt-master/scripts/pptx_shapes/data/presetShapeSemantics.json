@@ -88,7 +88,7 @@
       ],
       "avoid_for": [
         "Do not substitute a line for a filled directional body or carrier-and-field contour.",
-        "Do not imply endpoint attachment; newly authored connector presets remain unconnected."
+        "Specify a target shape and site for each endpoint that should follow a node."
       ],
       "presets": {
         "line": {"intent": "Straight line with the default diagonal orientation."},
@@ -114,7 +114,7 @@
       ],
       "avoid_for": [
         "Do not add bends when a straight relationship is clearer.",
-        "Do not use the extra segments as decoration or imply unsupported endpoint attachment."
+        "Do not use the extra segments as decoration."
       ],
       "presets": {
         "bentConnector2": {"intent": "One-bend orthogonal connector."},
@@ -141,7 +141,7 @@
       ],
       "avoid_for": [
         "Do not curve a direct link merely to make it look less plain.",
-        "Do not imply unsupported endpoint attachment."
+        "Use explicit endpoint bindings when the curve should follow a node."
       ],
       "presets": {
         "curvedConnector2": {"intent": "Single-curve connector."},

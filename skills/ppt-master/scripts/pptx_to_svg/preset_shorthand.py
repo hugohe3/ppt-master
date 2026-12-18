@@ -34,6 +34,7 @@ from svg_write_guard import guarded_svg_replace, reject_svg_symlinks
 from svg_xml import SVG_NS, SvgElementSpan, is_svg_element, svg_element_spans
 
 from .preset_authoring import (
+    CONNECTOR_ENDPOINT_ATTRS,
     _ADJUSTMENT_PREFIX,
     _EDITOR_ANNOTATION_ATTRS,
     _ID_RE,
@@ -69,6 +70,7 @@ _SHAPE_ALLOWED_ATTRS = frozenset({
     "data-pptx-shape-name",
     "transform",
     "filter",
+    *CONNECTOR_ENDPOINT_ATTRS,
     *_STYLE_ATTRS,
     *MARKER_ATTRS,
     *_TEMPLATE_ATOM_ATTRS,
@@ -357,7 +359,7 @@ def _normalize_marker(value: str) -> str:
 def _restore_metadata(fragment: str, elem: ET.Element, namespace: str | None) -> str:
     extra = {
         name: elem.attrib[name]
-        for name in (*_TEMPLATE_ATOM_ATTRS, *_EDITOR_ANNOTATION_ATTRS)
+        for name in (*_TEMPLATE_ATOM_ATTRS, *_EDITOR_ANNOTATION_ATTRS, *CONNECTOR_ENDPOINT_ATTRS)
         if name in elem.attrib
     }
     if namespace is not None:

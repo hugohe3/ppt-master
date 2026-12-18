@@ -22,7 +22,9 @@ from xml.etree import ElementTree as ET
 
 from pptx_animations import validate_slide_animation_structure
 from pptx_ooxml.ooxml import NS
+from pptx_shapes import get_preset_registry
 from pptx_shapes.formula import OOXML_COORDINATE_MAX, OOXML_COORDINATE_MIN, build_builtin_guides
+from pptx_transitions import MAX_OOXML_UNSIGNED_INT
 from svg_to_pptx.canvas_contract import (
     PPTX_SLIDE_EMU_MAX,
     PPTX_SLIDE_EMU_MIN,
@@ -35,6 +37,7 @@ from . import issue
 
 _A = f"{{{NS['a']}}}"
 _P = f"{{{NS['p']}}}"
+_ENDPOINTS = (_A + "stCxn", _A + "endCxn")
 _SEQUENCES = {
     _P + "sld": ("cSld", "clrMapOvr", "transition", "timing", "extLst"),
     _P + "cTn": ("stCondLst", "endCondLst", "endSync", "iterate", "childTnLst", "subTnLst"),
@@ -114,6 +117,62 @@ def _check_coordinates(part: str, node: ET.Element, guides: frozenset[str], erro
             ))
 
 
+def _site_count(shape: ET.Element) -> int | None:
+    """Count declared sites when the target supplies its own geometry."""
+    preset = shape.find("p:spPr/a:prstGeom", NS)
+    if preset is not None:
+        name = preset.get("prst", "")
+        registry = get_preset_registry()
+        return len(registry.get(name).connections) if name in registry else 0
+    custom = shape.find("p:spPr/a:custGeom", NS)
+    return len(custom.findall("a:cxnLst/a:cxn", NS)) if custom is not None else None
+
+
+def _check_connections(part: str, root: ET.Element, endpoints: list[ET.Element], errors: list) -> None:
+    """Resolve forward and backward references against actual shapes on this slide."""
+    shapes = {}
+    for shape in root.iterfind("p:cSld/p:spTree//p:sp", NS):
+        nv = shape.find("p:nvSpPr/p:cNvPr", NS)
+        shape_id = _integer(nv.get("id")) if nv is not None else None
+        if shape_id is not None and 1 <= shape_id <= MAX_OOXML_UNSIGNED_INT:
+            shapes[shape_id] = shape
+
+    owners = {}
+    for connector in root.iterfind("p:cSld/p:spTree//p:cxnSp/p:nvCxnSpPr", NS):
+        nv = connector.find("p:cNvPr", NS)
+        connector_id = nv.get("id") if nv is not None else None
+        tags = []
+        for end in connector.iterfind("p:cNvCxnSpPr/*", NS):
+            if end.tag in _ENDPOINTS:
+                owners[end] = connector_id
+                tags.append(end.tag)
+        if tags != [tag for tag in _ENDPOINTS if tag in tags]:
+            errors.append(issue(
+                "slide_connector_order", "Use at most one a:stCxn followed by at most one a:endCxn.",
+                part=part, connector_id=connector_id, children=[tag[len(_A):] for tag in tags],
+            ))
+
+    for end in endpoints:
+        name = end.tag[len(_A):]
+        details = dict(part=part, connector_id=owners.get(end), endpoint=name, target_id=end.get("id"))
+        if end not in owners:
+            errors.append(issue(
+                "slide_connector_parent", f"Place a:{name} in p:cxnSp/p:nvCxnSpPr/p:cNvCxnSpPr.", **details,
+            ))
+        shape = shapes.get(_integer(end.get("id")))
+        if shape is None:
+            errors.append(issue(
+                "slide_connector_target", f"Point a:{name}/@id to a p:sp on the same slide.", **details,
+            ))
+        site = _integer(end.get("idx"))
+        count = _site_count(shape) if shape is not None else None
+        if site is None or not 0 <= site <= MAX_OOXML_UNSIGNED_INT or (count is not None and site >= count):
+            errors.append(issue(
+                "slide_connector_site", f"Set a:{name}/@idx to a valid zero-based connection site.",
+                **details, idx=end.get("idx"), site_count=count,
+            ))
+
+
 def check_markup(
     part: str, root: ET.Element, errors: list[dict[str, object]], advisories: list[dict[str, object]],
 ) -> None:
@@ -126,6 +185,7 @@ def check_markup(
         for message in validate_slide_animation_structure(root):
             errors.append(issue("invalid_animation_structure", f"{part}: {message}", part=part))
 
+    endpoints = []
     pending = [(root, frozenset())]
     while pending:
         node, guides = pending.pop()
@@ -141,4 +201,8 @@ def check_markup(
             ))
         elif node.tag in _SEQUENCES:
             _check_sequence(part, node, errors)
+        elif node.tag in _ENDPOINTS:
+            endpoints.append(node)
         pending.extend((child, guides) for child in reversed(node))
+    if endpoints and root.tag == _P + "sld":
+        _check_connections(part, root, endpoints, errors)

@@ -15,7 +15,7 @@ freeforms.
 
 - `flowChart*` names carry conventional flowchart meanings; they are not generic decorative nodes.
 - `actionButton*` names provide visual button geometry only; they create no action, hyperlink, or navigation target.
-- `bentConnector*` and `curvedConnector*` are connector contours, but newly authored instances have no endpoint attachment.
+- For endpoint binding see [native shape authoring](./native-shape-authoring.md) §1.
 - `chartX`, `chartStar`, and `chartPlus` are partition symbols, not data charts.
 - Literal pictograms and mathematical operators retain the identity named here.
 

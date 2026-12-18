@@ -69,6 +69,8 @@ _BATCH_ITEM_FIELDS = frozenset({
     "id",
     "frame",
     "object_kind",
+    "start_target",
+    "end_target",
     "name",
     *_STYLE_FIELDS,
     "filter_id",
@@ -170,8 +172,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         metavar=("X", "Y", "W", "H"),
         help=(
-            "Also evaluate the text rectangle for this page frame and print it "
-            "as text_rectangle_px (page coordinates, same as render --frame)."
+            "Evaluate text_rectangle_px and connection_sites_px in page coordinates."
         ),
     )
     describe_parser.add_argument(
@@ -253,6 +254,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="Unitless SVG miter limit for a stroked preset.",
     )
     for end in ("start", "end"):
+        render_parser.add_argument(
+            f"--{end}-target", metavar="ID:IDX",
+            help=f"Attach the connector {end} to a same-page SVG shape and zero-based site.",
+        )
         render_parser.add_argument(
             f"--marker-{end}",
             help=(
@@ -475,6 +480,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             if args.compact
             else full_payload
         )
+        if args.frame is not None:
+            payload["connection_sites_px"] = [
+                {"idx": i, "x": round(args.frame[0] + site.position.x, 2),
+                 "y": round(args.frame[1] + site.position.y, 2)}
+                for i, site in enumerate(evaluated.connections)
+            ]
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 0
 
@@ -509,6 +520,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 tuple(args.frame),
                 adjustments=adjustments,
                 object_kind=args.object_kind,
+                start_target=_parse_target(args.start_target),
+                end_target=_parse_target(args.end_target),
                 element_id=args.element_id,
                 name=args.name,
                 style=style,
@@ -522,11 +535,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     return 0
 
 
+def _parse_target(value: object) -> tuple[str, int] | None:
+    if value is None:
+        return None
+    target, _, site = str(value).rpartition(":")
+    if not target or not site.isascii() or not site.isdecimal():
+        raise ValueError(f"Invalid connector target {value!r}, expected ID:IDX")
+    return target, int(site)
+
+
 def _validate_clip_path_disallowed_options(item: Mapping[str, object]) -> None:
     if item.get("object_kind", "shape") != "shape":
         raise ValueError("--as-clip-path cannot be combined with connector object_kind")
     disallowed = [
-        key for key in (*_STYLE_FIELDS, "filter_id", "name")
+        key for key in (*_STYLE_FIELDS, "filter_id", "name", "start_target", "end_target")
         if key in item and item[key] != ("none" if key in {"fill", "stroke"} else None)
     ]
     if disallowed:
@@ -646,6 +668,8 @@ def _render_batch_items(items: Sequence[object]) -> list[str]:
                     tuple(frame),
                     adjustments=adjustments,
                     object_kind=str(raw_item.get("object_kind", "shape")),
+                    start_target=_parse_target(raw_item.get("start_target")),
+                    end_target=_parse_target(raw_item.get("end_target")),
                     element_id=element_id,
                     name=(
                         str(raw_item["name"])

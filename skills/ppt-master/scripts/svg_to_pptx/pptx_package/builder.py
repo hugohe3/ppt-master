@@ -815,6 +815,20 @@ def _timing_shape_ids(root: ET.Element) -> set[str]:
     }
 
 
+def _slide_local_shape_ids(root: ET.Element) -> set[str]:
+    """Keep connected shapes and their enclosing groups off shared masters and layouts."""
+    local = _timing_shape_ids(root)
+    targets = {node.get("id") for tag in ("stCxn", "endCxn")
+               for node in root.iter(f"{{{DML_NS}}}{tag}")}
+    if targets:
+        for shape_id, shape in _top_level_shapes_by_id(root).items():
+            if targets.intersection(_shape_ids_in_element(shape)) or any(
+                shape.find(f".//{{{DML_NS}}}{tag}") is not None for tag in ("stCxn", "endCxn")
+            ):
+                local.add(shape_id)
+    return local
+
+
 def _relationship_ids_in_shape(elem: ET.Element) -> set[str]:
     rel_ids: set[str] = set()
     for node in elem.iter():
@@ -2970,7 +2984,7 @@ def _promote_common_chrome_shapes_to_layouts(
                 "rels": _read_relationships(rels_path),
                 "root": root,
                 "shapes": _top_level_shapes_by_id(root),
-                "timing_shape_ids": _timing_shape_ids(root),
+                "local_shape_ids": _slide_local_shape_ids(root),
                 "tokens": _trace_chrome_shape_ids(trace_by_slide.get(slide_num)),
                 "tree": tree,
             }
@@ -2991,7 +3005,7 @@ def _promote_common_chrome_shapes_to_layouts(
                     break
                 shape_id = shape_ids[0]
                 shape = state["shapes"].get(shape_id)
-                if shape is None or shape_id in state["timing_shape_ids"]:
+                if shape is None or shape_id in state["local_shape_ids"]:
                     break
                 if not _shape_relationships_supported(shape, state["rels"]):
                     break
@@ -3641,10 +3655,10 @@ def _move_template_static_shape(
         )
     for state, shape in zip(states, resolved_shapes):
         shape_id = _shape_id(shape)
-        if shape_id and shape_id in _timing_shape_ids(state.root):
+        if shape_id and shape_id in _slide_local_shape_ids(state.root):
             raise TemplateStructureError(
                 f"{state.spec.svg_path.name}: structure element {item.element_id!r} "
-                "is referenced by slide timing"
+                "is referenced by slide timing or a connector"
             )
         if not _shape_relationships_supported(shape, state.rels):
             raise TemplateStructureError(
@@ -4574,7 +4588,7 @@ def _promote_common_chrome_shapes_to_masters(
                 "rels": _read_relationships(rels_path),
                 "root": root,
                 "shapes": _top_level_shapes_by_id(root),
-                "timing_shape_ids": _timing_shape_ids(root),
+                "local_shape_ids": _slide_local_shape_ids(root),
                 "tokens": _trace_chrome_shape_ids(trace_by_slide.get(slide_num)),
                 "tree": tree,
             }
@@ -4599,7 +4613,7 @@ def _promote_common_chrome_shapes_to_masters(
                 shape = state["shapes"].get(shape_id)
                 if shape is None:
                     continue
-                if shape_id in state["timing_shape_ids"]:
+                if shape_id in state["local_shape_ids"]:
                     continue
                 if not _shape_relationships_supported(shape, state["rels"]):
                     continue

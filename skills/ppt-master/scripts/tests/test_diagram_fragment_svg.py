@@ -35,6 +35,7 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import diagram_fragment_svg  # noqa: E402
+import pptx_delivery_check  # noqa: E402
 from pptx_animations import validate_slide_animation_structure  # noqa: E402
 from pptx_opc_validation import verify_internal_relationships  # noqa: E402
 from pptx_to_svg.emu_units import ANGLE_UNIT, EMU_PER_PX  # noqa: E402
@@ -463,9 +464,15 @@ class DiagramFragmentTests(unittest.TestCase):
             self.assertIn(preset, ("straightConnector1", "bentConnector3", "bentConnector5"))
             self.assertEqual(preset, edge.get("data-pptx-prst"))
             self.assertEqual(obj.find(".//p:cNvPr", NS).get("name"), edge.get("data-pptx-shape-name"))
-            self.assertEqual(obj.tag.split("}")[-1], "cxnSp" if preset == "straightConnector1" else "sp")
-            if preset.startswith("bent"):
-                self.assertEqual(edge.get("data-pptx-fixed-route"), "1")
+            bound = [end for end in ("start", "end") if edge.get(f"data-pptx-{end}-shape-id")]
+            fixed = preset.startswith("bent") and not bound
+            self.assertEqual(obj.tag.split("}")[-1], "sp" if fixed else "cxnSp")
+            self.assertEqual(edge.get("data-pptx-fixed-route"), "1" if fixed else None)
+            for end, tag in (("start", "stCxn"), ("end", "endCxn")):
+                endpoint = obj.find(f"p:nvCxnSpPr/p:cNvCxnSpPr/a:{tag}", NS)
+                self.assertEqual(endpoint is not None, end in bound)
+                if endpoint is not None:
+                    self.assertEqual(endpoint.get("idx"), edge.get(f"data-pptx-{end}-site"))
             heads = props.findall("a:ln/a:headEnd", NS)
             self.assertEqual([head.get("type") for head in heads],
                              ["triangle"] if edge.find("path[@marker-start]") is not None else [])
@@ -732,17 +739,23 @@ class DiagramFragmentTests(unittest.TestCase):
         self.assertNotIn("data-pptx-fixed-route", group.attrib)
         group.set("data-pptx-fixed-route", "0")
         self.assertTrue(validate_authored_preset_group(group))
+        group.set("data-pptx-fixed-route", "1")
+        self.assertEqual(validate_authored_preset_group(group), [])
+        xml = self._export(group)
+        self.assertIsNotNone(xml.find(".//p:sp/p:spPr/a:prstGeom[@prst='bentConnector3']", NS))
+        self.assertIsNone(xml.find(".//p:cxnSp", NS))
 
-    def test_diagram_emits_canonical_presets_and_locks_only_elbows(self) -> None:
+    def test_diagram_emits_canonical_presets_and_keeps_bound_elbows_live(self) -> None:
         root, _ = self._render(_swimlane(item_style="homePlate"))
         presets = root.findall(".//g[@data-pptx-authoring='preset']")
         self.assertEqual(len(presets), 7)
         for group in presets:
             self.assertEqual(validate_authored_preset_group(group), [])
-            bent = group.get("data-pptx-prst").startswith("bentConnector")
-            self.assertEqual(group.get("data-pptx-fixed-route"), "1" if bent else None)
+            self.assertNotIn("data-pptx-fixed-route", group.attrib)
         xml = self._export(root)
-        self.assertEqual(len(xml.findall(".//p:sp/p:spPr/a:prstGeom[@prst='bentConnector3']", NS)), 2)
+        self.assertEqual(len(xml.findall(".//p:cxnSp/p:spPr/a:prstGeom[@prst='bentConnector3']", NS)), 2)
+        self.assertEqual(len(xml.findall(".//a:stCxn[@idx='3']", NS)), 3)
+        self.assertEqual(len(xml.findall(".//a:endCxn[@idx='1']", NS)), 3)
         self.assertEqual(len(xml.findall(".//p:cxnSp/p:spPr/a:prstGeom[@prst='straightConnector1']", NS)), 1)
 
     def test_presets_keep_even_seams_through_native_export(self) -> None:
@@ -884,6 +897,43 @@ class DiagramFragmentTests(unittest.TestCase):
         ids = [el.get("id") for part in (first, second) for el in part.iter() if el.get("id")]
         self.assertEqual(len(set(ids)), len(ids))
         self._export(first, second)
+
+    def test_bound_diagrams_resolve_to_their_own_cards_and_projected_sites(self) -> None:
+        chain = [["start", "review"], ["review", "end"]]
+        cases = [
+            (_spec(), chain),
+            (_spec(kind="hierarchy", edges=[["start", "review"], ["start", "end"]]),
+             [["start", "review"], ["start", "end"]]),
+            (_spec(kind="relation", variant="dagre-flow", edges=chain), chain),
+            (_swimlane(), [["w", "x"], ["x", "y"], ["y", "z"]]),
+        ]
+        for spec, edges in cases:
+            with self.subTest(kind=spec["kind"]):
+                group, _ = self._render(spec)
+                root = self._export(group)
+                out = io.StringIO()
+                with redirect_stdout(out):
+                    status = pptx_delivery_check.main([str(self.project / "flow.pptx"), "--json"])
+                report = json.loads(out.getvalue())
+                self.assertEqual((status, report["blocking_count"], report["warning_count"]), (0, 0, 0), report)
+                cards = {}
+                for shape in root.findall(".//p:sp", NS):
+                    nv = shape.find("p:nvSpPr/p:cNvPr", NS)
+                    cards[nv.get("name")] = (nv.get("id"), shape.find("p:spPr", NS))
+                nodes = {node["id"]: cards[f"flow--shape-{i}"] for i, node in enumerate(spec["nodes"], 1)}
+                connectors = root.findall(".//p:cxnSp", NS)
+                self.assertEqual(len(connectors), len(edges))
+                for obj, route, edge in zip(connectors, _native_routes(root), edges):
+                    nv = obj.find("p:nvCxnSpPr", NS)
+                    self.assertEqual(nv.find("p:cNvPr", NS).get("name"), " → ".join(edge))
+                    ends = nv.find("p:cNvCxnSpPr", NS)
+                    self.assertEqual([n.tag for n in ends], [f"{{{NS['a']}}}stCxn", f"{{{NS['a']}}}endCxn"])
+                    for connection, key, point in zip(ends, edge, (route[0], route[-1])):
+                        target_id, props = nodes[key]
+                        self.assertEqual(connection.get("id"), target_id)
+                        x, y, w, h = _native_box(props)
+                        sites = [(x + w / 2, y), (x, y + h / 2), (x + w / 2, y + h), (x + w, y + h / 2)]
+                        self.assertLessEqual(math.dist(sites[int(connection.get("idx"))], point), 0.52)
 
     def test_asymmetric_nested_tree_allocates_distinct_subtree_spans(self) -> None:
         tree = {
@@ -1086,7 +1136,10 @@ class DiagramFragmentTests(unittest.TestCase):
         root, summary = self._render(spec)
         self.assertEqual(_boxes(summary)["w"][0], _boxes(summary)["x"][0])
         self.assertIn("三方会签", [el.get("data-pptx-alt") for el in root])
-        routes = _native_routes(self._export(root))
+        xml = self._export(root)
+        routes = _native_routes(xml)
+        self.assertEqual(len(xml.findall(".//a:stCxn[@idx='3']", NS)), 3)
+        self.assertEqual(len(xml.findall(".//a:endCxn[@idx='1']", NS)), 1)
         self.assertEqual([len(r) for r in routes], [2, 4, 4])
         self.assertEqual(len({r[-1] for r in routes}), 3)
 

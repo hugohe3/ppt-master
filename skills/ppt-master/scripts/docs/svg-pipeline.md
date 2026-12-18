@@ -433,6 +433,29 @@ is owned by [`shared-standards-core.md`](../../references/shared-standards-core.
 authoring guidance in
 [`native-shape-authoring.md`](../../references/native-shape-authoring.md).
 
+## Native connector bindings
+
+Attach either end to a unique same-slide SVG shape ID and a zero-based Office site.
+For a horizontal link from (200, 140) to (400, 140) between rectangles, run
+
+```bash
+python3 scripts/preset_shape_svg.py render straightConnector1 --object-kind connector \
+  --id handoff --frame 200 140 200 0 --stroke "#175369" \
+  --start-target source:3 --end-target result:1
+```
+
+Batch fields `start_target` and `end_target` accept the same strings.
+Use the [same endpoint attributes](svg-contract.md#15-authored-native-powerpoint-presets--machine-contract)
+on preset groups, shorthands and `<line data-pptx-object="connector">`.
+Inspect `connection_sites_px` with `describe PRESET --frame X Y W H` before transforms.
+Top, left, bottom and right use 0/1/2/3 on rectangles, rounded rectangles and diamonds,
+or 0/2/4/6 on ellipses and circles.
+
+Checker and export reject missing or ambiguous targets, ordinary groups and
+endpoints off their selected site, allowing for stroke and rounding. Export
+reserves IDs before traversal, resolves either drawing order and writes
+`a:stCxn` before `a:endCxn` under `p:cNvCxnSpPr`. Imported numeric IDs retain their part scope.
+
 ## Shape Boolean maintenance smoke
 
 Run this manual smoke from the repository root after changing
@@ -1238,6 +1261,8 @@ for one line with `status`, `blocking_count`, `warning_count`, per-category
   IDs and XML references, slide and timing order, shape and animation IDs,
   animation targets, integer geometry and RGB colors. A screen preset that
   conflicts with the slide dimensions produces a warning.
+- Checks connector endpoint order, uniqueness, same-slide `p:sp` targets and
+  site indices against the target's preset or explicit connection table.
 - Checks classic chart order, shape-property namespaces and unsigned axis IDs.
   Embedded XLSX links must resolve. Classic string and number caches must match
   stored worksheet values in single-cell, row or column A1 ranges (absolute

@@ -282,35 +282,26 @@ For contour selection see
 
 | Metadata / structure | Required behavior |
 |---|---|
-| `data-pptx-authoring="preset"` | Appears once on the logical `<g>`; distinguishes strict project authoring from legacy/imported metadata. |
-| `data-pptx-object` | Use `connector` for connector-family presets and `shape` for all other presets. Authored connectors require `fill="none"` plus a visible stroke. By default they export as unconnected `p:cxnSp`. |
-| `data-pptx-fixed-route="1"` | Optional on `bentConnector*` presets only. The logical group and expanded carrier must agree. Export uses a native `p:sp` with the same `a:prstGeom` to lock the explicit bend guides and prevent connector rerouting. |
-| `data-pptx-prst`, `data-pptx-frame`, `data-pptx-av-*` | Generated together from the locked registry and written once on the logical group. The frame is the helper's exact four-part, space-separated ordinary-decimal spelling and remains authoritative even when visible path bounds differ; commas, scientific notation, leading `+`, and redundant decimal spellings are rejected. `preset_shape_svg.py` also accepts human adjustment units (`<num>deg` = `60000/deg`, `<num>%` = `1000/pct`, unclamped for presets such as `teardrop` that accept `>100%`), `--rotate` / batch `"rotate"` (emits center `transform="rotate(deg cx cy)"`), and `--as-clip-path` / batch `"as_clip_path": true` (emits a `<defs>`-ready single-contour `<clipPath>` with any rotation baked into the path and rejects connectors, paint/filter flags, multi-layer/hole presets, or out-of-frame contours). |
+| `data-pptx-authoring="preset"` | Mark the logical `<g>` once for strict authoring. |
+| `data-pptx-object` | Use `connector` for connector presets and `shape` otherwise. Connectors require `fill="none"` and a visible stroke. Ends default to free. |
+| `data-pptx-start-shape-id` + `data-pptx-start-site`, `data-pptx-end-shape-id` + `data-pptx-end-site` | Optional [SVG ID and site pairs](svg-pipeline.md#native-connector-bindings). Match the logical group and expanded carrier. |
+| `data-pptx-fixed-route="1"` | `bentConnector*` only. Match group and carrier. Two free ends lock the bend guides on a `p:sp` with the same preset. Bindings retain `p:cxnSp`. |
+| `data-pptx-prst`, `data-pptx-frame`, `data-pptx-av-*` | Use the locked registry output once per group. The frame overrides visible bounds. Keep four space-separated canonical decimals without commas, exponents, leading `+` or redundant digits. Adjustments accept `deg` × 60000 and `%` × 1000, including values above 100% where supported. `--rotate` / `rotate` rotates around the frame center. `--as-clip-path` / `as_clip_path` bakes rotation into a single-contour `<clipPath>` for `<defs>`. Clips reject connectors, paint, filters, multiple layers, holes and out-of-frame contours. |
 | Local `fill` / `stroke` plus supported paint attributes | Base paint is written once on the group; a visible stroke also carries an explicit width. Canonical page/template authoring keeps channel paint local. Compatible ancestor paint/opacity may compose under the general SVG rules and receives a recommendation warning. |
 | Miter limit | `--stroke-miterlimit` or batch `stroke_miterlimit` uses §6.6. Requires a stroke and is unavailable in clip mode. |
 | Open preset line ends | `--marker-start` / `--marker-end` or batch `marker_start` / `marker_end` accept a local id or `url(#id)` per §1.1. Use `fill="none"` with one visible open stroke, as on `arc`. Closed, filled, multiple-contour and clip-path presets reject markers. The helper puts them on the stroked path and expansion copies them to the native geometry carrier. |
 | Optional direct `filter="url(#id)"` | Shape presets only: the helper writes one exact local reference to a direct `svg-effects.md` §6.4 filter definition. It compiles once on the complete native shape; connector presets, inline style, ordinary group filters, and child-path filters remain unsupported. |
 | Ordered direct `<path>` children | Browser-visible registry layers only. Each child carries its required paint overrides and any §1.1 line ends on the open stroke. Keep labels and decorations outside the atomic group. |
 | No carrier / wrapper / fingerprint | `data-pptx-part`, hidden geometry carriers, preview wrappers, and `data-pptx-preview-sha256` belong to expanded import/compatibility transport, not canonical project authoring. |
-| Inline `data-pptx-preset` shorthand (`preset_shape_svg.py expand`) | Empty SVG-namespace `<rect data-pptx-preset="..."/>` (shapes/connectors) and `<clipPath id="..." data-pptx-preset="..." data-pptx-frame="..."/>` (single-contour image clips) expand idempotently in place via `preset_shape_svg.py expand <path>` using namespace-aware Expat raw-byte span replacement (preserving CRLF/LF line endings, comments, and editor annotation metadata, with cooperative cross-process locking, source-digest checks, and symlink/junction guards). Live Preview (`svg_editor/server.py`) expands shorthands in memory for immediate rendering, binds snapshots to source digests (`409` on drift across edit, annotate, delete, undo, replay, and save-all), skips generated atomic child paths during temp-ID assignment, and protects atomic preset layers from destructive direct edits. Unexpanded shorthands are rejected across `svg_quality_checker.py` (including roundtrip and `icons/`), `shape_boolean_svg.py`, `stamp_native_fallbacks.py`, `finalize_svg.py`, and `svg_to_pptx.py` (including post-resource injection and nested SVG images). Authored presets and shorthands are disallowed inside `icons/` and local `<use>`-referenced `<symbol>`/`<g>` subtrees, and must be expanded before `stamp_native_fallbacks.py --write`. |
+| Inline `data-pptx-preset` shorthand | `preset_shape_svg.py expand <path>` idempotently expands empty SVG `<rect>` elements (shapes and connectors) and `<clipPath>` elements (single-contour clips with ID and frame). Namespace-aware Expat span replacement preserves line endings, comments and editor annotations with locking, digest and symlink/junction checks. Live Preview expands in memory, excludes atomic child paths from temporary IDs and direct edits, and returns 409 on source drift during edit, annotate, delete, undo, replay or save-all. Expand before Boolean operations, stamping, checker (including roundtrip), finalize and export (including injected resources and nested images). Keep shorthands and authored presets out of `icons/` and local `<use>` targets. |
 
-Template ownership metadata is orthogonal to preset geometry. After inserting
-the complete helper output, `create-template` may add only the registered
-`data-pptx-layer`, `data-pptx-editable`, `data-pptx-carrier`, or
-`data-pptx-role` attribute needed by the surrounding structured contract. It
-must not change preset/frame/adjustment/paint metadata, the filter reference,
-or any direct path.
-
-**Reusable-template boundary**: a project-owned canonical template may retain
-one complete helper-generated atomic fragment when the stock preset is an exact
-semantic match and both its paint and optional effect stay inside the authoring
-boundary. The fragment is an executable exemplar and one semantic atom, not a
-freely editable template primitive. It may be Slide-local, the one carrier of
-an `object` slot, or a direct Master/Layout fixed atom. An adaptation may reuse
-it unchanged only when preset, frame, adjustments, paint, and the optional
-filter reference are unchanged; otherwise regenerate the whole fragment with
-the helper. Imported, mirror, and third-party templates are never upgraded by
-contour inference.
+**Reusable templates** — A canonical project template can retain an exact
+helper-generated preset as one Slide-local atom, an `object` slot carrier or
+a direct Master/Layout atom. Only add structured ownership attributes
+(`data-pptx-layer`, `data-pptx-editable`, `data-pptx-carrier`, `data-pptx-role`).
+Keep paths intact. Regenerate the entire fragment for any preset, frame,
+adjustment, paint or filter change. Never infer presets from imported,
+mirrored or third-party contours.
 
 **Authoring paint/effect boundary**: the helper accepts `none`, six-digit solid
 HEX, or local `url(#id)` paint references (gradients and patterns for fill;
@@ -341,14 +332,10 @@ gain the new compact group's structured-atom exception. `pptx_to_svg` expanded
 output remains the lossless round-trip form and is not warned as authored
 input.
 
-**Fidelity boundary**: an unchanged authored fragment is `Native-stable` as
-one `p:sp` or `p:cxnSp`. Text remains outside the atomic fragment and may
-export as a grouped editable text box. Authoring v1 creates only unconnected
-`p:cxnSp`; it does not accept hand-written endpoint/site metadata. An
-`actionButton*` preset maps visual geometry only. Preset appearance never
-invents connector attachment, action behavior, navigation targets, or
-hyperlinks; link behavior is authored under
-[`native-hyperlinks.md`](../../references/native-hyperlinks.md).
+**Fidelity** — An unchanged fragment exports as one `Native-stable` `p:sp` or
+`p:cxnSp`. External text can group as an editable text box. Attachment needs
+explicit sites. `actionButton*` provides only geometry. Author actions and
+navigation separately per [native hyperlinks](../../references/native-hyperlinks.md).
 
 ---
 

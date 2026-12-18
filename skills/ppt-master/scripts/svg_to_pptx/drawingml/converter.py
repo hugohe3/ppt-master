@@ -13,6 +13,7 @@ from typing import Any
 from xml.etree import ElementTree as ET
 
 from native_payloads import NativePayloadError, hydrate_native_payload_refs
+from pptx_ooxml.ooxml import NS
 from pptx_ooxml.package import PackagePartRegistry
 from hyperlink_contract import (
     SHAPE_HYPERLINK_ATTR,
@@ -46,6 +47,7 @@ from svg_compatibility import normalize_single_child_group_filters
 from svg_finalize.icon_contract import preset_markers, reject_icon_presets, require_inlined_icons
 from svg_xml import is_svg_element, reject_component_stubs
 
+from .connectors import resolve_connector_targets
 from .context import (
     TEXT_FLOW_PRESERVE,
     TEXT_FLOW_SPLIT,
@@ -1623,6 +1625,8 @@ def _is_full_canvas_rect(
     canvas: tuple[float, float, float, float],
 ) -> bool:
     """Return whether a rect is a safe candidate for native slide background."""
+    if ('slide', elem.get('id')) in ctx.source_shape_id_map:
+        return False
     if elem.get('transform') or elem.get('filter') or elem.get('clip-path'):
         return False
     if any(
@@ -1754,8 +1758,10 @@ def collect_defs(root: ET.Element) -> dict[str, ET.Element]:
     return definitions
 
 
-def _build_source_shape_id_map(root: ET.Element) -> dict[tuple[str, str], int]:
-    """Allocate page-unique ids for part-scoped imported shape identities."""
+def _build_source_shape_id_map(
+    root: ET.Element, targets: dict[str, ET.Element],
+) -> dict[tuple[str, str], int]:
+    """Reserve imported ids first, then same-slide SVG connector targets."""
     source_entries: list[tuple[tuple[str, str], int]] = []
     seen_keys: set[tuple[str, str]] = set()
     for elem in root.iter():
@@ -1798,6 +1804,18 @@ def _build_source_shape_id_map(root: ET.Element) -> dict[tuple[str, str], int]:
             next_fresh += 1
         used.add(output_id)
         mapping[key] = output_id
+    # SVG names start with a letter or underscore, disjoint from numeric
+    # source ids. An existing source identity keeps its original allocation.
+    candidate = 2
+    for name, target in targets.items():
+        source_id = target.get('data-pptx-shape-id')
+        if source_id is not None:
+            mapping['slide', name] = mapping[target.get('data-pptx-shape-scope', 'slide'), source_id]
+            continue
+        while candidate in used:
+            candidate += 1
+        mapping['slide', name] = candidate
+        used.add(candidate)
     return mapping
 
 
@@ -2266,6 +2284,11 @@ def convert_svg_to_slide_shapes(
     _require_project_image_aspect_ratios(root, svg_path)
     _require_project_transforms(root, svg_path)
 
+    try:
+        connector_targets = resolve_connector_targets(root)
+    except ValueError as exc:
+        raise SvgNativeConversionError(f'{svg_path.name}: {exc}') from exc
+
     viewport_width, viewport_height = _root_viewport_size(root)
 
     # Expand project icon placeholders and static same-document <use>
@@ -2470,7 +2493,7 @@ def convert_svg_to_slide_shapes(
         )
 
     defs = collect_defs(root)
-    source_shape_id_map = _build_source_shape_id_map(root)
+    source_shape_id_map = _build_source_shape_id_map(root, connector_targets)
     root_opacity = get_element_opacity(root)
     ctx = ConvertContext(
         defs=defs,
@@ -2638,6 +2661,21 @@ def convert_svg_to_slide_shapes(
 </p:cSld>
 <p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>
 </p:sld>'''
+
+    if connector_targets:
+        # A claimed id alone can belong to a group, image or replacement.
+        slide = ET.fromstring(slide_xml)
+        shape_ids = {
+            shape.find('p:nvSpPr/p:cNvPr', NS).get('id')
+            for shape in slide.iterfind('p:cSld/p:spTree//p:sp', NS)
+            if shape.find('p:spPr/a:prstGeom', NS) is not None
+        }
+        for name in connector_targets:
+            target_id = source_shape_id_map['slide', name]
+            if target_id not in ctx.referenced_shape_ids or str(target_id) not in shape_ids:
+                raise SvgNativeConversionError(
+                    f'{svg_path.name}: connector target {name!r} must resolve to a live p:sp preset'
+                )
 
     return (
         slide_xml,
