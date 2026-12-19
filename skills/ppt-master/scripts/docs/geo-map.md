@@ -17,8 +17,23 @@ Keep pins, callout leaders, legends and text **out of the basemap**. Author them
 ### Coordinate Mapping Across Pipeline Stages
 
 - **Default Step 5 (preparation)**: run `geo_map.py` without `--slide-frame` so `--coords-out` records exact image-space `(image_x, image_y)` inside `--size WxH` without pre-locking Executor's slide geometry.
-- **Executor placement**: when `<image x="X" y="Y" width="W" height="H" preserveAspectRatio="xMidYMid meet"/>` matches the basemap's exact aspect ratio (`W / H == size_w / size_h`), scale uniformly: `slide_x = X + image_x * (W / size_w)`, `slide_y = Y + image_y * (H / size_h)` (and map arc `start`, `end`, and `ctrl` with the same uniform transform). If the `<image>` box has a different aspect ratio under `xMidYMid meet`, compute the rendered letterboxed sub-rectangle first (`s = min(W / size_w, H / size_h)`, `ox = X + (W - size_w * s) / 2`, `oy = Y + (H - size_h * s) / 2`) so markers never drift horizontally or vertically.
 - **`--slide-frame X,Y,W,H`**: optional convenience flag (requires `--coords-out`, `W > 0`, `H > 0`) that linearly maps `(image_x, image_y)` onto `(X..X+W, Y..Y+H)` independently per axis. Use it directly only when the final `<image>` frame is already known and matches `--size`'s aspect ratio (or uses `preserveAspectRatio="none"`).
+
+### Read-only slide placement with `project`
+
+```bash
+python3 scripts/geo_map.py project --coords analysis/map_coords.json --frame 60,140,800,440 --fit meet
+```
+
+Match the SVG image's centered fit. `meet` (default) contains the full map and
+`slice` fills the frame with cropping. Add `--points extra_points.json` for
+additional unique IDs with explicit `lon` and `lat` in the saved projection.
+This command never geocodes, accesses the network or writes files.
+
+Stdout is one JSON object with `frame`, `fit`, the rendered `image_box` (x, y,
+width, height), `points` and `arcs`. Use `slide_x` and `slide_y` for pins.
+Arcs use the saved endpoint IDs and lift. `in_frame` means the point or entire
+quadratic curve lies inside the frame. Coordinates remain unclipped.
 
 ## Dependencies
 

@@ -85,6 +85,53 @@ class GeoMapCliTests(unittest.TestCase):
         self.assertCountEqual([p["id"] for p in data["points"]], [p["id"] for p in points])
         return data
 
+    def test_project_fits_image_and_arcs_without_io_side_effects(self):
+        arcs = self._input("arcs.json", [
+            {"from": "left", "to": "right", "lift": 0.2},
+            {"from": "left", "to": "right", "lift": 1.5},
+        ])
+        self._map([dict(id="left", lon=-15, lat=0), dict(id="right", lon=15, lat=0)],
+                  "--size", "400x200", "--projection", "equirectangular", "--bounds", "-20,-10,20,10",
+                  "--slide-frame", "50,60,400,400", "--arcs", arcs)
+        extra = self._input("extra.json", [dict(id="center", lon=0, lat=0), dict(id="east", lon=5, lat=5)])
+        args = ["project", "--coords", str(self.coords), "--frame", "-10,20,200,200", "--points", extra]
+
+        def snapshot():
+            return {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in self.root.iterdir()}
+
+        before = snapshot()
+        with patch("socket.socket", side_effect=AssertionError), patch.object(sources, "geocode") as geocode:
+            for fit in ("meet", "slice"):
+                flags = [] if fit == "meet" else ["--fit", "slice"]
+                with redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err:
+                    self.assertEqual(geo_map.main(args + flags), 0, err.getvalue())
+                data = json.loads(out.getvalue())
+                self.assertEqual(data["fit"], fit)
+                self.assertEqual(data["frame"], [-10, 20, 200, 200])
+                meet = fit == "meet"
+                self.assertEqual(data["image_box"], [-10, 70, 200, 100] if meet else [-110, 20, 400, 200])
+                left, right, center, east = data["points"]
+                self.assertEqual([p["in_frame"] for p in data["points"]], [meet, meet, True, True])
+                self.assertEqual((center["slide_x"], center["slide_y"]), (90, 120))
+                self.assertEqual((east["slide_x"], east["slide_y"]), (115, 95) if meet else (140, 70))
+                route, high = data["arcs"]
+                self.assertEqual((route["start_x"], route["end_x"]), (left["slide_x"], right["slide_x"]))
+                self.assertEqual((route["ctrl_x"], route["ctrl_y"]), (90, 90 if meet else 60))
+                self.assertIs(route["in_frame"], meet)
+                self.assertFalse(high["in_frame"])
+            geocode.assert_not_called()
+        self.assertEqual(snapshot(), before)
+
+    def test_project_rejects_queries_duplicate_ids_and_invalid_frames(self):
+        self._map([dict(id="a", lon=0, lat=0)])
+        for point, frame in [(dict(id="b", query="Oslo"), "0,0,10,10"),
+                             (dict(id="a", lon=1, lat=2), "0,0,10,10"),
+                             (dict(id="b", lon=1, lat=2), "0,0,0,10")]:
+            extra = self._input("extra.json", [point])
+            with patch.object(sources, "geocode", side_effect=AssertionError), redirect_stderr(io.StringIO()):
+                self.assertEqual(geo_map.main(["project", "--coords", str(self.coords), "--frame", frame,
+                                               "--points", extra]), 1)
+
     def test_regional_bounds_do_not_stretch_or_count_padding_as_in_bounds(self) -> None:
         points = [
             {"id": "nw", "lon": -10, "lat": 25},

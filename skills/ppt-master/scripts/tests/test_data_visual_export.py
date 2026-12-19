@@ -202,6 +202,41 @@ class DataVisualExportTests(unittest.TestCase):
             self.assertEqual(len(books), 11 if native else 0)
             self.assertEqual(books, {name for name in deck.namelist() if name.endswith(".xlsx")})
 
+    def test_native_segment_labels_follow_visible_svg_points(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            source = project / "input"
+            source.mkdir()
+            for page, orientation in enumerate(("vertical", "horizontal"), 1):
+                svg = render(dict(key="stack", type="stacked_bar_chart", orientation=orientation,
+                                  frame=FRAME, unit="%", segment_labels=True, show_totals=True,
+                                  categories=["Q1", "Q2"], series=[dict(name="A", values=[0.1, 20]),
+                                                                 dict(name="B", values=[5, 8])]))
+                (source / f"{page:02}_stack.svg").write_text(
+                    f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">{svg}</svg>', encoding="utf-8")
+            output = project / "stack.pptx"
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as errors:
+                status = export_main([str(project), "--source", "input", "--quiet", "--primary-language", "en-US",
+                                      "--native-charts-and-tables", "-o", str(output)])
+            self.assertEqual(status, 0, errors.getvalue())
+            self.assertEqual(audit_pptx_delivery(output)["errors"], [])
+            with ZipFile(output) as deck:
+                charts = [name for name in deck.namelist() if name.startswith("ppt/charts/chart")
+                          and name.endswith(".xml")]
+                self.assertEqual(len(charts), 2)
+                for part in charts:
+                    chart = ET.fromstring(deck.read(part))
+                    dark, light = chart.findall(".//c:ser/c:dLbls", NS)
+                    self.assertIsNotNone(dark.find("c:dLbl/c:delete[@val='1']", NS))
+                    for labels, expected, color in [(dark, ["1"], "FFFFFF"), (light, ["0", "1"], "080D12")]:
+                        visible = labels.findall("c:dLbl[c:showVal]", NS)
+                        self.assertEqual([p.find("c:idx", NS).get("val") for p in visible], expected)
+                        for point in visible:
+                            self.assertEqual(point.find("c:showVal", NS).get("val"), "1")
+                            self.assertEqual(point.find("c:dLblPos", NS).get("val"), "ctr")
+                            self.assertEqual(point.find("c:numFmt", NS).get("formatCode"), '0.0"%"')
+                            self.assertEqual(point.find(".//a:srgbClr", NS).get("val"), color)
+
     def test_replacement_is_opt_in_and_preserves_the_source_data(self) -> None:
         cases = _cases()
         with tempfile.TemporaryDirectory() as tmp:

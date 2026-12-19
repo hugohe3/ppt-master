@@ -21,7 +21,7 @@ from decimal import Decimal
 from itertools import accumulate, groupby
 
 from compact_svg_coordinates import format_coordinate as fmt
-from diagram_layout.colors import tint_toward
+from diagram_layout.colors import contrast_text, tint_toward
 
 from .geometry import Drawing, element, number_format, scale
 from .spec import AREAS, BARS, DUAL, ROUND, XY, LayoutError, Visual
@@ -188,7 +188,12 @@ def _bar_plot(d, series, axis, horizontal, stacked=False):
     rows = list(zip(*(item["values"] for item in series)))
     unit = v.data.get("unit", "")
     sums = [sum(Decimal(str(a)) for a in row) for row in rows] if totals else []
-    digits, code = number_format(sums or [a for row in rows for a in row], unit)
+    values = [a for row in rows for a in row]
+    digits, code = number_format(sums or values, unit)
+    segments = v.data.get("segment_labels", False)
+    if segments:
+        segment_digits, segment_code = number_format(values, unit) if totals else (digits, code)
+        series = plot["series"] = [dict(item) for item in series]
     if show:
         plot["data_labels"] = dict(show_value=True, number_format=code, position="outside_end",
                                    font_size=s, color=v.theme["text"], bold=True)
@@ -217,6 +222,16 @@ def _bar_plot(d, series, axis, horizontal, stacked=False):
                 box = ((min(a, b), cross, length, thickness) if horizontal
                        else (cross, min(a, b), thickness, length))
                 element(group, "rect", x=box[0], y=box[1], width=box[2], height=box[3], fill=d.colors[j])
+                if segments:
+                    text = f"{Decimal(str(value)):.{segment_digits}f}{unit}"
+                    x, y, w, h = box
+                    color = contrast_text(d.colors[j])
+                    # Check the inset before registering this bar as a collision obstacle.
+                    if (h >= 1.5 * s and w >= d.width(text, bold=True) + 0.5 * s
+                            and d.label(group, text, x + w / 2, y + h / 2, color=color, bold=True, optional=True)):
+                        config = series[j].setdefault("data_labels", dict(
+                            number_format=segment_code, font_size=s, bold=True, color=color, points=[]))
+                        config["points"].append(dict(idx=index, position="center", show_value=True))
                 d.markers.append(box)
             if show or (totals and j == len(row) - 1):
                 number = sums[index] if totals else Decimal(str(value))

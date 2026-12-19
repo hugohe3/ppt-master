@@ -6,10 +6,11 @@ Dependencies: beautifulsoup4, requests
 """
 
 import io
+import json
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -21,6 +22,66 @@ import web_to_md  # noqa: E402
 
 
 class WebContentLossTests(unittest.TestCase):
+    def test_selective_images_use_inspection_order_and_standard_manifest(self):
+        html = """<html><title>Photos</title><base href="/news/"><body>
+            <img src="data:image/gif;base64,AA"><img src="icon.SVG?v=1"><img src="pixel" width="1">
+            <figure><img data-src="a.jpg" alt="A"><figcaption>First photo</figcaption></figure>
+            <img src="a.jpg"><img src="b.jpg"><p>Second photo</p><img src="c.jpg"></body></html>"""
+        page = "https://example.invalid/story"
+
+        def get(url, **kwargs):
+            body = html.encode() if url == page else b"photo"
+            mime = "text/html" if url == page else "image/jpeg"
+            return SimpleNamespace(url=url, content=body, headers={"Content-Type": mime},
+                                   encoding="utf-8", apparent_encoding="utf-8", raise_for_status=lambda: None)
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(web_to_md, "_http_get", side_effect=get) as http:
+            output = Path(tmp) / "report.md"
+            args = [page, "-o", str(output)]
+            with redirect_stdout(io.StringIO()) as stream:
+                self.assertEqual(web_to_md.main(args + ["--inspect-images"]), 0)
+            data = json.loads(stream.getvalue())
+            self.assertEqual((data["title"], data["count"]), ("Photos", 3))
+            self.assertEqual(data["images"][0], dict(index=1, url="https://example.invalid/news/a.jpg",
+                                                     alt="A", caption="First photo"))
+            self.assertEqual(data["images"][1]["caption"], "Second photo")
+            self.assertEqual(http.call_count, 1)
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+            for flags, indices in [(["--select-images", "1,3"], [1, 3]), (["--max-images", "1"], [1]),
+                                   (["--select-images", "3,1", "--max-images", "1"], [3])]:
+                http.reset_mock()
+                with redirect_stdout(io.StringIO()):
+                    self.assertEqual(web_to_md.main(args + flags + ["--image-timeout", "2.5"]), 0)
+                expected = [data["images"][i - 1]["url"] for i in indices]
+                self.assertEqual([c.args[0] for c in http.call_args_list], [page, *expected])
+                self.assertEqual(http.call_args_list[0].kwargs["timeout"], web_to_md.CONFIG["timeout"])
+                self.assertTrue(all(c.kwargs["timeout"] == 2.5 for c in http.call_args_list[1:]))
+                manifest = json.loads((Path(tmp) / "report_files/image_manifest.json").read_text(encoding="utf-8"))
+                self.assertEqual([m["source_url"] for m in manifest], expected)
+                self.assertTrue(all(m["source_page_url"] == page for m in manifest))
+                self.assertTrue(all((Path(tmp) / "report_files" / m["filename"]).is_file() for m in manifest))
+                if 1 in indices:
+                    self.assertEqual(manifest[0]["usage_count"], 2)
+                self.assertIn("https://example.invalid/news/b.jpg", output.read_text(encoding="utf-8"))
+
+    def test_image_constraints_fail_before_downloading(self):
+        page = "https://example.invalid/story"
+        with patch.object(web_to_md, "_http_get") as http, redirect_stderr(io.StringIO()):
+            for flags in [["--select-images", "0"], ["--max-images", "-1"],
+                          ["--image-timeout", "nan"], ["--inspect-images", "--select-images", "1"]]:
+                with self.assertRaises(SystemExit) as exit_status:
+                    web_to_md.main([page, *flags])
+                self.assertEqual(exit_status.exception.code, 2)
+            http.assert_not_called()
+            response = SimpleNamespace(url=page, headers={"Content-Type": "text/html; charset=utf-8"},
+                                       content=b'<body><img src="a.jpg"></body>', raise_for_status=lambda: None)
+            http.return_value = response
+            with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
+                args = [page, "-o", str(Path(tmp) / "story.md"), "--select-images", "2"]
+                self.assertNotEqual(web_to_md.main(args), 0)
+                self.assertEqual(http.call_count, 1)
+                self.assertFalse(list(Path(tmp).iterdir()))
+
     def _convert(self, body, head='<title>Test page</title>'):
         html = '<html><head>' + head + '</head><body>' + body + '</body></html>'
         response = SimpleNamespace(url='https://example.invalid/page', content=html.encode(),

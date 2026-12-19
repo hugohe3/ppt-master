@@ -168,7 +168,9 @@ class _Comparison:
     def finish(self, result, tolerance):
         extras = [f"{len(queue)} extra {tag}" for tag, queue in self.pending.items() if queue]
         if extras:
-            raise ValueError(", ".join(extras))
+            hint = (" — put legend or annotation shapes in non-plot groups with IDs ending in -legend or -grid"
+                    if self.pending.get("rect") else "")
+            raise ValueError(", ".join(extras) + hint)
         worst = max((row["drift_px"] for row in self.worst.values()), default=0)
         result["max_drift_px"] = round(worst, 6)
         if worst > tolerance:

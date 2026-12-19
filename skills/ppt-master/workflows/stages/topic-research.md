@@ -88,15 +88,17 @@ Record every external claim that may enter the deck in JSON, especially numbers,
 
 ## Hand-off
 
-After project initialization, import the pair with the user sources; the facts JSON is an ordinary source file and no webpage is retrieved:
+After initialization, import both files with user sources. Importing facts JSON fetches no webpages.
 
 ```bash
 python3 ${SKILL_DIR}/scripts/project_manager.py import-sources projects/<project_name> [<source_paths...>] projects/<research_slug>.md projects/<research_slug>.facts.json
 ```
 
-If planning later exposes a required gap, return here and repair the pair before continuing; Strategist or Quick never consumes a newly fetched claim without updating it. The imported pair is the compact evidence-facing content authority, not a locked contract: Default's Strategist reads both files completely before confirmation; Quick's agent does the same before its content, design, and resource decisions.
+Use the pair as the evidence authority. Plans remain flexible. Read both in full before Default confirmation or Quick content, design and resource decisions. If planning reveals a required gap, repair the pair here before using new claims.
 
-**Single-page image fallback**: only after normal web-image providers, ranked thumbnail pages, and materially different queries fail may an image owner with visual capability select one relevant `source_url` from the facts JSON and fetch that one page package with `python3 ${SKILL_DIR}/scripts/source_to_md/web_to_md.py "<source_url>" -o <project_path>/sources/<source_slug>.md`, review the companion `<source_slug>_files/` package, and copy only accepted images into `<project_path>/images/` — never pass the URL to `import-sources`, which would promote every companion image into the pool. Fetch another page only after the current package has no usable image; without vision, retain `Needs-Manual`.
+**Single-page image fallback**: After normal providers, ranked thumbnail pages and materially different queries all fail, an image owner with vision may choose one relevant facts JSON `source_url`. Without vision, retain `Needs-Manual`.
+Fetch with `python3 ${SKILL_DIR}/scripts/source_to_md/web_to_md.py "<source_url>" -o <project_path>/sources/<source_slug>.md`. For selective downloads, preview with `--inspect-images`, then use `--select-images 1,3` with chosen indices.
+Review `<source_slug>_files/` visually and copy only accepted images into `<project_path>/images/`. Never pass the URL to `import-sources` (promotes all images). Try another page only if none qualify.
 
 ```markdown
 ## ✅ Topic Research Complete

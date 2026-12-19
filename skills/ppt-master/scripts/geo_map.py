@@ -6,6 +6,7 @@ Render unlabeled world, city and regional maps with matching coordinates for
 native slide overlays. See scripts/docs/geo-map.md for sources and attribution.
 
 Usage:
+    python3 scripts/geo_map.py project --coords PATH --frame X,Y,W,H [--fit meet|slice] [--points PATH]
     python3 scripts/geo_map.py [--output PATH] [--svg-out PATH] [--coords-out PATH] [options]
 
 Examples:
@@ -138,6 +139,8 @@ def _points(args: argparse.Namespace) -> dict[str, dict]:
             raise ValueError(f"--points[{i}].label must be a string")
         resolved_name = None
         if "query" in row:
+            if getattr(args, "command", None) == "project":
+                raise ValueError("Offline project requires explicit lon and lat, not query")
             if args.source == "geojson":
                 raise ValueError("Offline --source geojson requires explicit lon and lat")
             if "lon" in row or "lat" in row or not isinstance(row["query"], str) or not row["query"].strip():
@@ -167,15 +170,27 @@ def _position(args: argparse.Namespace, px: float, py: float) -> dict[str, float
     }
 
 
-def _coordinates(args: argparse.Namespace, pixel: _Pixel, points: dict[str, dict]) -> dict:
+def _place_points(args, pixel, points):
     west, south, east, north = args.bounds
     for point in points.values():
         lon, lat = point["lon"], point["lat"]
         point.update(_position(args, *pixel(lon, lat)))
         point["in_bounds"] = west <= lon <= east and south <= lat <= north
 
+
+def _coordinates(args: argparse.Namespace, pixel: _Pixel, points: dict[str, dict]) -> dict:
+    _place_points(args, pixel, points)
+    arcs = _arcs(points, _records(args.arcs, "--arcs"))
+    return {
+        "projection": args.projection, "bounds": args.bounds,
+        "size": args.size, "slide_frame": args.slide_frame,
+        "points": list(points.values()), "arcs": arcs,
+    }
+
+
+def _arcs(points, rows):
     arcs = []
-    for i, row in enumerate(_records(args.arcs, "--arcs")):
+    for i, row in enumerate(rows):
         src, dst = row.get("from"), row.get("to")
         if not all(isinstance(key, str) and key in points for key in (src, dst)):
             raise ValueError(f"--arcs[{i}] from and to must reference existing point IDs")
@@ -191,11 +206,7 @@ def _coordinates(args: argparse.Namespace, pixel: _Pixel, points: dict[str, dict
             "ctrl_x": (sx + ex) / 2 + (ey - sy) * normal,
             "ctrl_y": (sy + ey) / 2 - (ex - sx) * normal,
         })
-    return {
-        "projection": args.projection, "bounds": args.bounds,
-        "size": args.size, "slide_frame": args.slide_frame,
-        "points": list(points.values()), "arcs": arcs,
-    }
+    return arcs
 
 
 @dataclass
@@ -407,6 +418,12 @@ def build_parser() -> argparse.ArgumentParser:
             "the control point upward by a fraction of the chord length (default 0.15)."
         ),
     )
+    project_parser = parser.add_subparsers(dest="command").add_parser(
+        "project", help="Project saved coordinates into a slide frame offline", allow_abbrev=False)
+    project_parser.add_argument("--coords", type=Path, required=True, help="Saved --coords-out JSON")
+    project_parser.add_argument("--frame", type=_rectangle, required=True, metavar="X,Y,W,H")
+    project_parser.add_argument("--fit", choices=("meet", "slice"), default="meet")
+    project_parser.add_argument("--points", type=Path, help="Extra points with unique id, lon and lat")
     parser.add_argument("--source", choices=("natural-earth", *_TILED, *_REGIONAL),
                         default="natural-earth", help="Basemap source (default: offline natural-earth).")
     parser.add_argument("--projection", choices=("robinson", "equirectangular", "mercator"),
@@ -470,6 +487,15 @@ def _defaults(args: argparse.Namespace) -> None:
     args.highlight = {s.strip() for s in (args.highlight or "").split(",") if s.strip()}
 
 
+def _validate_bounds(args):
+    if args.bounds:
+        west, south, east, north = args.bounds
+        if not (-180 <= west < east <= 180 and -90 <= south < north <= 90):
+            raise ValueError("--bounds requires -180 <= west < east <= 180 and -90 <= south < north <= 90")
+        if args.projection == "mercator" and max(abs(south), abs(north)) > sources.MERCATOR_LIMIT:
+            raise ValueError("Web Mercator --bounds must lie between latitudes -85.05112878 and 85.05112878")
+
+
 def _validate(args: argparse.Namespace) -> list[Path]:
     if args.source == "natural-earth" and args.projection == "mercator":
         raise ValueError("Natural Earth supports --projection robinson or equirectangular")
@@ -500,12 +526,7 @@ def _validate(args: argparse.Namespace) -> list[Path]:
         if resolved in reserved or path.is_dir():
             raise ValueError(f"select a distinct output file for each input and output: {path}")
         reserved.add(resolved)
-    if args.bounds:
-        west, south, east, north = args.bounds
-        if not (-180 <= west < east <= 180 and -90 <= south < north <= 90):
-            raise ValueError("--bounds requires -180 <= west < east <= 180 and -90 <= south < north <= 90")
-        if args.projection == "mercator" and max(abs(south), abs(north)) > sources.MERCATOR_LIMIT:
-            raise ValueError("Web Mercator --bounds must lie between latitudes -85.05112878 and 85.05112878")
+    _validate_bounds(args)
     args.slide_frame = args.slide_frame or (0, 0, *args.size)
     if min(args.slide_frame[2:]) <= 0:
         raise ValueError("--slide-frame width and height must be positive")
@@ -536,17 +557,83 @@ def _render_tiles(args: argparse.Namespace, border: sources.Line) -> list[_Layer
     return None
 
 
+def _arc_in_frame(arc, frame):
+    """Check quadratic extrema as well as endpoints. The control point can lie outside."""
+    x, y, w, h = frame
+    for axis, low, high in (("x", x, x + w), ("y", y, y + h)):
+        start, ctrl, end = (arc[f"{name}_{axis}"] for name in ("start", "ctrl", "end"))
+        if not (low <= start <= high and low <= end <= high):
+            return False
+        curvature = start - 2 * ctrl + end
+        if curvature:
+            t = (start - ctrl) / curvature
+            if 0 < t < 1 and not low <= start + t * (ctrl - start) <= high:
+                return False
+    return True
+
+
+def _project_frame(args):
+    saved = json.loads(args.coords.read_text(encoding="utf-8"))
+    if not isinstance(saved, dict):
+        raise ValueError("--coords requires a saved coordinate object")
+    for name, count in (("size", 2), ("bounds", 4)):
+        values = saved.get(name)
+        if not isinstance(values, list) or len(values) != count:
+            raise ValueError(f"--coords requires {count} numbers for {name}")
+        for value in values:
+            _number(value, name)
+    for name in ("points", "arcs"):
+        rows = saved.get(name, [])
+        if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+            raise ValueError(f"--coords {name} must be an array of objects")
+
+    args.size, args.bounds, args.projection = saved["size"], saved["bounds"], saved.get("projection")
+    _validate_bounds(args)
+    width, height = args.size
+    x, y, w, h = args.frame
+    if min(width, height, w, h) <= 0:
+        raise ValueError("Image and frame dimensions must be positive")
+    pixel, _, _ = _viewport(args.projection, args.bounds, args.size)
+    scale = (min if args.fit == "meet" else max)(w / width, h / height)
+    iw, ih = width * scale, height * scale
+    args.slide_frame = (x + (w - iw) / 2, y + (h - ih) / 2, iw, ih)
+
+    points = {}
+    for row in saved.get("points", []):
+        key = row.get("id")
+        if not isinstance(key, str) or not key.strip() or key in points:
+            raise ValueError("--coords point IDs must be unique non-empty strings")
+        px, py = (_number(row.get(k), k) for k in ("image_x", "image_y"))
+        points[key] = {**row, **_position(args, px, py)}
+    extra = _points(args)
+    if points.keys() & extra.keys():
+        raise ValueError("--points IDs must differ from saved IDs")
+    _place_points(args, pixel, extra)
+    points.update(extra)
+    for row in points.values():
+        row["in_frame"] = x <= row["slide_x"] <= x + w and y <= row["slide_y"] <= y + h
+    arcs = _arcs(points, saved.get("arcs", []))
+    for arc in arcs:
+        arc["in_frame"] = _arc_in_frame(arc, args.frame)
+    return dict(frame=args.frame, fit=args.fit, image_box=args.slide_frame, points=list(points.values()), arcs=arcs)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     # argparse otherwise interprets a leading negative CSV value as an option.
     tokens = []
     for arg in sys.argv[1:] if argv is None else argv:
-        if tokens and tokens[-1] in ("--bounds", "--slide-frame") and re.match(r"-[\d.]", arg):
+        if tokens and tokens[-1] in ("--bounds", "--slide-frame", "--frame") and re.match(r"-[\d.]", arg):
             tokens[-1] += "=" + arg
         else:
             tokens.append(arg)
     args = parser.parse_args(tokens)
     try:
+        if args.command == "project":
+            if tokens[0] != "project":
+                parser.error("project must be the first argument")
+            print(json.dumps(_project_frame(args), ensure_ascii=False, allow_nan=False, separators=(",", ":")))
+            return 0
         _defaults(args)
         outputs = _validate(args)
         points = _points(args)

@@ -109,7 +109,10 @@ group with a revised declaration or render again.
 
 ## Input fields
 
-Use the closed JSON schema from `describe` for the selected type. Rendering
+Use `describe grouped_bar_chart stacked_bar_chart --compact` to compare one or
+more concrete types. The JSON lists shared fields once and gives each type's
+remaining fields and a runnable example. Use the closed JSON schema from
+`describe` for the selected type. Rendering
 also checks array lengths, span topology, numeric ranges and measured fit.
 Keep integer inputs within ±2^53 for workbook precision. Rescale measurements
 if fixed-point labels would require more than 30 decimal places.
@@ -126,12 +129,12 @@ if fixed-point labels would require more than 30 decimal places.
 
 Supply string `categories` and one or more named `series` with one finite
 number in `values` per category. Axis charts accept `value_title` and `unit`.
-Units are literal suffixes, so a value of 18 with unit `%` reads 18%.
+Units are literal suffixes without leading or trailing spaces, so a value of 18 with unit `%` reads 18%.
 
 | Type | Data and options |
 |---|---|
 | `column_chart`, `horizontal_bar_chart` | One signed series, zero baseline. `labels` defaults to `all` and also accepts `none`. |
-| `grouped_bar_chart`, `stacked_bar_chart` | At least two series. `orientation` is `vertical` (default) or `horizontal`. Set `labels` to `all` for grouped values or `show_totals` to `true` for stack totals. |
+| `grouped_bar_chart`, `stacked_bar_chart` | At least two series. `orientation` is `vertical` (default) or `horizontal`. Set `labels` to `all` for grouped values or `show_totals` to `true` for stack totals. On stacks, `segment_labels: true` adds centered, contrasting values in either orientation. SVG and native labels share precision, units and fit-based omissions. Both stack options default to false. |
 | `line_chart` | `null` breaks the line. Keep a number in every series. `labels` accepts `end` (default), `all` or `none`. |
 | `area_chart`, `stacked_area_chart` | At least two categories. Stacking requires multiple series. The fill and top stroke share one workbook column per input series. |
 | `dual_axis_line_chart` | Exactly two series. `primary_type` is `column` (default) or `line`. The second is a line with its own right-hand scale, `secondary_title` and `secondary_unit`. |

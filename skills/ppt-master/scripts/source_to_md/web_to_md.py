@@ -8,6 +8,8 @@ Usage:
     python scripts/source_to_md/web_to_md.py <url1> <url2> ...
     python scripts/source_to_md/web_to_md.py -f urls.txt
     python scripts/source_to_md/web_to_md.py <url> -o output.md
+    python scripts/source_to_md/web_to_md.py <url> --inspect-images
+    python scripts/source_to_md/web_to_md.py <url> --select-images 1,3 --image-timeout 10
 
 Dependencies:
     pip install requests beautifulsoup4
@@ -39,6 +41,7 @@ import datetime
 import io
 import ipaddress
 import json
+import math
 import os
 import re
 import unicodedata
@@ -46,6 +49,7 @@ import socket
 import subprocess
 import sys
 import time
+from dataclasses import dataclass
 from email.message import Message
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
@@ -259,7 +263,7 @@ def _validate_response_redirect(response, **kwargs) -> None:
         raise
 
 
-def _curl_http_get(url: str, *, headers: dict | None, timeout: int | None,
+def _curl_http_get(url: str, *, headers: dict | None, timeout: float | None,
                    verify: bool, stream: bool):
     """Pin each curl hop with CURLOPT_RESOLVE, retaining Chrome impersonation."""
     cookies = requests.cookies.RequestsCookieJar()
@@ -311,7 +315,7 @@ def _curl_http_get(url: str, *, headers: dict | None, timeout: int | None,
             response.close()
 
 
-def _http_get(url: str, *, headers: dict | None = None, timeout: int | None = None,
+def _http_get(url: str, *, headers: dict | None = None, timeout: float | None = None,
               verify: bool = True, stream: bool = False):
     """HTTP GET with curl_cffi preferred, requests fallback.
 
@@ -613,6 +617,50 @@ def resolve_content_image_url(img: Tag, page_url: str) -> str | None:
     return None
 
 
+@dataclass(frozen=True)
+class ImageOptions:
+    inspect: bool = False
+    indices: tuple[int, ...] = ()
+    limit: int | None = None
+    timeout: float | None = None
+
+
+def _image_caption(img):
+    figure = img.find_parent("figure")
+    caption = figure.find("figcaption") if figure else None
+    if not caption:
+        sibling = img.find_next_sibling()
+        if sibling is None and img.parent.name in ("a", "p", "picture"):
+            sibling = img.parent.find_next_sibling()
+        if sibling and (sibling.name in ("figcaption", "p", "small")
+                        or "caption" in " ".join(sibling.get("class", [])).lower()):
+            caption = sibling
+    if not caption and img.parent.name in ("p", "figure"):
+        caption = img.parent
+    if not caption and isinstance(img.next_sibling, NavigableString) and img.next_sibling.strip():
+        caption = img.next_sibling
+    snippet = (caption.get_text(" ", strip=True) if caption else "") or img.get("title", "")
+    return " ".join(snippet.split())[:180]
+
+
+def _image_candidates(content, base_url):
+    """Keep inspection and selection in the same first-occurrence order."""
+    candidates = {}
+    for img in content.find_all("img"):
+        url = resolve_content_image_url(img, base_url)
+        if not url or urlparse(url).path.lower().endswith((".svg", ".svgz")):
+            continue
+        if any(re.fullmatch(r"\s*[01](?:px)?\s*", img.get(dim, ""), re.I)
+               for dim in ("width", "height")) or re.search(
+                r"(?:^|;)\s*(?:width|height)\s*:\s*[01]px\b", img.get("style", ""), re.I):
+            continue
+        url = url.partition("#")[0]
+        item = candidates.setdefault(url, dict(index=len(candidates) + 1, url=url, alt="", caption=""))
+        item["alt"] = item["alt"] or img.get("alt", "").strip()
+        item["caption"] = item["caption"] or _image_caption(img)
+    return list(candidates.values())
+
+
 def rewrite_images_to_remote_urls(content_element: Tag | None, page_url: str) -> int:
     """Retain remote image links without downloading image bytes."""
     if content_element is None:
@@ -628,23 +676,32 @@ def download_and_rewrite_images(
     page_url: str,
     image_dir: str,
     rel_prefix: str,
+    *, selected: set[str] | None = None, timeout: float | None = None,
 ) -> int:
     """Download images under the main content node and rewrite `src` paths."""
     if content_element is None:
         return 0
     images = list(content_element.find_all("img"))
-    if not images:
+    if not images or (selected is not None and not selected):
         return 0
 
     os.makedirs(image_dir, exist_ok=True)
+    pending = selected.copy() if selected is not None else None
     downloaded = {}
     manifest_by_filename: dict[str, dict[str, object]] = {}
     saved = 0
 
     for idx, img in enumerate(images):
-        abs_url = resolve_content_image_url(img, page_url)
-        if abs_url is None:
-            continue
+        if pending is None:
+            abs_url = resolve_content_image_url(img, page_url)
+            if abs_url is None:
+                continue
+        else:
+            # Candidate discovery already resolved lazy and relative URLs against <base>.
+            abs_url = img.get("src", "").partition("#")[0]
+            if abs_url not in pending and abs_url not in downloaded:
+                continue
+            pending.discard(abs_url)  # Do not retry a failed URL for every occurrence.
         content_type = ""
         converted_from = ""
         if abs_url in downloaded:
@@ -654,7 +711,7 @@ def download_and_rewrite_images(
                 resp = _http_get(
                     abs_url,
                     headers={"User-Agent": CONFIG["user_agent"]},
-                    timeout=CONFIG["timeout"],
+                    timeout=timeout if timeout is not None else CONFIG["timeout"],
                     verify=not CONFIG["insecure"],
                 )
                 resp.raise_for_status()
@@ -1366,6 +1423,7 @@ def process_url(
     output_file: str | None = None,
     *,
     download_images: bool = True,
+    images: ImageOptions = ImageOptions(),
     _refresh_hops: int = 0,
 ) -> tuple[bool, str, str | None, str | None]:
     """Fetch, convert, and save one web page as Markdown.
@@ -1374,32 +1432,53 @@ def process_url(
     Markdown path (derived from the article title when no output_file is given),
     so a caller can locate a title-named file it did not choose upfront.
     """
-    print(f"\n[Fetching] {url}")
+    if not images.inspect:
+        print(f"\n[Fetching] {url}")
     try:
         response = fetch_response(url)
         suffix = remote_document_suffix(
             response.url, response.headers.get("Content-Type", ""), response.content[:8])
+        selective = images.inspect or bool(images.indices) or images.limit is not None
         if suffix:
+            if selective:
+                raise ValueError("Image selection requires an HTML page")
             return _convert_remote_document(
                 url, response.content, suffix, output_file, download_images,
             )
         html, page_url = _decode_response_text(response), response.url
         if is_plain_text_document(url, html):
+            if selective:
+                raise ValueError("Image selection requires an HTML page")
             return _save_plain_text_document(url, html, output_file)
         soup = BeautifulSoup(html, 'html.parser')
         base = soup.find('base', href=True)
         base_url = urljoin(page_url, base['href']) if base else page_url
         refresh_url = _meta_refresh_target(soup, base_url)
         if refresh_url and refresh_url != page_url and _refresh_hops < 3:
-            print(f"   [>>] Meta refresh: {refresh_url}")
+            if not images.inspect:
+                print(f"   [>>] Meta refresh: {refresh_url}")
             ok, _, error, saved = process_url(
                 refresh_url, output_file,
-                download_images=download_images, _refresh_hops=_refresh_hops + 1,
+                download_images=download_images, images=images, _refresh_hops=_refresh_hops + 1,
             )
             return ok, url, error, saved
 
         # Extract Metadata
         metadata = extract_metadata(soup, url)
+        content_div = find_main_content(soup)
+        selected = None
+        if selective:
+            content_div = content_div or soup
+            candidates = _image_candidates(content_div, base_url)
+            if images.inspect:
+                print(json.dumps(dict(url=page_url, title=metadata["title"], count=len(candidates),
+                                      images=candidates), ensure_ascii=False, separators=(",", ":")))
+                return True, url, None, None
+            if images.indices:
+                if max(images.indices) > len(candidates):
+                    raise ValueError(f"Only {len(candidates)} image candidates. Run --inspect-images again")
+                candidates = [candidates[i - 1] for i in images.indices]
+            selected = {item["url"] for item in candidates[:images.limit]}
         print(f"   [OK] Title: {metadata['title']}")
         if metadata['date']:
             print(f"   [OK] Date: {metadata['date']}")
@@ -1424,14 +1503,12 @@ def process_url(
         image_dir = os.path.join(output_dirname, f"{base_name}_files")
         rel_image_prefix = os.path.relpath(image_dir, output_dirname)
 
-        # Extract Content
-        content_div = find_main_content(soup)
-
         # Download images and rewrite src before markdown conversion
         image_count = 0
         if download_images:
             image_count = download_and_rewrite_images(
-                content_div, base_url, image_dir, rel_image_prefix)
+                content_div, page_url if selective else base_url, image_dir, rel_image_prefix,
+                selected=selected, timeout=images.timeout)
         else:
             rewrite_images_to_remote_urls(content_div, base_url)
         if image_count:
@@ -1492,7 +1569,7 @@ def process_url(
         return True, url, None, output_path
 
     except Exception as e:
-        print(f"   [ERROR] {str(e)}")
+        print(f"   [ERROR] {str(e)}", file=sys.stderr if images.inspect else sys.stdout)
         return False, url, str(e), None
 
 
@@ -1521,6 +1598,10 @@ def main(argv: list[str] | None = None) -> int:
         "-f", "--file", help="File containing URLs (one per line)")
     parser.add_argument("-o", "--output", help="Output file (single URL only)")
     parser.add_argument("-d", "--dir", help="Output directory")
+    parser.add_argument("--inspect-images", action="store_true", help="List HTML image candidates as JSON only")
+    parser.add_argument("--select-images", metavar="1,3", help="Download these 1-based inspection indices")
+    parser.add_argument("--max-images", type=int, metavar="N", help="Limit distinct image candidates per page")
+    parser.add_argument("--image-timeout", type=float, metavar="SECS", help="HTTP timeout per image")
     parser.add_argument("--reserved-output", action="append", default=[], help=argparse.SUPPRESS)
     parser.add_argument(
         "--emit-result",
@@ -1584,14 +1665,31 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
 
+    indices = ()
+    if args.select_images is not None:
+        if not re.fullmatch(r"[1-9]\d*(?:,\s*[1-9]\d*)*", args.select_images):
+            parser.error("--select-images expects positive indices such as 1,3")
+        indices = tuple(dict.fromkeys(map(int, args.select_images.split(","))))
+    if args.max_images is not None and args.max_images < 0:
+        parser.error("--max-images must be non-negative")
+    if args.image_timeout is not None and (not math.isfinite(args.image_timeout) or args.image_timeout <= 0):
+        parser.error("--image-timeout must be finite and positive")
+    if (args.inspect_images or indices) and len(targets) != 1:
+        parser.error("Inspection and selection require one URL")
+    if args.inspect_images or args.no_images:
+        if indices or args.max_images is not None or args.image_timeout is not None:
+            parser.error("Image download options conflict with --inspect-images or --no-images")
+    options = ImageOptions(args.inspect_images, indices, args.max_images, args.image_timeout)
     results = []
     for i, url in enumerate(targets):
         out = args.output or None
         success, url, err, out_path = process_url(
             url,
             out,
-            download_images=not args.no_images,
+            download_images=not args.no_images, images=options,
         )
+        if args.inspect_images:
+            return 0 if success else 1
         results.append((success, url, err))
         if args.emit_result and success and out_path:
             _write_emit_result(args.emit_result, url, out_path)

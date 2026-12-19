@@ -118,6 +118,7 @@ def _chart_fields(kind):
         fields["labels"] = {"enum": ["all", "none", "end"] if kind == "line_chart" else ["all", "none"]}
     if kind == "stacked_bar_chart":
         fields["show_totals"] = _BOOL
+        fields["segment_labels"] = {**_BOOL, "default": False}
     if kind == DUAL:
         fields.update(primary_type={"enum": ["column", "line"]},
                       secondary_title=_STRING, secondary_unit=_STRING)
@@ -156,6 +157,35 @@ def describe(scope: str | None = None) -> dict:
             "oneOf": options, "unevaluatedProperties": False}
 
 
+def _example(kind, fields):
+    example = dict(type=kind, key=kind.replace("_", "-"), frame=dict(x=0, y=0, width=640, height=360))
+    if kind in TABLES:
+        return dict(example, headers=["Region", "Sales"], rows=[["West", 10]])
+    if kind == XY:
+        return dict(example, series=[dict(name="A", x=[1, 2], y=[3, 5])])
+    series = [dict(name="A", values=[10, 20]), dict(name="B", values=[5, 8])]
+    return dict(example, categories=["Q1", "Q2"], series=series[:fields["series"]["minItems"]])
+
+
+def describe_compact(kinds: list[str]) -> dict:
+    """Factor identical field rules across the requested concrete types."""
+    schemas = {kind: describe(kind) for kind in kinds}
+    first = schemas[kinds[0]]
+    candidates = first["properties"] if len(schemas) > 1 else _common()
+    shared = {key: rule for key, rule in candidates.items()
+              if key != "type" and all(s["properties"].get(key) == rule for s in schemas.values())}
+    types = {}
+    for kind, schema in schemas.items():
+        fields = schema["properties"]
+        types[kind] = {
+            "fields": {k: rule for k, rule in fields.items() if k not in shared and k != "type"},
+            "required": [k for k in schema["required"] if k not in shared],
+            "example": _example(kind, fields),
+        }
+    return {"shared": {"fields": shared, "required": [k for k in first["required"] if k in shared]},
+            "types": types}
+
+
 def _validate(value, rule, path):
     """Check the small field vocabulary used by the common and chart schemas."""
     if "enum" in rule:
@@ -187,6 +217,9 @@ def _validate(value, rule, path):
         for index, item in enumerate(value):
             _validate(item, rule["items"], f"{path}[{index}]")
     elif kind == "string":
+        if path in ("input.unit", "input.x_unit", "input.secondary_unit") and isinstance(value, str):
+            if value != value.strip():
+                raise ValueError(f'{path}: omit leading/trailing spaces. Use a literal suffix like "km", "t" or "%".')
         if not isinstance(value, str) or ("pattern" in rule and not re.fullmatch(rule["pattern"], value)):
             raise ValueError(f"{path} must be a string matching {rule.get('pattern', 'text')}")
         if value and rule.get("pattern") in (None, _STRING["pattern"]):
