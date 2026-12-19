@@ -3,13 +3,15 @@
 
 Draw one editable illustration in local coordinates. See docs/svg-pipeline.md.
 
-Usage: python3 scripts/svg_draft.py describe
+Usage:
+    python3 scripts/svg_draft.py describe
+    python3 scripts/svg_draft.py preview <fragment.svg> -o <out.png> [--bg '#RRGGBB'] [--scale 2.0]
 
 Examples:
     from svg_draft import Draft
     drawing = Draft("assembly", 320, 240)
 
-Dependencies: Standard library (CLI uses the local console helper).
+Dependencies: Standard library. Only preview needs rsvg-convert or CairoSVG.
 """
 
 from __future__ import annotations
@@ -20,6 +22,11 @@ import json
 import math
 import random
 import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
 from contextlib import contextmanager, nullcontext
 from itertools import chain, pairwise
 from pathlib import Path
@@ -30,6 +37,7 @@ Point = tuple[float, float]
 Paint = str | tuple[str, float]
 Dash = str | Sequence[float] | None
 Stops = Iterable[tuple[float, Paint]]
+_HEX_RE = re.compile(r"#[0-9a-fA-F]{6}")
 
 
 def _num(value):
@@ -46,7 +54,7 @@ def _attrs(**values):
 
 def _paint(channel, value):
     color, alpha = value if isinstance(value, tuple) else (value, None)
-    if re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+    if _HEX_RE.fullmatch(color):
         color = color.upper()
     elif channel == "stop" or alpha is not None or not re.fullmatch(r"none|url\(#[\w.:-]+\)", color):
         raise ValueError("Use #RRGGBB, (#RRGGBB, opacity), none or url(#id)")
@@ -333,8 +341,98 @@ def describe() -> dict:
         "handoff": {"svg_components.json": {"components": {"part": {"file": "fragments/part.svg"}}},
                     "stub": '<g id="part" data-pptx-bounds="40 0 320 240" data-pptx-component="part" '
                             'data-pptx-component-x="40"/>',
+                    "preview": "svg_draft.py preview <fragment.svg> -o <out.png> [--bg #HEX]",
                     "command": "svg_components.py expand <project>"},
     }
+
+
+def _preview_svg(src: Path, bg: str | None) -> tuple[bytes, tuple[float, float]]:
+    """Validate a standalone fragment and paint only the in-memory copy."""
+    from svg_xml import SVG_NS, parse_expansion_svg
+
+    if src.suffix.lower() != ".svg" or not src.is_file():
+        raise ValueError(f"Expected an existing regular .svg file: {src}")
+    source = src.read_bytes()
+    if b"<!DOCTYPE" in source or b"<!ENTITY" in source:
+        raise ValueError("Use UTF-8 SVG without DTD or entity declarations")
+    root = parse_expansion_svg(source)
+    x = y = 0.0
+    view_box = root.get("viewBox")
+    if view_box is not None:
+        try:
+            x, y, width, height = map(float, re.split(r"\s*,\s*|\s+", view_box.strip()))
+        except ValueError as exc:
+            raise ValueError("Supply four SVG viewBox numbers") from exc
+        if not all(map(math.isfinite, (x, y, width, height))) or width <= 0 or height <= 0:
+            raise ValueError("Use finite viewBox coordinates and positive width and height")
+    # Explicit pixel dimensions set the viewport even for a small local viewBox.
+    if view_box is None or ("width" in root.attrib and "height" in root.attrib):
+        try:
+            width, height = (float(root.get(key, "").strip().removesuffix("px")) for key in ("width", "height"))
+        except ValueError as exc:
+            if view_box is None:
+                raise ValueError("Supply a viewBox or numeric SVG width and height") from exc
+        if not all(math.isfinite(n) and n > 0 for n in (width, height)):
+            raise ValueError("Use positive finite SVG dimensions")
+    if bg is not None:
+        if not _HEX_RE.fullmatch(bg):
+            raise ValueError("Use --bg '#RRGGBB' for a solid background")
+        tag = "rect" if root.tag == "svg" else f"{{{SVG_NS}}}rect"
+        root.insert(0, ET.Element(tag, _attrs(x=x or None, y=y or None, width="100%", height="100%", fill=bg)))
+        source = ET.tostring(root, encoding="utf-8")
+    return source, (width, height)
+
+
+def _render_png(source: bytes, out: Path, size: tuple[float, float], scale: float, bg: str | None) -> str:
+    executable = shutil.which("rsvg-convert")
+    if executable:
+        # Also fill the raster surface where fractional edges only partly cover a pixel.
+        command = [executable, "--zoom", str(scale)]
+        if bg:
+            command.extend(["--background-color", bg])
+        try:
+            result = subprocess.run([*command, "-o", str(out)], input=source, capture_output=True)
+        except FileNotFoundError:
+            pass  # The executable disappeared after lookup. Try CairoSVG.
+        else:
+            if result.returncode:
+                detail = result.stderr.decode("utf-8", errors="replace").strip()
+                raise RuntimeError(f"rsvg-convert failed: {detail or result.returncode}")
+            return "rsvg-convert"
+
+    try:
+        import cairosvg
+    except (ImportError, OSError) as exc:
+        raise RuntimeError("Install rsvg-convert or cairosvg with Cairo to preview SVG fragments") from exc
+    options = {"background_color": bg} if bg else {}
+    if min(size) * scale <= 0.5:  # CairoSVG rounds a half pixel down to zero.
+        options["output_width"], options["output_height"] = (max(1, round(n * scale)) for n in size)
+    cairosvg.svg2png(bytestring=source, write_to=str(out), scale=scale, **options)
+    return "cairosvg"
+
+
+def _preview(src: Path, out: Path, bg: str | None, scale: float) -> dict:
+    from svg_write_guard import reject_svg_symlinks
+
+    if not 0.25 <= scale <= 8.0:
+        raise ValueError("Use a finite --scale between 0.25 and 8.0")
+    reject_svg_symlinks(src)
+    reject_svg_symlinks(out)
+    source, size = _preview_svg(src, bg)
+    if out.suffix.lower() != ".png" or (out.exists() and out.samefile(src)):
+        raise ValueError("Choose a separate .png output file")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    # Publish only a fresh render and report the renderer's actual pixel dimensions.
+    with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
+        png = Path(tmp) / "preview.png"
+        renderer = _render_png(source, png, size, scale, bg)
+        with png.open("rb") as stream:
+            header = stream.read(24)
+        if len(header) != 24 or not header.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"):
+            raise ValueError(f"{renderer} produced an empty or invalid PNG")
+        width, height = struct.unpack(">II", header[16:])
+        png.replace(out)
+    return dict(path=str(out), source=str(src), width=width, height=height, renderer=renderer)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -342,9 +440,23 @@ def main(argv: list[str] | None = None) -> int:
 
     configure_utf8_stdio()
     parser = argparse.ArgumentParser(description="Draft editable project-local SVG illustrations.")
-    parser.add_subparsers(required=True).add_parser("describe", help="Print the Draft API and component handoff")
-    parser.parse_args(argv)
-    print(json.dumps(describe(), separators=(",", ":")))
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("describe", help="Print the Draft API and component handoff")
+    preview = commands.add_parser("preview", help="Render a local SVG fragment to PNG")
+    preview.add_argument("fragment", type=Path, help="Standalone UTF-8 .svg fragment")
+    preview.add_argument("-o", "--output", required=True, type=Path, help="Output .png file")
+    preview.add_argument("--bg", help="Solid #RRGGBB background (default: transparent)")
+    preview.add_argument("--scale", type=float, default=2.0, help="Zoom from 0.25 to 8.0 (default: 2.0)")
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "preview":
+            result = _preview(args.fragment, args.output, args.bg, args.scale)
+        else:
+            result = describe()
+    except (OSError, ValueError, RuntimeError, ET.ParseError) as exc:
+        print(f"svg_draft.py: {' '.join(str(exc).splitlines())}", file=sys.stderr)
+        return 1
+    print(json.dumps(result, separators=(",", ":")))
     return 0
 
 

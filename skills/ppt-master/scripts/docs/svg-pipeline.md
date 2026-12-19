@@ -96,6 +96,9 @@ Place an empty group in `svg_output/` at the intended paint order.
 
 ## Procedural vector drafting (`svg_draft.py`)
 
+Draft fragments during asset preparation or on demand while authoring slide SVGs.
+Optionally run `svg_draft.py preview <fragment.svg> -o <out.png> [--bg '#RRGGBB'] [--scale 2.0]` (0.25–8, transparent by default). It reports PNG pixel dimensions and uses `rsvg-convert` or CairoSVG without changing the SVG.
+
 Run [`python3 scripts/svg_draft.py describe`](../svg_draft.py) for signatures and the handoff.
 Place the skill's `scripts/` on the Python import path when running a project-local
 script such as `<project>/scripts/hardware.py`.

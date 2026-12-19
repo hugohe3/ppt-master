@@ -55,7 +55,7 @@ Use available search and fetch tools. Pass `--no-images` to `source_to_md.py` / 
 
 Map gaps to sources → read the strongest primary pages in full → search only remaining gaps. Prefer official sites, institutional releases, standards and original research. Follow citations from encyclopedias, academic references and reputable reporting to the originals. Avoid unsourced reposts, unverifiable summaries and stock aggregators.
 
-**Adopted webpage boundary** — Verify each claim on a live primary page you fetched and read, or drop it. Record only that page in the matching fact's `source_url`. Never cite unfetched search snippets, unreadable pages, 403/404 responses, timeouts or image leads.
+**Adopted webpage boundary** — Verify each claim on a live primary page you fetched and read, or drop it. Record only that page as the fact's `source_url`. Never cite snippets, unreadable pages or image leads. On 403/404, timeout or anti-bot blocks, switch to an accessible source — never write ad hoc `curl` or Python HTML-scraping retry loops.
 
 ---
 

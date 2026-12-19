@@ -8,7 +8,7 @@ description: Default Generate PPTX authority for source intake, planning, SVG au
 
 **Hard rule — runtime paths**: expand every package path from `SKILL_DIR` inside each tool call; never `cd` or rely on CWD.
 
-**Pipeline**: `Sources → [Topic Research] → Init → Template Prep → Stage-1 Confirm → [Install Template] → Stage-2 Solution → [Image Acquisition] → Executor + Live Preview → Quality Check → Post-processing → Export`
+**Pipeline**: `Sources → [Topic Research] → Init → Template Prep → Stage-1 Confirm → [Install Template] → Stage-2 Solution → [Image Acquisition / Vector Prep] → Executor + Live Preview → Quality Check → Post-processing → Export`
 
 - Page SVG authoring stays with the current main agent ([`executor-base.md`](../references/executor-base.md) §3). Gate checklists are internal: emit at most one compact status line on pass, or only blocking items on failure.
 - **SVG page-design boundary**: `svg_output/` is the sole visible slide source ([`shared-standards-core.md`](../references/shared-standards-core.md) §4.0). Export compiles only the route's explicit structure contract (`flat` vs `structured`) and never reads `svg_final/`.
@@ -122,23 +122,24 @@ Read ${SKILL_DIR}/references/canvas-formats.md
 
 ---
 
-### Step 5: Image Acquisition Phase (Conditional)
+### Step 5: Image Acquisition and Vector Preparation (Conditional)
 
-🚧 **GATE**: `design_spec.md` and `spec_lock.md` exist. **Trigger**: §VIII has any `ai`, `web`, `slice`, `script`, or pending `Derived from` row (skip for prepared-user-only or `placeholder`-only plans).
+🚧 **GATE**: `design_spec.md` and `spec_lock.md` exist. **Trigger**: §IX plans pre-built SVG fragments or §VIII has an `ai`, `web`, `slice`, `script` or pending `Derived from` row.
 
-Read `${SKILL_DIR}/references/image-base.md` plus only the triggered modules:
+For image acquisition, read `${SKILL_DIR}/references/image-base.md` plus only the triggered modules.
 
-| Row type | Reference | Command / Rule |
+| Preparation | Reference | Command / Rule |
 |---|---|---|
 | `ai` | `image-generator.md` | Resolve path under §7 (§I wins over `IMAGE_BACKEND`), write `images/image_prompts.json`, run `image_gen.py --render-md images/image_prompts.json`, then execute (`--manifest` for Path A, host tool for Path B, stop for `manual`) |
 | `web` | `image-searcher.md` | `image_search.py` (`--batch images/image_queries.json` for ≥2 rows). With vision, pass `--save-candidates` + `query_variants` and run [`web-image-review`](stages/web-image-review.md) before `--promote` (fetch one [`topic-research`](stages/topic-research.md) `source_url` package only after normal search exhausts). Without vision, metadata-ranked best-only or `Needs-Manual` |
 | `slice` | `image-generator.md` §4.3 | After parent sheet is `Generated`: `slice_images.py <sheet>.png --grid RxC --names ... --trim --alpha --strict-alpha` (add `--bg KEY_HEX` for chroma-key) |
 | `script` | `image-base.md` §1 | Run `geo_map.py` (unlabeled basemap + image-space `--coords-out` JSON under `analysis/`) or a saved `project/scripts/<name>.py` emitting one asset into `project/images/`, verify all outputs, then set `Status: Rendered` |
+| **Pre-built procedural SVG fragments** | [`plan-core.md`](../references/plan-core.md) §5.1 | `svg_draft.py describe` → `project/scripts/<name>.py` → `project/fragments/<name>.svg` + `svg_components.json` `"file"` (optional `svg_draft.py preview`). Executor can also draft on demand in Step 6 (`executor-base.md` §3) |
 | Derivative | `image-generator.md` §4.4 (layers only) | After canonical source is terminal: `image_treat.py` (`--crop-aspect`/`--focal`/`--brightness`/`--contrast`/`--desaturate`/`--grayscale`/`--duotone`/`--blur`/`--fit`) or §4.4 registered layers |
 
 🚧 **Exhausted-automation GATE**: `auto` tries Path A then Path B and never silently drops to Offline Manual. If automation stays unavailable after retry, ask user whether to retry, generate manually (`Needs-Manual`), or drop affected AI rows and repair the plan. Web exhaustion marks `Needs-Manual`, reports, and continues (`image-base.md` §3).
 
-Verify every §VIII row is terminal (no `Pending`, `Failed`, or `Needs-Selection`), then run `python3 ${SKILL_DIR}/scripts/analyze_images.py <project_path>/images`. Auto-proceed to Step 6 — stop here **only** when `generation_mode: split` (print a localized handoff naming `projects/<project_name>` and [`resume-execute`](stages/resume-execute.md)).
+For image acquisition, verify every §VIII row is terminal (no `Pending`, `Failed`, or `Needs-Selection`), then run `python3 ${SKILL_DIR}/scripts/analyze_images.py <project_path>/images`. Auto-proceed to Step 6 — stop here **only** when `generation_mode: split` (print a localized handoff naming `projects/<project_name>` and [`resume-execute`](stages/resume-execute.md)).
 
 ---
 
@@ -175,14 +176,14 @@ Read ${SKILL_DIR}/references/visual-styles/<locked-id>.md  # preset or each visu
 
 - **Context & roster discipline**: reuse retained spec/lock while context is intact; on fresh/compacted context reload once (`failure-recovery.md`). Re-read `spec_lock.md` once silently after P05, P10, P15, … when more pages follow. §IX is the exact ordered roster (count/order invariant without upstream repair within Stage-1 range). Trust latest `analysis/image_analysis.csv`.
 - **Calibration & Live Preview (Mandatory before P01)**:
-  1. Run `python3 ${SKILL_DIR}/scripts/text_measure.py calibrate <project_path> --outline` (writes `validation/text_calibration.json`; estimate all later pages from this table — no per-page measuring, never trim copy to satisfy an estimate).
+  1. Run `python3 ${SKILL_DIR}/scripts/text_measure.py calibrate <project_path> --outline` once. Estimate all pages from `validation/text_calibration.json`. Never call `text_measure.py measure` phrase-by-phrase during authoring, measure per page or trim copy to satisfy an estimate.
   2. Start live preview (unless forbidden by run instructions) and keep it running through Step 7 without waiting (preview checks per `executor-base.md` §3):
      ```bash
      python3 ${SKILL_DIR}/scripts/svg_editor/server.py <project_path> --live --daemon
      ```
   3. Post one compact Design Parameter Confirmation (objective, canvas, body size, palette HEX, font plan, calibration table, and preview URL or failure/disabled note).
 - **Authoring & Cadence (Mandatory)**: hand-write `svg_output/` pages in order (structured routes start from each page's locked prototype SVG per `executor-structured.md`; flat routes follow `executor-base.md` + `semantic-svg.md`). Follow `P01–P05 → early gate (skip if ≤6 pages) → remaining pages → final gate`. Every checker call must follow a gate point or one consolidated repair pass — never run per-page or on individual fixes.
-- **Early gate (rosters ≥7 pages, after P05 before P06)** — Expand pending presets and data visuals per `executor-base.md` §3, then run
+- **Early gate (rosters ≥7 pages, after P05 before P06)** — Complete inline expansion per `executor-base.md` §3, then run
   ```bash
   python3 ${SKILL_DIR}/scripts/svg_quality_checker.py <project_path> --canonical-authoring --stage early --json
   ```

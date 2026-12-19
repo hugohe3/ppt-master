@@ -60,9 +60,10 @@ description: One-pass Generate profile for agent-decided preparation, direct SVG
    - **Quick exhausted-automation no-AI replan** (`image-generator.md` §7): if automated AI generation or dependent slicing is exhausted, do not pause or enter manual fallback — remove affected AI jobs/manifest entries, replace with native SVG/text or non-AI assets, and disclose in the final report.
    - **Web images**: `image-base.md` + `image-searcher.md` (`Needs-Selection` / `Needs-Manual` block; vision fetches one adopted-page package only after search exhausts).
    - **Scripted visual assets (`script`)**: follow [`plan-core.md`](../../references/plan-core.md) §5.1 and [`image-base.md`](../../references/image-base.md) §1 (`geo_map.py` basemaps + `--coords-out` JSON under `analysis/`, or saved `project/scripts/` visual-plate generators) before §3.
+   - **Pre-built procedural SVG fragments** ([`plan-core.md`](../../references/plan-core.md) §5.1) — `svg_draft.py describe` → `project/scripts/<name>.py` → `project/fragments/<name>.svg` + `svg_components.json` `"file"` (optional `svg_draft.py preview`). §3 also permits on-demand drafting (`executor-base.md` §3).
    - **Prepared derivatives** — Finish all planned derivatives, including those of user images (such as focal crops via `image_treat.py --crop-aspect --focal`), before SVG authoring. Follow [`image-base.md`](../../references/image-base.md) §§1–2 after the source is usable.
    - **Formulas & hyperlinks**: keep exact LaTeX / URI / `#slide-N` in context (no manifest).
-   - Run `python3 ${SKILL_DIR}/scripts/analyze_images.py <project_path>/images` after `images/` changes; verify every file-backed resource is terminal (`Existing`, `Generated`, `Sourced`, or `Rendered` per [`svg-image-embedding.md`](../../references/svg-image-embedding.md)).
+   - Run `python3 ${SKILL_DIR}/scripts/analyze_images.py <project_path>/images` after `images/` changes. Verify every file-backed image is terminal (`Existing`, `Generated`, `Sourced`, or `Rendered` per [`svg-image-embedding.md`](../../references/svg-image-embedding.md)).
 
 ---
 
@@ -80,15 +81,15 @@ Load the full 20-file Executor reference bundle ([`executor-base.md`](../../refe
   ```bash
   python3 ${SKILL_DIR}/scripts/text_measure.py calibrate <project_path> --role <name>:<family>:<size> [...]
   ```
-  (Add `--sample "<line>"` for non-CJK/Latin scripts.) Estimate all later pages from this table; never measure per page or trim wording to satisfy an estimate.
+  (Add `--sample "<line>"` for non-CJK/Latin scripts.) Estimate all pages from this table. Never call `text_measure.py measure` phrase-by-phrase during authoring, measure per page or trim wording to satisfy an estimate.
 - **Authoring stack** — Apply the loaded Executor bundle across images, shapes, effects, charts, tables, topology, formulas, and hyperlinks. Image to PPTX follows its own [reconstruction stack](./image-to-pptx.md) §§4–7.
-- **Cadence**: hand-author in order without stopping. On rosters of **7+ pages**, expand pending presets and data visuals per `executor-base.md` §3, then run the §4 checker command with `--stage early` after P05 before P06, emit `gate-signal: method=<rule or none> | page-local=<count> | not-exercised=<list>`, resolve method-level issues before P06, and fix page-local bugs in one consolidated pass (`≤6` pages skip early gate). Every checker call must follow a gate point or one consolidated repair pass.
+- **Cadence**: hand-author in order without stopping. On rosters of **7+ pages**, complete inline expansion per `executor-base.md` §3, then run the §4 checker command with `--stage early` after P05 before P06, emit `gate-signal: method=<rule or none> | page-local=<count> | not-exercised=<list>`, resolve method-level issues before P06, and fix page-local bugs in one consolidated pass (`≤6` pages skip early gate). Every checker call must follow a gate point or one consolidated repair pass.
 
 ---
 
 ## 4. Export
 
-1. **Expansion and charts** — Expand pending presets and data visuals per `executor-base.md` §3. If data-driven charts exist, run the Quick branch of [`verify-charts`](../stages/verify-charts.md).
+1. **Expansion and charts** — Complete inline expansion per `executor-base.md` §3. If data-driven charts exist, run the Quick branch of [`verify-charts`](../stages/verify-charts.md).
 2. **Lockless final check (Mandatory)** — Expand any new inline declarations from repairs, then run
    ```bash
    python3 ${SKILL_DIR}/scripts/svg_quality_checker.py <project_path> --quick-generate --canonical-authoring --stage final --json

@@ -59,7 +59,7 @@ With notes disabled, all required meaning stays on the slide or confirmed presen
 
 ## 5. Resources
 
-Decide during roster planning **only** which pages need a prepared file (image, decorative lettering, illustrated icon) — never plan the page's carrier mix, shapes, presets, Boolean operations, coordinates, or authoring method (all native construction belongs to Executor).
+During roster planning, identify pages needing prepared images, decorative lettering or illustrated icons and flag native illustrations worth drafting upfront (§5.1). Leave each page's carrier mix, shapes, presets, Boolean operations, coordinates and construction to Executor.
 
 | Communication job | Prepared resource or information model |
 |---|---|
@@ -72,15 +72,16 @@ Decide during roster planning **only** which pages need a prepared file (image, 
 | Row × column structured data | Cell-grid Table |
 | Stable display string benefiting from artistic/material lettering | Decorative lettering image alongside a native title where search/outline matters |
 
-### 5.1 Image Source
+### 5.1 Image Sources and Native Illustrations
 
 Sources: `none` (no meaningful image job), `provided` (user/extracted authoritative assets, plus optional local deterministic `script` assets when authorized in `image_notes`), `ai` (invented/stylized scenes, illustrations, backgrounds, decorative lettering), `web` (real-world named subjects needing documentary identity + photographic mood/scenes), `placeholder` (deferred required image). Local deterministic `script` blocks (`Acquire Via: script`, `Status: Rendered`) cover standalone non-chart visuals that native SVG or Charts cannot build accurately — geographic basemaps via `geo_map.py`, QR/barcode plates, or procedural/geometric reference plates — never full slides, never replacing value-driven Charts (§5.2) or Tables, and never merging multiple separately registered/attributed source photos (build multi-photo triptychs/filmstrips natively in SVG, optionally from single-parent `image_treat.py` focal crops). `script` is not a separate Confirm UI `image_usage` option.
 
 - **Hard rule — credentials never decide image need**: never choose `none` or drop a planned role because of missing `IMAGE_BACKEND` or stock credentials; do not probe providers during planning (acquisition checks capability first). Default AI path recommendation is `auto` unless user specifies otherwise.
 - **Visual grounding, source hygiene & per-image source**: honor explicit no-image rules; otherwise ground real subjects/places/products with `provided`/`web` and use `ai` where invented/stylized imagery genuinely elevates the page. When reviewing extracted webpage or document images (`provided`), drop trailing ads, book promos, QR codes, and irrelevant boilerplate rather than forcing every extracted file onto a slide. Decide source **per image** (mixed sources are normal): style/rendering never overrides documentary identity of a named place, building, artwork, product, or person. For `script` visuals, `geo_map.py` locations must use real verified coordinates (never fabricated), while non-map procedural visuals consume verified source/research facts or explicitly declared `Data class: scenario` inputs.
-- **Image preparation & crop policy (pre-authoring capability map)** — Resolve each image's crop policy before authoring (`no-crop` when complete visibility is required, otherwise `adaptive`) and choose `none`, `native` (SVG), or `prepared derivative` per image before acquisition closes (Executor cannot run `image_treat.py`, `geo_map.py`, project visual scripts, generate/slice assets, or synthesize registered layers at draw time). Never overwrite sources or chain derivatives; choose a raster PNG parent (not SVG) whenever downstream `image_treat.py` pixel processing is planned.
+- **Native vector illustrations** — Prepare planned `svg_draft.py` fragments before authoring. Note each fragment's name, target local size, palette roles and key subassemblies in §IX `Composition` or Quick active context. Executor can also draft on demand ([`executor-base.md`](./executor-base.md) §3). Keep fragments out of §VIII, `images/` and `spec_lock.md images`.
+- **Image preparation & crop policy** — Resolve crop policy (`no-crop` for complete visibility, otherwise `adaptive`) and choose `none`, `native` (SVG) or `prepared derivative` per image before acquisition closes. Finish acquisition, slicing, registered layers, `image_treat.py`, `geo_map.py` and scripts writing to `project/images/` strictly before authoring ([`image-base.md`](./image-base.md) §1). Never overwrite sources or chain derivatives. Use a PNG parent for pixel processing.
 
-  | Pre-authoring need (cannot be created at draw time) | Preparation path ([`image-base.md`](./image-base.md) §1) | Handoff |
+  | Visual need | Preparation path | Handoff |
   |---|---|---|
   | Mood darkening/lifting, contrast shift, or display-size downscale | `image_treat.py` (`--brightness`, `--contrast`, `--fit`, opaque `.jpg`) | `Derived from` row |
   | Blurred atmospheric backdrop or frosted-panel base | `image_treat.py --blur` | `Derived from` row |
@@ -89,6 +90,7 @@ Sources: `none` (no meaningful image job), `provided` (user/extracted authoritat
   | Photographic/material texture for editable picture-filled title/numeral | Existing asset or `image_treat.py` tonal derivative (`stretch`/`tile` fill only) | Placed image row (or `Derived from` child; `Type: Source` only for unplaced parent) for `data-pptx-text-image-fill` |
   | World, city or regional basemap with exact image-space overlay coordinates | `geo_map.py` (unlabeled PNG/SVG with coastlines, city roads and water, or highlighted regions + `--coords-out` JSON for Executor's native SVG pins, arcs and labels) | Placed `script` row (`Status: Rendered`) + coords JSON under `analysis/` |
   | Non-chart deterministic visual plate (QR/barcode plate, procedural/geometric reference visual) | Saved reproducible generator in `project/scripts/` emitting one asset into `project/images/` | Placed `script` row (`Status: Rendered`; never a whole slide, value-driven Chart, Table, or multi-photo composite) |
+  | Intricate procedural native vector illustrations (isometric stacks, engineering cutaways, architectural cross-sections, multi-part schematics) | `svg_draft.py` via `project/scripts/<name>.py` → `project/fragments/<name>.svg` upfront or on demand | `svg_components.json` `"file"` + optional `svg_draft.py preview` |
   | Transparent ornaments, illustrated icons, or exact-string decorative lettering | `Illustration Sheet` (`ai`) + `slice_images.py` | Placed `slice` rows (`images/`, never `icons/`) |
   | Foreground subject crossing native content or layered base + subject | Clean full-canvas base + registered `no-crop` RGBA layers | Matching-frame base + RGBA rows |
   | Real or AI animated loop | Supplied or supported-backend `.gif` (`no-crop`) | Placed `.gif` row |

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """PPT Master - SVG Drafting Tests
 
-Check geometry, paint and the standalone fragment contract.
+Check geometry, paint, the standalone fragment contract and optional PNG preview.
 
 Usage:
     python3 -m unittest tests.test_svg_draft
@@ -13,13 +13,17 @@ Dependencies:
     Standard library and the local drafting helper.
 """
 
+import base64
+import io
 import json
 import math
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import Mock, patch
 from xml.etree import ElementTree as ET
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[1]
@@ -172,5 +176,135 @@ class DraftTests(unittest.TestCase):
         self.assertIn("root_id", description["Draft"])
         self.assertIn("top_fill", description["primitives"]["iso_slab"])
         self.assertIn("svg_components.py expand", description["handoff"]["command"])
+        self.assertEqual(description["handoff"]["preview"],
+                         "svg_draft.py preview <fragment.svg> -o <out.png> [--bg #HEX]")
         component = description["handoff"]["svg_components.json"]["components"]["part"]
         self.assertEqual(component["file"], "fragments/part.svg")
+
+
+class PreviewTests(unittest.TestCase):
+    # A 2x2 PNG keeps renderer tests independent of optional installations.
+    PNG = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAC0lEQVR4nGNgQAcAABIAAXfx+gAAAAAASUVORK5CYII="
+    )
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.src = Path(tmp.name).resolve() / "part.svg"
+        self.out = self.src.parent / "previews" / "part.png"
+        drawing = draft.Draft("part", 1, 1)
+        drawing.text("Ω", 0, 1)
+        drawing.save(self.src)
+
+    def _cli(self, *args, expected=0):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with redirect_stdout(stdout), redirect_stderr(stderr):
+            code = draft.main(["preview", str(self.src), "-o", str(self.out), *args])
+        self.assertEqual(code, expected, stderr.getvalue())
+        self.assertEqual((stdout if expected else stderr).getvalue(), "")
+        if expected:
+            self.assertEqual(len(stderr.getvalue().splitlines()), 1)
+            return stderr.getvalue()
+        return json.loads(stdout.getvalue())
+
+    def test_rsvg_preview_with_and_without_background(self) -> None:
+        original = self.src.read_bytes()
+
+        def render(command, *, input, capture_output):
+            self.assertTrue(capture_output)
+            self.assertEqual(command[:3], ["rsvg-convert", "--zoom", "2.0"])
+            self.assertEqual(command[-2], "-o")
+            Path(command[-1]).write_bytes(self.PNG)
+            return subprocess.CompletedProcess(command, 0, b"", b"")
+
+        with patch("shutil.which", return_value="rsvg-convert"), patch("subprocess.run", side_effect=render) as run:
+            self.assertEqual(self._cli(), dict(path=str(self.out), source=str(self.src),
+                                               width=2, height=2, renderer="rsvg-convert"))
+            self.assertEqual(run.call_args.kwargs["input"], original)
+            self.assertNotIn("--background-color", run.call_args.args[0])
+            self._cli("--bg", "#062743")
+            self.assertEqual(run.call_args.args[0][3:-2], ["--background-color", "#062743"])
+            rect, group = ET.fromstring(run.call_args.kwargs["input"])
+        self.assertEqual(rect.tag, "{http://www.w3.org/2000/svg}rect")
+        self.assertEqual(rect.attrib, dict(width="100%", height="100%", fill="#062743"))
+        self.assertEqual((group.get("id"), group[0].text), ("part", "Ω"))
+        self.assertEqual(self.src.read_bytes(), original)
+        self.assertEqual(self.out.read_bytes(), self.PNG)
+
+    def test_cairosvg_fallback_with_explicit_dimensions_and_scale(self) -> None:
+        cairo = Mock()
+        cairo.svg2png.side_effect = lambda **kw: Path(kw["write_to"]).write_bytes(self.PNG)
+        with patch("shutil.which", return_value=None), patch.dict(sys.modules, cairosvg=cairo):
+            for box in ("", 'viewBox="0 0 1 1"'):
+                self.src.write_text(f'<svg width="4px" height="4" {box}><g/></svg>', encoding="utf-8")
+                result = self._cli("--scale", "0.5")
+                self.assertEqual(result["renderer"], "cairosvg")
+                options = cairo.svg2png.call_args.kwargs
+                self.assertEqual(options["bytestring"], self.src.read_bytes())
+                self.assertEqual(options["scale"], 0.5)
+                self.assertNotIn("output_width", options)
+                self.assertEqual(self.out.read_bytes(), self.PNG)
+
+    def test_cairosvg_keeps_subpixel_dimensions_renderable(self) -> None:
+        cairo = Mock()
+        cairo.svg2png.side_effect = lambda **kw: Path(kw["write_to"]).write_bytes(self.PNG)
+        with patch("shutil.which", return_value=None), patch.dict(sys.modules, cairosvg=cairo):
+            self._cli("--scale", "0.25", "--bg", "#123456")
+        options = cairo.svg2png.call_args.kwargs
+        self.assertEqual((options["output_width"], options["output_height"]), (1, 1))
+        self.assertEqual(options["background_color"], "#123456")
+
+    def test_missing_renderers(self) -> None:
+        with patch("shutil.which", return_value=None), patch.dict(sys.modules, cairosvg=None):
+            error = self._cli(expected=1)
+        self.assertIn("rsvg-convert", error)
+        self.assertIn("cairosvg", error)
+        self.assertFalse(self.out.exists())
+
+    def test_invalid_options(self) -> None:
+        for value in ("#123", "none", "url(#ink)", "ABCDEF", "#12345678"):
+            with self.subTest(bg=value):
+                self.assertIn("--bg", self._cli("--bg", value, expected=1))
+        for value in ("nan", "inf", "-1", "0", "0.249", "8.01"):
+            with self.subTest(scale=value):
+                self.assertIn("--scale", self._cli("--scale", value, expected=1))
+        self.assertFalse(self.out.parent.exists())
+
+    @patch("shutil.which")
+    def test_rejects_missing_non_svg_and_invalid_fragments(self, lookup) -> None:
+        for content in (b'\xff', b'<!DOCTYPE svg><svg width="1" height="1"/>', b'<!ENTITY a "b"><svg/>',
+                        b'<svg>', b'<g width="1" height="1"/>', b'<svg/>', b'<svg width="0" height="2"/>',
+                        b'<svg viewBox="0 0 1"/>', b'<svg viewBox="0 0 2 -1"/>', b'<svg viewBox="0 0 inf 2"/>'):
+            with self.subTest(content=content):
+                self.src.write_bytes(content)
+                self._cli(expected=1)
+        self.src = self.src.with_name("missing.svg")
+        self.assertIn(".svg", self._cli(expected=1))
+        self.src = self.src.with_suffix(".txt")
+        self.src.write_bytes(b'<svg width="1" height="1"/>')
+        self.assertIn(".svg", self._cli(expected=1))
+        lookup.assert_not_called()
+        self.assertFalse(self.out.parent.exists())
+
+    def test_symlink_and_source_overwrite_rejected(self) -> None:
+        original = self.src.read_bytes()
+        self.out = self.src
+        self.assertIn(".png", self._cli(expected=1))
+        self.assertEqual(self.src.read_bytes(), original)
+        self.src = self.out.with_name("alias.svg")
+        try:
+            self.src.symlink_to(self.out)
+        except OSError as exc:
+            self.skipTest(f"Symlinks unavailable: {exc}")
+        self.out = self.src.with_suffix(".png")
+        self.assertIn("symlink", self._cli(expected=1))
+
+    def test_empty_render_cannot_reuse_or_overwrite_an_old_png(self) -> None:
+        self.out.parent.mkdir()
+        self.out.write_bytes(self.PNG)
+        cairo = Mock()
+        cairo.svg2png.side_effect = lambda **kw: Path(kw["write_to"]).write_bytes(b"")
+        with patch("shutil.which", return_value=None), patch.dict(sys.modules, cairosvg=cairo):
+            self.assertIn("empty", self._cli(expected=1))
+        self.assertEqual(self.out.read_bytes(), self.PNG)
