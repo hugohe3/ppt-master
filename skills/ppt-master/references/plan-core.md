@@ -142,4 +142,6 @@ Precedence: user/brand → active template → project-specific proposal (60-30-
 
 ### 6.3 Icons
 
-Single-select base identity (**A** Emoji · **B** Built-in generic SVG library · **C** Custom/template/imported SVG icons · **D** None), not a material whitelist. Library rules, `icon_sync.py`, drawable-object search, and the `simple-icons` brand-mark exception live in [`../templates/icons/README.md`](../templates/icons/README.md). One primary stylistic library per pool (`stroke_width` ∈ `{1.5, 2, 3}` for `tabler-outline`); search concepts with `icon_sync.py search <term> --library <lib>` before syncing a curated pool (unassigned to pages). When an SVG icon library is active, do not substitute emoji for semantic icons (preserve literal source text). AI illustrated icons are §VIII image slices (`images/`), never `icons/`.
+Single-select base identity (**A** Emoji · **B** Built-in generic SVG library · **C** Custom/template/imported SVG icons · **D** None), not a material whitelist. One primary stylistic library per pool (`stroke_width` ∈ `{1.5, 2, 3}` for `tabler-outline`). When an SVG icon library is active, do not substitute emoji for semantic icons (preserve literal source text). AI illustrated icons are §VIII image slices (`images/`), never `icons/`.
+
+For multiple concepts run `icon_sync.py search-batch` once per library before syncing a curated pool unassigned to pages. See [`../templates/icons/README.md`](../templates/icons/README.md) for drawable-object search and the `simple-icons` brand exception.

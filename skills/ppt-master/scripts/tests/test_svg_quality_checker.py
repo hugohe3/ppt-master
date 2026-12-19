@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 import json
+import shlex
 import sys
 import tempfile
 import unittest
@@ -45,14 +46,99 @@ def _empty_result() -> dict:
 
 
 class ReleaseQualityReceiptTests(unittest.TestCase):
-    def _check(self, project: Path, *flags: str, expected_exit: int = 0) -> dict:
-        argv = ['svg_quality_checker.py', str(project), *flags, '--stage', 'final', '--json']
+    def _run_checker(self, project: Path, *flags: str, expected_exit: int = 0) -> str:
+        argv = ['svg_quality_checker.py', str(project), *flags]
         log = io.StringIO()
         with patch.object(sys, 'argv', argv), redirect_stdout(log), self.assertRaises(SystemExit) as result:
             check_main()
         self.assertEqual(result.exception.code, expected_exit, log.getvalue())
+        return log.getvalue()
+
+    def _check(self, project: Path, *flags: str, expected_exit: int = 0) -> dict:
+        log = self._run_checker(project, *flags, '--stage', 'final', '--json', expected_exit=expected_exit)
+        self.assertIn('[SUMMARY]', log)
+        self.assertIn('[REPORT]', log)
         report = project / 'validation' / 'svg_quality_report.json'
         return json.loads(report.read_text(encoding='utf-8'))
+
+    def test_compact_receipt_writes_exportable_report_and_keeps_early_separate(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="deck's receipt ") as tmp:
+            project = Path(tmp)
+            page = project / 'svg_output' / '01.svg'
+            page.parent.mkdir()
+            page.write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" '
+                'lang="en-US" data-pptx-page-role="cover" font-family="Arial">'
+                '<g id="heading" data-pptx-bounds="0 0 300 100" fill="#123456">'
+                '<text x="10" y="60" font-size="24" fill="#123456">Text</text></g></svg>',
+                encoding='utf-8',
+            )
+            flags = ('--quick-generate', '--canonical-authoring', '--receipt', 'json')
+            log = self._run_checker(project, *flags)
+            self.assertEqual(len(log.splitlines()), 1)
+            receipt = json.loads(log)
+            report = project / 'validation' / 'svg_quality_report.json'
+            self.assertEqual(Path(receipt['report_path']), report.resolve())
+            payload = json.loads(report.read_text(encoding='utf-8'))
+            self.assertTrue(payload['source_fingerprint'])
+            self.assertEqual(receipt['stage'], 'final')
+            self.assertEqual(receipt['status'], 'passed')
+            self.assertIs(receipt['ok'], True)
+            self.assertEqual(receipt['files_checked'], 1)
+            self.assertEqual(receipt['blocking_count'], 0)
+            self.assertEqual(receipt['blocking'], [])
+            self.assertNotIn('files', receipt)
+            self.assertNotIn('diagnostics', receipt)
+            self.assertEqual(receipt['carriers']['pages'], 1)
+            self.assertEqual(receipt['warning_count'], payload['categories']['introduced']['count'])
+            self.assertGreater(receipt['mechanical_auto_count'], 0)
+            command = shlex.split(receipt['mechanical_fix_cmd'])
+            self.assertEqual(command[2:], [str(project), *flags, '--fix-mechanical'])
+            code, log = self._export(project, project / 'deck.pptx', '--quick-generate')
+            self.assertEqual(code, 0, log)
+            self.assertIn('quality_gate=passed', log)
+
+            page.write_text('<svg>', encoding='utf-8')
+            failed = json.loads(self._run_checker(project, *flags, '--json', '--stage', 'early', expected_exit=1))
+            self.assertEqual(failed['stage'], 'early')
+            self.assertIs(failed['ok'], False)
+            self.assertEqual(failed['status'], 'failed')
+            early = report.with_name('svg_quality_early_report.json')
+            self.assertEqual(Path(failed['report_path']), early.resolve())
+            self.assertEqual(json.loads(report.read_text(encoding='utf-8')), payload)
+            self.assertEqual(failed['mechanical_auto_count'], 0)
+            self.assertIsNone(failed['mechanical_fix_cmd'])
+            self.assertGreater(failed['blocking_count'], 0)
+            self.assertEqual(sum(item['count'] for item in failed['blocking']), failed['blocking_count'])
+            self.assertEqual(failed['blocking'][0]['file'], '01.svg')
+            self.assertTrue(all(failed['blocking'][0][key] for key in ('rule', 'message', 'fix_hint')))
+            self.assertEqual(json.loads(early.read_text(encoding='utf-8'))['stage'], 'early')
+
+    def test_compact_receipt_reports_input_errors(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / 'svg_output').mkdir()
+            for stage in ('early', 'final'):
+                log = self._run_checker(project, '--stage', stage, '--receipt=json', expected_exit=1)
+                receipt = json.loads(log)
+                self.assertEqual(receipt['files_checked'], 0)
+                self.assertEqual(receipt['blocking'][0]['rule'], 'input')
+                self.assertTrue(Path(receipt['report_path']).is_file())
+
+    def test_json_output_overrides_text_mode_but_keeps_the_machine_gate_report(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            self._script_assets(project, quick=True)
+            gate = project / 'validation' / 'svg_quality_report.json'
+            custom = project / 'other' / 'report.json'
+            flags = ('--quick-generate', '--canonical-authoring', '--json-output', str(custom))
+            legacy = self._run_checker(project, *flags, '--receipt', 'text', '--json')
+            self.assertIn('[SUMMARY]', legacy)
+            self.assertTrue(custom.is_file())
+            self.assertFalse(gate.exists())
+            receipt = json.loads(self._run_checker(project, *flags, '--receipt', 'json'))
+            self.assertEqual(Path(receipt['report_path']), gate.resolve())
+            self.assertEqual(custom.read_bytes(), gate.read_bytes())
 
     @staticmethod
     def _export(project: Path, output: Path, *flags: str) -> tuple[int, str]:

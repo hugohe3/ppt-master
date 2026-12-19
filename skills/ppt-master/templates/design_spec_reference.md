@@ -151,7 +151,7 @@ With an active template workspace, append `- **Template Application**: <plan>` i
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 ```
 
-- **§VII**: ≤1 `chart|table` reference per page (drop §VII if empty). Independent data charts/tables get page-local `kebab-case` keys + `Native-ready` (`<key>=yes|no`) in §IX.
+- **§VII**: ≤1 `chart|table` reference per page (drop §VII if empty). Declare independent objects in §IX (§2.4).
 - **§VIII**: every planned/required image (`Image pattern` optional non-binding visual-role hint; `Reference` carries grounded subject/evidence/focal notes, script specification, or derivative lineage; `Crop Policy` `adaptive|no-crop`; `Acquire Via` `ai|web|user|script|placeholder|slice`; `Type` `Source` for unplaced derivative parent, `Illustration Sheet` for slice parent; keep unresolved required assets `Pending` / `Needs-Manual`).
 
 ### 2.4 Complete Page Roster and Notes
@@ -186,6 +186,13 @@ One ordered Slide block per page matching §I `Page Count`:
 - Optional Slide lines (add only when active, never blank/`none`): `Mathematical content` (delimiter-free LaTeX, [`native-formula.md`](../references/native-formula.md)), `Visualization` + `Native-ready`, `Images`, `Motion suggestion` (purpose/Morph partner only — never triggers execution), `Hyperlinks` (linked item + exact URI or `#slide-N`), `Fact IDs`, `Data class: scenario`, `Cover impact` / `Closing impact` (binding hook/takeaway + Reference composition).
 - Roster, order, content, and `Relationships` bind; layout/composition/pattern suggestions are References ([`strategist.md`](../references/strategist.md) §1) unless marked `(binding)` after the field label (e.g. `- **Composition (binding)**:`). Never put element coordinates in free-design `Composition`.
 
+For data charts and tables use these sibling bullets in the Slide block. Separate independent objects with semicolons using page-local `kebab-case` keys.
+
+```markdown
+- **Visualization**: <family/key or no-template-match>
+- **Native-ready**: <object-key>=yes|no
+```
+
 ## 3. Machine Validation
 
-`python3 skills/ppt-master/scripts/project_manager.py validate <project_path>` checks section order I–X, placeholders, per-slide `Audience move` & `Relationships`, and required §III `AI Image Strategy`. Schema validity does not replace Gate 1/2 semantic audits.
+`python3 skills/ppt-master/scripts/project_manager.py validate <project_path>` checks section order I–X, placeholders, per-slide `Audience move`, `Relationships` and chart/table `Native-ready` maps, and required §III `AI Image Strategy`. Schema validity does not replace Gate 1/2 semantic audits.

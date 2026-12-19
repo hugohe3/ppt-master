@@ -75,7 +75,7 @@ Apply only the chosen custom behavior and loaded `visual_style_references`. User
 Plan prepared resources during roster authoring per [`plan-core.md`](./plan-core.md) §5 (never carrier mix or native geometry):
 - **Images / illustration families / decorative lettering**: route through [`strategist-image.md`](./strategist-image.md); note optional §VIII `Image pattern` hints and multi-image relationships in §IX `Images`; keep exact lettering strings + separate native title where needed.
 - **Motion**: on any Slide with a visibly continuing unit from the previous page, name it and its previous-page partner in §IX `Motion suggestion` as a Morph candidate (even when Custom Animations is off); suggestions never trigger `customize-animations`.
-- **Charts / Tables**: validate §VII `Page | Family | Template | Usage` rows via `visualization_recall.py validate` (`plan-core.md` §5.2); key every independent chart/table in §IX `Visualization` with a `Native-ready` map (`<key>=yes|no; ...`).
+- **Charts / Tables**: validate §VII `Page | Family | Template | Usage` rows via `visualization_recall.py validate` (`plan-core.md` §5.2). In §IX list all independent chart/table keys in one `Native-ready` sibling bullet (`<key>=yes|no; ...`). Always use a separate line, never merge it onto `Visualization`.
 
 ### h. Image Source Recommendation
 

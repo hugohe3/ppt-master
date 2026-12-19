@@ -42,7 +42,7 @@ _COMMANDS = {
         (("data_visual_svg.py", *_PREFLIGHT), f"describe TYPE, render for one, {_FRAGMENTS}"),
         (("diagram_fragment_svg.py", *_PREFLIGHT), f"describe KIND, render for one, {_FRAGMENTS}"),
         (("svg_components.py", "expand", "{project}"), "project-local fragments only, describe for syntax"),
-        (("svg_quality_checker.py", "{project}", "--canonical-authoring", "--stage", "final", "--json"),
+        (("svg_quality_checker.py", "{project}", "--canonical-authoring", "--stage", "final", "--receipt", "json"),
          f"use --stage early after P05 for 7+ pages, {_QUICK}"),
         (("data_visual_svg.py", "verify", "{project}", "--json"), "native charts, before final checker in Quick"),
     ),
@@ -51,6 +51,8 @@ _COMMANDS = {
         (("animation_config.py", "validate", "{project}"), "with animations.json"),
         (("finalize_svg.py", "{project}"), "Default only"),
         (("svg_to_pptx.py", "{project}"), _QUICK),
+        (("pptx_delivery_check.py", "<printed_output.pptx>", "--json"),
+         "after export, --pdf <rendered.pdf> only for a matching existing render, never install or run LibreOffice"),
     ),
 }
 COMMAND_STAGES = ("all", *_COMMANDS)

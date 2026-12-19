@@ -29,7 +29,7 @@ Quality first across all allowed tiers — never prefer CC0 over a better CC BY 
 ```
 Multimodal Generate: explicit query variants × provider chain + allowed licenses
          → aggregate/deduplicate/rank → first 8 thumbnails → visually select
-         → download one original; if none passes, inspect the next 8 first.
+         → download one winner or follow the §5 replacement ladder on no-pass.
 Non-visual / standalone best-only: explicit query variants × provider chain
          → strict metadata gate → first downloadable ranked original wins.
 ```
@@ -98,12 +98,13 @@ Required per item: `filename`, `query`, `status`; optional: `query_variants`, `c
 
 **Suitability review** — a top hit is downloadable and token-relevant, not visually suitable (the reviewer receives only the locked row intent plus candidate sidecars/sheets, never the full planning or acquisition context):
 
-- **With vision**: `--save-candidates` saves at most the first 8 ranked previews under `candidates/<stem>/review/` and the sheet; run [`web-image-review.md`](../workflows/stages/web-image-review.md) — one isolated reviewer for the batch when available, otherwise local review — then only the image owner promotes the returned filename. Never promote the least-bad candidate; if none passes and `has_more_candidates` is true, fetch `--candidate-page 2` before changing the query. For exact entities, `required_terms` gates metadata and the review image confirms the pixels show the subject and satisfy the focal/crop intent; a generic `required_terms` pass is not acceptance (matching `Ground Fissure` can return an unrelated station named Yunlong).
+- **With vision**: `--save-candidates` saves up to 8 ranked previews under `candidates/<stem>/review/` and a sheet. Run [`web-image-review.md`](../workflows/stages/web-image-review.md) with one isolated reviewer for the batch when available, otherwise locally. Only the image owner promotes the winner. On `no-pass` follow the replacement ladder below. Never promote the least-bad candidate.
+- **Exact entities with vision**: `required_terms` gates metadata. Confirm subject, focus and crop visually (matching `Ground Fissure` can return an unrelated station named Yunlong).
 - **Without vision**: omit `--save-candidates`; the tool excludes near matches, downloads only the first candidate passing every strict metadata, license, and dimension gate, and records `selection_method: metadata-ranked` — never described as visual confirmation. With no strict candidate, or an intent that needs a viewpoint, crop, expression, or fine identity metadata cannot establish, mark `Needs-Manual`; Quick opens no interaction.
 
 **Replacement ladder** — Stop after one successful promotion per row.
 
-1. With vision, promote one passing thumbnail. On `no-pass` with `next-page` (on-subject hits only; off-subject sheets stop immediately as `pool-exhausted`), advance with `has_more_candidates` (page 2 starts at `candidate_09`). Cap each pool at **2 ranked pages** (top 16 hits), or **3** (top 24) for local review or a reusable reviewer.
+1. With vision, promote one passing thumbnail. On `no-pass`, advance only for `next-page` with `has_more_candidates` when on-subject hits failed framing, crop or quality (page 2 starts at `candidate_09`). Off-subject sheets stop immediately as `pool-exhausted`. Cap each pool at **2 ranked pages** (top 16 hits), or **3** (top 24) for local review or a reusable reviewer.
 2. At the cap or pool exhaustion, revise the query or provider using materially different identity, translation, alias, viewpoint or disambiguation terms. Limit each row to **2 search pools** including the first.
 3. With vision, if search fails and an adopted `source_url` exists, fetch just one as a Markdown + companion-image package under [`topic-research`](../workflows/stages/topic-research.md) § Hand-off. Copy one passing image into `images/` and reconcile the row and `image_sources.json` from its `image_manifest.json` entry with `license_tier: manual`. Never auto-expand facts URLs or promote the whole package.
 4. For manual replacement, run `python3 "${SKILL_DIR}/scripts/image_search.py" --from-url <image-url> --filename <name>.jpg -o <project_path>/images` (Quick requires an already supplied URL). This updates the image and `image_sources.json` (`manual`) only. Validate the file and reconcile `image_queries.json` and the roster to `Sourced` before export ([`executor-web-image.md`](./executor-web-image.md) §1).
@@ -142,12 +143,16 @@ Extends [`image-base.md`](./image-base.md) §3 through the replacement ladder in
 
 ## 9. Handoff with the Intent Owner
 
-`Reference` is intent, not a query ([`image-base.md`](./image-base.md) §1): keep it intact as the acceptance contract, derive a separate concise provider query that preserves exact names and disambiguation, and never pass it verbatim or rewrite it after search.
+Derive a separate concise provider query from `Reference` ([`image-base.md`](./image-base.md) §1). Preserve exact names and disambiguation. Never pass the intent verbatim.
 
 ## 10. Handoff with Executor
 
-Executor reads `image_sources.json` per slide and acts on `license_tier` — `no-attribution` and `manual` embed the `<image>` only, `attribution-required` adds the §7 credit — without interpreting license strings. `svg_quality_checker.py` verifies that every referenced attribution-required image has its own visible author + license credit; one deck-level CC token never covers several images.
+Never rewrite locked §VIII `Reference` after search. Record actual source details in `image_sources.json`. Executor follows `license_tier` per image (§1). The checker requires visible author and license credit for each `attribution-required` image (§7).
 
 ## 11. Task Completion Checkpoint
 
-Beyond [`image-base.md`](./image-base.md) §4: every required web row is `Sourced` with its original at `project/images/<filename>` or `Needs-Manual` with a reason (`Needs-Selection` is incomplete); each multimodal `Sourced` image came from a bounded thumbnail page whose winner alone was downloaded, within the §5 replacement limits; without vision only strict metadata candidates became `Sourced` with `selection_method: metadata-ranked`; each `Sourced` row has a valid `license_tier` and non-empty `attribution_text` (except `manual`); every attribution-required image has its credit in every referencing SVG; `metadata_dimensions` warnings were surfaced when the download was far smaller than claimed.
+Beyond [`image-base.md`](./image-base.md) §4, verify each required web row:
+
+- `Sourced` with the original at `project/images/<filename>` or `Needs-Manual` with a reason. `Needs-Selection` is incomplete.
+- With vision, download only the winning provider original within §5 limits. Adopted official `source_url` fallbacks and direct replacements also qualify under §5. Without vision, provider results require strict `metadata-ranked` selection.
+- Verify `license_tier`, non-empty `attribution_text` (except `manual`) and required credits in every referencing SVG. Surface `metadata_dimensions` warnings.

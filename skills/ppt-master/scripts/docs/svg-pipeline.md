@@ -441,7 +441,7 @@ the original deck to record its external path. Absolute paths from a different
 operating system do not block a moved workspace and are not compared locally.
 Ordinary Generate export is unaffected.
 
-Before export, run `python3 scripts/svg_quality_checker.py <workspace> --roundtrip --json`
+Before export, run `python3 scripts/svg_quality_checker.py <workspace> --roundtrip --receipt json`
 as the round-trip text-capacity gate. It resolves the output roster from
 `authoring-svg-flat/` and optional `page_plan.json`, then applies the shared
 font-family, font-size, text-width, and canvas metrics only to new text or
@@ -462,7 +462,7 @@ belong in that component's `<tspan>` paragraphs. Ordinary groups are unaffected;
 unchanged native source objects remain excluded. Generate checks the same
 contract.
 
-`--json` writes `validation/svg_quality_report.json`. Both tools fingerprint
+`--receipt json` writes `validation/svg_quality_report.json`. Both tools fingerprint
 `authoring-svg-flat/*.svg` and the optional `page_plan.json`; changing either
 after validation makes the export receipt `quality_gate=stale`. A current
 report with no blocking errors yields `quality_gate=passed`. Without a report,
@@ -714,7 +714,7 @@ for operation, first, second, expected_error in rejections:
 run_tool(
     "svg_quality_checker.py", project,
     "--quick-generate", "--format", "ppt169",
-    "--stage", "final", "--json",
+    "--canonical-authoring", "--stage", "final", "--receipt", "json",
 )
 pptx = project / "boolean-smoke.pptx"
 run_tool("svg_to_pptx.py", project, "--quick-generate", "-o", pptx)
@@ -1003,8 +1003,8 @@ Do not confuse this tool with `extract_svg_assets.py`:
 
 ## Recommended Pipeline
 
-Run these steps one at a time. Wait for each command to exit successfully before
-starting the next command.
+Run each step only after the previous command succeeds
+([`generate-pptx.md`](../../workflows/generate-pptx.md) Step 7).
 
 When the effective Speaker Notes outcome in `design_spec.md §I` is enabled, run:
 
@@ -1012,25 +1012,28 @@ When the effective Speaker Notes outcome in `design_spec.md §I` is enabled, run
 python3 scripts/total_md_split.py <project_path>
 ```
 
-After `total_md_split.py` exits successfully, run:
+Build the SVG preview:
 
 ```bash
 python3 scripts/finalize_svg.py <project_path>
 ```
 
-After `finalize_svg.py` exits successfully, run:
+Export the PPTX:
 
 ```bash
 python3 scripts/svg_to_pptx.py <project_path>
 ```
 
 When Speaker Notes is disabled, skip `total_md_split.py` and use
-`python3 scripts/svg_to_pptx.py <project_path> --no-notes` for the final
-command. This prevents stale files under `notes/` from being embedded.
+`python3 scripts/svg_to_pptx.py <project_path> --no-notes` for export.
+This prevents stale files under `notes/` from being embedded.
 
-Do not start another post-processing command while the current command is still
-running. The canonical gates and success criteria are owned by
-[`generate-pptx.md`](../../workflows/generate-pptx.md) Step 7.
+After export succeeds, verify the printed output. Add `--pdf "<rendered.pdf>"`
+only if a matching render already exists. No office suite is required.
+
+```bash
+python3 scripts/pptx_delivery_check.py "<printed_output.pptx>" --json
+```
 
 ## `finalize_svg.py`
 
@@ -1136,8 +1139,9 @@ export:
 
 ```bash
 python3 scripts/svg_quality_checker.py <project_path> \
-  --quick-generate --canonical-authoring --stage final --json
+  --quick-generate --canonical-authoring --stage final --receipt json
 python3 scripts/svg_to_pptx.py <project_path> --quick-generate
+python3 scripts/pptx_delivery_check.py "<printed_output.pptx>" --json
 ```
 
 This direct-export flag takes `svg_output/` as its authored page source, resolves
@@ -1459,10 +1463,9 @@ Validate SVG technical compliance.
 python3 scripts/svg_quality_checker.py projects/project/svg_output/01_cover.svg
 python3 scripts/svg_quality_checker.py projects/project/svg_output
 python3 scripts/svg_quality_checker.py projects/project
-python3 scripts/svg_quality_checker.py projects/project --stage early
-python3 scripts/svg_quality_checker.py projects/project --stage final --json
-python3 scripts/svg_quality_checker.py projects/project --canonical-authoring --stage final --json
-python3 scripts/svg_quality_checker.py projects/project --canonical-authoring --fix-mechanical --stage final --json
+python3 scripts/svg_quality_checker.py projects/project --canonical-authoring --stage early --receipt json
+python3 scripts/svg_quality_checker.py projects/project --canonical-authoring --stage final --receipt json
+python3 scripts/svg_quality_checker.py projects/project --canonical-authoring --fix-mechanical --stage final --receipt json
 python3 scripts/svg_quality_checker.py projects/project --format ppt169
 python3 scripts/svg_quality_checker.py --all projects
 python3 scripts/svg_quality_checker.py projects/project --export
@@ -1477,23 +1480,30 @@ Checks include:
 - explicit Master/Layout/slot structure for reusable templates
 - duplicate empty Layout contracts under different keys
 
-Warnings are advisory: they require no modification or acknowledgement and do
-not affect the command's zero exit status. Only errors block the quality gate.
+Warnings are advisory and require no modification or acknowledgement. Only errors
+block the quality gate.
 
-`--stage early` checks every authored SVG so far, each under the partial-roster
-rules, and permits an incomplete future page roster — this is the mid-roster
-gate command. `--stage first-page` resolves only the first authored SVG with
-the same permissions. `--stage final` checks the complete project. With
-`--json`, the final stage writes `validation/svg_quality_report.json`, while
-the early and first-page stages write `validation/svg_quality_early_report.json`
-and `validation/svg_quality_first_page_report.json` so they cannot overwrite
-the release gate (or use `--json-output`). The report separates
-release failures (`blocking`), changed/new advisories (`introduced`),
-prototype-identical diagnostics (`inherited`), and source-conversion losses
-(`source-import`). It also fingerprints every checked SVG so postflight cannot
-mistake a stale report for the current export gate. On a successful run, use the
-checker exit status and terminal summary; do not load the complete JSON unless a
-failure investigation or explicit audit requires targeted fields.
+`--receipt json` writes the full fingerprinted report and prints one compact JSON
+object on stdout, with or without `--json`. It includes `stage`, `status`, `ok`,
+`report_path`, `files_checked`, `blocking_count`, `warning_count` (introduced),
+`mechanical_auto_count`, `mechanical_fix_cmd` (null when unavailable)
+and aggregate `carriers` (zero counters omitted from maps). Identical errors in `blocking` share a record with
+`file`, `rule`, `message`, `fix_hint` and `count`. A pass returns an empty list.
+
+The default `--receipt text` preserves human stdout. Legacy `--json` still writes
+the report with this text summary. `--json-output` overrides its location in text
+mode and writes an extra copy in JSON receipt mode.
+
+`--stage final` checks the complete project. Both JSON options write
+`validation/svg_quality_report.json`. Partial gates permit incomplete rosters
+and write separate reports under `validation/`. Use `--stage early` for all
+authored pages (`svg_quality_early_report.json`) or `--stage first-page` for
+the first alone (`svg_quality_first_page_report.json`).
+
+The report fingerprints each SVG and separates release failures (`blocking`),
+new or changed warnings (`introduced`), unchanged prototype findings
+(`inherited`) and conversion losses (`source-import`). Use the exit status and
+receipt on success. Read targeted details only for failures or explicit audits.
 
 The JSON report's `diagnostics` array covers every blocking error and introduced
 warning. Each entry has `rule`, `severity` (`error` or `warning`), `page` (filename),
@@ -1527,7 +1537,7 @@ changes geometry or restamps native data. All layout and semantic checks
 remain active. Use a single authored file, directory or project. Template,
 round-trip and `--all` runs cannot request writes. `--stage page --page 02.svg`
 limits both operations to that page and writes a separate page report with
-`--json`. Early and final gates and required rechecks still apply.
+`--receipt json` or `--json`. Early and final gates and required rechecks still apply.
 
 Template mode accepts the same compact canonical preset groups as generated
 pages: one atomic `<g data-pptx-authoring="preset">` with direct visible paths.

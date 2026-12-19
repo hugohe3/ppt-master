@@ -1429,6 +1429,10 @@ def validate_project_artifacts(
         except (OSError, UnicodeError) as exc:
             errors.append(f"Schema validation could not read {artifact_path.name}: {exc}")
             continue
+        if artifact_kind == "design":
+            from svg_to_pptx.native_objects.marker_status import parse_design_spec_native_ready_by_slide
+
+            parse_design_spec_native_ready_by_slide(text, preflight_errors=errors)
         marker, marker_error = _extract_schema_marker(text)
         if marker_error is not None:
             errors.append(f"{artifact_path.name} schema: {marker_error}")

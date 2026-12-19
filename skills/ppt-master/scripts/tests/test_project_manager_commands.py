@@ -36,6 +36,7 @@ import animation_config  # noqa: E402
 import data_visual_svg  # noqa: E402
 import diagram_fragment_svg  # noqa: E402
 import image_search  # noqa: E402
+import pptx_delivery_check  # noqa: E402
 import project_manager  # noqa: E402
 import svg_components  # noqa: E402
 
@@ -54,14 +55,14 @@ class ProjectCommandsTests(unittest.TestCase):
             project.mkdir()
             relative = os.path.relpath(project)
             output = self._run("next-commands", relative)
-            self.assertLessEqual(len(output.splitlines()), 14)
+            self.assertLessEqual(len(output.splitlines()), 15)
             self.assertEqual(output, self._run("next-commands", project, "--stage", "all"))
             stages = {
                 "strategy": {"project_manager.py"},
                 "assets": {"image_search.py"},
                 "author": {"data_visual_svg.py", "diagram_fragment_svg.py", "svg_components.py",
                            "svg_quality_checker.py"},
-                "finalize": {"animation_config.py", "finalize_svg.py", "svg_to_pptx.py"},
+                "finalize": {"animation_config.py", "finalize_svg.py", "svg_to_pptx.py", "pptx_delivery_check.py"},
             }
             parts = []
             for stage, scripts in stages.items():
@@ -79,6 +80,12 @@ class ProjectCommandsTests(unittest.TestCase):
             self.assertIn("--stage early", output)
             self.assertIn("list-groups", output)
             commands = [shlex.split(line, comments=True) for line in output.splitlines()]
+            self.assertEqual([Path(argv[1]).name for argv in commands[-2:]],
+                             ["svg_to_pptx.py", "pptx_delivery_check.py"])
+            delivery = pptx_delivery_check.build_parser().parse_args(commands[-1][2:])
+            self.assertEqual(delivery.pptx, "<printed_output.pptx>")
+            self.assertTrue(delivery.json)
+            self.assertIsNone(delivery.pdf)
             examples = {(Path(script).name, args[0]) for _, script, *args in commands}
             self.assertTrue({
                 ("data_visual_svg.py", "batch"), ("diagram_fragment_svg.py", "batch"),
@@ -122,9 +129,7 @@ class ProjectCommandsTests(unittest.TestCase):
                         self.assertEqual(json.loads(receipt.getvalue())["ok"], 1)
                     self.assertEqual(argv, ["batch", "--input", "-", "--check-only"])
                 elif name == "svg_quality_checker.py":
-                    self.assertEqual(argv[0], root)
-                    self.assertIn("--canonical-authoring", argv)
-                    self.assertIn("--json", argv)
+                    self.assertEqual(argv, [root, "--canonical-authoring", "--stage", "final", "--receipt", "json"])
                 elif name in {"svg_to_pptx.py", "finalize_svg.py"}:
                     self.assertEqual(argv, [root])
 
@@ -145,6 +150,59 @@ class ProjectCommandsTests(unittest.TestCase):
             self.assertIn("[ERROR] Project structure is invalid.\nNext commands:", invalid)
             report = json.loads(self._run("page-context-report", project))
             self.assertEqual(report["project"], project.name)
+
+    def test_validate_native_ready_siblings_are_page_local(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "svg_output").mkdir()
+            (project / "spec_lock.md").write_text(
+                "## communication\n- audience: Team\n- objective: Decide\n- core_message: Growth\n",
+                encoding="utf-8",
+            )
+            spec = project / "design_spec.md"
+            heading = "#### Slide 01 - Trends\n- **Audience move**: Decide\n- **Relationships**: none\n"
+            outline = (
+                "<!-- ppt-master-schema: design-spec/v1 -->\n"
+                "## I. Project Information\nTrends\n## II. Canvas Specification\n16:9\n"
+                "## III. Visual Theme\nBriefing\n## IV. Typography System\nArial\n"
+                "## V. Layout Principles\nOpen\n## VI. Icon Usage Specification\nNone\n"
+                "## VIII. Image Resource List\n## IX. Content Outline\n" + heading
+            )
+            notes = "\n## X. Speaker Notes Requirements\n- **Generation**: disabled\n"
+            chart = "- **Visualization**: chart/line_chart"
+            valid = chart + "\n- **Native-ready**: `growth=yes`; margin=no"
+            for body in (
+                "", "- **Visualization**: none", "- **Visualization**: ",
+                "- **Visualization**: process diagram", valid,
+                "- **Visualization**: no-template-match\n- **Native-ready**: regional-heat=no",
+                "- **Visualization (binding)**: table/record_table\n- **Native-ready**: data=yes",
+            ):
+                with self.subTest(body=body):
+                    spec.write_text(outline + body + notes + chart, encoding="utf-8")
+                    self.assertNotIn("Native-ready", self._run("validate", project))
+            for body, reason in (
+                (chart + "; Native-ready: growth=yes", "another bullet"),
+                ("- **Content**: Sales; **Native-ready**: sales=yes", "another bullet"),
+                ("- **Visualization**: table/record_table", "without a sibling"),
+                (chart, "without a sibling"),
+                (chart + "\n  - **Native-ready**: growth=yes", "without a sibling"),
+                (chart + "\nNative-ready: growth=yes", "without a sibling"),
+                (chart + "\n- **Native-ready**: growth=yes; margin=maybe", "malformed"),
+                (chart + "\n- **Native-ready**: growth=yes margin=no", "malformed"),
+                (chart + "\n- **Native-ready**: yes", "malformed"),
+                (chart + "\n- **Native-ready**:", "malformed"),
+                ("- **Native-ready**: =no", "malformed"),
+            ):
+                with self.subTest(body=body):
+                    spec.write_text(
+                        outline + valid + "\n" + heading.replace("01", "02") + body + notes,
+                        encoding="utf-8",
+                    )
+                    output = self._run("validate", project, expected=1)
+                    self.assertIn("Slide 02", output)
+                    self.assertIn("Native-ready", output)
+                    self.assertIn(reason, output)
+                    self.assertNotIn("Slide 01", output)
 
     def test_missing_directory_and_invalid_stage_do_not_create_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -204,6 +205,23 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual(compact["checks"]["pdf"]["status"], "skipped")
         self.assertEqual(compact["checks"]["charts"]["status"], "passed")
         self.assertEqual(self.deck.read_bytes(), original)
+
+    def test_read_only_deck_directory_uses_system_temp(self) -> None:
+        # Deny extraction beside the deck even when tests run as root.
+        mkdir = os.mkdir
+        folder = self.deck.parent.resolve()
+
+        def read_only_parent(path, *args, **kwargs):
+            if Path(path).resolve().is_relative_to(folder):
+                raise PermissionError("Read-only delivery directory")
+            return mkdir(path, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as scratch, patch.object(tempfile, "tempdir", scratch):
+            with patch("os.mkdir", side_effect=read_only_parent):
+                result = self._cli("--json")
+            self.assertEqual(result["status"], "passed")
+            self.assertEqual(list(Path(scratch).iterdir()), [])
+        self.assertEqual(list(self.deck.parent.iterdir()), [self.deck])
 
     def test_crc_and_invalid_zip(self) -> None:
         self.deck.write_bytes(self.deck.read_bytes().replace(b"Revenue", b"RevenUe", 1))

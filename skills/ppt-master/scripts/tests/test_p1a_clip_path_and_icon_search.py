@@ -535,6 +535,70 @@ class BooleanClipPathTests(unittest.TestCase):
                 self.assertEqual(project_clip_path_errors(ET.fromstring(svg_text)), [])
 
 
+class IconBatchSearchTests(unittest.TestCase):
+    def _batch(self, *args: str, stdin: str = "", expected: int = 0) -> dict:
+        stdout, stderr = io.StringIO(), io.StringIO()
+        argv = ["search-batch", "--library", "tabler-outline", *args]
+        with mock.patch("sys.stdin", io.StringIO(stdin)), contextlib.redirect_stdout(stdout):
+            with contextlib.redirect_stderr(stderr):
+                code = icon_sync.main(argv)
+        self.assertEqual(code, expected, stderr.getvalue())
+        if expected:
+            self.assertEqual(stdout.getvalue(), "")
+            self.assertIn("[ERROR]", stderr.getvalue())
+            return {}
+        self.assertEqual(len(stdout.getvalue().splitlines()), 1)
+        return json.loads(stdout.getvalue())
+
+    def test_stdin_loads_once_and_ranks_each_concept(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            library = root / "tabler-outline"
+            library.mkdir()
+            for name in ("up", "arrow-up", "arrow-up-left", "bulb"):
+                (library / f"{name}.svg").write_text("<svg><!-- tags: [idea] --></svg>", encoding="utf-8")
+            with (
+                mock.patch.object(icon_sync, "_GLOBAL_ICONS_DIR", root),
+                mock.patch.object(icon_sync, "_load_icon_catalog", wraps=icon_sync._load_icon_catalog) as load,
+                mock.patch.object(icon_sync, "_read_svg_header_metadata", wraps=icon_sync._read_svg_header_metadata)
+                as headers,
+            ):
+                data = self._batch("--limit", "2", "--input", "-", stdin='["up","arrow up","idea","missing"]')
+            load.assert_called_once_with("tabler-outline", root)
+            self.assertEqual(headers.call_count, 4)
+            self.assertEqual(data["library"], "tabler-outline")
+            self.assertEqual(data["limit"], 2)
+            results = data["results"]
+            self.assertEqual(results["missing"], [])
+            self.assertEqual([item["id"] for item in results["up"]], ["tabler-outline/up", "tabler-outline/arrow-up"])
+            self.assertGreater(results["up"][0]["score"], results["up"][1]["score"])
+            for term in ("up", "arrow up", "idea"):
+                singles = icon_sync.search_icons([term], library=data["library"], limit=2, global_dir=root)
+                self.assertEqual([item["id"] for item in results[term]], [pair[0] for pair in singles])
+
+    def test_positional_concepts_and_json_file_match(self) -> None:
+        data = self._batch("arrow up", "home")
+        self.assertEqual(data["limit"], 4)
+        self.assertEqual(data["results"]["arrow up"][0]["id"], "tabler-outline/arrow-up")
+        self.assertEqual(data["results"]["home"][0]["id"], "tabler-outline/home")
+        self.assertEqual(len(data["results"]["home"]), 4)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "terms.json"
+            path.write_text('["arrow up", "home"]', encoding="utf-8")
+            self.assertEqual(data, self._batch("--input", str(path)))
+
+    def test_invalid_terms_fail_before_catalog_load(self) -> None:
+        with mock.patch.object(icon_sync, "_load_icon_catalog") as load:
+            for raw in ("", "[", "[]", "{}", '"home"', '["home", 42]', '[" "]', '["/"]'):
+                with self.subTest(raw=raw):
+                    self._batch("--input", "-", stdin=raw, expected=1)
+            self._batch(expected=1)
+            self._batch(" ", expected=1)
+            self._batch("home", "--input", "-", stdin='["up"]', expected=1)
+            self._batch("--limit", "0", "home", expected=1)
+            load.assert_not_called()
+
+
 class IconSearchTests(unittest.TestCase):
     def test_search_finds_tabler_tags_filled_mirror_and_simple_icons_titles(self) -> None:
         idea_outline = icon_sync.search_icons(["idea"], library="tabler-outline", limit=20)

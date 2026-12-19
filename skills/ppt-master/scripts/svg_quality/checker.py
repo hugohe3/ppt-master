@@ -11493,6 +11493,7 @@ class SVGQualityChecker:
 
     def export_report(self, output_file: str = 'svg_quality_report.txt'):
         """Export check report"""
+        self._apply_aggregated_issue_counts()
         with open(output_file, 'w', encoding='utf-8') as f:
             f.write("PPT Master SVG Quality Check Report\n")
             f.write("=" * 80 + "\n\n")
@@ -11623,8 +11624,8 @@ class SVGQualityChecker:
         *,
         target: str,
         stage: str,
-    ) -> None:
-        """Write a machine-readable quality report with provenance classes."""
+    ) -> Dict:
+        """Write and return the quality report so receipts use the same diagnostics."""
         categories = self._provenance_categories()
         blocking = categories['blocking']
         introduced = categories['introduced']
@@ -11690,6 +11691,7 @@ class SVGQualityChecker:
             encoding='utf-8',
         )
         print(f"\n[REPORT] JSON quality report exported: {report_path}")
+        return payload
 
 
 def _source_import_warning_count(summary: Dict[str, object]) -> int:

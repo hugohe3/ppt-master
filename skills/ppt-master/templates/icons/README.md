@@ -35,12 +35,15 @@ Always write complete case-sensitive `library/name` (bundled names are lowercase
 
 ## Searching and Style Rules
 
-Search on demand inside the chosen library (or `simple-icons` for real brands) — `icon_sync.py search` scans source filenames, Tabler `category`/`tags`, and Simple Icons `<title>` directly without any index file:
+Search the chosen library (or `simple-icons` for brands) by filename, Tabler `category`/`tags`, or Simple Icons `<title>`. For multiple concepts use one `search-batch` call per library. Never loop over `search` in the shell.
 
 ```bash
+python3 skills/ppt-master/scripts/icon_sync.py search-batch --library tabler-outline idea growth "arrow up"
 python3 skills/ppt-master/scripts/icon_sync.py search idea --library tabler-outline --limit 15
 python3 skills/ppt-master/scripts/icon_sync.py search github --library simple-icons
 ```
+
+`search` joins keywords into one query. `search-batch` ranks each argument independently or reads a JSON string array via `--input FILE` (`-` for stdin). Its JSON `results` map lists up to `--limit` matches per concept (default 4) with `id` and `score` (5 = exact name, 1 = partial metadata match). A miss returns `[]`.
 
 - **Hard rule — prefer drawable objects when keywords miss**: try concrete object nouns as search examples (for instance `bulb`, `target`, `alert`, `chart`), while `tabler-outline` / `tabler-filled` also match upstream Tabler concept `tags` (such as `idea` or `growth`, though tag coverage differs between outline and filled sets). Basenames are library-specific (`alert-*` in tabler vs `warning-*` in phosphor; `arrow-trend-*` in chunk vs `trending-*` in tabler). Never load a full index or switch stylistic libraries on a miss; re-pick inside the chosen library or let another carrier carry the concept.
 - **No default library**: pick from the deck's visual weight. **At most one primary stylistic library per selection** (this governs catalog selection, not combining existing project files under `icons/`). **`simple-icons`** is solely for real company/product/service marks, never generic decoration.

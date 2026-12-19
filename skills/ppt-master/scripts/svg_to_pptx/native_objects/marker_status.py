@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
@@ -227,14 +228,18 @@ def native_marker_release_block_reason(elem: ET.Element) -> str | None:
     return None
 
 
+_NATIVE_READY_LABEL = r"(?:\*\*|__)?Native-ready(?:\*\*|__)?\s*[:：]"
 _NATIVE_READY_LINE_RE = re.compile(
-    r"^\s*(?:[-*+]\s+)?(?:\*\*|__)?Native-ready(?:\*\*|__)?\s*[:：]\s*(.+?)\s*$",
+    rf"^\s*(?P<bullet>[-*+]\s+)?{_NATIVE_READY_LABEL}\s*(?P<rhs>.*?)\s*$",
     re.IGNORECASE,
 )
+_EMBEDDED_NATIVE_READY_RE = re.compile(rf"^\s*[-*+]\s+.+?(?<!\w){_NATIVE_READY_LABEL}", re.IGNORECASE)
 _VISUALIZATION_LINE_RE = re.compile(
-    r"^\s*(?:[-*+]\s+)?(?:\*\*|__)?Visualization(?:\*\*|__)?\s*[:：]\s*(.+?)\s*$",
+    r"^(?P<indent>\s*)(?:[-*+]\s+)?(?:\*\*|__)?Visualization(?: \(binding\))?"
+    r"(?:\*\*|__)?\s*[:：]\s*(?P<value>.+?)\s*$",
     re.IGNORECASE,
 )
+_DATA_VISUALIZATION_RE = re.compile(r"\b(?:(?:chart|table)/[\w-]+|no-template-match)\b", re.IGNORECASE)
 _EMPTY_VISUALIZATION_VALUES = frozenset({
     "",
     "-",
@@ -276,46 +281,38 @@ _TRAVERSABLE_CONTAINERS = frozenset({"a", "g", "svg", "switch"})
 
 def _parse_native_ready_rhs(
     rhs: str,
-    yes_keys: list[str],
-    yes_seen: set[str],
-    no_keys: list[str],
-    no_seen: set[str],
-) -> str | None:
-    bare: str | None = None
-    for raw_token in re.split(r"[;；,，]+", rhs):
+    entry: dict[str, Any],
+    invalid: list[str],
+) -> None:
+    """Collect page-local keys and flag entries accepted only by the legacy reader."""
+    for raw_token in re.split(r"[;；,，]", rhs):
         token = raw_token.strip().strip("`*_").strip().rstrip(".")
         if not token:
+            invalid.append("<empty>")
             continue
         if "=" in token:
             key_raw, val_raw = token.split("=", 1)
             key = key_raw.strip().strip("`*_").strip()
             val = val_raw.strip().strip("`*_").strip().lower()
+            if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", key) or val not in {"yes", "no"}:
+                invalid.append(token)
             val_head = val.split()[0].rstrip(".,;)") if val else ""
-            if key and val_head == "yes" and key not in yes_seen:
-                yes_seen.add(key)
-                yes_keys.append(key)
-            elif key and val_head == "no" and key not in no_seen:
-                no_seen.add(key)
-                no_keys.append(key)
+            if key and val_head in {"yes", "no"}:
+                keys = entry[f"{val_head}_keys"]
+                if key not in keys:
+                    keys.append(key)
         else:
+            invalid.append(token)
             head = token.split()[0].rstrip(".,;)").lower()
             if head in {"yes", "no"}:
-                bare = head
-    return bare
+                entry["bare"] = head
 
 
-def parse_design_spec_native_ready_by_slide(
-    spec_text: str,
-) -> dict[int, dict[str, Any]]:
-    """Extract §IX per-slide ``Native-ready`` declarations from ``design_spec.md``.
-
-    Only lines inside ``## IX. Content Outline`` under ``###/#### Slide N`` blocks
-    are parsed, preserving each slide's ``yes_keys``, ``no_keys``, and legacy
-    bare ``yes``/``no`` flag.
-    """
+def _outline_slides(spec_text: str) -> Iterator[tuple[int, list[str]]]:
+    """Yield numbered Slide blocks within §IX only."""
     outline_match = _OUTLINE_SECTION_RE.search(spec_text)
     if outline_match is None:
-        return {}
+        return
     next_section = re.search(
         r"^##[ \t]+",
         spec_text[outline_match.end():],
@@ -328,7 +325,6 @@ def parse_design_spec_native_ready_by_slide(
     )
     outline = spec_text[outline_match.end():outline_end]
     slide_matches = list(_OUTLINE_SLIDE_RE.finditer(outline))
-    declarations: dict[int, dict[str, Any]] = {}
     for index, slide_match in enumerate(slide_matches):
         slide_num = int(slide_match.group(1))
         block_end = (
@@ -336,22 +332,44 @@ def parse_design_spec_native_ready_by_slide(
             if index + 1 < len(slide_matches)
             else len(outline)
         )
-        block_lines = outline[slide_match.end():block_end].splitlines()
+        yield slide_num, outline[slide_match.end():block_end].splitlines()
+
+
+def parse_design_spec_native_ready_by_slide(
+    spec_text: str,
+    *,
+    preflight_errors: list[str] | None = None,
+) -> dict[int, dict[str, Any]]:
+    """Extract §IX declarations, optionally reporting violations of the planning contract.
+
+    Preserve legacy bare yes/no and permissive extraction for checker and export callers.
+    """
+    declarations: dict[int, dict[str, Any]] = {}
+    for slide_num, block_lines in _outline_slides(spec_text):
+        where = f"design_spec.md Slide {slide_num:02d}"
+        visual_indent = None
+        native_indent = None
+        embedded = False
+        invalid: list[str] = []
         entry = declarations.setdefault(
             slide_num,
             {"yes_keys": [], "no_keys": [], "bare": None},
         )
-        yes_keys: list[str] = entry["yes_keys"]
-        no_keys: list[str] = entry["no_keys"]
-        yes_seen = set(yes_keys)
-        no_seen = set(no_keys)
         pos = 0
         while pos < len(block_lines):
-            match = _NATIVE_READY_LINE_RE.match(block_lines[pos])
+            line = block_lines[pos]
+            match = _NATIVE_READY_LINE_RE.match(line)
             if match is None:
+                if preflight_errors is not None:
+                    visual = _VISUALIZATION_LINE_RE.match(line)
+                    if visual and _DATA_VISUALIZATION_RE.search(visual["value"]):
+                        visual_indent = visual.end("indent")
+                    if _EMBEDDED_NATIVE_READY_RE.match(line):
+                        embedded = True
                 pos += 1
                 continue
-            rhs_parts = [match.group(1).strip()]
+            native_indent = match.start("bullet")
+            rhs_parts = [match.group("rhs").strip()]
             pos += 1
             while pos < len(block_lines):
                 cont = block_lines[pos]
@@ -361,15 +379,24 @@ def parse_design_spec_native_ready_by_slide(
                     break
                 rhs_parts.append(cont.strip())
                 pos += 1
-            bare = _parse_native_ready_rhs(
-                " ".join(rhs_parts),
-                yes_keys,
-                yes_seen,
-                no_keys,
-                no_seen,
-            )
-            if bare is not None:
-                entry["bare"] = bare
+            _parse_native_ready_rhs(" ".join(rhs_parts), entry, invalid)
+        if preflight_errors is not None:
+            if embedded:
+                preflight_errors.append(
+                    f"{where} embeds Native-ready in another bullet. "
+                    "Move it to a separate sibling bullet: - **Native-ready**: <object-key>=yes|no"
+                )
+            elif visual_indent is not None and native_indent != visual_indent:
+                preflight_errors.append(
+                    f"{where} declares Visualization without a sibling - **Native-ready**: <object-key>=yes|no"
+                )
+            elif native_indent == -1:
+                preflight_errors.append(f"{where} needs a separate - **Native-ready**: sibling bullet.")
+            if invalid:
+                preflight_errors.append(
+                    f"{where} has malformed Native-ready entries ({', '.join(invalid)}). "
+                    "Use <object-key>=yes|no with kebab-case keys separated by semicolons."
+                )
     return {
         slide_num: decl
         for slide_num, decl in declarations.items()
@@ -629,42 +656,20 @@ def reconcile_design_spec_native_ready(
 
 def design_spec_missing_native_ready_warnings(spec_text: str) -> list[str]:
     """Warn when a §IX slide declares a Visualization without a Native-ready map."""
-    outline_match = _OUTLINE_SECTION_RE.search(spec_text)
-    if outline_match is None:
-        return []
-    next_section = re.search(
-        r"^##[ \t]+",
-        spec_text[outline_match.end():],
-        flags=re.MULTILINE,
-    )
-    outline_end = (
-        outline_match.end() + next_section.start()
-        if next_section
-        else len(spec_text)
-    )
-    outline = spec_text[outline_match.end():outline_end]
-    slide_matches = list(_OUTLINE_SLIDE_RE.finditer(outline))
     by_slide = parse_design_spec_native_ready_by_slide(spec_text)
     warnings: list[str] = []
-    for index, slide_match in enumerate(slide_matches):
-        slide_num = int(slide_match.group(1))
+    for slide_num, block_lines in _outline_slides(spec_text):
         if slide_num in by_slide:
             continue
-        block_end = (
-            slide_matches[index + 1].start()
-            if index + 1 < len(slide_matches)
-            else len(outline)
-        )
-        block_lines = outline[slide_match.end():block_end].splitlines()
         for line in block_lines:
             match = _VISUALIZATION_LINE_RE.match(line)
             if match is None:
                 continue
-            value = match.group(1).strip().strip("`*_").strip().rstrip(".").lower()
+            value = match["value"].strip().strip("`*_").strip().rstrip(".").lower()
             if value not in _EMPTY_VISUALIZATION_VALUES:
                 warnings.append(
                     f"design_spec.md Slide {slide_num:02d} declares Visualization "
-                    f"({match.group(1).strip()}) without a Native-ready declaration; "
+                    f"({match['value'].strip()}) without a Native-ready declaration; "
                     "add Native-ready: <object-key>=yes|no explicitly so planned "
                     "charts/tables do not silently downgrade to plain shapes"
                 )
