@@ -249,8 +249,44 @@ class DraftTests(unittest.TestCase):
         self.assertIn("svg_components.py expand", description["handoff"]["command"])
         self.assertEqual(description["handoff"]["preview"],
                          "svg_draft.py preview <fragment.svg> -o <out.png> [--bg #HEX]")
+        self.assertIn("sketch_rect", description["primitives"])
+        self.assertIn("sketch_oval", description["primitives"])
+        self.assertIn("sketch_arrow", description["primitives"])
+        self.assertIn("hachure", description["sketch"])
         component = description["handoff"]["svg_components.json"]["components"]["part"]
         self.assertEqual(component["file"], "fragments/part.svg")
+
+    def test_sketch_primitives_are_deterministic_and_clean_svg(self) -> None:
+        def build() -> str:
+            d = draft.Draft("whiteboard", 320, 220)
+            d.sketch_rect(20, 20, 120, 70, rx=8, fill=("#FEF3C7", 0.9), hachure=("#F59E0B", 0.45),
+                          stroke="#1E293B", seed=7, elem_id="card")
+            d.sketch_oval(230, 60, 42, 30, fill="#E0F2FE", hachure="#0284C7", cross_hatch=True,
+                          stroke="#0F172A", seed=9, elem_id="badge")
+            d.sketch_poly([(30, 140), (110, 130), (95, 195), (25, 185)], hachure="#10B981",
+                          stroke="#064E3B", seed=11)
+            d.sketch_line([(140, 55), (185, 55)], stroke="#334155", seed=13)
+            d.sketch_arrow([(120, 160), (220, 160), (220, 100)], both=True, stroke="#DC2626", seed=15)
+            return d.to_xml()
+
+        first, second = build(), build()
+        self.assertEqual(first, second)
+        self.assertNotIn("style=", first)
+        self.assertNotIn("rgba(", first)
+        root = ET.fromstring(first)[0]
+        card = root.find("{http://www.w3.org/2000/svg}g[@id='card']")
+        self.assertIsNotNone(card)
+        # Solid fill polygon + single compound hachure path + single compound stroke path
+        self.assertEqual(len(card), 3)
+        badge = root.find("{http://www.w3.org/2000/svg}g[@id='badge']")
+        self.assertIsNotNone(badge)
+        self.assertEqual(len(badge), 3)
+        with self.assertRaises(ValueError):
+            draft.Draft("bad", 100, 100).sketch_rect(0, 0, -5, 10)
+        with self.assertRaises(ValueError):
+            draft.Draft("bad", 100, 100).sketch_oval(0, 0, 0)
+        with self.assertRaises(ValueError):
+            draft.Draft("bad", 100, 100).sketch_arrow([(0, 0)])
 
 
 class PreviewTests(unittest.TestCase):

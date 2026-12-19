@@ -141,6 +141,9 @@ file as above, hand-place its stub, then run `svg_components.py expand`.
 on first use. It accepts the same operands as inline Booleans and the paints
 of `d.path`. For `fragment` or `partition`, `piece_fills` cycles over ordered paths
 and `elem_id` names the group when multiple paths result.
+For hand-drawn whiteboard/sketch aesthetics (zero extra dependencies), use
+`sketch_rect`, `sketch_oval`, `sketch_poly`, `sketch_line`, and `sketch_arrow`
+with deterministic `seed`, `roughness`, and optional `hachure` / `cross_hatch` fills.
 
 ## Animation candidates
 
