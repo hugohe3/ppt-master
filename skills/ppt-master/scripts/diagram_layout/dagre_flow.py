@@ -52,13 +52,13 @@ def _diamond_bounds(box, pad=0.02):
     return centered(box, box.w + 2 * dx, box.h + 2 * dy)
 
 
-def _layers(spec):
+def ordered_layers(depths: dict[str, int], edges: list[tuple[str, str]]) -> list[list[str]]:
     """Alternate stable barycenter sweeps using normalized positions across ranks."""
-    levels = [[] for _ in range(max(spec.depth.values()) + 1)]
-    for key, depth in spec.depth.items():
+    levels = [[] for _ in range(max(depths.values()) + 1)]
+    for key, depth in depths.items():
         levels[depth].append(key)
     parents, children = defaultdict(list), defaultdict(list)
-    for a, b in spec.edges:
+    for a, b in edges:
         parents[b].append(a)
         children[a].append(b)
     positions = {k: (i + 0.5) / len(level) for level in levels for i, k in enumerate(level)}
@@ -308,7 +308,7 @@ def _arrange(spec, metrics, levels, rails, bypass, labels):
 
 def solve(spec: Spec, metrics: list[Metrics]) -> Layout:
     """Size the layered graph and its collision-checked edge pills."""
-    levels = _layers(spec)
+    levels = ordered_layers(spec.depth, spec.edges)
     rails, bypass = _tracks(spec, levels)
     labels = relation_labels.measure_labels(spec)
     layout = _arrange(spec, metrics, levels, rails, bypass, {})

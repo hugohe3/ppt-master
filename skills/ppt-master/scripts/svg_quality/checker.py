@@ -50,8 +50,11 @@ from svg_xml import (
     BOOLEAN_FIX,
     COMPONENT_ATTR,
     COMPONENT_FIX,
+    MERMAID_ATTR,
+    MERMAID_FIX,
     boolean_stubs,
     component_stubs,
+    mermaid_stubs,
     is_svg_element,
 )
 
@@ -6316,6 +6319,7 @@ class SVGQualityChecker:
         """Report unexpanded objects before validating native geometry or injecting icons."""
         for stubs, attr, rule, fix in (
             (component_stubs, COMPONENT_ATTR, 'unexpanded_component', COMPONENT_FIX),
+            (mermaid_stubs, MERMAID_ATTR, 'unexpanded_mermaid', MERMAID_FIX),
             (boolean_stubs, BOOLEAN_ATTR, 'unexpanded_boolean', BOOLEAN_FIX),
         ):
             for elem in stubs(root):

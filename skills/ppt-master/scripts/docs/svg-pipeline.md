@@ -39,6 +39,7 @@ Run pending `expand <project_path>` commands in order before preview or checking
 | `svg_components.py` | `data-pptx-component` |
 | `shape_boolean_svg.py` | `data-pptx-boolean` |
 | `preset_shape_svg.py` | `data-pptx-preset` |
+| `mermaid_to_svg.py` | `data-pptx-mermaid` |
 | `data_visual_svg.py` | `data-pptx-visual-spec` |
 
 [`shape_boolean_svg.py describe`](../shape_boolean_svg.py) prints operand examples
@@ -47,9 +48,15 @@ and an empty `<g>` carrying one painted `render-spec` object in local coordinate
 preserves group attributes and replaces the declaration with `data-pptx-boolean-expanded`.
 Use `render-spec --input -` for batches or clips.
 
-Component and Boolean expansion reject symlinks and preflight every selected page
+Component, Boolean and Mermaid expansion reject symlinks and preflight every selected page
 before digest-guarded atomic writes. Outstanding stubs block Live Preview,
 checking, finalization and native export.
+
+## Mermaid subset compiler (`mermaid_to_svg.py`)
+
+Use `describe` for syntax and the XML-safe stub. `render --input FILE` compiles Mermaid
+or JSON into Office shapes and bound connectors. Use `--check-only` for fit or
+`--out diagram.svg` for preview.
 
 ## Project-local SVG components
 

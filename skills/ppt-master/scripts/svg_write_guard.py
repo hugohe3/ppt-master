@@ -23,7 +23,9 @@ import stat
 import tempfile
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
-from typing import Iterator
+from typing import Iterator, Sequence
+
+from slide_roster import discover_slide_svgs
 
 
 class SvgWriteConflict(ValueError):
@@ -48,6 +50,28 @@ def reject_svg_symlinks(path: Path) -> None:
     for part in (*reversed(path.parents), path):
         if part.is_symlink() or _is_junction(part):
             raise SvgWriteConflict(f"Refusing symlink or junction {part}. Use the real SVG path.")
+
+
+def select_svg_pages(project: Path, pages: Sequence[str | Path]) -> list[Path]:
+    """Select project slides in roster order before guarded expansion."""
+    reject_svg_symlinks(project)
+    project = project.resolve()
+    if project.is_file():
+        if pages or project.parent.name != "svg_output" or project.suffix != ".svg":
+            raise ValueError("Select a project or one <project>/svg_output/*.svg")
+        return [project]
+    directory = project / "svg_output"
+    reject_svg_symlinks(directory)
+    roster = discover_slide_svgs(directory)
+    selected = set()
+    for page in map(Path, pages):
+        candidate = (directory if page.parent == Path(".") else project) / page
+        if candidate not in roster:
+            raise ValueError(f"Select a slide in {directory}: {page}")
+        selected.add(candidate)
+    if not roster:
+        raise ValueError(f"No slides in {directory}")
+    return [page for page in roster if not selected or page in selected]
 
 
 @contextmanager

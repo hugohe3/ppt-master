@@ -48,6 +48,7 @@ from svg_xml import (  # noqa: E402
     is_svg_element,
     parse_expansion_svg,
     reject_component_stubs,
+    svg_defs_edit,
     svg_element_spans,
 )
 
@@ -66,7 +67,6 @@ _CHILDREN = {
 }
 _SLOT_RE = re.compile(r"\{\{([\w.-]+)\}\}|\{\{|\}\}")
 _URL_RE = re.compile(r"""url\(\s*(['"]?)#([^)'"\s]+)\1\s*\)""", re.IGNORECASE)
-_OPEN_RE = re.compile(rb"""<([^\s/>]+)(?:[^<>"']|"[^"]*"|'[^']*')*>""")
 
 
 def describe() -> dict:
@@ -297,25 +297,6 @@ def _place(stub, group, namespace):
     return ET.tostring(group, encoding="utf-8")
 
 
-def _defs_edit(source, span, parent, definitions):
-    """Splice only at the literal opening tag, including prefixed or self-closing defs."""
-    opening = _OPEN_RE.match(source, span.start)
-    if not opening:
-        raise ValueError("Cannot locate the opening SVG or defs tag")
-    tag, end = opening[1], opening.end()
-    if is_svg_element(parent, "svg"):
-        wrapper = ET.Element("defs")
-        wrapper.extend(definitions)
-        definitions = [wrapper]
-    if b":" in tag:
-        for node in definitions:
-            node.set("xmlns", SVG_NS)
-    payload = b"".join(ET.tostring(node, encoding="utf-8") for node in definitions)
-    if opening[0].endswith(b"/>"):
-        return end - 2, end, b">" + payload + b"</" + tag + b">"
-    return end, end, payload
-
-
 def _materialize(source, root, stubs, components):
     container = next((e for e in root if is_svg_element(e, "defs", root=root)), root)
     targets = {container, *stubs}
@@ -347,7 +328,7 @@ def _materialize(source, root, stubs, components):
             definitions.extend(defs)
         edits.append((span.start, span.end, _place(stub, group, span.namespace)))
     if definitions:
-        edits.append(_defs_edit(source, spans[container], container, definitions))
+        edits.append(svg_defs_edit(source, spans[container], container, definitions))
 
     chunks = []
     offset = 0

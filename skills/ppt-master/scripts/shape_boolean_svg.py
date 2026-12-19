@@ -47,10 +47,9 @@ from console_encoding import configure_utf8_stdio, read_utf8_stdin  # noqa: E402
 
 configure_utf8_stdio()
 
-from slide_roster import discover_slide_svgs  # noqa: E402
 from svg_to_pptx.drawingml.utils import parse_project_paint, parse_shape_spec_json  # noqa: E402
 from svg_to_pptx.shape_boolean import BOOLEAN_OPERATIONS, render_boolean_spec_fragments  # noqa: E402
-from svg_write_guard import guarded_svg_batch, reject_svg_symlinks  # noqa: E402
+from svg_write_guard import guarded_svg_batch, reject_svg_symlinks, select_svg_pages  # noqa: E402
 from svg_xml import (  # noqa: E402
     BOOLEAN_ATTR,
     COMPONENT_ATTR,
@@ -90,27 +89,6 @@ def describe() -> dict:
         "render-spec": "shape_boolean_svg.py render-spec --input - takes the same spec plus id, or a batch.",
         "draft": "svg_draft.py Draft.boolean(operation, operands, fill=..., piece_fills=...)",
     }
-
-
-def _select_pages(project: Path, pages: Sequence[str | Path]) -> list[Path]:
-    reject_svg_symlinks(project)
-    project = project.resolve()
-    if project.is_file():
-        if pages or project.parent.name != "svg_output" or project.suffix != ".svg":
-            raise ValueError("Select a project or one <project>/svg_output/*.svg")
-        return [project]
-    directory = project / "svg_output"
-    reject_svg_symlinks(directory)
-    roster = discover_slide_svgs(directory)
-    selected = set()
-    for page in map(Path, pages):
-        candidate = (directory if page.parent == Path(".") else project) / page
-        if candidate not in roster:
-            raise ValueError(f"Select a slide in {directory}: {page}")
-        selected.add(candidate)
-    if not roster:
-        raise ValueError(f"No slides in {directory}")
-    return [page for page in roster if not selected or page in selected]
 
 
 def _canonical_paint(path: ET.Element) -> None:
@@ -180,7 +158,7 @@ def _materialize(source: bytes, root: ET.Element, stubs: list[ET.Element]) -> by
 
 def expand(project: Path, pages: Sequence[str | Path] = ()) -> dict:
     """Validate the entire selection before publishing any edited SVG."""
-    paths = _select_pages(project, pages)
+    paths = select_svg_pages(project, pages)
     plans = []
     total = 0
     for path in paths:
