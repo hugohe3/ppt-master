@@ -10,7 +10,7 @@ Author natively editable DrawingML presets and PowerPoint-style Boolean contours
 
 ```xml
 <!-- Drawn shape or connector (connector object_kind inferred automatically; omit id to auto-name) -->
-<rect id="<id>" data-pptx-preset="<preset>" x="..." y="..." width="..." height="..." fill="<paint>" data-pptx-adj="<guide>=<val>; ..."/>
+<g id="<id>" data-pptx-preset="<preset>" data-pptx-frame="X Y W H" fill="<paint>" data-pptx-adj="<guide>=<val>; ..."/>
 <!-- Single-contour image clip in <defs> (unique id required; geometry only, no paint/filter) -->
 <clipPath id="<clip-id>" data-pptx-preset="<preset>" data-pptx-frame="X Y W H" data-pptx-adj="<guide>=<val>; ..."/>
 ```
@@ -21,9 +21,11 @@ Materialize every shorthand across Generate's `svg_output/` in place into canoni
 python3 "${SKILL_DIR}/scripts/preset_shape_svg.py" expand <project_path>
 ```
 
-Shorthand accepts `x`/`y`/`width`/`height` or `data-pptx-frame="X Y W H"` (not both), `data-pptx-adj="NAME=VAL; ..."` or `data-pptx-av-<guide>`, `data-pptx-rotate="<deg>"`, `data-pptx-shape-name`, `filter="url(#id)"`, template atom attrs (`data-pptx-layer`/`editable`/`carrier`/`role`), and direct SVG paint/stroke/marker presentation attributes (no `rx`/`ry`, `opacity`, `style`, or child nodes). **Ordering & reuse boundaries**: expand before any geometry-reading tool (`shape_boolean_svg.py` rejects unexpanded SVG operands — pass `"type": "preset"` to `render-spec` or expand first) and **before** `stamp_native_fallbacks.py --write` inside SVG-first chart/table fallbacks (or use `render` directly; expanding after stamping invalidates the fallback hash). Never place `data-pptx-preset` inside `icons/` or `<symbol>`/`<g>` subtrees referenced by local `<use>`. Unexpanded shorthands are rejected by `svg_quality_checker.py`, `finalize_svg.py`, and `svg_to_pptx.py`.
+Use `data-pptx-frame` for `<g>`. A `<rect>` or `<clipPath>` may instead use `x`/`y`/`width`/`height`. Supply adjustments via `data-pptx-adj` or `data-pptx-av-<guide>`. Shapes accept `data-pptx-rotate`, `data-pptx-shape-name`, `filter="url(#id)"`, template atom attributes and direct SVG paint, stroke and marker attributes.
 
-**Direct fragment helpers** — Use `describe --compact` to inspect guides or the evaluated text rectangle, `render` / `render-batch` when you need immediate expanded `<path>` markup, and `shape_boolean_svg.py` for Booleans (pass JSON to `--input -` on stdin):
+**Ordering** — Expand presets before reading SVG operands or stamping SVG-first chart/table fallbacks. For JSON Boolean operands use `"type":"preset"` directly. Keep presets outside `icons/`, `<symbol>` and local `<use>` targets.
+
+**Direct fragment helpers** — Use `render` / `render-batch` for immediate expanded markup. Pass JSON to `--input -` on stdin.
 
 ```bash
 python3 "${SKILL_DIR}/scripts/preset_shape_svg.py" describe <preset> --frame X Y W H --compact
@@ -32,9 +34,6 @@ python3 "${SKILL_DIR}/scripts/preset_shape_svg.py" render <preset> \
 python3 "${SKILL_DIR}/scripts/preset_shape_svg.py" render-batch --input -
 python3 "${SKILL_DIR}/scripts/preset_shape_svg.py" render <preset> \
   --id <id> --frame X Y W H --as-clip-path
-python3 "${SKILL_DIR}/scripts/shape_boolean_svg.py" render-spec --input -
-# For existing SVG operands, pass a file path or stdin (-)
-python3 "${SKILL_DIR}/scripts/shape_boolean_svg.py" render - --operation subtract --source body --source cutout --id result
 ```
 
 **Preset adjustments** — Use `describe --compact` for guide names, default units, and the evaluated text rectangle. Repeat `--adjust` as needed. Supply raw integers, DrawingML `val` formulas, or unclamped human units (`<num>deg` × 60000, `<num>%` × 1000). `--rotate` / `rotate` emits native center rotation via `transform="rotate(deg cx cy)"`. Pass the target `--frame` directly to preserve aspect-sensitive geometry.
@@ -55,11 +54,24 @@ python3 "${SKILL_DIR}/scripts/shape_boolean_svg.py" render - --operation subtrac
 
 **Image clips** — `--as-clip-path` or `"as_clip_path": true` emits a geometry-only `<clipPath id="…"><path d="…"/></clipPath>` for `<defs>`. Each result needs one simple closed contour without holes or disconnected parts. For presets omit `name`, paint, and filters. Connectors and multi-layer presets are ineligible. Rotation bakes into the path before the in-frame bounds check.
 
-**Hard rule — atomic presets** — Use `preset_shape_svg.py` (inline `data-pptx-preset` + `expand`, or `render` / `render-batch`) for individual presets and `diagram_fragment_svg.py render` for presets within solved diagrams. Preserve each `<g data-pptx-authoring="preset">` intact, including duplicate registry vertices, per [`shared-standards-core.md`](./shared-standards-core.md) §1.5.
+**Hard rule — atomic presets** — Use `preset_shape_svg.py` (inline `data-pptx-preset` + `expand`, or `render` / `render-batch`) for individual presets and `diagram_fragment_svg.py render` or `batch` for presets within solved diagrams. Preserve each `<g data-pptx-authoring="preset">` intact, including duplicate registry vertices, per [`shared-standards-core.md`](./shared-standards-core.md) §1.5.
 
 **Placement** — Standalone top-level presets use `data-pptx-frame` without `data-pptx-bounds`. Group labels and sibling objects beside the atom in a bounded parent `<g>`. Avoid ancestor paint or opacity overrides.
 
-**Boolean input** — `render-spec` takes one JSON object, an array, or a `shared`/`items` wrapper (§2). Each item requires `operation` (`union`, `combine`, `fragment`, `intersect`, `subtract`, or `partition`), `id`, and at least two `operands`. Supply visible `fill`, `fills`, or `stroke` unless emitting clips.
+**Preset semantics** — Respect `literal_only` / `scope`. Never misuse `chartX`/`chartStar` as data charts or `actionButton*` as interactive buttons.
+
+---
+
+## 2. Contour Selection and Compound Geometry
+
+**Boolean input** — Run `shape_boolean_svg.py describe` for a working inline declaration. Supply `operation` (`union`, `combine`/`xor`, `fragment`, `intersect`, `subtract`, `partition`), at least two closed `operands` and visible `fill`, `fills` or `stroke` unless emitting clips.
+
+| Context | Handoff |
+|---|---|
+| Slide | Put one XML-escaped JSON spec in `<g id="..." data-pptx-boolean='…'/>` using group coordinates. Run `shape_boolean_svg.py expand <project_path>` |
+| Local `svg_draft.py` fragment | `d.boolean(operation, operands, fill=paint, elem_id=name)` accepts Draft gradients, alpha paints and optional `piece_fills` |
+| Direct output | `shape_boolean_svg.py render-spec --input -` takes one spec with `id`, an array or a `shared`/`items` wrapper |
+| Existing SVG | `shape_boolean_svg.py render - --operation subtract --source body --source cutout --id result` (§6) |
 
 | Operand `type` | Geometry |
 |---|---|
@@ -70,12 +82,6 @@ python3 "${SKILL_DIR}/scripts/shape_boolean_svg.py" render - --operation subtrac
 | `text` | `text`, `x`, `y`, `font_size`, `font_family`, `font_weight` |
 
 **Operand transforms** — Use either `rotate` or `transform`. Rotation uses the geometry center or the `text` anchor `(x,y)`. Boolean `text` operands require resolvable horizontal LTR glyphs (pass `--font-dir` or item `font_dirs` when needed) and also accept `font_style`, `text_anchor`, and `letter_spacing`. Reserve glyph operands for actual cutouts or silhouettes. Keep semantic copy as editable `<text>`. Never run Booleans on mirror/preserve source structure.
-
----
-
-## 2. Contour Selection and Compound Geometry
-
-Choose from the full 187-shape vocabulary by communication job. Use native primitives (`<rect>` / `<circle>` / `<ellipse>` / `<line>`) or the §1 preset helpers for stock contours. Use `shape_boolean_svg.py` when shapes must truly merge, notch, cut, or fragment. Reserve freeform `<path>`/`<polygon>` for bespoke contours. Respect `literal_only` / `scope` (never misuse `chartX`/`chartStar` as data charts or `actionButton*` as interactive buttons).
 
 ### 2.1 Shared Cutter
 
@@ -95,7 +101,7 @@ Choose from the full 187-shape vocabulary by communication job. Use native primi
 
 ### 2.2 Partition and Piece Fills
 
-**`partition`** — Split only `operands[0]`. Cutter extensions outside it disappear. Set `exclude_cutters` to remove the cutter regions too. `partition` and `fragment` emit separate editable paths or clips with IDs `<id>-1`, `<id>-2`, etc. For painted pieces, `fills` cycles in top-then-left order.
+**`partition`** — Split only `operands[0]`. Cutter extensions outside it disappear. Set `exclude_cutters` to remove the cutter regions too. `partition` and `fragment` emit separate editable pieces. Direct output numbers IDs from `<id>-1`. For painted pieces, `fills` cycles in top-then-left order.
 
 ```json
 {"shared":{"cut":{"type":"rect","frame":[40,156,400,8]}},
@@ -119,8 +125,7 @@ Choose from the full 187-shape vocabulary by communication job. Use native primi
 
 ## 6. Boolean Materialization Contract
 
-- Replace the consumed source operands with the emitted `<path>` fragment(s) at the primary operand's z-order; never leave original operands behind.
-- Coordinates are already baked into root SVG space — never re-apply an ancestor `transform` from the source operands onto the output path(s).
+- With `render`, replace the consumed SVG operands with the emitted paths at the primary operand's z-order. The paths already include ancestor transforms in root coordinates. Never apply them twice.
 - Structured routes: operand structured identity (`data-pptx-layer`, `data-pptx-placeholder`, `data-pptx-carrier`) never transfers automatically — re-declare `data-pptx-layer="master|layout"` if promoted, and never let multiple `fragment`/`partition` outputs impersonate one single-carrier slot.
 
 ---

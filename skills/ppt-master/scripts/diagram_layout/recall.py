@@ -124,7 +124,7 @@ _INTENTS = {
         f"{_LOOP_ALIASES}|circular arrows|循环箭头|环形箭头", ("indexed-card", "card")),
     ("quadrant", "grid"): _Intent(
         "Arrange four groups on two optional axes.",
-        "quadrants|2x2|2 2|priority matrix|象限|四格|优先级矩阵", ("left-accent", "card")),
+        "quadrants|2x2|2 2|matrix|priority matrix|象限|四格|矩阵|优先级矩阵", ("left-accent", "card")),
     ("quadrant", "quarter-circular"): _Intent(
         "Place four panels around a quartered disc.",
         "four sectors|quarter circle|四分圆|四分之一圆"),

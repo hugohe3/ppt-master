@@ -11,7 +11,8 @@ Examples:
     from svg_draft import Draft
     drawing = Draft("assembly", 320, 240)
 
-Dependencies: Standard library. Only preview needs rsvg-convert or CairoSVG.
+Dependencies: Standard library. Boolean operations use skia-pathops and local
+PPT Master modules. Preview uses rsvg-convert or CairoSVG.
 """
 
 from __future__ import annotations
@@ -165,6 +166,29 @@ class Draft:
         if d:
             self._shape("path", fill, stroke, stroke_width, dash, elem_id, d=d, fill_rule=fill_rule,
                         stroke_linecap=linecap, stroke_linejoin=linejoin)
+
+    def boolean(self, operation: str, operands: Sequence[dict], *, fill: Paint = "none", stroke: Paint = "none",
+                stroke_width: float = 1, dash: Dash = None, fill_rule: str | None = None,
+                piece_fills: Sequence[Paint] | None = None, elem_id: str | None = None) -> None:
+        """Draw Boolean contours in local coordinates, cycling paints over sorted pieces."""
+        from svg_to_pptx.shape_boolean import boolean_path_data
+
+        if fill_rule not in (None, "nonzero", "evenodd"):
+            raise ValueError("Use nonzero or evenodd for fill_rule")
+        if piece_fills is not None:
+            if not piece_fills or isinstance(piece_fills, (str, bytes)):
+                raise ValueError("Supply a nonempty sequence of piece_fills")
+            if not isinstance(operation, str) or operation.strip().lower() not in ("fragment", "partition"):
+                raise ValueError("Use piece_fills with fragment or partition")
+            # A bad later paint must not leave a partial assembly in the draft.
+            for paint in piece_fills:
+                _paint("fill", paint)
+        paths = boolean_path_data(operation, operands)
+        paints = piece_fills or (fill,)
+        with self.group(elem_id) if elem_id and len(paths) > 1 else nullcontext():
+            for index, data in enumerate(paths):
+                self.path(data, fill=paints[index % len(paints)], stroke=stroke, stroke_width=stroke_width,
+                          dash=dash, fill_rule=fill_rule, elem_id=elem_id if len(paths) == 1 else None)
 
     def line(self, pts: Iterable[Point], *, stroke: Paint = "#333333", stroke_width: float = 1,
              dash: Dash = None, linecap: str = "round", elem_id: str | None = None) -> None:
@@ -338,6 +362,7 @@ def describe() -> dict:
         "primitives": {key: signature(getattr(Draft, key)) for key in vars(Draft) if not key.startswith("_")},
         "paint": "#RRGGBB, (#RRGGBB, opacity), none or url(#id). Stops: [(offset 0..1, solid paint), ...].",
         "geometry": "Degrees clockwise, +y down. Paths: SVG d or M/L/C/Q/Z tuples. Lines: pairs of points.",
+        "boolean": "Use rect/circle/ellipse/polygon/path/preset/text operands from shape_boolean_svg.py describe.",
         "handoff": {"svg_components.json": {"components": {"part": {"file": "fragments/part.svg"}}},
                     "stub": '<g id="part" data-pptx-bounds="40 0 320 240" data-pptx-component="part" '
                             'data-pptx-component-x="40"/>',
@@ -348,7 +373,7 @@ def describe() -> dict:
 
 def _preview_svg(src: Path, bg: str | None) -> tuple[bytes, tuple[float, float]]:
     """Validate a standalone fragment and paint only the in-memory copy."""
-    from svg_xml import SVG_NS, parse_expansion_svg
+    from svg_xml import SVG_NS, parse_expansion_svg, reject_boolean_stubs
 
     if src.suffix.lower() != ".svg" or not src.is_file():
         raise ValueError(f"Expected an existing regular .svg file: {src}")
@@ -356,6 +381,7 @@ def _preview_svg(src: Path, bg: str | None) -> tuple[bytes, tuple[float, float]]
     if b"<!DOCTYPE" in source or b"<!ENTITY" in source:
         raise ValueError("Use UTF-8 SVG without DTD or entity declarations")
     root = parse_expansion_svg(source)
+    reject_boolean_stubs(root, source=src.name)
     x = y = 0.0
     view_box = root.get("viewBox")
     if view_box is not None:

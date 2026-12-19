@@ -2,7 +2,7 @@
 """
 PPT Master - Declarative Preset Shorthand Expander
 
-Expand concise inline SVG preset shorthands (``<rect data-pptx-preset="..."/>``
+Expand concise inline SVG preset shorthands (``<rect>``, framed ``<g>``,
 and ``<clipPath id="..." data-pptx-preset="..." data-pptx-frame="..."/>``) into
 canonical authored preset ``<g data-pptx-authoring="preset">`` and
 ``<clipPath><path .../></clipPath>`` fragments without altering untouched markup
@@ -378,11 +378,13 @@ def _render_shorthand_element(
 ) -> tuple[str, str]:
     """Validate one shorthand element and return ``(kind, canonical_fragment)``."""
     tag = _local_name(elem.tag)
-    if tag not in {"rect", "clipPath"}:
+    if tag not in {"rect", "g", "clipPath"}:
         raise ValueError(
-            f"{PRESET_SHORTHAND_ATTR} is supported only on <rect> (shapes/connectors) "
+            f"{PRESET_SHORTHAND_ATTR} is supported only on <rect>, framed <g> (shapes/connectors) "
             f"and <clipPath> (image clips), got <{tag}>"
         )
+    if tag == "g" and "data-pptx-frame" not in elem.attrib:
+        raise ValueError('Preset <g> requires data-pptx-frame="X Y W H". Use shape x/y/width/height only on <rect>.')
     if list(elem) or (elem.text or "").strip():
         raise ValueError(
             f"Preset shorthand <{tag}> must be empty (no children, comments, processing instructions or text)"

@@ -38,6 +38,7 @@ from svg_to_pptx.native_objects import (
 )
 from svg_to_pptx.native_objects.marker_status import native_marker_status_errors
 from svg_write_guard import SvgWriteConflict, guarded_svg_replace, reject_svg_symlinks
+from svg_xml import reject_boolean_stubs
 
 
 _FALLBACK_ATTR_BYTES = NATIVE_FALLBACK_SHA256_ATTR.encode("ascii")
@@ -180,6 +181,7 @@ def _validated_svg_first_digests(
 ) -> tuple[dict[ET.Element, str], int]:
     # A fallback may depend on geometry in document-level definitions.
     try:
+        reject_boolean_stubs(root, source=path.name)
         reject_preset_shorthands(root, source=path.name)
     except ValueError as exc:
         raise NativeFallbackStampError(

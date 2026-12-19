@@ -186,8 +186,10 @@ def _svg_image_payload_error(raw_bytes: bytes, depth: int) -> str | None:
         return 'root must use the SVG namespace'
 
     from pptx_to_svg.preset_shorthand import reject_preset_shorthands
+    from svg_xml import reject_boolean_stubs
 
     try:
+        reject_boolean_stubs(root, source='SVG image')
         reject_preset_shorthands(root, source='SVG image')
     except ValueError as exc:
         return str(exc)

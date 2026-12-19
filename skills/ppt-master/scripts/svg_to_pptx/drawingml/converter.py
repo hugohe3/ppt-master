@@ -45,7 +45,7 @@ from svg_authoring_view import (
 )
 from svg_compatibility import normalize_single_child_group_filters
 from svg_finalize.icon_contract import preset_markers, reject_icon_presets, require_inlined_icons
-from svg_xml import is_svg_element, reject_component_stubs
+from svg_xml import is_svg_element, reject_fragment_stubs
 
 from .connectors import resolve_connector_targets
 from .context import (
@@ -282,7 +282,7 @@ def _require_project_nested_svg_crops(
 def _require_expanded_objects(root: ET.Element, svg_path: Path) -> None:
     """Keep authoring stubs out of the native primitive dispatcher."""
     try:
-        reject_component_stubs(root, source=svg_path.name)
+        reject_fragment_stubs(root, source=svg_path.name)
         reject_preset_shorthands(root, source=svg_path.name)
     except ValueError as exc:
         raise SvgNativeConversionError(str(exc)) from exc

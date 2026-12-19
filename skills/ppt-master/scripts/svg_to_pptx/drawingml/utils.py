@@ -662,17 +662,22 @@ _MITER_LIMIT_MAX = Decimal('21474.83647')  # Signed OOXML maximum in 1/100000 un
 
 
 def parse_shape_spec_json(raw: str) -> object:
-    """Keep exact miter limits in preset and Boolean JSON before validation."""
-    def fields(item: dict[str, object]) -> dict[str, object]:
+    """Keep exact miter limits and reject ambiguous or non-JSON shape fields."""
+    def fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
         # Other numeric fields (including adjustments) use the usual float
         # interface. Frame and point arrays are converted by their readers.
-        return {
-            key: float(value) if isinstance(value, Decimal) and key != 'stroke_miterlimit' else value
-            for key, value in item.items()
-        }
+        item = {}
+        for key, value in pairs:
+            if key in item:
+                raise ValueError(f'Duplicate JSON field {key!r}')
+            item[key] = float(value) if isinstance(value, Decimal) and key != 'stroke_miterlimit' else value
+        return item
+
+    def invalid_constant(value: str) -> None:
+        raise ValueError(f'Expected a finite JSON number, got {value}')
 
     try:
-        return json.loads(raw, parse_float=Decimal, object_hook=fields)
+        return json.loads(raw, parse_float=Decimal, object_pairs_hook=fields, parse_constant=invalid_constant)
     except InvalidOperation as exc:
         raise ValueError('Shape input contains an out-of-range decimal') from exc
 

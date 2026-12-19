@@ -46,8 +46,11 @@ from svg_authoring_view import (
 )
 from svg_finalize.icon_contract import icon_placeholders, preserves_icon_color, reject_icon_presets
 from svg_xml import (
+    BOOLEAN_ATTR,
+    BOOLEAN_FIX,
     COMPONENT_ATTR,
     COMPONENT_FIX,
+    boolean_stubs,
     component_stubs,
     is_svg_element,
 )
@@ -6311,12 +6314,16 @@ class SVGQualityChecker:
     @staticmethod
     def _check_authoring_stubs(root: ET.Element, result: Dict) -> None:
         """Report unexpanded objects before validating native geometry or injecting icons."""
-        for elem in component_stubs(root):
-            diagnostics.record(
-                result, 'error', f"Unexpanded {COMPONENT_ATTR} on {_element_label(elem)}.",
-                rule='unexpanded_component', fix_hint=COMPONENT_FIX, element_id=elem.get('id'),
-                group_id=elem.get('id') if _local_name(elem) == 'g' else None,
-            )
+        for stubs, attr, rule, fix in (
+            (component_stubs, COMPONENT_ATTR, 'unexpanded_component', COMPONENT_FIX),
+            (boolean_stubs, BOOLEAN_ATTR, 'unexpanded_boolean', BOOLEAN_FIX),
+        ):
+            for elem in stubs(root):
+                diagnostics.record(
+                    result, 'error', f"Unexpanded {attr} on {_element_label(elem)}.",
+                    rule=rule, fix_hint=fix, element_id=elem.get('id'),
+                    group_id=elem.get('id') if _local_name(elem) == 'g' else None,
+                )
         try:
             reject_preset_shorthands(root, source=result.get('file', ''))
         except ValueError as exc:

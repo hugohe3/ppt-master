@@ -16,7 +16,7 @@ from xml.etree import ElementTree as ET
 
 from pptx_to_svg.preset_authoring import AUTHORING_ATTR, AUTHORING_VALUE
 from pptx_to_svg.preset_shorthand import PRESET_SHORTHAND_ATTR
-from svg_xml import is_svg_element
+from svg_xml import is_svg_element, reject_boolean_stubs
 
 
 def icon_placeholders(root: ET.Element) -> list[ET.Element]:
@@ -54,7 +54,8 @@ def preset_markers(root: ET.Element) -> Counter:
 
 
 def reject_icon_presets(root: ET.Element, *, source: str, existing: Counter | None = None) -> None:
-    """Reject shorthand and authored presets originating from icon assets."""
+    """Reject unexpanded geometry and authored presets originating from icons."""
+    reject_boolean_stubs(root, source=source)
     if preset_markers(root) - (existing or Counter()):
         raise ValueError(
             f'{source}: icon assets cannot contain authored presets '

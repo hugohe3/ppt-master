@@ -85,6 +85,17 @@ def _base_svg(body: str, *, defs: str = "") -> str:
 
 
 class PresetShorthandUnitTests(unittest.TestCase):
+    def test_framed_group_matches_rect_on_disk_and_in_preview(self) -> None:
+        group = '<g id="tag" data-pptx-preset="chevron" data-pptx-frame="0 0 100 50" fill="#123456"/>'
+        expected, _, _ = expand_preset_shorthands_in_svg_text(_base_svg(BADGE))
+        actual, stats, _ = expand_preset_shorthands_in_svg_text(_base_svg(group))
+        self.assertEqual(actual, expected)
+        self.assertEqual(stats.shapes, 1)
+        preview, warnings = preset_shorthand.prepare_preview_presets(ET.fromstring(_base_svg(group)))
+        self.assertEqual(warnings, [])
+        atom, = preview.values()
+        self.assertEqual((atom.get("id"), atom.get("data-pptx-prst")), ("tag", "chevron"))
+
     def test_shape_clip_connector_and_comments_expand_cleanly(self) -> None:
         svg = _base_svg(
             defs=(
@@ -188,8 +199,13 @@ class PresetShorthandUnitTests(unittest.TestCase):
         cases = [
             (
                 "unsupported tag",
-                '<g id="bad" data-pptx-preset="chevron" x="0" y="0" width="100" height="50" fill="#111111"/>',
+                '<path id="bad" data-pptx-preset="chevron" data-pptx-frame="0 0 100 50" fill="#111111"/>',
                 "only on <rect>",
+            ),
+            (
+                "group without a frame",
+                '<g id="bad" data-pptx-preset="chevron" x="0" y="0" width="100" height="50" fill="#111111"/>',
+                "requires data-pptx-frame",
             ),
             (
                 "non-empty shorthand",

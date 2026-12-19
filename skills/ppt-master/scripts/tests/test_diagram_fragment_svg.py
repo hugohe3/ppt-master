@@ -2464,6 +2464,7 @@ class DiagramFragmentTests(unittest.TestCase):
             ("swimlane", None, "team handoffs", "泳道"),
             ("pyramid", None, "tiers", "金字塔"),
             ("quadrant", "grid", "quadrants", "象限"),
+            ("quadrant", "grid", "matrix", "矩阵"),
             ("cycle", "circle-arrows", "feedback loop", "循环"),
         )
         for kind, variant, english, chinese in cases:

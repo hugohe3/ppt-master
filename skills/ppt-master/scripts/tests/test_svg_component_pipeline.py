@@ -10,9 +10,10 @@ Examples:
     python3 -m unittest tests.test_svg_component_pipeline.ComponentPipelineTests
 
 Dependencies:
-    Local SVG tools, Flask and the native PPTX exporter.
+    Local SVG tools, Flask, skia-pathops and the native PPTX exporter.
 """
 
+import hashlib
 import io
 import json
 import sys
@@ -31,6 +32,8 @@ if str(SCRIPTS_DIR) not in sys.path:
 from finalize_svg import finalize_project  # noqa: E402
 from pptx_delivery_check import main as delivery_main  # noqa: E402
 from pptx_ooxml.ooxml import NS  # noqa: E402
+from preset_shape_svg import main as preset_main  # noqa: E402
+from shape_boolean_svg import main as boolean_main  # noqa: E402
 from svg_components import main as expand_main  # noqa: E402
 from svg_draft import Draft  # noqa: E402
 from svg_editor.server import create_app  # noqa: E402
@@ -99,34 +102,89 @@ class ComponentPipelineTests(unittest.TestCase):
             return ET.fromstring(deck.read("ppt/slides/slide1.xml"))
 
     def test_unexpanded_component_blocks_all_consumers(self) -> None:
+        self._assert_blocked("component", "svg_components.py expand")
+
+    def test_unexpanded_boolean_blocks_all_consumers(self) -> None:
+        self._write('<g id="topic" data-pptx-bounds="120 80 100 50" data-pptx-boolean="{}"/>')
+        self._assert_blocked("boolean", "shape_boolean_svg.py expand")
+
+    def _assert_blocked(self, kind: str, command: str) -> None:
         report = self._check(1)
-        finding, = [d for d in report["diagnostics"] if d["rule"] == "unexpanded_component"]
+        finding, = [d for d in report["diagnostics"] if d["rule"] == f"unexpanded_{kind}"]
         self.assertEqual((finding["severity"], finding["group_id"]), ("error", "topic"))
-        self.assertIn("svg_components.py expand", finding["fix_hint"])
+        self.assertIn(command, finding["fix_hint"])
         issues = report["categories"]["blocking"]["issues"]
         self.assertIn(finding["message"], [issue["message"] for issue in issues])
+        listed, = self.client.get("/api/slides").get_json()["slides"]
+        self.assertFalse(listed["ok"])
+        self.assertIn(command, listed["error"])
         response = self.client.get("/api/slide/01.svg")
         self.assertEqual(response.status_code, 400)
-        self.assertIn("svg_components.py expand", response.get_json()["error"])
+        self.assertIn(command, response.get_json()["error"])
+        digest = hashlib.sha256(self.page.read_bytes()).hexdigest()
+        for action, fields in (("annotate", {"annotation": "note"}), ("edit", {"attrs": {"fill": "#112233"}})):
+            response = self.client.post(f"/api/slide/01.svg/{action}", json={
+                "source_digest": digest, "element_id": "topic", **fields,
+            })
+            self.assertEqual(response.status_code, 400)
+            self.assertIn(command, response.get_json()["error"])
         with redirect_stderr(io.StringIO()) as errors:
             self.assertFalse(finalize_project(self.project, {}, quiet=True))
-        self.assertIn("svg_components.py expand", errors.getvalue())
+        self.assertIn(command, errors.getvalue())
         self.assertFalse((self.project / "svg_final").exists())
         for native in (False, True):
-            with self.assertRaisesRegex(SvgNativeConversionError, "Unexpanded data-pptx-component"):
+            with self.assertRaisesRegex(SvgNativeConversionError, f"Unexpanded data-pptx-{kind}"):
                 convert_svg_to_slide_shapes(
                     self.page, resource_root=self.project, native_objects=native,
                 )
 
     def test_empty_marker_on_nested_metadata_still_blocks(self) -> None:
+        for kind in ("component", "boolean"):
+            with self.subTest(kind=kind):
+                self._write(
+                    '<g id="topic" data-pptx-bounds="20 20 100 50">'
+                    f'<metadata data-pptx-{kind}=""/></g>'
+                )
+                report = self._check(1)
+                self.assertIn(f"unexpanded_{kind}", {d["rule"] for d in report["diagnostics"]})
+                with self.assertRaisesRegex(SvgNativeConversionError, f"Unexpanded data-pptx-{kind}"):
+                    convert_svg_to_slide_shapes(self.page, resource_root=self.project)
+
+    def test_drafted_and_inline_booleans_export_beside_an_adjustable_preset(self) -> None:
+        drawing = Draft("lens", 180, 120)
+        paint = drawing.linear_gradient("steel", [(0, "#324567"), (1, ("#8CAACC", 0.8))])
+        circles = [{"type": "circle", "cx": x, "cy": 60, "r": 60} for x in (60, 120)]
+        drawing.boolean("intersect", circles, fill=paint, stroke=("#123456", 0.35), elem_id="overlap")
+        drawing.save(self.project / "fragments" / "lens.svg")
+        library = {"components": {"lens": {"file": "fragments/lens.svg", "x": 120, "y": 80}}}
+        self.library.write_text(json.dumps(library), encoding="utf-8")
+        spec = json.dumps({"operation": "subtract", "fill": "#0F766E", "operands": [
+            {"type": "rect", "frame": [340, 80, 200, 120]},
+            {"type": "circle", "cx": 440, "cy": 140, "r": 36},
+        ]})
         self._write(
-            '<g id="topic" data-pptx-bounds="20 20 100 50">'
-            '<metadata data-pptx-component=""/></g>'
+            '<g id="assembly" data-pptx-bounds="120 80 180 120" data-pptx-component="lens"/>'
+            f"""<g id="panel" data-pptx-bounds="340 80 200 120" data-pptx-boolean='{spec}'/>"""
+            '<g id="step" data-pptx-preset="chevron" data-pptx-frame="600 80 200 120" '
+            'data-pptx-adj="adj=30%" fill="#123456"/>'
         )
-        report = self._check(1)
-        self.assertIn("unexpanded_component", {d["rule"] for d in report["diagnostics"]})
-        with self.assertRaisesRegex(SvgNativeConversionError, "Unexpanded data-pptx-component"):
-            convert_svg_to_slide_shapes(self.page, resource_root=self.project)
+        for expand in (expand_main, boolean_main, preset_main):
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as errors:
+                self.assertEqual(expand(["expand", str(self.project)]), 0, errors.getvalue())
+        report = self._check(0)
+        self.assertEqual(report["categories"]["blocking"]["count"], 0, report["diagnostics"])
+        self.assertEqual(self.client.get("/api/slide/01.svg").status_code, 200)
+        self.assertTrue(finalize_project(self.project, {}, quiet=True))
+        slide = self._export_slide()
+        contours = slide.findall(".//p:sp/p:spPr/a:custGeom", NS)
+        self.assertEqual(len(contours), 2)
+        self.assertEqual(sorted(len(g.findall(".//a:moveTo", NS)) for g in contours), [1, 2])
+        self.assertIsNotNone(slide.find(".//p:sp/p:spPr/a:gradFill", NS))
+        self.assertIsNotNone(slide.find('.//a:ln/a:solidFill/*/a:alpha[@val="35000"]', NS))
+        preset = slide.find('.//a:prstGeom[@prst="chevron"]', NS)
+        self.assertIsNotNone(preset)
+        self.assertEqual(preset.find('a:avLst/a:gd[@name="adj"]', NS).get("fmla"), "val 30000")
+        self.assertIsNone(slide.find(".//p:pic", NS))
 
     def test_drafted_hardware_exports_as_editable_grouped_shapes(self) -> None:
         drawing = Draft("board", 360, 260)

@@ -30,6 +30,27 @@ The `author` stage includes [`data_visual_svg.py batch`](./data-visual.md#batch-
 [`svg_components.py expand`](#project-local-svg-components) and
 [`data_visual_svg.py verify`](./data-visual.md#independent-geometry-check).
 
+## Inline expansion
+
+Run pending `expand <project_path>` commands in order before preview or checking.
+
+| Script | Declaration |
+|---|---|
+| `svg_components.py` | `data-pptx-component` |
+| `shape_boolean_svg.py` | `data-pptx-boolean` |
+| `preset_shape_svg.py` | `data-pptx-preset` |
+| `data_visual_svg.py` | `data-pptx-visual-spec` |
+
+[`shape_boolean_svg.py describe`](../shape_boolean_svg.py) prints operand examples
+and an empty `<g>` carrying one painted `render-spec` object in local coordinates.
+`shape_boolean_svg.py expand <project_path> [page.svg ...]` inserts editable paths,
+preserves group attributes and replaces the declaration with `data-pptx-boolean-expanded`.
+Use `render-spec --input -` for batches or clips.
+
+Component and Boolean expansion reject symlinks and preflight every selected page
+before digest-guarded atomic writes. Outstanding stubs block Live Preview,
+checking, finalization and native export.
+
 ## Project-local SVG components
 
 Use [`svg_components.py`](../svg_components.py) for local illustrations or repeated geometry within
@@ -86,13 +107,9 @@ Place an empty group in `svg_output/` at the intended paint order.
   with per-instance IDs and rewrites local `url(#id)` references. File components
   and templates with definitions also scope repeated or conflicting internal IDs.
   Native clipping still applies only to images ([`svg-contract.md`](./svg-contract.md) §1.2).
-- Expand before preview and checking. The tool validates every selected page
-  before digest-guarded atomic writes. Only stub spans and definition insertions
-  change. Stub IDs and bounds survive alongside `data-pptx-component-expanded`.
-  Repeating expansion leaves materialized geometry untouched. Edit it directly
-  or restore an explicit stub.
-- Remaining `data-pptx-component` attributes block the checker, Live Preview,
-  finalization and native conversion. These consumers never read the manifest.
+- Only stub spans and definition insertions change. IDs and bounds survive alongside
+  `data-pptx-component-expanded`. Repeated expansion leaves geometry untouched.
+  Edit it directly or restore an explicit stub. Downstream tools never read the manifest.
 
 ## Procedural vector drafting (`svg_draft.py`)
 
@@ -119,6 +136,11 @@ per batch. After validating the file, expansion preserves named single-child gro
 with the native group marker. Angles increase clockwise. Isometric axes point down-right, down-left
 and up. Cylinder and slab coordinates mark the top center. Declare the saved
 file as above, hand-place its stub, then run `svg_components.py expand`.
+
+`d.boolean(operation, operands, fill=paint, elem_id=name)` loads `skia-pathops`
+on first use. It accepts the same operands as inline Booleans and the paints
+of `d.path`. For `fragment` or `partition`, `piece_fills` cycles over ordered paths
+and `elem_id` names the group when multiple paths result.
 
 ## Animation candidates
 

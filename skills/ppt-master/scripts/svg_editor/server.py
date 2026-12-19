@@ -86,7 +86,7 @@ from server_common import (  # noqa: E402
     validate_port as _validate_port,
 )
 from svg_write_guard import SvgWriteConflict, guarded_svg_replace, reject_svg_symlinks  # noqa: E402
-from svg_xml import reject_component_stubs, svg_element_spans  # noqa: E402
+from svg_xml import reject_fragment_stubs, svg_element_spans  # noqa: E402
 
 configure_utf8_stdio()
 
@@ -367,10 +367,12 @@ def _append_annotation_log(project_path: Path, record: dict) -> None:
     _append_live_preview_log(project_path, ANNOTATION_LOG_NAME, record)
 
 
-def _parse_svg(source: bytes) -> ET.Element:
-    """Keep comments and PIs, including those that make a shorthand non-empty."""
+def _parse_svg(source: bytes, name: str = "Live Preview") -> ET.Element:
+    """Require materialized geometry before assigning or replaying editor IDs."""
     parser = ET.XMLParser(target=ET.TreeBuilder(insert_comments=True, insert_pis=True))
-    return ET.fromstring(source, parser=parser)
+    root = ET.fromstring(source, parser=parser)
+    reject_fragment_stubs(root, source=name)
+    return root
 
 
 def _abort_json(status: int, message: str) -> None:
@@ -382,7 +384,7 @@ def _verified_root(path: Path, expected_digest: str) -> ET.Element:
     source = path.read_bytes()
     if hashlib.sha256(source).hexdigest() != expected_digest:
         raise SvgWriteConflict('SVG changed on disk after staging. Reload the slide and redo the changes.')
-    return _parse_svg(source)
+    return _parse_svg(source, path.name)
 
 
 def _register_svg_namespaces() -> None:
@@ -639,7 +641,7 @@ def create_app(
         try:
             root = _verified_root(svg_file, entry['digest'])
             materialize_inline_geometry_properties(root)
-        except (OSError, ET.ParseError, GeometryStyleError, SvgWriteConflict):
+        except (OSError, ET.ParseError, ValueError):
             return None
         # A digest identifies the source bytes, not the temporary id algorithm.
         version = entry.get('temp_id_version', 1)
@@ -856,7 +858,10 @@ def create_app(
             if cached is None:
                 try:
                     tree = ET.parse(path_str)
+                    reject_fragment_stubs(tree.getroot(), source=svg_file.name)
                     disk_count = len(parse_annotations(tree.getroot()))
+                except ValueError as exc:
+                    ok, error_msg, disk_count = False, str(exc), 0
                 except ET.ParseError as exc:
                     ok = False
                     error_msg = f'XML parse error: {exc}'
@@ -925,7 +930,9 @@ def create_app(
         """Return the staged annotation state after verifying its source version."""
         _, source, digest, _ = _request_source(name, data)
         try:
-            root = _parse_svg(source)
+            root = _parse_svg(source, name)
+        except ValueError as exc:
+            _abort_json(400, str(exc))
         except ET.ParseError as exc:
             _abort_json(500, f'Failed to parse SVG: {exc}')
         assign_temp_ids(root)
@@ -957,8 +964,7 @@ def create_app(
             content, preset_warnings, disk_annotations, id_to_tag = cached
         else:
             try:
-                root = _parse_svg(source)
-                reject_component_stubs(root, source=name)
+                root = _parse_svg(source, name)
             except ValueError as exc:
                 return jsonify({'error': str(exc)}), 400
             except ET.ParseError as exc:
@@ -1114,7 +1120,9 @@ def create_app(
                     return jsonify({'error': f'invalid promote_tspan.{key}'}), 400
 
         try:
-            root = _parse_svg(source)
+            root = _parse_svg(source, name)
+        except ValueError as exc:
+            return jsonify({'error': str(exc)}), 400
         except ET.ParseError as exc:
             return jsonify({'error': f'Failed to parse SVG: {exc}'}), 500
 
@@ -1235,6 +1243,9 @@ def create_app(
                 conflict = True
                 failures.append(f'{filename}: {exc}')
                 continue
+            except ValueError as exc:
+                failures.append(str(exc))
+                continue
             except ET.ParseError as exc:
                 failures.append(f'{filename}: Failed to parse SVG: {exc}')
                 continue
@@ -1290,7 +1301,7 @@ def create_app(
             _register_svg_namespaces()
             try:
                 payload = ET.tostring(root, encoding='UTF-8', xml_declaration=True)
-                _parse_svg(payload)
+                _parse_svg(payload, filename)
                 guarded_svg_replace(svg_file, staged_digest, payload)
             except ET.ParseError as exc:
                 failures.append(f'{filename}: Invalid serialized SVG, file not written: {exc}')
@@ -1298,6 +1309,9 @@ def create_app(
             except SvgWriteConflict as exc:
                 conflict = True
                 failures.append(f'{filename}: {exc}')
+                continue
+            except ValueError as exc:
+                failures.append(str(exc))
                 continue
             except OSError as exc:
                 failures.append(f'{filename}: Failed to write SVG: {exc}')

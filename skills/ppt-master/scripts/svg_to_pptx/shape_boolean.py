@@ -42,7 +42,7 @@ from pptx_to_svg.preset_authoring import (
 from pptx_to_svg.preset_registry_to_svg import render_preset_geometry
 from pptx_to_svg.preset_shorthand import reject_preset_shorthands
 from pptx_to_svg.preset_svg_markup import attrs_to_xml
-from svg_xml import is_svg_element
+from svg_xml import is_svg_element, reject_boolean_stubs
 
 from .drawingml.context import AffineMatrix, IDENTITY_MATRIX
 from .drawingml.paths import (
@@ -76,6 +76,7 @@ BOOLEAN_OPERATIONS = frozenset({
     "partition",
     "subtract",
     "union",
+    "xor",
 })
 
 _BOOLEAN_TAGS = frozenset({"circle", "ellipse", "path", "polygon", "rect"})
@@ -92,6 +93,7 @@ _ID_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_.:-]*")
 _STYLE_OVERRIDE_ATTRS = (
     "fill",
     "fill-opacity",
+    "fill-rule",
     "opacity",
     "stroke",
     "stroke-dasharray",
@@ -122,6 +124,16 @@ _RESULT_PRECISION = 6
 _BEZIER_QUARTER_K = 0.5522847498307936
 
 
+def _normalize_operation(operation: str) -> str:
+    if not isinstance(operation, str):
+        raise ValueError("Shape Boolean operation must be a string")
+    normalized = operation.strip().lower()
+    if normalized not in BOOLEAN_OPERATIONS:
+        allowed = ", ".join(sorted(BOOLEAN_OPERATIONS))
+        raise ValueError(f"Unsupported shape Boolean operation {operation!r}; use {allowed}")
+    return normalized
+
+
 def render_boolean_svg_fragments(
     svg_file: str | Path,
     *,
@@ -144,14 +156,7 @@ def render_boolean_svg_fragments(
     return top-to-bottom, left-to-right sibling paths named ``<output_id>-1``
     onward; every other operation returns one path named exactly ``output_id``.
     """
-    if not isinstance(operation, str):
-        raise ValueError("Shape Boolean operation must be a string")
-    normalized_operation = operation.strip().lower()
-    if normalized_operation not in BOOLEAN_OPERATIONS:
-        allowed = ", ".join(sorted(BOOLEAN_OPERATIONS))
-        raise ValueError(
-            f"Unsupported shape Boolean operation {operation!r}; use {allowed}"
-        )
+    normalized_operation = _normalize_operation(operation)
     if not isinstance(exclude_cutters, bool):
         raise ValueError("exclude_cutters must be a boolean")
     if exclude_cutters and normalized_operation != "partition":
@@ -200,14 +205,7 @@ def render_boolean_svg_fragments_from_xml(
     as_clip_path: bool = False,
 ) -> str:
     """Return canonical SVG path fragments from an in-memory SVG XML string."""
-    if not isinstance(operation, str):
-        raise ValueError("Shape Boolean operation must be a string")
-    normalized_operation = operation.strip().lower()
-    if normalized_operation not in BOOLEAN_OPERATIONS:
-        allowed = ", ".join(sorted(BOOLEAN_OPERATIONS))
-        raise ValueError(
-            f"Unsupported shape Boolean operation {operation!r}; use {allowed}"
-        )
+    normalized_operation = _normalize_operation(operation)
     if not isinstance(exclude_cutters, bool):
         raise ValueError("exclude_cutters must be a boolean")
     if exclude_cutters and normalized_operation != "partition":
@@ -242,6 +240,7 @@ def render_boolean_svg_fragments_from_xml(
     )
 
 
+_SPEC_STYLE_MAP = {attr.replace("-", "_"): attr for attr in _STYLE_OVERRIDE_ATTRS}
 _SPEC_ITEM_FIELDS = frozenset({
     "operation",
     "id",
@@ -249,31 +248,10 @@ _SPEC_ITEM_FIELDS = frozenset({
     "exclude_cutters",
     "as_clip_path",
     "fills",
-    "fill",
-    "fill_opacity",
-    "opacity",
-    "stroke",
-    "stroke_dasharray",
-    "stroke_width",
-    "stroke_opacity",
-    "stroke_linecap",
-    "stroke_linejoin",
-    "stroke_miterlimit",
+    *_SPEC_STYLE_MAP,
     "font_dirs",
 })
 _SPEC_WRAPPER_FIELDS = frozenset({"shared", "items"})
-_SPEC_STYLE_MAP = {
-    "fill": "fill",
-    "fill_opacity": "fill-opacity",
-    "opacity": "opacity",
-    "stroke": "stroke",
-    "stroke_dasharray": "stroke-dasharray",
-    "stroke_width": "stroke-width",
-    "stroke_opacity": "stroke-opacity",
-    "stroke_linecap": "stroke-linecap",
-    "stroke_linejoin": "stroke-linejoin",
-    "stroke_miterlimit": "stroke-miterlimit",
-}
 
 
 _OPERAND_ALLOWED_FIELDS: dict[str, frozenset[str]] = {
@@ -341,6 +319,10 @@ def _validate_spec_style(
             text = raw_val.strip()
             parse_project_paint(text, attr_name)
             style[attr_name] = text
+        elif attr_name == "fill-rule":
+            if raw_val not in ("nonzero", "evenodd"):
+                raise ValueError(f"{label}.fill_rule must be nonzero or evenodd")
+            style[attr_name] = raw_val
         elif attr_name in ("fill-opacity", "stroke-opacity", "opacity"):
             num = _require_finite_number(raw_val, label=f"{label}.{field_name}")
             if not 0.0 <= num <= 1.0:
@@ -426,6 +408,34 @@ def _resolve_shared_operand(
     return resolved
 
 
+def _spec_svg(
+    operands: Sequence[Mapping[str, Any]],
+    shared: Mapping[str, Mapping[str, Any]],
+    label: str,
+) -> tuple[str, list[str]]:
+    """Build the same isolated operand document for specs and procedural drafts."""
+    if not isinstance(operands, Sequence) or isinstance(operands, (str, bytes)) or len(operands) < 2:
+        raise ValueError(f"{label}.operands must contain at least two shapes")
+    markup, ids = [], []
+    for index, raw in enumerate(operands):
+        field = f"{label}.operands[{index}]"
+        operand = _resolve_shared_operand(raw, shared, label=field)
+        key = f"__bool_op_{index}"
+        ids.append(key)
+        markup.append(_operand_dict_to_svg(operand, key, label=field))
+    return '<svg xmlns="http://www.w3.org/2000/svg">' + "".join(markup) + "</svg>", ids
+
+
+def boolean_path_data(operation: str, operands: Sequence[dict]) -> list[str]:
+    """Compute local path data without allocating output IDs or prescribing paint."""
+    operation = _normalize_operation(operation)
+    source, _ = _spec_svg(operands, {}, "boolean")
+    root = ET.fromstring(source)
+    pathops = _load_pathops()
+    results = _result_paths(operation, list(root), {node: root for node in root}, pathops)
+    return [_pathops_to_svg_path(path, pathops) for path in results]
+
+
 def render_boolean_spec_fragments(
     spec_or_items: Mapping[str, Any] | Sequence[Mapping[str, Any]],
     *,
@@ -495,15 +505,10 @@ def render_boolean_spec_fragments(
         if missing:
             raise ValueError(f"{label} is missing: {', '.join(missing)}")
 
-        raw_op = raw_item["operation"]
-        if not isinstance(raw_op, str) or not raw_op.strip():
-            raise ValueError(f"{label}.operation must be a non-empty string")
-        normalized_op = raw_op.strip().lower()
-        if normalized_op not in BOOLEAN_OPERATIONS:
-            allowed = ", ".join(sorted(BOOLEAN_OPERATIONS))
-            raise ValueError(
-                f"{label}.operation {raw_op!r} is unsupported; use {allowed}"
-            )
+        try:
+            normalized_op = _normalize_operation(raw_item["operation"])
+        except ValueError as exc:
+            raise ValueError(f"{label}.operation: {exc}") from exc
 
         raw_exclude = raw_item.get("exclude_cutters", False)
         if not isinstance(raw_exclude, bool):
@@ -519,32 +524,7 @@ def render_boolean_spec_fragments(
         output_id = raw_id
         _validate_output_id(output_id)
 
-        raw_operands = raw_item["operands"]
-        if (
-            not isinstance(raw_operands, Sequence)
-            or isinstance(raw_operands, (str, bytes))
-            or len(raw_operands) < 2
-        ):
-            raise ValueError(f"{label}.operands must contain at least two shapes")
-
-        operand_markup: list[str] = []
-        source_ids: list[str] = []
-        for op_index, raw_operand in enumerate(raw_operands):
-            op_label = f"{label}.operands[{op_index}]"
-            operand = _resolve_shared_operand(
-                raw_operand,
-                shared_operands,
-                label=op_label,
-            )
-            op_id = f"__bool_op_{op_index}"
-            source_ids.append(op_id)
-            operand_markup.append(
-                _operand_dict_to_svg(
-                    operand,
-                    op_id,
-                    label=op_label,
-                )
-            )
+        svg_xml, source_ids = _spec_svg(raw_item["operands"], shared_operands, label)
 
         item_clip_path = raw_item.get("as_clip_path", as_clip_path)
         if not isinstance(item_clip_path, bool):
@@ -578,11 +558,6 @@ def render_boolean_spec_fragments(
                 raise ValueError(f"{label}.font_dirs must be a list of paths")
             item_font_dirs.extend(Path(entry) for entry in raw_font_dirs)
 
-        svg_xml = (
-            '<svg xmlns="http://www.w3.org/2000/svg">\n'
-            + "\n".join(operand_markup)
-            + "\n</svg>"
-        )
         fragment_text = render_boolean_svg_fragments_from_xml(
             svg_xml,
             operation=normalized_op,
@@ -669,7 +644,7 @@ def _operand_dict_to_svg(
     if kind == "rect":
         if "frame" in operand:
             frame = operand["frame"]
-            if not isinstance(frame, list) or len(frame) != 4:
+            if not isinstance(frame, (list, tuple)) or len(frame) != 4:
                 raise ValueError(f"{label}.frame must be [x, y, width, height]")
             x, y, width, height = (
                 _require_finite_number(frame[idx], label=f"{label}.frame[{idx}]")
@@ -744,10 +719,10 @@ def _operand_dict_to_svg(
         raw_points = operand.get("points")
         if raw_points is None:
             raise ValueError(f"{label} polygon requires 'points'")
-        if isinstance(raw_points, list):
+        if isinstance(raw_points, (list, tuple)):
             parts = []
             for pt_idx, pt in enumerate(raw_points):
-                if not isinstance(pt, list) or len(pt) != 2:
+                if not isinstance(pt, (list, tuple)) or len(pt) != 2:
                     raise ValueError(
                         f"{label}.points[{pt_idx}] must be an [x, y] pair"
                     )
@@ -800,7 +775,7 @@ def _operand_dict_to_svg(
         frame = operand.get("frame")
         if not isinstance(preset_name, str) or not preset_name.strip():
             raise ValueError(f"{label} preset requires 'preset'")
-        if not isinstance(frame, list) or len(frame) != 4:
+        if not isinstance(frame, (list, tuple)) or len(frame) != 4:
             raise ValueError(f"{label}.frame must be [x, y, width, height]")
         parsed_frame = tuple(
             _require_finite_number(frame[idx], label=f"{label}.frame[{idx}]")
@@ -866,6 +841,29 @@ def _operand_dict_to_svg(
     raise ValueError(f"{label} has unsupported operand type {kind!r}")
 
 
+def _result_paths(
+    operation: str,
+    selected: Sequence[ET.Element],
+    parents: Mapping[ET.Element, ET.Element],
+    pathops: Any,
+    *,
+    font_dirs: Sequence[str | Path] = (),
+    exclude_cutters: bool = False,
+) -> list[Any]:
+    operands = [
+        _element_to_pathops(element, parents, pathops, font_dirs=font_dirs)
+        for element in selected
+    ]
+    if operation == "partition":
+        return _partition_paths(operands, pathops, exclude_cutters=exclude_cutters)
+    if operation == "fragment":
+        return _fragment_paths(operands, pathops)
+    result = _merge_paths(operation, operands, pathops)
+    if _path_is_empty(result):
+        raise ValueError(f"Shape Boolean {operation} produced no filled area")
+    return [result]
+
+
 def _render_boolean_from_root(
     root: ET.Element,
     *,
@@ -879,11 +877,11 @@ def _render_boolean_from_root(
     piece_fills: Sequence[str] | None = None,
     as_clip_path: bool = False,
 ) -> str:
-    normalized_operation = operation
     if not is_svg_element(root, "svg"):
         raise ValueError(
             f"Shape Boolean source must have an SVG root: {source_label}"
         )
+    reject_boolean_stubs(root, source=source_label)
     reject_preset_shorthands(root, source=source_label)
     if any(is_svg_element(elem, "style", root=root) for elem in root.iter()):
         raise ValueError(
@@ -909,15 +907,9 @@ def _render_boolean_from_root(
         selected.append(element)
 
     pathops = _load_pathops()
-    operands = [
-        _element_to_pathops(
-            element,
-            parents,
-            pathops,
-            font_dirs=font_dirs,
-        )
-        for element in selected
-    ]
+    results = _result_paths(
+        operation, selected, parents, pathops, font_dirs=font_dirs, exclude_cutters=exclude_cutters,
+    )
     inherited_style = _materialize_baked_stroke_style(
         _effective_style(selected[0], parents),
         _combined_transform(_element_chain(selected[0], parents)),
@@ -927,64 +919,22 @@ def _render_boolean_from_root(
         limit = parse_project_stroke_miterlimit(inherited_style["stroke-miterlimit"])
         inherited_style["stroke-miterlimit"] = format_project_stroke_miterlimit(limit)
 
-    if normalized_operation in {"fragment", "partition"}:
-        results = (
-            _partition_paths(operands, pathops, exclude_cutters=exclude_cutters)
-            if normalized_operation == "partition"
-            else _fragment_paths(operands, pathops)
-        )
-        fragments: list[str] = []
-        for idx0, result in enumerate(results):
-            result_id = f"{output_id}-{idx0 + 1}"
-            _validate_result_id_collision(
-                result_id,
-                elements_by_id,
-                source_id_list,
-            )
-            if as_clip_path:
-                fragments.append(
-                    _serialize_result_clip_path(
-                        result,
-                        result_id,
-                        pathops,
-                        source_label=f"boolean {normalized_operation} piece {result_id!r}",
-                    )
-                )
-            else:
-                piece_style = (
-                    {**inherited_style, "fill": piece_fills[idx0 % len(piece_fills)]}
-                    if piece_fills
-                    else inherited_style
-                )
-                fragments.append(
-                    _serialize_result_path(
-                        result,
-                        result_id,
-                        piece_style,
-                        pathops,
-                    )
-                )
-        return "\n".join(fragments)
-
-    result = _merge_paths(normalized_operation, operands, pathops)
-    if _path_is_empty(result):
-        raise ValueError(
-            f"Shape Boolean {normalized_operation} produced no filled area"
-        )
-    _validate_result_id_collision(output_id, elements_by_id, source_id_list)
-    if as_clip_path:
-        return _serialize_result_clip_path(
-            result,
-            output_id,
-            pathops,
-            source_label=f"boolean {normalized_operation} {output_id!r}",
-        )
-    return _serialize_result_path(
-        result,
-        output_id,
-        inherited_style,
-        pathops,
-    )
+    pieces = operation in {"fragment", "partition"}
+    fragments = []
+    for index, result in enumerate(results):
+        result_id = f"{output_id}-{index + 1}" if pieces else output_id
+        _validate_result_id_collision(result_id, elements_by_id, source_id_list)
+        if as_clip_path:
+            label = f"boolean {operation} piece" if pieces else f"boolean {operation}"
+            fragments.append(_serialize_result_clip_path(
+                result, result_id, pathops, source_label=f"{label} {result_id!r}",
+            ))
+        else:
+            style = inherited_style
+            if pieces and piece_fills:
+                style = {**style, "fill": piece_fills[index % len(piece_fills)]}
+            fragments.append(_serialize_result_path(result, result_id, style, pathops))
+    return "\n".join(fragments)
 
 
 def _validate_source_ids(source_ids: Sequence[str]) -> list[str]:
@@ -1719,6 +1669,7 @@ def _merge_paths(
 ) -> Any:
     operator_by_name = {
         "combine": pathops.PathOp.XOR,
+        "xor": pathops.PathOp.XOR,
         "intersect": pathops.PathOp.INTERSECTION,
         "subtract": pathops.PathOp.DIFFERENCE,
         "union": pathops.PathOp.UNION,
