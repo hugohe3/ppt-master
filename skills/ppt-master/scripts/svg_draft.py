@@ -297,10 +297,17 @@ class Draft:
                adjustments: Mapping[str, str | int | float] | None = None,
                fill: Paint = "none", stroke: Paint = "none", stroke_width: float = 1,
                dash: Dash = None, rotate: float | None = None,
-               elem_id: str | None = None) -> tuple[float, float, float, float]:
-        """Draw a native DrawingML preset shape and return its safe text box (x, y, w, h)."""
-        from pptx_shapes import get_preset_registry
-        from pptx_to_svg.preset_authoring import normalize_preset_adjustments, render_preset_shape_fragment
+               elem_id: str | None = None) -> tuple[float, float, float, float] | None:
+        """Draw a preset and return its DrawingML text layout bounds (x, y, w, h) or None.
+
+        Bounds are axis-aligned in the current parent after rotation about the frame
+        center. Check the actual label against the rotated outline, notches and holes.
+        """
+        from pptx_to_svg.preset_authoring import (
+            authored_preset_layout,
+            normalize_preset_adjustments,
+            render_preset_shape_fragment,
+        )
 
         if not all(math.isfinite(v) for v in (x, y, w, h)) or w <= 0 or h <= 0:
             raise ValueError("Supply finite preset frame coordinates with positive width and height")
@@ -323,27 +330,20 @@ class Draft:
             resolved_id = f"{self.root_id}-preset-{self._preset_seq}"
         else:
             resolved_id = elem_id
+        frame = (float(x), float(y), float(w), float(h))
         fragment = render_preset_shape_fragment(
             name,
-            (float(x), float(y), float(w), float(h)),
+            frame,
             adjustments=adjustments,
             element_id=resolved_id,
             style=style,
             rotate=rotate,
         )
-        self._parent.append(ET.fromstring(fragment))
-        registry = get_preset_registry()
-        norm_adj = normalize_preset_adjustments(adjustments or {})
-        evaluated = registry.evaluate(name, float(w), float(h), adjustments=norm_adj)
-        rect = evaluated.text_rectangle
-        if rect is None:
-            return (round(float(x), 2), round(float(y), 2), round(float(w), 2), round(float(h), 2))
-        return (
-            round(float(x) + rect.left, 2),
-            round(float(y) + rect.top, 2),
-            round(rect.right - rect.left, 2),
-            round(rect.bottom - rect.top, 2),
+        layout = authored_preset_layout(
+            name, frame, adjustments=normalize_preset_adjustments(adjustments or {}), rotate=rotate,
         )
+        self._parent.append(ET.fromstring(fragment))
+        return layout.text_rect_px
 
     def line(self, pts: Iterable[Point], *, stroke: Paint = "#333333", stroke_width: float = 1,
              dash: Dash = None, linecap: str = "round", elem_id: str | None = None) -> None:
@@ -624,7 +624,9 @@ def describe() -> dict:
         "paint": "#RRGGBB, (#RRGGBB, opacity), none or url(#id). Stops: [(offset 0..1, solid paint), ...].",
         "geometry": "Degrees clockwise, +y down. Paths: SVG d or M/L/C/Q/Z tuples. Lines: pairs of points.",
         "boolean": "Use rect/circle/ellipse/polygon/path/preset/text operands from shape_boolean_svg.py describe.",
-        "preset": "d.preset(name, x, y, w, h, ...) emits a native DrawingML preset with adjustment handles and returns safe text_rect (tx, ty, tw, th).",
+        "preset": 'd.preset("homePlate", 10, 20, 200, 80, fill="#2563EB") returns DrawingML text_rect '
+                  '(x, y, w, h) or None. Parent-local axis-aligned bounds include frame-center rotation. '
+                  'Check label fit against notches and holes.',
         "sketch": "sketch_rect/oval/poly/line/arrow draw deterministic rough hand-drawn strokes + optional hachure/cross_hatch fill.",
         "handoff": {"svg_components.json": {"components": {"part": {"file": "fragments/part.svg"}}},
                     "stub": '<g id="part" data-pptx-bounds="40 0 320 240" data-pptx-component="part" '

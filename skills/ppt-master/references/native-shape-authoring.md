@@ -2,33 +2,40 @@
 
 # Native Shape Authoring Reference
 
-Author natively editable DrawingML presets and PowerPoint-style Boolean contours. Helpers emit fragments without slide layouts or shape text (`p:txBody`) — keep text in editable `<text>` frames outside atomic presets.
+Author editable DrawingML presets and PowerPoint-style Boolean contours. For allowed preset generators and atom integrity follow [`shared-standards-core.md`](./shared-standards-core.md) §1.5.
 
-**High-signal modern presets** (pick 1–2 restrained motifs matching the deck; full 187-name registry in [`preset-shape-vocabulary.md`](./preset-shape-vocabulary.md)):
+**Contour examples** — For selection by visual role see [`executor-base.md`](./executor-base.md) §3.0.
 - **Cards & shaped photo `<clipPath>`**: `snip1Rect`, `snip2DiagRect`, `snip2SameRect`, `round2SameRect`, `round2DiagRect`, `snipRoundRect`
 - **Process & tiers**: `homePlate` + `chevron`, `notchedRightArrow`, `curvedRightArrow`, `trapezoid`, `parallelogram`, `pentagon`, `hexagon`
 - **Gauges & callouts**: `blockArc`, `donut`, `circularArrow`, `foldedCorner`, `wedgeRoundRectCallout`, `accentCallout2`, `bracketPair`, `bracePair`, `halfFrame`
 
 ## 1. Inline Preset Shorthand (Default) and Fragment Helpers
 
-**Inline shorthand (zero-Bash default in Generate)** — Write any of the 187 presets, connectors, or single-contour `<clipPath>` silhouettes directly inside `svg_output/*.svg` as an empty shorthand element (Live Preview renders it immediately; expand once before each quality gate):
+**Inline shorthand (Generate default)** — Write empty elements in `svg_output/*.svg`. Live Preview renders them immediately. Give drawn shapes visible paint. Omit a shape ID for automatic naming. Connector presets infer their object kind and need a stroke.
 
 ```xml
-<!-- Drawn shape or connector (connector object_kind inferred automatically; omit id to auto-name) -->
-<g id="<id>" data-pptx-preset="<preset>" data-pptx-frame="X Y W H" fill="<paint>" data-pptx-adj="<guide>=<val>; ..."/>
-<!-- Single-contour image clip in <defs> (unique id required; geometry only, no paint/filter) -->
-<clipPath id="<clip-id>" data-pptx-preset="<preset>" data-pptx-frame="X Y W H" data-pptx-adj="<guide>=<val>; ..."/>
+<g id="stage" data-pptx-preset="homePlate" data-pptx-frame="80 200 240 72" fill="#2563EB"/>
 ```
 
-Materialize every shorthand across Generate's `svg_output/` in place into canonical `<g data-pptx-authoring="preset">` and `<clipPath><path/></clipPath>` fragments before the early and final gates (idempotent — safe to re-run; for `Create Template` / `Edit Native PPTX` pass explicit `.svg` or directory paths, or insert `render` / `render-batch` fragments directly):
+**Shaped photo** — Match the clip frame to the prepared image placement.
 
-```bash
-python3 "${SKILL_DIR}/scripts/preset_shape_svg.py" expand <project_path> --json
+```xml
+<defs>
+  <clipPath id="photo-cut" data-pptx-preset="snip1Rect" data-pptx-frame="640 100 520 420"/>
+</defs>
+<g id="photo" data-pptx-bounds="640 100 520 420">
+  <image href="../images/photo.jpg" x="640" y="100" width="520" height="420"
+         preserveAspectRatio="xMidYMid slice" clip-path="url(#photo-cut)"/>
+</g>
 ```
 
-`expand --json` returns each expanded shape's evaluated `text_rect_px` (`[x, y, w, h]`) so sibling `<text>` labels fit cleanly without separate `describe` calls. Inside local `svg_draft.py` fragments, `d.preset(name, x, y, w, h, ...)` likewise emits a native preset atom and returns its safe `(tx, ty, tw, th)` box.
+**Expansion** — For Generate follow [`executor-base.md`](./executor-base.md) §3, including the optional label preflight. For Create Template or Edit Native PPTX pass explicit SVG files or directories to `preset_shape_svg.py expand`, or insert rendered fragments directly.
 
-Use `data-pptx-frame` for `<g>`. A `<rect>` or `<clipPath>` may instead use `x`/`y`/`width`/`height`. Supply adjustments via `data-pptx-adj` or `data-pptx-av-<guide>`. Shapes accept `data-pptx-rotate`, `data-pptx-shape-name`, `filter="url(#id)"`, template atom attributes and direct SVG paint, stroke and marker attributes.
+**DrawingML text layout reference** — `expand --json` reports `text_rect_px` for newly expanded shapes only. In a fragment, `Draft.preset()` returns the same `(x, y, w, h)` bounds, e.g. `d.preset("homePlate", 80, 200, 240, 72, fill="#2563EB")`. Missing or nonfinite rectangles and nonpositive widths or heights yield `null` / `None`.
+
+Bounds are axis-aligned in the parent’s local coordinates after the shape’s own frame-center rotation. They can extend outside the painted area. For rotated labels check the actual lettering against `text_corners_px` and match the shape’s `transform` when rotating from the original layout. Check the `chevron` notch and `donut` / `blockArc` holes. A `pie` can yield negative extents. For solved diagrams use the solver’s measured insets.
+
+Use `data-pptx-frame` for `<g>`. A `<rect>` or `<clipPath>` may instead use `x`/`y`/`width`/`height`. Supply adjustments via `data-pptx-adj="adj=25%"` or `data-pptx-av-<guide>`. Shapes accept `data-pptx-rotate` or centered `transform="rotate(deg cx cy)"`, `data-pptx-shape-name`, `filter="url(#id)"`, template atom attributes and direct SVG paint, stroke and marker attributes.
 
 **Ordering** — Expand presets before reading SVG operands or stamping SVG-first chart/table fallbacks. For JSON Boolean operands use `"type":"preset"` directly. Keep presets outside `icons/`, `<symbol>` and local `<use>` targets.
 
@@ -43,7 +50,7 @@ python3 "${SKILL_DIR}/scripts/preset_shape_svg.py" render <preset> \
   --id <id> --frame X Y W H --as-clip-path
 ```
 
-**Preset adjustments** — Use `describe --compact` for guide names, default units, and the evaluated text rectangle. Repeat `--adjust` as needed. Supply raw integers, DrawingML `val` formulas, or unclamped human units (`<num>deg` × 60000, `<num>%` × 1000). `--rotate` / `rotate` emits native center rotation via `transform="rotate(deg cx cy)"`. Pass the target `--frame` directly to preserve aspect-sensitive geometry.
+**Preset adjustments** — Use `describe --compact` for guide names and default units. Pass the target `--frame` and optional `--rotate` for `text_rectangle_px` and connection sites. Repeat `--adjust` as needed. Supply raw integers, DrawingML `val` formulas, or unclamped human units (`<num>deg` × 60000, `<num>%` × 1000). Render at the target dimensions to preserve aspect-sensitive geometry.
 
 **Batch** — For multiple presets on one page, pass one JSON array to `render-batch`. Each item uses these fields.
 
@@ -61,9 +68,7 @@ python3 "${SKILL_DIR}/scripts/preset_shape_svg.py" render <preset> \
 
 **Image clips** — `--as-clip-path` or `"as_clip_path": true` emits a geometry-only `<clipPath id="…"><path d="…"/></clipPath>` for `<defs>`. Each result needs one simple closed contour without holes or disconnected parts. For presets omit `name`, paint, and filters. Connectors and multi-layer presets are ineligible. Rotation bakes into the path before the in-frame bounds check.
 
-**Hard rule — atomic presets** — Use `preset_shape_svg.py` (inline `data-pptx-preset` + `expand`, or `render` / `render-batch`) for individual presets and `diagram_fragment_svg.py render` or `batch` for presets within solved diagrams. Preserve each `<g data-pptx-authoring="preset">` intact, including duplicate registry vertices, per [`shared-standards-core.md`](./shared-standards-core.md) §1.5.
-
-**Placement** — Standalone top-level presets use `data-pptx-frame` without `data-pptx-bounds`. Group labels and sibling objects beside the atom in a bounded parent `<g>`. Avoid ancestor paint or opacity overrides.
+**Placement** — Group editable `<text>` labels beside the atom in a bounded parent `<g>` ([`shared-standards-core.md`](./shared-standards-core.md) §4.3). Avoid ancestor paint or opacity overrides.
 
 **Preset semantics** — Respect `literal_only` / `scope`. Never misuse `chartX`/`chartStar` as data charts or `actionButton*` as interactive buttons.
 

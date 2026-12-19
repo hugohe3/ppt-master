@@ -758,6 +758,27 @@ class DiagramFragmentTests(unittest.TestCase):
         self.assertEqual(len(xml.findall(".//a:endCxn[@idx='1']", NS)), 3)
         self.assertEqual(len(xml.findall(".//p:cxnSp/p:spPr/a:prstGeom[@prst='straightConnector1']", NS)), 1)
 
+    def test_preset_layout_options_preflight_and_render_the_same_nodes(self) -> None:
+        nodes = [{"id": name, "title": name.title()} for name in ("plan", "build", "review")]
+        for options, preset in (
+            ({"kind": "pyramid"}, "trapezoid"),
+            ({"kind": "sequence", "variant": "funnel"}, "trapezoid"),
+            ({"kind": "sequence", "variant": "ribbon-overlap"}, "parallelogram"),
+            ({"kind": "cycle", "variant": "segmented-ring"}, "blockArc"),
+            ({"kind": "cycle", "variant": "circle-arrows"}, "blockArc"),
+            ({"kind": "sequence", "direction": "horizontal", "item_style": "chevron", "connector": "interlock"},
+             "chevron"),
+            ({"kind": "sequence", "direction": "horizontal", "item_style": "homePlate", "connector": "interlock"},
+             "homePlate"),
+        ):
+            with self.subTest(options=options):
+                spec = _spec(nodes=nodes, **options)
+                code, out, err = _invoke("render", "--input", "-", "--check-only", stdin=json.dumps(spec))
+                self.assertEqual(code, 0, err)
+                root, summary = self._render(spec)
+                self.assertEqual(summary, json.loads(out))
+                self.assertEqual(len(root.findall(f".//g[@data-pptx-prst='{preset}']")), len(nodes))
+
     def test_presets_keep_even_seams_through_native_export(self) -> None:
         for style in ("chevron", "homePlate"):
             with self.subTest(style=style):

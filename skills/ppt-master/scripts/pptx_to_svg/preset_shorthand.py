@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from pptx_shapes import CONNECTOR_PRESET_TYPES, get_preset_registry
+from pptx_shapes import CONNECTOR_PRESET_TYPES
 from svg_write_guard import guarded_svg_replace, reject_svg_symlinks
 from svg_xml import SVG_NS, SvgElementSpan, is_svg_element, svg_element_spans
 
@@ -40,6 +40,7 @@ from .preset_authoring import (
     _ID_RE,
     _STYLE_ATTRS,
     _TEMPLATE_ATOM_ATTRS,
+    authored_preset_layout,
     normalize_preset_adjustments,
     render_preset_clip_path_fragment,
     render_preset_shape_fragment,
@@ -114,6 +115,7 @@ def _expanded_item_meta(
     *,
     object_kind: str = "shape",
     adjustments: dict[str, str] | None = None,
+    rotate: float | None = None,
 ) -> dict[str, object]:
     """Return compact placement and evaluated text-rectangle metadata for one shorthand."""
     item: dict[str, object] = {
@@ -122,21 +124,16 @@ def _expanded_item_meta(
         "kind": kind,
         "frame": [round(float(v), 2) for v in frame],
     }
-    if kind == "shape" and object_kind != "connector":
-        registry = get_preset_registry()
-        if preset in registry:
-            definition = registry.get(preset)
-            if definition.text_rectangle is not None:
-                norm_adj = normalize_preset_adjustments(adjustments or {})
-                evaluated = registry.evaluate(preset, frame[2], frame[3], adjustments=norm_adj)
-                rect = evaluated.text_rectangle
-                if rect is not None:
-                    item["text_rect_px"] = [
-                        round(frame[0] + rect.left, 2),
-                        round(frame[1] + rect.top, 2),
-                        round(rect.right - rect.left, 2),
-                        round(rect.bottom - rect.top, 2),
-                    ]
+    if object_kind == "connector":
+        item["text_rect_px"] = None
+    elif kind == "shape":
+        layout = authored_preset_layout(
+            preset, frame, adjustments=normalize_preset_adjustments(adjustments or {}), rotate=rotate,
+        )
+        item["text_rect_px"] = list(layout.text_rect_px) if layout.text_rect_px else None
+        if layout.transform:
+            item["transform"] = layout.transform
+            item["text_corners_px"] = layout.text_corners_px or None
     return item
 
 
@@ -411,8 +408,8 @@ def _render_shorthand_element(
     *,
     used_ids: set[str],
     duplicate_ids: set[str],
-) -> tuple[str, str]:
-    """Validate one shorthand element and return ``(kind, canonical_fragment)``."""
+) -> tuple[str, str, dict[str, object]]:
+    """Validate one shorthand and return its kind, canonical fragment and placement metadata."""
     tag = _local_name(elem.tag)
     if tag not in {"rect", "g", "clipPath"}:
         raise ValueError(
@@ -498,6 +495,7 @@ def _render_shorthand_element(
         frame,
         object_kind=object_kind,
         adjustments=adjustments,
+        rotate=rotate,
     )
     return "shape", fragment, meta
 

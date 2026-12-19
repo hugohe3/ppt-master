@@ -25,13 +25,16 @@ from pathlib import Path
 from unittest.mock import patch
 from xml.etree import ElementTree as ET
 from xml.sax.saxutils import quoteattr
+from zipfile import ZipFile
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[1]
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import svg_write_guard  # noqa: E402
+from pptx_to_svg.preset_authoring import render_preset_shape_fragment, validate_authored_preset_tree  # noqa: E402
 from svg_components import main  # noqa: E402
+from svg_to_pptx import create_pptx_with_native_svg  # noqa: E402
 from svg_xml import SVG_NS  # noqa: E402
 
 
@@ -145,6 +148,67 @@ class ComponentTests(unittest.TestCase):
                     self.assertEqual(clip[0].get("fill"), path.get("fill"))
                 self.assertEqual(self._cli("expand", self.slide)["changed"], 0)
                 self.assertEqual(self.slide.read_bytes(), data)
+
+    def test_single_preset_file_keeps_placement_on_wrapper_and_exports(self) -> None:
+        atom = render_preset_shape_fragment(
+            "chevron", (0, 0, 200, 80), element_id="stage", adjustments={"adj": "25%"},
+            style={"fill": "#2563EB", "stroke": "none"}, rotate=180,
+        )
+        for source in (atom, f'<svg xmlns="{SVG_NS}" font-family="Arial">{atom}</svg>'):
+            with self.subTest(root=source[:4]):
+                self._fragment(source, x=10, y=20)
+                attrs = 'id="slot" data-pptx-bounds="50 80 200 80" transform="translate(40 60)"'
+                self.slide.write_bytes(_page(_instance({}, attrs=attrs)))
+                self._cli("expand", self.slide)
+                root = ET.parse(self.slide).getroot()
+                self.assertEqual(validate_authored_preset_tree(root), [])
+                wrapper, = root
+                self.assertEqual(wrapper.get("id"), "slot")
+                self.assertEqual(wrapper.get("data-pptx-bounds"), "50 80 200 80")
+                self.assertEqual(wrapper.get("data-pptx-component-expanded"), "item")
+                self.assertEqual(wrapper.get("transform"), "translate(40 60) translate(10 20)")
+                self.assertEqual(wrapper[0].attrib, ET.fromstring(atom).attrib)
+                native = self._export_component()
+                self.assertEqual(native.find(".//{*}prstGeom").get("prst"), "chevron")
+                self.assertEqual(native.find(".//{*}avLst/{*}gd").get("fmla"), "val 25000")
+
+    def _export_component(self) -> ET.Element:
+        deck = self.project / "component.pptx"
+        self.assertTrue(create_pptx_with_native_svg(
+            [self.slide], deck, resource_root=self.project, pptx_structure="flat",
+            enable_notes=False, animation=None, verbose=False,
+        ))
+        with ZipFile(deck) as package:
+            return ET.fromstring(package.read("ppt/slides/slide1.xml"))
+
+    def test_nonuniform_component_scale_loses_aspect_sensitive_preset_handles(self) -> None:
+        for width, transform in ((200, 'transform="scale(2 1)"'), (400, "")):
+            with self.subTest(width=width):
+                self._fragment(render_preset_shape_fragment(
+                    "chevron", (0, 0, width, 80), element_id="stage",
+                    style={"fill": "#2563EB", "stroke": "none"},
+                ))
+                attrs = f'id="slot" data-pptx-bounds="0 0 400 80" {transform}'
+                self.slide.write_bytes(_page(_instance({}, attrs=attrs)))
+                self._cli("expand", self.slide)
+                native = self._export_component()
+                if transform:
+                    self.assertIsNotNone(native.find(".//{*}custGeom"))
+                    self.assertIsNone(native.find(".//{*}prstGeom"))
+                else:
+                    self.assertEqual(native.find(".//{*}prstGeom").get("prst"), "chevron")
+
+    def test_rejects_modified_preset_paths_and_instance_metadata_before_write(self) -> None:
+        atom = render_preset_shape_fragment(
+            "homePlate", (0, 0, 100, 40), element_id="stage", style={"fill": "#2563EB", "stroke": "none"},
+        )
+        self._fragment(atom.replace(' d="', ' d="M1 1 ', 1))
+        self.assertIn("differs from registry", self._reject(_instance({})))
+        self._fragment(atom.replace('<g ', '<g data-pptx-extra="1" ', 1))
+        self.assertIn("data-pptx-extra", self._reject(_instance({})))
+        self._fragment(atom)
+        error = self._reject(_instance({}, attrs='id="slot" data-pptx-authoring="preset"'))
+        self.assertIn("Invalid preset after component expansion", error)
 
     def test_bare_group_params_and_collision_with_existing_and_inline_ids(self) -> None:
         self._fragment(

@@ -275,10 +275,10 @@ than byte-identical OOXML.
 
 ## §1.5 Authored native PowerPoint presets — machine contract
 
-For contour selection see
-[`native-shape-authoring.md`](../../references/native-shape-authoring.md).
-`preset_shape_svg.py` and `diagram_fragment_svg.py` both use
-`render_preset_shape_fragment()` to emit each compact canonical preset.
+For contour selection see [`native-shape-authoring.md`](../../references/native-shape-authoring.md) §1.
+The producers in [`shared-standards-core.md`](../../references/shared-standards-core.md) §1.5
+share `render_preset_shape_fragment()`. The checker and exporter regenerate the
+locked registry layers to validate every compact atom.
 
 | Metadata / structure | Required behavior |
 |---|---|
@@ -293,7 +293,16 @@ For contour selection see
 | Optional direct `filter="url(#id)"` | Shape presets only: the helper writes one exact local reference to a direct `svg-effects.md` §6.4 filter definition. It compiles once on the complete native shape; connector presets, inline style, ordinary group filters, and child-path filters remain unsupported. |
 | Ordered direct `<path>` children | Browser-visible registry layers only. Each child carries its required paint overrides and any §1.1 line ends on the open stroke. Keep labels and decorations outside the atomic group. |
 | No carrier / wrapper / fingerprint | `data-pptx-part`, hidden geometry carriers, preview wrappers, and `data-pptx-preview-sha256` belong to expanded import/compatibility transport, not canonical project authoring. |
+| Component metadata | In component fragments the validator admits only `data-pptx-authoring`, `data-pptx-prst`, `data-pptx-frame`, `data-pptx-object`, `data-pptx-shape-name` and registered `data-pptx-av-*` adjustments on the compact preset group, plus `data-pptx-path-index` on its direct registry paths. All other `data-pptx-*` attributes are rejected. |
 | Inline `data-pptx-preset` shorthand | `preset_shape_svg.py expand <path>` idempotently expands empty SVG `<rect>` or `<g data-pptx-frame="X Y W H">` elements (shapes and connectors) and `<clipPath>` elements (single-contour clips with ID and frame). Namespace-aware Expat span replacement preserves line endings, comments and editor annotations with locking, digest and symlink/junction checks. Live Preview expands in memory, excludes atomic child paths from temporary IDs and direct edits, and returns 409 on source drift during edit, annotate, delete, undo, replay or save-all. Expand before `shape_boolean_svg.py render` reads SVG operands, stamping, checker (including roundtrip), finalize and export (including injected resources and nested images). Keep shorthands and authored presets out of `icons/` and local `<use>` targets. |
+
+**Text layout output** — `expand --json` emits `text_rect_px` as `[x,y,width,height]`.
+`describe --frame` uses `text_rectangle_px` with the same four named fields.
+`has_text_rectangle` records whether the registry defines the guides, even when
+the evaluated rectangle is invalid. For center rotations both commands report
+the atom's SVG `transform` and `text_corners_px` in original top-left, top-right,
+bottom-right, bottom-left order after rotation. See
+[`native-shape-authoring.md`](../../references/native-shape-authoring.md) §1 for label placement.
 
 **Reusable templates** — A canonical project template can retain an exact
 helper-generated preset as one Slide-local atom, an `object` slot carrier or

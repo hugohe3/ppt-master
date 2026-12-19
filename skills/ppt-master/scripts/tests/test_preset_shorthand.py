@@ -41,8 +41,10 @@ if str(_SCRIPTS_DIR) not in sys.path:
 import finalize_svg  # noqa: E402
 import preset_shape_svg  # noqa: E402
 import stamp_native_fallbacks  # noqa: E402
+import svg_draft  # noqa: E402
 import svg_write_guard  # noqa: E402
 from pptx_shapes import svg_native_fallback_fingerprint  # noqa: E402
+from pptx_shapes.models import EvaluatedTextRectangle  # noqa: E402
 from pptx_to_svg import preset_shorthand  # noqa: E402
 from pptx_to_svg.preset_authoring import (  # noqa: E402
     materialize_compact_authored_preset_tree,
@@ -125,6 +127,8 @@ class PresetShorthandUnitTests(unittest.TestCase):
         self.assertEqual(warnings, [])
         self.assertEqual(stats.shapes, 3)
         self.assertEqual(stats.clips, 1)
+        connector = next(item for item in stats.items if item["id"] == "conn1")
+        self.assertIsNone(connector["text_rect_px"])
         self.assertIn("<!-- Preserve top comment -->", expanded)
         self.assertIn('<!-- <rect data-pptx-preset="chevron"', expanded)
         self.assertIn('data-doc="literal data-pptx-preset=ignored"', expanded)
@@ -206,6 +210,11 @@ class PresetShorthandUnitTests(unittest.TestCase):
                 "group without a frame",
                 '<g id="bad" data-pptx-preset="chevron" x="0" y="0" width="100" height="50" fill="#111111"/>',
                 "requires data-pptx-frame",
+            ),
+            (
+                "group without paint",
+                '<g id="stage" data-pptx-preset="homePlate" data-pptx-frame="80 200 240 72"/>',
+                "both fill and stroke set to none",
             ),
             (
                 "non-empty shorthand",
@@ -438,6 +447,100 @@ class _ProjectCase(unittest.TestCase):
         self.project = Path(tmp.name)
         self.slide = self.project / "svg_output" / "01.svg"
         self.slide.parent.mkdir()
+
+
+class PresetLayoutTests(_ProjectCase):
+    def _cli_json(self, *args: str) -> dict:
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = preset_shape_svg.main(list(args))
+        self.assertEqual(code, 0, err.getvalue())
+        return json.loads(out.getvalue())
+
+    def _check_layout(self, preset, expected, *, degrees=0, transform=False, adj=None, frame=(10, 20, 200, 80)):
+        drawing = svg_draft.Draft("part", 400, 300)
+        with drawing.group("parent", tx=50, ty=80):
+            bounds = drawing.preset(preset, *frame, rotate=degrees, stroke="#112233",
+                                    adjustments={"adj": adj} if adj else None)
+        self.assertEqual(bounds, expected)
+
+        x, y, width, height = frame
+        frame_text = " ".join(map(str, frame))
+        center_rotation = f"rotate({degrees} {x + width / 2:g} {y + height / 2:g})"
+        rotation = f'transform="{center_rotation}"' if transform else f'data-pptx-rotate="{degrees}"'
+        adjustment = f'data-pptx-adj="adj={adj}"' if adj else ""
+        self.slide.write_text(_base_svg(
+            f'<g transform="translate(50 80)"><g id="stage" data-pptx-preset="{preset}" '
+            f'data-pptx-frame="{frame_text}" {rotation} {adjustment} stroke="#112233"/></g>'
+        ), encoding="utf-8")
+        item, = self._cli_json("expand", str(self.slide), "--json")["changed"][0]["items"]
+        args = ["describe", preset, "--frame", *map(str, frame)]
+        if degrees:
+            args.extend(["--rotate", str(degrees)])
+        if adj:
+            args.extend(["--adjust", f"adj={adj}"])
+        if transform:
+            args.append("--compact")
+        described = self._cli_json(*args)
+        self.assertEqual(item["text_rect_px"], list(expected) if expected else None)
+        self.assertEqual(described["text_rectangle_px"],
+                         dict(zip(("x", "y", "width", "height"), expected)) if expected else None)
+        if degrees:
+            self.assertEqual(item["transform"], center_rotation)
+            self.assertEqual(item["transform"], described["transform"])
+            self.assertEqual(item["text_corners_px"], described["text_corners_px"])
+        return item, described
+
+    def test_parent_local_rotated_text_bounds_and_connection_sites(self) -> None:
+        self._check_layout("homePlate", (10, 20, 180, 80))
+        item, described = self._check_layout("homePlate", (70, -40, 80, 180), degrees=90)
+        self.assertEqual(item["text_corners_px"], [[150, -40], [150, 140], [70, 140], [70, -40]])
+        self.assertIn((110, 160), [(p["x"], p["y"]) for p in described["connection_sites_px"]])
+        self._check_layout("homePlate", (30, 20, 180, 80), degrees=180, transform=True)
+        self._check_layout("homePlate", (11.01, -38.99, 183.85, 183.85), degrees=45, transform=True)
+        self._check_layout("chevron", (70, -20, 80, 160), degrees=-90, adj="25%")
+
+    def test_reference_rectangles_can_span_notches_and_holes(self) -> None:
+        self._check_layout("chevron", (0, 0, 100, 100), frame=(0, 0, 100, 100))
+        self._check_layout("donut", (39.29, 31.72, 141.42, 56.57))
+        self._check_layout("blockArc", (10, 20, 200, 40))
+
+    def test_describe_rotation_requires_a_frame_and_finite_degrees(self) -> None:
+        for args in (["--rotate", "90"], ["--frame", "10", "20", "200", "80", "--rotate", "nan"]):
+            out, err = io.StringIO(), io.StringIO()
+            with self.subTest(args=args), redirect_stdout(out), redirect_stderr(err):
+                self.assertEqual(preset_shape_svg.main(["describe", "homePlate", *args]), 1)
+                self.assertIn("rotate", err.getvalue())
+                self.assertEqual(out.getvalue(), "")
+
+    def test_label_preflight_then_expand_once(self) -> None:
+        atom = '<g id="stage" data-pptx-preset="homePlate" data-pptx-frame="80 200 240 72" fill="#2563EB"/>'
+        source = _base_svg(f'<g id="step" data-pptx-bounds="80 200 240 72">{atom}</g>')
+        self.slide.write_text(source, encoding="utf-8")
+        dry_run = self._cli_json("expand", str(self.slide), "--dry-run", "--json")
+        self.assertEqual(self.slide.read_text(encoding="utf-8"), source)
+        item, = dry_run["changed"][0]["items"]
+        self.assertEqual(item["text_rect_px"], [80, 200, 222, 72])
+        x, y, w, h = item["text_rect_px"]
+        label = (f'<text x="{x + w / 2}" y="{y + h / 2}" text-anchor="middle" '
+                 'font-family="Arial" font-size="22" fill="#FFFFFF">Review</text>')
+        self.slide.write_text(source.replace(atom, atom + label), encoding="utf-8")
+        expanded = self._cli_json("expand", str(self.slide), "--json")
+        self.assertEqual(expanded["changed"], dry_run["changed"])
+        self.assertEqual(self._cli_json("expand", str(self.slide), "--json")["changed"], [])
+        native = convert_svg_to_slide_shapes(self.slide, resource_root=self.project)[0]
+        self.assertIn('prst="homePlate"', native)
+        self.assertIn("Review", native)
+
+    def test_inverted_missing_and_nonfinite_rectangles_have_no_reference(self) -> None:
+        for preset in ("pie", "chartX", "chartStar", "chartPlus"):
+            with self.subTest(preset=preset):
+                item, _ = self._check_layout(preset, None, degrees=45)
+                self.assertIsNone(item["text_corners_px"])
+        for right, bottom in ((0, 40), (-1, 40), (40, -1), (float("inf"), 40), (40, float("nan"))):
+            rect = EvaluatedTextRectangle(0, 0, right, bottom)
+            with self.subTest(rect=rect), patch("pptx_shapes.registry._evaluate_text_rectangle", return_value=rect):
+                self._check_layout("homePlate", None)
 
 
 class ShorthandFileTests(_ProjectCase):

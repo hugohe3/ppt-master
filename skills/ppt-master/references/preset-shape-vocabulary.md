@@ -1,8 +1,8 @@
 # Native Preset Shape Vocabulary
 
-Complete authoring map of the 187 registered DrawingML preset names. Read once with the executor core before P01 (Generate) or at authored-mode entry (Create Template). Use it actively to pick **1–2 cohesive, restraint-friendly contours** matching the deck's visual system rather than defaulting passively to uniform rectangles on every structured slide (never quotas; keep novelty bursts, seals, pictograms, and action buttons off serious editorial slides unless literal).
+Complete map of the 187 registered DrawingML presets. Strategist reads this for capability awareness only ([`plan-core.md`](./plan-core.md) §5). Executor selects contours at composition time ([`executor-base.md`](./executor-base.md) §3.0). Read once with the Executor core before P01 or at authored-mode entry in Create Template.
 
-**High-signal modern families below**: §2 corner-inflected rectangles (editorial cut-corner cards & zero-text-risk `<clipPath>` photo frames) · §4 arrow-shaped carriers & circular/curved arrows (directional stage rails) · §3 slanted quadrilaterals, regular polygons, radial segments, folded corner & brackets/braces (funnels, gauges, structural grouping) · §8 wedge/leader callouts (annotations).
+**Visual roles** — §2 corner treatments for recurring card or photo identity · §3 tapered tiers for hierarchy and brackets for grouping · §4 pointed stages and curved arrows for direction · §8 leader callouts for annotations.
 
 **Hard rule — registered identities and behavior boundaries**:
 
@@ -12,7 +12,7 @@ Complete authoring map of the 187 registered DrawingML preset names. Read once w
 - `chartX`, `chartStar`, and `chartPlus` are partition symbols, not data charts.
 - Literal pictograms and mathematical operators retain the identity named here.
 
-**Safe text boxes**: `preset_shape_svg.py expand <project> --json` and `Draft.preset(...)` in `svg_draft.py` return evaluated `text_rect_px` automatically. Run `preset_shape_svg.py describe <name> --frame X Y W H --compact` only when checking adjustment guide names or connection sites upfront (arrow, trapezoid, and callout bodies hold less text than their outer frame). Authoring syntax remains in [`native-shape-authoring.md`](./native-shape-authoring.md).
+For DrawingML text layout references, adjustments, connection sites and authoring examples see [`native-shape-authoring.md`](./native-shape-authoring.md) §1.
 
 ## 1. Lines
 

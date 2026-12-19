@@ -284,19 +284,45 @@ class CarrierReceiptTests(unittest.TestCase):
                 self.assertNotIn('Relationship pages:', self._console())
 
     def test_expressive_presets_exclude_basic_primitives_and_connectors(self) -> None:
+        from pptx_shapes import CONNECTOR_PRESET_TYPES
         from pptx_to_svg.preset_authoring import render_preset_shape_fragment
 
-        basic = render_preset_shape_fragment("roundRect", (40, 40, 160, 60), element_id="b1", style={"fill": "#E5E7EB", "stroke": "none"})
-        conn = render_preset_shape_fragment("straightConnector1", (200, 70, 60, 0), object_kind="connector", element_id="c1", style={"fill": "none", "stroke": "#334155", "stroke-width": "2"})
-        expr = render_preset_shape_fragment("chevron", (260, 40, 180, 60), element_id="e1", style={"fill": "#2A5C45", "stroke": "none"})
-        p1 = self._page('01_basic.svg', basic + conn)
-        p2 = self._page('02_expr.svg', basic + expr)
-        self.checker.check_file(str(p1))
-        self.checker.check_file(str(p2))
+        basic = CONNECTOR_PRESET_TYPES | {'rect', 'roundRect', 'ellipse'}
+        shapes = [
+            render_preset_shape_fragment(
+                name, (20, 25 * i, 160, 20), element_id=name,
+                object_kind='connector' if name in CONNECTOR_PRESET_TYPES else 'shape',
+                style={'fill': 'none', 'stroke': '#334155', 'stroke-width': '2'},
+            )
+            for i, name in enumerate(sorted(basic))
+        ]
+        expr = render_preset_shape_fragment(
+            'chevron', (20, 40, 180, 60), element_id='stage', style={'fill': '#2A5C45', 'stroke': 'none'},
+        )
+        self.checker.check_file(str(self._page('01_basic.svg', ''.join(shapes))))
+        self.checker.check_file(str(self._page('02_expr.svg', expr)))
         receipt = self.checker._carrier_receipt_summary()
-        self.assertEqual(receipt['totals']['preset_shapes'], 4)
+        self.assertEqual(receipt['preset_names'], dict.fromkeys(basic | {'chevron'}, 1))
+        self.assertEqual(receipt['totals']['preset_shapes'], len(basic) + 1)
         self.assertEqual(receipt['totals']['expressive_preset_shapes'], 1)
         self.assertEqual(receipt['pages_with']['presets'], 2)
         self.assertEqual(receipt['pages_with']['expressive_presets'], 1)
         self.assertEqual(receipt['expressive_preset_names'], {'chevron': 1})
         self.assertIn('expressive=1', self._console())
+
+    def test_preset_image_clip_counts_separately_from_expressive_shapes(self) -> None:
+        from pptx_to_svg.preset_shorthand import expand_preset_shorthands_in_file
+        from svg_to_pptx.drawingml.converter import convert_svg_to_slide_shapes
+
+        clip = ('<defs><clipPath id="photo-cut" data-pptx-preset="snip1Rect" '
+                'data-pptx-frame="640 100 520 420"/></defs>')
+        photo = (f'<image href="{PNG}" x="640" y="100" width="520" height="420" '
+                 'preserveAspectRatio="xMidYMid slice" clip-path="url(#photo-cut)"/>')
+        page = self._page('01_photo.svg', clip + photo)
+        self.assertEqual(expand_preset_shorthands_in_file(page).clips, 1)
+        self.assertEqual(self.checker.check_file(str(page))['errors'], [])
+        totals = self.checker._carrier_receipt_summary()['totals']
+        self.assertEqual((totals['expressive_preset_shapes'], totals['shaped_clips']), (0, 1))
+        native = convert_svg_to_slide_shapes(page, resource_root=self.root)[0]
+        self.assertIn('<p:pic>', native)
+        self.assertIn('<a:custGeom>', native)

@@ -39,6 +39,7 @@ configure_utf8_stdio()
 
 from compact_svg_coordinates import format_coordinate  # noqa: E402
 from fragment_batch import load_fragment_object  # noqa: E402
+from pptx_to_svg.preset_authoring import validate_authored_preset_group, validate_authored_preset_tree  # noqa: E402
 from slide_roster import discover_slide_svgs  # noqa: E402
 from svg_write_guard import guarded_svg_batch, reject_svg_symlinks  # noqa: E402
 from svg_xml import (  # noqa: E402
@@ -140,14 +141,21 @@ def _template(name, spec, project):
             defs.extend(block)
             parent.remove(block)
     group = root
+    inherited = {}
     if root.tag == "svg":
         if len(root) != 1:
             raise ValueError(f"{name}: supply exactly one visible <g> inside <svg>")
         group = root[0]
         group.tail = None
-        for key, value in root.items():
-            if key not in {"id", "viewBox", "width", "height", "x", "y", "version", "preserveAspectRatio"}:
-                group.attrib.setdefault(key, value)
+        inherited = root.attrib
+    if group.get("data-pptx-authoring") == "preset":
+        # Keep inherited SVG attributes, placement and instance metadata off the atomic preset.
+        wrapper = ET.Element("g")
+        wrapper.append(group)
+        group = wrapper
+    for key, value in inherited.items():
+        if key not in {"id", "viewBox", "width", "height", "x", "y", "version", "preserveAspectRatio"}:
+            group.attrib.setdefault(key, value)
     if not any(node.tag not in {"g", "tspan"} for node in group.iter()):
         raise ValueError(f"{name}: template must contain geometry or text")
     if "file" in spec:
@@ -175,8 +183,6 @@ def _is_preset_atom_attr(node, attr, in_preset_atom):
 
 
 def _validate_fragment(name, root):
-    from pptx_to_svg.preset_authoring import validate_authored_preset_group
-
     if component_stubs(root):
         raise ValueError(f"{name}: nested or recursive components are forbidden. Inline the geometry.")
     preset_atoms = {
@@ -366,6 +372,9 @@ def _materialize(source, root, stubs, components):
     result = b"".join([*chunks, source[offset:]])
     host = ET.fromstring(result)
     reject_component_stubs(host, source="Expanded SVG")
+    errors = validate_authored_preset_tree(host)
+    if errors:
+        raise ValueError(f"Invalid preset after component expansion: {'; '.join(errors)}")
     ids = Counter(e.get("id") for e in host.iter() if e.get("id"))
     for key, count in ids.items():
         if count > 1:

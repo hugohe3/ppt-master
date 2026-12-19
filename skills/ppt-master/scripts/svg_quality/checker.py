@@ -11072,12 +11072,7 @@ class SVGQualityChecker:
         image_fit_modes = Counter({'meet': 0, 'slice': 0, 'none': 0})
         image_frame_shares: List[float] = []
 
-        _basic_presets = frozenset({
-            'rect', 'roundRect', 'ellipse', 'line',
-            'straightConnector1',
-            'bentConnector2', 'bentConnector3', 'bentConnector4', 'bentConnector5',
-            'curvedConnector2', 'curvedConnector3', 'curvedConnector4', 'curvedConnector5',
-        })
+        basic_presets = _CONNECTOR_PRESET_TYPES | {'rect', 'roundRect', 'ellipse'}
         expressive_preset_names: Counter[str] = Counter()
 
         for result in checked:
@@ -11095,7 +11090,7 @@ class SVGQualityChecker:
             totals['preset_shapes'] += geometry['preset_shapes']
             page_expressive = {
                 name: count for name, count in geometry['preset_names'].items()
-                if name not in _basic_presets
+                if name not in basic_presets
             }
             totals['expressive_preset_shapes'] += sum(page_expressive.values())
             expressive_preset_names.update(page_expressive)
