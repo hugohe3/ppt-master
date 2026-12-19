@@ -34,7 +34,50 @@ def _normalized(text: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFKC", text).casefold() if c.isalnum())
 
 
-def _missing_text(slide: ET.Element, rendered: str) -> list[str]:
+def _page_text(words: list[tuple]) -> str:
+    """Keep PDF output order for runs that wrap across text blocks."""
+    return _normalized("".join(word[4] for word in words))
+
+
+def _normalized_lines(lines: list[list[str]]) -> str:
+    # Normalize before joining so a match cannot cross a line or column break.
+    return "\n".join(_normalized("".join(line)) for line in lines)
+
+
+def _block_text(words: list[tuple]) -> str:
+    """Preserve native lines and downward wraps within a PDF text block."""
+    blocks = []
+    for _, top, _, bottom, text, block, line, _ in words:
+        # Separate fragments at the same height can be other columns or late glyphs.
+        # Only join a new line here if it starts below the previous word's center.
+        if not blocks or block != last_block or (line != last_line and top < last_center):
+            blocks.append([])
+        blocks[-1].append(text)
+        last_block, last_line, last_center = block, line, (top + bottom) / 2
+    return _normalized_lines(blocks)
+
+
+def _visual_text(words: list[tuple]) -> str:
+    """Reassemble nearby words on the same visual line, independent of PDF draw order."""
+    lines = []
+    active = {}
+    for left, top, right, bottom, text in sorted(word[:5] for word in words):
+        center, height = (top + bottom) / 2, bottom - top
+        # Sweep left to right. A gap wider than the last word's height ends a line.
+        active = {i: edge for i, edge in active.items() if edge[0] >= left}
+        for i, (_, last_center, last_height) in active.items():
+            # Font substitution can change box heights and extracted line IDs.
+            if abs(center - last_center) <= min(height, last_height) / 3:
+                break
+        else:
+            i = len(lines)
+            lines.append([])
+        lines[i].append(text)
+        active[i] = (right + height, center, height)
+    return _normalized_lines(lines)
+
+
+def _missing_text(slide: ET.Element, words: list[tuple]) -> list[str]:
     view = deepcopy(slide)
     _remove_author_hidden_shapes(view)
     expected: Counter[str] = Counter()
@@ -54,17 +97,24 @@ def _missing_text(slide: ET.Element, rendered: str) -> list[str]:
             if key:
                 expected[key] += 1
                 examples[key] = text
-    actual = _normalized(rendered)
-    return [examples[key] for key, count in expected.items() if actual.count(key) < count]
+
+    # Retry only misses. Each reading must supply the full count for a key on its own.
+    missing = list(expected)
+    for read in (_page_text, _block_text, _visual_text):
+        if not missing:
+            break
+        actual = read(words)
+        missing = [key for key in missing if actual.count(key) < expected[key]]
+    return [examples[key] for key in missing]
 
 
 def _check_page(index, words, bounds, slide, errors) -> None:
-    text = "".join(word[4] for word in words)
-    if "\ufffd" in text:
+    replacements = sum(word[4].count("\ufffd") for word in words)
+    if replacements:
         errors.append(issue(
             "pdf_replacement_character",
             f"PDF page {index} contains U+FFFD replacement characters.",
-            page=index, count=text.count("\ufffd"),
+            page=index, count=replacements,
         ))
     for x0, y0, x1, y1, word, *_ in words:
         overflow = max(bounds.x0 - x0, bounds.y0 - y0, x1 - bounds.x1, y1 - bounds.y1)
@@ -75,7 +125,7 @@ def _check_page(index, words, bounds, slide, errors) -> None:
                 page=index, text=word, bbox=[x0, y0, x1, y1],
             ))
     if slide is not None:
-        missing = _missing_text(slide, text)
+        missing = _missing_text(slide, words)
         if missing:
             errors.append(issue(
                 "pdf_missing_text",
