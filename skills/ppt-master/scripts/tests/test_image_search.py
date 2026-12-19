@@ -491,3 +491,85 @@ class RequiredTermsGateTests(unittest.TestCase):
         self.assertEqual(missing("Tehran, Iran", ("Iran",)), [])
         self.assertEqual(missing("LiberationMonument at night", ("Liberation Monument",)), [])
         self.assertEqual(missing("重庆 解放 碑", ("解放碑",)), [])
+
+    def test_review_scorer_rejects_zero_match_single_group_noise(self) -> None:
+        from image_sources.provider_common import (
+            AssetCandidate,
+            ImageSearchRequest,
+            LICENSE_TIER_NO_ATTRIBUTION,
+            score_review_candidate,
+        )
+
+        req = ImageSearchRequest(
+            query="Long March 5B liftoff Wenchang",
+            filename="launch_cz5b.jpg",
+            required_terms=("Long March 5B|长征五号B|CZ-5B",),
+        )
+        noise = AssetCandidate(
+            provider="pexels",
+            title="Bright and vibrant view of New York City skyscrapers",
+            license_tier=LICENSE_TIER_NO_ATTRIBUTION,
+            width=1920,
+            height=1280,
+            discovery_query="长征五号B 发射",
+        )
+        self.assertEqual(score_review_candidate(noise, req), float("-inf"))
+
+        exact = AssetCandidate(
+            provider="wikimedia",
+            title="Long March 5B Y3 liftoff Wenchang",
+            author="CMSA",
+            license_tier=LICENSE_TIER_NO_ATTRIBUTION,
+            width=1920,
+            height=1280,
+            discovery_query="Long March 5B liftoff Wenchang",
+        )
+        self.assertGreater(score_review_candidate(exact, req), 20000.0)
+
+    def test_review_scorer_allows_multi_group_near_match_only_when_relevant(self) -> None:
+        from image_sources.provider_common import (
+            AssetCandidate,
+            ImageSearchRequest,
+            LICENSE_TIER_NO_ATTRIBUTION,
+            score_review_candidate,
+        )
+
+        req = ImageSearchRequest(
+            query="Chongqing Jiefangbei skyline",
+            filename="jfb.jpg",
+            required_terms=("Chongqing|重庆", "Jiefangbei|解放碑"),
+        )
+        near = AssetCandidate(
+            provider="pexels",
+            title="Chongqing skyline plaza at night",
+            license_tier=LICENSE_TIER_NO_ATTRIBUTION,
+            width=1920,
+            height=1280,
+            discovery_query="Chongqing skyline",
+        )
+        self.assertGreater(score_review_candidate(near, req), float("-inf"))
+
+        unrelated = AssetCandidate(
+            provider="pexels",
+            title="Cargo ship sailing on open sea",
+            license_tier=LICENSE_TIER_NO_ATTRIBUTION,
+            width=1920,
+            height=1280,
+            discovery_query="重庆 解放碑",
+        )
+        self.assertEqual(score_review_candidate(unrelated, req), float("-inf"))
+
+        cjk_req = ImageSearchRequest(
+            query="重庆 解放碑",
+            filename="jfb_zh.jpg",
+            required_terms=("Chongqing|重庆", "Jiefangbei|解放碑"),
+        )
+        cjk_no_chunk = AssetCandidate(
+            provider="pexels",
+            title="Chongqing random bowl of noodles",
+            license_tier=LICENSE_TIER_NO_ATTRIBUTION,
+            width=1920,
+            height=1280,
+            discovery_query="解放碑 夜景",
+        )
+        self.assertEqual(score_review_candidate(cjk_no_chunk, cjk_req), float("-inf"))

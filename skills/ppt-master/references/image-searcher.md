@@ -103,7 +103,7 @@ Required per item: `filename`, `query`, `status`; optional: `query_variants`, `c
 
 **Replacement ladder** — Stop after one successful promotion per row.
 
-1. With vision, promote one passing thumbnail. On `no-pass`, advance only with `has_more_candidates` (page 2 starts at `candidate_09`). Cap each pool at **2 ranked pages** (top 16 hits), or **3** (top 24) for local review or a reusable reviewer.
+1. With vision, promote one passing thumbnail. On `no-pass` with `next-page` (on-subject hits only; off-subject sheets stop immediately as `pool-exhausted`), advance with `has_more_candidates` (page 2 starts at `candidate_09`). Cap each pool at **2 ranked pages** (top 16 hits), or **3** (top 24) for local review or a reusable reviewer.
 2. At the cap or pool exhaustion, revise the query or provider using materially different identity, translation, alias, viewpoint or disambiguation terms. Limit each row to **2 search pools** including the first.
 3. With vision, if search fails and an adopted `source_url` exists, fetch just one as a Markdown + companion-image package under [`topic-research`](../workflows/stages/topic-research.md) § Hand-off. Copy one passing image into `images/` and reconcile the row and `image_sources.json` from its `image_manifest.json` entry with `license_tier: manual`. Never auto-expand facts URLs or promote the whole package.
 4. For manual replacement, run `python3 "${SKILL_DIR}/scripts/image_search.py" --from-url <image-url> --filename <name>.jpg -o <project_path>/images` (Quick requires an already supplied URL). This updates the image and `image_sources.json` (`manual`) only. Validate the file and reconcile `image_queries.json` and the roster to `Sourced` before export ([`executor-web-image.md`](./executor-web-image.md) §1).
