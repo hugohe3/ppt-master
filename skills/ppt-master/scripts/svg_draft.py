@@ -31,7 +31,7 @@ import tempfile
 from contextlib import contextmanager, nullcontext
 from itertools import chain, pairwise
 from pathlib import Path
-from typing import Iterable, Iterator, Sequence
+from typing import Iterable, Iterator, Mapping, Sequence
 from xml.etree import ElementTree as ET
 
 Point = tuple[float, float]
@@ -225,6 +225,7 @@ class Draft:
         self.root_id, self.width, self.height, self.font_family = root_id, width, height, font_family
         self._defs, self._root = ET.Element("defs"), ET.Element("g", id=root_id)
         self._parent = self._root
+        self._preset_seq = 0
 
     @contextmanager
     def group(self, name_id: str, *, tx: float = 0, ty: float = 0) -> Iterator[None]:
@@ -291,6 +292,58 @@ class Draft:
             for index, data in enumerate(paths):
                 self.path(data, fill=paints[index % len(paints)], stroke=stroke, stroke_width=stroke_width,
                           dash=dash, fill_rule=fill_rule, elem_id=elem_id if len(paths) == 1 else None)
+
+    def preset(self, name: str, x: float, y: float, w: float, h: float, *,
+               adjustments: Mapping[str, str | int | float] | None = None,
+               fill: Paint = "none", stroke: Paint = "none", stroke_width: float = 1,
+               dash: Dash = None, rotate: float | None = None,
+               elem_id: str | None = None) -> tuple[float, float, float, float]:
+        """Draw a native DrawingML preset shape and return its safe text box (x, y, w, h)."""
+        from pptx_shapes import get_preset_registry
+        from pptx_to_svg.preset_authoring import normalize_preset_adjustments, render_preset_shape_fragment
+
+        if not all(math.isfinite(v) for v in (x, y, w, h)) or w <= 0 or h <= 0:
+            raise ValueError("Supply finite preset frame coordinates with positive width and height")
+        fill_attrs = _paint("fill", fill)
+        stroke_attrs = _paint("stroke", stroke)
+        style: dict[str, str] = {
+            "fill": fill_attrs.get("fill", "none"),
+            "stroke": stroke_attrs.get("stroke", "none"),
+        }
+        if "fill-opacity" in fill_attrs:
+            style["fill-opacity"] = fill_attrs["fill-opacity"]
+        if "stroke-opacity" in stroke_attrs:
+            style["stroke-opacity"] = stroke_attrs["stroke-opacity"]
+        if style["stroke"] != "none":
+            style["stroke-width"] = _num(stroke_width)
+            if dash is not None:
+                style["stroke-dasharray"] = dash if isinstance(dash, str) else " ".join(map(_num, dash))
+        if elem_id is None:
+            self._preset_seq += 1
+            resolved_id = f"{self.root_id}-preset-{self._preset_seq}"
+        else:
+            resolved_id = elem_id
+        fragment = render_preset_shape_fragment(
+            name,
+            (float(x), float(y), float(w), float(h)),
+            adjustments=adjustments,
+            element_id=resolved_id,
+            style=style,
+            rotate=rotate,
+        )
+        self._parent.append(ET.fromstring(fragment))
+        registry = get_preset_registry()
+        norm_adj = normalize_preset_adjustments(adjustments or {})
+        evaluated = registry.evaluate(name, float(w), float(h), adjustments=norm_adj)
+        rect = evaluated.text_rectangle
+        if rect is None:
+            return (round(float(x), 2), round(float(y), 2), round(float(w), 2), round(float(h), 2))
+        return (
+            round(float(x) + rect.left, 2),
+            round(float(y) + rect.top, 2),
+            round(rect.right - rect.left, 2),
+            round(rect.bottom - rect.top, 2),
+        )
 
     def line(self, pts: Iterable[Point], *, stroke: Paint = "#333333", stroke_width: float = 1,
              dash: Dash = None, linecap: str = "round", elem_id: str | None = None) -> None:
@@ -571,6 +624,7 @@ def describe() -> dict:
         "paint": "#RRGGBB, (#RRGGBB, opacity), none or url(#id). Stops: [(offset 0..1, solid paint), ...].",
         "geometry": "Degrees clockwise, +y down. Paths: SVG d or M/L/C/Q/Z tuples. Lines: pairs of points.",
         "boolean": "Use rect/circle/ellipse/polygon/path/preset/text operands from shape_boolean_svg.py describe.",
+        "preset": "d.preset(name, x, y, w, h, ...) emits a native DrawingML preset with adjustment handles and returns safe text_rect (tx, ty, tw, th).",
         "sketch": "sketch_rect/oval/poly/line/arrow draw deterministic rough hand-drawn strokes + optional hachure/cross_hatch fill.",
         "handoff": {"svg_components.json": {"components": {"part": {"file": "fragments/part.svg"}}},
                     "stub": '<g id="part" data-pptx-bounds="40 0 320 240" data-pptx-component="part" '

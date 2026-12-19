@@ -723,11 +723,14 @@ def _run_expand(
             changed_files += 1
             total_shapes += stats.shapes
             total_clips += stats.clips
-            per_file.append({
+            entry: dict[str, object] = {
                 "file": str(svg_path),
                 "shapes": stats.shapes,
                 "clips": stats.clips,
-            })
+            }
+            if stats.items:
+                entry["items"] = list(stats.items)
+            per_file.append(entry)
 
     if as_json:
         payload = {

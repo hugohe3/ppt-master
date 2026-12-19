@@ -11044,6 +11044,7 @@ class SVGQualityChecker:
             'icons': 0,
             'svg_geometry_elements': 0,
             'preset_shapes': 0,
+            'expressive_preset_shapes': 0,
             'page_frame_elements': 0,
             'marker_uses': 0,
             'inline_emphasis_runs': 0,
@@ -11056,6 +11057,7 @@ class SVGQualityChecker:
             'shaped_clips': 0,
             'icons': 0,
             'presets': 0,
+            'expressive_presets': 0,
             'charts': 0,
             'tables': 0,
             'formulas': 0,
@@ -11070,6 +11072,14 @@ class SVGQualityChecker:
         image_fit_modes = Counter({'meet': 0, 'slice': 0, 'none': 0})
         image_frame_shares: List[float] = []
 
+        _basic_presets = frozenset({
+            'rect', 'roundRect', 'ellipse', 'line',
+            'straightConnector1',
+            'bentConnector2', 'bentConnector3', 'bentConnector4', 'bentConnector5',
+            'curvedConnector2', 'curvedConnector3', 'curvedConnector4', 'curvedConnector5',
+        })
+        expressive_preset_names: Counter[str] = Counter()
+
         for result in checked:
             receipt = result['info']['carrier_receipt']
             images = receipt['images']
@@ -11083,6 +11093,12 @@ class SVGQualityChecker:
             image_fit_modes.update(images.get('fit_modes', {}))
             totals['icons'] += receipt['icons']
             totals['preset_shapes'] += geometry['preset_shapes']
+            page_expressive = {
+                name: count for name, count in geometry['preset_names'].items()
+                if name not in _basic_presets
+            }
+            totals['expressive_preset_shapes'] += sum(page_expressive.values())
+            expressive_preset_names.update(page_expressive)
             totals['page_frame_elements'] += geometry['page_frame_elements']
             totals['marker_uses'] += sum(geometry['marker_uses'].values())
             geometry_counts.update(geometry['svg_elements'])
@@ -11098,6 +11114,8 @@ class SVGQualityChecker:
                 pages_with['icons'] += 1
             if geometry['preset_shapes']:
                 pages_with['presets'] += 1
+            if page_expressive:
+                pages_with['expressive_presets'] += 1
             if native.get('chart'):
                 pages_with['charts'] += 1
             if native.get('table'):
@@ -11132,6 +11150,7 @@ class SVGQualityChecker:
             'relationship_unparsed_pages': relationships['unparsed'] if relationships is not None else None,
             'geometry_elements': dict(sorted(geometry_counts.items())),
             'preset_names': dict(sorted(preset_names.items())),
+            'expressive_preset_names': dict(sorted(expressive_preset_names.items())),
             'native_objects': dict(sorted(native_objects.items())),
             'image_fit_modes': dict(image_fit_modes),
             'image_page_max_frame_share_range': frame_share_range,
@@ -11225,7 +11244,7 @@ class SVGQualityChecker:
             if presets
             else '(none)'
         )
-        print(f"  Presets: {preset_text}")
+        print(f"  Presets: {preset_text} (expressive={totals['expressive_preset_shapes']})")
         print(f"  Pages carrying a preset or connector: {pages_with['presets']}")
         image_range = receipt['image_page_max_frame_share_range']
         if image_range:

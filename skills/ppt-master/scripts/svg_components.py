@@ -154,19 +154,47 @@ def _template(name, spec, project):
         # Only the importer may mark a group. A batch of marks can be one
         # compound path, which the native converter would otherwise flatten.
         for node in group.iter("g"):
-            if node.get("id") and len(node) == 1:
+            if node.get("id") and len(node) == 1 and node.get("data-pptx-authoring") != "preset":
                 node.set("data-pptx-object", "group")
     return group, defs
 
 
+_PRESET_ATOM_ATTRS = frozenset({
+    "data-pptx-authoring",
+    "data-pptx-prst",
+    "data-pptx-frame",
+    "data-pptx-object",
+    "data-pptx-shape-name",
+})
+
+
+def _is_preset_atom_attr(node, attr, in_preset_atom):
+    if node.tag == "g" and node.get("data-pptx-authoring") == "preset":
+        return attr in _PRESET_ATOM_ATTRS or attr.startswith("data-pptx-av-")
+    return in_preset_atom and node.tag == "path" and attr == "data-pptx-path-index"
+
+
 def _validate_fragment(name, root):
+    from pptx_to_svg.preset_authoring import validate_authored_preset_group
+
     if component_stubs(root):
         raise ValueError(f"{name}: nested or recursive components are forbidden. Inline the geometry.")
+    preset_atoms = {
+        node for node in root.iter()
+        if node.tag == "g" and node.get("data-pptx-authoring") == "preset"
+    }
+    preset_children = {child for atom in preset_atoms for child in atom}
+    for atom in preset_atoms:
+        errors = validate_authored_preset_group(atom)
+        if errors:
+            raise ValueError(f"{name}: invalid preset fragment: {'; '.join(errors)}")
     for node in root.iter():
         for child in node:
             if child.tag not in _CHILDREN.get(node.tag, ()):
                 raise ValueError(f"{name}: invalid <{child.tag}> inside <{node.tag}>")
         for attr in node.attrib:
+            if _is_preset_atom_attr(node, attr, node in preset_children):
+                continue
             if (attr.lower().startswith(("on", "data-pptx-", "{"))
                     or attr.lower() in {"style", "class", "href", "display", "visibility"}):
                 raise ValueError(f"{name}: unsupported template attribute {attr!r}")

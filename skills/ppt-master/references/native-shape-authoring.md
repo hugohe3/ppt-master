@@ -4,6 +4,11 @@
 
 Author natively editable DrawingML presets and PowerPoint-style Boolean contours. Helpers emit fragments without slide layouts or shape text (`p:txBody`) — keep text in editable `<text>` frames outside atomic presets.
 
+**High-signal modern presets** (pick 1–2 restrained motifs matching the deck; full 187-name registry in [`preset-shape-vocabulary.md`](./preset-shape-vocabulary.md)):
+- **Cards & shaped photo `<clipPath>`**: `snip1Rect`, `snip2DiagRect`, `snip2SameRect`, `round2SameRect`, `round2DiagRect`, `snipRoundRect`
+- **Process & tiers**: `homePlate` + `chevron`, `notchedRightArrow`, `curvedRightArrow`, `trapezoid`, `parallelogram`, `pentagon`, `hexagon`
+- **Gauges & callouts**: `blockArc`, `donut`, `circularArrow`, `foldedCorner`, `wedgeRoundRectCallout`, `accentCallout2`, `bracketPair`, `bracePair`, `halfFrame`
+
 ## 1. Inline Preset Shorthand (Default) and Fragment Helpers
 
 **Inline shorthand (zero-Bash default in Generate)** — Write any of the 187 presets, connectors, or single-contour `<clipPath>` silhouettes directly inside `svg_output/*.svg` as an empty shorthand element (Live Preview renders it immediately; expand once before each quality gate):
@@ -18,8 +23,10 @@ Author natively editable DrawingML presets and PowerPoint-style Boolean contours
 Materialize every shorthand across Generate's `svg_output/` in place into canonical `<g data-pptx-authoring="preset">` and `<clipPath><path/></clipPath>` fragments before the early and final gates (idempotent — safe to re-run; for `Create Template` / `Edit Native PPTX` pass explicit `.svg` or directory paths, or insert `render` / `render-batch` fragments directly):
 
 ```bash
-python3 "${SKILL_DIR}/scripts/preset_shape_svg.py" expand <project_path>
+python3 "${SKILL_DIR}/scripts/preset_shape_svg.py" expand <project_path> --json
 ```
+
+`expand --json` returns each expanded shape's evaluated `text_rect_px` (`[x, y, w, h]`) so sibling `<text>` labels fit cleanly without separate `describe` calls. Inside local `svg_draft.py` fragments, `d.preset(name, x, y, w, h, ...)` likewise emits a native preset atom and returns its safe `(tx, ty, tw, th)` box.
 
 Use `data-pptx-frame` for `<g>`. A `<rect>` or `<clipPath>` may instead use `x`/`y`/`width`/`height`. Supply adjustments via `data-pptx-adj` or `data-pptx-av-<guide>`. Shapes accept `data-pptx-rotate`, `data-pptx-shape-name`, `filter="url(#id)"`, template atom attributes and direct SVG paint, stroke and marker attributes.
 

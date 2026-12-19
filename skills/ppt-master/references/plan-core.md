@@ -59,7 +59,7 @@ With notes disabled, all required meaning stays on the slide or confirmed presen
 
 ## 5. Resources
 
-During roster planning, identify pages needing prepared images, decorative lettering or illustrated icons. Flag native illustrations worth drafting upfront (§5.1). Where a contour clarifies the message, §IX `Composition` or Quick context may flag a Boolean or native Office preset opportunity as a Reference. Leave carrier mix, construction, coordinates and fine styling to Executor. No quotas.
+During roster planning, identify pages needing prepared images, decorative lettering or illustrated icons. Flag native illustrations worth drafting upfront (§5.1). Where a contour sharpens hierarchy or identity, sketch a cohesive plain-language shape language in §III `Theme` / Quick context (e.g. chamfered/cut-corner editorial cards or shaped photo masks, directional chevron stage rails, tapered funnel tiers, ring-arc gauges, or bracketed callouts) and note natural page opportunities in §IX `Composition` as a Reference — keeping concrete DrawingML preset names, geometry, and carriers strictly to Executor. No quotas.
 
 | Communication job | Prepared resource or information model |
 |---|---|
@@ -92,7 +92,7 @@ Sources: `none` (no meaningful image job), `provided` (user/extracted authoritat
   | Non-chart deterministic visual plate (QR/barcode plate, procedural/geometric reference visual) | Saved reproducible generator in `project/scripts/` emitting one asset into `project/images/` | Placed `script` row (`Status: Rendered`; never a whole slide, value-driven Chart, Table, or multi-photo composite) |
   | Intricate procedural native vector illustrations (isometric stacks, engineering cutaways, architectural cross-sections, multi-part schematics) | `svg_draft.py` via `project/scripts/<name>.py` → `project/fragments/<name>.svg` upfront or on demand | `svg_components.json` `"file"` + optional `svg_draft.py preview` |
   | Shared or cut contours, e.g. notched cards, Venn overlap lenses, punched cutaways, merged silhouettes, segmented rings | Boolean geometry | Optional composition cue only |
-  | Familiar contours, e.g. process chevrons, block or curved arrows, callout badges, folded corners, geometric emblems | Native Office presets | Optional composition cue only |
+  | Familiar contours, e.g. chamfered/cut-corner cards or shaped photo clips, process chevrons, tapered tiers, ring gauges, callout badges, brackets, folded corners | Native Office presets | Cohesive shape-language Reference |
   | Transparent ornaments, illustrated icons, or exact-string decorative lettering | `Illustration Sheet` (`ai`) + `slice_images.py` | Placed `slice` rows (`images/`, never `icons/`) |
   | Foreground subject crossing native content or layered base + subject | Clean full-canvas base + registered `no-crop` RGBA layers | Matching-frame base + RGBA rows |
   | Real or AI animated loop | Supplied or supported-backend `.gif` (`no-crop`) | Placed `.gif` row |

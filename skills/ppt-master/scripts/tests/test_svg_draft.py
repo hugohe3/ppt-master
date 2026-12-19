@@ -253,8 +253,44 @@ class DraftTests(unittest.TestCase):
         self.assertIn("sketch_oval", description["primitives"])
         self.assertIn("sketch_arrow", description["primitives"])
         self.assertIn("hachure", description["sketch"])
+        self.assertIn("preset", description["primitives"])
+        self.assertIn("text_rect", description["preset"])
         component = description["handoff"]["svg_components.json"]["components"]["part"]
         self.assertEqual(component["file"], "fragments/part.svg")
+
+    def test_preset_primitive_returns_text_rect_and_expands_to_native_prst(self) -> None:
+        from svg_to_pptx.drawingml.converter import convert_svg_to_slide_shapes
+
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td)
+            (proj / "fragments").mkdir()
+            (proj / "svg_output").mkdir()
+            d = draft.Draft("rail", 480, 120)
+            tr1 = d.preset("homePlate", 10, 20, 200, 80, fill="#2A5C45", stroke="#1E3A2F", stroke_width=1.5)
+            tr2 = d.preset("chevron", 220, 20, 220, 80, adjustments={"adj": "25%"}, fill=("#C87A35", 0.9))
+            self.assertEqual(tr1, (10.0, 20.0, 180.0, 80.0))
+            self.assertEqual(tr2, (240.0, 20.0, 180.0, 80.0))
+            d.save(proj / "fragments" / "rail.svg")
+            (proj / "svg_components.json").write_text(
+                json.dumps({"components": {"rail": {"file": "fragments/rail.svg"}}}),
+                encoding="utf-8",
+            )
+            slide = proj / "svg_output" / "01_slide.svg"
+            slide.write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720">'
+                '<rect width="1280" height="720" fill="#F7F5EE"/>'
+                '<g id="slot" data-pptx-bounds="120 200 480 120" data-pptx-component="rail" '
+                'data-pptx-component-x="120" data-pptx-component-y="200"/></svg>',
+                encoding="utf-8",
+            )
+            import svg_components
+            self.assertEqual(svg_components.main(["expand", str(proj)]), 0)
+            slide_xml = convert_svg_to_slide_shapes(slide, resource_root=proj)[0]
+            self.assertIn('prst="homePlate"', slide_xml)
+            self.assertIn('prst="chevron"', slide_xml)
+            self.assertIn('fmla="val 25000"', slide_xml)
+        with self.assertRaises(ValueError):
+            draft.Draft("bad", 100, 100).preset("chevron", 0, 0, -10, 40)
 
     def test_sketch_primitives_are_deterministic_and_clean_svg(self) -> None:
         def build() -> str:

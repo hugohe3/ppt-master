@@ -94,9 +94,9 @@ Resolve three decisions in active context before writing coordinates:
 
 ### 3.0 Native Shape Selection
 
-Choose by page job from [`preset-shape-vocabulary.md`](./preset-shape-vocabulary.md). Use native primitives for `<rect>`, `<circle>`, `<ellipse>` and `<line>`.
+Choose by page job from [`preset-shape-vocabulary.md`](./preset-shape-vocabulary.md). Use native primitives for plain `<rect>`, `<circle>`, `<ellipse>` and `<line>`, but do not default passively to uniform rectangles across every structured slide when an expressive native contour sharpens hierarchy or identity.
 
-**Office contours** — For stock shapes such as `chevron`/`homePlate`, block/bent/curved arrows, diamond, hexagon/octagon, parallelogram, callout, `foldedCorner`, brace, donut/arc or star, use `<g data-pptx-preset="..." data-pptx-frame="X Y W H"/>` + `preset_shape_svg.py expand` or `diagram_fragment_svg.py`. Never approximate them with handwritten `<polygon>` or `<path>` geometry, which loses PowerPoint adjustment handles.
+**Expressive Office contours** — Pick 1–2 restrained motifs from [`preset-shape-vocabulary.md`](./preset-shape-vocabulary.md) that match the deck's visual system: corner-inflected cards and zero-text-risk shaped photo clips (`<clipPath data-pptx-preset="snip1Rect|snip2DiagRect|round2DiagRect|hexagon"/>`), `homePlate`/`chevron` stage rails, `trapezoid`/`parallelogram` tiers and slanted tags, `blockArc`/`donut` gauges, `foldedCorner`/`bracketPair`/`wedgeRoundRectCallout` annotations, or `diagram_fragment_svg.py` preset layouts (`chevron`/`homePlate` item styles, `pyramid`, `funnel`, `circular`, `ribbon_overlap`). Author via `<g data-pptx-preset="..." data-pptx-frame="X Y W H"/>` + `preset_shape_svg.py expand <project> --json` (which returns each expanded shape's `text_rect_px` in one step) or `d.preset(...)` inside `svg_draft.py`. Never approximate Office contours with handwritten `<polygon>` or `<path>`, which loses PowerPoint adjustment handles.
 
 **Compound and freeform contours** — For merged, notched, punched, ring-cutaway, Venn-overlap or fragmented contours, use `shape_boolean_svg.py describe` → inline `data-pptx-boolean` + `expand`, `render-spec`, or `d.boolean(...)` in `svg_draft.py`. Never fake a cutout with a background-colored patch. Reserve freeform paths and polygons for bespoke contours.
 

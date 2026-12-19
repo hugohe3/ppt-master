@@ -1,15 +1,8 @@
 # Native Preset Shape Vocabulary
 
-This is Executor's complete authoring-side map of the 187 registered DrawingML
-preset names. Read it once, completely, with the executor core before the first page
-(Generate) or at authored-mode entry (Create Template). The Office categories and family descriptions expose what exists and
-what each contour objectively depicts; the current page's meaning, visual
-system, and composition determine whether and how to use it.
+Complete authoring map of the 187 registered DrawingML preset names. Read once with the executor core before P01 (Generate) or at authored-mode entry (Create Template). Use it actively to pick **1–2 cohesive, restraint-friendly contours** matching the deck's visual system rather than defaulting passively to uniform rectangles on every structured slide (never quotas; keep novelty bursts, seals, pictograms, and action buttons off serious editorial slides unless literal).
 
-**Reference — not a constraint**: the order and families are browse aids, not
-rankings, recommendations, whitelists, quotas, or automatic selections. Choose
-by objective contour fit alongside primitives, compound geometry, and necessary
-freeforms.
+**High-signal modern families below**: §2 corner-inflected rectangles (editorial cut-corner cards & zero-text-risk `<clipPath>` photo frames) · §4 arrow-shaped carriers & circular/curved arrows (directional stage rails) · §3 slanted quadrilaterals, regular polygons, radial segments, folded corner & brackets/braces (funnels, gauges, structural grouping) · §8 wedge/leader callouts (annotations).
 
 **Hard rule — registered identities and behavior boundaries**:
 
@@ -19,11 +12,7 @@ freeforms.
 - `chartX`, `chartStar`, and `chartPlus` are partition symbols, not data charts.
 - Literal pictograms and mathematical operators retain the identity named here.
 
-**When to run**: run `preset_shape_svg.py describe <name> --compact` only when
-an exact candidate needs objective adjustment, connector, path,
-connection-site, or text rectangle facts (`--frame X Y W H` adds the text rectangle in page px; ribbon, chevron, arrow, and callout bodies hold far less text than their frame, so read that rectangle before sizing a label). Authoring syntax and fragment
-contracts remain in
-[`native-shape-authoring.md`](./native-shape-authoring.md).
+**Safe text boxes**: `preset_shape_svg.py expand <project> --json` and `Draft.preset(...)` in `svg_draft.py` return evaluated `text_rect_px` automatically. Run `preset_shape_svg.py describe <name> --frame X Y W H --compact` only when checking adjustment guide names or connection sites upfront (arrow, trapezoid, and callout bodies hold less text than their outer frame). Authoring syntax remains in [`native-shape-authoring.md`](./native-shape-authoring.md).
 
 ## 1. Lines
 

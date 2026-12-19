@@ -320,6 +320,14 @@ class PresetShorthandPipelineTests(unittest.TestCase):
             self.assertEqual(rc, 0, err.getvalue())
             dry_payload = json.loads(out.getvalue())
             self.assertEqual(dry_payload["expanded"], 2)
+            items = dry_payload["changed"][0]["items"]
+            self.assertEqual(len(items), 2)
+            shape_meta = next(item for item in items if item["kind"] == "shape")
+            self.assertEqual(shape_meta["preset"], "snip1Rect")
+            self.assertIn("text_rect_px", shape_meta)
+            self.assertEqual(len(shape_meta["text_rect_px"]), 4)
+            clip_meta = next(item for item in items if item["kind"] == "clip")
+            self.assertNotIn("text_rect_px", clip_meta)
             self.assertIn("data-pptx-preset=", slide.read_text(encoding="utf-8"))
 
             # 4. Real expand mutates in place atomically

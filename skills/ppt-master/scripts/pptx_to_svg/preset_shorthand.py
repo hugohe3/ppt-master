@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from pptx_shapes import CONNECTOR_PRESET_TYPES
+from pptx_shapes import CONNECTOR_PRESET_TYPES, get_preset_registry
 from svg_write_guard import guarded_svg_replace, reject_svg_symlinks
 from svg_xml import SVG_NS, SvgElementSpan, is_svg_element, svg_element_spans
 
@@ -40,6 +40,7 @@ from .preset_authoring import (
     _ID_RE,
     _STYLE_ATTRS,
     _TEMPLATE_ATOM_ATTRS,
+    normalize_preset_adjustments,
     render_preset_clip_path_fragment,
     render_preset_shape_fragment,
     validate_authored_preset_tree,
@@ -94,14 +95,49 @@ _CLIP_ALLOWED_ATTRS = frozenset({
 
 @dataclass(frozen=True)
 class ExpandStats:
-    """Counts of expanded preset shorthands within one SVG document."""
+    """Counts and evaluated text-box metadata of expanded preset shorthands."""
 
     shapes: int = 0
     clips: int = 0
+    items: tuple[dict[str, object], ...] = ()
 
     @property
     def total(self) -> int:
         return self.shapes + self.clips
+
+
+def _expanded_item_meta(
+    kind: str,
+    element_id: str,
+    preset: str,
+    frame: tuple[float, float, float, float],
+    *,
+    object_kind: str = "shape",
+    adjustments: dict[str, str] | None = None,
+) -> dict[str, object]:
+    """Return compact placement and evaluated text-rectangle metadata for one shorthand."""
+    item: dict[str, object] = {
+        "id": element_id,
+        "preset": preset,
+        "kind": kind,
+        "frame": [round(float(v), 2) for v in frame],
+    }
+    if kind == "shape" and object_kind != "connector":
+        registry = get_preset_registry()
+        if preset in registry:
+            definition = registry.get(preset)
+            if definition.text_rectangle is not None:
+                norm_adj = normalize_preset_adjustments(adjustments or {})
+                evaluated = registry.evaluate(preset, frame[2], frame[3], adjustments=norm_adj)
+                rect = evaluated.text_rectangle
+                if rect is not None:
+                    item["text_rect_px"] = [
+                        round(frame[0] + rect.left, 2),
+                        round(frame[1] + rect.top, 2),
+                        round(rect.right - rect.left, 2),
+                        round(rect.bottom - rect.top, 2),
+                    ]
+    return item
 
 
 def _local_name(tag: str) -> str:
@@ -414,7 +450,7 @@ def _render_shorthand_element(
             element_id=raw_id,
             rotate=rotate,
         )
-        return "clip", fragment
+        return "clip", fragment, _expanded_item_meta("clip", raw_id, preset, frame)
 
     _check_unexpected_attrs(elem, _SHAPE_ALLOWED_ATTRS, is_clip=False)
     element_id = raw_id if raw_id else _allocate_id(preset, used_ids)
@@ -455,7 +491,15 @@ def _render_shorthand_element(
         filter_id=filter_id,
         rotate=rotate,
     )
-    return "shape", fragment
+    meta = _expanded_item_meta(
+        "shape",
+        element_id,
+        preset,
+        frame,
+        object_kind=object_kind,
+        adjustments=adjustments,
+    )
+    return "shape", fragment, meta
 
 
 def _render_shorthands(
@@ -476,11 +520,12 @@ def _render_shorthands(
     parents = {child: parent for parent in root.iter() for child in parent}
     warnings: list[dict[str, str]] = []
     fragments: dict[ET.Element, str] = {}
+    items_meta: list[dict[str, object]] = []
     clips = 0
     for elem in elements:
         try:
             _check_reuse(elem, root, parents, targets)
-            kind, fragment = _render_shorthand_element(
+            kind, fragment, meta = _render_shorthand_element(
                 elem, used_ids=used_ids, duplicate_ids=duplicate_ids,
             )
             # A standalone preview fragment needs its own namespace binding.
@@ -488,6 +533,7 @@ def _render_shorthands(
             if spans is not None:
                 namespace = spans[elem].namespace
             fragments[elem] = _restore_metadata(fragment, elem, namespace)
+            items_meta.append(meta)
             if kind == "clip":
                 clips += 1
         except (ValueError, OverflowError) as exc:
@@ -498,7 +544,7 @@ def _render_shorthands(
                 "element_id": elem.get("id") or "",
                 "reason": str(exc),
             })
-    return fragments, ExpandStats(shapes=len(fragments) - clips, clips=clips), warnings
+    return fragments, ExpandStats(shapes=len(fragments) - clips, clips=clips, items=tuple(items_meta)), warnings
 
 
 def prepare_preview_presets(root: ET.Element) -> tuple[dict[ET.Element, ET.Element], list[dict[str, str]]]:

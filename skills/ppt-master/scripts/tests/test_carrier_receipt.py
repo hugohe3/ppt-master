@@ -282,3 +282,21 @@ class CarrierReceiptTests(unittest.TestCase):
                     self.checker.check_file(str(self._page(name)))
                 self.assertIsNone(self.checker._carrier_receipt_summary()['relationship_pages'])
                 self.assertNotIn('Relationship pages:', self._console())
+
+    def test_expressive_presets_exclude_basic_primitives_and_connectors(self) -> None:
+        from pptx_to_svg.preset_authoring import render_preset_shape_fragment
+
+        basic = render_preset_shape_fragment("roundRect", (40, 40, 160, 60), element_id="b1", style={"fill": "#E5E7EB", "stroke": "none"})
+        conn = render_preset_shape_fragment("straightConnector1", (200, 70, 60, 0), object_kind="connector", element_id="c1", style={"fill": "none", "stroke": "#334155", "stroke-width": "2"})
+        expr = render_preset_shape_fragment("chevron", (260, 40, 180, 60), element_id="e1", style={"fill": "#2A5C45", "stroke": "none"})
+        p1 = self._page('01_basic.svg', basic + conn)
+        p2 = self._page('02_expr.svg', basic + expr)
+        self.checker.check_file(str(p1))
+        self.checker.check_file(str(p2))
+        receipt = self.checker._carrier_receipt_summary()
+        self.assertEqual(receipt['totals']['preset_shapes'], 4)
+        self.assertEqual(receipt['totals']['expressive_preset_shapes'], 1)
+        self.assertEqual(receipt['pages_with']['presets'], 2)
+        self.assertEqual(receipt['pages_with']['expressive_presets'], 1)
+        self.assertEqual(receipt['expressive_preset_names'], {'chevron': 1})
+        self.assertIn('expressive=1', self._console())
