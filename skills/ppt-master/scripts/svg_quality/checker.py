@@ -9447,6 +9447,7 @@ class SVGQualityChecker:
 
         # Only a declared derivative or a validated placement can consume a Source.
         derived_parents = {self._row_derived_from(row) for row in rows}
+        binding_images = self._extract_binding_outline_images(spec_text)
         if current_contract:
             derived_parents.update(self._check_planned_image_closure(
                 rows,
@@ -9456,6 +9457,7 @@ class SVGQualityChecker:
                 svg_references,
                 inline_image_counts,
                 image_placements,
+                binding_images=binding_images,
             ))
         for row in rows:
             if self._row_type(row).lower() != 'source':
@@ -9528,6 +9530,31 @@ class SVGQualityChecker:
     def _split_md_table_row(line: str) -> List[str]:
         """Split a simple Markdown table row into stripped cells."""
         return [cell.strip().strip('`') for cell in line.strip().strip('|').split('|')]
+
+    @classmethod
+    def _extract_binding_outline_images(cls, spec_text: str) -> set[str]:
+        """Extract filenames explicitly marked as Images (binding) in §IX."""
+        section_match = re.search(
+            r"^##\s+IX\.\s+Content Outline\b.*?(?=^##\s+|\Z)",
+            spec_text,
+            re.MULTILINE | re.DOTALL,
+        )
+        if not section_match:
+            return set()
+        exts = '|'.join(re.escape(ext.lstrip('.')) for ext in sorted(IMAGE_EXTENSIONS))
+        file_re = re.compile(rf'(?:images/)?([A-Za-z0-9._-]+\.(?:{exts}))\b', re.IGNORECASE)
+        bound: set[str] = set()
+        for line in section_match.group(0).splitlines():
+            match = re.match(
+                r'^\s*[-*+]\s+(?:\*\*|__)?Images?\s*\(binding\)(?:\*\*|__)?\s*[:：]\s*(.+)$',
+                line,
+                re.IGNORECASE,
+            )
+            if not match:
+                continue
+            for m in file_re.finditer(match.group(1)):
+                bound.add(Path(m.group(1)).name)
+        return bound
 
     @classmethod
     def _extract_image_resource_rows(cls, spec_text: str) -> List[Dict[str, str]]:
@@ -10061,6 +10088,8 @@ class SVGQualityChecker:
         svg_references: Dict[Path, _ImageReferences],
         inline_image_counts: Dict[Path, int],
         image_placements: Dict[str, List[_ImagePlacement]],
+        *,
+        binding_images: set[str] | None = None,
     ) -> set[str]:
         """Close planned images and return parents consumed by unplanned derivatives."""
         project_root = project_path.resolve()
@@ -10369,16 +10398,21 @@ class SVGQualityChecker:
                     "from its locked project path.",
                 ))
 
+            required_binding = binding_images or set()
             should_be_referenced = (
-                acquire not in {'placeholder', 'user'}
+                acquire != 'placeholder'
                 and asset_exists
-                and status
-                in {
-                    'generated',
-                    'sourced',
-                    'rendered',
-                    'needs-manual',
-                }
+                and (
+                    (
+                        acquire != 'user'
+                        and status in {'generated', 'sourced', 'rendered', 'needs-manual'}
+                    )
+                    or (
+                        acquire == 'user'
+                        and status == 'existing'
+                        and filename in required_binding
+                    )
+                )
             )
             if should_be_referenced and filename not in used_parents and not (actual_paths & expected_paths):
                 self._illustration_issues.append((

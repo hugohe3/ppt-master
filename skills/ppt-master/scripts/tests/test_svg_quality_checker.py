@@ -594,12 +594,12 @@ class ReleaseQualityReceiptTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
             self._derivative_project(project)
-            # Replace treated.png with a second pool photo unused + on-the-fly geo_map
-            map_path = project / 'images' / 'world_map.png'
+            # Replace treated.png with a second pool photo unused + on-the-fly geo_map SVG
+            map_path = project / 'images' / 'world_map.svg'
             rc = geo_map.main([
                 '--source', 'natural-earth',
                 '--size', '640x320',
-                '--output', str(map_path),
+                '--svg-out', str(map_path),
             ])
             self.assertEqual(rc, 0)
             self.assertTrue(map_path.is_file())
@@ -609,15 +609,24 @@ class ReleaseQualityReceiptTests(unittest.TestCase):
                 'data-pptx-page-role="content" font-family="Arial">'
                 '<rect width="1280" height="720" fill="#FFFFFF"/>'
                 '<g id="map" data-pptx-bounds="80 80 640 320">'
-                '<image href="../images/world_map.png" x="80" y="80" width="640" height="320" '
+                '<image href="../images/world_map.svg" x="80" y="80" width="640" height="320" '
                 'preserveAspectRatio="xMidYMid meet"/></g></svg>',
                 encoding='utf-8',
             )
             # Both unused user/Existing photo.png and on-the-fly geo_map world_map.png pass cleanly.
             self._check(project)
 
-            # Acquired ai/Generated rows still enforce locked_image_unreferenced if unused.
+            # A user/Existing photo marked Images (binding) in §IX IS still enforced.
             spec = project / 'design_spec.md'
+            original_spec = spec.read_text(encoding='utf-8')
+            spec.write_text(
+                original_spec + "- **Images (binding)**: images/photo.png\n",
+                encoding='utf-8',
+            )
+            self.assertIn('locked_image_unreferenced', self._image_errors(project))
+            spec.write_text(original_spec, encoding='utf-8')
+
+            # Acquired ai/Generated rows still enforce locked_image_unreferenced if unused.
             lock = project / 'spec_lock.md'
             spec.write_text(
                 spec.read_text(encoding='utf-8').replace('| user | Existing |', '| ai | Generated |'),
