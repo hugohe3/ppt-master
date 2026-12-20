@@ -4,16 +4,7 @@ description: Edit Native PPTX route — import a finished PowerPoint deck into a
 
 # Edit Native PPTX Route
 
-> Run when the user brings an existing `.pptx` whose design must survive — a template to fill, a deck to partially rewrite or restructure, or a finished deck that only needs notes, narration, timings, or transitions. Never regenerates from scratch and never runs the Generate SVG pipeline.
-
-The source becomes a `pptx_to_svg.py --roundtrip` workspace: compact editable SVGs plus immutable native backing. Untouched pages restore byte-for-byte; edited pages rebuild only changed objects while unchanged ones restore natively; notes, narration, and motion overlay without rewriting slides.
-
-| User wants | Route |
-|---|---|
-| Fill a raw PPTX template with new content, keep its design; add notes / narration / auto-advance / transitions; rewrite some pages and keep the rest; drop, reorder, or repeat pages without redesign | This route |
-| Regenerate every page with a new visual design (1:1) | Generate PPTX, [`beautify-pptx`](./profiles/beautify-pptx.md) |
-| Redesign the pages, or split / merge / re-outline into a newly designed deck | Generate PPTX, PPTX as source material |
-| Create a reusable brand / style / layout / deck asset | [`create-template`](./create-template.md) |
+> Source-preserving `pptx_to_svg.py --roundtrip` route for existing `.pptx` decks whose native design must survive (untouched pages restore byte-for-byte; edited pages rebuild only changed objects; notes, narration, and motion overlay cleanly). Full route selection lives in [`routing.md`](./routing.md) (redesign 1:1 → [`beautify-pptx`](./profiles/beautify-pptx.md); reusable asset → [`create-template`](./create-template.md)).
 
 **Hard rule — no Generate pipeline**: never run `pptx_template_import.py`, `project_manager.py init`, or `finalize_svg.py`, and never create `svg_output/`; the round-trip workspace is the project and `svg_to_pptx.py --roundtrip` is the only exporter that restores source slides.
 
@@ -21,7 +12,7 @@ The source becomes a `pptx_to_svg.py --roundtrip` workspace: compact editable SV
 
 ## 1. When to Run
 
-Raw PPTX called a template + new material or topic; existing deck + selective reuse ("only keep the pages that fit, in this order"), copy replacement, page-level rewrite ("redo page 5 and 7"), page combination ("merge the two market pages"), or a few new pages in the same style; finished deck + delivery add-ons with visible slides stable. Never ask a route-choice question for these shapes; ask one discriminator only when preserving (this route) and redesigning (Generate) are genuinely ambiguous.
+Raw PPTX template + new content; selective reuse, copy replacement, page rewrites, page merges, or new pages in the same native style; or finished-deck delivery add-ons with visible slides unchanged. Ask one discriminator only when preserving (this route) and redesigning (Generate) are genuinely ambiguous.
 
 ---
 
@@ -81,7 +72,7 @@ Write `page_plan.json` at the workspace root only when the output differs from t
 python3 "${SKILL_DIR}/scripts/svg_authoring_view.py" "projects/<slug>_<YYYYMMDD>/authoring-svg-flat" --adopt-object slide_05.svg:<element-id> --into chapter_market.svg
 ```
 
-**New pages** need a skeleton too: copy the closest source page under a new name, list it with that page's `source_slide`, delete its Slide-local content, and author on the empty canvas (inherited proxies stay); the page is `rebuilt`.
+**New pages** need a skeleton too: copy the closest source page under a new name, list it with that page's `source_slide`, delete its Slide-local content except any externally linked picture proxies (or choose a skeleton without one; inherited proxies stay), and author on the empty canvas; the page is `rebuilt`.
 
 ### 4.2 Enhancement modules
 
@@ -96,7 +87,7 @@ python3 "${SKILL_DIR}/scripts/svg_authoring_view.py" "projects/<slug>_<YYYYMMDD>
 
 ### 4.3 Confirmation
 
-⛔ **BLOCKING**: present one plan and wait for explicit confirmation before editing any SVG, writing notes, generating audio, or exporting: the output roster (output page → source slide → referenced / edited / new copy, with a one-line reason per edited or dropped page), the content mapping (which material goes where, what is dropped for lack of a fitting layout), each enhancement module on/off with its effect and duration, and any §4.1 fail-closed case the plan must avoid. Chat confirmation suffices; write `page_plan.json` afterwards.
+⛔ **BLOCKING**: present one plan and wait for explicit confirmation before editing any SVG, writing notes, generating audio, or exporting: the output roster (output page → source slide → referenced / edited / new copy, with a one-line reason per edited or dropped page), the content mapping (which material goes where, what is dropped for lack of a fitting layout), each enhancement module on/off with its effect and duration (including any known source `on-click` animation conflicts under recorded narration — confirm converting to auto-play, clearing with explicit `"<stem>": {"animation": {"effect": "none"}}`, or omitting recorded narration), and any §4.1 fail-closed case the plan must avoid. Chat confirmation suffices; write `page_plan.json` afterwards.
 
 ---
 
@@ -116,7 +107,7 @@ Load [`shared-standards-core.md`](../references/shared-standards-core.md) before
 | Images | Point the existing `<image>` at a new file under `images/`; keep the frame |
 | New elements | Canonical compact SVG per shared standards; a new chart or text-grid table takes the [`native-data-interface.md`](../references/native-data-interface.md) marker and becomes a PowerPoint object under `--native-charts-and-tables`, editable shapes without it; icons via `icon_sync.py "<workspace>" <lib/name>`; AI images via `image_gen.py --manifest` when wanted |
 | Objects from another page | `--adopt-object` only (§4.1); proxies cannot move |
-| Source proxies | Leave or delete; never edit (§3) |
+| Source proxies | Never edit; delete only Slide-local non-external proxies (keep inherited Master/Layout and externally linked picture proxies per §3) |
 | Same-deck jumps | Export remaps an inherited `<a href>` (marked `data-pptx-source-href`) to the target's output page and fails on links to omitted pages, listing every slide; to retarget, delete that attribute and write the output `#slide-N` |
 
 **Mandatory after editing** — refresh the summary, then run the capacity gate:
@@ -134,9 +125,9 @@ python3 "${SKILL_DIR}/scripts/svg_quality_checker.py" "projects/<slug>_<YYYYMMDD
 
 Skip when no §4.2 module beyond preserving source notes is enabled.
 
-**Notes** key by output SVG stem: `notes/<stem>.md` replaces canonical source notes (delete to remove); copies inherit source notes unless given their own file. **Hard rule — spoken prose only** ([`executor-notes.md`](../references/executor-notes.md)): `notes_to_audio.py` strips headings only and speaks everything else verbatim — no `[tag]`, duration lines, or stage cues; 2–5 natural sentences per content page (1–2 for anchor pages), one language, grounded in SVG text / §3 read-back / user material with no invented claims.
+**Notes** key by output SVG stem: `notes/<stem>.md` replaces canonical source notes (delete to remove); copies inherit source notes unless given their own file. Follow spoken-prose rules in [`executor-notes.md`](../references/executor-notes.md) (`notes_to_audio.py` strips headings only and speaks everything else verbatim), grounded in SVG text / §3 read-back / user material with no invented claims.
 
-**Narration audio**: run [`generate-audio`](./stages/generate-audio.md) Steps 1–4 (audio synthesis only) after notes; `notes_to_audio.py` resolves `page_plan.json` (copies inherit) and refuses incomplete rosters. Stop after audio and integrate in §7; per-object cue sync and trace-mixed MP4 are Generate-only — round-trip delivers page-timed narrated PPTX/MP4 (native MP4 may omit transition/object sounds; use audited slideshow capture when those cues must ship in video).
+**Narration audio**: run [`generate-audio`](./stages/generate-audio.md) Steps 1–4 (audio synthesis only) after notes; `notes_to_audio.py` resolves `page_plan.json` (copies inherit) and refuses incomplete rosters. Stop after audio and integrate in §7; per-object cue sync and trace-mixed MP4 are Generate-only (round-trip delivers page-timed narrated PPTX/MP4; `--recorded-narration` rejects `on-click` animations — including native click triggers not mirrored in `animations.json` — so if any conflict was not settled in §4.3, return to confirmation to convert to auto-play, clear with explicit `"<stem>": {"animation": {"effect": "none"}}` rather than merely deleting an inherited row, or omit recorded narration).
 
 **Motion**: load [`animations.md`](../references/animations.md) when transitions or object animations are requested; `animations.json` rows are keyed by output stem, a copied page inherits its source row unless it has its own, a row that omits `transition` keeps the source transition; drop rows for pages the plan omits. A source page often wraps its whole content in one group: regroup its unchanged children into motion units only on a page whose motion needs it, and let the other pages enter as the source grouped them — §5 identity outranks finer motion. **Hard rule — rebuilt animation targets**: removing an object a source animation targets leaves that animation without a target and export stops with `Edited slide removed source animation target(s)` naming the PowerPoint shape id (its imported root group is `shape-<id>`); give the page its own row — `"<stem>": {"animation": {"effect": "none"}}` drops the source build, or author the page's motion — then export again.
 
@@ -158,7 +149,7 @@ Round-trip export summary: output_pages=N passthrough=P cloned_passthrough=C pat
 
 **Revision round**: every count is measured against `sources/source.pptx`, so a second round on a delivered deck — more edits or delivery only — starts by importing that delivered PPTX as a new workspace; a delivery-only round targets `rebuilt=0`, and a new narration pass replaces embedded narration rather than stacking it.
 
-**Validation**: `pptx_delivery_check.py "<printed_output.pptx>" > ".../validation/<output_stem>.delivery.json"` (no structural errors; review advisories) and `source_to_md/ppt_to_md.py "<printed_output.pptx>" -o ".../validation/readback.md"` — slide count equals the plan length (or source count), key titles and replaced text present, notes count matches, receipt buckets match the confirmed roster.
+**Validation**: `pptx_delivery_check.py "<printed_output.pptx>" > ".../validation/<output_stem>.delivery.json"` (default stdout without `--json` is the full JSON report; no structural errors; review advisories) and `source_to_md/ppt_to_md.py "<printed_output.pptx>" -o ".../validation/readback.md"` — slide count equals the plan length (or source count), key titles and replaced text present, notes count matches, receipt buckets match the confirmed roster.
 
 ```markdown
 ## ✅ Edit Native PPTX Complete
@@ -170,6 +161,6 @@ Round-trip export summary: output_pages=N passthrough=P cloned_passthrough=C pat
 
 ---
 
-## 8. Current Boundary
+## 8. Unsupported Limits
 
-Supported: byte-for-byte slide reuse (select/reorder/repeat/omit); editing text, paint, images, native tables/charts (`--native-charts-and-tables`), and adding canonical SVG elements; preserving SmartArt/complex effects/media as atomic proxies; notes, page-timed narration, standalone auto-advance/Kiosk, transitions, and object animations. Unsupported: deleting inherited notes on copies (give the copy its own file); editing proxies; resizing slides; adding Master/Layout structure (Create Template → Generate); per-object narration cue sync or trace-mixed MP4.
+Deleting inherited notes on copies (give the copy its own file); editing proxies or deleting inherited/external proxies; resizing slides; adding Master/Layout structure (Create Template → Generate); per-object narration cue sync or trace-mixed MP4.

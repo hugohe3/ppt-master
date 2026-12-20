@@ -65,6 +65,7 @@
             design_spec_depth_complete: "Complete",
             design_spec_depth_complete_desc: "Full page briefs with complete wording.",
             design_spec_depth_locked: "Locked to Complete because split mode or Design Spec refinement is enabled.",
+            profile_locked: "This setting is locked by the current profile.",
             sec_design_directions: "Coherent design directions",
             design_directions_hint: "The recommended complete direction is applied first. Choose another or fine-tune the projected fields below; use Restore to return an adjusted direction to its authored bundle.",
             direction_active: "Applied",
@@ -240,6 +241,7 @@
             design_spec_depth_complete: "詳細",
             design_spec_depth_complete_desc: "各ページの詳細な内容を、文言まで含めて記載します。",
             design_spec_depth_locked: "分割モードまたは設計仕様のレビューが有効なため、「詳細」に固定されています。",
+            profile_locked: "この設定は現在のプロファイルで固定されています。",
             sec_design_directions: "統合デザイン方針",
             design_directions_hint: "おすすめの全体案が最初に適用されています。別案を選ぶか、下の各項目を微調整できます。調整後は「元の案に戻す」で最初の組み合わせを復元できます。",
             direction_active: "適用中",
@@ -415,6 +417,7 @@
             design_spec_depth_complete: "完整",
             design_spec_depth_complete_desc: "写入包含完整文案的逐页简报。",
             design_spec_depth_locked: "分段模式或设计规范评审已开启，因此固定为“完整”。",
+            profile_locked: "当前模式已锁定此项。",
             sec_design_directions: "成套设计方向",
             design_directions_hint: "推荐的成套方案已默认应用；你可以改选其他方案，或在下方微调各项。调整后可点击“恢复原方案”还原整套预设。",
             direction_active: "已应用",
@@ -590,6 +593,7 @@
             design_spec_depth_complete: "完整",
             design_spec_depth_complete_desc: "寫入包含完整文案的逐頁簡報。",
             design_spec_depth_locked: "分段模式或設計規範審閱已開啟，因此固定為「完整」。",
+            profile_locked: "目前的設定檔已鎖定此項。",
             sec_design_directions: "成套設計方向",
             design_directions_hint: "AI 最傾向的成套方案已預設套用；你可以改選其他方案，或在下方微調各項。調整後可用「還原原始方案」還原整套預設。",
             direction_active: "已套用",
@@ -1611,6 +1615,7 @@
         input.placeholder = t(placeholderKey);
         input.addEventListener("input", function () { setVal(input.value); });
         parent.appendChild(input);
+        return input;
     }
 
     function textareaField(parent, getVal, setVal, placeholderKey, rows) {
@@ -2141,9 +2146,11 @@
     }
 
     function renderPages(host) {
-        var sec = section(2, "sec_pages");
-        textField(sec, function () { return STATE.page_count; },
+        var locked = recommendationFieldLocked("page_count");
+        var sec = section(2, "sec_pages", locked ? t("profile_locked") : "");
+        var input = textField(sec, function () { return STATE.page_count; },
             function (v) { STATE.page_count = v; }, "placeholder_pages", true);
+        input.disabled = locked;
         host.appendChild(sec);
     }
 
@@ -3827,17 +3834,24 @@
         host.appendChild(sec);
     }
 
+    function briefDepthLocked() {
+        // Split mode and refinement both require Complete.
+        return recommendationFieldLocked("design_spec_depth") && REC.design_spec_depth.value === "brief";
+    }
+
     function renderMode(host) {
         var sec = section("M", "sec_mode");
+        var locked = briefDepthLocked();
         function refresh() {
-            setSectionNote(sec, STATE.generation_mode === "split" ? t("mode_split_desc") : t("mode_continuous_desc"));
+            var hint = STATE.generation_mode === "split" ? t("mode_split_desc") : t("mode_continuous_desc");
+            setSectionNote(sec, locked ? t("profile_locked") : hint);
         }
         enumField(sec, CAT.generation_mode, recOrFirst("generation_mode", CAT.generation_mode),
             function () { return STATE.generation_mode; }, function (v) {
                 STATE.generation_mode = v;
                 refresh();
                 refreshDesignSpecDepth();
-            });
+            }, { disabled: locked });
         refresh();
         host.appendChild(sec);
     }
@@ -3882,9 +3896,11 @@
 
     function renderRefine(host) {
         var sec = section("R", "sec_refine");
+        var locked = briefDepthLocked();
         var opts = [{ id: "off", label: t("off_default") }, { id: "on", label: t("on") }];
         function refresh() {
-            setSectionNote(sec, STATE.refine_spec ? t("refine_on_desc") : t("refine_off_desc"));
+            var hint = STATE.refine_spec ? t("refine_on_desc") : t("refine_off_desc");
+            setSectionNote(sec, locked ? t("profile_locked") : hint);
         }
         enumField(sec, opts, STATE.refine_spec ? "on" : "off",
             function () { return STATE.refine_spec ? "on" : "off"; },
@@ -3892,7 +3908,7 @@
                 STATE.refine_spec = (v === "on");
                 refresh();
                 refreshDesignSpecDepth();
-            });
+            }, { disabled: locked });
         refresh();
         host.appendChild(sec);
     }
@@ -3922,8 +3938,9 @@
         if (recommended !== "brief" && recommended !== "complete") recommended = "brief";
         sec.appendChild(body);
         refreshDesignSpecDepth = function () {
-            var locked = STATE.generation_mode === "split" || STATE.refine_spec;
-            if (locked) STATE.design_spec_depth = "complete";
+            var requiresComplete = STATE.generation_mode === "split" || STATE.refine_spec;
+            var locked = requiresComplete || recommendationFieldLocked("design_spec_depth");
+            if (locked) STATE.design_spec_depth = requiresComplete ? "complete" : recommended;
             body.innerHTML = "";
             enumField(
                 body,
@@ -3933,7 +3950,7 @@
                 function (value) { STATE.design_spec_depth = value; },
                 { disabled: locked }
             );
-            setSectionNote(sec, locked ? t("design_spec_depth_locked") : "");
+            setSectionNote(sec, locked ? t(requiresComplete ? "design_spec_depth_locked" : "profile_locked") : "");
         };
         refreshDesignSpecDepth();
         host.appendChild(sec);
@@ -4165,7 +4182,7 @@
         STATE.proactive_narration_audio = booleanRecommendation("proactive_narration_audio", false);
 
         STATE.generation_mode = pick("generation_mode", CAT.generation_mode);
-        STATE.refine_spec = !!((REC.refine_spec && REC.refine_spec.value) || (REC.recommend && REC.recommend.refine_spec));
+        STATE.refine_spec = booleanRecommendation("refine_spec", !!(REC.recommend && REC.recommend.refine_spec));
         var designSpecDepth = REC.design_spec_depth && REC.design_spec_depth.value;
         STATE.design_spec_depth = designSpecDepth === "complete" ? "complete" : "brief";
         if (STATE.generation_mode === "split" || STATE.refine_spec) {

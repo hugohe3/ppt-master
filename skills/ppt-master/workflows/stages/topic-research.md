@@ -98,7 +98,7 @@ Use the pair as the evidence authority. Plans remain flexible. Read both in full
 
 **Single-page image fallback**: After normal providers, ranked thumbnail pages and materially different queries all fail, an image owner with vision may choose one relevant facts JSON `source_url`. Without vision, retain `Needs-Manual`.
 Fetch with `python3 ${SKILL_DIR}/scripts/source_to_md/web_to_md.py "<source_url>" -o <project_path>/sources/<source_slug>.md`. For selective downloads, preview with `--inspect-images`, then use `--select-images 1,3` with chosen indices.
-Review `<source_slug>_files/` visually and copy only accepted images into `<project_path>/images/`. Never pass the URL to `import-sources` (promotes all images). Try another page only if none qualify.
+Review `<source_slug>_files/` visually and copy only accepted images into `<project_path>/images/`. Never pass the URL to `import-sources` (promotes all images); stay within this single adopted page and keep unresolved rows as `Needs-Manual`.
 
 ```markdown
 ## ✅ Topic Research Complete

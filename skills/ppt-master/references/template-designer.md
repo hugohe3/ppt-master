@@ -8,12 +8,7 @@ Generate reusable structured page templates inside the workspace selected by Cre
 
 ## Usage
 
-- **Workspace root**: `library` → `skills/ppt-master/templates/local/<kind_dir>/<template_name>/`; `project` → the confirmed `<target_project>/`; template source is `<template_workspace>/templates/` in both; the Design Spec is the parent-resolved `<design_spec_path>` (library `templates/design_spec.md`, project `templates/design_spec.<kind>.<id>.md`).
-- **Input**: the finalized brief (scope, target project, template ID, display name, kind, structural use cases or Deck application context, tone, theme mode, canvas, optional reference assets, accepted norms) plus, for a PPTX reference, the import workspace described in [`template-tools.md`](../scripts/docs/template-tools.md).
-
-**Hard rule — scope is execution metadata**: route files by `output_scope` / `target_project` but never write them into frontmatter. Deck/layout output always declares `native_structure_mode: structured`; never invent another structure mode.
-
-**Workspace precondition**: the parent has resolved `<design_spec_path>` and checked all destinations (library `templates/` empty; the authoring root free of a bare spec, selected-kind spec, or roster; collision-free `images/`, `icons/imported/`, `exports/`; an isolated project-shaped root supplied when the other structural kind exists). Never begin final writes before that preflight passes.
+Workspace paths, collision preflight (including confirming the active Layout/Deck authoring root has no pre-existing SVG roster), and package inputs are resolved by [`Create Template`](../workflows/create-template.md) Step 4 (never begin final writes before preflight passes). **Hard rule — scope is execution metadata**: route files by `output_scope` / `target_project` without writing them into frontmatter; Deck/Layout always declare `native_structure_mode: structured`.
 
 **PPTX import interpretation**:
 
@@ -21,39 +16,19 @@ Generate reusable structured page templates inside the workspace selected by Cre
 |---|---|
 | Placeholder guides in master/layout SVGs | Layout signals — use manifest placeholder records for type/index/geometry/base style and copy no dashed boxes unless the design uses them |
 | Charts, SmartArt, diagrams, OLE objects | Source intent markers, not reusable decoration |
-| Asset filenames | Follow the manifest map |
-| Manifest facts | Orientation; open screenshots or the PPTX only for visual cross-checking |
+| Asset filenames & manifest facts | Follow manifest map; open screenshots or PPTX only for visual cross-checking (never read `authoring_manifest.json`) |
 
-| Mode | Authoritative inputs | Model-facing inputs |
-|---|---|---|
-| `standard` / `fidelity` | The brief for the newly designed output; `analysis/manifest.json` for canvas/theme/resources | `authoring_summary.json`, every layered source Master/Layout as structural and visual evidence, layered Slides, optional flat spot checks, exported resources — never `authoring_manifest.json`. `standard` authors a compact result, `fidelity` broader source-aligned coverage; neither copies source identities merely because they exist |
-| `mirror` | Unchanged Type-A import workspace, consumed by the [publication tools](../scripts/docs/template-tools.md#mirror-publication) | Source summaries and asset evidence needed for reuse/Design Spec judgment, plus the publication receipt |
+**Mandatory — authored construction bundle**: when `replication_mode` is `standard` or `fidelity`, read [`native-shape-authoring.md`](./native-shape-authoring.md) and [`preset-shape-vocabulary.md`](./preset-shape-vocabulary.md) completely before selecting any contour; never load them for `mirror`.
 
-**Mandatory — authored construction bundle**: as soon as `replication_mode` resolves to `standard` or `fidelity`, and before selecting any contour, read [`native-shape-authoring.md`](./native-shape-authoring.md) and [`preset-shape-vocabulary.md`](./preset-shape-vocabulary.md) completely; never load them for `mirror`.
+**Hard rule — native objects are compiled output**: Theme, Master, Layout, and Placeholder are PowerPoint implementation objects, not template kinds (Layout owns topology/placement/text roles; Deck identity owns paint/typeface/assets + descriptive application context; downstream `layout` scope resolves appearance while `mirror` scope preserves source structure and comparable presentation).
 
-**Hard rule — native objects are compiled output**: Theme, Master, Layout, and Placeholder are PowerPoint implementation objects, not template kinds. Compile the rules into one native graph without merging ownership.
+Every output is a complete standalone Slide preview resolving Master + Layout + Slide context with explicit layer markers; standalone Master/Layout definition SVGs are not template artifacts. In `standard` / `fidelity`, review the full source Master/Layout inventory and author a new intentional system (every retained Layout needs ≥1 prototype; choose contours from the full native vocabulary: independent primitives/presets first, Booleans where one compound contour requires it, freeform last).
 
-| Owner | Owns |
-|---|---|
-| Layout | Topology, placement, semantic text roles, and spatial text behavior |
-| Deck identity | Paint, typeface identity, and fixed identity assets, with application context describing the recurring family |
-| Downstream `layout` scope | Resolves placeholder formatting from the Layout roles plus confirmed identity, reading mode, and type scale |
-| Downstream `mirror` scope | Preserves source structure and comparable presentation in compact SVG |
-
-| Mode | Output structure contract |
-|---|---|
-| `standard` / `fidelity` | Review the complete source Master/Layout inventory, then author complete Slide SVG prototypes and an intentional new Master/Layout/slot system; every retained Layout has at least one prototype; `standard` stays compact, `fidelity` retains broader useful families; source identities never define output topology. Choose page-fit contours from the full native vocabulary before their authoring forms: exact native atoms independent, a Boolean result only where one contour requires it, freeform last |
-| `mirror` | Publishes unchanged Type-A importer output through the [tool chain](../scripts/docs/template-tools.md#mirror-publication), then completes Design Spec judgment and reports source limitations |
-
-Every output is a complete standalone Slide preview resolving Master + Layout + Slide context with explicit layer markers; standalone Master/Layout definition SVGs are not template artifacts.
-
-**Authored preset rule**: in `standard` / `fidelity`, when one registered preset exactly expresses one complete object, use `preset_shape_svg.py` per [`native-shape-authoring.md`](./native-shape-authoring.md). Its compact canonical `<g>` is one semantic atom after validation — Slide-local, the one carrier of an `object` slot, or a Master/Layout fixed layer (fixed-layer `<g>` exceptions are owned by [`pptx-structure-interface.md`](./pptx-structure-interface.md) §2). Paint comes from the brief and spec color scheme. Never copy an expanded import carrier/preview/fingerprint bundle into an authored template; `mirror` publishes importer output through the tool path. When one preset is insufficient, apply the same reference's compound-page gate. Syntax and validation are owned by `shared-standards-core.md` and the native-shape reference.
-
-**Mirror scope**: source Slides and their reachable structure define the published roster; [the publisher](../scripts/docs/template-tools.md#mirror-publication) validates that closure. Re-author other useful identities through `standard` / `fidelity`.
+**Authored preset rule**: in `standard` / `fidelity`, when one registered preset exactly expresses one complete object, use `preset_shape_svg.py` per [`native-shape-authoring.md`](./native-shape-authoring.md). Its compact canonical `<g>` is one semantic atom after validation — Slide-local, the one carrier of an `object` slot, or a Master/Layout fixed layer (fixed-layer `<g>` exceptions are owned by [`pptx-structure-interface.md`](./pptx-structure-interface.md) §2). Paint comes from the brief and spec color scheme. Never copy an expanded import carrier/preview/fingerprint bundle into an authored template; `mirror` publishes importer output through the [tool path](../scripts/docs/template-tools.md#mirror-publication).
 
 **Hard rule — no duplicate authored Layout contracts**: distinct authored keys differ in fixed atoms or slot topology/type/index/bounds/binding; topic, sample wording, or Slide-local content never justifies another key. Mirror keeps distinct reachable source identities even when visibly equivalent.
 
-**Downstream boundary**: Stage 1 independently confirms the communication contract; Strategist inspects the installed prototypes, Deck context, and content, authors one application plan, and records `mirror` / `layout` / `style` and `strict` / `adaptive` only as internal exporter values. Template_Designer never preselects that plan. For `mirror`, `§V` is followed by a `Source Preservation Map` (each Slide's retained Master/Layout assignment and output file, one optional sentence for unmaterialized identities); authored modes record only their new roster.
+**Downstream boundary**: Template_Designer never preselects downstream Strategist's application plan (`mirror`/`layout`/`style` or `strict`/`adaptive`). For `mirror`, `§V` is followed by `Source Preservation Map` (each Slide's retained Master/Layout assignment and output file, one optional sentence for unmaterialized identities); authored modes record only their new roster.
 
 ---
 
@@ -73,7 +48,7 @@ Every output is a complete standalone Slide preview resolving Master + Layout + 
 
 **Default — compact authored roster (may override when the confirmed Deck application requires distinct roles)**: keep Layout content pages structurally flexible; for Deck add only the prototypes its confirmed roles need, never variants from hypothetical uses.
 
-**Sibling Layouts in `standard`**: `standard` may hold several Layouts for one canonical role when the brief requires genuinely different structures (two-column evidence vs three-card KPI), suffixing every sibling (`03a_content_two_col.svg`, `03b_content_three_card.svg`) rather than leaving one unsuffixed; this does not require `fidelity`. The numeric prefix is the template's own order with a contiguous base sequence; tooling reads the page type from the token after the underscore.
+**Sibling Layouts in `standard`**: `standard` may hold several Layouts for one canonical role when the brief requires genuinely different structures (two-column evidence vs three-card KPI), suffixing every sibling (`03a_content_two_col.svg`, `03b_content_three_card.svg`) rather than leaving one unsuffixed; this does not require `fidelity`. The numeric prefix is the template's own order with a contiguous base sequence; `register_template.py` records the full token after the first underscore as the roster page type (e.g. `content_two_col`), while placeholder validation resolves the parent canonical role (`content`).
 
 ### Fidelity mode
 
@@ -177,23 +152,7 @@ A scenario category records geometric fit only. Never prescribe objectives, outc
 
 ### 2. Inherit Design Specification
 
-Templates strictly follow the brief and `<design_spec_path>`: root `viewBox` equals `canvas_viewbox` (`width` / `height` optional and non-authoritative). With a PPTX/SVG reference record `source_canvas_*` and `source_viewbox`, and normalize all geometry, typography, strokes, and crops explicitly when the output canvas differs. Colors, fonts, margins, image system, and Deck application follow the spec. With import output, prefer imported theme values over guesses, reuse exported `images/` directly, and treat `pageTypeCandidates` as hints.
-
-| Mode | Inspection precondition |
-|---|---|
-| `standard` | The complete lightweight Master/Layout inventory plus enough page IR to understand direction and assets |
-| `fidelity` | Every Master/Layout and page |
-| `mirror` | Run the [publication chain](../scripts/docs/template-tools.md#mirror-publication), retain its factual roster, and report source limitations |
-
-#### 2.1 PPTX Import Mode Rule
-
-| Mode | Authoring |
-|---|---|
-| `standard` | Reviews complete evidence, then authors a compact canonical roster and structure |
-| `fidelity` | Authors a broader source-aligned roster matching the visual language without one-to-one identity retention |
-| `mirror` | Publishes unchanged importer output through the tool path; the model completes reuse judgment, asset adoption and the Design Spec |
-
-**Mirror publication**: [template-tools.md](../scripts/docs/template-tools.md#mirror-publication) owns validation, normalization and publication.
+Templates strictly follow the brief and `<design_spec_path>`: root `viewBox` equals `canvas_viewbox` (library templates must also set root `width` and `height` matching the registered canvas; project templates treat `viewBox` as authoritative). With a PPTX/SVG reference record `source_canvas_*` and `source_viewbox`, and normalize all geometry, typography, strokes, and crops explicitly when the output canvas differs. Colors, fonts, margins, image system, and Deck application follow the spec. With import output, prefer imported theme values over guesses, reuse exported `images/` directly, and treat `pageTypeCandidates` as hints. Inspection preconditions and authoring/publication modes follow [`Create Template`](../workflows/create-template.md) Steps 1 & 4 and `Mirror mode` above.
 
 #### 2.2 Native Shape Payload and Authoring IR
 
@@ -249,31 +208,18 @@ TOC pages use indexed `{{TOC_ITEM_N_TITLE}}` / `{{TOC_ITEM_N_DESC}}`, never new 
 
 ## Output Requirements
 
-Both scopes share one workspace shape; only the root differs:
-
-```
-<template_workspace>/
-├── templates/   design_spec.md (project: design_spec.<kind>.<id>.md) + 01_cover.svg, [02_toc.svg,] 02|03_chapter.svg, 03|04_content.svg, 04|05_ending.svg
-│                fidelity adds lettered variants and extension pages; mirror emits 001_cover.svg … 050_ending.svg
-├── images/      optional; SVG href ../images/<name>
-├── icons/imported/   optional canonical imported vectors
-└── exports/     <deck_id|layout_id>_template_preview.pptx when requested or multi-Master
-```
-
-**Hard rule — common routing**:
+**Hard rule — common routing** (same workspace shape across `library` and `project`; only root and spec filename differ):
 
 | Asset | Location |
 |---|---|
-| Spec, SVGs, non-bitmap template-source assets | `templates/` |
-| Every bitmap | `images/` |
+| Spec (`design_spec.md` / `design_spec.<kind>.<id>.md`), SVGs (`01_cover.svg` …; mirror `001_cover.svg` …) | `templates/` |
+| Every bitmap (SVG href `../images/<name>`) | `images/` |
 | Each imported vector | Once in `icons/imported/`, referenced as `data-icon="imported/<name>"`; never `templates/icons/` |
-| Review deck | `exports/` on request and always for multi-Master |
+| Review deck (`<deck_id\|layout_id>_template_preview.pptx`) | `exports/` on request and always for multi-Master |
 
 No optional directory is created merely to exist; no asset placement branches by scope.
 
-**Template Preview**: on request or for multiple Masters, run `template_preview_pptx.py <template_workspace>` after validation ([`template-tools.md`](../scripts/docs/template-tools.md#template_preview_pptxpy)); include the path in the completion summary and omit `exports/` only for an unrequested one-Master package. For import-based templates, note which extracted assets were reused, which references influenced the authored roster, what mirror could not preserve, and any page-type mapping that needed judgment.
-
-**Using an existing library workspace**: discover built-in and local roots through [`routing.md`](../workflows/routing.md) §7, then install through [`apply-template-workspace.md`](../workflows/stages/apply-template-workspace.md). Downstream reuse is separate from this role's authoring.
+**Template Preview**: on request or for multiple Masters, run `template_preview_pptx.py <template_workspace>` after validation ([`template-tools.md`](../scripts/docs/template-tools.md#template_preview_pptxpy)); include the path in the completion summary and omit `exports/` only for an unrequested one-Master package. For import-based templates, note reused assets, references that shaped the authored roster, mirror limitations, and page-type judgments. Downstream discovery/installation follow [`routing.md`](../workflows/routing.md) §7 and [`apply-template-workspace.md`](../workflows/stages/apply-template-workspace.md).
 
 ---
 

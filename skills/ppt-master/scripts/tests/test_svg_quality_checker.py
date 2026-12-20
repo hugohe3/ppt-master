@@ -375,7 +375,7 @@ class ReleaseQualityReceiptTests(unittest.TestCase):
                         code, log = self._export(project, output, *flags)
                         self.assertNotEqual(code, 0)
                         self.assertIn('non-canonical', log)
-                        recheck = ' '.join([*flags, '--canonical-authoring', '--stage', 'final', '--json'])
+                        recheck = ' '.join([*flags, '--canonical-authoring', '--stage', 'final', '--receipt', 'json'])
                         self.assertIn(recheck, log)
                         self.assertFalse(output.exists())
 

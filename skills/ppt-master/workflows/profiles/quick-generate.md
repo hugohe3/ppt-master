@@ -109,6 +109,6 @@ Load the full 20-file Executor reference bundle ([`executor-base.md`](../../refe
    ```
    Add `--pdf "<rendered.pdf>"` only when a matching render already exists. Never install or launch LibreOffice for this check. If export or verification fails, fix the owning SVG/resource, rerun the final checker and repeat §4.5 (never create a spec/lock).
 6. **Narration audio (if enabled)**: run [`generate-audio`](../stages/generate-audio.md) after validated export.
-7. **Post-delivery revision**: edit affected SVGs, `notes/total.md`, and `animations.json` directly (renumbering files/footers/TOC/notes/sidecars/hyperlinks/Morph `from` when adding/removing/moving slides; report AI images baked with old accents rather than regenerating unprompted), then re-run final checker, notes split (if changed), `animation_config.py validate`, and §4.5.
+7. **Post-delivery revision**: edit affected SVGs, `notes/total.md`, and `animations.json` directly (renumbering files/footers/TOC/notes/sidecars/hyperlinks/Morph `from` when adding/removing/moving slides; report AI images baked with old accents rather than regenerating unprompted), then re-run final checker, notes split (if changed), `animation_config.py validate`, and §4.5 (plus `beautify_inventory.py --verify` per [`beautify-pptx.md`](./beautify-pptx.md) §7 for Beautify projects).
 
 Report the exported PPTX (and any narrated PPTX/MP4), resolved mode/style/image sources, material `[POSTFLIGHT]` and delivery warnings, and any Quick no-AI replan disclosures.

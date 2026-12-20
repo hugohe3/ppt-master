@@ -4,31 +4,13 @@ description: Quick-only Generate profile for reconstructing one or more source i
 
 # Image to PPTX Profile
 
-> Quick-only Generate profile, not a top-level route. Normalize supplied images into the represented page roster, then rebuild each page as native text over a text-removed base, plus native shapes, identity-faithful source graphics, and independently placeable image layers wherever the page holds objects that must stay independent. The visible result is the reference truth, but the output is not a screenshot skin. No redesign, no Strategist, no confirmation.
+> Quick-only Generate profile: rebuild supplied page images into layered, editable PPTX slides (native text over a text-removed base, native shapes, identity-faithful source graphics, and independent image layers — never a screenshot skin, no redesign, no Strategist, no confirmation).
 
-**Trigger**: the user supplies raster visuals (approved mockups, rendered slides, contact sheets, flattened pages) and explicitly asks to restore the represented pages as a PPTX. Photos, illustrations, or moodboards used as resources for a new story do not activate it.
+**Trigger**: raster page visuals (mockups, rendered slides, contact sheets, flattened pages) with an explicit request to restore the represented pages as a PPTX.
 
-**Support boundary — vision host plus a reference-image path**: the main agent must view images, because every page, layer, and recomposition is inspected. A layer built only from source pixels, native text, and native shapes needs no generator. Every generated layer — a text-removed image, an isolated subject, a reconstructed graphic — uses one reference-image path: the host's native reference-image editing, or `python3 ${SKILL_DIR}/scripts/image_gen.py --reference-image` on a backend that accepts a reference image (OpenAI and Gemini). With neither, a generated layer is `Needs-Manual` and blocks export. **Default — use the paths that exist** (an explicit user choice wins): with more than one, text removal and full-canvas bases use `-b openai` and isolated subjects and plates use `-b gemini`; with one, it does every operation. §6.1's residue and registration checks decide whether an output is usable, whichever path made it.
+**Support boundary — vision host plus a reference-image path**: the main agent must view images, because every page, layer, and recomposition is inspected. A layer built only from source pixels, native text, and native shapes needs no generator. Every generated layer — a text-removed image, an isolated subject, a reconstructed graphic — uses one reference-image path: the host's native reference-image editing, or `python3 ${SKILL_DIR}/scripts/image_gen.py --reference-image` on an edit-capable backend (OpenAI, Gemini, or edit-capable Qwen; transparent background support is backend-dependent). With neither, a generated layer is `Needs-Manual` and blocks export. **Default — use the paths that exist** (an explicit user choice wins): apply available backends that support the operation — preferring `-b openai` for text removal/full-canvas bases and `-b gemini` for isolated subjects/plates when each is available, falling back to any other available edit-capable backend (such as Qwen or host-native); with one path, it does every operation. §6.1's residue and registration checks decide whether an output is usable, whichever path made it.
 
-**Hard rule — Quick only**: always load [`quick-generate.md`](./quick-generate.md), never `generate-pptx.md`, without the user saying "Quick"; skip Strategist, Confirm UI, template selection, Design Spec, lock, and the Default gate cadence. The main agent decides the reconstruction, prepares all resources, authors SVG (each page starts from the `image_ocr.py text-layer` page, finished by hand), runs Quick's checker gates, and exports.
-
-**Hard rule — source surface, not template application**: stay in Quick free design; never install or apply a Brand/Style/Layout/Deck workspace — it would compete with the canonical page geometry. A reusable-system request routes to Create Template.
-
----
-
-## 1. Routing and Output Boundary
-
-| Request shape | Behavior |
-|---|---|
-| Image files represent pages that must become a final editable PPTX | This profile + Quick |
-| One file contains several clearly separated slide frames | Split into the ordered roster first, then reconstruct each frame |
-| Images are ordinary content assets or inspiration for a new deck | Ordinary Generate |
-| Images should define a reusable workspace | [`create-template.md`](../create-template.md) |
-| A semantic source PPTX exists and only its layout should improve | [`beautify-pptx.md`](./beautify-pptx.md) |
-
-**Hard rule — mutually exclusive fidelity profiles**: Image to PPTX and Beautify never compose — Beautify preserves semantic PPTX content while redesigning layout; this profile preserves a rendered surface while rebuilding object and image-layer boundaries.
-
-**Hard rule — flat final deck**: output stays `pptx_structure.mode: flat`. Pixels do not prove Master/Layout identity, placeholders, theme ancestry, hidden objects, notes, animations, chart data sources, or authoring history; never infer them.
+**Hard rule — Quick only & flat free design**: always load [`quick-generate.md`](./quick-generate.md), never `generate-pptx.md`, without the user saying "Quick"; skip Strategist, Confirm UI, template installation, Design Spec, and lock. Output stays `pptx_structure.mode: flat` (never infer Master/Layout/placeholders/notes/animations from pixels). Mutually exclusive with [`beautify-pptx.md`](./beautify-pptx.md); reusable-system requests route to [`create-template.md`](../create-template.md) (full route rules: [`routing.md`](../routing.md)).
 
 ---
 
@@ -44,7 +26,7 @@ description: Quick-only Generate profile for reconstructing one or more source i
 | Several non-grid page frames in one file | Record each visibly bounded bbox and crop it into a separate lossless page image |
 | Ambiguous boundaries or order | Mark the roster blocked; never silently merge, drop, or reorder |
 
-Archive originals under `sources/`; keep normalized pages under `images/source-pages/` or another project-local folder; never overwrite an original.
+Archive originals under `sources/`; save normalized pages under `images/source-pages/` (or another project-local folder) with **unique stems across the roster** (verify no duplicate stems such as `01.jpg` and `01.png` before `image_ocr.py scan`, which writes `analysis/ocr/<page.stem>.json`); never overwrite an original.
 
 **Hard rule — one normalized frame, one slide**: frame count, not input-file count, owns slide count; every frame maps to one slide in order with its aspect ratio preserved; mixed aspect ratios block until one explicit whole-deck treatment is resolved.
 
@@ -75,11 +57,7 @@ Classify visible regions by what they are, not by how easy they are to crop.
 
 Decide per page the smallest stack that makes the intended objects independent; never split merely to maximize layer count. Typical bottom-to-top order: `base` (clean full-canvas background with every planned removable subject, foreground object, and editable text removed, hidden pixels reconstructed where necessary) → `midground-*` → `subject-*` (independently movable cutouts) → `foreground-*` (effects, foliage, particles, framing that cross the subject or native objects) → `source-graphic-*` (exact or reconstructed marks plus exact/native data graphics at their z-order) → `native-text-*` and exact native shapes. **Hard rule — occluders stay above**: an object that covers a layer in the page is realized above that layer — native shape, native text, or its own layer — never only in the base, because a generated layer may complete what that object hid.
 
-**Registered-group rule**: every base/midground/subject/foreground layer in a group stays registered to the same canonical page or scene bbox; source-derived members keep recorded geometry, every generated member starts from that canonical source with canvas, position, scale, pose, lighting, and style preserved; never trim registered full-canvas layers. When scene layers need reference editing, use [`image-generator.md`](../../references/image-generator.md) §4.4's registered reconstruction group: one clean base with all separately realized subjects, graphics, and text removed and only the exposed background reconstructed; at least one independent subject/foreground output from the same canonical source whenever the page holds scene content that must be independently editable (base plus that output are the minimum two layers); every additional layer derived independently from the canonical source, never from the base or another generated layer; original pose, scale, and coordinates on RGBA transparency; further layers only for genuine independent movement, overlap, or animation.
-
-**Batch non-overlapping objects**: when several subjects, props, effects, or graphic reconstructions have pairwise-disjoint padded bboxes (including shadows and effects) and share one isolation treatment, generate one `layer-plate` holding all of them with clear separation — either a full-canvas registered plate followed by one nested-SVG picture crop per recorded bbox, or a regular isolated-cell sheet sliced with `slice_images.py --grid ... --names ... --trim --alpha` and placed at the recorded bboxes. Without transparency, key the plate on one exact flat color (`slice_images.py` `1x1`, `--alpha`, no `--trim`, for a registered plate) and remove it once; never a separate green-background image per object. Overlapping objects or different z-orders use separate plates.
-
-The reference-image CLI does not inherit source dimensions: pass an explicit matching aspect ratio/size and verify every member of a registration group shares the same final pixel canvas; in SVG place the base and all full-canvas layers at identical `x`, `y`, `width`, `height` with `no-crop` behavior. **Reconstruct for final resolution**: retained source pixels must stay sharp at final size; interpolation recovers no detail. **Reference-edit, not reinterpretation**: prompts name the canonical source page/region and preserve the visible composition and style; they may inpaint hidden pixels or complete an occluded subject but never redesign the scene, change a person, introduce text, alter a logo, or add decoration.
+**Registered-group & plate rule**: every member of a group stays registered to the same canonical page/scene bbox, derived independently from the canonical source (never from the base or another generated layer) with canvas, position, scale, pose, lighting, and style preserved — never trim full-canvas registered layers. When generating layers or batching disjoint non-overlapping objects onto shared plates / cell sheets, apply [`image-generator.md`](../../references/image-generator.md) §§4.3–4.4 (regular cell sheets use `slice_images.py --grid ... --names ... --trim --alpha --strict-alpha`; composite each trimmed cell onto a transparent full-page RGBA at its recorded canvas bbox before passing that full-page RGBA to `image_layers.py check` and `merge-base --layer` — the final SVG may still embed the trimmed cell slice; full-canvas registered plates use `1x1 --alpha` without `--trim`). Pass explicit matching `--aspect_ratio` / `--image_size`, verify identical pixel canvases across a registration group, and place full-canvas layers at identical `x`, `y`, `width`, `height` (`no-crop`). **Reference-edit, not reinterpretation**: inpaint hidden pixels or complete occluded subjects without redesigning the scene, changing a person, introducing text, altering a logo, or adding decoration.
 
 ---
 
@@ -101,9 +79,9 @@ When any `image_layer` or low-resolution `source_graphic` needs reference editin
 
 ### 6.1 Page assembly
 
-1. **Base**: one reference-image call per page from the canonical page, prompt core: *Remove every piece of slide text: {each unskipped block's wording}{, and these objects: {each object realized as its own layer}}. Fill each removed area from its surroundings so backgrounds, grids, and gradients continue. Keep every other pixel unchanged: photos, illustrations, icons, charts, rules, frames, and the text that belongs to images ({each skipped block}). Do not extend, move, or redraw any line, shape, or image into the removed areas. Return the same canvas.* Run `python3 ${SKILL_DIR}/scripts/image_gen.py -b <backend> --reference-image <page image> --aspect_ratio <page W:H> -o <project_path>/images -f <page>_inpainted "<prompt>"` (or the host's native editor).
-2. **Layers**, only for objects §4 makes independent: generate each plate (`--background transparent` where supported), then `python3 ${SKILL_DIR}/scripts/image_layers.py check <project_path> --page-image <page image> --layer <layer>`. Exit `3` regenerates once naming the registration; a second failure takes `image_layers.py diff-matte <project_path> --page-image <page image> --base images/<page>_inpainted.png --out <layer> --ocr analysis/ocr/<stem>.json`, inspected once. If a matte loses parts of an object, only an optional layer drops back to the base (rerun step 1 without it); any user-requested or occluding layer stays `Needs-Manual` and blocks export (overriding Quick's no-AI replan).
-3. **Merge**: `python3 ${SKILL_DIR}/scripts/image_ocr.py merge-base <project_path> --page <stem> --inpainted images/<page>_inpainted.png --out images/<page>_base.png [--layer <each accepted layer>]` keeps source pixels outside padded text boxes and layer areas and, with OCR installed, re-reads the base: exit `3` lists leftover strings — retry step 1 naming them (max 2 retries), else `Needs-Manual`. Inspect once: a rule/shape pulled into a text box retries step 1 naming that region.
+1. **Base**: one reference-image call per page from the canonical page, prompt core: *Remove every piece of slide text: {each unskipped block's wording}{, and these objects: {each object realized as its own layer}}. Fill each removed area from its surroundings so backgrounds, grids, and gradients continue. Keep every other pixel unchanged: photos, illustrations, icons, charts, rules, frames, and the text that belongs to images ({each skipped block}). Do not extend, move, or redraw any line, shape, or image into the removed areas. Return the same canvas.* Run `python3 ${SKILL_DIR}/scripts/image_gen.py -b <backend> --reference-image <page image> --aspect_ratio <page W:H> -o <project_path>/images -f <page>_inpainted.png "<prompt>"` (or the host's native editor).
+2. **Layers**, only for objects §4 makes independent: generate each full-canvas plate (`--background transparent` where supported; for a trimmed cell slice, first composite it at its recorded canvas bbox onto a transparent full-page RGBA), then run `python3 ${SKILL_DIR}/scripts/image_layers.py check <project_path> --page-image <page image> --layer <full-page layer> [--occlusion-mask <page-sized-mask>]` — passing `--occlusion-mask` on the first check whenever the layer completes pixels hidden behind a foreground occluder. Only if registration still exits `3` after excluding real occlusion, regenerate once naming the registration; a second failure takes `image_layers.py diff-matte <project_path> --page-image <page image> --base images/<page>_inpainted.png --out <layer> --ocr analysis/ocr/<stem>.json`, inspected once. If a matte loses parts of an object, only an optional layer drops back to the base (rerun step 1 without it); any user-requested or occluding layer stays `Needs-Manual` and blocks export (overriding Quick's no-AI replan).
+3. **Merge**: `python3 ${SKILL_DIR}/scripts/image_ocr.py merge-base <project_path> --page <stem> --inpainted images/<page>_inpainted.png --out images/<page>_base.png [--layer <each accepted full-page RGBA layer, incl. bbox-placed cell layers>]` preserves source pixels outside padded text boxes and layer areas on high-resolution sources, while low-resolution sources adopt the full generated base (in which case re-inspect logos, image-embedded text, charts, and non-removed regions carefully). With OCR installed, it re-reads the base: exit `3` lists leftover strings — retry step 1 naming them (max 2 retries), else `Needs-Manual`. Inspect once: a rule/shape pulled into a text box retries step 1 naming that region.
 4. **Text layer**: `python3 ${SKILL_DIR}/scripts/image_ocr.py text-layer <project_path> --page <stem> --base images/<page>_base.png --out svg_output/<NN>_<name>.svg --font "<body stack>" --lang <BCP-47> [--title-font "<title stack>"] [--page-role <role>]`. Choose stacks under Quick's typography rule from observed type character (serif/sans, weight); the tool places reviewed lines at OCR positions, sizes, and sampled ink.
 5. **Finish by hand**: add layers, logo crops, and native shapes at z-order, then source weight, emphasis runs, alignment, and per-run color.
 
@@ -116,26 +94,15 @@ Follow Quick after preparation (pass `--native-charts-and-tables` at export when
 | Final check | Required evidence |
 |---|---|
 | Page roster | Every normalized frame is one slide in order with the same canvas treatment |
-| Native text | Every legible string/number present verbatim and editable |
+| Native text | Every unskipped slide-text string/number present verbatim and editable; reviewed `skip: true` image-embedded text stays in the image |
 | Source graphics | Identity and geometry preserved at adequate resolution; no substitute or unverified redesign |
 | Data graphics | Every value and relationship native-and-verified or from an exact source asset; none generatively recreated |
 | Layer registration | Every generated layer passed `image_layers.py check` or is a difference matte; no jumps, seams, halos, or crop drift |
 | Visible fidelity | Subject identity, pose, crop, lighting, color relationships, and z-order preserved |
 | Honest reconstruction | AI-recovered hidden pixels identified as reconstruction |
 | Independent objects | Every layer requested for editing or animation is a distinct picture object (shared plates allowed for disjoint members) |
-| Base | The `merge-base` output with no text remnant; every unskipped OCR block is native text and every skipped block stays image text |
+| Base | The `merge-base` output with no slide-text remnant; every unskipped OCR block is native text and every skipped block stays image text |
 | Reference exclusion | Unmodified canonical page images are not referenced or packaged as slide media |
 | Package quality | Quick's lockless final checker and PPTX postflight pass |
 
-If a layer drifts, retry from the canonical source with a narrower edit; never tweak native text/graphics or flatten the page. Exhausted reference-image paths mark `Needs-Manual` and block export.
-
-```markdown
-## ✅ Image to PPTX Complete
-- [x] Source files normalized into the complete ordered roster
-- [x] Visible text native and verbatim; source graphics identity-faithful and sharp
-- [x] Bases merged from the text-removed image with every visible string native
-- [x] Background / foreground / subject layers independent and registered (checked or difference-matted); shared plates split into independent objects; occluders above the layers they cover
-- [x] Recombined pages match the references; canonical source images absent from slide media
-- [x] Quick's SVG quality gate and PPTX postflight pass
-- [ ] **Next**: Report the PPTX, the backend used, objects left in the base, and the native, exact-source, and AI-reconstructed objects
-```
+If a layer drifts, retry from the canonical source with a narrower edit; never tweak native text/graphics or flatten the page. Exhausted reference-image paths mark `Needs-Manual` and block export. On completion, report the exported PPTX, backend used, objects kept in the base, and which objects are native, exact-source, or AI-reconstructed.

@@ -53,7 +53,7 @@ Match results to Step 1 by page and key. A passing [geometry check](../../script
 
 Confirm plot, scale and radial parameters before repair. Never apply results from mismatched scales. Regenerate only mismatched objects or repair by hand, synchronizing native data. Never use regex or bulk replacement. Reverify changes.
 
-After repairs Default reruns `svg_quality_checker.py <project_path> --canonical-authoring --stage final --json` for Step 7.3. Quick finishes all comparisons and repairs without intermediate checker calls.
+After repairs Default reruns the Step 6 final quality gate in [`generate-pptx`](../generate-pptx.md) (`--canonical-authoring --stage final --receipt json`) for Step 7.3. Quick finishes all comparisons and repairs without intermediate checker calls.
 
 ## Step 3: Per-object receipt
 

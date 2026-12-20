@@ -50,33 +50,49 @@ keywords: [<three-to-five discovery tags>]
 | Sources | <URLs, references, or user brief; date/version when known> |
 
 ## II. Communication Method
-- **Preferred Mode**: <catalog id or custom; drop the line when none>
-- **Mode References**: <custom only — drop the line otherwise: catalog ids used as its seed>
-- **Mode Behavior**: <custom only — drop the line for a preset>
-- **Argument Flow** / **Page Message Discipline** / **Claim Discipline**: <prose>
+- **Preferred Mode**: <catalog id or custom; omit when none>
+- **Mode References**: <custom only — omit otherwise: catalog ids used as seed>
+- **Mode Behavior**: <custom only — omit for a preset>
+- **Argument Flow**: <prose>
+- **Page Message Discipline**: <prose>
+- **Claim Discipline**: <prose>
 
 ## III. Page Role Vocabulary
 | Role | Communication Job | Evidence Obligation | Composition Tendency |
 |---|---|---|---|
 
 ## IV. Evidence & Data Expression
-- **Argument Trace** / **Charts** / **Tables** / **Sources** / **Native Editability**: <prose>
+- **Argument Trace**: <prose>
+- **Charts**: <prose>
+- **Tables**: <prose>
+- **Sources**: <prose>
+- **Native Editability**: <prose>
 
 ## V. Visual System Defaults
-- **Preferred Visual Style** / **Visual Style References** / **Visual Style Behavior**: <as for Mode>
-- **Composition** / **Density** / **Decoration** / **Color Behavior** / **Typography Character**: <prose; no identity claim>
+- **Preferred Visual Style**: <catalog id or custom; omit when none>
+- **Visual Style References**: <custom only — omit otherwise>
+- **Visual Style Behavior**: <custom only — omit for a preset>
+- **Composition**: <prose; no identity claim>
+- **Density**: <prose>
+- **Decoration**: <prose>
+- **Color Behavior**: <prose>
+- **Typography Character**: <prose>
 
-### Fallback Color Scheme (conditional)
+### Fallback Color Scheme
 | Role | HEX | Purpose |
 |---|---|---|
 
-### Fallback Typography (conditional)
+### Fallback Typography
 | Role | Primary | Fallback Tail | Character |
 |---|---|---|---|
 
 ## VI. Image & Icon Direction
-- **Preferred Image Rendering** / **Image Rendering References** / **Image Rendering Behavior**: <as for Mode>
-- **Image Usage** / **Image Treatment** / **Icon Treatment**: <prose; library and inventory stay Stage-2 decisions>
+- **Preferred Image Rendering**: <catalog id or custom; omit when none>
+- **Image Rendering References**: <custom only — omit otherwise>
+- **Image Rendering Behavior**: <custom only — omit for a preset>
+- **Image Usage**: <prose>
+- **Image Treatment**: <prose>
+- **Icon Treatment**: <prose; library and inventory stay Stage-2 decisions>
 
 ## VII. Review Focus
 <!-- visual-review-trigger: explicit-user-only -->
@@ -84,7 +100,7 @@ keywords: [<three-to-five discovery tags>]
 - <style-specific check>
 ```
 
-Omit either fallback subsection without literal values; exact colors use `#RRGGBB`. A supplied Brand or Deck identity replaces overlapping fallback colors, fonts, voice, and icon identity as one decision without erasing the method. Preferred seeds are recommendations; a preset must be a real catalog ID, and `custom` keeps only real references actually used plus behavior prose. **Hard rule — Style never becomes a capability policy**: it may tune treatment, weight, density, recurrence, and coherence but never bans or requires a carrier, selects image source, or narrows primitives, presets, composition, Boolean, or freeform. `Page Role Vocabulary` is a vocabulary, not a roster: no order, status, count, filenames, identities, slots, or content policy.
+Keep each required label on its own bullet and keep `### Fallback Color Scheme` / `### Fallback Typography` headings exact (no `(conditional)` suffix — simply omit either subsection when no literal values exist); exact colors use `#RRGGBB`. A supplied Brand or Deck identity replaces overlapping fallback colors, fonts, voice, and icon identity as one decision without erasing the method. Preferred seeds are recommendations; a preset must be a real catalog ID, and `custom` keeps only real references actually used plus behavior prose. **Hard rule — Style never becomes a capability policy**: it may tune treatment, weight, density, recurrence, and coherence but never bans or requires a carrier, selects image source, or narrows primitives, presets, composition, Boolean, or freeform. `Page Role Vocabulary` is a vocabulary, not a roster: no order, status, count, filenames, identities, slots, or content policy.
 
 ## 3. Materialize the Confirmed Style
 
@@ -94,4 +110,4 @@ Write only `templates/design_spec.md` (project: `design_spec.style.<style_id>.md
 
 Return to Create Template: non-empty `style_id`, `kind: style`, `summary`, and three-to-five `keywords` with no other frontmatter field; `style_id` matches the library workspace ID; sections I–VII exist with preset seeds resolving to real IDs and custom seeds carrying behavior prose; no `*.svg`, asset directory, export, or payload; no `primary_color`, canvas, page-count/type, replication, structure, Master/Layout, placeholder, Page Roster, or Signature Design Elements; no current-project audience, objective, delivery context, afterlife, outline, page assignment, icon inventory, or image mapping; Brand-only and Deck-only sections absent, fallback subsections keeping their exact names; `Review Focus` carries exactly one `<!-- visual-review-trigger: explicit-user-only -->` marker and cannot activate the stage.
 
-Both scopes run `svg_quality_checker.py "<template_workspace>/templates" --template-mode --canonical-authoring`; library adds `register_template.py <style_id> --kind style --dry-run` and, after the gate, Step 7 registers with `register_template.py <style_id> --kind style`. Project scope skips both and reports `Not registered (project workspace)`. Downstream consumption uses the exact workspace root via Create Template Step 8 (Default Step 3 or Quick §2); a bare Style name or style description never activates it.
+Validation, library `--kind style --dry-run` / registration, and downstream handoff follow [`Create Template`](../create-template.md) Steps 5, 7, and 8 (project scope skips registration; a bare Style name never activates it).

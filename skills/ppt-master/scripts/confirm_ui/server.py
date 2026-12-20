@@ -106,6 +106,7 @@ _PALETTE_ROLES = (
 )
 _TYPOGRAPHY_SIZE_ROLES = ('title', 'subtitle', 'annotation')
 _DESIGN_SPEC_DEPTH_VALUES = {'brief', 'complete'}
+_STAGE2_PRODUCTION_KEYS = ('page_count', 'design_spec_depth', 'generation_mode', 'refine_spec')
 _HEX_COLOR_RE = re.compile(r'#?(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})\Z')
 
 # Static option universe served at /api/catalogs (canvas synced live from config).
@@ -1203,6 +1204,11 @@ def _uses_ai_images(recommendations: dict) -> bool:
     return 'ai' in usage if isinstance(usage, list) else usage == 'ai'
 
 
+def _recommendation_locked(field: object) -> bool:
+    """Return whether the profile explicitly locks this field."""
+    return isinstance(field, dict) and field.get('locked') is True
+
+
 def _stage2_production_recommendations_error(
     recommendations: dict,
 ) -> Optional[str]:
@@ -1222,6 +1228,11 @@ def _stage2_production_recommendations_error(
         or not isinstance(refine_spec.get('value'), bool)
     ):
         return 'Stage 2 recommendations must include refine_spec.value as a boolean'
+    page_count = recommendations.get('page_count')
+    if _recommendation_locked(page_count) and (
+        not isinstance(page_count.get('value'), str) or not page_count['value'].strip()
+    ):
+        return 'Stage 2 recommendations must include non-empty page_count.value text when locked'
     design_spec_depth = recommendations.get('design_spec_depth')
     design_spec_depth_value = (
         design_spec_depth.get('value')
@@ -1254,8 +1265,15 @@ def _stage2_production_recommendations_error(
     return None
 
 
-def _stage2_production_result_error(result: dict) -> Optional[str]:
+def _stage2_production_result_error(
+    result: dict,
+    recommendations: Optional[dict] = None,
+) -> Optional[str]:
     """Require every user-confirmed production control in the final payload."""
+    for key in _STAGE2_PRODUCTION_KEYS:
+        field = (recommendations or {}).get(key)
+        if _recommendation_locked(field) and result.get(key) != field.get('value'):
+            return f'final Stage 2 payload must preserve the locked {key} value'
     generation_mode = result.get('generation_mode')
     if not isinstance(generation_mode, str) or not generation_mode.strip():
         return 'final Stage 2 payload must include non-empty generation_mode'
@@ -1725,10 +1743,11 @@ def _custom_selection_error(result: dict) -> Optional[str]:
 def _stage2_solution_error(
     result: dict,
     *,
+    recommendations: dict,
     main_language: object = '',
 ) -> Optional[str]:
     """Reject a Stage 2/final payload with an incomplete design system."""
-    production_error = _stage2_production_result_error(result)
+    production_error = _stage2_production_result_error(result, recommendations)
     if production_error:
         return production_error
 
@@ -1969,6 +1988,7 @@ _CONTRACT_VALUE_KEYS = (
     'artifact_afterlife',
     'content_divergence',
 )
+_STAGE1_CONTRACT_KEYS = _CONTRACT_RECOMMEND_KEYS + _CONTRACT_VALUE_KEYS
 _PROACTIVE_EXECUTION_DEFAULTS = {
     'proactive_speaker_notes': True,
     'proactive_custom_animations': True,
@@ -2041,44 +2061,28 @@ def _merge_confirmed_choices(data: dict, result_file: Path) -> None:
 
 def _apply_locked_recommendations(
     result: dict,
-    recommendations_file: Path,
-    previous_result_file: Path,
-    *,
-    carry_previous: bool,
+    recommendations: dict,
+    previous_result: dict,
 ) -> dict:
-    """Restore profile-locked fields and return locks for staged carry-over."""
+    """Restore locks from the same recommendations used to validate the submission."""
     # This marker is server-owned; never accept a client-supplied carry-over map.
     result.pop(_LOCKED_RECOMMENDATIONS_KEY, None)
+    stage1 = _recommendation_stage(recommendations) == 1
     locked_values = {}
-    previous = {}
-    if carry_previous:
-        try:
-            previous = _read_result_object(previous_result_file)
-        except (OSError, json.JSONDecodeError, ValueError):
-            previous = {}
-    previous_locks = previous.get(_LOCKED_RECOMMENDATIONS_KEY)
-    if isinstance(previous_locks, dict):
-        locked_values.update(previous_locks)
-    for key in _PROACTIVE_EXECUTION_DEFAULTS:
-        locked_values.pop(key, None)
+    previous_locks = previous_result.get(_LOCKED_RECOMMENDATIONS_KEY)
+    if not stage1 and isinstance(previous_locks, dict):
+        # Older Stage 1 receipts can contain locks owned by Stage 2.
+        locked_values = {
+            key: previous_locks[key] for key in _STAGE1_CONTRACT_KEYS if key in previous_locks
+        }
 
-    try:
-        recommendations = _read_json_object(recommendations_file)
-        recommendations_loaded = True
-    except (OSError, json.JSONDecodeError, ValueError):
-        recommendations = {}
-        recommendations_loaded = False
-
-    # Stage 1 starts a new contract and therefore replaces any stale locks left
-    # by an earlier run. Later stages inherit those locks across server restarts.
-    if recommendations_loaded and _recommendation_stage(recommendations) == 1:
-        locked_values = {}
     for key, field in recommendations.items():
-        if key in _PROACTIVE_EXECUTION_DEFAULTS:
+        if stage1 and key not in _STAGE1_CONTRACT_KEYS:
             continue
-        if not isinstance(field, dict) or field.get('locked') is not True:
+        # Keep submitted production values intact so validation can reject edits to locks.
+        if key in _STAGE2_PRODUCTION_KEYS or key in _PROACTIVE_EXECUTION_DEFAULTS:
             continue
-        if 'value' in field:
+        if _recommendation_locked(field) and 'value' in field:
             locked_values[key] = field['value']
     for key, value in locked_values.items():
         result[key] = value
@@ -2694,13 +2698,6 @@ def create_app(
             else:
                 result.pop('primary_language', None)
         if rec_stage_number == 2:
-            solution_error = _stage2_solution_error(
-                result,
-                main_language=main_language,
-            )
-            if solution_error:
-                return jsonify({'error': solution_error}), 400
-        if rec_stage_number == 2:
             proactive_defaults, proactive_recommendation_error = (
                 _resolve_proactive_execution_values(current_recommendations)
             )
@@ -2717,10 +2714,17 @@ def create_app(
         _normalize_custom_selections(result)
         locked_values = _apply_locked_recommendations(
             result,
-            rec_file,
-            result_file,
-            carry_previous=rec_stage_number > 1,
+            current_recommendations,
+            previous_result,
         )
+        if rec_stage_number == 2:
+            solution_error = _stage2_solution_error(
+                result,
+                recommendations=current_recommendations,
+                main_language=main_language,
+            )
+            if solution_error:
+                return jsonify({'error': solution_error}), 400
         # Formula realization is Executor-owned. Accept the retired field from
         # older recommendations/clients, but never persist it in a new receipt.
         result.pop('formula_policy', None)

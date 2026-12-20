@@ -21,6 +21,7 @@ Dependencies:
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -31,7 +32,8 @@ from pathlib import Path
 from typing import Any
 
 from console_encoding import configure_utf8_stdio
-from slide_roster import sort_slide_paths
+from pptx_workspace import AUTHORING_SVG_FLAT_DIR, ROUNDTRIP_PAGE_PLAN_PATH, load_roundtrip_manifest
+from slide_roster import discover_slide_svgs, sort_slide_paths
 
 configure_utf8_stdio()
 
@@ -197,13 +199,112 @@ def _split_sentence(text: str, max_chars: int) -> list[str]:
     return [sentence[span_start:span_end] for span_start, span_end in merged]
 
 
-def _page_subtitle_paths(subtitle_dir: Path) -> list[Path]:
+def _roundtrip_slide_stems(project_path: Path) -> list[str] | None:
+    """Resolve output filenames even when the final-video host lacks the source SVGs."""
+    manifest = load_roundtrip_manifest(project_path)
+    plan_path = project_path / ROUNDTRIP_PAGE_PLAN_PATH
+    has_plan = plan_path.exists()
+    if manifest is None and not has_plan:
+        return None
+
+    import authoring_roundtrip
+
+    sources = None
+    if manifest is not None:
+        sources = authoring_roundtrip._roundtrip_source_svg_names(manifest)
+        if not has_plan:
+            return [Path(sources[i]).stem for i in sorted(sources)]
+
+    try:
+        plan = authoring_roundtrip._load_json(plan_path, context="round-trip page plan")
+        # Copies inherit notes, but each output page has its own SRT.
+        return [page.svg_stem for page in authoring_roundtrip._iter_page_plan(plan, sources)]
+    except authoring_roundtrip.AuthoringRoundtripError as exc:
+        raise ValueError(f"{plan_path}: {exc}") from exc
+
+
+def _subtitle_path(subtitle_dir: Path, stem: str) -> Path:
+    """Keep roster entries local and exclude the merged SRT."""
+    if (
+        not stem.strip()
+        or stem in {".", "..", "total"}
+        or "\\" in stem
+        or "\x00" in stem
+        or Path(stem).name != stem
+    ):
+        raise ValueError(f"Invalid page-local subtitle stem: {stem!r}")
+    return subtitle_dir / f"{stem}.srt"
+
+
+def _timing_slide_stems(timing_path: Path, subtitle_dir: Path) -> list[str]:
+    """Verify the ordered SRT set that narration_sync used for playback."""
+    from narration_sync import _subtitle_fingerprint
+
+    timing = json.loads(timing_path.read_text(encoding="utf-8"))
+    slides = timing.get("slides") if isinstance(timing, dict) else None
+    if not isinstance(slides, dict) or not slides:
+        raise ValueError(f"{timing_path}: expected a non-empty slides object")
+    expected = timing.get("srt_sha256")
+    if not isinstance(expected, str) or not expected:
+        raise ValueError(f"{timing_path}: missing srt_sha256 for the page-local SRT files")
+
+    paths = sort_slide_paths(_subtitle_path(subtitle_dir, stem) for stem in slides)
+    stems = [path.stem for path in paths]
+    if _subtitle_fingerprint(stems, subtitle_dir) != expected:
+        raise ValueError(
+            f"{timing_path}: srt_sha256 does not match the page-local SRT files in "
+            f"{subtitle_dir}. Regenerate the timing plan or restore the original subtitles."
+        )
+    return stems
+
+
+def _project_slide_stems(project_path: Path, subtitle_dir: Path | None = None) -> list[str] | None:
+    """Resolve playback order from the highest-priority available roster."""
+    stems = _roundtrip_slide_stems(project_path)
+    if stems is not None:
+        return stems
+
+    files = discover_slide_svgs(project_path / "svg_output")
+    if files:
+        return [path.stem for path in files]
+
+    index_path = project_path / "analysis" / "slide_index.json"
+    if index_path.exists():
+        from notes_to_audio import _expected_note_roster
+
+        if not index_path.is_file():
+            raise ValueError(f"{index_path}: expected a slide index file")
+        try:
+            roster = _expected_note_roster(project_path)
+        except ValueError as exc:
+            raise ValueError(f"{index_path}: {exc}") from exc
+        if not roster:
+            raise ValueError(f"{index_path}: expected a non-empty slides array")
+        return [entry.output_stem for entry in roster]
+
+    files = discover_slide_svgs(project_path / AUTHORING_SVG_FLAT_DIR)
+    if files:
+        return [path.stem for path in files]
+
+    timing_path = project_path / "narration_timing.json"
+    if timing_path.is_file():
+        return _timing_slide_stems(timing_path, subtitle_dir or project_path / "audio")
+    return None
+
+
+def _page_subtitle_paths(subtitle_dir: Path, project_path: Path | None = None) -> list[Path]:
     """Resolve the ordered page-local SRT set without reading notes."""
-    paths = [
-        path
-        for path in sort_slide_paths(subtitle_dir.glob("*.srt"))
-        if path.stem != "total"
-    ]
+    stems = _project_slide_stems(project_path or subtitle_dir.parent, subtitle_dir)
+    if stems is not None:
+        paths = []
+        for index, stem in enumerate(stems, 1):
+            path = _subtitle_path(subtitle_dir, stem)
+            if not path.is_file():
+                raise FileNotFoundError(f"Missing page-local SRT for output slide {index}: {path}")
+            paths.append(path)
+        return paths
+
+    paths = sort_slide_paths(path for path in subtitle_dir.glob("*.srt") if path.stem != "total")
     if not paths:
         raise FileNotFoundError(
             f"No page-local narration SRT files found under {subtitle_dir}"
@@ -214,10 +315,21 @@ def _page_subtitle_paths(subtitle_dir: Path) -> list[Path]:
 def _frozen_transcript_lines(
     subtitle_dir: Path,
     max_chars: int,
+    project_path: Path | None = None,
+    *,
+    output_path: Path | None = None,
 ) -> list[str]:
     """Return display lines derived from the exact text used for TTS."""
+    paths = _page_subtitle_paths(subtitle_dir, project_path)
+    if output_path is not None:
+        target = output_path.resolve()
+        if any(target == path.resolve() for path in paths):
+            raise ValueError(
+                f"Subtitle output must not overwrite a page-local SRT: {output_path}. "
+                "Choose a different --output path."
+            )
     lines: list[str] = []
-    for path in _page_subtitle_paths(subtitle_dir):
+    for path in paths:
         for cue in _parse_srt(path):
             lines.extend(_split_sentence(cue.text, max_chars))
     if not lines:
@@ -250,6 +362,7 @@ def align_video_subtitles(
     device: str | None,
     max_chars: int,
     force: bool,
+    project_path: Path | None = None,
 ) -> tuple[int, int]:
     """Align frozen narration text to the final video's actual audio track."""
     if not video_path.is_file():
@@ -262,15 +375,17 @@ def align_video_subtitles(
         raise ValueError("max_chars must be at least 1")
     if output_path.resolve() == video_path.resolve():
         raise ValueError("Subtitle output must not overwrite the finished video")
-    if output_path.exists() and not force:
-        raise FileExistsError(
-            f"Output already exists: {output_path}; pass --force to replace it"
-        )
 
     transcript_lines = _frozen_transcript_lines(
         subtitle_dir,
         max_chars,
+        project_path,
+        output_path=output_path,
     )
+    if output_path.exists() and not force:
+        raise FileExistsError(
+            f"Output already exists: {output_path}; pass --force to replace it"
+        )
     transcript = "\n".join(transcript_lines)
     stable_whisper = _require_stable_whisper()
     load_options: dict[str, Any] = {}
@@ -397,6 +512,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         cue_count, final_end_ms = align_video_subtitles(
+            project_path=project_path,
             video_path=video_path,
             subtitle_dir=subtitle_dir.resolve(),
             output_path=output_path.resolve(),

@@ -85,7 +85,7 @@ When §3 created `notes/total.md` before SVG, read it once before the first SVG 
 
 **Sound effects**: excluded from this pass and planning artifacts. After final SVG/motion, animation post-processing owns on-demand selection and native configuration. For direct narrated MP4, `generate-audio` owns the sound-delivery branch (§5); gain and limiting never enter `animations.json`.
 
-**Production sequence**: after the final SVG check, validate pre-SVG narration against the visible pages (draft-source runs use final-SVG-grounded notes generation instead); split notes, execute the resolved motion path, export the editable PPTX; direct Quick video continues through audio and, when required, timestamped SRT. Narration-governed Custom Animations use the narrated-sidecar flow; narration-independent custom motion exports its canonical timing without an object-sync claim before the narrated PPTX and MP4.
+**Production sequence**: after the final SVG check, validate pre-SVG narration against final SVGs (or author final-SVG-grounded notes on draft-source runs), then follow [`generate-pptx.md`](../workflows/generate-pptx.md) Steps 6–7 (motion → Step 7.1 notes split) or [`quick-generate.md`](../workflows/profiles/quick-generate.md) §4 (notes split → motion) through base PPTX export and `generate-audio`.
 
 ---
 

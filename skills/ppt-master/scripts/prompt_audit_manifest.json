@@ -12,7 +12,9 @@
       "skills/ppt-master/templates/tables/tables_index.json",
       "skills/ppt-master/templates/schemas/*.json"
     ],
-    "exclude": [],
+    "exclude": [
+      "skills/ppt-master/templates/local/**/*.md"
+    ],
     "max_tokens": 555000
   },
   "file_budgets": {

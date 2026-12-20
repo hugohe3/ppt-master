@@ -25,7 +25,7 @@ Enter only after [`Create Template`](../create-template.md) dispatches `kind: br
 | Mixed bundle | Every applicable row with per-source provenance | Combined evidence; conflicts go to the shared gate |
 | No reference | None | Empty skeleton only when explicitly requested |
 
-Provenance labels for the proposal and the Color Scheme table: `fact` (literal value from an official asset or manual), `user` (explicitly authored by the user in any carrier), `approx` (visual estimate or observed pattern). **Hard rule — no inferred brand truth**: never promote an estimate, presentation convention, or observed neutral into an official fact, and never invent semantic success/warning/error colors.
+Brand spec Color Scheme provenance labels (distinct from Create Template Step 2's brief-proposal labels): `fact` (literal value from an official asset or manual), `user` (explicitly authored by the user in any carrier), `approx` (visual estimate or observed pattern). **Hard rule — no inferred brand truth**: never promote an estimate, presentation convention, or observed neutral into an official fact, and never invent semantic success/warning/error colors.
 
 ## 2. Identity Brief Fields
 
@@ -91,4 +91,4 @@ A manual's usage rules — color frequency, logo prohibitions, banned words, siz
 
 Return to Create Template: the spec exists with `brand_id`, `kind: brand`, `summary`, `primary_color`; `brand_id` matches the library workspace ID; sections I–VI exist and Page Roster / Signature Design Elements do not; no `*.svg`, `native_structure_mode`, Master/Layout, placeholder, canvas, or page-count field; every color is `#RRGGBB` with the primary row matching frontmatter and provenance `fact` / `approx` / `user`; every referenced asset exists in the workspace and no empty optional directory was created.
 
-Both scopes run `svg_quality_checker.py "<template_workspace>/templates" --template-mode --canonical-authoring`; library adds `register_template.py <brand_id> --kind brand --dry-run` and, after the gate, Step 7 registers with `register_template.py <brand_id> --kind brand`. Project scope skips both registrar commands and reports `Not registered (project workspace)`. Downstream consumption uses the exact workspace root via Create Template Step 8 (Default Step 3 or Quick §2); a bare brand name never activates it.
+Validation, library `--kind brand --dry-run` / registration, and downstream handoff follow [`Create Template`](../create-template.md) Steps 5, 7, and 8 (project scope skips registration; a bare brand name never activates it).

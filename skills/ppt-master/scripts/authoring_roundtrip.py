@@ -27,6 +27,7 @@ import re
 import sys
 import tempfile
 from collections import Counter
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -651,6 +652,37 @@ def _load_page_plan(
             f"Round-trip page plan must be a file: {plan_path}"
         )
     payload = _load_json(plan_path, context="round-trip page plan")
+    sources = {doc.source_slide: doc.name for doc in documents.values()}
+    pages: list[RoundtripPage] = []
+    for page in _iter_page_plan(payload, sources):
+        context = f"page_plan.json pages[{page.output_index - 1}].svg"
+        authoring_path = _resolve_inside(authoring_dir, page.svg_name, context=context)
+        if not authoring_path.is_file():
+            raise AuthoringRoundtripError(
+                f"{context} names an unknown authoring SVG file: {page.svg_name}"
+            )
+        pages.append(page)
+
+    expected_files = set(documents) | {page.svg_name for page in pages}
+    actual_files = {
+        path.relative_to(authoring_dir).as_posix()
+        for path in authoring_dir.rglob("*.svg")
+        if path.is_file()
+    }
+    if actual_files != expected_files:
+        raise AuthoringRoundtripError(
+            "Authoring manifest/page-plan file roster differs; missing="
+            f"{sorted(expected_files - actual_files)}, "
+            f"extra={sorted(actual_files - expected_files)}"
+        )
+    return tuple(pages), True
+
+
+def _iter_page_plan(
+    payload: dict[str, Any],
+    sources: dict[int, str] | None,
+) -> Iterator[RoundtripPage]:
+    """Validate output pages without requiring local SVG files or a source manifest."""
     unknown_root_fields = sorted(set(payload) - {"schema", "pages"})
     if unknown_root_fields:
         raise AuthoringRoundtripError(
@@ -668,12 +700,7 @@ def _load_page_plan(
             "Round-trip page plan pages must be a non-empty array"
         )
 
-    documents_by_slide = {
-        document.source_slide: document
-        for document in documents.values()
-    }
-    source_count = len(documents_by_slide)
-    pages: list[RoundtripPage] = []
+    owners = {name: index for index, name in (sources or {}).items()}
     seen_svg_names: dict[str, int] = {}
     for output_index, raw in enumerate(raw_pages, start=1):
         context = f"page_plan.json pages[{output_index - 1}]"
@@ -690,13 +717,15 @@ def _load_page_plan(
             not isinstance(source_slide, int)
             or isinstance(source_slide, bool)
             or source_slide < 1
-            or source_slide > source_count
+            or (sources is not None and source_slide not in sources)
         ):
+            if sources is None:
+                raise AuthoringRoundtripError(f"{context}.source_slide must be a positive integer")
             raise AuthoringRoundtripError(
-                f"{context}.source_slide must be between 1 and {source_count}"
+                f"{context}.source_slide must be between 1 and {len(sources)}"
             )
-        source_document = documents_by_slide[source_slide]
-        svg_value = raw.get("svg", source_document.name)
+        source_name = sources[source_slide] if sources is not None else f"slide_{source_slide:02d}.svg"
+        svg_value = raw.get("svg", source_name)
         if not isinstance(svg_value, str) or not svg_value:
             raise AuthoringRoundtripError(
                 f"{context}.svg must be a non-empty authoring SVG filename"
@@ -720,46 +749,24 @@ def _load_page_plan(
                 f"{context}.svg repeats {svg_value!r}; already used by output "
                 f"page {seen_svg_names[svg_key]}"
             )
-        authoring_path = _resolve_inside(
-            authoring_dir,
-            svg_value,
-            context=f"{context}.svg",
-        )
-        if not authoring_path.is_file():
-            raise AuthoringRoundtripError(
-                f"{context}.svg names an unknown authoring SVG file: {svg_value}"
-            )
-        canonical_owner = documents.get(svg_value)
-        if (
-            canonical_owner is not None
-            and canonical_owner.source_slide != source_slide
-        ):
+        canonical_owner = owners.get(svg_value)
+        if sources is None:
+            match = re.fullmatch(r"slide_(\d+)\.svg", svg_value, re.IGNORECASE)
+            if match:
+                canonical_owner = int(match.group(1)) or None
+        if canonical_owner is not None and canonical_owner != source_slide:
             raise AuthoringRoundtripError(
                 f"{context}.svg {svg_value!r} belongs to source slide "
-                f"{canonical_owner.source_slide}, not {source_slide}"
+                f"{canonical_owner}, not {source_slide}"
             )
 
-        pages.append(RoundtripPage(
+        seen_svg_names[svg_key] = output_index
+        yield RoundtripPage(
             output_index=output_index,
             source_slide=source_slide,
             svg_name=svg_value,
-            source_svg_name=source_document.name,
-        ))
-        seen_svg_names[svg_key] = output_index
-
-    expected_files = set(documents) | {page.svg_name for page in pages}
-    actual_files = {
-        path.relative_to(authoring_dir).as_posix()
-        for path in authoring_dir.rglob("*.svg")
-        if path.is_file()
-    }
-    if actual_files != expected_files:
-        raise AuthoringRoundtripError(
-            "Authoring manifest/page-plan file roster differs; missing="
-            f"{sorted(expected_files - actual_files)}, "
-            f"extra={sorted(actual_files - expected_files)}"
+            source_svg_name=source_name,
         )
-    return tuple(pages), True
 
 
 def _output_documents(

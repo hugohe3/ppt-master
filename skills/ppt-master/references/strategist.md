@@ -37,7 +37,7 @@ Recommend from scenario and project init ([`canvas-formats.md`](canvas-formats.m
 
 ### b. Page Count Confirmation
 
-Follow [`plan-core.md`](./plan-core.md) §3 (narrow range in Stage 1 → exact count after Stage 1 → invariant roster after Gate 1).
+Follow [`plan-core.md`](./plan-core.md) §3 (internal Stage-1 range estimate → Stage-2 confirmed count or allowed range → exact count frozen before Gate 1, invariant after Gate 1).
 
 ### c. Communication Contract Confirmation
 
@@ -49,7 +49,7 @@ Stage 2 only; two independent layers (`mode` + `visual_style`).
 
 **Hard rule — top-down three-direction construction**: author three plainly distinct, project-fit solution intents from the confirmed contract and sources *before* touching catalog detail files. Use [`modes/_index.md`](./modes/_index.md), [`visual-styles/_index.md`](./visual-styles/_index.md), and [`image-renderings/_index.md`](./image-renderings/_index.md) as the sole basis selectors; freeze each direction's exact reference IDs from the indexes, read once only the deduplicated union of referenced detail files (a novel custom reads none; never glob or read unselected siblings), then write executable behavior prose. Never force safe/shifted/bold archetypes.
 
-- **Serialization**: serialize `mode: custom`, `visual_style: custom`, and `image_strategy.rendering: custom` with non-empty executable behavior prose (unless user or installed template fixed a catalog preset, which locks that preset ID). Record only actually used catalog IDs in `*_references` (never decorative second bases or rendering IDs inside `visual_style_references`).
+- **Serialization**: Confirm UI Stage-2 candidates always serialize `mode: custom`, `visual_style: custom`, and `image_strategy.rendering: custom` with non-empty localized executable behavior prose (when user or installed template fixes a catalog preset, place that preset ID in `*_references` and carry its behavior across all three candidates). Because Confirm UI forwards only the chosen values and behavior (not `*_references`), recover an unchanged fixed preset ID from retained Stage-1/template/user truth when writing `design_spec.md` and `spec_lock.md` (omitting `*_references` on locked presets per `spec_lock.schema.json`; never overwrite a user-edited custom behavior with an old preset). For custom outputs record only actually used catalog IDs in `*_references` (never decorative second bases or rendering IDs inside `visual_style_references`).
 - **Real differentiation**: the three directions must differ meaningfully as designs across open components (not merely names or notes); fixed user/template truth stays repeated across all three.
 - **Layer 1 — Mode**: 🚧 GATE: `modes/_index.md` is the sole mode-basis authority (`pyramid` / `narrative` / `instructional` / `showcase` / `briefing` / `custom`). User outlines are References unless explicitly final; Beautify ([`beautify-pptx.md`](../workflows/profiles/beautify-pptx.md)) keeps 1:1 verbatim slides/order and redesigns only layout/hierarchy/rhythm/rendering.
 - **Layer 2 — Visual style**: 🚧 GATE: `visual-styles/_index.md` is the sole style-basis authority. Apply [`visual-styles/_index.md`](./visual-styles/_index.md) §2's subject-derived shape-language check without naming concrete presets, and author `visual_style_behavior` per [`visual-styles/_index.md`](./visual-styles/_index.md) §3 and its capability boundary. Give each direction a localized `name` and 1–2 sentence `note` exposing no catalog IDs.

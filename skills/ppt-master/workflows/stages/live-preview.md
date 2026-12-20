@@ -24,7 +24,7 @@ python3 ${SKILL_DIR}/scripts/svg_editor/server.py <project_path> --daemon
 Plain mode, no `--live` (reserved for Step 6). Launch immediately — the user already asked. Report the actual URL from the launch output or `<project_path>/live_preview/lock.json`, never an inferred `6060`; on a remote host add `--no-browser` and forward the port. Then tell the user, in their language, in one short message:
 
 - the editor URL;
-- **Direct edit** for deterministic tweaks (wording, color, coordinates, attributes): select an element → change the right-panel controls → preview updates immediately, nothing is written until **Apply changes**; `Ctrl+Z` / **Undo** drops staged edits; re-export stays chat-driven ("re-export" / "重新导出");
+- **Direct edit** for deterministic tweaks (wording, color, coordinates, attributes): select an element → change the right-panel controls → preview updates immediately and staged edits persist as drafts across page switches until **Apply changes**; `Ctrl+Z` / **Undo** reverts only the latest edit on the current page; re-export stays chat-driven ("re-export" / "重新导出");
 - **Annotate** for changes needing AI judgement or re-layout: select an element → write the instruction (optionally from a quick type such as move / resize / replace image / copy / relayout) → **Add annotation** → **Apply changes** → return to chat and say `apply my annotations`;
 - to skip the editor, describe the change in chat.
 
@@ -36,6 +36,6 @@ Plain mode, no `--live` (reserved for Step 6). Launch immediately — the user a
 
 1. `python3 ${SKILL_DIR}/scripts/check_annotations.py <project_path>` — its output lists each pending change as `file → element_id → annotation text → content preview`; use it directly as the to-do list. If it reports none, tell the user and stop.
 2. For each annotation: edit the targeted element in `<project_path>/svg_output/<file>` per the text; remove `data-edit-target` and `data-edit-annotation` from it; append one `annotation_applied` JSONL record (`ts`, `file`, `element_id`, original text) to `<project_path>/live_preview/annotations.jsonl`.
-3. Re-run [`generate-pptx`](../generate-pptx.md) Step 6's final quality gate (`svg_quality_checker.py <project_path> --canonical-authoring --stage final --json`) so the quality-report fingerprint matches the edited SVGs (fix any blocking error in one pass), then run Step 7.1 (only when speaker notes changed), Step 7.2, and Step 7.3.
+3. Re-run [`generate-pptx`](../generate-pptx.md) Step 6's final quality gate (`svg_quality_checker.py <project_path> --canonical-authoring --stage final --receipt json`) so the quality-report fingerprint matches the edited SVGs (fix any blocking error in one pass), then run Step 7.1 (only when speaker notes changed), Step 7.2, and Step 7.3.
 4. Tell the user, in their language: annotations applied, new PPTX exported, preview still running (refresh or reselect the page if the browser shows the old slide).
-5. More annotations → repeat from 1; "done" or "stop preview" → end.
+5. More annotations → repeat from 1; "done" or "stop preview" → run `python3 ${SKILL_DIR}/scripts/svg_editor/server.py <project_path> --shutdown` and end.

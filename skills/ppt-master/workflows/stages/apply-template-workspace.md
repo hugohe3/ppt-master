@@ -41,11 +41,7 @@ Read [`templates/README.md`](../../templates/README.md), then only the README fo
 | `layout` | [`templates/layouts/README.md`](../../templates/layouts/README.md) | Structure: canvas, page structure, semantic text roles, page types, SVG roster |
 | `deck` | [`templates/decks/README.md`](../../templates/decks/README.md) | Application plus integrated identity and structure |
 
-A Layout created with `mirror` stays eligible only when its source is brand-neutral and application-neutral; keep a branded or application-bearing source as a Deck or re-author it through `standard` / `fidelity`. Before mapping any workspace, run the shared package validator from its root — Brand/Style are roster-free, the active structure validates its roster, a shadowed Deck still validates its contract; any error blocks installation:
-
-```bash
-python3 ${SKILL_DIR}/scripts/svg_quality_checker.py "<workspace_root>/templates" --template-mode --canonical-authoring
-```
+A Layout created with `mirror` stays eligible only when its source is brand-neutral and application-neutral; keep a branded or application-bearing source as a Deck or re-author it through `standard` / `fidelity`. Validation runs automatically inside `apply_template.py` in §4 (run `svg_quality_checker.py "<workspace_root>/templates" --template-mode --canonical-authoring` separately only when pre-validating before install, and pass `--skip-validation` to §4 only when every `--root` in that command already passed this check in this turn).
 
 ## 3. Structured Preflight
 
@@ -59,22 +55,11 @@ Validate each normalized root once. The effective structural owner is Layout whe
 > **Installed from**: `skills/ppt-master/templates/brands/mckinsey/` (library)
 ```
 
-**Root mapping**: copy every selected spec to its qualified destination; if the root is the structural owner, copy its declared SVG roster and other non-bitmap structural files once (including mirror `source_themes.json`), never a Deck roster shadowed by a selected Layout, preserving inline `<metadata type="application/json">` and `data-pptx-native-authority="json"` exactly; copy the root's package-owned `images/` and `icons/` once (a Style-only root has none — reject a Style-only library package carrying asset or review payloads); ignore `exports/`.
-
-| Kind | Consumption behavior |
-|---|---|
-| `brand` | Identity constrained; structure free unless Layout or Deck is also selected |
-| `style` | Direction/method without identity, prototypes, or structure; Style-only and Style + Brand stay flat, Style + Layout/Deck follows that owner; Style never activates visual review |
-| `layout` | Reusable structure, precedence over Deck; Default plans against its prototypes, Quick reads the roster and authors its Master/Layout/slot contract directly |
-| `deck` | Descriptive application context and identity; structure and prototype roster only when no Layout is selected |
-
-**Command**: the mapping, provenance line, asset copy, collision and duplicate-kind refusal, and completion receipt below are one run of the install tool (add `--dry-run` to review the mapping first; `--skip-validation` only when the §2 checker already ran on that root in this turn); [`template-tools.md`](../../scripts/docs/template-tools.md#apply_templatepy) owns its behavior:
+**Root mapping & command**: `apply_template.py` validates each root (use `--skip-validation` only when every `--root` in that invocation already passed §2's checker in this turn; add `--dry-run` to inspect first), checks collisions and duplicate kinds before writing, copies each spec to its qualified destination with its provenance line, copies only the effective structural owner's roster/non-bitmap files (including mirror `source_themes.json`, preserving inline `<metadata type="application/json">` and `data-pptx-native-authority="json"`) plus package-owned `images/` and `icons/` once (rejecting assets/exports in Style-only library packages; ignoring `exports/`), handles in-place staged replacement when Layout supersedes an in-place Deck roster, and emits the completion receipt ([`template-tools.md`](../../scripts/docs/template-tools.md#apply_templatepy)):
 
 ```bash
 python3 ${SKILL_DIR}/scripts/apply_template.py <project_path> --root <workspace_root> [--root <workspace_root> ...]
 ```
-
-**Atomic install preflight**: resolve every source and destination path; enumerate the union mapping across all roots and across `templates/`, `images/`, `icons/`, mapping each source file at most once; resolve Layout-over-Deck precedence before building the map so the shadowed roster never enters it; reject every destination collision and duplicate kind before writing; write the accepted mapping once — never recursive copy as an implicit conflict policy. An input equal to the target project is consumed in place; if a selected Layout supersedes its in-place Deck roster, stage the mapping and replace the roster atomically.
 
 **Hard rule — project-local consumer boundary**: after installation, Default final Stage 2, Quick's agent before authoring, and every later role read only `<project_path>/templates/` and the project-local `images/` / `icons/` pools; the library or external root is installation input only.
 
@@ -103,7 +88,7 @@ Duplicate kinds are selection errors: Default returns them to Stage 1, Quick ask
 
 Each installed file keeps its own frontmatter `kind` and `<id>`; nothing is relabelled or merged. Routing is derived while reading — structure from Layout, else Deck; identity from Brand or Deck; direction from Style. A project-local Brand + Layout pair does not become a reusable library Deck.
 
-**Completion receipt**: `roots=<unique normalized roots>; sources=<library|explicit per root>; kinds=<all contributed kinds per root>; segments=identity:<owner>,structure:<owner>,application_context:<owner>,direction:<owner>; active_roster=<layout|deck|none>:<source root>; install=<in-place|copied>; installed_specs=<comma-separated design_spec.<kind>.<id>.md>`.
+**Completion receipt**: retain `apply_template.py`'s structured receipt (`roots`, `sources`, `kinds`, `segments`, `active_roster`, `install`, `installed_specs`).
 
 ## ✅ Template Workspace Applied
 
@@ -111,4 +96,4 @@ Each installed file keeps its own frontmatter `kind` and `<id>`; nothing is rela
 - [x] Every kind schema passed preflight; structured SVG checks ran only for Layout/Deck inputs
 - [x] Duplicate kinds and destination collisions were rejected before one atomic install; Layout-over-Deck precedence selected exactly one active roster
 - [x] `<project_path>/templates/` and portable sibling assets are complete and the only downstream template source
-- [ ] **Next**: Default continues [`generate-pptx.md`](../generate-pptx.md) Step 4 Stage 2 after the server verifies selection and installation; Quick returns to [`quick-generate`](../profiles/quick-generate.md) §2
+- [ ] **Next**: Default continues [`generate-pptx.md`](../generate-pptx.md) Step 4 Stage 2 (UI branch after server selection/install verification; chat branch with its confirmed summary); Quick returns to [`quick-generate`](../profiles/quick-generate.md) §2
