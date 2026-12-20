@@ -50,6 +50,13 @@ _NOMINATIM = "https://nominatim.openstreetmap.org/search"
 _DATAV = "https://geo.datav.aliyun.com/areas_v3/bound"
 _ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas"
 _GBOPEN = "https://www.geoboundaries.org/api/current/gbOpen"
+_NE_DATASET = "ne_50m_admin_0_countries"
+_NE_VERSION = "v5.1.2"
+_NE_URL = (
+    f"https://raw.githubusercontent.com/nvkelso/natural-earth-vector/{_NE_VERSION}/"
+    f"geojson/{_NE_DATASET}.geojson"
+)
+_NE_DOWNLOAD_HOSTS = frozenset({"raw.githubusercontent.com"})
 _HOSTS = frozenset(urlsplit(u).netloc for u in (_PLANET, _NOMINATIM, _DATAV, _ESRI, _GBOPEN))
 _GB_DOWNLOAD_HOSTS = frozenset({
     urlsplit(_GBOPEN).netloc, "github.com",
@@ -506,9 +513,10 @@ def esri_image(grid: TileGrid, cache: Path, dark: bool, size: tuple[int, int],
 
 
 _NAME_FIELDS = ("name", "shapeName", "NAME", "name_en", "NAME_EN", "N03_001")
+_NE_CODE_FIELDS = ("ADM0_A3", "ISO_A3_EH", "ISO_A3")
 _ID_FIELDS = (
     "adcode", "shapeISO", "shapeID", "iso_3166_2", "ISO_3166_2",
-    "GEOID", "ADM0_A3", "ISO_A3", "N03_007",
+    "GEOID", *_NE_CODE_FIELDS, "N03_007",
 )
 
 
@@ -542,21 +550,35 @@ def _line(coords: list, ring: bool = False) -> list[Point]:
     return points
 
 
-def _property(props: dict, fields: tuple[str, ...]) -> str | None:
+def _property(props: dict, fields: tuple[str, ...], *, is_id: bool = False) -> str | None:
     for field in fields:
         value = props.get(field)
-        if value is not None and str(value).strip():
+        if value is None:
+            continue
+        text = str(value).strip()
+        if is_id and field in _NE_CODE_FIELDS and (value == -99 or text == "-99"):
+            continue
+        if text:
             return str(value)
     return None
 
 
-def _region(feature: dict, name_field: str | None = None, id_field: str | None = None) -> Region:
+def _region_id(props: dict, id_field: str | None) -> str | None:
+    return _property(props, (id_field,) if id_field else _ID_FIELDS, is_id=True)
+
+
+def _feature_parts(feature: dict) -> tuple[dict, dict]:
     if not isinstance(feature, dict):
         raise ValueError("Expected a GeoJSON feature")
     geom = feature.get("geometry") if feature.get("type") == "Feature" else feature
     props = feature.get("properties") or {}
     if not isinstance(geom, dict) or not isinstance(props, dict):
         raise ValueError("Invalid GeoJSON feature geometry or properties")
+    return geom, props
+
+
+def _region(feature: dict, name_field: str | None = None, id_field: str | None = None) -> Region:
+    geom, props = _feature_parts(feature)
     kind, coords = geom.get("type"), geom.get("coordinates")
     polygons, lines = [], []
     if kind in ("Polygon", "MultiPolygon"):
@@ -569,17 +591,21 @@ def _region(feature: dict, name_field: str | None = None, id_field: str | None =
     return Region(
         name=_property(props, (name_field,) if name_field else _NAME_FIELDS) or "",
         adcode=props.get("adcode"), polygons=polygons, lines=lines,
-        region_id=_property(props, (id_field,) if id_field else _ID_FIELDS),
+        region_id=_region_id(props, id_field),
     )
 
 
-def _parse_regions(data: dict | list, name_field: str | None, id_field: str | None) -> list[Region]:
+def _geojson_features(data: dict | list) -> list[dict]:
     if not isinstance(data, dict):
         raise ValueError("Expected a GeoJSON object")
     features = data.get("features") if data.get("type") == "FeatureCollection" else [data]
     if not isinstance(features, list) or not features:
         raise ValueError("Expected a non-empty GeoJSON FeatureCollection")
-    return [_region(feature, name_field, id_field) for feature in features]
+    return features
+
+
+def _parse_regions(data: dict | list, name_field: str | None, id_field: str | None) -> list[Region]:
+    return [_region(feature, name_field, id_field) for feature in _geojson_features(data)]
 
 
 def validate_adcode(adcode: str | None) -> None:
@@ -660,6 +686,64 @@ def gbopen_regions(
         "feature_count": int(count) if str(count).isdecimal() else len(features),
         "data_source": origin, "license": license_name, "license_url": meta.get("licenseSource"),
         "attribution": attribution, "download_url": url,
+    }
+    return features, source
+
+
+def validate_ne_admin(country: str | None, adm: int) -> list[str]:
+    """Validate an optional ordered list of ADM0 codes before any network access."""
+    if adm != 0:
+        raise ValueError(
+            "--source ne-admin supports --adm 0 (50m countries) only; "
+            "use --source gbopen --country <ISO3> --adm 1|2 for subnational divisions"
+        )
+    if country is None:
+        return []
+    countries = []
+    for token in country.split(","):
+        code = token.strip(" \t")
+        if not re.fullmatch(r"[A-Za-z]{3}", code):
+            raise ValueError("--source ne-admin expects --country ISO3[,ISO3...] (three ASCII letters each)")
+        code = code.upper()
+        if code in {"CHN", "HKG", "MAC", "TWN"}:
+            raise ValueError(
+                f"Cannot use ne-admin for {code}. Use --source china-admin "
+                "--adcode <6-digit> or an authorized local --source geojson."
+            )
+        countries.append(code)
+    return list(dict.fromkeys(countries))
+
+
+def ne_admin_regions(
+    countries: list[str], cache: Path, *,
+    name_field: str | None = None, id_field: str | None = None,
+) -> tuple[list[Region], dict]:
+    """Load the pinned Natural Earth ADM0 snapshot and match all country code aliases."""
+    data = _fetch_json(_NE_URL, cache, download_hosts=_NE_DOWNLOAD_HOSTS)
+    requested = set(countries)
+    missing = requested.copy()
+    features = []
+    for feature in _geojson_features(data):
+        if requested:
+            # Select by the resolved ID and all aliases before decoding the world's polygons.
+            _, props = _feature_parts(feature)
+            codes = {_region_id(props, field) for field in (*_NE_CODE_FIELDS, id_field)}
+            matches = requested.intersection(code.strip().upper() for code in codes if code)
+            if not matches:
+                continue
+            missing.difference_update(matches)
+        region = _region(feature, name_field, id_field)
+        if region.region_id and not id_field:
+            region.region_id = region.region_id.strip().upper()
+        features.append(region)
+    if missing:
+        raise ValueError(f"Unknown --country code(s) for ne-admin: {', '.join(sorted(missing))}")
+    source = {
+        "provider": "Natural Earth", "dataset": _NE_DATASET, "version": _NE_VERSION,
+        "admin_level": 0, "countries": countries or "ALL", "feature_count": len(features),
+        "license": "Public Domain",
+        "license_url": "https://www.naturalearthdata.com/about/terms-of-use/",
+        "attribution": "Made with Natural Earth", "download_url": _NE_URL,
     }
     return features, source
 

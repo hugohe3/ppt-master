@@ -535,6 +535,10 @@ class VectorTileTests(unittest.TestCase):
 
 _GB_API = "https://www.geoboundaries.org/api/current/gbOpen"
 _GB_GEOMETRY = "https://github.com/wmgeolab/geoBoundaries/raw/version/DEU_simplified.geojson"
+_NE_COUNTRIES = (
+    "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/"
+    "geojson/ne_50m_admin_0_countries.geojson"
+)
 
 
 def _box(west: float, south: float, east: float, north: float) -> list:
@@ -548,6 +552,18 @@ def _area(properties: dict, *rings: list) -> dict:
 
 def _response(value: dict) -> io.BytesIO:
     return io.BytesIO(json.dumps(value).encode("utf-8"))
+
+
+def _countries() -> dict:
+    return {"type": "FeatureCollection", "features": [
+        _area({"NAME": "France", "ADM0_A3": "FRA", "ISO_A3_EH": "FRA", "ISO_A3": "-99"},
+              _box(0, 45, 4, 49)),
+        _area({"NAME": "Norway", "ADM0_A3": -99, "ISO_A3_EH": "NOR", "ISO_A3": "-99"},
+              _box(8, 60, 12, 65)),
+        _area({"NAME": "Germany", "ADM0_A3": "-99", "ISO_A3_EH": -99, "ISO_A3": "DEU"},
+              _box(6, 50, 10, 54)),
+        _area({"NAME": "Antarctica", "ADM0_A3": "ATA"}, _box(-10, -85, 10, -70)),
+    ]}
 
 
 class MapSourceTests(unittest.TestCase):
@@ -720,6 +736,19 @@ class MapSourceTests(unittest.TestCase):
                          ["#FF5500" if i in (0, 1, 3, 8) else "#889900" for i in range(len(cases))])
         self.http.assert_not_called()
 
+    def test_geojson_country_sentinels_only_affect_country_ids(self) -> None:
+        properties = [
+            {"ADM0_A3": -99, "ISO_A3_EH": "-99", "ISO_A3": -99, "N03_007": "007"},
+            {"ISO_A3": "-99"},
+            {"ISO_A3_EH": "AAA", "ISO_A3": "BBB"},
+            {"shapeISO": "-99", "ADM0_A3": "CCC"},
+        ]
+        features = [_area(props, _box(i, 0, i + 1, 1)) for i, props in enumerate(properties)]
+        file = self._input("areas.geojson", {"type": "FeatureCollection", "features": features})
+        data = self._run("--source", "geojson", "--geojson", file, "--name-field", "ISO_A3")
+        self.assertEqual([(r["name"], r["id"]) for r in data["regions"]],
+                         [("-99", "007"), ("-99", None), ("BBB", "AAA"), ("", "-99")])
+
     def test_regional_field_overrides_preserve_numeric_adcode(self) -> None:
         props = {"name": "Old", "adcode": 500103, "title": "New", "code": "007"}
         feature = _area(props, _box(1, 2, 3, 4))
@@ -738,6 +767,89 @@ class MapSourceTests(unittest.TestCase):
                 self.assertEqual(region["adcode"], 500103)
                 self.assertIn('fill="#FF5500"', self.svg.read_text(encoding="utf-8"))
         self.assertEqual(self.http.call_count, 1)
+
+    def test_fills_file_and_inline_priorities_in_svg_png_and_coords(self) -> None:
+        codes = ["FRA", "NOR", "DEU", "ITA", "ESP"]
+        names = ["First", "Second", "Third", "Fourth", "Fifth"]
+        geo = {"type": "FeatureCollection", "features": [
+            _area({"name": name, "code": code, "adcode": 500101 + i}, _box(i, 0, i + 1, 1))
+            for i, (code, name) in enumerate(zip(codes, names))
+        ]}
+        colors = {
+            "UnusedZ": "#001122", "First": "#112233", "500101": "#223344", "FRA": "#aA0011",
+            "Second": "#334455", "500102": "#114422", "Third": "#4466AA", "ITA": "#668899",
+            "UnusedA": "#BBCCDD",
+        }
+        expected = ["#aA0011", "#114422", "#4466AA", "#FF5500", "#123456"]
+        inputs = (self._input("fills.json", colors), json.dumps(colors))
+        cases = [
+            ("geojson", "--geojson", self._input("areas.geojson", geo), "Fourth"),
+            ("china-admin", "--adcode", "500000", "500104"),
+            ("gbopen", "--country", "DEU", "ITA"),
+            ("ne-admin", "--country", ",".join(codes), "Fourth"),
+        ]
+        self.http.side_effect = [
+            _response(geo), _response({"simplifiedGeometryGeoJSON": _GB_GEOMETRY}),
+            _response(geo), _response(geo),
+        ]
+        options = ["--id-field", "code", "--projection", "equirectangular", "--bounds", "0,0,5,1",
+                   "--size", "500x100", "--land", "#123456", "--highlight-fill", "#FF5500",
+                   "--svg-out", str(self.svg)]
+        if PNG_AVAILABLE:
+            options.extend(["--output", str(self.png)])
+        for source, flag, value, highlight in cases:
+            for fills in inputs:
+                with self.subTest(source=source, fills=fills):
+                    data = self._run("--source", source, flag, value, "--highlight", highlight,
+                                     "--fills", fills, *options)
+                    self.assertEqual([r["id"] for r in data["regions"]], codes)
+                    self.assertEqual([r["fill"] for r in data["regions"]], expected)
+                    warnings = [line for line in self.errors.splitlines() if "--fills" in line]
+                    self.assertEqual(warnings, ["Warning: unmatched --fills keys: UnusedA, UnusedZ"])
+                    paths = ET.parse(self.svg).findall(".//{*}g/{*}path")
+                    self.assertEqual([p.get("fill") for p in paths], expected)
+                    if PNG_AVAILABLE:
+                        with Image.open(self.png) as image:
+                            for i, color in enumerate(expected):
+                                rgba = (*bytes.fromhex(color[1:]), 255)
+                                self.assertEqual(image.getpixel((50 + i * 100, 50)), rgba)
+        self.assertEqual(self.http.call_count, 4)
+
+    def test_fills_empty_object_and_omitted_option_keep_the_same_paint(self) -> None:
+        file = self._input("area.geojson", _area({"name": "West"}, _box(0, 0, 1, 1)))
+        options = ["--source", "geojson", "--geojson", file, "--svg-out", str(self.svg),
+                   "--highlight", "West", "--highlight-fill", "#445566"]
+        original = self._run(*options)
+        self.assertNotIn("fill", original["regions"][0])
+        svg = self.svg.read_bytes()
+        data = self._run(*options, "--fills", "{}")
+        self.assertEqual(data["regions"], [{**original["regions"][0], "fill": "#445566"}])
+        self.assertEqual(self.svg.read_bytes(), svg)
+        self.assertFalse(self.errors)
+
+    def test_fills_reject_bad_inputs_and_collisions_before_network_or_output(self) -> None:
+        options = ["--source", "ne-admin", "--country", "FRA", "--points", '[{"id":"p","query":"Paris"}]']
+        invalid = [
+            (" ", "non-empty"), ("{oops", "invalid inline JSON"),
+            ("[]", "JSON object"), ("null", "JSON object"), ('"red"', "JSON object"),
+            (self._input("invalid.json", [1]), "JSON object"),
+            ('{"":"#112233"}', "non-empty"), ('{"  ":"#112233"}', "non-empty"),
+        ]
+        for color in ("red", "#abc", "#12345678", "#12345G", "none", None, 123, []):
+            invalid.append((json.dumps({"FRA": color}), "#RRGGBB"))
+        for value, message in invalid:
+            with self.subTest(value=value):
+                self._run(*options, "--fills", value, error=message)
+                self.assertIn("--fills", self.errors)
+        for source in ("natural-earth", "city", "esri-light", "esri-dark"):
+            with self.subTest(source=source):
+                self._run("--source", source, "--fills", "{}", error="--fills")
+        path = self._input("colors.json", {"FRA": "#223344"})
+        before = Path(path).read_bytes()
+        self._run(*options, "--fills", path, "--svg-out", path, error="distinct")
+        self.assertEqual(Path(path).read_bytes(), before)
+        self.assertFalse(self.coords.exists())
+        self.http.assert_not_called()
 
     def test_lower_48_crop_removes_offscreen_features_from_svg_and_coords(self) -> None:
         features = [
@@ -1060,6 +1172,128 @@ class MapSourceTests(unittest.TestCase):
                 self.assertIn("--source geojson", self.errors)
         self.assertEqual(self.http.call_count, 3)
         self.assertFalse(self.coords.exists())
+
+    def test_ne_admin_country_ids_fills_provenance_and_persistent_cache(self) -> None:
+        raw = json.dumps(_countries()).encode("utf-8")
+        self.http.side_effect = [io.BytesIO(gzip.compress(raw))]
+        options = ["--source", "ne-admin", "--country", "fra, NOR,deu,FRA",
+                   "--fills", '{"FRA":"#112233","NOR":"#445566","Germany":"#778899"}',
+                   "--svg-out", str(self.svg)]
+        data = self._run(*options)
+        self.assertEqual(data["projection"], "mercator")
+        for actual, expected in zip(data["bounds"], [-0.6, 44, 12.6, 66]):
+            self.assertAlmostEqual(actual, expected)
+        self.assertEqual(data["source"], {
+            "provider": "Natural Earth", "dataset": "ne_50m_admin_0_countries", "version": "v5.1.2",
+            "admin_level": 0, "countries": ["FRA", "NOR", "DEU"], "feature_count": 3,
+            "license": "Public Domain",
+            "license_url": "https://www.naturalearthdata.com/about/terms-of-use/",
+            "attribution": "Made with Natural Earth", "download_url": _NE_COUNTRIES,
+        })
+        self.assertEqual(self.errors.strip(),
+                         "Natural Earth ne_50m_admin_0_countries (v5.1.2): 3 features, license Public Domain")
+        self.assertEqual([(r["id"], r["fill"]) for r in data["regions"]],
+                         [("FRA", "#112233"), ("NOR", "#445566"), ("DEU", "#778899")])
+        paths = ET.parse(self.svg).findall(".//{*}g/{*}path")
+        self.assertEqual([p.get("fill") for p in paths], ["#112233", "#445566", "#778899"])
+        path = self.root / "cache" / hashlib.sha256(_NE_COUNTRIES.encode()).hexdigest()
+        self.assertEqual(path.read_bytes(), raw)
+        os.utime(path, (100, 100))
+        self.assertEqual(self._run(*options, "--adm", "0"), data)
+        single = self._run("--source", "ne-admin", "--country", "NOR", "--projection", "robinson")
+        self.assertEqual(single["projection"], "robinson")
+        self.assertEqual(single["source"]["countries"], ["NOR"])
+        self.assertEqual([r["id"] for r in single["regions"]], ["NOR"])
+        self.assertNotIn("fill", single["regions"][0])
+        self.http.assert_called_once()
+        self.assertEqual(self.http.call_args.args[0].full_url, _NE_COUNTRIES)
+        self.assertEqual(self.http.call_args.kwargs["timeout"], 12)
+
+    def test_ne_admin_aliases_match_once_and_keep_field_overrides(self) -> None:
+        props = {"ADM0_A3": "ABC", "ISO_A3_EH": " def ", "ISO_A3": "GHI", "code": "jkl",
+                 "NAME": "Original", "title": "Custom"}
+        self.http.side_effect = [_response(_area(props, _box(0, 0, 1, 1)))]
+        data = self._run("--source", "ne-admin", "--country", "DEF,GHI,ABC,JKL",
+                         "--name-field", "title", "--id-field", "code")
+        self.assertEqual(data["source"]["countries"], ["DEF", "GHI", "ABC", "JKL"])
+        self.assertEqual(data["source"]["feature_count"], 1)
+        region, = data["regions"]
+        self.assertEqual((region["name"], region["id"]), ("Custom", "jkl"))
+        default = self._run("--source", "ne-admin", "--country", "DEF")
+        self.assertEqual(default["regions"][0]["id"], "ABC")
+
+    def test_ne_admin_global_defaults_antarctica_notice_and_explicit_crop(self) -> None:
+        self.http.side_effect = [_response(_countries())]
+        options = ["--source", "ne-admin", "--svg-out", str(self.svg)]
+        for extra, south, ids in [
+            ([], -60, ["FRA", "NOR", "DEU"]),
+            (["--include-antarctica"], -90, ["FRA", "NOR", "DEU", "ATA"]),
+        ]:
+            with self.subTest(south=south):
+                data = self._run(*options, *extra)
+                self.assertEqual(data["projection"], "robinson")
+                self.assertEqual(data["bounds"], [-180, south, 180, 82])
+                self.assertEqual(data["source"]["countries"], "ALL")
+                self.assertEqual(data["source"]["feature_count"], 4)
+                self.assertEqual([r["id"] for r in data["regions"]], ids)
+                self.assertIn("de facto international boundaries", self.errors)
+                self.assertIn("not an official PRC standard map", self.errors)
+        crop = self._run(*options, "--bounds", "0,44,5,50", "--include-antarctica",
+                         "--fills", '{"NOR":"#223344","FRA":"#335577"}')
+        self.assertEqual(crop["projection"], "mercator")
+        self.assertEqual(crop["bounds"], [0, 44, 5, 50])
+        self.assertEqual([r["id"] for r in crop["regions"]], ["FRA"])
+        self.assertEqual(len(ET.parse(self.svg).findall(".//{*}g/{*}path")), 1)
+        self.assertIn("de facto", self.errors)
+        self.assertNotIn("unmatched", self.errors)
+        self.http.assert_called_once()
+
+    def test_ne_admin_rejects_levels_invalid_and_restricted_codes_before_lookup(self) -> None:
+        options = ["--source", "ne-admin", "--points", '[{"id":"p","query":"Paris"}]']
+        for adm in ("1", "2"):
+            self._run(*options, "--adm", adm, error=(
+                "--source ne-admin supports --adm 0 (50m countries) only; "
+                "use --source gbopen --country <ISO3> --adm 1|2 for subnational divisions"
+            ))
+        for country in ("", "FRA,", ",DEU", "FRA,,DEU", "DE", "DE1", "aß", "ıta", "ＦＲＡ"):
+            with self.subTest(country=country):
+                self._run(*options, "--country", country, error="--country")
+        for code in ("CHN", "HKG", "MAC", "TWN"):
+            with self.subTest(code=code):
+                self._run(*options, "--country", f"FRA,{code.lower()},NOR",
+                          error="--source china-admin --adcode <6-digit>")
+                self.assertIn("--source geojson", self.errors)
+        self._run("--source", "gbopen", "--country", "FRA,DEU", error="--country")
+        self.http.assert_not_called()
+        self.assertFalse(self.coords.exists())
+
+    def test_ne_admin_reports_every_unknown_country_without_partial_output(self) -> None:
+        self.http.side_effect = [_response(_countries())]
+        self._run("--source", "ne-admin", "--country", "zzz,FRA,xxx", "--svg-out", str(self.svg),
+                  error="XXX, ZZZ")
+        self.assertIn("--country", self.errors)
+        self.assertFalse(self.coords.exists())
+        self.assertFalse(self.svg.exists())
+
+    def test_ne_admin_redirects_require_the_same_https_host(self) -> None:
+        self.http.side_effect = [_response(_countries())]
+        self._run("--source", "ne-admin")
+        handler = self.opener.call_args.args[0]
+        request = Request(_NE_COUNTRIES)
+        same = "https://raw.githubusercontent.com/file"
+        self.assertEqual(handler.redirect_request(request, None, 302, "", {}, same).full_url, same)
+        for url in ("http://raw.githubusercontent.com/file", _GB_GEOMETRY, _PLANET,
+                    "https://raw.githubusercontent.com@evil.invalid/file"):
+            with self.subTest(url=url), self.assertRaisesRegex(ValueError, "approved HTTPS provider"):
+                handler.redirect_request(request, None, 302, "", {}, url)
+
+    def test_ne_admin_limits_raw_and_decompressed_geometry(self) -> None:
+        oversized = b" " * (16 * 1024 * 1024 + 1)
+        self.http.side_effect = [io.BytesIO(oversized), io.BytesIO(gzip.compress(oversized))]
+        for message in ("Map response exceeds 16 MiB", "Decompressed map response exceeds 16 MiB"):
+            self._run("--source", "ne-admin", error=message)
+        self.assertFalse(self.coords.exists())
+        self.assertFalse(list((self.root / "cache").iterdir()))
 
     def test_esri_lanczos_stitch_and_city_fallback_use_same_fractional_crop(self) -> None:
         def tile(color: str) -> io.BytesIO:
