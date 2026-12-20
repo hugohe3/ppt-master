@@ -6,7 +6,7 @@ Render unlabeled world, city and regional maps with matching coordinates for
 native slide overlays. See scripts/docs/geo-map.md for sources and attribution.
 
 Usage:
-    python3 scripts/geo_map.py project --coords PATH --frame X,Y,W,H [--fit meet|slice] [--points PATH]
+    python3 scripts/geo_map.py project --coords PATH --frame X,Y,W,H [--fit meet|slice] [--points PATH|JSON]
     python3 scripts/geo_map.py [--output PATH] [--svg-out PATH] [--coords-out PATH] [options]
 
 Examples:
@@ -111,24 +111,40 @@ def _viewport(projection, bounds, size):
     return pixel, latitudes, [pixel(*p) for p in border + border[:1]]
 
 
-def _is_inline_json(raw: object) -> bool:
-    return isinstance(raw, str) and raw.lstrip().startswith(("[", "{"))
+def _record_source(raw: str | None, option: str) -> Path | str | None:
+    """Resolve paths once so collision checks and record loading agree."""
+    if raw is None:
+        return None
+    if not raw.strip():
+        raise ValueError(f"{option} requires a non-empty file path or inline JSON array")
+    path = Path(raw)
+    if not raw.lstrip().startswith(("[", "{")):
+        return path
+    # Skip oversized components but allow long paths made of short names.
+    if any(len(part.encode("utf-8")) > 255 for part in path.parts):
+        return raw
+    try:
+        return path if path.exists() else raw
+    except OSError:
+        # A filesystem may reject the full length or characters in JSON text.
+        return raw
 
 
-def _records(source, option):
+def _records(source: Path | str | None, option: str) -> list[dict]:
     if source is None:
         return []
-    if _is_inline_json(source):
+    if isinstance(source, str):
         try:
             rows = json.loads(source)
         except ValueError as exc:
-            raise ValueError(f"{option}: invalid inline JSON: {exc}") from exc
+            looks_like_path = source.lower().endswith(".json") or "/" in source or "\\" in source
+            hint = "file not found or " if looks_like_path else ""
+            raise ValueError(f"{option}: {hint}invalid inline JSON: {exc}") from exc
     else:
-        path = Path(source)
         try:
-            rows = json.loads(path.read_text(encoding="utf-8"))
+            rows = json.loads(source.read_text(encoding="utf-8"))
         except ValueError as exc:
-            raise ValueError(f"{option}: invalid JSON in {path}: {exc}") from exc
+            raise ValueError(f"{option}: invalid JSON in {source}: {exc}") from exc
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         raise ValueError(f"{option} must contain a JSON array of objects")
     return rows
@@ -517,6 +533,8 @@ def _validate_bounds(args):
 
 
 def _validate(args: argparse.Namespace) -> list[Path]:
+    args.points = _record_source(args.points, "--points")
+    args.arcs = _record_source(args.arcs, "--arcs")
     if args.source == "natural-earth" and args.projection == "mercator":
         raise ValueError("Natural Earth supports --projection robinson or equirectangular")
     if args.source in _TILED and args.projection != "mercator":
@@ -542,11 +560,7 @@ def _validate(args: argparse.Namespace) -> list[Path]:
         raise ValueError("--arcs requires --points for endpoint IDs")
     reserved = {
         _LAND.resolve(),
-        *(
-            Path(p).resolve()
-            for p in (args.points, args.arcs, args.geojson)
-            if p and not _is_inline_json(p)
-        ),
+        *(p.resolve() for p in (args.points, args.arcs, args.geojson) if isinstance(p, Path)),
     }
     for path in outputs:
         resolved = path.resolve()
@@ -599,7 +613,8 @@ def _arc_in_frame(arc, frame):
     return True
 
 
-def _project_frame(args):
+def _project_frame(args: argparse.Namespace) -> dict:
+    args.points = _record_source(args.points, "--points")
     saved = json.loads(args.coords.read_text(encoding="utf-8"))
     if not isinstance(saved, dict):
         raise ValueError("--coords requires a saved coordinate object")

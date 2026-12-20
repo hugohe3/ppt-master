@@ -7,6 +7,7 @@ import gzip
 import io
 import json
 import math
+import os
 import struct
 import sys
 import tempfile
@@ -132,10 +133,75 @@ class GeoMapCliTests(unittest.TestCase):
                 self.assertEqual(geo_map.main(["project", "--coords", str(self.coords), "--frame", frame,
                                                "--points", extra]), 1)
 
+    def _use_input_directory(self) -> None:
+        self.addCleanup(os.chdir, Path.cwd())
+        os.chdir(self.root)
+
+    def test_json_like_relative_paths_are_read_as_files(self) -> None:
+        self._use_input_directory()
+        self._input("[2026] cities.json", CITIES[:2])
+        (self.root / "{west}").mkdir()
+        self._input("{west}/routes.json", [{"from": "01", "to": "02"}])
+        self._input("[extra].json", CITIES[2:3])
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err:
+            rc = geo_map.main([
+                "--points", "[2026] cities.json", "--arcs", "{west}/routes.json",
+                "--coords-out", str(self.coords),
+            ])
+        self.assertEqual(rc, 0, err.getvalue())
+        with redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err:
+            rc = geo_map.main([
+                "project", "--coords", str(self.coords), "--frame", "0,0,960,540",
+                "--points", "[extra].json",
+            ])
+        self.assertEqual(rc, 0, err.getvalue())
+        projected = json.loads(out.getvalue())
+        self.assertEqual([p["id"] for p in projected["points"]], ["01", "02", "03"])
+        self.assertEqual([(arc["from"], arc["to"]) for arc in projected["arcs"]], [("01", "02")])
+
+    def test_json_array_filename_cannot_be_overwritten(self) -> None:
+        self._use_input_directory()
+        path = Path(self._input("[]", CITIES))
+        original = path.read_bytes()
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err:
+            rc = geo_map.main(["--points", "[]", "--coords-out", "[]"])
+        self.assertEqual(rc, 1)
+        self.assertIn("distinct", err.getvalue())
+        self.assertEqual(path.read_bytes(), original)
+
+    def test_blank_inputs_fail_before_reads_or_geocoding(self) -> None:
+        query = self._input("query.json", [{"id": "p", "query": "Place"}])
+        city = ["--source", "city", "--svg-out", str(self.root / "out.svg")]
+        project = ["project", "--coords", str(self.coords), "--frame", "0,0,960,540"]
+        cases = ((city, "--points"), (city + ["--points", query], "--arcs"), (project, "--points"))
+        with (
+            patch.object(Path, "read_text", side_effect=AssertionError),
+            patch.object(sources, "geocode") as geocode,
+        ):
+            for args, option in cases:
+                for blank in ("", " \t "):
+                    with self.subTest(option=option, blank=blank), redirect_stderr(io.StringIO()) as err:
+                        self.assertEqual(geo_map.main([*args, option, blank]), 1)
+                        self.assertIn(option, err.getvalue())
+                        self.assertIn("non-empty", err.getvalue())
+            geocode.assert_not_called()
+
+    def test_missing_json_like_paths_identify_the_option(self) -> None:
+        self._use_input_directory()
+        for name in ("[missing].json", "{missing}/cities"):
+            with self.subTest(name=name), redirect_stderr(io.StringIO()) as err:
+                rc = geo_map.main(["--points", name, "--coords-out", str(self.coords)])
+                self.assertEqual(rc, 1)
+                self.assertIn("--points", err.getvalue())
+                self.assertIn("file not found", err.getvalue())
+                self.assertIn("invalid inline JSON", err.getvalue())
+
     def test_inline_json_points_and_arcs_support_long_payloads(self) -> None:
         inline_points = json.dumps(CITIES, ensure_ascii=False)
         self.assertGreater(len(inline_points.encode("utf-8")), 255)
-        inline_arcs = json.dumps([{"from": "06", "to": "05", "lift": 0.15}])
+        arcs = [{"from": city["id"], "to": "01", "lift": 0.15} for city in CITIES[1:]]
+        inline_arcs = json.dumps(arcs)
+        self.assertGreater(len(inline_arcs.encode("utf-8")), 255)
         coords = self.root / "inline_coords.json"
         with redirect_stdout(io.StringIO()):
             rc = geo_map.main([
@@ -147,7 +213,7 @@ class GeoMapCliTests(unittest.TestCase):
         self.assertEqual(rc, 0)
         data = json.loads(coords.read_text(encoding="utf-8"))
         self.assertEqual(len(data["points"]), len(CITIES))
-        self.assertEqual(len(data["arcs"]), 1)
+        self.assertEqual(len(data["arcs"]), len(arcs))
 
         extra = json.dumps([{"id": "extra", "label": "Tokyo", "lon": 139.69, "lat": 35.68}])
         buf = io.StringIO()
