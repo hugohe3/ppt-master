@@ -85,13 +85,6 @@ Follow [`plan-core.md`](./plan-core.md) §5.1 for sources and visual grounding. 
 
 Use the effective Speaker Notes outcome from `generate-pptx.md` Step 4. When disabled, write only `Generation: disabled` in §X. When enabled, record filename policy, content/source handling, duration, style, and purpose. For final/literal narration, segment the script by scene while drafting §IX and record `preserve verbatim` in §X. Keep narration out of the slide body.
 
-## 2–5. Catalogs, Color, Composition & Flexibility Pointers
-
-- **§2 Mode & Style Catalogs**: [`modes/_index.md`](./modes/_index.md), [`visual-styles/_index.md`](./visual-styles/_index.md) (basis selection follows §d Hard rule).
-- **§3 Color Reference**: [`plan-core.md`](./plan-core.md) §6.1; six confirmed roles in §e.
-- **§4 Composition & Motif**: [`plan-core.md`](./plan-core.md) §4 (References Executor adapts/declines; motif in §III `Theme`).
-- **§5 Template Flexibility**: free-design sketches are starting points, not quotas; active templates follow [`strategist-template.md`](./strategist-template.md).
-
 ## 6. Workflow & Deliverables
 
 ### 6.1 Content Planning Strategy
@@ -100,10 +93,10 @@ Follow locked mode + reading mode (`plan-core.md` §§2–3); record **Reading M
 
 ### 6.2 Planning Artifact Content
 
-1. Base `design_spec.md` (schema marker through §X) on retained final confirmation and sources. Every Slide block carries `Title`, `Core message`, `Audience move`, `Relationships`, `Content` at confirmed depth, optional `Composition` Reference (macro focus/reading priority only — in free design, omit non-binding pixel widths, corner radii, or repeated column/box templates from §V and §IX while preserving §VIII resource `Dimensions` and any explicit user/template `(binding)` contract), and applicable `Fact IDs` / `Data class: scenario` / `Mathematical content` / `Hyperlinks` / `Visualization` / `Images` / `Motion suggestion`. Apply `plan-core.md` §4's whole-roster rhythm, cover impact, and closing impact checks in place.
+1. Author `design_spec.md` (schema marker through §X per `design_spec_reference.md`) from retained final confirmation and sources at the confirmed `design_spec_depth`. In free design, omit non-binding pixel widths, corner radii, or repeated column/box templates from §V and §IX while keeping §VIII resource `Dimensions` and any explicit user/template `(binding)` contract. Apply `plan-core.md` §4's whole-roster rhythm, cover impact, and closing impact checks in place.
 2. ⛔ **GATE 1 — active-decision fidelity**: audit `design_spec.md` field by field against retained confirmation (communication contract, `content_divergence`, canvas/reading mode/page count, mode/style/palette/rendering, exact typography stacks & sizes without dropping overrides, icons, permitted image sources + explicit `image_notes` obligations, `template_application`, AI path/generation mode/refine toggle, and three effective production outcomes + provenance). Repair every omission before refinement or lock.
 3. For `refine_spec: true`, use only the explicitly approved Design Spec from [`refine-spec`](../workflows/stages/refine-spec.md).
-4. Read `${SKILL_DIR}/templates/spec_lock_reference.md` and write `spec_lock.md` once from the approved Design Spec + context (grammar & typography projection in `spec_lock_reference.md` §§2–4): `communication` (`audience`, one-sentence `objective`, `core_message`, `consumption_mode`), core `colors`, `typography` role stacks & size anchors, `icons` (`library`, `inventory`, conditional `stroke_width`), `page_rhythm` (`P<NN>: anchor|dense|breathing`), optional `images` and `page_visualizations` (`P<NN>: <chart|table>/<key>`), `pptx_structure` (`flat`, or `structured` + four mapping sections per `strategist-template.md`), and `forbidden` (technical baseline + verbatim user prohibitions tagged `(user)` only — never project `visual_style_behavior` into `forbidden`).
+4. Read `${SKILL_DIR}/templates/spec_lock_reference.md` and write `spec_lock.md` once from the approved Design Spec + context (schema, sections, and typography projection in `spec_lock_reference.md` §§2–4; structured routes add the four mapping sections per [`strategist-template.md`](./strategist-template.md)). Keep `forbidden` to the technical baseline plus verbatim user prohibitions tagged `(user)` only — never project `visual_style_behavior` into `forbidden`.
 5. ⛔ **GATE 2 — lock context fidelity** — Verify every lock anchor against the approved Design Spec. Keep local tints and garnish out of the lock. Executor never projects local choices upstream.
 
 ## 7. Project Boundary & 8. Handoff

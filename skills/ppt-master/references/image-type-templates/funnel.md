@@ -8,44 +8,14 @@ A **top-wide, bottom-narrow stack** of horizontal bands representing successive 
 
 ## 1. Composition skeleton
 
-```
-   ┌──────────────────────────────────┐ ← Band 1 (widest)
-   │             Awareness            │
-   ├────────────────────────────────  ┤
-    ┌────────────────────────────┐    ← Band 2 (narrower)
-    │           Interest         │
-    ├──────────────────────────  ┤
-      ┌──────────────────────┐         ← Band 3
-      │      Consideration   │
-      ├────────────────────  ┤
-        ┌──────────────┐               ← Band 4
-        │   Conversion │
-        └──────────────┘
-```
-
-| LAYOUT | 3-6 horizontal bands stacked vertically; each band's width decreases by ~15-25% from the band above |
-| ELEMENTS | One simple iconic symbol per band (left side) + the band itself as the dominant color block. Optional thin divider lines between bands |
-| NEGATIVE SPACE | Side margins grow as bands narrow — outer field on either side of the lower bands provides breathing room |
-| BALANCE | Vertical center axis is the funnel's spine — all bands center-align to this axis |
+| Axis | Guidance |
+|---|---|
+| LAYOUT | 3–6 horizontal bands stacked vertically; each band narrows by ~15–25% from the one above (wide top → narrow bottom). |
+| ELEMENTS | Dominant color block per band + one simple iconic symbol (left-side or centered); optional thin dividers between bands. |
+| NEGATIVE SPACE | Outer side margins grow naturally as lower bands narrow. |
+| BALANCE | All bands center-align along the vertical spine. |
 
 ## 2. Text-policy variants
 
-### 3.1 `text_policy: none`
-
-Each band shows an icon only; stage labels are handled in SVG.
-
-Sample fragment:
-
-> NO text, letters, numbers, or stage labels in the image. Each band contains only one simple iconic symbol; SVG text overlay will add stage names externally.
-
-### 3.2 `text_policy: embedded`
-
-Self-contained funnel diagram where band names are typeset into the artwork. Keep each name concise and stable in the required script and echo the deck's body typography. When exact/editable labels or narrow bands cannot preserve legibility, move those labels to SVG; otherwise embedded lettering remains valid after visual review.
-
----
-
-## 3. Fewshot prompt snippets
-
-**Snippet A — vector-illustration + cool-corporate marketing funnel, text_policy: none, 600×800**
-
-> Clean flat vector illustration of a marketing conversion funnel. Four horizontal bands stacked vertically, each band centered on the vertical axis and each ~20% narrower than the one above. Band 1 (top, widest): primary deep navy `#1E3A5F` solid fill, with a simple white megaphone icon centered on the left. Band 2: secondary lighter navy tint, with a heart icon. Band 3: accent gold `#D4AF37`, with a shopping-cart icon. Band 4 (bottom, narrowest): deeper accent gold, with a star icon. Each band has crisp straight edges and 8% drop shadow beneath. Thin secondary cream `#F8F9FA` dividers separate the bands. Background is calm secondary cream. Composed as a 600×800 portrait funnel block with calm open margins and no outer border. NO text, letters, numbers, or stage labels anywhere — SVG will overlay all band names. Color values are rendering guidance only.
+- **`text_policy: none`**: each band shows one iconic symbol only; SVG overlays stage names externally.
+- **`text_policy: embedded`**: concise, stable band names typeset into the artwork in the required script echoing deck typography; verify exact spelling and narrow-band legibility in visual review before use, and move exact/editable or cramped labels to SVG ([`image-generator.md`](../image-generator.md) §5).

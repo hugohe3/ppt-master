@@ -6,63 +6,16 @@ Sequential blocks connected by arrows, showing process / workflow / pipeline. Us
 
 ## 1. Composition skeleton
 
-Three sub-structures:
+Sub-structures: horizontal flow (most common), vertical flow, or 2-row looping return.
 
-### Sub-structure 1 — Horizontal flow (most common)
-
-```
-   ┌───┐ → ┌───┐ → ┌───┐ → ┌───┐
-   │ 1 │   │ 2 │   │ 3 │   │ 4 │
-   └───┘   └───┘   └───┘   └───┘
-```
-
-### Sub-structure 2 — Vertical flow
-
-```
-   ┌───┐
-   │ 1 │
-   └─┬─┘
-     ↓
-   ┌───┐
-   │ 2 │
-   └─┬─┘
-     ↓
-   ┌───┐
-   │ 3 │
-   └───┘
-```
-
-### Sub-structure 3 — Looping / cyclical
-
-```
-   ┌───┐ → ┌───┐
-   │ 1 │   │ 2 │
-   └───┘   └─┬─┘
-     ↑       ↓
-   ┌───┐ ← ┌───┐
-   │ 4 │   │ 3 │
-   └───┘   └───┘
-```
-
-| LAYOUT | 3-6 stage blocks with explicit connectors (arrows or lines with arrowheads) showing direction |
-| ELEMENTS | Stages visually consistent (same shape, similar size); connectors uniform stroke weight; arrowheads consistent style |
-| NEGATIVE SPACE | Generous around the flow — stages don't touch edges, connectors don't crowd |
-| DIRECTIONAL CLARITY | The flow direction is unambiguous |
+| Axis | Guidance |
+|---|---|
+| LAYOUT | 3–6 stage blocks with explicit directional connectors (arrows or lines with arrowheads). |
+| ELEMENTS | Visually consistent stages (same shape family and size); uniform connector stroke weight and arrowhead style. |
+| NEGATIVE SPACE | Generous breathing room around the flow so stages do not touch edges and connectors stay uncluttered. |
+| DIRECTIONAL CLARITY | Flow direction is unambiguous. |
 
 ## 2. Text-policy variants
 
-### `text_policy: none`
-
-Each stage contains an iconic symbol only. Stage labels added in SVG overlay below or above the image.
-
-### `text_policy: embedded`
-
-Each stage may contain a short keyword (≤2 words) inside or beside it.
-
----
-
-## 3. Fewshot prompt snippets
-
-**Snippet A — vector-illustration + cool-corporate, horizontal 4-stage flow, text_policy: none, 1200×400**
-
-> Clean flat vector illustration flowchart banner. Four rounded-rectangle stages arranged horizontally across the canvas, separated by uniform gaps. Each stage is filled with primary deep navy `#1E3A5F`, with crisp 2px outlines and 8% soft drop shadow. Between each pair of stages, a thin uniform horizontal arrow with a clean triangular arrowhead in secondary `#F8F9FA` or near-black. The third stage (highlighted as the focal stage) has a thin accent gold `#D4AF37` ring around it — under 5% accent area. Each stage contains one simple iconic symbol in white — an input arrow, a gear, a magnifier, an output arrow respectively. Background field is secondary light gray `#F8F9FA`. Composed for a 1200×400 hero band with open surrounding ground and no outer border. NO text, letters, numbers, or labels — SVG labels added externally. Color values are rendering guidance only.
+- **`text_policy: none`**: each stage holds one iconic symbol only; SVG overlays stage labels externally.
+- **`text_policy: embedded`**: each stage carries a short keyword (≤2 words) in the required script ([`image-generator.md`](../image-generator.md) §5).

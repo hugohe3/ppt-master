@@ -28,7 +28,7 @@ Per-element animation is opt-in (§1); choose motion per page from its communica
 
 | Layer | Default | Why |
 |---|---|---|
-| Page transition | CLI `fade`, 0.4s (the public Python builder keeps its legacy 0.5s) | Calm baseline |
+| Page transition | CLI `fade`, 0.4s | Calm baseline |
 | Per-element animation | **`none` (off)** | A page appears as a whole; opt in with `-a auto` or one explicit `entrance_*` / `emphasis_*` / `path_*` / `exit_*` key |
 | Sound effects | **`none` (off)** | No global sound is copied and no `<project>/sounds/` exists until a resolved cue selects one |
 
@@ -40,7 +40,7 @@ To regenerate with different settings, rerun the final checker when its report i
 
 `-a auto` enables generic deck-wide entrances without a config. For a specific lifecycle (enter, move, emphasize, exit), `animations.json` controls playback and the SVG supplies every visible state.
 
-**When the custom stage runs**: run [`customize-animations`](../workflows/stages/customize-animations.md) when `animations.json` exists, when the user asks to tune order/effects/timing/object reveals, when the effective Custom Animations outcome in `design_spec.md §I` is enabled, or when Quick's active-context Custom Animations decision is enabled. A §IX `Motion suggestion` informs an active pass but never triggers it.
+**When the custom stage runs**: see [`customize-animations`](../workflows/stages/customize-animations.md) (When to Run); a §IX `Motion suggestion` informs an active pass but never triggers it.
 
 Use final top-level IDs (§5). Export reads `<project>/animations.json` automatically.
 
@@ -73,7 +73,6 @@ Sparse sidecar (unlisted slides inherit resolved defaults):
 | Populated group | Either the legacy single-effect object or `{ "effects": [row, …] }`, never both |
 | `{}` | A neutral placeholder |
 | Legacy `effect: none` | Removes the group from the sequence |
-| Row fields | `effect`, `order`, `delay`, `duration`, `trigger` / `trigger_shape`, `effect_options`, plus `repeat_count`, `repeat_duration`, `auto_reverse`, `rewind`, `accelerate`, `decelerate`, `bounce_end`, `restart`, `after_effect`, and `sound` |
 | Inheritance | Unlisted slides and omitted fields inherit `defaults` and then the CLI |
 | `--animation none` | Disables all per-element animation |
 | `--no-animations` | Also removes transitions |
@@ -107,7 +106,6 @@ When one semantic object continues across adjacent slides, the destination slide
 | Chains | A middle slide may continue an object into another Morph under the same key |
 | Uniqueness | One key never names two objects on a slide; one object never carries two keys; every `!!` key shared by adjacent Morph pages must be declared |
 | Coexistence | Pairing coexists with in-slide animation and survives `-a none`; `--no-animations` disables everything |
-| Verification | Export verifies every pair and fails rather than falling back ([`pptx-transitions.md`](../scripts/docs/pptx-transitions.md) §3.2) |
 
 ### 2.2 On-Demand Sound Selection
 
@@ -145,23 +143,7 @@ python3 skills/ppt-master/scripts/sound_sync.py <project_path> <namespace>/<soun
 | A card, panel, gallery, or viewpoint visibly turns | `switch` / `flip` / `gallery` / `cube` / `box` / `zoom` |
 | Unpredictability itself is requested | `random`; never for variety |
 
-```bash
-python3 skills/ppt-master/scripts/svg_to_pptx.py <project> -t push --transition-duration 0.6
-python3 skills/ppt-master/scripts/svg_to_pptx.py <project> -t none
-python3 skills/ppt-master/scripts/svg_to_pptx.py <project> --auto-advance 5            # unattended playback
-python3 skills/ppt-master/scripts/svg_to_pptx.py <project> -t none --auto-advance 5
-```
-
-**Registry**: PowerPoint's complete Subtle, Exciting, and Dynamic Content gallery — 48 canonical keys (`pptx_animations.py --list`); old low-level names normalize to a native key plus options and are never selected for new output. `transition.effect_options` exposes each effect's real Effect Options (`pptx_animations.py --describe-transition <effect>`); `transition.sound` (a `.wav` synced under §2.2) may accompany `effect: none`.
-
-| Flag | Meaning |
-|---|---|
-| `-t/--transition` | Default `fade`; `none` keeps an explicit auto-advance |
-| `--transition-duration` | Default `0.4` |
-| `--auto-advance` | Seconds, longer than the page's animation total; click still advances |
-| `--kiosk` | Loop until Escape and ignore click/keyboard advance; only timings and hyperlinks move between slides |
-
-**Hard rule — no silent downgrade**: an unknown effect, unsupported option, or invalid duration fails export and is never replaced by `fade`. Carrier XML, MCE fallbacks, and read-back: [`pptx-transitions.md`](../scripts/docs/pptx-transitions.md).
+**Registry**: PowerPoint's 48 canonical transition keys (`pptx_animations.py --list`; `--describe-transition <effect>` prints `effect_options`). `transition.sound` (a `.wav` synced under §2.2) may accompany `effect: none`. CLI flags (`svg_to_pptx.py --help`): `-t/--transition` (default `fade`; `none` keeps explicit auto-advance), `--transition-duration` (default `0.4`), `--auto-advance <sec>` (> page animation total; click still advances), `--kiosk` (loop until Escape, ignore click/keys; only timings and hyperlinks advance). Invalid effects, options, or durations fail export with no silent downgrade ([`pptx-transitions.md`](../scripts/docs/pptx-transitions.md)).
 
 ### 3.1 Morph — author an action as the difference between two pages
 
@@ -179,7 +161,7 @@ Morph tweens matched objects across consecutive slides, so any continuous action
 
 **Hard rule — matching needs compatible identity and topology, not identical geometry**: prefer §2.1 pairs; ids and visible state may differ, but both endpoints must resolve to the same top-level PowerPoint object kind and compatible container topology (shape↔shape, picture↔picture, or similarly structured group↔group — a shape and a picture, or a bare shape and a multi-child group, cross-fade instead of tweening). Never target a `data-pptx-replace-with="chart"` or `"table"` replacement container (native export compiles it to a GraphicFrame). Automatic Morph is heuristic.
 
-**Give text somewhere to come from**: text present only on the second page can only fade in — place the next page's copy just below the canvas and the previous page's just above, so blocks slide through the frame. A wholly off-canvas endpoint is one direct-root `<g id>` with valid `data-pptx-bounds` and `data-pptx-morph-staging="true"`, explicitly paired when Morph stays enabled; the marker never excuses a partially clipped group. Declare identity through the destination's `morph` block, never `data-pptx-shape-name` (importer metadata, [`svg-effects.md`](./svg-effects.md) §6.6).
+**Give text somewhere to come from**: text present only on the second page can only fade in — place the next page's copy just below the canvas and the previous page's just above, so blocks slide through the frame. A wholly off-canvas endpoint is one direct-root `<g id>` with valid `data-pptx-bounds` and `data-pptx-morph-staging="true"`, explicitly paired when Morph stays enabled; the marker never excuses a partially clipped group. Declare identity through the destination's `morph` block, never `data-pptx-shape-name` (importer metadata, [`svg-pipeline.md`](../scripts/docs/svg-pipeline.md)).
 
 **Not supported**: Slide Zoom / Summary Zoom (build click navigation with `trigger_shape` or hyperlinks) and 3D — perspective, extrusion, and shear fail closed ([`svg-effects.md`](./svg-effects.md) §6.8); build the impression with offset, scale, overlap, and per-facet lightness.
 
@@ -234,23 +216,10 @@ For first-pass units follow [`shared-standards-core.md`](./shared-standards-core
 
 ---
 
-## 6. Validation and Read-Back
+## 6. Video Adaptation & Limitations
 
-Export rejects an unknown effect, mode, or trigger, invalid timing or order, a missing slide, group, or `trigger_shape`, and any structural-layer target, then reads every slide back and compares it with the request; nothing is downgraded or omitted. The complete rules, the reverse projection `pptx_to_svg.py` writes into `animations.json`, and what read-back does not prove (final-video audio) are [`pptx-animations.md`](../scripts/docs/pptx-animations.md) §6 and [`pptx-transitions.md`](../scripts/docs/pptx-transitions.md) §6.
-
----
-
-## 7. Video Adaptation Contract
-
-Video renderers consume the resolved conversion trace through `video_motion_plan.py` ([`video-motion-plan.md`](../scripts/docs/video-motion-plan.md)), never a raw sidecar; the plan locks identity, order, effect, direction, and timing.
-
-## 8. Limitations
+Video renderers consume the resolved conversion trace through `video_motion_plan.py` ([`video-motion-plan.md`](../scripts/docs/video-motion-plan.md)), never a raw sidecar; the plan locks identity, order, effect, direction, and timing. Validation, read-back, and reverse import rules live in [`pptx-animations.md`](../scripts/docs/pptx-animations.md) §6 and [`pptx-transitions.md`](../scripts/docs/pptx-transitions.md) §6.
 
 - Generated animation belongs to the native PPTX built from `svg_output/`; `svg_final/` is static and inserting it creates no anchors.
 - PowerPoint OOXML is the compatibility target; other apps may reinterpret behavior trees.
 - PowerPoint's MP4 encoder may drop transition and object sounds, so sound-enabled MP4 uses the post-export mix or the capture contract.
-- Direct-PPTX routes preserve unknown transition `AlternateContent` and keep Choice/Fallback advance attributes synchronized.
-
-## 9. Implementation References
-
-[`pptx_transitions.py`](../scripts/pptx_transitions.py), [`svg-pipeline.md`](../scripts/docs/svg-pipeline.md), [`pptx-transitions.md`](../scripts/docs/pptx-transitions.md), [`pptx-animations.md`](../scripts/docs/pptx-animations.md), [`video-motion-plan.md`](../scripts/docs/video-motion-plan.md).

@@ -2,12 +2,7 @@
 
 # Native Shape Authoring Reference
 
-Author editable DrawingML presets and PowerPoint-style Boolean contours. For allowed preset generators and atom integrity follow [`shared-standards-core.md`](./shared-standards-core.md) §1.5.
-
-**Contour examples** — For selection by visual role see [`executor-base.md`](./executor-base.md) §3.0.
-- **Cards & shaped photo `<clipPath>`**: `snip1Rect`, `snip2DiagRect`, `snip2SameRect`, `round2SameRect`, `round2DiagRect`, `snipRoundRect`
-- **Process & tiers**: `homePlate` + `chevron`, `notchedRightArrow`, `curvedRightArrow`, `trapezoid`, `parallelogram`, `pentagon`, `hexagon`
-- **Gauges & callouts**: `blockArc`, `donut`, `circularArrow`, `foldedCorner`, `wedgeRoundRectCallout`, `accentCallout2`, `bracketPair`, `bracePair`, `halfFrame`
+Author editable DrawingML presets and PowerPoint-style Boolean contours. For allowed preset generators and atom integrity follow [`shared-standards-core.md`](./shared-standards-core.md) §1.5; for contour selection by visual role see [`executor-base.md`](./executor-base.md) §3.0.
 
 ## 1. Inline Preset Shorthand (Default) and Fragment Helpers
 
@@ -39,16 +34,7 @@ Use `data-pptx-frame` for `<g>`. A `<rect>` or `<clipPath>` may instead use `x`/
 
 **Ordering** — Expand presets before reading SVG operands or stamping SVG-first chart/table fallbacks. For JSON Boolean operands use `"type":"preset"` directly. Keep presets outside `icons/`, `<symbol>` and local `<use>` targets.
 
-**Direct fragment helpers** — Use `render` / `render-batch` for immediate expanded markup. Pass JSON to `--input -` on stdin.
-
-```bash
-python3 "${SKILL_DIR}/scripts/preset_shape_svg.py" describe <preset> --frame X Y W H --compact
-python3 "${SKILL_DIR}/scripts/preset_shape_svg.py" render <preset> \
-  --id <id> --frame X Y W H --fill "<paint>" --adjust "NAME=FORMULA" --rotate <degrees>
-python3 "${SKILL_DIR}/scripts/preset_shape_svg.py" render-batch --input -
-python3 "${SKILL_DIR}/scripts/preset_shape_svg.py" render <preset> \
-  --id <id> --frame X Y W H --as-clip-path
-```
+**Direct fragment helpers** — `preset_shape_svg.py describe <preset> --frame X Y W H --compact`, `render <preset> --id <id> --frame X Y W H` (pass visible paint for shapes, or `--as-clip-path` for clips), and `render-batch --input -` (`<subcmd> --help` for full CLI flags).
 
 **Preset adjustments** — Use `describe --compact` for guide names and default units. Pass the target `--frame` and optional `--rotate` for `text_rectangle_px` and connection sites. Repeat `--adjust` as needed. Supply raw integers, DrawingML `val` formulas, or unclamped human units (`<num>deg` × 60000, `<num>%` × 1000). Render at the target dimensions to preserve aspect-sensitive geometry.
 
@@ -85,15 +71,7 @@ python3 "${SKILL_DIR}/scripts/preset_shape_svg.py" render <preset> \
 | Direct output | `shape_boolean_svg.py render-spec --input -` takes one spec with `id`, an array or a `shared`/`items` wrapper |
 | Existing SVG | `shape_boolean_svg.py render - --operation subtract --source body --source cutout --id result` (§6) |
 
-| Operand `type` | Geometry |
-|---|---|
-| `rect` | `frame` or `x`, `y`, `width`, `height`. Optional `rx`, `ry` |
-| `circle` / `ellipse` | `cx`, `cy` and `r` or `rx`, `ry` |
-| `polygon` / `path` | `points` / `d` |
-| `preset` | `preset`, `frame`, optional `adjustments` including `deg`/`%` |
-| `text` | `text`, `x`, `y`, `font_size`, `font_family`, `font_weight` |
-
-**Operand transforms** — Use either `rotate` or `transform`. Rotation uses the geometry center or the `text` anchor `(x,y)`. Boolean `text` operands require resolvable horizontal LTR glyphs (pass `--font-dir` or item `font_dirs` when needed) and also accept `font_style`, `text_anchor`, and `letter_spacing`. Reserve glyph operands for actual cutouts or silhouettes. Keep semantic copy as editable `<text>`. Never run Booleans on mirror/preserve source structure.
+**Operands** (`shape_boolean_svg.py describe` shows full operand shapes): `rect` (`frame` or `x/y/width/height`, optional `rx/ry`), `circle`/`ellipse`, `polygon`/`path`, `preset` (`preset`, `frame`, optional `adjustments` with `deg`/`%`), and `text` (`text`, `x`, `y`, `font_size`, `font_family`, `font_weight`). Use either `rotate` (auto-pivots around the geometry center or `text` anchor `(x,y)`) or `transform` (standard SVG coordinates). Boolean `text` operands require resolvable horizontal LTR glyphs (pass `--font-dir` or item `font_dirs` when needed) and accept `font_style`, `text_anchor`, and `letter_spacing`; reserve them for actual cutouts or silhouettes and keep semantic copy as editable `<text>`. Never run Booleans on mirror/preserve source structure.
 
 ### 2.1 Shared Cutter
 

@@ -10,7 +10,7 @@ A **rendering** is a deck-wide medium and visual-treatment family: mark/edge qua
 
 ## 1. Catalog (20 renderings)
 
-Each rendering keeps its own authoritative file with: a concise 30–50-word medium & material anchor, line / texture / depth notes, deck HEX usage, and a clean example prompt. Read this index alone while choosing a direction. Only after a preset or custom bases are fixed may the active role read the selected sibling files: one file for a preset, every exact `image_rendering_references` file for a catalog-based custom, and none for a novel custom. Never glob the directory or read an unselected sibling. Whether AI imagery is recommended remains a separate source decision; Image_Generator follows the same selected-only rule.
+Each rendering keeps its own authoritative file (concise 30–50-word medium & material anchor, line/texture/depth notes, deck HEX usage, clean example prompt). Selected-only loading after direction freeze is owned by [`strategist.md`](../strategist.md) §d, [`quick-generate.md`](../../workflows/profiles/quick-generate.md) §2, and [`image-generator.md`](../image-generator.md) §2; whether AI imagery is recommended stays a separate source decision.
 
 ### 1.1 Modern / commercial
 
@@ -54,7 +54,7 @@ Each rendering keeps its own authoritative file with: a concise 30–50-word med
 
 ### 1.5 Editable `custom` projection
 
-Every coordinated Stage-2 direction carries one complete `rendering: custom` candidate even when `recommend.image_usage` does not include `ai`. The UI keeps rendering controls hidden until the current source selection includes AI, then exposes the three already-authored project candidates without another backend recommendation. `custom` is not constrained by its relationship to the catalog: it may use catalog material in any way or none, including carrying one fitting preset treatment unchanged. The three complete directions are plainly different designs, but no single component is required to carry that difference: rendering treatments and bases may coincide when other components express it, while a different name, note, or reference count alone is never a difference. The 20 fixed renderings remain lower-level single-select alternatives. A template-backed proposal must honor inherited identity and the confirmed template-application plan.
+Every coordinated Stage-2 direction carries one complete `rendering: custom` candidate even when `recommend.image_usage` does not include `ai`. `custom` is not constrained by its relationship to the catalog: it may use catalog material in any way or none, including carrying one fitting preset treatment unchanged. The three complete directions are plainly different designs, but no single component is required to carry that difference: rendering treatments and bases may coincide when other components express it, while a different name, note, or reference count alone is never a difference. The 20 fixed renderings remain lower-level single-select alternatives. A template-backed proposal must honor inherited identity and the confirmed template-application plan.
 
 **Hard rule — `rendering_behavior` prose**:
 

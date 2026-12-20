@@ -61,7 +61,7 @@ Unless an all-motion disable bypasses it, validate an existing sidecar first: `p
 
 **Hard rule — visual equivalence** — Preserve every pixel, paint order, coordinates, transforms, inherited paint, opacity, clips, filters, references and native metadata. Keep rendering wrappers nested. Never cross layer, placeholder, native chart/table, preset or imported object boundaries. A whole preset and its label may share a bounded parent.
 
-After a repair rerun the owning final gate (`svg_quality_checker.py <project_path> --canonical-authoring --stage final --json`, adding `--quick-generate` for Quick). Refresh `list-groups` and update affected references before validation.
+After a repair rerun the owning route's final SVG quality gate ([`generate-pptx.md`](../generate-pptx.md) Step 6 or [`quick-generate.md`](../profiles/quick-generate.md) §4). Refresh `list-groups` and update affected references before validation.
 
 ---
 
@@ -69,17 +69,17 @@ After a repair rerun the owning final gate (`svg_quality_checker.py <project_pat
 
 **Mandatory**: plan the requested layers for each affected slide before editing — page transition (`defaults.transition` / `slides.<slide>.transition`), deterministic Morph pair (`slides.<destination>.morph`), page animation defaults (`defaults.animation` / `slides.<slide>.animation`), and object lifecycle (`slides.<slide>.groups.<group_id>` as one legacy row or an ordered `effects[]`). A local object request needs no deck-wide transition review.
 
-**Per-affected-page motion brief**: use the page-relationship and object-lifecycle playbooks in [`animations.md`](../../references/animations.md) §§3–4 to decide what the audience sees, what changes, and in what order. Coordinate the lead carrier with its framing: a headline framing several units precedes them, a caption or reading line interpreting a moving unit enters with or after it, framing stays consistent across the deck, and supporting ornaments stay still. Title timing may be immediate, delayed, synchronized, post-hero, or narration-cued (§5 of the reference). Inherit unaffected layers; choose Start rhythm, timing, and simultaneous or click-driven beats from speaker flow, content density, and the weight of each change — never from a quota.
+**Per-affected-page motion brief**: use the page-relationship and object-lifecycle playbooks in [`animations.md`](../../references/animations.md) §§3–4 to decide what the audience sees, what changes, and in what order. Coordinate the lead carrier with its framing: a headline framing several units precedes them, a caption or reading line interpreting a moving unit enters with or after it, framing stays consistent across the deck, and supporting ornaments stay still. Title timing may be immediate, delayed, synchronized, post-hero, or narration-cued ([`generate-audio.md`](./generate-audio.md)). Inherit unaffected layers; choose Start rhythm, timing, and simultaneous or click-driven beats from speaker flow, content density, and the weight of each change — never from a quota.
 
 **Playback pacing** — Use automatic entry unless clicks (`on-click`) or narration sync are explicitly requested. Start promptly (`delay: 0` or `0.1 s`) with deliberate `0.45–0.6 s` durations. Space sibling `with-previous` entries `0.25–0.35 s` apart. Separate narrative beats with `after-previous` and `0.15–0.25 s` of breathing room. Keep titles and hero visuals prominent from the start so secondary captions or ornaments never frame a blank space. After Morph (`0.7–0.85 s`), add only a few calm follow-up reveals.
 
 ### 3.1 Supported Page Transitions
 
-One of the 48 canonical native effects in [`animations.md`](../../references/animations.md) §3 (`pptx_animations.py --list`); old names are compatibility inputs only. Fields — `effect`, `effect_options` (only the selected effect's native options: run `pptx_animations.py --describe-transition <effect>` first), `duration`, `auto_advance`, `sound` — follow [`pptx-animations.md`](../../scripts/docs/pptx-animations.md) §8. A cross-slide continuation that must not depend on PowerPoint's automatic matching declares one `morph` block on the destination ([`animations.md`](../../references/animations.md) §2.1).
+One of the 48 canonical native effects in [`animations.md`](../../references/animations.md) §3 (`pptx_animations.py --list`). Run `pptx_animations.py --describe-transition <effect>` before writing `effect_options`; fields and inheritance follow [`pptx-animations.md`](../../scripts/docs/pptx-animations.md) §8. A cross-slide continuation that must not depend on PowerPoint's automatic matching declares one `morph` block on the destination ([`animations.md`](../../references/animations.md) §2.1).
 
 ### 3.2 Supported In-Slide Animations
 
-The 203 canonical keys of [`animations.md`](../../references/animations.md) §4 (`pptx_animations.py --list`); `auto` / `mixed` / `random` supply generic entrances only and never choose emphasis, path, or exit. **Hard rule — explicit semantic choreography**: when a plan depends on a specific lifecycle, relationship, or order, target real groups with explicit canonical effects and order; generic modes are valid only when generic entrance treatment suffices. Start modes: `after-previous` (click-free cascade), `with-previous` (one coordinated beat), `on-click` (controlled reveal).
+The 203 canonical keys of [`animations.md`](../../references/animations.md) §4 (`pptx_animations.py --list`); generic modes (`auto` / `mixed` / `random`) and Start modes follow `animations.md` §4. **Hard rule — explicit semantic choreography**: when a plan depends on a specific lifecycle, relationship, or order, target real groups with explicit canonical effects and order; generic modes are valid only when generic entrance treatment suffices.
 
 ### 3.3 Optional Sound Pass
 
@@ -89,7 +89,7 @@ Only after visual transition, lifecycle, effect, order, and timing are complete,
 
 ## 4. Edit `animations.json`
 
-**Hard rule — real targets** — Keep candidate rows that carry intended timing and order. Write manual overrides sparsely. Unlisted pages inherit deck defaults ([`animations.md`](../../references/animations.md) §5). Never reference absent slides or missing, ambiguous or structural groups, enumerate groups just to repeat defaults, or add animation `data-*` to SVG.
+**Hard rule — real targets** — Keep candidate rows that carry intended timing and order. Write manual overrides sparsely. Unlisted pages inherit deck defaults ([`animations.md`](../../references/animations.md) §2). Never reference absent slides or missing, ambiguous or structural groups, enumerate groups just to repeat defaults, or add animation `data-*` to SVG.
 
 **Hard rule — one group representation**: a populated `groups.<id>` uses either the legacy single-effect fields or `effects[]`, never both; an untouched scaffold `{}` is neutral; omitted row values inherit the resolved slide values. Every field, its range, and its inheritance are [`pptx-animations.md`](../../scripts/docs/pptx-animations.md) §8; run `pptx_animations.py --describe <canonical_effect>` before writing a parameterized effect, and give Change Font one target-installed face, never a CSS stack. Use the multi-category `effects[]` example in `animations.md` §2 and the two-slide Morph example in §2.1 (never copy the source group into the destination `groups` to establish identity); keep the legacy object for one-row overrides and never convert old sidecars mechanically.
 

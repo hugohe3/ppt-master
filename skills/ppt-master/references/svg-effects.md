@@ -34,7 +34,7 @@ Write solid paint as `#RRGGBB`, `none`, or `url(#id)`. Put alpha on the owning c
 
 ### 6.3 Gradients and Paint Effects
 
-**Gradients** — Define `<linearGradient>` or `<radialGradient>` directly in `<defs>` with at least two explicit-color stops at non-decreasing offsets in `0..1`. Use `objectBoundingBox` without `gradientTransform`, `spreadMethod`, or CSS gradients. Linear export preserves the angle (`Native-normalized`). Radial export normalizes the outer circle and retains the focus (`Approximate`). Keep `fx/fy` within the circle centered at `(0.5,0.5)` with radius `0.5`.
+**Gradients** — Define `<linearGradient>` or `<radialGradient>` directly in `<defs>` with at least two explicit-color stops at non-decreasing offsets in `0..1` (`objectBoundingBox`). Linear export preserves the angle (`Native-normalized`); radial export normalizes the outer circle and retains the focus (`Approximate`).
 
 **Gradient targets** — Text accepts gradient fills only. For images, place paint on separate overlay geometry. A gradient stroke fails if either intrinsic width or height is zero. Use a closed filled band for a horizontal or vertical gradient.
 
@@ -91,7 +91,7 @@ Write solid paint as `#RRGGBB`, `none`, or `url(#id)`. Put alpha on the owning c
 
 ### 6.6 Lines, Connectors, Borders, and Markers
 
-**Lines** — Native preset `stroke-dasharray` sequences (commas or spaces): `none` (`solid`), `1,3` (`dot`), `4,4` or `6,3` (`dash`), `8,4` (`lgDash`), `4,4,1,4` (`dashDot`), `8,4,2,4` (`lgDashDot`), `8,4,2,4,2,4` (`lgDashDotDot`); system dashes: `2,2` (`sysDot`), `3,3` (`sysDash`), `3,3,1,3` (`sysDashDot`), `3,3,1,3,1,3` (`sysDashDotDot`). For a custom dash use one positive unitless `dash gap` pair (unregistered longer arrays keep only the first pair). `stroke-dashoffset` is specific to §6.10. Caps support `butt|round|square`, joins support `miter|round|bevel`, unitless `stroke-miterlimit` (`≥ 1`; omitted miter defaults to `800000`, explicit `4` exports `400000`), and `vector-effect="non-scaling-stroke"` resolves to native line width.
+**Lines** — Native preset `stroke-dasharray` sequences (commas or spaces): `none` (`solid`), `1,3` (`dot`), `4,4` or `6,3` (`dash`), `8,4` (`lgDash`), `4,4,1,4` (`dashDot`), `8,4,2,4` (`lgDashDot`), `8,4,2,4,2,4` (`lgDashDotDot`); system dashes: `2,2` (`sysDot`), `3,3` (`sysDash`), `3,3,1,3` (`sysDashDot`), `3,3,1,3,1,3` (`sysDashDotDot`). For a custom dash use one positive unitless `dash gap` pair (longer custom arrays keep only the first pair). `stroke-dashoffset` is specific to §6.10. Caps support `butt|round|square`, joins `miter|round|bevel`, unitless `stroke-miterlimit ≥ 1`, and `vector-effect="non-scaling-stroke"` resolves to native line width.
 
 **Markers** — Match marker paint to line paint using fill for closed ends and stroke for open ends. Marker `<path>` commands must use explicit `M`/`L` per vertex (no `H`/`V`/curves); `markerWidth` maps to DrawingML `sm` (`≤ 2.0`), `med` (`2.0–3.5`), or `lg` (`≥ 3.5`) relative to `stroke-width`. See §1.1 for native line-end geometry.
 
@@ -101,7 +101,7 @@ Write solid paint as `#RRGGBB`, `none`, or `url(#id)`. Put alpha on the owning c
 
 Canonical attributes only: `font-weight` (`normal`/`bold`/`100..900`; DrawingML collapses bold at `600`), `font-style` (`normal`/`italic`), `text-anchor` (on `<text>` or ancestor), `text-decoration` (`underline`, `line-through`, or both), direct `baseline-shift="super|sub"` on `<tspan>` (keeps its own `font-size` without auto-shrinking), unitless-px `letter-spacing` & `font-size`, and `xml:space="default|preserve"`. Supported run treatments: inline `<tspan>` emphasis (independent fill/alpha/weight/size/spacing; scalar inline `dx` shifts run spacing but disables bullet promotion), solid outline (`stroke` + `stroke-width`), gradient fill (§6.3), picture/texture fill (§6.3), `<text>` filter shadow/glow (§6.4), and native bullets (leading `· • ● ▪ ■ ◆ ◇ ◦ ‣`, whose marker run may carry its own fill/alpha). Generated text frames top-align.
 
-Keep CJK tracking near/below 2% of `font-size` (>5% triggers review). Text outlines are solid only and forbid direct or inherited `stroke-miterlimit`; `textPath`, masks, and text-image knockouts are unsupported. AI decorative lettering is a prepared `<image>`, never native WordArt/warp.
+Keep CJK tracking near/below 2% of `font-size` (>5% triggers review). Text outlines are solid only; `textPath`, masks, and text-image knockouts are unsupported. AI decorative lettering is a prepared `<image>`, never native WordArt/warp.
 
 ---
 
@@ -115,7 +115,7 @@ Document order determines PowerPoint z-order. Local `<use>` expands to cloned na
 
 ### 6.9 Freeform Shapes and Curves
 
-All SVG path commands, `<polygon>`, and `<polyline>` export cleanly (normalized to absolute `M/L` and cubic Béziers; arcs split to ≤90° cubics, `Approximate`). Use finite unitless decimals, non-zero bounds, `Z` on filled shapes, `fill="none"` on open paths; never rely on `fill-rule="evenodd"` (use Boolean `subtract` or separate shapes). Prefer native primitives, presets, and Booleans (`native-shape-authoring.md`) before freeforms; use freeforms for organic silhouettes, custom curves, and hand-drawn styles. Rounded `<rect>` stays an adjustable native `roundRect` only when `rx == ry <= min(w,h)/2`.
+All SVG path commands, `<polygon>`, and `<polyline>` export cleanly (arcs `Approximate`). Use finite unitless decimals, non-zero bounds, `Z` on filled shapes, `fill="none"` on open paths; never rely on `fill-rule="evenodd"` (use Boolean `subtract` or separate shapes). Prefer native primitives, presets, and Booleans (`native-shape-authoring.md`) before freeforms; use freeforms for organic silhouettes, custom curves, and hand-drawn styles. Rounded `<rect>` stays an adjustable native `roundRect` only when `rx == ry <= min(w,h)/2`.
 
 ---
 

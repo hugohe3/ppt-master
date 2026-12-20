@@ -6,53 +6,21 @@ Split composition showing two opposing sides — left vs right, before vs after,
 
 ## 1. Composition skeleton
 
-Two sub-structures:
+Horizontal split (left vs right, most common) or vertical split (top vs bottom).
 
-### Sub-structure 1 — Horizontal split (most common)
-
-```
-   ┌────────────┬────────────┐
-   │            │            │
-   │   LEFT     │   RIGHT    │
-   │   (before, │   (after,  │
-   │   option A)│   option B)│
-   │            │            │
-   └────────────┴────────────┘
-```
-
-### Sub-structure 2 — Vertical split
-
-```
-   ┌──────────────┐
-   │    TOP       │
-   │  (before)    │
-   ├──────────────┤
-   │   BOTTOM     │
-   │  (after)     │
-   └──────────────┘
-```
-
-| LAYOUT | Two near-equal halves with a clear divider (vertical or horizontal). Each half contains its own content |
-| ELEMENTS | Each side has its own anchor element (a figure, an icon cluster, a chart, a stylized scene). Visual treatment is symmetric in structure, distinct in content |
-| NEGATIVE SPACE | Comfortable breathing room around the outer edges without artificial frames; the divider may be a thin line, geometric shape, or open negative space |
-| DIVIDER | Clean — a hand-drawn line, a vertical rule, a geometric shape, or just empty space. Should feel intentional |
+| Axis | Guidance |
+|---|---|
+| LAYOUT | Two near-equal halves with a clear divider (vertical or horizontal), each carrying one option or state. |
+| ELEMENTS | Each side has its own anchor element (figure, icon cluster, chart, or scene) — symmetric in structure, distinct in content. |
+| NEGATIVE SPACE | Comfortable breathing room around outer edges without artificial frames; the divider may be a thin line, geometric shape, or open space. |
+| DIVIDER | Clean and intentional — hand-drawn rule, crisp line, geometric shape, or quiet gap. |
 
 ## 2. Text-policy variants
 
 ### `text_policy: none`
 
-Each side contains a visual anchor (figure, icon, scene) but no text labels. SVG labels added externally to indicate "Before / After" or "A / B".
+Each side contains a visual anchor (figure, icon, scene) with no text labels; SVG labels indicate "Before / After" or "A / B".
 
 ### `text_policy: embedded`
 
-Each side may contain short hand-lettered labels: "BEFORE" / "AFTER" at the top, plus 2-3 short bullet words inside (e.g. "slow / manual / fragile" vs "fast / automated / reliable").
-
-> ink-notes + comparison + embedded is a classic combination — the "manifesto Before/After" page.
-
----
-
-## 3. Fewshot prompt snippets
-
-**Snippet A — ink-notes + mono-ink, Before/After horizontal split, text_policy: embedded, 1200×500**
-
-> Professional hand-drawn visual-note style on pure white background `#FFFFFF`. The composition is a Before/After horizontal split with a clean vertical hand-drawn divider down the center. Both sides use confident black ink line work with slight wobble. Left side ("Before"): a simplified stick-figure character with frustrated posture, a speech bubble in hand-lettered English caps reading "OLD WAY", and three small hand-drawn dashes with brief 1-word annotations ("manual", "slow", "fragile"). Right side ("After"): a confident stick-figure character with a checkmark above, hand-lettered "NEW WAY" caps label, and three checkbox-style annotations ("automated", "fast", "reliable"). A curved "shift" arrow bridges left to right at mid-height. Sparse semantic accent: coral red `#E8655A` only on left-side pain markers (about 4% area); muted teal `#5FA8A8` only on right-side positive markers (about 3% area). Total color accent under 8%. Composed as a 1200×500 hero banner with generous open margins and no outer border. Hand-lettered text kept to short keywords. Color values are rendering guidance only.
+Each side may contain short hand-lettered headers ("BEFORE" / "AFTER") plus 2–3 short keywords per side (e.g., "slow / manual / fragile" vs "fast / automated / reliable"). Name exact strings per [`image-generator.md`](../image-generator.md) §5.

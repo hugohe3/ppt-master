@@ -17,7 +17,7 @@ Mandatory PowerPoint-physics and SVG contract for every SVG-authoring route. Mac
 - **Typography & symbols** (`—`, `–`, `©`, `®`, `→`, `·`, NBSP, CJK punctuation, emoji): write **raw Unicode characters** directly — never HTML named entities (`&mdash;`, `&nbsp;`, `&rarr;`, etc.).
 - **XML reserved characters** (`&`, `<`, `>`, `"`, `'`): escape with XML entities only (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`).
 - **Globally forbidden**: `mask`, `<style>`, `class`, external CSS, `<foreignObject>`, `textPath`, `@font-face`, `<animate*>` / `<set>`, `<script>` / event attributes, `<iframe>`.
-- **Inline `style` allowlist**: paint/line (`fill`, `stroke`, `stroke-width`, `stroke-dasharray`, `stroke-linecap`, `stroke-linejoin`, `stroke-miterlimit`, `fill-opacity`, `stroke-opacity`, `vector-effect`), text (`font-family`, `font-size`, `font-weight`, `font-style`, `text-anchor`, `letter-spacing`, `text-decoration`), alpha/defs (`opacity`, `stop-color`, `stop-opacity`, `flood-color`, `flood-opacity`), supported geometry lengths (§2.1), and preview-only `shape-rendering`. Write `filter`, `clip-path`, `marker-start`/`marker-end`, and `<tspan baseline-shift="super|sub">` as direct XML attributes, never inline `style`.
+- **XML attributes first**: write visual properties as direct XML attributes; `filter`, `clip-path`, `marker-start`/`marker-end`, and `<tspan baseline-shift="super|sub">` must always be direct XML attributes (inline `style` allowlist: [`svg-contract.md`](../scripts/docs/svg-contract.md)).
 - **Ordinary paint & text**: solid paint uses uppercase `#RRGGBB`; `fill`/`stroke` may use `none` or local `url(#id)`. Text uses non-empty `font-family`, unitless positive `font-size`, `font-weight` (`normal` / `bold` / integer hundred), `font-style` (`normal` / `italic`), and `text-anchor` (`start` / `middle` / `end` on `<svg>`, `<g>`, or `<text>`, never `<tspan>`). Put shared typography on root `<svg>` (never root paint/effects) and shared group styles on the nearest `<g>`.
 
 ### 1.1 Line-end Markers (Conditional)
@@ -48,7 +48,7 @@ Generate compact `<g data-pptx-authoring="preset">` atoms only through `preset_s
 
 ### 2.1 Literal Geometry Lengths
 
-Use XML attributes as the standard form. Write coordinates, dimensions, radii, offsets, and `stroke-width` as finite unitless decimals in `viewBox` units. Keep sizes and radii non-negative. Inline `style` geometry on `<rect>`, `<circle>`, `<ellipse>`, `<image>`, `<svg>`, and `<use>` requires `px` for non-zero lengths. Keep `<line>` endpoints (`x1`, `y1`, `x2`, `y2`) in XML attributes. See [`svg-contract.md`](../scripts/docs/svg-contract.md) §2.1.
+Write coordinates, dimensions, radii, offsets, and `stroke-width` as finite unitless decimals in `viewBox` units via direct XML attributes (`≥ 0` for sizes/radii). Inline `style` geometry details: [`svg-contract.md`](../scripts/docs/svg-contract.md) §2.1.
 
 ### 2.2 Group Opacity Compatibility
 

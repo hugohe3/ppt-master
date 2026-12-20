@@ -10,10 +10,6 @@ Shared baseline for both acquisition paths and for prepared derivatives.
 
 Status enum: [`svg-image-embedding.md`](svg-image-embedding.md). Per non-skipped row `Acquire Via` and `Status` are required; `Reference` is required for every `web` / `slice` / `script` row, every newly authored `ai` row, and every derivative (an existing `ai` row with a blank `Reference` continues only through [`image-generator.md`](./image-generator.md) §8's declared inference). Quick: explicit user assets, URLs, and path instructions win; otherwise the agent chooses `user` / `ai` / `web` / `slice` / `script` rows and AI path `auto` without interaction.
 
-| Filename | Dimensions | Purpose / Type | Image pattern | Crop Policy | Acquire Via | Status | Reference |
-|---|---|---|---|---|---|---|---|
-| `<planned file>` | `<planned size>` | `<planned role>` | `<owner-resolved recommendation>` | `adaptive` / `no-crop` | `ai` / `web` / `slice` / `script` | Pending | `<acquisition brief>` |
-
 Name an opaque `ai` image `.jpg`; a row that needs alpha or a key — an illustration sheet and its slices, a keyed plate, a transparent layer — stays `.png`; an animated asset on supported backends uses `.gif`.
 
 Classify `Reference: Derived from <canonical bare filename>; treatment=<operation>; …` before `Acquire Via`: the parent must be a distinct non-derived raster `user`, `web`, `ai`, `slice`, or `script` row (no placeholder parents, SVG parents for `image_treat.py`, chains, cycles, or self-reference; if a previously `Rendered` asset or its companion map coords JSON is missing/stale, reset the row to `Pending` before rerunning). Then for each Pending row:
@@ -54,7 +50,5 @@ An all-`web` deck never reads `image-generator.md`, and vice versa.
 License and attribution data live only in `project/images/image_sources.json` — never in `notes/*.md` (TTS would speak them), `total.md`, or SVG `<title>` / `<desc>` (stripped on export). A `user` asset that arrives with author or licence terms (a credits file, caption, or user note) is registered there too — `filename`, `author`, `license_name`, `source_page_url`, `license_tier` (`attribution-required` for CC BY / CC BY-SA, `no-attribution` for CC0, public domain, or the user's own work), `attribution_text` — so the same per-slide credit rule and checker binding cover it. A closing sources page may summarize them, but it never replaces the per-slide credit: Executor renders inline credits per slide under [`executor-web-image.md`](./executor-web-image.md) and [`image-searcher.md`](./image-searcher.md) §7.
 
 SVG authoring consumes supported project images under `project/images/` (`.jpg`, `.png`, `.webp`, `.gif`, `.bmp`, `.tiff`, `.svg`, `.emf`, `.wmf`) and `image_sources.json`. Default Executor and Quick may use read-only `geo_map.py project` during authoring. Keep map generation, image acquisition, derivation and selection (`image_gen.py`, `image_search.py`, `slice_images.py`, `image_treat.py`) and all scripts writing to `project/images/` strictly before authoring. Missing Default assets return to Strategist-owned preparation.
-
-**Native vector fragments** — Use `svg_draft.py` (`project/scripts/<name>.py` → `project/fragments/<name>.svg` + `svg_components.json` `"file"`) upfront ([`plan-core.md`](./plan-core.md) §5.1) or on demand during authoring ([`executor-base.md`](./executor-base.md) §3).
 
 **Completion** — Verify every row, file, manifest and provenance record. Default proceeds to Executor. Quick exports only with validated evidence and usable statuses. Report only blocking recovery.

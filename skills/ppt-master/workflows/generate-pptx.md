@@ -6,8 +6,6 @@ description: Default Generate PPTX authority for source intake, planning, SVG au
 
 > Load only after [`routing.md`](./routing.md) selects Default Generate or its Default Beautify profile. Explicit Quick loads [`quick-generate.md`](./profiles/quick-generate.md) instead.
 
-**Hard rule — runtime paths**: expand every package path from `SKILL_DIR` inside each tool call; never `cd` or rely on CWD.
-
 **Pipeline**: `Sources → [Topic Research] → Init → Template Prep → Stage-1 Confirm → [Install Template] → Stage-2 Solution → [Image Acquisition / Vector Prep] → Executor + Live Preview → Quality Check → Post-processing → Export`
 
 - Page SVG authoring stays with the current main agent ([`executor-base.md`](../references/executor-base.md) §3). Gate checklists are internal: emit at most one compact status line on pass, or only blocking items on failure.
@@ -135,7 +133,7 @@ For image acquisition, read `${SKILL_DIR}/references/image-base.md` plus only th
 | `slice` | `image-generator.md` §4.3 | After parent sheet is `Generated`: `slice_images.py <sheet>.png --grid RxC --names ... --trim --alpha --strict-alpha` (add `--bg KEY_HEX` for chroma-key) |
 | `script` | `image-base.md` §1 | Run `geo_map.py` (unlabeled basemap + image-space `--coords-out` JSON under `analysis/`) or a saved `project/scripts/<name>.py` emitting one asset into `project/images/`, verify all outputs, then set `Status: Rendered` |
 | **Pre-built procedural SVG fragments** | [`plan-core.md`](../references/plan-core.md) §5.1 | `svg_draft.py describe` → `project/scripts/<name>.py` → `project/fragments/<name>.svg` + `svg_components.json` `"file"` (optional `svg_draft.py preview`). Executor can also draft on demand in Step 6 (`executor-base.md` §3) |
-| Derivative | `image-generator.md` §4.4 (layers only) | After canonical source is terminal: `image_treat.py` (`--crop-aspect`/`--focal`/`--brightness`/`--contrast`/`--desaturate`/`--grayscale`/`--duotone`/`--blur`/`--fit`) or §4.4 registered layers |
+| Derivative | `image-generator.md` §4.4 (layers only) | After canonical source is terminal: `image_treat.py` (operations per `plan-core.md` §5.1 / `image_treat.py --help`) or §4.4 registered layers |
 
 🚧 **Exhausted-automation GATE**: `auto` tries Path A then Path B and never silently drops to Offline Manual. If automation stays unavailable after retry, ask user whether to retry, generate manually (`Needs-Manual`), or drop affected AI rows and repair the plan. Web exhaustion marks `Needs-Manual`, reports, and continues (`image-base.md` §3).
 
@@ -150,28 +148,15 @@ For image acquisition, verify every §VIII row is terminal (no `Pending`, `Faile
 Before P01 load the full 20-file [Executor Reference Bundle](../references/executor-base.md) and exact locked mode/style files in **one parallel batch**. Include `executor-structured.md` only for `pptx_structure.mode: structured` and any Chart/Table entry resolved via `executor-visualization.md`. Continuous sessions with intact context reuse Step 4.3's three Executor references. Fresh, split or compacted sessions load all 20. Never reopen indexes or read unselected siblings.
 
 ```
-Read ${SKILL_DIR}/references/executor-base.md
-Read ${SKILL_DIR}/references/shared-standards-core.md
-Read ${SKILL_DIR}/references/semantic-svg.md
-Read ${SKILL_DIR}/references/preset-shape-vocabulary.md
-Read ${SKILL_DIR}/references/native-shape-authoring.md
-Read ${SKILL_DIR}/references/svg-effects.md
-Read ${SKILL_DIR}/references/native-data-interface.md
-Read ${SKILL_DIR}/references/executor-image.md
-Read ${SKILL_DIR}/references/svg-image-embedding.md
-Read ${SKILL_DIR}/references/executor-web-image.md
-Read ${SKILL_DIR}/references/image-layout-patterns.md
-Read ${SKILL_DIR}/references/image-layout-spec.md
-Read ${SKILL_DIR}/references/executor-chart.md
-Read ${SKILL_DIR}/references/executor-table.md
-Read ${SKILL_DIR}/references/executor-visualization.md
-Read ${SKILL_DIR}/references/executor-structure.md
-Read ${SKILL_DIR}/references/topology-assembly.md
-Read ${SKILL_DIR}/references/native-formula.md
-Read ${SKILL_DIR}/references/native-hyperlinks.md
-Read ${SKILL_DIR}/references/executor-notes.md
-Read ${SKILL_DIR}/references/modes/<locked-id>.md          # preset or each mode_references id
-Read ${SKILL_DIR}/references/visual-styles/<locked-id>.md  # preset or each visual_style_references id
+Read from ${SKILL_DIR}/references/ in one parallel batch:
+  executor-base.md, shared-standards-core.md, semantic-svg.md, preset-shape-vocabulary.md,
+  native-shape-authoring.md, svg-effects.md, native-data-interface.md,
+  executor-image.md, svg-image-embedding.md, executor-web-image.md,
+  image-layout-patterns.md, image-layout-spec.md,
+  executor-chart.md, executor-table.md, executor-visualization.md,
+  executor-structure.md, topology-assembly.md, native-formula.md,
+  native-hyperlinks.md, executor-notes.md,
+  modes/<locked-id>.md, visual-styles/<locked-id>.md   # preset or each *_references id
 ```
 
 - **Context & roster discipline**: reuse retained spec/lock while context is intact; on fresh/compacted context reload once (`failure-recovery.md`). Re-read `spec_lock.md` once silently after P05, P10, P15, … when more pages follow. §IX is the exact ordered roster (count/order invariant without upstream repair within Stage-1 range). Trust latest `analysis/image_analysis.csv`.

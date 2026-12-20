@@ -24,7 +24,6 @@ Executor authority for resolving and adapting one page-local Chart/Table `family
 
 ```bash
 python3 "${SKILL_DIR}/scripts/visualization_recall.py" validate <family/key>
-python3 "${SKILL_DIR}/scripts/visualization_recall.py" validate --legacy-bare <legacy-key>
 ```
 
 **Hard rule** — Resolve at most one primary catalog reference per page for the dominant Chart/Table structure. Author secondary objects from their content through the applicable branch without another reference, keeping their §IX or Quick object keys for native and verification contracts. New `page_visualizations` and Quick selections accept only canonical `chart/<key>` or `table/<key>`. Stop for upstream correction on unresolved or ambiguous keys or duplicate canonical and legacy rows for one page, even if both resolve identically.

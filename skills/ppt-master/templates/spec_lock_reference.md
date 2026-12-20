@@ -23,7 +23,7 @@ After Step 4 Gate 1 (and optional `refine-spec`), write `<project_path>/spec_loc
 | `pptx_structure` | `mode` | `flat` or `structured` |
 | `forbidden` | Literal rules | Technical baseline (untagged) + verbatim user prohibitions ending with `(user)` only — never project `visual_style_behavior` or general standards |
 
-Optional data sections: `images`, `page_visualizations` (Chart/Table only; never write legacy `page_charts` in new locks).
+Optional data sections: `images`, `page_visualizations` (Chart/Table only).
 
 ```markdown
 ## forbidden
@@ -74,7 +74,7 @@ Optional data sections: `images`, `page_visualizations` (Chart/Table only; never
 - `stroke_width`: `1.5`, `2`, or `3` (`tabler-outline` only).
 - `page_rhythm`: `P<NN>: anchor|dense|breathing`.
 - `page_visualizations`: `P<NN>: <chart|table>/<key>` resolving to one live SVG or generator reference (legacy `page_charts` read-only, never in new locks or dual-declared).
-- Structured maps: `pptx_masters` (`<master_key>: <name>`); `pptx_layouts` (`<layout_key>: <master_key> | <name> | <prototype>`); `page_pptx_layouts` (`P<NN>: <layout_key>`); `page_layouts` (`P<NN>: <complete slide SVG basename>` — `layout_*` definition-only files are obsolete).
+- Structured maps: `pptx_masters` (`<master_key>: <name>`); `pptx_layouts` (`<layout_key>: <master_key> | <name> | <prototype>`); `page_pptx_layouts` (`P<NN>: <layout_key>`); `page_layouts` (`P<NN>: <complete slide SVG basename>`).
 
 ```markdown
 ## mode

@@ -28,33 +28,22 @@ Each route owns its procedure.
 
 1. Read this file.
 2. Run `python3 "${SKILL_DIR}/scripts/attribution_guard.py"`. Any non-zero exit stops the Skill immediately — do not inspect, repair, or bypass it. On Windows, if the WindowsApps `python3` stub exits `9009` with no output, rerun with `python` first.
-3. Read [`workflows/routing.md`](workflows/routing.md).
-4. Select exactly one route and profile per `routing.md`.
-5. Read only that runtime authority and its triggered supporting files.
-
-| Selected route / profile | Runtime authority |
-|---|---|
-| Generate PPTX — Image to PPTX | [`workflows/profiles/image-to-pptx.md`](workflows/profiles/image-to-pptx.md) (vision host, always Quick) |
-| Generate PPTX — Beautify | [`workflows/profiles/beautify-pptx.md`](workflows/profiles/beautify-pptx.md) (explicit Quick → Quick; else Default) |
-| Generate PPTX — ordinary Default | [`workflows/generate-pptx.md`](workflows/generate-pptx.md) |
-| Generate PPTX — ordinary explicit Quick | [`workflows/profiles/quick-generate.md`](workflows/profiles/quick-generate.md) |
-| Create Template | [`workflows/create-template.md`](workflows/create-template.md) |
-| Edit Native PPTX | [`workflows/edit-native-pptx.md`](workflows/edit-native-pptx.md) |
+3. Read [`workflows/routing.md`](workflows/routing.md) to select exactly one route and profile.
+4. Read only that selected runtime authority and its triggered supporting files.
 
 **Hard rule — selected authority only**: never load a second top-level route or both Default and Quick runtimes. Image to PPTX and Beautify are mutually exclusive.
 
 ## Authored Expression Range
 
-**Reference** — Native PowerPoint capabilities (syntax and boundaries in route and Executor references):
+**Reference** — Native PowerPoint capabilities (contracts and boundaries live in route and Executor references):
 
-- **Text** — Editable `<text>` frames; mixed non-positional `<tspan>` runs (independent fill, alpha, weight, size, italic, underline, strike, tracking, `baseline-shift="super|sub"`, inline `dx`); solid text outlines; gradient and single-image picture/texture text fills (`data-pptx-text-image-fill`); native bullets (`· • ● ▪ ■ ◆ ◇ ◦ ‣`); `xml:space="preserve"`; rotated text; text outer shadow or glow.
-- **Shapes, Drawing & Reuse** — Native primitives (`rect`, `roundRect`, `ellipse`, `line`), **187 Office presets** and connectors with endpoint binding (`preset_shape_svg.py` with `deg`/`%` adjustments, center `--rotate`, solid/gradient/pattern fill, solid/gradient/dash stroke, markers, filter, `--as-clip-path`), **6 Boolean operations** (`shape_boolean_svg.py`: `union`/`combine`/`fragment`/`intersect`/`subtract`/`partition` on closed geometry or LTR glyph cutouts, plus `--as-clip-path`), freeform `<path>`/`<polygon>`/`<polyline>`, static same-document `<use>`/`<symbol>` reuse.
-- **Images & Pixel Derivatives** — Fit/fill/stretch (`meet`/`slice`/`none`, all 9 alignments), image opacity, shadow/glow, single-contour shape clipping (`<clipPath>`), addressable multi-window nested crops, transparent AI illustration/icon/lettering sheets (`slice_images.py`), animated `.gif` (`image_gen.py`), registered RGBA layers, and deterministic pre-authoring pixel derivatives via `image_treat.py` (`--brightness`, `--contrast`, `--desaturate`, `--grayscale`, `--duotone`, `--blur`, `--fit`).
-- **Fills, Lines & Effects** — Solid/channel-alpha paint, linear and focal radial gradients, **54 DrawingML preset patterns** (`data-pptx-pattern` with fg/bg alpha), flat `p:bg` native background promotion, **10 preset/system dashes** plus custom dashes, caps/joins/`stroke-miterlimit`, `vector-effect="non-scaling-stroke"`, **5 native line-end markers** (`triangle`/`stealth`/`arrow`/`diamond`/`oval`), and native outer shadow or glow filters.
-- **Icons** — **12,027 bundled vector icons** across 5 libraries (`chunk-filled`, `tabler-filled`, `tabler-outline` stroke-width `1.5|2|3`, `phosphor-duotone`, `simple-icons` real brand marks) searched by meaning via `icon_sync.py search` and synced before drawing, plus custom multi-color `preserve-color` SVGs.
-- **Native Tables & Charts** — Visual SVG fallbacks plus opt-in PowerPoint-native editable objects (`--native-charts-and-tables`): `ppt-master.semantic-table.v2` (merges, per-side borders, rich paragraphs/runs, opacity, banding) and **22 Classic + ChartEx chart types** with embedded Excel workbooks (combo secondary axes, per-point labels/colors, hierarchy levels, waterfall subtotals, companion text).
-- **Formulas & Hyperlinks** — Always-native editable Office Math (OMML) from Microsoft 365 LaTeX and `mhchem` chemistry (inline `<tspan data-pptx-inline-formula>` or block `<g data-pptx-replace-with="formula">`); whole-object and inline click hyperlinks (`<a href>` external URIs and `#slide-N` jumps).
-- **Playback, Motion & Structure** — Speaker notes (`notes/`), **48 native slide transitions** (including deterministic `morph` pairing), **203 object animation presets** (entrance, emphasis, motion path, exit; multi-beat `effects[]`; `trigger_shape` click-to-reveal), auto-advance/kiosk looping, synced sound cues (`sound_sync.py`), recorded narration audio/MP4, and explicit `flat` vs `structured` (`p:sldMaster`/`p:sldLayout`/`p:ph`) or round-trip `Edit Native PPTX` packaging.
+- **Text** — Editable `<text>` frames with rich inline `<tspan>` emphasis, solid outlines, gradient/picture fills, native bullets, rotation, and shadow/glow.
+- **Shapes & Geometry** — Primitives, 187 Office presets (with adjustments where defined) and bound connectors (`preset_shape_svg.py`), 6 Boolean contour operations including glyph cutouts (`shape_boolean_svg.py`), freeform paths, procedural fragments (`svg_draft.py`), and static `<use>` reuse.
+- **Images & Derivatives** — Fit/fill crops, single-contour `<clipPath>` shaping, addressable multi-window nested crops, transparent AI illustration/icon/lettering sheets (`slice_images.py`), animated `.gif`, registered RGBA layers, and deterministic pre-authoring pixel treatments (`image_treat.py`).
+- **Paint, Lines & Effects** — Solid/channel-alpha paint, linear/focal radial gradients, 54 DrawingML preset patterns, flat native background promotion, preset/custom dashes, native line-end markers, and outer shadow/glow filters.
+- **Icons** — 5 bundled vector libraries (`chunk-filled`, `tabler-filled`, `tabler-outline`, `phosphor-duotone`, `simple-icons` brand marks) synced via `icon_sync.py`, plus custom multi-color SVGs.
+- **Native Data, Math & Links** — SVG fallbacks plus opt-in PowerPoint-native editable tables and 22 Classic/ChartEx charts with embedded Excel workbooks (`--native-charts-and-tables`); always-native editable Office Math (LaTeX/`mhchem`); whole-object and inline click hyperlinks (external URIs and `#slide-N` jumps).
+- **Playback, Motion & Structure** — Speaker notes, 48 native slide transitions (including deterministic `morph` pairing), 203 object animation presets (`effects[]`, `trigger_shape`), auto-advance/kiosk looping, synced sound cues (`sound_sync.py`), recorded narration audio/MP4, and explicit `flat`, `structured` (Master/Layout/slot), or round-trip `Edit Native PPTX` packaging.
 
 ## Vocabulary (Disambiguated Terms)
 

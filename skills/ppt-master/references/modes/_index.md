@@ -8,7 +8,7 @@ A **mode** is the deck's **narrative + persuasion skeleton** — how the argumen
 
 ## 1. Catalog (5 modes)
 
-Each mode keeps its own authoritative file with: narrative skeleton, page-structure tendencies, speaker-notes register, and a page skeleton example. Read this index alone while choosing a direction. Only after a preset or custom bases are fixed may the active role read the selected sibling files: one file for a preset, every exact `mode_references` file for a catalog-based custom, and none for a novel custom. Never glob the directory or read an unselected sibling.
+Each mode keeps its own authoritative file (narrative skeleton, page-structure tendencies, speaker-notes register, page skeleton example). Selected-only loading after direction freeze is owned by [`strategist.md`](../strategist.md) §d / [`quick-generate.md`](../../workflows/profiles/quick-generate.md) §2.
 
 | Mode | Narrative skeleton | Typical communication context |
 |---|---|---|

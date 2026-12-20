@@ -6,48 +6,16 @@ Linear progression along a time axis — milestones, evolution, roadmap, history
 
 ## 1. Composition skeleton
 
-Two sub-structures:
+Horizontal axis (most common, left-to-right) or vertical axis (top-to-bottom).
 
-### Sub-structure 1 — Horizontal timeline (most common)
-
-```
-   ──●─────●─────●─────●─────●──
-     |     |     |     |     |
-   2020  2021  2022  2023  2024
-   icon  icon  icon  icon  icon
-```
-
-### Sub-structure 2 — Vertical timeline
-
-```
-   ●─── milestone 1
-   │
-   ●─── milestone 2
-   │
-   ●─── milestone 3
-   │
-   ●─── milestone 4
-```
-
-| LAYOUT | A clear axis (line) with 3-6 milestone markers (dots, small shapes) positioned along it. Each milestone has its associated visual element (icon, illustration) near it |
-| ELEMENTS | Axis line is thin and uniform; milestone markers are visually consistent; iconic elements at each milestone are simple and parallel in style |
-| NEGATIVE SPACE | Generous space above/below (or left/right) the axis to give milestones breathing room |
-| TIME DIRECTION | Direction is unambiguous (left-to-right = earlier-to-later) |
+| Axis | Guidance |
+|---|---|
+| LAYOUT | One clear axis line with 3–6 evenly placed milestone markers and an associated icon/illustration at each milestone. |
+| ELEMENTS | Thin uniform axis line; consistent milestone markers; parallel simple iconic elements per milestone. |
+| NEGATIVE SPACE | Generous breathing room above/below (or left/right) of the axis. |
+| TIME DIRECTION | Chronological direction is unambiguous. |
 
 ## 2. Text-policy variants
 
-### `text_policy: none`
-
-Each milestone has an iconic symbol only. Date labels and milestone descriptions added in SVG overlay.
-
-### `text_policy: embedded`
-
-Each milestone may include a short date (e.g. "2020", "Q1", "v1.0") rendered as part of the artwork. Keep labels minimal — just dates or short anchors, not descriptions.
-
----
-
-## 3. Fewshot prompt snippets
-
-**Snippet A — vector-illustration + cool-corporate, horizontal 5-milestone timeline, text_policy: none, 1200×500**
-
-> Clean flat vector illustration timeline banner. A thin horizontal axis line in primary deep navy `#1E3A5F` runs across the canvas at mid-height. Five circular milestone markers are evenly spaced along the axis — each marker filled with the primary navy and a 2px outline. The third milestone (center) is highlighted with an accent gold `#D4AF37` ring around it (under 5% accent area). Above each marker is a small simple iconic symbol — a seed, a sprout, a plant, a tree, a forest — telling a growth sequence. Below each marker, a thin vertical tick mark drops to the axis. Background is calm secondary light gray `#F8F9FA`. Composed for a 1200×500 hero banner with generous breathing space above and below the axis and no outer border. NO text, dates, or labels — SVG labels added externally. Color values are rendering guidance only.
+- **`text_policy: none`**: iconic symbols only; SVG overlays dates and milestone descriptions externally.
+- **`text_policy: embedded`**: short date anchors only ("2020", "Q1", "v1.0") integrated into the artwork — no long descriptions ([`image-generator.md`](../image-generator.md) §5).

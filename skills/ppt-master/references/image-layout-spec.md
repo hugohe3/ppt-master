@@ -2,113 +2,59 @@
 
 # Image Layout Specification
 
-Neutral geometry and review rules for every image placement. This file calculates the selected composition; it never chooses a resource, pattern, or an automatic left/right or top/bottom layout. Whenever an image will be placed, select its region from the current page composition first, then apply the matching single-item, adjacent, overlay, or multi-item calculation.
+Neutral geometry and review rules for image placement. Select each region from page hierarchy first, then apply the matching calculation below.
 
 ---
 
-## 1. Ownership and Inputs
+## 1. Geometry Notation & Measured Source Rule
 
-Default Strategist owns resource choice, semantic role, crop boundary, and any optional non-binding `Image pattern` Reference; Image_Generator owns composition inside each generated bitmap for its planned container; Default Executor owns final SVG regions and geometry and may adapt the preferred relationship while preserving binding resource, content, and crop constraints; Quick's main agent holds all of these in one context. Generate Executor loads this specification in the standard bundle alongside [`executor-image.md`](./executor-image.md), [`svg-image-embedding.md`](./svg-image-embedding.md), [`image-layout-patterns.md`](./image-layout-patterns.md), [`svg-effects.md`](./svg-effects.md), and [`native-shape-authoring.md`](./native-shape-authoring.md).
-
-### 1.1 Geometry notation
-
-`(x0, y0, W, H)` current selected region; `(ws, hs)` measured source size; `R = ws / hs` source aspect; `Q = W / H` region aspect; `g`, `gx`, `gy` gaps between regions, columns, rows; `ax`, `ay` anchor fractions in `[0,1]`. All dimensions are finite and positive; derive `R` from current measured source data, never a requested or previously planned size.
+`(x0, y0, W, H)` selected region; `(ws, hs)` measured source size; `R = ws / hs`; `Q = W / H`; `g`, `gx`, `gy` gaps; `ax`, `ay ∈ [0,1]` anchor fractions (`0.5` = centered). All dimensions are finite and positive; **always derive `R` from current measured source data** (`analysis/image_analysis.csv`, or own `viewBox` for standalone `.svg`), never a planned size.
 
 ---
 
 ## 2. Aspect-Ratio Placement
 
-### 2.1 Contain
-
-Keeps the complete source visible inside `(W,H)`; centered contain uses `ax = ay = 0.5` and normally maps to a legal `meet` anchor.
-
 ```text
-if R >= Q: w = W; h = W / R   else: h = H; w = H × R
-x = x0 + ax × (W - w);  y = y0 + ay × (H - h)
+contain (meet): s = min(W / ws, H / hs)   # complete source visible
+fill   (slice): s = max(W / ws, H / hs)   # covers (W, H) without distortion; use only when crop permits and focus stays intact
+w = ws × s;  h = hs × s;  x = x0 + ax × (W - w);  y = y0 + ay × (H - h)
 ```
 
-### 2.2 Fill
-
-Covers `(W,H)` without distortion and crops overflow; centered fill uses `ax = ay = 0.5` and normally maps to a legal `slice` anchor. Use fill only when the active crop boundary permits the computed loss and the anchor protects the declared focal content.
-
-```text
-if R >= Q: h = H; w = H × R   else: w = W; h = W / R
-overflow_x = w - W;  overflow_y = h - H
-x = x0 - ax × overflow_x;  y = y0 - ay × overflow_y
-```
-
-### 2.3 Mode selection
-
-**Reference — narrative intent before geometry**: decide whether the image is the page (hero / full-bleed: image fills the canvas or dominant zone, title floats over a gradient or scrim — covers, dividers, breathing pages), a canvas for native evidence overlays (`#P2-*`), a backdrop (atmosphere: low-contrast image behind text), a coequal block (image and text read together in adjacent or interlocking regions), or an accent (small image beside related text, no ratio matching); do not default every image page to side-by-side. For side-by-side, the source ratio shapes the item inside its region (§2–§3), not the page split; on portrait canvases (Xiaohongshu, Story, A4) and on 4:3 (`ppt43`, 256 px narrower than 16:9) side columns become narrow, so stacked regions usually serve better.
-
-Complete source or required edge detail must stay visible → contain; region coverage with all required evidence and focal content preserved → fill; complete source plus a detail view → one contain placement plus a separately justified crop; irregular or repeated source windows → the selected region math first, then the owning crop/shape reference.
+**Narrative intent before geometry**: choose whether the image is a hero/full-bleed page, a canvas for native evidence overlays (`#P2-*`), a receded backdrop, a coequal block, or a small accent — do not default every image page to side-by-side. On portrait canvases and `4:3` (`ppt43`), narrow side columns often read worse than stacked regions. Complete source or required edge detail → contain; region coverage preserving focal content → fill; complete source plus detail view → one contain placement plus a justified crop.
 
 ---
 
-## 3. Single Image
+## 3. Single Image & Multi-Image Grids
 
-Apply §2 to the selected region; the region comes from the page hierarchy and the source ratio determines the item geometry inside it, not the page structure. For an item adjacent to another region, divide only the available region by positive visual weights `q_item` and `q_other` — no fixed share is implied, and either region may be placed first:
-
-```text
-horizontal: available = W - g;  item_width  = available × q_item / (q_item + q_other);  other_width  = available - item_width   (both use height H)
-vertical:   available = H - g;  item_height = available × q_item / (q_item + q_other);  other_height = available - item_height  (both use width W)
-```
-
-**Overlay and inset**: an overlay keeps the image region and overlay region independently measurable; an inset selects a child region `(xi, yi, Wi, Hi)` inside the current region and reapplies §2 with the same source ratio. Size either from the actual hierarchy, copy, focal content, and required separation, never an assumed percentage.
+- **Adjacent split**: divide `W - g` (or `H - g`) by positive visual weights `q_item` and `q_other`; the source ratio shapes the image inside its region, not the page split. Overlays keep image and overlay regions independently measurable; insets select `(xi, yi, Wi, Hi)` and reapply §2.
+- **Grids & weighted tracks** (`c` columns, `r` rows; equal cells use `u[j] = v[k] = 1` for peer comparison; spanning items sum their tracks plus crossed gaps):
+  ```text
+  column_width[j] = (W - (c - 1) × gx) × u[j] / sum(u)
+  row_height[k]   = (H - (r - 1) × gy) × v[k] / sum(v)
+  ```
 
 ---
 
-## 4. Multiple Images
+## 4. Free Multi-Item Composition
 
-### 4.1 Equal grid
+**Mandatory**: for montage, arc, overlap, or non-grid layouts, give every carrier a finite center `p[i] = (cx[i], cy[i])`, positive size `(w[i], h[i])`, and explicit stacking rank `z[i]` for every intended overlap; verify the visible union against `(W, H)`. Omit a parent contour `P` unless it visibly controls silhouette, seam, reveal, or attachment.
 
-For `c` columns and `r` rows — use equal cells when peer comparison is the message, applying contain or fill independently per cell:
-
-```text
-cell_width = (W - (c - 1) × gx) / c;  cell_height = (H - (r - 1) × gy) / r
-cell_x(col) = x0 + col × (cell_width + gx);  cell_y(row) = y0 + row × (cell_height + gy)
-```
-
-### 4.2 Weighted tracks
-
-For column weights `u[1…c]` and row weights `v[1…r]` — use when one item is primary; a spanning item receives the sum of its tracks plus the internal gaps it crosses:
-
-```text
-column_width[j] = (W - (c - 1) × gx) × u[j] / sum(u);  row_height[k] = (H - (r - 1) × gy) × v[k] / sum(v)
-```
-
-### 4.3 Free multi-item composition
-
-**Mandatory**: for montage, arc, overlap, or another non-grid arrangement, give every carrier a finite center `p[i] = (cx[i], cy[i])` and positive size `(w[i], h[i])` (optionally `s[i] × (w0, h0)` for a shared size rhythm), give every intended overlap an unambiguous front item through stacking rank `z[i]` (`area(V[i] ∩ V[j]) > 0` where `V[i]` is the visible carrier after its clip and any parent contour `P`), and verify the visible union against `(W,H)`. `P` must visibly control at least one structural role (outer silhouette, shared seam, reveal, or attachment path); otherwise use the region boundary and omit it.
-
-**Default — shared direction (may override when deliberate disorder serves the communication job)**: select one direction generator and derive related carriers from shared geometry; an override still declares a bounded placement/angle rule so disorder is authored. For a straight direction `θ`: `d = (cos θ, sin θ)`, `n = (-sin θ, cos θ)`, `p[i] = p0 + t[i] × d + e[i] × n`, with `t[i]`, transverse `e[i]`, and optional `s[i]` as explicit sequences that reuse a progression when rhythm is intended.
+**Default — shared direction (may override with a bounded disorder rule when deliberate disorder serves the job)**: derive related carriers from one direction generator. For direction `θ`: `d = (cos θ, sin θ)`, `n = (-sin θ, cos θ)`, `p[i] = p0 + t[i] × d + e[i] × n`.
 
 | Generator | Executable rule |
 |---|---|
-| `vector` | Straight-frame equation with ordered `t[i+1] = t[i] + advance[i]`, `advance[i] > 0`; overlap is controlled through `advance[i]`, never an accidental negative gap |
-| `shared-baseline` | Baseline `B(t) = b + t × d`; with `r[i]` the carrier's half-extent along `n`, `p[i] = B(t[i]) + r[i] × n` keeps one edge on the baseline while sizes vary |
-| `curve-spine` | Ordered `u[i]` on `C(u)` with `‖C'(u[i])‖ > 0`; `d[i] = normalize(C'(u[i]))`, `n[i] = (-d[i].y, d[i].x)`, `p[i] = C(u[i]) + e[i] × n[i]`; at a zero derivative use the secant between nearest distinct samples or another generator |
-| `panel` | One convex quadrilateral `A,B,C,D` in consistent winding with `F(u,v) = (1-u)(1-v)A + u(1-v)B + uvC + (1-u)vD`; split monotone `u`/`v` intervals, each cell using its four `F` corners |
+| `vector` | `t[i+1] = t[i] + advance[i]` (`advance[i] > 0`); control overlap through `advance[i]` |
+| `shared-baseline` | `B(t) = b + t × d`; `p[i] = B(t[i]) + r[i] × n` (`r[i]` = half-extent along `n`) aligns one edge across varied sizes |
+| `curve-spine` | Ordered `u[i]` on `C(u)` (`‖C'(u[i])‖ > 0`); `d[i] = normalize(C'(u[i]))`, `n[i] = (-d[i].y, d[i].x)`, `p[i] = C(u[i]) + e[i] × n[i]` |
+| `panel` | Convex quad `A,B,C,D` (consistent winding): `F(u,v) = (1-u)(1-v)A + u(1-v)B + uvC + (1-u)vD`; split monotone `u`/`v` intervals into 2D quad cells |
 
-**Reference — angle mechanisms**: clip-shape angle (bitmap upright, only the carrier contour or clip angled); parent-group rotation (build the arrangement, then rotate carriers, frames, and labels together around one pivot); tangent rotation (on `curve-spine`, rotate item `i` around `p[i]` by `atan2(d[i].y, d[i].x)`). **Forbidden — unsupported deformation**: no shear, skew, or true perspective; a `panel` is a set of 2D quadrilateral clips/crops, never a warped image plane.
+**Angle mechanisms**: clip-shape angle (bitmap upright, contour angled), parent-group rotation (rotate carriers/frames/labels together around one pivot), or curve-spine tangent `atan2(d[i].y, d[i].x)`. **Forbidden — unsupported deformation**: no shear, skew, or true perspective; a `panel` is a set of 2D quadrilateral clips/crops, never a warped image plane.
 
 ---
 
-## 5. Composition Checks
+## 5. Invariants
 
-| Check | Required response |
-|---|---|
-| Computed width or height non-positive | Re-select the regions or reduce gaps |
-| Contain leaves unusable residual space | Recompose the surrounding regions; never stretch |
-| Fill removes focal or required content | Change anchor, enlarge the region, or use contain |
-| Adjacent content region cannot carry its material | Reweight or change the relationship |
-| Equal cells imply an equality the content lacks | Weighted tracks or free composition |
-| Peer images use inconsistent scale without meaning | Normalize regions or make the hierarchy explicit |
-| A free carrier lacks a center, size, or stacking order for an overlap | Supply it before drawing |
-| Items meant as one system lack both a shared direction and a deliberate-disorder rule | Derive them from one vector, baseline, curve, panel, or bounded override |
-| Per-item angles vary without a shared direction or disorder rule | One parent-group angle, shared clip direction, curve tangents, or a bounded angle rhythm |
-| The parent contour affects no silhouette, seam, reveal, or attachment | Remove it or reconstruct the carriers from it |
-| A panel depends on shear, skew, or perspective | Replace with 2D quadrilateral carriers and focal-safe crops |
-| Gaps, alignments, or overlaps drift without purpose | Recalculate from the shared region and gap values |
-
-The final geometry expresses the active page hierarchy, preserves the selected resource relationships, and stays valid under the loaded technical contracts.
+- Never stretch an image to fit residual space — recompose regions, adjust gaps, or switch between contain and fill.
+- Never let fill crop out focal or required content — adjust anchor, enlarge region, or switch to contain.
+- Keep peer scale, spacing, and shared direction consistent (or explicitly weighted/bounded) and remove any parent contour with no visible structural role.
+- Replace any shear/skew/perspective intent with 2D quadrilateral carriers and focal-safe crops.

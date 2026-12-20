@@ -2176,7 +2176,7 @@
             {
               "path": "skills/ppt-master/templates/spec_lock_reference.md",
               "role": "compatibility",
-              "fingerprint": "227adf397f21",
+              "fingerprint": "a74b10ae8a90",
               "reason": "This site documents a legacy or omission compatibility boundary."
             }
           ]
@@ -2194,7 +2194,7 @@
             {
               "path": "skills/ppt-master/templates/spec_lock_reference.md",
               "role": "reference",
-              "fingerprint": "752c9bc5eb3f",
+              "fingerprint": "31cb74a4c288",
               "reason": "This reference mirrors the owner field grammar or ownership boundary."
             },
             {
@@ -2230,7 +2230,7 @@
             {
               "path": "skills/ppt-master/templates/spec_lock_reference.md",
               "role": "reference",
-              "fingerprint": "af0e7dfdd9a7",
+              "fingerprint": "4d2ea0dba1e6",
               "reason": "This reference mirrors the owner field grammar or ownership boundary."
             }
           ]
@@ -2239,12 +2239,6 @@
           "field": "page_rhythm",
           "owner_fingerprint": "9d8344e389b1",
           "projections": [
-            {
-              "path": "skills/ppt-master/references/strategist.md",
-              "role": "producer",
-              "fingerprint": "5f0948ab3ff1",
-              "reason": "This producer projects the owner field into the planning contract."
-            },
             {
               "path": "skills/ppt-master/templates/spec_lock_reference.md",
               "role": "reference",
@@ -2268,12 +2262,6 @@
               "role": "consumer",
               "fingerprint": "063f2d19543f",
               "reason": "This consumer needs the field contract for deterministic execution."
-            },
-            {
-              "path": "skills/ppt-master/references/strategist.md",
-              "role": "producer",
-              "fingerprint": "546285b7076f",
-              "reason": "This producer projects the owner field into the planning contract."
             },
             {
               "path": "skills/ppt-master/templates/spec_lock_reference.md",
@@ -2314,7 +2302,7 @@
             {
               "path": "skills/ppt-master/templates/spec_lock_reference.md",
               "role": "reference",
-              "fingerprint": "101c8f36d210",
+              "fingerprint": "33f51f8f7dc4",
               "reason": "This reference mirrors the owner field grammar or ownership boundary."
             }
           ]
@@ -2344,7 +2332,7 @@
             {
               "path": "skills/ppt-master/templates/spec_lock_reference.md",
               "role": "reference",
-              "fingerprint": "c60373666b73",
+              "fingerprint": "2119e828bcbb",
               "reason": "This reference mirrors the owner field grammar or ownership boundary."
             }
           ]
@@ -2353,12 +2341,6 @@
           "field": "stroke_width",
           "owner_fingerprint": "6683d97fc796",
           "projections": [
-            {
-              "path": "skills/ppt-master/references/strategist.md",
-              "role": "producer",
-              "fingerprint": "795affab27a1",
-              "reason": "This producer projects the owner field into the planning contract."
-            },
             {
               "path": "skills/ppt-master/templates/spec_lock_reference.md",
               "role": "reference",

@@ -53,6 +53,4 @@ A carrier-bound slot holds one compatible `data-pptx-carrier="true"` child; `dat
 
 Use `data-pptx-role` only for static framing not covered above: `background`, `decoration` (excluded from auto-entrance animation), `header`, `footer`, `logo`, `watermark`, `chrome`, or `page-number` (when no `slide-number` slot exists). On flat pages, direct root background/scrim/free-floating decorative primitives with a unique `id` may carry `data-pptx-role` without wrapping in `<g>` (if wrapped in `<g>`, declare `data-pptx-bounds`). Never tag titles, body copy, cards, KPIs, diagrams, charts, icons, or content images with `data-pptx-role`.
 
-## 5. Validation and Migration
-
-Structured validation rejects missing/lock-mismatched root identity, ordinary Master/Layout `<g>`, nested structure markers, missing/stale IDs, conflicting shared atoms/keys, invalid slot bounds/carriers, or non-`object` proxy bindings. Legacy metadata stays rejected per [`pptx-structure-interface.md`](./pptx-structure-interface.md) §3; export never migrates structure.
+Legacy structured metadata stays rejected per [`pptx-structure-interface.md`](./pptx-structure-interface.md) §3; export never migrates structure.

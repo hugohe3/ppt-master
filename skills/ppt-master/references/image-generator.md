@@ -126,7 +126,7 @@ python3 "${SKILL_DIR}/scripts/slice_images.py" <project>/images/<group>_plate_ke
 }
 ```
 
-Required item fields: `filename`, `page_role` (`local|hero_page`), `text_policy` (`none|embedded`), `aspect_ratio` (`W:H` from target placement), `prompt`, `status` (`Pending` → `Generated`/`Failed`/`Needs-Manual`). Optional: `type` (only matching local infographic), `image_size` (`512px|1K|2K|4K`, covering ≥1.5–2× display long edge), `model`, `alt_text`, `slice_grid` + `slice_names` (sheets), `background` (`"transparent"` only on supported Path A backends), `reference_image` (local basename for reference-guided generation and dependency ordering), and `.gif` with `gif_frames` (`2–16`) plus optional `gif_frame_ms` (no slicing) on supported backends. Legacy spellings: [`image.md`](../scripts/docs/image.md).
+Required item fields: `filename`, `page_role` (`local|hero_page`), `text_policy` (`none|embedded`), `aspect_ratio` (`W:H` from target placement), `prompt`, `status` (`Pending` → `Generated`/`Failed`/`Needs-Manual`). Optional: `type` (only matching local infographic), `image_size` (`512px|1K|2K|4K`, covering ≥1.5–2× display long edge), `model`, `alt_text`, `slice_grid` + `slice_names` (sheets; `slice_names` is a comma-separated string, not a JSON array), `background` (`"transparent"` only on supported Path A backends), `reference_image` (local basename for reference-guided generation and dependency ordering), and `.gif` with `gif_frames` (`2–16`) plus optional `gif_frame_ms` (no slicing) on supported backends.
 
 ## 7. Generation Execution
 
