@@ -12,10 +12,10 @@ Run for any value-driven geometry or encoding, including embedded charts and com
 
 | Profile | Authority |
 |---|---|
-| Default | List every keyed `design_spec.md §IX` visualization driven by data. §VII resolves references only, except one real data-chart row may supply a legacy object when §IX predates keys. |
+| Default | List the union of every keyed `design_spec.md §IX` data-driven visualization AND any additional Executor-authored data chart in `svg_output/` (`chart-plot-area` or `data-pptx-replace-with="chart"`). §VII resolves references only, except one real data-chart row may supply a legacy object when §IX predates keys. |
 | Quick | Match active page decisions and keys one-for-one to a single search of `svg_output/` for `chart-plot-area`. Investigate unexpected markers. Keep the list in session and restart Quick if context is lost. |
 
-Never infer objects from incidental graphics. Repair §IX first in Default. In Quick, decide promotion in context and update the marker.
+Never infer data charts from incidental decorative graphics. Keep every Executor-added data chart verified under its own object key (no §IX rewrite needed unless a planned chart was dropped). In Quick, decide promotion in context and update the marker.
 
 | Mode | `charts_index.json` keys | Notes |
 |------|--------------------------|-------|

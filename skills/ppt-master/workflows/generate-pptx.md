@@ -83,7 +83,7 @@ Read ${SKILL_DIR}/references/canvas-formats.md
    ```
    **Hard rule — Stage 1 is intermediate**: exit `0` means continue immediately (never end turn). Read `result.json` + `template_selection.json` once.
 2. **Template installation**: for `templates`, run [`apply-template-workspace.md`](./stages/apply-template-workspace.md) on every confirmed root, then load [`strategist-template.md`](../references/strategist-template.md); for `free_design`, skip.
-3. **Stage 2 capability batch** — If installation changed `images/`, refresh the image analysis before recommendations. Load the following together before constructing all three directions under [`strategist.md`](../references/strategist.md) §d (the last three are read-only execution-capability vocabularies per `strategist.md` §1 Authority chain).
+3. **Stage 2 capability batch** — If installation changed `images/`, refresh the image analysis before recommendations. Load the compact planning capability batch together before constructing all three directions under [`strategist.md`](../references/strategist.md) §d:
    ```
    Read ${SKILL_DIR}/references/strategist-image.md
    Read ${SKILL_DIR}/references/modes/_index.md
@@ -92,9 +92,6 @@ Read ${SKILL_DIR}/references/canvas-formats.md
    Read ${SKILL_DIR}/templates/icons/README.md
    Read ${SKILL_DIR}/templates/charts/chart-vocabulary.md
    Read ${SKILL_DIR}/templates/tables/table-vocabulary.md
-   Read ${SKILL_DIR}/references/image-layout-patterns.md
-   Read ${SKILL_DIR}/references/preset-shape-vocabulary.md
-   Read ${SKILL_DIR}/references/executor-structure.md
    ```
 4. **Stage 2 wait & shutdown**: write `recommendations.stage2.json` (`stage: "stage2"`, `selection_sha256` from server receipt) without modifying Stage 1, wait, read final `result.json` **once** (`stage: final`, `status: confirmed`), then always shut down:
    ```bash

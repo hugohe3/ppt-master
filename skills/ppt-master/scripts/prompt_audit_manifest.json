@@ -191,7 +191,7 @@
       "max_tokens": 14000
     },
     "route.generate.planning": {
-      "description": "Strategist planning includes the fixed capability batch, complete Chart/Table vocabularies and shared image/shape/structure vocabularies for execution awareness. The audit reserves the selected custom bases and counts all of native-data-interface.md for the conditional Native-ready check of §2. Tools consume schemas and optional scaffolds.",
+      "description": "Strategist planning includes the compact capability batch and complete Chart/Table vocabularies without preloading heavy Executor raw-SVG vocabularies. The audit reserves the selected custom bases and counts native-data-interface.md for conditional Native-ready checks.",
       "scope": "cumulative",
       "include": [
         "bootstrap.routing"
@@ -212,9 +212,6 @@
         "skills/ppt-master/templates/icons/README.md",
         "skills/ppt-master/templates/charts/chart-vocabulary.md",
         "skills/ppt-master/templates/tables/table-vocabulary.md",
-        "skills/ppt-master/references/image-layout-patterns.md",
-        "skills/ppt-master/references/preset-shape-vocabulary.md",
-        "skills/ppt-master/references/executor-structure.md",
         {
           "glob": "skills/ppt-master/references/modes/*.md",
           "exclude": [
@@ -243,7 +240,7 @@
           "registry": "image-renderings"
         }
       ],
-      "max_tokens": 130000
+      "max_tokens": 115000
     },
     "route.generate.quick-generate": {
       "description": "Self-contained one-pass Generate profile with source intake, planning bundle, conservative audit envelope for selected mode/style/rendering bases, and the compact svg_slide.py-first Executor contract (executor-base.md); deep raw-SVG and specialist references load conditionally.",
@@ -2110,18 +2107,6 @@
       ],
       "accepted": [
         {
-          "field": "font_family",
-          "owner_fingerprint": "e33850f3053a",
-          "projections": [
-            {
-              "path": "skills/ppt-master/references/executor-base.md",
-              "role": "consumer",
-              "fingerprint": "030fa4d755ee",
-              "reason": "This consumer needs the field contract for deterministic execution."
-            }
-          ]
-        },
-        {
           "field": "image_rendering",
           "owner_fingerprint": "819d948a3087",
           "projections": [
@@ -2224,7 +2209,7 @@
             {
               "path": "skills/ppt-master/references/plan-core.md",
               "role": "reference",
-              "fingerprint": "68483529593c",
+              "fingerprint": "52139ca1582a",
               "reason": "This shared planning core states the reading-mode lean of the tag as a bias, not a quota; the grammar stays with the schema."
             }
           ]

@@ -5,8 +5,8 @@ Authoring structure for project-level `design_spec.md` (English headings). [`sch
 ## 1. Author the Complete Artifact
 
 Compose the entire document in context and write `<project_path>/design_spec.md` once (schema marker through §X) at the confirmed `design_spec_depth`:
-- **`brief` (default for continuous runs)**: keep every required heading and machine-read field; §I records mechanics concisely, §VI scenario column may be empty, §IX `Content` uses compact bullets (complete facts/claims/qualifiers, not full copy), `Composition` is optional; `Relationships` is always required.
-- **`complete`** (required for `split`, `refine_spec: true`, preservation profiles): full usable wording and layout prose.
+- **`brief` (default for continuous runs)**: keep every section concise and human-readable — never repeat stale raw-SVG rules, CSV pixel columns, or per-page image/icon boilerplate. Keep every required heading and machine-read field; §VI lists only the icon pool (`Icon Path | Meaning`); §VIII lists a clean 5-column reusable image pool without slide-slot locking; §IX uses compact 4–5 bullet blocks per slide (`Audience move`, `Relationships`, `Title`, `Core message`, compact `Content` facts/claims/qualifiers; omit `Composition` and `Images` unless `(binding)`).
+- **`complete`** (required for `split`, `refine_spec: true`, preservation profiles): full usable wording and layout prose while still keeping §VI and §VIII as clean free asset pools.
 
 **Mandatory**: first non-empty line is `<!-- ppt-master-schema: design-spec/v1 -->`, then `# <Project Name> - Design Spec`. Never leave `[fill...]` placeholders or patch scaffolds (`scaffold-spec` is troubleshooting-only). Drop §VII entirely (heading included) when no page has a catalog reference; always keep §VIII heading even with zero rows.
 
@@ -118,13 +118,13 @@ With an active template workspace, append `- **Template Application**: <plan>` i
 - **Primary bundled library**: <chunk-filled / tabler-filled / tabler-outline / phosphor-duotone / none>
 - **Brand-logo library**: <simple-icons when needed; omit otherwise>
 
-| Icon Path | Suitable Scenarios |
+| Icon Path | Meaning |
 | --- | --- |
 ```
 
-- Custom directions add `Mode References`, `Mode Behavior`, `Visual Style References`, `Visual Style Behavior` under Theme Style as applicable.
+- Custom directions add `Mode References`, `Mode Behavior`, `Visual Style References`, `Visual Style Behavior` under Theme Style as applicable. Never write restrictive geometry or carrier bans (such as "right angles only" or "no maps/charts/presets") into `Visual Style Behavior`.
 - Recurring family overrides (e.g. `Display`, `Data`, `Quote`, `Code`, `Footer`, `Footnote`, `Annotation`) add rows to Font Plan + `- **<Role> stack**:` (+ optional `Role rationale`); name every recurring size role in Font Size Hierarchy ([`executor-base.md`](../references/executor-base.md) §2.1).
-- Record the chosen base icon identity (bundled library, emoji, custom/template/imported, or none) under §VI and add `Stroke Width` only for `tabler-outline`; §VI records the synced pool (`icons/README.md`), never page assignments (illustrated icons belong in §VIII).
+- **Icon Pool (§VI)**: sync a broad thematic pool (~10–18 icons from one primary bundled library unless user forbade icons) and add `Stroke Width` only for `tabler-outline`. List only `Icon Path` + a brief concept `Meaning` — never explain which icon goes on which slide or scenario; Executor picks freely from the pool at draw time (illustrated icons belong in §VIII).
 - Whenever §VIII has any `Acquire Via: ai` row, add under §III:
 
 ```markdown
@@ -147,12 +147,12 @@ With an active template workspace, append `- **Template Application**: <plan>` i
 
 ## VIII. Image Resource List
 
-| Filename | Dimensions | Ratio | Purpose | Type | Image pattern | Crop Policy | Acquire Via | Status | Reference | text_policy | page_role |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Filename | Content | Crop Policy | Acquire Via | Status |
+| --- | --- | --- | --- | --- |
 ```
 
-- **§VII**: ≤1 `chart|table` reference per page (drop §VII if empty). Declare independent objects in §IX (§2.4).
-- **§VIII**: every planned/required image (`Image pattern` optional non-binding visual-role hint; `Reference` carries grounded subject/evidence/focal notes, script specification, or derivative lineage; `Crop Policy` `adaptive|no-crop`; `Acquire Via` `ai|web|user|script|placeholder|slice`; `Type` `Source` for unplaced derivative parent, `Illustration Sheet` for slice parent; keep unresolved required assets `Pending` / `Needs-Manual`).
+- **§VII**: ≤1 `chart|table` reference per page (drop §VII if empty). Executor may also author native charts/tables on the fly in Step 6 without a §VII row.
+- **§VIII (Reusable Image Pool)**: list usable images once as a **free reusable asset pool** — **never lock images to specific slide numbers** (one strong photograph can serve cover, dividers, case slides, and synthesis) and **never transcribe `Dimensions` / `Ratio` from `analysis/image_analysis.csv`**. Unused `user` (`Existing`) pool assets are valid unless explicitly declared `Images (binding)` in §IX. `Crop Policy`: `adaptive|no-crop`; `Acquire Via`: `user|ai|web|script|placeholder|slice`. Add a `Reference` column when `ai`/`web`/`script`/`slice`/derived rows need prompt, slice-source, or provenance/lineage details, `Type` only for unplaced `Source` or `Illustration Sheet` parents, and `text_policy` / `page_role` only when `ai` rows exist. Keep unresolved required assets `Pending` / `Needs-Manual`. Local deterministic `geo_map.py` basemaps and `image_treat.py` derivatives may also be created on the fly in Step 6 without editing §VIII.
 
 ### 2.4 Complete Page Roster and Notes
 
@@ -183,8 +183,10 @@ One ordered Slide block per page matching §I `Page Count`:
 ```
 
 - When Speaker Notes is disabled, §X keeps only `- **Generation**: disabled`. For a final/literal narration script, state `preserve verbatim` in §X `Content` (`notes/total.md`).
-- Optional Slide lines (add only when active, never blank/`none`): `Mathematical content` (delimiter-free LaTeX, [`native-formula.md`](../references/native-formula.md)), `Visualization` + `Native-ready`, `Images`, `Motion suggestion` (purpose/Morph partner only — never triggers execution), `Hyperlinks` (linked item + exact URI or `#slide-N`), `Fact IDs`, `Data class: scenario`, `Cover impact` / `Closing impact` (binding hook/takeaway + Reference composition).
-- Roster, order, content, and `Relationships` bind; layout/composition/pattern suggestions are References ([`strategist.md`](../references/strategist.md) §1) unless marked `(binding)` after the field label (e.g. `- **Composition (binding)**:`). Never put element coordinates in free-design `Composition`.
+- Optional Slide lines (add only when active, never blank/`none`):
+  - **`Images (binding)`**: **omit `Images` by default** — write it on a slide **only** when a specific file is mandatory/evidence-bound for that page; otherwise Executor chooses and reuses freely from the §VIII pool.
+  - `Mathematical content` (delimiter-free LaTeX, [`native-formula.md`](../references/native-formula.md)), `Visualization` + `Native-ready` (required only when a planned chart/table is declared on that slide; Executor may also add native charts/tables freely), `Motion suggestion` (purpose/Morph partner only — never triggers execution), `Hyperlinks` (linked item + exact URI or `#slide-N`), `Fact IDs`, `Data class: scenario`, `Cover impact` / `Closing impact` (binding hook/takeaway).
+- Roster, order, content, and `Relationships` bind; layout/composition/pattern suggestions are References ([`strategist.md`](../references/strategist.md) §1) unless marked `(binding)` after the field label (e.g. `- **Composition (binding)**:`). Never put element coordinates or repeating page-header/box frames in free-design `Composition`.
 
 For data charts and tables use these sibling bullets in the Slide block. Separate independent objects with semicolons using page-local `kebab-case` keys.
 

@@ -53,19 +53,14 @@ circular triggers. What may stay in a prompt file at all — craft, minimal
 contract, tool documentation, or procedure — and the procedure for moving
 content out are owned by [`prompt-layers.md`](prompt-layers.md).
 
-Default Strategist's planning bundle covers resource/preparation and high-level
-expression options without local authoring parameters, because those choices are
-persisted into artifacts other roles consume. Its Stage-2 capability batch also
-reads Executor's three pure-capability vocabularies (`image-layout-patterns.md`,
-`preset-shape-vocabulary.md`, and `executor-structure.md`) for upstream
-execution awareness — so style behavior, prepared derivatives/layers, `Image
-pattern` hints, `Relationships`, and continuity moves reflect what Executor can
-realize natively, without moving any SVG syntax, authoring parameters, or
-execution-only selections into planning artifacts. Only post-selection mechanics
-whose trigger is independently observable stay conditional: an actual `ai` /
-`slice` resource row triggers Image_Generator backend, prompt-assembly, and
-per-image type details after planning, and those mechanics are not a missing
-Strategist capability.
+Default Strategist's planning bundle covers resource/preparation, reusable asset
+pools (§VI icons, §VIII images), and high-level expression options without
+preloading Executor's raw-SVG vocabularies (`image-layout-patterns.md`,
+`preset-shape-vocabulary.md`, `executor-structure.md`), because concrete
+contours, shaped clips, local `geo_map.py` / `image_treat.py` / `data_visual_svg.py`
+/ `diagram_fragment_svg.py` / `mermaid_to_svg.py` calls, and layout geometry are
+Executor-owned at draw time. Only external acquisitions (`ai` / `web` / `slice`)
+stay upstream of execution.
 
 **Hard rule — native shapes are authoring capabilities, not prepared
 resources**: a prepared resource needs a stable project-local file/path before
