@@ -137,21 +137,46 @@ def _render_pngs(pdf: Path, dpi: int, engine: ModuleType | None) -> list[Path]:
     return images
 
 
+def _prune_stale_pngs(png_dir: Path, keep: set[Path], *, draft: bool) -> None:
+    """Remove superseded numbered pages, leaving unrelated files in shared directories."""
+    for path in png_dir.glob("slide-*.png"):
+        if path in keep or not path.stem.removeprefix("slide-").isdecimal():
+            continue
+        if path.is_symlink() or not path.is_file():
+            continue
+        if not draft:
+            # Only the draft staging directory is reserved exclusively for previews.
+            with path.open("rb") as stream:
+                if stream.read(8) != b"\x89PNG\r\n\x1a\n":
+                    continue
+        path.unlink()
+
+
 def _preview(args: argparse.Namespace, engine: ModuleType | None) -> dict:
-    pptx = args.pptx.resolve()
+    source = args.pptx.absolute()
+    draft = source.match("validation/preview/draft.pptx")
+    if draft and any(path.is_symlink() for path in (source, source.parent, source.parent.parent)):
+        raise ValueError(f"Use a draft path without symlinks: {source}")
+    pptx = source.resolve()
     if pptx.suffix.lower() != ".pptx" or not pptx.is_file():
         raise ValueError(f"Provide an existing .pptx file: {pptx}")
     soffice = shutil.which("soffice") or shutil.which("libreoffice")
     if not soffice:
         raise RuntimeError("Install LibreOffice Impress and add soffice or libreoffice to PATH.")
 
-    out = (args.out_dir or pptx.with_name(f"{pptx.stem}_preview")).resolve()
-    pdf = (args.pdf or out / f"{pptx.stem}.pdf").resolve()
-    png_dir = (args.png_dir or out / "png").resolve()
-    sheet = (args.contact_sheet or out / "contact_sheet.png").resolve()
+    def resolve_output(path: Path) -> Path:
+        if draft and path.is_symlink():
+            raise ValueError(f"Use a preview output without symlinks: {path}")
+        return path.resolve()
+
+    default_out = pptx.parent if draft else pptx.with_name(f"{pptx.stem}_preview")
+    out = resolve_output(args.out_dir or default_out)
+    pdf = resolve_output(args.pdf or out / f"{pptx.stem}.pdf")
+    png_dir = resolve_output(args.png_dir or out / "png")
+    sheet = resolve_output(args.contact_sheet or out / "contact_sheet.png")
     odp = out / f"{pptx.stem}.odp" if args.odp is True else args.odp
     if odp is not None:
-        odp = odp.resolve()
+        odp = resolve_output(odp)
     targets = [pdf, sheet]
     if odp is not None:
         targets.append(odp)
@@ -177,8 +202,10 @@ def _preview(args: argparse.Namespace, engine: ModuleType | None) -> dict:
                 f"PNG count {len(images)} differs from PDF page count {toc_entries}. Check the rasterizer."
             )
         pngs = [png_dir / f"slide-{i:02d}.png" for i in range(1, len(images) + 1)]
-        if any(path.is_dir() or path.resolve() in (pptx, *targets) for path in pngs):
+        if any(path.is_dir() or resolve_output(path) in (pptx, *targets) for path in pngs):
             raise ValueError("Choose output paths distinct from the numbered PNG files.")
+        if png_dir == out / "png":
+            _prune_stale_pngs(png_dir, {*pngs, *targets}, draft=draft and out == pptx.parent)
         build_contact_sheet(images, sheet, title="Presentation preview")
         png_dir.mkdir(parents=True, exist_ok=True)
         for source, destination in zip(images, pngs):
@@ -206,7 +233,10 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("pptx", type=Path, help="Finished .pptx presentation.")
-    parser.add_argument("--out-dir", type=Path, help="Default directory (beside PPTX as <stem>_preview).")
+    parser.add_argument(
+        "--out-dir", type=Path,
+        help="Default: beside PPTX as <stem>_preview, or in place for validation/preview/draft.pptx.",
+    )
     parser.add_argument(
         "--pdf", type=Path, nargs="?", metavar="PATH", help="PDF path (default: <out-dir>/<stem>.pdf).",
     )

@@ -8,6 +8,7 @@ Optionally compare rendered PDF text and ODP motion. See scripts/docs/svg-pipeli
 
 Usage:
     python3 scripts/pptx_delivery_check.py <presentation.pptx> [--json] [--pdf render.pdf] [--odp render.odp]
+        [--receipt-out receipt.json]
 
 Examples:
     python3 scripts/pptx_delivery_check.py projects/demo/exports/demo.pptx
@@ -41,6 +42,7 @@ from console_encoding import configure_utf8_stdio  # noqa: E402
 configure_utf8_stdio()
 
 from beautify_identity import extract_identity  # noqa: E402
+from delivery_artifacts import file_sha256, utc_timestamp, write_atomic_json  # noqa: E402
 from pptx_delivery import compact_report, issue as _issue  # noqa: E402
 from pptx_delivery.odp import check_odp  # noqa: E402
 from pptx_delivery.parts import relationship_inventory, xml_and_font_inventory  # noqa: E402
@@ -1113,6 +1115,46 @@ def audit_pptx_delivery(
     return report
 
 
+def _input_hashes(inputs: dict[str, Path]) -> dict[str, str | None]:
+    """Keep failed checks reportable even when an input is missing or unreadable."""
+    hashes = {}
+    for name, path in inputs.items():
+        try:
+            digest = file_sha256(path) if path.is_file() else None
+        except OSError:
+            digest = None
+        hashes[name] = digest
+    return hashes
+
+
+def _write_receipt(
+    target: Path, inputs: dict[str, Path], hashes: dict, summary: dict,
+) -> None:
+    """Bind the compact check result to inputs that stayed stable during the audit."""
+    destination = target.parent.resolve() / target.name
+    if any(path.resolve() == destination for path in inputs.values()):
+        raise ValueError("Choose a --receipt-out path separate from all checked files.")
+    if hashes != _input_hashes(inputs) or (
+        hashes["pptx"] is None and summary["status"] != "failed"
+    ):
+        raise ValueError("Delivery inputs changed or became unreadable. Run the check again.")
+    checks = summary["checks"]
+    write_atomic_json(target, {
+        "schema_version": 1,
+        "pptx_path": str(inputs["pptx"].resolve()),
+        "pptx_sha256": hashes["pptx"],
+        "pdf_sha256": hashes.get("pdf"),
+        "odp_sha256": hashes.get("odp"),
+        "status": summary["status"],
+        "blocking_count": summary["blocking_count"],
+        "warning_count": summary["warning_count"],
+        "pdf_checked": checks["pdf"]["status"] != "skipped",
+        "odp_checked": "odp" in checks and checks["odp"]["status"] != "skipped",
+        "typography": summary["typography"],
+        "checked_at": utc_timestamp(),
+    })
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Inspect a finished PPTX for delivery risks without modifying it.",
@@ -1122,19 +1164,34 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--json", action="store_true", help="Print a compact JSON summary with issue counts")
     parser.add_argument("--pdf", type=Path, help="Check a rendered PDF against the slide roster and text")
     parser.add_argument("--odp", type=Path, help="Check an Impress ODP round trip for lost transitions and animations")
+    parser.add_argument("--receipt-out", type=Path, help="Atomically write a compact JSON receipt with input hashes")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.receipt_out is not None:
+        inputs = {
+            name: Path(path).expanduser()
+            for name, path in (("pptx", args.pptx), ("pdf", args.pdf), ("odp", args.odp))
+            if path is not None
+        }
+        hashes = _input_hashes(inputs)
     report = audit_pptx_delivery(args.pptx, pdf=args.pdf, odp=args.odp)
-    if args.json:
+    if args.json or args.receipt_out is not None:
         summary = compact_report(report, pdf_requested=args.pdf is not None, odp_requested=args.odp is not None)
+    if args.json:
         print(json.dumps(summary, ensure_ascii=False, separators=(",", ":")))
     else:
         # Keep the full report on stdout parseable as JSON.
         print(format_typography(report["typography"]), file=sys.stderr)
         print(json.dumps(report, ensure_ascii=False, indent=2))
+    if args.receipt_out is not None:
+        try:
+            _write_receipt(args.receipt_out.expanduser(), inputs, hashes, summary)
+        except (OSError, ValueError) as exc:
+            print(f"Cannot write delivery receipt {args.receipt_out}: {exc}", file=sys.stderr)
+            return 1
     return 1 if report["status"] == "failed" else 0
 
 

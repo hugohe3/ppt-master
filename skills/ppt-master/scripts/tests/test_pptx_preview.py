@@ -156,6 +156,76 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual(self.formats, ["pdf", "pdf"])
         self.assertNotEqual(*self.profiles)
 
+    def _stage_draft(self) -> Path:
+        preview = self.root / "validation/preview"
+        preview.mkdir(parents=True)
+        self.pptx = self.pptx.rename(preview / "draft.pptx")
+        return preview
+
+    def test_draft_preview_is_replaced_in_place_after_slide_count_decreases(self) -> None:
+        preview = self._stage_draft()
+        code, out, err = self._run("--odp", "--json")
+        self.assertEqual((code, err), (0, ""))
+        summary = json.loads(out)
+        self.assertEqual(summary["pdf"], str(preview / "draft.pdf"))
+        self.assertEqual(summary["odp"], str(preview / "draft.odp"))
+        self.assertEqual(summary["contact_sheet"], str(preview / "contact_sheet.png"))
+        png = preview / "png"
+        self.assertEqual(summary["png_dir"], str(png))
+        self.assertTrue((png / "slide-03.png").is_file())
+        unrelated = png / "slide-notes.png"
+        unrelated.write_bytes(b"keep")
+        self.pages = 2
+        build_sheet = pptx_preview.build_contact_sheet
+
+        def check_pages(images, *args, **kwargs):
+            self.assertFalse((png / "slide-03.png").exists())
+            self.assertEqual(len(images), 2)
+            return build_sheet(images, *args, **kwargs)
+
+        with patch.object(pptx_preview, "build_contact_sheet", side_effect=check_pages):
+            code, out, err = self._run("--png-dir", png, "--json")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(json.loads(out)["png_count"], 2)
+        self.assertEqual(unrelated.read_bytes(), b"keep")
+        self.assertFalse((preview / "draft_preview").exists())
+
+    def test_draft_out_dir_override_and_ordinary_draft_filename(self) -> None:
+        self.pptx = self.pptx.rename(self.root / "draft.pptx")
+        code, out, err = self._run("--json")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(json.loads(out)["pdf"], str(self.root / "draft_preview/draft.pdf"))
+        preview = self._stage_draft()
+        code, out, err = self._run("--out-dir", self.out, "--json")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(json.loads(out)["pdf"], str(self.out / "draft.pdf"))
+        self.assertEqual(list(preview.iterdir()), [self.pptx])
+
+    def test_ordinary_preview_prunes_only_rendered_pages_after_success(self) -> None:
+        self.assertEqual(self._run()[0], 0)
+        stale = self.out / "png/slide-03.png"
+        previous = stale.read_bytes()
+        self.pages = 2
+        with patch.object(pptx_preview, "_render_pngs", side_effect=RuntimeError("no PNGs")):
+            self.assertEqual(self._run()[0], 1)
+        self.assertEqual(stale.read_bytes(), previous)
+        self.assertEqual(self._run()[0], 0)
+        self.assertFalse(stale.exists())
+
+    def test_draft_preview_rejects_linked_png_directory(self) -> None:
+        preview = self._stage_draft()
+        previous = self.root / "slide-04.png"
+        previous.write_bytes(b"keep")
+        try:
+            (preview / "png").symlink_to(self.root, target_is_directory=True)
+        except OSError as exc:
+            self.skipTest(f"Symlinks unavailable: {exc}")
+        code, out, err = self._run("--json")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("symlink", err)
+        self.assertEqual(previous.read_bytes(), b"keep")
+        self.assertFalse(self.profiles)
+
     @unittest.skipIf(_ENGINE is None, "PyMuPDF unavailable")
     def test_bookmarks_in_presentation_order_and_pymupdf_fallback(self) -> None:
         self.tools = {"libreoffice": "libreoffice"}

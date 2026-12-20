@@ -12,7 +12,6 @@ import json
 import math
 import posixpath
 import re
-import shutil
 import sys
 import tempfile
 import zipfile
@@ -35,11 +34,11 @@ from authoring_roundtrip import (  # noqa: E402
     roundtrip_source_fingerprint,
 )
 from console_encoding import configure_utf8_stdio  # noqa: E402
+from delivery_artifacts import file_sha256 as _path_sha256, write_atomic_json  # noqa: E402
 from language_tags import (  # noqa: E402
     LanguageTagError,
     normalize_language_tag,
 )
-from native_payloads import PAYLOAD_STORE_RELATIVE_PATH  # noqa: E402
 from pptx_embedded_fonts import (  # noqa: E402
     EmbeddedFontBundle,
     EmbeddedFontError,
@@ -96,6 +95,8 @@ if __package__ in {None, ''}:
 
 from .dimensions import CANVAS_FORMATS, NAMESPACES, get_project_info
 from .discovery import NotesFileReadError, find_notes_files, find_svg_files
+from . import export_artifacts
+from .export_artifacts import svg_source_fingerprint as _svg_source_fingerprint
 from .builder import RoundtripSlidePatch, create_pptx_with_native_svg
 from ..native_objects import (
     native_fallback_kind,
@@ -169,12 +170,11 @@ def _as_dict(value: object) -> dict:
     return value if isinstance(value, dict) else {}
 
 
-def _path_sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open('rb') as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b''):
-            digest.update(chunk)
-    return digest.hexdigest()
+def _project_name(project_path: Path) -> str:
+    try:
+        return get_project_info(str(project_path)).get('name', project_path.name)
+    except Exception:
+        return project_path.name
 
 
 def _roundtrip_slide_parts(
@@ -1436,25 +1436,6 @@ def _source_resource_audit(svg_files: list[Path]) -> dict[str, object]:
     }
 
 
-def _svg_source_fingerprint(svg_files: list[Path]) -> dict[str, object]:
-    """Return one deterministic digest for the exact SVG export inputs."""
-    files: list[dict[str, object]] = []
-    aggregate = hashlib.sha256()
-    for path in sorted(svg_files, key=lambda item: item.name):
-        file_sha256 = hashlib.sha256(path.read_bytes()).hexdigest()
-        files.append({'file': path.name, 'sha256': file_sha256})
-        aggregate.update(path.name.encode('utf-8'))
-        aggregate.update(b'\0')
-        aggregate.update(file_sha256.encode('ascii'))
-        aggregate.update(b'\n')
-    return {
-        'algorithm': 'sha256',
-        'digest': aggregate.hexdigest(),
-        'file_count': len(files),
-        'files': files,
-    }
-
-
 def _quality_report_context(
     project_path: Path,
     source_fingerprint: dict[str, object],
@@ -1616,6 +1597,7 @@ def _write_postflight_report(
     authoring_roundtrip: dict[str, object] | None,
     native_objects_requested: bool = False,
     require_canonical: bool = False,
+    draft: bool = False,
 ) -> _PostflightReceipt:
     """Write the unified package/resource audit for a successful PPTX."""
     try:
@@ -1676,7 +1658,8 @@ def _write_postflight_report(
     else:
         report_status = 'passed-with-warnings'
     report_path = (
-        project_path / 'validation' / f'{output_path.stem}.report.json'
+        project_path / export_artifacts.REPORT if draft
+        else project_path / 'validation' / f'{output_path.stem}.report.json'
     )
     report = {
         'schema': 'ppt-master.pptx-postflight-report.v1',
@@ -1748,11 +1731,14 @@ def _write_postflight_report(
             else None
         ),
     }
-    report_path.parent.mkdir(parents=True, exist_ok=True)
-    report_path.write_text(
-        json.dumps(report, ensure_ascii=False, indent=2) + '\n',
-        encoding='utf-8',
-    )
+    if draft:
+        write_atomic_json(report_path, report, indent=2)
+    else:
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        report_path.write_text(
+            json.dumps(report, ensure_ascii=False, indent=2) + '\n',
+            encoding='utf-8',
+        )
     warnings = _postflight_warning_summaries(
         quality_gate=quality_gate,
         introduced_warning_count=introduced_warning_count,
@@ -2309,6 +2295,12 @@ Recorded narration:
 
     parser.add_argument('project_path', type=str, help='Project directory path')
     parser.add_argument('-o', '--output', type=str, default=None, help='Output file path')
+    parser.add_argument('--draft', action='store_true',
+                        help='Stage draft.pptx and its report under validation/preview/ without a backup.')
+    parser.add_argument('--publish-draft', action='store_true',
+                        help='Publish the checked draft bytes and snapshot the authored SVGs.')
+    parser.add_argument('--also-pdf', action='store_true',
+                        help='Include validation/preview/draft.pdf with --publish-draft.')
     parser.add_argument('-s', '--source', type=str, default=None,
                         help='Project-relative SVG source directory. Default: '
                              'svg_output/. Pass another directory explicitly.')
@@ -2588,6 +2580,27 @@ Recorded narration:
     raw_argv = list(argv) if argv is not None else sys.argv[1:]
     legacy_native_objects = '--native-objects' in raw_argv
     args = parser.parse_args(raw_argv)
+    if args.draft and args.publish_draft:
+        print("Error: --draft and --publish-draft are mutually exclusive.", file=sys.stderr)
+        return 1
+    if (args.draft or args.publish_draft) and (args.output is not None or args.roundtrip):
+        mode = "--draft" if args.draft else "--publish-draft"
+        print(f"Error: {mode} cannot be combined with -o/--output or --roundtrip.", file=sys.stderr)
+        return 1
+    if args.also_pdf and not args.publish_draft:
+        print("Error: --also-pdf requires --publish-draft.", file=sys.stderr)
+        return 1
+    if args.publish_draft:
+        project = Path(args.project_path)
+        try:
+            export_artifacts.publish_draft(
+                project, _project_name(project), now=datetime.now(), also_pdf=args.also_pdf,
+            )
+        except (OSError, ValueError) as exc:
+            print(f"Error: cannot publish draft: {exc}", file=sys.stderr)
+            return 1
+        return 0
+
     compatibility_export = args.enable_dangerous_nonconforming_svg_export
     if legacy_native_objects:
         print(
@@ -2917,14 +2930,7 @@ Recorded narration:
         print("Error: --image-quality must be between 1 and 100", file=sys.stderr)
         return 1
 
-    if args.roundtrip:
-        project_name = project_path.resolve().name
-    else:
-        try:
-            project_info = get_project_info(str(project_path))
-            project_name = project_info.get('name', project_path.name)
-        except Exception:
-            project_name = project_path.name
+    project_name = project_path.resolve().name if args.roundtrip else _project_name(project_path)
 
     canvas_format = args.format
     expected_viewbox = (
@@ -2954,6 +2960,24 @@ Recorded narration:
         native_source,
         allow_fallback=False,
     )
+    effective_animation_config = _resolve_animation_config_source(
+        project_path,
+        args.animation_config,
+        recorded_narration=bool(args.recorded_narration),
+        no_animations=args.no_animations,
+        roundtrip=args.roundtrip,
+    )
+    draft_meta = None
+    if args.draft:
+        try:
+            draft_meta = export_artifacts.prepare_draft(
+                project_path, project_name=project_name, svg_dir=native_source_dir,
+                diagnostic_source=diagnostic_source, include_notes=not args.no_notes,
+                animation_config=effective_animation_config,
+            )
+        except (OSError, ValueError) as exc:
+            print(f"Error: cannot prepare draft: {exc}", file=sys.stderr)
+            return 1
     if args.roundtrip:
         native_files = [
             path
@@ -3584,14 +3608,17 @@ Recorded narration:
     # share the default name, trace and report conventions.
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     backup_dir: Path | None = None
-    if args.output:
+    narration_audio_dir_arg = args.recorded_narration or args.narration_audio_dir
+    if args.draft:
+        native_path = project_path / export_artifacts.DRAFT
+    elif args.output:
         native_path = Path(args.output)
     else:
-        exports_dir = project_path / "exports"
-        native_tag = "_native_charts_tables" if use_native_objects else ""
-        narrated_tag = "_narrated" if (args.recorded_narration or args.narration_audio_dir) else ""
-        kiosk_tag = "_kiosk" if args.kiosk else ""
-        native_path = exports_dir / f"{project_name}_{timestamp}{native_tag}{narrated_tag}{kiosk_tag}.pptx"
+        tags = export_artifacts.export_tags(
+            native_objects=use_native_objects, narrated=bool(narration_audio_dir_arg), kiosk=args.kiosk,
+        )
+        stem = export_artifacts.export_stem(project_name, timestamp, tags)
+        native_path = project_path / "exports" / f"{stem}.pptx"
         # Preserve svg_output/ only when it is the actual source. A custom -s
         # directory remains the caller-owned source and is not copied under a
         # misleading svg_output backup name.
@@ -3619,7 +3646,6 @@ Recorded narration:
             return 1
 
     narration_audio: dict[str, Path] = {}
-    narration_audio_dir_arg = args.recorded_narration or args.narration_audio_dir
     use_narration_timings = args.use_narration_timings or bool(args.recorded_narration)
     if narration_audio_dir_arg:
         narration_audio_dir = Path(narration_audio_dir_arg)
@@ -3697,14 +3723,6 @@ Recorded narration:
             file=sys.stderr,
         )
         return 1
-
-    effective_animation_config = _resolve_animation_config_source(
-        project_path,
-        args.animation_config,
-        recorded_narration=bool(args.recorded_narration),
-        no_animations=args.no_animations,
-        roundtrip=args.roundtrip,
-    )
 
     if effective_animation_config:
         config_path = Path(effective_animation_config)
@@ -4137,22 +4155,17 @@ Recorded narration:
         print()
 
     conversion_trace_path: Path | None = None
-    if args.conversion_trace is not None:
-        if args.conversion_trace:
-            requested_trace_path = Path(args.conversion_trace).expanduser()
-            conversion_trace_path = (
-                requested_trace_path
-                if requested_trace_path.is_absolute()
-                else project_path / requested_trace_path
-            )
-        else:
-            conversion_trace_path = (
-                project_path / 'validation' / f'{native_path.stem}.trace.json'
-            )
-    elif compatibility_export:
-        conversion_trace_path = (
-            project_path / 'validation' / f'{native_path.stem}.trace.json'
-        )
+    if args.conversion_trace:
+        conversion_trace_path = project_path / Path(args.conversion_trace).expanduser()
+    elif args.conversion_trace is not None or compatibility_export:
+        trace_dir = native_path.parent if args.draft else project_path / 'validation'
+        conversion_trace_path = trace_dir / f'{native_path.stem}.trace.json'
+    if args.draft and conversion_trace_path is not None:
+        try:
+            export_artifacts.check_draft_trace(project_path, conversion_trace_path)
+        except (OSError, ValueError) as exc:
+            print(f"Error: invalid draft --conversion-trace: {exc}", file=sys.stderr)
+            return 1
     try:
         success = create_pptx_with_native_svg(
             output_path=native_path,
@@ -4172,32 +4185,7 @@ Recorded narration:
     # deterministic re-export.
     backup_path: Path | None = None
     if success and backup_dir is not None:
-        svg_output_src = project_path / "svg_output"
-        if svg_output_src.is_dir():
-            backup_dir.mkdir(parents=True, exist_ok=True)
-            svg_output_dst = backup_dir / "svg_output"
-            try:
-                shutil.copytree(svg_output_src, svg_output_dst)
-            except Exception as exc:
-                if verbose:
-                    print(f"  [warn] svg_output backup skipped: {exc}")
-            else:
-                backup_path = svg_output_dst
-                if verbose:
-                    print(f"  svg_output backup: {svg_output_dst}")
-                payload_store_src = project_path / PAYLOAD_STORE_RELATIVE_PATH
-                if payload_store_src.is_file():
-                    try:
-                        payload_store_dst = backup_dir / PAYLOAD_STORE_RELATIVE_PATH
-                        payload_store_dst.parent.mkdir(parents=True, exist_ok=True)
-                        shutil.copy2(payload_store_src, payload_store_dst)
-                        if verbose:
-                            print(f"  native payload backup: {payload_store_dst}")
-                    except Exception as exc:
-                        if verbose:
-                            print(f"  [warn] native payload backup skipped: {exc}")
-        elif verbose:
-            print(f"  [info] svg_output/ not found, backup skipped")
+        backup_path = export_artifacts.backup_sources(project_path, backup_dir, verbose=verbose)
 
     if success:
         try:
@@ -4216,6 +4204,7 @@ Recorded narration:
                 authoring_roundtrip=authoring_roundtrip_report,
                 native_objects_requested=use_native_objects,
                 require_canonical=release_quality_gate,
+                draft=args.draft,
             )
         except PptxPostflightValidationError as exc:
             print(
@@ -4236,6 +4225,15 @@ Recorded narration:
             )
             print(f"  PPTX output remains at: {native_path}", file=sys.stderr)
             return 1
+        if draft_meta is not None:
+            tags = export_artifacts.export_tags(
+                native_objects=use_native_objects, narrated=bool(narration_audio_dir_arg), kiosk=kiosk,
+            )
+            try:
+                export_artifacts.finish_draft(project_path, draft_meta, tags)
+            except (OSError, ValueError) as exc:
+                print(f"Error: cannot finish draft: {exc}", file=sys.stderr)
+                return 1
         if verbose:
             _print_postflight_receipt(receipt)
 

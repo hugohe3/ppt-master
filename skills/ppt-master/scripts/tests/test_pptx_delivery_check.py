@@ -16,6 +16,7 @@ Dependencies:
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -191,6 +192,7 @@ class DeliveryTests(unittest.TestCase):
         self.deck = Path(folder.name) / "fixture.pptx"
         self.pdf = self.deck.with_suffix(".pdf")
         self.odp = self.deck.with_suffix(".odp")
+        self.receipt = self.deck.parent / "preview" / "delivery_receipt.json"
         self.parts = _deck()
         self.deck.write_bytes(_archive(self.parts))
 
@@ -242,6 +244,82 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual(compact["checks"]["pdf"]["status"], "skipped")
         self.assertEqual(compact["checks"]["charts"]["status"], "passed")
         self.assertEqual(self.deck.read_bytes(), original)
+
+    def test_receipt_matches_both_cli_formats_and_replaces_a_previous_pass(self) -> None:
+        flag = ("--receipt-out", str(self.receipt))
+        summary = self._cli("--json")
+        self.assertEqual(self._cli("--json", *flag), summary)
+        raw = self.receipt.read_text(encoding="utf-8")
+        self.assertEqual(len(raw.splitlines()), 1)
+        data = json.loads(raw)
+        self.assertRegex(data.pop("checked_at"), r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$")
+        self.assertEqual(data, {
+            "schema_version": 1,
+            "pptx_path": str(self.deck.resolve()),
+            "pptx_sha256": hashlib.sha256(self.deck.read_bytes()).hexdigest(),
+            "pdf_sha256": None,
+            "odp_sha256": None,
+            "status": "passed",
+            "blocking_count": 0,
+            "warning_count": 0,
+            "pdf_checked": False,
+            "odp_checked": False,
+            "typography": summary["typography"],
+        })
+
+        self.deck.write_bytes(b"broken PPTX")
+        report = self._cli(status=1)
+        self.assertEqual(self._cli(*flag, status=1), report)
+        failed = json.loads(self.receipt.read_text(encoding="utf-8"))
+        self.assertEqual(failed["status"], "failed")
+        self.assertEqual(failed["blocking_count"], len(report["errors"]))
+        self.assertGreater(failed["blocking_count"], 0)
+        self.assertEqual(failed["pptx_sha256"], hashlib.sha256(b"broken PPTX").hexdigest())
+
+    def test_receipt_includes_checked_pdf_and_odp(self) -> None:
+        self._render("Revenue")
+        self.odp.write_bytes(_odp(f"<draw:page>{_PRESET}</draw:page>"))
+        self._cli("--pdf", str(self.pdf), "--odp", str(self.odp), "--receipt-out", str(self.receipt))
+        data = json.loads(self.receipt.read_text(encoding="utf-8"))
+        self.assertEqual(data["status"], "passed")
+        self.assertTrue(data["pdf_checked"])
+        self.assertTrue(data["odp_checked"])
+        self.assertEqual(data["pdf_sha256"], hashlib.sha256(self.pdf.read_bytes()).hexdigest())
+        self.assertEqual(data["odp_sha256"], hashlib.sha256(self.odp.read_bytes()).hexdigest())
+
+    def test_receipt_preserves_advisories_and_skipped_checks(self) -> None:
+        with patch.dict(sys.modules, {"pymupdf": None, "fitz": None}):
+            summary = self._cli("--json", "--pdf", str(self.pdf), "--receipt-out", str(self.receipt))
+        data = json.loads(self.receipt.read_text(encoding="utf-8"))
+        self.assertEqual(data["status"], "passed-with-advisories")
+        self.assertEqual(data["warning_count"], summary["warning_count"])
+        self.assertFalse(data["pdf_checked"])
+        self.assertIsNone(data["pdf_sha256"])
+
+    def test_receipt_cannot_overwrite_the_input_or_follow_a_symlink(self) -> None:
+        original = self.deck.read_bytes()
+        self._cli("--json", "--receipt-out", str(self.deck), status=1)
+        self.assertEqual(self.deck.read_bytes(), original)
+        target = self.deck.with_suffix(".json")
+        target.write_bytes(b"previous receipt")
+        self.receipt.parent.mkdir()
+        try:
+            self.receipt.symlink_to(target)
+        except OSError as exc:
+            self.skipTest(f"Symlinks unavailable: {exc}")
+        self._cli("--json", "--receipt-out", str(self.receipt), status=1)
+        self.assertTrue(self.receipt.is_symlink())
+        self.assertEqual(target.read_bytes(), b"previous receipt")
+
+    def test_receipt_rejects_a_file_replaced_during_the_check(self) -> None:
+        def replace_after_check(*args, **kwargs):
+            report = audit_pptx_delivery(*args, **kwargs)
+            self.deck.write_bytes(b"unchecked replacement")
+            return report
+
+        with patch("pptx_delivery_check.audit_pptx_delivery", side_effect=replace_after_check):
+            self._cli("--json", "--receipt-out", str(self.receipt), status=1)
+        self.assertFalse(self.receipt.exists())
 
     def test_typography_counts_visible_runs_and_table_cells_without_findings(self) -> None:
         runs = '''<a:pPr><a:defRPr sz="1100"/></a:pPr>
