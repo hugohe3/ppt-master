@@ -33,6 +33,7 @@ from dataclasses import dataclass
 from http.client import HTTPException, HTTPMessage
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO
+from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -48,7 +49,12 @@ _PLANET = "https://tiles.openfreemap.org/planet"
 _NOMINATIM = "https://nominatim.openstreetmap.org/search"
 _DATAV = "https://geo.datav.aliyun.com/areas_v3/bound"
 _ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas"
-_HOSTS = {urlsplit(u).netloc for u in (_PLANET, _NOMINATIM, _DATAV, _ESRI)}
+_GBOPEN = "https://www.geoboundaries.org/api/current/gbOpen"
+_HOSTS = frozenset(urlsplit(u).netloc for u in (_PLANET, _NOMINATIM, _DATAV, _ESRI, _GBOPEN))
+_GB_DOWNLOAD_HOSTS = frozenset({
+    urlsplit(_GBOPEN).netloc, "github.com",
+    "raw.githubusercontent.com", "objects.githubusercontent.com",
+})
 _USER_AGENT = "PPT-Master/geo_map (+https://github.com/hugohe3/ppt-master)"
 _MAX_BYTES = 16 * 1024 * 1024
 _MAX_TILES = 32  # Even with a full raster retry, at most 64 tile requests per render.
@@ -59,17 +65,25 @@ class SourceError(RuntimeError):
     """Report an unavailable remote resource separately from invalid user input."""
 
 
-def _check_url(url: str) -> None:
+class _NotFound(SourceError):
+    """Identify a missing resource without treating other network failures as 404s."""
+
+
+def _check_url(url: str, hosts: frozenset[str] | None = None) -> None:
     parts = urlsplit(url)
-    if parts.scheme != "https" or parts.netloc not in _HOSTS:
+    if parts.scheme != "https" or parts.netloc not in (_HOSTS if hosts is None else hosts):
         raise ValueError("Map requests require an approved HTTPS provider")
 
 
 class _ProviderRedirect(HTTPRedirectHandler):
+    def __init__(self, download_hosts: frozenset[str] | None = None) -> None:
+        super().__init__()
+        self.download_hosts = download_hosts
+
     def redirect_request(self, req: Request, fp: BinaryIO, code: int, msg: str,
                          headers: HTTPMessage, newurl: str) -> Request | None:
-        _check_url(newurl)
-        if urlsplit(newurl).netloc != urlsplit(req.full_url).netloc:
+        _check_url(newurl, self.download_hosts)
+        if self.download_hosts is None and urlsplit(newurl).netloc != urlsplit(req.full_url).netloc:
             raise ValueError("Refusing a cross-provider map redirect")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
@@ -88,23 +102,25 @@ def _unpack(data: bytes) -> bytes:
     return data
 
 
-def _download(url: str) -> bytes:
+def _download(url: str, download_hosts: frozenset[str] | None = None) -> bytes:
     request = Request(url, headers={"User-Agent": _USER_AGENT, "Accept-Encoding": "gzip"})
     try:
-        with build_opener(_ProviderRedirect()).open(request, timeout=12) as response:
+        with build_opener(_ProviderRedirect(download_hosts)).open(request, timeout=12) as response:
             data = response.read(_MAX_BYTES + 1)
     except (OSError, HTTPException) as exc:
-        raise SourceError(f"Cannot fetch {urlsplit(url).netloc}: {exc}") from exc
+        error = _NotFound if isinstance(exc, HTTPError) and exc.code == 404 else SourceError
+        raise error(f"Cannot fetch {urlsplit(url).netloc}: {exc}") from exc
     return _unpack(data)
 
 
-def _fetch(url: str, cache: Path) -> bytes:
-    """Cache by complete URL. Refresh the mutable planet index once a day."""
+def _fetch(url: str, cache: Path, *, download_hosts: frozenset[str] | None = None) -> bytes:
+    """Cache by complete URL. Refresh mutable indexes and metadata once a day."""
     global _last_lookup
-    _check_url(url)
+    _check_url(url, download_hosts)
     key = hashlib.sha256(url.encode("utf-8")).hexdigest()
     path = cache / key
-    if path.is_file() and (url != _PLANET or time.time() - path.stat().st_mtime < 86400):
+    mutable = url == _PLANET or (download_hosts is None and url.startswith(_GBOPEN + "/"))
+    if path.is_file() and (not mutable or time.time() - path.stat().st_mtime < 86400):
         with path.open("rb") as stream:
             return _unpack(stream.read(_MAX_BYTES + 1))
     cache.mkdir(parents=True, exist_ok=True)
@@ -113,16 +129,18 @@ def _fetch(url: str, cache: Path) -> bytes:
         if delay > 0:
             time.sleep(delay)
         _last_lookup = time.monotonic()
-    data = _download(url)
+    data = _download(url, download_hosts)
     with tempfile.NamedTemporaryFile(dir=cache, delete=False) as tmp:
         tmp.write(data)
     Path(tmp.name).replace(path)
     return data
 
 
-def _fetch_json(url: str, cache: Path) -> dict | list:
+def _fetch_json(
+    url: str, cache: Path, *, download_hosts: frozenset[str] | None = None,
+) -> dict | list:
     try:
-        return json.loads(_fetch(url, cache))
+        return json.loads(_fetch(url, cache, download_hosts=download_hosts))
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise SourceError(f"Invalid JSON from {urlsplit(url).netloc}: {exc}") from exc
 
@@ -487,12 +505,20 @@ def esri_image(grid: TileGrid, cache: Path, dark: bool, size: tuple[int, int],
     return image
 
 
+_NAME_FIELDS = ("name", "shapeName", "NAME", "name_en", "NAME_EN", "N03_001")
+_ID_FIELDS = (
+    "adcode", "shapeISO", "shapeID", "iso_3166_2", "ISO_3166_2",
+    "GEOID", "ADM0_A3", "ISO_A3", "N03_007",
+)
+
+
 @dataclass
 class Region:
     name: str
     adcode: str | int | None
     polygons: list[Polygon]
     lines: list[Line]
+    region_id: str | None = None
 
 
 def _array(value: object) -> list:
@@ -516,7 +542,15 @@ def _line(coords: list, ring: bool = False) -> list[Point]:
     return points
 
 
-def _region(feature: dict) -> Region:
+def _property(props: dict, fields: tuple[str, ...]) -> str | None:
+    for field in fields:
+        value = props.get(field)
+        if value is not None and str(value).strip():
+            return str(value)
+    return None
+
+
+def _region(feature: dict, name_field: str | None = None, id_field: str | None = None) -> Region:
     if not isinstance(feature, dict):
         raise ValueError("Expected a GeoJSON feature")
     geom = feature.get("geometry") if feature.get("type") == "Feature" else feature
@@ -532,8 +566,20 @@ def _region(feature: dict) -> Region:
         lines = [_line(line) for line in ([coords] if kind == "LineString" else _array(coords))]
     else:
         raise ValueError(f"Unsupported GeoJSON geometry: {kind}")
-    return Region(name=str(props.get("name") or ""), adcode=props.get("adcode"),
-                  polygons=polygons, lines=lines)
+    return Region(
+        name=_property(props, (name_field,) if name_field else _NAME_FIELDS) or "",
+        adcode=props.get("adcode"), polygons=polygons, lines=lines,
+        region_id=_property(props, (id_field,) if id_field else _ID_FIELDS),
+    )
+
+
+def _parse_regions(data: dict | list, name_field: str | None, id_field: str | None) -> list[Region]:
+    if not isinstance(data, dict):
+        raise ValueError("Expected a GeoJSON object")
+    features = data.get("features") if data.get("type") == "FeatureCollection" else [data]
+    if not isinstance(features, list) or not features:
+        raise ValueError("Expected a non-empty GeoJSON FeatureCollection")
+    return [_region(feature, name_field, id_field) for feature in features]
 
 
 def validate_adcode(adcode: str | None) -> None:
@@ -542,7 +588,10 @@ def validate_adcode(adcode: str | None) -> None:
         raise ValueError("--source china-admin requires a six-digit --adcode")
 
 
-def regions(path: Path | None, adcode: str | None, cache: Path) -> list[Region]:
+def regions(
+    path: Path | None, adcode: str | None, cache: Path, *,
+    name_field: str | None = None, id_field: str | None = None,
+) -> list[Region]:
     """Read local GeoJSON or the children of a DataV area, falling back to a leaf."""
     if path is not None:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
@@ -556,12 +605,63 @@ def regions(path: Path | None, adcode: str | None, cache: Path) -> list[Region]:
         except SourceError as exc:
             print(f"DataV {adcode}_full unavailable ({exc}). Trying {adcode}.json.", file=sys.stderr)
             data = _fetch_json(f"{base}.json", cache)
-    if not isinstance(data, dict):
-        raise ValueError("Expected a GeoJSON object")
-    features = data.get("features") if data.get("type") == "FeatureCollection" else [data]
-    if not isinstance(features, list) or not features:
-        raise ValueError("Expected a non-empty GeoJSON FeatureCollection")
-    return [_region(feature) for feature in features]
+    return _parse_regions(data, name_field, id_field)
+
+
+def validate_gbopen(country: str | None, adm: int) -> str:
+    """Check the requested layer before any network access and normalize its ISO3 code."""
+    if not country or not re.fullmatch(r"[A-Za-z]{3}", country):
+        raise ValueError("--source gbopen requires --country ISO3 (three ASCII letters)")
+    if adm not in (0, 1, 2):
+        raise ValueError("--adm must be 0, 1 or 2")
+    country = country.upper()
+    if country == "CHN" or (adm == 0 and country in {"HKG", "MAC", "TWN"}):
+        raise ValueError(
+            f"Cannot use gbOpen for {country} ADM{adm}. Use --source china-admin "
+            "--adcode <6-digit> or an authorized local --source geojson."
+        )
+    return country
+
+
+def gbopen_regions(
+    country: str, adm: int, cache: Path, *,
+    name_field: str | None = None, id_field: str | None = None,
+) -> tuple[list[Region], dict]:
+    """Load only the requested simplified gbOpen layer and its original attribution."""
+    country = validate_gbopen(country, adm)
+    layer = f"{country} ADM{adm}"
+    hint = "Supply a locally simplified --source geojson --geojson PATH."
+    try:
+        meta = _fetch_json(f"{_GBOPEN}/{country}/ADM{adm}/", cache)
+        if not isinstance(meta, dict):
+            raise ValueError("Expected a gbOpen metadata object with simplifiedGeometryGeoJSON")
+        url = meta.get("simplifiedGeometryGeoJSON")
+        if not isinstance(url, str) or not url.strip():
+            raise ValueError("Missing simplifiedGeometryGeoJSON")
+        url = url.strip()
+        data = _fetch_json(url, cache, download_hosts=_GB_DOWNLOAD_HOSTS)
+    except _NotFound as exc:
+        raise SourceError(
+            f"{layer} is not available in geoBoundaries gbOpen (HTTP 404). {hint}"
+        ) from exc
+    except ValueError as exc:
+        raise ValueError(f"geoBoundaries gbOpen {layer}: {exc}. {hint}") from exc
+
+    features = _parse_regions(data, name_field, id_field)
+    count = meta.get("admUnitCount")
+    year = meta.get("boundaryYearRepresented")
+    origin, license_name = meta.get("boundarySource"), meta.get("boundaryLicense")
+    attribution = " · ".join(str(s) for s in ("geoBoundaries", origin, license_name) if s)
+    source = {
+        "provider": "geoBoundaries", "release_type": "gbOpen", "country": country,
+        "admin_level": adm, "boundary_id": meta.get("boundaryID"),
+        "year": str(year) if year is not None else None,
+        "boundary_type": meta.get("boundaryCanonical") or meta.get("boundaryType"),
+        "feature_count": int(count) if str(count).isdecimal() else len(features),
+        "data_source": origin, "license": license_name, "license_url": meta.get("licenseSource"),
+        "attribution": attribution, "download_url": url,
+    }
+    return features, source
 
 
 def region_bounds(features: list[Region], projection: str) -> Bounds:

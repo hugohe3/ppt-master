@@ -9,8 +9,9 @@ Use [`geo_map.py`](../geo_map.py) to prepare a basemap and registered overlay co
 | `natural-earth` (default) | Bundled public-domain Natural Earth 110m land (`geo_data/ne_110m_land.json`, 127 polygons at 0.1° precision) | `robinson` (default) or `equirectangular` | SVG and PNG |
 | `city` | [OpenFreeMap](https://openfreemap.org/quick_start/) vector tiles for a city or scenic area. Supply `--bounds` or `--points` | `mercator` only | SVG and PNG |
 | `esri-light` / `esri-dark` | Esri Gray Canvas base tiles without a separate reference layer. Supply `--bounds` or `--points` | `mercator` only | PNG |
-| `china-admin` | [DataV GeoAtlas](https://datav.aliyun.com/portal/school/atlas/area_selector) administrative boundaries. Supply `--adcode` | `mercator` (default), `equirectangular` or `robinson` | SVG and PNG |
-| `geojson` | Offline `--geojson PATH` with longitude/latitude coordinates in degrees | Same as `china-admin` | SVG and PNG |
+| `china-admin` | [DataV GeoAtlas](https://datav.aliyun.com/portal/school/atlas/area_selector) administrative boundaries (learning/reference terms; verify authorization for public commercial use). Supply `--adcode` | `mercator` (default), `equirectangular` or `robinson` | SVG and PNG |
+| `gbopen` | [geoBoundaries gbOpen](https://www.geoboundaries.org/) simplified per-country administrative boundaries (`ADM0`–`ADM2`, excluding `CHN` and standalone `HKG`/`MAC`/`TWN` `ADM0`). Supply `--country ISO3` and optional `--adm 0\|1\|2` | Same as `china-admin` | SVG and PNG |
+| `geojson` | Offline `--geojson PATH` with longitude/latitude coordinates in degrees (auto-reads standard international name/ID properties, or override with `--name-field` / `--id-field`) | Same as `china-admin` | SVG and PNG |
 
 Keep pins, callout leaders, legends and text **out of the basemap**. Author them as native editable SVG elements over `<image href="../images/world_map.png" .../>` using `--coords-out`. The renderer adds no labels or credits. Check the selected provider's terms and include required attribution on the slide. For OpenFreeMap, credit OpenFreeMap, OpenMapTiles and [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
 
@@ -31,8 +32,8 @@ additional unique IDs with explicit `lon` and `lat` in the saved projection.
 This command never geocodes, accesses the network or writes files.
 
 Stdout is one JSON object with `frame`, `fit`, the rendered `image_box` (x, y,
-width, height), `points` and `arcs`. Use `slide_x` and `slide_y` for pins.
-Arcs use the saved endpoint IDs and lift. `in_frame` means the point or entire
+width, height), `points`, `arcs` and (when saved in `--coords`) `regions`. Use `slide_x` and `slide_y` for pins and region labels.
+Arcs use the saved endpoint IDs and lift. `in_frame` means the point, region centroid or entire
 quadratic curve lies inside the frame. Coordinates remain unclipped.
 
 ## Dependencies
@@ -50,9 +51,9 @@ quadratic curve lies inside the frame. Coordinates remain unclipped.
 
 **Raster fallback** — If OpenFreeMap is unavailable for a PNG request, `city` warns on stderr and uses Esri Light Gray or Dark Gray for `--theme dark`. The raster keeps the same Web Mercator registration and the provider's own colors. An SVG request requires a vector source and stops with an error if vector data is unavailable.
 
-**Regions** — DataV tries `{adcode}_full.json` for child areas, then `{adcode}.json` for a leaf. Local input can be a FeatureCollection, a Feature or a bare Polygon, MultiPolygon, LineString or MultiLineString. Omitted bounds include 5% padding per side. Highlights match `properties.name` exactly. Polygon features add `regions` to the coordinates file, with `name`, `adcode` (null if absent), `image_x`, `image_y`, `slide_x` and `slide_y`. Each centroid weights projected polygon areas and subtracts holes. For concave or disconnected regions the centroid can fall outside the fill.
+**Regions** — DataV tries `{adcode}_full.json` for child areas, then `{adcode}.json` for a leaf. `gbopen` queries `https://www.geoboundaries.org/api/current/gbOpen/{ISO3}/ADM{level}/` and downloads only `simplifiedGeometryGeoJSON` (never falling back to full-resolution files or a coarser ADM level on 404); it rejects `CHN` and standalone `HKG`/`MAC`/`TWN` `ADM0` so China maps stay on `china-admin` or an authorized local GeoJSON. Per-country `gbOpen` licenses vary (Public Domain, CC BY, DL-DE BY 2.0, OGL, ODbL, etc.): inspect the `source` provenance object written to `--coords-out` (and stderr summary) for `year`, `data_source`, `license` and `attribution`, and include required credits on the slide. Local input can be a FeatureCollection, a Feature or a bare Polygon, MultiPolygon, LineString or MultiLineString. Default property extraction checks `name` → `shapeName` → `NAME` → `name_en` → `NAME_EN` → `N03_001` for names and `adcode` → `shapeISO` → `shapeID` → `iso_3166_2` → `ISO_3166_2` → `GEOID` → `ADM0_A3` → `ISO_A3` → `N03_007` for `id` (preserving string leading zeros; override with `--name-field` / `--id-field`). Omitted bounds include 5% padding per side; explicit `--bounds` filters out regions wholly outside the projected clip path. Highlights match `name`, `id` or `adcode` exactly. Polygon features add `regions` to `--coords-out`, with `name`, `adcode` (null if absent), `id`, `in_bounds`, `image_x`, `image_y`, `slide_x` and `slide_y`. Each centroid weights projected polygon areas and subtracts holes; for concave or multi-island regions the centroid can fall outside the fill.
 
-**Cache** — HTTPS requests are limited to the four providers, with same-host redirects, a 12-second timeout and a 16 MiB response limit. Cached data is keyed by URL in `--cache-dir`. The planet index refreshes after a day. Select a fresh directory to refresh all data. Natural Earth with explicit coordinates and local GeoJSON need no network access.
+**Cache** — HTTPS requests are limited to the approved providers (`OpenFreeMap`, `Nominatim`, `DataV`, `Esri`, `geoBoundaries`, plus GitHub download hosts for `gbOpen` geometry snapshots), with redirect validation, a 12-second timeout and a 16 MiB raw/decompressed response limit. Cached data is keyed by URL in `--cache-dir`. Mutable indexes (`planet` and `gbOpen` metadata) refresh after a day; immutable snapshot URLs cache persistently. Select a fresh directory to refresh all data. Natural Earth with explicit coordinates and local GeoJSON need no network access.
 
 ## CLI Usage
 
@@ -100,6 +101,13 @@ python3 scripts/geo_map.py \
   --source china-admin --adcode 500000 --size 1200x1000 \
   --output images/region.png --coords-out analysis/region_coords.json
 
+# Foreign administrative divisions via geoBoundaries gbOpen (e.g. Germany states)
+python3 scripts/geo_map.py \
+  --source gbopen --country DEU --adm 1 \
+  --highlight "Bayern,DE-HE" --highlight-fill "#C65236" \
+  --size 1200x1000 --svg-out images/germany.svg \
+  --coords-out analysis/germany_coords.json
+
 # Direct slide-space projection when the exact same-aspect frame is fixed
 python3 scripts/geo_map.py \
   --size 1160x440 \
@@ -121,7 +129,9 @@ At least one of `--output`, `--svg-out`, or `--coords-out` is required. Maps fit
 | `--bounds LON_MIN,LAT_MIN,LON_MAX,LAT_MAX` | `-180,-60,180,82` for Natural Earth, otherwise automatic | Degrees with `-180 <= west < east <= 180` and `-90 <= south < north <= 90`. Web Mercator latitude is limited to about ±85.05113° |
 | `--cache-dir PATH` | `<tempdir>/ppt_master_geo_cache` | Disk cache for tiles, TileJSON, DataV and geocoder responses |
 | `--adcode CODE` / `--geojson PATH` | — | DataV code (six ASCII digits) or local GeoJSON file |
-| `--highlight NAMES` / `--highlight-fill HEX` | No highlights | Comma-separated region names and fill color |
+| `--country ISO3` / `--adm 0\|1\|2` | `1` for `--adm` | Three-letter ISO3 country code and administrative level for `--source gbopen` |
+| `--name-field FIELD` / `--id-field FIELD` | Auto-detected | Explicit GeoJSON property names for region names and IDs (`china-admin`, `geojson`, `gbopen`) |
+| `--highlight KEYS` / `--highlight-fill HEX` | No highlights | Comma-separated region names, IDs or adcodes and fill color |
 | `--include-antarctica` | off | Extends default southern bound to `-90` (explicit `--bounds` takes precedence) |
 | `--size WxH` | `1160x440` | Exact pixel canvas for PNG/SVG output |
 | `--dpi` | `200` | PNG resolution in DPI |

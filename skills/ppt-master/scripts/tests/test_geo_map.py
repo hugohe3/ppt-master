@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import errno
 import gzip
+import hashlib
 import io
 import json
 import math
@@ -532,6 +533,23 @@ class VectorTileTests(unittest.TestCase):
                 list(sources.decode_mvt(data))
 
 
+_GB_API = "https://www.geoboundaries.org/api/current/gbOpen"
+_GB_GEOMETRY = "https://github.com/wmgeolab/geoBoundaries/raw/version/DEU_simplified.geojson"
+
+
+def _box(west: float, south: float, east: float, north: float) -> list:
+    return [[west, south], [east, south], [east, north], [west, north], [west, south]]
+
+
+def _area(properties: dict, *rings: list) -> dict:
+    return {"type": "Feature", "properties": properties,
+            "geometry": {"type": "Polygon", "coordinates": list(rings)}}
+
+
+def _response(value: dict) -> io.BytesIO:
+    return io.BytesIO(json.dumps(value).encode("utf-8"))
+
+
 class MapSourceTests(unittest.TestCase):
     def setUp(self) -> None:
         folder = tempfile.TemporaryDirectory()
@@ -541,7 +559,8 @@ class MapSourceTests(unittest.TestCase):
         self.svg = self.root / "map.svg"
         self.png = self.root / "map.png"
         opener = patch.object(sources, "build_opener")
-        self.http = opener.start().return_value.open
+        self.opener = opener.start()
+        self.http = self.opener.return_value.open
         self.addCleanup(opener.stop)
         self.http.side_effect = AssertionError("Unexpected HTTP request")
 
@@ -672,6 +691,148 @@ class MapSourceTests(unittest.TestCase):
         with patch.object(sources, "_last_lookup", -math.inf):
             self._run("--source", "city", "--points", file, error="no match")
 
+    def test_international_fields_and_highlight_by_name_id_and_adcode(self) -> None:
+        cases = [
+            ({"name": "First", "shapeName": "Other", "iso_3166_2": "US-NY"}, "First", "US-NY"),
+            ({"shapeName": "Bayern", "shapeISO": "DE-BY", "shapeID": "other"}, "Bayern", "DE-BY"),
+            ({"shapeName": "Hessen", "shapeISO": " ", "shapeID": "0007"}, "Hessen", "0007"),
+            ({"NAME": "Alabama", "GEOID": "01"}, "Alabama", "01"),
+            ({"N03_001": "北海道", "N03_007": "01001"}, "北海道", "01001"),
+            ({"name_en": "North", "ISO_3166_2": "XX-N"}, "North", "XX-N"),
+            ({"NAME_EN": "South", "ADM0_A3": "ABC", "ISO_A3": "DEF"}, "South", "ABC"),
+            ({"name": "West", "ISO_A3": "DEF"}, "West", "DEF"),
+            ({"name": "Central", "adcode": 500103, "shapeISO": "other"}, "Central", "500103"),
+            ({"name": "", "NAME": "Zero", "GEOID": 0}, "Zero", "0"),
+            ({}, "", None),
+        ]
+        features = [_area(props, _box(i, 0, i + 1, 1)) for i, (props, _, _) in enumerate(cases)]
+        file = self._input("areas.geojson", {"type": "FeatureCollection", "features": features})
+        data = self._run("--source", "geojson", "--geojson", file, "--svg-out", str(self.svg),
+                         "--highlight", "First, DE-BY, 01, 500103", "--highlight-fill", "#FF5500",
+                         "--land", "#889900")
+        self.assertEqual([(r["name"], r["id"]) for r in data["regions"]],
+                         [(name, key) for _, name, key in cases])
+        self.assertTrue(all(r["in_bounds"] for r in data["regions"]))
+        self.assertEqual(data["regions"][8]["adcode"], 500103)
+        self.assertNotIn("source", data)
+        paths = ET.parse(self.svg).findall(".//{*}g/{*}path")
+        self.assertEqual([p.get("fill") for p in paths],
+                         ["#FF5500" if i in (0, 1, 3, 8) else "#889900" for i in range(len(cases))])
+        self.http.assert_not_called()
+
+    def test_regional_field_overrides_preserve_numeric_adcode(self) -> None:
+        props = {"name": "Old", "adcode": 500103, "title": "New", "code": "007"}
+        feature = _area(props, _box(1, 2, 3, 4))
+        file = self._input("area.geojson", feature)
+        self.http.side_effect = [_response(feature)]
+        cases = (("geojson", "--geojson", file), ("china-admin", "--adcode", "500000"))
+        for source, flag, value in cases:
+            with self.subTest(source=source):
+                data = self._run(
+                    "--source", source, flag, value, "--name-field", "title", "--id-field", "code",
+                    "--highlight", "500103", "--highlight-fill", "#FF5500",
+                    "--svg-out", str(self.svg),
+                )
+                region, = data["regions"]
+                self.assertEqual((region["name"], region["id"]), ("New", "007"))
+                self.assertEqual(region["adcode"], 500103)
+                self.assertIn('fill="#FF5500"', self.svg.read_text(encoding="utf-8"))
+        self.assertEqual(self.http.call_count, 1)
+
+    def test_lower_48_crop_removes_offscreen_features_from_svg_and_coords(self) -> None:
+        features = [
+            _area({"NAME": "Colorado"}, _box(-109, 37, -102, 41)),
+            _area({"NAME": "Alaska"}, _box(-165, 56, -140, 70)),
+            _area({"NAME": "Hawaii"}, _box(-160, 18, -154, 22)),
+        ]
+        file = self._input("states.geojson", {"type": "FeatureCollection", "features": features})
+        options = ["--source", "geojson", "--geojson", file, "--svg-out", str(self.svg)]
+        self.assertEqual(len(self._run(*options)["regions"]), 3)
+        for projection in ("mercator", "equirectangular", "robinson"):
+            with self.subTest(projection=projection):
+                data = self._run(*options, "--projection", projection, "--bounds", "-125,24,-66,50")
+                region, = data["regions"]
+                self.assertEqual(region["name"], "Colorado")
+                self.assertTrue(region["in_bounds"])
+                self.assertEqual(len(ET.parse(self.svg).findall(".//{*}g/{*}path")), 1)
+        empty = self._run(*options, "--bounds", "0,0,1,1")
+        self.assertEqual(empty["regions"], [])
+        self.assertFalse(ET.parse(self.svg).findall(".//{*}g/{*}path"))
+
+    def test_crop_tests_edges_containment_holes_padding_and_full_centroid(self) -> None:
+        features = [
+            _area({"name": "Across"}, _box(-2, 4, 12, 6)),
+            _area({"name": "Around"}, _box(-2, -2, 12, 12)),
+            _area({"name": "Hole"}, _box(-2, -2, 12, 12), _box(-1, -1, 11, 11)),
+            _area({"name": "Padding"}, _box(11, 1, 12, 3)),
+            _area({"name": "Miss"}, [[9, 12], [12, 9], [12, 12], [9, 12]]),
+            {"type": "Feature", "properties": {"name": "Gap"},
+             "geometry": {"type": "MultiPolygon", "coordinates": [
+                 [_box(-4, 1, -3, 2)], [_box(13, 1, 14, 2)],
+             ]}},
+            _area({"name": "Partial"}, _box(9, 2, 25, 4)),
+            {"type": "Feature", "properties": {"name": "Islands"},
+             "geometry": {"type": "MultiPolygon", "coordinates": [
+                 [_box(1, 1, 2, 2)], [_box(40, 1, 41, 2)],
+             ]}},
+            {"type": "MultiLineString", "coordinates": [[[-1, 7], [11, 7]], [[11, 7], [12, 7]]]},
+        ]
+        file = self._input("crop.geojson", {"type": "FeatureCollection", "features": features})
+        data = self._run(
+            "--source", "geojson", "--geojson", file, "--projection", "equirectangular",
+            "--bounds", "0,0,10,10", "--size", "400x200", "--svg-out", str(self.svg),
+        )
+        self.assertEqual(
+            [(r["name"], r["in_bounds"]) for r in data["regions"]],
+            [("Across", True), ("Around", True), ("Partial", False), ("Islands", False)],
+        )
+        self.assertAlmostEqual(data["regions"][-1]["image_x"], 100 + 20 * (1.5 + 40.5) / 2)
+        paths = ET.parse(self.svg).findall(".//{*}g/{*}path")
+        self.assertEqual(len(paths), 5)
+        self.assertEqual(paths[-1].get("d").count("M"), 1)
+
+    def test_project_regions_share_point_transform_and_keep_metadata(self) -> None:
+        features = [_area({"name": "West", "GEOID": "01"}, _box(-16, -1, -14, 1)),
+                    _area({"name": "Center", "adcode": 123456}, _box(-1, -1, 1, 1))]
+        file = self._input("areas.geojson", {"type": "FeatureCollection", "features": features})
+        saved = self._run(
+            "--source", "geojson", "--geojson", file, "--bounds", "-20,-10,20,10",
+            "--projection", "equirectangular", "--size", "400x200", "--slide-frame", "10,20,90,30",
+            "--points", '[{"id":"01","lon":-15,"lat":0},{"id":"02","lon":0,"lat":0}]',
+            "--arcs", '[{"from":"01","to":"02"}]',
+        )
+        args = ["project", "--coords", str(self.coords), "--frame", "-10,20,200,200"]
+        for fit in ("meet", "slice"):
+            with self.subTest(fit=fit), redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(geo_map.main([*args, "--fit", fit]), 0)
+                data = json.loads(out.getvalue())
+                self.assertEqual([r["in_frame"] for r in data["regions"]], [fit == "meet", True])
+                for old, region, point in zip(saved["regions"], data["regions"], data["points"]):
+                    for key in ("id", "name", "adcode", "image_x", "image_y", "in_bounds"):
+                        self.assertEqual(region[key], old[key])
+                    for key in ("slide_x", "slide_y"):
+                        self.assertAlmostEqual(region[key], point[key])
+                self.assertIs(data["arcs"][0]["in_frame"], fit == "meet")
+        self.http.assert_not_called()
+
+    def test_project_legacy_regions_without_point_ids(self) -> None:
+        region = {"name": "West", "adcode": None, "image_x": 20, "image_y": 15,
+                  "slide_x": 1, "slide_y": 2, "custom": "keep"}
+        saved = {"size": [100, 50], "projection": "mercator", "bounds": [0, 0, 10, 5],
+                 "regions": [region, {**region, "name": "East", "image_x": 80}]}
+        path = self._input("legacy.json", saved)
+        with redirect_stdout(io.StringIO()) as out:
+            args = ["project", "--coords", path, "--frame", "0,0,200,200"]
+            self.assertEqual(geo_map.main(args), 0)
+        projected = json.loads(out.getvalue())
+        self.assertEqual(projected["regions"], [
+            {**old, "slide_x": x, "slide_y": 80, "in_frame": True}
+            for old, x in zip(saved["regions"], (40, 160))
+        ])
+        self.assertEqual(projected["points"], [])
+        self.assertEqual(projected["arcs"], [])
+        self.http.assert_not_called()
+
     @unittest.skipUnless(PNG_AVAILABLE, "PNG output requires matplotlib")
     def test_offline_geojson_holes_weighted_centroid_multilines_and_highlight(self) -> None:
         outer = [[0, 0], [6, 0], [6, 6], [0, 6], [0, 0]]
@@ -744,6 +905,161 @@ class MapSourceTests(unittest.TestCase):
             f"https://geo.datav.aliyun.com/areas_v3/bound/{name}.json"
             for name in ("500000_full", "500103_full", "500103")
         ])
+
+    def test_gbopen_simplified_geometry_provenance_render_and_cache(self) -> None:
+        meta = {
+            "boundaryID": "DEU-ADM1-123", "boundaryYearRepresented": "2021",
+            "boundaryCanonical": "States", "boundaryType": "ADM1", "admUnitCount": "2",
+            "boundarySource": "BKG", "boundaryLicense": "DL-DE BY 2.0",
+            "licenseSource": "https://www.govdata.de/dl-de/by-2-0",
+            "simplifiedGeometryGeoJSON": _GB_GEOMETRY, "gjDownloadURL": "https://github.com/full",
+        }
+        features = [
+            _area({"shapeName": "Bayern", "shapeISO": "DE-BY"},
+                  _box(10, 48, 14, 52), _box(11, 49, 12, 50)),
+            {"type": "Feature", "properties": {"shapeName": "Hessen", "shapeID": "007"},
+             "geometry": {"type": "MultiPolygon", "coordinates": [
+                 [_box(6, 49, 8, 51)], [_box(8, 52, 9, 53)],
+             ]}},
+        ]
+        geo = {"type": "FeatureCollection", "features": features}
+        geometry = gzip.compress(json.dumps(geo).encode())
+        self.http.side_effect = [_response(meta), io.BytesIO(geometry)]
+        options = ["--source", "gbopen", "--country", "deu", "--size", "200x200",
+                   "--projection", "equirectangular", "--bounds", "5,45,15,55",
+                   "--land", "#112233", "--coast", "#FFFFFF", "--highlight", "DE-BY",
+                   "--highlight-fill", "#FF5500", "--svg-out", str(self.svg)]
+        if PNG_AVAILABLE:
+            options.extend(["--output", str(self.png)])
+        data = self._run(*options, "--adm", "1")
+        self.assertEqual(data["source"], {
+            "provider": "geoBoundaries", "release_type": "gbOpen", "country": "DEU",
+            "admin_level": 1, "boundary_id": "DEU-ADM1-123", "boundary_type": "States",
+            "year": "2021", "feature_count": 2,
+            "data_source": "BKG", "license": "DL-DE BY 2.0", "license_url": meta["licenseSource"],
+            "attribution": "geoBoundaries · BKG · DL-DE BY 2.0", "download_url": _GB_GEOMETRY,
+        })
+        for text in ("geoBoundaries gbOpen DEU ADM1", "2 features", "2021", "BKG", "DL-DE BY 2.0"):
+            self.assertIn(text, self.errors)
+        self.assertEqual([(r["name"], r["id"]) for r in data["regions"]],
+                         [("Bayern", "DE-BY"), ("Hessen", "007")])
+        paths = ET.parse(self.svg).findall(".//{*}g/{*}path")
+        self.assertEqual([p.get("fill") for p in paths], ["#FF5500", "#112233", "#112233"])
+        self.assertTrue(all(p.get("stroke") == "#FFFFFF" for p in paths))
+        self.assertEqual(paths[0].get("d").count("M"), 2)
+        if PNG_AVAILABLE:
+            with Image.open(self.png) as image:
+                self.assertEqual(image.size, (200, 200))
+                self.assertEqual(image.getpixel((160, 100)), (255, 85, 0, 255))
+                self.assertEqual(image.getpixel((130, 110))[3], 0)
+                self.assertEqual(image.getpixel((40, 100)), (17, 34, 51, 255))
+
+        self.assertEqual(self._run(*options), data)
+        api = f"{_GB_API}/DEU/ADM1/"
+        urls = [c.args[0].full_url for c in self.http.call_args_list]
+        self.assertEqual(urls, [api, _GB_GEOMETRY])
+        self.assertEqual([c.kwargs["timeout"] for c in self.http.call_args_list], [12, 12])
+        for url in urls:
+            path = self.root / "cache" / hashlib.sha256(url.encode()).hexdigest()
+            os.utime(path, (100, 100))
+        updated = {**meta, "boundaryYearRepresented": 2022, "boundaryCanonical": ""}
+        self.http.side_effect = [_response(updated)]
+        with patch.object(sources.time, "time", return_value=100 + 86399):
+            cached = self._run("--source", "gbopen", "--country", "DEU", "--projection", "robinson")
+        self.assertEqual(cached["source"], data["source"])
+        self.assertEqual(cached["projection"], "robinson")
+        self.assertEqual(self.http.call_count, 2)
+        with patch.object(sources.time, "time", return_value=100 + 86400):
+            refreshed = self._run("--source", "gbopen", "--country", "DEU", "--bounds", "6,49,8,51",
+                                  "--name-field", "shapeID", "--id-field", "shapeName")
+        self.assertEqual(self.http.call_count, 3)
+        self.assertEqual(self.http.call_args.args[0].full_url, api)
+        self.assertEqual(refreshed["source"]["year"], "2022")
+        self.assertEqual(refreshed["source"]["boundary_type"], "ADM1")
+        self.assertEqual(refreshed["source"]["feature_count"], 2)
+        region, = refreshed["regions"]
+        self.assertEqual((region["name"], region["id"]), ("007", "Hessen"))
+
+    def test_gbopen_rejects_invalid_options_and_restricted_layers_before_lookup(self) -> None:
+        query = '[{"id":"p","query":"Place"}]'
+        restricted = (("chn", "0"), ("CHN", "1"), ("CHN", "2"),
+                      ("hkg", "0"), ("MAC", "0"), ("TWN", "0"))
+        for code, adm in restricted:
+            with self.subTest(country=code, adm=adm):
+                self._run("--source", "gbopen", "--country", code, "--adm", adm, "--points", query,
+                          error="--source china-admin --adcode <6-digit>")
+                self.assertIn("--source geojson", self.errors)
+        self._run("--source", "gbopen", error="--country")
+        for code in ("", "DE", "DEU/", "D3U", "ＤＥＵ", "aß", "ıta", "JPN\n"):
+            with self.subTest(country=code):
+                self._run("--source", "gbopen", "--country", code, error="--country")
+        unrelated = (("--country", "USA"), ("--adm", "2"),
+                     ("--name-field", "n"), ("--id-field", "id"))
+        for flag, value in unrelated:
+            with self.subTest(flag=flag):
+                self._run(flag, value, error=flag)
+        for adm in ("-1", "3", "1.5", "ADM1"):
+            with self.subTest(adm=adm), redirect_stderr(io.StringIO()) as stderr:
+                with self.assertRaises(SystemExit) as error:
+                    geo_map.main(["--source", "gbopen", "--country", "USA", "--adm", adm,
+                                  "--coords-out", str(self.coords)])
+                self.assertEqual(error.exception.code, 2)
+                self.assertIn("--adm", stderr.getvalue())
+        self.http.assert_not_called()
+        self.assertFalse(self.coords.exists())
+
+    def test_gbopen_404_and_missing_simplified_geometry_never_fall_back(self) -> None:
+        url = f"{_GB_API}/KEN/ADM2/"
+        self.http.side_effect = [HTTPError(url, 404, "missing", {}, None)]
+        self._run("--source", "gbopen", "--country", "KEN", "--adm", "2",
+                  error="KEN ADM2 is not available")
+        self.assertIn("geoBoundaries gbOpen", self.errors)
+        self.assertEqual(self.http.call_args.args[0].full_url, url)
+        self.http.side_effect = [_response({"gjDownloadURL": _GB_GEOMETRY})]
+        self._run("--source", "gbopen", "--country", "JPN", "--adm", "0",
+                  error="simplifiedGeometryGeoJSON")
+        self.assertIn("--source geojson", self.errors)
+        self.assertEqual(self.http.call_args.args[0].full_url, f"{_GB_API}/JPN/ADM0/")
+        self.assertEqual(self.http.call_count, 2)
+        self.assertFalse(self.coords.exists())
+
+    def test_gbopen_geometry_hosts_and_redirects_are_scoped(self) -> None:
+        invalid = (("JPN", "https://evil.invalid/map"), ("FRA", _PLANET),
+                   ("DEU", "http://github.com/map"), ("USA", "https://github.com@evil.invalid/map"))
+        for code, url in invalid:
+            with self.subTest(url=url):
+                self.http.side_effect = [_response({"simplifiedGeometryGeoJSON": url})]
+                self._run("--source", "gbopen", "--country", code, error="approved HTTPS provider")
+        self.assertEqual(self.http.call_count, 4)
+        url = "https://www.geoboundaries.org/data/snapshots/map.geojson"
+        self.http.side_effect = [
+            _response({"simplifiedGeometryGeoJSON": url}), _response(_area({}, _box(0, 0, 1, 1))),
+        ]
+        self._run("--source", "gbopen", "--country", "IND")
+        metadata, geometry = [call.args[0] for call in self.opener.call_args_list[-2:]]
+        with self.assertRaises(ValueError):
+            api = Request(f"{_GB_API}/IND/ADM1/")
+            metadata.redirect_request(api, None, 302, "", {}, _GB_GEOMETRY)
+        request = Request(url)
+        for target in (_GB_GEOMETRY, "https://raw.githubusercontent.com/file",
+                       "https://objects.githubusercontent.com/f"):
+            request = geometry.redirect_request(request, None, 302, "", {}, target)
+            self.assertEqual(request.full_url, target)
+        for target in ("http://github.com/file", _PLANET, "https://example.org",
+                       "https://geo.datav.aliyun.com/"):
+            with self.subTest(target=target), self.assertRaises(ValueError):
+                geometry.redirect_request(request, None, 302, "", {}, target)
+
+    def test_gbopen_limits_raw_and_decompressed_geometry(self) -> None:
+        oversized = b" " * (16 * 1024 * 1024 + 1)
+        self.http.side_effect = [_response({"simplifiedGeometryGeoJSON": _GB_GEOMETRY}),
+                                 io.BytesIO(oversized), io.BytesIO(gzip.compress(oversized))]
+        for message in ("Map response exceeds 16 MiB", "Decompressed map response exceeds 16 MiB"):
+            with self.subTest(message=message):
+                self._run("--source", "gbopen", "--country", "DEU", error=message)
+                self.assertIn("--source geojson", self.errors)
+        self.assertEqual(self.http.call_count, 3)
+        self.assertFalse(self.coords.exists())
 
     def test_esri_lanczos_stitch_and_city_fallback_use_same_fractional_crop(self) -> None:
         def tile(color: str) -> io.BytesIO:
