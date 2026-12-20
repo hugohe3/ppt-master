@@ -1030,6 +1030,39 @@ class CjkMixedWrapRegressionTests(unittest.TestCase):
         })
         self.assertLess(w_nbsp, 36.0)
 
+    def test_cover_and_chapter_roles_inherit_title_family_from_spec_lock(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / 'spec_lock.md').write_text(
+                '<!-- ppt-master-schema: spec-lock/v1 -->\n'
+                '# Execution Lock\n\n'
+                '## typography\n'
+                '- title_family: SimSun, Cambria\n'
+                '- body_family: Microsoft YaHei, Arial\n'
+                '- cover: 58\n'
+                '- chapter: 48\n'
+                '- title: 34\n'
+                '- subtitle: 24\n'
+                '- body: 22\n'
+                '- display: 40\n'
+                '- annotation: 16\n',
+                encoding='utf-8',
+            )
+            result = _run_cli('calibrate', str(project))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            rows = {}
+            for line in result.stdout.splitlines():
+                if ' | ' in line and not line.startswith(('role |', '---')):
+                    parts = [p.strip() for p in line.split('|')]
+                    rows[parts[0]] = parts[1]
+            self.assertEqual(rows['cover'], 'SimSun, Cambria')
+            self.assertEqual(rows['chapter'], 'SimSun, Cambria')
+            self.assertEqual(rows['title'], 'SimSun, Cambria')
+            self.assertEqual(rows['subtitle'], 'SimSun, Cambria')
+            self.assertEqual(rows['body'], 'Microsoft YaHei, Arial')
+            self.assertEqual(rows['display'], 'Microsoft YaHei, Arial')
+            self.assertEqual(rows['annotation'], 'Microsoft YaHei, Arial')
+
 
 if __name__ == '__main__':
     unittest.main()

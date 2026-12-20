@@ -132,6 +132,39 @@ class GeoMapCliTests(unittest.TestCase):
                 self.assertEqual(geo_map.main(["project", "--coords", str(self.coords), "--frame", frame,
                                                "--points", extra]), 1)
 
+    def test_inline_json_points_and_arcs_support_long_payloads(self) -> None:
+        inline_points = json.dumps(CITIES, ensure_ascii=False)
+        self.assertGreater(len(inline_points.encode("utf-8")), 255)
+        inline_arcs = json.dumps([{"from": "06", "to": "05", "lift": 0.15}])
+        coords = self.root / "inline_coords.json"
+        with redirect_stdout(io.StringIO()):
+            rc = geo_map.main([
+                "--size", "1160x440",
+                "--points", inline_points,
+                "--arcs", inline_arcs,
+                "--coords-out", str(coords),
+            ])
+        self.assertEqual(rc, 0)
+        data = json.loads(coords.read_text(encoding="utf-8"))
+        self.assertEqual(len(data["points"]), len(CITIES))
+        self.assertEqual(len(data["arcs"]), 1)
+
+        extra = json.dumps([{"id": "extra", "label": "Tokyo", "lon": 139.69, "lat": 35.68}])
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = geo_map.main([
+                "project", "--coords", str(coords), "--frame", "60,120,1000,400",
+                "--points", extra,
+            ])
+        self.assertEqual(rc, 0)
+        projected = json.loads(buf.getvalue())
+        self.assertIn("extra", {p["id"] for p in projected["points"]})
+
+        with redirect_stderr(io.StringIO()) as err:
+            bad_rc = geo_map.main(["--points", "[{invalid", "--coords-out", str(coords)])
+        self.assertEqual(bad_rc, 1)
+        self.assertIn("invalid inline JSON", err.getvalue())
+
     def test_regional_bounds_do_not_stretch_or_count_padding_as_in_bounds(self) -> None:
         points = [
             {"id": "nw", "lon": -10, "lat": 25},

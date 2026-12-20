@@ -111,13 +111,24 @@ def _viewport(projection, bounds, size):
     return pixel, latitudes, [pixel(*p) for p in border + border[:1]]
 
 
-def _records(path, option):
-    if path is None:
+def _is_inline_json(raw: object) -> bool:
+    return isinstance(raw, str) and raw.lstrip().startswith(("[", "{"))
+
+
+def _records(source, option):
+    if source is None:
         return []
-    try:
-        rows = json.loads(path.read_text(encoding="utf-8"))
-    except ValueError as exc:
-        raise ValueError(f"{option}: invalid JSON in {path}: {exc}") from exc
+    if _is_inline_json(source):
+        try:
+            rows = json.loads(source)
+        except ValueError as exc:
+            raise ValueError(f"{option}: invalid inline JSON: {exc}") from exc
+    else:
+        path = Path(source)
+        try:
+            rows = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError as exc:
+            raise ValueError(f"{option}: invalid JSON in {path}: {exc}") from exc
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         raise ValueError(f"{option} must contain a JSON array of objects")
     return rows
@@ -423,7 +434,10 @@ def build_parser() -> argparse.ArgumentParser:
     project_parser.add_argument("--coords", type=Path, required=True, help="Saved --coords-out JSON")
     project_parser.add_argument("--frame", type=_rectangle, required=True, metavar="X,Y,W,H")
     project_parser.add_argument("--fit", choices=("meet", "slice"), default="meet")
-    project_parser.add_argument("--points", type=Path, help="Extra points with unique id, lon and lat")
+    project_parser.add_argument(
+        "--points",
+        help="Extra points JSON file path or inline JSON array with unique id, lon and lat",
+    )
     parser.add_argument("--source", choices=("natural-earth", *_TILED, *_REGIONAL),
                         default="natural-earth", help="Basemap source (default: offline natural-earth).")
     parser.add_argument("--projection", choices=("robinson", "equirectangular", "mercator"),
@@ -454,9 +468,15 @@ def build_parser() -> argparse.ArgumentParser:
                         help="30-degree graticule #RRGGBB or none (default).")
     parser.add_argument("--equator", type=lambda s: _color(s, "none"), default="none",
                         help="Dashed equator #RRGGBB or none (default).")
-    parser.add_argument("--points", type=Path, help="JSON array with id, optional label, and lon/lat or query.")
+    parser.add_argument(
+        "--points",
+        help="JSON file path or inline JSON array with id, optional label, and lon/lat or query.",
+    )
     parser.add_argument("--geocode-region", default="", help="Append a region to short Nominatim queries.")
-    parser.add_argument("--arcs", type=Path, help='JSON array of {"from":"01","to":"02","lift":0.15}.')
+    parser.add_argument(
+        "--arcs",
+        help='JSON file path or inline JSON array of {"from":"01","to":"02","lift":0.15}.',
+    )
     parser.add_argument("--slide-frame", type=_rectangle, metavar="X,Y,W,H",
                         help="On-slide rectangle (default: 0,0,width,height).")
     parser.add_argument("--output", type=Path, help="PNG basemap path.")
@@ -520,7 +540,14 @@ def _validate(args: argparse.Namespace) -> list[Path]:
         raise ValueError("use --coords-out to save --points, --arcs or --slide-frame coordinates")
     if args.arcs and not args.points:
         raise ValueError("--arcs requires --points for endpoint IDs")
-    reserved = {_LAND.resolve(), *(p.resolve() for p in (args.points, args.arcs, args.geojson) if p)}
+    reserved = {
+        _LAND.resolve(),
+        *(
+            Path(p).resolve()
+            for p in (args.points, args.arcs, args.geojson)
+            if p and not _is_inline_json(p)
+        ),
+    }
     for path in outputs:
         resolved = path.resolve()
         if resolved in reserved or path.is_dir():

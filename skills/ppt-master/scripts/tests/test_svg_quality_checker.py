@@ -91,6 +91,17 @@ class ReleaseQualityReceiptTests(unittest.TestCase):
             self.assertNotIn('diagnostics', receipt)
             self.assertEqual(receipt['carriers']['pages'], 1)
             self.assertEqual(receipt['warning_count'], payload['categories']['introduced']['count'])
+            self.assertIsInstance(receipt['warning_summary'], list)
+            self.assertEqual(
+                sum(item['count'] for item in receipt['warning_summary']),
+                receipt['warning_count'],
+            )
+            self.assertTrue(
+                all(
+                    {'rule', 'repair_kind', 'count', 'files', 'sample'} <= set(item)
+                    for item in receipt['warning_summary']
+                )
+            )
             self.assertGreater(receipt['mechanical_auto_count'], 0)
             command = shlex.split(receipt['mechanical_fix_cmd'])
             self.assertEqual(command[2:], [str(project), *flags, '--fix-mechanical'])

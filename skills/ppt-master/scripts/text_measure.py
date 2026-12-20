@@ -469,7 +469,11 @@ def _roles_from_spec_lock(
             ) from exc
         family = rows.get(f'{role}_family', '')
         if not family:
-            display_role = 'title' in role or 'numeral' in role
+            display_role = (
+                'title' in role
+                or 'numeral' in role
+                or role in {'cover', 'chapter'}
+            )
             fallback = 'title_family' if display_role else 'body_family'
             family = rows.get(fallback, '') or rows.get('font_family', '')
             if fallbacks is not None:

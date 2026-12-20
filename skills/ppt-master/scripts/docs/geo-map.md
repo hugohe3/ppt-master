@@ -134,9 +134,9 @@ At least one of `--output`, `--svg-out`, or `--coords-out` is required. Maps fit
 | `--coast-width` | `0.7` | Coastline stroke width in pixels (`>= 0`) |
 | `--grid` | `none` | 30-degree meridian/parallel graticule `#RRGGBB` or `none` |
 | `--equator` | `none` | Dashed equator line `#RRGGBB` or `none` |
-| `--points PATH` | — | JSON array of point objects. Requires `--coords-out` except when fitting a tiled map |
+| `--points PATH\|JSON` | — | JSON file path or inline JSON array of point objects. Requires `--coords-out` except when fitting a tiled map |
 | `--geocode-region TEXT` | — | Append context to queries of at most 40 characters unless already present |
-| `--arcs PATH` | — | JSON array of arc objects referencing `--points` IDs (requires `--points` and `--coords-out`) |
+| `--arcs PATH\|JSON` | — | JSON file path or inline JSON array of arc objects referencing `--points` IDs (requires `--points` and `--coords-out`) |
 | `--slide-frame X,Y,W,H` | `0,0,width,height` | On-slide rectangle for `slide_x`/`slide_y` and arc coordinates (requires `--coords-out`; `W > 0`, `H > 0`; match `--size` aspect ratio for `meet`) |
 | `--output PATH` | — | Output PNG basemap path |
 | `--svg-out PATH` | — | Output vector SVG basemap path (placeable via `<image href="../images/...svg"/>`) |

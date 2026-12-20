@@ -150,6 +150,35 @@ def _compact_receipt(report: dict, path: Path, args: argparse.Namespace) -> dict
         fix_cmd = shlex.join([sys.executable, str(script), *sys.argv[1:], *flags])
     categories = report["categories"]
     blocking = categories["blocking"]["count"]
+    introduced_keys = Counter(
+        (item["file"], item["message"]) for item in categories["introduced"]["issues"]
+    )
+    warning_buckets: dict[tuple[str, str], dict[str, object]] = {}
+    for item in findings:
+        if item["severity"] != "warning":
+            continue
+        pair = (item["page"], item["message"])
+        if introduced_keys[pair] <= 0:
+            continue
+        introduced_keys[pair] -= 1
+        key = (item["rule"], item["repair_kind"])
+        bucket = warning_buckets.setdefault(
+            key,
+            {
+                "rule": item["rule"],
+                "repair_kind": item["repair_kind"],
+                "count": 0,
+                "files": [],
+                "sample": item["message"],
+            },
+        )
+        bucket["count"] = int(bucket["count"]) + 1
+        if item["page"] and item["page"] not in bucket["files"]:
+            bucket["files"].append(item["page"])
+    warning_summary = sorted(
+        warning_buckets.values(),
+        key=lambda entry: (-int(entry["count"]), str(entry["rule"])),
+    )
     carriers = {}
     for key, value in report["carrier_receipt"].items():
         if isinstance(value, dict):
@@ -164,6 +193,7 @@ def _compact_receipt(report: dict, path: Path, args: argparse.Namespace) -> dict
         "files_checked": report["summary"]["total"],
         "blocking_count": blocking,
         "warning_count": categories["introduced"]["count"],
+        "warning_summary": warning_summary,
         "blocking": [
             dict(file=file, rule=rule, message=message, fix_hint=hint, count=count)
             for (file, rule, message, hint), count in groups.items()
