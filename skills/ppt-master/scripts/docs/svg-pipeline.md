@@ -116,6 +116,15 @@ Place an empty group in `svg_output/` at the intended paint order.
   `data-pptx-component-expanded` across reruns. Edit ordinary geometry or restore
   a stub. Downstream tools ignore the manifest.
 
+## Slide composition (`svg_slide.py`)
+
+Compose flat editable SVG slides from a project-local Python script (`<project>/scripts/build_slides.py`) with one bespoke function per slide (`slide_01_*()` … `slide_N_*()`). Run [`python3 scripts/svg_slide.py describe`](../svg_slide.py) for the compact API card.
+
+- `Grid` and `Rect` compute 12-column layouts, weighted splits, insets, and grids without hand-computed XML coordinates.
+- `Slide` manages root `<svg>`, background fills, `bg_photo`, directional 7-stop translucent `scrim` (default `max_opacity=0.80`), gradients, shadows, inline `diagram` (`diagram_fragment_svg.py` with automatic `<defs>` lifting), `formula` (direct OMML compilation), and inline stubs for `chart`, `table`, `mermaid`, and `component`.
+- `Group` (`with s.group("id") as g:`) computes `data-pptx-bounds` automatically, wraps `\n`-separated prose via `text_measure.py` (`g.text`), performs continuous focal-point crops and shaped clips (`g.photo`), emits expanded native Office presets (`g.preset`) and Booleans (`g.boolean`), places synced icons (`g.icon`), and offers opt-in `g.picture_text`.
+- `s.save(...)` publishes each page atomically and records its SHA-256 digest in `validation/svg_slide_hashes.json` under the project directory write lock; subsequent reruns refuse to overwrite an SVG modified outside `svg_slide.py` unless `force=True` is passed.
+
 ## Procedural vector drafting (`svg_draft.py`)
 
 Draft fragments during asset preparation or on demand while authoring slide SVGs.

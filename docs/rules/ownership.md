@@ -29,12 +29,16 @@ are written.
 **Hard rule — capability knowledge precedes selection**: a role must know that
 a capability exists before choosing among capabilities; otherwise a load trigger
 circularly depends on a choice made without that capability. Generate Executor
-therefore loads all 20 universal authoring references in one resident batch
-before P01 (core, shapes, effects, native data, images/layout, charts/tables,
-structure/topology, formulas, hyperlinks, and notes), while only mutually
-exclusive structured-template files (`executor-structured.md`,
-`pptx-structure-interface.md`), confirmed catalog leaves (`modes/<id>.md`,
-`visual-styles/<id>.md`, resolved Chart/Table files), and independent pre/post
+therefore loads the compact `svg_slide.py`-first authoring contract in
+`executor-base.md` (which catalogs every native PowerPoint capability upfront —
+focal/shaped photo clips, Office presets, Booleans, structural/flow diagrams via
+`diagram_fragment_svg.py` and `mermaid_to_svg.py`, reference charts/tables via
+`visualization_recall.py` and `data_visual_svg.py`, offline `geo_map.py`,
+bundled icons, formulas, hyperlinks, scrims, and Morph endpoints) plus
+`svg_slide.py describe` before P01. Mutually exclusive structured-template files
+(`executor-structured.md`, `pptx-structure-interface.md`), `executor-notes.md`,
+confirmed catalog leaves (`modes/<id>.md`, `visual-styles/<id>.md`, resolved
+Chart/Table files), deep raw-SVG specialist manuals, and independent pre/post
 stages load conditionally. Non-Generate SVG routes (`Create Template`, `Edit
 Native PPTX`) keep deeper modules behind their route triggers. The owning rule
 is [`prompt-layers.md`](prompt-layers.md) §2.

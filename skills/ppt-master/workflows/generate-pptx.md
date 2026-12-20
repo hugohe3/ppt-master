@@ -145,32 +145,34 @@ For image acquisition, verify every §VIII row is terminal (no `Pending`, `Faile
 
 🚧 **GATE**: Step 4 (and Step 5 if triggered) complete.
 
-Before P01 ensure the full 20-file [Executor Reference Bundle](../references/executor-base.md) and exact locked mode/style files are in context. Include `executor-structured.md` only for `pptx_structure.mode: structured` and any Chart/Table entry resolved via `executor-visualization.md`. In continuous sessions with intact context, skip re-reading Step 4's three Executor references and locked mode/style leaves; fresh, split, or compacted sessions load all 20 plus the locked leaves in one parallel batch. Never reopen indexes or read unselected siblings.
+Before P01, ensure the compact resident [Executor Reference Bundle](../references/executor-base.md) and exact locked mode/style files are in context, and inspect the Python slide-composer API once:
 
 ```
-Read from ${SKILL_DIR}/references/ in one parallel batch (17 files not yet loaded in Step 4):
-  executor-base.md, shared-standards-core.md, semantic-svg.md,
-  native-shape-authoring.md, svg-effects.md, native-data-interface.md,
-  executor-image.md, svg-image-embedding.md, executor-web-image.md,
-  image-layout-spec.md, executor-chart.md, executor-table.md,
-  executor-visualization.md, topology-assembly.md, native-formula.md,
-  native-hyperlinks.md, executor-notes.md
+Read ${SKILL_DIR}/references/executor-base.md
 
 # Fresh, split, or compacted sessions only — continuous sessions with intact context
-# already hold these from Step 4 (do not re-read):
-  image-layout-patterns.md, preset-shape-vocabulary.md, executor-structure.md,
-  modes/<locked-id>.md, visual-styles/<locked-id>.md   # preset or each *_references id
+# already hold locked mode/style leaves from Step 4 (do not re-read):
+  ${SKILL_DIR}/references/modes/<locked-id>.md
+  ${SKILL_DIR}/references/visual-styles/<locked-id>.md   # preset or each *_references id
 ```
+
+```bash
+python3 "${SKILL_DIR}/scripts/svg_slide.py" describe
+```
+
+Load conditional specialist references **only** when needed (do not preload the remaining raw-SVG manuals before P01): [`executor-notes.md`](../references/executor-notes.md) when Speaker Notes is enabled; [`executor-structured.md`](../references/executor-structured.md) + [`pptx-structure-interface.md`](../references/pptx-structure-interface.md) (+ [`shared-standards-core.md`](../references/shared-standards-core.md) and [`semantic-svg.md`](../references/semantic-svg.md) for prototype edits) only for `pptx_structure.mode: structured`; and any Chart/Table catalog leaf or deep syntax lookup listed in `executor-base.md` on demand only. Never reopen indexes or read unselected siblings.
 
 - **Context & roster discipline**: reuse retained spec/lock while context is intact; on fresh/compacted context reload once (`failure-recovery.md`). Re-read `spec_lock.md` once silently after P05, P10, P15, … when more pages follow. §IX is the exact ordered roster (count/order invariant without upstream repair against confirmed scope). Trust latest `analysis/image_analysis.csv`.
 - **Calibration & Live Preview (Mandatory before P01)**:
-  1. Run `python3 ${SKILL_DIR}/scripts/text_measure.py calibrate <project_path> --outline` once. Estimate all pages from `validation/text_calibration.json`. Never call `text_measure.py measure` phrase-by-phrase during authoring, measure per page or trim copy to satisfy an estimate.
+  1. For `svg_slide.py` flat decks, `g.text()` measures and wraps directly through `text_measure.py` at compose time (no separate calibration call needed). For hand-written raw SVG or structured prototype routes, run `python3 ${SKILL_DIR}/scripts/text_measure.py calibrate <project_path> --outline` once and estimate from `validation/text_calibration.json` (never call `text_measure.py measure` phrase-by-phrase or trim copy to satisfy an estimate).
   2. Start live preview (unless forbidden by run instructions) and keep it running through Step 7 without waiting (preview checks per `executor-base.md` §3):
      ```bash
      python3 ${SKILL_DIR}/scripts/svg_editor/server.py <project_path> --live --daemon
      ```
-  3. Post one compact Design Parameter Confirmation (objective, canvas, body size, palette HEX, font plan, calibration table, and preview URL or failure/disabled note).
-- **Authoring & Cadence (Mandatory)**: hand-write `svg_output/` pages in ordered batches of up to **5 parallel file writes per turn** (e.g., `P01–P05` before the early gate, then `P06–P10`, …; use 2–3 pages per turn for dense or chart-heavy slides if nearing per-turn output limits; design each page individually and prefer declarative inline markers expanded once per gate — never script-generate slides; structured routes start from each page's locked prototype SVG per `executor-structured.md`; flat routes follow `executor-base.md` + `semantic-svg.md`). Follow `P01–P05 → early gate (skip if ≤6 pages) → remaining pages → final gate`. Every checker call must follow a gate point or one consolidated repair pass — never run per-page or on individual fixes.
+  3. Post one compact Design Parameter Confirmation (objective, canvas, body size, palette HEX, font plan, and preview URL or failure/disabled note).
+- **Authoring & Cadence (Mandatory)**:
+  - **Flat routes (primary)**: write `<project_path>/scripts/build_slides.py` using `svg_slide.py` (`Grid`, `Rect`, `Slide`) with **one bespoke composition function per slide** (`slide_01_*()` … `slide_N_*()`) — never collapse pages into a single generic card-template loop (`executor-base.md` Page Expression Core & §3). On rosters of 7+ pages, generate `P01–P05` first → run the early gate → complete the remaining slide functions → run inline expansion and the final gate.
+  - **Structured routes & raw SVG**: structured routes start from each page's locked prototype SVG per `executor-structured.md`; hand-written raw SVG pages follow `executor-base.md` + `shared-standards-core.md` + `semantic-svg.md` in ordered batches of up to **5 parallel file writes per turn** (`P01–P05 → early gate → remaining pages → final gate`). Every checker call must follow a gate point or one consolidated repair pass — never run per-page or on individual fixes.
 - **Early gate (rosters ≥7 pages, after P05 before P06)** — Complete inline expansion per `executor-base.md` §3, then run
   ```bash
   python3 "${SKILL_DIR}/scripts/svg_quality_checker.py" "<project_path>" --canonical-authoring --stage early --receipt json
@@ -180,7 +182,7 @@ Read from ${SKILL_DIR}/references/ in one parallel batch (17 files not yet loade
   ```bash
   python3 "${SKILL_DIR}/scripts/svg_quality_checker.py" "<project_path>" --canonical-authoring --stage final --receipt json
   ```
-  The receipt writes the required `validation/svg_quality_report.json` (`--json` alone keeps text stdout) and includes a non-blocking `typography` distribution summary (`p10_pt` / `p50_pt` / `p90_pt`, `smallest_slides`, `densest_slides`). Use `blocking` for repairs and `carriers` for the `[CARRIERS]` review in `executor-base.md` §3. For truncated failures read only error diagnostics from `report_path`. Ensure every `Native-ready` `=yes` object has its marker/JSON (and stamped `data-pptx-fallback-sha256` for SVG-first). Consolidate fixes and re-verify once.
+  The receipt writes the required `validation/svg_quality_report.json` (`--json` alone keeps text stdout) and includes a non-blocking `typography` distribution summary (`p10_pt` / `p50_pt` / `p90_pt`, `smallest_slides`, `densest_slides`). Use `blocking` for repairs and `carriers` for the `[CARRIERS]` review in `executor-base.md` §3. For truncated failures read only error diagnostics from `report_path`. Ensure every `Native-ready` `=yes` object has its marker/JSON (and stamped `data-pptx-fallback-sha256` for SVG-first). Consolidate fixes in `build_slides.py` (or affected SVGs) and re-verify once.
 - **Conditional late stages (before Step 7)**:
   - **Speaker Notes**: if §I Speaker Notes is enabled, follow [`executor-notes.md`](../references/executor-notes.md) to validate frozen `notes/total.md` or author it from final SVGs.
   - **Charts**: if data charts exist, run [`verify-charts`](stages/verify-charts.md).

@@ -246,7 +246,7 @@
       "max_tokens": 130000
     },
     "route.generate.quick-generate": {
-      "description": "Self-contained one-pass Generate profile with source intake, planning bundle, conservative audit envelope for selected mode/style/rendering bases, and the full 20-file Executor reference bundle.",
+      "description": "Self-contained one-pass Generate profile with source intake, planning bundle, conservative audit envelope for selected mode/style/rendering bases, and the compact svg_slide.py-first Executor contract (executor-base.md); deep raw-SVG and specialist references load conditionally.",
       "scope": "cumulative",
       "include": [
         "bootstrap.routing"
@@ -254,10 +254,7 @@
       "files": [
         "skills/ppt-master/workflows/profiles/quick-generate.md",
         "skills/ppt-master/references/plan-core.md",
-        "skills/ppt-master/references/shared-standards-core.md",
         "skills/ppt-master/references/executor-base.md",
-        "skills/ppt-master/references/preset-shape-vocabulary.md",
-        "skills/ppt-master/references/semantic-svg.md",
         "skills/ppt-master/references/canvas-formats.md",
         "skills/ppt-master/references/modes/_index.md",
         "skills/ppt-master/references/visual-styles/_index.md",
@@ -265,22 +262,6 @@
         "skills/ppt-master/templates/icons/README.md",
         "skills/ppt-master/templates/charts/chart-vocabulary.md",
         "skills/ppt-master/templates/tables/table-vocabulary.md",
-        "skills/ppt-master/references/native-shape-authoring.md",
-        "skills/ppt-master/references/svg-effects.md",
-        "skills/ppt-master/references/native-data-interface.md",
-        "skills/ppt-master/references/executor-image.md",
-        "skills/ppt-master/references/svg-image-embedding.md",
-        "skills/ppt-master/references/executor-web-image.md",
-        "skills/ppt-master/references/image-layout-patterns.md",
-        "skills/ppt-master/references/image-layout-spec.md",
-        "skills/ppt-master/references/executor-chart.md",
-        "skills/ppt-master/references/executor-table.md",
-        "skills/ppt-master/references/executor-visualization.md",
-        "skills/ppt-master/references/executor-structure.md",
-        "skills/ppt-master/references/topology-assembly.md",
-        "skills/ppt-master/references/native-formula.md",
-        "skills/ppt-master/references/native-hyperlinks.md",
-        "skills/ppt-master/references/executor-notes.md",
         {
           "glob": "skills/ppt-master/references/modes/*.md",
           "exclude": [
@@ -309,17 +290,18 @@
           "registry": "image-renderings"
         }
       ],
-      "max_tokens": 115000
+      "max_tokens": 70000
     },
     "route.generate.quick-generate.default-motion": {
-      "description": "Ordinary Quick Generate default path with speaker notes and default custom-animations stage (animations.md + customize-animations). Preservation profiles (Beautify, Image to PPTX) keep route.generate.quick-generate's independent budget.",
+      "description": "Ordinary Quick Generate default path with speaker notes and default custom-animations stage (executor-notes + animations.md + customize-animations). Preservation profiles (Beautify, Image to PPTX) keep route.generate.quick-generate's independent budget.",
       "scope": "cumulative",
       "include": [
         "route.generate.quick-generate",
+        "stage.generate.executor.notes",
         "stage.generate.customize-animations"
       ],
       "files": [],
-      "max_tokens": 140000
+      "max_tokens": 115000
     },
     "route.generate.quick-generate.beautify": {
       "description": "Quick Generate with the shared strict 1:1 Beautify profile. Ceiling raised after BUDGET_LOAD_SET reported 136685 tokens.",
@@ -332,10 +314,11 @@
       "max_tokens": 140000
     },
     "route.generate.quick-generate.image-to-pptx": {
-      "description": "Quick-only Image to PPTX with OCR text evidence, text-removed bases, registration-checked reference-image layers, and shared plates. Ceiling raised after BUDGET_LOAD_SET reported 156580 tokens.",
+      "description": "Quick-only Image to PPTX with OCR text evidence, raw-SVG finishing core, text-removed bases, registration-checked reference-image layers, and shared plates.",
       "scope": "cumulative",
       "include": [
         "route.generate.quick-generate.in-hand-image",
+        "stage.generate.executor.raw-svg",
         "profile.generate.image-to-pptx"
       ],
       "files": [
@@ -873,29 +856,10 @@
       "max_tokens": 200000
     },
     "stage.generate.executor.flat": {
-      "description": "Executor resident bundle for flat pages: all 20 universal PPT authoring references (core, shapes, effects, native data, images/layout, charts/tables/topology, formulas, hyperlinks, notes), plus the confirmed mode/style catalog files when selected.",
+      "description": "Executor compact resident bundle for flat pages: svg_slide.py-first authoring authority (executor-base.md) plus the confirmed mode/style catalog files when selected; deep raw-SVG manuals load conditionally.",
       "scope": "incremental",
       "files": [
         "skills/ppt-master/references/executor-base.md",
-        "skills/ppt-master/references/shared-standards-core.md",
-        "skills/ppt-master/references/semantic-svg.md",
-        "skills/ppt-master/references/preset-shape-vocabulary.md",
-        "skills/ppt-master/references/native-shape-authoring.md",
-        "skills/ppt-master/references/svg-effects.md",
-        "skills/ppt-master/references/native-data-interface.md",
-        "skills/ppt-master/references/executor-image.md",
-        "skills/ppt-master/references/svg-image-embedding.md",
-        "skills/ppt-master/references/executor-web-image.md",
-        "skills/ppt-master/references/image-layout-patterns.md",
-        "skills/ppt-master/references/image-layout-spec.md",
-        "skills/ppt-master/references/executor-chart.md",
-        "skills/ppt-master/references/executor-table.md",
-        "skills/ppt-master/references/executor-visualization.md",
-        "skills/ppt-master/references/executor-structure.md",
-        "skills/ppt-master/references/topology-assembly.md",
-        "skills/ppt-master/references/native-formula.md",
-        "skills/ppt-master/references/native-hyperlinks.md",
-        "skills/ppt-master/references/executor-notes.md",
         {
           "glob": "skills/ppt-master/references/modes/*.md",
           "exclude": [
@@ -917,19 +881,29 @@
           "allow_repeat": true
         }
       ],
-      "max_tokens": 58000
+      "max_tokens": 25000
+    },
+    "stage.generate.executor.raw-svg": {
+      "description": "Conditional raw-SVG foundation loaded for structured prototype edits, Image to PPTX OCR hand-finishing, or hand-authored raw SVG pages.",
+      "scope": "incremental",
+      "files": [
+        "skills/ppt-master/references/shared-standards-core.md",
+        "skills/ppt-master/references/semantic-svg.md"
+      ],
+      "max_tokens": 9000
     },
     "stage.generate.executor.structured": {
-      "description": "Structured template execution layered on the flat/shared core.",
+      "description": "Structured template execution layered on the flat/shared core and raw-SVG prototype contract.",
       "scope": "incremental",
       "include": [
-        "stage.generate.executor.flat"
+        "stage.generate.executor.flat",
+        "stage.generate.executor.raw-svg"
       ],
       "files": [
         "skills/ppt-master/references/executor-structured.md",
         "skills/ppt-master/references/pptx-structure-interface.md"
       ],
-      "max_tokens": 85000
+      "max_tokens": 55000
     },
     "stage.generate.image.ai-two-types": {
       "description": "Incremental AI-image role with the selected preset or exact custom rendering bases and two selected local types. Ceiling raised after BUDGET_LOAD_SET reported 26216 tokens.",
@@ -1235,7 +1209,7 @@
       "max_tokens": 1250
     },
     "stage.generate.executor.image": {
-      "description": "Resident in the 20-file Generate Executor bundle; kept as an incremental audit slice for image embedding and non-rectangular shaping craft.",
+      "description": "Conditional on-demand specialist slice for raw-SVG image embedding and non-rectangular shaping craft.",
       "scope": "incremental",
       "files": [
         "skills/ppt-master/references/executor-image.md",
@@ -1244,7 +1218,7 @@
       "max_tokens": 5000
     },
     "stage.generate.executor.image-layout-advanced": {
-      "description": "Resident in the 20-file Generate Executor bundle; kept as an incremental audit slice for the 90 numbered image layout patterns and registration geometry math.",
+      "description": "Conditional on-demand specialist slice for the 90 numbered image layout patterns and registration geometry math.",
       "scope": "incremental",
       "files": [
         "skills/ppt-master/references/image-layout-spec.md",
@@ -1272,7 +1246,7 @@
       "max_tokens": 1000
     },
     "stage.generate.executor.native-shape": {
-      "description": "Resident in the 20-file Generate Executor bundle; kept as an incremental audit slice for native-shape selection and Boolean construction.",
+      "description": "Conditional on-demand specialist slice for raw-SVG native-shape selection and Boolean construction.",
       "scope": "incremental",
       "files": [
         "skills/ppt-master/references/native-shape-authoring.md"
@@ -1280,7 +1254,7 @@
       "max_tokens": 5000
     },
     "stage.shared.svg-effects": {
-      "description": "Advanced SVG paint, effects, transforms, and geometry authority; resident in the 20-file Generate Executor bundle and loaded conditionally by Create Template and Edit Native PPTX.",
+      "description": "Advanced SVG paint, effects, transforms, and geometry authority; loaded on demand in Generate and conditionally by Create Template and Edit Native PPTX.",
       "scope": "incremental",
       "files": [
         "skills/ppt-master/references/svg-effects.md"
@@ -1296,7 +1270,7 @@
       "max_tokens": 6000
     },
     "stage.generate.executor.effects": {
-      "description": "Resident in the 20-file Generate Executor bundle; kept as an incremental audit slice for advanced effects and constructed styles.",
+      "description": "Conditional on-demand specialist slice for advanced effects and constructed styles.",
       "scope": "incremental",
       "files": [
         "skills/ppt-master/references/svg-effects.md"
@@ -1304,7 +1278,7 @@
       "max_tokens": 10000
     },
     "stage.generate.executor.structure": {
-      "description": "Resident in the 20-file Generate Executor bundle; kept as an incremental audit slice for qualitative relationship grammar and topology assembly.",
+      "description": "Conditional on-demand specialist slice for qualitative relationship grammar and topology assembly.",
       "scope": "incremental",
       "files": [
         "skills/ppt-master/references/executor-structure.md",

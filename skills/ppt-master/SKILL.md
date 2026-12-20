@@ -38,7 +38,7 @@ Each route owns its procedure.
 **Reference** — Native PowerPoint capabilities (contracts and boundaries live in route and Executor references):
 
 - **Text** — Editable `<text>` frames with rich inline `<tspan>` emphasis, solid outlines, gradient/picture fills, native bullets, rotation, and shadow/glow.
-- **Shapes & Geometry** — Primitives, 187 Office presets (with adjustments where defined) and bound connectors (`preset_shape_svg.py`), 6 Boolean contour operations including glyph cutouts (`shape_boolean_svg.py`), freeform paths, procedural fragments (`svg_draft.py`), and static `<use>` reuse.
+- **Shapes & Geometry** — Primitives, 187 Office presets (with adjustments where defined) and bound connectors (`preset_shape_svg.py`), 6 Boolean contour operations including glyph cutouts (`shape_boolean_svg.py`), freeform paths, procedural fragments (`svg_draft.py`), per-page Python slide composition (`svg_slide.py`), and static `<use>` reuse.
 - **Images & Derivatives** — Fit/fill crops, single-contour `<clipPath>` shaping, addressable multi-window nested crops, transparent AI illustration/icon/lettering sheets (`slice_images.py`), animated `.gif`, registered RGBA layers, and deterministic pre-authoring pixel treatments (`image_treat.py`).
 - **Paint, Lines & Effects** — Solid/channel-alpha paint, linear/focal radial gradients, 54 DrawingML preset patterns, flat native background promotion, preset/custom dashes, native line-end markers, and outer shadow/glow filters.
 - **Icons** — 5 bundled vector libraries (`chunk-filled`, `tabler-filled`, `tabler-outline`, `phosphor-duotone`, `simple-icons` brand marks) synced via `icon_sync.py`, plus custom multi-color SVGs.
@@ -59,7 +59,7 @@ Each route owns its procedure.
 
 ## Global Execution Discipline
 
-1. **Serial execution** — follow route steps in order, continuing immediately after non-blocking steps. Issue each required batch of `Read` calls in parallel in one turn, including Generate Executor's full 20-file bundle.
+1. **Serial execution** — follow route steps in order, continuing immediately after non-blocking steps. Issue each required batch of `Read` calls in parallel in one turn.
 2. **Blocking** — await explicit user confirmation at every `⛔ BLOCKING` gate.
 3. **Phase boundaries** — verify prerequisites before entry. Never bundle phases or prepare later artifacts early.
 4. **Routing** — never ask what `routing.md` resolves. State missing prerequisites and stop.

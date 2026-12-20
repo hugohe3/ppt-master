@@ -28,7 +28,7 @@ Photo-led editorial — large full-bleed photography dominates the page, text po
 
 ## 4. Texture / elevation
 
-- Uncluttered print elevation — prefer seamless pixel edge-fades (`image_treat.py --edge-fade` / `--canvas-extend`) and soft vignettes over full-frame muddy scrim rectangles so highlights stay crisp; use crisp offset framing or subtle lift only where overlay legibility or physical artifact presence calls for it. Photography supplies the primary texture.
+- Uncluttered print elevation — prefer clean photo-text spatial separation on content spreads, and wide translucent smoothstep gradient scrims (`s.scrim`) over full-bleed photographs on hero/closing spreads so underlying imagery stays subtly visible and editable; reserve `image_treat.py` primarily for tonal grading (`--warmth`/`--contrast`/`--vignette`), keeping `--edge-fade`/`--canvas-extend` opt-in only. Use crisp offset framing or subtle lift only where overlay legibility or physical artifact presence calls for it. Photography supplies the primary texture.
 
 ## 5. Paired image-rendering
 
