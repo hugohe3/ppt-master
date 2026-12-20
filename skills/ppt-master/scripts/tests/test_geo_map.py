@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import errno
 import gzip
 import io
 import json
@@ -168,6 +169,41 @@ class GeoMapCliTests(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("distinct", err.getvalue())
         self.assertEqual(path.read_bytes(), original)
+
+    def test_json_array_filename_survives_stat_error(self) -> None:
+        self._use_input_directory()
+        path = Path(self._input("[]", CITIES))
+        original = path.read_bytes()
+        real_stat = os.stat
+        failed = False
+
+        def fail_first_probe(target, *args, **kwargs):
+            nonlocal failed
+            if target == Path("[]") and not failed:
+                failed = True
+                raise OSError(errno.EIO, "I/O error")
+            return real_stat(target, *args, **kwargs)
+
+        with (
+            patch.object(os, "stat", fail_first_probe),
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(io.StringIO()) as err,
+        ):
+            rc = geo_map.main(["--points", "[]", "--coords-out", "[]"])
+        self.assertEqual(rc, 1)
+        self.assertIn("--points", err.getvalue())
+        self.assertIn("I/O error", err.getvalue())
+        self.assertEqual(path.read_bytes(), original)
+
+    def test_long_chinese_filename_takes_precedence_over_inline_json(self) -> None:
+        name = "[2026] " + "城" * 90 + ".json"
+        self.assertLess(len(name), 255)
+        self.assertGreater(len(name.encode("utf-8")), 255)
+        existing = Path(self._input("cities.json", CITIES))
+        with patch.object(Path, "stat", autospec=True, return_value=existing.stat()) as stat:
+            source = geo_map._record_source(name, "--points")
+        stat.assert_called_once_with(Path(name))
+        self.assertEqual(source, Path(name))
 
     def test_blank_inputs_fail_before_reads_or_geocoding(self) -> None:
         query = self._input("query.json", [{"id": "p", "query": "Place"}])

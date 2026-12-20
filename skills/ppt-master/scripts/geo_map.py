@@ -24,6 +24,7 @@ Dependencies:
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import math
 import re
@@ -120,14 +121,19 @@ def _record_source(raw: str | None, option: str) -> Path | str | None:
     path = Path(raw)
     if not raw.lstrip().startswith(("[", "{")):
         return path
-    # Skip oversized components but allow long paths made of short names.
-    if any(len(part.encode("utf-8")) > 255 for part in path.parts):
-        return raw
     try:
-        return path if path.exists() else raw
-    except OSError:
-        # A filesystem may reject the full length or characters in JSON text.
+        path.stat()
+    except (FileNotFoundError, NotADirectoryError):
         return raw
+    except OSError as exc:
+        # Prefer the native Windows code since unrelated failures can map to EINVAL.
+        winerror = getattr(exc, "winerror", None)
+        if winerror in {123, 206} or (
+            winerror is None and exc.errno in {errno.ENAMETOOLONG, errno.EINVAL}
+        ):
+            return raw
+        raise OSError(f"{option}: cannot check input path: {exc}") from exc
+    return path
 
 
 def _records(source: Path | str | None, option: str) -> list[dict]:
