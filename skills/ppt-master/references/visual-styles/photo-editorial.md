@@ -6,7 +6,7 @@ Photo-led editorial — large full-bleed photography dominates the page, text po
 
 ## 1. Shape & decoration
 
-- Shape language: large full-bleed, edge-to-edge, or subject-shaped image fields are the page's spine; text sits in restrained columns, caption blocks, kickers, overlay headlines, or direct evidence callouts on the photograph. Minimal chrome — the photograph carries the page.
+- Shape language: large full-bleed, edge-to-edge, or subject-shaped image fields are the page's spine; text sits in restrained columns, caption blocks, kickers, overlay headlines, or direct evidence callouts on the photograph. Minimal chrome — the photograph carries the page; restraint governs visual weight, never excluding purposeful native contours, shaped photo clips, on-image evidence leaders/lenses, or tonal derivatives when they sharpen the photograph's argument.
 - Composition geometry: an L-shaped text zone carved out of the full bleed; a headline straddling the photo edge; native callouts or detail lenses anchored directly to visible photographic evidence; a diptych / triptych or purposeful cutout opening; one floating caption block breaking the image boundary — moves that serve the photograph, never bury it.
 - Decoration: thin rules, section numbering, small figure notes; nothing competes with the image.
 - Whitespace: generous around text; the photo fills, the type breathes beside it. Asymmetric magazine composition.
@@ -28,7 +28,7 @@ Photo-led editorial — large full-bleed photography dominates the page, text po
 
 ## 4. Texture / elevation
 
-- Flat and uncluttered — avoid decorative shadows. Use directional scrims, tonal washes, or crisp print framing where overlay legibility or physical artifact presence calls for it. Photography supplies the primary texture.
+- Uncluttered print elevation — use directional scrims, tonal washes, crisp offset framing, or subtle lift only where overlay legibility or physical artifact presence calls for it. Photography supplies the primary texture.
 
 ## 5. Paired image-rendering
 

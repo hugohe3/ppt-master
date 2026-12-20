@@ -1,6 +1,6 @@
 # Visual Styles — Index
 
-A **visual style** is how the deck **looks** — shape language, decoration density, whitespace rhythm, typographic character, texture / elevation. Resolve **one per deck**; Default locks it, while Quick keeps it only in active context. It anchors the aesthetic of the SVG layout itself (cards, dividers, spacing, corner radius, shadow use).
+A **visual style** is how the deck **looks** — surface temperament, shape character, decoration density, whitespace rhythm, typographic character, and texture / elevation. Resolve **one per deck**; Default locks it, while Quick keeps it only in active context. It anchors cross-page visual identity (polarity, surface tone, typographic pairing, whitespace rhythm, structural coherence) while leaving per-page corner geometry, contours, overlays, and image treatments to Executor.
 
 **Hard rule — capability boundary**: A style governs treatment, visual weight,
 density, recurrence, and coherence across native contours, clipping, overlays,
@@ -108,7 +108,7 @@ an exact authoring preset here.
 
 ## 3. Editable `custom` projection
 
-Each Default Stage-2 direction authors one visible, non-empty `custom` aesthetic under [`strategist.md`](../strategist.md) §d — its executable shape language, composition geometry, decoration density, whitespace, typography character, and texture — naming only the catalog bases it actually uses. Quick resolves one preset or custom behavior under [`quick-generate.md`](../../workflows/profiles/quick-generate.md) §2 and persists nothing.
+Each Default Stage-2 direction authors one visible, non-empty `custom` aesthetic under [`strategist.md`](../strategist.md) §d — its cross-page visual identity (surface temperament, composition energy, density, whitespace rhythm, typography character, and texture) without projecting per-page corner-radius/shadow bans or collapsing multi-reference blends into their most restrained intersection — naming only the catalog bases it actually uses. Quick resolves one preset or custom behavior under [`quick-generate.md`](../../workflows/profiles/quick-generate.md) §2 and persists nothing.
 
 ---
 

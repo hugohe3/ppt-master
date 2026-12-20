@@ -6,9 +6,9 @@ Brutalist editorial newspaper. Wall-to-wall small type, irregular column widths,
 
 ## 1. Shape & decoration
 
-- Shape language: favor hard-edged native contours, ruled boxes, thick black borders / cell frames, visible column dividers, brackets, block arrows, and raw stamps. Exact native shapes remain eligible when their semantic job fits; treat them with the same sharp print discipline. Corner radius `rx="0"` — never rounded.
+- Shape language: favor hard-edged native contours, ruled boxes, thick black borders / cell frames, visible column dividers, brackets, block arrows, and raw stamps. Exact native shapes remain eligible when their semantic job fits; default to crisp unrounded corners and reserve curves strictly for functional semantic contours.
 - Composition geometry: a masthead numeral or headline set so large it crosses column rules; one grid cell inverted to solid ink (light type on dark) as the focal cell; full-bleed rule bars slicing sections; a single rotated stamp-box breaking the grid at one deliberate point.
-- Decoration: the grid itself is the decoration — masthead bars, rule lines, boxed pull-quotes, halftone fills. No gradients, no soft cards, no shadows.
+- Decoration: the grid itself is the decoration — masthead bars, rule lines, boxed pull-quotes, halftone fills. Keep gradients and elevation out of ordinary chrome so raw print contrast carries the page.
 - Whitespace: tight and deliberate — narrow margins, dense columns, a newspaper's packed rhythm. Density is the point; retain enough breathing room for hierarchy and readability without imposing a per-page count.
 - Irregular multi-column layout (mixed column widths) over a uniform grid; asymmetry is intentional.
 
@@ -28,7 +28,7 @@ Brutalist editorial newspaper. Wall-to-wall small type, irregular column widths,
 
 ## 4. Texture / elevation
 
-- Strictly flat — no drop shadows, no elevation. Depth comes from rule weight and halftone texture, not material. Optional paper-grain / halftone `<pattern>` for a printed feel.
+- Predominantly flat print structure — depth comes primarily from rule weight and halftone texture, reserving any subtle elevation strictly for a deliberate layered callout or stamp. Optional paper-grain / halftone `<pattern>` for a printed feel.
 
 ## 5. Paired image-rendering
 

@@ -2140,7 +2140,7 @@
             {
               "path": "skills/ppt-master/references/executor-base.md",
               "role": "consumer",
-              "fingerprint": "3ee4ec5d44e9",
+              "fingerprint": "030fa4d755ee",
               "reason": "This consumer needs the field contract for deterministic execution."
             }
           ]

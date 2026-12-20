@@ -111,7 +111,7 @@ With an active template workspace, append `- **Template Application**: <plan>` i
 - **Composition tendency**: <non-binding macro direction; no coordinates>
 - **Cross-page continuity**: <what recurs or varies across the roster>
 - **Spacing posture**: <dense, open, or variable by page rhythm>
-- **Spacing anchors**: <page margin, block gap, column gutter, corner radius, body leading in px>
+- **Spacing anchors**: <page margin, block gap, column gutter, body leading in px — omit per-page corner radius unless fixed by user/brand/template>
 
 ## VI. Icon Usage Specification
 
@@ -167,7 +167,7 @@ One ordered Slide block per page matching §I `Page Count`:
 
 - **Audience move**: <audience state before → after>
 - **Relationships**: <semantic units and source-stated order/link/parent/membership/contrast/overlap, or none; no shapes/carriers>
-- **Composition**: <Reference — macro hierarchy & focus without pre-locking box splits; optional at brief depth>
+- **Composition**: <Reference — macro focus or reading priority only; omit pixel widths, corner radii, or repeating column/box templates; optional at brief depth>
 - **Title**: <preferred page title>
 - **Core message**: <one governing assertion>
 - **Content**: <complete copy at complete depth; compact block list at brief depth>

@@ -22,13 +22,13 @@ Strict Swiss-grid discipline. Modular grid, sharp geometry, aggressive whitespac
 ## 3. Using the deck's colors
 
 - A dominant color may define a deliberate grid zone while the field stays near-white; keep accent color localized enough that it reads as punctuation rather than decoration.
-- Color as conceptual zone, not decoration. No gradients.
+- Color as conceptual zone, not decoration; keep gradients out of ordinary chrome and use them only when photographic legibility or data encoding calls for them.
 
 > HEX values come from confirmation `e`; this style only governs how sparingly they are applied — it names no colors.
 
 ## 4. Texture / elevation
 
-- Strictly flat. No shadows, no depth, no material — 2D conceptual planes only.
+- Predominantly flat 2D conceptual planes — reserve subtle elevation or tonal wash strictly for photographic overlay legibility or a deliberate floating layer.
 
 ## 5. Paired image-rendering
 
