@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise focal cropping through the image treatment CLI."""
+"""Exercise focal cropping and derivative provenance through the image treatment CLI."""
 
 import contextlib
 import io
@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from PIL import (
     Image,
@@ -98,6 +99,79 @@ class FocalCropTests(unittest.TestCase):
             self._assert_pixels(crop, self.photo.crop((36, 0, 96, 80)))
         with self._derive("opaque.jpg", *args) as crop:
             self.assertEqual(crop.mode, "RGB")
+
+    def test_local_derivatives_create_then_extend_a_manifest_without_web_metadata(self) -> None:
+        manifest = self.images / "image_sources.json"
+        with self._derive("soft.png", "--blur", "2", "--fit", "48x40"):
+            pass
+        first = json.loads(manifest.read_text(encoding="utf-8"))
+        self.assertIn("generated_at", first)
+        self.assertNotIn("license_verification", first)
+        self.assertEqual(first["items"], [{
+            "filename": "soft.png", "derived_from": "photo.png", "width": 48, "height": 40,
+            "treatments": [
+                {"operation": "blur", "radius": 2},
+                {"operation": "fit", "width": 48, "height": 40},
+            ],
+        }])
+
+        self.source = self.images / "ai.png"
+        self.photo.save(self.source)
+        with self._derive("gray.jpg", "--grayscale"):
+            pass
+        updated = json.loads(manifest.read_text(encoding="utf-8"))
+        self.assertEqual(updated["items"], [*first["items"], {
+            "filename": "gray.jpg", "derived_from": "ai.png", "width": 96, "height": 80,
+            "treatments": [{"operation": "grayscale"}],
+        }])
+
+    def _reject(self, source: str, output: str, message: str) -> None:
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            code = image_treat.main([str(self.root), source, "--output", output, "--grayscale"])
+        self.assertEqual(code, 1)
+        self.assertIn(message, stderr.getvalue())
+
+    def test_reject_chains_and_case_conflicts_without_changing_the_manifest(self) -> None:
+        with self._derive("first.png", "--blur", "2"):
+            pass
+        manifest = self.images / "image_sources.json"
+        before = manifest.read_bytes()
+        self._reject("first.png", "second.png", "already a derivative")
+        self._reject("photo.png", "FIRST.PNG", "output already exists")
+        (self.images / "first.png").rename(self.images / "moved.png")
+        self._reject("photo.png", "FIRST.PNG", "already has an image_sources.json record")
+        self.assertEqual(before, manifest.read_bytes())
+        self.assertFalse((self.images / "second.png").exists())
+        self.assertFalse((self.images / "FIRST.PNG").exists())
+
+    def test_manifest_symlink_is_rejected_even_when_dangling(self) -> None:
+        target = self.root / "elsewhere.json"
+        (self.images / "image_sources.json").symlink_to(target)
+        self._reject("photo.png", "gray.png", "must not be a symlink")
+        self.assertFalse(target.exists())
+        self.assertFalse((self.images / "gray.png").exists())
+
+    def test_atomic_manifest_failure_rolls_back_first_derivative(self) -> None:
+        with patch("image_search.os.replace", side_effect=OSError("write failed")):
+            self._reject("photo.png", "gray.png", "output was rolled back")
+        self.assertFalse((self.images / "image_sources.json").exists())
+        self.assertFalse((self.images / "gray.png").exists())
+        self.assertFalse(list(self.images.glob("*.tmp*")))
+
+    def test_record_added_during_processing_is_never_replaced(self) -> None:
+        manifest = self.images / "image_sources.json"
+        concurrent = {"items": [{"filename": "gray.png", "author": "Other"}]}
+        apply = image_treat._apply_treatments
+
+        def add_record(*args):
+            manifest.write_text(json.dumps(concurrent), encoding="utf-8")
+            return apply(*args)
+
+        with patch.object(image_treat, "_apply_treatments", side_effect=add_record):
+            self._reject("photo.png", "gray.png", "already has an image_sources.json record")
+        self.assertEqual(json.loads(manifest.read_text(encoding="utf-8")), concurrent)
+        self.assertFalse((self.images / "gray.png").exists())
 
     def test_ordered_treatments_and_web_provenance(self) -> None:
         source_item = {

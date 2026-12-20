@@ -187,7 +187,13 @@ _PROJECT_HINTS = {
         "Point SVG href to the placed derivative or give the original a placed Type in design_spec.md §VIII."
     ),
     "source_without_derivative": (
-        "Set the derivative's §VIII Reference to 'Derived from <filename>' or correct the parent's Source Type."
+        "Place an image_treat.py derivative or set the planned child's §VIII Reference to 'Derived from <filename>'."
+    ),
+    "svg_image_missing_spec": (
+        "Use a planned image or run image_treat.py on its approved original and reference the new file in images/."
+    ),
+    "planned_image_no_crop_violation": (
+        "Regenerate from the no-crop original without --crop-aspect and place the result with an unclipped meet."
     ),
     "locked_image_source_mismatch": "Match spec_lock.md source= to design_spec.md §VIII Acquire Via.",
     "illustration": "Reconcile design_spec.md §VIII placed rows, spec_lock.md ## images and SVG href.",

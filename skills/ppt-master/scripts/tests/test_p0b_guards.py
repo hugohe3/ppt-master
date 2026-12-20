@@ -486,18 +486,53 @@ class PseudoMarkerAndNativeDeliveryGuardTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertIn("data-pptx-chart", stderr.getvalue())
 
-    def test_zero_active_markers_fails_closed_under_native_charts_and_tables(self) -> None:
+    def test_marker_free_native_flag_keeps_standard_export_and_naming(self) -> None:
         cases = (
             (
-                "plain_slide",
+                None,
                 '<text x="100" y="100" font-family="Arial" font-size="24">Plain slide</text>',
             ),
             (
-                "fallback_only_status",
+                "chosen.pptx",
                 '<g id="fb1" data-pptx-replacement-status="unsupported-chart-type">'
                 '<rect x="100" y="100" width="250" height="250" fill="#2563EB"/>'
                 "</g>",
             ),
+        )
+        for output_name, body in cases:
+            with self.subTest(output=output_name), tempfile.TemporaryDirectory() as tmp:
+                project = Path(tmp) / "proj"
+                svg_dir = project / "input"
+                svg_dir.mkdir(parents=True)
+                (svg_dir / "01_slide.svg").write_text(
+                    f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{body}</svg>',
+                    encoding="utf-8",
+                )
+                args = [
+                    str(project), "--source", "input", "--native-charts-and-tables",
+                    "--primary-language", "en-US",
+                ]
+                if output_name:
+                    args.extend(["-o", str(project / output_name)])
+                stderr, stdout = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                    rc = export_main(args)
+                self.assertEqual(rc, 0, stderr.getvalue())
+                self.assertIn("found 0 chart/table markers", stderr.getvalue())
+                self.assertNotIn("Warning:", stderr.getvalue())
+                self.assertNotIn("[NATIVE]", stdout.getvalue())
+                if output_name:
+                    output = project / output_name
+                else:
+                    output, = (project / "exports").glob("*.pptx")
+                    self.assertRegex(output.name, r"^proj_\d{8}_\d{6}\.pptx$")
+                self.assertTrue(output.is_file())
+                report_path = project / "validation" / f"{output.stem}.report.json"
+                package = json.loads(report_path.read_text(encoding="utf-8"))["package"]
+                self.assertEqual((package["slides"], package["charts"], package["tables"]), (1, 0, 0))
+
+    def test_declared_but_unreachable_native_markers_fail_closed(self) -> None:
+        cases = (
             (
                 "hidden_display_none",
                 '<g display="none">'
@@ -540,6 +575,31 @@ class PseudoMarkerAndNativeDeliveryGuardTests(unittest.TestCase):
                     ])
                 self.assertEqual(rc, 1, stderr.getvalue())
                 self.assertIn("found 0 visible active", stderr.getvalue())
+
+    def test_invalid_native_markers_never_trigger_noop(self) -> None:
+        for marker, error in (
+            ('<g data-pptx-replace-with="unknown"/>', "unsupported data-pptx-replace-with"),
+            ('<metadata data-pptx-replace-with="chart"/>', "found 0 visible active"),
+            ('<metadata data-pptx-visual-spec="1"/>', "data_visual_svg.py expand"),
+            ('<g data-pptx-replace-with="chart"/>', "requires JSON metadata"),
+            (
+                '<g data-pptx-replace-with="table"><metadata type="application/json">!</metadata></g>',
+                "not valid JSON",
+            ),
+        ):
+            with self.subTest(marker=marker), tempfile.TemporaryDirectory() as tmp:
+                project = Path(tmp)
+                (project / "input").mkdir()
+                (project / "input" / "01.svg").write_text(
+                    f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{marker}</svg>', encoding="utf-8",
+                )
+                stderr = io.StringIO()
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(stderr):
+                    rc = export_main([str(project), "--source", "input", "--native-charts-and-tables"])
+                self.assertEqual(rc, 1)
+                self.assertIn(error, stderr.getvalue())
+                self.assertNotIn("no-op", stderr.getvalue())
+                self.assertFalse((project / "exports").exists())
 
     def test_postflight_rejects_zero_delivered_native_objects(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -865,16 +925,16 @@ class PseudoMarkerAndNativeDeliveryGuardTests(unittest.TestCase):
                 "</g></svg>",
                 encoding="utf-8",
             )
-            out_pptx = project / "out.pptx"
             stdout = io.StringIO()
             with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(io.StringIO()):
                 rc = export_main([
                     str(project), "--source", "input", "--native-charts-and-tables",
-                    "-o", str(out_pptx),
                 ])
             self.assertEqual(rc, 0, stdout.getvalue())
             self.assertIn("[NATIVE] charts=1 tables=1 workbooks=1", stdout.getvalue())
-            report_path = project / "validation" / "out.report.json"
+            out_pptx, = (project / "exports").glob("*.pptx")
+            self.assertRegex(out_pptx.name, r"^proj_\d{8}_\d{6}_native_charts_tables\.pptx$")
+            report_path = project / "validation" / f"{out_pptx.stem}.report.json"
             report = json.loads(report_path.read_text(encoding="utf-8"))
             self.assertEqual(report["package"]["charts"], 1)
             self.assertEqual(report["package"]["tables"], 1)

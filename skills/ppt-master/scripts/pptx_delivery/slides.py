@@ -18,18 +18,26 @@ Dependencies:
 from __future__ import annotations
 
 import re
+from collections import Counter
+from copy import deepcopy
 from xml.etree import ElementTree as ET
 
 from pptx_animations import validate_slide_animation_structure
-from pptx_ooxml.ooxml import NS
+from pptx_ooxml.ooxml import NS, _remove_author_hidden_shapes, _text_containers
 from pptx_shapes import CXNSP_PRESET_TYPES, get_preset_registry
 from pptx_shapes.formula import OOXML_COORDINATE_MAX, OOXML_COORDINATE_MIN, build_builtin_guides
+from pptx_to_svg.ooxml_loader import SlideRef
 from pptx_transitions import MAX_OOXML_UNSIGNED_INT
 from svg_to_pptx.canvas_contract import (
     PPTX_SLIDE_EMU_MAX,
     PPTX_SLIDE_EMU_MIN,
     SCREEN_RATIOS,
     slide_size_type,
+)
+from svg_to_pptx.drawingml.utils import (
+    DRAWINGML_TEXT_FONT_SIZE_MAX,
+    DRAWINGML_TEXT_FONT_SIZE_MIN,
+    split_project_text_clusters,
 )
 
 from . import issue
@@ -58,6 +66,109 @@ def _integer(raw: str | None) -> int | None:
         return int(raw)
     except ValueError:
         return None  # Python's digit limit already exceeds the coordinate range.
+
+
+def _placeholders(part, key, default):
+    """Slides match layout placeholders by index, layouts match masters by type."""
+    result = {}
+    if part is not None:
+        for shape in part.xml.iterfind("p:cSld/p:spTree//p:sp", NS):
+            ph = shape.find("p:nvSpPr/p:nvPr/p:ph", NS)
+            if ph is not None:
+                result.setdefault(ph.get(key, default), (ph.get("type"), shape.find("p:txBody", NS)))
+    return result
+
+
+def _run_defaults(paragraph, bodies, styles):
+    """Yield paragraph, text body, placeholder, master and presentation defaults in priority order."""
+    props = paragraph.find("a:pPr", NS)
+    level = _integer(props.get("lvl")) if props is not None else None
+    level = level if level is not None and 0 <= level <= 8 else 0
+    if props is not None:
+        yield props.find("a:defRPr", NS)
+
+    def from_style(style):
+        if style is not None:
+            yield style.find(f"a:lvl{level + 1}pPr/a:defRPr", NS)
+            yield style.find("a:defPPr/a:defRPr", NS)
+
+    for index, body in enumerate(bodies):
+        if body is None:
+            continue
+        if index:
+            for inherited in body.iterfind("a:p/a:pPr", NS):
+                if _integer(inherited.get("lvl", "0")) == level:
+                    yield inherited.find("a:defRPr", NS)
+                    break
+        yield from from_style(body.find("a:lstStyle", NS))
+    for style in styles:
+        yield from from_style(style)
+
+
+def _run_size(properties):
+    for props in properties:
+        size = _integer(props.get("sz"))
+        if size is not None and DRAWINGML_TEXT_FONT_SIZE_MIN <= size <= DRAWINGML_TEXT_FONT_SIZE_MAX:
+            return size / 100
+    return None
+
+
+def _visible_run(properties):
+    for props in properties:
+        if props.find("a:noFill", NS) is not None:
+            return False
+        if props.find("a:solidFill", NS) is not None:
+            return props.find("a:solidFill/*/a:alpha[@val='0']", NS) is None
+        if any(props.find(name, NS) is not None for name in ("a:gradFill", "a:blipFill", "a:pattFill")):
+            return True
+    return True
+
+
+def _count_body(counts, body, inherited, styles):
+    for paragraph in body.iterfind("a:p", NS):
+        defaults = tuple(p for p in _run_defaults(paragraph, (body, *inherited), styles) if p is not None)
+        for run in paragraph.iterfind("a:r", NS):
+            text = run.findtext("a:t", default="", namespaces=NS)
+            if not text.strip():
+                continue
+            direct = run.find("a:rPr", NS)
+            properties = (direct, *defaults) if direct is not None else defaults
+            if _visible_run(properties):
+                counts[_run_size(properties)] += sum(not c.isspace() for c in split_project_text_clusters(text))
+
+
+def slide_typography(slide: SlideRef, presentation: ET.Element) -> Counter[float | None]:
+    """Count visible slide runs in points, reserving None for unresolved sizes."""
+    counts = Counter()
+    layout = _placeholders(slide.layout, "idx", "0")
+    master = _placeholders(slide.master, "type", "obj")
+    default = presentation.find("p:defaultTextStyle", NS)
+    view = slide.part.xml
+    if view.find(".//p:cNvPr[@hidden]", NS) is not None:
+        view = deepcopy(view)
+        _remove_author_hidden_shapes(view)
+    for shape in _text_containers(view):
+        ph = shape.find("*/p:nvPr/p:ph", NS)
+        inherited = ()
+        style = "otherStyle"
+        if ph is not None:
+            kind, layout_body = layout.get(ph.get("idx", "0"), (None, None))
+            kind = kind or ph.get("type", "obj")
+            if kind in {"title", "ctrTitle"}:
+                style = "titleStyle"
+                base = "title"
+            elif kind in {"dt", "ftr", "sldNum", "hdr"}:
+                base = kind
+            else:
+                style = "bodyStyle"
+                base = "body"
+            _, master_body = master.get(kind, master.get(base, (None, None)))
+            inherited = (layout_body, master_body)
+        master_style = slide.master.xml.find(f"p:txStyles/p:{style}", NS) if slide.master else None
+        for path in ("p:txBody", "a:graphic/a:graphicData/a:tbl/a:tr/a:tc/a:txBody"):
+            for body in shape.iterfind(path, NS):
+                _count_body(counts, body, inherited, (master_style, default))
+    return counts
 
 
 def _check_size(part: str, size: ET.Element, errors: list, advisories: list) -> None:

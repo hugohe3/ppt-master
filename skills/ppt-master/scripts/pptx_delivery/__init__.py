@@ -77,6 +77,7 @@ def compact_report(report: dict, *, pdf_requested: bool, odp_requested: bool = F
         "status": report["status"],
         "blocking_count": len(report["errors"]),
         "warning_count": len(report["advisories"]),
+        "typography": report["typography"],
         "checks": checks,
         "issues": issues,
     }

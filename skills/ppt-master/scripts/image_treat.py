@@ -3,7 +3,8 @@
 PPT Master - Image Treatment
 
 Create a non-destructive PNG or opaque JPEG derivative from one project-local
-bitmap, preserving the visible region's alpha mask and matching web provenance.
+bitmap, preserving the visible region's alpha mask and recording its lineage
+and any inherited web provenance in images/image_sources.json.
 
 Usage:
     python3 scripts/image_treat.py <project_path> <source> --output <filename.png> [options]
@@ -16,7 +17,7 @@ Examples:
         --contrast 1.1 --duotone "#14213D" "#FCA311"
 
 Dependencies:
-    Pillow, plus project image-search dependencies when copying web provenance
+    Pillow and project image-search dependencies
 
 After EXIF orientation, treatments run in this fixed order: focal aspect crop,
 brightness, contrast, tone treatment (desaturate / grayscale / duotone),
@@ -74,7 +75,7 @@ def _read_sources_manifest(path: Path) -> dict:
 def _write_sources_manifest(path: Path, item: dict) -> Path:
     from image_search import write_sources_manifest
 
-    return write_sources_manifest(path, item)
+    return write_sources_manifest(path, item, replace_existing=False)
 
 
 def _finite_float(value: str) -> float:
@@ -569,11 +570,9 @@ def _prepare_provenance(
     source_name: str,
     output_name: str,
     treatments: list[dict],
-) -> Optional[dict]:
+) -> dict:
     if manifest_path.is_symlink():
         raise ValueError(f"image source manifest must not be a symlink: {manifest_path}")
-    if not manifest_path.exists():
-        return None
 
     payload = _read_sources_manifest(manifest_path)
     items = payload.get("items") or []
@@ -592,30 +591,23 @@ def _prepare_provenance(
                     "source filename casing does not match image_sources.json: "
                     f"{source_name!r} vs {filename!r}"
                 )
+            if "derived_from" in item:
+                raise ValueError(
+                    f"{source_name!r} is already a derivative; apply all treatments "
+                    "to the original bitmap in one call"
+                )
             source_item = item
 
-    if source_item is None:
-        return None
-    derived_item = copy.deepcopy(source_item)
+    derived_item = {}
+    if source_item is not None:
+        derived_item = copy.deepcopy(source_item)
+        derived_item["attribution_text"] = _rewrite_attribution_text(
+            source_item, source_name, output_name,
+        )
     derived_item["filename"] = output_name
-    derived_item["attribution_text"] = _rewrite_attribution_text(
-        source_item,
-        source_name,
-        output_name,
-    )
     derived_item["derived_from"] = source_name
     derived_item["treatments"] = copy.deepcopy(treatments)
     return derived_item
-
-
-def _assert_manifest_output_absent(manifest_path: Path, output_name: str) -> None:
-    payload = _read_sources_manifest(manifest_path)
-    for item in payload.get("items") or []:
-        filename = item.get("filename")
-        if isinstance(filename, str) and filename.casefold() == output_name.casefold():
-            raise RuntimeError(
-                f"output already has an image_sources.json record: {filename!r}"
-            )
 
 
 def _is_staged_output(temporary_path: Path, output_path: Path) -> bool:
@@ -629,7 +621,7 @@ def _write_derivative(
     source_path: Path,
     output_path: Path,
     manifest_path: Path,
-    provenance_item: Optional[dict],
+    provenance_item: dict,
     args: argparse.Namespace,
 ) -> None:
     fd, temporary_name = tempfile.mkstemp(
@@ -641,10 +633,8 @@ def _write_derivative(
     temporary_path = Path(temporary_name)
     try:
         width, height = _apply_treatments(source_path, temporary_path, args)
-        if provenance_item is not None:
-            provenance_item["width"] = width
-            provenance_item["height"] = height
-            _assert_manifest_output_absent(manifest_path, output_path.name)
+        provenance_item["width"] = width
+        provenance_item["height"] = height
         _assert_output_absent(output_path)
         try:
             os.chmod(temporary_path, 0o644)
@@ -656,23 +646,21 @@ def _write_derivative(
             raise RuntimeError(
                 f"output appeared during processing and will not be replaced: {output_path}"
             ) from exc
-        if provenance_item is not None:
+        try:
+            if not _is_staged_output(temporary_path, output_path):
+                raise RuntimeError(
+                    f"installed output changed before provenance commit: {output_path}"
+                )
+            _write_sources_manifest(manifest_path, provenance_item)
+        except Exception as exc:
             try:
-                if not _is_staged_output(temporary_path, output_path):
-                    raise RuntimeError(
-                        f"installed output changed before provenance commit: {output_path}"
-                    )
-                _assert_manifest_output_absent(manifest_path, output_path.name)
-                _write_sources_manifest(manifest_path, provenance_item)
-            except Exception as exc:
-                try:
-                    if _is_staged_output(temporary_path, output_path):
-                        output_path.unlink()
-                except OSError as cleanup_exc:
-                    raise RuntimeError(
-                        f"manifest update failed and output rollback also failed: {cleanup_exc}"
-                    ) from exc
-                raise RuntimeError(f"manifest update failed; output was rolled back: {exc}") from exc
+                if _is_staged_output(temporary_path, output_path):
+                    output_path.unlink()
+            except OSError as cleanup_exc:
+                raise RuntimeError(
+                    f"manifest update failed and output rollback also failed: {cleanup_exc}"
+                ) from exc
+            raise RuntimeError(f"manifest update failed; output was rolled back: {exc}") from exc
     finally:
         try:
             temporary_path.unlink()

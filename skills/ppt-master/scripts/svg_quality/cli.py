@@ -213,6 +213,7 @@ def _compact_receipt(
         "mechanical_auto_count": mechanical,
         "mechanical_fix_cmd": fix_cmd,
         "carriers": carriers,
+        "typography": report["typography"],
     }
 
 
@@ -419,6 +420,7 @@ def _check(
         projects = find_all_projects(base_dir)
 
         for project in projects:
+            checker.typography_prefix = f"{project.name}/"
             print(f"\n{'=' * 80}")
             print(f"Checking project: {project.name}")
             print("=" * 80)

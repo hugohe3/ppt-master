@@ -85,6 +85,7 @@ from image_sources.provider_common import (  # noqa: E402
     score_review_candidate,
 )
 from public_http import validate_url  # noqa: E402
+from svg_write_guard import directory_write_lock  # noqa: E402
 
 configure_utf8_stdio()
 
@@ -1461,10 +1462,16 @@ def _write_json_atomic(path: str | Path, payload: dict) -> Path:
     return target
 
 
-def write_sources_manifest(path: Path, item: dict) -> Path:
-    """Append ``item`` to the manifest at ``path``, replacing any prior
-    entry that targets the same filename."""
-    manifest_path = Path(path)
+def write_sources_manifest(path: Path, item: dict, *, replace_existing: bool = True) -> Path:
+    """Serialize the read-modify-write so concurrent derivatives keep each other's records."""
+    manifest_path = ensure_json_parent(path)
+    with directory_write_lock(manifest_path.parent, lock_name=".image-sources.lock"):
+        return _update_sources_manifest(manifest_path, item, replace_existing=replace_existing)
+
+
+def _update_sources_manifest(manifest_path: Path, item: dict, *, replace_existing: bool) -> Path:
+    if manifest_path.is_symlink():
+        raise ValueError(f"image source manifest must not be a symlink: {manifest_path}")
     payload = _read_existing_manifest(manifest_path)
     filename = item.get("filename")
     if not isinstance(filename, str):
@@ -1476,35 +1483,28 @@ def write_sources_manifest(path: Path, item: dict) -> Path:
 
     items: list[dict] = list(payload.get("items") or [])
     normalized_filename = filename.casefold()
-    differently_cased = next(
-        (
-            existing["filename"]
-            for existing in items
-            if isinstance(existing.get("filename"), str)
-            and existing["filename"].casefold() == normalized_filename
-            and existing["filename"] != filename
-        ),
-        None,
-    )
-    if differently_cased is not None:
-        raise RuntimeError(
-            f"new image source filename {filename!r} conflicts with existing "
-            f"{differently_cased!r} (case-insensitive)"
-        )
-    items = [
-        i
-        for i in items
-        if not isinstance(i.get("filename"), str)
-        or i["filename"].casefold() != normalized_filename
-    ]
+    for existing in items:
+        name = existing["filename"]
+        if name.casefold() != normalized_filename:
+            continue
+        if not replace_existing:
+            raise RuntimeError(f"output already has an image_sources.json record: {name!r}")
+        if name != filename:
+            raise RuntimeError(
+                f"new image source filename {filename!r} conflicts with existing "
+                f"{name!r} (case-insensitive)"
+            )
+        items.remove(existing)
+        break
     items.append(item)
 
     payload["items"] = items
     payload["generated_at"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-    payload.setdefault(
-        "license_verification",
-        "provider metadata used; manual review recommended for external delivery",
-    )
+    if "derived_from" not in item or "license_tier" in item or "provider" in item:
+        payload.setdefault(
+            "license_verification",
+            "provider metadata used; manual review recommended for external delivery",
+        )
 
     return _write_json_atomic(manifest_path, payload)
 

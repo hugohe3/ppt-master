@@ -45,6 +45,7 @@ from pptx_delivery import compact_report, issue as _issue  # noqa: E402
 from pptx_delivery.odp import check_odp  # noqa: E402
 from pptx_delivery.parts import relationship_inventory, xml_and_font_inventory  # noqa: E402
 from pptx_delivery.pdf import check_pdf  # noqa: E402
+from pptx_delivery.slides import slide_typography  # noqa: E402
 from pptx_ooxml.ooxml import NS, XLSX_CONTENT_TYPE  # noqa: E402
 from pptx_ooxml.package import unused_slide_relationship_problems  # noqa: E402
 from pptx_ooxml.slideshow import custom_show_problems  # noqa: E402
@@ -67,6 +68,7 @@ from pptx_transitions import (  # noqa: E402
     validate_slide_transition_xml,
 )
 from svg_to_pptx.drawingml.utils import PPT_SAFE_FONTS  # noqa: E402
+from typography_summary import format_typography, summarize_typography  # noqa: E402
 
 
 REPORT_SCHEMA = "ppt-master.pptx-delivery-check.v1"
@@ -115,6 +117,7 @@ def _empty_report(path: Path) -> dict[str, object]:
             "hidden_count": 0,
             "hidden": [],
         },
+        "typography": summarize_typography({}, include_unresolved=True),
         "fonts": {
             "theme": {},
             "declared": {},
@@ -432,12 +435,13 @@ def _animation_advisories(motion: dict, slide_count: int, advisories: list[dict[
         ))
 
 
-def _motion_and_hidden_summary(
+def _slide_summary(
     path: Path,
     errors: list[dict[str, object]],
     pdf_slides: list[ET.Element] | None = None,
-) -> tuple[int, list[dict[str, object]], dict[str, object]]:
+) -> tuple[int, list[dict[str, object]], dict, dict]:
     hidden: list[dict[str, object]] = []
+    typography = {}
     transition_carriers: list[int] = []
     visual_transitions: list[int] = []
     timed_advances: list[int] = []
@@ -510,6 +514,13 @@ def _motion_and_hidden_summary(
                             "part": slide.part.path,
                         }
                     )
+                else:
+                    try:
+                        typography[slide.index] = slide_typography(slide, package.presentation.xml)
+                    except (ValueError, LookupError, ArithmeticError, RuntimeError, ET.ParseError):
+                        # An unreadable style or deeply nested shape tree must not
+                        # turn optional metrics into a slide_inventory_failed finding.
+                        pass
 
                 slide_xml = package.zip.read(slide.part.path)
                 transition_problems = validate_slide_transition_xml(slide_xml)
@@ -620,7 +631,7 @@ def _motion_and_hidden_summary(
             )
         )
 
-    return slide_count, hidden, {
+    motion = {
         "transitions": {
             "carrier_slide_count": len(transition_carriers),
             "visual_effect_slide_count": len(visual_transitions),
@@ -643,6 +654,7 @@ def _motion_and_hidden_summary(
             "per_slide": metrics,
         },
     }
+    return slide_count, hidden, motion, summarize_typography(typography, include_unresolved=True)
 
 
 def _deduplicate_issues(
@@ -1040,7 +1052,8 @@ def audit_pptx_delivery(
             )
 
     pdf_slides = [] if pdf is not None else None
-    slide_count, hidden_slides, motion = _motion_and_hidden_summary(pptx_path, errors, pdf_slides)
+    slide_count, hidden_slides, motion, typography = _slide_summary(pptx_path, errors, pdf_slides)
+    report["typography"] = typography
     _animation_advisories(motion, slide_count, advisories)
     if odp is not None:
         report["odp"] = check_odp(Path(odp).expanduser(), slide_count, motion, errors, advisories)
@@ -1119,6 +1132,8 @@ def main(argv: list[str] | None = None) -> int:
         summary = compact_report(report, pdf_requested=args.pdf is not None, odp_requested=args.odp is not None)
         print(json.dumps(summary, ensure_ascii=False, separators=(",", ":")))
     else:
+        # Keep the full report on stdout parseable as JSON.
+        print(format_typography(report["typography"]), file=sys.stderr)
         print(json.dumps(report, ensure_ascii=False, indent=2))
     return 1 if report["status"] == "failed" else 0
 

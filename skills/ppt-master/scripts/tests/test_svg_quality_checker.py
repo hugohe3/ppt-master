@@ -20,6 +20,7 @@ SCRIPTS_DIR = Path(__file__).resolve().parents[1]
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+import image_treat  # noqa: E402
 from pptx_to_svg.preset_authoring import render_preset_shape_fragment  # noqa: E402
 from svg_quality import checker as checker_module  # noqa: E402
 from svg_quality.checker import SVGQualityChecker  # noqa: E402
@@ -60,6 +61,47 @@ class ReleaseQualityReceiptTests(unittest.TestCase):
         self.assertIn('[REPORT]', log)
         report = project / 'validation' / 'svg_quality_report.json'
         return json.loads(report.read_text(encoding='utf-8'))
+
+    def test_typography_weighs_visible_characters_and_ranks_pages_without_findings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            pages = project / 'svg_output'
+            pages.mkdir()
+            for index, (size, content) in enumerate((
+                ('14.67', '<tspan font-size="14.53">A&#x301;</tspan>B CDE'),
+                ('14.67', '<tspan font-size="14.53">ABC</tspan>DEFG'),
+                ('14', 'XYZ<tspan fill-opacity="0" font-size="5">Hidden</tspan>'),
+                ('16', 'X' * 21),
+                ('20', ' '),
+            ), 1):
+                (pages / f'{index:02}.svg').write_text(
+                    f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720" lang="en-US" '
+                    f'data-pptx-page-role="content" font-family="Arial" font-size="{size}">'
+                    '<g id="copy" data-pptx-bounds="0 0 500 120">'
+                    f'<text x="50" y="60">{content}</text></g></svg>',
+                    encoding='utf-8',
+                )
+            receipt = json.loads(self._run_checker(project, '--quick-generate', '--receipt', 'json'))
+            report = json.loads(Path(receipt['report_path']).read_text(encoding='utf-8'))
+            self.assertEqual(receipt['warning_count'], 0, receipt['warning_summary'])
+            self.assertEqual(receipt['typography'], report['typography'])
+            self.assertEqual(receipt['typography'], {
+                'total_visible_chars': 36, 'p10_pt': 10.9, 'p50_pt': 12.0, 'p90_pt': 12.0,
+                'pct_below_11pt': 19.4, 'pct_below_12pt': 41.7,
+                'smallest_slides': [
+                    {'slide': '03.svg', 'p50_pt': 10.5, 'pct_below_11pt': 100.0, 'visible_chars': 3},
+                    {'slide': '02.svg', 'p50_pt': 11.0, 'pct_below_11pt': 42.9, 'visible_chars': 7},
+                    {'slide': '01.svg', 'p50_pt': 11.0, 'pct_below_11pt': 20.0, 'visible_chars': 5},
+                ],
+                'densest_slides': [
+                    {'slide': '04.svg', 'visible_chars': 21, 'p50_pt': 12.0},
+                    {'slide': '02.svg', 'visible_chars': 7, 'p50_pt': 11.0},
+                    {'slide': '01.svg', 'visible_chars': 5, 'p50_pt': 11.0},
+                ],
+            })
+            log = self._run_checker(project, '--quick-generate')
+            self.assertEqual(log.count('Typography (pt):'), 1)
+            self.assertIn('P10=10.9 P50=12.0 P90=12.0 | <11pt=19.4% <12pt=41.7%', log)
 
     def test_compact_receipt_writes_exportable_report_and_keeps_early_separate(self) -> None:
         with tempfile.TemporaryDirectory(prefix="deck's receipt ") as tmp:
@@ -126,13 +168,14 @@ class ReleaseQualityReceiptTests(unittest.TestCase):
             self.assertEqual(json.loads(early.read_text(encoding='utf-8'))['stage'], 'early')
 
     @staticmethod
-    def _warning_project(project: Path, *, declare_mode: bool) -> None:
+    def _warning_project(project: Path, *, declare_mode: bool, label: str = '') -> None:
         page = project / 'svg_output' / '01.svg'
         page.parent.mkdir(parents=True)
         page.write_text(
             f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720" lang="en-US">'
             '<g id="module" data-pptx-bounds="10 10 120 100">'
-            '<rect x="10" y="10" width="120" height="100" fill="#112233"/></g></svg>',
+            '<rect x="10" y="10" width="120" height="100" fill="#112233"/>'
+            f'<text x="20" y="70" fill="#ffffff" font-size="20">{label}</text></g></svg>',
             encoding='utf-8',
         )
         structure = '## pptx_structure\n- mode: flat\n' if declare_mode else ''
@@ -153,6 +196,11 @@ class ReleaseQualityReceiptTests(unittest.TestCase):
             issue = next(item for item in introduced['issues'] if item.get('scope') == 'pptx_structure')
             self.assertIn('pptx_structure.mode', issue['message'])
             self.assertTrue(receipt['ok'])
+            self.assertEqual(receipt['typography'], {
+                'total_visible_chars': 0, 'p10_pt': None, 'p50_pt': None, 'p90_pt': None,
+                'pct_below_11pt': 0.0, 'pct_below_12pt': 0.0,
+                'smallest_slides': [], 'densest_slides': [],
+            })
             summary = receipt['warning_summary']
             self.assertEqual(receipt['warning_count'], introduced['count'])
             self.assertEqual(sum(item['count'] for item in summary), receipt['warning_count'])
@@ -167,7 +215,7 @@ class ReleaseQualityReceiptTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             for name in ('alpha', 'bravo'):
-                self._warning_project(root / name, declare_mode=True)
+                self._warning_project(root / name, declare_mode=True, label=name)
             with patch('svg_quality.cli._default_json_report_path', return_value=root / 'report.json'):
                 receipt = json.loads(self._run_checker('--all', tmp, '--receipt', 'json'))
             summary = receipt['warning_summary']
@@ -175,6 +223,8 @@ class ReleaseQualityReceiptTests(unittest.TestCase):
             role = next(item for item in summary if item['rule'] == 'page_role')
             self.assertEqual(role['count'], 2)
             self.assertEqual(role['files'], ['alpha/01.svg', 'bravo/01.svg'])
+            self.assertEqual(receipt['typography']['total_visible_chars'], 10)
+            self.assertEqual([row['slide'] for row in receipt['typography']['densest_slides']], role['files'])
 
     def test_compact_receipt_reports_input_errors(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -336,6 +386,261 @@ class ReleaseQualityReceiptTests(unittest.TestCase):
             original = page.read_text(encoding='utf-8')
             page.write_text(original.replace('</g>', f'</g>{credit}'), encoding='utf-8')
             self._check(project)
+
+    def _derivative_project(
+        self,
+        project: Path,
+        *,
+        acquire: str = 'user',
+        status: str = 'Existing',
+        kind: str = 'Photo',
+        crop: str = 'adaptive',
+        alongside: bool = False,
+        treatment: tuple[str, ...] = ('--brightness', '0.8'),
+    ) -> None:
+        """Plan only the original, then treat it at authoring time."""
+        from PIL import Image
+
+        images = project / 'images'
+        images.mkdir()
+        with Image.new('RGB', (320, 200), 'orange') as photo:
+            photo.save(images / 'photo.png')
+        if acquire == 'web':
+            original = {
+                'filename': 'photo.png', 'author': 'Atlas', 'license_name': 'CC BY 4.0',
+                'license_tier': 'attribution-required', 'attribution_required': True,
+                'attribution_text': 'photo.png — Atlas CC BY 4.0',
+            }
+            (images / 'image_sources.json').write_text(json.dumps({'items': [original]}), encoding='utf-8')
+        (project / 'design_spec.md').write_text(
+            '<!-- ppt-master-schema: design-spec/v1 -->\n## VIII. Image Resource List\n'
+            '| Filename | Type | Acquire Via | Status | Crop Policy | Reference |\n'
+            '|---|---|---|---|---|---|\n'
+            f'| photo.png | {kind} | {acquire} | {status} | {crop} | Original |\n'
+            '## IX. Content Outline\n### Slide 01\n- Audience move: Look\n- Relationships: none\n',
+            encoding='utf-8',
+        )
+        lock_image = '' if kind == 'Source' else (
+            f'## images\n- photo: images/photo.png | source={acquire} | crop={crop}\n'
+        )
+        (project / 'spec_lock.md').write_text(
+            '<!-- ppt-master-schema: spec-lock/v1 -->\n## canvas\n- viewBox: 0 0 1280 720\n'
+            '## communication\n- audience: Readers\n- objective: Look\n- core_message: Photo\n'
+            '## pptx_structure\n- mode: flat\n## typography\n- title: 36\n- body: 20\n'
+            '- font_family: Arial\n## colors\n- accent: #112233\n' + lock_image,
+            encoding='utf-8',
+        )
+        log = io.StringIO()
+        with redirect_stdout(log), redirect_stderr(log):
+            code = image_treat.main([str(project), 'photo.png', '--output', 'treated.png', *treatment])
+        self.assertEqual(code, 0, log.getvalue())
+        page = project / 'svg_output' / '01.svg'
+        page.parent.mkdir()
+        extra = (
+            '<image x="250" y="50" width="160" height="100" href="../images/photo.png"/>'
+            if alongside else ''
+        )
+        page.write_text(
+            f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720" lang="en-US" data-pptx-page-role="cover">'
+            '<g id="photos" data-pptx-bounds="50 50 360 100">'
+            '<image x="50" y="50" width="160" height="100" href="../images/treated.png" '
+            f'preserveAspectRatio="xMidYMid meet"/>{extra}</g></svg>',
+            encoding='utf-8',
+        )
+
+    def _image_errors(self, project: Path) -> dict[str, str]:
+        report = self._check(project, expected_exit=1)
+        return {issue['kind']: issue['message'] for issue in report['project_issues']['illustration']}
+
+    def test_default_derivative_replaces_or_accompanies_its_original(self) -> None:
+        for acquire, status, kind, alongside in (
+            ('user', 'Existing', 'Photo', False),
+            ('user', 'Existing', 'Photo', True),
+            ('ai', 'Generated', 'Source', False),
+            ('script', 'Rendered', 'Map', False),
+            ('slice', 'Generated', 'Illustration', False),
+        ):
+            with self.subTest(acquire=acquire, alongside=alongside), tempfile.TemporaryDirectory() as tmp:
+                project = Path(tmp)
+                self._derivative_project(project, acquire=acquire, status=status, kind=kind, alongside=alongside)
+                self._check(project, '--canonical-authoring')
+
+    def test_default_export_embeds_the_unlisted_focal_crop_and_preserves_planning(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            self._derivative_project(project, treatment=('--crop-aspect', '1:1', '--focal', '1,0'))
+            planning = [project / name for name in ('design_spec.md', 'spec_lock.md')]
+            before = [path.read_bytes() for path in planning]
+            self.assertTrue(all(b'treated.png' not in data for data in before))
+            self._check(project, '--canonical-authoring')
+            output = project / 'release.pptx'
+            code, log = self._export(project, output)
+            self.assertEqual(code, 0, log)
+            with ZipFile(output) as package:
+                media = [package.read(f) for f in package.namelist() if f.startswith('ppt/media/')]
+            self.assertEqual(media, [(project / 'images' / 'treated.png').read_bytes()])
+            self.assertEqual([path.read_bytes() for path in planning], before)
+
+    def test_no_crop_derivatives_allow_tone_blur_and_fit_but_block_focal_crop(self) -> None:
+        for kind in ('Photo', 'Source'):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as tmp:
+                project = Path(tmp)
+                self._derivative_project(
+                    project, kind=kind, crop='no-crop',
+                    treatment=('--blur', '2', '--brightness', '0.7', '--contrast', '1.1',
+                               '--duotone', '#112233', '#FFFFFF', '--fit', '160x100'),
+                )
+                self._check(project)
+            with self.subTest(kind=kind, crop=True), tempfile.TemporaryDirectory() as tmp:
+                project = Path(tmp)
+                self._derivative_project(
+                    project, kind=kind, crop='no-crop', treatment=('--blur', '1', '--crop-aspect', '1:1'),
+                )
+                errors = self._image_errors(project)
+                self.assertEqual(set(errors), {'planned_image_no_crop_violation'})
+                for token in ('treated.png', 'photo.png', '--crop-aspect', 'no-crop'):
+                    self.assertIn(token, errors['planned_image_no_crop_violation'])
+
+    def test_no_crop_derivative_needs_its_own_complete_placement(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            self._derivative_project(project, crop='no-crop', alongside=True)
+            page = project / 'svg_output' / '01.svg'
+            svg = page.read_text(encoding='utf-8')
+            page.write_text(svg.replace('xMidYMid meet', 'xMidYMid slice'), encoding='utf-8')
+            self.assertIn('no_crop_image_fit_mismatch', self._image_errors(project))
+            page.write_text(svg.replace('xMidYMid meet"', 'xMidYMid meet" overflow="hidden"'), encoding='utf-8')
+            self.assertIn('no_crop_image_clipped', self._image_errors(project))
+
+    def test_either_crop_policy_blocks_a_treated_crop_even_when_the_two_disagree(self) -> None:
+        for name in ('design_spec.md', 'spec_lock.md'):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                project = Path(tmp)
+                self._derivative_project(project, treatment=('--crop-aspect', '3:4'))
+                path = project / name
+                path.write_text(path.read_text(encoding='utf-8').replace('adaptive', 'no-crop'), encoding='utf-8')
+                errors = self._image_errors(project)
+                self.assertIn('locked_image_crop_mismatch', errors)
+                self.assertIn('planned_image_no_crop_violation', errors)
+
+    def test_web_derivatives_require_visible_author_and_license_on_the_placing_slide(self) -> None:
+        for kind, alongside in (('Photo', False), ('Photo', True), ('Source', False)):
+            with self.subTest(kind=kind, alongside=alongside), tempfile.TemporaryDirectory() as tmp:
+                project = Path(tmp)
+                self._derivative_project(project, acquire='web', status='Sourced', kind=kind, alongside=alongside)
+                report = self._check(project, expected_exit=1)
+                self.assertEqual(report['project_issues']['illustration'], [])
+                errors = report['files'][0]['errors']
+                self.assertTrue(any('inline attribution' in e and 'treated.png' in e for e in errors), errors)
+                page = project / 'svg_output' / '01.svg'
+                svg = page.read_text(encoding='utf-8')
+                credit = '<text x="50" y="220" font-size="20">Atlas CC BY 4.0</text>'
+                page.write_text(svg.replace('</svg>', f'{credit}</svg>'), encoding='utf-8')
+                self._check(project)
+                manifest = project / 'images' / 'image_sources.json'
+                data = json.loads(manifest.read_text(encoding='utf-8'))
+                data['items'][1].update(license_tier='no-attribution', attribution_required=False)
+                manifest.write_text(json.dumps(data), encoding='utf-8')
+                self.assertIn('svg_image_missing_spec', self._image_errors(project))
+
+    def test_unapproved_or_invalid_lineage_never_consumes_a_planned_image(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            self._derivative_project(project)
+            manifest = project / 'images' / 'image_sources.json'
+            original, = json.loads(manifest.read_text(encoding='utf-8'))['items']
+            manifest.rename(project / 'saved.json')
+            self.assertIn('svg_image_missing_spec', self._image_errors(project))
+            for items in (
+                [],
+                [{'filename': 'treated.png'}],
+                [dict(original, derived_from='other.png')],
+                [dict(original, derived_from='../photo.png')],
+                [dict(original, derived_from='treated.png')],
+                [dict(original, derived_from=['photo.png'])],
+                [dict(original, treatments=[])],
+                [dict(original, treatments='blur')],
+                [dict(original, treatments=[{}])],
+                [dict(original, treatments=[{'operation': 'unknown'}])],
+                [original, dict(original, filename='TREATED.PNG')],
+                [original, {'filename': 'photo.png', 'derived_from': 'treated.png'}],
+                [original, {'filename': 'photo.png', 'derived_from': 'unapproved.png'}],
+            ):
+                with self.subTest(items=items):
+                    manifest.write_text(json.dumps({'items': items}), encoding='utf-8')
+                    errors = self._image_errors(project)
+                    self.assertIn('svg_image_missing_spec', errors)
+                    self.assertIn('locked_image_unreferenced', errors)
+
+    def test_derivative_requires_a_terminal_original_and_lock_for_placed_parents(self) -> None:
+        for name, before, after, expected in (
+            ('design_spec.md', 'Existing', 'Pending', 'planned_image_not_terminal'),
+            ('design_spec.md', 'Existing', 'Generated', 'planned_image_status_mismatch'),
+            ('design_spec.md', 'Original', 'Derived from base.png; treatment=fit', 'locked_image_unreferenced'),
+            ('design_spec.md', 'Photo', 'Illustration Sheet', 'sheet_in_lock'),
+            ('spec_lock.md', '- photo:', 'photo:', 'planned_image_missing_lock'),
+        ):
+            with self.subTest(after=after), tempfile.TemporaryDirectory() as tmp:
+                project = Path(tmp)
+                self._derivative_project(project)
+                path = project / name
+                path.write_text(path.read_text(encoding='utf-8').replace(before, after), encoding='utf-8')
+                errors = self._image_errors(project)
+                self.assertIn('svg_image_missing_spec', errors)
+                self.assertIn(expected, errors)
+
+    def test_source_still_requires_a_declared_or_used_child_and_cannot_be_placed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            self._derivative_project(project, kind='Source')
+            page = project / 'svg_output' / '01.svg'
+            svg = page.read_text(encoding='utf-8')
+            page.write_text(svg.replace('treated.png', 'photo.png'), encoding='utf-8')
+            errors = self._image_errors(project)
+            self.assertIn('source_referenced', errors)
+            self.assertIn('source_without_derivative', errors)
+            self.assertIn('svg_image_missing_spec', errors)
+
+    def test_legacy_explicit_derivative_still_closes_without_a_manifest(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            self._derivative_project(project, kind='Source')
+            (project / 'images' / 'image_sources.json').rename(project / 'saved.json')
+            spec = project / 'design_spec.md'
+            row = '| treated.png | Photo | user | Existing | adaptive | Derived from photo.png; treatment=blur |\n'
+            spec.write_text(spec.read_text(encoding='utf-8').replace('## IX.', row + '## IX.'), encoding='utf-8')
+            with (project / 'spec_lock.md').open('a', encoding='utf-8') as handle:
+                handle.write('## images\n- child: images/treated.png | source=user | crop=adaptive\n')
+            self._check(project)
+
+    def test_derivative_must_resolve_exclusively_to_a_regular_file_under_project_images(self) -> None:
+        for case in ('missing', 'wrong-directory', 'mixed', 'linked-file', 'linked-manifest', 'linked-images'):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
+                project = Path(tmp)
+                self._derivative_project(project)
+                images = project / 'images'
+                output = images / 'treated.png'
+                if case == 'missing':
+                    output.rename(project / 'saved.png')
+                elif case == 'wrong-directory':
+                    (project / 'treated.png').write_bytes(output.read_bytes())
+                    page = project / 'svg_output' / '01.svg'
+                    svg = page.read_text(encoding='utf-8').replace('../images/treated.png', '../treated.png')
+                    page.write_text(svg, encoding='utf-8')
+                elif case == 'mixed':
+                    page = project / 'svg_output' / '01.svg'
+                    extra = '<image href="../missing/treated.png" x="250" y="50" width="160" height="100"/>'
+                    svg = page.read_text(encoding='utf-8').replace('</g>', extra + '</g>')
+                    page.write_text(svg, encoding='utf-8')
+                else:
+                    path = {
+                        'linked-file': output,
+                        'linked-manifest': images / 'image_sources.json',
+                        'linked-images': images,
+                    }[case]
+                    target = path.rename(project / 'relocated')
+                    path.symlink_to(target, target_is_directory=target.is_dir())
+                self.assertIn('svg_image_missing_spec', self._image_errors(project))
 
     def test_default_and_quick_exports_require_a_canonical_final_receipt(self) -> None:
         svg = (

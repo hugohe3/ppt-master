@@ -30,6 +30,7 @@ from compact_svg_styles import mechanical_style_patch
 from native_payloads import NativePayloadError, hydrate_native_payload_refs
 from pptx_to_svg.preset_shorthand import is_preset_shorthand, reject_preset_shorthands
 from pptx_workspace import (
+    IMAGE_EXTENSIONS,
     NATIVE_STRUCTURE_PATH,
     SOURCE_PPTX_PATH,
 )
@@ -57,6 +58,7 @@ from svg_xml import (
     mermaid_stubs,
     is_svg_element,
 )
+from typography_summary import format_typography, summarize_typography
 
 from . import diagnostics, svg_contracts
 from .xml_support import (
@@ -466,6 +468,9 @@ except ImportError:
     _project_root_for_svg_path = None
     _resolve_external_image_reference = None
 
+
+_ImagePlacement = Tuple[Path, str, Tuple[str, ...], Tuple[float, float, float, float] | None]
+_ImageReferences = Dict[str, set[Path | None]]
 
 HEX_VALUE_RE = re.compile(
     r"#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})"
@@ -1292,6 +1297,8 @@ class SVGQualityChecker:
         self.quick_generate = quick_generate
         self.canonical_authoring = canonical_authoring
         self.results = []
+        self.typography_prefix = ''
+        self._typography: dict[str, Counter[float]] = {}
         self._input_issues: list[str] = []
         self._roundtrip_source_fingerprint: Dict[str, object] | None = None
         self.summary = {
@@ -1654,6 +1661,12 @@ class SVGQualityChecker:
 
     def _record_result(self, result: Dict, root: ET.Element | None = None) -> Dict:
         """Append one file result and update aggregate counters."""
+        if root is not None and (self.template_mode or 'output_page' in result['info']):
+            # Templates and round-trip pages skip the regular readability checks.
+            try:
+                self._record_typography(root, Path(result['path']))
+            except (ValueError, TypeError, LookupError, ArithmeticError, RecursionError):
+                pass  # Unmeasurable source content must not affect validation.
         result['diagnostics'] = diagnostics.file_diagnostics(result, root)
         self.summary['total'] += 1
         if result['passed']:
@@ -7432,6 +7445,17 @@ class SVGQualityChecker:
             if cumulative * 2 > total:
                 return round((lower + size) / 2, 2)
 
+    def _record_typography(self, root: ET.Element, svg_path: Path, table_pt: float = 0.0):
+        """Share the visible-run scan with readability checks where they apply."""
+        counts = Counter()
+        small_runs = defaultdict(list)
+        for pt, chars, table in self._readability_runs(root):
+            counts[pt] += chars
+            if table is not None and pt < table_pt:
+                small_runs[table].append(pt)
+        self._typography[self.typography_prefix + svg_path.name] = counts
+        return counts, small_runs
+
     def _check_readability(self, root: ET.Element, svg_path: Path, result: Dict) -> None:
         """Report voluntary layout decisions independently of locked typography."""
         mode = self._readability_mode(svg_path, root)
@@ -7442,13 +7466,7 @@ class SVGQualityChecker:
         else:
             small_pt, limit_pct, table_pt = 10.0, 45, 9.0
 
-        counts = Counter()
-        small_runs = defaultdict(list)
-        for pt, chars, table in self._readability_runs(root):
-            counts[pt] += chars
-            if table is not None and pt < table_pt:
-                small_runs[table].append(pt)
-
+        counts, small_runs = self._record_typography(root, svg_path, table_pt)
         total = sum(counts.values())
         small = sum(count for pt, count in counts.items() if pt < small_pt)
         if small * 100 > total * limit_pct:
@@ -7912,10 +7930,14 @@ class SVGQualityChecker:
         Quality checks run primarily on <project>/svg_output/*.svg, but this
         also supports SVGs checked from project root or svg_final.
         """
-        bases = (svg_path.parent, svg_path.parent.parent, svg_path.parent.parent.parent)
+        # Use the same manifest as project closure, even if svg_output/images exists.
+        if svg_path.parent.name in _SVG_WORK_DIR_NAMES:
+            bases = (svg_path.parent.parent,)
+        else:
+            bases = (svg_path.parent, svg_path.parent.parent, svg_path.parent.parent.parent)
         for base in bases:
             candidate = base / 'images' / 'image_sources.json'
-            if candidate.exists():
+            if candidate.exists() or candidate.is_symlink():
                 return candidate
         return None
 
@@ -7936,9 +7958,11 @@ class SVGQualityChecker:
         """Read one provenance manifest without accepting damaged state."""
         if manifest_path in self._source_manifest_cache:
             return self._source_manifest_cache[manifest_path]
+        if manifest_path.parent.is_symlink() or manifest_path.is_symlink() or not manifest_path.is_file():
+            return {}, f"{manifest_path} must be a regular file in an unlinked images directory"
         try:
             payload = json.loads(manifest_path.read_text(encoding='utf-8'))
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             payload = {}
             error = f"cannot read {manifest_path}: {exc}"
         else:
@@ -7970,13 +7994,13 @@ class SVGQualityChecker:
                             "a non-empty bare filename"
                         )
                         break
-                    if filename in seen_filenames:
+                    if filename.casefold() in seen_filenames:
                         error = (
                             f"{manifest_path} contains duplicate filename "
                             f"{filename!r}"
                         )
                         break
-                    seen_filenames.add(filename)
+                    seen_filenames.add(filename.casefold())
                 if error:
                     payload = {}
         self._source_manifest_cache[manifest_path] = (payload, error)
@@ -9421,17 +9445,18 @@ class SVGQualityChecker:
                     f"images/{filename} does not exist.",
                 ))
 
-        # ``Type: Source`` marks a web/user/ai original that only feeds
-        # prepared derivatives; like a sheet it never enters the lock or a page.
-        derived_parents = set()
-        for row in rows:
-            match = re.search(
-                r'derived\s+from\s+`?([^;|`]+?)`?\s*(?:;|$)',
-                row.get('Reference', ''),
-                re.IGNORECASE,
-            )
-            if match:
-                derived_parents.add(Path(match.group(1).strip()).name)
+        # Only a declared derivative or a validated placement can consume a Source.
+        derived_parents = {self._row_derived_from(row) for row in rows}
+        if current_contract:
+            derived_parents.update(self._check_planned_image_closure(
+                rows,
+                project_path,
+                lock_entries,
+                lock_error,
+                svg_references,
+                inline_image_counts,
+                image_placements,
+            ))
         for row in rows:
             if self._row_type(row).lower() != 'source':
                 continue
@@ -9457,22 +9482,11 @@ class SVGQualityChecker:
                 self._illustration_issues.append((
                     'error',
                     'source_without_derivative',
-                    f"{filename} is a Source row but no row is `Derived from "
-                    f"{filename}`; a Source row exists only to feed prepared "
-                    "derivatives.",
+                    f"{filename} is a Source row without a declared "
+                    f"`Derived from {filename}` row or a placed image_treat.py derivative.",
                 ))
 
-        if current_contract:
-            self._check_planned_image_closure(
-                rows,
-                project_path,
-                lock_entries,
-                lock_error,
-                svg_references,
-                inline_image_counts,
-                image_placements,
-            )
-        else:
+        if not current_contract:
             for row in slice_rows:
                 filename = self._row_filename(row)
                 if not filename:
@@ -9571,6 +9585,15 @@ class SVGQualityChecker:
         return row.get('Type', '').strip()
 
     @staticmethod
+    def _row_derived_from(row: Dict[str, str]) -> str:
+        match = re.search(
+            r'derived\s+from\s+`?([^;|`]+?)`?\s*(?:;|$)',
+            row.get('Reference', ''),
+            re.IGNORECASE,
+        )
+        return Path(match.group(1).strip()).name if match else ''
+
+    @staticmethod
     def _row_acquire(row: Dict[str, str]) -> str:
         return row.get('Acquire Via', '').strip().lower()
 
@@ -9665,34 +9688,28 @@ class SVGQualityChecker:
         cls,
         project_path: Path,
     ) -> Tuple[
-        Dict[Path, Dict[str, set[Path]]],
+        Dict[Path, _ImageReferences],
         Dict[Path, int],
-        Dict[str, List[Tuple[Path, str, Tuple[str, ...]]]],
+        Dict[str, List[_ImagePlacement]],
     ]:
         """Parse rendered image instances, paths, and crop mechanisms."""
         svg_dir = project_path / 'svg_output'
         if not svg_dir.exists():
             return {}, {}, {}
-        out: Dict[Path, Dict[str, set[Path]]] = {}
+        out: Dict[Path, _ImageReferences] = {}
         inline_counts: Dict[Path, int] = {}
-        placements: Dict[
-            str,
-            List[Tuple[
-                Path,
-                str,
-                Tuple[str, ...],
-                Tuple[float, float, float, float] | None,
-            ]],
-        ] = defaultdict(list)
+        placements: Dict[str, List[_ImagePlacement]] = defaultdict(list)
         for svg_path in discover_slide_svgs(svg_dir):
             try:
                 root = ET.parse(svg_path).getroot()
             except (OSError, ET.ParseError):
                 continue
             working_root, parent_by_id, images = cls._visible_image_elements(root)
-            references: Dict[str, set[Path]] = defaultdict(set)
+            references: _ImageReferences = defaultdict(set)
             inline_count = 0
-            for element in images:
+            # A referenced text pattern renders its <image> through the glyphs.
+            text_fills = cls._text_image_fill_images(working_root)
+            for element in (*images, *text_fills):
                 href = (
                     element.get('href')
                     or element.get(f'{{{XLINK_NS}}}href')
@@ -9704,54 +9721,27 @@ class SVGQualityChecker:
                 filename = cls._external_image_reference_basename(href)
                 if not filename:
                     continue
-                references.setdefault(filename, set())
-                placements[filename].append((
-                    svg_path,
-                    element.get('preserveAspectRatio') or '',
-                    cls._image_crop_mechanisms(element, working_root, parent_by_id)
-                    or cls._incomplete_meet_reasons(element, working_root, parent_by_id, svg_dir),
-                    cls._image_frame_geometry(
-                        element,
-                        working_root,
-                        parent_by_id,
-                    ),
-                ))
-                if _resolve_external_image_reference is not None:
-                    resolved = _resolve_external_image_reference(
-                        svg_path.parent,
-                        href,
-                    )
-                    if resolved is not None:
-                        references[filename].add(resolved.resolve())
-            # A text picture fill keeps its <image> inside <defs><pattern
-            # data-pptx-text-image-fill>; the glyphs that reference the
-            # pattern render that file, so it counts as a placement.
-            for element in cls._text_image_fill_images(working_root):
-                href = (
-                    element.get('href')
-                    or element.get(f'{{{XLINK_NS}}}href')
-                    or ''
+                # Retain failed resolutions so one good href cannot authorize a
+                # second reference with the same basename but a different path.
+                resolved = (
+                    _resolve_external_image_reference(svg_path.parent, href)
+                    if _resolve_external_image_reference is not None else None
                 )
-                if href.lstrip().lower().startswith('data:'):
-                    inline_count += 1
-                    continue
-                filename = cls._external_image_reference_basename(href)
-                if not filename:
-                    continue
-                references.setdefault(filename, set())
+                references[filename].add(resolved)
+                if element in text_fills:
+                    mechanisms, geometry = ('text picture fill',), None
+                else:
+                    mechanisms = (
+                        cls._image_crop_mechanisms(element, working_root, parent_by_id)
+                        or cls._incomplete_meet_reasons(element, working_root, parent_by_id, svg_dir)
+                    )
+                    geometry = cls._image_frame_geometry(element, working_root, parent_by_id)
                 placements[filename].append((
                     svg_path,
                     element.get('preserveAspectRatio') or '',
-                    ('text picture fill',),
-                    None,
+                    mechanisms,
+                    geometry,
                 ))
-                if _resolve_external_image_reference is not None:
-                    resolved = _resolve_external_image_reference(
-                        svg_path.parent,
-                        href,
-                    )
-                    if resolved is not None:
-                        references[filename].add(resolved.resolve())
             out[svg_path] = dict(references)
             if inline_count:
                 inline_counts[svg_path] = inline_count
@@ -9960,20 +9950,86 @@ class SVGQualityChecker:
             current = parent_by_id.get(id(current))
         return tuple(dict.fromkeys(mechanisms))
 
+    def _placed_image_derivatives(
+        self,
+        project_root: Path,
+        planned: Dict[str, Dict[str, str]],
+        lock_entries: Dict[str, List[Dict[str, str]]],
+        referenced_paths: _ImageReferences,
+    ) -> Dict[str, dict]:
+        """Recognize only direct image_treat outputs of approved, original bitmaps."""
+        candidates = referenced_paths.keys() - planned.keys() - lock_entries.keys()
+        images = project_root / 'images'
+        manifest = images / 'image_sources.json'
+        if not candidates or images.is_symlink() or not manifest.is_file():
+            return {}
+        payload, error = self._read_image_sources_manifest(manifest)
+        if error:
+            return {}
+        items = {item['filename'].casefold(): item for item in payload['items']}
+        operations = (
+            'crop_aspect', 'brightness', 'contrast', 'desaturate',
+            'grayscale', 'duotone', 'blur', 'fit',
+        )
+        derivatives = {}
+        for filename in sorted(candidates):
+            item = items.get(filename.casefold())
+            if not item or item['filename'] != filename:
+                continue
+            output = images / filename
+            if (
+                output.suffix.lower() not in {'.png', '.jpg', '.jpeg'}
+                or output.is_symlink() or not output.is_file()
+                or referenced_paths[filename] != {output}
+            ):
+                continue
+            treatments = item.get('treatments')
+            if not isinstance(treatments, list) or not treatments or any(
+                not isinstance(step, dict) or step.get('operation') not in operations
+                for step in treatments
+            ):
+                continue
+            parent = item.get('derived_from')
+            if not isinstance(parent, str) or parent not in planned:
+                continue
+            row = planned[parent]
+            acquire = self._row_acquire(row)
+            kind = self._row_type(row).lower()
+            source = images / parent
+            if (
+                parent.casefold() == filename.casefold()
+                or source.suffix.lower() not in IMAGE_EXTENSIONS - {'.svg', '.emf', '.wmf'}
+                or source.is_symlink() or not source.is_file()
+                or kind == 'illustration sheet' or self._row_derived_from(row)
+                or acquire not in {'user', 'ai', 'web', 'slice', 'script'}
+                or self._row_status(row) not in IMAGE_TERMINAL_STATUSES[acquire]
+                or (kind != 'source' and not lock_entries.get(parent))
+            ):
+                continue
+            original = items.get(parent.casefold(), {})
+            if 'derived_from' in original or original.get('filename', parent) != parent:
+                continue
+            # A derivative cannot drop or weaken its parent's credit requirements.
+            if any(
+                item.get(key) != original[key]
+                for key in ('license_tier', 'license_name', 'license_url', 'author', 'attribution_required')
+                if key in original
+            ):
+                continue
+            derivatives[filename] = item
+        return derivatives
+
     def _check_planned_image_closure(
         self,
         rows: List[Dict[str, str]],
         project_path: Path,
         lock_entries: Dict[str, List[Dict[str, str]]],
         lock_error: str | None,
-        svg_references: Dict[Path, Dict[str, set[Path]]],
+        svg_references: Dict[Path, _ImageReferences],
         inline_image_counts: Dict[Path, int],
-        image_placements: Dict[
-            str,
-            List[Tuple[Path, str, Tuple[str, ...]]],
-        ],
-    ) -> None:
-        """Close Design Spec, execution lock, files, SVGs, and provenance."""
+        image_placements: Dict[str, List[_ImagePlacement]],
+    ) -> set[str]:
+        """Close planned images and return parents consumed by unplanned derivatives."""
         project_root = project_path.resolve()
         if inline_image_counts:
             total = sum(inline_image_counts.values())
@@ -9999,7 +10055,7 @@ class SVGQualityChecker:
                 for entry in entries
             )
         )
-        seen_filenames: set[str] = set()
+        planned: Dict[str, Dict[str, str]] = {}
         for row in rows:
             raw_filename = self._row_raw_filename(row)
             filename = self._row_filename(row)
@@ -10024,7 +10080,7 @@ class SVGQualityChecker:
                     "a non-empty bare filename or canonical "
                     "images/<filename> path.",
                 ))
-            elif filename in seen_filenames:
+            elif filename in planned:
                 self._illustration_issues.append((
                     'error',
                     'planned_image_duplicate_filename',
@@ -10032,7 +10088,7 @@ class SVGQualityChecker:
                     "one resource must have one authoritative row.",
                 ))
             else:
-                seen_filenames.add(filename)
+                planned[filename] = row
 
             if current_image_contract and crop not in {'adaptive', 'no-crop'}:
                 self._illustration_issues.append((
@@ -10084,23 +10140,21 @@ class SVGQualityChecker:
                 'image_lock_unreadable',
                 lock_error,
             ))
-            return
+            return set()
 
-        placed_rows = [
-            row for row in rows
+        rows_by_filename = {
+            filename: row for filename, row in planned.items()
             if self._row_type(row).lower() not in {'illustration sheet', 'source'}
             and self._row_acquire(row) in IMAGE_TERMINAL_STATUSES
-        ]
-        rows_by_filename = {
-            self._row_filename(row): row
-            for row in placed_rows
-            if self._row_filename(row)
         }
-        referenced_paths: Dict[str, set[Path]] = defaultdict(set)
+        referenced_paths: _ImageReferences = defaultdict(set)
         for references in svg_references.values():
             for filename, paths in references.items():
                 referenced_paths[filename].update(paths)
-        referenced = set(referenced_paths)
+        derivatives = self._placed_image_derivatives(
+            project_root, planned, lock_entries, referenced_paths,
+        )
+        used_parents = {item['derived_from'] for item in derivatives.values()}
 
         for filename, row in rows_by_filename.items():
             if filename not in lock_entries:
@@ -10123,7 +10177,7 @@ class SVGQualityChecker:
                     "source=... and crop=... metadata.",
                 ))
 
-        for filename in sorted(referenced - set(rows_by_filename)):
+        for filename in sorted(referenced_paths.keys() - rows_by_filename.keys() - derivatives.keys()):
             lock_note = (
                 ""
                 if filename in lock_entries
@@ -10133,7 +10187,8 @@ class SVGQualityChecker:
                 'error',
                 'svg_image_missing_spec',
                 f"svg_output references {filename}, but it has no placed "
-                f"Design Spec §VIII row{lock_note}.",
+                f"Design Spec §VIII row{lock_note} and no valid image_treat.py "
+                "lineage to an approved original.",
             ))
 
         for filename, entries in lock_entries.items():
@@ -10262,7 +10317,7 @@ class SVGQualityChecker:
                     "does not exist.",
                 ))
 
-            actual_paths = referenced_paths.get(filename, set())
+            actual_paths = referenced_paths.get(filename, set()) - {None}
             unexpected_paths = actual_paths - expected_paths
             if unexpected_paths:
                 shown = ', '.join(
@@ -10290,7 +10345,7 @@ class SVGQualityChecker:
                     'needs-manual',
                 }
             )
-            if should_be_referenced and not (actual_paths & expected_paths):
+            if should_be_referenced and filename not in used_parents and not (actual_paths & expected_paths):
                 self._illustration_issues.append((
                     'error',
                     'locked_image_unreferenced',
@@ -10298,12 +10353,30 @@ class SVGQualityChecker:
                     "file is not referenced by any svg_output <image> element.",
                 ))
 
+        # Keep placements separate: a complete original must not mask a clipped
+        # derivative, and stretch checks need the derivative's actual pixel size.
+        provenance_rows = dict(rows_by_filename)
+        for filename, item in derivatives.items():
+            parent = item['derived_from']
+            provenance_rows[parent] = provenance_rows[filename] = planned[parent]
+
+        for filename in sorted(referenced_paths.keys() & provenance_rows.keys()):
+            row = provenance_rows[filename]
+            derivative = derivatives.get(filename)
+            parent = derivative['derived_from'] if derivative else filename
             effective_no_crop = (
-                crop_policy == 'no-crop'
-                or acquire == 'formula'
-                or any(entry.get('crop') == 'no-crop' for entry in entries)
+                self._row_crop(row) == 'no-crop'
+                or self._row_acquire(row) == 'formula'
+                or any(entry.get('crop') == 'no-crop' for entry in lock_entries.get(parent, []))
             )
             if effective_no_crop:
+                if derivative and any(step['operation'] == 'crop_aspect' for step in derivative['treatments']):
+                    self._illustration_issues.append((
+                        'error',
+                        'planned_image_no_crop_violation',
+                        f"{filename} applied --crop-aspect to no-crop parent {parent}. "
+                        "Regenerate from the original without cropping.",
+                    ))
                 placements_by_svg: Dict[
                     Path,
                     List[Tuple[
@@ -10320,9 +10393,7 @@ class SVGQualityChecker:
                         mechanisms,
                         geometry,
                     ))
-                source_size = self._measure_image_pixels(
-                    referenced_paths.get(filename),
-                )
+                source_size = self._measure_image_pixels(referenced_paths[filename] - {None})
 
                 for svg_path, placements in placements_by_svg.items():
                     parsed_placements = []
@@ -10413,10 +10484,8 @@ class SVGQualityChecker:
                                 "remains visible.",
                             ))
 
-        self._check_sourced_image_provenance(
-            rows_by_filename,
-            project_path,
-        )
+        self._check_sourced_image_provenance(provenance_rows, project_path)
+        return used_parents
 
     def _check_sourced_image_provenance(
         self,
@@ -10994,6 +11063,7 @@ class SVGQualityChecker:
             f"  [ERROR] Files with errors: {file_errors} ({self._percentage(file_errors)}%){err_suffix}")
 
         self._print_provenance_category_summary()
+        print(format_typography(summarize_typography(self._typography)))
         self._print_carrier_receipt_summary()
 
         if self.issue_types:
@@ -11693,6 +11763,7 @@ class SVGQualityChecker:
             },
             'drift': drift,
             'carrier_receipt': self._carrier_receipt_summary(),
+            'typography': summarize_typography(self._typography),
             'project_issues': project_issues,
             'diagnostics': [
                 item for result in self.results for item in result['diagnostics']

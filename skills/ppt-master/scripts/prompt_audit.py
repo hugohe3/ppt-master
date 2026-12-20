@@ -423,7 +423,11 @@ def audit_load_sets(
     manifest_label: str,
     registry_members: dict[str, set[Any]],
 ) -> tuple[list[dict[str, Any]], list[Finding], set[str]]:
-    """Resolve declared load scenarios and enforce their maximum budgets."""
+    """Resolve manifest-defined load scenarios and enforce their maximum budgets.
+
+    Set names are opaque. Only ``include`` and ``files`` determine membership,
+    including for cumulative sets. The ``scope`` label is report metadata.
+    """
     findings: list[Finding] = []
     results: list[dict[str, Any]] = []
     resolved_cache: dict[str, list[Any]] = {}

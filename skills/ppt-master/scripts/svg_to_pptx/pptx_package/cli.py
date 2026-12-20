@@ -2040,25 +2040,32 @@ def _native_object_preflight_findings(
     return payload_findings, projection_findings
 
 
-def _release_blocked_graphics(
+def _native_marker_status(
     svg_files: list[Path],
-) -> list[tuple[str, str, str]]:
-    """Return graphics whose status metadata is invalid."""
+    *,
+    native_objects: bool,
+) -> tuple[bool, list[tuple[str, str, str]]]:
+    """Find requested replacements, including unreachable ones, and invalid statuses."""
+    has_markers = False
     blocked: list[tuple[str, str, str]] = []
     for svg_path in svg_files:
         try:
             root = ET.parse(svg_path).getroot()
-        except (OSError, ET.ParseError):
+        except (OSError, ET.ParseError) as exc:
+            if native_objects:
+                blocked.append((svg_path.name, '<svg>', f'cannot inspect markers: {exc}'))
             continue
         for elem in root.iter():
-            if elem.tag.rsplit('}', 1)[-1] == 'metadata':
+            if not native_objects and elem.tag.rsplit('}', 1)[-1] == 'metadata':
                 continue
             reason = native_marker_release_block_reason(elem)
             if reason is None:
+                if native_objects and native_replacement_kind(elem) in {'chart', 'table'}:
+                    has_markers = True
                 continue
             marker_id = elem.get('id') or elem.get('data-name') or '<unnamed>'
             blocked.append((svg_path.name, marker_id, reason))
-    return blocked
+    return has_markers, blocked
 
 
 def _reconstruction_only_graphics(
@@ -2403,8 +2410,10 @@ Recorded narration:
             'Replace opt-in data-pptx-replace-with chart/table groups with '
             'PowerPoint native Chart/Table objects. This data-object route may '
             'normalize styling or omit fallback-only visuals. Default-off markers '
-            'export as editable SVG-derived DrawingML shapes. The default-flow '
-            'output uses <project>_<ts>_native_charts_tables.pptx.'
+            'export as editable SVG-derived DrawingML shapes. With no chart/table '
+            'markers this flag is a no-op. Only enabled replacements add '
+            '_native_charts_tables before any _narrated or _kiosk suffix. '
+            'An explicit -o name is always used unchanged.'
         ),
     )
     parser.add_argument(
@@ -2803,7 +2812,10 @@ Recorded narration:
                 project_path,
                 roundtrip_manifest,
             )
-        except RuntimeError as exc:
+            if args.output:
+                # Reject explicit source collisions before materializing any pages.
+                validate_roundtrip_output_path(project_path, Path(args.output), roundtrip_manifest)
+        except (OSError, RuntimeError) as exc:
             print(f"Error: {exc}", file=sys.stderr)
             return 1
 
@@ -2913,36 +2925,6 @@ Recorded narration:
             project_name = project_info.get('name', project_path.name)
         except Exception:
             project_name = project_path.name
-
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-
-    backup_dir: Path | None = None
-    if args.output:
-        native_path = Path(args.output)
-    else:
-        exports_dir = project_path / "exports"
-        # --native-charts-and-tables yields a materially different file (PowerPoint
-        # Chart/Table objects instead of SVG-derived DrawingML shapes), so mark it
-        # in the default-flow name to distinguish the two editable object models.
-        # Narration flags likewise mark _narrated (audio embedded per slide +
-        # auto-advance timings). Flag-driven (not content-sniffed) so the name
-        # is predictable; an explicit -o keeps the caller's exact name untouched.
-        native_tag = "_native_charts_tables" if args.native_objects else ""
-        narrated_tag = "_narrated" if (args.recorded_narration or args.narration_audio_dir) else ""
-        kiosk_tag = "_kiosk" if args.kiosk else ""
-        native_path = exports_dir / f"{project_name}_{timestamp}{native_tag}{narrated_tag}{kiosk_tag}.pptx"
-        # Preserve svg_output/ only when it is the actual source. A custom -s
-        # directory remains the caller-owned source and is not copied under a
-        # misleading svg_output backup name.
-        if not diagnostic_source:
-            backup_dir = project_path / "backup" / timestamp
-
-    if args.roundtrip:
-        try:
-            validate_roundtrip_output_path(project_path, native_path, roundtrip_manifest)
-        except (OSError, RuntimeError) as exc:
-            print(f"Error: {exc}", file=sys.stderr)
-            return 1
 
     canvas_format = args.format
     expected_viewbox = (
@@ -3461,7 +3443,9 @@ Recorded narration:
                 print(f"  {message}", file=sys.stderr)
             return 1
 
-    release_blocked = _release_blocked_graphics(native_files)
+    use_native_objects, release_blocked = _native_marker_status(
+        native_files, native_objects=args.native_objects,
+    )
     if release_blocked:
         print(
             "Error: invalid PPTX graphic status metadata cannot enter an export. "
@@ -3498,7 +3482,7 @@ Recorded narration:
                 file=sys.stderr,
             )
 
-    if args.native_objects:
+    if use_native_objects:
         payload_findings, projection_findings = _native_object_preflight_findings(native_files)
         if payload_findings:
             print(
@@ -3532,11 +3516,10 @@ Recorded narration:
             )
         if payload_findings or projection_findings:
             return 1
-        fallbacks = _native_object_fallbacks(native_files)
+
+    # A missing planned replacement is still an error on a marker-free deck.
+    if args.native_objects:
         if not args.roundtrip:
-            active_native_count, _active_native_ids = collect_active_native_markers(
-                native_files
-            )
             spec_path = project_path / 'design_spec.md'
             if spec_path.is_file():
                 try:
@@ -3558,7 +3541,7 @@ Recorded narration:
                     for message in spec_errors:
                         print(f"  {message}", file=sys.stderr)
                     return 1
-            if active_native_count == 0:
+            if use_native_objects and not collect_active_native_markers(native_files)[0]:
                 print(
                     "Error: --native-charts-and-tables found 0 visible active "
                     'data-pptx-replace-with="chart|table" markers across the '
@@ -3569,6 +3552,15 @@ Recorded narration:
                     file=sys.stderr,
                 )
                 return 1
+        if not use_native_objects:
+            print(
+                "Info: --native-charts-and-tables found 0 chart/table markers. "
+                "Continuing with the default export (no-op).",
+                file=sys.stderr,
+            )
+
+    if use_native_objects:
+        fallbacks = _native_object_fallbacks(native_files)
         print(
             "Warning: --native-charts-and-tables replaces shape-based SVG fallbacks "
             "with PowerPoint Chart/Table objects. The native objects may normalize "
@@ -3587,6 +3579,31 @@ Recorded narration:
                 print(f"  {filename}: {marker_id} ({status})", file=sys.stderr)
             if len(fallbacks) > 20:
                 print(f"  ... and {len(fallbacks) - 20} more", file=sys.stderr)
+
+    # Name the effective export after preflight. A marker-free request must
+    # share the default name, trace and report conventions.
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    backup_dir: Path | None = None
+    if args.output:
+        native_path = Path(args.output)
+    else:
+        exports_dir = project_path / "exports"
+        native_tag = "_native_charts_tables" if use_native_objects else ""
+        narrated_tag = "_narrated" if (args.recorded_narration or args.narration_audio_dir) else ""
+        kiosk_tag = "_kiosk" if args.kiosk else ""
+        native_path = exports_dir / f"{project_name}_{timestamp}{native_tag}{narrated_tag}{kiosk_tag}.pptx"
+        # Preserve svg_output/ only when it is the actual source. A custom -s
+        # directory remains the caller-owned source and is not copied under a
+        # misleading svg_output backup name.
+        if not diagnostic_source:
+            backup_dir = project_path / "backup" / timestamp
+
+    if args.roundtrip and not args.output:
+        try:
+            validate_roundtrip_output_path(project_path, native_path, roundtrip_manifest)
+        except (OSError, RuntimeError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
 
     native_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -4088,7 +4105,7 @@ Recorded narration:
         image_sizing=args.image_sizing,
         image_scale=args.image_scale,
         image_quality=args.image_quality,
-        native_objects=args.native_objects,
+        native_objects=use_native_objects,
         pptx_structure=pptx_structure,
         structured_baseline=structured_baseline,
         baseline_layout_specs=baseline_layout_specs,
@@ -4197,7 +4214,7 @@ Recorded narration:
                     compatibility_export
                 ),
                 authoring_roundtrip=authoring_roundtrip_report,
-                native_objects_requested=bool(args.native_objects),
+                native_objects_requested=use_native_objects,
                 require_canonical=release_quality_gate,
             )
         except PptxPostflightValidationError as exc:
