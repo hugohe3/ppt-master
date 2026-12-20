@@ -323,15 +323,28 @@ class PageTests(unittest.TestCase):
                            "top": (0.5, 0, 0.5, 1), "bottom": (0.5, 1, 0.5, 0)}.items():
             with self.subTest(side=side):
                 self.slide = Slide()
-                self.slide.scrim(0, 0, 1280, 720, side=side, max_opacity=0.8)
+                self.slide.scrim(0, 0, 1280, 720, side=side)
                 root = self.check_page()
                 gradient = root.find("./{*}defs/{*}linearGradient")
                 self.assertEqual(tuple(float(gradient.get(k)) for k in ("x1", "y1", "x2", "y2")), axis)
-                self.assertEqual([stop.get("offset") for stop in gradient], ["0%", "25%", "50%", "75%", "100%"])
-                self.assertEqual([stop.get("stop-opacity") for stop in gradient], ["0.8", "0.672", "0.4", "0.128", "0"])
+                self.assertEqual([stop.get("offset") for stop in gradient],
+                                 ["0%", "16%", "34%", "52%", "70%", "86%", "100%"])
+                self.assertEqual([stop.get("stop-opacity") for stop in gradient],
+                                 ["0.8", "0.72", "0.576", "0.384", "0.2", "0.064", "0"])
                 self.assertEqual(root[-1].get("fill"), f"url(#{gradient.get('id')})")
                 self.assertTrue(root[-1].get("id"))
                 self.assertEqual(root[-1].get("data-pptx-role"), "decoration")
+
+    def test_text_align_accepts_css_aliases(self) -> None:
+        with self.slide.group("aligned") as g:
+            g.text(80, 60, 200, "Left", align="left")
+            g.text(640, 140, 200, "Center", align="center")
+            g.text(1200, 220, 200, "Right", align="right")
+        root = self.check_page()
+        anchors = [node.get("text-anchor") for node in root.findall("./{*}g/{*}text")]
+        self.assertEqual(anchors, ["start", "middle", "end"])
+        with self.assertRaises(ValueError):
+            self.slide.group("bad-align").text(80, 300, 200, "Oops", align="justify")
 
     def test_preset_atoms_boolean_and_icons(self) -> None:
         self.slide.preset("hexagon", 80, 88, 140, 112, fill="#FFFFFF", stroke="#AAAABB", id="hex")

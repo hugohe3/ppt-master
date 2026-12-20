@@ -347,12 +347,15 @@ class Slide:
         return f"url(#{effect.get('id')})"
 
     def scrim(self, x: float, y: float, w: float, h: float, *, side: str = "left",
-              color: str = "#141618", max_opacity: float = 0.92, id: str | None = None) -> Slide:
+              color: str = "#141618", max_opacity: float = 0.80, id: str | None = None) -> Slide:
         angles = {"left": 0, "top": 90, "right": 180, "bottom": 270}
         if side not in angles:
             raise ValueError("Use left, top, right or bottom")
-        stops = [(i / 4, color, _unit(max_opacity) * fraction)
-                 for i, fraction in enumerate((1, 0.84, 0.5, 0.16, 0))]
+        ramp = (
+            (0.0, 1.0), (0.16, 0.90), (0.34, 0.72), (0.52, 0.48),
+            (0.70, 0.25), (0.86, 0.08), (1.0, 0.0),
+        )
+        stops = [(offset, color, _unit(max_opacity) * fraction) for offset, fraction in ramp]
         # The semantic marker vocabulary registers scrims as static decoration.
         attrs = _attrs(id=self._id(id, "scrim"), data_pptx_role="decoration",
                        fill=self.linear_gradient(stops, angle=angles[side]))
@@ -763,8 +766,11 @@ class Group:
         if leading is None:
             leading = 1.25 if size >= 30 else 1.5
         _positive(size, w, leading)
-        if align not in ("start", "middle", "end"):
-            raise ValueError("Use start, middle or end")
+        align_map = {"start": "start", "middle": "middle", "end": "end",
+                     "left": "start", "center": "middle", "right": "end"}
+        if align not in align_map:
+            raise ValueError("Use start, middle, end (or left, center, right)")
+        align = align_map[align]
         if spans:
             joined = "".join(value for value, _ in spans)
             if content and content != joined:
@@ -905,7 +911,7 @@ cells = area.cells(2, 3, gap_x=16, gap_y=12)
 # These examples use images/lake.jpg, a synced icon and a registered map fragment.
 
 s.bg_photo(0, 0, 1280, 720, "lake.jpg")
-s.scrim(0, 0, 1280, 720, side="left", max_opacity=0.92)
+s.scrim(0, 0, 900, 720, side="left", max_opacity=0.80)
 s.rule(72, 620, 1208, 620, stroke="#D5CEC1", width=2)
 s.preset("hexagon", 1080, 50, 80, 70, fill="#22778A")
 ink = s.linear_gradient([(0, "#22778A"), (1, "#112244")], angle=30)
@@ -913,18 +919,18 @@ glow = s.radial_gradient([(0, "#FFFFFF"), (1, "#55AAFF", 0.3)])
 shadow = s.drop_shadow(dx=0, dy=4, blur=6, opacity=0.2)
 
 # Group is a playback unit. Bounds are automatic or pass bounds=Rect(...).
-# x is the SVG anchor (start/middle/end). y is top-of-box, baseline = y + 0.85*size.
+# x is the anchor (start/middle/end or left/center/right). y is top-of-box.
+# Pass multi-line prose as one \n-joined string; never loop g.text() per line.
 # Leading defaults to 1.5 below 30px, 1.25 otherwise. bottom_y includes descent.
 with s.group("hero-copy") as g:
     bottom_y = g.text(left.x, left.y, left.w, "Lake survey", size=48, color="#FFFFFF")
     g.text(72, bottom_y+12, 480, "May 2026", color="#FFFFFF", spans=[("May ", {}), ("2026", {"weight":"bold"})])
     g.photo(*right, "lake.jpg", focal=(0.8, 0.2), clip="snip1Rect")
-    g.picture_text(72, 300, "WATER", image="lake.jpg", size=84)
     g.icon("chunk-filled/route", 72, 450, size=32)
     g.rect(140, 450, 80, 36, fill=ink, filter=shadow)
     bar = {"type":"rect","frame":[240,450,80,36]}
     g.boolean("subtract", [bar, {"type":"circle","cx":280,"cy":468,"r":8}], fill=glow)
-# Also g.circle, ellipse, polygon, path, line, rule, preset. Use #RRGGBB.
+# Also g.circle, ellipse, polygon, path, line, rule, preset, and opt-in g.picture_text(x, y, text, image=..., size=...). Use #RRGGBB.
 # Images resolve under project/images or from a path. Focal anchors the excess
 # width/height from 0 to 1. Use fit="contain" for an unclipped image.
 s.save(project / "svg_output" / "01.svg")
