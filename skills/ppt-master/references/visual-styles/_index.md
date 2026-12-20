@@ -108,7 +108,7 @@ an exact authoring preset here.
 
 ## 3. Editable `custom` projection
 
-Each Default Stage-2 direction authors one visible, non-empty `custom` aesthetic under [`strategist.md`](../strategist.md) §d — its cross-page visual identity (surface temperament, composition energy, density, whitespace rhythm, typography character, and texture) without projecting per-page corner-radius/shadow bans or collapsing multi-reference blends into their most restrained intersection — naming only the catalog bases it actually uses. Quick resolves one preset or custom behavior under [`quick-generate.md`](../../workflows/profiles/quick-generate.md) §2 and persists nothing.
+Each Default Stage-2 direction authors one visible, non-empty `custom` aesthetic under [`strategist.md`](../strategist.md) §d — its cross-page visual identity (surface temperament, composition energy, density, whitespace rhythm, typography character, texture, and structural coherence), never generic filler ("modern/clean/minimal"), avoidance lists, per-page corner-radius/shadow/clipping/overlay bans outside the capability boundary above (prohibitions belong only to explicit user, material, or template constraints), or a lowest-common-denominator collapse when blending multiple references — naming only the catalog bases it actually uses. Quick resolves one preset or custom behavior under [`quick-generate.md`](../../workflows/profiles/quick-generate.md) §2 and persists nothing.
 
 ---
 

@@ -27,7 +27,7 @@ Whiteboard-ink minimalism — a pale field, confident black hand-ink line work, 
 
 ## 4. Texture / elevation
 
-- Strictly flat — no shadows, no paper grain (the field stays clean). Depth reads from line weight and spacing alone.
+- Predominantly flat and clean — depth reads primarily from line weight and open spacing, reserving subtle elevation or washes only when a layered callout or photograph needs legibility.
 
 ## 5. Paired image-rendering
 

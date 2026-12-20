@@ -14,7 +14,7 @@ Approachable and modern. Rounded cards, gentle elevation, friendly rhythm. For p
 ## 2. Typography character
 
 - Friendly sans (humanist or geometric); medium weights; clear but not severe hierarchy.
-- Rounded, open letterforms suit; avoid condensed / industrial faces.
+- Open, approachable sans letterforms set a warm tone; reserve condensed or technical faces for compact tables or data callouts when helpful.
 
 > Families are chosen at confirmation `g`; this style asks for an approachable sans *character*. This governs editable native text; decorative-lettering eligibility remains a separate carrier decision.
 
@@ -27,7 +27,7 @@ Approachable and modern. Rounded cards, gentle elevation, friendly rhythm. For p
 
 ## 4. Texture / elevation
 
-- Gentle elevation: soft shadows on floating cards, subtle tints, and optional same-hue gradients. Keep the elevation hierarchy shallow and coherent; peer-grid cards stay flat.
+- Gentle elevation: soft shadows on floating cards, subtle tints, and optional same-hue gradients keep depth shallow, coherent, and focused on hierarchy.
 
 ## 5. Paired image-rendering
 

@@ -22,7 +22,7 @@ Brutalist editorial newspaper. Wall-to-wall small type, irregular column widths,
 ## 3. Using the deck's colors
 
 - Near-monochrome: ink-dark structure and type on a paper-light field; use a localized spot accent as punctuation, such as a masthead rule, key figure, or stamp.
-- Color as punctuation, not fill. No color blocking, no gradients — the accent earns attention by scarcity.
+- Color as punctuation, not decorative fill — reserve color blocking or gradients strictly for photographic legibility or data encoding so the accent earns attention by scarcity.
 
 > HEX values come from confirmation `e`; this style only governs how sparingly the accent is used — it names no colors.
 

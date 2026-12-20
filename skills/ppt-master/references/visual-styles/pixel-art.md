@@ -20,13 +20,13 @@
 ## 3. Using the deck's colors
 
 - Colors used as palette slots: primary the dominant object, secondary the terrain / background, accent the highlights and markers; a darker shade of the primary serves as outline pixels.
-- Flat blocks only — shading comes from palette layering (lighter top, darker bottom), never gradients.
+- Flat pixel blocks lead — shading typically reads through stepped palette layering (lighter top, darker bottom) rather than smooth gradients.
 
 > HEX values come from confirmation `e`; this style only governs the palette-slot, flat-pixel discipline — it names no colors.
 
 ## 4. Texture / elevation
 
-- No texture beyond the pixel grid itself; strictly flat blocks. Depth reads from lighter-top / darker-bottom pixel shading, not drop shadows.
+- Predominantly flat pixel-grid planes — depth reads primarily from stepped lighter-top / darker-bottom pixel shading or crisp pixel-offset shadows rather than soft blurred elevation.
 
 ## 5. Paired image-rendering
 

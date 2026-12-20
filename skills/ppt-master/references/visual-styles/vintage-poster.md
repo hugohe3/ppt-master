@@ -20,13 +20,13 @@ Mid-century print poster (1950s–1970s) — bold rounded-geometric shapes, limi
 ## 3. Using the deck's colors
 
 - Applied as limited flat blocks (a small set of colors): the primary dominates large blocks, the secondary reads as a warm paper field, the accent marks small shapes or tints the halftone.
-- Flat color only — no gradients; depth comes from overlap, not blending.
+- Limited flat ink planes lead — depth comes primarily from bold shape overlap rather than smooth gradients, reserving gradients for subtle photographic scrims or print washes when needed.
 
 > HEX values come from confirmation `e`; this style only governs the limited-flat-block, halftone discipline — it names no colors.
 
 ## 4. Texture / elevation
 
-- Flat — depth implied via overlapping shapes, never via shadow. Halftone dot pattern or paper grain at low opacity gives printed age; slight ink-offset character is on-brand.
+- Print-flat elevation — depth reads primarily from overlapping shapes, halftone dot patterns, low-opacity paper grain, and slight ink-offset layering, keeping shadows minimal and purposeful.
 
 ## 5. Paired image-rendering
 

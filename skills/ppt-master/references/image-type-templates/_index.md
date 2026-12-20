@@ -12,7 +12,7 @@ A **type** optionally describes the **internal geometric composition skeleton** 
 - *not* "what subject occupies the image" — single subject, single person, big number, no subject: these are all expressible through §4.1 no-type primitives or natural-language prompt description, not through types
 - *not* a high-level asset category — the row's `Purpose` + `Reference` columns in `design_spec.md §VIII` already carry that, no separate vocabulary needed
 
-**Reference — when to skip type**: Prefer native SVG (`diagram_fragment_svg.py`, `mermaid_to_svg.py`, `geo_map.py`, or native Charts/Tables) for editable flowcharts, matrices, pyramids, funnels, timelines, and exact maps; reserve bitmap `type` templates for illustrative visuals where an AI image genuinely wins. Every `hero_page` omits type and uses the prose primitives in [`image-generator.md`](../image-generator.md) §4.1. A local single-subject or single-person region also omits type and uses Primitive A/B sized to that region. A local structural visual with no genuine catalog match omits type and uses custom Primitive E prose. The 11 types below are recall tools, not a closed set.
+**Reference — when to skip type**: Every `hero_page` omits type and uses the prose primitives in [`image-generator.md`](../image-generator.md) §4.1. A local single-subject or single-person region also omits type and uses Primitive A/B sized to that region. A local structural visual with no genuine catalog match omits type and uses custom Primitive E prose. The 11 types below are recall tools for confirmed AI rows, not a closed set.
 
 ---
 

@@ -9,7 +9,7 @@ Warm hand-drawn sketchnote — soft paper field, black ink doodle line work, gen
 - Shape language: rounded shapes drawn with a slight wobble; pastel block fills that slightly overshoot their outlines (hand-painted feel); simple cartoon icons. When a contour must read as doodled, draw the wobble as a `<path>` with non-aligned points rather than treating `<rect rx>` as hand drawing. Functional native contours remain eligible and may share the page with hand-drawn marks.
 - Composition geometry: a wavy-arrow journey path structuring the whole page; a radial mind-map around a central doodle; a hand-drawn banner ribbon carrying the title; numbered circles hopping along a dotted route; one cloud frame around the idea that matters.
 - Decoration: small doodles — stars, sparkles, dots, underlines — sprinkled sparingly for warmth; wavy hand-drawn arrows connecting ideas with short inline labels.
-- Whitespace: airy and well-organized; generous gaps between elements keep it friendly, never dense.
+- Whitespace: airy and well-organized; generous gaps between elements keep it friendly and approachable even on fuller reference pages.
 
 ## 2. Typography character
 
@@ -20,13 +20,13 @@ Warm hand-drawn sketchnote — soft paper field, black ink doodle line work, gen
 ## 3. Using the deck's colors
 
 - Warm, soft paper field; the deck's colors rendered as gentle pastel tints inside the blocks rather than full saturation; one accent reserved for a key arrow or emphasis.
-- Generous but gentle — soft tints, never high-chroma or rainbow.
+- Generous and gentle — soft pastel tints lead the palette, keeping stronger accents localized to focal emphasis.
 
 > HEX values come from confirmation `e`; this style only governs the soft-pastel, warm-field discipline — it names no colors.
 
 ## 4. Texture / elevation
 
-- Flat 2D — sketchnote is intentionally flat. Optional subtle paper grain for warmth; no drop shadows.
+- Predominantly flat 2D sketchbook look — optional subtle paper grain for warmth, reserving subtle elevation only when a layered photo or note card benefits from lift.
 
 ## 5. Paired image-rendering
 

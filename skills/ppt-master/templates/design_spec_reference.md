@@ -167,7 +167,7 @@ One ordered Slide block per page matching §I `Page Count`:
 
 - **Audience move**: <audience state before → after>
 - **Relationships**: <semantic units and source-stated order/link/parent/membership/contrast/overlap, or none; no shapes/carriers>
-- **Composition**: <Reference — macro focus or reading priority only; omit pixel widths, corner radii, or repeating column/box templates; optional at brief depth>
+- **Composition**: <Reference — macro focus or reading priority only; omit non-binding pixel widths, corner radii, or repeating column/box templates unless required by a `(binding)` contract; optional at brief depth>
 - **Title**: <preferred page title>
 - **Core message**: <one governing assertion>
 - **Content**: <complete copy at complete depth; compact block list at brief depth>

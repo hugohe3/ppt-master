@@ -31,7 +31,7 @@ Two sub-structures:
 
 | LAYOUT | 2-5 equal-weight zones arranged in grid or radial pattern. Each zone is visually distinct (own color/icon) but structurally equal |
 | ELEMENTS | One icon per zone + (optional) one short keyword. Connecting lines NOT required (unlike framework/flowchart) |
-| NEGATIVE SPACE | Generous between zones (10-15% gutters) and inside each zone (60-70% of zone for content, rest as padding) |
+| NEGATIVE SPACE | Comfortable gutters between zones and breathing room inside each zone without artificial outer borders |
 | BALANCE | Zones are visually equal — no zone dominates |
 
 ## 2. Text-policy variants
@@ -58,4 +58,4 @@ Sample fragment:
 
 **Snippet A — vector-illustration + cool-corporate, 2×2 grid, text_policy: none, 600×600**
 
-> Clean flat vector illustration infographic. The composition is a 2×2 grid of equal-sized rounded-rectangle zones, separated by clean gutters (about 12% of canvas width). Each zone has a solid fill in a different tint of the deck's palette: upper-left in primary deep navy `#1E3A5F`, upper-right in a slightly lighter navy tint, lower-left in another navy tint, lower-right with accent gold `#D4AF37` as the highlighted zone (about 7% of canvas total accent area). Crisp 2px outlines, single 8% soft drop shadow under each zone. Each zone contains one simple iconic symbol in white fill — chart bar (upper-left), lightbulb (upper-right), target (lower-left), upward arrow (lower-right). Background field secondary light gray `#F8F9FA` showing through the gutters. Composed as a 600×600 half-page block with 14% inner padding around the grid. NO text, letters, numbers, or labels anywhere — SVG labels added externally. Color values are rendering guidance only. Simplified iconic symbols, no realistic faces.
+> Clean flat vector illustration infographic. The composition is a 2×2 grid of equal-sized rounded-rectangle zones, separated by clean gutters (about 12% of canvas width). Each zone has a solid fill in a different tint of the deck's palette: upper-left in primary deep navy `#1E3A5F`, upper-right in a slightly lighter navy tint, lower-left in another navy tint, lower-right with accent gold `#D4AF37` as the highlighted zone (about 7% of canvas total accent area). Crisp 2px outlines, single 8% soft drop shadow under each zone. Each zone contains one simple iconic symbol in white fill — chart bar (upper-left), lightbulb (upper-right), target (lower-left), upward arrow (lower-right). Background field secondary light gray `#F8F9FA` showing through the gutters. Composed as a 600×600 half-page block with calm surrounding ground and no outer border. NO text, letters, numbers, or labels anywhere — SVG labels added externally. Color values are rendering guidance only. Simplified iconic symbols, no realistic faces.

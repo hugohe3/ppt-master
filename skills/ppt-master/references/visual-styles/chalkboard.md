@@ -20,13 +20,13 @@ Classroom chalkboard — a dark slate field, soft chalk-stroke line work, powder
 ## 3. Using the deck's colors
 
 - Dark slate field; off-white chalk carries most marks; the deck's colors appear as soft, powdery pastel chalk accents, used sparingly.
-- Restrained and powdery — never saturated fills.
+- Restrained, powdery chalk character — soft pastel accents stand out best against the dark slate without overwhelming it with heavy solid blocks.
 
 > HEX values come from confirmation `e`; this style only governs the chalk-on-slate, powdery-accent discipline — it names no colors.
 
 ## 4. Texture / elevation
 
-- Flat — depth from chalk-stroke weight, not material. Chalk-dust grain texture across the board is on-brand; no drop shadows.
+- Predominantly flat board surface — depth reads primarily from chalk-stroke weight and subtle chalk-dust grain texture, reserving light elevation only where a layered photo or floating note needs separation.
 
 ## 5. Paired image-rendering
 

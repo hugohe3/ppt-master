@@ -6,7 +6,7 @@ Risograph zine / DIY poster — misregistered color layers, halftone dots, a tig
 
 ## 1. Shape & decoration
 
-- Shape language: cut-and-paste blocks, offset color shapes, rough frames; outlines in a near-black ink tone. Corner radius low or zero — print-flat, not soft-digital.
+- Shape language: cut-and-paste blocks, offset color shapes, rough frames; outlines in a near-black ink tone; typically crisp low-radius or square print corners, reserving curves for purposeful graphic cutouts or contours.
 - Composition geometry: rotated pasted-on blocks (slight skew) building the collage stage; a torn-strip band as the section divider; an oversized halftone shape bleeding behind the content; a photocopy frame or taped corner anchoring the focal block; column scraps at mixed widths.
 - Decoration: the riso print artifacts — subtle visible color-layer misregistration, halftone-dot `<pattern>` texture, overlapping color blocks that imply another color where they cross. Texture is the decoration.
 - Whitespace: poster-like — bold focal blocks with raw margins; deliberate roughness over clean alignment.
@@ -27,7 +27,7 @@ Risograph zine / DIY poster — misregistered color layers, halftone dots, a tig
 
 ## 4. Texture / elevation
 
-- Flat print, no digital elevation. Depth from layer offset and halftone grain, not shadows. Warm-paper grain via faint texture / low-opacity halftone is on-brand; avoid drop shadows and slick gradients.
+- Print-flat texture — depth reads primarily from layer offset, faint warm-paper grain, and low-opacity halftone dot patterns; keep digital elevation or gradients minimal and strictly purposeful.
 
 ## 5. Paired image-rendering
 

@@ -57,7 +57,7 @@ Assemble one coherent prose paragraph (~100–220 words for routine visuals; exp
 
 ### 4.2 Prompt Depth — Expand for Domain Accuracy
 
-For scientific, engineering, medical, or regulated figures, ignore the 300-word default and expand to 500–1000+ words naming exact domain conventions (IUPAC colors, bond/lattice notation, scale bars, axis units, subplot markers, section cuts). Never pre-emptively shorten technical figures.
+For scientific, engineering, medical, or regulated figures, ignore the 100–220-word routine default and expand to 500–1000+ words naming exact domain conventions (IUPAC colors, bond/lattice notation, scale bars, axis units, subplot markers, section cuts). Never pre-emptively shorten technical figures.
 
 ### 4.3 Illustration Sheets — One Generation, Many Composable Slices
 

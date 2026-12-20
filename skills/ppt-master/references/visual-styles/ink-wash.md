@@ -6,7 +6,7 @@ New-Chinese ink-wash — a rice-paper field, vast literati whitespace, restraine
 
 ## 1. Shape & decoration
 
-- Shape language: minimal brush-stroke marks and hairline dividers; the occasional ink-dark block; a single seal-stamp (印章) square as a focal accent. Avoid repeated card / box grids so emptiness remains the structure. A mark intended as brush stroke or ink bleed uses an irregular `<path>` with uneven control points rather than an `<ellipse>` / `<circle>` standing in for a wash. Functional native contours remain eligible when they serve meaning without turning the page into boxed UI.
+- Shape language: minimal brush-stroke marks and hairline dividers; the occasional ink-dark block; a single seal-stamp (印章) square as a focal accent; favor open spatial framing over repetitive card grids so emptiness remains the structure. A mark intended as brush stroke or ink bleed uses an irregular `<path>` with uneven control points rather than an `<ellipse>` / `<circle>` standing in for a wash. Functional native contours remain eligible when they serve meaning without turning the page into boxed UI.
 - Composition geometry: one broad brush sweep as the page's diagonal spine; an open ensō-like ring framing the core phrase; a vertical scroll band ordering a sequence; a low wash horizon with content floating in the emptiness above; the seal square placed to counterweight an asymmetric field.
 - Decoration: almost none; what little appears reads as brush and seal. Asymmetric, scroll-like composition with deliberate off-balance.
 - Whitespace: vast and intentional — the rice-paper field carries most of the page; a few elements float in great calm.
@@ -26,7 +26,7 @@ New-Chinese ink-wash — a rice-paper field, vast literati whitespace, restraine
 
 ## 4. Texture / elevation
 
-- Flat — emptiness and brush weight carry depth, not shadow. Optional faint paper grain or low-opacity ink-bleed wash; no drop shadows.
+- Predominantly flat — emptiness and brush weight carry depth, with optional faint paper grain or low-opacity ink-bleed washes; reserve elevation strictly for layered photographic or floating artifact presence.
 
 ## 5. Paired image-rendering
 
