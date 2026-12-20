@@ -740,8 +740,8 @@ class PseudoMarkerAndNativeDeliveryGuardTests(unittest.TestCase):
                 + "</svg>",
                 encoding="utf-8",
             )
-            errs_extra = reconcile_design_spec_native_ready(strict_spec, [s_extra])
-            self.assertTrue(any("undeclared active" in e and "extra" in e for e in errs_extra), errs_extra)
+            # Executor-added valid native marker (matching id==name, no =no ban) is permitted.
+            self.assertEqual(reconcile_design_spec_native_ready(strict_spec, [s_extra]), [])
 
             bare_yes_spec = (
                 "## IX. Content Outline\n"
@@ -1939,8 +1939,7 @@ class NativeReadyCoverageTests(unittest.TestCase):
             self.assertEqual(reconcile_design_spec_native_ready(bare, [first]), [])
             self.assertEqual(reconcile_design_spec_native_ready("## VIII. Notes", [first]), [])
             for files in ([first, second], [second, first]):
-                errors = reconcile_design_spec_native_ready(named, files)
-                self.assertTrue(any("undeclared active" in e and "cost" in e and "01_b.svg" in e for e in errors))
+                self.assertEqual(reconcile_design_spec_native_ready(named, files), [])
                 self.assertTrue(any("exactly 1" in e for e in reconcile_design_spec_native_ready(bare, files)))
             duplicate = slide("slide_01.svg", "rev", "rev")
             self.assertTrue(any("expected exactly 1" in e for e in reconcile_design_spec_native_ready(
@@ -1952,8 +1951,10 @@ class NativeReadyCoverageTests(unittest.TestCase):
                 self.assertTrue(any("identity disagrees" in e for e in errors), errors)
             for filename in ("01.svg", "02.svg", "unnumbered.svg"):
                 undeclared = slide(filename, "cost", "cost")
-                errors = reconcile_design_spec_native_ready(outline, [undeclared])
-                self.assertTrue(any("undeclared active" in e and filename in e for e in errors), errors)
+                self.assertEqual(reconcile_design_spec_native_ready(outline, [undeclared]), [])
+                bad_undeclared = slide(filename, "cost", "other")
+                errors = reconcile_design_spec_native_ready(outline, [bad_undeclared])
+                self.assertTrue(any("identity disagrees" in e and filename in e for e in errors), errors)
 
 
 if __name__ == "__main__":

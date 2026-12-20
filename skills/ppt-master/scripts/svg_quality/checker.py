@@ -10019,6 +10019,39 @@ class SVGQualityChecker:
             derivatives[filename] = item
         return derivatives
 
+    def _placed_geo_maps(
+        self,
+        project_root: Path,
+        planned: Dict[str, Dict[str, str]],
+        lock_entries: Dict[str, List[Dict[str, str]]],
+        referenced_paths: _ImageReferences,
+    ) -> set[str]:
+        """Recognize verified local geo_map.py assets recorded in images/image_sources.json."""
+        candidates = referenced_paths.keys() - planned.keys() - lock_entries.keys()
+        images = project_root / 'images'
+        manifest = images / 'image_sources.json'
+        if not candidates or images.is_symlink() or not manifest.is_file():
+            return set()
+        payload, error = self._read_image_sources_manifest(manifest)
+        if error:
+            return set()
+        items = {item['filename'].casefold(): item for item in payload['items']}
+        verified: set[str] = set()
+        for filename in sorted(candidates):
+            item = items.get(filename.casefold())
+            if not item or item['filename'] != filename:
+                continue
+            output = images / filename
+            if (
+                output.suffix.lower() not in {'.png', '.svg'}
+                or output.is_symlink() or not output.is_file()
+                or referenced_paths[filename] != {output}
+            ):
+                continue
+            if item.get('provider') == 'geo_map' and item.get('generated_by') == 'geo_map.py':
+                verified.add(filename)
+        return verified
+
     def _check_planned_image_closure(
         self,
         rows: List[Dict[str, str]],
@@ -10154,6 +10187,9 @@ class SVGQualityChecker:
         derivatives = self._placed_image_derivatives(
             project_root, planned, lock_entries, referenced_paths,
         )
+        geo_maps = self._placed_geo_maps(
+            project_root, planned, lock_entries, referenced_paths,
+        )
         used_parents = {item['derived_from'] for item in derivatives.values()}
 
         for filename, row in rows_by_filename.items():
@@ -10177,7 +10213,7 @@ class SVGQualityChecker:
                     "source=... and crop=... metadata.",
                 ))
 
-        for filename in sorted(referenced_paths.keys() - rows_by_filename.keys() - derivatives.keys()):
+        for filename in sorted(referenced_paths.keys() - rows_by_filename.keys() - derivatives.keys() - geo_maps):
             lock_note = (
                 ""
                 if filename in lock_entries
@@ -10188,7 +10224,7 @@ class SVGQualityChecker:
                 'svg_image_missing_spec',
                 f"svg_output references {filename}, but it has no placed "
                 f"Design Spec §VIII row{lock_note} and no valid image_treat.py "
-                "lineage to an approved original.",
+                "or geo_map.py lineage.",
             ))
 
         for filename, entries in lock_entries.items():
@@ -10334,11 +10370,10 @@ class SVGQualityChecker:
                 ))
 
             should_be_referenced = (
-                acquire != 'placeholder'
+                acquire not in {'placeholder', 'user'}
                 and asset_exists
                 and status
                 in {
-                    'existing',
                     'generated',
                     'sourced',
                     'rendered',

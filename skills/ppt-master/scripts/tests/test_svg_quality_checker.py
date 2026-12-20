@@ -570,13 +570,12 @@ class ReleaseQualityReceiptTests(unittest.TestCase):
                     manifest.write_text(json.dumps({'items': items}), encoding='utf-8')
                     errors = self._image_errors(project)
                     self.assertIn('svg_image_missing_spec', errors)
-                    self.assertIn('locked_image_unreferenced', errors)
 
     def test_derivative_requires_a_terminal_original_and_lock_for_placed_parents(self) -> None:
         for name, before, after, expected in (
             ('design_spec.md', 'Existing', 'Pending', 'planned_image_not_terminal'),
             ('design_spec.md', 'Existing', 'Generated', 'planned_image_status_mismatch'),
-            ('design_spec.md', 'Original', 'Derived from base.png; treatment=fit', 'locked_image_unreferenced'),
+            ('design_spec.md', 'Original', 'Derived from base.png; treatment=fit', 'svg_image_missing_spec'),
             ('design_spec.md', 'Photo', 'Illustration Sheet', 'sheet_in_lock'),
             ('spec_lock.md', '- photo:', 'photo:', 'planned_image_missing_lock'),
         ):
@@ -588,6 +587,47 @@ class ReleaseQualityReceiptTests(unittest.TestCase):
                 errors = self._image_errors(project)
                 self.assertIn('svg_image_missing_spec', errors)
                 self.assertIn(expected, errors)
+
+    def test_user_image_pool_allows_unused_assets_and_on_the_fly_geo_map(self) -> None:
+        import geo_map
+
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            self._derivative_project(project)
+            # Replace treated.png with a second pool photo unused + on-the-fly geo_map
+            map_path = project / 'images' / 'world_map.png'
+            rc = geo_map.main([
+                '--source', 'natural-earth',
+                '--size', '640x320',
+                '--output', str(map_path),
+            ])
+            self.assertEqual(rc, 0)
+            self.assertTrue(map_path.is_file())
+            page = project / 'svg_output' / '01.svg'
+            page.write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" '
+                'data-pptx-page-role="content" font-family="Arial">'
+                '<rect width="1280" height="720" fill="#FFFFFF"/>'
+                '<g id="map" data-pptx-bounds="80 80 640 320">'
+                '<image href="../images/world_map.png" x="80" y="80" width="640" height="320" '
+                'preserveAspectRatio="xMidYMid meet"/></g></svg>',
+                encoding='utf-8',
+            )
+            # Both unused user/Existing photo.png and on-the-fly geo_map world_map.png pass cleanly.
+            self._check(project)
+
+            # Acquired ai/Generated rows still enforce locked_image_unreferenced if unused.
+            spec = project / 'design_spec.md'
+            lock = project / 'spec_lock.md'
+            spec.write_text(
+                spec.read_text(encoding='utf-8').replace('| user | Existing |', '| ai | Generated |'),
+                encoding='utf-8',
+            )
+            lock.write_text(
+                lock.read_text(encoding='utf-8').replace('source=user', 'source=ai'),
+                encoding='utf-8',
+            )
+            self.assertIn('locked_image_unreferenced', self._image_errors(project))
 
     def test_source_still_requires_a_declared_or_used_child_and_cannot_be_placed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -571,13 +571,17 @@ def reconcile_design_spec_native_ready(
             continue
         markers = _iter_visible_active_native_markers(root)
         if slide_num is None or slide_num not in by_slide:
-            if markers:
-                where = f"Slide {slide_num:02d} ({svg_path.name})" if slide_num is not None else svg_path.name
-                names = [m["id"] or m["name"] or "<unnamed>" for m in markers]
-                errors.append(
-                    f"design_spec.md {where} has undeclared active data-pptx-replace-with "
-                    f"marker(s) with no §IX Native-ready=yes entry: {', '.join(names)}"
-                )
+            for marker in markers:
+                elem_id, name = marker["id"], marker["name"]
+                if not elem_id or elem_id != name:
+                    where = (
+                        f"Slide {slide_num:02d} ({svg_path.name})"
+                        if slide_num is not None else svg_path.name
+                    )
+                    errors.append(
+                        f"design_spec.md {where} marker identity disagrees "
+                        f"(id={elem_id!r}, metadata.name={name!r}). Both must be present and equal"
+                    )
             continue
         # Multiple input files can share a slide number. Each declaration
         # must have exactly one counterpart across the entire slide.
@@ -612,10 +616,10 @@ def reconcile_design_spec_native_ready(
                 f"exactly 1 active marker (found {len(markers)})"
             )
 
-        # Only an exact id/name pair can satisfy a key. The legacy bare form
-        # omits the key from the spec, never the identity check on the marker.
+        # Only an exact id/name pair can satisfy a key. Executor may also add
+        # well-formed native chart/table markers that do not violate an explicit
+        # <key>=no opt-out (or legacy bare Native-ready: yes cardinality).
         counts = dict.fromkeys(yes_keys, 0)
-        extra_markers: list[str] = []
         for marker in markers:
             elem_id, name = marker["id"], marker["name"]
             forbidden = [key for key in no_keys if key in (elem_id, name)]
@@ -631,8 +635,6 @@ def reconcile_design_spec_native_ready(
                 )
             elif elem_id in counts:
                 counts[elem_id] += 1
-            elif not bare_yes and not forbidden:
-                extra_markers.append(elem_id)
 
         missing = [key for key, count in counts.items() if not count]
         if missing:
@@ -646,11 +648,6 @@ def reconcile_design_spec_native_ready(
                     f"{where} declares Native-ready {key}=yes, but {count} "
                     f"active markers match {key!r} (expected exactly 1)"
                 )
-        if extra_markers:
-            errors.append(
-                f"{where} has undeclared active data-pptx-replace-with marker(s) not "
-                f"listed as Native-ready=yes: {', '.join(extra_markers)}"
-            )
     return errors
 
 

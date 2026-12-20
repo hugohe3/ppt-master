@@ -890,6 +890,62 @@ def _project_frame(args: argparse.Namespace) -> dict:
     return result
 
 
+def _record_geo_map_provenance(output_path: Path, args: argparse.Namespace) -> None:
+    """Record a project-local geo_map output in images/image_sources.json."""
+    images_dir = output_path.parent
+    if images_dir.name != "images" or images_dir.is_symlink():
+        return
+    project_root = images_dir.parent
+    if not (
+        (project_root / "svg_output").is_dir()
+        or (project_root / "validation").is_dir()
+        or (project_root / "design_spec.md").is_file()
+    ):
+        return
+    manifest_path = images_dir / "image_sources.json"
+    if manifest_path.is_symlink():
+        return
+    import os
+    import tempfile
+    from svg_write_guard import directory_write_lock
+
+    entry = {
+        "filename": output_path.name,
+        "provider": "geo_map",
+        "generated_by": "geo_map.py",
+        "source": args.source,
+        "projection": args.projection,
+        "attribution_required": False,
+    }
+    with directory_write_lock(images_dir, lock_name=".image-sources.lock"):
+        payload: dict = {"items": []}
+        if manifest_path.is_file():
+            try:
+                loaded = json.loads(manifest_path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict) and isinstance(loaded.get("items"), list):
+                    payload = loaded
+            except (OSError, json.JSONDecodeError):
+                return
+        items = [
+            item for item in payload["items"]
+            if not (isinstance(item, dict) and str(item.get("filename", "")).casefold() == output_path.name.casefold())
+        ]
+        items.append(entry)
+        payload["items"] = items
+        text = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
+        fd, tmp_name = tempfile.mkstemp(prefix=".image_sources.", suffix=".tmp", dir=str(images_dir))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(text)
+            os.replace(tmp_name, manifest_path)
+        except Exception:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+            raise
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     # argparse otherwise interprets a leading negative CSV value as an option.
@@ -956,8 +1012,10 @@ def main(argv: list[str] | None = None) -> int:
         if layers is not None:
             if args.output:
                 _write_png(args, border, layers)
+                _record_geo_map_provenance(args.output, args)
             if args.svg_out:
                 _write_svg(args, border, layers)
+                _record_geo_map_provenance(args.svg_out, args)
             if args.fragment_out:
                 _write_fragment(args, features, layers)
         if args.coords_out:
