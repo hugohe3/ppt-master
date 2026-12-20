@@ -358,10 +358,14 @@ photograph cropped/downscaled with `--crop-aspect` or `--fit` keeps its weight i
 post-crop region containing transparency is refused for `.jpg`). The tool applies EXIF orientation before
 cropping/resizing, preserves the post-crop alpha channel in PNG (resampled with `--fit` when downscaled),
 and never overwrites the source or an existing
-derivative. If `images/image_sources.json` contains the source filename, the
-new record inherits that legal provenance and records `derived_from` plus the
-ordered `treatments`. Run `analyze_images.py` after all planned derivatives are
-ready so the inventory reflects the files that SVG authoring will consume.
+derivative. Under an inter-process directory write lock, `image_treat.py` always records the child's
+`derived_from` parent and ordered `treatments` in `images/image_sources.json` (creating the file if
+needed, and inheriting legal provenance/attribution whenever the source already has an entry).
+Derivatives may be prepared upfront or created on the fly during SVG authoring and post-preview polish:
+`svg_quality_checker.py` validates recorded derivatives against the approved parent without requiring
+edits to `design_spec.md` or `spec_lock.md`, enforces parent attribution inheritance, and blocks
+`--crop-aspect` derivatives whose parent has `crop=no-crop`. Run `analyze_images.py` after upfront
+batch preparation so the CSV inventory reflects upfront files.
 
 ## `image_ocr.py`
 

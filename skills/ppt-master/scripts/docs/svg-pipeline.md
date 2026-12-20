@@ -1018,21 +1018,40 @@ Build the SVG preview:
 python3 scripts/finalize_svg.py <project_path>
 ```
 
-Export the PPTX:
+Stage the draft PPTX under `validation/preview/draft.pptx`:
 
 ```bash
-python3 scripts/svg_to_pptx.py <project_path>
+python3 scripts/svg_to_pptx.py <project_path> --draft
 ```
 
 When Speaker Notes is disabled, skip `total_md_split.py` and use
-`python3 scripts/svg_to_pptx.py <project_path> --no-notes` for export.
+`python3 scripts/svg_to_pptx.py <project_path> --draft --no-notes` for staging.
 This prevents stale files under `notes/` from being embedded.
 
-After export succeeds, verify the printed output. Add `--pdf "<rendered.pdf>"`
-only if a matching render already exists. No office suite is required.
+When LibreOffice (`soffice`/`libreoffice`) is available, render the in-place
+preview bundle (`draft.pdf`, `draft.odp`, `contact_sheet.png`, `png/slide-*.png`)
+and inspect it visually:
 
 ```bash
-python3 scripts/pptx_delivery_check.py "<printed_output.pptx>" --json
+python3 scripts/pptx_preview.py <project_path>/validation/preview/draft.pptx --odp --json
+```
+
+Verify the staged draft and write the atomic receipt (omit `--pdf` and `--odp`
+if LibreOffice is unavailable):
+
+```bash
+python3 scripts/pptx_delivery_check.py <project_path>/validation/preview/draft.pptx \
+  --pdf <project_path>/validation/preview/draft.pdf \
+  --odp <project_path>/validation/preview/draft.odp \
+  --receipt-out <project_path>/validation/preview/delivery_receipt.json --json
+```
+
+Repair any visual or delivery findings in `svg_output/` and loop over the fixed
+`validation/preview/draft.*` files. Once clean, promote the exact verified bytes
+into `exports/` and snapshot `backup/<timestamp>/svg_output/`:
+
+```bash
+python3 scripts/svg_to_pptx.py <project_path> --publish-draft [--also-pdf]
 ```
 
 ## `finalize_svg.py`
@@ -1088,12 +1107,14 @@ that fallback; no rendering/editability promise is made for Keynote, WPS,
 LibreOffice, or another non-PowerPoint client.
 
 ```bash
-python3 scripts/svg_to_pptx.py <project_path>
+python3 scripts/svg_to_pptx.py <project_path> --draft
+python3 scripts/svg_to_pptx.py <project_path> --publish-draft [--also-pdf]
+python3 scripts/svg_to_pptx.py <project_path>  # direct legacy export
 # Explicit compact image export:
 python3 scripts/svg_to_pptx.py <project_path> --image-sizing display --image-scale 2 --image-quality 85
 # Force original image bytes:
 python3 scripts/svg_to_pptx.py <project_path> --no-image-optimize
-python3 scripts/svg_to_pptx.py <project_path> --native-charts-and-tables
+python3 scripts/svg_to_pptx.py <project_path> --native-charts-and-tables  # safe no-op when zero chart/table markers exist
 python3 scripts/svg_to_pptx.py <project_path> --pptx-structure structured  # deck/layout template override
 python3 scripts/svg_to_pptx.py <project_path> --pptx-structure flat  # free-design/brand-only override
 # Template-import visual round-trip diagnostic only:
@@ -1140,8 +1161,13 @@ export:
 ```bash
 python3 scripts/svg_quality_checker.py <project_path> \
   --quick-generate --canonical-authoring --stage final --receipt json
-python3 scripts/svg_to_pptx.py <project_path> --quick-generate
-python3 scripts/pptx_delivery_check.py "<printed_output.pptx>" --json
+python3 scripts/svg_to_pptx.py <project_path> --quick-generate --draft
+python3 scripts/pptx_preview.py <project_path>/validation/preview/draft.pptx --odp --json
+python3 scripts/pptx_delivery_check.py <project_path>/validation/preview/draft.pptx \
+  --pdf <project_path>/validation/preview/draft.pdf \
+  --odp <project_path>/validation/preview/draft.odp \
+  --receipt-out <project_path>/validation/preview/delivery_receipt.json --json
+python3 scripts/svg_to_pptx.py <project_path> --publish-draft [--also-pdf]
 ```
 
 This direct-export flag takes `svg_output/` as its authored page source, resolves
@@ -1165,11 +1191,15 @@ For generated-project narration, follow the
 selection, audio generation, and the narrated re-export workflow.
 
 Behavior:
-- Default output (either Generate profile, no `-o`):
-  - `exports/<project_name>_<timestamp>.pptx` — native editable pptx (canonical output)
+- Two-phase clean-export staging (`--draft` → `--publish-draft`):
+  - `--draft` writes fixed staging files under `validation/preview/` (`draft.pptx`, `draft.report.json`, `draft_meta.json`) without touching `exports/` or `backup/`, so repeated polish rounds overwrite in place without creating intermediate files or snapshots. `--draft` cannot combine with `--publish-draft`, `-o/--output`, `--roundtrip`, or `--also-pdf`.
+  - `--publish-draft` verifies `draft_meta.json`, checks that `svg_output/` (or diagnostic `-s` source) plus selected `notes/` and animation config match the exact recorded `svg_fingerprint`, verifies `validation/preview/delivery_receipt.json` (`pptx_sha256` match, `status` in `{"passed", "passed-with-advisories"}`, `blocking_count == 0`), and atomically promotes the verified `draft.pptx` bytes into `exports/<project_name>_<timestamp>[_tags].pptx`, copies `validation/<stem>.report.json`, and snapshots `backup/<timestamp>/svg_output/` (advancing the timestamp by whole seconds on same-second collisions so prior deliveries are never overwritten). Pass `--also-pdf` only when PDF delivery was explicitly requested (requires `pdf_sha256` in the receipt matching `validation/preview/draft.pdf`).
+  - Passing `--native-charts-and-tables` on a deck whose SVGs declare zero native chart/table markers is a safe no-op after preflight: export succeeds cleanly and omits the `_native_charts_tables` filename tag.
+- Formal published output (`--publish-draft`, or legacy direct export with no `-o`):
+  - `exports/<project_name>_<timestamp>.pptx` — native editable pptx (canonical output; plus matching `.pdf` only with `--also-pdf`)
   - `validation/<project_name>_<timestamp>.report.json` — package postflight, quality-gate linkage, unresolved resource audit, and published part counts
   - `backup/<timestamp>/svg_output/` — copy of authored SVG source for re-export without re-running the LLM
-- `exports/` contains only final PPTX deliverables; machine-readable quality and postflight reports belong in `validation/`.
+- `exports/` contains only verified user-requested final deliverables (never `preview/`, intermediate drafts, or unsolicited `.zip` bundles); machine-readable quality and postflight reports belong in `validation/`.
 - The default Generate flow always runs `finalize_svg.py` before export. This directory is the self-contained SVG visual preview; it is not packaged as a second PPTX. Quick-generate deliberately skips it.
 - In both Generate profiles, explicit `-o/--output` changes the native PPTX destination and skips `backup/`; the postflight report still uses the output stem under the project `validation/` directory.
 - A custom `-s/--source` also skips `backup/`: that directory remains the caller-owned SVG source and is never copied under a misleading `backup/<timestamp>/svg_output/` name. Default or explicit `-s output` export retains the normal SVG backup behavior.
@@ -1315,12 +1345,21 @@ The import-only normalization and transparency boundary are owned by
 
 ```bash
 python3 scripts/pptx_delivery_check.py deck.pptx
-python3 scripts/pptx_delivery_check.py deck.pptx --json --pdf deck.pdf --odp deck.odp
+python3 scripts/pptx_delivery_check.py deck.pptx --json --pdf deck.pdf --odp deck.odp \
+  --receipt-out validation/preview/delivery_receipt.json
 ```
 
-The read-only audit prints the full v1 JSON report by default. Use `--json`
-for one line with `status`, `blocking_count`, `warning_count`, per-category
-`checks` and `issues`. Blocking errors exit 1. Warnings alone exit 0.
+The read-only audit prints the full v1 JSON report by default (plus a compact
+`typography` distribution line on stderr). Use `--json` for one line with
+`status`, `blocking_count`, `warning_count`, non-blocking `typography`
+distribution (`total_visible_chars`, `p10_pt`, `p50_pt`, `p90_pt`,
+`pct_below_11pt`, `pct_below_12pt`, `smallest_slides`, `densest_slides`),
+per-category `checks` and `issues`. Blocking errors exit 1. Warnings alone exit
+0 (`status: "passed-with-advisories"`). Optional `--receipt-out <path>`
+atomically writes a compact single-line JSON receipt binding `pptx_sha256` (and
+`pdf_sha256` / `odp_sha256` when provided), `status`, counts, and `typography`
+for `svg_to_pptx.py --publish-draft` (failing if checked inputs change during
+the audit or if the target collides with an input or symlink).
 
 - Checks ZIP integrity, content types, internal targets, part-local relationship
   IDs and XML references, slide and timing order, shape and animation IDs,
@@ -1358,7 +1397,11 @@ python3 scripts/pptx_preview.py deck.pptx [--out-dir review] [--odp] [--dpi 150]
 - Converts to PDF (adding per-slide TOC bookmarks from PPTX slide titles when
   PyMuPDF is installed; pass `--no-pdf-toc` to skip), numbered slide PNGs via
   `pdftoppm` with PyMuPDF fallback, and a framed contact sheet
-  (`contact_sheet.png` or `--contact-sheet PATH`).
+  (`contact_sheet.png` or `--contact-sheet PATH`). When given
+  `validation/preview/draft.pptx` without `--out-dir`, outputs default in place
+  to `validation/preview/` (instead of `draft_preview/`). When slide count
+  shrinks between polish passes, stale numbered `png/slide-*.png` files are
+  pruned automatically after rendering succeeds.
 - Optional `--odp [PATH]` also exports an Impress `.odp` for
   `pptx_delivery_check.py --odp`. `--json` prints compact paths and counts.
 
@@ -1514,9 +1557,11 @@ block the quality gate.
 `--receipt json` writes the full fingerprinted report and prints one compact JSON
 object to stdout regardless of `--json`. It includes `stage`, `status`, `ok`,
 `report_path`, `files_checked`, `blocking_count`, `mechanical_auto_count`,
-`mechanical_fix_cmd` (null if unavailable) and aggregate `carriers` (maps omit
-zero counts). `blocking` lists `file`, `rule`, `message`, `fix_hint` and `count`
-per distinct error (`[]` on success).
+`mechanical_fix_cmd` (null if unavailable), non-blocking `typography`
+distribution telemetry (`total_visible_chars`, `p10_pt`, `p50_pt`, `p90_pt`,
+`pct_below_11pt`, `pct_below_12pt`, `smallest_slides`, `densest_slides`), and
+aggregate `carriers` (maps omit zero counts). `blocking` lists `file`, `rule`,
+`message`, `fix_hint` and `count` per distinct error (`[]` on success).
 
 `warning_summary` groups introduced warnings by `rule` and `repair_kind`.
 Each group reports `count` (including repeats), `sample` (first message) and

@@ -57,7 +57,7 @@ description: One-pass Generate profile for agent-decided preparation, direct SVG
    - **Web images**: `image-base.md` + `image-searcher.md` (`Needs-Selection` / `Needs-Manual` block; vision fetches one adopted-page package only after search exhausts).
    - **Scripted visual assets (`script`)**: follow [`plan-core.md`](../../references/plan-core.md) §5.1 and [`image-base.md`](../../references/image-base.md) §1 (`geo_map.py` basemaps + `--coords-out` JSON under `analysis/`, or saved `project/scripts/` visual-plate generators) before §3.
    - **Pre-built procedural SVG fragments** ([`plan-core.md`](../../references/plan-core.md) §5.1) — `svg_draft.py describe` → `project/scripts/<name>.py` → `project/fragments/<name>.svg` + `svg_components.json` `"file"` (optional `svg_draft.py preview`). §3 also permits on-demand drafting (`executor-base.md` §3).
-   - **Prepared derivatives** — Finish all planned derivatives, including those of user images (such as focal crops via `image_treat.py --crop-aspect --focal`), before SVG authoring. Follow [`image-base.md`](../../references/image-base.md) §§1–2 after the source is usable.
+   - **Prepared derivatives** — Prepare planned derivatives upfront (such as focal crops via `image_treat.py --crop-aspect --focal`), or create deterministic `image_treat.py` pixel derivatives on the fly during §3 authoring and §4 post-preview polish (`plan-core.md` §5.1; `no-crop` still forbids `--crop-aspect`). Follow [`image-base.md`](../../references/image-base.md) §§1–2 after the source is usable.
    - **Formulas & hyperlinks**: keep exact LaTeX / URI / `#slide-N` in context (no manifest).
    - Run `python3 ${SKILL_DIR}/scripts/analyze_images.py <project_path>/images` after `images/` changes. Verify every file-backed image is terminal (`Existing`, `Generated`, `Sourced`, or `Rendered` per [`svg-image-embedding.md`](../../references/svg-image-embedding.md)).
 
@@ -90,24 +90,36 @@ Load the full 20-file Executor reference bundle ([`executor-base.md`](../../refe
    ```bash
    python3 "${SKILL_DIR}/scripts/svg_quality_checker.py" "<project_path>" --quick-generate --canonical-authoring --stage final --receipt json
    ```
-   The checker saves the export report (`--json` alone keeps text stdout). Review `carriers` per `executor-base.md` §3 `[CARRIERS]`. Fix all `blocking` errors and any review issues in one pass and re-verify once.
+   The checker saves the export report (`--json` alone keeps text stdout) and reports a non-blocking `typography` distribution summary. Review `carriers` per `executor-base.md` §3 `[CARRIERS]`. Fix all `blocking` errors and any review issues in one pass and re-verify once.
 3. **Notes (when §1 active-context notes are enabled)**: follow [`executor-notes.md`](../../references/executor-notes.md) to validate frozen `notes/total.md` or generate from final SVGs, then split and verify every slide has a note file:
    ```bash
    python3 ${SKILL_DIR}/scripts/total_md_split.py <project_path>
    ```
 4. **Motion & sound (when §1 resolved custom motion)**: run [`customize-animations`](../stages/customize-animations.md) after notes; optional post-motion sound per `animations.md` §2.2.
-5. **Native PPTX export** (skip `finalize_svg.py`), applying §1's motion and notes decisions:
+5. **Stage draft, verify, and publish native PPTX** (skip `finalize_svg.py`), applying §1's motion and notes decisions. `exports/` holds **only** user-requested final deliverables (one canonical PPTX per delivery; `--also-pdf` only when PDF was requested; never place `preview/`, intermediate drafts, or unsolicited `.zip` bundles in `exports/`):
    ```bash
-   python3 ${SKILL_DIR}/scripts/svg_to_pptx.py <project_path> --quick-generate                      # embeds notes & animations.json when present
-   python3 ${SKILL_DIR}/scripts/svg_to_pptx.py <project_path> --quick-generate --no-notes           # notes disabled
-   python3 ${SKILL_DIR}/scripts/svg_to_pptx.py <project_path> --quick-generate -a none              # transition-only (suppresses object builds)
-   python3 ${SKILL_DIR}/scripts/svg_to_pptx.py <project_path> --quick-generate --no-animations      # explicit static (no transitions or builds)
+   python3 "${SKILL_DIR}/scripts/svg_to_pptx.py" "<project_path>" --quick-generate --draft                 # embeds notes & animations.json when present
+   python3 "${SKILL_DIR}/scripts/svg_to_pptx.py" "<project_path>" --quick-generate --draft --no-notes      # notes disabled
+   python3 "${SKILL_DIR}/scripts/svg_to_pptx.py" "<project_path>" --quick-generate --draft -a none         # transition-only (suppresses object builds)
+   python3 "${SKILL_DIR}/scripts/svg_to_pptx.py" "<project_path>" --quick-generate --draft --no-animations # explicit static (no transitions or builds)
    ```
-   Append `--native-charts-and-tables` for explicit editable charts/tables or structured `chart`/`table` slots; `--image-sizing display` if oversized images reported; `--reflow-text` or `--no-merge` only on explicit text-flow or per-line requests (no multiline slots); deck-wide motion flags per `animations.md`. Export verifies the matching `final` quality report fingerprint automatically. Immediately after success verify the printed output:
-   ```bash
-   python3 "${SKILL_DIR}/scripts/pptx_delivery_check.py" "<printed_output.pptx>" --json
-   ```
-   Add `--pdf "<rendered.pdf>"` only when a matching render already exists. Never install or launch LibreOffice for this check. If export or verification fails, fix the owning SVG/resource, rerun the final checker and repeat §4.5 (never create a spec/lock).
+   Append `--native-charts-and-tables` for explicit editable charts/tables or structured `chart`/`table` slots (safe no-op without `_native_charts_tables` tag when no slide declares native chart/table markers); `--image-sizing display` if oversized images reported; `--reflow-text` or `--no-merge` only on explicit text-flow or per-line requests (no multiline slots); deck-wide motion flags per `animations.md`. Draft staging verifies the matching `final` quality report fingerprint automatically and writes `validation/preview/draft.pptx` without touching `exports/` or `backup/`.
+   - When LibreOffice (`soffice`/`libreoffice`) is already installed (never install it if unavailable), render the in-place preview bundle and visually inspect `validation/preview/contact_sheet.png` plus any dense/complex `png/slide-XX.png` pages on a vision host:
+     ```bash
+     python3 "${SKILL_DIR}/scripts/pptx_preview.py" "<project_path>/validation/preview/draft.pptx" --odp --json
+     ```
+   - Run delivery verification and write the receipt (omit `--pdf` and `--odp` when LibreOffice was unavailable):
+     ```bash
+     python3 "${SKILL_DIR}/scripts/pptx_delivery_check.py" "<project_path>/validation/preview/draft.pptx" \
+       --pdf "<project_path>/validation/preview/draft.pdf" \
+       --odp "<project_path>/validation/preview/draft.odp" \
+       --receipt-out "<project_path>/validation/preview/delivery_receipt.json" --json
+     ```
+   - If visual inspection or delivery verification finds defects, repair the owning SVG/resource (including on-the-fly `image_treat.py` derivatives if needed), rerun the final checker, and loop over the fixed `validation/preview/draft.*` files (never create a spec/lock).
+   - Once clean, promote the exact verified bytes into `exports/` and snapshot `backup/<timestamp>/svg_output/`:
+     ```bash
+     python3 "${SKILL_DIR}/scripts/svg_to_pptx.py" "<project_path>" --publish-draft [--also-pdf]
+     ```
 6. **Narration audio (if enabled)**: run [`generate-audio`](../stages/generate-audio.md) after validated export.
 7. **Post-delivery revision**: edit affected SVGs, `notes/total.md`, and `animations.json` directly (renumbering files/footers/TOC/notes/sidecars/hyperlinks/Morph `from` when adding/removing/moving slides; report AI images baked with old accents rather than regenerating unprompted), then re-run final checker, notes split (if changed), `animation_config.py validate`, and §4.5 (plus `beautify_inventory.py --verify` per [`beautify-pptx.md`](./beautify-pptx.md) §7 for Beautify projects).
 

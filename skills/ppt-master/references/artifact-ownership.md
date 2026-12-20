@@ -49,9 +49,10 @@ Global artifact ownership rules for PPT Master projects. A selected route or pro
 | `svg_final/` | Default-only derived preview | Self-contained post-processed SVGs | Rebuilt from `svg_output/` by `finalize_svg.py`; Quick omits it; never a PPTX source |
 | `validation/workflow.log` | Cold workflow audit log | Append-only Python command envelopes, material outcomes, bounded samples, selective manual entries | Created by `project_manager.py init`; later project-scoped tools record automatically (a helper without project-identifying arguments receives `PPT_MASTER_PROJECT_PATH`). A role may run `workflow_log.py` once for a material non-Python handoff, rework reason, approved exception, or manual recovery. Never read during generation/resume or treat as stage/artifact/quality authority; inspect only on explicit user request |
 | `validation/svg_quality_report.json` | Final SVG quality provenance | Final gate split into blocking / introduced / inherited / source-import, bound to SVG bytes by SHA-256 | Written by the owning final quality gate (`--canonical-authoring --stage final --receipt json` per [`generate-pptx.md`](../workflows/generate-pptx.md) Step 6; Quick adds `--quick-generate` per [`quick-generate.md`](../workflows/profiles/quick-generate.md) §4). Export links the report only on matching fingerprints |
-| `validation/<output_stem>.report.json` | Published-package audit | Package/resource postflight, part counts, quality-gate linkage | Both profiles write it and emit `[POSTFLIGHT]` |
-| `exports/` | Delivery artifacts | Native PPTX and explicit native-object/narration variants | Default Step 7.3 or Quick export writes from `svg_output/` |
-| `backup/<timestamp>/svg_output/` | Frozen author-source archive | Re-export source without re-running the LLM | Snapshot on default-path exports; explicit `-o/--output` skips it |
+| `validation/preview/` | Draft staging | `draft.pptx`, `draft.report.json`, `draft_meta.json`, `delivery_receipt.json`, optional `draft.pdf`/`.odp`/`contact_sheet.png`/`png/` | Overwritten on `--draft` loops; never in `exports/` |
+| `validation/<output_stem>.report.json` | Package audit | Postflight, part counts, quality-gate link | Written on publish; prints `[POSTFLIGHT]` |
+| `exports/` | Final deliverables | Verified PPTX (`--also-pdf` only if requested; narration variants); no drafts/`preview/`/`.zip` | `--publish-draft`; revisions add new timestamps |
+| `backup/<timestamp>/svg_output/` | Author archive | Re-export without re-running LLM | Snapshotted on publish; `--draft`/`-o` skip it |
 | `animations.json` | Optional animation config | Page-transition and object-animation sidecar | An existing file activates intent resolution (Stage-2 `false` preserves, explicit objects-off exports `-a none`, all-motion-off uses `--no-animations`); creation requires explicit instruction or an enabled outcome; §IX advice never activates it |
 
 ---
@@ -88,6 +89,6 @@ Global artifact ownership rules for PPT Master projects. A selected route or pro
 | `notes/<svg-stem>.md` | `notes/total.md`, when notes are enabled | `python3 ${SKILL_DIR}/scripts/total_md_split.py <project_path>` |
 | `svg_final/` | `svg_output/` plus project assets | `python3 ${SKILL_DIR}/scripts/finalize_svg.py <project_path>` |
 | `validation/svg_quality_report.json` | `svg_output/`, plus locks/template provenance in Default | Owning final quality gate (`--canonical-authoring --stage final --receipt json` per `generate-pptx.md` Step 6; Quick appends `--quick-generate` per `quick-generate.md` §4) |
-| Native PPTX + `validation/<output_stem>.report.json` | `svg_output/` plus notes/assets and the final report | `python3 ${SKILL_DIR}/scripts/svg_to_pptx.py <project_path>` (Quick: `--quick-generate`) |
+| Native PPTX + `validation/<output_stem>.report.json` | `svg_output/` + notes/assets + final report | `svg_to_pptx.py <project_path> --draft` (Quick: `--quick-generate --draft`) → verify → `--publish-draft` |
 
 **Default — regenerate derived views**: when a source artifact changes, regenerate the derived artifact at the owning step instead of patching it directly.

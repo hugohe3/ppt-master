@@ -133,7 +133,7 @@ For image acquisition, read `${SKILL_DIR}/references/image-base.md` plus only th
 | `slice` | `image-generator.md` §4.3 | After parent sheet is `Generated`: `slice_images.py <sheet>.png --grid RxC --names ... --trim --alpha --strict-alpha` (add `--bg KEY_HEX` for chroma-key) |
 | `script` | `image-base.md` §1 | Run `geo_map.py` (unlabeled basemap + image-space `--coords-out` JSON under `analysis/`) or a saved `project/scripts/<name>.py` emitting one asset into `project/images/`, verify all outputs, then set `Status: Rendered` |
 | **Pre-built procedural SVG fragments** | [`plan-core.md`](../references/plan-core.md) §5.1 | `svg_draft.py describe` → `project/scripts/<name>.py` → `project/fragments/<name>.svg` + `svg_components.json` `"file"` (optional `svg_draft.py preview`). Executor can also draft on demand in Step 6 (`executor-base.md` §3) |
-| Derivative | `image-generator.md` §4.4 (layers only) | After canonical source is terminal: `image_treat.py` (operations per `plan-core.md` §5.1 / `image_treat.py --help`) or §4.4 registered layers |
+| Derivative | `image-generator.md` §4.4 (layers only) | After canonical source is terminal: `image_treat.py` (upfront or on the fly in Step 6 / Step 7.3 polish per `plan-core.md` §5.1; `no-crop` still forbids `--crop-aspect`) or §4.4 registered layers |
 
 🚧 **Exhausted-automation GATE**: `auto` tries Path A then Path B and never silently drops to Offline Manual. If automation stays unavailable after retry, ask user whether to retry, generate manually (`Needs-Manual`), or drop affected AI rows and repair the plan. Web exhaustion marks `Needs-Manual`, reports, and continues (`image-base.md` §3).
 
@@ -177,7 +177,7 @@ Read from ${SKILL_DIR}/references/ in one parallel batch:
   ```bash
   python3 "${SKILL_DIR}/scripts/svg_quality_checker.py" "<project_path>" --canonical-authoring --stage final --receipt json
   ```
-  The receipt writes the required `validation/svg_quality_report.json` (`--json` alone keeps text stdout). Use `blocking` for repairs and `carriers` for the `[CARRIERS]` review in `executor-base.md` §3. For truncated failures read only error diagnostics from `report_path`. Ensure every `Native-ready` `=yes` object has its marker/JSON (and stamped `data-pptx-fallback-sha256` for SVG-first). Consolidate fixes and re-verify once.
+  The receipt writes the required `validation/svg_quality_report.json` (`--json` alone keeps text stdout) and includes a non-blocking `typography` distribution summary (`p10_pt` / `p50_pt` / `p90_pt`, `smallest_slides`, `densest_slides`). Use `blocking` for repairs and `carriers` for the `[CARRIERS]` review in `executor-base.md` §3. For truncated failures read only error diagnostics from `report_path`. Ensure every `Native-ready` `=yes` object has its marker/JSON (and stamped `data-pptx-fallback-sha256` for SVG-first). Consolidate fixes and re-verify once.
 - **Conditional late stages (before Step 7)**:
   - **Speaker Notes**: if §I Speaker Notes is enabled, follow [`executor-notes.md`](../references/executor-notes.md) to validate frozen `notes/total.md` or author it from final SVGs.
   - **Charts**: if data charts exist, run [`verify-charts`](stages/verify-charts.md).
@@ -210,27 +210,42 @@ python3 ${SKILL_DIR}/scripts/finalize_svg.py <project_path>
 
 Success: `svg_final/` populated (absence never blocks 7.3).
 
-#### Step 7.3 — Export and Verify Native PPTX
+#### Step 7.3 — Stage Draft, Visual & Delivery Verification, and Formal Publish
 
-```bash
-python3 ${SKILL_DIR}/scripts/svg_to_pptx.py <project_path>              # Speaker Notes enabled
-python3 ${SKILL_DIR}/scripts/svg_to_pptx.py <project_path> --no-notes   # Speaker Notes disabled
-```
+**Clean-export boundary**: `exports/` holds **only** user-requested final deliverables (one canonical PPTX per delivery; add `--also-pdf` only when PDF is explicitly requested; never place `preview/`, intermediate drafts, or unsolicited `.zip` bundles in `exports/`). Internal polish loops overwrite fixed staging files under `validation/preview/`; user-requested revisions publish a new timestamped version preserving prior deliveries.
 
-Conditional flags:
-- `--native-charts-and-tables`: explicit editable Chart/Table delivery or structured `chart`/`table` placeholder slot (formulas are always native).
-- `--image-sizing display`: when final checker reports oversized images.
-- `--reflow-text` / `--no-merge`: only on explicit requests for PowerPoint paragraph reflow or one shape per visual line (no multiline slots).
-- Motion: `animations.json` auto-loads; deck-wide flags per `animations.md`; explicit object-motion disable → `-a none`; explicit all-motion disable → `--no-animations`.
-- `--conversion-trace <path>`: opt-in only.
+1. **Stage draft PPTX** (writes `validation/preview/draft.pptx`, `draft.report.json`, and `draft_meta.json` without touching `exports/` or `backup/`):
+   ```bash
+   python3 "${SKILL_DIR}/scripts/svg_to_pptx.py" "<project_path>" --draft              # Speaker Notes enabled
+   python3 "${SKILL_DIR}/scripts/svg_to_pptx.py" "<project_path>" --draft --no-notes   # Speaker Notes disabled
+   ```
+   Conditional flags:
+   - `--native-charts-and-tables`: explicit editable Chart/Table delivery or structured `chart`/`table` placeholder slot (safe no-op without `_native_charts_tables` tag when no slide declares native chart/table markers; formulas are always native).
+   - `--image-sizing display`: when final checker reports oversized images.
+   - `--reflow-text` / `--no-merge`: only on explicit requests for PowerPoint paragraph reflow or one shape per visual line (no multiline slots).
+   - Motion: `animations.json` auto-loads; deck-wide flags per `animations.md`; explicit object-motion disable → `-a none`; explicit all-motion disable → `--no-animations`.
+   - `--conversion-trace <path>`: opt-in only (keep under `validation/`, outside `exports/` and `backup/`).
 
-**Export success**: exit 0, `exports/<project_name>_<timestamp>.pptx` and `validation/<project_name>_<timestamp>.report.json` (`passed` or `passed-with-warnings`). Read only the compact `[POSTFLIGHT]` receipt on success. Immediately verify the printed PPTX path:
-
-```bash
-python3 "${SKILL_DIR}/scripts/pptx_delivery_check.py" "<printed_output.pptx>" --json
-```
-
-Add `--pdf "<rendered.pdf>"` only for an existing matching render. Never install or launch LibreOffice for this check. Resolve blockers before delivery. Disclose material warnings and report the PPTX path. If §I Narration Audio is enabled, proceed to [`generate-audio`](stages/generate-audio.md).
+   Read only the compact `[POSTFLIGHT]` receipt on success (`passed` or `passed-with-warnings`).
+2. **Render preview and visually inspect** (when LibreOffice `soffice`/`libreoffice` is already installed; never install LibreOffice if unavailable):
+   ```bash
+   python3 "${SKILL_DIR}/scripts/pptx_preview.py" "<project_path>/validation/preview/draft.pptx" --odp --json
+   ```
+   Defaults in place to `validation/preview/` (`draft.pdf`, `draft.odp`, `contact_sheet.png`, `png/slide-XX.png`) and prunes stale `slide-*.png` files when slide count decreases. On a vision host, inspect `contact_sheet.png` and any dense, chart-heavy, or complex `png/slide-XX.png` pages for clipping, overlap, low contrast, or awkward spacing.
+3. **Run delivery verification and write receipt**:
+   ```bash
+   python3 "${SKILL_DIR}/scripts/pptx_delivery_check.py" "<project_path>/validation/preview/draft.pptx" \
+     --pdf "<project_path>/validation/preview/draft.pdf" \
+     --odp "<project_path>/validation/preview/draft.odp" \
+     --receipt-out "<project_path>/validation/preview/delivery_receipt.json" --json
+   ```
+   Omit `--pdf` and `--odp` when LibreOffice was unavailable in step 2. Review `blocking_count`, material warnings, and the non-blocking `typography` distribution. If visual inspection or delivery checks find defects, repair `svg_output/` (including on-the-fly `image_treat.py` derivatives if needed), rerun Step 6's final checker (plus Step 7.2), and repeat steps 1–3 overwriting the fixed `validation/preview/draft.*` files.
+4. **Publish the exact verified bytes** (copies verified `draft.pptx` into `exports/<project_name>_<timestamp>[_tags].pptx`, pairs `validation/<stem>.report.json`, and snapshots `backup/<timestamp>/svg_output/`):
+   ```bash
+   python3 "${SKILL_DIR}/scripts/svg_to_pptx.py" "<project_path>" --publish-draft              # PPTX only (default)
+   python3 "${SKILL_DIR}/scripts/svg_to_pptx.py" "<project_path>" --publish-draft --also-pdf   # only when user requested PDF
+   ```
+   Disclose material warnings and report the published path(s). If §I Narration Audio is enabled, proceed to [`generate-audio`](stages/generate-audio.md).
 
 ### Revision Round (Delivered Project)
 

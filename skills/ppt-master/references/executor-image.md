@@ -4,7 +4,7 @@
 
 Executor authority for prepared images, crop policy, and slide-level composition (part of the always-loaded Executor bundle in [`executor-base.md`](./executor-base.md)).
 
-**Asset status** — Apply the status table and reference syntax in [`svg-image-embedding.md`](./svg-image-embedding.md). Use only prepared assets, including derivatives. For every `Sourced` or manifest-backed image, follow [`executor-web-image.md`](./executor-web-image.md) and check `image_sources.json` for attribution.
+**Asset status** — Apply the status table and reference syntax in [`svg-image-embedding.md`](./svg-image-embedding.md). Use only prepared assets and their derivatives; on-the-fly `image_treat.py` pixel derivatives of already-approved project rasters are permitted during authoring and post-preview polish (`plan-core.md` §5.1; original preserved, `no-crop` still forbids `--crop-aspect`, `image_sources.json` inherits provenance automatically). For every `Sourced` or manifest-backed image (and any derivative inheriting from it), follow [`executor-web-image.md`](./executor-web-image.md) and check `image_sources.json` for attribution.
 
 **Template-bundled images**: [`apply-template-workspace.md`](../workflows/stages/apply-template-workspace.md) copies them into project `images/`; every page, including `mirror`, rebases the same bytes to exact `../images/<name>` (a transport rewrite, not a visual edit). Never keep a bare or source-template href.
 
