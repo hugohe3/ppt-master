@@ -145,17 +145,20 @@ For image acquisition, verify every §VIII row is terminal (no `Pending`, `Faile
 
 🚧 **GATE**: Step 4 (and Step 5 if triggered) complete.
 
-Before P01 load the full 20-file [Executor Reference Bundle](../references/executor-base.md) and exact locked mode/style files in **one parallel batch**. Include `executor-structured.md` only for `pptx_structure.mode: structured` and any Chart/Table entry resolved via `executor-visualization.md`. Continuous sessions with intact context reuse Step 4.3's three Executor references. Fresh, split or compacted sessions load all 20. Never reopen indexes or read unselected siblings.
+Before P01 ensure the full 20-file [Executor Reference Bundle](../references/executor-base.md) and exact locked mode/style files are in context. Include `executor-structured.md` only for `pptx_structure.mode: structured` and any Chart/Table entry resolved via `executor-visualization.md`. In continuous sessions with intact context, skip re-reading Step 4's three Executor references and locked mode/style leaves; fresh, split, or compacted sessions load all 20 plus the locked leaves in one parallel batch. Never reopen indexes or read unselected siblings.
 
 ```
-Read from ${SKILL_DIR}/references/ in one parallel batch:
-  executor-base.md, shared-standards-core.md, semantic-svg.md, preset-shape-vocabulary.md,
+Read from ${SKILL_DIR}/references/ in one parallel batch (17 files not yet loaded in Step 4):
+  executor-base.md, shared-standards-core.md, semantic-svg.md,
   native-shape-authoring.md, svg-effects.md, native-data-interface.md,
   executor-image.md, svg-image-embedding.md, executor-web-image.md,
-  image-layout-patterns.md, image-layout-spec.md,
-  executor-chart.md, executor-table.md, executor-visualization.md,
-  executor-structure.md, topology-assembly.md, native-formula.md,
-  native-hyperlinks.md, executor-notes.md,
+  image-layout-spec.md, executor-chart.md, executor-table.md,
+  executor-visualization.md, topology-assembly.md, native-formula.md,
+  native-hyperlinks.md, executor-notes.md
+
+# Fresh, split, or compacted sessions only — continuous sessions with intact context
+# already hold these from Step 4 (do not re-read):
+  image-layout-patterns.md, preset-shape-vocabulary.md, executor-structure.md,
   modes/<locked-id>.md, visual-styles/<locked-id>.md   # preset or each *_references id
 ```
 
@@ -167,7 +170,7 @@ Read from ${SKILL_DIR}/references/ in one parallel batch:
      python3 ${SKILL_DIR}/scripts/svg_editor/server.py <project_path> --live --daemon
      ```
   3. Post one compact Design Parameter Confirmation (objective, canvas, body size, palette HEX, font plan, calibration table, and preview URL or failure/disabled note).
-- **Authoring & Cadence (Mandatory)**: hand-write `svg_output/` pages in order (structured routes start from each page's locked prototype SVG per `executor-structured.md`; flat routes follow `executor-base.md` + `semantic-svg.md`). Follow `P01–P05 → early gate (skip if ≤6 pages) → remaining pages → final gate`. Every checker call must follow a gate point or one consolidated repair pass — never run per-page or on individual fixes.
+- **Authoring & Cadence (Mandatory)**: hand-write `svg_output/` pages in ordered batches of up to **5 parallel file writes per turn** (e.g., `P01–P05` before the early gate, then `P06–P10`, …; use 2–3 pages per turn for dense or chart-heavy slides if nearing per-turn output limits; design each page individually and prefer declarative inline markers expanded once per gate — never script-generate slides; structured routes start from each page's locked prototype SVG per `executor-structured.md`; flat routes follow `executor-base.md` + `semantic-svg.md`). Follow `P01–P05 → early gate (skip if ≤6 pages) → remaining pages → final gate`. Every checker call must follow a gate point or one consolidated repair pass — never run per-page or on individual fixes.
 - **Early gate (rosters ≥7 pages, after P05 before P06)** — Complete inline expansion per `executor-base.md` §3, then run
   ```bash
   python3 "${SKILL_DIR}/scripts/svg_quality_checker.py" "<project_path>" --canonical-authoring --stage early --receipt json
