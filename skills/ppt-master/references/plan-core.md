@@ -28,11 +28,11 @@ Six open-prose answers define what the deck must achieve (Default seeds them as 
 
 `text` / `balanced` (default) / `presentation` (compatibility key `delivery_purpose`; lock key `consumption_mode`). Reading mode governs **information carriage**, not intent; body font size follows from it:
 
-| Reading mode | Primary carrier | Page grammar | Granularity / rhythm | Speaker notes |
+| Reading mode | Primary carrier | Page grammar & copy budget (with notes ON) | Granularity / rhythm | Speaker notes |
 |---|---|---|---|---|
-| `text` (read-close) | Page / document | Complete assertions, short prose paragraphs, captions, tables, needed detail; bullets only for parallel/ordered lists | Fewer, fuller pages; leans `dense` | Supplemental context, not missing logic |
-| `balanced` (default) | Page + presenter | One primary claim + concise explanation, structured evidence, or needed list | Moderate granularity; mixed rhythm | Interpretation and transitions |
-| `presentation` | Presenter + visuals | One claim per page, short phrases/keywords, large visual or hero numeral; no paragraph dumps | More, sparser pages; leans `anchor` / `breathing` | Carries explanation, transitions, and detail |
+| `text` (read-close) | Page / document | Complete assertions, concise prose paragraphs, captions, tables, needed detail; bullets only for parallel/ordered lists | Fewer, fuller pages; leans `dense` | Supplemental context, not missing logic |
+| `balanced` (default) | Page + presenter | One primary claim + concise explanation (~80–150 CJK chars / ~60–110 English words per content slide), structured evidence, or needed list | Moderate granularity; mixed rhythm | Interpretation, depth, and transitions |
+| `presentation` | Presenter + visuals | One claim per page + short phrases/keywords (~30–80 CJK chars / ~25–60 English words), large visual or hero numeral; move long explanations into notes — never cram paragraph dumps at large body size | More, sparser pages; leans `anchor` / `breathing` | Carries explanation, story, transitions, and detail |
 
 With notes disabled, all required meaning stays on the slide or confirmed presenter channel. Derive initial mode from `audience`, `delivery_context`, and `artifact_afterlife` (async review/approval/handout → `text`; live talks/projections/launches/classes → `presentation`; strong dual live + standalone use → `balanced`). A `presentation` deck and a `text` deck from the same source must differ in page grammar, count, text density, visual load, rhythm, and notes — not only font size. `page_rhythm` leans are a bias, not a quota.
 
@@ -83,7 +83,8 @@ Sources: `none` (no meaningful image job), `provided` (user/extracted authoritat
 
   | Visual need | Preparation path | Handoff |
   |---|---|---|
-  | Mood darkening/lifting, contrast shift, or display-size downscale | `image_treat.py` (`--brightness`, `--contrast`, `--fit`, opaque `.jpg`) | `Derived from` row |
+  | Mood darkening/lifting, contrast shift, color warmth/tint, or display-size downscale | `image_treat.py` (`--brightness`, `--contrast`, `--warmth`, `--tint`, `--fit`, opaque `.jpg`) | `Derived from` row (or on-the-fly in Step 6/§3) |
+  | Seamless directional fade into slide background, edge vignette, or full-bleed canvas extension without cropping | `image_treat.py` (`--canvas-extend W:H\|WxH:#HEX:align`, `--edge-fade side:#HEX\|transparent:start-end`, `--vignette`) — prefer over flat whole-photo scrim rects so subjects stay crisp and luminous | `Derived from` row (or on-the-fly in Step 6/§3; `no-crop` safe) |
   | Blurred atmospheric backdrop or frosted-panel base | `image_treat.py --blur` | `Derived from` row |
   | Palette-harmonized two-tone or receded/monochrome comparison base | `image_treat.py --duotone` / `--desaturate` / `--grayscale` | `Derived from` row |
   | Focal-point aspect crop for wide rectangular banners/strips or tight aspect slots | `image_treat.py --crop-aspect W:H\|WxH --focal FX,FY` (runs before tone/blur/`--fit`) | `Derived from` row |
@@ -122,7 +123,7 @@ Precedence: user/brand → active template → project-specific proposal (60-30-
 
 - **Target & portability** (owner: [`shared-standards-core.md`](./shared-standards-core.md) §4.1): user/template first, else Windows PowerPoint — never the authoring host's fonts; max 4 families; concrete named faces (max one Latin + one CJK face per stack, no alternative fallback lists because export takes the first face per script). Avoid near-equivalent splits (`YaHei`↔`PingFang`, `SimSun`↔`Songti`, `Arial`↔`Helvetica`↔`Segoe UI`). Across multi-direction sets include both concord and contrast pairings unless fixed; let the style pick the title character rather than defaulting automatically to neutral sans.
 - **PPT-safe face recall (not a whitelist)**:
-  - Simplified Chinese: sans `Microsoft YaHei` / `SimHei`; serif `SimSun` / `FangSong` / `KaiTi` (pair with Latin when bilingual, e.g. `SimSun, Cambria`). Traditional: `Microsoft JhengHei`, `PMingLiU` / `DFKai-SB`. Japanese: `Yu Gothic` / `Meiryo`, `Yu Mincho`. Korean: `Malgun Gothic`, `Batang`.
+  - Simplified Chinese: sans `Microsoft YaHei` / `DengXian` / `SimHei` (for modern architectural, design, tech, or executive titles, prefer `Microsoft YaHei` Bold or `DengXian` Bold paired with `Georgia` / `Cambria` / `Segoe UI` numerals — avoid thin legacy `SimSun` for modern display titles); serif/calligraphic `SimSun` / `FangSong` / `KaiTi` reserved for heritage, literary, classical, or accent pull-quote duties (pair with Latin when bilingual, e.g. `SimSun, Cambria`). Traditional: `Microsoft JhengHei`, `PMingLiU` / `DFKai-SB`. Japanese: `Yu Gothic` / `Meiryo`, `Yu Mincho`. Korean: `Malgun Gothic`, `Batang`.
   - Latin / Cyrillic / Greek: sans `Arial` / `Calibri` / `Segoe UI` / `Verdana` / `Trebuchet MS`; serif `Times New Roman` / `Georgia` (old-style figures — use `Cambria`/`Times New Roman`/sans/mono for hero numbers & data) / `Cambria` / `Palatino` / `Garamond`; mono `Consolas` / `Courier New`; math `Cambria Math`; display `Impact` / `Arial Black`.
   - Arabic: `Segoe UI` / `Tahoma` / `Times New Roman`. Hebrew: `Segoe UI` / `Arial` / `David`. Indic: `Nirmala UI` / `Mangal`. Thai: `Leelawadee UI` / `Tahoma`.
   - Non-pre-installed/brand fonts need user-confirmed installation on target or stay Design Spec upgrade references.
@@ -130,9 +131,9 @@ Precedence: user/brand → active template → project-specific proposal (60-30-
 
 | Recurring role | Ratio to body |
 |---|---:|
-| Cover title / single-focus hero | 2.5–5× |
-| Chapter title | 2–2.5× |
-| Page title / KPI hero | 1.5–2× |
+| Cover title / single-focus hero | 2.8–5× |
+| Chapter title | 2.2–2.8× |
+| Page title / KPI hero | 1.8–2.4× |
 | Subtitle | 1.2–1.5× |
 | Lead / subheading | 1.1–1.4× |
 | Body | 1× |

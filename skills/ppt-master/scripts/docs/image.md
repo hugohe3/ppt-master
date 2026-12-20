@@ -338,8 +338,12 @@ registered subject/base layers.
 python3 scripts/image_treat.py projects/demo hero.jpg \
   --output banner.png --crop-aspect 920x228 --focal 0.5,0.25 --fit 920x228
 
+python3 scripts/image_treat.py projects/demo bridge.png \
+  --output cover_bg.jpg --canvas-extend 16:9:#161614:right \
+  --edge-fade left:#161614:0.35-0.68 --vignette 0.25 --fit 2560x1440
+
 python3 scripts/image_treat.py projects/demo hero.jpg \
-  --output hero_soft.png --brightness 0.9 --contrast 1.1 --blur 12
+  --output hero_soft.png --brightness 0.9 --contrast 1.1 --warmth 0.12 --blur 12
 
 python3 scripts/image_treat.py projects/demo hero.jpg \
   --output hero_duotone.png --duotone "#14213D" "#FCA311"
@@ -348,9 +352,7 @@ python3 scripts/image_treat.py projects/demo title_art.png \
   --output title_art_fit.png --fit 920x228
 ```
 
-Supported operations are focal-point aspect cropping (`--crop-aspect W:H|WxH`, optional `--focal FX,FY` with `0 <= FX,FY <= 1`, default `0.5,0.5`, clamping to the largest unscaled matching rectangle inside source bounds), brightness, contrast, desaturation/grayscale, duotone, Gaussian blur, and `--fit WxH` (downscale to fit inside a pixel box, aspect ratio and alpha preserved; never upscales). After EXIF orientation, they compose in a fixed order: focal aspect crop → brightness → contrast → tone treatment → blur → fit. `--focal` requires `--crop-aspect`. For an uncropped cover placement, pass the size the uncropped image takes when it covers the slot: a 1776x592 source cropped into a 920x228 slot takes `--fit 920x307`; `--fit 920x228` would leave 684x228 and force an upscale (or pair `--crop-aspect 920x228 --focal 0.5,0.5 --fit 920x228` to produce an exact pre-cropped strip). Desaturation, grayscale, and duotone are mutually exclusive. At least one treatment option must be supplied; animated sources are rejected rather than reduced to one frame, while a camera multi-picture JPEG (MPO) contributes its primary frame.
-Before treatments, 16-bit grayscale uses the same depth normalization as
-[`slice_images.py`](#slice_imagespy), including for a `--fit`-only derivative.
+Supported operations are focal-point aspect cropping (`--crop-aspect W:H|WxH`, optional `--focal FX,FY` with `0 <= FX,FY <= 1`, default `0.5,0.5`, clamping to the largest unscaled matching rectangle inside source bounds), brightness (`--brightness`), contrast (`--contrast`), subtle color-temperature shift (`--warmth` in `[-1.0, 1.0]`, mutually exclusive with `--grayscale`/`--duotone`), uniform color wash (`--tint #RRGGBB:STRENGTH`, mutually exclusive with `--grayscale`/`--duotone`), desaturation/grayscale/duotone, Gaussian blur (`--blur`), non-cropping canvas extension (`--canvas-extend WxH|W:H:#RRGGBB|transparent[:left|right|top|bottom|center]`, never crops — safe on `no-crop` originals), repeatable smoothstep directional edge fading (`--edge-fade left|right|top|bottom:#RRGGBB|transparent:SPAN|START-END`, measured inward from the named edge; multiple sides compose cleanly without overwriting seams), elliptical edge darkening (`--vignette` in `(0, 1]`), and `--fit WxH` (downscale to fit inside a pixel box, aspect ratio and alpha preserved; never upscales). After EXIF orientation and 16-bit depth normalization, operations compose in a fixed order: focal aspect crop → brightness → contrast → warmth → tint → desaturate/grayscale/duotone → blur → canvas-extend → edge-fade → vignette → fit. `--focal` requires `--crop-aspect`. For an uncropped cover placement, pass the size the uncropped image takes when it covers the slot: a 1776x592 source cropped into a 920x228 slot takes `--fit 920x307`; `--fit 920x228` would leave 684x228 and force an upscale (or pair `--crop-aspect 920x228 --focal 0.5,0.5 --fit 920x228` to produce an exact pre-cropped strip). Desaturation, grayscale, and duotone are mutually exclusive. At least one treatment option must be supplied; animated sources are rejected rather than reduced to one frame, while a camera multi-picture JPEG (MPO) contributes its primary frame.
 
 Both input and output are bare filenames directly under `images/`; output must
 be a new `.png` file, or a new `.jpg` file when the **post-crop visible region** is opaque (a

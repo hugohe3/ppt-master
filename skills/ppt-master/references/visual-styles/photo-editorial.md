@@ -8,8 +8,8 @@ Photo-led editorial — large full-bleed photography dominates the page, text po
 
 - Shape language: large full-bleed, edge-to-edge, or subject-shaped image fields are the page's spine; text sits in restrained columns, caption blocks, kickers, overlay headlines, or direct evidence callouts on the photograph. Minimal chrome — the photograph carries the page; restraint governs visual weight, never excluding purposeful native contours, shaped photo clips, on-image evidence leaders/lenses, or tonal derivatives when they sharpen the photograph's argument.
 - Composition geometry: an L-shaped text zone carved out of the full bleed; a headline straddling the photo edge; native callouts or detail lenses anchored directly to visible photographic evidence; a diptych / triptych or purposeful cutout opening; one floating caption block breaking the image boundary — moves that serve the photograph, never bury it.
-- Decoration: thin rules, section numbering, small figure notes; nothing competes with the image.
-- Whitespace: generous around text; the photo fills, the type breathes beside it. Asymmetric magazine composition.
+- Decoration: thin 0.5–1 px hairline rules, oversized section numbering, small precise figure notes; let typography sit directly on the open canvas without wrapping copy in default card boxes. Nothing competes with the image.
+- Whitespace: generous continuous negative space (30%–40% open field on non-full-bleed spreads); the photo bleeds cleanly to canvas edges while concise type breathes beside it with strong title-to-body scale contrast. Asymmetric magazine composition.
 
 > **No planned image → fall back to `editorial`.** This style's spine is the photograph; when no photograph is planned for the page, render it with `editorial` typographic and structural hierarchy. For declared assets (`Needs-Manual`, `Placeholder`, etc.), follow [`svg-image-embedding.md`](../svg-image-embedding.md) § Image Status Enum. A deterministic, observable condition, not a judgment call.
 
@@ -21,14 +21,14 @@ Photo-led editorial — large full-bleed photography dominates the page, text po
 
 ## 3. Using the deck's colors
 
-- The photograph carries the color; the text-side field stays a quiet neutral so imagery dominates; one restrained accent marks numbering, rules, or a key word.
-- Deliberately understated on the type side — the image is the loudest element, by design.
+- The photograph carries the color; most text-side fields stay quiet light/dark neutrals so imagery dominates, while **1–2 high-emotion chapter or subject-defining spreads may switch to a bold thematic solid-color canvas** (such as warm terracotta for earthen architecture or deep slate for maritime works) to create memorable pacing. One restrained accent marks numbering, rules, or a key word.
+- Deliberately understated on the type side — the image and negative space lead.
 
 > HEX values come from confirmation `e`; this style only governs the image-dominant, understated-type discipline — it names no colors.
 
 ## 4. Texture / elevation
 
-- Uncluttered print elevation — use directional scrims, tonal washes, crisp offset framing, or subtle lift only where overlay legibility or physical artifact presence calls for it. Photography supplies the primary texture.
+- Uncluttered print elevation — prefer seamless pixel edge-fades (`image_treat.py --edge-fade` / `--canvas-extend`) and soft vignettes over full-frame muddy scrim rectangles so highlights stay crisp; use crisp offset framing or subtle lift only where overlay legibility or physical artifact presence calls for it. Photography supplies the primary texture.
 
 ## 5. Paired image-rendering
 

@@ -3,8 +3,7 @@
 PPT Master - Image Treatment
 
 Create a non-destructive PNG or opaque JPEG derivative from one project-local
-bitmap, preserving the visible region's alpha mask and recording its lineage
-and any inherited web provenance in images/image_sources.json.
+bitmap. Record its lineage and any inherited web provenance in images/image_sources.json.
 
 Usage:
     python3 scripts/image_treat.py <project_path> <source> --output <filename.png> [options]
@@ -15,15 +14,17 @@ Examples:
     python3 scripts/image_treat.py projects/demo hero.jpg --output hero_soft.png --blur 12
     python3 scripts/image_treat.py projects/demo hero.jpg --output hero_duotone.png \
         --contrast 1.1 --duotone "#14213D" "#FCA311"
+    python3 scripts/image_treat.py projects/demo hero.jpg --output cover.png \
+        --canvas-extend "16:9:#161614:right" --edge-fade "left:#161614:0.35-0.68"
 
 Dependencies:
-    Pillow and project image-search dependencies
+    NumPy, Pillow and project image-search dependencies
 
-After EXIF orientation, treatments run in this fixed order: focal aspect crop,
-brightness, contrast, tone treatment (desaturate / grayscale / duotone),
-Gaussian blur, then --fit downscaling. The crop takes the largest matching
-rectangle to the nearest pixel, without resampling or enlarging the image.
-The fit box limits the resulting pixel dimensions after crop rounding.
+After EXIF orientation, treatments run in this fixed order:
+focal crop -> brightness -> contrast -> warmth -> tint -> desaturate/grayscale/duotone
+-> blur -> canvas-extend -> edge-fade (in argument order) -> vignette -> fit.
+The crop takes the largest matching rectangle to the nearest pixel without
+resampling. Canvas extension keeps the whole image. Fit only downscales.
 """
 
 from __future__ import annotations
@@ -43,6 +44,7 @@ from operator import mul
 from pathlib import Path
 from typing import Optional
 
+import numpy as np
 from PIL import (
     Image,
     ImageCms,
@@ -64,6 +66,7 @@ configure_utf8_stdio()
 
 
 _HEX_COLOR_RE = re.compile(r"^#?([0-9A-Fa-f]{6})$")
+_SIDES = {"left", "right", "top", "bottom"}
 
 
 def _read_sources_manifest(path: Path) -> dict:
@@ -106,6 +109,20 @@ def _unit_float(value: str) -> float:
     number = _finite_float(value)
     if not 0 <= number <= 1:
         raise argparse.ArgumentTypeError("value must be between 0 and 1")
+    return number
+
+
+def _strength(value: str) -> float:
+    number = _finite_float(value)
+    if not 0 < number <= 1:
+        raise argparse.ArgumentTypeError("strength must be greater than 0 and at most 1")
+    return number
+
+
+def _warmth(value: str) -> float:
+    number = _finite_float(value)
+    if not -1 <= number <= 1:
+        raise argparse.ArgumentTypeError("warmth must be between -1 and 1")
     return number
 
 
@@ -157,11 +174,62 @@ def _hex_color(value: str) -> str:
     return f"#{match.group(1).upper()}"
 
 
+def _color(value: str, *, allow_transparent: bool = False) -> str:
+    if allow_transparent and value == "transparent":
+        return value
+    if not value.startswith("#") or not _HEX_COLOR_RE.fullmatch(value):
+        expected = "#RRGGBB or transparent" if allow_transparent else "#RRGGBB"
+        raise argparse.ArgumentTypeError(f"expected {expected}, got {value!r}")
+    return value.upper()
+
+
+def _tint(value: str) -> tuple[str, float]:
+    color, separator, strength = value.partition(":")
+    if not separator:
+        raise argparse.ArgumentTypeError("expected #RRGGBB:STRENGTH")
+    return _color(color), _strength(strength)
+
+
+def _edge_fade(value: str) -> tuple[str, str, float, float]:
+    parts = value.split(":")
+    if len(parts) != 3 or parts[0].lower() not in _SIDES:
+        raise argparse.ArgumentTypeError("expected left/right/top/bottom:TARGET:SPAN or SIDE:TARGET:START-END")
+    side, target, distances = parts
+    # A minus sign in a scientific exponent is part of the number.
+    bounds = re.split(r"(?<![eE])-", distances)
+    if len(bounds) == 1:
+        bounds.insert(0, "0")
+    if len(bounds) != 2:
+        raise argparse.ArgumentTypeError("expected SPAN or START-END")
+    start, end = map(_unit_float, bounds)
+    if start >= end:
+        raise argparse.ArgumentTypeError("expected 0 <= START < END <= 1")
+    return side.lower(), _color(target, allow_transparent=True), start, end
+
+
+def _canvas_extend(value: str) -> tuple[Fraction | tuple[int, int], str, str]:
+    parts = value.split(":")
+    if "x" in parts[0].lower():
+        size = _fit_box(parts[0])
+        rest = parts[1:]
+    else:
+        size = _crop_aspect(":".join(parts[:2]))
+        rest = parts[2:]
+    if len(rest) not in (1, 2):
+        raise argparse.ArgumentTypeError("expected WxH:BACKGROUND[:ALIGN] or W:H:BACKGROUND[:ALIGN]")
+    align = rest[1] if len(rest) == 2 else "center"
+    if align not in _SIDES and align != "center":
+        raise argparse.ArgumentTypeError("align must be left, right, top, bottom or center")
+    return size, _color(rest[0], allow_transparent=True), align
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
             "Create a project-local PNG or opaque JPEG derivative. Processing order:\n"
-            "focal crop -> brightness -> contrast -> desaturate/grayscale/duotone -> blur -> fit."
+            "focal crop -> brightness -> contrast -> warmth -> tint -> desaturate/grayscale/duotone\n"
+            "-> blur -> canvas-extend -> edge-fade -> vignette -> fit.\n"
+            "Warmth and tint cannot be used with grayscale or duotone."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -206,6 +274,14 @@ def build_parser() -> argparse.ArgumentParser:
         type=_positive_float,
         help="Contrast factor greater than 0; 1 is unchanged.",
     )
+    parser.add_argument(
+        "--warmth", type=_warmth, metavar="DELTA",
+        help="Shift midtones from cooler (-1) to warmer (+1). 0 is unchanged.",
+    )
+    parser.add_argument(
+        "--tint", type=_tint, metavar="SPEC",
+        help="Blend toward #RRGGBB:STRENGTH (0 < strength <= 1).",
+    )
     tone_group = parser.add_mutually_exclusive_group()
     tone_group.add_argument(
         "--desaturate",
@@ -228,6 +304,25 @@ def build_parser() -> argparse.ArgumentParser:
         "--blur",
         type=_nonnegative_float,
         help="Gaussian blur radius greater than or equal to 0; 0 is unchanged.",
+    )
+    parser.add_argument(
+        "--canvas-extend", type=_canvas_extend, metavar="SPEC",
+        help=(
+            "Pad to W:H (exact ratio) or fit inside WxH (pixels) without cropping or enlarging. "
+            "Use SIZE:BACKGROUND[:ALIGN], e.g. 16:9:#161614:right or 1280x720:transparent. "
+            "Align left, right, top, bottom or center (default)."
+        ),
+    )
+    parser.add_argument(
+        "--edge-fade", type=_edge_fade, action="append", default=[], metavar="SPEC",
+        help=(
+            "Fade inward from left, right, top or bottom toward #RRGGBB or transparent. "
+            "Use SIDE:TARGET:START-END or SIDE:TARGET:SPAN (0..1). Repeat in compositing order."
+        ),
+    )
+    parser.add_argument(
+        "--vignette", type=_strength, metavar="STRENGTH",
+        help="Darken the outer ellipse (0 < strength <= 1), preserving alpha.",
     )
     parser.add_argument(
         "--fit",
@@ -322,6 +417,11 @@ def _treatment_plan(args: argparse.Namespace) -> list[dict]:
         plan.append({"operation": "brightness", "factor": args.brightness})
     if args.contrast is not None and args.contrast != 1:
         plan.append({"operation": "contrast", "factor": args.contrast})
+    if args.warmth:
+        plan.append({"operation": "warmth", "delta": args.warmth})
+    if args.tint is not None:
+        color, strength = args.tint
+        plan.append({"operation": "tint", "color": color, "strength": strength})
     if args.desaturate is not None and args.desaturate > 0:
         plan.append({"operation": "desaturate", "amount": args.desaturate})
     elif args.grayscale:
@@ -336,12 +436,27 @@ def _treatment_plan(args: argparse.Namespace) -> list[dict]:
         )
     if args.blur is not None and args.blur > 0:
         plan.append({"operation": "blur", "radius": args.blur})
+    if args.canvas_extend is not None:
+        size, background, align = args.canvas_extend
+        if isinstance(size, Fraction):
+            dimensions = {"aspect": f"{size.numerator}:{size.denominator}"}
+        else:
+            dimensions = {"width": size[0], "height": size[1]}
+        plan.append({
+            "operation": "canvas_extend", **dimensions, "background": background, "align": align,
+        })
+    for side, target, start, end in args.edge_fade:
+        plan.append({
+            "operation": "edge_fade", "side": side, "target": target, "start": start, "end": end,
+        })
+    if args.vignette is not None:
+        plan.append({"operation": "vignette", "strength": args.vignette})
     if args.fit is not None:
         plan.append({"operation": "fit", "width": args.fit[0], "height": args.fit[1]})
     if not plan:
         raise ValueError(
             "select at least one effective treatment; identity values such as "
-            "--brightness 1, --desaturate 0, or --blur 0 do not change the image"
+            "--brightness 1, --warmth 0, --desaturate 0, or --blur 0 do not change the image"
         )
     return plan
 
@@ -426,6 +541,15 @@ def _adjust_contrast(rgb: Image.Image, alpha: Image.Image | None, factor: float)
         return Image.blend(pivot, rgb, factor)
 
 
+def _adjust_warmth(rgb: Image.Image, delta: float) -> Image.Image:
+    """Shift red and blue by up to 10% of full scale, tapering to zero at black and white."""
+    levels = np.arange(256)
+    c = levels / 255
+    shift = 0.10 * 255 * delta * 4 * c * (1 - c)
+    table = np.concatenate((levels + shift, levels, levels - shift))
+    return rgb.point(np.rint(table).astype(np.uint8).tolist())
+
+
 def _blur_visible(rgb: Image.Image, alpha: Image.Image | None, radius: float) -> Image.Image:
     """Blur premultiplied color and coverage together, then restore straight RGB."""
     blur = ImageFilter.GaussianBlur(radius=radius)
@@ -436,6 +560,84 @@ def _blur_visible(rgb: Image.Image, alpha: Image.Image | None, radius: float) ->
         with rgba.convert("RGBa") as premultiplied, premultiplied.filter(blur) as blurred:
             with blurred.convert("RGBA") as normalized:
                 return normalized.convert("RGB")
+
+
+def _fit_inside(image: Image.Image, box: tuple[int, int]) -> Image.Image:
+    width, height = image.size
+    if width <= box[0] and height <= box[1]:
+        return image
+    scale = min(box[0] / width, box[1] / height)
+    size = max(1, round(width * scale)), max(1, round(height * scale))
+    # Pillow resamples RGBA through premultiplied RGBa for non-nearest filters.
+    return image.resize(size, Image.Resampling.LANCZOS)
+
+
+def _extend_canvas(
+    image: Image.Image, size: Fraction | tuple[int, int], background: str, align: str,
+) -> Image.Image:
+    if isinstance(size, Fraction):
+        # Only integer multiples of the reduced ratio match it exactly.
+        w, h = size.numerator, size.denominator
+        multiple = max((image.width + w - 1) // w, (image.height + h - 1) // h)
+        width, height = w * multiple, h * multiple
+    else:
+        width, height = size
+    if Image.MAX_IMAGE_PIXELS and width * height > Image.MAX_IMAGE_PIXELS:
+        raise ValueError("--canvas-extend exceeds Pillow's pixel limit. Use a smaller size or simpler ratio.")
+    image = _fit_inside(image, (width, height))
+    dx, dy = width - image.width, height - image.height
+    x = {"left": 0, "right": dx}.get(align, dx // 2)
+    y = {"top": 0, "bottom": dy}.get(align, dy // 2)
+    if background == "transparent":
+        canvas = Image.new("RGBA", (width, height))
+    else:
+        canvas = Image.new(image.mode, (width, height), background)
+    if image.mode == "RGBA":
+        canvas.alpha_composite(image, (x, y))
+    else:
+        canvas.paste(image, (x, y))
+    return canvas
+
+
+def _smoothstep(values: np.ndarray, start: float, end: float) -> np.ndarray:
+    t = (np.clip(values, start, end) - start) / (end - start)
+    return t * t * (3 - 2 * t)
+
+
+def _fade_edge(image: Image.Image, side: str, target: str, start: float, end: float) -> Image.Image:
+    horizontal = side in {"left", "right"}
+    distance = np.linspace(0, 1, image.width if horizontal else image.height)
+    if side in {"right", "bottom"}:
+        distance = distance[::-1]
+    keep = _smoothstep(distance, start, end)
+    keep = keep[None, :] if horizontal else keep[:, None]
+    if target == "transparent":
+        alpha = np.asarray(image.getchannel("A")) if image.mode == "RGBA" else 255
+        faded = np.rint(alpha * keep).astype(np.uint8)
+        image.putalpha(Image.fromarray(np.broadcast_to(faded, (image.height, image.width))))
+        return image
+
+    strip = Image.fromarray(np.rint(255 * (1 - keep)).astype(np.uint8))
+    mask = strip.resize(image.size, Image.Resampling.NEAREST)
+    if image.mode == "RGB":
+        image.paste(target, (0, 0, *image.size), mask)
+        return image
+    with Image.new("RGBA", image.size, target) as overlay:
+        overlay.putalpha(mask)
+        return Image.alpha_composite(image, overlay)
+
+
+def _apply_vignette(image: Image.Image, strength: float) -> Image.Image:
+    # Sample both edges symmetrically at +/- one radius. A single pixel is centered.
+    def axis(length: int) -> np.ndarray:
+        return np.linspace(-1, 1, length, dtype=np.float32) if length > 1 else np.zeros(1)
+
+    radius = np.hypot(axis(image.height)[:, None], axis(image.width))
+    factor = 1 - strength * _smoothstep(radius, 0.55, 1.414)
+    pixels = np.array(image)
+    for channel in range(3):
+        pixels[..., channel] = np.rint(pixels[..., channel] * factor)
+    return Image.fromarray(pixels)
 
 
 def _apply_treatments(
@@ -489,10 +691,18 @@ def _apply_treatments(
                     icc_profile = oriented.info.get("icc_profile") if keep_icc else None
                     rgb = rgba.convert("RGB") if rgba is not None else oriented.convert("RGB")
 
+                # Coverage is now separate. A new color must never activate an unused PNG tRNS key.
+                rgb.info.pop("transparency", None)
                 if args.brightness is not None and args.brightness != 1:
                     rgb = ImageEnhance.Brightness(rgb).enhance(args.brightness)
                 if args.contrast is not None and args.contrast != 1:
                     rgb = _adjust_contrast(rgb, alpha, args.contrast)
+                if args.warmth:
+                    rgb = _adjust_warmth(rgb, args.warmth)
+                if args.tint is not None:
+                    color, strength = args.tint
+                    with Image.new("RGB", rgb.size, color) as tint:
+                        rgb = Image.blend(rgb, tint, strength)
                 if args.desaturate is not None and args.desaturate > 0:
                     rgb = ImageEnhance.Color(rgb).enhance(1 - args.desaturate)
                 elif args.grayscale:
@@ -509,25 +719,22 @@ def _apply_treatments(
                 result = rgb.convert("RGBA") if alpha is not None else rgb
                 if alpha is not None:
                     result.putalpha(alpha)
+                if args.canvas_extend is not None:
+                    result = _extend_canvas(result, *args.canvas_extend)
+                for fade in args.edge_fade:
+                    result = _fade_edge(result, *fade)
+                if args.vignette is not None:
+                    result = _apply_vignette(result, args.vignette)
+                # Test actual coverage after compositing, before resizing can erase a tiny hole.
+                if args.output_format == "JPEG" and _has_alpha(result):
+                    raise ValueError(
+                        "JPEG output cannot hold the source's transparency or transparent "
+                        "treatments. Use a .png output instead."
+                    )
                 if args.fit is not None:
-                    fit_w, fit_h = args.fit
-                    scale = min(fit_w / width, fit_h / height, 1.0)
-                    if scale < 1.0:
-                        new_size = (
-                            max(1, round(width * scale)),
-                            max(1, round(height * scale)),
-                        )
-                        resized = result.resize(new_size, Image.Resampling.LANCZOS)
-                        if result is not rgb:
-                            result.close()
-                        result = resized
-                        width, height = new_size
-                if getattr(args, "output_format", "PNG") == "JPEG":
-                    if alpha is not None:
-                        raise ValueError(
-                            "JPEG output cannot hold the source's transparency; "
-                            "use a .png output for this source"
-                        )
+                    result = _fit_inside(result, args.fit)
+                width, height = result.size
+                if args.output_format == "JPEG":
                     save_options = {"format": "JPEG", "quality": 90, "optimize": True}
                     if result.mode != "RGB":
                         converted = result.convert("RGB")
@@ -673,6 +880,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     args = parser.parse_args(argv)
     if args.focal is not None and args.crop_aspect is None:
         parser.error("--focal requires --crop-aspect")
+    if (args.warmth is not None or args.tint is not None) and (args.grayscale or args.duotone):
+        parser.error("--warmth and --tint cannot be combined with --grayscale or --duotone")
     if args.focal is None:
         args.focal = (0.5, 0.5)
     try:

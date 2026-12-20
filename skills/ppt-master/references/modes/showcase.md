@@ -20,9 +20,9 @@ Titles are short and evocative — a phrase, not a sentence.
 
 ## 2. Page-structure tendencies
 
-- Full-bleed imagery with overlay text; a focal hero number or phrase.
-- Generous negative space around the primary visual relationship.
-- Bold use of the deck's theme color for atmosphere (cover / chapter pages).
+- Full-bleed imagery (with seamless `--edge-fade` transitions into text zones when needed) and focal hero numbers or phrases; avoid habitual top header bars and card boxes.
+- Generous continuous negative space (30%–40% open canvas) paired with concise copy (~30–80 CJK chars per slide when notes are enabled; put deeper story in speaker notes) and strong title-to-body scale contrast.
+- Bold use of the deck's theme or subject-resonant solid color for atmosphere (cover, chapter, or peak thematic pages).
 
 > Hero / full-bleed / breathing-page geometry lives in [`executor-base.md`](../executor-base.md), [`executor-image.md`](../executor-image.md), and [`image-layout-patterns.md`](../image-layout-patterns.md); this mode decides *what each page makes primary*.
 

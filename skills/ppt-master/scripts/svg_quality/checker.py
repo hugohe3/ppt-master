@@ -9968,8 +9968,8 @@ class SVGQualityChecker:
             return {}
         items = {item['filename'].casefold(): item for item in payload['items']}
         operations = (
-            'crop_aspect', 'brightness', 'contrast', 'desaturate',
-            'grayscale', 'duotone', 'blur', 'fit',
+            'crop_aspect', 'brightness', 'contrast', 'warmth', 'tint', 'desaturate',
+            'grayscale', 'duotone', 'blur', 'canvas_extend', 'edge_fade', 'vignette', 'fit',
         )
         derivatives = {}
         for filename in sorted(candidates):

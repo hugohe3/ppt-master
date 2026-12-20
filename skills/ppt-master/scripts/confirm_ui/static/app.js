@@ -2705,7 +2705,7 @@
     // Defaults derive from `body` via mid-band ramp ratios (strategist.md §g);
     // values are px (the system's only unit).
     var SIZE_ROLES = ["title", "subtitle", "annotation"];
-    var SIZE_RATIO = { title: 1.75, subtitle: 1.35, annotation: 0.78 };
+    var SIZE_RATIO = { title: 2.0, subtitle: 1.35, annotation: 0.78 };
     var TYPOGRAPHY_SIZE_OVERRIDES = {
         body: false,
         title: false,
@@ -2721,9 +2721,8 @@
 
     function deriveSize(role, bodyVal) {
         var raw = (bodyVal || 0) * (SIZE_RATIO[role] || 1);
-        // All px. On PPT, snap the recommended role size to a clean even number so
-        // the user sees conventional sizes (body 24 → title 42, subtitle 32), not
-        // ratio leftovers. Non-PPT keeps a plain integer — large px, snapping moot.
+        // PPT rounds to even pixels (body 20 → title 40, subtitle 28, annotation 16).
+        // Other canvases round to the nearest pixel.
         if (isPptCanvas(STATE.canvas)) return Math.round(raw / 2) * 2;
         return Math.round(raw);
     }
@@ -2749,9 +2748,9 @@
     // values in references/canvas-formats.md. No pt layer, no conversion. `def` is the fixed
     // recommendation; lo/hi are a sanity envelope for the out-of-range flag only.
     function deliveryBodyPx(purposeId) {
-        if (purposeId === "text") return { lo: 18, hi: 21, def: 20 };
-        if (purposeId === "presentation") return { lo: 28, hi: 32, def: 32 };
-        return { lo: 22, hi: 25, def: 24 }; // balanced — the default
+        if (purposeId === "text") return { lo: 15, hi: 18, def: 16 };
+        if (purposeId === "presentation") return { lo: 22, hi: 28, def: 24 };
+        return { lo: 18, hi: 22, def: 20 }; // balanced — the default
     }
 
     // Mirrors references/canvas-formats.md § "Typography Scale Start". The

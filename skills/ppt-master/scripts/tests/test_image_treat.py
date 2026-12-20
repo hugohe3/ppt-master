@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise focal cropping and derivative provenance through the image treatment CLI."""
+"""Exercise composable image treatments and derivative provenance through the CLI."""
 
 import contextlib
 import io
@@ -25,7 +25,7 @@ if str(_SCRIPTS_DIR) not in sys.path:
 import image_treat  # noqa: E402
 
 
-class FocalCropTests(unittest.TestCase):
+class _ImageTreatmentCase(unittest.TestCase):
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -51,6 +51,23 @@ class FocalCropTests(unittest.TestCase):
         self.assertEqual(actual.size, expected.size)
         self.assertEqual(actual.tobytes(), expected.tobytes())
 
+    def _assert_rejected(self, source: str, output: str, message: str, *args: str) -> None:
+        error = io.StringIO()
+        with contextlib.redirect_stderr(error):
+            code = image_treat.main([str(self.root), source, "--output", output, *args])
+        self.assertEqual(code, 1)
+        self.assertIn(message, error.getvalue())
+
+    def _assert_invalid(self, *args: str) -> str:
+        error = io.StringIO()
+        with contextlib.redirect_stderr(error), self.assertRaises(SystemExit) as exc:
+            image_treat.main([str(self.root), self.source.name, "--output", "bad.png", *args])
+        self.assertEqual(exc.exception.code, 2)
+        self.assertEqual(list(self.images.iterdir()), [self.source])
+        return error.getvalue().splitlines()[-1]
+
+
+class FocalCropTests(_ImageTreatmentCase):
     def test_aspect_and_focal_use_the_largest_unscaled_source_region(self) -> None:
         original = self.source.read_bytes()
         cases = (
@@ -126,11 +143,7 @@ class FocalCropTests(unittest.TestCase):
         }])
 
     def _reject(self, source: str, output: str, message: str) -> None:
-        stderr = io.StringIO()
-        with contextlib.redirect_stderr(stderr):
-            code = image_treat.main([str(self.root), source, "--output", output, "--grayscale"])
-        self.assertEqual(code, 1)
-        self.assertIn(message, stderr.getvalue())
+        self._assert_rejected(source, output, message, "--grayscale")
 
     def test_reject_chains_and_case_conflicts_without_changing_the_manifest(self) -> None:
         with self._derive("first.png", "--blur", "2"):
@@ -226,12 +239,242 @@ class FocalCropTests(unittest.TestCase):
         )
         cases.append(["--focal", "0.5,0.5", "--fit", "12x12"])
         for args in cases:
-            error = io.StringIO()
-            with self.subTest(args=args), contextlib.redirect_stderr(error):
-                with self.assertRaises(SystemExit) as exc:
-                    image_treat.main([str(self.root), self.source.name, "--output", "bad.png", *args])
-                self.assertEqual(exc.exception.code, 2)
-                self.assertIn("--focal" if "--focal" in args else "--crop-aspect", error.getvalue())
+            with self.subTest(args=args):
+                error = self._assert_invalid(*args)
+                self.assertIn("--focal" if "--focal" in args else "--crop-aspect", error)
                 if "--crop-aspect" not in args:
-                    self.assertIn("--focal requires --crop-aspect", error.getvalue())
-                self.assertEqual(list(self.images.iterdir()), [self.source])
+                    self.assertIn("--focal requires --crop-aspect", error)
+
+
+class EditorialTreatmentTests(_ImageTreatmentCase):
+    def _reject_without_writes(self, output: str, message: str, *args: str) -> None:
+        self._assert_rejected(self.source.name, output, message, *args)
+        self.assertEqual(list(self.images.iterdir()), [self.source])
+
+    def test_each_edge_has_a_solid_plateau_smoothstep_and_untouched_interior(self) -> None:
+        Image.new("RGB", (9, 9), "white").save(self.source)
+        for side in ("LEFT", "right", "Top", "bottom"):
+            spec = f"{side}:#000000:0.25-0.75"
+            with self.subTest(side=side), self._derive(f"{side}.png", "--edge-fade", spec) as result:
+                points = [(i, 4) if side in ("LEFT", "right") else (4, i) for i in range(9)]
+                if side in ("right", "bottom"):
+                    points.reverse()
+                # At t=1/4 the source contributes 5/32, not a linear quarter.
+                self.assertEqual([result.getpixel(p)[0] for p in points],
+                                 [0, 0, 0, 40, 127, 215, 255, 255, 255])
+
+    def test_repeated_color_fades_composite_in_order_over_partial_alpha(self) -> None:
+        Image.new("RGBA", (5, 5), (255, 255, 255, 128)).save(self.source)
+        with self._derive(
+            "blend.png", "--edge-fade", "left:#FF0000:1", "--edge-fade", "bottom:#0000FF:0-1",
+        ) as result:
+            self.assertEqual(result.getpixel((0, 0)), (255, 0, 0, 255))
+            self.assertEqual(result.getpixel((4, 0)), (255, 255, 255, 128))
+            self.assertEqual(result.getpixel((0, 4)), (0, 0, 255, 255))
+            self.assertEqual(result.getpixel((0, 2)), (127, 0, 128, 255))
+            self.assertEqual(result.getpixel((2, 2)), (109, 36, 182, 224))
+
+    def test_unused_png_transparency_key_cannot_make_the_fade_color_transparent(self) -> None:
+        Image.new("RGB", (4, 1), (120, 30, 0)).save(self.source, transparency=(1, 2, 3))
+        args = ("--edge-fade", "left:#010203:1")
+        with self._derive("opaque.png", *args) as result:
+            self.assertEqual(result.convert("RGBA").getpixel((0, 0)), (1, 2, 3, 255))
+        with self._derive("opaque.jpg", *args) as result:
+            self.assertEqual(result.format, "JPEG")
+
+    def test_transparent_fade_multiplies_existing_alpha_without_changing_rgb(self) -> None:
+        Image.new("RGBA", (9, 3), (40, 80, 120, 192)).save(self.source)
+        with self._derive("fade.png", "--edge-fade", "right:transparent:0.5") as result:
+            self.assertEqual(result.convert("RGB").getextrema(), ((40, 40), (80, 80), (120, 120)))
+            self.assertEqual([result.getpixel((x, 1))[3] for x in range(9)],
+                             [192, 192, 192, 192, 192, 162, 96, 30, 0])
+
+    def test_new_transparency_refuses_jpeg_without_leaving_files(self) -> None:
+        for flag, spec in (("--edge-fade", "bottom:transparent:0.4"),
+                           ("--canvas-extend", "16:9:transparent")):
+            with self.subTest(flag=flag):
+                self._reject_without_writes("bad.jpg", "JPEG output cannot hold", flag, spec)
+
+    def test_vignette_darkens_elliptically_and_preserves_coverage(self) -> None:
+        photo = Image.new("RGBA", (21, 11), (200, 120, 80, 97))
+        photo.save(self.source)
+        with self._derive("shaded.png", "--vignette", "0.5") as result:
+            for point in ((0, 0), (0, 10), (20, 0), (20, 10)):
+                self.assertEqual(result.getpixel(point), (100, 60, 40, 97))
+            for point in ((10, 5), (15, 5), (10, 3)):
+                self.assertEqual(result.getpixel(point), photo.getpixel(point))
+            self.assertEqual(result.getpixel((0, 5)), result.getpixel((10, 0)))
+            self.assertEqual(result.getpixel((0, 5))[0], 147)
+            self.assertEqual(result.getchannel("A").getextrema(), (97, 97))
+        with self._derive("black.png", "--vignette", "1") as result:
+            self.assertEqual(result.getpixel((20, 10)), (0, 0, 0, 97))
+
+    def test_warmth_shifts_midtones_in_both_directions_and_keeps_endpoints(self) -> None:
+        photo = Image.new("RGBA", (3, 1))
+        photo.putdata([(0, 0, 0, 25), (128, 128, 128, 150), (255, 255, 255, 255)])
+        photo.save(self.source)
+        for delta in ("+1", "-1"):
+            with self.subTest(delta=delta), self._derive(f"tone{delta}.png", "--warmth", delta) as result:
+                self.assertEqual(result.getpixel((0, 0)), photo.getpixel((0, 0)))
+                self.assertEqual(result.getpixel((2, 0)), photo.getpixel((2, 0)))
+                red, green, blue, alpha = result.getpixel((1, 0))
+                self.assertEqual((green, alpha), (128, 150))
+                self.assertGreater((red - green) * int(delta), 0)
+                self.assertGreater((green - blue) * int(delta), 0)
+
+    def test_tint_blends_only_rgb_and_zero_warmth_is_an_identity(self) -> None:
+        for args in ((), ("--warmth", "0"), ("--brightness", "1", "--blur", "0", "--warmth", "0")):
+            with self.subTest(args=args):
+                self._reject_without_writes("noop.png", "at least one effective treatment", *args)
+        Image.new("RGBA", (4, 2), (200, 20, 40, 77)).save(self.source)
+        with self._derive("tinted.png", "--warmth", "0", "--tint", "#0a64c8:0.5") as result:
+            self.assertEqual(result.getpixel((1, 1)), (105, 60, 120, 77))
+        item = json.loads((self.images / "image_sources.json").read_text(encoding="utf-8"))["items"][0]
+        self.assertEqual(item["treatments"], [{"operation": "tint", "color": "#0A64C8", "strength": 0.5}])
+        with self._derive("solid.png", "--tint", "#123456:1", "--warmth", "0.5") as result:
+            self.assertEqual(result.getpixel((0, 1)), (18, 52, 86, 77))
+
+    def test_ratio_extension_uses_smallest_exact_canvas_and_keeps_every_pixel(self) -> None:
+        for ratio, size in (("16:9", (144, 81)), ("2.35:1", (188, 80)), ("1:2", (96, 192))):
+            spec = f"{ratio}:#161614"
+            with self.subTest(ratio=ratio), self._derive(f"wide{size[0]}.png", "--canvas-extend", spec) as canvas:
+                expected = Image.new("RGB", size, "#161614")
+                expected.paste(self.photo, ((size[0] - 96) // 2, (size[1] - 80) // 2))
+                self._assert_pixels(canvas, expected)
+
+    def test_pixel_canvas_aligns_without_upscaling(self) -> None:
+        offsets = {"left": (0, 10), "right": (24, 10), "top": (12, 0), "bottom": (12, 20), "center": (12, 10)}
+        for align, offset in offsets.items():
+            spec = f"120x100:transparent:{align}"
+            with self.subTest(align=align), self._derive(f"{align}.png", "--canvas-extend", spec) as result:
+                expected = Image.new("RGBA", (120, 100))
+                expected.paste(self.photo, offset)
+                self._assert_pixels(result, expected)
+
+    def test_pixel_canvas_shrinks_premultiplied_color_and_composites_once(self) -> None:
+        self.photo.putalpha(self.photo.getchannel("G"))
+        self.photo.save(self.source)
+        resized = self.photo.convert("RGBa").resize((48, 40), Image.Resampling.LANCZOS).convert("RGBA")
+        for index, color in enumerate(("transparent", "#ABCDEF")):
+            spec = f"60x40:{color}:right"
+            with self.subTest(color=color), self._derive(f"fit{index}.png", "--canvas-extend", spec) as result:
+                expected = Image.new("RGBA", (60, 40), 0 if color == "transparent" else color)
+                expected.alpha_composite(resized, (12, 0))
+                self._assert_pixels(result, expected)
+        with self._derive("opaque.jpg", "--canvas-extend", "60x40:#ABCDEF") as result:
+            self.assertEqual(result.format, "JPEG")
+
+    def test_color_fade_hides_canvas_seam_and_survives_second_edge(self) -> None:
+        Image.new("RGB", (96, 80), "white").save(self.source)
+        with self._derive(
+            "seam.png", "--edge-fade", "left:#161614:0.4125-0.75",
+            "--canvas-extend", "161x80:#161614:right", "--edge-fade", "bottom:#161614:0.5",
+        ) as result:
+            # The source starts at x=65. The solid part of the fade includes x=66.
+            for x in (0, 64, 65, 66):
+                for y in (0, 60, 79):
+                    self.assertEqual(result.getpixel((x, y)), (22, 22, 20))
+            ramp = [result.getpixel((x, 0))[0] for x in range(66, 121)]
+            self.assertEqual(ramp, sorted(ramp))
+            self.assertEqual(ramp[-1], 255)
+            self.assertLess(result.getpixel((93, 60))[0], ramp[27])
+            self.assertEqual(result.getpixel((160, 79)), (22, 22, 20))
+
+    def test_invalid_specs_and_incompatible_tones_fail_before_writing(self) -> None:
+        invalid = {
+            "--edge-fade": (
+                "left", "left:#123456", "middle:#123456:1", "top:FFFFFF:1", "top:#XYZ123:1",
+                "top:red:1", "top:transparent:0", "right:transparent:1.1", "top:transparent:-0.1",
+                "top:transparent:0.6-0.6", "top:transparent:0.6-0.5", "top:transparent:0-1.1",
+                "top:transparent:0-0.1-1", "top:transparent:0-", "left:transparent:nan", "top:#123456:1:",
+            ),
+            "--vignette": ("0", "-0.1", "1.1", "nan", "inf"),
+            "--warmth": ("-1.1", "1.1", "nan", "inf"),
+            "--tint": ("#1:1", "00FF00:1", "transparent:1", "#112233", "#112233:0", "#112233:-1",
+                       "#112233:1.01", "#112233:nan", "#112233:1:1"),
+            "--canvas-extend": (
+                "0x1:#FFFFFF", "1x0:transparent", "1.5x2:#FFFFFF", "1:0:transparent", "0:1:#123456",
+                "nan:1:#FFFFFF", "16:9", "16x9", "16:9:FFFFFF", "16:9:red", "16:9:#123456:",
+                "16x9:transparent:diagonal", "16:9:transparent:left:right",
+            ),
+        }
+        cases = [(flag, spec) for flag, specs in invalid.items() for spec in specs]
+        cases.append(("--edge-fade", "top:transparent:1", "--edge-fade", "bad"))
+        for color in (("--warmth", "-0.2"), ("--tint", "#000000:1")):
+            for tone in (("--grayscale",), ("--duotone", "000000", "ffffff")):
+                cases.append(color + tone)
+        for args in cases:
+            with self.subTest(args=args):
+                self.assertIn(args[0], self._assert_invalid(*args))
+        with patch.object(Image, "MAX_IMAGE_PIXELS", 10000):
+            self._reject_without_writes("bad.png", "pixel limit", "--canvas-extend", "101:102:#112233")
+
+    def test_manifest_tracks_all_operations_in_execution_order_and_final_size(self) -> None:
+        with self._derive(
+            "cover.png", "--fit", "80x45", "--edge-fade", "Left:#161614:0.35-0.68",
+            "--vignette", "0.25", "--canvas-extend", "16:9:#161614:right", "--blur", "2",
+            "--desaturate", "0.1", "--edge-fade", "bottom:transparent:0.5", "--tint", "#14213D:0.18",
+            "--warmth", "+0.15", "--contrast", "1.1", "--brightness", "0.9", "--crop-aspect", "1:1",
+        ) as result:
+            self.assertEqual(result.size, (80, 45))
+            self.assertEqual(result.getchannel("A").getextrema(), (0, 255))
+        item = json.loads((self.images / "image_sources.json").read_text(encoding="utf-8"))["items"][0]
+        self.assertEqual(item["derived_from"], "photo.png")
+        self.assertEqual((item["width"], item["height"]), (80, 45))
+        self.assertEqual(item["treatments"], [
+            {"operation": "crop_aspect", "aspect": "1:1", "focal": [0.5, 0.5]},
+            {"operation": "brightness", "factor": 0.9},
+            {"operation": "contrast", "factor": 1.1},
+            {"operation": "warmth", "delta": 0.15},
+            {"operation": "tint", "color": "#14213D", "strength": 0.18},
+            {"operation": "desaturate", "amount": 0.1},
+            {"operation": "blur", "radius": 2},
+            {"operation": "canvas_extend", "aspect": "16:9", "background": "#161614", "align": "right"},
+            {"operation": "edge_fade", "side": "left", "target": "#161614", "start": 0.35, "end": 0.68},
+            {"operation": "edge_fade", "side": "bottom", "target": "transparent", "start": 0, "end": 0.5},
+            {"operation": "vignette", "strength": 0.25},
+            {"operation": "fit", "width": 80, "height": 45},
+        ])
+
+    def test_checker_allows_extension_and_fade_but_not_crop_on_no_crop_parent(self) -> None:
+        from svg_quality.cli import main as check_main
+
+        (self.root / "design_spec.md").write_text(
+            "<!-- ppt-master-schema: design-spec/v1 -->\n## VIII. Image Resource List\n"
+            "| Filename | Type | Acquire Via | Status | Crop Policy | Reference |\n"
+            "|---|---|---|---|---|---|\n| photo.png | Photo | user | Existing | no-crop | Original |\n"
+            "## IX. Content Outline\n### Slide 01\n- Audience move: Look\n- Relationships: none\n",
+            encoding="utf-8",
+        )
+        (self.root / "spec_lock.md").write_text(
+            "<!-- ppt-master-schema: spec-lock/v1 -->\n## canvas\n- viewBox: 0 0 1280 720\n"
+            "## communication\n- audience: Readers\n- objective: Look\n- core_message: Photo\n"
+            "## pptx_structure\n- mode: flat\n## typography\n- title: 40\n- body: 20\n"
+            "- font_family: Arial\n## colors\n- accent: #112233\n"
+            "## images\n- photo: images/photo.png | source=user | crop=no-crop\n",
+            encoding="utf-8",
+        )
+        page = self.root / "svg_output" / "01.svg"
+        page.parent.mkdir()
+        for code, crop in ((0, ()), (1, ("--crop-aspect", "1:1"))):
+            output = f"derived{code}.png"
+            with self._derive(
+                output, *crop, "--canvas-extend", "16:9:#161614:right", "--edge-fade", "left:#161614:0.5",
+                "--warmth", "0.2", "--tint", "#14213D:0.1", "--vignette", "0.25",
+            ):
+                pass
+            page.write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" lang="en-US" '
+                'data-pptx-page-role="cover"><g id="photo" data-pptx-bounds="50 50 160 90">'
+                f'<image x="50" y="50" width="160" height="90" href="../images/{output}" '
+                'preserveAspectRatio="xMidYMid meet"/></g></svg>',
+                encoding="utf-8",
+            )
+            argv = ["svg_quality_checker.py", str(self.root), "--stage", "final", "--json"]
+            log = io.StringIO()
+            with patch.object(sys, "argv", argv), contextlib.redirect_stdout(log), self.assertRaises(SystemExit) as exc:
+                check_main()
+            self.assertEqual(exc.exception.code, code, log.getvalue())
+            report = self.root / "validation" / "svg_quality_report.json"
+            issues = json.loads(report.read_text(encoding="utf-8"))["project_issues"]["illustration"]
+            self.assertEqual([i["kind"] for i in issues], ["planned_image_no_crop_violation"] if crop else [])
