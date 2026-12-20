@@ -346,6 +346,30 @@ class PageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.slide.group("bad-align").text(80, 300, 200, "Oops", align="justify")
 
+    def test_inline_diagram_fragment_lifts_defs_and_validates(self) -> None:
+        theme = {
+            "surface": "#F5F2EB", "border": "#D5CEC1",
+            "text": "#1A1917", "secondary_text": "#55524B",
+            "accent": "#22778A", "connector": "#22778A",
+            "title_size": 20, "body_size": 15,
+        }
+        self.slide.diagram("steps", {
+            "kind": "sequence", "item_style": "card", "connector": "arrow",
+            "frame": [80, 120, 1120, 220], "theme": theme,
+            "nodes": [
+                {"id": "n1", "title": "Intake", "body": "Collect sources"},
+                {"id": "n2", "title": "Compose", "body": "Build native SVG"},
+                {"id": "n3", "title": "Publish", "body": "Verify and ship"},
+            ],
+        })
+        root = self.check_page()
+        self.assertIsNotNone(root.find("./{*}defs/{*}marker[@id='steps--arrow']"))
+        diag_group = root.find("./{*}g[@id='steps']")
+        self.assertIsNotNone(diag_group)
+        self.assertIsNone(diag_group.find("./{*}defs"))
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
+            self.slide.group("steps")
+
     def test_preset_atoms_boolean_and_icons(self) -> None:
         self.slide.preset("hexagon", 80, 88, 140, 112, fill="#FFFFFF", stroke="#AAAABB", id="hex")
         g = self.slide.group("row")

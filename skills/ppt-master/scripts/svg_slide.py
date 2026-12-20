@@ -462,6 +462,42 @@ class Slide:
     def mermaid(self, obj_id: str, spec: dict) -> Slide:
         return self._stub(obj_id, spec, "data-pptx-mermaid")
 
+    def diagram(self, obj_id: str, spec: dict) -> Slide:
+        """Render a measured native diagram fragment (diagram_fragment_svg.py) inline."""
+        from diagram_fragment_svg import _preflight
+
+        if not isinstance(obj_id, str) or not _ID_RE.fullmatch(obj_id):
+            raise ValueError(f"Invalid SVG id {obj_id!r}")
+        if obj_id in self._ids:
+            raise ValueError(f"Duplicate SVG id {obj_id!r}")
+        if not isinstance(spec, dict):
+            raise ValueError("Supply a diagram specification dictionary")
+        payload = deepcopy(spec)
+        payload["id"] = obj_id
+        theme = dict(payload.get("theme") or {})
+        theme.setdefault("font_family", self.font)
+        theme.setdefault("bg", self._root[0].get("fill"))
+        payload["theme"] = theme
+        diagnostic: dict = {}
+        _, _, fragment, issues = _preflight(payload, diagnostic)
+        if issues:
+            hint = f" (min_required={diagnostic['min_required']})" if "min_required" in diagnostic else ""
+            raise ValueError(" | ".join(dict.fromkeys(i["message"] for i in issues)) + hint)
+        group = ET.fromstring(fragment)
+        nested_ids = [el.get("id") for el in group.iter() if el is not group and el.get("id")]
+        for nid in nested_ids:
+            if nid in self._ids or nid == obj_id:
+                raise ValueError(f"Duplicate SVG id {nid!r}")
+        self._ids.add(obj_id)
+        self._ids.update(nested_ids)
+        for child in list(group):
+            if child.tag == "defs":
+                for def_el in list(child):
+                    self._defs.append(def_el)
+                group.remove(child)
+        self._root.append(group)
+        return self
+
     def component(self, comp_name: str, x: float, y: float, *, width: float | None = None,
                   height: float | None = None, id: str | None = None) -> Slide:
         """Place an unscaled local fragment. Omitted bounds extend to the canvas edge."""
@@ -941,6 +977,7 @@ s.chart("sales", {"type":"column_chart","frame":[60,120,560,360],"categories":["
 s.table("totals", {"type":"record_table","frame":[680,120,520,300],"headers":["Team","N"],"rows":[["A",3],["B",7]]})
 s.component("map", 60, 510, width=140, height=140)
 s.mermaid("flow", {"frame":[230,500,420,160],"code":"flowchart LR\nA --> B"})
+# Also s.diagram(id, spec) for diagram_fragment_svg.py (11 structural/flow kinds; recall/describe first).
 s.formula("ratio", r"\frac{a}{b}", 700, 480, 360, 120, preview_text="a / b")
 s.save(project / "svg_output" / "02.svg")
 # Sync icons, register components in svg_components.json and expand applicable
