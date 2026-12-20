@@ -21,7 +21,7 @@ Risograph zine / DIY poster — misregistered color layers, halftone dots, a tig
 ## 3. Using the deck's colors
 
 - A tightly limited spot palette (riso logic) sits on a warm paper field; a dominant ink pairing does most of the work and any additional spot color appears selectively.
-- Color is laid as flat spot fills, not gradients; overlap and offset of the same small ink set create depth and extra-color illusions. Scarcity and overlap, not variety.
+- Flat spot ink fills lead the printed shapes — overlap and offset of the same small ink set create depth and extra-color illusions, reserving subtle gradients strictly for photographic legibility or purposeful overlays. Scarcity and overlap, not variety.
 
 > HEX values come from confirmation `e`; this style governs the flat-spot, misregistered-overlay discipline — it names no colors.
 
