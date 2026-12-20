@@ -101,11 +101,11 @@ def cut_rect_pts(x: float, y: float, w: float, h: float, chamfer: float) -> list
             (x + w - c, y + h), (x + c, y + h), (x, y + h - c), (x, y + c)]
 
 
-def iso_project(ix: float, iy: float, iz: float, *, ox: float = 0.0, oy: float = 0.0,
-                scale: float = 1.0, angle_deg: float = 30.0) -> Point:
+def iso_project(ix: float, iy: float, iz: float = 0.0, *, ox: float = 0.0, oy: float = 0.0,
+                scale: float = 1.0, angle_deg: float = 30.0, z_scale: float = 1.0) -> Point:
     """Project +x down-right, +y down-left and +z up."""
     a = math.radians(angle_deg)
-    return ox + scale * (ix - iy) * math.cos(a), oy + scale * ((ix + iy) * math.sin(a) - iz)
+    return ox + scale * (ix - iy) * math.cos(a), oy + scale * ((ix + iy) * math.sin(a) - iz * z_scale)
 
 
 def _rounded_rect_pts(x: float, y: float, w: float, h: float, rx: float, steps: int = 5) -> list[Point]:
@@ -413,13 +413,18 @@ class Draft:
         self.lines(cols + rows, stroke=stroke, stroke_width=stroke_width)
 
     def iso_box(self, ix: float, iy: float, iz: float, dx: float, dy: float, dz: float, *,
-                ox: float = 0, oy: float = 0, scale: float = 1, top_fill: Paint = "#E2E8F0",
-                left_fill: Paint = "#94A3B8", right_fill: Paint = "#CBD5E1", stroke: Paint = "none",
-                stroke_width: float = 0.8, group_id: str | None = None) -> None:
+                ox: float = 0, oy: float = 0, scale: float = 1.0, angle_deg: float = 30.0,
+                z_scale: float = 1.0, top_fill: Paint = "#E2E8F0", left_fill: Paint = "#94A3B8",
+                right_fill: Paint = "#CBD5E1", stroke: Paint = "none", stroke_width: float = 0.8,
+                group_id: str | None = None) -> None:
         """Draw the two near walls first, then cap them with the top face."""
-        top = [iso_project(ix + x, iy + y, iz + dz, ox=ox, oy=oy, scale=scale)
-               for x, y in [(0, 0), (dx, 0), (dx, dy), (0, dy)]]
-        base = [(x, y + dz * scale) for x, y in top]
+        def face(z: float) -> list[Point]:
+            return [
+                iso_project(x, y, z, ox=ox, oy=oy, scale=scale, angle_deg=angle_deg, z_scale=z_scale)
+                for x, y in ((ix, iy), (ix + dx, iy), (ix + dx, iy + dy), (ix, iy + dy))
+            ]
+
+        top, base = face(iz + dz), face(iz)
         with self.group(group_id) if group_id else nullcontext():
             for i, color in [(3, left_fill), (1, right_fill)]:
                 self.poly([top[i], top[2], base[2], base[i]], fill=color, stroke=stroke, stroke_width=stroke_width)
@@ -436,12 +441,14 @@ class Draft:
             self.oval(cx, cy, rx, ry, fill=top_fill, stroke=stroke, stroke_width=stroke_width)
 
     def iso_slab(self, cx: float, cy: float, dx: float, dy: float, thickness: float, *, top_fill: Paint,
-                 left_fill: Paint, right_fill: Paint, stroke: Paint = "none", stroke_width: float = 0.8,
+                 left_fill: Paint, right_fill: Paint, scale: float = 1.0, angle_deg: float = 30.0,
+                 z_scale: float = 1.0, stroke: Paint = "none", stroke_width: float = 0.8,
                  group_id: str | None = None) -> None:
         """Center the top face at (cx, cy), with thickness extending down."""
-        self.iso_box(-dx / 2, -dy / 2, -thickness, dx, dy, thickness, ox=cx, oy=cy, top_fill=top_fill,
-                     left_fill=left_fill, right_fill=right_fill, stroke=stroke, stroke_width=stroke_width,
-                     group_id=group_id)
+        self.iso_box(-dx / 2, -dy / 2, -thickness, dx, dy, thickness, ox=cx, oy=cy,
+                     scale=scale, angle_deg=angle_deg, z_scale=z_scale, top_fill=top_fill,
+                     left_fill=left_fill, right_fill=right_fill, stroke=stroke,
+                     stroke_width=stroke_width, group_id=group_id)
 
     def organic_poly(self, pts: Sequence[Point], *, jitter: float = 1.2, subdivisions: int = 4, seed: int = 42,
                      closed: bool = True, fill: Paint = "none", stroke: Paint = "none", stroke_width: float = 1,
@@ -622,12 +629,13 @@ def describe() -> dict:
         "Draft": "Draft" + signature(Draft),
         "primitives": {key: signature(getattr(Draft, key)) for key in vars(Draft) if not key.startswith("_")},
         "paint": "#RRGGBB, (#RRGGBB, opacity), none or url(#id). Stops: [(offset 0..1, solid paint), ...].",
-        "geometry": "Degrees clockwise, +y down. Paths: SVG d or M/L/C/Q/Z tuples. Lines: pairs of points.",
+        "geometry": "Clockwise degrees, +y down. SVG d or M/L/C/Q/Z tuples. Lines use point pairs. "
+                    "Each lines()/dots() batch emits one compound <path> (one native PowerPoint shape).",
         "boolean": "Use rect/circle/ellipse/polygon/path/preset/text operands from shape_boolean_svg.py describe.",
-        "preset": 'd.preset("homePlate", 10, 20, 200, 80, fill="#2563EB") returns DrawingML text_rect '
-                  '(x, y, w, h) or None. Parent-local axis-aligned bounds include frame-center rotation. '
+        "preset": 'd.preset("homePlate",10,20,200,80,fill="#2563EB") returns text_rect '
+                  '(x,y,w,h) or None. Parent-local axis-aligned bounds include frame-center rotation. '
                   'Check label fit against notches and holes.',
-        "sketch": "sketch_rect/oval/poly/line/arrow draw deterministic rough hand-drawn strokes + optional hachure/cross_hatch fill.",
+        "sketch": "Deterministic sketch_* strokes with optional hachure/cross_hatch fill.",
         "handoff": {"svg_components.json": {"components": {"part": {"file": "fragments/part.svg"}}},
                     "stub": '<g id="part" data-pptx-bounds="40 0 320 240" data-pptx-component="part" '
                             'data-pptx-component-x="40"/>',

@@ -149,6 +149,29 @@ class ComponentTests(unittest.TestCase):
                 self.assertEqual(self._cli("expand", self.slide)["changed"], 0)
                 self.assertEqual(self.slide.read_bytes(), data)
 
+    def test_fragment_preserves_shape_and_group_names(self) -> None:
+        tags = ("path", "rect", "circle", "ellipse", "polygon", "polyline", "line")
+        shapes = "".join(f'<{tag} data-pptx-shape-name="{tag}"/>' for tag in tags)
+        self._fragment(f'<g data-pptx-shape-name="Regions">{shapes}</g>')
+        self.slide.write_bytes(_page(_instance({})))
+        self.assertEqual(self._cli("expand", self.slide)["expanded"], 1)
+        group, = ET.parse(self.slide).getroot()
+        self.assertEqual(group.get("data-pptx-shape-name"), "Regions")
+        self.assertEqual(tuple(node.get("data-pptx-shape-name") for node in group), tags)
+
+    def test_fragment_rejects_blank_names_and_unsupported_metadata(self) -> None:
+        for source in (
+            '<g><path data-pptx-shape-name=""/></g>',
+            '<g data-pptx-shape-name="   "><rect/></g>',
+            '<g><text data-pptx-shape-name="Label">A</text></g>',
+            '<g><rect data-pptx-shape-name="Box" data-pptx-extra="1"/></g>',
+        ):
+            with self.subTest(source=source):
+                self._fragment(source)
+                self.assertIn("data-pptx-", self._reject(_instance({})))
+        self._fragment('<g><path data-pptx-shape-name="{{label}}"/></g>', params={"label": {}})
+        self.assertIn("data-pptx-shape-name", self._reject(_instance({"label": "  "})))
+
     def test_single_preset_file_keeps_placement_on_wrapper_and_exports(self) -> None:
         atom = render_preset_shape_fragment(
             "chevron", (0, 0, 200, 80), element_id="stage", adjustments={"adj": "25%"},

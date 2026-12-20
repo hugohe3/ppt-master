@@ -851,6 +851,150 @@ class MapSourceTests(unittest.TestCase):
         self.assertFalse(self.coords.exists())
         self.http.assert_not_called()
 
+    def _islands(self):
+        counts = [1] * 10 + [3, 4, 1, 1, 1, 5]
+        features = []
+        for i, count in enumerate(counts):
+            x = i * 2
+            polygons = [[_box(x, y, x + 1, y + 1)] for y in range(0, count * 2, 2)]
+            polygons[0].append(_box(x + 0.2, 0.2, x + 0.8, 0.8))
+            props = {"name": f'区 "{i}" & Islands', "GEOID": f"area:{i // 2}"}
+            features.append({"type": "Feature", "properties": props,
+                             "geometry": {"type": "MultiPolygon", "coordinates": polygons}})
+        file = self._input("islands.geojson", {"type": "FeatureCollection", "features": features})
+        return file, counts, [f["properties"] for f in features]
+
+    def _check_native_regions(self, svg: Path, properties: list[dict]) -> None:
+        from svg_to_pptx.drawingml.converter import convert_svg_to_slide_shapes
+
+        trace = []
+        xml = convert_svg_to_slide_shapes(svg, resource_root=self.root, trace_out=trace)[0]
+        self.assertEqual(trace[0]["summary"]["skipped"], 0)
+        slide = ET.fromstring(xml)
+        shapes = slide.findall(".//{http://schemas.openxmlformats.org/presentationml/2006/main}sp")
+        self.assertEqual(len(shapes), 16)
+        names = [sp.find("{*}nvSpPr/{*}cNvPr").get("name") for sp in shapes]
+        self.assertEqual(names, [props["name"] for props in properties])
+        self.assertEqual(len(slide.findall(".//{*}custGeom/{*}pathLst/{*}path/{*}close")), 41)
+
+    def test_fragment_preserves_features_islands_holes_and_native_names(self) -> None:
+        file, counts, properties = self._islands()
+        fragment = self.root / "fragments" / "regions.svg"
+        options = ["--source", "geojson", "--geojson", file, "--size", "800x400", "--bg", "#EEEEEE",
+                   "--coast", "#112233", "--coast-width", "1.5", "--svg-out", str(self.svg)]
+        self._run(*options)
+        original = self.svg.read_bytes(), self.coords.read_bytes()
+        self._run(*options, "--fragment-out", str(fragment))
+        self.assertEqual((self.svg.read_bytes(), self.coords.read_bytes()), original)
+        self.assertEqual(len(ET.parse(self.svg).findall(".//{*}g/{*}path")), 25)
+
+        root = ET.parse(fragment).getroot()
+        ns = "{http://www.w3.org/2000/svg}"
+        self.assertEqual(root.tag, ns + "svg")
+        self.assertEqual(root.attrib, {"viewBox": "0 0 800 400", "width": "800", "height": "400"})
+        group, = root
+        self.assertEqual((group.tag, group.get("id")), (ns + "g", "geo-map-regions"))
+        self.assertEqual([node.tag for node in root.iter()], [root.tag, group.tag] + [ns + "path"] * 16)
+        self.assertEqual(len({path.get("id") for path in group}), 16)
+        self.assertFalse(any({"clip-path", "href", "fill-rule"} & node.attrib.keys() for node in root.iter()))
+        for i, path in enumerate(group):
+            self.assertRegex(path.get("id"), r"^[A-Za-z_][A-Za-z0-9_.-]*$")
+            self.assertEqual(path.get("data-region-id"), properties[i]["GEOID"])
+            self.assertEqual(path.get("data-region-name"), properties[i]["name"])
+            self.assertEqual(path.get("data-pptx-shape-name"), properties[i]["name"])
+            self.assertEqual((path.get("stroke"), path.get("stroke-width")), ("#112233", "1.5"))
+            self.assertEqual(path.get("d").count("Z"), counts[i] + 1)
+
+        def signed_area(ring):
+            points = [tuple(map(float, pair[1:].split(","))) for pair in ring.split()]
+            return sum(x * v - u * y for (x, y), (u, v) in zip(points, points[1:])) / 2
+
+        outer, hole = group[0].get("d").split("Z")[:2]
+        self.assertLess(signed_area(outer) * signed_area(hole), 0)
+        self._check_native_regions(fragment, properties)
+
+    def test_fragment_expands_as_a_file_component_with_native_names(self) -> None:
+        import svg_components
+
+        file, _, properties = self._islands()
+        fragment = self.root / "fragments" / "regions.svg"
+        self._run("--source", "geojson", "--geojson", file, "--size", "800x400", "--fragment-out", str(fragment))
+        self._input("svg_components.json", {"components": {"map": {"file": "fragments/regions.svg"}}})
+        page = self.root / "svg_output" / "01_map.svg"
+        page.parent.mkdir()
+        page.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">'
+                        '<g data-pptx-bounds="80 0 800 400" data-pptx-component="map" '
+                        'data-pptx-component-x="80"/></svg>', encoding="utf-8")
+        self.assertEqual(svg_components.expand(page)["expanded"], 1)
+        self._check_native_regions(page, properties)
+
+    def test_fragment_alone_handles_missing_ids_collisions_and_independent_lines(self) -> None:
+        properties = [{}, {}, {"name": "A B"}, {"name": "A B"}, {"code": "A-B-2"}, {"adcode": 0}]
+        features = [_area(props, _box(i, 0, i + 1, 1)) for i, props in enumerate(properties)]
+        features.extend([{"type": "LineString", "coordinates": [[0, i], [4, i]]} for i in (1, 2)])
+        file = self._input("mixed.geojson", {"type": "FeatureCollection", "features": features})
+        args = ["--source", "geojson", "--geojson", file, "--id-field", "code", "--coast", "none",
+                "--boundary", "#334455", "--fragment-out", str(self.svg)]
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(geo_map.main(args), 0)
+        self.assertEqual(json.loads(out.getvalue())["outputs"], [str(self.svg)])
+        *areas, lines = ET.parse(self.svg).findall(".//{*}path")
+        self.assertEqual(len(areas), 6)
+        self.assertEqual(len({p.get("id") for p in areas}), 6)
+        self.assertEqual([p.get("data-pptx-shape-name") for p in areas],
+                         [areas[0].get("id"), areas[1].get("id"), "A B", "A B", "A-B-2", "0"])
+        self.assertNotIn("data-region-id", areas[0].attrib)
+        self.assertNotIn("data-region-name", areas[-1].attrib)
+        self.assertEqual(areas[-1].get("data-region-id"), "0")
+        self.assertTrue(all(p.get("stroke") == "none" and "stroke-width" not in p.attrib for p in areas))
+        self.assertEqual((lines.get("id"), lines.get("fill"), lines.get("stroke")),
+                         ("geo-map-boundaries", "none", "#334455"))
+        self.assertEqual((lines.get("d").count("M"), lines.get("d").count("Z")), (2, 0))
+
+    def test_only_fits_selected_features_before_projection_and_preserves_order(self) -> None:
+        geo = _countries()
+        for feature, code in zip(geo["features"], ("FRA", "NOR", "DEU", "ATA")):
+            feature["properties"]["code"] = code
+        geo["features"][1]["properties"]["adcode"] = 123456
+        self.http.side_effect = [_response(geo)]
+        args = ["--source", "ne-admin", "--id-field", "code"]
+        full = self._run(*args, "--fragment-out", str(self.svg))
+        self.assertEqual(len(full["regions"]), 4)
+        self.assertLessEqual(full["bounds"][1], -85)
+        selected = self._run(*args, "--fragment-out", str(self.svg),
+                             "--only", "Germany, 123456, FRA, FRA", "--land", "#112233",
+                             "--fills", '{"FRA":"#334455","123456":"#445566"}',
+                             "--highlight", "Norway", "--highlight-fill", "#997755")
+        self.assertEqual([row["id"] for row in selected["regions"]], ["FRA", "NOR", "DEU"])
+        self.assertEqual(selected["source"]["feature_count"], 3)
+        for actual, expected in zip(selected["bounds"], [-0.6, 44, 12.6, 66]):
+            self.assertAlmostEqual(actual, expected)
+        paths = ET.parse(self.svg).findall(".//{*}path")
+        self.assertEqual([p.get("fill") for p in paths], ["#334455", "#997755", "#112233"])
+        self.assertEqual([p.get("data-region-id") for p in paths], ["FRA", "NOR", "DEU"])
+        self.assertEqual(self._run(*args, "--only", "FRA,NOR,DEU")["bounds"], selected["bounds"])
+
+    def test_only_and_fragment_reject_invalid_sources_keys_crops_and_collisions(self) -> None:
+        for source in ("natural-earth", "city", "esri-light", "esri-dark"):
+            with self.subTest(source=source):
+                self._run("--source", source, "--fragment-out", str(self.svg), error="--fragment-out")
+                self._run("--source", source, "--only", "FRA", error="--only")
+        args = ["--source", "ne-admin", "--fragment-out", str(self.svg)]
+        self._run(*args, "--bounds", "0,0,1,1", error="--bounds")
+        self.assertIn("--only", self.errors)
+        self._run(*args, "--svg-out", str(self.svg), error="distinct")
+        self._run("--source", "ne-admin", "--fragment-out", str(self.coords), error="distinct")
+        file = self._input("areas.geojson", _countries())
+        self._run("--source", "geojson", "--geojson", file, "--fragment-out", file, error="distinct")
+        for value in ("", " , "):
+            self._run(*args, "--only", value, error="--only")
+        self.http.assert_not_called()
+        self.http.side_effect = [_response(_countries())]
+        self._run(*args, "--only", "ZZZ,FRA,XXX", error="XXX, ZZZ")
+        self.assertIn("--only", self.errors)
+        self.assertFalse(self.svg.exists())
+        self.assertFalse(self.coords.exists())
+
     def test_lower_48_crop_removes_offscreen_features_from_svg_and_coords(self) -> None:
         features = [
             _area({"NAME": "Colorado"}, _box(-109, 37, -102, 41)),
@@ -926,6 +1070,41 @@ class MapSourceTests(unittest.TestCase):
                         self.assertAlmostEqual(region[key], point[key])
                 self.assertIs(data["arcs"][0]["in_frame"], fit == "meet")
         self.http.assert_not_called()
+
+    def test_project_filters_regions_after_transform_without_changing_points_or_arcs(self) -> None:
+        features = [_area({"name": name, "code": f"R{i}", "adcode": 100 + i}, _box(i, 0, i + 1, 1))
+                    for i, name in enumerate(("West", "Center", "North", "East"))]
+        file = self._input("regions.geojson", {"type": "FeatureCollection", "features": features})
+        self._run("--source", "geojson", "--geojson", file, "--id-field", "code",
+                  "--points", '[{"id":"A","lon":0,"lat":0},{"id":"B","lon":3,"lat":1}]',
+                  "--arcs", '[{"from":"A","to":"B"}]')
+        args = ["project", "--coords", str(self.coords), "--frame", "60,140,800,440",
+                "--points", '[{"id":"C","lon":1,"lat":0.5}]']
+
+        def project(*options):
+            with redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(geo_map.main([*args, *options]), 0, err.getvalue())
+            return json.loads(out.getvalue()), err.getvalue().strip()
+
+        for fit in ("meet", "slice"):
+            with self.subTest(fit=fit):
+                full, _ = project("--fit", fit)
+                filtered, warning = project("--fit", fit, "--regions", "East, missing, 102, R0, West, unknown")
+                self.assertEqual(warning, "Warning: unmatched --regions keys: missing, unknown")
+                self.assertEqual(filtered, {**full, "regions": [full["regions"][i] for i in (0, 2, 3)]})
+        empty, warning = project("--regions", "Nowhere")
+        self.assertEqual(empty["regions"], [])
+        self.assertIn("Nowhere", warning)
+
+    def test_project_regions_requires_keys_and_saved_list(self) -> None:
+        saved = {"size": [100, 50], "projection": "mercator", "bounds": [0, 0, 10, 5]}
+        for keys, fields in (("A", {}), ("", {"regions": []}), (" , ", {"regions": []})):
+            path = self._input("coords.json", {**saved, **fields})
+            args = ["project", "--coords", path, "--frame", "0,0,200,200", "--regions", keys]
+            with self.subTest(keys=keys), redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(geo_map.main(args), 1)
+                self.assertIn("--regions", err.getvalue())
+                self.assertEqual(out.getvalue(), "")
 
     def test_project_legacy_regions_without_point_ids(self) -> None:
         region = {"name": "West", "adcode": None, "image_x": 20, "image_y": 15,

@@ -57,14 +57,16 @@ _MANIFEST = "svg_components.json"
 _PARAMS = COMPONENT_ATTR + "-params"
 _EXPANDED = COMPONENT_ATTR + "-expanded"
 _INPUTS = {COMPONENT_ATTR, _PARAMS, COMPONENT_ATTR + "-x", COMPONENT_ATTR + "-y"}
-_TAGS = {"g", "rect", "circle", "ellipse", "line", "polyline", "polygon", "path", "text", "tspan"}
+_SHAPE_NAME = "data-pptx-shape-name"
+_SHAPE_TAGS = {"g", "rect", "circle", "ellipse", "line", "polyline", "polygon", "path"}
+_TAGS = _SHAPE_TAGS | {"text", "tspan"}
 _CHILDREN = {
     "svg": {"defs", "g"},
     "g": (_TAGS - {"tspan"}) | {"defs"},
     "text": {"tspan"}, "tspan": {"tspan"},
     "defs": {"linearGradient", "radialGradient", "clipPath"},
     "linearGradient": {"stop"}, "radialGradient": {"stop"},
-    "clipPath": _TAGS - {"g", "text", "tspan"},
+    "clipPath": _SHAPE_TAGS - {"g"},
 }
 _SLOT_RE = re.compile(r"\{\{([\w.-]+)\}\}|\{\{|\}\}")
 _URL_RE = re.compile(r"""url\(\s*(['"]?)#([^)'"\s]+)\1\s*\)""", re.IGNORECASE)
@@ -172,7 +174,6 @@ _PRESET_ATOM_ATTRS = frozenset({
     "data-pptx-prst",
     "data-pptx-frame",
     "data-pptx-object",
-    "data-pptx-shape-name",
 })
 
 
@@ -198,7 +199,9 @@ def _validate_fragment(name, root):
         for child in node:
             if child.tag not in _CHILDREN.get(node.tag, ()):
                 raise ValueError(f"{name}: invalid <{child.tag}> inside <{node.tag}>")
-        for attr in node.attrib:
+        for attr, value in node.items():
+            if attr == _SHAPE_NAME and node.tag in _SHAPE_TAGS and value.strip():
+                continue
             if _is_preset_atom_attr(node, attr, node in preset_children):
                 continue
             if (attr.lower().startswith(("on", "data-pptx-", "{"))
@@ -280,7 +283,10 @@ def _render(stub, components):
         if node.tail:
             node.tail = _SLOT_RE.sub(substitute, node.tail)
         for attr, value in node.items():
-            node.set(attr, _SLOT_RE.sub(substitute, value))
+            value = _SLOT_RE.sub(substitute, value)
+            if attr == _SHAPE_NAME and not value.strip():
+                raise ValueError(f"{name}: {_SHAPE_NAME} cannot be blank after substitution")
+            node.set(attr, value)
     x, y = (_position(stub, params, spec, axis) for axis in ("x", "y"))
     if (x, y) != ("0", "0"):
         group.set("transform", f"translate({x} {y}) {group.get('transform', '')}".rstrip())

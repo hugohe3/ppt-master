@@ -100,7 +100,8 @@ Place an empty group in `svg_output/` at the intended paint order.
   two decimals) sits between host and fragment transforms. Bounds use page coordinates.
 - Use one UTF-8 `<g>`, optionally inside `<svg>` with `<defs>`, in unscaled local
   coordinates. Exclude absolute paths, `..`, symlinks, DTDs, external references,
-  CSS and events. Fragment `data-pptx-*` is limited to validated presets including
+  CSS and events. Fragment `data-pptx-*` is limited to non-empty
+  `data-pptx-shape-name` on ordinary shapes and validated presets including
   `Draft.preset()` ([`svg-contract.md`](./svg-contract.md) §1.5).
 - A preset root gains a plain `<g>` for instance ID, bounds, offsets and host transform.
   Generate at target size. Stretching `chevron` with `scale(2 1)` produces `a:custGeom`

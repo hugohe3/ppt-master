@@ -194,6 +194,43 @@ class DraftTests(unittest.TestCase):
         self.assertEqual([e.get("fill") for e in (left, right, top)], ["#FF0000", "#00FF00", "#0000FF"])
         self.assertEqual(top.get("points").split()[::2], ["80,60", "80,100"])
 
+    def test_isometric_default_vertices(self) -> None:
+        self.d.iso_box(-20, -20, -6, 40, 40, 6, ox=80, oy=80, group_id="box")
+        self.d.iso_slab(80, 80, 40, 40, 6, top_fill="#0000FF", left_fill="#FF0000",
+                        right_fill="#00FF00", group_id="slab")
+        expected = [
+            "45.35898385,80 80,100 80,106 45.35898385,86",
+            "114.64101615,80 80,100 80,106 114.64101615,86",
+            "80,60 114.64101615,80 80,100 45.35898385,80",
+        ]
+        box, slab = ET.fromstring(self.d.to_xml())[0]
+        for group in (box, slab):
+            self.assertEqual([face.get("points") for face in group], expected)
+
+    def test_iso_project_legacy_keywords(self) -> None:
+        point = draft.iso_project(ix=21, iy=-14, iz=-8, angle_deg=20.0, scale=0.85, z_scale=0.75)
+        self.assertEqual(point, draft.iso_project(21, -14, -8, angle_deg=20.0, scale=0.85, z_scale=0.75))
+
+    def test_custom_isometric_vertices_match_projected_lines_exactly(self) -> None:
+        projection = dict(angle_deg=20.0, scale=0.85, z_scale=0.75)
+        origin = dict(ox=105, oy=62)
+        corners = [(-21, -14), (21, -14), (21, 14), (-21, 14)]
+        top = [draft.iso_project(x, y, **origin, **projection) for x, y in corners]
+        base = [self.d.iso_project(ix=x, iy=y, iz=-8, **origin, **projection) for x, y in corners]
+        self.assertAlmostEqual(top[1][0], 105 + 0.85 * 35 * math.cos(math.radians(20)))
+        self.assertAlmostEqual(base[1][1], 62 + 0.85 * (7 * math.sin(math.radians(20)) + 6))
+
+        self.d.iso_box(-21, -14, -8, 42, 28, 8, **origin, **projection, group_id="box")
+        self.d.iso_slab(105, 62, 42, 28, 8, top_fill="#0000FF", left_fill="#FF0000",
+                        right_fill="#00FF00", **projection, group_id="slab")
+        self.d.line([top[3], top[2], base[2], base[3]])
+        self.d.line([top[1], top[2], base[2], base[1]])
+        self.d.line(top)
+        box, slab, *lines = ET.fromstring(self.d.to_xml())[0]
+        expected = [line.get("points") for line in lines]
+        for group in (box, slab):
+            self.assertEqual([face.get("points") for face in group], expected)
+
     def test_organic_edges_preserve_anchors_and_seed(self) -> None:
         for seed in (42, 91, 42):
             self.d.organic_poly([(0, 0), (10, 0), (20, 5)], seed=seed, closed=False)
@@ -244,6 +281,12 @@ class DraftTests(unittest.TestCase):
         description = json.loads(result.stdout)
         self.assertIn("root_id", description["Draft"])
         self.assertIn("top_fill", description["primitives"]["iso_slab"])
+        for name in ("iso_project", "iso_box", "iso_slab"):
+            self.assertIn("scale=1.0, angle_deg=30.0, z_scale=1.0", description["primitives"][name])
+        self.assertIn("lines()/dots() batch emits one compound <path> (one native PowerPoint shape)",
+                      description["geometry"])
+        # Check compactness without adding a tokenizer dependency.
+        self.assertLess(len(result.stdout), 5000)
         self.assertIn("operands", description["primitives"]["boolean"])
         self.assertIn("rect/circle/ellipse/polygon/path/preset/text", description["boolean"])
         self.assertIn("svg_components.py expand", description["handoff"]["command"])

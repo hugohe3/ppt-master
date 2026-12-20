@@ -24,13 +24,16 @@ Keep pins, callout leaders, legends and text **out of the basemap**. Author them
 ### Read-only slide placement with `project`
 
 ```bash
-python3 scripts/geo_map.py project --coords analysis/map_coords.json --frame 60,140,800,440 --fit meet
+python3 scripts/geo_map.py project --coords analysis/map_coords.json --frame 60,140,800,440 --fit meet [--regions "Bayern,Berlin"]
 ```
 
 Match the SVG image's centered fit. `meet` (default) contains the full map and
 `slice` fills the frame with cropping. Add `--points extra_points.json` for
-additional unique IDs with explicit `lon` and `lat` in the saved projection.
-This command never geocodes, accesses the network or writes files.
+additional unique IDs with explicit `lon` and `lat` in the saved projection, or
+`--regions KEYS` (comma-separated region IDs, adcodes or names) to return only
+the regions you plan to label without changing the full map's coordinate
+transform (unmatched keys warn on stderr). This command never geocodes, accesses
+the network or writes files.
 
 Stdout is one JSON object with `frame`, `fit`, the rendered `image_box` (x, y,
 width, height), `points`, `arcs` and (when saved in `--coords`) `regions`. Use `slide_x` and `slide_y` for pins and region labels.
@@ -53,6 +56,8 @@ quadratic curve lies inside the frame. Coordinates remain unclipped.
 **Raster fallback** — If OpenFreeMap is unavailable for a PNG request, `city` warns on stderr and uses Esri Light Gray or Dark Gray for `--theme dark`. The raster keeps the same Web Mercator registration and the provider's own colors. An SVG request requires a vector source and stops with an error if vector data is unavailable.
 
 **Regions** — DataV tries `{adcode}_full.json` for child areas, then `{adcode}.json` for a leaf. `gbopen` queries `https://www.geoboundaries.org/api/current/gbOpen/{ISO3}/ADM{level}/` and downloads only `simplifiedGeometryGeoJSON` (never falling back to full-resolution files or a coarser ADM level on 404); it rejects `CHN` and standalone `HKG`/`MAC`/`TWN` `ADM0` so China maps stay on `china-admin` or an authorized local GeoJSON. Per-country `gbOpen` licenses vary (Public Domain, CC BY, DL-DE BY 2.0, OGL, ODbL, etc.): inspect the `source` provenance object written to `--coords-out` (and stderr summary) for `year`, `data_source`, `license` and `attribution`, and include required credits on the slide. `ne-admin` loads the pinned Natural Earth 50m `ADM0` snapshot (`v5.1.2`, Public Domain), resolves country codes across `ADM0_A3`/`ISO_A3_EH`/`ISO_A3` (ignoring `-99` sentinels), supports `--country ISO3[,ISO3...]` filtering (rejecting `CHN`/`HKG`/`MAC`/`TWN`), and records `source` provenance in `--coords-out`. Local input can be a FeatureCollection, a Feature or a bare Polygon, MultiPolygon, LineString or MultiLineString. Default property extraction checks `name` → `shapeName` → `NAME` → `name_en` → `NAME_EN` → `N03_001` for names and `adcode` → `shapeISO` → `shapeID` → `iso_3166_2` → `ISO_3166_2` → `GEOID` → `ADM0_A3` → `ISO_A3_EH` → `ISO_A3` → `N03_007` for `id` (preserving string leading zeros; override with `--name-field` / `--id-field`). Omitted bounds include 5% padding per side (global `ne-admin` defaults to `-180,-60,180,82` unless `--include-antarctica`); explicit `--bounds` filters out regions wholly outside the projected clip path. Fill precedence is `--highlight` (`--highlight-fill`) → `--fills` (`id` → `adcode` → `name`, warning on stderr for unmatched keys) → `--land`. Polygon features add `regions` to `--coords-out`, with `name`, `adcode` (null if absent), `id`, optional `fill` (when `--fills` is used), `in_bounds`, `image_x`, `image_y`, `slide_x` and `slide_y`. Each centroid weights projected polygon areas and subtracts holes; for concave or multi-island regions the centroid can fall outside the fill.
+
+**Native editable map fragments (`--fragment-out`)** — For regional sources (`china-admin`, `geojson`, `gbopen`, `ne-admin`) without explicit `--bounds`, `--fragment-out fragments/<name>.svg` writes an unclipped single-root `<g id="geo-map-regions">` SVG fragment (no `<clipPath>`, no background `<rect>`) that merges each Feature's polygons and opposite-winding holes into **one compound `<path>`** carrying a unique SVG `id`, `data-pptx-shape-name` (PowerPoint Selection Pane name), `data-region-id` and `data-region-name`. Register `"file": "fragments/<name>.svg"` in `svg_components.json` and expand with `svg_components.py expand` so every province, state, district or country exports as an individually selectable, recolorable native PowerPoint freeform shape. Combine with `--only KEYS` (which filters features before auto-fitting bounds) for zoomed local subsets; keep `--output` / `--svg-out` for arbitrary `--bounds` crops or dense high-vertex maps.
 
 **Cache** — HTTPS requests are limited to the approved providers (`OpenFreeMap`, `Nominatim`, `DataV`, `Esri`, `geoBoundaries`, plus GitHub download hosts for `gbOpen` / pinned Natural Earth `ne-admin` snapshots), with redirect validation, a 12-second timeout and a 16 MiB raw/decompressed response limit. Cached data is keyed by URL in `--cache-dir`. Mutable indexes (`planet` and `gbOpen` metadata) refresh after a day; immutable snapshot URLs cache persistently. Select a fresh directory to refresh all data. Natural Earth with explicit coordinates and local GeoJSON need no network access.
 
@@ -116,6 +121,13 @@ python3 scripts/geo_map.py \
   --bounds=-11,35,25,56 --size 1200x900 \
   --svg-out images/europe_choropleth.svg --coords-out analysis/europe_coords.json
 
+# Zoomed native-editable regional fragment (each state becomes 1 clickable PPTX shape via svg_components.py)
+python3 scripts/geo_map.py \
+  --source gbopen --country DEU --adm 1 --only "Bayern,Berlin,Brandenburg,Hessen" \
+  --fills '{"DE-BY":"#C65236","DE-BE":"#1D4E89","DE-HE":"#0F766E"}' \
+  --size 800x600 --fragment-out fragments/deu_focus.svg \
+  --coords-out analysis/deu_focus_coords.json
+
 # Direct slide-space projection when the exact same-aspect frame is fixed
 python3 scripts/geo_map.py \
   --size 1160x440 \
@@ -126,7 +138,7 @@ python3 scripts/geo_map.py \
   --coords-out analysis/world_map_coords.json
 ```
 
-At least one of `--output`, `--svg-out`, or `--coords-out` is required. Maps fit `--size` with centered aspect preservation and no stretching; `--output`, `--svg-out`, and `--coords-out` share the exact same viewport transform.
+At least one of `--output`, `--svg-out`, `--fragment-out`, or `--coords-out` is required. Maps fit `--size` with centered aspect preservation and no stretching; `--output`, `--svg-out`, `--fragment-out`, and `--coords-out` share the exact same viewport transform.
 
 ## Options
 
@@ -139,6 +151,7 @@ At least one of `--output`, `--svg-out`, or `--coords-out` is required. Maps fit
 | `--adcode CODE` / `--geojson PATH` | — | DataV code (six ASCII digits) or local GeoJSON file |
 | `--country ISO3[,ISO3...]` / `--adm 0\|1\|2` | `1` (`gbopen`), `0` (`ne-admin`) | One required ISO3 for `gbopen` (`ADM0`–`ADM2`); optional comma-separated ISO3 list for `ne-admin` (`ADM0` only) |
 | `--name-field FIELD` / `--id-field FIELD` | Auto-detected | Explicit GeoJSON property names for region names and IDs (`china-admin`, `geojson`, `gbopen`, `ne-admin`) |
+| `--only KEYS` | All loaded regions | Comma-separated region IDs, adcodes or names selected before auto-fitting bounds (regional sources) |
 | `--fills PATH\|JSON` | — | File path or inline JSON object mapping region IDs, adcodes or names to `#RRGGBB` thematic fill colors (regional sources; `--highlight` overrides) |
 | `--highlight KEYS` / `--highlight-fill HEX` | No highlights | Comma-separated region names, IDs or adcodes and fill color |
 | `--include-antarctica` | off | Extends default southern bound to `-90` (explicit `--bounds` takes precedence) |
@@ -159,6 +172,7 @@ At least one of `--output`, `--svg-out`, or `--coords-out` is required. Maps fit
 | `--slide-frame X,Y,W,H` | `0,0,width,height` | On-slide rectangle for `slide_x`/`slide_y` and arc coordinates (requires `--coords-out`; `W > 0`, `H > 0`; match `--size` aspect ratio for `meet`) |
 | `--output PATH` | — | Output PNG basemap path |
 | `--svg-out PATH` | — | Output vector SVG basemap path (placeable via `<image href="../images/...svg"/>`) |
+| `--fragment-out PATH` | — | Auto-fitted single-root SVG fragment with one compound `<path>` per region (`svg_components.json` `"file"`, omit `--bounds`; regional sources only) |
 | `--coords-out PATH` | — | Output JSON with projected image-space and slide-space coordinates |
 
 ## Input & Output JSON Schemas
