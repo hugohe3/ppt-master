@@ -14,13 +14,14 @@ tofu boxes for any deck whose font-family list relies on system fallback.
 Usage:
     python3 scripts/visual_review.py <project_path>
     python3 scripts/visual_review.py <project_path> --pages 02 03
+    python3 scripts/visual_review.py <project_path> --contact-sheet
     python3 scripts/visual_review.py <project_path> --server-url http://localhost:5050
 
 Exit codes (per references/visual-review.md §7):
     0 — all requested pages rendered
     2 — live-preview server not reachable for this project
     3 — rendering backend (playwright + chromium) missing or unable to launch
-    4 — one or more page-level render failures (details in stderr)
+    4 — one or more page or contact sheet failures (details in stderr)
 
 Output: JSON summary on stdout, PNGs in <project>/.preview/ and optional
 pixel warnings on stderr. See scripts/docs/svg-pipeline.md.
@@ -43,10 +44,15 @@ from decimal import Decimal
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from console_encoding import configure_utf8_stdio
-from server_common import lock_pid, process_alive, read_lock
-from slide_roster import discover_slide_svgs
-from svg_to_pptx.canvas_contract import parse_project_svg_root
+_SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+from console_encoding import configure_utf8_stdio  # noqa: E402
+from contact_sheet import build_contact_sheet  # noqa: E402
+from server_common import lock_pid, process_alive, read_lock  # noqa: E402
+from slide_roster import discover_slide_svgs  # noqa: E402
+from svg_to_pptx.canvas_contract import parse_project_svg_root  # noqa: E402
 
 configure_utf8_stdio()
 
@@ -345,9 +351,10 @@ def check_server(server_url: str, project_path: Path) -> None:
         )
 
 
-def main() -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description='Render project SVGs to PNGs for visual review.',
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument('project_path', help='Path to project directory (contains svg_output/)')
     parser.add_argument(
@@ -364,7 +371,15 @@ def main() -> int:
         '--lock-timeout', type=float, default=30.0,
         help='Seconds to wait for render lock (default: 30)',
     )
-    args = parser.parse_args()
+    parser.add_argument(
+        '--contact-sheet', nargs='?', type=Path, const=True, metavar='PATH',
+        help='Write a labeled PNG grid (default path: <project>/.preview/contact_sheet.png).',
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
 
     project_path = Path(args.project_path).resolve()
     if not project_path.is_dir():
@@ -401,6 +416,8 @@ def main() -> int:
 
     preview_dir = project_path / '.preview'
     lock_path = preview_dir / '.render.lock'
+    sheet = None
+    sheet_failed = False
 
     with file_lock(lock_path, timeout=args.lock_timeout):
         try:
@@ -411,6 +428,16 @@ def main() -> int:
                 'try:  python3 -m playwright install chromium'
             )
             return 3
+
+        if args.contact_sheet is not None:
+            images = [Path(rec['path']) for rec in records if rec['ok']]
+            if images:
+                output = preview_dir / 'contact_sheet.png' if args.contact_sheet is True else args.contact_sheet
+                try:
+                    sheet = build_contact_sheet(images, output)
+                except (OSError, RuntimeError, ValueError) as exc:
+                    _safe_print(f'[FAIL] contact sheet: {exc}')
+                    sheet_failed = True
 
     for rec in records:
         if not rec['ok']:
@@ -426,12 +453,14 @@ def main() -> int:
         'all_background': sum(1 for r in records if r.get('all_background')),
         'pages': records,
     }
+    if sheet is not None:
+        summary['contact_sheet'] = str(sheet)
     print(json.dumps(summary, indent=2, ensure_ascii=False))
 
-    if summary['failed']:
+    if summary['failed'] or sheet_failed:
         return 4
     return 0
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    raise SystemExit(main())

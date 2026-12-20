@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from xml.etree import ElementTree as ET
 
 from compact_svg_coordinates import format_coordinate as fmt
+from fragment_batch import FRAME_FIELDS, frame_values
 from svg_to_pptx.canvas_contract import PPTX_SLIDE_EMU_MAX
 from svg_to_pptx.drawingml.utils import EMU_PER_PX
 
@@ -254,6 +255,9 @@ def parse(data: dict, *, canvas: tuple[float, float] | None = None) -> Visual:
         raise ValueError("Expected a supported type. Run data_visual_svg.py describe")
     kind = data["type"]
     rule = describe(kind)
+    if isinstance(data.get("frame"), list):
+        coordinates = frame_values(data["frame"])
+        data = dict(data, frame=dict(zip(FRAME_FIELDS, coordinates)))
     _validate(data, rule, "input")
     if kind in CHARTS:
         _validate_series(data)
@@ -267,7 +271,7 @@ def parse(data: dict, *, canvas: tuple[float, float] | None = None) -> Visual:
     if "palette" not in data.get("theme", {}):
         theme["palette"] = [theme["accent"], *THEME["palette"][1:]]
     group = ET.Element("g", {
-        "id": key, "data-pptx-bounds": " ".join(fmt(frame[k]) for k in ("x", "y", "width", "height")),
+        "id": key, "data-pptx-bounds": " ".join(fmt(frame[k]) for k in FRAME_FIELDS),
         "font-family": theme["font_family"], "font-size": fmt(size), "fill": theme["text"],
         "text-anchor": "start", "font-weight": "normal", "font-style": "normal",
         "letter-spacing": "0", "stroke": "none", "stroke-width": "1",

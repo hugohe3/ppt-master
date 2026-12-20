@@ -6,7 +6,7 @@ Generate a fallback and its native projection from one JSON input.
 See docs/data-visual.md for the authoring contract.
 
 Usage:
-    python3 scripts/data_visual_svg.py describe [chart|table|TYPE]
+    python3 scripts/data_visual_svg.py describe [TYPE ...]
     python3 scripts/data_visual_svg.py describe TYPE [TYPE ...] --compact
     python3 scripts/data_visual_svg.py render --input FILE_OR_DASH [--check-only]
     python3 scripts/data_visual_svg.py batch --input FILE_OR_DASH [--check-only] [--output-dir DIR]
@@ -37,7 +37,7 @@ from console_encoding import configure_utf8_stdio, read_utf8_stdin  # noqa: E402
 
 configure_utf8_stdio()
 
-from fragment_batch import add_batch_parser, run_batch  # noqa: E402
+from fragment_batch import add_batch_parser, describe_fragments, run_batch  # noqa: E402
 from visualization_layout import render  # noqa: E402
 from visualization_layout.expand import expand, load_spec  # noqa: E402
 from visualization_layout.spec import (  # noqa: E402
@@ -69,7 +69,7 @@ def _batch_visual(data, result):
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
-    schema = commands.add_parser("describe", help="Print a JSON Schema for a type or family")
+    schema = commands.add_parser("describe", help="Print JSON schemas for one or more types or families")
     schema.add_argument("scope", nargs="*", metavar="TYPE",
                         help="chart, table or " + ", ".join(CHARTS + TABLES))
     schema.add_argument("--compact", action="store_true", help="Share fields and include runnable examples")
@@ -94,10 +94,7 @@ def main(argv: list[str] | None = None) -> int:
                     schema.error("--compact requires one or more concrete chart or table types")
                 result = describe_compact(args.scope)
             else:
-                scope = args.scope[0] if args.scope else None
-                if len(args.scope) > 1 or scope not in (None, "chart", "table", *CHARTS, *TABLES):
-                    schema.error("expected chart, table or one type. Use --compact for multiple types")
-                result = describe(scope)
+                result = describe_fragments(schema, args.scope, ("chart", "table", *CHARTS, *TABLES), describe)
         elif args.command == "expand":
             result = expand(args.path)
         elif args.command == "verify":

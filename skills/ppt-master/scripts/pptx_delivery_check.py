@@ -3,11 +3,11 @@
 PPT Master - PPTX Delivery Check
 
 Inspect a finished PPTX without modifying it and report package integrity,
-delivery portability, media footprint, hidden slides, motion, native charts
-and optional rendered PDF text. See scripts/docs/svg-pipeline.md.
+delivery portability, media footprint, hidden slides, motion and native charts.
+Optionally compare rendered PDF text and ODP motion. See scripts/docs/svg-pipeline.md.
 
 Usage:
-    python3 scripts/pptx_delivery_check.py <presentation.pptx> [--json] [--pdf render.pdf]
+    python3 scripts/pptx_delivery_check.py <presentation.pptx> [--json] [--pdf render.pdf] [--odp render.odp]
 
 Examples:
     python3 scripts/pptx_delivery_check.py projects/demo/exports/demo.pptx
@@ -42,9 +42,10 @@ configure_utf8_stdio()
 
 from beautify_identity import extract_identity  # noqa: E402
 from pptx_delivery import compact_report, issue as _issue  # noqa: E402
+from pptx_delivery.odp import check_odp  # noqa: E402
 from pptx_delivery.parts import relationship_inventory, xml_and_font_inventory  # noqa: E402
 from pptx_delivery.pdf import check_pdf  # noqa: E402
-from pptx_ooxml.ooxml import XLSX_CONTENT_TYPE  # noqa: E402
+from pptx_ooxml.ooxml import NS, XLSX_CONTENT_TYPE  # noqa: E402
 from pptx_ooxml.package import unused_slide_relationship_problems  # noqa: E402
 from pptx_ooxml.slideshow import custom_show_problems  # noqa: E402
 from pptx_opc_validation import (  # noqa: E402
@@ -52,6 +53,7 @@ from pptx_opc_validation import (  # noqa: E402
     verify_internal_relationships,
 )
 from pptx_animations import (  # noqa: E402
+    _select_supported_timing_branch,
     object_animation_fingerprint,
     read_slide_animation_sequence,
     validate_pptx_animation_package,
@@ -147,6 +149,10 @@ def _empty_report(path: Path) -> dict[str, object]:
                 "timing_slides": [],
                 "object_animation_slides": [],
                 "audio_timing_slides": [],
+                "total_clicks": 0,
+                "total_targets": 0,
+                "effect_count": 0,
+                "per_slide": [],
             },
         },
         "errors": [],
@@ -389,6 +395,43 @@ def _unsafe_font_faces(faces: list[str]) -> list[str]:
     return unsafe
 
 
+def _animation_metrics(root: ET.Element, index: int) -> dict[str, int]:
+    """Count slide-local targets and clicks in just one active timing branch."""
+    if root.find("p:timing", NS) is None and root.find(".//p:timing", NS) is not None:
+        root = _select_supported_timing_branch(root)
+    targets = {node.attrib["spid"] for node in root.iterfind("p:timing//p:spTgt[@spid]", NS)}
+    clicks = len(root.findall('p:timing//p:cTn[@nodeType="clickEffect"]', NS))
+    # Count compound presets once, plus any standalone behaviors.
+    presets = root.findall("p:timing//p:cTn[@presetClass]", NS)
+    standalone = set(root.iterfind("p:timing//p:cBhvr", NS))
+    for preset in presets:
+        standalone.difference_update(preset.iterfind(".//p:cBhvr", NS))
+    effects = len(presets) + len(standalone)
+    return {"slide": index, "clicks": clicks, "targets": len(targets), "effects": effects}
+
+
+def _animation_advisories(motion: dict, slide_count: int, advisories: list[dict[str, object]]) -> None:
+    animations = motion["object_animations"]
+    metrics = animations["per_slide"]
+    total_clicks = animations["total_clicks"]
+    overloaded = [row["slide"] for row in metrics if row["clicks"] > 8]
+    if overloaded or total_clicks > 2.5 * slide_count:
+        advisories.append(_issue(
+            "animation_click_overload",
+            f"{total_clicks} click effects across {slide_count} slides. "
+            "Review slides with more than 8 clicks or decks averaging over 2.5 clicks per slide.",
+            slides=overloaded or [row["slide"] for row in metrics if row["clicks"]],
+            total_clicks=total_clicks,
+        ))
+    fragmented = [row["slide"] for row in metrics if row["targets"] > 30]
+    if fragmented:
+        advisories.append(_issue(
+            "animation_target_fragmentation",
+            "More than 30 distinct animation targets on a slide. Check whether related shapes can animate together.",
+            slides=fragmented, total_targets=animations["total_targets"],
+        ))
+
+
 def _motion_and_hidden_summary(
     path: Path,
     errors: list[dict[str, object]],
@@ -402,6 +445,7 @@ def _motion_and_hidden_summary(
     timing_slides: list[int] = []
     object_animation_slides: list[int] = []
     audio_timing_slides: list[int] = []
+    metrics: list[dict[str, int]] = []
     slide_count = 0
 
     try:
@@ -527,7 +571,8 @@ def _motion_and_hidden_summary(
                     )
                     has_object_animation = False
 
-                root = ET.fromstring(slide_xml)
+                root = slide.part.xml
+                metrics.append(_animation_metrics(root, slide.index))
                 has_timing = any(
                     node.tag == f"{{{PRESENTATION_NS}}}timing"
                     for node in root
@@ -592,6 +637,10 @@ def _motion_and_hidden_summary(
             "timing_slides": timing_slides,
             "object_animation_slides": object_animation_slides,
             "audio_timing_slides": audio_timing_slides,
+            "total_clicks": sum(row["clicks"] for row in metrics),
+            "total_targets": sum(row["targets"] for row in metrics),
+            "effect_count": sum(row["effects"] for row in metrics),
+            "per_slide": metrics,
         },
     }
 
@@ -610,7 +659,9 @@ def _deduplicate_issues(
     return output
 
 
-def audit_pptx_delivery(path: str | Path, *, pdf: str | Path | None = None) -> dict[str, object]:
+def audit_pptx_delivery(
+    path: str | Path, *, pdf: str | Path | None = None, odp: str | Path | None = None,
+) -> dict[str, object]:
     """Return a JSON-safe, read-only delivery audit for one PPTX file."""
     pptx_path = Path(path).expanduser().resolve()
     report = _empty_report(pptx_path)
@@ -990,6 +1041,9 @@ def audit_pptx_delivery(path: str | Path, *, pdf: str | Path | None = None) -> d
 
     pdf_slides = [] if pdf is not None else None
     slide_count, hidden_slides, motion = _motion_and_hidden_summary(pptx_path, errors, pdf_slides)
+    _animation_advisories(motion, slide_count, advisories)
+    if odp is not None:
+        report["odp"] = check_odp(Path(odp).expanduser(), slide_count, motion, errors, advisories)
     if pdf is not None and pdf_slides is not None:
         if len(pdf_slides) == slide_count:
             check_pdf(Path(pdf).expanduser(), pdf_slides, errors, advisories)
@@ -1054,14 +1108,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("pptx", help="Finished .pptx file to inspect")
     parser.add_argument("--json", action="store_true", help="Print a compact JSON summary with issue counts")
     parser.add_argument("--pdf", type=Path, help="Check a rendered PDF against the slide roster and text")
+    parser.add_argument("--odp", type=Path, help="Check an Impress ODP round trip for lost transitions and animations")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    report = audit_pptx_delivery(args.pptx, pdf=args.pdf)
+    report = audit_pptx_delivery(args.pptx, pdf=args.pdf, odp=args.odp)
     if args.json:
-        summary = compact_report(report, pdf_requested=args.pdf is not None)
+        summary = compact_report(report, pdf_requested=args.pdf is not None, odp_requested=args.odp is not None)
         print(json.dumps(summary, ensure_ascii=False, separators=(",", ":")))
     else:
         print(json.dumps(report, ensure_ascii=False, indent=2))

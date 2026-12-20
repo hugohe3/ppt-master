@@ -583,7 +583,7 @@ Suitability & manual replacement (a web top hit is metadata-relevant, not guaran
 - Follow the [`image-searcher.md`](../../references/image-searcher.md) §5 replacement ladder on `no-pass`. Off-subject sheets stop as `pool-exhausted`. Use `--candidate-page 2` only for `next-page` when on-subject hits failed framing, crop or quality and `has_more_candidates` is true.
 - Keep the same query and filename. Single-query continuation inherits saved `required_terms`, `query_variants`, orientation and minimum dimensions unless overridden. A changed query requires a new page-1 pool. Batch `--candidate-page 2` advances every `Needs-Selection` row. For mixed outcomes copy each eligible row's `next_candidate_page` to `candidate_page` and reset only that row to `Pending`. Page 2 starts at rank 9. Earlier thumbnails in `candidates.json` (`saved_pages`) remain promotable without downloading originals.
 - Without multimodal inspection, omit `--save-candidates`. Best-only mode rejects visual-verification-required near matches, accepts only a strict metadata candidate, downloads one original, and records `selection_method: metadata-ranked`; if metadata cannot prove the entity or the active visual requirement, use `Needs-Manual` rather than claiming visual confirmation.
-- `--from-url <url> --filename <name>.jpg` downloads a user-chosen image URL and replaces the target (recorded `license_tier: manual`) — the model-agnostic manual path; works even without a multimodal model.
+- `--from-url <url> --filename <name>.jpg` downloads a directly selected public HTTP(S) image URL and replaces the target (recorded `license_tier: manual`, with public-host SSRF/redirect checks) — the model-agnostic manual and authoritative-archive path; works even without a multimodal model. Pair optionally with `--referer <url>` (HTTP `Referer` header for museum/archive hosts), `--source-page <url>` (recorded provenance page, no header sent), `--attribution "<text>"`, and `--archival` (`320×240` floor, overridable per axis via `--min-width`/`--min-height`).
 
 Output:
 
@@ -614,7 +614,11 @@ The full role-level reference (intent → query translation, on-slide attributio
 | `--candidate-page` | `1` | Ranked page; page 2 starts at rank 9. Single-query continuation inherits the saved pool request; batch reruns every `Needs-Selection` row at that page |
 | `--promote <candidate>` | — | Download exactly one selected original, enforce gates, write provenance |
 | `--promote-batch <file or ->` | — | Promote reviewed selections from JSON or stdin |
-| `--from-url <url>` | — | Manual replacement recorded as `license_tier: manual`; works without vision |
+| `--from-url <url>` | — | Direct public HTTP(S) replacement recorded as `license_tier: manual`; works without vision |
+| `--referer <url>` | — | Public HTTP(S) `Referer` header (`--from-url` only) |
+| `--source-page <url>` | — | Public provenance page URL stored in `source_page_url` (`--from-url` only; sends no `Referer`) |
+| `--attribution <text>` | `""` | Explicit credit stored in `attribution_text` (`--from-url` only; license stays `manual`) |
+| `--archival` | off | Lower `--from-url` minimum dimensions to `320×240` (explicit `--min-width`/`--min-height` override per axis) |
 | `--manifest <path>` | `<output>/image_sources.json` | Override the provenance path |
 | `--batch <path>` | — | Search a query manifest or reconcile its rows during promotion |
 

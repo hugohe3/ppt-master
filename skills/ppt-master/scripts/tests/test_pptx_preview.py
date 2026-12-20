@@ -1,0 +1,278 @@
+#!/usr/bin/env python3
+"""
+PPT Master - PPTX Preview Tests
+
+Exercise isolated conversions and rendering without requiring a desktop installation.
+
+Usage:
+    python3 -m unittest tests.test_pptx_preview
+
+Examples:
+    python3 -m unittest tests.test_pptx_preview.PreviewTests
+
+Dependencies:
+    Pillow, optional PyMuPDF
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+
+from PIL import Image
+
+_SCRIPTS_DIR = Path(__file__).resolve().parents[1]
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+import pptx_preview  # noqa: E402
+from pptx_ooxml.ooxml import NS, REL_NS, SLIDE_REL_TYPE  # noqa: E402
+
+
+_ENGINE = pptx_preview.load_pymupdf()
+_XMLNS = " ".join(f'xmlns:{key}="{uri}"' for key, uri in NS.items())
+
+
+def _shape(text: str, size: int, kind: str = "body") -> str:
+    return (
+        f'<p:sp><p:nvSpPr><p:nvPr><p:ph type="{kind}"/></p:nvPr></p:nvSpPr>'
+        f'<p:txBody><a:p><a:r><a:rPr sz="{size}"/><a:t>{text}</a:t></a:r></a:p></p:txBody></p:sp>'
+    )
+
+
+def _write_deck(path: Path, *, hide_first: bool = False) -> None:
+    slides = [
+        _shape("Running label", 900) + _shape("First heading", 2400) + _shape("a", 11800),
+        _shape("Body", 3000) + _shape("标题", 1800, "ctrTitle"),
+        _shape("Footer", 1200, "ftr"),
+    ]
+    order = (2, 1, 3)
+    ids = "".join(f'<p:sldId id="{256 + i}" r:id="rId{i}"/>' for i in order)
+    links = "".join(
+        f'<Relationship Id="rId{i}" Type="{SLIDE_REL_TYPE}" Target="slides/slide{i}.xml"/>'
+        for i in order
+    )
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr(
+            "ppt/presentation.xml",
+            f'<p:presentation {_XMLNS}><p:sldIdLst>{ids}</p:sldIdLst></p:presentation>',
+        )
+        archive.writestr("ppt/_rels/presentation.xml.rels", f'<Relationships xmlns="{REL_NS}">{links}</Relationships>')
+        for index, shapes in enumerate(slides, 1):
+            show = 0 if hide_first and index == order[0] else 1
+            archive.writestr(
+                f"ppt/slides/slide{index}.xml",
+                f'<p:sld {_XMLNS} show="{show}"><p:cSld><p:spTree>{shapes}</p:spTree></p:cSld></p:sld>',
+            )
+
+
+class PreviewTests(unittest.TestCase):
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.pptx = self.root / "my deck.pptx"
+        _write_deck(self.pptx)
+        self.out = self.root / "my deck_preview"
+        self.tools = {"soffice": "soffice", "pdftoppm": "pdftoppm"}
+        self.profiles = []
+        self.formats = []
+        self.pages = 3
+        self.dpi = 150
+
+    def _convert(self, command, **kwargs):
+        if command[0] == "pdftoppm":
+            self.assertEqual(command[1:4], ["-png", "-r", str(self.dpi)])
+            self.assertTrue(Path(command[4]).is_file())
+            for i in reversed(range(1, self.pages + 1)):
+                Image.new("RGB", (80, 60), (i, 0, 0)).save(f"{command[5]}-{i}.png")
+        else:
+            self.assertEqual(command[0], self.tools.get("soffice") or self.tools["libreoffice"])
+            self.assertIn("--headless", command)
+            self.assertEqual(command[-1], str(self.pptx))
+            work = Path(command[command.index("--outdir") + 1])
+            profile = work / "profile"
+            self.assertTrue(profile.is_dir())
+            self.assertIn(f"-env:UserInstallation={profile.as_uri()}", command)
+            self.profiles.append(profile)
+            fmt = command[command.index("--convert-to") + 1]
+            self.formats.append(fmt)
+            target = work / f"{self.pptx.stem}.{fmt}"
+            if fmt == "pdf" and _ENGINE is not None:
+                with _ENGINE.open() as doc:
+                    for _ in range(self.pages):
+                        doc.new_page(width=144, height=108)
+                    doc.save(str(target))
+            else:
+                target.write_bytes(fmt.encode())
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    def _run(self, *options, runner=None):
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            patch.object(pptx_preview.shutil, "which", side_effect=self.tools.get),
+            patch.object(pptx_preview.subprocess, "run", side_effect=runner or self._convert),
+            redirect_stdout(out),
+            redirect_stderr(err),
+        ):
+            code = pptx_preview.main([str(self.pptx), *map(str, options)])
+        for profile in self.profiles:
+            self.assertFalse(profile.parent.exists())
+        return code, out.getvalue(), err.getvalue()
+
+    def test_default_bundle_uses_fresh_profiles_and_sorted_poppler_outputs(self) -> None:
+        self.pages = 10
+        (self.out / "png").mkdir(parents=True)
+        stale = self.out / "png/slide-11.png"
+        stale.write_bytes(b"old")
+        original = self.pptx.read_bytes()
+        for _ in range(2):
+            with patch.object(pptx_preview, "load_pymupdf", return_value=None):
+                code, out, err = self._run("--json")
+            self.assertEqual((code, err), (0, ""))
+            summary = json.loads(out)
+            self.assertEqual(summary["pptx"], str(self.pptx))
+            self.assertEqual(summary["pdf"], str(self.out / "my deck.pdf"))
+            self.assertEqual(summary["pdf_toc_entries"], 0)
+            self.assertEqual(summary["png_dir"], str(self.out / "png"))
+            self.assertEqual(summary["png_count"], 10)
+            self.assertEqual(summary["contact_sheet"], str(self.out / "contact_sheet.png"))
+            self.assertTrue(Path(summary["contact_sheet"]).is_file())
+            self.assertNotIn("odp", summary)
+            for i, path in enumerate(summary["pngs"], 1):
+                self.assertEqual(Path(path).name, f"slide-{i:02d}.png")
+                with Image.open(path) as image:
+                    self.assertEqual(image.getpixel((0, 0)), (i, 0, 0))
+        self.assertEqual(stale.read_bytes(), b"old")
+        self.assertEqual(self.pptx.read_bytes(), original)
+        self.assertEqual(self.formats, ["pdf", "pdf"])
+        self.assertNotEqual(*self.profiles)
+
+    @unittest.skipIf(_ENGINE is None, "PyMuPDF unavailable")
+    def test_bookmarks_in_presentation_order_and_pymupdf_fallback(self) -> None:
+        self.tools = {"libreoffice": "libreoffice"}
+        self.dpi = 72
+        dest = self.root / "review"
+        code, out, err = self._run(
+            "--out-dir", dest, "--pdf", "--contact-sheet", "--odp", "--dpi", self.dpi, "--json",
+        )
+        self.assertEqual((code, err), (0, ""))
+        summary = json.loads(out)
+        self.assertEqual(self.formats, ["pdf", "odp"])
+        self.assertEqual(*self.profiles)
+        self.assertEqual(summary["odp"], str(dest / "my deck.odp"))
+        self.assertEqual(Path(summary["odp"]).read_bytes(), b"odp")
+        self.assertEqual(summary["pdf_toc_entries"], 3)
+        with _ENGINE.open(summary["pdf"]) as doc:
+            self.assertEqual(doc.get_toc(), [[1, "标题", 1], [1, "First heading", 2], [1, "Slide 03", 3]])
+        self.assertEqual(summary["png_count"], 3)
+        with Image.open(summary["pngs"][0]) as image:
+            self.assertEqual(image.size, (144, 108))
+        with Image.open(summary["contact_sheet"]) as sheet:
+            self.assertEqual(sheet.format, "PNG")
+
+    @unittest.skipIf(_ENGINE is None, "PyMuPDF unavailable")
+    def test_bookmarks_skip_hidden_slide_when_pdf_omits_it(self) -> None:
+        _write_deck(self.pptx, hide_first=True)
+        self.pages = 2
+        code, out, err = self._run("--json")
+        self.assertEqual((code, err), (0, ""))
+        with _ENGINE.open(json.loads(out)["pdf"]) as doc:
+            self.assertEqual(doc.get_toc(), [[1, "First heading", 1], [1, "Slide 03", 2]])
+
+    def test_explicit_output_paths_no_toc_and_human_summary(self) -> None:
+        pdf = self.root / "docs/final.pdf"
+        sheet = self.root / "overview/pages.png"
+        odp = self.root / "editable/final.odp"
+        pngs = self.root / "slides"
+        self.dpi = 123
+        code, out, err = self._run(
+            "--pdf", pdf, "--contact-sheet", sheet, "--png-dir", pngs,
+            "--odp", odp, "--no-pdf-toc", "--dpi", self.dpi,
+        )
+        self.assertEqual((code, err), (0, ""))
+        for path in (pdf, sheet, odp, pngs):
+            self.assertTrue(path.exists())
+            self.assertIn(str(path), out)
+        self.assertFalse(self.out.exists())
+        if _ENGINE is not None:
+            with _ENGINE.open(str(pdf)) as doc:
+                self.assertEqual(doc.get_toc(), [])
+
+    def test_missing_tools_have_actionable_errors(self) -> None:
+        self.tools.clear()
+        code, out, err = self._run()
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("Install LibreOffice", err)
+        self.tools["soffice"] = "soffice"
+        with patch.object(pptx_preview, "load_pymupdf", return_value=None):
+            code, out, err = self._run()
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("pdftoppm", err)
+        self.assertIn("PyMuPDF", err)
+
+    def test_failed_or_empty_conversion_keeps_previous_pdf_and_cleans_profile(self) -> None:
+        pdf = self.root / "old.pdf"
+        pdf.write_bytes(b"previous")
+
+        def fail(command, **kwargs):
+            work = Path(command[command.index("--outdir") + 1])
+            self.profiles.append(work / "profile")
+            return subprocess.CompletedProcess(command, status, "", "export failed")
+
+        for status, reason in ((0, "no PDF"), (1, "export failed")):
+            with self.subTest(status=status):
+                code, out, err = self._run("--pdf", pdf, "--json", runner=fail)
+                self.assertEqual((code, out), (1, ""))
+                self.assertIn(reason, err)
+                self.assertEqual(pdf.read_bytes(), b"previous")
+
+    def test_late_conversion_timeout_keeps_the_previous_bundle(self) -> None:
+        self.out.mkdir()
+        previous = self.out / "my deck.pdf"
+        previous.write_bytes(b"previous")
+
+        def timeout(command, **kwargs):
+            if "odp" in command:
+                raise subprocess.TimeoutExpired(command, 300)
+            return self._convert(command, **kwargs)
+
+        code, out, err = self._run("--odp", "--json", runner=timeout)
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("timed out", err)
+        self.assertEqual(list(self.out.iterdir()), [previous])
+        self.assertEqual(previous.read_bytes(), b"previous")
+
+    @unittest.skipIf(_ENGINE is None, "PyMuPDF unavailable")
+    def test_partial_poppler_result_does_not_publish_a_truncated_review(self) -> None:
+        def partial(command, **kwargs):
+            if command[0] == "pdftoppm":
+                self.pages = 1
+            return self._convert(command, **kwargs)
+
+        code, out, err = self._run("--json", runner=partial)
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("PNG count 1 differs from PDF page count 3", err)
+        self.assertFalse(list(self.out.iterdir()))
+
+    def test_conflicting_output_cannot_overwrite_source(self) -> None:
+        data = self.pptx.read_bytes()
+        code, _, err = self._run("--contact-sheet", self.pptx)
+        self.assertEqual(code, 1)
+        self.assertIn("distinct", err)
+        self.assertEqual(self.pptx.read_bytes(), data)
+        self.assertEqual(self.formats, [])
+
+    def test_invalid_dpi_stops_before_conversion(self) -> None:
+        with self.assertRaises(SystemExit) as result:
+            self._run("--dpi", 0)
+        self.assertEqual(result.exception.code, 2)
+        self.assertFalse(self.out.exists())

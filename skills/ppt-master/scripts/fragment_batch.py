@@ -29,6 +29,32 @@ from xml.etree import ElementTree as ET
 from console_encoding import read_utf8_stdin
 from svg_write_guard import reject_svg_symlinks
 
+FRAME_FIELDS = ("x", "y", "width", "height")
+
+
+def frame_values(frame: object) -> list:
+    """Order frame coordinates before each solver applies its numeric and page bounds."""
+    if isinstance(frame, list) and len(frame) == len(FRAME_FIELDS):
+        return frame
+    if isinstance(frame, dict) and frame.keys() == set(FRAME_FIELDS):
+        return [frame[key] for key in FRAME_FIELDS]
+    raise ValueError("frame must be [x, y, width, height] or an object with exactly those fields")
+
+
+def describe_fragments(
+    parser: argparse.ArgumentParser,
+    names: list[str],
+    choices: tuple[str, ...],
+    describe: Callable[[str | None], dict],
+) -> dict:
+    """Keep the original catalog and single-schema outputs, grouping only multi-name requests."""
+    for name in names:
+        if name not in choices:
+            parser.error(f"invalid choice: {name!r} (choose from {', '.join(choices)})")
+    if len(names) < 2:
+        return describe(names[0] if names else None)
+    return {"items": {name: describe(name) for name in names}}
+
 
 def add_batch_parser(commands: argparse._SubParsersAction) -> None:
     """Register the same fragment options for both solvers."""

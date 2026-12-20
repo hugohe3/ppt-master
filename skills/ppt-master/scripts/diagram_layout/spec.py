@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from compact_svg_styles import is_canonical_presentation_value
+from fragment_batch import frame_values
 from pptx_shapes import OOXML_COORDINATE_MAX
 from svg_finalize.embed_icons import resolve_icon_path
 from svg_to_pptx.canvas_contract import PPTX_SLIDE_EMU_MAX
@@ -478,9 +479,7 @@ def parse_spec(raw: dict) -> Spec:
         raise ValueError("id must be a valid SVG identifier")
     if re.search(r"--(?:(?:node|shape|edge|arrow)-[0-9]+|arrow|shadow)$", key):
         raise ValueError("id uses a reserved diagram suffix")
-    frame = raw.get("frame")
-    if not isinstance(frame, list) or len(frame) != 4:
-        raise ValueError("frame must be [x, y, width, height]")
+    frame = frame_values(raw.get("frame"))
     box = Box(*(_number(n, f"frame[{i}]", positive=i >= 2) for i, n in enumerate(frame)))
     if max(box.right, box.bottom) > _MAX_PX:
         raise ValueError("Keep the entire frame within the DrawingML coordinate range")

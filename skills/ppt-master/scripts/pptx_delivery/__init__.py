@@ -27,6 +27,8 @@ def _category(code: str) -> str:
         return "charts"
     if code.startswith("pdf_"):
         return "pdf"
+    if code.startswith("odp_"):
+        return "odp"
     if code.startswith("timing_") or "animation" in code:
         return "timing"
     if code.startswith(("slide_", "invalid_slide", "invalid_transition", "transition_", "drawing_")):
@@ -36,7 +38,7 @@ def _category(code: str) -> str:
     return "opc"
 
 
-def compact_report(report: dict, *, pdf_requested: bool) -> dict:
+def compact_report(report: dict, *, pdf_requested: bool, odp_requested: bool = False) -> dict:
     """Summarize the same deduplicated findings and exit status as the full audit."""
     issues = []
     checks = {}
@@ -51,7 +53,10 @@ def compact_report(report: dict, *, pdf_requested: bool) -> dict:
         }
         for item in issues
     )
-    for category in ("opc", "slides", "timing", "charts", "delivery", "pdf"):
+    categories = ["opc", "slides", "timing", "charts", "delivery", "pdf"]
+    if odp_requested:
+        categories.append("odp")
+    for category in categories:
         group = [item for item in issues if item["check"] == category]
         blocking = sum(item["severity"] == "error" for item in group)
         status = "passed"

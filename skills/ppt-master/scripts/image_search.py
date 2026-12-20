@@ -59,6 +59,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Optional
+from urllib.parse import urlsplit
 
 import requests
 
@@ -83,6 +84,7 @@ from image_sources.provider_common import (  # noqa: E402
     score_candidate,
     score_review_candidate,
 )
+from public_http import validate_url  # noqa: E402
 
 configure_utf8_stdio()
 
@@ -392,6 +394,8 @@ def _try_provider(
 # ---------------------------------------------------------------------------
 
 _MIN_DOWNLOAD_PIXELS = 800 * 600  # absolute floor for automated originals
+_DEFAULT_MIN_WIDTH, _DEFAULT_MIN_HEIGHT = 1200, 800
+_ARCHIVAL_MIN_WIDTH, _ARCHIVAL_MIN_HEIGHT = 320, 240
 
 
 def _validate_downloaded_quality(
@@ -639,14 +643,20 @@ def _stage_validated_image(
     min_height: int,
     enforce_thumbnail_floor: bool = True,
     metadata_dimensions: Optional[tuple[int, int]] = None,
+    public_only: bool = False,
+    referer: Optional[str] = None,
 ) -> tuple[Path, tuple[int, int]]:
     """Download and validate beside the target without changing the canonical."""
+    headers = {"User-Agent": USER_AGENT}
+    if referer is not None:
+        headers["Referer"] = referer
     return _stage_and_validate_image(
         output_path,
         lambda temp_path: download_image(
             url,
             str(temp_path),
-            headers={"User-Agent": USER_AGENT},
+            headers=headers,
+            public_only=public_only,
         ),
         min_width=min_width,
         min_height=min_height,
@@ -1831,6 +1841,17 @@ def _promote_batch(args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------------------
 
 
+def _manual_page_url(url: str, option: str) -> str:
+    """Validate the public page and keep credentials out of headers and manifests."""
+    try:
+        if urlsplit(url).username is not None:
+            raise ValueError("Use a URL without embedded credentials.")
+        prepared, _ = validate_url(url)
+        return prepared
+    except ValueError as exc:
+        raise ValueError(f"{option}: {exc}") from exc
+
+
 def fetch_url_replace(
     output_dir: Path,
     target_filename: str,
@@ -1842,8 +1863,11 @@ def fetch_url_replace(
     search_query: str = "",
     orientation: str = "",
     required_terms: tuple[str, ...] = (),
-    min_width: int = 1200,
-    min_height: int = 800,
+    min_width: int = _DEFAULT_MIN_WIDTH,
+    min_height: int = _DEFAULT_MIN_HEIGHT,
+    referer: Optional[str] = None,
+    source_page: Optional[str] = None,
+    attribution: str = "",
 ) -> int:
     """Download a directly selected image URL into the target and record it.
 
@@ -1858,8 +1882,12 @@ def fetch_url_replace(
     )
     mpath = manifest_path or default_manifest_path(str(output_dir))
     try:
+        if referer is not None:
+            referer = _manual_page_url(referer, "--referer").partition("#")[0]
+        if source_page is not None:
+            _manual_page_url(source_page, "--source-page")
         existing_manifest = _read_existing_manifest(mpath)
-    except RuntimeError as exc:
+    except (RuntimeError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
     prior = next(
@@ -1899,6 +1927,8 @@ def fetch_url_replace(
             min_width=min_width,
             min_height=min_height,
             enforce_thumbnail_floor=False,
+            public_only=True,
+            referer=referer,
         )
     except (
         DownloadQualityError,
@@ -1922,7 +1952,7 @@ def fetch_url_replace(
         "provider": "manual",
         "title": "",
         "author": "",
-        "source_page_url": url,
+        "source_page_url": source_page or url,
         "download_url": url,
         "license_name": "unverified — direct URL",
         "license_url": "",
@@ -1930,7 +1960,7 @@ def fetch_url_replace(
         "attribution_required": False,
         "width": actual_dim[0],
         "height": actual_dim[1],
-        "attribution_text": "",
+        "attribution_text": attribution,
         "status": "manual",
         "note": (
             "Direct image URL; verifying usage rights is the user's "
@@ -2520,8 +2550,23 @@ def run_search_manifest(
 # ---------------------------------------------------------------------------
 
 
+class _ImageSearchParser(argparse.ArgumentParser):
+    def parse_args(
+        self,
+        args: Optional[list[str]] = None,
+        namespace: Optional[argparse.Namespace] = None,
+    ) -> argparse.Namespace:
+        """Keep numeric defaults for parser callers and honor either flag order."""
+        parsed = super().parse_args(args, namespace)
+        if parsed.min_width is None:
+            parsed.min_width = _ARCHIVAL_MIN_WIDTH if parsed.archival else _DEFAULT_MIN_WIDTH
+        if parsed.min_height is None:
+            parsed.min_height = _ARCHIVAL_MIN_HEIGHT if parsed.archival else _DEFAULT_MIN_HEIGHT
+        return parsed
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = _ImageSearchParser(
         description=(
             "Search openly-licensed web images, shortlist thumbnails, or "
             "download selected originals. Sister to image_gen.py."
@@ -2595,14 +2640,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--min-width",
         type=int,
-        default=1200,
-        help="Minimum acceptable image width in pixels (default: 1200).",
+        help=f"Minimum acceptable image width in pixels (default: {_DEFAULT_MIN_WIDTH}).",
     )
     parser.add_argument(
         "--min-height",
         type=int,
-        default=800,
-        help="Minimum acceptable image height in pixels (default: 800).",
+        help=f"Minimum acceptable image height in pixels (default: {_DEFAULT_MIN_HEIGHT}).",
     )
     parser.add_argument(
         "--require-terms",
@@ -2699,6 +2742,25 @@ def build_parser() -> argparse.ArgumentParser:
             "a multimodal model. Example: --from-url https://… --filename team.jpg -o images/"
         ),
     )
+    parser.add_argument(
+        "--referer", metavar="URL",
+        help="Send this public HTTP(S) page as the Referer header for --from-url only.",
+    )
+    parser.add_argument(
+        "--source-page", metavar="URL",
+        help="Record the public source page for --from-url. No Referer is sent unless explicitly set.",
+    )
+    parser.add_argument(
+        "--attribution", metavar="TEXT",
+        help="Record a credit for --from-url in attribution_text. The license remains manual.",
+    )
+    parser.add_argument(
+        "--archival", action="store_true",
+        help=(
+            f"Use {_ARCHIVAL_MIN_WIDTH}x{_ARCHIVAL_MIN_HEIGHT} minimums for --from-url. "
+            "Explicit --min-width and --min-height override each axis."
+        ),
+    )
     return parser
 
 
@@ -2729,6 +2791,10 @@ def main(argv: Optional[list[str]] = None) -> int:
             )
     except ValueError as exc:
         parser.error(str(exc))
+    manual_options = (args.referer, args.source_page, args.attribution)
+    if args.archival or any(value is not None for value in manual_options):
+        if not args.from_url or args.promote or args.promote_batch is not None:
+            parser.error("--referer, --source-page, --attribution and --archival require --from-url mode")
     if args.min_width < 1 or args.min_height < 1:
         parser.error("--min-width and --min-height must both be positive integers")
     if args.max_candidates < 0:
@@ -2782,6 +2848,9 @@ def main(argv: Optional[list[str]] = None) -> int:
             required_terms=_parse_required_terms(args.require_terms),
             min_width=args.min_width,
             min_height=args.min_height,
+            referer=args.referer,
+            source_page=args.source_page,
+            attribution=args.attribution or "",
         )
 
     # --- Batch mode ---

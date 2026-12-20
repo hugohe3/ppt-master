@@ -29,7 +29,7 @@ from svg_to_pptx.drawingml.converter import convert_svg_to_slide_shapes
 from svg_to_pptx.drawingml.utils import px_to_emu
 from svg_to_pptx.native_objects import validate_native_object_marker_with_warnings
 from visualization_layout import render
-from visualization_layout.spec import CHARTS, TABLES
+from visualization_layout.spec import CHARTS, TABLES, describe
 
 FRAME = dict(x=40, y=110, width=680, height=360)
 PAPER = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">'
@@ -79,6 +79,45 @@ def _native(fragment):
 
 
 class DataVisualTests(unittest.TestCase):
+    def test_describe_multiple_preserves_single_schemas(self) -> None:
+        kinds = ("column_chart", "record_table")
+        expected = {kind: describe(kind) for kind in kinds}
+        for kind, schema in expected.items():
+            single = json.dumps(schema, ensure_ascii=False, separators=(",", ":")) + "\n"
+            self.assertEqual(_cli("describe", kind), (0, single, ""))
+        code, out, err = _cli("describe", *kinds)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(json.loads(out), {"items": expected})
+
+    def test_describe_unknown_type_never_prints_partial_schemas(self) -> None:
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err), self.assertRaises(SystemExit) as caught:
+            main(["describe", "column_chart", "unknown_chart"])
+        self.assertEqual((caught.exception.code, out.getvalue()), (2, ""))
+        self.assertIn("unknown_chart", err.getvalue())
+
+    def test_array_and_object_frames_keep_the_same_native_geometry(self) -> None:
+        for kind in ("column_chart", "record_table"):
+            with self.subTest(kind=kind):
+                obj = _spec(kind)
+                array = dict(obj, frame=[40, 110, 680, 360])
+                expected = _cli("render", "--input", "-", stdin=json.dumps(obj))
+                self.assertEqual(expected[0], 0, expected[2])
+                self.assertEqual(_cli("render", "--input", "-", stdin=json.dumps(array)), expected)
+                self.assertEqual(render(array), expected[1].rstrip("\n"))
+                self.assertIsInstance(array["frame"], list)
+
+    def test_invalid_object_and_array_frames_are_rejected(self) -> None:
+        for frame in (
+            dict(FRAME, extra=3), dict(x=40, width=680, height=360), dict(FRAME, x=False),
+            dict(FRAME, y="110"), dict(FRAME, width=0), dict(FRAME, height=-1), dict(FRAME, x=math.nan),
+            [0, 0, 680], [0, 0, 680, 360, 0], [True, 0, 680, 360], [0, 0, 680, math.inf],
+        ):
+            with self.subTest(frame=frame):
+                code, out, err = _cli("render", "--input", "-", stdin=json.dumps(dict(_spec(), frame=frame)))
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn("frame", json.loads(err)["error"])
+
     def test_compact_describe_factors_shared_fields_and_renders_examples(self):
         for kinds in [("stacked_bar_chart",), ("stacked_bar_chart", "grouped_bar_chart"), CHARTS + TABLES]:
             code, out, err = _cli("describe", *kinds, "--compact")

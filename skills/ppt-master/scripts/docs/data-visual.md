@@ -11,15 +11,17 @@ and uses that tool's input format.
 ## Commands
 
 With `SKILL_DIR` pointing to the installed `skills/ppt-master` directory,
-inspect all schemas, a family (`chart` or `table`), or one exact type.
+inspect all schemas, a family (`chart` or `table`), or one or more exact types
+(two or more types return `{"items": {...}}` in one call; single-type output is
+unchanged).
 
 ```bash
 python3 "${SKILL_DIR}/scripts/data_visual_svg.py" describe
 python3 "${SKILL_DIR}/scripts/data_visual_svg.py" describe table
-python3 "${SKILL_DIR}/scripts/data_visual_svg.py" describe dual_axis_line_chart
+python3 "${SKILL_DIR}/scripts/data_visual_svg.py" describe dual_axis_line_chart donut_chart
 ```
 
-Save the following example as `sales.json`.
+Save the following example as `sales.json` (`frame` accepts either `{"x","y","width","height"}` or `[x, y, width, height]`).
 
 ```json
 {

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Regression tests for image-search candidate promotion."""
+"""Regression tests for image search, promotion and direct URL ingestion."""
 
 from __future__ import annotations
 
 import io
 import json
 import secrets
+import socket
 import sys
 import tempfile
 import unittest
@@ -57,6 +58,159 @@ class PixabayErrorTests(unittest.TestCase):
                         self.assertIn(diagnostic, message)
                         self.assertIn("key=REDACTED", message)
                         self.assertNotIn(api_key, message)
+
+
+class DirectUrlTests(unittest.TestCase):
+    IMAGE_URL = "https://images.example/257.jpg"
+    SOURCE_PAGE = "https://museum.example/caves/257#painting"
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.directory = Path(tmp.name)
+        self.output = self.directory / "mural.jpg"
+        self.sources = self.directory / "image_sources.json"
+        self.errors = io.StringIO()
+        addresses = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 0))]
+        dns = patch.object(socket, "getaddrinfo", return_value=addresses)
+        self.resolve = dns.start()
+        self.addCleanup(dns.stop)
+        transport = patch.object(requests.adapters.HTTPAdapter, "send", side_effect=self._respond)
+        self.send = transport.start()
+        self.addCleanup(transport.stop)
+        self.headers = {"Content-Type": "image/jpeg"}
+        self.body = self._photo((450, 353))
+
+    @staticmethod
+    def _photo(size: tuple[int, int], orientation: int = 1) -> bytes:
+        from PIL import Image
+
+        data = io.BytesIO()
+        image = Image.new("RGB", size, "navy")
+        exif = image.getexif()
+        exif[274] = orientation
+        image.save(data, "JPEG", exif=exif)
+        return data.getvalue()
+
+    def _respond(self, request, **kwargs) -> requests.Response:
+        response = requests.Response()
+        response.url = request.url
+        response.request = request
+        response.status_code = 302 if "Location" in self.headers else 200
+        response.headers.update(self.headers)
+        response.raw = io.BytesIO(self.body)
+        return response
+
+    def _fetch(self, *flags: str, url: str = IMAGE_URL) -> int:
+        with redirect_stdout(io.StringIO()), redirect_stderr(self.errors):
+            return image_search.main([
+                "--from-url", url, "--filename", self.output.name, "-o", str(self.directory), *flags,
+            ])
+
+    def _item(self) -> dict:
+        item, = json.loads(self.sources.read_text(encoding="utf-8"))["items"]
+        return item
+
+    def test_explicit_referer_is_separate_from_manual_provenance_and_preserves_slide(self) -> None:
+        prior = {"filename": self.output.name, "slide": "05", "required_terms": ["Mogao"]}
+        self.sources.write_text(json.dumps({"items": [prior]}), encoding="utf-8")
+        referer = "https://museum.example/viewer/"
+        credit = "Dunhuang Academy, Mogao Cave 257"
+        code = self._fetch(
+            "--referer", referer, "--source-page", self.SOURCE_PAGE, "--attribution", credit,
+            "--min-width", "400", "--min-height", "300",
+        )
+        self.assertEqual(code, 0, self.errors.getvalue())
+        self.send.assert_called_once()
+        request, = self.send.call_args.args
+        self.assertEqual(request.url, self.IMAGE_URL)
+        self.assertEqual(request.headers["Referer"], referer)
+        self.assertEqual(request.headers["User-Agent"], image_search.USER_AGENT)
+        item = self._item()
+        self.assertEqual(item["source_page_url"], self.SOURCE_PAGE)
+        self.assertEqual(item["download_url"], self.IMAGE_URL)
+        self.assertEqual(item["attribution_text"], credit)
+        self.assertNotIn(referer, self.sources.read_text(encoding="utf-8"))
+        self.assertEqual((item["width"], item["height"]), (450, 353))
+        self.assertEqual((item["slide"], item["required_terms"]), ("05", ["Mogao"]))
+        self.assertEqual((item["status"], item["license_tier"]), ("manual", "manual"))
+        self.assertFalse(item["attribution_required"])
+
+    def test_source_page_alone_does_not_send_a_referer(self) -> None:
+        self.assertEqual(self._fetch("--archival", "--source-page", self.SOURCE_PAGE), 0)
+        self.assertNotIn("Referer", self.send.call_args.args[0].headers)
+        self.assertEqual(self._item()["source_page_url"], self.SOURCE_PAGE)
+
+    def test_default_size_and_manual_provenance_are_unchanged(self) -> None:
+        parser = image_search.build_parser()
+        defaults = parser.parse_args([])
+        self.assertEqual((defaults.min_width, defaults.min_height), (1200, 800))
+        custom = parser.parse_args(["--from-url", self.IMAGE_URL, "--min-width", "1200", "--archival"])
+        self.assertEqual((custom.min_width, custom.min_height), (1200, 240))
+        self.assertEqual(self._fetch(), 1)
+        self.assertIn("1200x800", self.errors.getvalue())
+        self.assertFalse(self.output.exists())
+        self.assertFalse(self.sources.exists())
+        self.body = self._photo((1200, 800))
+        self.assertEqual(self._fetch(), 0)
+        self.assertEqual(self._item()["source_page_url"], self.IMAGE_URL)
+        self.assertEqual(self._item()["attribution_text"], "")
+        self.assertNotIn("Referer", self.send.call_args.args[0].headers)
+
+    def test_archival_respects_each_explicit_minimum_and_automated_floor_stays_active(self) -> None:
+        for size, flags, expected in (
+            ((319, 300), (), 1),
+            ((400, 239), (), 1),
+            ((320, 240), ("--min-width", "321"), 1),
+            ((320, 240), (), 0),
+            ((320, 180), ("--min-height", "180"), 0),
+        ):
+            with self.subTest(size=size, flags=flags):
+                self.body = self._photo(size)
+                self.assertEqual(self._fetch("--archival", *flags), expected, self.errors.getvalue())
+        with redirect_stderr(io.StringIO()):
+            self.assertFalse(image_search._validate_downloaded_quality(self.output))
+
+    def test_explicit_minimum_uses_exif_oriented_size(self) -> None:
+        self.body = self._photo((400, 600), orientation=6)
+        self.assertEqual(self._fetch("--min-width", "400", "--min-height", "300"), 0)
+        item = self._item()
+        self.assertEqual((item["width"], item["height"]), (600, 400))
+
+    def test_unsafe_urls_fail_before_transport(self) -> None:
+        for option in ("--referer", "--source-page", "--from-url"):
+            for url in ("file:///image", "http://127.0.0.1/", "https://museum.example/\r\nInjected: value"):
+                with self.subTest(option=option, url=url):
+                    code = self._fetch(url=url) if option == "--from-url" else self._fetch(option, url)
+                    self.assertEqual(code, 1)
+        self.resolve.return_value.append((socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.1", 0)))
+        self.assertEqual(self._fetch("--referer", self.SOURCE_PAGE), 1)
+        self.send.assert_not_called()
+        self.assertFalse(self.sources.exists())
+
+    def test_private_redirect_and_non_image_responses_leave_prior_files_intact(self) -> None:
+        self.output.write_bytes(b"prior")
+        self.sources.write_bytes(b'{"items":[]}')
+        self.headers["Location"] = "http://[::1]/"
+        self.assertEqual(self._fetch("--archival"), 1)
+        self.send.assert_called_once()
+        self.assertIn("non-public", self.errors.getvalue())
+        self.headers = {"Content-Type": "text/html; charset=UTF-8"}
+        self.assertEqual(self._fetch("--archival"), 1)
+        self.assertIn("text/html", self.errors.getvalue())
+        self.headers = {"Content-Type": "image/jpeg"}
+        self.body = b"not an image"
+        self.assertEqual(self._fetch("--archival"), 1)
+        self.assertEqual(self.output.read_bytes(), b"prior")
+        self.assertEqual(self.sources.read_bytes(), b'{"items":[]}')
+
+    def test_direct_url_options_are_rejected_in_search_mode(self) -> None:
+        for flags in (("--archival",), ("--attribution", "Museum"),
+                      ("--source-page", self.SOURCE_PAGE), ("--referer", self.SOURCE_PAGE)):
+            with self.subTest(flags=flags), redirect_stderr(self.errors), self.assertRaises(SystemExit) as error:
+                image_search.main(["mural", "--filename", self.output.name, *flags])
+            self.assertEqual(error.exception.code, 2)
+        self.send.assert_not_called()
 
 
 class ImageSearchPromotionTests(unittest.TestCase):

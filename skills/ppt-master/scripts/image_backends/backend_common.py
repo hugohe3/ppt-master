@@ -729,13 +729,21 @@ def retry_delay(attempt: int, rate_limited: bool, exc: Exception = None) -> int:
 
 
 def download_image(url: str, path: str, headers: dict = None, timeout: int = 180,
-                   *, verify_image: bool = False) -> str:
-    """Download an image URL and optionally check the bytes before saving."""
+                   *, verify_image: bool = False, public_only: bool = False) -> str:
+    """Download an image, optionally restricting direct URLs to public hosts."""
+    if public_only:
+        from public_http import get
+    else:
+        get = requests.get
     try:
-        response = requests.get(url, headers=headers or {}, timeout=timeout)
+        response = get(url, headers=headers or {}, timeout=timeout)
         response.raise_for_status()
     except requests.RequestException as exc:
         raise _RetryableBackendError(f"Image download failed: {exc}") from exc
+    if public_only:
+        media_type = response.headers.get("Content-Type", "").partition(";")[0].strip().lower()
+        if media_type and not media_type.startswith("image/") and media_type != "application/octet-stream":
+            raise ValueError(f"Expected a direct image URL, received Content-Type {media_type!r}")
     if verify_image:
         validate_image_bytes(response.content)
     return save_image_bytes(

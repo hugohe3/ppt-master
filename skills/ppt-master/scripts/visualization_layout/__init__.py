@@ -52,7 +52,7 @@ def build_group(data: dict, *, canvas: tuple[float, float] | None = None) -> ET.
     if data.get("native", True):
         v.group.set("data-pptx-replace-with", kind)
         metadata = ET.Element("metadata", type="application/json")
-        metadata.text = json.dumps({**payload, **data["frame"], "name": v.key},
+        metadata.text = json.dumps({**payload, **v.data["frame"], "name": v.key},
                                    ensure_ascii=False, allow_nan=False, separators=(",", ":"))
         v.group.insert(0, metadata)
     wrapper = ET.Element("svg")

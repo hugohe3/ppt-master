@@ -20,6 +20,7 @@ import unicodedata
 from collections import Counter
 from copy import deepcopy
 from pathlib import Path
+from types import ModuleType
 from xml.etree import ElementTree as ET
 
 from pptx_ooxml.ooxml import NS, _remove_author_hidden_shapes, _text_containers
@@ -134,6 +135,18 @@ def _check_page(index, words, bounds, slide, errors) -> None:
             ))
 
 
+def load_pymupdf() -> ModuleType | None:
+    """Load the optional PDF engine under its current or legacy package name."""
+    try:
+        try:
+            import pymupdf
+        except ImportError:
+            import fitz as pymupdf  # PyMuPDF 1.23
+    except (ImportError, OSError):
+        return None
+    return pymupdf
+
+
 def check_pdf(
     path: Path,
     slides: list[ET.Element],
@@ -141,12 +154,8 @@ def check_pdf(
     advisories: list[dict[str, object]],
 ) -> None:
     """Check page count, replacement characters, word bounds and static slide text."""
-    try:
-        try:
-            import pymupdf
-        except ImportError:
-            import fitz as pymupdf  # PyMuPDF 1.23
-    except (ImportError, OSError):
+    pymupdf = load_pymupdf()
+    if pymupdf is None:
         advisories.append(issue(
             "pdf_unavailable", "PDF checks skipped. Install PyMuPDF to enable --pdf.",
         ))

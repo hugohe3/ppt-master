@@ -1315,7 +1315,7 @@ The import-only normalization and transparency boundary are owned by
 
 ```bash
 python3 scripts/pptx_delivery_check.py deck.pptx
-python3 scripts/pptx_delivery_check.py deck.pptx --json --pdf deck.pdf
+python3 scripts/pptx_delivery_check.py deck.pptx --json --pdf deck.pdf --odp deck.odp
 ```
 
 The read-only audit prints the full v1 JSON report by default. Use `--json`
@@ -1326,6 +1326,10 @@ for one line with `status`, `blocking_count`, `warning_count`, per-category
   IDs and XML references, slide and timing order, shape and animation IDs,
   animation targets, integer geometry and RGB colors. A screen preset that
   conflicts with the slide dimensions produces a warning.
+- Checks per-slide animation ergonomics without external tools, warning on
+  `animation_click_overload` (`> 8` `clickEffect` triggers on a slide or
+  `> 2.5 × slide_count` deck-wide) and `animation_target_fragmentation`
+  (`> 30` distinct animated `spid` targets on a slide).
 - Checks connector preset compatibility on `p:cxnSp`, endpoint order, uniqueness,
   same-slide `p:sp` targets and site indices against the target's preset or
   explicit connection table.
@@ -1337,14 +1341,38 @@ for one line with `status`, `blocking_count`, `warning_count`, per-category
   more than 3 pt outside a page and missing extractable slide text. It compares
   static runs in slide order after Unicode normalization, ignoring whitespace,
   symbols and chart internals. Missing PyMuPDF skips PDF checks with a warning.
+- Optional `--odp` inspects an Impress round-trip `.odp` (`content.xml`, stdlib
+  only) for page count alignment, dropped per-slide transitions or animations
+  (`odp_transition_dropped` / `odp_animation_dropped`), and severe effect-count
+  reduction (`odp_animation_count_reduced` advisory).
+
+## `pptx_preview.py`
+
+Render a finished `.pptx` into a review bundle using an isolated temporary
+LibreOffice profile (`-env:UserInstallation=...`, safe under concurrent runs).
+
+```bash
+python3 scripts/pptx_preview.py deck.pptx [--out-dir review] [--odp] [--dpi 150] [--json]
+```
+
+- Converts to PDF (adding per-slide TOC bookmarks from PPTX slide titles when
+  PyMuPDF is installed; pass `--no-pdf-toc` to skip), numbered slide PNGs via
+  `pdftoppm` with PyMuPDF fallback, and a framed contact sheet
+  (`contact_sheet.png` or `--contact-sheet PATH`).
+- Optional `--odp [PATH]` also exports an Impress `.odp` for
+  `pptx_delivery_check.py --odp`. `--json` prints compact paths and counts.
 
 ## `visual_review.py`
 
 Pure render-and-validate tool for the [`visual-review`](../../workflows/stages/visual-review.md) stage; it never edits SVGs and reads no rubric rule.
 
 ```bash
-python3 scripts/visual_review.py <project_path> [--pages <token> ...] [--server-url http://127.0.0.1:<P>]
+python3 scripts/visual_review.py <project_path> [--pages <token> ...] [--contact-sheet [PATH]] [--server-url http://127.0.0.1:<P>]
 ```
+
+- Optional `--contact-sheet [PATH]` combines successful slide PNGs into one
+  framed, aspect-preserving overview grid (`<project>/.preview/contact_sheet.png`
+  when `PATH` is omitted) and records `contact_sheet` in the JSON summary.
 
 - Requires `playwright` plus chromium and a running live-preview server for the same project; without `--server-url` it discovers the port from `<project>/live_preview/lock.json`, and in either case validates `/api/health` against the target project and rejects a server for another project.
 - Output PNG matches the live-preview browser (inlined `<use data-icon>`, resolved `<image href>`); the root SVG `viewBox` is the canvas source of truth, and each successful page record carries `view_box`, `width` / `height`, and raster `png_width` / `png_height`; output dimensions equal that record's raster size. A record with `"all_background": true` rendered to a blank surface.
