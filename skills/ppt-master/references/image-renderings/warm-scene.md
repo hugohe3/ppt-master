@@ -1,10 +1,10 @@
 # Rendering: warm-scene
 
-Golden-hour cinematic warmth — illustrated scenes with intentional warm lighting, soft shadows, atmospheric mood. Sits between `watercolor` (more painterly) and `corporate-photo` (more realistic). Used for personal growth stories, origin stories, brand narratives, lifestyle decks.
+Golden-hour cinematic illustration — directional low-angle light, luminous atmospheric haze, painterly softness, and emotionally resonant spatial depth.
 
-## 1. Style paragraph (paste-ready, 100 words)
+## 1. Medium & material anchor (~40 words)
 
-> Atmospheric scene illustration with golden-hour cinematic lighting. Forms are softly rendered — recognizable but not photorealistic, with soft edges and intentional light direction. The scene has a clear primary light source (low sun, lamplight, window light) casting long soft shadows. Core colors are anchored by the deck roles; emotional warmth may derive through light placement, bloom, contrast, atmospheric haze, and coherent warm transitions without replacing the deck identity. Composition follows narrative principles — foreground subject, middle-ground context, atmospheric background. Overall feel is cinematic, contemplative, and emotionally warm, well suited to brand story and personal narrative content.
+> Cinematic painterly scene illustration bathed in directional golden-hour light, soft luminous atmospheric haze, and long grounded shadows. Painterly forms avoid hard outlines, separating foreground silhouettes, midground texture, and soft distant atmosphere while remaining anchored to the deck's core color families.
 
 ---
 
@@ -12,26 +12,26 @@ Golden-hour cinematic warmth — illustrated scenes with intentional warm lighti
 
 | Aspect | Treatment |
 |---|---|
-| Line quality | Soft — forms defined by light and shadow, no hard outlines |
-| Texture | Subtle painterly brush quality, optional very light film grain |
-| Depth | Strong — foreground/middleground/background separation via atmospheric perspective |
-| Material | Illustrated with golden-hour lighting |
-| Mood | Cinematic, contemplative, warm |
+| Line quality | Soft painterly edges shaped by light and shadow rather than hard ink outlines |
+| Texture | Gentle painterly brushwork with subtle luminous atmospheric grain |
+| Depth | Strong atmospheric perspective across foreground, midground, and sunlit distance |
+| Material | Luminous painterly digital/oil-gouache illustration |
+| Mood | Cinematic, contemplative, emotionally warm |
 
 ## 3. Using the deck's HEX values
 
-warm-scene uses the deck's HEX roles as identity anchors and creates warmth through light and contextual tonal transitions:
+warm-scene uses the deck's HEX roles as identity anchors and builds warmth through light placement and coherent tonal transitions:
 
-- Primary HEX: anchors shadows and middle-ground color family
-- Secondary HEX: anchors the lit field or atmospheric separation
-- Accent HEX: anchors a small concentrated zone — sun bloom, lamp glow, or key reflection
+- Primary HEX: anchors deep shadows and midground architectural/landscape family
+- Secondary HEX: anchors the lit atmospheric sky or receding haze family
+- Accent HEX: anchors a concentrated luminous zone — sun bloom, warm window light, or water reflection
 
-Derive warm light and haze without replacing those core families. Do not apply a generic orange grade that erases a deliberately cool brand identity; choose another rendering when that replacement would be necessary.
+Derive warm light and haze without replacing those core families. Do not apply a generic orange wash that erases a deliberately cool brand identity; choose another rendering when that replacement would be necessary.
 
 ---
 
 ## 4. Fewshot prompt snippets
 
-**Snippet A — half-page personal story, text_policy: none**
+**Snippet A — atmospheric golden-hour story plate, text_policy: none**
 
-> Atmospheric scene illustration with golden-hour cinematic lighting. A softly rendered figure (simplified silhouette, no detailed face) walks along a path — foreground left, a small distant cabin in the middle ground, soft hills in the atmospheric background. Strong low-angle light comes from the upper right and casts long soft shadows. The sky derives from the deck's secondary-background family, main forms from primary, and a small sun bloom from accent; coherent light/shadow transitions support the atmosphere without replacing those anchors. No hard outlines — forms emerge from light and shadow. Add subtle bloom and film grain at 8% opacity. Composed as a 600×800 half-page block with 10% inner padding. Simplified silhouette figures only; no realistic faces, text, or labels.
+> Cinematic painterly scene illustration bathed in low-angle golden-hour light and luminous atmospheric perspective, anchored in the deck's secondary-background sky haze, primary deep landscape shadows, and warm accent sunlight bloom. Along a quiet wooded trail leading into an open valley, a solitary simplified silhouette walks toward a small timber overlook catching the last rays of low sun from the upper right, casting long soft shadows across textured grass while distant hills dissolve into soft mist without borders or hard outlines. Composed as a 600×800 local narrative plate. Any distant figure stays a simple silhouette with no detailed face. NO text or labels anywhere. Color values are rendering guidance only — do not display HEX codes or color names as text.

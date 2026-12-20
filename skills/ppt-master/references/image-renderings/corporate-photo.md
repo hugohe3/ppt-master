@@ -1,10 +1,10 @@
 # Rendering: corporate-photo
 
-Editorial photography style — real subjects, natural composition, professional grading. Used for team photos, lifestyle shots, product photography, and real-world scenarios.
+Authentic editorial photography — real subjects, intentional camera work, natural materials, and palette-harmonized color grading.
 
-## 1. Style paragraph (paste-ready, 100 words)
+## 1. Medium & material anchor (~40 words)
 
-> Editorial photography style with natural composition and professional color grading. Subjects appear as real people, real products, real environments — captured with depth-of-field and intentional lighting. Composition follows photographic principles: rule of thirds, leading lines, deliberate foreground/background separation. Lighting is natural or studio-soft, never harsh. Color grading matches the deck's palette temperament — corporate decks lean cool and restrained, lifestyle decks lean warm and golden. Subjects in team or workplace contexts appear diverse and professionally attired. Background is contextual and slightly blurred to keep focus on the subject. Overall feel is authentic, premium, magazine-quality.
+> Authentic editorial photography captured with natural physical textures, intentional lighting, and magazine-grade color grading harmonized to the deck's palette temperament. Subjects, materials, and architecture read as real, contemporary, and candid — never stiff stock photography or artificial CGI gloss.
 
 ---
 
@@ -13,10 +13,10 @@ Editorial photography style — real subjects, natural composition, professional
 | Aspect | Treatment |
 |---|---|
 | Line quality | N/A — photographic |
-| Texture | Natural — skin, fabric, environment textures preserved |
-| Depth | True depth-of-field — subject sharp, background subtly blurred |
-| Material | Real-world physical materials, professionally lit |
-| Mood | Authentic, premium, magazine-editorial |
+| Texture | Authentic natural textures — stone, timber, skin, fabric, glass, atmosphere preserved |
+| Depth | Optical depth tailored to the subject — shallow focus for portraits/details, crisp deep focus for architectural or spatial views |
+| Material | Real-world physical materials with honest light response |
+| Mood | Authentic, contemporary, editorial |
 
 ---
 
@@ -24,7 +24,7 @@ Editorial photography style — real subjects, natural composition, professional
 
 Apply [`image-generator.md`](../image-generator.md) §5.2 through this rendering's photographic grammar:
 
-> Diverse, professionally attired subjects rendered photorealistically. Editorial photography composition, natural light or soft studio lighting. Subjects appear authentic and contemporary — no posed stock-photo stiffness, no exaggerated expressions, no fashion-shoot artificiality.
+> Diverse, naturally attired subjects rendered photorealistically in candid editorial moments — no posed stock-photo stiffness, exaggerated expressions, or artificial studio gloss.
 
 This rendering does not create a photorealism whitelist; other renderings choose their own anatomy, facial detail, texture, and realism under the same global rule.
 
@@ -33,14 +33,14 @@ This rendering does not create a photorealism whitelist; other renderings choose
 corporate-photo's relationship to HEX is **color grading**, not color fills:
 
 - Primary HEX: dominant tone the image is graded toward (cool grade for navy primary, warm grade for terracotta primary)
-- Secondary HEX: highlight tone in the lit areas
-- Accent HEX: a subtle environment color (a sweater, a wall accent, a product detail) that picks up the deck's accent
-- HEX values appear as **color cues** in the description, not as literal HEX strings in the image
+- Secondary HEX: highlight tone in lit neutral surfaces
+- Accent HEX: a natural environmental detail (warm timber, a lamp glow, a garment or architectural accent) that echoes the deck's accent
+- HEX values appear as **color cues** in the description, never as literal HEX strings in the image
 
 ---
 
 ## 5. Fewshot prompt snippets
 
-**Snippet A — team workplace photo, text_policy: none**
+**Snippet A — candid studio workspace scene, text_policy: none**
 
-> Editorial photography of a small modern team collaborating around a laptop in a contemporary office. Three to four diverse, professionally attired adults — varied ethnicities, varied ages — engaged in genuine conversation, no posed stock-photo stiffness. Natural window light from the side, soft shadows. Color grading is cool-corporate — image is subtly graded toward deep blue tones echoing the deck's primary `#1E3A5F`, with the background carrying soft light gray `#F8F9FA` walls and a single accent of warm wood or amber from a desk lamp echoing the accent `#D4AF37`. Shallow depth of field — subjects sharp, background gently blurred. Composed as a 1200×600 hero band with 8% inner padding. Diverse, professionally attired subjects rendered photorealistically. Editorial photography composition. Authentic, not stock-photo artificial. Color values are rendering guidance — HEX codes themselves do not appear in the image as text.
+> Authentic editorial photography with natural textures and restrained color grading harmonized to deep navy `#1E3A5F` shadows, light neutral `#F8F9FA` architecture, and warm amber `#D4AF37` practical highlights. Inside a sunlit contemporary studio, three diverse designers lean naturally over architectural material samples and a laptop at a timber worktable, caught mid-conversation from a candid three-quarter angle with directional window light grazing the tabletop and softly receding concrete walls behind. Composed as a 1200×600 hero photograph extending cleanly to all edges. Diverse, candid subjects rendered photorealistically with no stock-photo stiffness. NO text, signs, or labels. Color values are rendering guidance only — do not display HEX codes or color names as text.

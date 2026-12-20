@@ -1,10 +1,10 @@
 # Rendering: sketch-notes
 
-Warm cream paper with black hand-drawn lines and soft pastel color blocks. The most "approachable" rendering — used in education, training, onboarding, science communication, knowledge content where warmth and friendliness matter more than corporate precision.
+Warm paper with confident hand-drawn ink lines and soft pastel color washes — approachable, clear, human-hand visual notes.
 
-## 1. Style paragraph (paste-ready, 110 words)
+## 1. Medium & material anchor (~40 words)
 
-> Warm hand-drawn sketchnote style anchored by the deck's light background and body-text roles. Lines retain the body-text character with deliberate slight wobble, never perfectly straight, giving the human-hand quality of a thoughtful teacher's whiteboard. Soft color blocks derive from the primary, secondary-accent, and accent families, allowing restrained pastel tints and paper/material transitions that stay coherent with those anchors. Simple cartoon icons and small doodle decorations (stars, sparkles, dots, underlines) appear sparingly to add warmth. Composition is airy and well organized, with generous whitespace. Overall feel is instructional, friendly, and approachable.
+> Warm hand-drawn sketchnote illustration on textured light paper, pairing confident dark ink lines with slight natural wobble and loose soft pastel watercolor/marker washes derived from the deck's palette. Expressive hand-sketched clarity and airy breathing space keep ideas friendly and immediate.
 
 ---
 
@@ -12,25 +12,25 @@ Warm cream paper with black hand-drawn lines and soft pastel color blocks. The m
 
 | Aspect | Treatment |
 |---|---|
-| Line quality | Hand-drawn black ink with slight wobble; uniform medium weight |
-| Texture | Subtle paper grain at 8-12% opacity over cream background |
-| Depth | Flat — sketchnote is intentionally 2D |
-| Material | Paper + ink + pastel block (hand-painted overshoot) |
-| Mood | Warm, instructional, friendly |
+| Line quality | Confident hand-drawn dark ink lines with subtle organic wobble |
+| Texture | Gentle matte sketchbook paper tooth and soft hand-colored wash overshoot |
+| Depth | Flat 2D graphic clarity with warm overlapping marker/wash fills |
+| Material | Sketchbook paper, fineliner ink, soft pastel washes |
+| Mood | Warm, instructional, friendly, approachable |
 
 ## 3. Using the deck's HEX values
 
-sketch-notes has a strong built-in tendency toward warm paper, dark ink, and soft color blocks. Use the deck roles as identity anchors, then derive the paper warmth and pastel blocks contextually without creating an unrelated palette.
+sketch-notes uses the deck roles as identity anchors and derives warm paper and pastel tints coherently without creating an unrelated palette:
 
-- Paper background: begin with `background` or `secondary_bg`; a subtle contextual paper tint is allowed when it preserves the deck's identity and contrast
+- Paper background: begin with `background` or `secondary_bg`; a subtle contextual paper tooth is allowed when contrast stays faithful
 - Ink lines: use the deck's `body_text` role
-- Color blocks: derive restrained pastel tints from the primary / secondary-accent / accent families
-- Single emphasis accent: the deck's accent HEX, used in 1-2 strong sparing places (a key arrow, an emphasized doodle)
+- Color washes: derive restrained pastel tints from `primary`, `secondary_accent`, and `accent`
+- Key emphasis: reserve stronger `accent` strokes for focal arrows or highlights
 
 ---
 
 ## 4. Fewshot prompt snippets
 
-**Snippet A — half-page educational concept, text_policy: embedded**
+**Snippet A — local educational visual note, text_policy: embedded**
 
-> Warm hand-drawn sketchnote anchored by the deck background. Lines use the body-text family with slight wobble and define three rounded rectangle info boxes arranged in a soft triangle. The top box derives from primary, the bottom-left from secondary accent, and the bottom-right from accent; each uses a restrained pastel tint coherent with its anchor. Color fills do not completely reach their outlines (slight hand-painted overshoot). Hand-drawn wavy arrows connect the boxes, each with a brief inline keyword such as "leads to", "becomes", or "supports" (≤2 words). Each box contains one simple hand-drawn cartoon icon — a lightbulb, a plant, a gear. Small doodle decorations appear sparingly. Composed as a 600×600 half-page block with 14% inner padding and generous whitespace.
+> Warm hand-drawn sketchnote illustration on the deck's locked light sketchbook paper, drawn in confident dark body-text ink with loose pastel marker washes derived from the deck's primary, secondary-accent, and accent colors. Three approachable hand-sketched icons — a glowing lightbulb, a sprouting seedling, and interlocking gears — sit lightly washed with soft color overshoot and linked by playful curving ink arrows carrying brief hand-lettered connectors ("spark", "grow", "scale"), surrounded by natural airy sketchbook paper with no artificial outer border. Composed as a 600×600 local visual block. Keep hand-lettered text strictly to the three quoted words. Color values are rendering guidance only — do not display HEX codes or color names as text.

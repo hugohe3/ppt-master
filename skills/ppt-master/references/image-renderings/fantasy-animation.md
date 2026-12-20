@@ -1,10 +1,10 @@
 # Rendering: fantasy-animation
 
-Ghibli/Disney-inspired hand-drawn animation warmth. Soft painterly forms, gentle lighting, expressive but simplified characters, dreamy atmosphere. Used for children's content, storybook brand narratives, healing/comforting themes, fairy-tale or whimsical decks.
+Hand-painted storybook animation warmth — expressive painterly brushwork, gentle atmospheric light, and soft depth reminiscent of classic hand-drawn film backgrounds.
 
-## 1. Style paragraph (paste-ready, 110 words)
+## 1. Medium & material anchor (~40 words)
 
-> Hand-drawn animation style inspired by Ghibli and classic Disney storybook aesthetics. Forms are softly rendered with painterly fills and gentle outlines — never harsh. Core colors are anchored by the deck roles; dreamy warmth may derive through soft window light, gentle glow, morning haze, brush texture, atmospheric perspective, and coherent pastel/earth-tone transitions. Characters (when present) are stylized in a friendly cartoon manner — large expressive eyes, simplified anatomy, warm body language. Foreground forms are richer and the background softer. Overall feel is dreamy, magical, comforting, and storybook-like.
+> Hand-painted storybook animation illustration with soft painterly brushwork, gentle outlines, luminous directional light, and rich atmospheric perspective. Foreground details carry warm tactile weight while distant planes soften into luminous haze, anchored faithfully to the deck's core color families.
 
 ---
 
@@ -12,19 +12,19 @@ Ghibli/Disney-inspired hand-drawn animation warmth. Soft painterly forms, gentle
 
 | Aspect | Treatment |
 |---|---|
-| Line quality | Soft hand-drawn outlines or no outlines, with painterly fills inside |
-| Texture | Subtle painterly brush quality + atmospheric softness |
-| Depth | Strong atmospheric perspective — distant elements paler and softer |
-| Material | Hand-painted animation cel |
-| Mood | Dreamy, magical, comforting, storybook |
+| Line quality | Soft hand-drawn contours or painterly edge transitions without harsh digital lines |
+| Texture | Hand-painted gouache/watercolor cel background brush texture and gentle atmospheric glow |
+| Depth | Strong atmospheric perspective separating rich foreground from soft receding backgrounds |
+| Material | Hand-painted animation background art |
+| Mood | Dreamy, comforting, luminous, storybook |
 
 ## 3. Using the deck's HEX values
 
 fantasy-animation uses the deck roles as identity anchors with a storybook treatment:
 
-- Primary HEX: anchors the dominant environment or character family
-- Secondary HEX: anchors the atmospheric field or haze family
-- Accent HEX: anchors a small magical focal point — perhaps a window, flower, or key character element
+- Primary HEX: anchors dominant environment forms or character family
+- Secondary HEX: anchors sky, mist, and open atmospheric field
+- Accent HEX: anchors a warm luminous focal point — glowing window, lantern, or blossom
 
 Derive light, haze, and material tones coherently from those anchors; choose another rendering only when the required mood would replace the deck identity.
 
@@ -32,6 +32,6 @@ Derive light, haze, and material tones coherently from those anchors; choose ano
 
 ## 4. Fewshot prompt snippets
 
-**Snippet A — half-page storybook scene, text_policy: none**
+**Snippet A — atmospheric storybook scene, text_policy: none**
 
-> Hand-drawn storybook animation. A small cottage sits on a hillside with a winding path leading to the foreground. The sky and haze derive from the deck's secondary-background family, the hillside and tree from primary, and one small glowing cottage window from accent. Coherent lighter/darker atmospheric transitions are allowed; do not replace these families with an unrelated storybook palette. Painterly brush texture, soft light, and atmospheric perspective create the warmth: distant hills are softer, while foreground forms carry more visual weight. A simplified storybook tree stands at foreground left. Composed as a 600×800 half-page block with 10% inner padding. Any figures are gentle cartoon silhouettes with no realistic faces. No text or labels.
+> Hand-painted storybook animation illustration with soft painterly brushwork, luminous morning light, and atmospheric perspective anchored to the deck's secondary-background sky, primary deep foliage and hillside, and warm accent window glow. Along a gently curving hillside path framed by a weathered gnarled tree on the left, a small stone-and-timber cottage glows softly in early mist as distant ridges fade into pale layered haze, extending naturally to all edges without borders. Any distant figures appear as gentle storybook silhouettes with no realistic faces. Composed as a 600×800 local narrative plate. NO text or labels anywhere. Color values are rendering guidance only — do not display HEX codes or color names as text.

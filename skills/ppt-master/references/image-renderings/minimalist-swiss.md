@@ -1,12 +1,10 @@
 # Rendering: minimalist-swiss
 
-Swiss-grid / Bauhaus-adjacent visual discipline. Grid-locked geometry, generous negative space, sans-serif typographic character, no decoration. The most restrained rendering — used for high-end consulting, architecture, design firms, luxury brands, type foundries.
+Bauhaus and Swiss modernist graphic discipline — crisp geometric planes, austere structural balance, and vast deliberate negative space.
 
----
+## 1. Medium & material anchor (~40 words)
 
-## 1. Style paragraph (paste-ready, 100 words)
-
-> Strict Swiss-grid minimalism. Composition is built on a visible or implied modular grid — every element snaps to grid lines, deliberate column-and-row alignment carries the whole page. Forms are reduced to essential geometric primitives — clean rectangles, perfect circles, single-weight lines. Typographic character is sans-serif, often Helvetica-adjacent, set with rigorous spacing. Color is applied sparingly — usually one primary block, large fields of white or near-white, single accent. No gradients, no shadows, no texture, no decoration. Negative space carries as much weight as filled areas. Overall feel is rigorous, considered, almost academic — the aesthetic of Müller-Brockmann posters and Vignelli design systems.
+> Austere Swiss-modernist graphic art built from exact, crisp 2D geometric planes, pure circles, and precise lines over expansive negative space. Flat matte ink surfaces carry strict alignment, bold proportion, and restrained color punctuation without ornament or painterly noise.
 
 ---
 
@@ -14,25 +12,24 @@ Swiss-grid / Bauhaus-adjacent visual discipline. Grid-locked geometry, generous 
 
 | Aspect | Treatment |
 |---|---|
-| Line quality | Single uniform stroke weight; mathematically straight or perfectly circular |
-| Texture | None — flat fills only |
-| Depth | None — strictly 2D; no shadows, no perspective |
-| Material | None — color is conceptual zone |
-| Mood | Rigorous, considered, austere, academic |
+| Line quality | Exact straight strokes and pure geometric arcs at disciplined uniform weight |
+| Texture | Flat matte graphic ink without noise |
+| Depth | Strictly 2D planar overlap, scale contrast, and negative-space tension |
+| Material | Matte modernist print planes |
+| Mood | Rigorous, architectural, austere, poster-like |
 
 ## 3. Using the deck's HEX values
 
-minimalist-swiss treats colors as **conceptual zones**, not decoration. Apply HEX exactly — one color dominates a deliberate grid cell, secondary fills the field, accent appears at one rule-of-thirds intersection only.
+minimalist-swiss treats colors as **disciplined planar zones**, not ornament:
 
-- Primary HEX: one large grid block (typically a square or rectangle covering 20-30% of canvas)
-- Secondary HEX: the field (most of the canvas — usually near-white)
-- Accent HEX: a single thin line or a single small dot — never more than 2-3% of canvas
-- Outlines: rarely used; when needed, the deck's primary in 1px
+- Primary HEX: dominant architectural plane or structural silhouette
+- Secondary HEX: expansive calm ground carrying negative space
+- Accent HEX: sparse high-contrast geometric punctuation (a single rule, arc, or focal point)
 
 ---
 
 ## 4. Fewshot prompt snippets
 
-**Snippet A — half-page composition, text_policy: none**
+**Snippet A — architectural poster backdrop, text_policy: none**
 
-> Strict Swiss-grid minimalist composition. The canvas is built on an invisible 6-column grid. One large primary deep navy `#1E3A5F` square occupies the lower-left grid cells (about 25% of canvas area), positioned with rigorous alignment to the grid. The rest of the canvas is secondary near-white `#F8F9FA` — calm, vast, deliberate negative space. One thin horizontal accent gold `#D4AF37` line sits at the upper rule-of-thirds, spanning four grid columns (about 2% of canvas area). No other elements. No gradients, no shadows, no texture, no decoration. Composed as a 600×600 half-page block with 18% inner padding. Color values are rendering guidance only — do not display HEX codes or color names as text in the image. NO text of any kind anywhere in the image.
+> Austere Swiss-modernist graphic artwork on an expansive warm near-white `#F8F9FA` ground, pairing sharp matte deep navy `#1E3A5F` geometric planes with one crisp warm gold `#D4AF37` punctuation arc. Along the right edge, an asymmetric interlocking composition of two monumental navy quarter-circles and a taut vertical column creates bold Bauhaus architectural balance intersected by one thin gold quarter-arc, leaving the left half completely open and tranquil for native slide typography. Edge-to-edge flat matte print aesthetic with no outer frame or artificial border. Composed as a 1280×720 hero_page backdrop. NO text, letters, or numbers anywhere. Color values are rendering guidance only — do not display HEX codes or color names as text.

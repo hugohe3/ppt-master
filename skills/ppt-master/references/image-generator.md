@@ -37,25 +37,23 @@ Pick the `page_role` and `text_policy` that best serve the page:
 
 ## 4. Prompt Assembly Template
 
-Assemble one 150–300-word prose paragraph (no keyword tag soup):
-1. **Rendering style paragraph** (80–120 words from the chosen rendering file).
-2. **Deck color behavior** (which core HEX anchors own field, main forms, and restrained accent).
-3. **Composition** (from the type template or §4.1 primitive).
-4. **Image-specific subject** (`Reference` translated into concrete visual nouns).
-5. **Container note** (`composed as a {W}x{H}px image for {page_role} use`; reserve a calm SVG-overlay zone for `hero_page` or only when §VIII/§IX plans native overlays on a `local` image).
-6. **§5 Hard rules**.
+Assemble one coherent prose paragraph (~100–220 words for routine visuals; expand freely per §4.2, no keyword tag soup):
+1. **Shared medium & color anchor** (30–50 words capturing the deck's locked medium, mark/material quality, lighting/depth temperament, and core deck-HEX role mapping — distilled from the confirmed `custom` behavior or chosen rendering file(s), so preset, hybrid `custom`, and reference-free novel `custom` use the exact same assembly contract). Keep it focused on *how the artwork is rendered*, never on slide-layout metaphors (`invisible columns`, `dividers`, `inner padding` frames, or arbitrary `%` quotas).
+2. **Image-specific subject, camera & light** (the main prompt budget: translate `Reference` into concrete visual nouns, framing/angle, physical depth, material cues, and lighting direction tailored to this image's job).
+3. **Functional container & quiet zone** (`composed as a {W}x{H}px image for {page_role} use`; describe a clean, natural quiet zone — sky, wall, shadow, paper wash — only for `hero_page` or when §VIII/§IX plans native SVG overlays, without asking for artificial padded picture borders).
+4. **§5 Hard rules**.
 
 ### 4.1 No-Type Composition Primitives
 
-- **A — Single dominant subject**: one clear focal subject commanding the frame with deliberate breathing room and subordinate context (`local` object or `hero_page` reveal).
-- **B — Single human portrait**: frontal or three-quarter head-and-shoulders, eyes near upper third, comfortable headroom, softly separated ground; realism matches the deck rendering (§5.2).
+- **A — Single dominant subject**: one clear focal subject with deliberate framing and subordinate context (`local` object or `hero_page` reveal).
+- **B — Single human portrait**: intentional framing, clear gaze/headroom, and softly separated ground; realism and lighting match the deck rendering and subject (§5.2).
 - **C — Typographic hero** (`hero_page`, `embedded`): one large art-rendered word, number, or short lockup with dominant weight and generous breathing room.
-- **D — Atmospheric backdrop** (`hero_page` only): restrained gradients/patterns/edge geometry keeping the planned SVG text field calm.
-- **E — Custom**: 2–5 concrete sentences stating subject count and spatial layout (e.g. triptych, asymmetric multi-focal, narrative diorama).
+- **D — Atmospheric backdrop** (`hero_page` only): natural depth, material, or light gradient keeping the planned SVG text field serene and uncluttered.
+- **E — Custom**: 2–5 concrete sentences stating subject count, vantage point, and spatial layout (e.g. cutaway section, triptych, asymmetric multi-focal, narrative diorama).
 
-> **Example A (3d-isometric, `none`, 600×600)**: 3D isometric illustration in true 30°/30°/30° projection. One sleek modular device commands the center in primary electric blue `#0EA5E9` with clean shadowed side planes, restrained cyan `#06B6D4` highlights, and soft grounding shadow on a deep navy `#0A0E27` field with open margins. Composed as a 600×600 local hero block. NO text, letters, numbers, or labels anywhere. Color values are rendering guidance only — do not display HEX codes or color names as text.
+> **Example A (3d-isometric, `none`, 600×600)**: Clean 3D isometric illustration in true 30°/30°/30° projection on a deep navy `#0A0E27` ground, pairing matte electric blue `#0EA5E9` lit planes with darker shaded sides and restrained cyan `#06B6D4` highlights. A single modular hardware node commands the center in crisp orthographic projection, showing layered cooling fins, subtle beveled ports, and a soft grounding shadow on the open canvas. Composed as a 600×600 local hero block. NO text, letters, numbers, or labels anywhere. Color values are rendering guidance only — do not display HEX codes or color names as text.
 >
-> **Example D (vector-illustration cover backdrop, `none`, 1280×720)**: Clean flat vector backdrop with calm negative space across the planned title zone. Primary deep navy `#1E3A5F` anchors the outer edge massing over secondary warm gray `#F8F9FA`, balanced by a sparse warm gold `#D4AF37` accent supporting the deck hierarchy without crowding the copy field. Composed as a 1280×720 full-bleed background. NO text, letters, numbers, signs, watermarks, or written symbols anywhere. Color values are rendering guidance only — do not display HEX codes or color names as text.
+> **Example D (architectural gouache cover backdrop, `none`, 1280×720)**: Contemporary architectural gouache-and-fine-ink artwork on warm raw linen `#F4F0E8`, anchoring deep structure in forest cedar `#24342B`, sunlit accents in terracotta `#C4633A`, and water reflections in slate blue `#4D6D7A`. Low eye-level perspective across a still canal at golden hour: a cantilevered timber pavilion occupies the right half with warm interior light and crisp reflections, leaving the left 42% as pale sunlit sky and calm water reserved for native title typography. Composed as a 1280×720 full-bleed hero_page backdrop. NO text, letters, numbers, signs, watermarks, or written symbols anywhere. Color values are rendering guidance only — do not display HEX codes or color names as text.
 
 ### 4.2 Prompt Depth — Expand for Domain Accuracy
 

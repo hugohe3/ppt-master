@@ -1,10 +1,10 @@
 # Rendering: watercolor
 
-Painterly soft edges, color bleeding, organic flow. The most "artistic" rendering — used for lifestyle, travel, brand story, personal narrative, creative content where mood matters more than data clarity.
+Painterly watercolor illustration — translucent pigment washes, natural wet-on-wet color bleeding, cold-press paper white, and contemplative organic flow.
 
-## 1. Style paragraph (paste-ready, 100 words)
+## 1. Medium & material anchor (~40 words)
 
-> Watercolor painting style with soft painterly edges and natural color bleeding. Forms emerge from washes of pigment rather than outlines — sometimes a subject is suggested by where the wash darkens, not by a line. Color pools and bleeds at edges, with characteristic "wet-on-wet" zones where one color transitions into another. Composition feels organic and intentional — not loose like a sketch, but flowing. Negative space is part of the artwork (untouched paper). Optional very subtle pencil lines suggest underlying structure without dominating. Overall feel is calm, contemplative, artistic — well suited to narrative pages and atmosphere-setting content.
+> Painterly watercolor illustration on textured cold-press archival paper with translucent pigment washes, organic wet-on-wet color bleeding, and delicate pigment pooling along soft edges. Untouched luminous paper white forms natural breathing space, optionally guided by whisper-light pencil underdrawing.
 
 ---
 
@@ -12,24 +12,24 @@ Painterly soft edges, color bleeding, organic flow. The most "artistic" renderin
 
 | Aspect | Treatment |
 |---|---|
-| Line quality | Minimal — forms defined by color washes, not outlines |
-| Texture | Paper grain at 12-18% visible, characteristic wash bleeding at edges |
-| Depth | Achieved through color saturation gradient — saturated foreground, paler background |
-| Material | Watercolor + cold-press paper |
-| Mood | Calm, contemplative, artistic |
+| Line quality | Minimal — forms emerge from translucent pigment washes and optional delicate pencil lines |
+| Texture | Authentic cold-press watercolor paper tooth, pigment granulation, and organic wet-edge blooms |
+| Depth | Layered translucent glazes — richer saturated foreground receding into pale airy washes |
+| Material | Translucent watercolor pigment on cold-press paper |
+| Mood | Calm, contemplative, luminous, organic |
 
 ## 3. Using the deck's HEX values
 
-watercolor uses HEX values as **wash pigments**, not flat fills:
+watercolor treats HEX values as **translucent wash pigments**, not opaque blocks:
 
-- Primary HEX: dominant wash zone, with natural saturation gradient
-- Secondary HEX: background wash or untouched paper field
-- Accent HEX: a small concentrated pigment zone where saturation pools
+- Primary HEX: dominant layered pigment washes ranging from rich foreground strokes to pale distant tints
+- Secondary HEX: luminous untouched paper ground or pale atmospheric wash
+- Accent HEX: concentrated warm pigment bloom or focal detail where color pools naturally
 
 ---
 
 ## 4. Fewshot prompt snippets
 
-**Snippet A — half-page narrative scene, text_policy: none**
+**Snippet A — painterly landscape plate, text_policy: none**
 
-> Watercolor painting style. A soft mountain landscape suggested by overlapping color washes — distant peaks in pale primary teal `#0F766E` bleeding into the upper third, midground hills in slightly more saturated teal with natural wet-on-wet color pooling, foreground in warm accent terracotta `#C2410C` suggesting a path or warm earth. Untouched paper at the very top creates a calm sky. No outlines defining the forms — they emerge from where the pigment darkens. Subtle paper grain texture at 15% opacity across the painting. Composed as a 600×800 half-page block with 10% inner padding. Atmospheric and contemplative. NO text, no labels anywhere. Color values are rendering guidance only.
+> Painterly watercolor illustration on textured cold-press archival paper, flowing translucent washes of deep teal `#0F766E` with soft wet-on-wet edges and concentrated warm terracotta `#C2410C` pigment blooms against luminous untouched paper white. Distant misty ridges fade into pale diluted teal washes beneath an open untouched paper sky, while richer saturated foreground brushstrokes and warm terracotta earth lead toward a quiet waterside pavilion whose edges bleed organically into the paper without hard borders or frame boxes. Composed as a 600×800 local narrative plate. NO text or labels anywhere. Color values are rendering guidance only — do not display HEX codes or color names as text.

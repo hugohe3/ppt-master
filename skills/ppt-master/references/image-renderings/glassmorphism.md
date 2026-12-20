@@ -1,12 +1,10 @@
 # Rendering: glassmorphism
 
-Frosted-glass / soft-UI aesthetic — translucent layered panels, blurred background, soft shadows, depth via transparency. The "modern app UI" rendering — used for modern SaaS, fintech, health-tech, premium app showcases, product launches.
+Translucent frosted-glass aesthetic — layered semi-transparent panels with refractive highlight rims, soft optical backdrop blur, and smooth ambient depth.
 
----
+## 1. Medium & material anchor (~40 words)
 
-## 1. Style paragraph (paste-ready, 105 words)
-
-> Modern glassmorphism aesthetic. Composition built on layered semi-transparent panels with frosted-glass blur — each panel reads as a sheet of polished glass floating slightly above a soft gradient background. Panel edges are subtly defined with thin 1px highlight strokes (whitespace at top/left, slight shadow at bottom/right) suggesting refraction. Background is a soft pastel-cool gradient that blurs through the panels. Drop shadows under panels are large and soft (15-25% opacity, generous spread) to create real depth. Interior content of each panel uses crisp solid color shapes and clean typography character. Overall feel is premium, futuristic-friendly, polished — the aesthetic of contemporary fintech and Apple-style product showcases.
+> Modern glassmorphism illustration featuring layered translucent frosted-glass sheets suspended over a smooth atmospheric gradient. Delicate specular highlight rims catch light along glass edges while soft optical blur and diffused drop shadows convey crisp, luminous spatial depth.
 
 ---
 
@@ -14,25 +12,25 @@ Frosted-glass / soft-UI aesthetic — translucent layered panels, blurred backgr
 
 | Aspect | Treatment |
 |---|---|
-| Line quality | Thin 1px highlight strokes on panel top/left edges (glass refraction cue) |
-| Texture | Frosted blur on panels (gaussian blur ~10-15px over background) |
-| Depth | Real layered depth — large soft drop shadows, parallax-suggesting offsets |
-| Material | Translucent polished glass on soft gradient background |
-| Mood | Premium, polished, futuristic-friendly, optimistic |
+| Line quality | Fine specular highlight rims tracing frosted-glass edges |
+| Texture | Smooth optical frosted blur diffusing the background through translucent panes |
+| Depth | Layered translucent separation with generous diffused drop shadows |
+| Material | Frosted polished glass over soft ambient light |
+| Mood | Luminous, contemporary, sleek, refined |
 
 ## 3. Using the deck's HEX values
 
-glassmorphism treats the deck's HEX as **panel content + background gradient stops**:
+glassmorphism treats the deck's HEX as **panel content + ambient light field**:
 
-- Background gradient: a soft transition from a lighter tint of `primary` toward `secondary` (e.g., pale blue → pale gray)
-- Panel fills: semi-transparent (~40-60% opacity) tints of `primary` or near-white
-- Panel content shapes: solid `primary`, with `accent` reserved for the single most-emphasized data point or CTA element
-- Avoid heavy saturation — glassmorphism feels best with mid-light tones; if the deck's primary is very dark, use it only in interior content shapes, not in the gradient
+- Background field: smooth tonal transition derived from `secondary_bg` and soft tints of `primary`
+- Glass panes: semi-transparent frosted white or pale tint of `primary` with crisp highlight edges
+- Solid focal details inside panes: `primary` anchored with sparse `accent` signals
+- Keep gradients restrained and airy; if `primary` is very dark, reserve it for crisp foreground shapes and shadows rather than muddy washes
 
 ---
 
 ## 4. Fewshot prompt snippets
 
-**Snippet A — fintech product showcase, text_policy: none**
+**Snippet A — local layered product showcase, text_policy: none**
 
-> Modern glassmorphism product showcase. Soft pastel-cool background gradient transitioning from light tint of primary `#1E3A5F` (about 30% opacity) in the upper-left to near-white `#F8F9FA` in the lower-right. Two layered frosted-glass panels float above — a larger main panel (about 55% of canvas, centered with slight rotation suggesting 3D depth) and a smaller card peeking from behind the main panel. Each panel has subtle 1px white highlight on its top-left edge and soft 20%-opacity drop shadow beneath (generous spread, suggesting real depth). Interior content: clean solid shapes — a stylized chart bar in primary `#1E3A5F`, a small accent gold `#D4AF37` indicator marking one data point. Crisp, polished, premium. Composed as a 600×500 half-page UI showcase with 12% padding. Color values are rendering guidance only — do not display HEX codes as text. NO text or labels anywhere; SVG will overlay copy.
+> Modern glassmorphism illustration over an airy ambient gradient transitioning softly from pale `#1E3A5F` mist to `#F8F9FA`, pairing translucent frosted-glass panes with delicate luminous rim highlights, crisp navy `#1E3A5F` geometric elements, and warm gold `#D4AF37` focal signals. Two overlapping frosted-glass architectural plates float at a subtle three-quarter angle in deep soft shadow, the front pane displaying crisp rising translucent signal bars crowned by a glowing gold orb while the rear pane softly refracts the light beneath. Clean open space surrounds the floating cluster with no frame border. Composed as a 600×500 local visual block. NO text or labels anywhere. Color values are rendering guidance only — do not display HEX codes or color names as text.

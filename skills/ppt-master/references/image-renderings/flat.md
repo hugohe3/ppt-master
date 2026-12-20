@@ -1,10 +1,10 @@
 # Rendering: flat
 
-Modern flat design with bolder geometric blocks than `vector-illustration`. More design-forward, slightly more decorative confidence. Used when a deck wants to feel "brand-aware" rather than purely utilitarian.
+Bold contemporary flat illustration — crisp simplified silhouettes, confident solid color planes, and clean layered overlap without photorealism or clutter.
 
-## 1. Style paragraph (paste-ready, 90 words)
+## 1. Medium & material anchor (~40 words)
 
-> Modern flat design illustration with bold geometric blocks and confident color zones. Forms are simplified to essential silhouettes — circles, rectangles, triangles, rounded squares. No outlines, or very thin uniform outlines as a deliberate accent. Color is applied as flat solid fills with deliberate juxtaposition (one block of saturated color against a large field of neutral). Subtle layered overlap creates flat depth without shadows. Composition has clear visual hierarchy — one dominant block, one secondary, one accent. Overall feel is contemporary, brand-aware, designed with intention — common in product launch and marketing decks.
+> Bold contemporary flat illustration built from crisp simplified silhouettes and confident solid matte color planes. Clean layered overlap and deliberate color contrast create clarity and depth without noisy gradients or heavy outlines, reading as modern, graphic, and intentionally designed.
 
 ---
 
@@ -12,23 +12,23 @@ Modern flat design with bolder geometric blocks than `vector-illustration`. More
 
 | Aspect | Treatment |
 |---|---|
-| Line quality | Often no outlines; when used, thin uniform stroke as accent only |
-| Texture | None — flat color blocks |
-| Depth | Through layered overlap and color contrast, not shadow |
-| Material | Flat — color is brand identity, not material |
-| Mood | Designed, intentional, slightly more expressive than vector-illustration |
+| Line quality | Predominantly lineless crisp silhouettes; occasional fine uniform stroke only as graphic accent |
+| Texture | Smooth matte solid fills without painterly noise |
+| Depth | Graphic layering, overlapping silhouettes, and crisp value contrast |
+| Material | Flat graphic color planes |
+| Mood | Contemporary, bold, brand-aware, graphic |
 
 ## 3. Using the deck's HEX values
 
-- Primary HEX: largest filled block, the dominant brand voice
-- Secondary HEX: secondary block or large negative space
-- Accent HEX: a single saturated callout block or geometric anchor
-- Optional 4th neutral: dark text/anchor color (near-black or deck's text color)
+- Primary HEX: dominant graphic silhouettes and main focal forms
+- Secondary HEX: open canvas ground and quiet negative space
+- Accent HEX: high-contrast focal element or active graphic accent
+- Supporting neutral: deep ink or calm mid-tone for grounding and legibility
 
 ---
 
 ## 4. Fewshot prompt snippets
 
-**Snippet A — half-page product visual, text_policy: none**
+**Snippet A — local brand object illustration, text_policy: none**
 
-> Modern flat design illustration. One large rounded rectangle in primary deep teal `#0F766E` occupying the lower-left two-thirds of the canvas, slightly overlapped by a smaller circle in accent coral `#F97316` positioned upper-right. The remaining area is calm secondary cream `#FAFAF9`. No outlines, no shadows. A simple iconic symbol — a stylized package, rendered as a flat silhouette — sits within the teal block, white on teal. Composed as a 600×500 half-page block with 12% inner padding. NO text, letters, numbers, or labels anywhere. Color values are rendering guidance only — do not display HEX codes or color names as text.
+> Bold contemporary flat illustration on an open warm cream `#FAFAF9` ground, pairing crisp matte deep teal `#0F766E` silhouettes with bright coral `#F97316` accents and subtle tonal overlap. A stylized open shipping crate unfolds dynamically in three-quarter flat graphic perspective, revealing crisp layered geometric parcels and an ascending coral arrow ribbon emerging cleanly into open cream space with no outlines, no outer frame, and no border clutter. Composed as a 600×500 local visual block. NO text, letters, numbers, or labels anywhere. Color values are rendering guidance only — do not display HEX codes or color names as text.

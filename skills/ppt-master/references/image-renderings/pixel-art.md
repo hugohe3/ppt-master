@@ -1,10 +1,10 @@
 # Rendering: pixel-art
 
-8-bit / 16-bit retro game aesthetic. Sharp pixel grid, limited palette, no anti-aliasing. Used for gaming decks, retro tech decks, nostalgic content, and game-flavored education/entertainment.
+Crisp 8-bit / 16-bit retro pixel art — exact discrete pixel grid, no anti-aliasing, limited palette shading, and classic arcade charm.
 
-## 1. Style paragraph (paste-ready, 90 words)
+## 1. Medium & material anchor (~40 words)
 
-> 8-bit pixel art style with strict pixel-grid alignment and no anti-aliasing. All elements are constructed from discrete colored pixels — visible chunky pixel edges, sharp transitions between color blocks, no soft gradients. Color palette is limited and intentionally retro (often 16-32 distinct colors total). Forms are simplified to fit a low-resolution grid — small character sprites, blocky environments, iconic items. Optional 1-pixel-wide outlines in darker shades of the fill color add definition. Composition often references classic NES / SNES / arcade game framing. Overall feel is nostalgic, playful, retro-game — instantly recognizable.
+> Authentic retro 8-bit / 16-bit pixel art constructed strictly on a crisp discrete pixel grid with zero anti-aliasing or soft blurs. Clean pixel-stepped silhouettes, limited palette shading, and dithered tonal transitions deliver crisp nostalgic game-art character.
 
 ---
 
@@ -12,25 +12,25 @@
 
 | Aspect | Treatment |
 |---|---|
-| Line quality | Pixel-stepped — outlines built from individual pixels, no smooth lines |
-| Texture | None beyond the pixel grid itself |
-| Depth | Achieved through palette layering (lighter top pixels, darker bottom for shading) |
-| Material | Pixel grid |
-| Mood | Nostalgic, retro-game, playful |
+| Line quality | Strictly pixel-stepped edges and 1-pixel darker-shade outlines; no smooth curves |
+| Texture | Crisp visible pixel grid and optional classic pixel dithering |
+| Depth | Palette-stepped lighting, crisp tiled parallax layers, and pixel silhouettes |
+| Material | Discrete pixel bitmap craft |
+| Mood | Nostalgic, playful, crisp retro-game |
 
 ## 3. Using the deck's HEX values
 
-pixel-art uses HEX values as **palette slots**:
+pixel-art uses HEX values as **core palette slots**:
 
-- Primary HEX: dominant character / object color
-- Secondary HEX: background or terrain
-- Accent HEX: highlight items, important markers, magical effects
-- Optional 4th: a darker shade of primary used as outline pixels (typically 25% darker)
+- Primary HEX: dominant sprite, architecture, or foreground tiles
+- Secondary HEX: sky, terrain, or background backdrop
+- Accent HEX: collectible highlights, beacons, or active focal sparks
+- Shading/outlines: coherent darker and lighter stepped tints derived from those anchors
 
 ---
 
 ## 4. Fewshot prompt snippets
 
-**Snippet A — hero retro banner, text_policy: none**
+**Snippet A — retro game hero banner, text_policy: none**
 
-> 8-bit pixel art hero banner with strict pixel-grid alignment and no anti-aliasing. A retro-game-style scene — small pixel character sprite standing on a tile floor in the foreground center, with a stylized pixel-art mountain in the background and a pixel sun in the upper right. Character outfit in primary deep blue `#1E40AF`, with 1-pixel outlines in a darker shade of the same blue. Background mountain in muted gray pixel blocks. Sky in soft secondary peach `#FED7AA`. Sun in accent gold `#D4AF37` rendered as a chunky pixel circle. All elements visibly pixel-stepped — no smooth curves. Limited color palette (around 12-16 distinct colors total). Composed for a 1200×500 hero band with 12% inner padding. Simplified pixel character — no detailed face. NO text or labels. Color values are rendering guidance only.
+> Authentic retro 16-bit pixel art on a crisp discrete pixel grid with zero anti-aliasing, anchored in deep blue `#1E40AF` architecture, soft warm peach `#FED7AA` sky bands, and bright gold `#D4AF37` focal beacons. A wide side-scrolling arcade vista places a small stylized pixel explorer on a tiled stone cliff overlooking layered blue pixel mountains and a glowing chunky pixel sun rising on the right, with crisp pixel dithering across the sky and open tranquil sky on the left for native title overlay. Edge-to-edge pixel scene with no smooth gradients and no outer border. Composed as a 1200×500 hero banner. NO text or labels anywhere. Color values are rendering guidance only — do not display HEX codes or color names as text.

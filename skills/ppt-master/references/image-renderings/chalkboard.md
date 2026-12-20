@@ -1,10 +1,10 @@
 # Rendering: chalkboard
 
-Chalk on a dark green or black board — classroom aesthetic. Used in teaching-focused decks, tutorials, school / academic content, retro educational atmosphere.
+Dark slate surface with dry, powdery chalk linework and warm instructional character.
 
-## 1. Style paragraph (paste-ready, 95 words)
+## 1. Medium & material anchor (~40 words)
 
-> Classroom chalkboard aesthetic. Dark green or near-black slate background with visible subtle chalk-dust texture. All marks appear as soft chalk strokes — slightly diffused edges, off-white or pastel colors that look powdery rather than saturated. Hand-drawn lines are confident but with the characteristic dry-medium quality of real chalk. Composition follows blackboard pedagogy — central or organized layout, clear sections, occasional underlines and emphasis marks. Color is restrained: white chalk dominates, one or two pastel accents (yellow, soft pink, light cyan) appear sparingly. Overall feel is nostalgic, instructional, warm-classroom — common in teaching content and tutorial decks.
+> Classroom chalkboard illustration on a matte dark slate surface with subtle dry chalk-dust texture. Confident hand-drawn chalk strokes have softly diffused powdery edges, pairing crisp light chalk linework with sparse chalk-accent highlights in a warm, tactile teaching atmosphere.
 
 ---
 
@@ -12,11 +12,11 @@ Chalk on a dark green or black board — classroom aesthetic. Used in teaching-f
 
 | Aspect | Treatment |
 |---|---|
-| Line quality | Soft chalk strokes with slightly diffused edges, dry-medium look |
-| Texture | Visible chalk-dust grain at 15-25% opacity across the board |
-| Depth | Flat |
-| Material | Slate board (dark green or near-black) + chalk |
-| Mood | Nostalgic, instructional, classroom-warm |
+| Line quality | Soft, confident hand-drawn chalk strokes with slightly diffused powdery edges |
+| Texture | Authentic matte slate grain and light chalk-dust smudges |
+| Depth | Flat board surface with layered chalk pressure and shading |
+| Material | Matte slate board + dry chalk |
+| Mood | Nostalgic, instructional, tactile, classroom-warm |
 
 ## 3. Using the deck's HEX values
 
@@ -30,6 +30,6 @@ chalkboard has a strong **material-color tendency**: dark field + light chalk + 
 
 ## 4. Fewshot prompt snippets
 
-**Snippet A — half-page lesson visual, text_policy: embedded**
+**Snippet A — local concept sketch, text_policy: embedded**
 
-> Classroom chalkboard aesthetic. Use the deck's locked background role as the board, with visible chalk-dust texture at 20% opacity. Three rounded boxes drawn in the locked body-text color as soft chalk strokes sit in a row, each containing a simple chalk-drawn icon (a tree, a lightbulb, a paper plane). Above the boxes, a hand-lettered title reads "GROWTH" in English block caps. Hand-drawn chalk arrows connect the boxes left-to-right. Small chalk star and dot decorations appear sparingly. One underline uses the locked accent color with deliberate dry-medium texture. Composed as a 600×500 half-page block with 14% inner padding. Chalk text stays to short keywords.
+> Classroom chalkboard illustration on the deck's locked dark background slate with subtle matte chalk-dust texture, hand-drawn in the locked light body-text chalk color with sparse highlights in the locked accent color. Across the board, a friendly hand-sketched progression depicts a seedling sprouting into a branching tree beside a glowing lightbulb and a paper plane taking flight, connected by curving hand-drawn chalk arrows and crowned with the crisp hand-lettered chalk word "GROWTH" underscored once in the accent chalk. Natural breathing space opens around the drawing with no artificial border frame. Composed as a 600×500 local visual block. Chalk text stays to the exact short word specified. Color values are rendering guidance only — do not display HEX codes or color names as text.

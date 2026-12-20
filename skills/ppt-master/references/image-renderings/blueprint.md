@@ -1,10 +1,10 @@
 # Rendering: blueprint
 
-Technical schematic aesthetic — clean lines on a grid, monospace cues, restrained color. Conveys engineering precision and analytical depth. Used for architecture diagrams, AI systems, engineering decks, technical deep-dives.
+Crisp technical drafting and schematic linework — precision orthographic drawings, engineering cutaways, and architectural line studies.
 
-## 1. Style paragraph (paste-ready, 95 words)
+## 1. Medium & material anchor (~40 words)
 
-> Technical blueprint schematic style. Clean precise lines on an implied or subtle grid, with deliberate geometric rigor — right angles, parallel rules, measured spacing. Elements are simplified to essential schematic forms — boxes, rounded rectangles, connector lines, anchor dots, callout markers. Color is restrained, often near-monochrome with one or two semantic accents (one color for "primary path", one for "alternate" or "warning"). Optional subtle grid background at very low opacity (5-8%) reinforces the schematic feel. No textures, no shading, no painterly artifacts. Overall feel is engineering-precise, analytical, intentional — common in system design and architecture briefings.
+> Crisp technical blueprint drafting with uniform fine linework, measured geometric rigor, and clean orthographic or cutaway precision. Restrained near-monochrome ink carries the primary structure over a calm drafting ground, punctuated by sparse semantic accent highlights without painterly clutter.
 
 ---
 
@@ -12,23 +12,22 @@ Technical schematic aesthetic — clean lines on a grid, monospace cues, restrai
 
 | Aspect | Treatment |
 |---|---|
-| Line quality | Crisp uniform stroke, often 1-1.5px feel; perfectly straight or precisely curved |
-| Texture | None; optional very-low-opacity grid background |
-| Depth | Flat — schematic, not perspectival |
-| Material | None — abstract schematic |
+| Line quality | Crisp uniform technical ink strokes; clean straight lines, exact arcs, measured drafting marks |
+| Texture | Clean drafting surface; optional ultra-faint technical paper tooth or hairline grid only when serving an engineering drawing |
+| Depth | Orthographic, sectional, or cleanly layered schematic clarity |
+| Material | Technical ink on drafting paper |
 | Mood | Analytical, engineering-precise, restrained |
 
 ## 3. Using the deck's HEX values
 
-- Primary HEX: main schematic lines and primary boxes
-- Secondary HEX: background (often near-white, or very pale blue if a blueprint mood is wanted)
-- Accent HEX: highlighted path / warning / focus element
-- Optional grid: secondary HEX at 5-8% opacity
+- Primary HEX: main drafting lines and structural geometry
+- Secondary HEX: clean drafting ground (light paper or deep blueprint field per deck polarity)
+- Accent HEX: highlighted mechanism, active flow path, or focal cutaway detail
 
 ---
 
 ## 4. Fewshot prompt snippets
 
-**Snippet A — half-page system architecture, text_policy: none**
+**Snippet A — local engineering cutaway, text_policy: none**
 
-> Technical blueprint schematic. Six rounded rectangles arranged in a clean two-row layout, connected by precise straight lines with small arrow heads. All rectangles use crisp 1.5px uniform stroke in primary deep blue `#1E40AF` on a near-white secondary background `#FAFAFA`. A subtle grid pattern in primary blue at 6% opacity provides a schematic feel. One rectangle is highlighted by replacing its stroke with accent orange `#F97316` — the focus component. Each rectangle contains a single simple iconic symbol — a database cylinder, a gear, a chat bubble, an upward arrow, a lock, a network node — rendered in the same primary blue, no fill. Connector lines route at right angles, with small dot anchors at junctions. Composed as a 600×500 half-page block with 14% inner padding. NO text, no labels, no numbers — pure schematic structure. Color values are rendering guidance only.
+> Crisp technical blueprint drafting on a calm near-white `#FAFAFA` drafting ground, rendering primary structural linework in deep blue `#1E40AF` and highlighting the active thermal core in signal orange `#F97316`. An orthographic side cutaway of a compact turbine housing reveals concentric rotor blades, precision bearing rings, and intake channels drawn with consistent fine technical strokes and subtle cross-hatching on sectioned metal walls, while the central orange thermal flow traces cleanly from inlet to exhaust. Open breathing room surrounds the drawing with no outer frame or artificial border. Composed as a 600×500 local technical illustration. NO text, no labels, no numbers anywhere. Color values are rendering guidance only — do not display HEX codes or color names as text.

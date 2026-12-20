@@ -1,10 +1,10 @@
 # Rendering: vector-illustration
 
-The default safe rendering for general PPT decks. Clean flat vector art with bold shapes, deliberate geometry, and confident negative space. Scales reliably across 15+ slide decks without visual fatigue.
+Clean flat vector illustration — crisp uniform outlines, confident solid color fills, and disciplined graphic clarity that scales cleanly across multi-slide decks.
 
-## 1. Style paragraph (paste-ready, 95 words)
+## 1. Medium & material anchor (~40 words)
 
-> Clean flat vector illustration with bold geometric shapes and confident solid fills. Crisp outlines (1.5-2px equivalent stroke weight, consistent across all elements) define every form. No gradients within shapes — color is applied as flat blocks. Subtle shadow only where it adds depth (soft 8% opacity drop, no harsh edges). Composition is grid-aware and balanced, with deliberate negative space carrying as much weight as filled areas. Iconography is simplified to essential geometry — recognizable at small sizes. Overall feel is modern, professional, and confidently restrained — a quality often called "design-system aesthetic" in product/SaaS contexts.
+> Clean contemporary flat vector illustration with crisp uniform outlines, smooth geometric precision, and confident solid matte color fills. Minimal subtle grounding shadows and disciplined negative space keep scenes sharp, uncluttered, and legible at any presentation scale without painterly noise.
 
 ---
 
@@ -12,25 +12,25 @@ The default safe rendering for general PPT decks. Clean flat vector art with bol
 
 | Aspect | Treatment |
 |---|---|
-| Line quality | Clean vector outlines, uniform stroke weight, sharp corners or consistent rounded radius |
-| Texture | None — flat fills only. No noise, no paper grain, no painterly artifacts |
-| Depth | Optional 8% soft drop shadow under elevated elements; no perspective rendering |
-| Material | None — color is information, not material simulation |
-| Mood | Neutral-positive, professional, designed |
+| Line quality | Crisp uniform vector outlines with clean joins and deliberate curvature |
+| Texture | Smooth flat vector surfaces without noise or grain |
+| Depth | Clean graphic layering and optional subtle flat grounding shadow |
+| Material | Crisp vector color fills |
+| Mood | Modern, clear, confident, design-system crisp |
 
 ## 3. Using the deck's HEX values
 
-vector-illustration treats colors as **flat coded zones**, not as gradients or shadows. Apply HEX values exactly — no tinting, no shading, no blend modes implied.
+vector-illustration treats colors as **clean solid vector fills** faithful to the deck palette:
 
-- Primary HEX: main shape fills, dominant elements
-- Secondary HEX: background or large supporting blocks
-- Accent HEX: highlight, key data point, or single emphasis element
-- Lines and outlines: dark neutral (#222 or near-black) unless the deck's primary is dark enough to use directly
+- Primary HEX: dominant foreground forms and focal structures
+- Secondary HEX: calm open canvas ground and supporting shapes
+- Accent HEX: focal highlight, active cue, or single visual anchor
+- Outlines: deep deck ink or primary tone for crisp separation
 
 ---
 
 ## 4. Fewshot prompt snippets
 
-**Snippet A — hero-page atmospheric backdrop, text_policy: none**
+**Snippet A — full-bleed vector cover backdrop, text_policy: none**
 
-> Clean flat vector illustration backdrop. Bold geometric shapes in flat solid fills — primary deep navy (#1E3A5F) forming a confident diagonal across the lower third, secondary light gray (#F8F9FA) occupying the upper two-thirds as calm breathing space, accent gold (#D4AF37) appearing only as one or two thin geometric lines drawing the eye toward the center. Crisp 2px outlines on all shapes. No gradients, no shadows beyond a single 8% soft drop. The central 70% of the canvas is deliberately calm and unbusy, ready to receive a slide title overlaid in SVG. Composed as a `page_role: hero_page` full-bleed PPT background with 15% padding on all sides. Color values are rendering guidance only — do not display HEX codes, color names, or any labels as text in the image. NO text of any kind anywhere in the image — no letters, numbers, signs, watermarks, or written symbols.
+> Clean contemporary flat vector illustration on a light `#F8F9FA` ground, pairing deep navy `#1E3A5F` structural silhouettes with crisp uniform ink outlines and sparse warm gold `#D4AF37` highlights. Along the right and lower edge, stylized geometric city rooftops and a sweeping elevated viaduct create confident diagonal momentum punctuated by glowing gold window accents, while the upper-left 55% remains completely open, tranquil light canvas reserved for native slide title typography. Edge-to-edge vector artwork with no borders or frames. Composed as a 1280×720 full-bleed hero_page backdrop. NO text, letters, numbers, or labels anywhere. Color values are rendering guidance only — do not display HEX codes or color names as text.

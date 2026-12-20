@@ -1,10 +1,10 @@
 # Rendering: screen-print
 
-Bold silkscreen poster art — flat color blocks, halftone textures, limited colors, bold silhouettes. Used for cultural / media / opinion / cinematic decks where a poster aesthetic carries the page.
+Bold silkscreen poster art — flat ink layers, stencil-cut silhouettes, tactile halftone transitions, and subtle print misregistration on toothy paper.
 
-## 1. Style paragraph (paste-ready, 110 words)
+## 1. Medium & material anchor (~40 words)
 
-> Bold silkscreen poster art with limited flat color palette and characteristic print textures. The composition uses 2-5 flat colors maximum — no gradients within shapes, just confident solid color blocks. Halftone dot patterns add texture in transition zones (dot density varying from dense to sparse). Slight color layer misregistration (one color block offset by 1-2 pixels from where it "should" be) gives an authentic silkscreen feel. Subjects are rendered as bold silhouettes with stencil-cut edges — no fine detail, no realistic anatomy. Subtle paper grain texture at 15% opacity. Composition emphasizes negative space and geometric framing. Overall feel is vintage poster art, cinematic, editorial-bold — suitable for cultural commentary and dramatic cover work.
+> Bold silkscreen poster print on matte textured paper using a disciplined 2–5 flat ink palette. Stencil-cut graphic silhouettes, crisp halftone dot transitions, overprint tonal overlaps, and subtle ink-layer misregistration create raw, dramatic editorial-poster presence without smooth gradients.
 
 ---
 
@@ -12,26 +12,24 @@ Bold silkscreen poster art — flat color blocks, halftone textures, limited col
 
 | Aspect | Treatment |
 |---|---|
-| Line quality | Stencil-cut edges, slight roughness; no outlines on solid color blocks |
-| Texture | Halftone dot patterns in transition zones; paper grain at 15% across canvas |
-| Depth | Flat with figure-ground inversion — negative space tells secondary story |
-| Material | Silkscreen + paper |
-| Mood | Vintage poster, cinematic, editorial-bold |
+| Line quality | Bold stencil-cut edges with slight handmade print tooth; no mechanical outlines |
+| Texture | Tactile halftone dot screening, subtle ink grain, and slight layer misregistration |
+| Depth | Flat graphic figure-ground tension and overprint ink overlaps |
+| Material | Matte silkscreen ink on heavyweight print paper |
+| Mood | Dramatic, graphic, editorial-bold, poster-like |
 
 ## 3. Using the deck's HEX values
 
-screen-print works best with **2-5 colors maximum**. The deck's HEX triplet maps directly:
+screen-print works best with **2–5 flat ink layers** mapped directly from the deck anchors:
 
-- Primary HEX: the dominant flat color block (often 40-50% of canvas)
-- Secondary HEX: the background or contrasting block (40% of canvas)
-- Accent HEX: emphasis color for a single focal element
-
-For two-color (duotone) poster mood, drop secondary and use primary + accent only.
+- Primary HEX: dominant ink silhouette or bold lower mass
+- Secondary HEX: paper ground or contrasting secondary ink field
+- Accent HEX: dramatic focal ink block or halftone overprint accent
 
 ---
 
 ## 4. Fewshot prompt snippets
 
-**Snippet A — hero chapter divider poster, text_policy: none**
+**Snippet A — dramatic chapter divider poster, text_policy: none**
 
-> Bold silkscreen poster art in cinematic style. Composition is a strong central silhouette of a single iconic shape — perhaps a stylized mountain or a confident geometric form — rendered as a flat block in primary deep teal `#0F766E` occupying the lower 60% of the canvas. Above the silhouette, a contrasting sky in accent orange `#F97316` fills the upper 40% with a single small circular sun shape near the upper right in cream `#FEF3C7`. The horizon line has slight halftone dot texture transitioning between the two color zones. Slight color misregistration — the orange block offset by about 2px from the teal silhouette. Subtle paper grain at 15% opacity across the canvas. Composed for a 1200×400 chapter divider banner with 10% inner padding. NO text or labels. Color values are rendering guidance only — do not display HEX codes or color names as text.
+> Bold silkscreen poster print on heavyweight matte cream paper `#FEF3C7`, printing deep teal `#0F766E` and burnt orange `#F97316` flat ink layers with crisp halftone dot screening and subtle handmade ink misregistration. Across a wide dramatic horizon, an angular monolithic mountain ridge rises in solid deep teal silhouette against a vivid orange upper sky softened by halftone dots along the ridge line, with a bold cream solar disc cut cleanly into the upper-right sky. Edge-to-edge screen-print grain with no artificial border box. Composed as a 1200×400 hero divider plate. NO text or labels anywhere. Color values are rendering guidance only — do not display HEX codes or color names as text.

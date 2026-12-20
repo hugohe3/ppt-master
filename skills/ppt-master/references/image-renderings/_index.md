@@ -1,6 +1,6 @@
 # Renderings — Index
 
-A **rendering** is a visual style family: line quality, texture, depth, material, mood. Lock one rendering per deck — every AI image in the deck shares it.
+A **rendering** is a deck-wide medium and visual-treatment family: mark/edge quality, surface texture, depth, material, and lighting mood. Lock one rendering per deck so every AI image belongs to the same series, while leaving camera angle, framing, focal scale, and composition to each image's own job.
 
 > **HEX values are not in renderings.** Rendering describes how the image is drawn. The new flow starts from the deck's core color anchors in `spec_lock.md colors` and interprets them with the Design Spec/image context; it does not ask for or author a separate image palette. See [`image-generator.md`](../image-generator.md) §2.
 
@@ -10,47 +10,47 @@ A **rendering** is a visual style family: line quality, texture, depth, material
 
 ## 1. Catalog (20 renderings)
 
-Each rendering keeps its own authoritative file with: style paragraph, line / texture / depth notes, deck HEX usage, and a fewshot prompt snippet. Read this index alone while choosing a direction. Only after a preset or custom bases are fixed may the active role read the selected sibling files: one file for a preset, every exact `image_rendering_references` file for a catalog-based custom, and none for a novel custom. Never glob the directory or read an unselected sibling. Whether AI imagery is recommended remains a separate source decision; Image_Generator follows the same selected-only rule.
+Each rendering keeps its own authoritative file with: a concise 30–50-word medium & material anchor, line / texture / depth notes, deck HEX usage, and a clean example prompt. Read this index alone while choosing a direction. Only after a preset or custom bases are fixed may the active role read the selected sibling files: one file for a preset, every exact `image_rendering_references` file for a catalog-based custom, and none for a novel custom. Never glob the directory or read an unselected sibling. Whether AI imagery is recommended remains a separate source decision; Image_Generator follows the same selected-only rule.
 
-### 1.1 Modern / commercial (the corporate-PPT main field)
+### 1.1 Modern / commercial
 
-| Rendering | One-liner | Typical image job |
-|---|---|---|
-| [`vector-illustration`](./vector-illustration.md) | Clean flat vector with bold shapes, no gradients | Consulting / SaaS / general professional decks |
-| [`flat`](./flat.md) | Modern geometric blocks, slightly more design-forward than vector | Brand / product showcase decks |
-| [`minimalist-swiss`](./minimalist-swiss.md) | Swiss-grid Bauhaus austerity, aggressive whitespace | High-end consulting / architecture / luxury / type foundries |
-| [`glassmorphism`](./glassmorphism.md) | Frosted-glass translucent panels, soft shadows | Modern SaaS / fintech / health-tech / premium apps |
-| [`3d-isometric`](./3d-isometric.md) | Isometric 3D forms with subtle shadows | Tech architecture / product structure |
-| [`digital-dashboard`](./digital-dashboard.md) | Polished UI / data-viz aesthetic | SaaS demos / data products |
-| [`corporate-photo`](./corporate-photo.md) | Editorial photography, real subjects | Team / lifestyle / product shots |
-| [`blueprint`](./blueprint.md) | Technical schematic with grid, monospace cues | Architecture / engineering / AI systems |
-| [`editorial`](./editorial.md) | Magazine-style infographic look | Finance / journalism / explainers |
+| Rendering | Medium & visual character |
+|---|---|
+| [`vector-illustration`](./vector-illustration.md) | Clean flat vector art with crisp outlines and solid fills |
+| [`flat`](./flat.md) | Bold modern geometric silhouettes and clean color zones |
+| [`minimalist-swiss`](./minimalist-swiss.md) | Bauhaus / Swiss geometric austerity and crisp 2D color planes |
+| [`glassmorphism`](./glassmorphism.md) | Translucent frosted-glass panels with refractive edge light |
+| [`3d-isometric`](./3d-isometric.md) | True 30°/30°/30° orthographic isometric volumes with tonal shading |
+| [`digital-dashboard`](./digital-dashboard.md) | Clean UI surfaces and stylized data-interface forms |
+| [`corporate-photo`](./corporate-photo.md) | Authentic editorial photography with palette-matched color grading |
+| [`blueprint`](./blueprint.md) | Crisp technical schematic linework and engineering precision |
+| [`editorial`](./editorial.md) | Refined magazine illustration with confident ink/gouache poise and restrained palette |
 
-### 1.2 Hand-drawn / educational
+### 1.2 Hand-drawn / tactile
 
-| Rendering | One-liner | Typical image job |
-|---|---|---|
-| [`sketch-notes`](./sketch-notes.md) | Warm cream paper, black hand-drawn lines, pastel fills | Education / training / onboarding |
-| [`ink-notes`](./ink-notes.md) | Pure white, black ink, sparse semantic color | Methodology / Before-After / manifestos |
-| [`chalkboard`](./chalkboard.md) | Chalk on board, classroom feel | Teaching / tutorials / classroom decks |
-| [`paper-cut`](./paper-cut.md) | Layered paper craft, scissor-cut edges, soft shadows | Education / children / cultural / festival / sustainability |
+| Rendering | Medium & visual character |
+|---|---|
+| [`sketch-notes`](./sketch-notes.md) | Warm paper, hand-drawn ink lines, soft pastel washes |
+| [`ink-notes`](./ink-notes.md) | Crisp light paper, confident dark ink, sparse semantic accents |
+| [`chalkboard`](./chalkboard.md) | Dark slate surface with dry powdery chalk strokes |
+| [`paper-cut`](./paper-cut.md) | Layered matte construction paper with scissor-cut edges and tactile depth |
 
 ### 1.3 Narrative / atmospheric
 
-| Rendering | One-liner | Typical image job |
-|---|---|---|
-| [`watercolor`](./watercolor.md) | Painterly soft edges, color bleeding | Illustrative lifestyle / travel story / brand story |
-| [`warm-scene`](./warm-scene.md) | Golden-hour cinematic warmth | Personal growth / origin story |
-| [`screen-print`](./screen-print.md) | Halftone poster art, 2-5 flat colors | Cultural / media / cinematic covers |
-| [`vintage-poster`](./vintage-poster.md) | Mid-century modern poster, halftone + paper grain | Cultural retrospective / brand heritage / historic hospitality identity / anniversaries |
+| Rendering | Medium & visual character |
+|---|---|
+| [`watercolor`](./watercolor.md) | Painterly pigment washes, soft edges, wet-on-wet color bleeding |
+| [`warm-scene`](./warm-scene.md) | Golden-hour cinematic illustration with directional light and atmospheric depth |
+| [`screen-print`](./screen-print.md) | Bold silkscreen poster art with flat ink blocks, halftone, and slight misregistration |
+| [`vintage-poster`](./vintage-poster.md) | Mid-century printed poster art with warm grain and stylized silhouettes |
 
 ### 1.4 Specialty
 
-| Rendering | One-liner | Typical image job |
-|---|---|---|
-| [`fantasy-animation`](./fantasy-animation.md) | Ghibli/Disney hand-drawn warmth | Children / storybook / brand fable |
-| [`pixel-art`](./pixel-art.md) | 8-bit retro game aesthetic | Gaming / retro tech / nostalgic |
-| [`nature`](./nature.md) | Organic earthy illustration | Environment / wellness / sustainability |
+| Rendering | Medium & visual character |
+|---|---|
+| [`fantasy-animation`](./fantasy-animation.md) | Hand-painted storybook animation warmth and atmospheric softness |
+| [`pixel-art`](./pixel-art.md) | Crisp 8-bit / 16-bit pixel grid with limited retro palette |
+| [`nature`](./nature.md) | Organic botanical illustration with tactile natural textures |
 
 ### 1.5 Editable `custom` projection
 
@@ -60,13 +60,13 @@ Every coordinated Stage-2 direction carries one complete `rendering: custom` can
 
 | Rule | Value |
 |---|---|
-| Length | One paragraph, 2-5 sentences |
-| Axes covered | line / texture / depth / material / mood (same as preset files) |
+| Length | 1–3 crisp sentences (~30–50 words) |
+| Axes covered | medium / mark quality / texture / depth / material / lighting mood (never slide-layout metaphors or per-image camera prescriptions) |
 | Catalog basis | Only the ids actually used, each owning a distinct contribution (selection per [`strategist.md`](../strategist.md) §d or [`quick-generate.md`](../../workflows/profiles/quick-generate.md) §2) |
 
 ```yaml
 - image_rendering: custom
-- image_rendering_behavior: "Hand-screened poster aesthetic — slightly misregistered halftone overlays, 3 flat ink colors with visible dot pattern at 12% opacity, no gradients, no anti-aliased edges; reads as silkscreen print."
+- image_rendering_behavior: "Hand-screened silkscreen print on warm matte paper — flat ink fields with tactile halftone dot transitions, crisp stencil-cut silhouettes, subtle layer misregistration, and restrained print grain."
 ```
 
 Candidate authoring, the three-per-direction rule, and `image_rendering_references` projection are owned by [`strategist-image.md`](../strategist-image.md) §2.
@@ -99,4 +99,4 @@ describes the intended treatment, use `custom` per §1.5.
 2. Compare the complete catalog and choose the strongest whole-deck fit, or use a warranted `custom` treatment.
 3. For a preset, read `image-renderings/<chosen>.md`. For `custom`, read every file named in `image_rendering_references`: apply one basis under the confirmed behavior, or synthesize several by their stated contributions. With no references, use the behavior directly. Apply the result when assembling prompts per [`image-generator.md`](../image-generator.md) §4.
 
-**Lock for the whole deck.** Don't change rendering between images in the same deck.
+**Lock medium & color discipline for the whole deck.** Keep the 30–50-word medium/material anchor consistent across images while letting camera angle, lighting, and framing follow each image's own job.
