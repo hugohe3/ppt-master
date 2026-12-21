@@ -60,7 +60,8 @@ from svg_xml import (
 )
 from typography_summary import format_typography, summarize_typography
 
-from . import diagnostics, svg_contracts
+from . import diagnostics, image_references, svg_contracts
+from .image_references import NON_VISUAL_SVG_TAGS as _NON_VISUAL_SVG_TAGS
 from .xml_support import (
     SVG_NS,
     XLINK_NS,
@@ -536,13 +537,6 @@ def _slide_relationship_status(block: str) -> str:
 _BARE_HEX_VALUE_RE = re.compile(
     r"(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})"
 )
-_NON_VISUAL_SVG_TAGS = frozenset({
-    'defs',
-    'desc',
-    'metadata',
-    'style',
-    'title',
-})
 _BOUNDS_ATTR = 'data-pptx-bounds'
 _MORPH_STAGING_ATTR = 'data-pptx-morph-staging'
 _BOUNDS_OVERFLOW_TOLERANCE = 1.0
@@ -4912,28 +4906,13 @@ class SVGQualityChecker:
             details.append(f'text={preview!r}')
         return f'{label} ({"; ".join(details)})' if details else label
 
-    @staticmethod
-    def _is_hidden_element(
-        element: ET.Element,
-        parent_by_id: Dict[int, ET.Element],
-    ) -> bool:
-        """Resolve ordinary suppression and empty clips before measuring visuals."""
-        if _svg_hidden_reason is not None and _svg_hidden_reason(element, parent_by_id) is not None:
-            return True
-        if _empty_clip_path_reason is None or _project_definition_index is None:
-            return False
-        clipped = []
-        root = element
-        current = element
-        while current is not None:
-            if current.get('clip-path') is not None:
-                clipped.append(current)
-            root = current
-            current = parent_by_id.get(id(current))
-        if not clipped:
-            return False
-        definitions, _duplicates = _project_definition_index(root)
-        return any(_empty_clip_path_reason(item, definitions, parent_by_id) for item in clipped)
+    _is_hidden_element = staticmethod(image_references.is_hidden_element)
+    _has_zero_opacity = staticmethod(image_references.has_zero_opacity)
+    _expanded_svg_tree = staticmethod(image_references.expanded_svg_tree)
+    _visible_image_elements = staticmethod(image_references.visible_image_elements)
+    _has_non_visual_ancestor = staticmethod(image_references.has_non_visual_ancestor)
+    _text_image_fill_images = staticmethod(image_references.text_image_fill_images)
+    _external_image_reference_basename = staticmethod(image_references.external_image_reference_basename)
 
     def _check_hidden_elements(self, root: ET.Element, result: Dict) -> None:
         """Advise which hidden SVG objects will be omitted during native export."""
@@ -4995,93 +4974,6 @@ class SVGQualityChecker:
                 visit(child)
 
         visit(root)
-
-    @staticmethod
-    def _has_zero_opacity(
-        element: ET.Element,
-        parent_by_id: Dict[int, ET.Element],
-    ) -> bool:
-        """Return whether an element or ancestor has zero effective opacity."""
-        current: ET.Element | None = element
-        while current is not None:
-            style_values = (
-                _parse_inline_style(current.get('style'))
-                if _parse_inline_style is not None
-                else {}
-            )
-            raw = style_values.get('opacity')
-            if raw is None:
-                raw = current.get('opacity')
-            if raw is not None:
-                value = raw.strip()
-                try:
-                    opacity = (
-                        float(value[:-1]) / 100
-                        if value.endswith('%')
-                        else float(value)
-                    )
-                except ValueError:
-                    pass
-                else:
-                    if opacity <= 0:
-                        return True
-            current = parent_by_id.get(id(current))
-        return False
-
-    @staticmethod
-    def _expanded_svg_tree(root: ET.Element) -> Tuple[ET.Element, Dict[int, ET.Element]]:
-        """Expand static local uses on a copy and index the resulting parents."""
-        working_root = copy.deepcopy(root)
-        if (
-            _expand_local_use_references is not None
-            and _UseExpansionError is not None
-        ):
-            try:
-                _expand_local_use_references(working_root)
-            except _UseExpansionError:
-                # The local-reference validator owns the actionable failure.
-                working_root = copy.deepcopy(root)
-
-        parent_by_id = {
-            id(child): parent
-            for parent in working_root.iter()
-            for child in list(parent)
-        }
-        return working_root, parent_by_id
-
-    @classmethod
-    def _visible_image_elements(
-        cls,
-        root: ET.Element,
-    ) -> Tuple[ET.Element, Dict[int, ET.Element], List[ET.Element]]:
-        """Return rendered image instances after expanding static local uses."""
-        working_root, parent_by_id = cls._expanded_svg_tree(root)
-        images = [
-            element
-            for element in working_root.iter(f'{{{SVG_NS}}}image')
-            if not cls._is_hidden_element(element, parent_by_id)
-            and not cls._has_non_visual_ancestor(
-                element,
-                working_root,
-                parent_by_id,
-            )
-            and not cls._has_zero_opacity(element, parent_by_id)
-        ]
-        return working_root, parent_by_id, images
-
-    @staticmethod
-    def _has_non_visual_ancestor(
-        element: ET.Element,
-        module: ET.Element,
-        parent_by_id: Dict[int, ET.Element],
-    ) -> bool:
-        """Return whether an element lives in a non-rendered module subtree."""
-        current: ET.Element | None = element
-        while current is not None and current is not module:
-            if _local_name(current) in _NON_VISUAL_SVG_TAGS:
-                return True
-            current = parent_by_id.get(id(current))
-        return False
 
     def _check_module_bounds_contract(
         self,
@@ -7948,69 +7840,10 @@ class SVGQualityChecker:
         """Read one provenance manifest without accepting damaged state."""
         if manifest_path in self._source_manifest_cache:
             return self._source_manifest_cache[manifest_path]
-        if manifest_path.parent.is_symlink() or manifest_path.is_symlink() or not manifest_path.is_file():
-            return {}, f"{manifest_path} must be a regular file in an unlinked images directory"
-        try:
-            payload = json.loads(manifest_path.read_text(encoding='utf-8'))
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-            payload = {}
-            error = f"cannot read {manifest_path}: {exc}"
-        else:
-            if not isinstance(payload, dict):
-                error = f"{manifest_path} must contain a JSON object"
-                payload = {}
-            elif not isinstance(payload.get('items'), list):
-                error = f"{manifest_path} must contain an items array"
-                payload = {}
-            elif any(not isinstance(item, dict) for item in payload['items']):
-                error = f"{manifest_path} items must contain JSON objects"
-                payload = {}
-            else:
-                seen_filenames: set[str] = set()
-                error = None
-                for index, item in enumerate(payload['items']):
-                    filename = item.get('filename')
-                    if (
-                        not isinstance(filename, str)
-                        or not filename.strip()
-                        or filename in {'.', '..'}
-                        or '/' in filename
-                        or '\\' in filename
-                        or ':' in filename
-                        or Path(filename).is_absolute()
-                    ):
-                        error = (
-                            f"{manifest_path} items[{index}].filename must be "
-                            "a non-empty bare filename"
-                        )
-                        break
-                    if filename.casefold() in seen_filenames:
-                        error = (
-                            f"{manifest_path} contains duplicate filename "
-                            f"{filename!r}"
-                        )
-                        break
-                    seen_filenames.add(filename.casefold())
-                if error:
-                    payload = {}
-        self._source_manifest_cache[manifest_path] = (payload, error)
+        payload, error = image_references.read_image_sources_manifest(manifest_path)
+        if not error or image_references.is_regular_image_manifest(manifest_path):
+            self._source_manifest_cache[manifest_path] = (payload, error)
         return payload, error
-
-    @staticmethod
-    def _external_image_reference_basename(href: str) -> str | None:
-        """Return a decoded basename for one local external image href."""
-        if not href or href.startswith('data:'):
-            return None
-        decoded_href = html.unescape(href)
-        parsed = urlsplit(decoded_href)
-        if parsed.scheme and parsed.scheme != 'file':
-            return None
-        path_part = (
-            parsed.path
-            if parsed.scheme
-            else decoded_href.split('?', 1)[0].split('#', 1)[0]
-        )
-        return Path(unquote(path_part)).name or None
 
     @classmethod
     def _referenced_image_basenames(cls, root: ET.Element) -> set[str]:
@@ -9718,33 +9551,23 @@ class SVGQualityChecker:
                 root = ET.parse(svg_path).getroot()
             except (OSError, ET.ParseError):
                 continue
-            working_root, parent_by_id, images = cls._visible_image_elements(root)
             references: _ImageReferences = defaultdict(set)
             inline_count = 0
-            # A referenced text pattern renders its <image> through the glyphs.
-            text_fills = cls._text_image_fill_images(working_root)
-            for element in (*images, *text_fills):
-                href = (
-                    element.get('href')
-                    or element.get(f'{{{XLINK_NS}}}href')
-                    or ''
-                )
-                if href.lstrip().lower().startswith('data:'):
+            for ref in image_references.visible_image_references(root, svg_path):
+                if ref.inline:
                     inline_count += 1
                     continue
-                filename = cls._external_image_reference_basename(href)
+                filename = ref.filename
                 if not filename:
                     continue
                 # Retain failed resolutions so one good href cannot authorize a
                 # second reference with the same basename but a different path.
-                resolved = (
-                    _resolve_external_image_reference(svg_path.parent, href)
-                    if _resolve_external_image_reference is not None else None
-                )
-                references[filename].add(resolved)
-                if element in text_fills:
+                references[filename].add(ref.resolved)
+                element = ref.element
+                if ref.text_fill:
                     mechanisms, geometry = ('text picture fill',), None
                 else:
+                    working_root, parent_by_id = ref.root, ref.parent_by_id
                     mechanisms = (
                         cls._image_crop_mechanisms(element, working_root, parent_by_id)
                         or cls._incomplete_meet_reasons(element, working_root, parent_by_id, svg_dir)
@@ -9760,35 +9583,6 @@ class SVGQualityChecker:
             if inline_count:
                 inline_counts[svg_path] = inline_count
         return out, inline_counts, dict(placements)
-
-    @classmethod
-    def _text_image_fill_images(cls, root: ET.Element) -> List[ET.Element]:
-        """Return <image> children of text picture-fill patterns in use."""
-        patterns = {
-            pattern.get('id'): pattern
-            for pattern in root.iter(f'{{{SVG_NS}}}pattern')
-            if pattern.get('data-pptx-text-image-fill') and pattern.get('id')
-        }
-        if not patterns:
-            return []
-        used: set[str] = set()
-        for element in root.iter():
-            if _local_name(element) not in {'text', 'tspan'}:
-                continue
-            style_values = (
-                _parse_inline_style(element.get('style'))
-                if _parse_inline_style is not None
-                else {}
-            )
-            fill = style_values.get('fill') or element.get('fill') or ''
-            match = re.match(r'\s*url\(\s*[\'"]?#([^)\'"\s]+)', fill)
-            if match and match.group(1) in patterns:
-                used.add(match.group(1))
-        return [
-            image
-            for pattern_id in used
-            for image in patterns[pattern_id].iter(f'{{{SVG_NS}}}image')
-        ]
 
     @staticmethod
     def _image_frame_geometry(

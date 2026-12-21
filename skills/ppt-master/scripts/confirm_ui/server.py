@@ -106,7 +106,10 @@ _PALETTE_ROLES = (
 )
 _TYPOGRAPHY_SIZE_ROLES = ('title', 'subtitle', 'annotation')
 _DESIGN_SPEC_DEPTH_VALUES = {'brief', 'complete'}
-_STAGE2_PRODUCTION_KEYS = ('page_count', 'design_spec_depth', 'generation_mode', 'refine_spec')
+_STAGE2_PRODUCTION_KEYS = ('page_count', 'outline_mode', 'design_spec_depth', 'generation_mode', 'refine_spec')
+_VISUAL_FIELDS = ('mode', 'visual_style', 'color', 'typography', 'icons', 'image_strategy')
+_VISUAL_LOCK_KEYS = _VISUAL_FIELDS + ('mode_behavior', 'visual_style_behavior')
+_DIRECTION_METADATA = ('design_direction_mode', 'restricted_fields', 'unrestricted_fields')
 _HEX_COLOR_RE = re.compile(r'#?(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})\Z')
 
 # Static option universe served at /api/catalogs (canvas synced live from config).
@@ -165,8 +168,9 @@ def _read_json_object(path: Path, retries: int = 2, delay: float = 0.08) -> dict
 
 
 def _read_result_object(path: Path, retries: int = 2, delay: float = 0.08) -> dict:
-    """Read result.json and apply the legacy Design Spec depth default."""
+    """Read result.json with the outline and depth defaults of earlier sessions."""
     data = _read_json_object(path, retries=retries, delay=delay)
+    data.setdefault('outline_mode', 'planned')
     data.setdefault('design_spec_depth', 'complete')
     return data
 
@@ -1152,6 +1156,14 @@ def _read_active_recommendations(
             selection = _read_template_selection(confirm_dir / TEMPLATE_SELECTION_NAME)
             if data.get('selection_sha256') != selection['selection_sha256']:
                 raise ValueError(f'{filename} selection_sha256 must match template_selection.json')
+            # A staged file predating both controls used full page briefs.
+            directions = data.get('design_directions', {})
+            if ('outline_mode' not in data and not any(key in data for key in _DIRECTION_METADATA)
+                    and isinstance(directions, dict) and directions.get('selected') != 'unrestricted'):
+                data.setdefault('design_spec_depth', {'value': 'complete'})
+            outline_mode = data.get('outline_mode', 'planned')
+            if isinstance(outline_mode, str):
+                data['outline_mode'] = {'value': outline_mode}
             production_error = _stage2_production_recommendations_error(data)
             if production_error:
                 raise ValueError(production_error)
@@ -1191,7 +1203,7 @@ def _recommended_image_usage(recommendations: dict):
     """Return the Stage 2 image-source recommendation in either schema."""
     recommend = recommendations.get('recommend')
     usage = recommend.get('image_usage') if isinstance(recommend, dict) else None
-    if usage is None:
+    if usage is None or _recommendation_locked(recommendations.get('image_usage')):
         usage = recommendations.get('image_usage')
         if isinstance(usage, dict):
             usage = usage.get('value')
@@ -1209,6 +1221,18 @@ def _recommendation_locked(field: object) -> bool:
     return isinstance(field, dict) and field.get('locked') is True
 
 
+def _outline_error(mode: object, depth: str, requires_complete: bool) -> Optional[str]:
+    """Check the two independent choices without silently weakening a lock."""
+    if mode not in ('unrestricted', 'planned'):
+        return 'outline_mode must be "unrestricted" or "planned"'
+    if mode == 'unrestricted':
+        if requires_complete:
+            return 'outline_mode must be "planned" for split generation or refinement'
+        if depth != 'brief':
+            return 'outline_mode "unrestricted" requires design_spec_depth "brief"'
+    return None
+
+
 def _stage2_production_recommendations_error(
     recommendations: dict,
 ) -> Optional[str]:
@@ -1222,6 +1246,9 @@ def _stage2_production_recommendations_error(
             'Stage 2 recommendations must include non-empty '
             'recommend.generation_mode'
         )
+    generation_lock = recommendations.get('generation_mode')
+    if _recommendation_locked(generation_lock) and generation_lock.get('value') != generation_mode:
+        return 'recommend.generation_mode must match the locked generation_mode.value'
     refine_spec = recommendations.get('refine_spec')
     if (
         not isinstance(refine_spec, dict)
@@ -1247,14 +1274,21 @@ def _stage2_production_recommendations_error(
             'Stage 2 recommendations must include design_spec_depth.value as '
             '"brief" or "complete"'
         )
-    if design_spec_depth_value == 'brief' and (
-        generation_mode == 'split' or refine_spec['value']
-    ):
+    requires_complete = generation_mode == 'split' or refine_spec['value']
+    if design_spec_depth_value == 'brief' and requires_complete:
         return (
             'Stage 2 recommendations must set design_spec_depth.value to '
-            '"complete" when recommend.generation_mode is "split" or '
+            '"complete" and outline_mode.value to "planned" when recommend.generation_mode is "split" or '
             'refine_spec.value is true'
         )
+    outline = recommendations.get('outline_mode', 'planned')
+    if isinstance(outline, dict):
+        if not isinstance(outline.get('locked', False), bool):
+            return 'outline_mode.locked must be a boolean'
+        outline = outline.get('value')
+    error = _outline_error(outline, design_spec_depth_value, requires_complete)
+    if error:
+        return error
     if _uses_ai_images(recommendations):
         image_ai_path = recommend.get('image_ai_path')
         if not isinstance(image_ai_path, str) or not image_ai_path.strip():
@@ -1288,13 +1322,15 @@ def _stage2_production_result_error(
             'final Stage 2 payload must include design_spec_depth as "brief" '
             'or "complete"'
         )
-    if design_spec_depth == 'brief' and (
-        generation_mode == 'split' or result['refine_spec']
-    ):
+    requires_complete = generation_mode == 'split' or result['refine_spec']
+    if design_spec_depth == 'brief' and requires_complete:
         return (
             'final Stage 2 payload must set design_spec_depth to "complete" '
-            'when generation_mode is "split" or refine_spec is true'
+            'and outline_mode to "planned" when generation_mode is "split" or refine_spec is true'
         )
+    error = _outline_error(result.get('outline_mode', 'planned'), design_spec_depth, requires_complete)
+    if error:
+        return error
     if _uses_ai_images(result):
         image_ai_path = result.get('image_ai_path')
         if not isinstance(image_ai_path, str) or not image_ai_path.strip():
@@ -1493,21 +1529,90 @@ def _candidate_list(spec: object) -> list:
     return candidates if isinstance(candidates, list) else []
 
 
+def _direction_contract_error(data: dict, *, recommendations: Optional[dict] = None) -> Optional[str]:
+    """Validate a recommendation or a final selection against the same six dimensions."""
+    final = recommendations is not None
+    directions = data.get('design_directions', {})
+    if not isinstance(directions, dict):
+        return 'design_directions must be an object'
+    if final and 'design_directions' in data and set(directions) != {'selected'}:
+        return 'final design_directions must contain only selected'
+    if not isinstance(directions.get('locked', False), bool):
+        return 'design_directions.locked must be a boolean'
+    selected = directions.get('selected', 0)
+    if selected != 'unrestricted' and (type(selected) is not int or not 0 <= selected <= 2):
+        return 'design_directions.selected must be "unrestricted" or an integer from 0 to 2'
+
+    source = recommendations if final else data
+    initial = source.get('design_directions', {})
+    if final and _recommendation_locked(initial) and directions.get('selected') != initial.get('selected', 0):
+        return 'final payload must preserve the locked design_directions.selected'
+    explicit = any(key in data for key in _DIRECTION_METADATA)
+    if final and not explicit:
+        if ('design_directions' in data or initial.get('selected') == 'unrestricted'
+                or 'design_direction_mode' in source):
+            return 'final payload must include design_direction_mode and both field lists'
+        # Older clients submitted only the edited component values.
+        return None
+
+    restricted = data.get('restricted_fields')
+    if explicit:
+        mode = data.get('design_direction_mode')
+        if mode not in ('direction', 'unrestricted'):
+            return 'design_direction_mode must be "direction" or "unrestricted"'
+        if 'design_directions' in data and (mode == 'unrestricted') != (selected == 'unrestricted'):
+            return 'design_direction_mode contradicts design_directions.selected'
+        unrestricted = data.get('unrestricted_fields')
+        if not isinstance(restricted, list) or not isinstance(unrestricted, list):
+            return 'restricted_fields and unrestricted_fields must both be lists'
+        fields = restricted + unrestricted
+        if len(fields) != len(_VISUAL_FIELDS) or not all(key in fields for key in _VISUAL_FIELDS):
+            return 'restricted_fields and unrestricted_fields must partition all six visual fields exactly once'
+        if mode == 'direction' and unrestricted:
+            return 'direction mode requires all visual fields in restricted_fields'
+        if final:
+            for key in unrestricted:
+                if data.get(key) not in (None, '', 'unrestricted'):
+                    return f'unrestricted_fields cannot include a supplied {key} value'
+
+    for key in _VISUAL_LOCK_KEYS:
+        field = source.get(key)
+        if not _recommendation_locked(field):
+            continue
+        if 'value' not in field or field['value'] in (None, '', 'unrestricted'):
+            return f'locked {key} requires a concrete value'
+        if explicit and key.removesuffix('_behavior') not in restricted:
+            return f'restricted_fields must include the locked {key} choice'
+        if final and data.get(key) != field['value']:
+            return f'final payload must preserve the locked {key} value'
+    return None
+
+
 def _stage2_design_directions_error(
     recommendations: dict,
     *,
     main_language: object = '',
 ) -> Optional[str]:
     """Require three complete custom systems and a valid preferred direction."""
+    error = _direction_contract_error(recommendations)
+    if error:
+        return error
     main_language = main_language or _recommendation_language(recommendations)
+    locked = {
+        key: recommendations[key]['value'] for key in _VISUAL_LOCK_KEYS
+        if _recommendation_locked(recommendations.get(key))
+    }
+    for key in ('mode', 'visual_style'):
+        if f'{key}_behavior' in locked and locked.get(key) != 'custom':
+            return f'locked {key}_behavior requires a locked {key}=custom'
+    error = _visual_values_error(locked, list(locked), main_language)
+    if error:
+        return error
     directions = recommendations.get('design_directions')
     if isinstance(directions, dict):
         candidates = _candidate_list(directions)
         if len(candidates) != 3:
             return 'Stage 2 design_directions must include exactly 3 candidates'
-        selected = directions.get('selected', 0)
-        if type(selected) is not int or not 0 <= selected < len(candidates):
-            return 'Stage 2 design_directions.selected must be an integer from 0 to 2'
         typography_candidates = []
         direction_ids = set()
         for index, candidate in enumerate(candidates, start=1):
@@ -1525,6 +1630,8 @@ def _stage2_design_directions_error(
             for field in ('mode', 'visual_style', 'icons'):
                 if not isinstance(candidate.get(field), str) or not candidate[field].strip():
                     return f'{label}.{field} must be non-empty'
+                if candidate[field].strip() == 'unrestricted':
+                    return f'{label}.{field} must be concrete'
             if candidate['mode'] != 'custom':
                 return f'{label}.mode must be custom'
             if not _localized_text_present(candidate, 'mode_behavior'):
@@ -1724,18 +1831,14 @@ def _submission_stage_error(
 
 def _custom_selection_error(result: dict) -> Optional[str]:
     """Require behavior prose whenever a creative custom choice is selected."""
-    if result.get('mode') == 'custom' and not str(
-        result.get('mode_behavior') or ''
-    ).strip():
-        return 'mode=custom requires non-empty mode_behavior'
-    if result.get('visual_style') == 'custom' and not str(
-        result.get('visual_style_behavior') or ''
-    ).strip():
-        return 'visual_style=custom requires non-empty visual_style_behavior'
+    for key in ('mode', 'visual_style'):
+        behavior = result.get(f'{key}_behavior')
+        if result.get(key) == 'custom' and not (isinstance(behavior, str) and behavior.strip()):
+            return f'{key}=custom requires non-empty {key}_behavior'
     image_strategy = result.get('image_strategy')
     if isinstance(image_strategy, dict) and image_strategy.get('rendering') == 'custom':
         behavior = image_strategy.get('behavior') or image_strategy.get('custom')
-        if not str(behavior or '').strip():
+        if not isinstance(behavior, str) or not behavior.strip():
             return 'image_strategy.rendering=custom requires non-empty behavior'
     return None
 
@@ -1751,40 +1854,61 @@ def _stage2_solution_error(
     if production_error:
         return production_error
 
-    color = result.get('color')
-    color_error = _palette_error(color, 'color')
-    color_custom = (
-        isinstance(color, dict)
-        and color.get('name') == 'custom'
-        and str(color.get('custom') or '').strip()
-    )
-    if color_error and not color_custom:
-        return color_error
+    error = _direction_contract_error(result, recommendations=recommendations)
+    if error:
+        return error
+    required = result.get('restricted_fields')
+    if required is None:
+        required = ['color', 'typography']
+        if _uses_ai_images(result):
+            required.append('image_strategy')
+    return _visual_values_error(result, required, main_language)
 
-    typography = result.get('typography')
-    typography_error = _typography_error(
-        typography,
-        'typography',
-        require_sizes=True,
-        main_language=main_language,
-    )
-    if typography_error:
-        return typography_error
 
-    if _uses_ai_images(result):
+def _visual_values_error(result: dict, required: list[str], main_language: object) -> Optional[str]:
+    """Apply the same value checks to profile locks and selected restrictions."""
+    for key in ('mode', 'visual_style', 'icons'):
+        if key in required:
+            value = result.get(key)
+            if not isinstance(value, str) or not value.strip() or value.strip() == 'unrestricted':
+                return f'restricted_fields requires a concrete {key} value'
+
+    if 'color' in required:
+        color = result.get('color')
+        color_error = _palette_error(color, 'color')
+        color_custom = (
+            isinstance(color, dict)
+            and color.get('name') == 'custom'
+            and isinstance(color.get('custom'), str)
+            and color['custom'].strip()
+        )
+        if color_error and not color_custom:
+            return color_error
+
+    if 'typography' in required:
+        typography_error = _typography_error(
+            result.get('typography'),
+            'typography',
+            require_sizes=True,
+            main_language=main_language,
+        )
+        if typography_error:
+            return typography_error
+
+    if 'image_strategy' in required:
         image_strategy = result.get('image_strategy')
-        if not isinstance(image_strategy, dict) or not str(
-            image_strategy.get('rendering') or ''
-        ).strip():
-            return 'image_usage includes ai, so image_strategy.rendering must be non-empty'
-        rendering = image_strategy['rendering'].strip()
+        rendering = image_strategy.get('rendering') if isinstance(image_strategy, dict) else None
+        if not isinstance(rendering, str) or not rendering.strip():
+            return 'image_strategy.rendering must be non-empty'
+        rendering = rendering.strip()
         if rendering != 'custom' and rendering not in _ai_rendering_ids():
             return f'image_strategy.rendering is not a known preset: {rendering}'
-    return None
+    return _custom_selection_error(result)
 
 
 def _normalize_custom_selections(result: dict) -> None:
     """Keep custom prose only for the creative choices actually selected."""
+    result.pop('image_strategy_custom', None)
     if result.get('mode') != 'custom':
         result.pop('mode_behavior', None)
     if result.get('visual_style') != 'custom':
@@ -2079,8 +2203,10 @@ def _apply_locked_recommendations(
     for key, field in recommendations.items():
         if stage1 and key not in _STAGE1_CONTRACT_KEYS:
             continue
-        # Keep submitted production values intact so validation can reject edits to locks.
+        # Keep submitted values intact so validation can reject edits to locks.
         if key in _STAGE2_PRODUCTION_KEYS or key in _PROACTIVE_EXECUTION_DEFAULTS:
+            continue
+        if key in _VISUAL_LOCK_KEYS and 'design_direction_mode' in result:
             continue
         if _recommendation_locked(field) and 'value' in field:
             locked_values[key] = field['value']
@@ -2668,9 +2794,6 @@ def create_app(
         )
         if stage_error:
             return jsonify({'error': stage_error}), 409
-        custom_error = _custom_selection_error(result)
-        if custom_error:
-            return jsonify({'error': custom_error}), 400
         previous_result = {}
         if rec_stage_number >= 2:
             try:
@@ -2698,6 +2821,7 @@ def create_app(
             else:
                 result.pop('primary_language', None)
         if rec_stage_number == 2:
+            result.pop('recommend', None)
             proactive_defaults, proactive_recommendation_error = (
                 _resolve_proactive_execution_values(current_recommendations)
             )
@@ -2725,6 +2849,11 @@ def create_app(
             )
             if solution_error:
                 return jsonify({'error': solution_error}), 400
+            result.setdefault('outline_mode', 'planned')
+        else:
+            custom_error = _custom_selection_error(result)
+            if custom_error:
+                return jsonify({'error': custom_error}), 400
         # Formula realization is Executor-owned. Accept the retired field from
         # older recommendations/clients, but never persist it in a new receipt.
         result.pop('formula_policy', None)

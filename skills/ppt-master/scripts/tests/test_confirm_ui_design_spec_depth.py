@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Focused tests for Confirm UI Design Spec depth validation."""
+"""Exercise Stage 2 visual restrictions, outline controls and Design Spec depth."""
 
 from __future__ import annotations
 
@@ -98,10 +98,12 @@ class ConfirmUiDesignSpecDepthTests(unittest.TestCase):
             'sizes': {'title': 40, 'subtitle': 30, 'annotation': 18},
         } for face in ('Arial', 'Georgia', 'Consolas')]
         stage2 = {
-            **production, 'stage': 'stage2',
+            'stage': 'stage2',
             'selection_sha256': json.loads(self.receipt.read_bytes())['selection_sha256'],
-            'color': {'candidates': [palette] * 3}, 'typography': {'candidates': fonts},
+            **production,
         }
+        if 'design_directions' not in stage2:
+            stage2.update(color={'candidates': [palette] * 3}, typography={'candidates': fonts})
         (confirm / 'recommendations.stage2.json').write_text(json.dumps(stage2), encoding='utf-8')
         response = self.client.get('/api/recommendations')
         self.assertEqual(response.status_code, 200, response.get_json())
@@ -284,6 +286,231 @@ process.stdout.write(JSON.stringify(states));
             result = server._read_result_object(result_path)
 
         self.assertEqual(result['design_spec_depth'], 'complete')
+        self.assertEqual(result['outline_mode'], 'planned')
+
+    def _submit_from_browser(self, actions: str, *, selected='unrestricted', **options) -> dict:
+        """Run the shipped UI against the Flask catalogs and post the intercepted request."""
+        if not shutil.which('node'):
+            self.skipTest('Node.js is required for the Confirm UI VM')
+        candidates = []
+        for i, font in enumerate(('Arial', 'Georgia', 'Consolas')):
+            candidates.append({
+                'id': f'choice-{i}', 'name': font,
+                'mode': 'custom', 'mode_behavior': f'Tell story {i}',
+                'visual_style': 'custom', 'visual_style_behavior': f'Use style {i}',
+                'color': {'name': f'Palette {i}', 'palette': {
+                    role: f'#{i}23456' for role in server._PALETTE_ROLES
+                }},
+                'typography': {
+                    'name': font, 'body_size': 24,
+                    'heading': {'primary': font, 'css': font},
+                    'body': {'primary': font, 'css': font},
+                },
+                'icons': 'tabler-outline',
+                'image_strategy': {
+                    'rendering': 'custom', 'name': font, 'behavior': f'Draw {i}',
+                    'visual': 'Sketch', 'mood': 'Bright',
+                },
+            })
+        recommendation = _recommendations()
+        recommendation['recommend'].update(image_usage=['ai'], image_ai_path='manual')
+        self._prepare_stage2({
+            **recommendation,
+            'design_directions': {'selected': selected, 'candidates': candidates},
+            **options,
+        })
+        script = r"""
+const fs = require('node:fs');
+const vm = require('node:vm');
+const app = fs.readFileSync(process.argv[1], 'utf8');
+const data = JSON.parse(fs.readFileSync(0, 'utf8'));
+class Element {
+    constructor(tag) {
+        this.tag = tag;
+        this.className = '';
+        this.children = [];
+        this.style = {};
+        this.dataset = {};
+        this.events = {};
+        this.classList = {add() {}, remove() {}, toggle() {}};
+    }
+    get firstElementChild() { return this.children[0]; }
+    set innerHTML(value) { this.children = []; }
+    setAttribute() {}
+    focus() {}
+    appendChild(child) {
+        if (child.parent) child.parent.children.splice(child.parent.children.indexOf(child), 1);
+        child.parent = this;
+        this.children.push(child);
+    }
+    matches(selector) {
+        return selector.split(', ').some(s => s === this.tag || this.className.split(' ').includes(s.slice(1)));
+    }
+    closest(s) { return this.matches(s) ? this : this.parent?.closest(s); }
+    querySelectorAll(s) {
+        return this.children.flatMap(c => [...(c.matches(s) ? [c] : []), ...c.querySelectorAll(s)]);
+    }
+    querySelector(s) { return this.querySelectorAll(s)[0]; }
+    addEventListener(event, fn, capture = false) { this.events[event + capture] = fn; }
+    fire(event = 'click') {
+        const path = [];
+        for (let p = this; p; p = p.parent) path.push(p);
+        if (this.disabled || path.some(p => p.inert)) return;
+        const e = {target: this, stopPropagation() { this.stopped = true; }};
+        for (const p of [...path].reverse()) p.events[event + true]?.(e);
+        for (const p of path) {
+            p.events[event + false]?.(e);
+            if (e.stopped) break;
+        }
+    }
+}
+const nodes = {};
+const document = {
+    createElement: tag => new Element(tag), querySelector() {},
+    getElementById: id => nodes[id] ??= new Element('div')
+};
+const exercise = `
+    CAT = data.catalogs;
+    REC = data.recommendations;
+    initStage1State();
+    enterStage(REC, 2);
+    const host = document.getElementById('sections');
+    const all = selector => host.querySelectorAll(selector);
+    const outline = () => host.querySelector('.design-spec-depth-body').querySelectorAll('.chip');
+    const control = key => all('.section').find(section =>
+        section.querySelector('.section-title').textContent === t(key)).querySelectorAll('.chip');
+    ${data.actions}
+    confirm();
+})();`;
+vm.runInNewContext(app.slice(0, app.indexOf('// ---- boot')) + exercise, {
+    data, document, navigator: {language: 'en'}, window: {requestAnimationFrame() {}},
+    fetch(url, options) { process.stdout.write(options.body); return new Promise(() => {}); }
+});
+"""
+        run = subprocess.run(
+            ['node', '-e', script, str(SCRIPTS_DIR / 'confirm_ui' / 'static' / 'app.js')],
+            input=json.dumps({
+                'actions': actions, 'catalogs': self.client.get('/api/catalogs').get_json(),
+                'recommendations': self.client.get('/api/recommendations').get_json(),
+            }),
+            text=True, capture_output=True, check=False,
+        )
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertTrue(run.stdout, 'The browser did not submit the final payload')
+        final = json.loads(run.stdout)
+        response = self.client.post('/api/confirm', json=final)
+        self.assertEqual(response.status_code, 200, response.get_json())
+        saved = json.loads(self.receipt.read_bytes())
+        for key, value in final.items():
+            self.assertEqual(saved[key], value)
+        return final
+
+    def test_browser_unrestricted_omits_preview_values(self) -> None:
+        result = self._submit_from_browser('', outline_mode={'value': 'unrestricted'})
+        self.assertEqual(result['design_direction_mode'], 'unrestricted')
+        self.assertEqual(result['restricted_fields'], [])
+        self.assertCountEqual(result['unrestricted_fields'], server._VISUAL_FIELDS)
+        for key in (*server._VISUAL_FIELDS, 'mode_behavior', 'visual_style_behavior', 'image_strategy_custom'):
+            self.assertNotIn(key, result)
+        self.assertEqual(result['image_ai_path'], 'manual')
+        self.assertEqual((result['outline_mode'], result['design_spec_depth']), ('unrestricted', 'brief'))
+
+    def test_browser_manual_color_is_the_only_restriction(self) -> None:
+        result = self._submit_from_browser("""
+            all('.design-direction-card')[0].fire();
+            all('summary')[0].fire();
+            all('.color-card')[1].fire();
+            const input = all('.hex-input-line')[0].querySelector('input');
+            input.value = '#AAF010';
+            input.fire('input');
+            renderAll();
+        """, selected=2)
+        self.assertEqual(result['design_directions'], {'selected': 'unrestricted'})
+        self.assertEqual(result['restricted_fields'], ['color'])
+        self.assertEqual(result['color']['palette']['primary'], '#123456')
+        self.assertEqual(result['color']['palette']['background'], '#AAF010')
+        self.assertCountEqual(result['unrestricted_fields'], set(server._VISUAL_FIELDS) - {'color'})
+        self.assertTrue(set(result['unrestricted_fields']).isdisjoint(result))
+        self.assertEqual(result['outline_mode'], 'planned')
+
+    def test_browser_localization_and_reading_mode_do_not_lock_the_preview(self) -> None:
+        result = self._submit_from_browser("""
+            for (const [language, label] of Object.entries({
+                zh: '不设限', 'zh-TW': '不設限', en: 'Unrestricted', ja: '制限なし'
+            })) {
+                LANG = language;
+                renderAll();
+                if (all('.design-direction-card')[0].textContent !== label ||
+                        !outline()[0].querySelector('.chip-text').textContent.startsWith(label) ||
+                        !all('summary').every(s => s.textContent.startsWith(label))) {
+                    throw Error('Missing localized option for ' + language);
+                }
+            }
+            control('delivery_purpose')[0].fire();
+        """)
+        self.assertEqual(result['restricted_fields'], [])
+        self.assertNotIn('typography', result)
+
+    def test_browser_component_clicks_survive_other_component_rerenders(self) -> None:
+        result = self._submit_from_browser("""
+            const font = all('.font-sample-heading-box')[1].closest('.font-card');
+            font.fire();
+            control('sec_icons')[0].fire();
+            all('.scheme-component-card')[4].fire();
+            all('.scheme-component-card')[8].fire();
+        """)
+        self.assertCountEqual(result['restricted_fields'], ['typography', 'icons', 'visual_style', 'image_strategy'])
+        self.assertEqual(result['typography']['body']['primary'], 'Georgia')
+        self.assertEqual(result['visual_style_behavior'], 'Use style 1')
+        self.assertEqual(result['image_strategy']['behavior'], 'Draw 2')
+        self.assertCountEqual(result['unrestricted_fields'], ['mode', 'color'])
+
+    def test_browser_switch_back_to_concrete_direction(self) -> None:
+        result = self._submit_from_browser("""
+            all('.color-card')[2].fire();
+            all('.design-direction-card')[2].fire();
+        """, image_usage={'value': ['none'], 'locked': True})
+        self.assertEqual(result['design_directions'], {'selected': 1})
+        self.assertEqual(result['design_direction_mode'], 'direction')
+        self.assertCountEqual(result['restricted_fields'], server._VISUAL_FIELDS)
+        self.assertEqual(result['unrestricted_fields'], [])
+        self.assertEqual(result['color']['palette']['primary'], '#123456')
+        self.assertEqual(result['typography']['body']['primary'], 'Georgia')
+        self.assertEqual(result['mode_behavior'], 'Tell story 1')
+        self.assertEqual(result['image_strategy']['behavior'], 'Draw 1')
+        self.assertNotIn('image_ai_path', result)
+
+    def test_browser_releasing_one_edit_preserves_the_others_and_profile_locks(self) -> None:
+        result = self._submit_from_browser("""
+            all('.color-card')[0].fire();
+            all('.scheme-component-card')[2].fire();
+            const color = all('.color-grid')[0].closest('.section');
+            color.querySelector('.direction-reset-button').fire();
+            control('sec_icons')[0].fire();
+        """, icons={'value': 'emoji', 'locked': True})
+        self.assertEqual(result['restricted_fields'], ['mode', 'icons'])
+        self.assertEqual(result['mode_behavior'], 'Tell story 2')
+        self.assertEqual(result['icons'], 'emoji')
+        self.assertNotIn('color', result)
+
+    def test_browser_outline_controls_and_locks(self) -> None:
+        for trigger in ('sec_mode', 'sec_refine'):
+            with self.subTest(trigger=trigger):
+                result = self._submit_from_browser(f"""
+                    outline()[0].fire();
+                    if (outline().length !== 2) throw Error('Depth must be hidden');
+                    control('{trigger}')[1].fire();
+                    outline()[0].fire();
+                    outline()[2].fire();
+                """)
+                self.assertEqual((result['outline_mode'], result['design_spec_depth']), ('planned', 'complete'))
+        result = self._submit_from_browser("""
+            outline()[0].fire();
+            outline()[3].fire();
+            all('.design-direction-card')[1].fire();
+        """, outline_mode={'value': 'planned', 'locked': True}, icons={'value': 'emoji', 'locked': True})
+        self.assertEqual((result['outline_mode'], result['design_spec_depth']), ('planned', 'complete'))
+        self.assertEqual(result['icons'], 'emoji')
 
     def test_proactive_execution_defaults_and_explicit_opt_out(self) -> None:
         resolved, error = server._resolve_proactive_execution_values({})

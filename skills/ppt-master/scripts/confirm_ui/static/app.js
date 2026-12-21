@@ -59,15 +59,15 @@
             sec_proactive_execution: "Proactive execution",
             sec_mode: "Generation mode",
             sec_refine: "Review the Design Spec first",
-            sec_design_spec_depth: "Design Spec depth",
+            sec_outline_mode: "Outline Mode",
             design_spec_depth_brief: "Brief",
             design_spec_depth_brief_desc: "A short block list per page; no full page copy.",
             design_spec_depth_complete: "Complete",
             design_spec_depth_complete_desc: "Full page briefs with complete wording.",
-            design_spec_depth_locked: "Locked to Complete because split mode or Design Spec refinement is enabled.",
+            design_spec_depth_locked: "Split mode or Design Spec review requires a complete slide-by-slide outline.",
             profile_locked: "This setting is locked by the current profile.",
             sec_design_directions: "Coherent design directions",
-            design_directions_hint: "The recommended complete direction is applied first. Choose another or fine-tune the projected fields below; use Restore to return an adjusted direction to its authored bundle.",
+            design_directions_hint: "Let AI choose, or apply a complete direction. Fine-tune individual settings below.",
             direction_active: "Applied",
             direction_adjusted: "Adjusted",
             direction_apply_hint: "Click to apply this complete direction.",
@@ -235,15 +235,15 @@
             sec_proactive_execution: "自動で行う作業",
             sec_mode: "生成モード",
             sec_refine: "先に設計仕様をレビュー",
-            sec_design_spec_depth: "設計仕様の詳細度",
+            sec_outline_mode: "構成案の作成モード",
             design_spec_depth_brief: "簡潔",
             design_spec_depth_brief_desc: "各ページを短いブロック一覧で記し、全文は書きません。",
             design_spec_depth_complete: "詳細",
             design_spec_depth_complete_desc: "各ページの詳細な内容を、文言まで含めて記載します。",
-            design_spec_depth_locked: "分割モードまたは設計仕様のレビューが有効なため、「詳細」に固定されています。",
+            design_spec_depth_locked: "分割モードまたは設計仕様のレビューには、ページごとの詳細な構成案が必要です。",
             profile_locked: "この設定は現在のプロファイルで固定されています。",
             sec_design_directions: "統合デザイン方針",
-            design_directions_hint: "おすすめの全体案が最初に適用されています。別案を選ぶか、下の各項目を微調整できます。調整後は「元の案に戻す」で最初の組み合わせを復元できます。",
+            design_directions_hint: "AI に任せるか、全体案を選択してください。下の項目を個別に調整できます。",
             direction_active: "適用中",
             direction_adjusted: "調整済み",
             direction_apply_hint: "クリックすると、この全体案を適用します。",
@@ -411,15 +411,15 @@
             sec_proactive_execution: "主动执行",
             sec_mode: "生成模式",
             sec_refine: "先评审设计规范",
-            sec_design_spec_depth: "设计规范深度",
+            sec_outline_mode: "大纲模式",
             design_spec_depth_brief: "简要",
             design_spec_depth_brief_desc: "每页只写简短的内容块列表，不写整页文案。",
             design_spec_depth_complete: "完整",
             design_spec_depth_complete_desc: "写入包含完整文案的逐页简报。",
-            design_spec_depth_locked: "分段模式或设计规范评审已开启，因此固定为“完整”。",
+            design_spec_depth_locked: "分段模式或设计规范评审需要先拟定完整的逐页大纲。",
             profile_locked: "当前模式已锁定此项。",
             sec_design_directions: "成套设计方向",
-            design_directions_hint: "推荐的成套方案已默认应用；你可以改选其他方案，或在下方微调各项。调整后可点击“恢复原方案”还原整套预设。",
+            design_directions_hint: "可交由 AI 发挥，也可选择一套完整方案。下方各项均可单独调整。",
             direction_active: "已应用",
             direction_adjusted: "已调整",
             direction_apply_hint: "点击应用这套完整方案。",
@@ -587,15 +587,15 @@
             sec_proactive_execution: "主動執行",
             sec_mode: "生成模式",
             sec_refine: "先審閱設計規範",
-            sec_design_spec_depth: "設計規範深度",
+            sec_outline_mode: "大綱模式",
             design_spec_depth_brief: "簡要",
             design_spec_depth_brief_desc: "每頁只寫簡短的內容區塊清單，不寫整頁文案。",
             design_spec_depth_complete: "完整",
             design_spec_depth_complete_desc: "寫入包含完整文案的逐頁簡報。",
-            design_spec_depth_locked: "分段模式或設計規範審閱已開啟，因此固定為「完整」。",
+            design_spec_depth_locked: "分段模式或設計規範審閱需要先擬定完整的逐頁大綱。",
             profile_locked: "目前的設定檔已鎖定此項。",
             sec_design_directions: "成套設計方向",
-            design_directions_hint: "AI 最傾向的成套方案已預設套用；你可以改選其他方案，或在下方微調各項。調整後可用「還原原始方案」還原整套預設。",
+            design_directions_hint: "可交由 AI 發揮，也可選擇一套完整方案。下方各項均可個別調整。",
             direction_active: "已套用",
             direction_adjusted: "已調整",
             direction_apply_hint: "按一下即可套用這套完整方案。",
@@ -871,7 +871,9 @@
     var ICON_PREVIEWS = {};  // /api/icon-previews — real SVG samples from templates/icons
     var AI_IMAGE_COMPARISON = {};  // /api/ai-image-comparison — preset rendering catalog
     var STATE = {};
-    var ACTIVE_DIRECTION_ID = "";
+    var VISUAL_FIELDS = ["mode", "visual_style", "color", "typography", "icons", "image_strategy"];
+    var ACTIVE_DIRECTION = null;
+    var VISUAL_EDITS = new Set();
     var ACTIVE_DIRECTION_BASELINE = "";
     var ACTIVE_COMPONENT_DIRECTION_IDS = {};
     var refreshDesignDirectionState = function () {};
@@ -1385,11 +1387,12 @@
     }
 
     function recId(field) {
-        var value = (REC && REC.recommend && REC.recommend[field]) || legacyRecId(field);
+        var value = recValue(field);
         return normalizeRecId(field, value || null);
     }
 
     function recValue(field) {
+        if (recommendationFieldLocked(field)) return REC[field].value;
         return (REC && REC.recommend && REC.recommend[field]) || legacyRecId(field);
     }
 
@@ -1878,6 +1881,7 @@
 
     function selectedDesignDirectionIndex() {
         var candidates = designDirectionCandidates();
+        if (designDirectionSpec().selected === "unrestricted") return "unrestricted";
         var selected = Number(designDirectionSpec().selected);
         if (!isFinite(selected) || selected < 0) selected = 0;
         return Math.min(Math.floor(selected), Math.max(candidates.length - 1, 0));
@@ -1947,7 +1951,7 @@
     }
 
     function activeDirectionAdjusted(candidate, index) {
-        return designDirectionId(candidate, index) === ACTIVE_DIRECTION_ID &&
+        return index === ACTIVE_DIRECTION &&
             directionStateSignature(candidate) !== ACTIVE_DIRECTION_BASELINE;
     }
 
@@ -2240,7 +2244,75 @@
         host.appendChild(sec);
     }
 
+    function visualFieldLocked(field) {
+        return recommendationFieldLocked(field) ||
+            ((field === "mode" || field === "visual_style") && recommendationFieldLocked(field + "_behavior"));
+    }
+
+    function visualFieldFree(field) {
+        return ACTIVE_DIRECTION === "unrestricted" && !visualFieldLocked(field) && !VISUAL_EDITS.has(field);
+    }
+
+    function restoreVisualLocks(target) {
+        VISUAL_FIELDS.concat(["mode_behavior", "visual_style_behavior"]).forEach(function (field) {
+            if (recommendationFieldLocked(field)) {
+                target[field] = JSON.parse(JSON.stringify(REC[field].value));
+                if (target === STATE) delete ACTIVE_COMPONENT_DIRECTION_IDS[field];
+            }
+        });
+    }
+
+    // Keep the existing controls as editable examples. Opening a field, rendering
+    // the preview and deriving sizes never count as user choices.
+    function prepareVisualField(sec, field) {
+        var head = sec.firstElementChild;
+        if (visualFieldLocked(field)) {
+            head.appendChild(el("span", "section-note", t("profile_locked")));
+            Array.from(sec.children).slice(1).forEach(function (node) { node.inert = true; });
+            return;
+        }
+        if (ACTIVE_DIRECTION !== "unrestricted") return;
+        var free = CAT.design_direction_mode[0];
+        var details = el("details", "visual-adjustment");
+        var summary = el("summary");
+        var reset = el("button", "direction-reset-button", optionLabel(free));
+        reset.type = "button";
+        head.appendChild(reset);
+        details.appendChild(summary);
+        while (sec.children.length > 1) details.appendChild(sec.children[1]);
+        sec.appendChild(details);
+
+        function paint() {
+            reset.hidden = visualFieldFree(field);
+            summary.textContent = reset.hidden ? localized(free, "hint") : t("direction_adjusted");
+        }
+        function edit() {
+            VISUAL_EDITS.add(field);
+            paint();
+        }
+        // Capture card clicks before a component can re-render the stage.
+        details.addEventListener("click", function (event) {
+            if (!event.target.matches("input, textarea, select") &&
+                    event.target.closest(".chip, .color-card, .font-card")) edit();
+        }, true);
+        details.addEventListener("input", edit);
+        details.addEventListener("change", edit);
+        reset.addEventListener("click", function () {
+            VISUAL_EDITS.delete(field);
+            details.open = false;
+            paint();
+        });
+        details.open = VISUAL_EDITS.has(field);
+        paint();
+    }
+
     function applyDesignDirection(candidate, index, shouldRender) {
+        if (recommendationFieldLocked("design_directions") && index !== selectedDesignDirectionIndex()) return;
+        ACTIVE_DIRECTION = index;
+        VISUAL_EDITS.clear();
+        if (index === "unrestricted") {
+            candidate = designDirectionCandidates()[0];
+        }
         candidate = candidate || {};
         var directionId = designDirectionId(candidate, index);
         if (candidate.mode) {
@@ -2276,7 +2348,7 @@
             STATE.image_strategy = normalizedImageStrategy(candidate.image_strategy);
             ACTIVE_COMPONENT_DIRECTION_IDS.image_strategy = directionId;
         }
-        ACTIVE_DIRECTION_ID = directionId;
+        restoreVisualLocks(STATE);
         ACTIVE_DIRECTION_BASELINE = directionStateSignature(candidate);
         if (shouldRender !== false) renderAll();
     }
@@ -2284,12 +2356,25 @@
     function renderDesignDirections(host) {
         var candidates = designDirectionCandidates();
         if (!candidates.length) return;
-        var sec = section("B", "sec_design_directions", t("design_directions_hint"));
+        var locked = recommendationFieldLocked("design_directions");
+        var sec = section("B", "sec_design_directions", t(locked ? "profile_locked" : "design_directions_hint"));
         var grid = el("div", "font-grid design-direction-grid");
         var cardStates = [];
         var recommendedIndex = selectedDesignDirectionIndex();
+        var free = CAT.design_direction_mode[0];
+        var freeCard = el("button", "font-card design-direction-card", optionLabel(free));
+        freeCard.type = "button";
+        if (recommendedIndex === "unrestricted") {
+            freeCard.appendChild(el("span", "rec-badge", "★ " + t("recommended")));
+        }
+        freeCard.appendChild(el("div", "color-note", optionDesc(free)));
+        freeCard.classList.toggle("selected", ACTIVE_DIRECTION === "unrestricted");
+        freeCard.disabled = locked || ACTIVE_DIRECTION === "unrestricted";
+        freeCard.addEventListener("click", function () { applyDesignDirection(null, "unrestricted"); });
+        grid.appendChild(freeCard);
         candidates.forEach(function (candidate, idx) {
             var card = el("div", "font-card design-direction-card");
+            card.inert = locked && idx !== recommendedIndex;
             card.title = t("direction_apply_hint");
             var head = el("div", "font-card-head");
             head.appendChild(el("span", "font-card-name",
@@ -2357,7 +2442,7 @@
             });
             card.appendChild(restore);
             card.addEventListener("click", function () {
-                if (designDirectionId(candidate, idx) === ACTIVE_DIRECTION_ID) return;
+                if (idx === ACTIVE_DIRECTION) return;
                 applyDesignDirection(candidate, idx);
             });
             cardStates.push({
@@ -2371,7 +2456,7 @@
         });
         refreshDesignDirectionState = function () {
             cardStates.forEach(function (entry) {
-                var active = designDirectionId(entry.candidate, entry.index) === ACTIVE_DIRECTION_ID;
+                var active = entry.index === ACTIVE_DIRECTION;
                 var adjusted = active && activeDirectionAdjusted(entry.candidate, entry.index);
                 entry.card.classList.toggle("selected", active && !adjusted);
                 entry.card.classList.toggle("adjusted", adjusted);
@@ -2626,6 +2711,7 @@
         directionCustomEditor = renderCurrentDirectionCustomEditor(
             sec, "mode", "mode_behavior", "mode_behavior_placeholder"
         );
+        prepareVisualField(sec, "mode");
         host.appendChild(sec);
     }
 
@@ -2663,6 +2749,7 @@
             sec, "visual_style", "visual_style_behavior",
             "visual_style_behavior_placeholder"
         );
+        prepareVisualField(sec, "visual_style");
         host.appendChild(sec);
     }
 
@@ -2778,6 +2865,7 @@
     // backend authors Stage 2 once; changing reading mode or body size updates
     // only unpinned values already visible in this page.
     function syncUnpinnedTypographySizes(resetBodyFromReadingMode) {
+        if (recommendationFieldLocked("typography")) return;
         if (!STATE.typography) STATE.typography = { name: "", heading: {}, body: {} };
         if (!STATE.typography.sizes) STATE.typography.sizes = {};
         if (resetBodyFromReadingMode && !TYPOGRAPHY_SIZE_OVERRIDES.body) {
@@ -2954,6 +3042,7 @@
         });
         override.appendChild(row);
         sec.appendChild(override);
+        prepareVisualField(sec, "color");
         host.appendChild(sec);
 
         var selIdx = -1;
@@ -2965,10 +3054,11 @@
         if (STATE.color && STATE.color.name === "custom") {
             customInput.value = STATE.color.custom || "";
             selectCustomColor();
-        } else if (selIdx >= 0) {
-            selectCard(selIdx);
         } else {
-            applyHexInputs((STATE.color && STATE.color.palette) || {});
+            // Re-rendering a field must preserve manually edited HEX values.
+            selectedIdx = selIdx;
+            if (selIdx >= 0) grid.children[selIdx].classList.add("selected");
+            applyHexInputs(normPalette(STATE.color));
         }
     }
 
@@ -2977,6 +3067,7 @@
         enumField(sec, CAT.icons, recOrFirst("icons", CAT.icons),
             function () { return STATE.icons; }, function (v) { STATE.icons = v; refreshStylePreview(); },
             { allowCustom: true, customOnOwnRow: true, ownRowIds: ["none"] });
+        prepareVisualField(sec, "icons");
         host.appendChild(sec);
     }
 
@@ -3354,6 +3445,7 @@
         };
         refreshSizeInputs();
 
+        prepareVisualField(sec, "typography");
         host.appendChild(sec);
 
         var nameMatch = -1;
@@ -3394,10 +3486,9 @@
         var wrap = el("div", "style-preview");
         var label = el("div", "style-preview-label");
         label.appendChild(el("span", "spl-title", t("style_preview_label")));
-        // The "rough feel, not a slide layout" caveat sits in the label in the
-        // UI font — never rendered in the candidate's body font, so it cannot
-        // pose as sample content.
-        label.appendChild(el("span", "spl-note", t("style_preview_body")));
+        // Keep the preview caveat in the UI font, separate from sample content.
+        label.appendChild(el("span", "spl-note", ACTIVE_DIRECTION === "unrestricted" ?
+            optionDesc(CAT.design_direction_mode[0]) : t("style_preview_body")));
         wrap.appendChild(label);
         var card = el("div", "style-preview-card");
         var textcol = el("div", "sp-textcol");
@@ -3428,7 +3519,7 @@
         wrap.style.top = "0px";
 
         function paint() {
-            var pal = (STATE.color && STATE.color.palette) || {};
+            var pal = normPalette(STATE.color);
             var typ = STATE.typography || {};
             var head = typ.heading || {}, body = typ.body || {};
             var bg = hexOr(pal.background, "#ffffff");
@@ -3482,7 +3573,8 @@
         var wrap = el("div", "style-preview image-strategy-left-preview");
         var label = el("div", "style-preview-label");
         label.appendChild(el("span", "spl-title", t("image_strategy")));
-        label.appendChild(el("span", "spl-note", t("image_strategy_reference_hint")));
+        label.appendChild(el("span", "spl-note", ACTIVE_DIRECTION === "unrestricted" ?
+            optionDesc(CAT.design_direction_mode[0]) : t("image_strategy_reference_hint")));
         wrap.appendChild(label);
         var card = el("div", "style-preview-card image-strategy-preview-card");
         var visual = el("div", "image-strategy-preview-visual");
@@ -3750,7 +3842,8 @@
             });
             var noImages = STATE.image_usage.indexOf("none") >= 0;
             usageNote.style.display = noImages ? "none" : "block";
-            strategySub.style.display = needsGeneratedImagesForUsage(STATE.image_usage) ? "block" : "none";
+            var showStrategy = ACTIVE_DIRECTION === "unrestricted" || needsGeneratedImagesForUsage(STATE.image_usage);
+            strategySub.style.display = showStrategy ? "block" : "none";
             refreshImageStrategyPreview();
         }
         function toggleImageUsage(id) {
@@ -3783,12 +3876,15 @@
             usageChipById[option.id] = chip;
             usageChips.appendChild(chip);
         });
+        usageChips.inert = recommendationFieldLocked("image_usage");
         sec.appendChild(usageChips);
         sec.appendChild(usageNote);
+        prepareVisualField(strategySub, "image_strategy");
         sec.appendChild(strategySub);
 
         var currentStrategyIndex = imageStrategyCandidateIndex(STATE.image_strategy);
-        if (STATE.image_strategy && STATE.image_strategy.rendering === "custom" && customCard) {
+        if (STATE.image_strategy && STATE.image_strategy.rendering === "custom" && customCard &&
+                !ACTIVE_COMPONENT_DIRECTION_IDS.image_strategy && !visualFieldLocked("image_strategy")) {
             selectCustomImageStrategy();
         } else if (STATE.image_strategy && STATE.image_strategy.rendering === "custom") {
             presetSelect.value = "";
@@ -3825,7 +3921,8 @@
                 var pathField = el("div", "subfield");
                 pathField.appendChild(el("div", "subfield-label", t("image_ai_path")));
                 enumField(pathField, CAT.image_ai_path, recOrFirst("image_ai_path", CAT.image_ai_path),
-                    function () { return STATE.image_ai_path; }, function (value) { STATE.image_ai_path = value; });
+                    function () { return STATE.image_ai_path; }, function (value) { STATE.image_ai_path = value; },
+                    { disabled: recommendationFieldLocked("image_ai_path") });
                 body.appendChild(pathField);
             }
         };
@@ -3833,14 +3930,14 @@
         host.appendChild(sec);
     }
 
-    function briefDepthLocked() {
-        // Split mode and refinement both require Complete.
-        return recommendationFieldLocked("design_spec_depth") && REC.design_spec_depth.value === "brief";
+    function completeOutlineBlocked() {
+        return (recommendationFieldLocked("design_spec_depth") && REC.design_spec_depth.value === "brief") ||
+            (recommendationFieldLocked("outline_mode") && REC.outline_mode.value === "unrestricted");
     }
 
     function renderMode(host) {
         var sec = section("M", "sec_mode");
-        var locked = briefDepthLocked();
+        var locked = recommendationFieldLocked("generation_mode") || completeOutlineBlocked();
         function refresh() {
             var hint = STATE.generation_mode === "split" ? t("mode_split_desc") : t("mode_continuous_desc");
             setSectionNote(sec, locked ? t("profile_locked") : hint);
@@ -3895,7 +3992,7 @@
 
     function renderRefine(host) {
         var sec = section("R", "sec_refine");
-        var locked = briefDepthLocked();
+        var locked = recommendationFieldLocked("refine_spec") || completeOutlineBlocked();
         var opts = [{ id: "off", label: t("off_default") }, { id: "on", label: t("on") }];
         function refresh() {
             var hint = STATE.refine_spec ? t("refine_on_desc") : t("refine_off_desc");
@@ -3930,26 +4027,55 @@
         ];
     }
 
+    function recommendedOutlineMode() {
+        var outline = REC.outline_mode;
+        return (typeof outline === "string" ? outline : outline && outline.value) || "planned";
+    }
+
+    function recommendedDepth() {
+        return (REC.design_spec_depth && REC.design_spec_depth.value) || "complete";
+    }
+
+    function syncOutlineMode() {
+        if (STATE.generation_mode === "split" || STATE.refine_spec) {
+            STATE.outline_mode = "planned";
+            STATE.design_spec_depth = "complete";
+            return;
+        }
+        if (recommendationFieldLocked("outline_mode")) STATE.outline_mode = REC.outline_mode.value;
+        if (recommendationFieldLocked("design_spec_depth")) {
+            STATE.design_spec_depth = REC.design_spec_depth.value;
+            if (STATE.design_spec_depth === "complete") STATE.outline_mode = "planned";
+        }
+        if (STATE.outline_mode === "unrestricted") STATE.design_spec_depth = "brief";
+    }
+
     function renderDesignSpecDepth(host) {
-        var sec = section("D", "sec_design_spec_depth");
+        var sec = section("D", "sec_outline_mode");
         var body = el("div", "design-spec-depth-body");
-        var recommended = REC.design_spec_depth && REC.design_spec_depth.value;
-        if (recommended !== "brief" && recommended !== "complete") recommended = "brief";
+        var recommended = recommendedOutlineMode();
         sec.appendChild(body);
         refreshDesignSpecDepth = function () {
+            syncOutlineMode();
             var requiresComplete = STATE.generation_mode === "split" || STATE.refine_spec;
-            var locked = requiresComplete || recommendationFieldLocked("design_spec_depth");
-            if (locked) STATE.design_spec_depth = requiresComplete ? "complete" : recommended;
+            var depthLocked = requiresComplete || recommendationFieldLocked("design_spec_depth");
+            var outlineLocked = recommendationFieldLocked("outline_mode") ||
+                (depthLocked && STATE.design_spec_depth === "complete");
             body.innerHTML = "";
-            enumField(
-                body,
-                designSpecDepthCatalog(),
-                locked ? null : recommended,
-                function () { return STATE.design_spec_depth; },
-                function (value) { STATE.design_spec_depth = value; },
-                { disabled: locked }
-            );
-            setSectionNote(sec, locked ? t(requiresComplete ? "design_spec_depth_locked" : "profile_locked") : "");
+            enumField(body, CAT.outline_mode, outlineLocked ? null : recommended,
+                function () { return STATE.outline_mode; },
+                function (value) {
+                    STATE.outline_mode = value;
+                    refreshDesignSpecDepth();
+                }, { disabled: outlineLocked });
+            if (STATE.outline_mode === "planned") {
+                enumField(body, designSpecDepthCatalog(), depthLocked ? null : recommendedDepth(),
+                    function () { return STATE.design_spec_depth; },
+                    function (value) { STATE.design_spec_depth = value; },
+                    { disabled: depthLocked });
+            }
+            setSectionNote(sec, requiresComplete ? t("design_spec_depth_locked") :
+                (outlineLocked || depthLocked ? t("profile_locked") : ""));
         };
         refreshDesignSpecDepth();
         host.appendChild(sec);
@@ -4116,8 +4242,9 @@
         initCreativeSelection("mode", CAT.modes, "mode_behavior");
         initCreativeSelection("visual_style", CAT.visual_styles, "visual_style_behavior");
         var cc = colorRecommendationCandidates();
-        var csel = (REC.color && REC.color.selected != null) ? REC.color.selected :
-            selectedDesignDirectionIndex();
+        var selected = selectedDesignDirectionIndex();
+        var seed = selected === "unrestricted" ? 0 : selected;
+        var csel = (REC.color && REC.color.selected != null) ? REC.color.selected : seed;
         var c0 = cc[Math.min(csel, Math.max(cc.length - 1, 0))] || {};
         STATE.color = {
             name: localized(c0, "name") || c0.name || "",
@@ -4127,8 +4254,7 @@
         STATE.icons = pick("icons", CAT.icons);
 
         var tc = typographyRecommendationCandidates();
-        var tsel = (REC.typography && REC.typography.selected != null) ? REC.typography.selected :
-            selectedDesignDirectionIndex();
+        var tsel = (REC.typography && REC.typography.selected != null) ? REC.typography.selected : seed;
         var t0 = normTypography(tc[Math.min(tsel, Math.max(tc.length - 1, 0))] || {});
         STATE.typography = {
             name: localized(t0, "name") || t0.name || "",
@@ -4169,8 +4295,10 @@
         }
         var directions = designDirectionCandidates();
         if (directions.length) {
-            var selected = selectedDesignDirectionIndex();
             applyDesignDirection(directions[selected], selected, false);
+        } else {
+            ACTIVE_DIRECTION = null;
+            restoreVisualLocks(STATE);
         }
     }
 
@@ -4182,11 +4310,9 @@
 
         STATE.generation_mode = pick("generation_mode", CAT.generation_mode);
         STATE.refine_spec = booleanRecommendation("refine_spec", !!(REC.recommend && REC.recommend.refine_spec));
-        var designSpecDepth = REC.design_spec_depth && REC.design_spec_depth.value;
-        STATE.design_spec_depth = designSpecDepth === "complete" ? "complete" : "brief";
-        if (STATE.generation_mode === "split" || STATE.refine_spec) {
-            STATE.design_spec_depth = "complete";
-        }
+        STATE.outline_mode = recommendedOutlineMode();
+        STATE.design_spec_depth = recommendedDepth();
+        syncOutlineMode();
     }
 
     function initState() {
@@ -4262,7 +4388,8 @@
     }
 
     function imageStrategyValid(payload) {
-        if (!needsGeneratedImagesForUsage(payload.image_usage)) return true;
+        if (visualFieldFree("image_strategy")) return true;
+        if (ACTIVE_DIRECTION == null && !needsGeneratedImagesForUsage(payload.image_usage)) return true;
         var imageStrategy = payload.image_strategy || {};
         var rendering = String(imageStrategy.rendering || "").trim();
         if (!rendering) {
@@ -4286,7 +4413,7 @@
 
     function designSystemValid(payload) {
         var color = payload.color || {};
-        var palette = color.palette || {};
+        var palette = normPalette(color);
         var completePalette = PALETTE_ROLES.every(function (role) {
             return !!normHex(palette[role]);
         });
@@ -4299,8 +4426,8 @@
             ["title", "subtitle", "annotation"].every(function (role) {
                 return positiveNumber(sizes[role]);
             });
-        var valid = (completePalette || customPalette) &&
-            completeFamilies && completeSizes;
+        var valid = (visualFieldFree("color") || completePalette || customPalette) &&
+            (visualFieldFree("typography") || (completeFamilies && completeSizes));
         if (!valid) {
             var message = color.name === "custom" && !customPalette
                 ? t("custom_color_required")
@@ -4422,8 +4549,26 @@
         renderForStage(stage);
     }
 
+    function applyVisualRestrictions(payload) {
+        restoreVisualLocks(payload);
+        if (ACTIVE_DIRECTION == null) return;
+        payload.design_directions = { selected: ACTIVE_DIRECTION };
+        payload.design_direction_mode = ACTIVE_DIRECTION === "unrestricted" ? "unrestricted" : "direction";
+        payload.restricted_fields = [];
+        payload.unrestricted_fields = [];
+        VISUAL_FIELDS.forEach(function (field) {
+            if (visualFieldFree(field)) {
+                payload.unrestricted_fields.push(field);
+                delete payload[field];
+            } else {
+                payload.restricted_fields.push(field);
+            }
+        });
+    }
+
     function confirm() {
         var btn = document.getElementById("btn-confirm");
+        syncOutlineMode();
         var payload = JSON.parse(JSON.stringify(STATE));
         normalizeTypographyForSubmit(payload);
         payload.stage = "final";
@@ -4432,10 +4577,11 @@
         if (!String(payload.image_notes || "").trim()) delete payload.image_notes;
         if (!needsGeneratedImagesForUsage(payload.image_usage)) {
             delete payload.image_ai_path;
-            delete payload.image_strategy;
+            if (ACTIVE_DIRECTION == null) delete payload.image_strategy;
         } else {
             payload.image_strategy = normalizedImageStrategy(payload.image_strategy);
         }
+        applyVisualRestrictions(payload);
         normalizeCreativePayload(payload);
         if (!imageStrategyValid(payload)) return;
         if (!designSystemValid(payload)) return;

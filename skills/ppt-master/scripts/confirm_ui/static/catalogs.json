@@ -1505,6 +1505,46 @@
       "label_ja": "分割モード"
     }
   ],
+  "design_direction_mode": [
+    {
+      "id": "unrestricted",
+      "label": "Unrestricted",
+      "label_zh": "不设限",
+      "label_zh_tw": "不設限",
+      "label_en": "Unrestricted",
+      "label_ja": "制限なし",
+      "desc_zh": "只锁定你手动调整的项，其余交由 AI 结合内容自由发挥。",
+      "desc_zh_tw": "只鎖定你手動調整的項目，其餘交由 AI 依內容自由發揮。",
+      "desc_en": "Only your edits are fixed. AI chooses the rest to suit the content.",
+      "desc_ja": "手動で変更した項目だけを固定し、ほかは内容に合わせて AI に任せます。",
+      "hint_zh": "不设限 · 交由 AI 发挥",
+      "hint_zh_tw": "不設限 · 交由 AI 發揮",
+      "hint_en": "Unrestricted · Let AI choose",
+      "hint_ja": "制限なし · AI に任せる"
+    }
+  ],
+  "outline_mode": [
+    {
+      "id": "unrestricted",
+      "label": "Unrestricted",
+      "label_zh": "不设限",
+      "label_zh_tw": "不設限",
+      "label_en": "Unrestricted",
+      "label_ja": "制限なし",
+      "desc_zh": "不预写逐页大纲，由 AI 在制作时自由编排内容与节奏。",
+      "desc_zh_tw": "不預先撰寫逐頁大綱，由 AI 在製作時自由安排內容與節奏。",
+      "desc_en": "Let AI arrange the content and pacing during production without a slide-by-slide outline.",
+      "desc_ja": "ページごとの構成案は事前に作らず、制作時に内容やテンポを AI に任せます。"
+    },
+    {
+      "id": "planned",
+      "label": "Plan each slide first",
+      "label_zh": "先拟定逐页大纲",
+      "label_zh_tw": "先擬定逐頁大綱",
+      "label_en": "Plan each slide first",
+      "label_ja": "先にページごとの構成案を作成"
+    }
+  ],
   "design_spec_depth": [
     {
       "id": "brief",

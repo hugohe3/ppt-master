@@ -475,9 +475,20 @@ textarea.text-input { resize: vertical; line-height: 1.5; }
     padding-bottom: 2px;
 }
 .design-direction-card {
-    flex: 1 0 calc((100% - 20px) / 3);
+    flex: 1 0 calc((100% - 30px) / 4);
     min-width: 200px;
 }
+.design-direction-card .font-card-head { flex-wrap: wrap; }
+button.design-direction-card {
+    color: var(--ink);
+    background: var(--card);
+    font-weight: 600;
+    text-align: left;
+}
+button.design-direction-card .color-note { font-weight: 400; }
+.visual-adjustment summary { cursor: pointer; color: #1e4fa3; font-size: 13px; }
+.visual-adjustment[open] summary { margin-bottom: 12px; }
+.design-spec-depth-body .chips + .chips { margin-top: 10px; }
 .design-direction-card.adjusted {
     border-color: #d97706;
     background: #fffbeb;

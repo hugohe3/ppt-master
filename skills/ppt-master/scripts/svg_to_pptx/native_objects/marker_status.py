@@ -468,7 +468,7 @@ def _elem_has_empty_clip(elem: ET.Element, empty_clips: set[str]) -> bool:
     return bool(match and match.group(1) in empty_clips)
 
 
-def _iter_visible_active_native_markers(root: ET.Element) -> list[dict[str, str]]:
+def visible_active_native_markers(root: ET.Element) -> list[dict[str, str]]:
     """Collect visible, converter-reachable active chart/table replacement markers."""
     parent_by_id = {id(child): parent for parent in root.iter() for child in parent}
     empty_clips = _empty_clip_path_ids(root)
@@ -543,7 +543,7 @@ def collect_active_native_markers(
             root = ET.parse(svg_path).getroot()
         except (OSError, ET.ParseError):
             continue
-        for marker in _iter_visible_active_native_markers(root):
+        for marker in visible_active_native_markers(root):
             active_count += 1
             if marker["id"]:
                 identifiers.add(marker["id"])
@@ -603,7 +603,7 @@ def reconcile_design_spec_native_ready(
         if unrestricted:
             errors.extend(_unplanned_marker_errors(root, svg_path.name))
             continue
-        markers = _iter_visible_active_native_markers(root)
+        markers = visible_active_native_markers(root)
         if slide_num is None or slide_num not in by_slide:
             for marker in markers:
                 elem_id, name = marker["id"], marker["name"]

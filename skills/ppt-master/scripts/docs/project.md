@@ -15,6 +15,8 @@ python3 scripts/project_manager.py init <project_name> [--format <registered_for
 python3 scripts/project_manager.py import-sources <project_path> <source1_or_dir> [<source2_or_dir> ...] [--no-image-propagation]
 python3 scripts/project_manager.py scaffold-spec <project_path>  # optional manual helper
 python3 scripts/project_manager.py scaffold-lock <project_path>  # optional manual helper
+python3 scripts/project_manager.py compile-lock <project_path> [--json]
+python3 scripts/project_manager.py reconstruct-spec <project_path> [--output-dir <dir>] [--json]
 python3 scripts/project_manager.py validate <project_path>
 python3 scripts/project_manager.py info <project_path>
 python3 scripts/project_manager.py page-context <project_path> P07 [--pretty] [--record-usage]
@@ -76,10 +78,12 @@ Notes:
 - Files already under `projects/` move into `sources/` by default. Pass `--copy`
   to preserve them in place.
 - `--move` and `--copy` are mutually exclusive.
-- Normal Generate authoring reads `templates/design_spec_reference.md`, writes
-  the complete `design_spec.md` from scratch, then reads
-  `templates/spec_lock_reference.md` and writes the complete lock projection.
-  It does not call either scaffold command.
+- `design_spec.md` is the source of truth. Record confirmed constraints and
+  leave unrestricted visual choices blank or omitted. In §I, `Outline Mode`
+  defaults to `planned` for older specs. An `unrestricted` outline leaves
+  the detailed §IX roster open. `compile-lock` validates the spec and atomically
+  derives `spec_lock.md`. Its JSON receipt lists the path, outline mode, page
+  count and which sections are locked or unrestricted.
 - Optional `scaffold-spec` creates `design_spec.md` from
   `templates/scaffolds/design_spec.md`; `scaffold-lock` creates `spec_lock.md`
   from `templates/scaffolds/spec_lock.md`. Both substitute project/canvas
@@ -88,24 +92,20 @@ Notes:
 - `validate` parses the existing Markdown artifacts against
   `templates/schemas/design_spec.schema.json` and
   `templates/schemas/spec_lock.schema.json`. It reports missing sections and
-  fields, including per-slide `Audience move` and `Relationships` lines,
+  fields, including planned slides' `Audience move` and `Relationships` lines,
   illegal enums, malformed page keys, and unmet conditional sections.
   When optional custom reference lists are present, it also requires every id
   to resolve to the matching mode, visual-style, or image-rendering catalog,
   rejects duplicates, and rejects reference rows on non-custom selections;
   under `## forbidden` on versioned locks, every non-empty, non-baseline list
   item must end with `(user)`;
-  it does not rewrite either artifact or compare their values for textual
-  equality. It also does not prove final-confirmation → Design Spec fidelity or
-  Design Spec/context → lock semantic fidelity; Generate Step 4 owns those two
-  gates before this structural validation. Validation reads the planning
-  artifacts only and never reopens `confirm_ui/result.json`; the final result is
-  consumed once into the Design Spec before validation begins. The design schema is structural lint for
-  the human-readable brief; the lock schema owns machine execution values. For
+  validation leaves both files unchanged. It checks the compiled projection
+  for current versioned specs. It never reopens `confirm_ui/result.json`.
+  Review the spec against the confirmed choices before compilation. For
   structured template use, strict input prototypes must match their assigned
   Master/Layout; adaptive input prototypes retain the assigned Master while a
   new output Layout already declared by Strategist is cross-validated after its
-  generated SVG exists. Versioned
+  generated SVG exists.
   Direct-authored current artifacts and optional scaffolds carry the schema
   marker. Markerless legacy artifacts are left on
   their prior validation path with a warning;
@@ -116,6 +116,49 @@ Notes:
   Multi-deck per project: `<stem>` is the archived stem, including any collision
   suffix. Each deck gets its own artifacts and `decks[]` entry; re-running
   intake for an existing archived stem replaces its entry.
+
+### Reconstruct a finished deck
+
+```bash
+python3 scripts/project_manager.py reconstruct-spec projects/demo --json
+python3 scripts/project_manager.py reconstruct-spec projects/demo --output-dir reports/demo
+```
+
+The command reads local files only. Default projects with or without a plan
+and Quick projects share one archive format. The only output is
+`analysis/design_spec.as-built.md` or `<output-dir>/design_spec.as-built.md`.
+Running it again replaces that draft. It leaves the root spec, lock, SVGs and
+validation reports untouched. The JSON receipt contains `path`, `page_count`
+and `unknown_fields`. An error produces an `error` object and a nonzero exit.
+
+The draft follows the Design Spec sections. Its planned §IX lists the finished
+`svg_output/` roster in numeric filename order. Original Outline Mode records
+how planning started when known. Each slide preserves observed text and names
+its title source. Title placeholders take precedence over speaker-note headings,
+existing outline titles, semantic IDs, short nonnumeric text near the top and
+finally the SVG filename. Font size never selects a title.
+
+The archive separates observed styles, icons, image paths, native chart and
+table markers, math, links, notes and animation settings from prior decisions.
+It reads `notes/total.md`, split notes, `animations.json` and
+`images/image_sources.json` when available. Only the matching project image
+path receives a credit. A same-named file under `sources/` has independent
+provenance. Only a final, confirmed `confirm_ui/result.json` supplies UI evidence.
+Observed images cannot establish mandatory placements or authorize acquisition.
+
+Before using the draft with `spec_review`, resolve the **Unknown / Unrecoverable
+Fields** list, verify inferred titles and observed resources, and remove
+archive annotations. Confirm the revised constraints before saving the
+approved document as `<project_path>/design_spec.md`. Then run all three checks.
+
+```bash
+python3 scripts/project_manager.py compile-lock <project_path>
+python3 scripts/project_manager.py validate <project_path>
+python3 scripts/svg_quality_checker.py <project_path> --canonical-authoring --stage final
+```
+
+Resolve diagnostics and generate a fresh quality report. Never reuse a report
+from before the revision.
 
 ### On-demand page execution view
 

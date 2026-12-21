@@ -8,6 +8,7 @@ Usage:
     python3 scripts/project_manager.py scaffold-spec <project_path>
     python3 scripts/project_manager.py scaffold-lock <project_path>
     python3 scripts/project_manager.py compile-lock <project_path> [--json]
+    python3 scripts/project_manager.py reconstruct-spec <project_path> [--output-dir DIR] [--json]
     python3 scripts/project_manager.py validate <project_path>
     python3 scripts/project_manager.py next-commands <project_path> [--stage STAGE]
     python3 scripts/project_manager.py info <project_path>
@@ -1430,6 +1431,7 @@ def build_parser() -> argparse.ArgumentParser:
   python3 scripts/project_manager.py scaffold-spec projects/demo_ppt169_20260718
   python3 scripts/project_manager.py scaffold-lock projects/demo_ppt169_20260718
   python3 scripts/project_manager.py compile-lock projects/demo_ppt169_20260718
+  python3 scripts/project_manager.py reconstruct-spec projects/demo --json
   python3 scripts/project_manager.py validate projects/demo
   python3 scripts/project_manager.py info projects/demo
   python3 scripts/project_manager.py page-context projects/demo P07 --record-usage
@@ -1495,6 +1497,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     compile_parser.add_argument("project_path", type=Path, help="Project directory")
     compile_parser.add_argument("--json", action="store_true", help="Print a JSON receipt")
+
+    reconstruct = subparsers.add_parser(
+        "reconstruct-spec", help="Archive observed slides as design_spec.as-built.md",
+    )
+    reconstruct.add_argument("project_path", type=Path, help="Project with finished svg_output slides")
+    reconstruct.add_argument("--output-dir", type=Path, help="Destination directory (default: <project>/analysis)")
+    reconstruct.add_argument("--json", action="store_true", help="Print a JSON receipt")
 
     validate = subparsers.add_parser("validate", help="Validate a project directory")
     validate.add_argument("project_path", help="Project directory")
@@ -1652,12 +1661,17 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[OK] Execution lock scaffold created: {artifact_path}")
             return 0
 
-        if args.command == "compile-lock":
-            from .compile_lock import compile_lock
-
+        if args.command in {"compile-lock", "reconstruct-spec"}:
             try:
-                receipt = compile_lock(args.project_path)
-            except (ValueError, OSError) as exc:
+                if args.command == "reconstruct-spec":
+                    from .reconstruct_spec import reconstruct_spec
+
+                    receipt = reconstruct_spec(args.project_path, args.output_dir)
+                else:
+                    from .compile_lock import compile_lock
+
+                    receipt = compile_lock(args.project_path)
+            except (ValueError, OSError, RuntimeError) as exc:
                 if args.json:
                     print(json.dumps({"error": str(exc)}, ensure_ascii=False))
                 else:
@@ -1665,6 +1679,8 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
             if args.json:
                 print(json.dumps(receipt, ensure_ascii=False))
+            elif args.command == "reconstruct-spec":
+                print(f"[OK] {receipt['path']} ({receipt['page_count']} slides)")
             else:
                 print(f"[OK] {receipt['path']} locked=[{', '.join(receipt['locked'])}] "
                       f"unrestricted=[{', '.join(receipt['unrestricted'])}]")
