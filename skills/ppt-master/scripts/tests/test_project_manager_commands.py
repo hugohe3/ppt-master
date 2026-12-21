@@ -62,7 +62,8 @@ class ProjectCommandsTests(unittest.TestCase):
                 "assets": {"image_search.py"},
                 "author": {"data_visual_svg.py", "diagram_fragment_svg.py", "svg_components.py",
                            "svg_quality_checker.py"},
-                "finalize": {"animation_config.py", "finalize_svg.py", "svg_to_pptx.py", "pptx_delivery_check.py"},
+                "finalize": {"animation_config.py", "project_manager.py", "finalize_svg.py",
+                             "svg_to_pptx.py", "pptx_delivery_check.py"},
             }
             parts = []
             for stage, scripts in stages.items():
@@ -97,7 +98,10 @@ class ProjectCommandsTests(unittest.TestCase):
             args = [argv[2:] for argv in commands if Path(argv[1]).name == "project_manager.py"]
             parsed = [project_manager.build_parser().parse_args(argv) for argv in args]
             self.assertTrue({"scaffold-spec", "scaffold-lock"} <= {item.command for item in parsed})
-            self.assertTrue(all(item.project_path == root for item in parsed))
+            verify, = [item for item in parsed if item.command == "quick-verify"]
+            self.assertTrue(verify.json)
+            self.assertIn("--publish-draft", output)
+            self.assertTrue(all(Path(item.project_path) == Path(root) for item in parsed))
             for _, script, *argv in commands:
                 name = Path(script).name
                 if name == "image_search.py":
@@ -148,7 +152,7 @@ class ProjectCommandsTests(unittest.TestCase):
             self.assertIn("next-commands", valid.splitlines()[-1])
             quick_project = Path(tmp) / "quick_20261218"
             quick = self._run("init", quick_project.name, "--dir", tmp, "--quick-generate")
-            self.assertIn("2. Run the Quick Mode final checker and exporter\nNext commands:", quick)
+            self.assertIn("2. Run quick-verify to check and stage the Quick Mode draft\nNext commands:", quick)
             self.assertTrue(quick.rstrip().endswith("--stage author"))
             for path, profile in ((project, "default"), (quick_project, "quick")):
                 log = (path / "validation/workflow.log").read_text(encoding="utf-8")

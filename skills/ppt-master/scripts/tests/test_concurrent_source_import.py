@@ -11,12 +11,13 @@ Usage:
     cd skills/ppt-master/scripts && python3 -m unittest tests.test_concurrent_source_import
 
 Dependencies:
-    None (standard library only)
+    Pillow and the project CLI
 """
 
 from __future__ import annotations
 
 import contextlib
+import csv
 import errno
 import io
 import json
@@ -217,6 +218,12 @@ class ConcurrentSourceImportTest(unittest.TestCase):
             sorted(item["filename"] for item in manifest),
             sorted(f"chart_{tag}.png" for tag in tags),
         )
+        sources = json.loads((self.project / "images/image_sources.json").read_text(encoding="utf-8"))
+        with (self.project / "analysis/image_analysis.csv").open(encoding="utf-8", newline="") as handle:
+            rows = list(csv.DictReader(handle))
+        expected = [item["filename"] for item in manifest]
+        self.assertCountEqual([item["filename"] for item in sources["items"]], expected)
+        self.assertCountEqual([row["Filename"] for row in rows], expected)
         for tag in tags:
             image_path = self.project / "images" / f"chart_{tag}.png"
             self.assertTrue(image_path.is_file(), image_path)

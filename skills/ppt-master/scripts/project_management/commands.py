@@ -24,7 +24,6 @@ from .paths import SCRIPTS_DIR
 
 
 _SCAFFOLD = "manual only, needs format in folder name and absent file"
-_QUICK = "Quick Mode adds --quick-generate"
 _PREFLIGHT = ("batch", "--input", "-", "--check-only")
 _FRAGMENTS = "array, replace --check-only with --output-dir DIR for fragments"
 _QUERIES = ("--batch", "{project}/images/image_queries.json", "-o", "{project}/images")
@@ -43,29 +42,32 @@ _COMMANDS = {
         (("diagram_fragment_svg.py", *_PREFLIGHT), f"describe KIND, render for one, {_FRAGMENTS}"),
         (("svg_components.py", "expand", "{project}"), "project-local fragments only, describe for syntax"),
         (("svg_quality_checker.py", "{project}", "--canonical-authoring", "--stage", "final", "--receipt", "json"),
-         f"use --stage early after P05 for 7+ pages, {_QUICK}"),
-        (("data_visual_svg.py", "verify", "{project}", "--json"), "native charts, before final checker in Quick Mode"),
+         "use --stage early after P05 for 7+ pages, Quick Mode adds --quick-generate there and ends with quick-verify"),
+        (("data_visual_svg.py", "verify", "{project}", "--json"), "native charts, before quick-verify in Quick Mode"),
     ),
     "finalize": (
-        (("animation_config.py", "scaffold", "{project}", "--auto-plan"), "new motion, list-groups for hints"),
-        (("animation_config.py", "validate", "{project}"), "with animations.json"),
+        (("animation_config.py", "scaffold", "{project}", "--auto-plan"),
+         "new motion, list-groups for hints, Guided Mode runs animation_config.py validate"),
+        (("project_manager.py", "quick-verify", "{project}", "--json"),
+         "Quick Mode only, review the preview then use the printed --publish-draft command"),
         (("finalize_svg.py", "{project}"), "Guided Mode only"),
-        (("svg_to_pptx.py", "{project}"), _QUICK),
+        (("svg_to_pptx.py", "{project}"), "Guided Mode export"),
         (("pptx_delivery_check.py", "<printed_output.pptx>", "--json"),
-         "after export, --pdf <rendered.pdf> only for a matching existing render, never install or run LibreOffice"),
+         "after Guided Mode export, --pdf <rendered.pdf> only for a matching existing render"),
     ),
 }
 COMMAND_STAGES = ("all", *_COMMANDS)
 
 
-def _command(script: str, *args: str) -> str:
+def script_command(script: str, *args: str) -> str:
+    """Quote a runnable command for a bundled script."""
     return shlex.join(["python3", (SCRIPTS_DIR / script).as_posix(), *args])
 
 
 def next_commands_hint(project: str, stage: str = "all") -> str:
     """Point human-readable receipts at one project-bound command list."""
     path = Path(project).resolve().as_posix()
-    return "Next commands: " + _command("project_manager.py", "next-commands", path, "--stage", stage)
+    return "Next commands: " + script_command("project_manager.py", "next-commands", path, "--stage", stage)
 
 
 def next_commands(project: Path, stage: str = "all") -> str:
@@ -77,6 +79,6 @@ def next_commands(project: Path, stage: str = "all") -> str:
     lines = []
     for key in stages:
         for (script, *args), note in _COMMANDS[key]:
-            command = _command(script, *(arg.format(project=path) for arg in args))
+            command = script_command(script, *(arg.format(project=path) for arg in args))
             lines.append(f"{command}  # {note}")
     return "\n".join(lines)

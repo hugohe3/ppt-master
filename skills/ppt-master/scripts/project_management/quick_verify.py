@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""
+PPT Master - Quick Mode Draft Verification
+
+Run the existing project tools in order and summarize their receipts. See docs/project.md.
+
+Usage:
+    python3 scripts/project_manager.py quick-verify <project_path> [options]
+
+Examples:
+    python3 scripts/project_manager.py quick-verify projects/demo --json
+
+Dependencies:
+    The bundled checker, exporter and delivery tools, with optional LibreOffice.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+from pathlib import Path
+from xml.etree import ElementTree as ET
+
+from slide_roster import discover_slide_svgs
+from svg_to_pptx.pptx_package.export_artifacts import DRAFT
+from svg_xml import BOOLEAN_ATTR, COMPONENT_ATTR, MERMAID_ATTR
+
+from .commands import script_command
+from .paths import REPO_ROOT, SCRIPTS_DIR
+
+_EXPANDERS = {
+    COMPONENT_ATTR: "svg_components",
+    BOOLEAN_ATTR: "shape_boolean_svg",
+    "data-pptx-preset": "preset_shape_svg",
+    MERMAID_ATTR: "mermaid_to_svg",
+    "data-pptx-visual-spec": "data_visual_svg",
+}
+_SWITCHES = {
+    "--native-charts-and-tables": "Export declared native charts and tables",
+    "--no-notes": "Skip notes splitting and embedding",
+    "--no-animations": "Skip separate animation validation and disable motion in the draft",
+    "--reflow-text": "Enable text reflow in the draft",
+    "--no-merge": "Keep separate text lines in the draft",
+}
+
+
+def add_arguments(parser: argparse.ArgumentParser) -> None:
+    """Register the Quick Mode controls and supported export options."""
+    parser.add_argument("project_path", type=Path, help="Project directory")
+    for flag, help_text in _SWITCHES.items():
+        parser.add_argument(flag, action="store_true", help=help_text)
+    parser.add_argument("-a", "--animation-effect", help="Object animation effect for svg_to_pptx.py -a")
+    parser.add_argument("-t", "--transition", help="Slide transition for svg_to_pptx.py -t")
+    parser.add_argument("--image-sizing", choices=("cap", "display"), help="Draft image sizing mode")
+    parser.add_argument("--skip-preview", action="store_true", help="Skip LibreOffice rendering")
+    parser.add_argument("--skip-expand", action="store_true", help="Skip scanning and expanding inline declarations")
+    parser.add_argument("--json", action="store_true", help="Print one compact JSON receipt")
+
+
+def _export_options(args: argparse.Namespace) -> list[str]:
+    flags = [flag for flag in _SWITCHES if getattr(args, flag[2:].replace("-", "_"))]
+    values = (("-a", args.animation_effect), ("-t", args.transition), ("--image-sizing", args.image_sizing))
+    for flag, value in values:
+        if value is not None:
+            flags.extend([flag, value])
+    return flags
+
+
+def _expanders(slides: list[Path]) -> list[str]:
+    """Inspect exact attribute names once, ignoring comments and expanded provenance."""
+    found = set()
+    for slide in slides:
+        source = slide.read_bytes()
+        if not any(marker.encode() in source for marker in _EXPANDERS):
+            continue
+        try:
+            root = ET.fromstring(source)
+        except ET.ParseError:
+            # Let the final checker report malformed pages with the other diagnostics.
+            continue
+        for element in root.iter():
+            found.update(_EXPANDERS.keys() & element.attrib.keys())
+    return [script for marker, script in _EXPANDERS.items() if marker in found]
+
+
+def _run(script: str, *args: str | Path, receipt: bool = False) -> dict:
+    """Keep child logs private. Failed gates can still supply structured diagnostics."""
+    result = subprocess.run(
+        [sys.executable, str(SCRIPTS_DIR / script), *map(str, args)],
+        cwd=REPO_ROOT, capture_output=True, encoding="utf-8", errors="replace",
+    )
+    if receipt:
+        try:
+            data = json.loads(result.stdout)
+        except json.JSONDecodeError:
+            data = None
+        if isinstance(data, dict) and (not result.returncode or data.get("status") == "failed"):
+            return data
+        if not result.returncode:
+            raise RuntimeError(f"{script} returned an invalid JSON receipt")
+    if result.returncode:
+        lines = (result.stderr.strip() or result.stdout.strip()).splitlines()
+        errors = [line for line in lines if "error" in line.lower() or "Missing notes:" in line]
+        detail = " | ".join(line.strip()[:200] for line in (errors[:3] or lines[-3:]))
+        raise RuntimeError(f"{script} (exit {result.returncode}) {detail}")
+    return {}
+
+
+def _check(project: Path, summary: dict) -> None:
+    if not (project / "svg_output").is_dir():
+        raise RuntimeError(f"Expected a project with an svg_output directory at {project}")
+    receipt = _run(
+        "svg_quality_checker.py", project, "--quick-generate", "--canonical-authoring",
+        "--stage", "final", "--receipt", "json", receipt=True,
+    )
+    path = project / "validation/svg_quality_report.json"
+    report = json.loads(path.read_text(encoding="utf-8"))
+    counts = report["summary"]
+    carriers = report["carrier_receipt"]
+    totals = {**carriers["totals"], **carriers.get("native_objects", {})}
+    summary["slide_count"] = counts["total"]
+    summary["checker"] = {
+        **{key: counts[key] for key in ("passed", "total", "errors", "warnings")},
+        "p50_pt": report["typography"].get("p50_pt"),
+        "carriers": {name: count for name, count in totals.items() if count},
+    }
+    if receipt["status"] != "passed" or counts["errors"]:
+        errors = [
+            f"{item['file'] or 'project'} [{item['rule']}] {item['message']}"[:220]
+            for item in receipt.get("blocking", [])[:3]
+        ]
+        raise RuntimeError(" | ".join(errors) or f"Check failed. See {path}")
+
+
+def _preview(draft: Path, skip: bool, summary: dict) -> list[str]:
+    if skip:
+        summary["preview_status"] = "skipped"
+        return []
+    import pptx_preview
+
+    if not pptx_preview._find_soffice():
+        summary["preview_status"] = "skipped_no_libreoffice"
+        return []
+    preview = _run("pptx_preview.py", draft, "--odp", "--json", receipt=True)
+    if preview.get("status") == "failed":
+        raise RuntimeError(preview.get("error") or "Preview failed")
+    for key in ("pdf", "odp", "contact_sheet"):
+        if not Path(preview[key]).is_file():
+            raise RuntimeError(f"Missing preview output {preview[key]}")
+    summary["preview_status"] = "passed"
+    summary["contact_sheet"] = preview["contact_sheet"]
+    return ["--pdf", preview["pdf"], "--odp", preview["odp"]]
+
+
+def _delivery(draft: Path, renders: list[str], summary: dict) -> None:
+    path = draft.with_name("delivery_receipt.json")
+    result = _run(
+        "pptx_delivery_check.py", draft, "--receipt-out", path, "--json", *renders, receipt=True,
+    )
+    summary["delivery"] = {
+        "status": result["status"], "blockers": result["blocking_count"], "warnings": result["warning_count"],
+    }
+    if result["status"] not in ("passed", "passed-with-advisories") or result["blocking_count"]:
+        errors = [item for item in result.get("issues", []) if item["severity"] == "error"]
+        detail = " | ".join(f"[{item['code']}] {item['message']}"[:220] for item in errors[:3])
+        raise RuntimeError(detail or "Delivery check failed")
+    if not path.is_file():
+        raise RuntimeError(f"Missing delivery receipt {path}")
+
+
+def _verify(args: argparse.Namespace) -> dict:
+    project = args.project_path.resolve()
+    draft = project / DRAFT
+    summary = {
+        "status": "failed", "failed_step": None, "expanded": [], "slide_count": 0,
+        "checker": None, "notes": {"status": "not_run", "pages": 0}, "animations": "not_run",
+        "draft_pptx": None, "preview_status": "not_run", "contact_sheet": None,
+        "delivery": None, "publish_command": None,
+    }
+    step = "expand"
+    try:
+        if not args.skip_expand:
+            slides = discover_slide_svgs(project / "svg_output")
+            summary["slide_count"] = len(slides)
+            for script in _expanders(slides):
+                _run(f"{script}.py", "expand", project)
+                summary["expanded"].append(script)
+
+        step = "checker"
+        _check(project, summary)
+
+        step = "notes"
+        if not args.no_notes and (project / "notes/total.md").is_file():
+            _run("total_md_split.py", project)
+            summary["notes"] = {"status": "split", "pages": summary["slide_count"]}
+        else:
+            summary["notes"]["status"] = "disabled" if args.no_notes else "absent"
+
+        step = "animations"
+        if not args.no_animations and (project / "animations.json").is_file():
+            _run("animation_config.py", "validate", project)
+            summary["animations"] = "passed"
+        else:
+            summary["animations"] = "disabled" if args.no_animations else "absent"
+
+        step = "draft"
+        _run("svg_to_pptx.py", project, "--quick-generate", "--draft", *_export_options(args))
+        if not draft.is_file():
+            raise RuntimeError(f"Missing draft {draft}")
+        summary["draft_pptx"] = str(draft)
+
+        step = "preview"
+        renders = _preview(draft, args.skip_preview, summary)
+        step = "delivery"
+        _delivery(draft, renders, summary)
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError, ImportError) as exc:
+        summary["failed_step"] = step
+        summary["error"] = " ".join(str(exc).split())[:700]
+        if step == "notes":
+            summary["notes"]["status"] = "failed"
+        elif step == "animations":
+            summary["animations"] = "failed"
+        elif step == "preview":
+            summary["preview_status"] = "failed"
+    else:
+        summary["status"] = "passed"
+        summary["publish_command"] = script_command("svg_to_pptx.py", project.as_posix(), "--publish-draft")
+    return summary
+
+
+def run(args: argparse.Namespace) -> int:
+    """Print one bounded receipt and leave publication to the caller."""
+    summary = _verify(args)
+    if args.json:
+        print(json.dumps(summary, ensure_ascii=False, separators=(",", ":")))
+    else:
+        for key, value in summary.items():
+            if value is not None:
+                if isinstance(value, (dict, list)):
+                    value = json.dumps(value, ensure_ascii=False)
+                print(f"{key}: {value}")
+    return 0 if summary["status"] == "passed" else 1

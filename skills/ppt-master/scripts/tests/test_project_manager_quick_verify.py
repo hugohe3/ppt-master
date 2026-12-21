@@ -1,0 +1,258 @@
+#!/usr/bin/env python3
+"""
+PPT Master - Quick Mode Verification Tests
+
+Check the project CLI against real draft publication and isolated step failures.
+
+Usage:
+    python3 -m unittest tests.test_project_manager_quick_verify
+
+Examples:
+    python3 -m unittest tests.test_project_manager_quick_verify.QuickVerifyTests
+
+Dependencies:
+    The bundled Quick Mode tools. Tests do not require LibreOffice.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import shlex
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+
+_SCRIPTS = Path(__file__).resolve().parents[1]
+if str(_SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS))
+
+import pptx_preview  # noqa: E402
+import project_manager  # noqa: E402
+
+_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" lang="en-US" '
+    'data-pptx-page-role="cover" font-family="Arial, sans-serif">'
+    '<g id="title" data-pptx-bounds="80 60 600 100">'
+    '<text x="80" y="120" font-size="40" fill="#182F42">Sales by region</text></g>'
+    '<!-- <g data-pptx-component="unused"/> --></svg>'
+)
+_EXPANDERS = ["svg_components", "shape_boolean_svg", "preset_shape_svg", "mermaid_to_svg", "data_visual_svg"]
+_STEPS = {
+    "expand": "preset_shape_svg", "checker": "svg_quality_checker", "notes": "total_md_split",
+    "animations": "animation_config", "draft": "svg_to_pptx", "preview": "pptx_preview",
+    "delivery": "pptx_delivery_check",
+}
+
+
+class QuickVerifyTests(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.project = Path(tmp.name) / "team's review_ppt169_20261221"
+        self.slide = self.project / "svg_output/01_sales.svg"
+        self.slide.parent.mkdir(parents=True)
+        self.slide.write_text(_SVG, encoding="utf-8")
+        self.preview = self.project / "validation/preview"
+        self.preview.mkdir(parents=True)
+        self.draft = self.preview / "draft.pptx"
+        self.receipt = self.preview / "delivery_receipt.json"
+        self.notes = self.project / "notes/total.md"
+        self.notes.parent.mkdir()
+        self.notes.write_text("# Slide 1\nRegional results.\n", encoding="utf-8")
+        (self.project / "animations.json").write_text(
+            '{"defaults":{"transition":{"effect":"fade"}}}', encoding="utf-8",
+        )
+
+    def _cli(self, *flags: str, expected: int = 0) -> str:
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = project_manager.main(["quick-verify", str(self.project), *flags])
+        self.assertEqual(code, expected, out.getvalue() + err.getvalue())
+        self.assertEqual(err.getvalue(), "")
+        self.assertLessEqual(len(out.getvalue().splitlines()), 20)
+        return out.getvalue()
+
+    def _json(self, *flags: str, expected: int = 0) -> dict:
+        output = self._cli(*flags, "--json", expected=expected)
+        self.assertEqual(len(output.splitlines()), 1)
+        self.assertLess(len(output), 2400)
+        result = json.loads(output)
+        self.assertEqual(result["status"], "failed" if expected else "passed")
+        return result
+
+    def _publish(self, summary: dict) -> Path:
+        self.assertIsNone(summary["failed_step"])
+        self.assertEqual(Path(summary["draft_pptx"]), self.draft)
+        self.assertFalse((self.project / "exports").exists())
+        command = shlex.split(summary["publish_command"])
+        self.assertEqual(command[1:], [str(_SCRIPTS / "svg_to_pptx.py"), str(self.project), "--publish-draft"])
+        verified = self.draft.read_bytes()
+        result = subprocess.run([sys.executable, *command[1:]], capture_output=True, encoding="utf-8")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        published, = (self.project / "exports").glob("*.pptx")
+        self.assertEqual(published.read_bytes(), verified)
+        return published
+
+    def test_real_check_notes_motion_and_publish_without_libreoffice(self) -> None:
+        for name in ("draft.pdf", "draft.odp", "contact_sheet.png"):
+            (self.preview / name).write_bytes(b"stale")
+        with patch.object(pptx_preview, "_find_soffice", return_value=None):
+            result = self._json("--animation-effect", "none", "-t", "fade", "--image-sizing", "display")
+        self.assertEqual(result["expanded"], [])
+        self.assertEqual(result["slide_count"], 1)
+        self.assertEqual(result["checker"]["passed"], 1)
+        self.assertEqual(result["checker"]["errors"], 0)
+        self.assertEqual(result["checker"]["carriers"]["text_elements"], 1)
+        self.assertGreater(result["checker"]["p50_pt"], 0)
+        self.assertEqual(result["notes"], {"status": "split", "pages": 1})
+        self.assertEqual(result["animations"], "passed")
+        self.assertEqual(result["preview_status"], "skipped_no_libreoffice")
+        self.assertIsNone(result["contact_sheet"])
+        receipt = json.loads(self.receipt.read_text(encoding="utf-8"))
+        self.assertFalse(receipt["pdf_checked"])
+        self.assertFalse(receipt["odp_checked"])
+        self.assertEqual(result["delivery"]["blockers"], 0)
+        with zipfile.ZipFile(self._publish(result)) as archive:
+            self.assertIn(b"Regional results.", archive.read("ppt/notesSlides/notesSlide1.xml"))
+
+    def test_real_native_expansion_and_static_publication(self) -> None:
+        chart = (
+            '<g id="sales" data-pptx-visual-spec="1"><metadata type="application/json">'
+            '{"type":"column_chart","frame":{"x":80,"y":200,"width":800,"height":400},'
+            '"categories":["East","West"],"series":[{"name":"Sales","values":[10,20]}]}'
+            '</metadata></g>'
+        )
+        self.slide.write_text(_SVG.replace("</svg>", chart + "</svg>"), encoding="utf-8")
+        with patch.object(pptx_preview, "_find_soffice", side_effect=AssertionError("unexpected probe")):
+            result = self._json("--skip-preview", "--native-charts-and-tables", "--no-notes", "--no-animations")
+        self.assertEqual(result["expanded"], ["data_visual_svg"])
+        self.assertEqual(result["checker"]["carriers"]["chart"], 1)
+        self.assertEqual(result["notes"]["status"], "disabled")
+        self.assertFalse(self.notes.with_name("01_sales.md").exists())
+        self.assertEqual(result["animations"], "disabled")
+        self.assertEqual(result["preview_status"], "skipped")
+        published = self._publish(result)
+        self.assertTrue(published.name.endswith("_native_charts_tables.pptx"))
+        with zipfile.ZipFile(published) as archive:
+            self.assertTrue(any(name.startswith("ppt/charts/chart") for name in archive.namelist()))
+            self.assertNotIn("ppt/notesSlides/notesSlide1.xml", archive.namelist())
+            self.assertNotIn(b"<p:transition", archive.read("ppt/slides/slide1.xml"))
+
+    def test_real_checker_reports_blocker_and_never_exports(self) -> None:
+        self.slide.write_text(_SVG.replace('x="80"', 'x="1800"'), encoding="utf-8")
+        result = self._json(expected=1)
+        self.assertEqual(result["failed_step"], "checker")
+        self.assertGreater(result["checker"]["errors"], 0)
+        self.assertIn(self.slide.name, result["error"])
+        self.assertFalse(self.draft.exists())
+        self.assertIsNone(result["publish_command"])
+
+    def _simulate(self, argv, **kwargs):
+        """Model only the subprocess boundary, including separate stdout and stderr."""
+        self.assertEqual(argv[0], sys.executable)
+        self.assertTrue(kwargs["capture_output"])
+        script = Path(argv[1]).stem
+        failed = script == self.failure
+        data = {}
+        if script == "svg_quality_checker":
+            report = {
+                "summary": {"passed": 1, "total": 1, "errors": 0, "warnings": 2},
+                "typography": {"p50_pt": 18}, "carrier_receipt": {"totals": {"icons": 3}},
+            }
+            (self.preview.parent / "svg_quality_report.json").write_text(json.dumps(report), encoding="utf-8")
+            data = {"status": "passed"}
+        elif script == "svg_to_pptx":
+            self.draft.touch()
+        elif script == "pptx_preview":
+            for key, name in (("contact_sheet", "contact_sheet.png"), ("odp", "draft.odp"), ("pdf", "draft.pdf")):
+                (self.preview / name).touch()
+                data[key] = str(self.preview / name)
+        elif script == "pptx_delivery_check":
+            data = {
+                "status": "failed" if failed else "passed-with-advisories",
+                "blocking_count": int(failed), "warning_count": 1,
+                "issues": [{"severity": "error", "code": "slide_error", "message": "broken slide"}] if failed else [],
+            }
+            self.receipt.write_text(json.dumps(data), encoding="utf-8")
+        stderr = "progress\n" * 500 + "Error: deliberate failure" if failed else ""
+        return subprocess.CompletedProcess(argv, int(failed), json.dumps(data), stderr)
+
+    def test_order_forwarding_and_preview_delivery(self) -> None:
+        self.failure = None
+        self.slide.write_text(
+            '<svg><g data-pptx-visual-spec="1" data-pptx-boolean="x" data-pptx-component="x"/>'
+            '<g data-pptx-mermaid="1" data-pptx-preset="x" data-pptx-component="y"/></svg>', encoding="utf-8",
+        )
+        with patch.object(pptx_preview, "_find_soffice", return_value="soffice"), \
+                patch("subprocess.run", side_effect=self._simulate) as child:
+            result = self._json("-a", "auto", "--transition", "push", "--reflow-text", "--no-merge",
+                                "--image-sizing", "display", "--native-charts-and-tables")
+        calls = [call.args[0] for call in child.call_args_list]
+        self.assertEqual([Path(c[1]).stem for c in calls], _EXPANDERS + list(_STEPS.values())[1:])
+        self.assertEqual(result["expanded"], _EXPANDERS)
+        project = str(self.project)
+        for call in calls[:5]:
+            self.assertEqual(call[2:], ["expand", project])
+        self.assertEqual(calls[5][2:], [project, "--quick-generate", "--canonical-authoring",
+                                        "--stage", "final", "--receipt", "json"])
+        self.assertEqual(calls[6][2:], [project])
+        self.assertEqual(calls[7][2:], ["validate", project])
+        self.assertEqual(calls[8][2:], [project, "--quick-generate", "--draft", "--native-charts-and-tables",
+                                        "--reflow-text", "--no-merge", "-a", "auto", "-t", "push",
+                                        "--image-sizing", "display"])
+        self.assertEqual(calls[9][2:], [str(self.draft), "--odp", "--json"])
+        self.assertEqual(calls[10][2:], [str(self.draft), "--receipt-out", str(self.receipt), "--json",
+                                         "--pdf", str(self.preview / "draft.pdf"),
+                                         "--odp", str(self.preview / "draft.odp")])
+        self.assertEqual(result["checker"]["warnings"], 2)
+        self.assertEqual(result["contact_sheet"], str(self.preview / "contact_sheet.png"))
+        self.assertEqual(result["delivery"], {"status": "passed-with-advisories", "blockers": 0, "warnings": 1})
+
+    def test_each_hard_failure_stops_the_sequence_and_bounds_errors(self) -> None:
+        self.slide.write_text('<svg><g data-pptx-preset="x"/></svg>', encoding="utf-8")
+        for index, (step, script) in enumerate(_STEPS.items(), 1):
+            self.failure = script
+            with self.subTest(step=step), patch.object(pptx_preview, "_find_soffice", return_value="soffice"), \
+                    patch("subprocess.run", side_effect=self._simulate) as child:
+                result = self._json(expected=1)
+                self.assertEqual(result["failed_step"], step)
+                self.assertIsNone(result["publish_command"])
+                self.assertIn("broken slide" if step == "delivery" else "deliberate failure", result["error"])
+                self.assertEqual(child.call_count, index)
+                self.assertEqual(Path(child.call_args.args[0][1]).stem, script)
+
+    def test_skip_expand_and_absent_sidecars_in_text_mode(self) -> None:
+        self.failure = None
+        self.slide.write_text('<svg data-pptx-mermaid="1"/>', encoding="utf-8")
+        self.notes.rename(self.notes.with_suffix(".txt"))
+        (self.project / "animations.json").rename(self.project / "other.json")
+        with patch("subprocess.run", side_effect=self._simulate) as child:
+            out = self._cli("--skip-expand", "--skip-preview")
+        self.assertEqual(child.call_count, 3)
+        self.assertIn("expanded: []", out)
+        self.assertIn("animations: absent", out)
+        self.assertIn("--publish-draft", out)
+
+    def test_one_read_per_page_and_no_expanders_for_comments_or_provenance(self) -> None:
+        self.failure = None
+        second = self.slide.with_name("02_extra.svg")
+        second.write_text(
+            '<svg><g data-pptx-component-source="badge" data-pptx-preset-expanded="rect"/>'
+            '<text>data-pptx-boolean="union"</text></svg>', encoding="utf-8",
+        )
+        read_bytes = Path.read_bytes
+        with patch.object(Path, "read_bytes", autospec=True, side_effect=read_bytes) as read, \
+                patch("subprocess.run", side_effect=self._simulate) as child:
+            result = self._json("--skip-preview", "--no-notes", "--no-animations")
+        reads = [call.args[0] for call in read.call_args_list if call.args[0].suffix == ".svg"]
+        self.assertEqual(reads, [self.slide, second])
+        self.assertEqual(result["expanded"], [])
+        self.assertEqual(child.call_count, 3)
+        draft_args = child.call_args_list[1].args[0]
+        self.assertEqual(draft_args[3:], ["--quick-generate", "--draft", "--no-notes", "--no-animations"])

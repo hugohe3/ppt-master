@@ -12,7 +12,8 @@ Main entry point for project setup and validation.
 
 ```bash
 python3 scripts/project_manager.py init <project_name> [--quick-generate] [--format <registered_format>]
-python3 scripts/project_manager.py import-sources <project_path> <source1_or_dir> [<source2_or_dir> ...] [--no-image-propagation]
+python3 scripts/project_manager.py import-sources <project_path> <sources...> [--move | --copy] [--no-image-propagation]
+python3 scripts/project_manager.py quick-verify <project_path> [options]
 python3 scripts/project_manager.py scaffold-spec <project_path>  # optional manual helper
 python3 scripts/project_manager.py scaffold-lock <project_path>  # optional manual helper
 python3 scripts/project_manager.py compile-lock <project_path> [--json]
@@ -30,8 +31,8 @@ Notes:
   into the runtime `images/` pool. Create Template project-scope reference
   intake requires this switch; see [Create Template §1A](../../workflows/create-template.md#1a-pptx-reference).
   Generate keeps the default propagation. It covers
-  new conversions and existing companion Markdown. Explicit bitmap inputs
-  still enter `images/`; the switch does not clean up images imported earlier.
+  new conversions and existing companion Markdown. Explicit image inputs
+  still enter `images/`. Previously imported images remain in place.
 - A moved topic-research pair `projects/<slug>.md` takes its sibling
   `projects/<slug>_web_sources/` along to `analysis/research_web_sources/`.
 - Local sources under `projects/` are moved into the target project unless
@@ -52,13 +53,22 @@ Notes:
   and `validation/workflow.log` without a README.
 - Files outside `projects/` are always copied into `sources/`
 - `--move` applies only to sources under the repository's `projects/` tree
-- A directly supplied supported bitmap is also copied into `images/` with a
-  collision-safe basename while its original remains archived in `sources/`
-- SVG/EMF/WMF inputs stay source assets unless a converter manifest supplies
-  display metadata. Embedded Office vectors extracted from DOCX/PPTX land in
-  `images/` with `image_manifest.json` as first-class image assets and are
-  never converted to PNG; a blank browser preview of an EMF/WMF is expected.
-  Export behavior for them: [`svg-pipeline.md`](svg-pipeline.md)
+- Supplied bitmaps and SVG/EMF/WMF files keep their original format in
+  `sources/` and get collision-safe names in `images/`. Converter companions
+  use `image_manifest.json` to propagate extracted assets. For an article
+  without that manifest, pass both `article.md` and `article_files/`.
+  EMF/WMF files can appear blank in a browser. See [native export](svg-pipeline.md).
+- When a batch stages images, [the importer](../project_management/imported_images.py)
+  atomically appends missing filenames to [`images/image_sources.json`](image.md#image_sourcesjson-format).
+  It preserves existing records and metadata, matches filenames case-insensitively
+  and rejects a damaged manifest. Each new `items` entry records the runtime
+  filename, project-relative archived `source_path`, dimensions, `status: Existing`,
+  `provider: provided`, `selection_method: imported-source` and `license_tier: manual`.
+  No credit is inferred. Review rights before external use.
+- The same batch runs [`analyze_images.py`](../analyze_images.py) once for
+  the whole image pool and refreshes `analysis/image_analysis.csv`. The
+  `Images staged` line reports the batch count and flags unreadable inputs
+  whose dimensions could not be recorded. Text-only imports skip this work.
 - Directory inputs are expanded non-recursively. After Step 1 conversion,
   pass the source file/directory once when generated Markdown lives beside the
   original source. If Step 1 used `-o` to write Markdown elsewhere, pass both
@@ -116,6 +126,47 @@ Notes:
   Multi-deck per project: `<stem>` is the archived stem, including any collision
   suffix. Each deck gets its own artifacts and `decks[]` entry; re-running
   intake for an existing archived stem replaces its entry.
+
+### Verify a Quick Mode draft
+
+```bash
+python3 scripts/project_manager.py quick-verify "<project_path>" [--native-charts-and-tables] \
+  [--no-notes] [--no-animations] [-a EFFECT] [-t TRANSITION] [--reflow-text] \
+  [--no-merge] [--image-sizing {cap,display}] [--skip-preview] [--skip-expand] [--json]
+```
+
+[`quick-verify`](../project_management/quick_verify.py) stops at the first hard
+failure. It runs these steps in order and leaves publication to the caller.
+
+1. Scan `svg_output/*.svg` once and expand only declared components, Boolean
+   shapes, presets, Mermaid and data visuals, in that order. `--skip-expand`
+   bypasses the scan and expansion.
+2. Run the canonical Quick Mode final checker and read
+   `validation/svg_quality_report.json`. Warnings are advisory.
+3. Split `notes/total.md` when present. `--no-notes` skips splitting and embedding.
+4. Validate `animations.json` when present. `--no-animations` skips this separate
+   validation and disables motion. Omit effect and transition overrides in that case.
+5. Run `svg_to_pptx.py <project_path> --quick-generate --draft` with the selected export flags.
+   `-a` / `--animation-effect` and `-t` / `--transition` forward the exporter's
+   `-a` and `-t` values. The draft is `validation/preview/draft.pptx`.
+6. Render the PDF, ODP and contact sheet when LibreOffice is available.
+   `preview_status` is `passed`, `skipped` for `--skip-preview`, or
+   `skipped_no_libreoffice` when unavailable. A rendering failure stops the run.
+7. Check the draft with this run's PDF and ODP if rendered. Write
+   `validation/preview/delivery_receipt.json`. Zero blockers allow publication
+   even with advisories.
+
+The default output is a short text summary. `--json` emits one compact object
+with `status`, `failed_step`, `expanded`, `slide_count`, `checker` (passed, total,
+errors, warnings, p50_pt and nonzero carrier counts), `notes` (status and pages),
+`animations`, `draft_pptx`, `preview_status`, `contact_sheet`, `delivery` (status,
+blockers and warnings) and `publish_command`. A failure returns nonzero with
+`status: failed`, the step name and a bounded `error` message.
+
+On success (`status: passed`, exit 0), review the preview if available and run
+`python3 scripts/svg_to_pptx.py "<project_path>" --publish-draft`. Publication
+copies the verified bytes. The `_native_charts_tables.pptx` suffix applies when
+the draft actually contains native charts or tables. No export flags need repeating.
 
 ### Reconstruct a finished deck
 
