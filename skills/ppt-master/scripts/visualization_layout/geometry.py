@@ -36,6 +36,12 @@ def element(parent: ET.Element, tag: str, **attrs) -> ET.Element:
     })
 
 
+def plot_comment(key: str, area: dict[str, float]) -> ET.Element:
+    """Write the scoped plot rectangle consumed by chart verification."""
+    fields = " ".join(f"{k}={fmt(n)}" for k, n in area.items())
+    return ET.Comment(f" chart-plot-area: object={key} {fields} ")
+
+
 def number_format(values: list, unit: str) -> tuple[int, str]:
     if '"' in unit:
         raise ValueError("Units cannot contain double quotes")
@@ -134,8 +140,7 @@ class Drawing:
         self.x, self.y, self.w, self.h = x, y, width, height
         area = dict(x=x, y=y, width=width, height=height)
         self.payload["plot_area"] = {k: float(fmt(n)) for k, n in area.items()}
-        fields = " ".join(f"{k}={fmt(n)}" for k, n in area.items())
-        self.root.insert(0, ET.Comment(f" chart-plot-area: object={v.key} {fields} "))
+        self.root.insert(0, plot_comment(v.key, area))
 
     def fits(self, box: tuple) -> bool:
         x, y, w, h = box

@@ -446,9 +446,8 @@ class NativeTableMixedRunAuditTests(unittest.TestCase):
         return output, results[-1]
 
     def test_a06_mixed_runs_pass_stamp_checker_and_native_export_at_any_length(self) -> None:
-        import tempfile
-        import zipfile
-        from xml.etree import ElementTree as ET
+        from pptx_to_svg.color_resolver import ColorPalette, resolve_solid_fill_color
+        from pptx_to_svg.ooxml_loader import OoxmlPackage
 
         ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
         with tempfile.TemporaryDirectory() as tmp:
@@ -459,16 +458,17 @@ class NativeTableMixedRunAuditTests(unittest.TestCase):
                         Path(tmp) / str(length), self._table_svg(red_text)
                     )
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                    with zipfile.ZipFile(output) as package:
-                        slide = ET.fromstring(package.read("ppt/slides/slide1.xml"))
-                    cell = slide.find(".//a:tbl/a:tr/a:tc", ns)
+                    with OoxmlPackage(output) as package:
+                        slide = next(package.iter_slides())
+                        palette = ColorPalette(slide.master, package.resolve_theme(slide.master))
+                    cell = slide.part.xml.find(".//a:tbl/a:tr/a:tc", ns)
                     self.assertIsNotNone(cell)
                     actual = [
                         (run.find("a:t", ns).text, run.find("a:rPr", ns).get("b"),
-                         run.find("a:rPr/a:solidFill/a:srgbClr", ns).get("val"))
+                         resolve_solid_fill_color(run.find("a:rPr/a:solidFill", ns), palette)[0])
                         for run in cell.findall(".//a:r", ns)
                     ]
-                    self.assertEqual(actual, [("AAA", "0", "000000"), (red_text, "1", "FF0000")])
+                    self.assertEqual(actual, [("AAA", "0", "#000000"), (red_text, "1", "#FF0000")])
 
     def test_a06_missing_minority_bold_or_color_still_blocks_native_export(self) -> None:
         import tempfile

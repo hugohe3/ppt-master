@@ -3116,7 +3116,7 @@ def project_filter_errors(root: ET.Element, *, warnings: list[str] | None = None
             errors.add(
                 f'{label} cannot use filter; supported native targets are '
                 'rect, circle, image, path, polygon, text, a validated compact authored-'
-                'preset shape, and an exact registered carrier group'
+                'preset shape or connector, and an exact registered carrier group'
             )
         if tag == 'image' and elem.get('clip-path') is not None:
             errors.add(
@@ -3284,11 +3284,11 @@ def project_filter_errors(root: ET.Element, *, warnings: list[str] | None = None
 
 
 def _is_compact_authored_preset_filter_target(elem: ET.Element) -> bool:
-    """Recognize one validated project-authored preset shape filter target."""
+    """Recognize one validated project-authored preset filter target."""
     if (
         _svg_element_tag(elem) != 'g'
         or elem.get('data-pptx-authoring') != 'preset'
-        or elem.get('data-pptx-object') != 'shape'
+        or elem.get('data-pptx-object') not in {'shape', 'connector'}
         or elem.get('data-pptx-part') is not None
     ):
         return False
@@ -3418,15 +3418,19 @@ def is_picture_effect_carrier(elem: ET.Element) -> bool:
         )
     if (
         _svg_element_tag(picture) != 'svg'
-        or owner_kind != 'picture'
-        or picture.get('data-pptx-object') != 'picture'
         or picture.get('viewBox') is None
         or picture.get('preserveAspectRatio') != 'none'
     ):
         return False
     shape_id = elem.get('data-pptx-shape-id')
-    if (
-        shape_id is None
+    if owner_kind is None:
+        # Authored crops have no imported picture identity. The nested SVG
+        # validator checks the full viewport and unit-image contract.
+        if picture.get('data-pptx-object') is not None or picture.get('overflow') != 'hidden':
+            return False
+    elif (
+        owner_kind != 'picture' or picture.get('data-pptx-object') != 'picture'
+        or shape_id is None
         or picture.get('data-pptx-shape-id') != shape_id
     ):
         return False

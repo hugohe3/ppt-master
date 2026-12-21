@@ -339,13 +339,21 @@ def wrap_text(
         letter_spacing=letter_spacing,
         include_headroom=include_headroom,
     )
-    units = _protected_units(text)
-    if not units:
-        return [''], [0.0], []
+    lines, widths, oversized = [], [], []
+    for _, line, width in _wrap_units(_protected_units(text), max_width, lambda _, s: measure_text(s, **style)):
+        lines.append(line)
+        widths.append(width)
+        if line and width > max_width:
+            oversized.append((line, width))
+    return lines, widths, oversized
 
-    lines: list[str] = []
-    widths: list[float] = []
-    oversized: list[tuple[str, float]] = []
+
+def _wrap_units(units, max_width, measure):
+    """Yield the start unit, text and measured width for each plain or styled line."""
+    if not units:
+        yield 0, '', 0.0
+        return
+
     start = 0
     while start < len(units):
         fit_widths: dict[int, float] = {}
@@ -354,7 +362,7 @@ def wrap_text(
         while end < len(units):
             candidate_end = end + 1
             candidate = _joined_units(units, start, candidate_end)
-            candidate_width = measure_text(candidate, **style)
+            candidate_width = measure(start, candidate)
             if candidate_width > max_width:
                 break
             fit_widths[candidate_end] = candidate_width
@@ -363,17 +371,11 @@ def wrap_text(
             end = candidate_end
 
         if end == len(units):
-            line = _joined_units(units, start, end)
-            lines.append(line)
-            widths.append(fit_widths[end])
+            yield start, _joined_units(units, start, end), fit_widths[end]
             break
 
         if end == start:
-            unit = units[start].lstrip(' ')
-            unit_width = measure_text(unit, **style)
-            lines.append(unit)
-            widths.append(unit_width)
-            oversized.append((unit, unit_width))
+            yield start, candidate, candidate_width
             start += 1
             continue
 
@@ -384,10 +386,8 @@ def wrap_text(
             >= fit_widths[end] * _PREFERRED_BREAK_MIN_FILL - 1e-6
         ):
             line_end = preferred_end
-        lines.append(_joined_units(units, start, line_end))
-        widths.append(fit_widths[line_end])
+        yield start, _joined_units(units, start, line_end), fit_widths[line_end]
         start = line_end
-    return lines, widths, oversized
 
 
 def _render_wrapped_svg(lines: list[str], *, x: float, dy: float, y: float | None) -> str:

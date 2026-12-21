@@ -115,6 +115,14 @@ class MotionContractTests(unittest.TestCase):
         self._export("zero", "--kiosk", "--no-animations", "--auto-advance", "0")
         self.assertNotIn("[KIOSK][WARNING]", self.log)
 
+    def test_no_animations_still_reads_default_sidecar_for_advance_timings(self) -> None:
+        for payload in ("{", "[]", '{"version": 2}'):
+            with self.subTest(payload=payload):
+                self.config.write_text(payload, encoding="utf-8")
+                path = self._export("broken", "--no-animations", failed=True)
+                self.assertIn("Failed to load animation config", self.log)
+                self.assertFalse(path.exists())
+
     def test_sound_preflight_and_package_reject_empty_samples(self) -> None:
         config = {"defaults": {
             "animation": {"effect": "entrance_fade", "sound": "cue.wav"},

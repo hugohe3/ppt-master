@@ -4539,6 +4539,11 @@ def _read_image_size(data: bytes) -> tuple[float | None, float | None]:
         return (None, None)
     try:
         with Image.open(io.BytesIO(data)) as img:
+            # Pillow exposes EMF / placeable WMF bounds without a rasterizer.
+            if "wmf_bbox" in img.info:
+                x0, y0, x1, y1 = img.info["wmf_bbox"]
+                if x1 > x0 and y1 > y0:
+                    return x1 - x0, y1 - y0
             oriented = ImageOps.exif_transpose(img)
             try:
                 return oriented.size

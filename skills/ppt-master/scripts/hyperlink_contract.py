@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 from xml.etree import ElementTree as ET
 
 
@@ -43,6 +44,7 @@ _FORBIDDEN_EXTERNAL_SCHEMES = frozenset({
     "data",
     "file",
     "javascript",
+    "ppaction",
     "vbscript",
 })
 _NON_OUTPUT_ANCESTORS = frozenset({
@@ -105,12 +107,12 @@ def parse_hyperlink_target(
         raise HyperlinkContractError(
             "hyperlink target must not contain leading or trailing whitespace"
         )
-    if any(ord(char) < 0x21 or ord(char) == 0x7F for char in raw):
+    if any(char.isspace() or ord(char) < 0x21 or ord(char) == 0x7F for char in raw):
         raise HyperlinkContractError(
             "hyperlink target must not contain whitespace or control characters; "
             "percent-encode URI spaces"
         )
-    if "\\" in raw:
+    if "\\" in raw or re.match(r"^[A-Za-z]:/", raw):
         raise HyperlinkContractError(
             "hyperlink target must use URI syntax, not a filesystem path"
         )
@@ -142,6 +144,17 @@ def parse_hyperlink_target(
         raise HyperlinkContractError(
             f"external hyperlink scheme {scheme!r} is not allowed"
         )
+    if not raw[scheme_match.end():] or re.search(r"%(?![0-9A-Fa-f]{2})", raw):
+        raise HyperlinkContractError("supply a complete URI with valid percent escapes")
+    if scheme in {"http", "https"}:
+        try:
+            target = urlsplit(raw)
+            # Reading port also rejects malformed and out-of-range values.
+            _ = target.port
+        except ValueError as exc:
+            raise HyperlinkContractError(f"invalid HTTP hyperlink: {exc}") from exc
+        if not target.hostname:
+            raise HyperlinkContractError("HTTP hyperlinks require a host")
     return HyperlinkTarget(raw=raw, kind="external")
 
 
