@@ -142,13 +142,12 @@ def get_library_scope(root: Path, kind: str) -> str | None:
     return None
 
 
-_BRAND_REQUIRED_SECTIONS = (
-    ("I", "Brand Overview"),
-    ("II", "Color Scheme"),
-    ("III", "Typography"),
-    ("IV", "Logo"),
-    ("V", "Voice & Tone"),
-    ("VI", "Icon Style"),
+_BRAND_IDENTITY_SECTIONS = (
+    "II. Color Scheme",
+    "III. Typography",
+    "IV. Logo",
+    "V. Voice & Tone",
+    "VI. Icon Style",
 )
 _BRAND_FORBIDDEN_SECTIONS = (
     "Page Roster",
@@ -164,14 +163,19 @@ _BRAND_PROVENANCE_VALUES = {"fact", "approx", "user"}
 _BRAND_ASSET_REF_RE = re.compile(
     r"`((?:\.\./)+(?:images|icons)/[^`]+)`"
 )
-_STYLE_REQUIRED_SECTIONS = (
-    ("I", "Style Overview"),
-    ("II", "Communication Method"),
-    ("III", "Page Role Vocabulary"),
-    ("IV", "Evidence & Data Expression"),
-    ("V", "Visual System Defaults"),
-    ("VI", "Image & Icon Direction"),
-    ("VII", "Review Focus"),
+_DECK_REQUIRED_SECTIONS = (
+    "I. Template Overview",
+    "IV. Signature Design Elements",
+    "V. Page Roster",
+)
+_STYLE_SECTIONS = (
+    "I. Style Overview",
+    "II. Communication Method",
+    "III. Page Role Vocabulary",
+    "IV. Evidence & Data Expression",
+    "V. Visual System Defaults",
+    "VI. Image & Icon Direction",
+    "VII. Review Focus",
 )
 _STYLE_FORBIDDEN_SECTIONS = (
     "Brand Overview",
@@ -186,38 +190,7 @@ _STYLE_FORBIDDEN_SECTIONS = (
     "Page Roster",
     "Placeholder Overrides",
 )
-_STYLE_REQUIRED_FIELDS = {
-    "I. Style Overview": (
-        "Style Name",
-        "Best Fit",
-        "Reusable Intent",
-        "Sources",
-    ),
-    "II. Communication Method": (
-        "Argument Flow",
-        "Page Message Discipline",
-        "Claim Discipline",
-    ),
-    "IV. Evidence & Data Expression": (
-        "Argument Trace",
-        "Charts",
-        "Tables",
-        "Sources",
-        "Native Editability",
-    ),
-    "V. Visual System Defaults": (
-        "Composition",
-        "Density",
-        "Decoration",
-        "Color Behavior",
-        "Typography Character",
-    ),
-    "VI. Image & Icon Direction": (
-        "Image Usage",
-        "Image Treatment",
-        "Icon Treatment",
-    ),
-}
+_STYLE_OVERVIEW_FIELDS = ("Style Name", "Best Fit", "Reusable Intent", "Sources")
 _STYLE_CUSTOM_FIELDS = (
     (
         "II. Communication Method",
@@ -241,22 +214,10 @@ _STYLE_CUSTOM_FIELDS = (
         SKILL_DIR / "references" / "image-renderings",
     ),
 )
-_STYLE_FORBIDDEN_FIELDS = (
-    "Brand Overview",
-    "Template Overview",
-    "Color Scheme",
-    "Typography",
+_STRUCTURE_FIELDS = (
     "Signature Design Elements",
     "Page Roster",
     "Placeholder Overrides",
-    "Target Audience",
-    "Communication Objective",
-    "Desired Outcome",
-    "Core Message",
-    "Delivery Context",
-    "Artifact Afterlife",
-    "Application Context",
-    "Content Outline",
     "Page Count",
     "Page Types",
     "Page Order",
@@ -271,6 +232,21 @@ _STYLE_FORBIDDEN_FIELDS = (
     "Layout",
     "Placeholders",
     "Page Assignment",
+)
+_STYLE_FORBIDDEN_FIELDS = (
+    *_STRUCTURE_FIELDS,
+    "Brand Overview",
+    "Template Overview",
+    "Color Scheme",
+    "Typography",
+    "Target Audience",
+    "Communication Objective",
+    "Desired Outcome",
+    "Core Message",
+    "Delivery Context",
+    "Artifact Afterlife",
+    "Application Context",
+    "Content Outline",
     "Icon Inventory",
     "Image Resources",
     "Primary Color",
@@ -322,30 +298,35 @@ def _read_spec(spec_path: Path) -> tuple[dict | None, str]:
     return data, body
 
 
-def _extract_section_field(body: str, section_title: str, labels: list[str]) -> str | None:
-    section_re = re.compile(
-        rf"^##\s+{re.escape(section_title)}\b.*?(?=^##\s+|\Z)",
-        re.MULTILINE | re.DOTALL,
+def _section_body(body: str, heading: str) -> str | None:
+    """Return the content of one exact H2 without consuming the next heading."""
+    match = re.search(
+        rf"^##[ \t]+{re.escape(heading)}[ \t]*$(.*?)(?=^##[ \t]+|\Z)",
+        body, re.MULTILINE | re.DOTALL,
     )
-    section_match = section_re.search(body)
-    if section_match is None:
-        return None
-    section = section_match.group(0)
+    return match.group(1) if match else None
 
+
+def _field_values(section: str, label: str) -> list[str]:
+    """Read Markdown fields without treating the next line as a blank field's value."""
+    escaped = re.escape(label).replace(r"\ ", r"[ \t_-]+")
+    name = rf"[`*_]{{0,2}}{escaped}[`*_]{{0,2}}[ \t]*"
+    pattern = (
+        rf"^[ \t]*(?:>[ \t]*)?(?:[-*][ \t]*)?"
+        rf"(?:{name}[:：](.*)|\|[ \t]*{name}\|([^|\n]*))"
+    )
+    return [
+        _clean_field_value(bullet or cell)
+        for bullet, cell in re.findall(pattern, section, re.MULTILINE | re.IGNORECASE)
+    ]
+
+
+def _extract_section_field(body: str, section_title: str, labels: list[str]) -> str | None:
+    section = _section_body(body, section_title) or ""
     for label in labels:
-        row = re.search(
-            rf"^\|\s*\*?\*?{re.escape(label)}\*?\*?\s*\|\s*(.+?)\s*\|",
-            section, re.MULTILINE | re.IGNORECASE,
-        )
-        if row:
-            return _clean_field_value(row.group(1))
-
-        bullet = re.search(
-            rf"^[-*]\s*\*?\*?{re.escape(label)}\*?\*?\s*[:：]\s*(.+?)\s*$",
-            section, re.MULTILINE | re.IGNORECASE,
-        )
-        if bullet:
-            return _clean_field_value(bullet.group(1))
+        values = _field_values(section, label)
+        if values:
+            return values[0]
     return None
 
 
@@ -354,21 +335,6 @@ def _clean_field_value(value: str) -> str:
     value = re.sub(r"^[`*_]+", "", value)
     value = re.sub(r"[`*_]+$", "", value)
     return value.strip()
-
-
-def _find_first_color(section: str) -> str | None:
-    match = re.search(r"`(#[0-9A-Fa-f]{3,8})`", section)
-    return match.group(1).upper() if match else None
-
-
-def _extract_primary_color(body: str) -> str | None:
-    section_match = re.search(
-        r"^##\s+[IVX]+\.\s+Color Scheme\b.*?(?=^##\s+|\Z)",
-        body, re.MULTILINE | re.DOTALL,
-    )
-    if section_match is None:
-        return None
-    return _find_first_color(section_match.group(0))
 
 
 def _summary_from_use_cases(use_cases: str | None) -> str | None:
@@ -506,15 +472,6 @@ def _derive_page_types(pages: list[str]) -> list[str]:
     return types
 
 
-def _numbered_section(body: str, title: str) -> str | None:
-    match = re.search(
-        rf"^##\s+[IVX]+\.\s+{re.escape(title)}\s*$.*?(?=^##\s+|\Z)",
-        body,
-        re.MULTILINE | re.DOTALL,
-    )
-    return match.group(0) if match else None
-
-
 def _markdown_subsection(body: str, title: str) -> str | None:
     match = re.search(
         rf"^###\s+{re.escape(title)}\s*$.*?(?=^#{{2,3}}\s+|\Z)",
@@ -526,40 +483,150 @@ def _markdown_subsection(body: str, title: str) -> str | None:
 
 def _markdown_table_rows(section: str) -> list[list[str]]:
     rows: list[list[str]] = []
-    for line in section.splitlines():
+    lines = section.splitlines()
+    for index, line in enumerate(lines):
         if not line.lstrip().startswith("|"):
             continue
+        if index + 1 < len(lines) and re.fullmatch(r"\s*\|[\s|:]*-[\s|:-]*", lines[index + 1]):
+            continue
         cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-        if not cells or all(re.fullmatch(r":?-{3,}:?", cell) for cell in cells):
+        if all(re.fullmatch(r":?-+:?", cell) for cell in cells):
             continue
         rows.append(cells)
     return rows
 
 
-def _style_value_is_substantive(value: str | None) -> bool:
-    if value is None:
-        return False
-    cleaned = _clean_field_value(value)
+def _is_substantive(value: str | None) -> bool:
+    cleaned = _clean_field_value(value or "")
     if not cleaned or re.fullmatch(r"<[^>]+>", cleaned):
         return False
-    return cleaned.casefold() not in {"tbd", "todo", "n/a", "none", "-", "—"}
+    return cleaned.casefold().rstrip(".") not in {"", "tbd", "todo", "n/a", "none", "-", "—", "unrestricted"}
 
 
-def _style_field_is_declared(body: str, label: str) -> bool:
-    escaped = re.escape(label)
-    return bool(
-        re.search(
-            rf"^\s*(?:>\s*)?(?:[-*]\s*)?"
-            rf"\*{{0,2}}{escaped}\*{{0,2}}\s*[:：]",
-            body,
-            re.MULTILINE | re.IGNORECASE,
-        )
-        or re.search(
-            rf"^\|\s*\*{{0,2}}{escaped}\*{{0,2}}\s*\|",
-            body,
-            re.MULTILINE | re.IGNORECASE,
-        )
-    )
+def _has_guidance(section: str | None) -> bool:
+    """Ignore headings, comments, empty labels and Markdown table scaffolding."""
+    content = re.sub(r"<!--.*?-->", "", section or "", flags=re.DOTALL)
+    for row in _markdown_table_rows(content):
+        if any(_is_substantive(cell) for cell in (row[1:] or row)):
+            return True
+    for line in content.splitlines():
+        line = line.strip()
+        if not line or line.startswith("|") or re.match(r"^#{1,6}\s", line) or re.fullmatch(r"-+", line):
+            continue
+        text = re.sub(r"^(?:>\s*)?(?:[-*+]\s+)?", "", line)
+        if _is_substantive(re.split(r"[:：]", text, maxsplit=1)[-1]):
+            return True
+    return False
+
+
+def _color_rows(section: str, *, deck: bool = False) -> list[list[str]]:
+    rows = [
+        [_clean_field_value(cell) for cell in row]
+        for row in _markdown_table_rows(section)
+        if _clean_field_value(row[0]).casefold() != "role"
+    ]
+    if deck and not rows:
+        for label, value in re.findall(r"^[-*][ \t]+([^:：\n]+)[:：](.*)$", section, re.MULTILINE):
+            rows.append([_clean_field_value(label), _clean_field_value(value)])
+    return rows
+
+
+def _template_font_families(typography: str) -> dict[str, str]:
+    """Read explicit stacks, leaving prose-only guidance to SVG inference."""
+    families = {}
+    for row in _markdown_table_rows(typography):
+        if len(row) < 2 or not _is_substantive(row[1]):
+            continue
+        role = _clean_field_value(row[0]).casefold()
+        family = _clean_field_value(row[1])
+        if re.search(r"\b(title|heading)\b", role):
+            families.setdefault("title_family", family)
+        if re.search(r"\bbody\b", role):
+            families.setdefault("body_family", family)
+    for role in ("title", "body", "font"):
+        for label in (f"{role} family", f"{role} stack", role):
+            values = _field_values(typography, label)
+            if values and _is_substantive(values[0]):
+                families[f"{role}_family"] = values[0]
+                break
+    return families
+
+
+def read_template_identity(template_dir: Path) -> tuple[dict[str, str], dict[str, str]]:
+    """Read literal palette and font rows from the single effective identity owner."""
+    specs = {kind: path for path, kind in _validate_spec_shape(template_dir)}
+    path = specs.get("brand") or specs.get("deck") or template_dir / "design_spec.md"
+    if not path.is_file():
+        return {}, {}
+    metadata, body = _read_spec(path)
+    if not metadata or metadata.get("kind") not in {"brand", "deck"}:
+        return {}, {}
+
+    colors = {}
+    primary = str(metadata.get("primary_color", "")).strip()
+    if _HEX_COLOR_RE.fullmatch(primary):
+        colors["primary"] = primary[1:].upper()
+    section = _section_body(body, "II. Color Scheme") or ""
+    for row in _color_rows(section, deck=metadata.get("kind") == "deck"):
+        if len(row) >= 2 and _HEX_COLOR_RE.fullmatch(row[1]):
+            role = re.sub(r"[\s-]+", "_", row[0].casefold())
+            colors.setdefault(role, row[1][1:].upper())
+
+    return colors, _template_font_families(_section_body(body, "III. Typography") or "")
+
+
+def _validate_palette(kind: str, frontmatter: dict, body: str, errors: list[str]) -> None:
+    """Validate explicit colors and the primary identity used by the index."""
+    primary = str(frontmatter.get("primary_color", "")).strip()
+    headings = re.findall(r"^##[ \t]+(?:[IVX]+\.[ \t]+)?Color Scheme[ \t]*$", body, re.MULTILINE)
+    section = _section_body(body, "II. Color Scheme")
+    if headings and (len(headings) > 1 or section is None):
+        errors.append("declare the palette once under II. Color Scheme")
+    rows = _color_rows(section or "", deck=kind == "deck")
+    if kind == "brand" and not rows and not _has_guidance(section):
+        section = None
+    if kind == "deck" or section is not None or "primary_color" in frontmatter:
+        if not _HEX_COLOR_RE.fullmatch(primary):
+            errors.append(f"frontmatter primary_color must use #RRGGBB, got {primary!r}")
+    if section is None:
+        return
+
+    colors = []
+    primary_rows = []
+    for row in rows:
+        role = row[0]
+        color = row[1] if len(row) > 1 else ""
+        if not role or not _HEX_COLOR_RE.fullmatch(color):
+            errors.append(f"color row {role!r} must use #RRGGBB, got {color!r}")
+            continue
+        colors.append(color.upper())
+        if role.casefold() == "primary":
+            primary_rows.append(color.upper())
+        if kind == "brand" and (len(row) < 3 or row[2].casefold() not in _BRAND_PROVENANCE_VALUES):
+            errors.append(f"color {color} must declare provenance as fact, approx, or user")
+
+    # Older Deck palettes name their primary row after the brand color.
+    if not primary_rows and kind == "brand":
+        errors.append("Color Scheme must declare one primary color row")
+    elif len(primary_rows) > 1:
+        errors.append("Color Scheme must declare only one primary color row")
+    elif primary.upper() not in (primary_rows or colors):
+        errors.append(f"Color Scheme primary must match frontmatter primary_color: {primary!r}")
+
+
+def validate_deck_sections(frontmatter: dict, body: str, *, allow_skeleton: bool = False) -> None:
+    """Check the Deck body for registration, active and Layout-shadowed specs."""
+    errors = [
+        f"missing required section: {heading}"
+        for heading in _DECK_REQUIRED_SECTIONS
+        if _section_body(body, heading) is None
+    ]
+    # A fresh mirror skeleton has no identity yet. Registration still rejects TODOs.
+    skeleton = frontmatter.get("replication_mode") == "mirror" and frontmatter.get("deck_id") == "TODO"
+    if not (allow_skeleton and skeleton):
+        _validate_palette("deck", frontmatter, body, errors)
+    if errors:
+        raise SpecParseError("invalid deck specification:\n  - " + "\n  - ".join(errors))
 
 
 def _validate_brand_spec(
@@ -604,9 +671,7 @@ def _validate_brand_spec(
     if not str(frontmatter.get("summary") or "").strip():
         errors.append("frontmatter summary must be non-empty")
 
-    unexpected_fields = sorted(
-        set(frontmatter) - _BRAND_ALLOWED_FRONTMATTER_FIELDS
-    )
+    unexpected_fields = sorted(str(key) for key in frontmatter if key not in _BRAND_ALLOWED_FRONTMATTER_FIELDS)
     if unexpected_fields:
         errors.append(
             "brand frontmatter contains non-identity field(s): "
@@ -620,68 +685,24 @@ def _validate_brand_spec(
             + ", ".join(f"{page}.svg" for page in pages)
         )
 
-    for numeral, title in _BRAND_REQUIRED_SECTIONS:
-        if re.search(
-            rf"^##\s+{numeral}\.\s+{re.escape(title)}\s*$",
-            body,
-            re.MULTILINE,
-        ) is None:
-            errors.append(f"missing required section: {numeral}. {title}")
+    if _section_body(body, "I. Brand Overview") is None:
+        errors.append("missing required section: I. Brand Overview")
+    if not any(_has_guidance(_section_body(body, heading)) for heading in _BRAND_IDENTITY_SECTIONS):
+        errors.append("brand must lock at least one identity section (II-VI)")
+
+    for label in _STRUCTURE_FIELDS:
+        if _field_values(body, label):
+            errors.append(f"brand scope must not declare field: {label}")
 
     for title in _BRAND_FORBIDDEN_SECTIONS:
         if re.search(
-            rf"^##\s+(?:[IVX]+\.\s+)?{re.escape(title)}\s*$",
+            rf"^#{{1,6}}\s+(?:[IVX]+\.\s+)?{re.escape(title)}\s*$",
             body,
-            re.MULTILINE,
+            re.MULTILINE | re.IGNORECASE,
         ):
             errors.append(f"brand scope must not declare section: {title}")
 
-    declared_primary = str(frontmatter.get("primary_color") or "").strip()
-    if _HEX_COLOR_RE.fullmatch(declared_primary) is None:
-        errors.append(
-            "frontmatter primary_color must use #RRGGBB, "
-            f"got {declared_primary!r}"
-        )
-
-    color_section = _numbered_section(body, "Color Scheme") or ""
-    primary_rows: list[str] = []
-    for line in color_section.splitlines():
-        if not line.lstrip().startswith("|"):
-            continue
-        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-        if len(cells) < 3:
-            continue
-        role = cells[0].strip("` ")
-        raw_color = cells[1].strip("` ")
-        if role.lower() == "role" or re.fullmatch(r":?-+:?", role):
-            continue
-        if _HEX_COLOR_RE.fullmatch(raw_color) is None:
-            errors.append(
-                f"color row {role!r} must use #RRGGBB, "
-                f"got {raw_color!r}"
-            )
-            continue
-        if role.lower() == "primary":
-            primary_rows.append(raw_color.upper())
-        provenance = cells[2].strip("` ").lower()
-        if provenance not in _BRAND_PROVENANCE_VALUES:
-            errors.append(
-                f"color {raw_color} must declare provenance as "
-                "fact, approx, or user"
-            )
-
-    if not primary_rows:
-        errors.append("Color Scheme must declare one primary color row")
-    elif len(primary_rows) > 1:
-        errors.append("Color Scheme must declare only one primary color row")
-    elif (
-        _HEX_COLOR_RE.fullmatch(declared_primary)
-        and primary_rows[0] != declared_primary.upper()
-    ):
-        errors.append(
-            "Color Scheme primary must match frontmatter primary_color: "
-            f"{primary_rows[0]} != {declared_primary.upper()}"
-        )
+    _validate_palette("brand", frontmatter, body, errors)
 
     root = template_root.resolve()
     for raw_ref in sorted(set(_BRAND_ASSET_REF_RE.findall(body))):
@@ -741,7 +762,7 @@ def _validate_style_spec(
         )
 
     raw_summary = frontmatter.get("summary")
-    if not isinstance(raw_summary, str) or not _style_value_is_substantive(
+    if not isinstance(raw_summary, str) or not _is_substantive(
         raw_summary
     ):
         errors.append("frontmatter summary must be a non-empty string")
@@ -765,7 +786,7 @@ def _validate_style_spec(
         not isinstance(keywords, list)
         or not 3 <= len(keywords) <= 5
         or not all(
-            isinstance(item, str) and _style_value_is_substantive(item)
+            isinstance(item, str) and _is_substantive(item)
             for item in keywords
         )
     ):
@@ -821,15 +842,18 @@ def _validate_style_spec(
             f"{len(h1_headings)}"
         )
 
-    expected_headings = [
-        f"{numeral}. {title}" for numeral, title in _STYLE_REQUIRED_SECTIONS
-    ]
-    actual_headings = re.findall(r"^##\s+(.+?)\s*$", body, re.MULTILINE)
-    if actual_headings != expected_headings:
-        errors.append(
-            "style body must contain exactly the required I-VII sections in "
-            "order; got: " + (", ".join(actual_headings) or "none")
-        )
+    actual_headings = re.findall(r"^##[ \t]+(.+?)[ \t]*$", body, re.MULTILINE)
+    expected = [heading for heading in _STYLE_SECTIONS if heading in actual_headings]
+    if not expected or expected[0] != _STYLE_SECTIONS[0]:
+        errors.append("missing required section: I. Style Overview")
+    if actual_headings != expected:
+        errors.append("style sections must use canonical headings once each in I-VII order")
+    guidance = [heading for heading in _STYLE_SECTIONS[1:-1] if heading in actual_headings]
+    if not guidance:
+        errors.append("style must contain at least one guidance section (II-VI)")
+    for heading in guidance:
+        if not _has_guidance(_section_body(body, heading)):
+            errors.append(f"{heading} must contain at least one substantive rule or row")
 
     nested_headings = re.findall(
         r"^(#{3,6})\s+(.+?)\s*$",
@@ -850,6 +874,9 @@ def _validate_style_spec(
     allowed_h3 = [title for marks, title in nested_headings if len(marks) == 3]
     if len(allowed_h3) != len(set(allowed_h3)):
         errors.append("style fallback subsections must not be repeated")
+    for label in ("Fallback Color Scheme", "Fallback Typography"):
+        if _field_values(body, label):
+            errors.append(f"{label} must be a subsection under section V")
 
     for title in _STYLE_FORBIDDEN_SECTIONS:
         if re.search(
@@ -859,32 +886,9 @@ def _validate_style_spec(
         ):
             errors.append(f"style scope must not declare section: {title}")
 
-    for section_title, labels in _STYLE_REQUIRED_FIELDS.items():
-        section_name = section_title.split(". ", 1)[1]
-        if _numbered_section(body, section_name) is None:
-            continue
-        for label in labels:
-            value = _extract_section_field(body, section_title, [label])
-            if not _style_value_is_substantive(value):
-                errors.append(
-                    f"{section_title} must declare a non-empty {label} field"
-                )
-
-    role_section = _numbered_section(body, "Page Role Vocabulary") or ""
-    role_rows = [
-        row
-        for row in _markdown_table_rows(role_section)
-        if row and row[0].casefold() != "role"
-    ]
-    if not any(
-        len(row) >= 4
-        and all(_style_value_is_substantive(cell) for cell in row[:4])
-        for row in role_rows
-    ):
-        errors.append(
-            "III. Page Role Vocabulary must contain at least one complete "
-            "four-column role row"
-        )
+    for label in _STYLE_OVERVIEW_FIELDS:
+        if not _is_substantive(_extract_section_field(body, "I. Style Overview", [label])):
+            errors.append(f"I. Style Overview must declare a non-empty {label} field")
 
     for (
         section_title,
@@ -893,22 +897,21 @@ def _validate_style_spec(
         references_label,
         catalog_dir,
     ) in _STYLE_CUSTOM_FIELDS:
-        preferred = _extract_section_field(
-            body,
-            section_title,
-            [preferred_label],
-        )
-        behavior = _extract_section_field(
-            body,
-            section_title,
-            [behavior_label],
-        )
-        references = _extract_section_field(
-            body,
-            section_title,
-            [references_label],
-        )
-        preferred_text = _clean_field_value(preferred or "")
+        section = _section_body(body, section_title) or ""
+        fields = {}
+        for label in (preferred_label, behavior_label, references_label):
+            values = _field_values(body, label)
+            if values and (len(values) != 1 or not _field_values(section, label)):
+                errors.append(f"{label} must appear only once under {section_title}")
+            fields[label] = values[0] if values else None
+        preferred = fields[preferred_label]
+        behavior = fields[behavior_label]
+        references = fields[references_label]
+        if preferred is None and behavior is None and references is None:
+            continue
+        if preferred is not None and not _is_substantive(preferred):
+            errors.append(f"{preferred_label} must declare a catalog id or custom behavior")
+        preferred_text = preferred or ""
         catalog_ids = {
             path.stem
             for path in catalog_dir.glob("*.md")
@@ -917,21 +920,21 @@ def _validate_style_spec(
         is_custom = bool(
             re.match(r"^custom(?:\b|\s*[:—-])", preferred_text, re.IGNORECASE)
         )
-        if is_custom and not _style_value_is_substantive(behavior):
+        if is_custom and not _is_substantive(behavior):
             errors.append(
                 f"{behavior_label} is required when {preferred_label} is custom"
             )
-        if not is_custom and _style_value_is_substantive(behavior):
+        if not is_custom and _is_substantive(behavior):
             errors.append(
                 f"{behavior_label} is allowed only when {preferred_label} is custom"
             )
-        if not is_custom and _style_value_is_substantive(references):
+        if not is_custom and _is_substantive(references):
             errors.append(
                 f"{references_label} is allowed only when "
                 f"{preferred_label} is custom"
             )
         if (
-            _style_value_is_substantive(preferred)
+            _is_substantive(preferred)
             and not is_custom
             and preferred_text not in catalog_ids
         ):
@@ -939,7 +942,7 @@ def _validate_style_spec(
                 f"{preferred_label} references unknown catalog id "
                 f"{preferred_text!r}"
             )
-        if is_custom and _style_value_is_substantive(references):
+        if is_custom and _is_substantive(references):
             catalog_references = [
                 _clean_field_value(item)
                 for item in (references or "").split(",")
@@ -970,7 +973,7 @@ def _validate_style_spec(
                     + ", ".join(unknown_references)
                 )
 
-    visual_section = _numbered_section(body, "Visual System Defaults") or ""
+    visual_section = _section_body(body, "V. Visual System Defaults") or ""
     fallback_colors = _markdown_subsection(body, "Fallback Color Scheme")
     if fallback_colors is not None:
         if "### Fallback Color Scheme" not in visual_section:
@@ -985,9 +988,9 @@ def _validate_style_spec(
         for row in color_rows:
             if (
                 len(row) < 3
-                or not _style_value_is_substantive(row[0])
+                or not _is_substantive(row[0])
                 or _HEX_COLOR_RE.fullmatch(row[1].strip("` ")) is None
-                or not _style_value_is_substantive(row[2])
+                or not _is_substantive(row[2])
             ):
                 errors.append(
                     "Fallback Color Scheme rows must be Role | #RRGGBB | Purpose"
@@ -1005,7 +1008,7 @@ def _validate_style_spec(
         ]
         if not any(
             len(row) >= 4
-            and all(_style_value_is_substantive(cell) for cell in row[:4])
+            and all(_is_substantive(cell) for cell in row[:4])
             for row in typography_rows
         ):
             errors.append(
@@ -1013,18 +1016,19 @@ def _validate_style_spec(
                 "four-column row"
             )
 
-    review_section = _numbered_section(body, "Review Focus") or ""
-    if review_section.count(_STYLE_REVIEW_TRIGGER_MARKER) != 1:
-        errors.append(
-            "VII. Review Focus must contain exactly one "
-            f"{_STYLE_REVIEW_TRIGGER_MARKER} marker"
-        )
-    review_items = re.findall(r"^[-*]\s+(.+?)\s*$", review_section, re.MULTILINE)
-    if not any(_style_value_is_substantive(item) for item in review_items):
-        errors.append("VII. Review Focus must contain at least one check")
+    review_section = _section_body(body, "VII. Review Focus")
+    if review_section is not None:
+        if review_section.count(_STYLE_REVIEW_TRIGGER_MARKER) != 1:
+            errors.append(
+                "VII. Review Focus must contain exactly one "
+                f"{_STYLE_REVIEW_TRIGGER_MARKER} marker"
+            )
+        checks = re.findall(r"^[-*][ \t]+(.+)$", review_section, re.MULTILINE)
+        if not any(_is_substantive(item) for item in checks):
+            errors.append("VII. Review Focus must contain at least one check")
 
     for label in _STYLE_FORBIDDEN_FIELDS:
-        if _style_field_is_declared(body, label):
+        if _field_values(body, label):
             errors.append(f"style scope must not declare field: {label}")
 
     if errors:
@@ -1116,13 +1120,6 @@ def _validate_svg_template_spec(
                 "frontmatter page_types must exactly match the SVG filename "
                 f"roster: expected {expected_page_types!r}, got {raw_page_types!r}"
             )
-    else:
-        primary_color = str(frontmatter.get("primary_color") or "").strip()
-        if _HEX_COLOR_RE.fullmatch(primary_color) is None:
-            errors.append(
-                "frontmatter primary_color must use #RRGGBB, "
-                f"got {primary_color!r}"
-            )
 
     svg_paths = [template_dir / f"{page}.svg" for page in pages]
     if validate_payload and canvas is not None:
@@ -1179,9 +1176,8 @@ def validate_shadowed_deck_spec(
         raise SpecParseError(
             "shadowed Deck validation requires design_spec.deck.<id>.md"
         )
-    _kind, filename_id, frontmatter, _body = validate_qualified_spec_identity(
-        path
-    )
+    _kind, filename_id, frontmatter, body = validate_qualified_spec_identity(path)
+    validate_deck_sections(frontmatter, body)
     _validate_svg_template_spec(
         "deck",
         filename_id,
@@ -1240,7 +1236,7 @@ def _extract_entry(
         ) or "").strip()
 
     pages = _list_pages(template_dir)
-    primary_color = fm.get("primary_color") or _extract_primary_color(body) or ""
+    primary_color = fm.get("primary_color") or ""
     resolved_template_id = (
         template_id
         or str(fm.get(KIND_CONFIG[kind]["id_key"]) or "").strip()
@@ -1293,6 +1289,7 @@ def _extract_entry(
     elif kind == "deck":
         if template_id is None:
             raise SpecParseError("deck validation requires an expected deck_id")
+        validate_deck_sections(fm, body)
         _validate_svg_template_spec(
             kind,
             template_id,

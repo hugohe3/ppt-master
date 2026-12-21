@@ -90,7 +90,7 @@ def _build_fixture_pptx(root: Path, *, with_soft_break: bool = True) -> Path:
         '  <rect id="card-1" x="80" y="80" width="240" height="120" fill="url(#g1)"/>\n'
         '  <rect id="card-2" x="360" y="80" width="240" height="120" fill="url(#g2)"/>\n'
         '  <image id="logo" href="src_images/logo.png" x="80" y="260" width="120" height="120"/>\n'
-        '  <a href="x://open/slide">\n'
+        '  <a href="x:open/slide">\n'
         '    <rect x="80" y="420" width="180" height="48" rx="8" fill="#1D4ED8"/>\n'
         "  </a>\n"
         "</svg>\n",
@@ -240,7 +240,7 @@ class MirrorAssetPathAndImportHashTests(unittest.TestCase):
                 elem.get("href")
                 for elem in slide_root.iter(f"{{{SVG_NS}}}a")
             ]
-            self.assertIn("x://open/slide", links)
+            self.assertIn("x:open/slide", links)
 
             # Published image href must satisfy the shared resource contract and checker.
             images = list(slide_root.iter(f"{{{SVG_NS}}}image"))
@@ -345,6 +345,19 @@ class MirrorAssetPathAndImportHashTests(unittest.TestCase):
             )
             checker = SVGQualityChecker(template_mode=True)
             self.assertEqual(checker.check_file(slide_svg)["errors"], [])
+
+    def test_mirror_asset_rewrites_leave_single_letter_authority_links_untouched(self) -> None:
+        # The project hyperlink validator reserves single-letter prefixes followed
+        # by a slash for drives. Test this spelling directly at the mirror boundary.
+        root = ET.fromstring(f'<svg xmlns="{SVG_NS}"><a href="x://open/slide"/></svg>')
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            mirror._absolutize_local_hrefs(root, base)
+            mirror._rewrite_packaged_assets(
+                root, source_base=base, final_svg_path=base / "templates/01.svg",
+                template_workspace=base, asset_sources={},
+            )
+        self.assertEqual(root[0].get("href"), "x://open/slide")
 
     def test_windows_drive_uri_and_non_local_boundaries_cross_platform(self) -> None:
         # Single-letter URI schemes and non-ASCII prefixes are never Windows drives.

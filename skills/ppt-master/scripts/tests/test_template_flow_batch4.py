@@ -149,9 +149,13 @@ class TemplateFlowBatch4Tests(unittest.TestCase):
                 master_text_style_spec=MasterTextStyleSpec(3000, 1800)))
         with zipfile.ZipFile(pptx) as package:
             master = ET.fromstring(package.read('ppt/slideMasters/slideMaster1.xml'))
+            theme = ET.fromstring(package.read('ppt/theme/theme1.xml'))
         self.assertEqual(len(master.findall('./p:cSld/p:bg', NS)), 1)
         self.assertIsNone(master.find('./p:cSld/p:bg//a:alpha', NS))
-        self.assertEqual(master.find('.//p:sp/p:spPr/a:solidFill/a:srgbClr/a:alpha', NS).get('val'), '80000')
+        paint = master.find('.//p:sp/p:spPr/a:solidFill/a:schemeClr', NS)
+        self.assertEqual(paint.get('val'), 'lt1')
+        self.assertEqual(theme.find('.//a:lt1/a:srgbClr', NS).get('val'), 'FFFFFF')
+        self.assertEqual(paint.find('a:alpha', NS).get('val'), '80000')
         opaque = path.read_text(encoding="utf-8").replace('fill-opacity="0.8"', 'fill-opacity="1"')
         path.write_text(opaque, encoding="utf-8")
         self.assertTrue(any('paint order' in issue for issue in

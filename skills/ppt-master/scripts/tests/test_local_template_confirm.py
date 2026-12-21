@@ -105,6 +105,15 @@ class LocalTemplateConfirmationTests(unittest.TestCase):
         self.assertEqual(options['explicit'], [])
         self.assertEqual(before, {path: path.read_bytes() for path in self.library.rglob('*') if path.is_file()})
 
+    def test_brand_discovery_accepts_missing_and_empty_primary_color(self) -> None:
+        self._add('brand', 'voice')
+        self._add('brand', 'wordmark')
+        _directory, index = register_template.get_library_paths('brand', 'local')
+        data = json.loads(index.read_text(encoding='utf-8'))
+        data['wordmark']['primary_color'] = ''
+        _write_json(index, data)
+        self.assertEqual([item['id'] for item in self._options()['library']['brand']], ['voice', 'wordmark'])
+
     def test_same_id_retains_distinct_keys_roots_and_labels(self) -> None:
         for kind in register_template.KIND_CONFIG:
             self._add(kind, 'same', 'builtin')

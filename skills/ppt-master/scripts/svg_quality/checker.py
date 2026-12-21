@@ -8466,6 +8466,8 @@ class SVGQualityChecker:
             try:
                 from register_template import (
                     SpecParseError,
+                    _read_spec,
+                    validate_deck_sections,
                     validate_qualified_spec_identity,
                 )
                 for spec in qualified:
@@ -8503,6 +8505,12 @@ class SVGQualityChecker:
                 ))
                 return self.results
             active_roster_spec = _roster_spec_path(spec_dir)
+            if active_roster_spec and _spec_declared_kind(active_roster_spec) == 'deck':
+                try:
+                    metadata, body = _read_spec(active_roster_spec)
+                    validate_deck_sections(metadata or {}, body, allow_skeleton=True)
+                except (OSError, SpecParseError) as exc:
+                    self._template_issues.append(('error', 'deck_contract', str(exc)))
             shadowed_deck_specs = [
                 spec
                 for spec in _roster_spec_paths(spec_dir)

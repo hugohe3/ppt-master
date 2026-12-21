@@ -61,6 +61,15 @@ _ROLE_SLOTS = {
     "secondary_accent": "accent3",
     **dict.fromkeys(_BORDER_ROLES, "accent4"),
 }
+_ACCENT_ROLES = ("primary", "accent", "secondary_accent", "border", "accent5", "accent6")
+_SLOT_ROLES = {
+    "lt1": "bg", "dk1": "text", "lt2": "secondary_bg", "dk2": "secondary_text",
+    **{f"accent{i}": key for i, key in enumerate(_ACCENT_ROLES, 1)},
+}
+_TEMPLATE_ROLES = {
+    "paper": "bg", "surface": "secondary_bg", "ink": "text", "primary_text": "text",
+    "muted_text": "secondary_text", "rule": "border",
+}
 _USAGE_ROLE_ORDER = {
     "background": (
         "bg", "background", "master_bg", *_SECONDARY_BG_ROLES,
@@ -275,17 +284,14 @@ def _mix(color: str, target: str, fraction: float) -> str:
     )
 
 
-def resolve_project_colors(project_path: Path, *, exclude_shifted: bool = False) -> ThemeColorSpec:
-    """Use a declared palette verbatim, else sample the actual SVG roster."""
-    locked = load_theme_color_spec(project_path)
-    if locked is not None:
-        return locked
+def _observed_roles(svg_files: list[Path], *, exclude_shifted: bool) -> dict[str, str]:
+    """Sample only the pages and Layout prototypes entering this export."""
     backgrounds: Counter[str] = Counter()
     body: Counter[str] = Counter()
     titles: Counter[str] = Counter()
     fills: Counter[str] = Counter()
     strokes: Counter[str] = Counter()
-    for page in discover_slide_svgs(project_path / "svg_output"):
+    for page in svg_files:
         try:
             root = ET.parse(page).getroot()
             _observe_shape_colors(root, backgrounds, fills, strokes)
@@ -306,8 +312,11 @@ def resolve_project_colors(project_path: Path, *, exclude_shifted: bool = False)
         color for counts in (fills, titles, strokes, body)
         for color, _ in counts.most_common() if color not in roles.values()
     )
-    keys = ("primary", "accent", "secondary_accent", "border", "accent5", "accent6")
-    roles.update(zip(keys, accents))
+    roles.update(zip(_ACCENT_ROLES, accents))
+    return roles
+
+
+def _complete_theme(roles: dict[str, str]) -> ThemeColorSpec:
     theme = _theme_from_roles(roles)
     if roles:
         # Complete sparse palettes with tints and shades of the sampled ink
@@ -315,15 +324,51 @@ def resolve_project_colors(project_path: Path, *, exclude_shifted: bool = False)
         slots = theme.slots
         paper, ink = slots["lt1"], slots["dk1"]
         primary = roles.get("primary", _mix(ink, paper, 0.2))
-        slots["lt2"] = _mix(paper, ink, 0.1)
-        slots["dk2"] = _mix(ink, paper, 0.3)
-        for index, key in enumerate(keys):
-            if key not in roles:
-                target = ink if index % 2 else paper
-                slots[f"accent{index + 1}"] = _mix(primary, target, index * 0.12)
+        slots["lt2"] = roles.get("secondary_bg") or _mix(paper, ink, 0.1)
+        slots["dk2"] = roles.get("secondary_text") or _mix(ink, paper, 0.3)
+        for index, key in enumerate(_ACCENT_ROLES):
+            target = ink if index % 2 else paper
+            slots[f"accent{index + 1}"] = roles.get(key) or _mix(primary, target, index * 0.12)
         slots["hlink"] = slots["accent1"]
         slots["folHlink"] = slots["accent2"]
     return theme
+
+
+def resolve_project_colors(project_path: Path, *, exclude_shifted: bool = False) -> ThemeColorSpec:
+    """Use a declared palette verbatim, else sample the actual SVG roster."""
+    locked = load_theme_color_spec(project_path)
+    if locked is not None:
+        return locked
+    pages = discover_slide_svgs(project_path / "svg_output")
+    return _complete_theme(_observed_roles(pages, exclude_shifted=exclude_shifted))
+
+
+def resolve_structured_colors(
+    project_path: Path, svg_files: list[Path], template_colors: dict[str, str],
+) -> ThemeColorSpec:
+    """Prefer locked roles, then named palette colors, then observed SVG paint."""
+    lock = project_path / "spec_lock.md"
+    locked = _color_rows(lock) if lock.is_file() else {}
+    roles = {}
+    named = []
+    for role, color in (locked or template_colors).items():
+        slot = _ROLE_SLOTS.get(role, role)
+        key = _SLOT_ROLES.get(slot) or _TEMPLATE_ROLES.get(role)
+        if key:
+            roles.setdefault(key, color)
+        else:
+            named.append(color)
+
+    observed = _observed_roles(svg_files, exclude_shifted=True)
+    for key in ("bg", "text"):
+        if key in observed:
+            roles.setdefault(key, observed[key])
+    # Free-form Deck palettes often name swatches instead of numbering accents.
+    candidates = named + [observed[key] for key in _ACCENT_ROLES if key in observed]
+    unused = [color for color in dict.fromkeys(candidates) if color not in roles.values()]
+    free_roles = [key for key in _ACCENT_ROLES if key not in roles]
+    roles.update(zip(free_roles, unused))
+    return _complete_theme(roles or {"bg": "FFFFFF"})
 
 
 def color_node_xml(

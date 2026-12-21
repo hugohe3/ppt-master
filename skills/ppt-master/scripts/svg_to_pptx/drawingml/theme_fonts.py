@@ -222,15 +222,18 @@ def load_theme_font_spec_from_pages(
     language: str | None = None,
     *,
     exclude_shifted: bool = False,
+    svg_files: list[Path] | None = None,
 ) -> ThemeFontSpec | None:
-    """Derive major/minor theme fonts from the first usable svg_output page.
+    """Derive major/minor theme fonts from the first usable exported page.
 
     Prefer semantic title and body carriers. Fall through to later pages
     for missing roles (e.g. a title-only cover or a full-bleed photograph).
     """
     families: dict[str, str] = {}
     root_family = None
-    for page in discover_slide_svgs(project_path / "svg_output"):
+    if svg_files is None:
+        svg_files = discover_slide_svgs(project_path / "svg_output")
+    for page in svg_files:
         try:
             root = ET.parse(page).getroot()
         except ET.ParseError:
@@ -291,33 +294,60 @@ def load_master_text_style_spec(project_path: Path) -> MasterTextStyleSpec:
     )
 
 
-def resolve_project_typography(
+def resolve_theme_fonts(
     project_path: Path,
     language: str | None = None,
-) -> tuple[ThemeFontSpec | None, MasterTextStyleSpec]:
-    """Keep each locked face and size, inferring only missing values from the SVGs."""
-    rows = _typography_rows(project_path / "spec_lock.md")
+    *,
+    svg_files: list[Path] | None = None,
+    template_families: dict[str, str] | None = None,
+) -> ThemeFontSpec | None:
+    """Resolve each face from the project lock, identity owner or exported SVGs."""
+    lock = project_path / "spec_lock.md"
+    rows = _typography_rows(lock) if lock.is_file() else {}
+    if template_families and not rows.get("font_family"):
+        rows = {**template_families, **rows}
     fonts = _font_spec_from_rows(rows, language)
     if fonts is None:
-        inferred = load_theme_font_spec_from_pages(project_path, language)
+        inferred = load_theme_font_spec_from_pages(
+            project_path, language, svg_files=svg_files, exclude_shifted=svg_files is not None,
+        )
         if inferred is not None:
             fonts = _font_spec_from_rows({
                 "title_family": inferred.major_family,
                 "body_family": inferred.minor_family,
                 **rows,
             }, language)
-        elif family := rows.get("title_family") or rows.get("body_family"):
-            fonts = _font_spec_from_rows({"font_family": family, **rows}, language)
+        else:
+            family = rows.get("title_family") or rows.get("body_family")
+            if not family and svg_files is not None:
+                # An image-only template still needs usable faces for new placeholders.
+                family = parse_font_family("", language)["latin"]
+            if family:
+                fonts = _font_spec_from_rows({"font_family": family, **rows}, language)
+    return fonts
+
+
+def resolve_master_text_style(project_path: Path) -> MasterTextStyleSpec:
+    """Keep locked sizes and infer only missing title or body anchors."""
+    rows = _typography_rows(project_path / "spec_lock.md")
     if "title" in rows and "body" in rows:
-        return fonts, load_master_text_style_spec(project_path)
+        return load_master_text_style_spec(project_path)
     defaults, _, _ = infer_master_text_style_spec(
         discover_slide_svgs(project_path / "svg_output"),
         include_visible_text=True,
     )
-    return fonts, MasterTextStyleSpec(
+    return MasterTextStyleSpec(
         title_hpt=_font_size_hpt(rows["title"], "title") if "title" in rows else defaults.title_hpt,
         body_hpt=_font_size_hpt(rows["body"], "body") if "body" in rows else defaults.body_hpt,
     )
+
+
+def resolve_project_typography(
+    project_path: Path,
+    language: str | None = None,
+) -> tuple[ThemeFontSpec | None, MasterTextStyleSpec]:
+    """Resolve theme faces and Master text sizes independently."""
+    return resolve_theme_fonts(project_path, language), resolve_master_text_style(project_path)
 
 
 def theme_font_tokens(

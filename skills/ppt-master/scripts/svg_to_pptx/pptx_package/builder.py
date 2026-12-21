@@ -100,6 +100,7 @@ from ..drawingml.theme_colors import (
     ThemeColorError,
     ThemeColorSpec,
     apply_theme_color_spec,
+    resolve_structured_colors,
     rewrite_chart_accent_colors,
 )
 from ..drawingml.theme_fonts import (
@@ -107,6 +108,7 @@ from ..drawingml.theme_fonts import (
     ThemeFontSpec,
     apply_master_text_style_spec,
     apply_theme_font_spec,
+    resolve_theme_fonts,
 )
 from ..drawingml.utils import EMU_PER_PX, detect_text_lang
 from ..semantic_markers import (
@@ -158,6 +160,7 @@ from .template_structure import (
     parse_preserve_slides,
     parse_template_slides,
     template_placeholder_bindings,
+    template_replication_mode,
 )
 from .template_validation import validate_pptx_template_package
 
@@ -7065,6 +7068,26 @@ def create_pptx_with_native_svg(
     if use_native_shapes and pptx_structure == "structured":
         template_specs = parse_template_slides(svg_files)
         public_template_specs = template_specs[:public_slide_count]
+        if (
+            source_theme_xml_by_master is None
+            and source_theme_xml is None
+            and (theme_color_spec is None or theme_font_spec is None)
+            and template_replication_mode(resource_root / "templates") != "mirror"
+        ):
+            # Preview and project export share the same roster. Additional Masters
+            # clone the populated seed Theme, including its supplemental fonts.
+            from register_template import SpecParseError, read_template_identity
+
+            try:
+                colors, families = read_template_identity(resource_root / "templates")
+            except (OSError, SpecParseError) as exc:
+                raise TemplateStructureError(f"Cannot read template identity: {exc}") from exc
+            if theme_color_spec is None:
+                theme_color_spec = resolve_structured_colors(resource_root, svg_files, colors)
+            if theme_font_spec is None:
+                theme_font_spec = resolve_theme_fonts(
+                    resource_root, primary_language, svg_files=svg_files, template_families=families,
+                )
     elif use_native_shapes and pptx_structure == "preserve":
         if native_structure_contract is None:
             raise TemplateStructureError(

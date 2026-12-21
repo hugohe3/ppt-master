@@ -134,6 +134,7 @@ from ..drawingml.theme_fonts import (
     ThemeFontSpec,
     infer_master_text_style_spec,
     load_theme_font_spec_from_pages,
+    resolve_master_text_style,
     resolve_project_typography,
 )
 from ..drawingml.utils import unsafe_exported_font_faces
@@ -2854,15 +2855,24 @@ Recorded narration:
     source_theme_xml = None
     source_theme_xml_by_master = None
     source_embedded_fonts = None
+    mirror_source_themes = (
+        structure_lock is not None
+        and structure_lock.mode == "structured"
+        and structure_lock.template_reuse_scope == "mirror"
+    )
     if (
         pptx_structure in {'flat', 'structured'}
         and not lockless_export
     ):
         try:
-            theme_font_spec, master_text_style_spec = resolve_project_typography(
-                project_path, primary_language,
-            )
-            theme_color_spec = resolve_project_colors(project_path)
+            if pptx_structure == "structured" and not mirror_source_themes:
+                # Resolve authored themes in the builder once Layout prototypes are known.
+                master_text_style_spec = resolve_master_text_style(project_path)
+            else:
+                theme_font_spec, master_text_style_spec = resolve_project_typography(
+                    project_path, primary_language,
+                )
+                theme_color_spec = resolve_project_colors(project_path)
         except (ThemeFontError, ThemeColorError) as exc:
             print(f"Error: {exc}", file=sys.stderr)
             return 1
@@ -2882,11 +2892,6 @@ Recorded narration:
             return 1
     template_dir = project_path / "templates"
     source_themes_path = template_dir / SOURCE_THEMES_FILENAME
-    mirror_source_themes = (
-        structure_lock is not None
-        and structure_lock.mode == "structured"
-        and structure_lock.template_reuse_scope == "mirror"
-    )
     if (
         source_themes_path.exists()
         and not mirror_source_themes
@@ -3020,7 +3025,10 @@ Recorded narration:
             and not any(template_dir.glob("design_spec.*.*.md"))
         )
         try:
-            if (infer_flat_theme or primary_language is not None) and theme_font_spec is None:
+            if infer_flat_theme or (
+                primary_language is not None
+                and (quick_template_specs is None or source_themes_path.exists())
+            ):
                 theme_font_spec = load_theme_font_spec_from_pages(
                     project_path, primary_language, exclude_shifted=infer_flat_theme,
                 )
@@ -4171,7 +4179,7 @@ Recorded narration:
             conversion_trace_path=conversion_trace_path,
             **shared_kwargs,
         )
-    except (TemplateStructureError, ValueError) as exc:
+    except (TemplateStructureError, ThemeColorError, ThemeFontError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
     if success and roundtrip_summary_line is not None:

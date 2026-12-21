@@ -98,6 +98,18 @@ python3 skills/ppt-master/scripts/svg_quality_checker.py "<template_source>" --t
 
 Globs `*.svg` in the template directory; skips `spec_lock.md` drift checks; enforces roster ↔ resolved Design Spec consistency as errors (orphan or missing files break the contract and, in library scope, the index); emits advisory warnings when a page lacks a conventional placeholder (silence them with a `placeholders:` frontmatter map); requires every SVG root to declare one output Master and Layout (zero-slot Layouts are valid); rejects ordinary Master/Layout `<g>` elements, nested structure markers, missing slot bounds, and carrier-bound slots without exactly one compatible carrier (only a validated compact authored-preset `<g>` — which may also serve as one `object` carrier — or an exact single clipped-picture effect `<g>` per `R30` is allowed as a fixed-layer group); validates cross-page Master equality and same-key Layout atom/slot equality; warns when distinct Layout keys have identical static framing/slot contracts. For `kind: brand` it validates the identity-only frontmatter/sections/colors/provenance/asset references; for `kind: style` the frontmatter, section/field shape, conditional custom and fallback values, portable ID, and one-file roster-free boundary. It validates the authoring contract, not the compiled OOXML package.
 
+### Optional template sections
+
+Registration and template-mode checks share the following section rules. Omitted
+identity or direction sections leave those choices unrestricted. Keep the original
+section numbers when skipping a section.
+
+| Kind | Required sections | Conditional checks |
+|---|---|---|
+| Brand | `I. Brand Overview` and at least one concrete identity rule in II–VI | A section marked `unrestricted` contributes no lock. A palette requires one `primary` row matching `primary_color`, with `#RRGGBB` and `fact`, `approx` or `user` on every color row. Without a palette, `primary_color` may be omitted and the index stores an empty string. |
+| Style | `I. Style Overview` with Style Name, Best Fit, Reusable Intent and Sources, plus at least one section from II–VI | Each included direction section needs one substantive rule or row. Catalog IDs, custom behavior and fallback tables are checked when supplied. Optional `VII. Review Focus` requires one `<!-- visual-review-trigger: explicit-user-only -->` and at least one check. |
+| Deck | `I. Template Overview`, `IV. Signature Design Elements` and `V. Page Roster` | Frontmatter requires `primary_color`. A supplied Color Scheme must use `#RRGGBB` and match that primary. Older palettes may use a named swatch for the primary. Typography, Assets and Placeholder Overrides are optional. |
+
 ### Advisory slot capacity
 
 ```bash
@@ -131,6 +143,13 @@ python3 skills/ppt-master/scripts/template_preview_pptx.py "<authoring_workspace
 ```
 
 Consumes `templates/*.svg` directly, compiles the declared structured Master/Layout contract into `<authoring_workspace>/exports/<template_id>_template_preview.pptx` (creating `exports/` on demand), and reopens the result to verify one slide per prototype, the expected Master/Layout counts, exact Presentation → Master → Layout → Slide registration, distinct Theme parts per Master, valid unique `p14:creationId` and registration IDs, and — for `standard` / `fidelity` — that every carrier-bound placeholder on each review Slide has the same type, effective index, and full frame as its registered Layout placeholder. Authored modes use ephemeral SVG copies with concise preview-only sample text so long `{{...}}` markers stay readable; source SVGs, carrier typography, slot metadata, and Layout frames are unchanged. Typed chart/table placeholders automatically enable native Chart/Table compilation, with the triggering slot kinds printed in the receipt. Without typed slots, the default keeps visible fallbacks; `--native-charts-and-tables -o <distinct_path>` explicitly requests a separately named native review. The first export refuses an existing output; `--force` replaces it intentionally. It needs no project `spec_lock.md`, creates no persistent project, and never infers structure.
+
+For authored `standard` and `fidelity` workspaces, preview and structured project
+export compile the same PowerPoint theme for each Master. Project palette and
+font locks take precedence. Brand owns the entire identity when installed,
+otherwise Deck supplies it. The exporter samples missing colors and fonts from
+the SVGs it compiles, including Master and Layout content. Each mirror Master
+keeps its original XML from `source_themes.json`.
 
 ## `apply_template.py`
 
