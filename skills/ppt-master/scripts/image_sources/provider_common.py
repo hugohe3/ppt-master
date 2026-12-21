@@ -237,16 +237,10 @@ class AssetCandidate:
 # ---------------------------------------------------------------------------
 #
 # Web image APIs do keyword matching against image metadata, not semantic
-# search. Long, descriptive queries with brand names, HEX codes, and
-# composition notes return zero results. We progressively trim the query
-# down to the most concrete nouns.
+# search. Trim composition notes and filler while keeping brand names
+# available for both fallback queries and relevance scoring.
 
 _NOISE_WORDS = frozenset({
-    # Brand / product names
-    "claude", "openai", "gpt", "gemini", "copilot", "chatgpt", "midjourney",
-    "stable", "diffusion", "dall-e", "cursor", "anthropic", "microsoft",
-    "google", "apple", "meta", "nvidia", "tesla",
-    # Generic filler
     "using", "with", "from", "that", "this", "have", "been", "will",
     "into", "more", "also", "very", "some", "than", "them", "other",
 })
@@ -278,7 +272,7 @@ def simplify_query(query: str, max_words: int = 4) -> str:
 
     Strategy:
       1. Strip HEX color codes and parenthetical asides.
-      2. Drop hard-noise words (brand names, generic filler).
+      2. Drop generic filler.
       3. Drop soft-noise words ONLY if concrete nouns remain.
       4. If the result would be empty, return the original query
          (fail-open: better an over-broad search than zero results).
@@ -616,6 +610,8 @@ def build_attribution_text(filename: str, candidate: AssetCandidate) -> str:
     provider_name = PROVIDER_DISPLAY_NAMES.get(
         candidate.provider, candidate.provider or "unknown"
     )
+    if candidate.provider == "direct-url":
+        provider_name = candidate.source_page_url or candidate.download_url
 
     parts: list[str] = [filename or candidate.download_url or "image"]
     middle: list[str] = []

@@ -63,13 +63,17 @@ class PixabayErrorTests(unittest.TestCase):
 class DirectUrlTests(unittest.TestCase):
     IMAGE_URL = "https://images.example/257.jpg"
     SOURCE_PAGE = "https://museum.example/caves/257#painting"
+    CC0_URL = "https://creativecommons.org/publicdomain/zero/1.0/"
+    BY_URL = "https://creativecommons.org/licenses/by/4.0/"
 
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.directory = Path(tmp.name)
+        self.directory = Path(tmp.name) / "images"
+        self.directory.mkdir()
         self.output = self.directory / "mural.jpg"
         self.sources = self.directory / "image_sources.json"
+        self.queries = self.directory / "image_queries.json"
         self.errors = io.StringIO()
         addresses = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 0))]
         dns = patch.object(socket, "getaddrinfo", return_value=addresses)
@@ -111,6 +115,16 @@ class DirectUrlTests(unittest.TestCase):
         item, = json.loads(self.sources.read_text(encoding="utf-8"))["items"]
         return item
 
+    def _write_queries(self, *rows: dict) -> None:
+        self.queries.write_text(json.dumps({"items": rows}), encoding="utf-8")
+
+    def _rows(self) -> list[dict]:
+        return json.loads(self.queries.read_text(encoding="utf-8"))["items"]
+
+    def _batch(self, *flags: str) -> int:
+        with redirect_stdout(io.StringIO()), redirect_stderr(self.errors):
+            return image_search.main(["--batch", str(self.queries), "--provider", "wikimedia", *flags])
+
     def test_explicit_referer_is_separate_from_manual_provenance_and_preserves_slide(self) -> None:
         prior = {"filename": self.output.name, "slide": "05", "required_terms": ["Mogao"]}
         self.sources.write_text(json.dumps({"items": [prior]}), encoding="utf-8")
@@ -141,6 +155,13 @@ class DirectUrlTests(unittest.TestCase):
         self.assertNotIn("Referer", self.send.call_args.args[0].headers)
         self.assertEqual(self._item()["source_page_url"], self.SOURCE_PAGE)
 
+    def test_terms_url_and_author_alone_keep_unverified_manual_status(self) -> None:
+        self.assertEqual(self._fetch("--archival", "--license-url", self.CC0_URL, "--author", "Atlas"), 0)
+        item = self._item()
+        self.assertEqual(item["license_name"], "unverified — direct URL")
+        self.assertEqual(item["license_tier"], "manual")
+        self.assertFalse(item["attribution_required"])
+
     def test_default_size_and_manual_provenance_are_unchanged(self) -> None:
         parser = image_search.build_parser()
         defaults = parser.parse_args([])
@@ -154,8 +175,111 @@ class DirectUrlTests(unittest.TestCase):
         self.body = self._photo((1200, 800))
         self.assertEqual(self._fetch(), 0)
         self.assertEqual(self._item()["source_page_url"], self.IMAGE_URL)
+        self.assertEqual(self._item()["license_name"], "unverified — direct URL")
         self.assertEqual(self._item()["attribution_text"], "")
         self.assertNotIn("Referer", self.send.call_args.args[0].headers)
+
+    def test_strict_requires_explicit_no_attribution_terms_before_transport(self) -> None:
+        for flags in ((), ("--license-url", self.CC0_URL), ("--license", "CC BY", "--attribution", "Atlas")):
+            with self.subTest(flags=flags):
+                self.assertEqual(self._fetch("--archival", "--strict-no-attribution", *flags), 1)
+                self.assertIn("--strict-no-attribution", self.errors.getvalue())
+        self.send.assert_not_called()
+        self.assertFalse(self.sources.exists())
+        self.assertFalse(self.output.exists())
+
+    def test_prohibited_unknown_and_conflicting_licenses_never_replace_prior_files(self) -> None:
+        self.output.write_bytes(b"prior")
+        self.sources.write_bytes(b'{"items":[]}')
+        for name, url in (
+            ("CC BY-NC 4.0", ""), ("CC BY-ND", ""), ("CC BY-NC-SA", ""), ("All Rights Reserved", ""),
+            ("", ""), ("unknown", ""), ("unknown", self.CC0_URL), ("CC BY", self.CC0_URL),
+            ("CC0", self.BY_URL), ("CC0", self.BY_URL.replace("by/", "by-nc/")),
+        ):
+            with self.subTest(name=name, url=url):
+                flags = ["--license-url", url] if url else []
+                self.assertEqual(self._fetch("--archival", "--license", name, "--attribution", "Atlas", *flags), 1)
+                self.assertIn("--license", self.errors.getvalue())
+        self.send.assert_not_called()
+        self.assertEqual(self.output.read_bytes(), b"prior")
+        self.assertEqual(self.sources.read_bytes(), b'{"items":[]}')
+
+    def test_strict_accepts_explicit_free_license_and_records_credit_metadata(self) -> None:
+        code = self._fetch(
+            "--archival", "--strict-no-attribution", "--license", "cc0", "--license-url", self.CC0_URL,
+            "--source-page", self.SOURCE_PAGE, "--author", "Atlas",
+        )
+        self.assertEqual(code, 0, self.errors.getvalue())
+        item = self._item()
+        self.assertEqual(item["license_tier"], "no-attribution")
+        self.assertFalse(item["attribution_required"])
+        self.assertEqual(item["provider"], "direct-url")
+        self.assertEqual(item["author"], "Atlas")
+        self.assertEqual(item["license_name"], "CC0")
+        self.assertEqual(item["license_url"], self.CC0_URL)
+        self.assertEqual(item["source_page_url"], self.SOURCE_PAGE)
+        self.assertIn("CC0", item["attribution_text"])
+        self.assertNotIn("Referer", self.send.call_args.args[0].headers)
+
+    def test_cc_by_requires_a_named_credit_or_author_and_source(self) -> None:
+        for flags in ((), ("--source-page", self.SOURCE_PAGE), ("--author", "Atlas"),
+                      ("--attribution", "   "), ("--attribution", "CC BY 4.0")):
+            with self.subTest(flags=flags):
+                self.assertEqual(self._fetch("--archival", "--license", "CC BY 4.0", *flags), 1)
+                self.assertIn("--author", self.errors.getvalue())
+        self.send.assert_not_called()
+        self.assertFalse(self.sources.exists())
+
+        credit = "Photo by Atlas, CC BY 4.0"
+        self.assertEqual(self._fetch("--archival", "--license", "CC BY 4.0", "--attribution", credit), 0)
+        self.assertEqual(self._item()["author"], "Atlas")
+        self.assertEqual(self._item()["attribution_text"], credit)
+        self.assertTrue(self._item()["attribution_required"])
+
+    def test_cc_by_generated_credit_includes_source_and_license_urls(self) -> None:
+        flags = ("--archival", "--license", "CC BY 4.0", "--license-url", self.BY_URL, "--author", "Atlas")
+        self.assertEqual(self._fetch(*flags, "--source-page", self.SOURCE_PAGE), 0)
+        credit = self._item()["attribution_text"]
+        for part in ("Atlas", "CC BY 4.0", self.SOURCE_PAGE, self.BY_URL):
+            self.assertIn(part, credit)
+        self.assertEqual(self._fetch(*flags, "--attribution", "Museum collection"), 0)
+        self.assertEqual(self._item()["attribution_text"], "Atlas — Museum collection — CC BY 4.0")
+
+    def test_svg_checker_binds_direct_credit_to_author_and_license(self) -> None:
+        from svg_quality.checker import SVGQualityChecker
+
+        page = self.directory.parent / "svg_output" / "01.svg"
+        page.parent.mkdir()
+
+        def errors(credit: str) -> list[str]:
+            text = f'<text x="50" y="400" font-size="18">{credit}</text>' if credit else ""
+            page.write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" lang="en-US" '
+                'data-pptx-page-role="content"><g id="photo" data-pptx-bounds="0 0 500 420">'
+                '<image href="../images/mural.jpg" x="0" y="0" width="450" height="353" '
+                f'preserveAspectRatio="xMidYMid meet"/>{text}</g></svg>',
+                encoding="utf-8",
+            )
+            return SVGQualityChecker().check_file(str(page))["errors"]
+
+        self.assertEqual(self._fetch("--archival", "--license", "Public Domain"), 0)
+        self.assertFalse(errors(""))
+        code = self._fetch(
+            "--archival", "--license", "cc-by-sa 4.0", "--source-page", self.SOURCE_PAGE, "--author", "Atlas",
+        )
+        self.assertEqual(code, 0, self.errors.getvalue())
+        item = self._item()
+        self.assertEqual(item["license_tier"], "attribution-required")
+        self.assertTrue(item["attribution_required"])
+        for part in ("Atlas", "CC BY-SA 4.0", self.SOURCE_PAGE):
+            self.assertIn(part, item["attribution_text"])
+        for provider in ("direct-url", "manual"):
+            with self.subTest(provider=provider):
+                item["provider"] = provider
+                self.sources.write_text(json.dumps({"items": [item]}), encoding="utf-8")
+                for bad in ("", "Atlas CC BY", "Other CC BY-SA"):
+                    self.assertTrue(any("inline attribution" in e for e in errors(bad)), bad)
+                self.assertFalse(errors("Atlas via Museum, CC BY-SA 4.0"))
 
     def test_archival_respects_each_explicit_minimum_and_automated_floor_stays_active(self) -> None:
         for size, flags, expected in (
@@ -171,6 +295,136 @@ class DirectUrlTests(unittest.TestCase):
         with redirect_stderr(io.StringIO()):
             self.assertFalse(image_search._validate_downloaded_quality(self.output))
 
+    def test_batch_strict_cannot_be_weakened_by_row_or_provider(self) -> None:
+        credit = image_search.AssetCandidate(
+            provider="wikimedia", title="Mural", author="Atlas", license_tier="attribution-required",
+            license_name="CC BY", download_url=self.IMAGE_URL,
+        )
+        for strict, flags in ((False, ("--strict-no-attribution",)), (True, ())):
+            self._write_queries({
+                "filename": self.output.name, "query": "Mural", "status": "Pending", "strict_no_attribution": strict,
+            })
+            with (
+                self.subTest(strict=strict),
+                patch.object(image_search, "_try_provider", return_value=([credit], None)) as provider,
+            ):
+                self.assertEqual(self._batch(*flags), 1)
+                provider.assert_called_once()
+                self.assertEqual(provider.call_args.args[2], "no-attribution-only")
+                self.assertEqual(self._rows()[0]["status"], "Needs-Manual")
+        self.send.assert_not_called()
+        self.assertFalse(self.sources.exists())
+
+    def test_direct_batch_reconciles_one_row_and_skips_it_during_provider_search(self) -> None:
+        other = {"filename": "other.jpg", "query": "lake", "status": "Pending"}
+        target = {
+            "filename": self.output.name, "query": "Mogao", "query_variants": ["Dunhuang"],
+            "required_terms": ["Mogao"], "slide": "02", "purpose": "detail", "provider": "wikimedia",
+            "status": "Needs-Selection", "review_sheet": "old.jpg", "last_error": "old error",
+            "candidate_count": 3, "next_candidate_page": 2, "strict_no_attribution": True,
+        }
+        self._write_queries(other, target)
+        flags = ("--archival", "--batch", str(self.queries))
+        self.assertEqual(self._fetch(*flags), 1)
+        self.send.assert_not_called()
+        self.assertEqual(self._rows(), [other, target])
+        self.assertEqual(self._fetch(*flags, "--license", "CC0", "--require-terms", "Cave 257"), 0)
+        untouched, updated = self._rows()
+        self.assertEqual(untouched, other)
+        self.assertEqual(updated["status"], "Sourced")
+        self.assertEqual(updated["provider"], "wikimedia")
+        self.assertEqual(updated["license_tier"], "no-attribution")
+        for field in ("last_error", "candidate_count", "next_candidate_page", "review_sheet"):
+            self.assertNotIn(field, updated)
+        source = self._item()
+        self.assertEqual(source["required_terms"], ["Mogao", "Cave 257"])
+        self.assertEqual(source["search_query"], "Mogao")
+        self.assertEqual(source["query_variants"], ["Dunhuang"])
+        self.assertEqual((source["slide"], source["purpose"]), ("02", "detail"))
+        self.assertTrue(source["archival"])
+        self.assertEqual((source["min_width"], source["min_height"]), (320, 240))
+        with patch.object(image_search, "_try_provider", return_value=([], None)) as provider:
+            self.assertEqual(self._batch("--save-candidates"), 1)
+            provider.assert_called_once()
+            self.assertEqual(provider.call_args.args[1].filename, other["filename"])
+        self.assertEqual(self._rows()[1], updated)
+        self.send.assert_called_once()
+
+    def test_direct_batch_requires_a_unique_exact_row_before_download(self) -> None:
+        target = {"filename": self.output.name, "query": "Mogao", "status": "Pending"}
+        upper = dict(target, filename="MURAL.jpg")
+        for rows in ([dict(target, filename="absent.jpg")], [upper], [target, target], [target, upper]):
+            with self.subTest(rows=rows):
+                self._write_queries(*rows)
+                self.assertEqual(self._fetch("--archival", "--batch", str(self.queries)), 1)
+                self.assertEqual(self._rows(), rows)
+        self.assertEqual(self._fetch("--archival", "--batch", str(self.queries), "--manifest", str(self.queries)), 1)
+        self.assertIn("separate files", self.errors.getvalue())
+        self.send.assert_not_called()
+        self.assertFalse(self.sources.exists())
+
+    def test_direct_batch_size_failure_does_not_advance_query(self) -> None:
+        target = {"filename": self.output.name, "query": "Mogao", "status": "Pending", "min_width": 451}
+        self._write_queries(target)
+        self.assertEqual(self._fetch("--batch", str(self.queries), "--archival", "--min-width", "400"), 1)
+        self.assertEqual(self._rows(), [target])
+        self.assertFalse(self.output.exists())
+        self.assertFalse(self.sources.exists())
+
+    def test_direct_batch_reports_query_write_failure_after_saving_provenance(self) -> None:
+        self._write_queries({"filename": self.output.name, "query": "Mogao", "status": "Pending"})
+        prior = self.queries.read_bytes()
+        replace = image_search.os.replace
+
+        def fail_query_write(source, destination) -> None:
+            if destination == self.queries:
+                raise OSError("simulated write failure")
+            replace(source, destination)
+
+        with patch.object(image_search.os, "replace", side_effect=fail_query_write):
+            self.assertEqual(self._fetch("--archival", "--batch", str(self.queries), "--license", "CC0"), 1)
+        self.assertIn("image was saved", self.errors.getvalue())
+        self.assertEqual(self.queries.read_bytes(), prior)
+        self.assertEqual(self._item()["license_tier"], "no-attribution")
+        self.assertTrue(self.output.is_file())
+
+    def test_direct_recheck_preserves_explicit_archival_axis_but_rejects_drift(self) -> None:
+        self._write_queries({"filename": self.output.name, "query": "Mogao", "status": "Pending"})
+        self.body = self._photo((320, 180))
+        self.assertEqual(self._fetch("--batch", str(self.queries), "--archival", "--min-height", "180"), 0)
+        with patch.object(image_search, "_try_provider", return_value=([], None)) as provider:
+            self.assertEqual(self._batch(), 0)
+            provider.assert_not_called()
+            self.output.write_bytes(self._photo((320, 179)))
+            self.assertEqual(self._batch(), 1)
+            provider.assert_called_once()
+        self.assertEqual(self._rows()[0]["status"], "Needs-Manual")
+
+    def test_row_minima_exempt_only_direct_originals_from_automated_pixel_floor(self) -> None:
+        self._write_queries({
+            "filename": self.output.name, "query": "Mogao", "status": "Pending", "min_width": 320, "min_height": 240,
+        })
+        self.assertEqual(self._fetch("--batch", str(self.queries)), 0)
+        with patch.object(image_search, "_try_provider", return_value=([], None)) as provider:
+            self.assertEqual(self._batch(), 0)
+            # Older direct records have no stored dimensions contract.
+            legacy = {"filename": self.output.name, "provider": "manual", "license_tier": "manual"}
+            self.sources.write_text(json.dumps({"items": [legacy]}), encoding="utf-8")
+            self.assertEqual(self._batch(), 0)
+            provider.assert_not_called()
+            legacy.update(provider="wikimedia", license_tier="no-attribution", archival=True)
+            self.sources.write_text(json.dumps({"items": [legacy]}), encoding="utf-8")
+            self.assertEqual(self._batch(), 1)
+            provider.assert_called_once()
+
+    def test_strict_rerun_rejects_sourced_manual_image(self) -> None:
+        self._write_queries({"filename": self.output.name, "query": "Mogao", "status": "Pending"})
+        self.assertEqual(self._fetch("--batch", str(self.queries), "--archival"), 0)
+        with patch.object(image_search, "_try_provider", return_value=([], None)) as provider:
+            self.assertEqual(self._batch("--strict-no-attribution"), 1)
+            self.assertEqual(provider.call_args.args[2], "no-attribution-only")
+        self.assertEqual(self._rows()[0]["status"], "Needs-Manual")
+
     def test_explicit_minimum_uses_exif_oriented_size(self) -> None:
         self.body = self._photo((400, 600), orientation=6)
         self.assertEqual(self._fetch("--min-width", "400", "--min-height", "300"), 0)
@@ -178,7 +432,7 @@ class DirectUrlTests(unittest.TestCase):
         self.assertEqual((item["width"], item["height"]), (600, 400))
 
     def test_unsafe_urls_fail_before_transport(self) -> None:
-        for option in ("--referer", "--source-page", "--from-url"):
+        for option in ("--referer", "--source-page", "--license-url", "--from-url"):
             for url in ("file:///image", "http://127.0.0.1/", "https://museum.example/\r\nInjected: value"):
                 with self.subTest(option=option, url=url):
                     code = self._fetch(url=url) if option == "--from-url" else self._fetch(option, url)
@@ -205,7 +459,8 @@ class DirectUrlTests(unittest.TestCase):
         self.assertEqual(self.sources.read_bytes(), b'{"items":[]}')
 
     def test_direct_url_options_are_rejected_in_search_mode(self) -> None:
-        for flags in (("--archival",), ("--attribution", "Museum"),
+        for flags in (("--archival",), ("--attribution", "Museum"), ("--author", "Atlas"),
+                      ("--license", "CC0"), ("--license-url", self.CC0_URL),
                       ("--source-page", self.SOURCE_PAGE), ("--referer", self.SOURCE_PAGE)):
             with self.subTest(flags=flags), redirect_stderr(self.errors), self.assertRaises(SystemExit) as error:
                 image_search.main(["mural", "--filename", self.output.name, *flags])
@@ -407,6 +662,19 @@ class BatchPromotionTests(unittest.TestCase):
             ])
         self.assertEqual(code, 1)
         code, rows = self._run([dict(credit, strict_no_attribution=False)], "--strict-no-attribution")
+        self.assertEqual(code, 1)
+        self.assertIn("no-attribution", rows[0]["error"])
+        self.download.assert_not_called()
+        self.assertFalse(self.sources.exists())
+
+    def test_query_row_can_tighten_promotion_of_a_saved_pool(self) -> None:
+        credit = self._selection("city", credit=True)
+        queries = self.output / "image_queries.json"
+        queries.write_text(json.dumps({"items": [{
+            "filename": credit["filename"], "status": "Needs-Selection", "query": "city",
+            "strict_no_attribution": True,
+        }]}), encoding="utf-8")
+        code, rows = self._run([dict(credit, strict_no_attribution=False)], "--batch", str(queries))
         self.assertEqual(code, 1)
         self.assertIn("no-attribution", rows[0]["error"])
         self.download.assert_not_called()
@@ -635,6 +903,14 @@ class InfrastructurePenaltyTests(unittest.TestCase):
 
 
 class RequiredTermsGateTests(unittest.TestCase):
+    def test_brand_keywords_survive_simplification_and_score_relevance(self) -> None:
+        from image_sources.provider_common import AssetCandidate, build_query_progression, compute_relevance
+
+        self.assertIn("Apple iPhone", build_query_progression("Apple iPhone 16 Pro"))
+        factory = AssetCandidate(provider="wikimedia", title="Factory")
+        self.assertEqual(compute_relevance(factory, "Tesla"), 0.0)
+        self.assertEqual(compute_relevance(factory, "Tesla factory"), 0.5)
+
     def test_latin_terms_match_whole_words_and_cjk_ignores_spacing(self) -> None:
         from image_sources.provider_common import AssetCandidate, missing_required_terms
 
