@@ -208,6 +208,19 @@ class ImportedImageTests(unittest.TestCase):
             self.assertEqual(float(rows[name]["Width"]), width)
             self.assertEqual(rows[name]["SvgRenderable"], str(name == "plan.svg"))
         self.assertEqual((self.images / "plan.wmf").read_bytes(), wmf)
+        (self.images / "image_manifest.json").write_text(
+            '[{"filename":"plan.emf","display_ratio":9.0}]', encoding="utf-8",
+        )
+        refresh = subprocess.run(
+            [sys.executable, _SCRIPTS / "analyze_images.py", self.images],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(refresh.returncode, 0, refresh.stderr)
+        refreshed = self._rows()
+        for name in ("plan.svg", "plan.emf", "plan.wmf"):
+            self.assertEqual(refreshed[name]["RatioSource"], "native")
+            for key in ("Width", "Height", "SvgRenderable"):
+                self.assertEqual(refreshed[name][key], rows[name][key])
 
     def test_invalid_manifest_stops_without_overwriting_it(self) -> None:
         self.images.mkdir()

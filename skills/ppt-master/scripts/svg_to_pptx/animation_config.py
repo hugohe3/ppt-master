@@ -439,6 +439,52 @@ def scan_project_targets(
     return targets_by_slide, anonymous_groups
 
 
+def advance_only_config(config: dict) -> dict:
+    """Keep inherited and per-slide dwell times when visual motion is off."""
+    def mapping(value: object) -> dict:
+        return value if isinstance(value, dict) else {}
+
+    def advance(scope: object) -> dict:
+        transition = mapping(mapping(scope).get('transition'))
+        if 'auto_advance' in transition:
+            return {'transition': {'auto_advance': transition['auto_advance']}}
+        return {}
+
+    return {
+        'defaults': advance(config.get('defaults')),
+        'slides': {
+            name: timing for name, slide in mapping(config.get('slides')).items()
+            if (timing := advance(slide))
+        },
+    }
+
+
+def resolve_animation_config_source(
+    project_path: Path,
+    requested_config: str | None,
+    *,
+    recorded_narration: bool,
+    no_animations: bool,
+    roundtrip: bool,
+) -> str | None:
+    """Resolve the animation sidecar selected for this export."""
+    if requested_config is not None or not recorded_narration or no_animations:
+        return requested_config
+
+    if roundtrip:
+        return (
+            'animations.json'
+            if (project_path / 'animations.json').is_file()
+            else None
+        )
+
+    canonical_exists = (project_path / 'animations.json').is_file()
+    narration_exists = (project_path / 'narration_animations.json').is_file()
+    if canonical_exists or narration_exists:
+        return 'narration_animations.json'
+    return None
+
+
 def default_config_path(project_path: Path) -> Path:
     return project_path / 'animations.json'
 

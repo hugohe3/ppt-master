@@ -32,13 +32,16 @@ python3 scripts/source_to_md/pdf_to_md.py <file.pdf>
 python3 scripts/source_to_md/ppt_to_md.py <deck.pptx>
 python3 scripts/source_to_md/excel_to_md.py <workbook.xlsx>
 python3 scripts/project_manager.py init <project_name> --quick-generate
+# Import only when a file, directory or URL is available.
 python3 scripts/project_manager.py import-sources <project_path> <source_files_or_dirs...>
-# Prepare assets and author the SVG roster. Follow the mode's early and final gates.
-python3 scripts/svg_quality_checker.py <project_path> --quick-generate --canonical-authoring --stage final --receipt json
-python3 scripts/total_md_split.py <project_path>  # when speaker notes are enabled
+# Author pages and prepare the requested notes and animation sidecars.
+python3 scripts/project_manager.py quick-verify <project_path> --json
 ```
 
-Continue with [Quick Mode §4](../workflows/profiles/quick-generate.md) for motion and [verified draft publication](docs/svg-pipeline.md#recommended-pipeline).
+Check the receipt. When `preview_status` is `passed`, inspect the returned contact sheet once.
+Make at most one round of visual repairs, then rerun `quick-verify` if anything changed.
+Publish only a passing draft with `python3 scripts/svg_to_pptx.py <project_path> --publish-draft`.
+See the [delivery procedure](docs/svg-pipeline.md#recommended-pipeline) for preview and PDF availability.
 
 After `init`, project-scoped Python CLIs automatically record their command
 envelopes and bounded material outcomes in
@@ -89,8 +92,8 @@ Project setup:
 ```bash
 python3 scripts/project_manager.py init <project_name> [--quick-generate] [--format <registered_format>]
 python3 scripts/project_manager.py import-sources <project_path> <source_files_or_dirs...>
-python3 scripts/project_manager.py scaffold-spec <project_path>  # optional manual helper
-python3 scripts/project_manager.py compile-lock <project_path>  # Guided Mode, after design_spec.md
+# Guided Mode only, after any requested review of design_spec.md
+python3 scripts/project_manager.py compile-lock <project_path>
 python3 scripts/project_manager.py validate <project_path>
 python3 scripts/project_manager.py page-context <project_path> P07 --record-usage
 python3 scripts/project_manager.py page-context-report <project_path>
@@ -360,7 +363,7 @@ For post-processing and export, follow the [draft, delivery check and publicatio
 
 `finalize_svg.py` optimizes ordinary raster images by default using `2x` display pixels and max `2560px`; validated nested crop transports retain source pixel dimensions because their inner `1×1` image is source-unit geometry rather than a rendered-pixel budget. Native `svg_to_pptx.py` defaults to `--image-sizing cap`: images that need neither resizing nor EXIF geometry normalization retain their original bytes, while oversized single-frame raster sources are re-encoded after resizing toward `2560px`. Cropped or stretched placements (including imported picture crops) retain enough source pixels to avoid undersupplying the visible frame. Use `svg_to_pptx.py --image-sizing display --image-scale 2 --image-quality 85` for an explicit compact export, or `--no-image-optimize` to force original image bytes.
 
-Quick Mode skips `finalize_svg.py`. Guided Mode uses it to create the separate `svg_final/` visual preview. Those SVGs may be opened directly or inserted into PowerPoint as SVG pictures. The only supported generated-PPTX path is `svg_output/` through the project SVG-to-DrawingML converter; `-s final` is diagnostic-only, and PowerPoint's manual Convert-to-Shape operation is unsupported.
+Quick Mode skips `finalize_svg.py`. Guided Mode uses it to create the optional `svg_final/` visual preview. Those SVGs may be opened directly or inserted into PowerPoint as SVG pictures. The only supported generated-PPTX path is `svg_output/` through the project SVG-to-DrawingML converter; `-s final` is diagnostic-only, and PowerPoint's manual Convert-to-Shape operation is unsupported.
 
 For SVG-authoring routes, `svg_output/` is the complete visible page-design source: every exported text, image, shape, background, and template-derived layout element is present in the page SVG or explicitly referenced by it. Export may translate represented content into Master/Layout/Slide parts or native objects, but it does not retrieve missing visible content from templates or planning files. Speaker notes, animation, narration, and transitions use dedicated sidecars or assets; Edit Native PPTX owns source-preserving existing-deck edits.
 
@@ -444,7 +447,7 @@ copy `.env`, `projects/`, and `skills/ppt-master/templates/local/` (if present).
 
 - Keep one user-facing entry point per workflow at the top level of `scripts/`
 - Move provider-specific or helper internals into subdirectories
-- Prefer the unified entry points `project_manager.py`, `finalize_svg.py`, and `image_gen.py`
+- Use `project_manager.py quick-verify` for draft verification and `svg_to_pptx.py --publish-draft` for delivery.
 - Use `svg_output/` for the only supported native PPTX export and `svg_final/` for self-contained SVG visual preview / picture insertion
 
 ## Related Docs

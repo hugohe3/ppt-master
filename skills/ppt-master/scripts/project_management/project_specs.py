@@ -24,6 +24,7 @@ import re
 from pathlib import Path
 from typing import Mapping
 
+from .image_policy import design_image_sources
 from .paths import (
     SCAFFOLD_DIR,
     SCHEMA_DIR,
@@ -176,6 +177,23 @@ def _extract_schema_marker(text: str) -> tuple[str | None, str | None]:
     if match is None:
         return None, "has a malformed ppt-master-schema marker"
     return match.group(1).casefold(), None
+
+
+def versioned_design(text: str) -> bool:
+    """Treat malformed markers as versioned so validation can report them."""
+    marker, error = _extract_schema_marker(text)
+    return bool(marker or error)
+
+
+def uses_compiled_lock(project: Path, design: str) -> bool:
+    """Distinguish compiled v1 projects from earlier independently authored v1 artifacts."""
+    if not versioned_design(design):
+        return False
+    lock = project / "spec_lock.md"
+    return (
+        "Outline Mode" in project_information(design) or not lock.is_file()
+        or bool(re.search(r"^##[ \t]+project[ \t]*$", lock.read_text(encoding="utf-8-sig"), re.M))
+    )
 
 
 def _parse_markdown_sections(
@@ -1403,6 +1421,10 @@ def validate_markdown_text(
         if section is not None:
             if section_id == "project_information":
                 section["fields"] = project_information(text)
+                try:
+                    design_image_sources(section["fields"])
+                except ValueError as exc:
+                    errors.append(str(exc))
                 seen = set()
                 for key, _ in field_rows(str(section["body"])):
                     if key in seen and key and key[0].isalpha():
@@ -1604,7 +1626,9 @@ def validate_project_artifacts(
                 continue
             versioned_lock_valid = True
     if not errors and "design" in versioned:
-        if legacy_lock and "Outline Mode" in project_information(versioned["design"]):
+        if not lock_path.is_file():
+            errors.append("Missing spec_lock.md for design_spec.md. Run project_manager.py compile-lock first.")
+        elif legacy_lock and "Outline Mode" in project_information(versioned["design"]):
             errors.append("Missing spec-lock/v1 marker for this design; rerun project_manager.py compile-lock")
         elif not legacy_lock:
             errors.extend(_validate_projection(project_path, versioned["design"], versioned.get("lock")))

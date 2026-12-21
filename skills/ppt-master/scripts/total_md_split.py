@@ -223,8 +223,7 @@ def check_svg_note_mapping(svg_files: list[Path], notes: dict[str, str]) -> tupl
         # Extract SVG filename (without extension)
         svg_stem = svg_path.stem
 
-        # Check if a corresponding heading exists in the notes
-        if svg_stem not in notes:
+        if not notes.get(svg_stem, '').strip():
             missing_notes.append(svg_stem)
 
     return len(missing_notes) == 0, missing_notes
@@ -345,7 +344,7 @@ Features:
     all_match, missing_notes = check_svg_note_mapping(svg_files, notes)
 
     if not all_match:
-        print("Error: SVG files and notes do not match")
+        print("Error: Each SVG needs a matching notes heading with a non-empty body")
         print(f"  Missing notes: {', '.join(missing_notes)}")
         print("\nPlease regenerate the notes file to ensure every SVG has corresponding notes.")
         sys.exit(1)

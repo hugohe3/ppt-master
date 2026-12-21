@@ -34,6 +34,9 @@ from svg_to_pptx.native_objects.marker_attributes import native_json_is_authorit
 from svg_to_pptx.native_objects.marker_common import _load_payload
 from svg_xml import is_svg_element
 
+from .expand import STUB, load_spec
+from .spec import TABLES
+
 
 def _payload(marker):
     # Native readers consume comment-free XML. Only missing SVG-first slot settings
@@ -377,6 +380,15 @@ def verify_charts(path: Path, tolerance: float) -> dict:
                 continue
             row = dict(page=page.name, key=marker.get("id"), status="ok")
             try:
+                if STUB in marker.attrib:
+                    metadata = marker.find("{*}metadata")
+                    try:
+                        declaration = load_spec(metadata.text or "") if metadata is not None else {}
+                    except ValueError:
+                        declaration = {}
+                    if declaration.get("type") in TABLES:
+                        continue
+                    raise ValueError("Unexpanded chart. Run data_visual_svg.py expand before verifying charts.")
                 if native_replacement_kind(marker) != "chart":
                     continue
                 _check_chart(marker, parents, row, tolerance)

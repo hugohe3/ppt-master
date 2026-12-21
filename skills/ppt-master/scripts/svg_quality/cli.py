@@ -234,6 +234,8 @@ def print_usage() -> None:
     print("  python3 scripts/svg_quality_checker.py templates/decks/中国电信/templates --template-mode")
     print("\nOptions:")
     print("  --format <ppt169|ppt43|...>   Expected canvas format")
+    print("  --no-animations                Check only slide advance timings in animations.json")
+    print("  --animation-config <path>      Check the selected project animation sidecar")
     print("  --stage <early|first-page|page|final>")
     print("                                  early checks every authored SVG so far, each")
     print("                                  under the partial structure rules (the mid-roster")
@@ -284,6 +286,9 @@ def _options() -> argparse.Namespace:
     parser.add_argument("--stage", choices=("early", "first-page", "page", "final"))
     parser.add_argument("--page")
     parser.add_argument("--format")
+    motion = parser.add_mutually_exclusive_group()
+    motion.add_argument("--no-animations", action="store_true")
+    motion.add_argument("--animation-config")
     parser.add_argument("--receipt", choices=("text", "json"), default="text")
     parser.add_argument("--json-output", type=Path)
     parser.add_argument("--output", type=Path, default=Path("svg_quality_report.txt"))
@@ -358,6 +363,8 @@ def main() -> None:
         template_mode=template_mode,
         quick_generate=quick_generate,
         canonical_authoring=canonical_authoring,
+        no_animations=args.no_animations,
+        animation_config=args.animation_config,
     )
 
     target = args.target if args.all is None else "--all"

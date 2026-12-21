@@ -366,6 +366,10 @@ def _render(
     credits = _image_credits(project)
     icons = sorted({icon for page in pages for icon in page.icons})
     images = sorted({image for page in pages for image in page.images})
+    local = [name for name in images if Path(name).parent == Path("images") and not re.search(r"[\\:]", name)]
+    unresolved = sorted(set(images) - set(local))
+    if unresolved:
+        unknown.append("Assets to import into images/ before promotion")
     if icons:
         unknown.append("Icon meanings")
     if any(not credits.get(image) for image in images):
@@ -387,7 +391,7 @@ def _render(
         f"- **Confirmed UI receipt**: {'confirm_ui/result.json' if confirmed else 'No confirmed receipt'}",
     ]
     for key in ("design_spec_depth", "design_direction_mode", "restricted_fields", "unrestricted_fields",
-                "image_usage", "image_notes"):
+                "image_usage", "image_notes", "reference_doc", "custom_requirements"):
         if key in confirmed:
             lines.append(f"- **{key}**: {_cell(confirmed[key])}")
     lines += [
@@ -420,7 +424,12 @@ def _render(
     lines += markers or ["No active native chart or table markers observed."]
     lines += [
         "", "## VIII. Image Resource List", "",
-        *_table(("Filename", "Recorded source and credit"), [(name, credits.get(name)) for name in images]),
+        "Existing project files are supplied inputs for reuse. Content records original credits where available.",
+        "",
+        *_table(("Filename", "Content", "Crop Policy", "Acquire Via", "Status"), [
+            (name, credits.get(name), "adaptive", "user", "Existing") for name in local
+        ]),
+        *(f"- Unresolved asset: {_cell(name)} (credit: {_UNKNOWN})" for name in unresolved),
         "", "## IX. Content Outline", "",
         "### Part 1 - Observed slides",
     ]
@@ -440,11 +449,11 @@ def _render(
         "", "## Promotion to design_spec.md for spec_review", "",
         "1. Resolve every `Unknown` with the owner. Verify titles, source rights and delivery settings. "
         "Keep only confirmed constraints and remove unused optional fields and archive annotations.",
-        "2. Confirm the revised spec before writing it to the project root as `design_spec.md`.",
-        "3. Run `python3 scripts/project_manager.py compile-lock <project_path>` and then "
-        "`python3 scripts/project_manager.py validate <project_path>`.",
-        "4. Run `python3 scripts/svg_quality_checker.py <project_path> --canonical-authoring --stage final` "
-        "again. Never reuse an old quality report. Enter `spec_review` only after resolving diagnostics.", "",
+        "2. Save the cleaned design_spec.md, review it with the owner in spec_review when requested "
+        "and obtain approval before compiling.",
+        "3. Run `python3 scripts/project_manager.py compile-lock <project_path>`.",
+        "4. Run `python3 scripts/project_manager.py validate <project_path>`.",
+        "5. Run quick-verify for delivery. Never reuse an old quality report from svg_quality_checker.py.", "",
     ]
     return "\n".join(lines), unknown
 

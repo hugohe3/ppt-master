@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Propagate a spec_lock.md value change to both the lock file and svg_output/*.svg.
+"""Propagate a Design Spec constraint into its compiled lock and svg_output/*.svg.
 
 Examples:
     python3 update_spec.py <project_path> primary=#0066AA
@@ -20,7 +20,7 @@ Other keys as independent targets (typography sizes, per-role
 `typography.*_family` overrides, icons, images, canvas, forbidden) are
 intentionally NOT supported — they involve attribute-scoped or semantic
 replacements whose risk/benefit does not warrant bulk propagation. For
-per-role family changes, edit spec_lock.md and re-author the affected pages.
+per-role family changes, revise design_spec.md, recompile and re-author affected pages.
 """
 from __future__ import annotations
 
@@ -33,7 +33,18 @@ import tempfile
 from pathlib import Path
 
 from console_encoding import configure_utf8_stdio
-from project_management.project_specs import parse_spec_lock as parse_lock
+from project_management.compile_lock import color_role, compile_design
+from project_management.project_specs import (
+    parse_spec_lock as parse_lock,
+    uses_compiled_lock,
+    validate_project_artifacts,
+)
+from project_management.spec_blocks import (
+    field_rows,
+    markdown_lines,
+    split_spec_blocks,
+    table_cells,
+)
 from stamp_native_fallbacks import (
     NativeFallbackStampError,
     prepare_native_fallback_baselines,
@@ -81,6 +92,62 @@ def plan_lock_values(
             f"key(s) {missing_list} not found under section {section!r} in {lock_path}"
         )
     return "".join(lines)
+
+
+def _revise_design(design: str, section: str, key: str, old: dict[str, str], value: str) -> str:
+    """Update only declared cells or scalars. Preserve prose and unrestricted roles."""
+    colors = section == "colors"
+    target = "III" if colors else "IV"
+    block = next((b for b in split_spec_blocks(design).blocks if b.section == target), None)
+    if block is None:
+        raise ValueError(f"Declare {section}.{key} in design_spec.md §{target} before running compile-lock")
+    body = design[block.start:block.end]
+    header = []
+    scheme = False
+    edits = []
+    families = {v for k, v in old.items() if k.endswith("_family")}
+    for offset, raw in markdown_lines(body):
+        line = raw.strip()
+        if line.startswith("###"):
+            scheme = line.casefold() == "### color scheme"
+        if line.startswith("|"):
+            cells = table_cells(line)
+            values = [cell.strip().strip("`").strip() for cell in cells]
+            if not header:
+                header = [item.casefold().replace("_", " ") for item in values]
+                continue
+            row = dict(zip(header, values))
+            if colors and "hex" in row and color_role(row.get("role", "")) == key:
+                column = "hex"
+            elif not colors and ("purpose" in row or "role" in row):
+                column = next((k for k in ("font", "stack", "font family") if row.get(k)), None)
+            else:
+                column = None
+            if column:
+                index = header.index(column)
+                current = values[index]
+                matches = current == old[key] if colors else current in families
+                if matches:
+                    cells[index] = cells[index].replace(current, value, 1)
+                    revised = "|" + "|".join(cells) + ("|" if line.endswith("|") else "")
+                    edits.append((offset, raw, raw.replace(line, revised, 1)))
+                continue
+        else:
+            header = []
+        for label, current in field_rows(line):
+            if colors:
+                if not scheme or color_role(label) != key or current != old[key]:
+                    continue
+            elif not re.search(r"[ _-](stack|family)$", label, re.I) or current not in families:
+                continue
+            start = raw.rfind(current)
+            if start >= 0:
+                edits.append((offset, raw, raw[:start] + value + raw[start + len(current):]))
+    if not edits:
+        raise ValueError(f"Cannot locate {section}.{key} in design_spec.md §{target}. Check the declared fields.")
+    for offset, original, revised in reversed(edits):
+        body = body[:offset] + revised + body[offset + len(original):]
+    return design[:block.start] + body + design[block.end:]
 
 
 def _plan_color_updates(
@@ -288,7 +355,7 @@ def main() -> int:
     svg_dir = project / "svg_output"
 
     if not lock.exists():
-        print(f"error: spec_lock.md not found at {lock}", file=sys.stderr)
+        print(f"error: missing {lock}. For Guided Mode run project_manager.py compile-lock first.", file=sys.stderr)
         return 2
     if not svg_dir.exists():
         print(f"error: svg_output/ not found at {svg_dir}", file=sys.stderr)
@@ -307,9 +374,33 @@ def main() -> int:
     else:
         section, key = "colors", lhs
 
-    sections = parse_lock(lock)
+    source = project / "design_spec.md"
+    try:
+        design = source.read_text(encoding="utf-8-sig") if source.is_file() else ""
+        compiled = source.is_file()
+        if compiled:
+            if not uses_compiled_lock(project, design):
+                raise ValueError(
+                    "This design_spec.md has no compiled projection. Review and migrate the design "
+                    "before running project_manager.py compile-lock."
+                )
+            errors, _ = validate_project_artifacts(project)
+            if errors:
+                raise ValueError("\n".join(errors))
+        sections = parse_lock(lock)
+    except (OSError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     section_map = sections.get(section, {})
     if key not in section_map:
+        if compiled and (section == "colors" or (section, key) == ("typography", "font_family")):
+            where = "§III Color Scheme (Role and HEX)" if section == "colors" else "§IV Title and Body stacks"
+            print(
+                f"error: {section}.{key} is unrestricted or omitted. Add a restriction in design_spec.md "
+                f"{where}, then run project_manager.py compile-lock and update the affected SVGs.",
+                file=sys.stderr,
+            )
+            return 2
         known = {s: sorted(v) for s, v in sections.items()}
         print(
             f"error: {key!r} not found under `## {section}` in spec_lock.md.\n"
@@ -328,10 +419,8 @@ def main() -> int:
         if old_value == new_value:
             print(f"no change: colors.{key} already = {new_value}")
             return 0
-        try:
-            planned_lock = plan_lock_values(lock, "colors", {key: new_value})
-        except (KeyError, ValueError) as exc:
-            print(f"error: {exc}", file=sys.stderr)
+        if not HEX_RE.fullmatch(old_value):
+            print(f"error: colors.{key} is not a HEX constraint", file=sys.stderr)
             return 2
         planned_svg = _plan_color_updates(svg_dir, old_value, new_value)
         lock_changes = [(key, old_value, new_value)]
@@ -350,11 +439,8 @@ def main() -> int:
             print(f"no change: all typography.*_family rows already = {new_value}")
             return 0
         try:
-            planned_lock = plan_lock_values(
-                lock,
-                "typography",
-                {name: new_value for name in family_keys},
-            )
+            if not new_value or any(char in new_value for char in "\n\r|<>"):
+                raise ValueError("Supply a non-empty single-line font stack")
             planned_svg = _plan_font_family_updates(svg_dir, new_value)
         except (KeyError, ValueError) as e:
             print(f"error: {e}", file=sys.stderr)
@@ -363,9 +449,24 @@ def main() -> int:
         print(
             f"error: {section}.{key} is not supported by update_spec.py.\n"
             f"v2 supports: colors.* (HEX), typography.font_family.\n"
-            f"Edit spec_lock.md and the affected SVGs by hand for other changes.",
+            f"Revise design_spec.md, recompile and update the affected pages for other changes.",
             file=sys.stderr,
         )
+        return 2
+
+    spec_updates = []
+    try:
+        if compiled:
+            revised = _revise_design(design, section, key, section_map, new_value)
+            planned_lock = compile_design(revised, project)
+            for name, _, replacement in lock_changes:
+                if f"- {name}: {replacement}" not in planned_lock.splitlines():
+                    raise ValueError(f"Could not compile {section}.{name} from design_spec.md")
+            spec_updates.append((source, revised))
+        else:
+            planned_lock = plan_lock_values(lock, section, {name: value for name, _, value in lock_changes})
+    except (KeyError, ValueError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
         return 2
 
     try:
@@ -385,12 +486,20 @@ def main() -> int:
                     (path, new_text)
                     for path, new_text, _count in planned_svg
                 ),
+                *spec_updates,
                 (lock, planned_lock),
             ])
         except (OSError, RuntimeError, ValueError) as exc:
             print(f"error: update was not published: {exc}", file=sys.stderr)
             return 2
 
+    if compiled:
+        print("[dry-run] design_spec.md would be updated" if args.dry_run else "Updated design_spec.md")
+    if changed and any((project / path).is_file() for path in (
+        "scripts/build_slides.py", "build_slides.py", "validation/svg_slide_hashes.json",
+    )):
+        print("Sync build_slides.py and its page modules before rebuilding. "
+              "External edits remain protected by svg_slide.py hashes.")
     if args.dry_run:
         for lock_key, previous, replacement in lock_changes:
             print(

@@ -650,6 +650,11 @@ def _docx_replace_math(
 # DOCX tables → pipe Markdown
 # ─────────────────────────────────────────────────────────────
 
+def _docx_link_target(target: str) -> str:
+    """Preserve bare link destinations across Mammoth and CommonMark versions."""
+    return target.replace(" ", "%20").replace("(", "%28").replace(")", "%29")
+
+
 def _docx_paragraph_text(paragraph: ET.Element, links: dict[str, str] | None = None) -> str:
     """Extract readable text from one Word paragraph."""
     parts: list[str] = []
@@ -669,7 +674,7 @@ def _docx_paragraph_text(paragraph: ET.Element, links: dict[str, str] | None = N
             anchor = elem.get(f"{{{W_NS}}}anchor", "")
             if anchor:
                 target += "#" + anchor
-            target = target.replace(" ", "%20").replace("(", "%28").replace(")", "%29")
+            target = _docx_link_target(target)
             parts.append(f"[{label}]({target})" if target else label)
         elif local == "t":
             text_parts.append(elem.text or "")
@@ -1048,8 +1053,12 @@ def _convert_docx(
         for text in reversed(texts):
             protected[id(text)] = escape_html_syntax(text.value, literal_replacements, following=following)
             following = text.value + following
-        return mammoth.transforms.element_of_type(
+        paragraph = mammoth.transforms.element_of_type(
             mammoth.documents.Text, lambda text: text.copy(value=protected[id(text)]),
+        )(paragraph)
+        return mammoth.transforms.element_of_type(
+            mammoth.documents.Hyperlink,
+            lambda link: link.copy(href=_docx_link_target(link.href)) if link.href else link,
         )(paragraph)
 
     try:

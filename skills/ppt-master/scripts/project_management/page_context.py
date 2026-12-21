@@ -27,11 +27,18 @@ from pathlib import Path
 from typing import Callable, Iterable
 
 from .paths import SKILL_DIR as _SKILL_DIR
-from .spec_blocks import SLIDE_HEADING_RE as _SLIDE_HEADING_RE, project_information
+from .spec_blocks import (
+    SLIDE_HEADING_RE as _SLIDE_HEADING_RE,
+    image_resource_rows,
+    page_count_bounds,
+    project_information,
+    template_spec_paths,
+)
 from .project_specs import (
     default_spec_lock_forbidden,
     parse_markdown_artifact,
     parse_spec_lock_artifact,
+    uses_compiled_lock,
     validate_project_artifacts,
 )
 from svg_to_pptx.pptx_package.template_structure import (
@@ -165,34 +172,14 @@ def _page_image_filenames(
     )
     if section is None:
         return set(), set()
-    table_rows = [
-        [
-            cell.strip().replace(r"\|", "|")
-            for cell in re.split(r"(?<!\\)\|", line.strip().strip("|"))
-        ]
-        for line in str(section.get("body", "")).splitlines()
-        if line.strip().startswith("|") and line.strip().endswith("|")
-    ]
-    if not table_rows:
-        return set(), set()
-    header = {
-        name.casefold(): index
-        for index, name in enumerate(table_rows[0])
-    }
-    filename_index = header.get("filename")
-    purpose_index = header.get("purpose")
-    if filename_index is None or purpose_index is None:
-        return set(), set()
     assigned: set[str] = set()
     selected: set[str] = set()
-    for row in table_rows[1:]:
-        if len(row) <= max(filename_index, purpose_index):
-            continue
-        purpose = row[purpose_index]
+    for row in image_resource_rows(str(section.get("body", ""))):
+        purpose = row.get("Purpose", "")
         pages = {int(match.group(1)) for match in _PAGE_TOKEN_RE.finditer(purpose)}
         if not pages:
             continue
-        filename = row[filename_index].strip().strip("`")
+        filename = row.get("Filename", "")
         if not filename:
             continue
         basename = Path(filename).name
@@ -455,10 +442,13 @@ def build_page_context(project: str | Path, raw_page: str) -> PageContextResult:
     for required in (lock_path, design_path):
         if not required.is_file():
             raise PageContextError(f"required artifact not found: {required.name}")
-    preflight_errors, _preflight_warnings = validate_project_artifacts(
-        project_path,
-        include_design=False,
-    )
+    try:
+        design = design_path.read_text(encoding="utf-8-sig")
+        preflight_errors, _ = validate_project_artifacts(
+            project_path, include_design=uses_compiled_lock(project_path, design),
+        )
+    except (OSError, ValueError) as exc:
+        raise PageContextError(str(exc)) from exc
     if preflight_errors:
         preview = "; ".join(preflight_errors[:8])
         suffix = (
@@ -476,8 +466,12 @@ def build_page_context(project: str | Path, raw_page: str) -> PageContextResult:
             report_duplicate_fields=True,
         )
         design_sections = parse_markdown_artifact(design_path)
-        info = project_information(design_path.read_text(encoding="utf-8-sig"))
+        info = project_information(design)
         unrestricted = info.get("Outline Mode") == "unrestricted"
+        if "Page Count" in info and "Outline Mode" in info:
+            _, upper = page_count_bounds(info["Page Count"])
+            if upper is not None and page_number > upper:
+                raise PageContextError(f"{page} exceeds Page Count {info['Page Count']}")
     except (OSError, ValueError) as exc:
         raise PageContextError(str(exc)) from exc
     lock_sections = _section_index(lock_sections_raw)
@@ -540,15 +534,14 @@ def build_page_context(project: str | Path, raw_page: str) -> PageContextResult:
             same_context_edit_policy="targeted-readback-and-rebind",
         ),
     ]
-    template_design_path = project_path / "templates" / "design_spec.md"
-    if template_design_path.is_file():
+    for template_design_path in template_spec_paths(project_path / "templates"):
         inputs.append(template_design_path)
         reference_set.append(
             _reference_payload(
                 "template-design-spec",
                 template_design_path,
                 scope="project",
-                display_path="templates/design_spec.md",
+                display_path=_relative_project_path(project_path, template_design_path),
             )
         )
     if prototype_path is not None:

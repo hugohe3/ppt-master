@@ -16,7 +16,12 @@
     "image_resource_list": {"type": "string"},
     "content_outline": {"type": "string"},
     "speaker_notes": {"type": "string"},
-    "forbidden": {"type": "string"}
+    "forbidden": {"type": "string"},
+    "pptx_structure": {"type": "string"},
+    "pptx_masters": {"type": "string"},
+    "pptx_layouts": {"type": "string"},
+    "page_pptx_layouts": {"type": "string"},
+    "page_layouts": {"type": "string"}
   },
   "x-markdown": {
     "version": 1,
@@ -43,6 +48,10 @@
         "min_body_chars": 1,
         "field_enums": {
           "Outline Mode": ["planned", "unrestricted"],
+          "AI Image Acquisition Path": ["auto", "api", "host-native", "manual", "none"],
+          "Template Reuse Scope": ["style", "visual-only", "layout", "mirror"],
+          "Template Adherence": ["strict", "adaptive"],
+          "PPTX Structure Mode": ["flat", "structured"],
           "Reading Mode": ["text", "balanced", "presentation", "unrestricted", ""]
         }
       },
@@ -62,6 +71,11 @@
         "required": false
       },
       {"id": "content_outline", "pattern": "^IX\\. Content Outline$", "required": false},
+      {"id": "pptx_structure", "pattern": "^pptx_structure$"},
+      {"id": "pptx_masters", "pattern": "^pptx_masters$"},
+      {"id": "pptx_layouts", "pattern": "^pptx_layouts$"},
+      {"id": "page_pptx_layouts", "pattern": "^page_pptx_layouts$"},
+      {"id": "page_layouts", "pattern": "^page_layouts$"},
       {
         "id": "speaker_notes",
         "pattern": "^X\\. Speaker Notes(?: Requirements| Plan| Strategy)?$",
@@ -76,6 +90,7 @@
     "slides": {
       "section": "content_outline",
       "default_mode": "planned",
+      "optional_fields": ["Prototype", "Output Layout"],
       "required_fields": ["Audience move", "Relationships"]
     }
   }

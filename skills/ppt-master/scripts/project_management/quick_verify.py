@@ -24,11 +24,15 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 from slide_roster import discover_slide_svgs
+from svg_to_pptx.animation_config import resolve_animation_config_source
 from svg_to_pptx.pptx_package.export_artifacts import DRAFT
+from svg_to_pptx.pptx_package.playback_options import add_playback_arguments
 from svg_xml import BOOLEAN_ATTR, COMPONENT_ATTR, MERMAID_ATTR
 
 from .commands import script_command
 from .paths import REPO_ROOT, SCRIPTS_DIR
+from .project_specs import versioned_design
+from .spec_blocks import project_information
 
 _EXPANDERS = {
     COMPONENT_ATTR: "svg_components",
@@ -39,8 +43,6 @@ _EXPANDERS = {
 }
 _SWITCHES = {
     "--native-charts-and-tables": "Export declared native charts and tables",
-    "--no-notes": "Skip notes splitting and embedding",
-    "--no-animations": "Skip separate animation validation and disable motion in the draft",
     "--reflow-text": "Enable text reflow in the draft",
     "--no-merge": "Keep separate text lines in the draft",
 }
@@ -51,12 +53,11 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("project_path", type=Path, help="Project directory")
     parser.add_argument(
         "--mode", choices=("auto", "quick", "guided"), default="auto",
-        help="With auto, use Guided Mode when spec_lock.md exists and Quick Mode otherwise",
+        help="Auto selects Guided Mode for a versioned design or an existing lock",
     )
     for flag, help_text in _SWITCHES.items():
         parser.add_argument(flag, action="store_true", help=help_text)
-    parser.add_argument("-a", "--animation-effect", help="Object animation effect for svg_to_pptx.py -a")
-    parser.add_argument("-t", "--transition", help="Slide transition for svg_to_pptx.py -t")
+    add_playback_arguments(parser, draft=True)
     parser.add_argument("--image-sizing", choices=("cap", "display"), help="Draft image sizing mode")
     parser.add_argument("--skip-preview", action="store_true", help="Skip LibreOffice rendering")
     parser.add_argument("--skip-expand", action="store_true", help="Skip scanning and expanding inline declarations")
@@ -64,11 +65,24 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def _export_options(args: argparse.Namespace) -> list[str]:
-    flags = [flag for flag in _SWITCHES if getattr(args, flag[2:].replace("-", "_"))]
-    values = (("-a", args.animation_effect), ("-t", args.transition), ("--image-sizing", args.image_sizing))
-    for flag, value in values:
+    switches = (*_SWITCHES, "--no-notes", "--no-animations", "--with-notes", "--kiosk", "--use-narration-timings")
+    flags = [flag for flag in switches if getattr(args, flag[2:].replace("-", "_"))]
+    values = {
+        "-a": args.animation, "-t": args.transition, "--image-sizing": args.image_sizing,
+        "--transition-duration": args.transition_duration, "--auto-advance": args.auto_advance,
+        "--animation-duration": args.animation_duration, "--animation-trigger": args.animation_trigger,
+        "--animation-stagger": args.animation_stagger, "--animation-config": args.animation_config,
+        "--narration-audio-dir": args.narration_audio_dir, "--recorded-narration": args.recorded_narration,
+        "--narration-padding": args.narration_padding, "--narration-start-floor": args.narration_start_floor,
+        "--inherit-motion-from": args.inherit_motion_from,
+    }
+    for flag, value in values.items():
         if value is not None:
-            flags.extend([flag, value])
+            flags.extend([flag, str(value)])
+    if args.conversion_trace is not None:
+        flags.append("--conversion-trace")
+        if args.conversion_trace:
+            flags.append(args.conversion_trace)
     return flags
 
 
@@ -185,12 +199,17 @@ def _finalize_svg(project: Path) -> str:
     return "skipped"
 
 
+def _switch(info: dict[str, str], key: str) -> str:
+    """Ignore the rationale after a setting such as 'enabled — default'."""
+    words = info.get(key, "").casefold().split()
+    return words[0] if words else ""
+
+
 def _verify(args: argparse.Namespace) -> dict:
     project = args.project_path.resolve()
     mode = args.mode
     if mode == "auto":
         mode = "guided" if (project / "spec_lock.md").exists() else "quick"
-    mode_flags = ("--quick-generate",) if mode == "quick" else ()
     draft = project / DRAFT
     summary = {
         "mode": mode, "svg_final": "skipped",
@@ -199,8 +218,35 @@ def _verify(args: argparse.Namespace) -> dict:
         "draft_pptx": None, "preview_status": "not_run", "contact_sheet": None,
         "delivery": None, "publish_command": None,
     }
-    step = "expand"
+    step = "checker"
     try:
+        design_path = project / "design_spec.md"
+        info = {}
+        if args.mode != "quick" and design_path.is_file():
+            design = design_path.read_text(encoding="utf-8-sig")
+            if versioned_design(design):
+                summary["mode"] = mode = "guided"
+                if not (project / "spec_lock.md").is_file():
+                    raise RuntimeError("Missing spec_lock.md. Run project_manager.py compile-lock first.")
+            if mode == "guided":
+                info = project_information(design)
+        mode_flags = ("--quick-generate",) if mode == "quick" else ()
+        notes = _switch(info, "Speaker Notes")
+        motion = _switch(info, "Custom Animations")
+        if notes == "disabled" and not args.with_notes:
+            args.no_notes = True
+        if motion == "disabled" and not (
+            args.with_animations or args.animation_config or args.animation or args.transition
+        ):
+            args.no_animations = True
+        config = resolve_animation_config_source(
+            project, args.animation_config, recorded_narration=bool(args.recorded_narration),
+            no_animations=args.no_animations, roundtrip=False,
+        )
+        config_flags = ("--animation-config", config) if config is not None else ()
+        checker_flags = ("--no-animations",) if args.no_animations else config_flags
+
+        step = "expand"
         if not args.skip_expand:
             slides = discover_slide_svgs(project / "svg_output")
             summary["slide_count"] = len(slides)
@@ -209,19 +255,23 @@ def _verify(args: argparse.Namespace) -> dict:
                 summary["expanded"].append(script)
 
         step = "checker"
-        _check(project, summary, mode_flags)
+        _check(project, summary, mode_flags + checker_flags)
 
         step = "notes"
         if not args.no_notes and (project / "notes/total.md").is_file():
             _run("total_md_split.py", project)
             summary["notes"] = {"status": "split", "pages": summary["slide_count"]}
+        elif not args.no_notes and (notes == "enabled" or args.with_notes):
+            raise RuntimeError("Speaker Notes enabled. Write notes/total.md with a non-empty body for each page.")
         else:
             summary["notes"]["status"] = "disabled" if args.no_notes else "absent"
 
         step = "animations"
-        if not args.no_animations and (project / "animations.json").is_file():
-            _run("animation_config.py", "validate", project)
+        if not args.no_animations and (project / (config or "animations.json")).is_file():
+            _run("animation_config.py", "validate", project, *(("-c", config) if config is not None else ()))
             summary["animations"] = "passed"
+        elif not args.no_animations and (motion == "enabled" or args.with_animations or config is not None):
+            raise RuntimeError(f"Custom Animations enabled. Missing {config or 'animations.json'}.")
         else:
             summary["animations"] = "disabled" if args.no_animations else "absent"
 

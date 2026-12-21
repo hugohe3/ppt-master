@@ -115,7 +115,15 @@ class ConfirmUiUnrestrictedTests(unittest.TestCase):
                 self.assertIsNotNone(self._error(_result(**{key: ''})))
         payload = _result(image_usage=['ai'])
         self.assertIn('image_ai_path', self._error(payload) or '')
-        self.assertIsNone(self._error({**payload, 'image_ai_path': 'A'}))
+        for path in ('auto', 'api', 'host-native', 'manual'):
+            self.assertIsNone(self._error({**payload, 'image_ai_path': path}))
+        for path in ('A', 'host_native', 'none', 'API', ''):
+            self.assertIn('image_ai_path', self._error({**payload, 'image_ai_path': path}) or '')
+            rec = _recommendations()
+            rec['recommend'].update(image_ai_path=path, image_usage=['ai'])
+            self.assertIn('image_ai_path', server._stage2_production_recommendations_error(rec) or '')
+        self.assertIsNone(self._error(_result(image_usage=['provided'], image_ai_path='none')))
+        self.assertIn('image_ai_path', self._error(_result(image_ai_path='none')) or '')
 
     def test_custom_profile_locks_require_both_value_and_behavior(self) -> None:
         for key in ('mode', 'visual_style'):
@@ -293,6 +301,15 @@ class ConfirmUiUnrestrictedTests(unittest.TestCase):
                 self.assertIn(response.status_code, (400, 409), response.get_json())
         self.assertEqual(receipt.read_bytes(), original)
         self.assertEqual(served['selection_sha256'], stage2['selection_sha256'])
+
+    def test_prefill_survives_a_minimal_submission_without_partition_metadata(self) -> None:
+        original = _candidate(0)['color']
+        client, receipt, _ = self._lean_session({'color': {'value': original, 'locked': False}})
+        response = client.post('/api/confirm', json={'stage': 'final'})
+        self.assertEqual(response.status_code, 200, response.get_json())
+        result = json.loads(receipt.read_bytes())
+        self.assertEqual(result['color'], original)
+        self.assertEqual(result['restricted_fields'], ['color'])
 
     def test_no_candidate_profile_locks_and_reference_clear(self) -> None:
         client, receipt, served = self._lean_session({

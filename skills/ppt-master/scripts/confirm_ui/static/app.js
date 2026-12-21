@@ -2233,6 +2233,27 @@
         STATE.image_usage = normalizeRecIds("image_usage", recValue("image_usage") || "unrestricted");
         STATE.image_notes = recValue("image_notes") || "";
         applyDesignDirection(selectedDesignDirectionIndex());
+        if (ACTIVE_DIRECTION !== "unrestricted") return;
+        VISUAL_FIELDS.forEach(function (key) {
+            if (visualFieldLocked(key)) return;
+            var value = recValue(key);
+            if (!value || value === "unrestricted") return;
+            STATE[key] = JSON.parse(JSON.stringify(value));
+            VISUAL_EDITS.add(key);
+            EDITORS.add(STYLE_FIELDS.includes(key) ? "style" : key);
+            if (key === "mode" || key === "visual_style") {
+                var behavior = recValue(key + "_behavior");
+                if (behavior) STATE[key + "_behavior"] = behavior;
+            }
+            if (key === "typography") {
+                STATE.typography = normTypography(STATE.typography);
+                TYPOGRAPHY_SIZE_OVERRIDES.body = !!STATE.typography.body_size;
+                SIZE_ROLES.forEach(function (role) {
+                    TYPOGRAPHY_SIZE_OVERRIDES[role] = !!(value.sizes && value.sizes[role]);
+                });
+                syncUnpinnedTypographySizes(false);
+            }
+        });
     }
 
     function initProductionState() {

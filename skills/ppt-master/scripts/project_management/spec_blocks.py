@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Iterator
 
 
@@ -30,6 +31,34 @@ _HEADING_RE = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*)|[ \t]*)$")
 _FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _SECTION_RE = re.compile(r"^([IVXLCDM]+)\.(?:[ \t]|$)", re.IGNORECASE)
 _TRAILING_SPACE_RE = re.compile(r"[ \t\r\n]*$")
+
+
+TEMPLATE_SPEC_NAME_RE = re.compile(
+    r'design_spec\.(?P<kind>brand|style|layout|deck)\.(?P<id>[^/\\]+)\.md'
+)
+
+
+def template_spec_paths(directory: Path) -> list[Path]:
+    """Return every template Design Spec directly inside one directory.
+
+    A library workspace keeps the exact ``design_spec.md`` because its parent
+    directory already names the kind and id. A project workspace root shares one
+    ``templates/`` across kinds, so it keeps ``design_spec.<kind>.<id>.md`` and
+    may hold one spec per kind side by side.
+    """
+    if not directory.is_dir():
+        return []
+    exact = directory / 'design_spec.md'
+    qualified = sorted(
+        path
+        for path in directory.glob('design_spec.*.md')
+        if path.is_file() and TEMPLATE_SPEC_NAME_RE.fullmatch(path.name)
+    )
+    if exact.is_file():
+        # Mixing both shapes hides one of them from every reader that stops at
+        # the first match, so it is reported rather than silently resolved.
+        return [exact] + qualified
+    return qualified
 
 
 def _slide_match(line: str):
@@ -58,7 +87,7 @@ class SpecBlocks:
     blocks: tuple[SpecBlock, ...]
 
 
-def _markdown_lines(text: str) -> Iterator[tuple[int, str]]:
+def markdown_lines(text: str) -> Iterator[tuple[int, str]]:
     """Skip fenced examples, which must never supply project settings."""
     fence = ""
     offset = 0
@@ -77,17 +106,22 @@ def _markdown_lines(text: str) -> Iterator[tuple[int, str]]:
 
 def markdown_headings(text: str) -> Iterator[tuple[int, int, str]]:
     """Yield (character offset, level, original line) outside fenced code."""
-    for offset, line in _markdown_lines(text):
+    for offset, line in markdown_lines(text):
         if heading := _HEADING_RE.fullmatch(line):
             yield offset, len(heading[1]), line
 
 
+def table_cells(line: str) -> list[str]:
+    """Split a pipe-prefixed row without consuming escaped pipes or spacing."""
+    return re.split(r"(?<!\\)\|", line[1:].removesuffix("|"))
+
+
 def field_rows(body: str) -> Iterator[tuple[str, str]]:
     """Read scalar fields in a two-column table or Markdown bullet list."""
-    for _, line in _markdown_lines(body):
+    for _, line in markdown_lines(body):
         line = line.strip()
         if line.startswith("|") and line.endswith("|"):
-            cells = re.split(r"(?<!\\)\|", line[1:-1], maxsplit=2)
+            cells = table_cells(line)
             if len(cells) != 2:
                 continue
             key, value = cells
@@ -99,6 +133,36 @@ def field_rows(body: str) -> Iterator[tuple[str, str]]:
         if len(value) >= 2 and value.startswith("`") and value.endswith("`"):
             value = value[1:-1].strip()
         yield key.strip().strip("*").strip(), value
+
+
+def table_rows(body: str) -> Iterator[dict[str, str]]:
+    """Read each Markdown table with its own header, skipping fenced examples."""
+    header = []
+    for _, line in markdown_lines(body):
+        line = line.strip()
+        if not line.startswith("|"):
+            header = []
+            continue
+        cells = [
+            cell.strip().strip("`").strip().replace(r"\|", "|")
+            for cell in table_cells(line)
+        ]
+        if not header:
+            header = cells
+        elif any(cells) and not all(re.fullmatch(r":?-+:?", cell) for cell in cells):
+            yield dict(zip(header, cells))
+
+
+def image_resource_rows(body: str) -> Iterator[dict[str, str]]:
+    """Return canonical §VIII headers across compact, extended and legacy tables."""
+    names = {
+        name.casefold(): name for name in (
+            "Filename", "Content", "Purpose", "Crop Policy", "Acquire Via", "Status", "Type",
+            "Reference", "Image pattern", "Layout pattern",
+        )
+    }
+    for row in table_rows(body):
+        yield {names.get(key.casefold().replace("_", " "), key): value for key, value in row.items()}
 
 
 def project_information(text: str) -> dict[str, str]:

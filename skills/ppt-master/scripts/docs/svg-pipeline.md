@@ -4,7 +4,8 @@
 > `svg_final/` preview and in-memory native PPTX conversion. Check both
 > consumers before changing or removing a step.
 
-These tools cover post-processing, SVG validation, speaker notes, recorded narration, and PPTX export.
+For delivery, follow the [recommended pipeline](#recommended-pipeline).
+The individual tools below also support diagnostics, SVG validation, notes and recorded narration.
 
 The normal release contract has one PPTX path: `svg_output/` → the project
 SVG-to-DrawingML converter → native PPTX. An explicit dangerous compatibility
@@ -1012,37 +1013,53 @@ Do not confuse this tool with `extract_svg_assets.py`:
 
 ## Recommended Pipeline
 
-[Quick Mode](../../workflows/profiles/quick-generate.md) §4 is the default.
-The commands below show [Guided Mode](../../workflows/generate-pptx.md) Step 7.
-For Quick Mode, use the active speaker notes decision, skip `finalize_svg.py`
-and add `--quick-generate` to the draft command. Both modes require a passing
-final SVG check before staging.
-
-Split notes when enabled (Guided Mode records this choice in `design_spec.md §I`).
+Use [`quick-verify`](project.md#verify-a-quick-or-guided-mode-draft) in both
+[Quick Mode](../../workflows/profiles/quick-generate.md) and
+[Guided Mode](../../workflows/generate-pptx.md). Prepare any requested notes
+and animation files first. For a standalone chart check, run
+`data_visual_svg.py expand <project_path>` before `data_visual_svg.py verify`.
 
 ```bash
-python3 scripts/total_md_split.py <project_path>
+python3 scripts/project_manager.py quick-verify "<project_path>" --json
 ```
 
-Only Guided Mode builds the separate SVG preview. Its absence does not block staging.
+1. Check `status` and `failed_step`. Resolve blockers before publication.
+2. If `preview_status` is `passed`, inspect the returned contact sheet once.
+   Make at most one round of visual fixes in the source files. Rerun
+   `quick-verify` after edits to refresh the draft and delivery receipt.
+   When rendering was skipped, ignore any previous preview files.
+3. Publish the exact verified draft only after a successful check.
 
 ```bash
-python3 scripts/finalize_svg.py <project_path>
+python3 scripts/svg_to_pptx.py "<project_path>" --publish-draft
 ```
 
-Stage the draft PPTX under `validation/preview/draft.pptx`:
+Add `--also-pdf` to publication only for a requested PDF verified by the current
+receipt. If rendering is unavailable, report PDF delivery as blocked.
+The verified PPTX can still be published independently.
+
+### Individual diagnostic steps
+
+Use the following commands to isolate a failing step. Restore the same mode,
+notes, animation and export options used for the draft. Quick Mode adds
+`--quick-generate` to the checker and exporter and skips the optional SVG preview.
 
 ```bash
+python3 scripts/svg_quality_checker.py <project_path> --canonical-authoring --stage final --receipt json
+python3 scripts/total_md_split.py <project_path>  # enabled notes
+python3 scripts/animation_config.py validate <project_path>  # enabled custom animations
+python3 scripts/finalize_svg.py <project_path>  # optional Guided SVG preview
 python3 scripts/svg_to_pptx.py <project_path> --draft
 ```
 
-When Speaker Notes is disabled, skip `total_md_split.py` and use
-`python3 scripts/svg_to_pptx.py <project_path> --draft --no-notes` for staging.
-This prevents stale files under `notes/` from being embedded.
+For disabled notes, skip splitting and use `--no-notes` on export. For static
+output, pass `--no-animations` to the checker and exporter and skip standalone
+animation validation. The selected sidecar must still be readable JSON with
+valid `auto_advance` timings.
 
 When LibreOffice (`soffice`/`libreoffice`) is available, render the in-place
 preview bundle (`draft.pdf`, `draft.odp`, `contact_sheet.png`, `png/slide-*.png`)
-and inspect it visually:
+for the current draft.
 
 ```bash
 python3 scripts/pptx_preview.py <project_path>/validation/preview/draft.pptx --odp --json
@@ -1058,13 +1075,7 @@ python3 scripts/pptx_delivery_check.py <project_path>/validation/preview/draft.p
   --receipt-out <project_path>/validation/preview/delivery_receipt.json --json
 ```
 
-Repair any visual or delivery findings in `svg_output/` and loop over the fixed
-`validation/preview/draft.*` files. Once clean, promote the exact verified bytes
-into `exports/` and snapshot `backup/<timestamp>/svg_output/`:
-
-```bash
-python3 scripts/svg_to_pptx.py <project_path> --publish-draft [--also-pdf]
-```
+After diagnostics, return to the recommended pipeline to verify and publish.
 
 ## `finalize_svg.py`
 
@@ -1078,7 +1089,7 @@ It aggregates:
 
 EMF/WMF images referenced by a page are preserved as external references, never embedded or rasterized.
 
-`svg_final/` is a Guided Mode Step 7.2 preview artifact; the native exporter reads `svg_output/` and never requires it. It is the self-contained visual reference and may be manually inserted as an SVG picture.
+`svg_final/` is an optional Guided Mode preview artifact. The native exporter reads `svg_output/` and never requires it. It is the self-contained visual reference and may be manually inserted as an SVG picture.
 
 ## `svg_to_pptx.py`
 
@@ -1164,25 +1175,16 @@ explicit current structured contract remains blocking.
 [Quick Mode](../../workflows/profiles/quick-generate.md) defaults to direct
 authoring without Strategist, Confirm UI, `design_spec.md` or `spec_lock.md`.
 The agent reads sources, researches factual gaps, prepares required images,
-icons and manifests, and retains source LaTeX for native formulas. After
-authoring, use `--quick-generate` on the final checker and draft export.
+icons and manifests, and retains source LaTeX for native formulas. Use
+`project_manager.py quick-verify <project_path> --json` and follow the
+[recommended pipeline](#recommended-pipeline).
 
-```bash
-python3 scripts/svg_quality_checker.py <project_path> \
-  --quick-generate --canonical-authoring --stage final --receipt json
-python3 scripts/svg_to_pptx.py <project_path> --quick-generate --draft
-# Without LibreOffice, skip the preview and omit --pdf and --odp from the check.
-python3 scripts/pptx_preview.py <project_path>/validation/preview/draft.pptx --odp --json
-python3 scripts/pptx_delivery_check.py <project_path>/validation/preview/draft.pptx \
-  --pdf <project_path>/validation/preview/draft.pdf \
-  --odp <project_path>/validation/preview/draft.odp \
-  --receipt-out <project_path>/validation/preview/delivery_receipt.json --json
-python3 scripts/svg_to_pptx.py <project_path> --publish-draft [--also-pdf]
-```
-
-This direct-export flag takes `svg_output/` as its authored page source, resolves
-valid project-local resources referenced by those pages, infers one consistent
-canvas, and does not read or require `spec_lock.md`. It infers one all-page PPTX
+For diagnostic runs, `--quick-generate` takes `svg_output/` as its authored
+page source, resolves project-local resources and infers one consistent
+canvas without requiring a lock. Flat exports in either mode retain declared
+theme roles and infer missing colors, fonts and sizes from the finished pages.
+Installing a Brand or Style workspace keeps this inference active.
+It infers one all-page PPTX
 structure mode from the authored SVGs: no structure metadata creates clean flat
 package scaffolding; any structure metadata requires every page to satisfy the
 complete Master/Layout/slot contract and creates structured output. A mixed or
@@ -1201,7 +1203,7 @@ selection, audio generation, and the narrated re-export workflow.
 
 Behavior:
 - Two-phase clean-export staging (`--draft` → `--publish-draft`):
-  - `--draft` writes fixed staging files under `validation/preview/` (`draft.pptx`, `draft.report.json`, `draft_meta.json`) without touching `exports/` or `backup/`, so repeated polish rounds overwrite in place without creating intermediate files or snapshots. `--draft` cannot combine with `--publish-draft`, `-o/--output`, `--roundtrip`, or `--also-pdf`.
+  - `--draft` writes fixed staging files under `validation/preview/` (`draft.pptx`, `draft.report.json`, `draft_meta.json`) without touching `exports/` or `backup/`, so a verified repair replaces the staged files in place. `--draft` cannot combine with `--publish-draft`, `-o/--output`, `--roundtrip`, or `--also-pdf`.
   - `--publish-draft` verifies `draft_meta.json`, checks that `svg_output/` (or diagnostic `-s` source) plus selected `notes/` and animation config match the exact recorded `svg_fingerprint`, verifies `validation/preview/delivery_receipt.json` (`pptx_sha256` match, `status` in `{"passed", "passed-with-advisories"}`, `blocking_count == 0`), and atomically promotes the verified `draft.pptx` bytes into `exports/<project_name>_<timestamp>[_tags].pptx`, copies `validation/<stem>.report.json`, and snapshots `backup/<timestamp>/svg_output/` (advancing the timestamp by whole seconds on same-second collisions so prior deliveries are never overwritten). Pass `--also-pdf` only when PDF delivery was explicitly requested (requires `pdf_sha256` in the receipt matching `validation/preview/draft.pdf`).
   - Passing `--native-charts-and-tables` on a deck whose SVGs declare zero native chart/table markers is a safe no-op after preflight: export succeeds cleanly and omits the `_native_charts_tables` filename tag.
 - Formal published output (`--publish-draft`, or legacy direct export with no `-o`):
@@ -1209,7 +1211,7 @@ Behavior:
   - `validation/<project_name>_<timestamp>.report.json` — package postflight, quality-gate linkage, unresolved resource audit, and published part counts
   - `backup/<timestamp>/svg_output/` — copy of authored SVG source for re-export without re-running the LLM
 - `exports/` contains only verified user-requested final deliverables (never `preview/`, intermediate drafts, or unsolicited `.zip` bundles); machine-readable quality and postflight reports belong in `validation/`.
-- Quick Mode skips `finalize_svg.py`. Guided Mode runs it in Step 7.2 to create the separate `svg_final/` preview. Both modes export from `svg_output/`.
+- Quick Mode skips `finalize_svg.py`. Guided Mode attempts to build a separate optional `svg_final/` preview. Both modes export from `svg_output/`.
 - In both Generate modes, explicit `-o/--output` changes the native PPTX destination and skips `backup/`; the postflight report still uses the output stem under the project `validation/` directory.
 - A custom `-s/--source` also skips `backup/`: that directory remains the caller-owned SVG source and is never copied under a misleading `backup/<timestamp>/svg_output/` name. Default or explicit `-s output` export retains the normal SVG backup behavior.
 - Postflight reruns ZIP integrity and published Slide count. Internal relationships,
@@ -1443,10 +1445,9 @@ python3 scripts/total_md_split.py <project_path> -o <output_directory>
 python3 scripts/total_md_split.py <project_path> -q
 ```
 
-Requirements:
-- Each section begins with `# `
-- Heading text matches the SVG filename
-- Sections are separated by `---`
+Use a matching slide heading such as `# Slide 1` or `# 01_cover` for
+`01_cover.svg`. Each page needs non-empty text below its heading.
+Horizontal separators are optional and do not count as note content.
 
 ## Measuring, wrapping, and calibrating text before authoring
 

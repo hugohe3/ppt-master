@@ -60,7 +60,12 @@ from language_tags import (  # noqa: E402
     language_base,
     normalize_language_tag,
 )
-from project_management.spec_blocks import page_count_bounds  # noqa: E402
+from project_management.image_policy import image_sources as _image_sources, validate_ai_path  # noqa: E402
+from project_management.spec_blocks import (  # noqa: E402
+    TEMPLATE_SPEC_NAME_RE as _TEMPLATE_SPEC_NAME_RE,
+    page_count_bounds,
+    template_spec_paths,
+)
 from register_template import is_safe_template_id  # noqa: E402
 from server_common import (  # noqa: E402
     claim_lock as _claim_lock,
@@ -110,7 +115,6 @@ _DESIGN_SPEC_DEPTH_VALUES = {'brief', 'complete'}
 _STAGE2_PRODUCTION_KEYS = ('page_count', 'outline_mode', 'design_spec_depth', 'generation_mode', 'refine_spec')
 _VISUAL_FIELDS = ('mode', 'visual_style', 'color', 'typography', 'icons', 'image_strategy')
 _COMMON_FIELDS = ('page_count', 'image_usage', 'delivery_purpose')
-_IMAGE_SOURCES = ('unrestricted', 'provided', 'web', 'ai', 'placeholder', 'none')
 _VISUAL_LOCK_KEYS = _VISUAL_FIELDS + ('mode_behavior', 'visual_style_behavior')
 _DIRECTION_METADATA = ('design_direction_mode', 'restricted_fields', 'unrestricted_fields')
 _HEX_COLOR_RE = re.compile(r'#?(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})\Z')
@@ -206,11 +210,6 @@ def _json_sha256(data: object) -> str:
     return hashlib.sha256(canonical.encode('utf-8')).hexdigest()
 
 
-_TEMPLATE_SPEC_NAME_RE = re.compile(
-    r'design_spec\.(?P<kind>brand|style|layout|deck)\.(?P<id>[^/\\]+)\.md'
-)
-
-
 def _template_design_specs(workspace_root: Path) -> list[Path]:
     """Return every Design Spec one template workspace root exposes.
 
@@ -222,11 +221,7 @@ def _template_design_specs(workspace_root: Path) -> list[Path]:
     """
     templates_dir = workspace_root / 'templates'
     current = templates_dir / 'design_spec.md'
-    multi = sorted(
-        path
-        for path in templates_dir.glob('design_spec.*.md')
-        if _TEMPLATE_SPEC_NAME_RE.fullmatch(path.name)
-    ) if templates_dir.is_dir() else []
+    multi = [path for path in template_spec_paths(templates_dir) if path != current]
     if current.is_file() and multi:
         raise ValueError(
             'template workspace mixes design_spec.md with kind-qualified specs '
@@ -1217,20 +1212,6 @@ def _recommended(data: dict, key: str, default: object) -> object:
     return field.get('value', default) if isinstance(field, dict) else field
 
 
-def _image_sources(value: object) -> list[str]:
-    """Accept legacy single IDs and reject contradictory acquisition boundaries."""
-    if isinstance(value, str):
-        value = [value]
-    if not isinstance(value, list) or not value:
-        raise ValueError('image_usage must contain at least one source')
-    sources = ['web' if item == 'search' else item for item in value]
-    if not all(item in _IMAGE_SOURCES for item in sources) or len(set(sources)) != len(sources):
-        raise ValueError('image_usage must contain distinct catalog source IDs')
-    if len(sources) > 1 and ('unrestricted' in sources or 'none' in sources):
-        raise ValueError('image_usage "unrestricted" and "none" must each be selected alone')
-    return sources
-
-
 def _normalize_constraints(values: dict) -> None:
     """Canonicalize the same common choices on recommendation and submission."""
     values['image_usage'] = _image_sources(values.get('image_usage', ['unrestricted']))
@@ -1248,13 +1229,12 @@ def _normalize_constraints(values: dict) -> None:
         page_count_bounds(values['page_count'])
     except ValueError as exc:
         raise ValueError(f'page_count: {exc}') from exc
+    if 'image_ai_path' in values:
+        validate_ai_path(values['image_ai_path'], values['image_usage'])
     if values['image_usage'] == ['unrestricted']:
-        if values.get('image_ai_path') in (None, ''):
-            values['image_ai_path'] = 'auto'
+        values.setdefault('image_ai_path', 'auto')
     elif 'ai' not in values['image_usage']:
         values.pop('image_ai_path', None)
-    if 'image_ai_path' in values and not isinstance(values['image_ai_path'], str):
-        raise ValueError('image_ai_path must be a string')
 
 
 def _has_legacy_candidates(data: dict) -> bool:
@@ -1373,15 +1353,11 @@ def _stage2_production_recommendations_error(
         return error
     try:
         sources = _image_sources(_recommended(recommendations, 'image_usage', ['unrestricted']))
+        path = _recommended(recommendations, 'image_ai_path', None)
+        if 'ai' in sources or path is not None:
+            validate_ai_path(path, sources)
     except ValueError as exc:
         return str(exc)
-    if 'ai' in sources:
-        image_ai_path = recommend.get('image_ai_path')
-        if not isinstance(image_ai_path, str) or not image_ai_path.strip():
-            return (
-                'Stage 2 recommendations must include non-empty '
-                'recommend.image_ai_path when image_usage includes ai'
-            )
     return None
 
 
@@ -1419,15 +1395,10 @@ def _stage2_production_result_error(
         return error
     try:
         sources = _image_sources(result.get('image_usage', ['unrestricted']))
+        if 'ai' in sources or 'image_ai_path' in result:
+            validate_ai_path(result.get('image_ai_path'), sources)
     except ValueError as exc:
         return str(exc)
-    if 'ai' in sources:
-        image_ai_path = result.get('image_ai_path')
-        if not isinstance(image_ai_path, str) or not image_ai_path.strip():
-            return (
-                'final Stage 2 payload must include non-empty image_ai_path '
-                'when image_usage includes ai'
-            )
     return None
 
 
@@ -1968,8 +1939,12 @@ def _normalize_final(result: dict, recommendations: dict) -> None:
     if any(key in result for key in _DIRECTION_METADATA) or _has_legacy_candidates(recommendations):
         return
     result['design_direction_mode'] = 'unrestricted'
+    for key in _VISUAL_LOCK_KEYS:
+        value = _recommended(recommendations, key, None)
+        if value not in (None, '', 'unrestricted'):
+            result.setdefault(key, value)
     result['restricted_fields'] = [
-        key for key in _VISUAL_FIELDS if _recommendation_locked(recommendations.get(key))
+        key for key in _VISUAL_FIELDS if _recommended(recommendations, key, None) not in (None, '', 'unrestricted')
     ]
     result['unrestricted_fields'] = [key for key in _VISUAL_FIELDS if key not in result['restricted_fields']]
 

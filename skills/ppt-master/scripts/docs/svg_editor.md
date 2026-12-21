@@ -1,12 +1,12 @@
 # `svg_editor/server.py`
 
-Browser SVG editor behind the [`live-preview`](../../workflows/stages/live-preview.md) stage and Generate Step 6's `--live` auto-startup. This page documents editor behavior, lifecycle, and remote access; the stage owns when to launch and how to apply annotations.
+Browser SVG editor behind the [`live-preview`](../../workflows/stages/live-preview.md) stage and its optional `--live` mode. This page documents editor behavior, lifecycle, and remote access; the stage owns when to launch and how to apply annotations.
 
 ## Commands
 
 ```bash
 python3 skills/ppt-master/scripts/svg_editor/server.py <project_path> --daemon              # plain mode (stage Step 1)
-python3 skills/ppt-master/scripts/svg_editor/server.py <project_path> --live --daemon       # Generate Step 6 auto-startup
+python3 skills/ppt-master/scripts/svg_editor/server.py <project_path> --live --daemon       # live updates during authoring
 python3 skills/ppt-master/scripts/svg_editor/server.py <project_path> --daemon --no-browser # remote host
 python3 skills/ppt-master/scripts/svg_editor/server.py <project_path> --shutdown
 ```
@@ -24,11 +24,16 @@ The launcher starts the server in the background, waits for `GET /api/health`, r
 - **Draft**: every staging change (annotation add/remove, direct edit, undo) rewrites `live_preview/draft.json` before it is acknowledged; the file is removed once nothing is left unapplied. The next start restores each page whose SVG still matches the digest recorded when staging began, and the UI reports the restored pages. A page whose SVG changed meanwhile is not replayed — its draft moves to `live_preview/draft_conflict_<timestamp>.json`, as does an unreadable draft. A failed draft write is reported in the UI; the change then lives in memory only.
 - **Transient ids**: each element gets a temporary `_edit_N` id while running; on save annotated elements and local fragment targets keep their id. Existing gradient, clip, and `<use>` references remain valid even when their target ids match `_edit_N`.
 - **Browser preview**: the server inlines `<use data-icon>` placeholders and serves `images/*`; the on-disk SVG is unchanged by preview. The sanitizer retains base64 PNG/JPEG/GIF/WebP data URIs on `image` and `feImage`; other data URIs, including SVG/HTML payloads and link targets, remain blocked.
-- **Re-export is chat-driven**: applying changes updates `svg_output/` only; refreshing the PPTX (`finalize_svg.py` + `svg_to_pptx.py`) is a chat step — the editor never runs the export pipeline.
+- **Re-export** runs outside the editor. Applying direct changes updates `svg_output/`
+  even when no annotations exist. Resolve any pending annotations first.
+  Run `project_manager.py quick-verify <project_path> --json`. When
+  `preview_status` is `passed`, inspect the returned contact sheet once and
+  make at most one round of visual repairs. Verify again after edits.
+  Publish the passing draft with `svg_to_pptx.py <project_path> --publish-draft`.
 
 ## Editing surface
 
-- **UI**: four languages (中文 / 繁體中文 / English / 日本語), auto-detected from `navigator.language`, persisted in `localStorage`, switchable from the right panel. The right panel separates direct SVG edits from AI-needed annotations, with a pending-status strip for staged edits and pages with unsaved annotations. Slide navigation: first/prev/next/last buttons plus `←` / `→` / `Home` / `End`. Object shortcuts and slide navigation are suppressed in inputs, textareas, selects, and contenteditable elements, including the direct-edit inspector and annotation textarea.
+- **UI**: four languages (Simplified Chinese, Traditional Chinese, English and Japanese), auto-detected from `navigator.language`, persisted in `localStorage`, switchable from the right panel. The right panel separates direct SVG edits from AI-needed annotations, with a pending-status strip for staged edits and pages with unsaved annotations. Slide navigation: first/prev/next/last buttons plus `←` / `→` / `Home` / `End`. Object shortcuts and slide navigation are suppressed in inputs, textareas, selects, and contenteditable elements, including the direct-edit inspector and annotation textarea.
 - **Buttons**: `Add annotation` stages annotation text in memory; `Apply changes` writes staged direct edits plus annotation markers (`data-edit-target`, `data-edit-annotation`) to disk and keeps the service running; `Exit preview` stops Flask and keeps unapplied work in the draft.
 - **Direct edit (no AI)**: single element = full inspector (geometry, safe text content, computed text styles for the selected text node or descendant text, raw attributes except protected fields such as `id`, UI `class`, event handlers, hrefs). `<g>` group = group-level surface, selected via `Alt/Option` + click or **Select parent group**. Multi-select = batch editor over top-level objects only: shared x/y plus `fill` / `stroke` / `opacity`; text style fields appear only when every selected object is `text` / `tspan`. Preview updates immediately; disk writes wait for **Apply changes**.
 - **Drag to move**: press and drag an already-selected element (selection stays a separate click, so the background is never dragged by accident); the whole selection moves together. Pointer delta is mapped through each element's CTM, so moves track the cursor regardless of viewport scale or group transforms. Each release stages one direct edit per moved element; dragging on empty canvas is rubber-band selection; a failed stage rolls the canvas back.

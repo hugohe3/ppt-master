@@ -19,12 +19,12 @@ from console_encoding import configure_utf8_stdio
 configure_utf8_stdio()
 
 try:
+    from project_management.project_specs import validate_project_artifacts
     from project_utils import (
         find_all_projects,
         get_project_info,
         validate_project_structure,
         validate_svg_viewbox,
-        CANVAS_FORMATS
     )
 except ImportError:
     print("Error: Unable to import project_utils module")
@@ -95,7 +95,11 @@ class BatchValidator:
         info = get_project_info(project_path)
 
         # Validate project structure
-        is_valid, errors, warnings = validate_project_structure(project_path)
+        _, errors, warnings = validate_project_structure(project_path, validate_communication=False)
+        artifact_errors, artifact_warnings = validate_project_artifacts(Path(project_path), info)
+        errors.extend(artifact_errors)
+        warnings.extend(artifact_warnings)
+        is_valid = not errors
 
         # Validate SVG viewBox
         svg_warnings = []
@@ -103,7 +107,8 @@ class BatchValidator:
             project_path_obj = Path(project_path)
             svg_files = [project_path_obj / 'svg_output' /
                          f for f in info['svg_files']]
-            svg_warnings = validate_svg_viewbox(svg_files, info['format'])
+            expected = None if info['format'] == 'unknown' else info['format']
+            svg_warnings = validate_svg_viewbox(svg_files, expected)
 
         # Aggregate results
         result = {
@@ -132,9 +137,10 @@ class BatchValidator:
             self.summary['has_warnings'] += 1
             status = "[WARN]"
 
-        if not info['has_readme']:
+        guided = info['has_spec'] or (Path(project_path) / 'spec_lock.md').is_file()
+        if guided and not info['has_readme']:
             self.summary['missing_readme'] += 1
-        if not info['has_spec']:
+        if guided and not info['has_spec']:
             self.summary['missing_spec'] += 1
         if svg_warnings:
             self.summary['svg_issues'] += 1

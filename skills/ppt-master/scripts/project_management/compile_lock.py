@@ -25,6 +25,7 @@ from pathlib import Path
 from slide_roster import discover_slide_svgs
 from svg_to_pptx.canvas_contract import parse_project_viewbox
 
+from .image_policy import design_image_sources
 from .paths import SCHEMA_DIR
 from .project_specs import (
     IMAGE_TERMINAL_STATUSES,
@@ -33,9 +34,11 @@ from .project_specs import (
 )
 from .spec_blocks import (
     field_rows,
+    image_resource_rows,
     outline_mode,
     project_information,
     split_spec_blocks,
+    table_rows,
 )
 
 
@@ -60,20 +63,8 @@ def _fields(body: str) -> dict[str, str]:
 
 
 def _table_rows(body: str) -> Iterator[dict[str, str]]:
-    """Keep columns by header across the compact and historical pool formats."""
-    header = []
-    for line in body.splitlines():
-        if not line.strip().startswith("|"):
-            header = []
-            continue
-        cells = [
-            _fixed(cell.strip().strip("`").strip())
-            for cell in re.split(r"(?<!\\)\|", line.strip()[1:].removesuffix("|"))
-        ]
-        if not header:
-            header = [_key(cell) for cell in cells]
-        elif any(cells) and not all(re.fullmatch(r":?-+:?", cell) for cell in cells):
-            yield dict(zip(header, cells))
+    for row in table_rows(body):
+        yield {_key(key): _fixed(value) for key, value in row.items()}
 
 
 def _add(rows: dict[str, str], key: str, value: str) -> None:
@@ -98,20 +89,24 @@ def _communication(info: dict[str, str]) -> dict[str, str]:
     return rows
 
 
+def color_role(label: str) -> str:
+    """Map a Design Spec role label to the corresponding lock key."""
+    role = _key(label)
+    return _COLOR_KEYS.get(role, role)
+
+
 def _theme(body: str) -> dict[str, dict[str, str]]:
     fields = _fields(body)
     result = {"mode": {}, "visual_style": {}, "colors": {}}
     for row in _table_rows(body):
         if color := row.get("hex"):
-            role = _key(row.get("role", ""))
-            _add(result["colors"], _COLOR_KEYS.get(role, role), color)
+            _add(result["colors"], color_role(row.get("role", "")), color)
     scheme = re.search(r"^###\s+Color Scheme[ \t]*$(.*?)(?=^###|\Z)", body, re.I | re.M | re.S)
     if scheme:
         bullets = "\n".join(line for line in scheme[1].splitlines() if line.strip().startswith("- "))
         for label, value in field_rows(bullets):
-            role = _key(label)
             if _fixed(value):
-                _add(result["colors"], _COLOR_KEYS.get(role, role), value)
+                _add(result["colors"], color_role(label), value)
     for selector in ("mode", "visual_style", "image_rendering"):
         target = result["colors" if selector == "image_rendering" else selector]
         for key in (selector, selector + "_behavior", selector + "_references"):
@@ -159,22 +154,28 @@ def _icons(body: str) -> dict[str, str]:
     return rows
 
 
-def _images(body: str) -> dict[str, str]:
+def _images(body: str, sources: list[str]) -> dict[str, str]:
     result = {}
     seen = set()
-    for row in _table_rows(body):
-        name = row.get("filename", "").removeprefix("images/")
+    for row in image_resource_rows(body):
+        name = row.get("Filename", "").removeprefix("images/")
         if not name or name in seen or re.search(r"[/\\:]", name):
             raise ValueError(f"design_spec.md §VIII: invalid or repeated Filename {name!r}")
         seen.add(name)
-        source = row.get("acquire_via", "").casefold()
-        crop = row.get("crop_policy", "").casefold()
-        status = row.get("status", "").casefold()
+        source = row.get("Acquire Via", "").casefold()
+        crop = row.get("Crop Policy", "").casefold()
+        status = row.get("Status", "").casefold()
+        usage = {"user": "provided", "slice": "ai"}.get(source, source)
+        if "unrestricted" not in sources and usage not in sources:
+            raise ValueError(
+                f"design_spec.md §VIII: Acquire Via {source!r} for {name!r} conflicts with "
+                f"§I Image Usage {', '.join(sources)}"
+            )
         if source not in IMAGE_TERMINAL_STATUSES or status not in (
             "pending", "failed", *IMAGE_TERMINAL_STATUSES[source]
         ):
             raise ValueError(f"design_spec.md §VIII: invalid Acquire Via or Status for {name!r}")
-        if row.get("type", "").casefold() not in {"illustration sheet", "source"}:
+        if row.get("Type", "").casefold() not in {"illustration sheet", "source"}:
             result[f"image_{len(result) + 1:02d}"] = f"images/{name} | source={source} | crop={crop}"
     return result
 
@@ -203,6 +204,10 @@ def _structure(
     for key in ("template_reuse_scope", "template_adherence"):
         if key in info:
             _add(controls, key, info[key])
+    if controls.get("template_reuse_scope") == "visual-only" or info.get("template_application") == "visual-only":
+        if controls.get("template_reuse_scope") not in (None, "style", "visual-only"):
+            raise ValueError("visual-only conflicts with the structured Template Reuse Scope")
+        controls["template_reuse_scope"] = "style"
     maps = {}
     for name in _STRUCTURE_MAPS:
         rows = {}
@@ -210,9 +215,13 @@ def _structure(
             _add(rows, key, value)
         maps[name] = rows
     pages = maps["page_layouts"]
+    for page, prototype in pages.items():
+        pages[page] = prototype.removeprefix("templates/").removesuffix(".svg")
     for page, slide in slides.items():
         if prototype := slide.get("prototype") or slide.get("template_prototype"):
             _add(pages, page, prototype.removeprefix("templates/").removesuffix(".svg"))
+        if layout := slide.get("output_layout") or slide.get("pptx_layout"):
+            _add(maps["page_pptx_layouts"], page, layout)
 
     from svg_to_pptx.pptx_package.template_structure import (
         TemplateStructureError,
@@ -223,8 +232,6 @@ def _structure(
     directory = project / "templates"
     installed = discover_slide_svgs(directory)
     mirror = template_replication_mode(directory) == "mirror"
-    if not slides and mirror:
-        raise ValueError("Mirror templates require Outline Mode: planned")
     scope = controls.get("template_reuse_scope")
     if scope == "style" or controls.get("mode") == "flat" or not (
         mirror or installed or any(maps.values()) or controls.get("mode") or scope
@@ -233,7 +240,8 @@ def _structure(
         controls.setdefault("mode", "flat")
         return {"pptx_structure": controls, **maps}
     if not slides:
-        raise ValueError("Structured templates require Outline Mode: planned")
+        kind = "Mirror" if mirror else "Structured"
+        raise ValueError(f"{kind} templates require Outline Mode: planned")
     controls.setdefault("mode", "structured")
     controls.setdefault("template_reuse_scope", "mirror" if mirror else "layout")
     controls.setdefault("template_adherence", "strict")
@@ -310,7 +318,7 @@ def render_lock(design: str, project: Path) -> str:
         **_theme(sections.get("III", "")),
         "typography": _typography(sections.get("IV", "")),
         "icons": _icons(sections.get("VI", "")),
-        "images": _images(sections.get("VIII", "")),
+        "images": _images(sections.get("VIII", ""), design_image_sources(info)),
         "page_rhythm": rhythm,
         "page_visualizations": _visualizations(sections.get("VII", "")),
         **_structure(sections, slides, project),
@@ -331,18 +339,23 @@ def render_lock(design: str, project: Path) -> str:
     return text
 
 
-def compile_lock(project: Path) -> dict[str, object]:
-    """Validate before writing and atomically publish the complete lock."""
-    project = Path(project).resolve()
-    source = project / "design_spec.md"
-    target = project / "spec_lock.md"
-    design = source.read_text(encoding="utf-8-sig")
+def compile_design(design: str, project: Path) -> str:
+    """Validate a candidate source before rendering its in-memory projection."""
     errors = validate_markdown_text(
-        design, SCHEMA_DIR / "design_spec.schema.json", markdown_path=source, check_projection=False,
+        design, SCHEMA_DIR / "design_spec.schema.json", markdown_path=project / "design_spec.md",
+        check_projection=False,
     )
     if errors:
         raise ValueError("\n".join(errors))
-    text = render_lock(design, project)
+    return render_lock(design, project)
+
+
+def compile_lock(project: Path) -> dict[str, object]:
+    """Validate before writing and atomically publish the complete lock."""
+    project = Path(project).resolve()
+    target = project / "spec_lock.md"
+    design = (project / "design_spec.md").read_text(encoding="utf-8-sig")
+    text = compile_design(design, project)
     tmp = tempfile.NamedTemporaryFile(dir=project, mode="w", encoding="utf-8", newline="\n", delete=False)
     try:
         with tmp:

@@ -2,9 +2,10 @@
 
 ## Validation Failed
 
-1. Run:
+1. In Guided Mode, compile the approved Design Spec before validation.
 
 ```bash
+python3 scripts/project_manager.py compile-lock <project_path>
 python3 scripts/project_manager.py validate <project_path>
 ```
 
@@ -15,7 +16,7 @@ python3 scripts/project_manager.py validate <project_path>
 
 1. Check the file path and filename.
 2. Confirm naming conventions are consistent.
-3. Run the mandatory post-processing step when you need a self-contained preview:
+3. To diagnose a standalone SVG preview, run the optional preview builder.
 
 ```bash
 python3 scripts/finalize_svg.py <project_path>
@@ -26,12 +27,9 @@ python3 -m http.server --directory <project_path>/svg_final 8000
 
 ## Speaker Notes Do Not Split
 
-Check `total.md`:
-- headings must start with `# `
-- heading text must match SVG filenames
-- sections must be separated by `---`
-
-Then rerun:
+In `notes/total.md`, give each SVG a matching heading such as `# Slide 1`
+or `# 01_cover` and a non-empty body. Horizontal separators are optional.
+To isolate a mapping error, run the splitter directly.
 
 ```bash
 python3 scripts/total_md_split.py <project_path>
@@ -39,15 +37,19 @@ python3 scripts/total_md_split.py <project_path>
 
 ## PPT Export Quality Issues
 
-Preferred sequence:
+Use the [recommended pipeline](svg-pipeline.md#recommended-pipeline) in either mode.
 
 ```bash
-python3 scripts/total_md_split.py <project_path>
-python3 scripts/finalize_svg.py <project_path>
-python3 scripts/svg_to_pptx.py <project_path>
+python3 scripts/project_manager.py quick-verify <project_path> --json
 ```
 
-Keep all three steps even though they have different consumers: Step 7.2 creates the mandatory `svg_final/` visual preview, while the supported native PPTX exporter reads `svg_output/` directly. Do not pass `-s final` for a release export; that override is diagnostic-only.
+Resolve the reported `failed_step`. If `preview_status` is `passed`, inspect the
+contact sheet once. Make at most one round of visual repairs in `svg_output/`
+and rerun verification after changes. For a passing receipt, run
+`python3 scripts/svg_to_pptx.py <project_path> --publish-draft`.
+If preview generation was skipped, ignore stale renders and report any requested
+PDF as blocked. Native export reads `svg_output/` directly.
+The optional `svg_final/` preview and `-s final` override are diagnostic aids.
 
 ## Inserted SVG Does Not Convert Cleanly to Shapes
 

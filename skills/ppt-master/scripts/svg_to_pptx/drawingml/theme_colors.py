@@ -335,12 +335,12 @@ def _complete_theme(roles: dict[str, str]) -> ThemeColorSpec:
 
 
 def resolve_project_colors(project_path: Path, *, exclude_shifted: bool = False) -> ThemeColorSpec:
-    """Use a declared palette verbatim, else sample the actual SVG roster."""
-    locked = load_theme_color_spec(project_path)
-    if locked is not None:
-        return locked
+    """Keep each declared role and fill open slots from finished flat SVGs."""
+    lock = project_path / "spec_lock.md"
+    locked = _color_rows(lock) if lock.is_file() else {}
     pages = discover_slide_svgs(project_path / "svg_output")
-    return _complete_theme(_observed_roles(pages, exclude_shifted=exclude_shifted))
+    observed = _observed_roles(pages, exclude_shifted=exclude_shifted)
+    return _merge_theme_roles(locked, observed)
 
 
 def resolve_structured_colors(
@@ -349,9 +349,15 @@ def resolve_structured_colors(
     """Prefer locked roles, then named palette colors, then observed SVG paint."""
     lock = project_path / "spec_lock.md"
     locked = _color_rows(lock) if lock.is_file() else {}
+    observed = _observed_roles(svg_files, exclude_shifted=True)
+    return _merge_theme_roles(locked or template_colors, observed)
+
+
+def _merge_theme_roles(declared: dict[str, str], observed: dict[str, str]) -> ThemeColorSpec:
+    """Reserve named slots before assigning unused paints to the remaining accents."""
     roles = {}
     named = []
-    for role, color in (locked or template_colors).items():
+    for role, color in declared.items():
         slot = _ROLE_SLOTS.get(role, role)
         key = _SLOT_ROLES.get(slot) or _TEMPLATE_ROLES.get(role)
         if key:
@@ -359,7 +365,6 @@ def resolve_structured_colors(
         else:
             named.append(color)
 
-    observed = _observed_roles(svg_files, exclude_shifted=True)
     for key in ("bg", "text"):
         if key in observed:
             roles.setdefault(key, observed[key])

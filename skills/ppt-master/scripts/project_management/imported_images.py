@@ -22,7 +22,6 @@ from pathlib import Path
 import analyze_images
 from delivery_artifacts import utc_timestamp, write_atomic_json
 from svg_quality.image_references import read_image_sources_manifest
-from svg_to_pptx.drawingml.elements import _read_image_size
 from svg_write_guard import directory_write_lock
 
 
@@ -43,30 +42,9 @@ def load_sources(path: Path) -> dict:
 
 
 def _analyze(images: Path) -> dict[str, dict]:
-    """Use the analyzer's oriented raster sizes and the exporter's intrinsic vector bounds."""
+    """Use the same oriented raster and intrinsic vector analysis as a refresh."""
     with redirect_stdout(None):
-        rows = {row["filename"]: row for row in analyze_images.analyze_images(str(images))}
-    for path in images.iterdir():
-        suffix = path.suffix.lower()
-        office = suffix in analyze_images.OFFICE_VECTOR_EXTENSIONS
-        if not (office or suffix == ".svg") or not path.is_file():
-            continue
-        width, height = _read_image_size(path.read_bytes())
-        if not width or not height:
-            continue
-        width = int(width) if width == int(width) else width
-        height = int(height) if height == int(height) else height
-        # The analyzer uses display-size stand-ins for converter vectors and skips
-        # vectors without display metadata. Preserve any source-specific fields.
-        row = rows.setdefault(path.name, {
-            "filename": path.name, "format": suffix[1:].upper(),
-            "asset_kind": "office_vector" if office else "vector",
-            "svg_renderable": not office, "pptx_native_supported": True,
-            "filesize_kb": path.stat().st_size / 1024,
-        })
-        row.update(width=width, height=height, aspect_ratio=width / height, ratio_source="native",
-                   category=analyze_images.classify_ratio(width / height))
-    return rows
+        return {row["filename"]: row for row in analyze_images.analyze_images(str(images))}
 
 
 def register_images(project: Path, staged: dict[str, Path]) -> str:

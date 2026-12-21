@@ -23,14 +23,12 @@ from pathlib import Path
 from .paths import SCRIPTS_DIR
 
 
-_SCAFFOLD = "manual only, needs format in folder name and absent file"
 _PREFLIGHT = ("batch", "--input", "-", "--check-only")
 _FRAGMENTS = "array, replace --check-only with --output-dir DIR for fragments"
 _QUERIES = ("--batch", "{project}/images/image_queries.json", "-o", "{project}/images")
 _COMMANDS = {
     "strategy": (
-        (("project_manager.py", "scaffold-spec", "{project}"), _SCAFFOLD),
-        (("project_manager.py", "scaffold-lock", "{project}"), _SCAFFOLD),
+        (("project_manager.py", "compile-lock", "{project}"), "after any review of design_spec.md"),
         (("project_manager.py", "validate", "{project}"), "after compile-lock in Guided Mode"),
     ),
     "assets": (

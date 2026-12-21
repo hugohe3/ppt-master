@@ -179,6 +179,81 @@ class QuickVerifyTests(unittest.TestCase):
         self.assertIn("Page Count", result["error"])
         self.assertFalse(self.draft.exists())
 
+    def test_versioned_missing_and_stale_lock_stop_auto_but_not_explicit_quick(self) -> None:
+        design = self.project / "design_spec.md"
+        design.write_text(_DESIGN.replace("Page Count | 1", "Page Count | 8"), encoding="utf-8")
+        result = self._json("--skip-preview", expected=1)
+        self.assertEqual(result["mode"], "guided")
+        self.assertIn("compile-lock", result["error"])
+        self.assertFalse(self.draft.exists())
+        self.assertEqual(self._json("--mode", "quick", "--skip-preview")["mode"], "quick")
+        self._compile()
+        design.write_text(_DESIGN + "\n## III. Visual Theme\n### Color Scheme\n- Accent: #AB1133\n", encoding="utf-8")
+        result = self._json("--skip-preview", expected=1)
+        self.assertEqual(result["failed_step"], "checker")
+        self.assertIn("compile-lock", result["error"])
+
+    def test_notes_and_animation_switches_are_effective_before_drafting(self) -> None:
+        self._compile(_DESIGN.replace("enabled |", "enabled — default |"))
+        self.notes.rename(self.project / "saved.md")
+        result = self._json("--skip-preview", expected=1)
+        self.assertEqual(result["failed_step"], "notes")
+        self.assertIn("notes/total.md", result["error"])
+        self.notes.write_text("# Slide 1\n   \n---\n", encoding="utf-8")
+        result = self._json("--skip-preview", expected=1)
+        self.assertEqual(result["failed_step"], "notes")
+        self.assertIn("01_sales", result["error"])
+        (self.project / "animations.json").rename(self.project / "saved.json")
+        result = self._json("--skip-preview", "--no-notes", expected=1)
+        self.assertEqual(result["failed_step"], "animations")
+        self.assertIn("animations.json", result["error"])
+        self.assertFalse(self.draft.exists())
+
+    def test_static_guided_keeps_timing_but_ignores_deleted_group(self) -> None:
+        sidecar = self.project / "animations.json"
+        config = {"slides": {"01_sales": {
+            "groups": {"deleted": {"effect": "entrance_fade"}}, "transition": {"auto_advance": 4},
+        }}}
+        sidecar.write_text(json.dumps(config), encoding="utf-8")
+        self._compile()
+        self.assertIn("deleted", self._json("--skip-preview", expected=1)["error"])
+        self._json("--no-animations", "--skip-preview")
+        self._compile(_DESIGN.replace("enabled |", "disabled — by request |"))
+        result = self._json("--skip-preview")
+        self.assertEqual(result["notes"]["status"], "disabled")
+        self.assertEqual(result["animations"], "disabled")
+        with zipfile.ZipFile(self.draft) as archive:
+            self.assertNotIn("ppt/notesSlides/notesSlide1.xml", archive.namelist())
+            self.assertIn(b'advTm="4000"', archive.read("ppt/slides/slide1.xml"))
+        config["slides"]["01_sales"]["transition"]["auto_advance"] = -1
+        for bad in (json.dumps(config), "{"):
+            sidecar.write_text(bad, encoding="utf-8")
+            result = self._json("--skip-preview", expected=1)
+            self.assertEqual(result["failed_step"], "checker")
+            self.assertIn("animations.json", result["error"])
+
+    def test_playback_and_conversion_trace_reach_real_draft(self) -> None:
+        self._json("--transition", "fade", "--transition-duration", "0.6", "--auto-advance", "3",
+                   "--kiosk", "--conversion-trace", "--animation", "none", "--animation-duration", "0.5",
+                   "--animation-trigger", "after-previous", "--animation-stagger", "0", "--skip-preview")
+        with zipfile.ZipFile(self.draft) as archive:
+            self.assertIn(b'advTm="3000"', archive.read("ppt/slides/slide1.xml"))
+            self.assertIn(b"kiosk", archive.read("ppt/presProps.xml"))
+        self.assertTrue((self.preview / "draft.trace.json").is_file())
+        for flag, value in (("--transition-duration", "nan"), ("--animation-duration", "0"),
+                            ("--animation-stagger", "-1"), ("--animation-trigger", "bad"),
+                            ("--auto-advance", "-3"), ("-t", "bad"), ("-a", "unknown")):
+            with self.subTest(flag=flag), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                project_manager.build_parser().parse_args(["quick-verify", str(self.project), flag, value])
+
+    def test_quick_requires_numeric_unique_and_complete_roster(self) -> None:
+        for name, reason in (("01_other.svg", "duplicate"), ("03_gap.svg", "Slide 02"), ("cover.svg", "prefix")):
+            with self.subTest(name=name):
+                other = self.slide.with_name(name)
+                other.write_text(_SVG, encoding="utf-8")
+                self.assertIn(reason, self._json("--skip-preview", expected=1)["error"])
+                other.rename(self.project / name)
+
     def test_real_native_expansion_and_static_publication(self) -> None:
         chart = (
             '<g id="sales" data-pptx-visual-spec="1"><metadata type="application/json">'
@@ -187,6 +262,11 @@ class QuickVerifyTests(unittest.TestCase):
             '</metadata></g>'
         )
         self.slide.write_text(_SVG.replace("</svg>", chart + "</svg>"), encoding="utf-8")
+        from visualization_layout.verify_charts import verify_charts
+
+        report = verify_charts(self.slide, 1.0)
+        self.assertFalse(report["ok"])
+        self.assertIn("data_visual_svg.py expand", report["results"][0]["error"])
         with patch.object(pptx_preview, "_find_soffice", side_effect=AssertionError("unexpected probe")):
             result = self._json("--skip-preview", "--native-charts-and-tables", "--no-notes", "--no-animations")
         self.assertEqual(result["expanded"], ["data_visual_svg"])
@@ -284,6 +364,24 @@ class QuickVerifyTests(unittest.TestCase):
                 self.assertIn("broken slide" if step == "delivery" else "deliberate failure", result["error"])
                 self.assertEqual(child.call_count, index)
                 self.assertEqual(Path(child.call_args.args[0][1]).stem, script)
+
+    def test_explicit_guided_overrides_follow_the_selected_sidecar_and_trace(self) -> None:
+        self._compile(_DESIGN.replace("enabled", "disabled"))
+        self.failure = None
+        (self.project / "custom.json").write_text("{}", encoding="utf-8")
+        with patch("subprocess.run", side_effect=self._simulate) as child:
+            result = self._json("--skip-preview", "--with-notes", "--animation-config", "custom.json",
+                                "--conversion-trace", "validation/custom.trace.json", "--auto-advance", "0")
+        self.assertEqual(result["notes"]["status"], "split")
+        self.assertEqual(result["animations"], "passed")
+        calls = {Path(c.args[0][1]).stem: c.args[0] for c in child.call_args_list}
+        self.assertIn("custom.json", calls["svg_quality_checker"])
+        self.assertEqual(calls["animation_config"][-2:], ["-c", "custom.json"])
+        export = calls["svg_to_pptx"]
+        self.assertEqual(export[export.index("--auto-advance") + 1], "0.0")
+        self.assertEqual(export[export.index("--animation-config") + 1], "custom.json")
+        self.assertEqual(export[export.index("--conversion-trace") + 1], "validation/custom.trace.json")
+        self.assertIn("--with-notes", export)
 
     def test_guided_flags_and_optional_finalize_failure(self) -> None:
         self.failure = "finalize_svg"

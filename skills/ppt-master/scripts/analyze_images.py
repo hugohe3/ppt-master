@@ -165,24 +165,35 @@ def _has_transparent_pixels(image: Image.Image) -> bool:
     return False
 
 
-def _result_from_manifest(
+def _vector_result(
     filename: str,
     filepath: str,
     meta: dict,
 ) -> ImageAnalysis | None:
-    """Build an analysis row for vector media Pillow cannot decode."""
-    ratio = _manifest_ratio(meta)
-    if ratio is None:
+    """Prefer intrinsic vector bounds, retaining display metadata for diagnostics."""
+    from svg_to_pptx.drawingml.elements import _read_image_size
+
+    display_ratio = _manifest_ratio(meta)
+    width, height = _read_image_size(Path(filepath).read_bytes())
+    if width and height:
+        width = int(width) if width == int(width) else width
+        height = int(height) if height == int(height) else height
+        ratio = width / height
+        source = "native"
+    elif display_ratio:
+        ratio = display_ratio
+        width, height = _manifest_display_size(meta, ratio)
+        source = "manifest"
+    else:
         return None
-    width, height = _manifest_display_size(meta, ratio)
     result: ImageAnalysis = {
         'filename': filename,
         'width': width,
         'height': height,
         'aspect_ratio': ratio,
         'pixel_aspect_ratio': None,
-        'source_display_ratio': ratio,
-        'ratio_source': 'manifest',
+        'source_display_ratio': display_ratio,
+        'ratio_source': source,
         'format': Path(filename).suffix.lstrip('.').upper(),
         'has_transparent_pixels': None,
         'category': classify_ratio(ratio),
@@ -283,16 +294,17 @@ def _analyze_images(images_dir: str) -> tuple[list[ImageAnalysis], list[str]]:
                 message = f"{filename}: {exc}"
                 errors.append(message)
                 print(f"[WARN] Cannot read {message}")
-        elif meta:
-            result = _result_from_manifest(filename, filepath, meta)
-            if result:
-                results.append(result)
-            else:
-                message = f"{filename}: manifest has no valid display_ratio"
-                errors.append(message)
-                print(f"[WARN] Cannot analyze {message}")
-        elif suffix in OFFICE_VECTOR_EXTENSIONS:
-            message = f"{filename}: image_manifest.json metadata is required"
+        elif meta or suffix == ".svg" or suffix in OFFICE_VECTOR_EXTENSIONS:
+            try:
+                result = _vector_result(filename, filepath, meta or {})
+                if result:
+                    results.append(result)
+                    continue
+                if suffix == ".svg" and not meta:
+                    continue
+                message = f"{filename}: no intrinsic size or valid image_manifest.json display_ratio"
+            except OSError as exc:
+                message = f"{filename}: {exc}"
             errors.append(message)
             print(f"[WARN] Cannot analyze {message}")
 

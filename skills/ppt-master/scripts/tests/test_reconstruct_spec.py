@@ -72,6 +72,7 @@ class ReconstructSpecTests(unittest.TestCase):
         self._write("confirm_ui/result.json", {
             "stage": "final", "status": "confirmed", "audience": "Executive team",
             "image_ai_path": "manual", "content_divergence": "Preserve terms",
+            "reference_doc": "docs/acme.md", "custom_requirements": "Preserve title colors",
             "design_direction_mode": "unrestricted", "restricted_fields": ["color"],
             "unrestricted_fields": ["mode", "visual_style", "typography", "icons", "image_strategy"],
             "color": {"palette": {"primary": "#345677"}}, "proactive_speaker_notes": False,
@@ -93,6 +94,11 @@ class ReconstructSpecTests(unittest.TestCase):
         self.assertEqual(fields["Outline Mode"], "planned")
         self.assertEqual(fields["AI Image Acquisition Path"], "manual")
         self.assertEqual(fields["Content Strategy"], "Preserve terms")
+        self.assertEqual(fields["reference_doc"], "docs/acme.md")
+        self.assertEqual(fields["custom_requirements"], "Preserve title colors")
+        self.assertEqual(fields["Confirmed UI receipt"], "confirm_ui/result.json")
+        self.assertLess(text.index("obtain approval"), text.index("project_manager.py compile-lock"))
+        self.assertLess(text.index("project_manager.py compile-lock"), text.index("project_manager.py validate"))
         self.assertEqual(fields["Speaker Notes"], "disabled")
         for value in ("#### Slide 01 - 交付周期缩短", "**Observed text**", "32%", "Before after", "34px",
                       "#123456", "Arial", "zh-CN", "0 0 1280 720", "Executive team", "#345677",
@@ -215,7 +221,12 @@ class ReconstructSpecTests(unittest.TestCase):
                       "Credit Ada", "CC BY", "https://example.org/source", "chart sales Sales trend", "table costs",
                       "E=mc^2", "t_i", "https://example.org/page", "#slide-1", "fade", "entrance_wipe"):
             self.assertIn(value, text)
-        self.assertIn("| sources/scene.jpg | Unknown |", text)
+        self.assertIn("Unresolved asset: sources/scene.jpg", text)
+        self.assertIn("| Filename | Content | Crop Policy | Acquire Via | Status |", text)
+        from project_management.compile_lock import _images
+
+        pool = text.split("## VIII. Image Resource List")[1].split("## IX.")[0]
+        self.assertEqual(_images(pool, ["provided"]), {"image_01": "images/scene.jpg | source=user | crop=adaptive"})
         self.assertNotIn("Misleading credit", text)
         self.assertNotIn("hidden", text)
         self.assertIn("| AI Image Acquisition Path | Unknown |", text)

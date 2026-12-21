@@ -416,7 +416,9 @@ def _outline_slide_numbers(design_text: str) -> List[int] | None:
     ]
 
 
-def _validate_unrestricted_roster(svg_files: List[Path], page_count: str, partial_roster: bool) -> List[str]:
+def validate_slide_numbers(
+    svg_files: List[Path], page_count: str = 'unrestricted', *, partial_roster: bool = False,
+) -> List[str]:
     """Require unique positive page numbers now and full coverage at release."""
     try:
         lower, upper = page_count_bounds(page_count)
@@ -466,18 +468,15 @@ def validate_outline_roster(project_path: str | Path, *, partial_roster: bool = 
     except OSError as exc:
         return [f'Outline roster: unable to read {design_spec.name}: {exc}']
     info = project_information(design_text)
+    files = discover_slide_svgs(svg_output)
     if info.get('Outline Mode') == 'unrestricted':
-        return _validate_unrestricted_roster(
-            discover_slide_svgs(svg_output), info.get('Page Count', ''), partial_roster,
-        )
-    if partial_roster or not svg_output.is_dir():
+        return validate_slide_numbers(files, info.get('Page Count', ''), partial_roster=partial_roster)
+    if not files:
         return []
-    svg_numbers = {
-        int(match[0]) for path in discover_slide_svgs(svg_output)
-        if (match := re.match(r'\d+', path.name))
-    }
-    if not svg_numbers:
-        return []
+    errors = validate_slide_numbers(files, partial_roster=partial_roster)
+    if errors or partial_roster:
+        return errors
+    svg_numbers = {int(re.match(r'[0-9]+', path.stem)[0]) for path in files}
     outline_numbers = _outline_slide_numbers(design_text)
     if not outline_numbers:
         return []
@@ -681,22 +680,22 @@ def validate_project_structure(
         errors.append(f"Not a valid directory: {project_path}")
         return False, errors, warnings
 
-    # Check required files
-    if not (project_path / 'README.md').exists():
+    # Quick Mode deliberately omits both files.
+    has_spec = any((project_path / name).is_file() for name in _DESIGN_SPEC_NAMES)
+    guided = has_spec or (project_path / 'spec_lock.md').is_file()
+    if guided and not (project_path / 'README.md').exists():
         msg = "Missing README.md (optional project notes; nothing reads it)"
         if use_helper and verbose:
             msg += "\n" + ErrorHelper.format_error_message('missing_readme',
                                                            {'project_path': str(project_path)})
         warnings.append(msg)
 
-    # Check design specification file
-    has_spec = any((project_path / name).exists() for name in _DESIGN_SPEC_NAMES)
-    if not has_spec:
+    if guided and not has_spec:
         msg = "Missing design specification file (suggested filename: design_spec.md)"
         if use_helper and verbose:
             msg += "\n" + ErrorHelper.format_error_message('missing_spec')
         warnings.append(msg)
-    elif validate_communication:
+    elif has_spec and validate_communication:
         errors.extend(validate_communication_trace(project_path))
 
     # Check svg_output directory
@@ -721,7 +720,7 @@ def validate_project_structure(
         else:
             # Validate SVG file naming (consistent with project_manager.py)
             for svg_file in svg_files:
-                if not re.match(r'^(slide_\d+_\w+|P?\d+_.+)\.svg$', svg_file.name):
+                if not re.match(r'^[0-9]+(?:_.+)?\.svg$', svg_file.name):
                     msg = f"Non-standard SVG file naming: {svg_file.name}"
                     if use_helper and verbose:
                         msg += "\n" + ErrorHelper.format_error_message('invalid_svg_naming',

@@ -34,7 +34,13 @@ from pptx_workspace import (
     NATIVE_STRUCTURE_PATH,
     SOURCE_PPTX_PATH,
 )
-from project_management.spec_blocks import outline_mode, split_spec_blocks
+from project_management.spec_blocks import (
+    TEMPLATE_SPEC_NAME_RE as _TEMPLATE_SPEC_NAME_RE,
+    image_resource_rows,
+    outline_mode,
+    split_spec_blocks,
+    template_spec_paths as _template_spec_paths,
+)
 from slide_roster import discover_slide_svgs
 from svg_authoring_contract import canonical_authoring_errors
 from svg_authoring_view import (
@@ -75,6 +81,7 @@ try:
         validate_communication_trace,
         validate_outline_hyperlinks,
         validate_outline_roster,
+        validate_slide_numbers,
     )
 except ImportError:
     print("Warning: Unable to import project_utils")
@@ -82,6 +89,7 @@ except ImportError:
     validate_communication_trace = None
     validate_outline_hyperlinks = None
     validate_outline_roster = None
+    validate_slide_numbers = None
 
 from svg_to_pptx.canvas_contract import (
     CanvasContractError,
@@ -94,6 +102,8 @@ try:
         IMAGE_TERMINAL_STATUSES,
         parse_spec_lock as _parse_spec_lock,
         parse_spec_lock_image_value as _parse_spec_lock_image_value,
+        uses_compiled_lock,
+        validate_project_artifacts,
     )
 except ImportError:
     IMAGE_TERMINAL_STATUSES = {}
@@ -102,6 +112,7 @@ except ImportError:
 
 try:
     from svg_to_pptx.animation_config import (
+        advance_only_config,
         effective_top_level as _effective_top_level,
         load_animation_config as _load_animation_config,
         usable_animation_group_id as _usable_animation_group_id,
@@ -959,34 +970,6 @@ IMAGE_UPSCALE_WARN_RATIO = 2.0
 IMAGE_DOWNSIZE_WARN_RATIO = 4.0
 IMAGE_DOWNSIZE_WARN_MIN_BYTES = 1024 * 1024
 
-_TEMPLATE_SPEC_NAME_RE = re.compile(
-    r'design_spec\.(?P<kind>brand|style|layout|deck)\.(?P<id>[^/\\]+)\.md'
-)
-
-
-def _template_spec_paths(directory: Path) -> list[Path]:
-    """Return every template Design Spec directly inside one directory.
-
-    A library workspace keeps the exact ``design_spec.md`` because its parent
-    directory already names the kind and id. A project workspace root shares one
-    ``templates/`` across kinds, so it keeps ``design_spec.<kind>.<id>.md`` and
-    may hold one spec per kind side by side.
-    """
-    if not directory.is_dir():
-        return []
-    exact = directory / 'design_spec.md'
-    qualified = sorted(
-        path
-        for path in directory.glob('design_spec.*.md')
-        if _TEMPLATE_SPEC_NAME_RE.fullmatch(path.name)
-    )
-    if exact.is_file():
-        # Mixing both shapes hides one of them from every reader that stops at
-        # the first match, so it is reported rather than silently resolved.
-        return [exact] + qualified
-    return qualified
-
-
 def _spec_declared_kind(spec_path: Path) -> str | None:
     """Return one spec's kind, from its filename when it carries one."""
     match = _TEMPLATE_SPEC_NAME_RE.fullmatch(spec_path.name)
@@ -1269,12 +1252,16 @@ class SVGQualityChecker:
         template_mode: bool = False,
         quick_generate: bool = False,
         canonical_authoring: bool = False,
+        no_animations: bool = False,
+        animation_config: str | None = None,
     ):
         self.template_mode = template_mode
         self._image_pixel_sizes: Dict[Path, Tuple[float, float]] = {}
         self.scan_banner = True
         self.quick_generate = quick_generate
         self.canonical_authoring = canonical_authoring
+        self.no_animations = no_animations
+        self.animation_config = animation_config
         self.results = []
         self.typography_prefix = ''
         self._typography: dict[str, Counter[float]] = {}
@@ -8695,6 +8682,15 @@ class SVGQualityChecker:
         ):
             self._check_animation_config_contract(dir_path)
             self._check_illustration_resource_contract(dir_path)
+        if self.quick_generate and validate_slide_numbers is not None:
+            project = self._resolve_project_path(dir_path)
+            if project not in self._communication_traced_projects and (dir_path.is_dir() or self.partial_roster):
+                self._communication_traced_projects.add(project)
+                roster = svg_files if dir_path.is_dir() else discover_slide_svgs(dir_path.parent)
+                self._communication_trace_issues.extend(
+                    ('error', message)
+                    for message in validate_slide_numbers(roster, partial_roster=self.partial_roster)
+                )
         if (
             not self.template_mode
             and not self.quick_generate
@@ -8703,10 +8699,17 @@ class SVGQualityChecker:
             project_path = self._resolve_project_path(dir_path)
             if project_path not in self._communication_traced_projects:
                 self._communication_traced_projects.add(project_path)
-                self._communication_trace_issues.extend(
-                    ('error', message)
-                    for message in validate_communication_trace(project_path)
-                )
+                spec = project_path / 'design_spec.md'
+                try:
+                    if not self.partial_roster and spec.is_file() and uses_compiled_lock(
+                        project_path, spec.read_text(encoding='utf-8-sig')
+                    ):
+                        errors, _ = validate_project_artifacts(project_path)
+                    else:
+                        errors = validate_communication_trace(project_path)
+                except (OSError, UnicodeError) as exc:
+                    errors = [f"Cannot read {spec}: {exc}"]
+                self._communication_trace_issues.extend(('error', message) for message in errors)
                 if validate_outline_roster is not None:
                     self._communication_trace_issues.extend(
                         ('error', message)
@@ -9362,11 +9365,6 @@ class SVGQualityChecker:
         return candidate.parent
 
     @staticmethod
-    def _split_md_table_row(line: str) -> List[str]:
-        """Split a simple Markdown table row into stripped cells."""
-        return [cell.strip().strip('`') for cell in line.strip().strip('|').split('|')]
-
-    @staticmethod
     def _extract_binding_outline_images(spec_text: str) -> dict[int, set[str]]:
         """Extract the mandatory filenames of each §IX slide independently."""
         exts = '|'.join(re.escape(ext.lstrip('.')) for ext in sorted(IMAGE_EXTENSIONS))
@@ -9384,48 +9382,13 @@ class SVGQualityChecker:
                 bound.setdefault(number, set()).update(file_re.findall(match[1]))
         return bound
 
-    @classmethod
-    def _extract_image_resource_rows(cls, spec_text: str) -> List[Dict[str, str]]:
-        """Extract rows from design_spec.md §VIII Image Resource List."""
-        section_match = re.search(
-            r"^##\s+VIII\.\s+Image Resource List\b.*?(?=^##\s+|\Z)",
-            spec_text,
-            re.MULTILINE | re.DOTALL,
-        )
-        if not section_match:
-            return []
-
-        lines = section_match.group(0).splitlines()
-        header = None
-        rows: List[Dict[str, str]] = []
-        in_resource_table = False
-        for line in lines:
-            if not line.strip().startswith('|'):
-                if in_resource_table and rows:
-                    break
-                continue
-
-            cells = cls._split_md_table_row(line)
-            if not cells:
-                continue
-            if header is None:
-                if any(cell.lower() == 'filename' for cell in cells):
-                    header = cells
-                    in_resource_table = True
-                continue
-            if set(cell.replace('-', '').strip() for cell in cells) == {''}:
-                continue
-            if not in_resource_table:
-                continue
-            row = {header[i]: cells[i] if i < len(cells) else '' for i in range(len(header))}
-            filename = row.get('Filename', '').strip()
-            if (
-                filename.lower() != 'filename'
-                and any(value.strip() for value in row.values())
-            ):
-                rows.append(row)
-
-        return rows
+    @staticmethod
+    def _extract_image_resource_rows(spec_text: str) -> List[Dict[str, str]]:
+        """Read all compact and extended tables in the image resource section."""
+        for block in split_spec_blocks(spec_text).blocks:
+            if block.section == 'VIII':
+                return list(image_resource_rows(spec_text[block.start:block.end]))
+        return []
 
     @staticmethod
     def _row_filename(row: Dict[str, str]) -> str:
@@ -10171,7 +10134,7 @@ class SVGQualityChecker:
                 'generated',
                 'sourced',
                 'rendered',
-            }
+            } or (status == 'needs-manual' and not self.partial_roster)
             if not asset_exists and file_required:
                 expected = entries[0].get('path') or f"images/{filename}"
                 self._illustration_issues.append((
@@ -10432,7 +10395,7 @@ class SVGQualityChecker:
     def _check_animation_config_contract(self, dir_path: Path) -> None:
         """Project-level animations.json reference checks."""
         project_path = self._resolve_project_path(dir_path)
-        config_path = project_path / 'animations.json'
+        config_path = project_path / (self.animation_config or 'animations.json')
         if (
             _load_animation_config is None
             or _validate_animation_config is None
@@ -10447,9 +10410,11 @@ class SVGQualityChecker:
                 ))
             return
         try:
-            config = _load_animation_config(project_path)
+            config = _load_animation_config(project_path, self.animation_config)
+            if self.no_animations and config:
+                config = advance_only_config(config)
         except Exception as exc:
-            self._animation_issues.append(('error', f"animations.json is invalid: {exc}"))
+            self._animation_issues.append(('error', f"{config_path.name} is invalid: {exc}"))
             return
         if not config:
             return

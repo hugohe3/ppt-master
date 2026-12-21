@@ -309,7 +309,7 @@ def resolve_theme_fonts(
     fonts = _font_spec_from_rows(rows, language)
     if fonts is None:
         inferred = load_theme_font_spec_from_pages(
-            project_path, language, svg_files=svg_files, exclude_shifted=svg_files is not None,
+            project_path, language, svg_files=svg_files, exclude_shifted=True,
         )
         if inferred is not None:
             fonts = _font_spec_from_rows({
@@ -329,12 +329,13 @@ def resolve_theme_fonts(
 
 def resolve_master_text_style(project_path: Path) -> MasterTextStyleSpec:
     """Keep locked sizes and infer only missing title or body anchors."""
-    rows = _typography_rows(project_path / "spec_lock.md")
+    lock = project_path / "spec_lock.md"
+    rows = _typography_rows(lock) if lock.is_file() else {}
     if "title" in rows and "body" in rows:
         return load_master_text_style_spec(project_path)
     defaults, _, _ = infer_master_text_style_spec(
         discover_slide_svgs(project_path / "svg_output"),
-        include_visible_text=True,
+        include_visible_text=True, exclude_shifted=True,
     )
     return MasterTextStyleSpec(
         title_hpt=_font_size_hpt(rows["title"], "title") if "title" in rows else defaults.title_hpt,

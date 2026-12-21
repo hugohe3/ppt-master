@@ -1421,11 +1421,9 @@ def build_parser() -> argparse.ArgumentParser:
   python3 scripts/project_manager.py init widescreen --format ppt169
   python3 scripts/project_manager.py import-sources projects/demo file.md
   python3 scripts/project_manager.py quick-verify projects/demo --json
-  python3 scripts/project_manager.py scaffold-spec projects/demo_ppt169_20260718
-  python3 scripts/project_manager.py scaffold-lock projects/demo_ppt169_20260718
-  python3 scripts/project_manager.py compile-lock projects/demo_ppt169_20260718
-  python3 scripts/project_manager.py reconstruct-spec projects/demo --json
+  python3 scripts/project_manager.py compile-lock projects/demo
   python3 scripts/project_manager.py validate projects/demo
+  python3 scripts/project_manager.py reconstruct-spec projects/demo --json
   python3 scripts/project_manager.py info projects/demo
   python3 scripts/project_manager.py page-context projects/demo P07 --record-usage
   python3 scripts/project_manager.py page-context-report projects/demo
@@ -1569,7 +1567,7 @@ def main(argv: list[str] | None = None) -> int:
                 profile = "quick"
             else:
                 print("1. Put source files into sources/ (or use import-sources)")
-                print("2. In Guided Mode, save design_spec.md at the project root and run compile-lock after any review")
+                print("2. In Guided Mode, save design_spec.md, then run compile-lock and validate after any review")
                 print("3. Generate SVG files into svg_output/")
                 profile = "default"
             try:

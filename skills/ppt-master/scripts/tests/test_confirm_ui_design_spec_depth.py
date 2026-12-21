@@ -177,7 +177,7 @@ class ConfirmUiDesignSpecDepthTests(unittest.TestCase):
 
     def test_production_is_validated_after_restoring_other_locks(self) -> None:
         stage2 = _recommendations('complete')
-        stage2['recommend']['image_ai_path'] = 'A'
+        stage2['recommend']['image_ai_path'] = 'api'
         stage2['image_usage'] = {'value': ['ai'], 'locked': True}
         final = self._prepare_stage2(stage2)
         self._assert_rejected(final, 'image_ai_path')
@@ -409,6 +409,34 @@ vm.runInNewContext(app.slice(0, app.indexOf('// ---- boot')) + exercise, {
         for key, value in final.items():
             self.assertEqual(saved[key], value)
         return final
+
+    def test_browser_keeps_editable_prefills_until_explicit_release(self) -> None:
+        palette = {role: '#214364' for role in server._PALETTE_ROLES}
+        font = {'primary': 'Arial', 'css': 'Arial'}
+        typography = {
+            'heading': font, 'body': font, 'body_size': 23,
+            'sizes': {'title': 51, 'subtitle': 34, 'annotation': 16},
+        }
+        prefill = {
+            'color': {'value': {'name': 'Original', 'palette': palette}},
+            'typography': {'value': typography, 'locked': False},
+            'icons': {'value': 'tabler-outline'},
+        }
+        final = self._submit_from_browser("""
+            if (all('.visual-editor').length !== 3) throw Error('Missing editable prefills');
+        """, **prefill)
+        self.assertCountEqual(final['restricted_fields'], ['color', 'typography', 'icons'])
+        self.assertEqual(final['color']['palette'], palette)
+        self.assertEqual(final['typography']['sizes'], typography['sizes'])
+        self.assertEqual(final['typography']['body_size'], 23)
+        self.assertEqual(final['icons'], 'tabler-outline')
+        released = self._submit_from_browser("""
+            toggle('color', false);
+            toggle('typography', false);
+        """, **prefill)
+        self.assertEqual(released['restricted_fields'], ['icons'])
+        self.assertNotIn('typography', released)
+        self.assertNotIn('color', released)
 
     def test_browser_unrestricted_omits_preview_values(self) -> None:
         result = self._submit_from_browser("""

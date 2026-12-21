@@ -166,7 +166,8 @@ class CompilationTests(unittest.TestCase):
 
     def test_minimal_native_export_draft_and_publish(self) -> None:
         self.assertEqual(len(MINIMAL.splitlines()), 35)
-        _cli("project_manager.py", "validate", self.project)
+        missing = _cli("project_manager.py", "validate", self.project, status=1)
+        self.assertIn("compile-lock", missing)
         receipt = json.loads(_cli("project_manager.py", "compile-lock", self.project, "--json"))
         self.assertIn("colors", receipt["unrestricted"])
         self.assertEqual(set(receipt["locked"]), {"canvas", "communication", "project", "pptx_structure", "forbidden"})
@@ -229,19 +230,26 @@ class CompilationTests(unittest.TestCase):
         self.assertEqual(theme.find(".//{*}minorFont/{*}latin").get("typeface"), "Arial")
         self.assertEqual(master.find(".//{*}bodyStyle/{*}lvl1pPr/{*}defRPr").get("sz"), "2100")
 
-    def test_flat_quick_preserves_existing_lock_and_template_behavior(self) -> None:
-        for marker in ("spec_lock.md", "templates/design_spec.md", "templates/design_spec.style.demo.md"):
+    def test_flat_quick_merges_locked_roles_and_infers_with_installed_templates(self) -> None:
+        for marker in ("spec_lock.md", "templates/design_spec.brand.demo.md", "templates/design_spec.style.demo.md"):
             with self.subTest(marker=marker):
                 project = self.project.parent / Path(marker).stem
                 path = project / marker
                 path.parent.mkdir(parents=True)
-                path.write_text("## colors\n- primary: #FF6600\n", encoding="utf-8")
-                with zipfile.ZipFile(self._quick_export(project)) as package:
-                    slide = ET.fromstring(package.read("ppt/slides/slide1.xml"))
-                    master = ET.fromstring(package.read("ppt/slideMasters/slideMaster1.xml"))
-                self.assertIsNone(slide.find(".//{*}schemeClr"))
-                self.assertIsNotNone(slide.find(".//{*}srgbClr[@val='A64620']"))
-                self.assertNotEqual(master.find(".//{*}titleStyle/{*}lvl1pPr/{*}defRPr").get("sz"), "3900")
+                path.write_text("## colors\n- accent: #A64620\n", encoding="utf-8")
+                expected = ("315578", "A64620") if marker == "spec_lock.md" else ("A64620", "315578")
+                self._verify_package(self._quick_export(project), *expected)
+
+    def test_guided_accent_only_infers_text_background_and_faces(self) -> None:
+        self.design.write_text(MINIMAL + """
+## III. Visual Theme
+### Color Scheme
+- Accent: #A64620
+""", encoding="utf-8")
+        compile_lock(self.project)
+        self._check_and_export()
+        output, = (self.project / "exports").glob("*.pptx")
+        self._verify_package(output, "315578", "A64620")
 
     def test_independent_type_and_image_rendering_choices(self) -> None:
         from svg_to_pptx.drawingml.theme_colors import resolve_project_colors
@@ -360,6 +368,83 @@ unrestricted
         error = json.loads(_cli("project_manager.py", "compile-lock", self.project, "--json", status=1))
         self.assertIn("Relationships", error["error"])
 
+    def test_update_spec_recompiles_exact_constraints_and_preserves_other_roles(self) -> None:
+        from project_management.compile_lock import render_lock
+
+        text = MINIMAL + PALETTE.replace("#315578", "#A64620") + """
+## IV. Typography System
+- **Title stack**: Georgia, serif
+| Purpose | Font Family | Anchor Size (px) |
+| --- | --- | --- |
+| Body | Arial, sans-serif | 28 |
+| Caption | unrestricted | 17 |
+"""
+        self.design.write_text(text, encoding="utf-8")
+        (self.project / "build_slides.py").write_text("# Original values", encoding="utf-8")
+        compile_lock(self.project)
+        before = {path: path.read_bytes() for path in (self.design, self.lock, self.svg)}
+        _cli("update_spec.py", self.project, "accent=#AA3344", "--dry-run")
+        self.assertEqual(before, {path: path.read_bytes() for path in before})
+        self.assertIn("build_slides.py", _cli("update_spec.py", self.project, "accent=#AA3344"))
+        _cli("update_spec.py", self.project, "typography.font_family=Verdana")
+        revised = self.design.read_text(encoding="utf-8")
+        self.assertIn("| Primary | #A64620 |", revised)
+        self.assertIn("| Accent | #AA3344 |", revised)
+        self.assertIn("Title stack**: Verdana", revised)
+        self.assertIn("| Body | Verdana | 28 |", revised)
+        self.assertIn("| Caption | unrestricted |", revised)
+        self.assertEqual(self.lock.read_text(encoding="utf-8"), render_lock(revised, self.project))
+        self.assertIn("#AA3344", self.svg.read_text(encoding="utf-8"))
+        self.assertIn('font-family="Verdana"', self.svg.read_text(encoding="utf-8"))
+        self.assertEqual(validate_project_artifacts(self.project), ([], []))
+
+    def test_update_unrestricted_and_failed_publication_leave_inputs_intact(self) -> None:
+        import os
+        import update_spec
+
+        compile_lock(self.project)
+        result = subprocess.run(
+            [sys.executable, SCRIPTS_DIR / "update_spec.py", self.project, "accent=#AABBCC"],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("unrestricted", result.stderr)
+        self.assertIn("compile-lock", result.stderr)
+        self.design.write_text(MINIMAL + PALETTE, encoding="utf-8")
+        compile_lock(self.project)
+        before = {path: path.read_bytes() for path in (self.design, self.lock, self.svg)}
+        replace = os.replace
+
+        def fail_last(src, dst):
+            if dst == self.lock:
+                raise OSError("busy")
+            return replace(src, dst)
+
+        with patch("update_spec.os.replace", side_effect=fail_last), patch.object(
+            sys, "argv", ["update_spec.py", str(self.project), "accent=#AABBCC"],
+        ):
+            self.assertEqual(update_spec.main(), 2)
+        self.assertEqual(before, {path: path.read_bytes() for path in before})
+
+    def test_page_context_and_batch_validate_detect_compiled_drift(self) -> None:
+        from batch_validate import BatchValidator
+        from project_management.page_context import PageContextError, build_page_context
+
+        self.design.write_text(MINIMAL.replace("Page Count | unrestricted", "Page Count | 1"), encoding="utf-8")
+        brand = self.project / "templates/design_spec.brand.acme.md"
+        brand.parent.mkdir()
+        brand.write_text("---\nkind: brand\nbrand_id: acme\n---\n", encoding="utf-8")
+        compile_lock(self.project)
+        self.assertIn(brand, build_page_context(self.project, "P01").inputs)
+        with self.assertRaisesRegex(PageContextError, "Page Count"):
+            build_page_context(self.project, "P05")
+        self.design.write_text(self.design.read_text(encoding="utf-8") + PALETTE, encoding="utf-8")
+        with self.assertRaisesRegex(PageContextError, "compile-lock"):
+            build_page_context(self.project, "P01")
+        result = BatchValidator().validate_project(str(self.project))
+        self.assertIn("compile-lock", " ".join(result["errors"]))
+        self.assertFalse(result["is_valid"])
+
     def test_validate_catches_lock_drift(self) -> None:
         compile_lock(self.project)
         self.design.write_text(MINIMAL + PALETTE, encoding="utf-8")
@@ -409,6 +494,17 @@ class UnrestrictedConsumerTests(unittest.TestCase):
         for count in ("4", "2-4", "unrestricted"):
             self.assertIn("duplicate", " ".join(check(count)))
             self.assertIn("duplicate", " ".join(check(count, partial=True)))
+
+    def test_planned_roster_checks_names_before_outline_matching(self) -> None:
+        from project_utils import validate_outline_roster
+
+        self.spec.write_text(PLANNED, encoding="utf-8")
+        (self.pages / "01_a.svg").touch()
+        for name, reason in (("01_b.svg", "duplicate"), ("03.svg", "Slide 02"), ("cover.svg", "prefix")):
+            path = self.pages / name
+            path.touch()
+            self.assertIn(reason, " ".join(validate_outline_roster(self.project)))
+            path.rename(self.project / name)
 
     def test_early_checker_rejects_illegal_numbers_without_requiring_last_page(self) -> None:
         from svg_quality.checker import SVGQualityChecker
@@ -465,6 +561,71 @@ class UnrestrictedConsumerTests(unittest.TestCase):
                 self.assertIn("proof.png", issues[0][2])
             else:
                 self.assertEqual(issues, [])
+
+    def test_mixed_pool_and_manual_release_requirement(self) -> None:
+        from project_management.page_context import _page_image_filenames
+        from svg_quality.checker import SVGQualityChecker
+
+        pool = r"""
+## VIII. Image Resource List
+| Filename | Content | Crop Policy | Acquire Via | Status |
+| --- | --- | --- | --- | --- |
+| original.png | A \| B | adaptive | user | Existing |
+
+### Planned
+| Filename | Content | Reference | Purpose | Crop Policy | Acquire Via | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| logo.png | C \| D | Profile | P01 | no-crop | ai | Needs-Manual |
+"""
+        self.spec.write_text(MINIMAL + pool, encoding="utf-8")
+        (self.images / "original.png").touch()
+        compile_lock(self.project)
+        self.assertEqual(len(parse_spec_lock(self.project / "spec_lock.md")["images"]), 2)
+        rows = SVGQualityChecker._extract_image_resource_rows(MINIMAL + pool)
+        self.assertEqual([row["Content"] for row in rows], ["A | B", "C | D"])
+        (self.pages / "01_page.svg").write_text(PAGE, encoding="utf-8")
+        self.assertEqual(_page_image_filenames([{"heading": "VIII. Image Resource List", "body": pool}], 1),
+                         ({"logo.png"}, {"logo.png"}))
+        for partial in (True, False):
+            checker = SVGQualityChecker()
+            checker.partial_roster = partial
+            checker._check_illustration_resource_contract(self.project)
+            errors = [code for severity, code, _ in checker._illustration_issues if severity == "error"]
+            self.assertEqual(errors, [] if partial else ["locked_image_file_missing"])
+
+    def test_image_usage_and_path_are_jointly_validated(self) -> None:
+        import image_gen
+        from project_management.image_policy import AI_IMAGE_PATHS
+
+        schema = json.loads((SCHEMA_DIR / "design_spec.schema.json").read_text(encoding="utf-8"))
+        self.assertEqual(schema["x-markdown"]["sections"][0]["field_enums"]["AI Image Acquisition Path"],
+                         [*AI_IMAGE_PATHS, "none"])
+        pool = """
+## VIII. Image Resource List
+| Filename | Content | Crop Policy | Acquire Via | Status |
+| --- | --- | --- | --- | --- |
+| logo.png | Brand | no-crop | ai | Generated |
+"""
+        for usage in ("none", "provided", "provided, web", "ai", '["provided", "ai"]', "unrestricted"):
+            design = MINIMAL.replace("| Reading Mode", f"| Image Usage | {usage} |\n| Reading Mode")
+            for path in (*AI_IMAGE_PATHS, "none", "host_native"):
+                with self.subTest(usage=usage, path=path):
+                    text = design.replace("Path | manual", f"Path | {path}")
+                    self.spec.write_text(text, encoding="utf-8")
+                    allows_ai = usage == "unrestricted" or "ai" in usage
+                    if path == "host_native" or (path == "none" and allows_ai):
+                        with self.assertRaisesRegex(ValueError, "AI Image Acquisition Path"):
+                            compile_lock(self.project)
+                        continue
+                    compile_lock(self.project)
+                    self.spec.write_text(text + pool, encoding="utf-8")
+                    if allows_ai:
+                        compile_lock(self.project)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "Image Usage"):
+                            compile_lock(self.project)
+                        with redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+                            image_gen._guard_confirmed_non_api_path(str(self.images / "image_prompts.json"))
 
     def test_manifest_requires_unambiguous_api_consent_in_section_i(self) -> None:
         import image_gen
@@ -736,6 +897,42 @@ Wide margins.
         with self.assertRaisesRegex(ValueError, "Master"):
             compile_lock(self.project)
         self.assertEqual(self.target.read_bytes(), before)
+
+    def test_nonmatching_roster_adaptive_mapping_and_visual_only(self) -> None:
+        templates = self.project / "templates"
+        templates.mkdir()
+        (templates / "01_cover.svg").write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" '
+            'data-pptx-master="base" data-pptx-master-name="Base" '
+            'data-pptx-layout="title" data-pptx-layout-name="Title"/>', encoding="utf-8",
+        )
+        design = PLANNED.replace(
+            "| Reading Mode", "| Template Reuse Scope | layout |\n| Template Adherence | adaptive |\n| Reading Mode",
+        ).replace("## IX.", "## IV. Typography System\n| Purpose | Size |\n| Title | 36 |\n| Body | 22 |\n## IX.")
+        design = design.replace("- **Audience move**", "- **Prototype**: `templates/01_cover.svg`\n- **Audience move**")
+        self.source.write_text(design + """
+## pptx_layouts
+- detail: base | Detail | P02
+## page_pptx_layouts
+- P02: detail
+""", encoding="utf-8")
+        compile_lock(self.project)
+        lock = parse_spec_lock(self.target)
+        self.assertEqual(lock["page_layouts"], {"P01": "01_cover", "P02": "01_cover"})
+        self.assertEqual(lock["page_pptx_layouts"], {"P01": "title", "P02": "detail"})
+        self.assertEqual(lock["pptx_structure"]["template_adherence"], "adaptive")
+        (templates / "design_spec.layout.demo.md").write_text(
+            "---\nkind: layout\nreplication_mode: mirror\n---\n", encoding="utf-8",
+        )
+        for scope in ("visual-only", "style"):
+            self.source.write_text(
+                MINIMAL.replace("| Reading Mode", f"| Template Reuse Scope | {scope} |\n| Reading Mode"),
+                encoding="utf-8",
+            )
+            compile_lock(self.project)
+            lock = parse_spec_lock(self.target)
+            self.assertEqual(lock["pptx_structure"], {"mode": "flat", "template_reuse_scope": "style"})
+            self.assertNotIn("page_layouts", lock)
 
     def test_declared_constraints_are_checked_before_replace(self) -> None:
         self.target.write_bytes(b"prior lock")

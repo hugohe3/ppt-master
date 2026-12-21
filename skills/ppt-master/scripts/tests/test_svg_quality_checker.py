@@ -295,7 +295,7 @@ class ReleaseQualityReceiptTests(unittest.TestCase):
             '| map.png | Map | script | Rendered | adaptive |\n'
             '| detail.jpg | Map | script | Rendered | adaptive |\n'
             '| land.svg | Map | script | Rendered | no-crop |\n'
-            '| pending.svg | Map | script | Needs-Manual | no-crop |\n'
+            '| pending.svg | Map | placeholder | Placeholder | no-crop |\n'
             '## IX. Content Outline\n### Slide 01\n'
             '- Audience move: Locate sites\n- Relationships: none\n',
             encoding='utf-8',
@@ -309,7 +309,7 @@ class ReleaseQualityReceiptTests(unittest.TestCase):
             '- map: images/map.png | source=script | crop=adaptive\n'
             '- detail: images/detail.jpg | source=script | crop=adaptive\n'
             '- land: images/land.svg | source=script | crop=no-crop\n'
-            '- pending: images/pending.svg | source=script | crop=no-crop\n',
+            '- pending: images/pending.svg | source=placeholder | crop=no-crop\n',
             encoding='utf-8',
         )
 
@@ -354,7 +354,7 @@ class ReleaseQualityReceiptTests(unittest.TestCase):
             ('spec_lock.md', 'source=script', 'source=user', 'locked_image_source_mismatch'),
             ('spec_lock.md', 'crop=adaptive', 'crop=no-crop', 'locked_image_crop_mismatch'),
             ('spec_lock.md', '- pending:', 'pending:', 'planned_image_missing_lock'),
-            ('design_spec.md', 'Needs-Manual', 'Rendered', 'locked_image_file_missing'),
+            ('design_spec.md', 'placeholder | Placeholder', 'script | Rendered', 'locked_image_file_missing'),
             ('svg_output/01.svg', '0.5 0.5', '0.4 0.5', 'no_crop_image_fit_mismatch'),
         ):
             with self.subTest(expected=expected), tempfile.TemporaryDirectory() as tmp:

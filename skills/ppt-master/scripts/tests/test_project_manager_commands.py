@@ -98,7 +98,7 @@ class ProjectCommandsTests(unittest.TestCase):
             } <= examples)
             args = [argv[2:] for argv in commands if Path(argv[1]).name == "project_manager.py"]
             parsed = [project_manager.build_parser().parse_args(argv) for argv in args]
-            self.assertTrue({"scaffold-spec", "scaffold-lock"} <= {item.command for item in parsed})
+            self.assertEqual([item.command for item in parsed], ["compile-lock", "validate", "quick-verify"])
             verify, = [item for item in parsed if item.command == "quick-verify"]
             self.assertEqual(verify.mode, "auto")
             self.assertTrue(verify.json)
@@ -163,6 +163,26 @@ class ProjectCommandsTests(unittest.TestCase):
             self.assertIn("[ERROR] Project structure is invalid.\nNext commands:", invalid)
             report = json.loads(self._run("page-context-report", project))
             self.assertEqual(report["project"], project.name)
+
+    def test_quick_batch_and_error_help_use_current_conventions(self) -> None:
+        from batch_validate import BatchValidator
+        from error_helper import ErrorHelper
+
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "demo_ppt169_20261218"
+            (project / "svg_output").mkdir(parents=True)
+            (project / "svg_output/01_cover.svg").write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720"/>', encoding="utf-8",
+            )
+            batch = BatchValidator()
+            result = batch.validate_project(str(project))
+            self.assertEqual(result["warnings"], [])
+            self.assertTrue(result["is_valid"])
+            self.assertEqual((batch.summary["missing_spec"], batch.summary["missing_readme"]), (0, 0))
+            helper = str(ErrorHelper.ERROR_SOLUTIONS)
+            self.assertIn("01_cover.svg", helper)
+            self.assertNotIn("slide_01_cover.svg", helper)
+            self.assertNotIn("§g", helper)
 
     def test_validate_native_ready_siblings_are_page_local(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

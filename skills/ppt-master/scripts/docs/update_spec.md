@@ -1,27 +1,20 @@
 # update_spec.py
 
-> **Scope boundary**: this tool updates only deterministic global color and font
-> substitutions, writes the authoritative `spec_lock.md` only after the SVG
-> updates succeed, and relies on version control for rollback instead of
-> creating parallel backups.
-
-Propagate a `spec_lock.md` value change to both the lock file and every `svg_output/*.svg`. The single edit surface for bulk style tweaks after generation.
+Use this command for a deck-wide HEX substitution or a universal font change.
+In a current Guided project, `design_spec.md` owns the constraints. The tool
+checks the existing projection, edits the declared §III color or §IV family
+fields in memory, and compiles a fresh `spec_lock.md`. It stages both files
+with the edited SVGs and rolls back published changes if a replacement fails.
+Older projects with only a lock retain direct lock updates.
 
 ## Usage
 
 ```bash
-python3 skills/ppt-master/scripts/update_spec.py <project_path> <section>.<key>=<value>
+python3 skills/ppt-master/scripts/update_spec.py <project_path> <section>.<key>=<value> [--dry-run]
 ```
 
-Bare `<key>=<value>` (no dot) is treated as `colors.<key>=<value>` for backward compat.
-
-One invocation = one change. The tool:
-
-1. Reads the old value from `<project_path>/spec_lock.md`
-2. Plans and propagates the change into every `.svg` under `svg_output/`
-3. Writes the new value into `spec_lock.md`; a global font replacement updates
-   every existing `typography.*_family` row together
-4. Prints the list of files touched
+Pass one change per invocation. A bare key selects `colors.<key>`.
+Use `--dry-run` to inspect the proposed changes without writing files.
 
 ## Examples
 
@@ -37,32 +30,36 @@ python3 skills/ppt-master/scripts/update_spec.py projects/acme_ppt169_20260301 \
   'typography.font_family=Arial, "Microsoft YaHei", sans-serif'
 ```
 
-## v2 scope
+## Supported changes
 
-- **Supported**:
-  - `colors.*` — HEX value replacement across `svg_output/*.svg` (case-insensitive).
-  - `typography.font_family` — replaces the inner value of every
-    `font-family="..."` / `font-family='...'` attribute and sets all existing
-    `typography.*_family` lock rows to that universal family.
-- **Not supported**: typography sizes, icons, images, canvas, forbidden — these involve attribute-scoped or semantic replacements whose risk/benefit does not warrant bulk propagation. Edit `spec_lock.md` and the affected SVGs by hand, or re-author the pages.
+- `colors.*` replaces matching HEX literals throughout `svg_output/*.svg`,
+  case-insensitively. Check for other roles sharing the same literal, derived
+  tints, chart colors and descriptions that mention the original palette.
+- `typography.font_family` changes each existing family constraint and every
+  SVG `font-family` attribute to the same font stack. The tool preserves the
+  attribute quotes where possible.
+- For an unrestricted role, first declare the intended constraint in
+  `design_spec.md` under §III Color Scheme or §IV Typography System.
+  Review any changed requirements, run `project_manager.py compile-lock` and
+  `project_manager.py validate`, then re-author the affected pages. Use this
+  same process for role-specific fonts, sizes, icons, images and canvas changes.
+- Quick Mode projects without a lock can revise their authoring files directly.
 
-## When to use
+## Rebuild and delivery
 
-- "Change the primary color across the whole deck" → one `update_spec.py` call
-- "Switch the deck-wide font family" → one `update_spec.py` call
-- "Switch an individual page's accent" → just edit that page's SVG directly
-- "Re-design the palette / type system" → update `spec_lock.md` manually, then the Executor can regenerate affected pages
+The command updates the SVGs and refreshes affected native Chart/Table
+fallback signatures. For Python-authored pages, also synchronize
+`scripts/build_slides.py`, shared constants and any `slides_*.py` modules
+before rebuilding. The existing `svg_slide.py` hashes protect external edits.
+Inspect differences before intentionally overwriting edited pages.
+After hand-editing a native fallback, use
+`stamp_native_fallbacks.py <project_path>/svg_output --write` to refresh its baseline.
 
-A colour change rarely ends with the lock key: derived tints (a chart's second series, a highlight on a dark page), pages designed around the old colour (an inverted chapter page), and prose in `design_spec.md` that names the old palette are outside the tool's reach and are edited by hand. The tool re-stamps the native Chart/Table fallback baselines only for the files it rewrote; after any hand edit that touches a fallback, run `python3 skills/ppt-master/scripts/stamp_native_fallbacks.py <project_path>/svg_output --write` before the final quality gate, or the gate stops on an edited baseline.
-
-## Safety
-
-- HEX values (e.g. `#005587`) are unique enough in SVG content that literal replacement is safe
-- `font-family` substitution is scoped to the attribute; the outer quote character is preserved, and switched automatically if the new value contains the same quote
-- a global font substitution rewrites all existing family-role lock rows in one
-  file write, so the universal SVG result cannot leave stale title/body roles
-- The tool refuses non-HEX inputs, unknown keys, and unsupported sections
-- No backups are created — the project folder should be under git so you can diff / revert
+Run `project_manager.py quick-verify <project_path> --json`.
+If `preview_status` is `passed`, inspect the contact sheet once.
+Make at most one round of visual repairs and rerun verification after changes.
+Publish a passing draft with `svg_to_pptx.py <project_path> --publish-draft`.
+See the [recommended pipeline](svg-pipeline.md#recommended-pipeline).
 
 ### Note on first `font-family` update
 
