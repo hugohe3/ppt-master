@@ -308,28 +308,15 @@ You: Please create a PPT from projects/q3-report/sources/report.pdf
 You: Please turn the following into a PPT: [paste your content here...]
 ```
 
-By default—unless you explicitly request quick generation—the AI first confirms
-the design spec:
+**[Standard Mode](./docs/getting-started.md#standard-mode) runs by default.** The AI follows your requirements, chooses the remaining design details, and takes the source material through authoring, verification, and PPTX export in one pass.
+
+**Choose Advanced Mode** when you want to compare designs, confirm a palette, review the outline, or split the work across sessions. For example, you can ask to review the plan first.
 
 ```
-AI:  Sure. Let's confirm the design spec:
-     [Template] B) Free design
-     [Format]   PPT 16:9
-     [Pages]    8-10 pages
-     ...
+You: Make a 5-slide deck from projects/q3-report/sources/report.pdf. Show me the outline and design options before you create the slides.
 ```
 
-The AI handles everything — content analysis, visual design, SVG generation, and PPTX export.
-
-**Quick generation (skip the confirmation round trip):** say so explicitly and the AI goes straight to authoring and export.
-
-```
-You: Quickly generate a 5-page deck from projects/q3-report/sources/report.pdf — no need to confirm with me
-```
-
-Whatever you state explicitly is followed; whatever you leave unspecified the agent decides on its own instead of asking. It still converts sources, fills factual gaps, applies the shared visual baseline, and uses images/icons/native shapes/charts/tables/PowerPoint-native inline or block formulas as needed — it drops interaction and durable planning, not presentation capability. It is one-pass and non-resumable, and there is no `svg_final/` preview. Full guide → [Quick mode](./docs/getting-started.md#quick-mode).
-
-> **Output:** the deck lands in `exports/<name>_<timestamp>.pptx` as natively editable DrawingML; the default flow also writes self-contained page previews to `svg_final/`. Charts and tables ship as editable shapes by default; pass `--native-charts-and-tables` for data-backed PowerPoint Chart / Table objects with **Edit Data**, saved as a separate `_native_charts_tables.pptx`. Formulas compile to editable OMML for PowerPoint 2010+. Backups, notes, animation and narration switches, and the non-PowerPoint boundaries → [FAQ](./docs/faq.md).
+> **Output** — Find your editable DrawingML deck in `exports/<name>_<timestamp>.pptx`. Advanced Mode also runs a separate preview step for `svg_final/`. Charts and tables ship as editable shapes by default. Pass `--native-charts-and-tables` for data-backed PowerPoint Chart / Table objects with **Edit Data** and the filename suffix `_native_charts_tables.pptx`. Formulas compile to editable OMML for PowerPoint 2010+. See the [FAQ](./docs/faq.md) for backups, notes, animations, narration, and compatibility.
 
 > **Already have a `.pptx` you want to reuse?** Give the AI the deck and material and ask it to "fill this deck with the new content" — Edit Native PPTX keeps the design and unchanged pages byte-for-byte, edits chosen pages, supports selection/reordering, and can add notes or narration. See the [FAQ](./docs/faq.md) and [workflow](./skills/ppt-master/workflows/edit-native-pptx.md).
 

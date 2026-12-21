@@ -22,7 +22,7 @@ This directory contains user-facing scripts for conversion, project setup, SVG p
 
 ## Quick Start
 
-Typical end-to-end workflow:
+Generate uses [Standard Mode](../workflows/profiles/quick-generate.md) by default.
 
 ```bash
 python3 scripts/source_to_md.py <file-or-url-or-dir> [<file-or-url-or-dir> ...]
@@ -31,13 +31,14 @@ python3 scripts/source_to_md/pdf_to_md.py <file.pdf>
 # or
 python3 scripts/source_to_md/ppt_to_md.py <deck.pptx>
 python3 scripts/source_to_md/excel_to_md.py <workbook.xlsx>
-python3 scripts/project_manager.py init <project_name>
+python3 scripts/project_manager.py init <project_name> --quick-generate
 python3 scripts/project_manager.py import-sources <project_path> <source_files_or_dirs...>
-python3 scripts/total_md_split.py <project_path>
-python3 scripts/finalize_svg.py <project_path>
-python3 scripts/animation_config.py scaffold <project_path>  # optional object-level animation overrides
-python3 scripts/svg_to_pptx.py <project_path>
+# Prepare assets and author the SVG roster. Follow the mode's early and final gates.
+python3 scripts/svg_quality_checker.py <project_path> --quick-generate --canonical-authoring --stage final --receipt json
+python3 scripts/total_md_split.py <project_path>  # when speaker notes are enabled
 ```
+
+Continue with [Standard Mode §4](../workflows/profiles/quick-generate.md) for motion and [verified draft publication](docs/svg-pipeline.md#recommended-pipeline).
 
 After `init`, project-scoped Python CLIs automatically record their command
 envelopes and bounded material outcomes in
@@ -86,10 +87,10 @@ python3 scripts/pptx_to_svg.py <deck.pptx> -o <output_dir>  # reconstruction/ref
 Project setup:
 
 ```bash
-python3 scripts/project_manager.py init <project_name> [--format <registered_format>]
+python3 scripts/project_manager.py init <project_name> [--quick-generate] [--format <registered_format>]
 python3 scripts/project_manager.py import-sources <project_path> <source_files_or_dirs...>
 python3 scripts/project_manager.py scaffold-spec <project_path>  # optional manual helper
-python3 scripts/project_manager.py scaffold-lock <project_path>  # optional manual helper
+python3 scripts/project_manager.py compile-lock <project_path>  # Advanced Mode, after design_spec.md
 python3 scripts/project_manager.py validate <project_path>
 python3 scripts/project_manager.py page-context <project_path> P07 --record-usage
 python3 scripts/project_manager.py page-context-report <project_path>
@@ -98,10 +99,10 @@ python3 scripts/project_manager.py page-context-report <project_path>
 `--format` is optional and accepts registered canvas keys only. Pass it when
 the actual canvas exactly matches one of those keys; otherwise omit it. Without
 the flag, `init` creates `<name>_<YYYYMMDD>`, and authoring records the canvas
-in `spec_lock.md` for Default Generate or the first SVG for Quick Generate.
+in the first SVG for Standard Mode or the Design Spec and compiled lock for Advanced Mode.
 
 `page-context` is an on-demand read-only current-page projection for diagnostics,
-routing checks, or context measurement; normal generation retains the complete
+routing checks, or context measurement. Advanced Mode retains the complete
 Design Spec and lock once per valid execution context. Each invocation includes
 the global lock projection as a continuity anchor set. Large Design Specs,
 prototypes and selected SVG references use scoped path/SHA fingerprints.
@@ -355,28 +356,17 @@ subtree, so re-inlining preserves authoring-manifest object identity.
 Rerunning a namespaced pass against an already rewritten projection inventories
 the existing references without progressively wrapping more parent geometry.
 
-Post-processing and export:
-
-```bash
-# Run only when the Design Spec's effective Speaker Notes outcome is enabled.
-python3 scripts/total_md_split.py <project_path>
-python3 scripts/finalize_svg.py <project_path>
-python3 scripts/svg_to_pptx.py <project_path>
-```
-
-When Speaker Notes is disabled, skip `total_md_split.py` and append
-`--no-notes` to `svg_to_pptx.py` so stale files under `notes/` cannot be
-embedded.
+For post-processing and export, follow the [draft, delivery check and publication commands](docs/svg-pipeline.md#recommended-pipeline) for the selected mode.
 
 `finalize_svg.py` optimizes ordinary raster images by default using `2x` display pixels and max `2560px`; validated nested crop transports retain source pixel dimensions because their inner `1×1` image is source-unit geometry rather than a rendered-pixel budget. Native `svg_to_pptx.py` defaults to `--image-sizing cap`: images that need neither resizing nor EXIF geometry normalization retain their original bytes, while oversized single-frame raster sources are re-encoded after resizing toward `2560px`. Cropped or stretched placements (including imported picture crops) retain enough source pixels to avoid undersupplying the visible frame. Use `svg_to_pptx.py --image-sizing display --image-scale 2 --image-quality 85` for an explicit compact export, or `--no-image-optimize` to force original image bytes.
 
-`finalize_svg.py` remains mandatory because it creates the self-contained `svg_final/` visual preview. Those SVGs may be opened directly or inserted into PowerPoint as SVG pictures. The only supported generated-PPTX path is `svg_output/` through the project SVG-to-DrawingML converter; `-s final` is diagnostic-only, and PowerPoint's manual Convert-to-Shape operation is unsupported.
+Standard Mode skips `finalize_svg.py`. Advanced Mode uses it to create the separate `svg_final/` visual preview. Those SVGs may be opened directly or inserted into PowerPoint as SVG pictures. The only supported generated-PPTX path is `svg_output/` through the project SVG-to-DrawingML converter; `-s final` is diagnostic-only, and PowerPoint's manual Convert-to-Shape operation is unsupported.
 
 For SVG-authoring routes, `svg_output/` is the complete visible page-design source: every exported text, image, shape, background, and template-derived layout element is present in the page SVG or explicitly referenced by it. Export may translate represented content into Master/Layout/Slide parts or native objects, but it does not retrieve missing visible content from templates or planning files. Speaker notes, animation, narration, and transitions use dedicated sidecars or assets; Edit Native PPTX owns source-preserving existing-deck edits.
 
-Native `svg_to_pptx.py` release export reads the project's explicit structure mode. Free-design, Brand-only, Style-only, and other `template_reuse_scope: style` projects use `flat`, omit Master/Layout mappings and SVG structure metadata, keep every represented object Slide-local, and materialize one clean project-owned Master plus one Blank Layout from the current color/typography lock. Stock content placeholders and unused built-in Layouts are removed; only the standard date/footer/slide-number capability hooks remain. A Deck/Layout application uses `structured` in Default when Strategist derives `template_reuse_scope: mirror|layout` with complete lock rosters, or in Quick when every page of the installed Layout/Deck roster declares the complete lockless Master/Layout/slot contract: each project supplies unique Master/Layout definitions and one Layout assignment per generated page before SVG generation, and every SVG root repeats its assigned identity. An unselected complete template Slide may still supply a reusable Layout definition without becoming a published page. Fixed Master/Layout visuals are direct semantic atoms; ordinary groups are invalid there, while one validated compact authored-preset `<g>` is the sole group exception because it compiles to one native shape. Reusable slots are top-level groups with positive design-zone bounds plus one compatible carrier. Composite `object` regions use explicit proxy binding, and zero-slot Layouts are valid.
+Native `svg_to_pptx.py` release export resolves structure from the complete SVG roster in Standard Mode and the compiled lock in Advanced Mode. Free-design, Brand-only, Style-only, and other `template_reuse_scope: style` projects use `flat`, omit Master/Layout mappings and SVG structure metadata, keep every represented object Slide-local, and materialize one clean project-owned Master plus one Blank Layout using the resolved theme. Stock content placeholders and unused built-in Layouts are removed; only the standard date/footer/slide-number capability hooks remain. A Deck/Layout application uses `structured` in Advanced Mode when Strategist derives `template_reuse_scope: mirror|layout` with complete lock rosters, or in Standard Mode when every page of the installed Layout/Deck roster declares the complete lockless Master/Layout/slot contract. Each project supplies unique Master/Layout definitions and one Layout assignment per generated page before SVG generation, and every SVG root repeats its assigned identity. An unselected complete template Slide may still supply a reusable Layout definition without becoming a published page. Fixed Master/Layout visuals are direct semantic atoms; ordinary groups are invalid there, while one validated compact authored-preset `<g>` is the sole group exception because it compiles to one native shape. Reusable slots are top-level groups with positive design-zone bounds plus one compatible carrier. Composite `object` regions use explicit proxy binding, and zero-slot Layouts are valid.
 
-Structured template export compiles only the declared structure, maps locked typography/colors into PowerPoint defaults, creates the named Master/Layout parts, and reads the package back before publication. It never clusters pages, promotes repeated chrome heuristically, or invents placeholders. Flat export is the normal free-design/Brand-only/Style-only/style-scope route: it creates only the clean project-owned shell and performs no promotion or deduplication of Slide content.
+Structured template export compiles only the declared structure, maps resolved typography and colors into PowerPoint defaults, creates the named Master/Layout parts, and reads the package back before publication. It never clusters pages, promotes repeated chrome heuristically, or invents placeholders. Flat export is the normal free-design/Brand-only/Style-only/style-scope route: it creates only the clean project-owned shell and performs no promotion or deduplication of Slide content.
 
 Template `page_layouts` records authoring-input provenance, `pptx_masters` / `pptx_layouts` own unique reusable definitions, and `page_pptx_layouts` owns page assignment. Strict preserves its Master/Layout/slot contract; adaptive retains its Master and may use a new Layout key only when fixed Layout atoms or slot topology/bounds change. `standard` / `fidelity` inspect complete source structure evidence and author compact or broader useful Slide rosters. `mirror` materializes source Slides and their reachable identity graph without semantic synthesis or gap filling, while completing inherited context and mechanically expanding fixed-layer group wrappers into direct atoms.
 

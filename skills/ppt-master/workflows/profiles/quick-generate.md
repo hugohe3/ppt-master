@@ -2,30 +2,23 @@
 description: Standard Mode (default Generate PPTX profile) for direct one-pass authoring with unrestricted defaults, signature native PowerPoint capabilities, automatic theme derivation, and verified PPTX delivery.
 ---
 
-# Standard Mode (Default Generate Profile)
+# Standard Mode (default)
 
-> **Default Generate PPTX runtime** (CLI compatibility flag `--quick-generate`): completes one uninterrupted run without Strategist, Confirm UI, `design_spec.md`, or `spec_lock.md`. Removing upfront bureaucracy never compromises source fidelity, visual craft, or native PowerPoint quality — flat exports automatically derive native PowerPoint theme colors, theme fonts, and master text sizes from your authored SVGs, and `project_manager.py reconstruct-spec` can archive an as-built `design_spec.as-built.md` anytime after delivery. For interactive confirmation, custom palette selection via UI, `spec_review`, or `split` handoff, use **Advanced Mode** ([`generate-pptx.md`](../generate-pptx.md)).
+> Run once without Strategist, Confirm UI, `design_spec.md` or `spec_lock.md` (CLI `--quick-generate`). Flat exports derive PowerPoint theme colors, fonts and master text sizes from finished SVGs. For interactive planning, `spec_review` or `split` see [Advanced Mode](../generate-pptx.md).
 
-## Signature Capabilities Spotlight (PPT Master's Edge — Use Freely Where Content Invites Them)
-
-Standard Mode puts PPT Master's full PowerPoint-native toolkit directly in your hands via `svg_slide.py` (no quotas — activate what genuinely elevates clarity and editorial impact):
-
-- **Bespoke per-slide composition & shaped photography**: continuous focal framing + shaped clips (`arch`, `snip1Rect`, `ellipse`, polygons) + automatic shadowed clipped frames (`g.photo(..., clip=..., filter=shadow)`) + silky 7-stop `s.scrim()` over full-bleed hero/chapter/closing spreads.
-- **Native DrawingML effects**: soft `s.glow()` & `s.drop_shadow()`, 54 native vector `s.pattern()` fills (`smGrid`, `dotGrid`, `ltUpDiag`, `diagCross`, `pct10`, `weave`, `plaid`, ...), preset dashes (`dash="dash"|"dot"|"dashDot"|"lgDash"`) & native arrow/dot markers (`marker_end="arrow"|"stealth"|"dot"`), precision `g.ring()` / `g.arc()` radial gauges, and enhanced `g.text()` (gradient fills, solid strokes, rotation, and native `sup`/`sub` spans instead of missing Unicode subscript glyphs).
-- **Offline real maps, native charts & tables**: `geo_map.py` Natural Earth maps with exact JSON overlay coordinates (or `--fragment-out` editable native regions); `data_visual_svg.py` / `s.chart()` / `s.table()` compiling real embedded Excel workbooks and editable PowerPoint tables (`--native-charts-and-tables`), plus bespoke chart templates via `visualization_recall.py`.
-- **Office presets, Booleans, diagrams & icons**: 187 adjustable `g.preset()` contours, true `g.boolean("subtract"|"intersect"|"union", ...)` cutouts, 11 structural/flow diagram families (`s.diagram()` via `diagram_fragment_svg.py`), `s.mermaid()`, `svg_draft.py` procedural cutaways, 5 bundled vector icon libraries (`icon_sync.py`), always-native OMML math (`s.formula()`), and Morph continuity + native transitions/animations.
+Choose native capabilities by content without quotas ([`executor-base.md`](../../references/executor-base.md) §1.3). The 187 Office presets include 176 shapes via `preset()` and 11 bindable connectors via `connector()`.
 
 ---
 
 ## 1. Profile Boundary
 
-- **Authority & unrestricted default**: anything the user specifies upfront is a binding constraint; **everything left unspecified starts unrestricted** so the main agent designs freely for the content without artificial locks or pausing (pause only on user interruption or an unresolved hard prerequisite). Decisions live in active context only — no root `design_spec.md`, `spec_lock.md`, or `confirm_ui/` artifacts (losing context restarts a clean Quick run). Artifact roles still follow [`artifact-ownership.md`](../../references/artifact-ownership.md).
-- **Optional production defaults** (explicit user instructions always win): Speaker Notes and Custom Animations start ON for ordinary Quick (Image to PPTX keeps both OFF unless requested; Beautify Quick follows [`beautify-pptx.md`](./beautify-pptx.md) §5 source-preserving decisions); Narration Audio starts OFF (narration requires notes).
-- **Pre-P01 motion discovery**: evaluate once before P01 and carry the decision into §4:
-  - Default ordinary Quick (and Quick video per [`video-design.md`](../../references/video-design.md)): load [`animations.md`](../../references/animations.md) before SVG, author compatible Morph endpoints with recorded partner IDs whenever adjacent beats share one mental map with a legible delta, and run [`customize-animations`](../stages/customize-animations.md) after final checker and notes.
-  - Explicit deck-wide entrance or transition-only request → skip custom stage; load `animations.md` before export for exporter flags (`-a auto` / `-a <effect>`, or `-a none` with `-t <effect>` for transition-only, overriding any existing sidecar).
-  - Explicit all-motion-off / static request → load nothing; export with `--no-animations` (bypasses any existing sidecar).
-  - Image to PPTX or Beautify Quick without a motion request → follow the profile's decision (no unrequested sidecar; keep default `fade` / `none`, or `--no-animations` when static).
+- **Authority & unrestricted default**: anything the user specifies upfront is a binding constraint; **everything left unspecified starts unrestricted** so the main agent designs freely for the content without artificial locks or pausing (pause only on user interruption or an unresolved hard prerequisite). Decisions live in active context only — no root `design_spec.md`, `spec_lock.md`, or `confirm_ui/` artifacts (losing context restarts a clean Standard Mode run). Artifact roles still follow [`artifact-ownership.md`](../../references/artifact-ownership.md).
+- **Optional production defaults** (explicit user instructions always win): Speaker Notes and Custom Animations start ON for ordinary decks (Image to PPTX keeps both OFF unless requested; Beautify follows [`beautify-pptx.md`](./beautify-pptx.md) §5 source-preserving decisions); Narration Audio starts OFF (narration requires notes).
+- **Pre-P01 motion discovery** — Resolve once and carry the decision into §4. With an existing `animations.json`, always resolve intent through [`customize-animations`](../stages/customize-animations.md) §1 before export.
+  - Ordinary decks (including video per [`video-design.md`](../../references/video-design.md)): load [`animations.md`](../../references/animations.md) before SVG, plan shared states per `plan-core.md` §4, and run [`customize-animations`](../stages/customize-animations.md) after final checker and notes.
+  - Deck-wide entrance or transition only, no sidecar → skip the custom stage. Use `animations.md` at export for `-a auto` / `-a <effect>` or `-a none -t <effect>` for transition only.
+  - Explicit static request → skip new choreography. `--no-animations` disables visual transitions and object effects. Export still reads the default `animations.json` for `auto_advance`, so a malformed file blocks export.
+  - Image to PPTX or Beautify without a motion request → follow the profile's decision without creating an unrequested sidecar.
 
 ---
 
@@ -57,16 +50,14 @@ Standard Mode puts PPT Master's full PowerPoint-native toolkit directly in your 
    Read ${SKILL_DIR}/templates/charts/chart-vocabulary.md
    Read ${SKILL_DIR}/templates/tables/table-vocabulary.md
    ```
-6. **Resolve one complete solution in context** (never three candidates): select bases from the three indexes only (never glob their directories or read unselected siblings), freeze mode/style/rendering IDs, read once only those exact detail files (novel custom reads none), apply [`visual-styles/_index.md`](../../references/visual-styles/_index.md) §2's subject-derived shape-language check, and articulate positive cross-page visual identity per [`visual-styles/_index.md`](../../references/visual-styles/_index.md) §3 and its capability boundary. Resolve: beats & cross-slide continuity / Morph states (`plan-core.md` §4), production outcomes, exact slide roster + core messages + varied per-page macro composition across roles, canvas + BCP-47 `lang` (written on every root `<svg>` — Quick's sole language channel; the first slide also informs theme font derivation when declared), reading mode & typography anchors (`canvas-formats.md` § Typography Scale Start + `shared-standards-core.md` §4.1), semantic color roles paired per recurring light/dark surface, per-page density (`anchor`/`dense`/`breathing`), per-page `Relationships`, optional motif, `plan-core.md` §4 whole-roster rhythm / cover impact / closing impact check, and resource needs (`plan-core.md` §§5, 5.1, 5.2 — including each image's intended visual role, any evidence it must support, its crop policy, and any pre-authoring derivatives/textures/layers from the §5.1 capability table needed before §3; validate Chart/Table refs via `visualization_recall.py validate` and decide per-object `Native-ready` against `native-data-interface.md` §2). Segment any final/literal narration script into `notes/total.md` (`# Slide <N>`, `---`) verbatim before P01.
+6. **Resolve one complete solution in context** (never three candidates): select bases from the three indexes only (never glob their directories or read unselected siblings), freeze mode/style/rendering IDs, read once only those exact detail files (novel custom reads none), apply [`visual-styles/_index.md`](../../references/visual-styles/_index.md) §2's subject-derived shape-language check, and articulate positive cross-page visual identity per [`visual-styles/_index.md`](../../references/visual-styles/_index.md) §3 and its capability boundary. Resolve: beats & cross-slide continuity / Morph states (`plan-core.md` §4), production outcomes, exact slide roster + core messages + varied per-page macro composition across roles, canvas + BCP-47 `lang` (written on every root `<svg>` — the sole Standard Mode language channel; the first slide also informs theme font derivation when declared), reading mode & typography anchors (`canvas-formats.md` § Typography Scale Start + `shared-standards-core.md` §4.1), semantic color roles paired per recurring light/dark surface, per-page density (`anchor`/`dense`/`breathing`), per-page `Relationships`, optional motif, `plan-core.md` §4 whole-roster rhythm / cover impact / closing impact check, and resource needs (`plan-core.md` §§5, 5.1, 5.2 — including each image's intended visual role, any evidence it must support, its crop policy, and any pre-authoring derivatives/textures/layers from the §5.1 capability table needed before §3; validate Chart/Table refs via `visualization_recall.py validate` and decide per-object `Native-ready` against `native-data-interface.md` §2). Segment any final/literal narration script into `notes/total.md` (`# Slide <N>`, `---`) verbatim before P01.
 7. **Prepare needed project-local resources before §3**:
    - **Supplied/extracted images**: copy to `images/` and preserve licence terms in `image_sources.json` (`image-base.md` §4).
    - **Icons**: use `icon_sync.py search-batch --library <lib> <term1> <term2> ...` for multiple concepts (`search` for one, never shell loops). Sync one primary stylistic library plus optional `simple-icons` brands via `icon_sync.py` (`templates/icons/README.md`). Prepare reusable drawings directly under `icons/custom/` before §3.
-   - **AI images & slices**: `image-base.md` + `image-generator.md` (chosen rendering bases only), `image_prompts.json` + sidecar; run `slice_images.py --trim --alpha --strict-alpha` (`--bg KEY_HEX` for chroma-key) and verify every `slice_names` PNG exists.
-   - **Quick exhausted-automation no-AI replan**: follow [`image-generator.md`](../../references/image-generator.md) §7 without pausing or entering manual fallback; disclose in the final report.
+   - **AI images & slices**: `image-base.md` + `image-generator.md` (chosen rendering bases only), `image_prompts.json` + sidecar; run `slice_images.py --trim --alpha --strict-alpha` (`--bg KEY_HEX` for chroma-key) and verify every `slice_names` PNG exists. Full-canvas registered layers ([`image-generator.md`](../../references/image-generator.md) §4.4) must retain original canvas dimensions. Never use `--trim` on them.
+   - **No-AI replan after automation fails**: follow [`image-generator.md`](../../references/image-generator.md) §7 without pausing or entering manual fallback; disclose in the final report.
    - **Web images**: `image-base.md` + `image-searcher.md` (`Needs-Selection` / `Needs-Manual` block; vision fetches one adopted-page package only after search exhausts).
-   - **Scripted visual assets (`script`)**: follow [`plan-core.md`](../../references/plan-core.md) §5.1 and [`image-base.md`](../../references/image-base.md) §1 (`geo_map.py` basemaps + `--coords-out` JSON under `analysis/`, or saved `project/scripts/` visual-plate generators) before §3.
-   - **Pre-built procedural SVG fragments** ([`plan-core.md`](../../references/plan-core.md) §5.1) — `svg_draft.py describe` → `project/scripts/<name>.py` → `project/fragments/<name>.svg` + `svg_components.json` `"file"` (optional `svg_draft.py preview`). §3 also permits on-demand drafting (`executor-base.md` §3).
-   - **Prepared derivatives** — Prepare planned derivatives upfront (such as focal crops via `image_treat.py --crop-aspect --focal`), or create deterministic `image_treat.py` pixel derivatives on the fly during §3 authoring and §4 post-preview polish (`plan-core.md` §5.1; `no-crop` still forbids `--crop-aspect`). Follow [`image-base.md`](../../references/image-base.md) §§1–2 after the source is usable.
+   - **Scripted assets and derivatives** — Follow [`plan-core.md`](../../references/plan-core.md) §5.1 and [`image-base.md`](../../references/image-base.md) §§1–2. Prepare custom plates, planned fragments and registered layers upfront. Local maps, pixel treatments and `svg_draft.py` fragments may also run on demand under `executor-base.md` §§1.3, 3.
    - **Formulas & hyperlinks**: keep exact LaTeX / URI / `#slide-N` in context (no manifest).
    - Run `python3 ${SKILL_DIR}/scripts/analyze_images.py <project_path>/images` after `images/` changes. Verify every file-backed image is terminal (`Existing`, `Generated`, `Sourced`, or `Rendered` per [`svg-image-embedding.md`](../../references/svg-image-embedding.md)).
 
@@ -74,15 +65,10 @@ Standard Mode puts PPT Master's full PowerPoint-native toolkit directly in your 
 
 ## 3. Direct SVG Authoring
 
-Load the compact resident Executor authority before P01 and inspect the Python slide-composer API once:
-- **Always resident before P01**: [`executor-base.md`](../../references/executor-base.md) plus `python3 "${SKILL_DIR}/scripts/svg_slide.py" describe`.
-- **When Speaker Notes are enabled**: load [`executor-notes.md`](../../references/executor-notes.md) when validating or authoring `notes/total.md`.
-- **Conditional routes & on-demand lookups only** (do not preload before P01):
-  - Installed Layout/Deck structure (unless an explicit visual-only instruction keeps pages flat per [`apply-template-workspace.md`](../stages/apply-template-workspace.md) §4): load `executor-structured.md`, [`pptx-structure-interface.md`](../../references/pptx-structure-interface.md), [`shared-standards-core.md`](../../references/shared-standards-core.md), and [`semantic-svg.md`](../../references/semantic-svg.md).
-  - `Image to PPTX` OCR hand-finishing or hand-written raw SVG: load [`shared-standards-core.md`](../../references/shared-standards-core.md) and [`semantic-svg.md`](../../references/semantic-svg.md).
-  - Deep raw-SVG lookup only if needed beyond `svg_slide.py describe` and tool `describe`: [`preset-shape-vocabulary.md`](../../references/preset-shape-vocabulary.md), [`native-shape-authoring.md`](../../references/native-shape-authoring.md), and the remaining specialist manuals indexed in `executor-base.md` (plus any resolved Chart/Table catalog leaf via `executor-visualization.md`).
+Before P01 load [`executor-base.md`](../../references/executor-base.md) and run `python3 "${SKILL_DIR}/scripts/svg_slide.py" describe` once. Use this profile’s §2 context in place of Advanced Mode spec and lock fields and return here for §4 delivery. Follow the Executor Reference Bundle for conditional loads only.
 
-**Binding**: `executor-base.md` binds Quick identically to Default except `Default only` lock/export handoffs (replaced by §2 context anchors and §4). All slide authoring stays in the current main agent ([`executor-base.md`](../../references/executor-base.md) §3).
+- Structured pages → `executor-structured.md` + [`pptx-structure-interface.md`](../../references/pptx-structure-interface.md). For these, raw SVG or OCR finishing include [`shared-standards-core.md`](../../references/shared-standards-core.md) + [`semantic-svg.md`](../../references/semantic-svg.md).
+- For contour selection and construction consult [`preset-shape-vocabulary.md`](../../references/preset-shape-vocabulary.md) and [`native-shape-authoring.md`](../../references/native-shape-authoring.md) as needed.
 
 - **Canvas & filenames**: exact viewBox shared across all pages (`0 0 1280 720` default); zero-padded filenames (`01_cover.svg` …) in a clean `svg_output/`.
 - **PPTX structure**: free design / Brand / Style-only → flat Slide-local SVG with root `data-pptx-page-role`. Installed Layout or Deck → complete all-or-none structured Slide SVG (preserving/adapting prototype root Master/Layout/slots, omitting `data-pptx-page-role`), staying flat only under an explicit visual-only instruction (`apply-template-workspace.md` §4).
@@ -91,14 +77,14 @@ Load the compact resident Executor authority before P01 and inspect the Python s
   python3 ${SKILL_DIR}/scripts/text_measure.py calibrate <project_path> --role <name>:<family>:<size> [...]
   ```
   (Add `--sample "<line>"` for non-CJK/Latin scripts.) Estimate all pages from this table; never call `text_measure.py measure` phrase-by-phrase or trim wording to satisfy an estimate.
-- **Authoring stack** — For ordinary flat Quick and Beautify Quick decks, write `<project_path>/scripts/build_slides.py` using `svg_slide.py` with **one bespoke composition function per slide** (`slide_01_*()` … `slide_N_*()`), applying the native capability menu and visual craft in `executor-base.md` (never a single generic template loop). Image to PPTX follows its own [reconstruction stack](./image-to-pptx.md) §§4–7.
+- **Authoring** — Follow `executor-base.md` §§1, 3 for per-slide functions, main-agent ownership and revision safety. Image to PPTX follows its [reconstruction stack](./image-to-pptx.md) §§4–7.
 - **Cadence**: compose flat decks via `build_slides.py` (or hand-author raw SVG / structured prototypes in ordered batches of up to **5 parallel file writes per turn** without stopping). On rosters of **7+ pages**, author `P01–P05` first, complete inline expansion per `executor-base.md` §3, and run the §4 checker with `--stage early --receipt json`. Emit `gate-signal: method=<rule or none> | page-local=<count> | not-exercised=<list>`, resolve method-level issues before P06, and fix page-local bugs in one consolidated pass (`≤6` pages skip early gate). Every checker call must follow a gate point or one consolidated repair pass.
 
 ---
 
 ## 4. Export
 
-1. **Expansion and charts** — Complete inline expansion per `executor-base.md` §3. If data-driven charts exist, run the Quick branch of [`verify-charts`](../stages/verify-charts.md).
+1. **Expansion and charts** — Complete inline expansion per `executor-base.md` §3. If data-driven charts exist, run the Standard Mode branch of [`verify-charts`](../stages/verify-charts.md).
 2. **Lockless final check (Mandatory)** — Expand any new inline declarations from repairs, then run
    ```bash
    python3 "${SKILL_DIR}/scripts/svg_quality_checker.py" "<project_path>" --quick-generate --canonical-authoring --stage final --receipt json
@@ -108,7 +94,7 @@ Load the compact resident Executor authority before P01 and inspect the Python s
    ```bash
    python3 ${SKILL_DIR}/scripts/total_md_split.py <project_path>
    ```
-4. **Motion & sound (when §1 resolved custom motion)**: run [`customize-animations`](../stages/customize-animations.md) after notes; optional post-motion sound per `animations.md` §2.2.
+4. **Motion & sound (for custom motion or an existing sidecar)**: run [`customize-animations`](../stages/customize-animations.md) after notes; optional post-motion sound per `animations.md` §2.2.
 5. **Stage draft, verify, and publish native PPTX** (skip `finalize_svg.py`), applying §1's motion and notes decisions. `exports/` holds **only** user-requested final deliverables (one canonical PPTX per delivery; `--also-pdf` only when PDF was requested; never place `preview/`, intermediate drafts, or unsolicited `.zip` bundles in `exports/`):
    ```bash
    python3 "${SKILL_DIR}/scripts/svg_to_pptx.py" "<project_path>" --quick-generate --draft                 # embeds notes & animations.json when present
@@ -128,12 +114,14 @@ Load the compact resident Executor authority before P01 and inspect the Python s
        --odp "<project_path>/validation/preview/draft.odp" \
        --receipt-out "<project_path>/validation/preview/delivery_receipt.json" --json
      ```
-   - If visual inspection or delivery verification finds defects, repair the owning SVG/resource (including on-the-fly `image_treat.py` derivatives if needed), rerun the final checker, and loop over the fixed `validation/preview/draft.*` files (never create a spec/lock).
+   - If visual inspection or delivery verification finds defects, repair the affected page per `executor-base.md` §3 or its resource (including on-the-fly `image_treat.py` derivatives if needed), rerun the final checker, and loop over the fixed `validation/preview/draft.*` files (never create a spec/lock).
    - Once clean, promote the exact verified bytes into `exports/` and snapshot `backup/<timestamp>/svg_output/`:
      ```bash
      python3 "${SKILL_DIR}/scripts/svg_to_pptx.py" "<project_path>" --publish-draft [--also-pdf]
      ```
 6. **Narration audio (if enabled)**: run [`generate-audio`](../stages/generate-audio.md) after validated export.
-7. **Post-delivery revision**: edit affected SVGs, `notes/total.md`, and `animations.json` directly (renumbering files/footers/TOC/notes/sidecars/hyperlinks/Morph `from` when adding/removing/moving slides; report AI images baked with old accents rather than regenerating unprompted), then re-run final checker, notes split (if changed), `animation_config.py validate`, and §4.5 (plus `beautify_inventory.py --verify` per [`beautify-pptx.md`](./beautify-pptx.md) §7 for Beautify projects).
+7. **Post-delivery revision**: revise affected pages per `executor-base.md` §3 and update `notes/total.md` and `animations.json` as applicable (renumbering files/footers/TOC/notes/sidecars/hyperlinks/Morph `from` when adding/removing/moving slides; report AI images baked with old accents rather than regenerating unprompted), then re-run final checker, notes split (if changed), `animation_config.py validate`, and §4.5 (plus `beautify_inventory.py --verify` per [`beautify-pptx.md`](./beautify-pptx.md) §7 for Beautify projects).
 
-Report the exported PPTX (and any narrated PPTX/MP4), resolved mode/style/image sources, material `[POSTFLIGHT]` and delivery warnings, and any Quick no-AI replan disclosures.
+Report the exported PPTX (and any narrated PPTX/MP4), resolved mode/style/image sources, material `[POSTFLIGHT]` and delivery warnings, and any no-AI replan.
+
+On request, reconstruct `analysis/design_spec.as-built.md` after delivery with `python3 "${SKILL_DIR}/scripts/project_manager.py" reconstruct-spec "<project_path>" --json`.

@@ -86,16 +86,16 @@ python -c "import pptx; import fitz; print('All core dependencies OK')"
 Open the `ppt-master` folder in an agent-capable AI tool (Claude Code, Codex, Cursor, a VS Code agent, etc.) and type in the chat:
 
 ```
-Quickly generate a simple 3-page test PPT with a cover, one content page, and a closing page. Topic: "Hello World". No need to confirm with me.
+Make a 3-slide test deck about "Hello World" with a cover, a content slide, and a closing slide.
 ```
 
-Asking for **quick generation** is what keeps this smoke test short: the AI skips the Strategist analysis and the design-confirmation round trips and goes straight to authoring and export. The default flow confirms the design spec with you first, which is what you want for a real deck but slow when all you are checking is that the environment works. Full guide → [Quick mode](./getting-started.md#quick-mode).
+[Standard Mode](./getting-started.md#standard-mode) runs by default and goes directly to authoring and export. To try Advanced Mode, ask to review the outline or choose a design first.
 
 When it finishes, you should see:
 
 - A native DrawingML `.pptx` under `exports/`, generated from `svg_output/`, that opens in PowerPoint and remains editable element by element.
 
-That's the check that matters — if the file is there and opens, **you're done.** Note that quick generation skips `finalize_svg.py`, so there is no `svg_final/` preview directory; the default flow produces one, containing self-contained visual-preview SVGs. They may be inserted manually as SVG pictures, but manual "Convert to Shape" is outside the supported contract.
+If the file opens, **you're done.** Standard Mode skips `finalize_svg.py`. Only Advanced Mode runs that separate `svg_final/` preview step. You can insert the previews as SVG pictures. Manual **Convert to Shape** is outside the supported workflow.
 
 ---
 

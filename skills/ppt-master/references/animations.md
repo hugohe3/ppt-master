@@ -16,15 +16,15 @@ Motion is several separate capabilities, not one dial; two of them are decided w
 | Carousel, counting numerals, parallax depth, click-to-reveal | §4.2 illustrates recurring combinations of page states, paths, and shape triggers | Page authoring and motion pass |
 | Unattended looping playback | `--auto-advance <seconds>`, optionally with `-t none`; add `--kiosk` when the show must loop and ignore clicks (signage, a touch guide navigated by its own buttons) | Export; §3 |
 | A transition or object animation needs an audible cue | Optional `transition.sound` or object `sound`, selected only after the visual solution is complete and synced from the global library; a narrated MP4 uses either the verified native-export mix or explicit slideshow capture, never both | Post-motion; §2.2 |
-| Nothing should move | `-t none` and per-element `none` | Export; §1 |
+| Nothing should move | `--no-animations` | Export, §2 |
 
-**Hard rule — Morph geometry is an authoring decision; pairing is a later execution decision**: export cannot invent endpoint states. Author both consecutive pages during the selected route's page authoring. For deterministic identity expose each endpoint as a compatible direct-root group and declare the pair in `animations.json` (§2.1); ids and geometry may differ. `-t morph` without pairs leaves matching to PowerPoint's heuristic.
+**Hard rule — Morph geometry precedes pairing**. Where a subject continues across slides, author both states and record compatible direct-root group IDs even for static delivery. For deterministic playback, declare pairs in `animations.json` (§2.1). `-t morph` alone relies on PowerPoint heuristics.
 
-Per-element animation is opt-in (§1); choose motion per page from its communication job.
+Choose motion per page from its communication job.
 
 ---
 
-## 1. Defaults
+## 1. CLI Defaults
 
 | Layer | Default | Why |
 |---|---|---|
@@ -75,7 +75,7 @@ Sparse sidecar (unlisted slides inherit resolved defaults):
 | Legacy `effect: none` | Removes the group from the sequence |
 | Inheritance | Unlisted slides and omitted fields inherit `defaults` and then the CLI |
 | `--animation none` | Disables all per-element animation |
-| `--no-animations` | Also removes transitions |
+| `--no-animations` | Suppresses transitions and object motion. Generate still reads `animations.json` for `auto_advance`. Malformed JSON blocks export |
 
 **Timing contract**: A `with-previous` row measures `delay` from its beat's start, before the leader's own delay. Repeat the leader's delay to start together; use `leader delay + Δ` to trail by Δ. `after-previous` waits for every earlier row in the click group to finish.
 
@@ -101,11 +101,12 @@ When one semantic object continues across adjacent slides, the destination slide
 |---|---|
 | Owner | `morph` belongs to the destination; `morph.from` is the immediately preceding stem in export order |
 | Source of pairs | `scaffold` never guesses identity — add pairs from the motion plan after inspecting final direct-root ids |
-| Pair key | A stable identity whose `from`/`to` are unique direct-root `<g>` ids on the two slides, written without `!!` (export writes the Selection Pane name `!!<key>` on both); a root primitive with a static role marker is not pairable, neither is a `Native-ready=yes` chart or table — `--native-charts-and-tables` turns it into a graphicFrame and the pair fails at export — nor a `data-pptx-placeholder` slot on a structured page, which export rewrites into a layout placeholder; pair a Slide-local group there |
+| Pair key | Use unique direct-root `<g>` IDs without `!!`. Export names both objects `!!<key>` in the Selection Pane |
+| Eligible endpoints | Pair Slide-local groups. Exclude root primitives, native charts and tables (`graphicFrame`) and structured `data-pptx-placeholder` slots |
 | Destination effect | A destination with pairs sets `effect: morph` explicitly (`morph_by` omitted or `object`; `word`/`character` rejected; a CLI override that changes the effect fails) |
 | Chains | A middle slide may continue an object into another Morph under the same key |
 | Uniqueness | One key never names two objects on a slide; one object never carries two keys; every `!!` key shared by adjacent Morph pages must be declared |
-| Coexistence | Pairing coexists with in-slide animation and survives `-a none`; `--no-animations` disables everything |
+| Coexistence | Pairing coexists with in-slide animation and survives `-a none`. `--no-animations` suppresses Morph |
 
 ### 2.2 On-Demand Sound Selection
 
@@ -159,9 +160,9 @@ Morph tweens matched objects across consecutive slides, so any continuous action
 
 **Reference — continuity carriers**: prefer Morphing **meaning-carrying focal subjects** that earn attention — a progress or stage axis advancing to its current stop, a hero figure or equation handing into the next page's headline, a photograph pushing in or panning to a detail crop, or a diagram isolating one subsystem. Bare 2 px accent rules or header bars work only as secondary glue, never as the deck's primary Morph. One pair key can continue through a whole section (§2.1 Chains).
 
-**Hard rule — matching needs compatible identity and topology, not identical geometry**: prefer §2.1 pairs; ids and visible state may differ, but both endpoints must resolve to the same top-level PowerPoint object kind and compatible container topology (shape↔shape, picture↔picture, or similarly structured group↔group — a shape and a picture, or a bare shape and a multi-child group, cross-fade instead of tweening). Never target a `data-pptx-replace-with="chart"` or `"table"` replacement container (native export compiles it to a GraphicFrame). Automatic Morph is heuristic.
+**Hard rule — match object kind and topology**. Pair shape↔shape, picture↔picture or similarly structured group↔group (§2.1). IDs and geometry may differ. A shape paired with a picture or multi-child group cross-fades. Exclude `data-pptx-replace-with="chart"` or `"table"` containers.
 
-**Give text somewhere to come from**: text present only on the second page can only fade in — place the next page's copy just below the canvas and the previous page's just above, so blocks slide through the frame. A wholly off-canvas endpoint is one direct-root `<g id>` with valid `data-pptx-bounds` and `data-pptx-morph-staging="true"`, explicitly paired when Morph stays enabled; the marker never excuses a partially clipped group. Declare identity through the destination's `morph` block, never `data-pptx-shape-name` (importer metadata, [`pptx-transitions.md`](../scripts/docs/pptx-transitions.md)).
+**Off-canvas staging** — To slide text through the frame, stage incoming copy below the canvas and outgoing copy above. Use `s.group(..., morph_staging=True)` only for wholly off-canvas endpoints (raw SVG requires a direct-root `<g id>` with valid `data-pptx-bounds` and `data-pptx-morph-staging="true"`). When Morph is enabled, explicitly pair via the destination’s `morph` block. Reserve `data-pptx-shape-name` for imports.
 
 **Not supported**: Slide Zoom / Summary Zoom (build click navigation with `trigger_shape` or hyperlinks) and 3D — perspective, extrusion, and shear fail closed ([`svg-effects.md`](./svg-effects.md) §6.8); build the impression with offset, scale, overlap, and per-facet lightness.
 
@@ -169,7 +170,7 @@ Morph tweens matched objects across consecutive slides, so any continuous action
 
 ## 4. Per-Element Animations
 
-Off by default; enable deck-wide with `-a auto` (or one canonical key such as `--animation entrance_fade`) or per object via `animations.json`.
+**CLI** — Enable deck-wide builds with `-a auto` or a canonical key such as `--animation entrance_fade`. Defaults are `--animation-duration` 0.4s and `--animation-stagger` 0.2s (`after-previous` only). Select a sidecar with `--animation-config <file>`. See `svg_to_pptx.py --help`.
 
 **Reference — object lifecycle**: decide what is visible before and after the audience's attention shifts, then match the preset family to that change.
 
@@ -195,7 +196,7 @@ A shared Start rhythm supports continuity across a slide (mix freely for simulta
 
 ### 4.1 Slow ambient motion — the page that breathes
 
-**Reference — ambient motion**: a slow `with-previous` `path_left` / `path_right` moves an independently grouped background image or atmospheric layer under stationary text and scrims. Because preset `path_*` travel is fixed (e.g. `0.25` canvas width), give full-bleed moving imagery matching overscan so both endpoints cover the frame — or use two authored pages + Morph when exact endpoint registration matters. With a fixed foreground (`#M1-07`, `#M1-10`, `#P1-09`) the scrim and cuts stay locked while the world drifts behind them.
+**Reference — ambient motion** — Use grouped `g.photo()` for moving backgrounds and `s.bg_photo()` for static ones. A slow `with-previous` `path_left` / `path_right` moves imagery beneath fixed text, scrims and cuts (`#M1-07`, `#M1-10`, `#P1-09`). Match overscan to preset travel (e.g. `0.25` canvas width) for full bleed at both ends. Use Morph for exact registration.
 
 ### 4.2 Recurring recipes
 
@@ -212,7 +213,11 @@ Animations anchor on unique top-level `<g id>` content groups (`cover-title`, `c
 
 For first-pass units follow [`shared-standards-core.md`](./shared-standards-core.md) §4.3. For candidate planning and local repairs follow [`customize-animations`](../workflows/stages/customize-animations.md) §2.
 
-**Chrome stays static by default**: a `data-pptx-layer` group is structural and never animates, and a full-canvas background rect becomes the slide background, which cannot animate either. Hidden groups (`display="none"` / `visibility="hidden"` / zero opacity) are not exported and cannot animate; groups carrying a hyperlink cannot serve as a `trigger_shape` source (`list-groups` labels every non-ordinary bucket). A static role/placeholder marker or a chrome-name id (background, header/footer, decor, watermark, page number, nav, logo, or a bare `rule` / decorative-line `hairline-rule`; a content group such as `commit-rule` is not chrome) keeps a group out of automatic animation and the scaffold; a sidecar entry that names it animates it — a background field panning (§4.1), a cover band sliding in — judged per page, never by category. Wrap logical sections in `<g id>` ([`shared-standards-core.md`](./shared-standards-core.md) §4.3); a root with no top-level group falls back to a bounded primitive set ([`pptx-animations.md`](../scripts/docs/pptx-animations.md) §5).
+**Static layers** — Structural `data-pptx-layer` groups and promoted full-canvas background rectangles cannot animate. Hidden groups (`display="none"`, `visibility="hidden"` or zero opacity) do not export. Hyperlinked groups cannot serve as `trigger_shape` sources.
+
+**Chrome** — Static role/placeholder markers and chrome IDs exclude groups from automatic motion and scaffolding. Name eligible groups explicitly in the sidecar for effects such as background pans (§4.1). Check `list-groups` for classifications including background, header/footer, decor, watermark, page number, nav, logo, `rule` and `hairline-rule` (`commit-rule` remains content).
+
+**Fallback** — Without a top-level group, automatic animation can target up to 8 eligible root primitives. More than 8 disables fallback.
 
 ---
 

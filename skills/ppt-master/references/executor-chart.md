@@ -2,7 +2,7 @@
 
 # Executor Chart Branch
 
-Executor authority (loaded in the Executor bundle; apply when source values determine visible geometry) for value-driven SVG geometry, plot-area markers, and the [`verify-charts`](../workflows/stages/verify-charts.md) handoff.
+Executor authority (consult when source values determine visible geometry) for value-driven SVG geometry, plot-area markers, and the [`verify-charts`](../workflows/stages/verify-charts.md) handoff.
 
 **Trigger**: source values determine visible geometry — bar length/height, point position, arc angle, polygon vertex, connector or flow width/path, bubble center/radius, duration position, area, or another quantitative visual variable. Mini charts, sparklines, insets, and small multiples count even without a catalog reference.
 
@@ -28,9 +28,9 @@ Scale the background bar to the task's duration. Start the foreground at the sam
 
 **Reference — chart color and annotation conventions**: a monochromatic depth scheme reads cleaner than rainbow — the primary series in the full theme color, a comparison series in a lighter shade (or ~60% alpha on SVG visual charts and native `area` series, since native column/bar/line series carry no `fill_opacity`), baselines as a gray dashed line (solid and lighter on a native-marked chart, whose series carry no dash), the accent color only on the key data points; positive / warning / negative trends use the deck's green / yellow / red polarity roles. Place direct data labels at bar ends or beside points instead of a legend where they stay legible; annotate genuine inflection points in words ("policy change", "product launch"); mark an industry average or target as a gray dashed comparison baseline; keep units and precision consistent within one chart; add a muted source note where attribution or provenance matters.
 
-**Per-object completeness** — Preserve every authoritative series, category, point, label, unit, qualifier, source and scale cue. Use `data_visual_svg.py` for supported bars, lines, areas, dual scales, pie/donut and scatter per [`executor-base.md`](./executor-base.md) Page Expression Core. For custom or edited native-ready charts project the full fallback, including verbatim legends, point colors, axis scales, plot bounds and labels, in the same edit. Resolve missing source facts upstream in Default or from explicit evidence in Quick.
+**Per-object completeness** — Preserve every authoritative series, category, point, label, unit, qualifier, source and scale cue. Use `data_visual_svg.py` for supported bars, lines, areas, dual scales, pie/donut and scatter per [`executor-base.md`](./executor-base.md) §1.3. For custom or edited native-ready charts project the full fallback, including verbatim legends, point colors, axis scales, plot bounds and labels, in the same edit. Resolve missing source facts upstream in Advanced Mode or from explicit evidence in Standard Mode.
 
-**Scope** — The same contract covers custom and generated charts. Draw incidental microvisuals accurately. Apply §2 and verification to them only when promoted in Default §IX or Quick active context.
+**Scope** — The same contract covers custom and generated charts. Draw incidental microvisuals accurately. Apply §2 and verification to them only when promoted in Advanced Mode §IX or Standard Mode active context.
 
 ---
 
@@ -38,7 +38,7 @@ Scale the background bar to the task's duration. Start the foreground at the sam
 
 ### 2.1 Chart Plot-Area Marker (Mandatory per verified chart object)
 
-**Hard rule — object-scoped marker**: every Default chart object keyed in §IX `Visualization`, and every Quick chart object promoted for coordinate verification, has one page-local `kebab-case` object key. Wrap it in `<g id="<object-key>">` with exactly one marker inside `id="<object-key>-chartArea"`. Keep the generator's `object=<object-key> x=… y=… width=… height=…` plot bounds. For hand-authored charts place the marker after the axes and before the first mark as below. A legacy unscoped marker with `<g id="chartArea">` is accepted only on a single verified chart page.
+**Hard rule — object-scoped marker**: every chart keyed in §IX `Visualization` or authored for coordinate verification in either mode has one page-local `kebab-case` object key. Wrap it in `<g id="<object-key>">` with exactly one marker inside `id="<object-key>-chartArea"`. Keep the generator's `object=<object-key> x=… y=… width=… height=…` plot bounds. For hand-authored charts place the marker after the axes and before the first mark as below. A legacy unscoped marker with `<g id="chartArea">` is accepted only on a single verified chart page.
 
 ```xml
 <g id="revenue-trend">
@@ -63,7 +63,7 @@ Scale the background bar to the task's duration. Start the foreground at the sam
 | `cx, cy` | Absolute center after containing translate transforms |
 | `r`, `r1`, `r2` | Visible outer/inner radii of the authored radial geometry |
 
-For `chart/word_cloud` wrap the measured diagram fragment in the keyed chart and plot-area groups. Mark its assigned frame and preserve term weights for verification. A qualitative structure or cell-grid table gains no marker merely because it contains numbers.
+For `chart/word_cloud`, `s.word_cloud()` and `s.diagram()` supply the keyed plot area and weights automatically. When inserting a raw fragment, wrap it in the keyed chart and plot-area groups, mark its frame and preserve term weights. Numbers alone never trigger markers on qualitative structures or cell-grid tables.
 
 ### 2.2 Authoring-time Check
 
@@ -73,4 +73,4 @@ After inline expansion on each chart page, run `rg -n "chart-plot-area" <project
 
 ## 3. Verification Handoff
 
-Coordinate calibration is a conditional post-generation stage. After all SVG pages exist, run [`verify-charts`](../workflows/stages/verify-charts.md) whenever the active profile declares at least one page with value-driven chart geometry: Default enumerates Design Spec §IX; Quick cross-checks still-active page decisions one-for-one against plot-area markers. Do not run `svg_position_calculator.py` during the initial draft; the stage calibrates completed geometry against the declared plot area, repairs genuine mismatches, and returns to the profile's checker order.
+Coordinate calibration is a conditional post-generation stage. After all SVG pages exist, run [`verify-charts`](../workflows/stages/verify-charts.md) whenever the active profile declares at least one page with value-driven chart geometry: Advanced Mode checks planned and Executor-added charts. Standard Mode cross-checks still-active page decisions one-for-one against plot-area markers. Do not run `svg_position_calculator.py` during the initial draft; the stage calibrates completed geometry against the declared plot area, repairs genuine mismatches, and returns to the profile's checker order.

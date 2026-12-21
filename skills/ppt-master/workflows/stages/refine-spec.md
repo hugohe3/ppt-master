@@ -1,10 +1,10 @@
 ---
-description: Optional main-pipeline stage for reviewing and revising the complete Design Spec before lock authoring and generation.
+description: Optional main-pipeline stage for reviewing and revising the complete Design Spec before lock compilation and generation.
 ---
 
 # Refine Spec Stage
 
-> **Opt-in Generate-PPTX stage.** Default writes `design_spec.md` + `spec_lock.md` and proceeds. With explicit refinement, produce and audit the complete Design Spec, then **stop before the lock** for unrestricted user review.
+> **Opt-in Advanced Mode stage.** Produce and audit `design_spec.md`, then **stop for user review before `compile-lock`**.
 
 The confirmation stage settles design directions as abstract recommendations; this pass lets the user revise the concrete spec produced from them — most valuable for a zero-background user, who judges a finished spec far better than up-front recommendations, and usually wants to adjust the content outline (§IX).
 

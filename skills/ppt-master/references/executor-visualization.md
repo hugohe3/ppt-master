@@ -4,7 +4,7 @@
 
 Executor authority for resolving and adapting one page-local Chart/Table `family/key` reference.
 
-**Trigger** — Default `spec_lock.md page_visualizations` or legacy `page_charts` maps the current page, or Quick selected a canonical reference in active context.
+**Trigger** — Advanced Mode `spec_lock.md page_visualizations` or legacy `page_charts` maps the current page, or Standard Mode selected a canonical reference in active context.
 
 ---
 
@@ -17,8 +17,8 @@ Executor authority for resolving and adapting one page-local Chart/Table `family
 
 | Active profile | Resolve from |
 |---|---|
-| Default Generate | The current `P<NN>: family/key` row in retained `spec_lock.md page_visualizations`, then that page's `Page \| Family \| Template \| Usage` row in Design Spec §VII; a legacy `page_charts` row and its §VII Usage only when the canonical row is absent |
-| Quick Generate | The canonical `family/key` and page-local purpose already selected in active context before SVG authoring |
+| Advanced Mode | The current `P<NN>: family/key` row in retained `spec_lock.md page_visualizations`, then that page's `Page \| Family \| Template \| Usage` row in Design Spec §VII; a legacy `page_charts` row and its §VII Usage only when the canonical row is absent |
+| Standard Mode | The canonical `family/key` and page-local purpose already selected in active context before SVG authoring |
 
 **Mandatory** — Resolve through `visualization_recall.py validate`. Add `--legacy-bare` only for a value read from legacy `page_charts`. Never guess a family or build a path from the key.
 
@@ -26,12 +26,12 @@ Executor authority for resolving and adapting one page-local Chart/Table `family
 python3 "${SKILL_DIR}/scripts/visualization_recall.py" validate <family/key>
 ```
 
-**Hard rule** — Resolve at most one primary catalog reference per page for the dominant Chart/Table structure. Author secondary objects from their content through the applicable branch without another reference, keeping their §IX or Quick object keys for native and verification contracts. New `page_visualizations` and Quick selections accept only canonical `chart/<key>` or `table/<key>`. Stop for upstream correction on unresolved or ambiguous keys or duplicate canonical and legacy rows for one page, even if both resolve identically.
+**Hard rule** — Resolve at most one primary catalog reference per page for the dominant Chart/Table structure. Author secondary objects from their content through the applicable branch without another reference, keeping their §IX or active-context object keys for native and verification contracts. New `page_visualizations` and Standard Mode selections accept only canonical `chart/<key>` or `table/<key>`. Stop for upstream correction on unresolved or ambiguous keys or duplicate canonical and legacy rows for one page, even if both resolve identically.
 
 | Returned `kind` | Action |
 |---|---|
 | `visualization-svg` | Use the canonical `reference`. Read its `path` once before first use and reuse until the file changes. |
-| `visualization-generator` | Follow `generator.tool` in [`executor-base.md`](./executor-base.md) Page Expression Core. For `data_visual_svg.py`, use `describe <type>` with `generator.type`, then `batch --input -` for multiple charts/tables (or `render --input -` / inline `expand` for one). For `chart/word_cloud`, use `diagram_fragment_svg.py describe wordcloud` and `batch`/`render` with `kind:"wordcloud"`. |
+| `visualization-generator` | Follow `generator.tool` in [`executor-base.md`](./executor-base.md) §1.3. For `data_visual_svg.py`, use `describe <type>` with `generator.type`, then `batch --input -` for multiple charts/tables (or `render --input -` / inline `expand` for one). For `chart/word_cloud`, use `diagram_fragment_svg.py describe wordcloud` and `s.word_cloud(id, spec)` or wrap raw output per `executor-chart.md` §2. |
 | `legacy-structure-intent` | Recover the retired bare key's relationship from §IX. Apply [`executor-structure.md`](./executor-structure.md) when topology is yes, or return upstream if §IX lacks meaning. |
 
 Do not reopen indexes or scan family directories during realization.
@@ -40,7 +40,7 @@ Do not reopen indexes or scan family directories during realization.
 
 ## 2. Flexible Page-local Adaptation
 
-**Hard rule** — Treat the selection as a flexible page-local construction reference. The §IX page block or Quick page decision plus authoritative content owns the final information structure. A reference locks no visualization type, geometry, styling, or native replacement.
+**Hard rule** — Treat the selection as a flexible page-local construction reference. The §IX page block or Standard Mode page decision plus authoritative content owns the final information structure. A reference locks no visualization type, geometry, styling, or native replacement.
 
 | Preserve | Adapt freely |
 |---|---|

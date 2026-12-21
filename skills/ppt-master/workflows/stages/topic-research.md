@@ -4,7 +4,7 @@ description: Generate source-intake stage that fills factual gaps and records ad
 
 # Topic Research Stage
 
-> Factual preparation inside the active Generate profile's source intake: Default hands its output to Strategist, Quick's main agent consumes it. Run immediately for topic-only input, or after supplied material is converted and read when it leaves planning-critical factual gaps. Output is exactly a research supplement plus stable fact provenance for project import. The facts JSON is provenance, not a page-download queue: `import-sources` imports the pair without fetching `source_url` values; a page may be fetched later only through the bounded image fallback below. This stage makes no deck image selection and performs no image search or generation.
+> Factual preparation inside the active Generate profile's source intake: Advanced Mode hands its output to Strategist. In Standard Mode the main agent consumes it directly. Run immediately for topic-only input, or after supplied material is converted and read when it leaves planning-critical factual gaps. Output is exactly a research supplement plus stable fact provenance for project import. The facts JSON is provenance, not a page-download queue: `import-sources` imports the pair without fetching `source_url` values; a page may be fetched later only through the bounded image fallback below. This stage makes no deck image selection and performs no image search or generation.
 
 ## When to Run
 
@@ -30,10 +30,10 @@ description: Generate source-intake stage that fills factual gaps and records ad
 | Research gaps | Only facts that materially affect audience decisions or support planned slides. Skip macroeconomic and industry statistics unless the outcome requires them. |
 | External-source boundary | External enrichment allowed; supplied facts remain authoritative |
 | Output language | Match user input |
-| Audience / communication intent | Use what is explicit; Default leaves confirmation to Strategist, Quick resolves routine gaps in context |
+| Audience / communication intent | Use what is explicit; Advanced Mode leaves confirmation to Strategist, Standard Mode resolves routine gaps in context |
 | Research stem `<research_slug>` | `<topic_slug>_research`, or another unused snake_case stem rather than overwriting |
 
-Default bundles only genuinely missing scope or research-boundary decisions into one clarifier; Quick applies the defaults and continues, stopping only when a required permission or safety boundary cannot be inferred responsibly. Do not repeat the full-pipeline confirmation here.
+Advanced Mode bundles only genuinely missing scope or research-boundary decisions into one clarifier; Standard Mode applies the defaults and continues, stopping only when a required permission or safety boundary cannot be inferred responsibly. Do not repeat the full-pipeline confirmation here.
 
 ---
 
@@ -94,7 +94,7 @@ After initialization, import both files with user sources. Importing facts JSON 
 python3 ${SKILL_DIR}/scripts/project_manager.py import-sources projects/<project_name> [<source_paths...>] projects/<research_slug>.md projects/<research_slug>.facts.json
 ```
 
-Use the pair as the evidence authority. Plans remain flexible. Read both in full before Default confirmation or Quick content, design and resource decisions. If planning reveals a required gap, repair the pair here before using new claims.
+Use the pair as the evidence authority. Plans remain flexible. Read both in full before Advanced Mode confirmation or Standard Mode content, design and resource decisions. If planning reveals a required gap, repair the pair here before using new claims.
 
 **Single-page image fallback**: After normal providers, ranked thumbnail pages and materially different queries all fail, an image owner with vision may choose one relevant facts JSON `source_url`. Without vision, retain `Needs-Manual`.
 Fetch with `python3 ${SKILL_DIR}/scripts/source_to_md/web_to_md.py "<source_url>" -o <project_path>/sources/<source_slug>.md`. For selective downloads, preview with `--inspect-images`, then use `--select-images 1,3` with chosen indices.
@@ -107,5 +107,5 @@ Review `<source_slug>_files/` visually and copy only accepted images into `<proj
 - [x] Fact provenance: `projects/<research_slug>.facts.json` (N external facts)
 - [x] Artifact contract validated: `## Research Brief`, no Markdown source list, `ppt-master.fact-provenance.v1`, unique sequential IDs, Markdown/JSON agreement
 - [x] Adopted webpage URLs: N unique `source_url` values; no webpage auto-imported, no image copied into the runtime pool
-- [ ] **Next**: Default returns to [`generate-pptx`](../generate-pptx.md) Step 2; Quick returns to [`quick-generate`](../profiles/quick-generate.md) §2. Import the sources plus research pair, then fully read the imported pair before planning or direct SVG authoring
+- [ ] **Next**: Advanced Mode returns to [`generate-pptx`](../generate-pptx.md) Step 2; Standard Mode returns to [`quick-generate`](../profiles/quick-generate.md) §2. Import the sources plus research pair, then fully read the imported pair before planning or direct SVG authoring
 ```

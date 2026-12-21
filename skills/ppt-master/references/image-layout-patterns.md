@@ -154,7 +154,7 @@ Start from the page's visual-evidence job and combine layers through §7.1 (`Ske
 
 ## 5. Asset-Dependent Treatments
 
-**Prepared-asset gate**: consumes existing project-local assets only (never authorizes draw-time creation); authoritative/editable labels remain native SVG; missing required assets follow [`executor-base.md`](./executor-base.md) §2.1. Preparation paths: [`image-base.md`](./image-base.md) §1.
+**Prepared-asset gate** — Prepare required assets per [`image-base.md`](./image-base.md) §1 before authoring. Keep authoritative or editable labels native. For missing assets follow [`executor-base.md`](./executor-base.md) §2.
 
 ### 5.1 A1 · Prepared Composites and Appearance
 

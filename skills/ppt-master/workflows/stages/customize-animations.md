@@ -4,13 +4,13 @@ description: Optional post-processing stage for per-slide and per-object animati
 
 # Customize Animations Stage
 
-> Generate stage after final SVG validation and any notes pass, before export. Quick resolves intent from active context. See [`animations.md`](../../references/animations.md) for capabilities and [`pptx-animations.md`](../../scripts/docs/pptx-animations.md) for sidecar grammar.
+> Generate stage after final SVG validation and any notes pass, before export. See [`animations.md`](../../references/animations.md) for capabilities and [`pptx-animations.md`](../../scripts/docs/pptx-animations.md) for sidecar grammar.
 
 ## When to Run
 
 | Condition | Action |
 |---|---|
-| Effective Custom Animations outcome enabled | Run after the final SVG quality gate and any speaker-note pass, before Generate Step 7; §IX suggestions are advice |
+| Effective Custom Animations outcome enabled | Run before export |
 | User asks for per-slide or per-object animation, reveal order, timing, or effect changes | Run |
 | `animations.json` already exists | Run to resolve preserve/adjust/replace/suppress intent before export |
 | §IX `Motion suggestion` only, no trigger above | Do not run; keep the suggestion as advice and normal export defaults |
@@ -20,7 +20,7 @@ description: Optional post-processing stage for per-slide and per-object animati
 | An object-animation sound is requested | Run — the cue must bind to a resolved row and real target |
 | `svg_output/*.svg` missing | Complete the Executor phase first |
 
-**Decision precedence**: latest explicit instruction → final Stage-2 policy → workflow default `true` (Quick resolves from active context; Image to PPTX and Beautify keep their profile defaults); provenance stays in §I for Default, never the lock. A final Stage-2 `false` blocks new creation, not an existing sidecar; explicit disables follow the table without deletion.
+**Decision precedence** — Latest explicit instruction → Standard Mode active context or Advanced Mode Stage 2 → workflow default `true` (Image to PPTX and Beautify retain their defaults). Advanced Mode records provenance only in §I. Stage-2 `false` blocks new creation. Preserve existing sidecars on disable.
 
 ---
 
@@ -31,29 +31,31 @@ Before editing `animations.json`, read every semantic file that exists — `desi
 | Existing-sidecar intent | Action |
 |---|---|
 | Explicit Custom Animations disable | Preserve and validate the sidecar; return `-a none` |
-| Explicit all-motion disable | Preserve and bypass it; return `--no-animations` |
+| Explicit all-motion disable | Preserve the sidecar and return `--no-animations` (advance timing still applies, `animations.md` §2) |
 | Explicit regeneration / rewrite / replacement | Replace `animations.json` using the final SVG anchors. Prior choreography may change |
 | Explicit adjustment / tuning / repair | Validate first; preserve valid semantic units; migrate affected references after regrouping |
 | Stage activated with a sidecar and new §IX suggestions, no replacement request | Validate first; preserve valid choreography, adjust only affected units |
 | Sidecar with no new instruction | Validate and preserve unchanged; repair an invalid sidecar/group reference before export |
 | Roster changed (page inserted, dropped, or renumbered) | Rename keys with the pages, re-point each Morph `from` to the new preceding page, and move a preview group's endpoint with its page; then validate |
-| Ambiguous request | Default asks regenerate-or-modify; Quick decides from the request, SVG, and sidecar |
+| Ambiguous request | Standard Mode decides from the request, SVG and sidecar. Advanced Mode asks whether to regenerate or modify |
 
-Unless an all-motion disable bypasses it, validate an existing sidecar first: `python3 ${SKILL_DIR}/scripts/animation_config.py validate <project_path>`.
+For requests other than all-motion disable, first validate existing sidecars with `python3 "${SKILL_DIR}/scripts/animation_config.py" validate "<project_path>"`.
 
 **Hard rule** — Derive intent and unit boundaries from semantic context. Use final SVG groups as targets and check proposed motion against meaning and narration.
 
 **Decision ownership** — Executor binds recorded Morph candidates, in-slide effects, order and timing to the final composition and speaker flow. A §IX suggestion describes the communication job. Explicit requirements bind. Never alter content to justify motion.
 
-**Hard rule — existing visible-layer boundary**: regroup only under §2 visual equivalence; never create or modify a crop, comparison layer, scrim, lens, hotspot, annotation, or other visible image state for motion. When a required state is missing and ordinary Slide-local authoring can supply it, return to Generate Step 6, rerun the final gate (and notes when enabled), then resume; when a structural boundary prevents that, simplify a non-binding suggestion to legal units, a page transition, or `none`, and let an explicit requirement follow failure recovery.
+**Hard rule — existing visible-layer boundary**: regroup only under §2 visual equivalence; never create or modify a crop, comparison layer, scrim, lens, hotspot, annotation, or other visible image state for motion. When a required state is missing and ordinary Slide-local authoring can supply it, return to page authoring, rerun the final gate (and notes when enabled), then resume; when a structural boundary prevents that, simplify a non-binding suggestion to legal units, a page transition, or `none`, and let an explicit requirement follow failure recovery.
 
-**No-op boundary**: return without creating a sidecar only when the resolved decision is static/transition-only or explicitly disabled (for an existing sidecar, follow the intent table above). When Custom Animations is enabled for an ordinary Generate run (Default or Quick), author and validate `animations.json` before returning to export.
+**No-op boundary**: return without creating a sidecar only when the resolved decision is static/transition-only or explicitly disabled (for an existing sidecar, follow the intent table above). When Custom Animations is enabled for an ordinary Generate run, author and validate `animations.json` before returning to export.
 
 ---
 
 ## 2. Start from the Final SVG Anchors
 
 **New object motion** — Prefer `python3 "${SKILL_DIR}/scripts/animation_config.py" scaffold <project_path> --auto-plan` for a candidate. Tune only where narration, emphasis or continuity requires it. Follow §1 for existing sidecars. Use `--force` only for explicit replacement. Transition-only plans without Morph need no groups.
+
+**Scaffold timing** — `--auto-plan` sets a 0.4s `fade` transition and 0.5s `entrance_fade` rows in SVG order. Their `with-previous` delays start at zero and increase by 0.25s. CLI `--animation-stagger` (default 0.2s) applies only to `after-previous`.
 
 **Review** — Use `animation_config.py list-groups <project_path>` for actual keys and advisory hints ([eligibility](../../references/animations.md) §5). Check affected units and both Morph endpoints against speaker flow and visible content. Inspect individual SVGs only where targets need clarification. Counts never dictate structure.
 
@@ -97,13 +99,13 @@ Only after visual transition, lifecycle, effect, order, and timing are complete,
 
 ## 5. Validate and Return to Generate Export
 
-When `animations.json` was created or changed after §1, run `python3 ${SKILL_DIR}/scripts/animation_config.py validate <project_path>`, then return to the owning export path — Default [`generate-pptx.md`](../generate-pptx.md) Step 7.1; Quick [`quick-generate.md`](../profiles/quick-generate.md) §4 — both of which read the sidecar automatically. If §2 changed `svg_output/`, complete the owning route's final SVG rerun before returning; never finalize or export from this stage.
+Validate a new or changed `animations.json` with the §1 command. After SVG repairs, complete the §2 rerun. Return to Standard Mode ([`quick-generate.md`](../profiles/quick-generate.md) §4) or Advanced Mode ([`generate-pptx.md`](../generate-pptx.md) Step 7.1). Both read the sidecar automatically. Never finalize or export here.
 
 **Validation**: every invalid field, target, or Morph pair fails rather than falling back ([`pptx-animations.md`](../../scripts/docs/pptx-animations.md) §6). A passing sidecar and read-back prove the PPTX configuration, not an exported MP4 audio track.
 
 ### 5.1 Optional Video Motion Handoff
 
-When a downstream renderer will enhance the deck, have Step 7.3 append `--conversion-trace`, then derive the plan from the final resolved trace (the `--recorded-narration` trace for narrated output): `python3 ${SKILL_DIR}/scripts/video_motion_plan.py <project_path>/validation/<output_stem>.trace.json -o <project_path>/validation/video_motion_plan.json --style adaptive --force`. The plan locks identity, effect, direction, order, bounds, and timing and may refine renderer parameters only ([`video-motion-plan.md`](../../scripts/docs/video-motion-plan.md)). With resolved sound cues on the native-export branch, the same final trace and narrated PPTX feed `video_sound_mix.py`; an explicit slideshow capture records native cue playback and uses no trace for mixing.
+When a downstream renderer will enhance the deck, append `--conversion-trace validation/<output_stem>.trace.json` to the draft command, then derive the plan from the final resolved trace (the `--recorded-narration` trace for narrated output): `python3 ${SKILL_DIR}/scripts/video_motion_plan.py <project_path>/validation/<output_stem>.trace.json -o <project_path>/validation/video_motion_plan.json --style adaptive --force`. The plan locks identity, effect, direction, order, bounds, and timing and may refine renderer parameters only ([`video-motion-plan.md`](../../scripts/docs/video-motion-plan.md)). With resolved sound cues on the native-export branch, the same final trace and narrated PPTX feed `video_sound_mix.py`; an explicit slideshow capture records native cue playback and uses no trace for mixing.
 
 ---
 
@@ -113,4 +115,4 @@ When a downstream renderer will enhance the deck, have Step 7.3 append `--conver
 - [x] Object motion targets use final SVG IDs
 - [x] Sparse `animations.json` overrides valid when present; a no-op path creates none
 - [x] Any regrouped SVG passed the final quality gate
-- [x] Control returned to Generate Step 7; any video plan waits for the final resolved trace
+- [x] Control returned to the owning export step; any video plan waits for the final resolved trace

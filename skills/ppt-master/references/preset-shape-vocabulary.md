@@ -1,6 +1,6 @@
 # Native Preset Shape Vocabulary
 
-Complete map of the 187 registered DrawingML presets. Strategist reads this for capability awareness only ([`plan-core.md`](./plan-core.md) §5). Executor selects contours at composition time ([`executor-base.md`](./executor-base.md) §3.0). Read once with the Executor core before P01 or at authored-mode entry in Create Template.
+187 DrawingML presets. Consult at contour selection in Generate ([`executor-base.md`](./executor-base.md) §1.3) or at authored-mode entry in Create Template.
 
 **Visual roles** — §2 corner treatments for recurring card or photo identity · §3 tapered tiers for hierarchy and brackets for grouping · §4 pointed stages and curved arrows for direction · §8 leader callouts for annotations.
 

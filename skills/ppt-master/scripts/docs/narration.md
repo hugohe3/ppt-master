@@ -86,18 +86,21 @@ python3 skills/ppt-master/scripts/narration_sync.py subtitles <project_path> --p
 
 ## Narrated `svg_to_pptx.py` export
 
+For Generate, stage a narrated draft, then verify and publish it as described in
+[`generate-audio.md`](../../workflows/stages/generate-audio.md) Step 4.2B.
+
 ```bash
-python3 skills/ppt-master/scripts/svg_to_pptx.py <project_path> --recorded-narration audio --narration-start-floor 0.8 --narration-padding 0.5 --inherit-motion-from "<base_postflight_report>"
+python3 skills/ppt-master/scripts/svg_to_pptx.py <project_path> --draft --recorded-narration audio --narration-start-floor 0.8 --narration-padding 0.5 --inherit-motion-from "<base_postflight_report>"
 #   [--animation-config animations.json]  canonical narration-independent motion
-#   [--no-animations]                     explicit all-motion-off
-#   [--quick-generate]                    Quick projects (notes enabled by default)
+#   [--no-animations]                     replaces --inherit-motion-from for static slides
+#   [--quick-generate]                    required on the draft command in Standard Mode
 #   [--conversion-trace <final_narrated_trace>]  native-export mix branch
 ```
 
-- `--recorded-narration audio` prepares PowerPoint's recorded timings and narrations: every slide needs matching supported audio with an `ffprobe`-readable duration. Both authored `on-click` / `trigger_shape` rows and preserved native click/interactive timing block recording, including source effects absent from the sidecar; diagnostics name the output stem, source slide, and shape ids. Explicitly replace or clear those effects, or author `after-previous` / `with-previous` rows. Narration preserves the transition effect (`-t none` stays transition-free) and replaces advance with click-disabled lead-in + audio duration + tail padding. Output is `exports/<project_name>_<timestamp>_narrated.pptx`.
+- `--recorded-narration audio` prepares PowerPoint's recorded timings and narrations: every slide needs matching supported audio with an `ffprobe`-readable duration. Both authored `on-click` / `trigger_shape` rows and preserved native click/interactive timing block recording, including source effects absent from the sidecar; diagnostics name the output stem, source slide, and shape ids. Explicitly replace or clear those effects, or author `after-previous` / `with-previous` rows. Narration preserves the transition effect (`-t none` stays transition-free) and replaces advance with click-disabled lead-in + audio duration + tail padding. Publication promotes `validation/preview/draft.pptx` to `exports/<project_name>_<timestamp>_narrated.pptx`.
 - Round-trip import records recognized PPT Master narration in each manifest slide's `narrationAudio` mapping; old workspaces recover it from the source package. Exact output-stem audio (including newly generated `notes_to_audio.py` output) takes priority; copies may inherit source narration. Re-recording replaces marked narration and the exact legacy off-canvas carrier, removes their exclusive timing/relationships, and allocates unused media names. Unrelated source audio remains intact.
 - **Pacing**: `narration_start_floor` (default `0.8` s) and `narration_padding` (default `0.5` s) are independent. For a destination-page transition of `T` seconds the post-transition lead-in is `max(0, narration_start_floor - T)` — narration never starts during the transition and a longer transition is not stretched; the same lead-in applies to embedded narration, cue-bound object animation, subtitle offsets, and slide advance; uncued title or decorative animation keeps canonical relative timing; a floor of `0` starts narration as soon as the transition completes.
-- Pass the same source-bound base report to synchronization and narrated export via `--inherit-motion-from`. Both apply its transition and animation overrides. Export also retains kiosk mode. Inherited `-a none` preserves explicit objects-off, while a final Stage-2 `false` does not. Only explicit all-motion-off uses `--no-animations`. Invalid reports block. Text uses the default flow mode (authored line breaks in one editable no-wrap frame).
+- When inheriting motion, pass the same source-bound base report to synchronization and narrated export via `--inherit-motion-from`. Both apply its transition and animation overrides. Export also retains kiosk mode. Inherited `-a none` preserves explicit objects-off, while a final Stage-2 `false` does not. Only explicit all-motion-off uses `--no-animations`. Invalid reports block. Text uses the default flow mode (authored line breaks in one editable no-wrap frame).
 - Edit Native PPTX exports with `--roundtrip --recorded-narration audio --use-narration-timings`.
 
 ## `powerpoint_video.py`

@@ -1,10 +1,10 @@
-> Default Generate also loads [`executor-base.md`](./executor-base.md); Quick loads this branch with its own §2 anchors.
+> Consult alongside [`executor-base.md`](./executor-base.md) when composing with images.
 
 # Executor Image Branch
 
-Executor authority for prepared images, crop policy, and slide-level composition (part of the always-loaded Executor bundle in [`executor-base.md`](./executor-base.md)).
+On-demand guidance for prepared images, crop policy and slide composition.
 
-**Asset status** — Apply the status table and reference syntax in [`svg-image-embedding.md`](./svg-image-embedding.md). Use only prepared assets and their derivatives; on-the-fly `image_treat.py` pixel derivatives of already-approved project rasters are permitted during authoring and post-preview polish (`plan-core.md` §5.1; original preserved, `no-crop` still forbids `--crop-aspect`, `image_sources.json` inherits provenance automatically). For every `Sourced` or manifest-backed image (and any derivative inheriting from it), follow [`executor-web-image.md`](./executor-web-image.md) and check `image_sources.json` for attribution.
+**Asset status** — Apply the status table and reference syntax in [`svg-image-embedding.md`](./svg-image-embedding.md). Use prepared assets and local maps or derivatives per [`plan-core.md`](./plan-core.md) §5.1. For every `Sourced` or manifest-backed image (and any derivative inheriting from it), follow [`executor-web-image.md`](./executor-web-image.md) and check `image_sources.json` for attribution.
 
 **Template-bundled images**: [`apply-template-workspace.md`](../workflows/stages/apply-template-workspace.md) copies them into project `images/`; every page, including `mirror`, rebases the same bytes to exact `../images/<name>` (a transport rewrite, not a visual edit). Never keep a bare or source-template href.
 
@@ -25,7 +25,7 @@ Executor authority for prepared images, crop policy, and slide-level composition
 <image href="../images/hero.jpg" x="…" y="…" width="…" height="…" preserveAspectRatio="xMidYMid slice" clip-path="url(#heroClip)"/>
 ```
 
-**Crop policy** — Read §VIII and its lock projection (`source`, `crop`) or Quick's active decisions. Return missing or conflicting projections upstream.
+**Crop policy** — Read §VIII and its lock projection (`source`, `crop`) or Standard Mode context. Return missing or conflicting projections upstream.
 
 - **`crop=no-crop`** — On each slide using the asset, keep at least one complete, visible, unclipped instance with any of the nine `meet` anchors. An auxiliary detail may crop the same source only while that complete instance stays visible on the slide. Never stretch any instance.
 - **`crop=adaptive`** — Choose complete display or a focal-safe crop from purpose, source ratio, and available space. If focus is uncertain, use unclipped `meet`.

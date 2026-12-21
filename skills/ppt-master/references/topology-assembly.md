@@ -2,7 +2,7 @@
 
 # Topology Assembly Reference
 
-Generative guide for turning a resolved qualitative topology into cleanly registered native-shape components before assigning coordinates. Loaded in the Executor bundle; apply alongside `executor-structure.md` on `topology=yes` pages.
+Generative guide for turning a resolved qualitative topology into cleanly registered native-shape components before assigning coordinates. Consult on demand alongside `executor-structure.md` on `topology=yes` pages.
 
 - **Two-step assembly test**: (1) split every piece that needs independent editing, paint, contour identity, movement, animation, or reuse; (2) select the minimal native construction (purposeful contour siblings, seamed/overlapping shapes, shared dividers, or Boolean `fragment` regions) that makes the relationship unmistakable from geometry without relying on body prose alone.
 - **Registration closure**: align every contact, seam, shared datum/center/taper, nesting margin, and full-crossing cutter so individual shapes read as one unified construct.

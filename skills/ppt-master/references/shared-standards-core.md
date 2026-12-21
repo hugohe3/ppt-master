@@ -2,7 +2,7 @@
 
 Mandatory PowerPoint-physics and SVG contract for every SVG-authoring route. Machine-enforced grammar, accepted-but-warned spellings, and importer details live in [`svg-contract.md`](../scripts/docs/svg-contract.md); this file keeps the canonical authoring form and boundaries tools cannot enforce.
 
-**Conditional module routing**: Default and Quick Generate load modules via [`executor-base.md`](./executor-base.md). Other SVG routes (Create Template, Edit Native PPTX) load [`svg-effects.md`](./svg-effects.md) for advanced paint, effects, crop wrappers, transforms, or curves, [`native-data-interface.md`](./native-data-interface.md) for preset patterns or native chart/table metadata, and [`pptx-structure-interface.md`](./pptx-structure-interface.md) for Master/Layout/slot authoring.
+**Conditional module routing**: Both Generate modes load modules via [`executor-base.md`](./executor-base.md). Other SVG routes (Create Template, Edit Native PPTX) load [`svg-effects.md`](./svg-effects.md) for advanced paint, effects, crop wrappers, transforms, or curves, [`native-data-interface.md`](./native-data-interface.md) for preset patterns or native chart/table metadata, and [`pptx-structure-interface.md`](./pptx-structure-interface.md) for Master/Layout/slot authoring.
 
 **Fidelity labels**: `Native-stable` (exact DrawingML property/object), `Native-normalized` (editable DrawingML normalized to freeform/runs/simplified effect), `Approximate` (visual approximation; verify output), `Bake-required` (pre-render as PNG or rebuild with supported geometry).
 
@@ -58,7 +58,7 @@ Prefer per-element `fill-opacity` / `stroke-opacity` / `opacity`; `<g opacity>` 
 
 ## 3. Canvas Format Quick Reference
 
-Use the locked `viewBox="0 0 W H"` from [`canvas-formats.md`](canvas-formats.md) (Quick establishes it on P01); all pages share the exact `viewBox`, optional root `width`/`height` never override it, and root `<svg>` transforms are forbidden (`1 SVG px = 9,525 EMU`).
+Use the locked `viewBox="0 0 W H"` from [`canvas-formats.md`](canvas-formats.md) (Standard Mode establishes it on P01); all pages share the exact `viewBox`, optional root `width`/`height` never override it, and root `<svg>` transforms are forbidden (`1 SVG px = 9,525 EMU`).
 
 ---
 

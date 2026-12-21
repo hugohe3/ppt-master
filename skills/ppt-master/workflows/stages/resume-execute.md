@@ -16,7 +16,7 @@ The user opens a new chat naming a project path with continuation intent — "�
 
 ## Step 1: Sanity check
 
-`<project_path>/design_spec.md` (approved narrative and §IX outline) and `<project_path>/spec_lock.md` (execution anchors and routing contract) must both exist; their complete reads happen after the Executor role core loads. When `<project_path>/spec_review/` exists, run `python3 ${SKILL_DIR}/scripts/check_spec_annotations.py <project_path>`; a pending comment or an unacknowledged direct edit means the Design Spec moved after the lock was authored — return to [`refine-spec`](refine-spec.md) Step 2 before any execution. If either file is missing, stop and recover through [`failure-recovery.md`](../governance/failure-recovery.md) §3 — never enter Step 6, treat an orphan lock as authority, or invent a replacement.
+`<project_path>/design_spec.md` (approved narrative and §IX outline) and `<project_path>/spec_lock.md` (execution anchors and routing contract) must both exist; their complete reads happen after the Executor role core loads. When `<project_path>/spec_review/` exists, run `python3 ${SKILL_DIR}/scripts/check_spec_annotations.py <project_path>`; a pending comment or an unacknowledged direct edit means the Design Spec moved after the lock was compiled — return to [`refine-spec`](refine-spec.md) Step 2 before any execution. If either file is missing, stop and recover through [`failure-recovery.md`](../governance/failure-recovery.md) §3 — never enter Step 6, treat an orphan lock as authority, or invent a replacement.
 
 ---
 
@@ -28,7 +28,7 @@ Before the first SVG, verify every conditional dependency discoverable from that
 
 | File / Directory | Required when | Recovery when missing |
 |---|---|---|
-| `notes/total.md` | §X records a pre-SVG narration script (supplied final/literal script or Default self-authored recorded/self-running narration per [`video-design.md`](../../references/video-design.md) §3) | Return to Step 4's pre-SVG narration branch; never rewrite a literal script from memory |
+| `notes/total.md` | §X records a pre-SVG narration script (supplied final/literal script or Advanced Mode self-authored recorded/self-running narration per [`video-design.md`](../../references/video-design.md) §3) | Return to Step 4's pre-SVG narration branch; never rewrite a literal script from memory |
 | `images/` plus files whose row status requires existence (`Existing` / `Generated` / `Sourced` / `Rendered`, including any companion `analysis/<name>_coords.json` named in §VIII `Reference` for `script` maps; an absent `Needs-Manual` file is allowed until the Step 7 gate) | `spec_lock images` references any image | By provenance: `Acquire Via: user` / `Existing` is a required manual artifact (`failure-recovery.md` §2, wait for the exact file); a template-bundled bitmap returns to Step 4 template installation (`apply-template-workspace.md`) to restore the workspace; AI, web, slice, or script output uses its `failure-recovery.md` §1 row. Formula markers never create a required image file |
 | `templates/` | `spec_lock page_layouts` references any prototype | Restore the workspace through Step 4 template installation and [`apply-template-workspace`](apply-template-workspace.md); if unavailable or invalid, run Create Template again rather than reconstructing a template here |
 | Chart/Table reference | `page_visualizations` or legacy `page_charts` references a live key | Failed, missing, or ambiguous resolution is a missing planning dependency and stops this stage |
@@ -44,7 +44,7 @@ Then execute [`generate-pptx.md`](../generate-pptx.md) Steps 6–7 verbatim. Res
 
 A newer explicit instruction after final Stage 2 updates only its effective outcome and provenance in `design_spec.md §I`, then resumes at the owning step — no Confirm UI, no lock entry; apply Generate's notes/audio dependency gate before writing and its sidecar suppression rules at export.
 
-**Source verification**: read only the `sources/` passages needed to resolve explicit `Fact IDs` / source references or verify facts, quotes, names, and data required by the current §IX block, under [`executor-base.md`](../../references/executor-base.md) §2.1's content-vs-expression contract; verification never authorizes a second outline. If §IX lacks executable content, stop and return to Step 4 for Design Spec repair.
+**Source verification**: read only the `sources/` passages needed to resolve explicit `Fact IDs` / source references or verify facts, quotes, names, and data required by the current §IX block, under [`executor-base.md`](../../references/executor-base.md) §2 for binding decisions; verification never authorizes a second outline. If §IX lacks executable content, stop and return to Step 4 for Design Spec repair.
 
 ---
 

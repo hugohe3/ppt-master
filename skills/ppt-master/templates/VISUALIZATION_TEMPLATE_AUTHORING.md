@@ -1,101 +1,124 @@
-# 可视化模板编写指南
+# Visualization Template Authoring Guide
 
-`templates/charts/` 和 `templates/tables/` 共同维护页内可视化参考。
-索引中的每个规范引用对应一个生成器入口或一份静态 SVG。独立预览文件的画布、
-背景和源码可读性要求只适用于静态 SVG。生成器按项目数据、可用空间和主题
-输出可嵌入页面的 `<g>`。两种方式都允许 Executor 按项目要求调整视觉呈现。
+Maintain slide-level visualization references in `templates/charts/` and `templates/tables/`.
+Each canonical reference in the indexes resolves to a generator or a static SVG.
+Canvas, background and source readability requirements for standalone previews
+apply only to static SVGs. Generators use project data, available space and the
+theme to produce a `<g>` for the slide. Executor can adapt either form to the project.
 
-| 分类 | 定义 | 判定边界 |
+| Family | Definition | Classification test |
 |---|---|---|
-| `chart` | 数值驱动的可视化 | 数值、类别、时间、权重或持续时间决定 mark 的位置、长度、面积、角度、字号或连接宽度 |
-| `table` | 行 × 列事实网格 | 行头与列头共同寻址一个单元格事实；合并、对齐和边界保持该交点关系 |
+| `chart` | Value-driven visualization | Values, categories, time, weights or durations determine a mark's position, length, area, angle, type size or link width |
+| `table` | Row × column grid of facts | A row header and a column header jointly identify a cell's fact. Merges, alignment and borders preserve this intersection |
 
-**硬规则——Structure 是一种方法，不是目录**：定性顺序、层级、角色、
-分区和关系由 [`executor-structure.md`](../references/executor-structure.md) 在当前页面
-现场构形，不登记固定 `structure/<key>`、SVG roster 或 index。Default 和 Quick 都先
-判断页面真实信息模型；需要定性拓扑时都必须采用这套 Structure 方法。删除 catalog
-只删除固定示例，不删除 Quick 或 Default 的 Structure 能力。
+**Hard rule — Structure as a method** — In Standard Mode and Advanced Mode,
+first identify the slide's actual information model. When geometry must carry
+qualitative order, hierarchy, roles, partitions or relationships, use
+[`executor-structure.md`](../references/executor-structure.md) to compose them
+on the slide. Never register a fixed `structure/<key>`, SVG roster or index.
+Retiring the catalog removed only fixed examples. Both modes retain Structure.
 
-**硬规则——Visualization 不是 Layout**：Chart/Table 模板和运行时 Structure
-都不拥有 `data-pptx-master`、`data-pptx-layout`、`data-pptx-layer` 或
-`data-pptx-placeholder`。跨页 Master/Layout、page type、slot geometry 和
-placeholder 合同属于 [`layouts/`](./layouts/) 或 [`decks/`](./decks/) workspace；
-两者共存时，仅由 Layout 覆盖 Deck 的结构分段。
+**Hard rule — Layout ownership** — Chart/Table templates and runtime Structure
+never own `data-pptx-master`, `data-pptx-layout`, `data-pptx-layer` or
+`data-pptx-placeholder`. Cross-slide Masters and Layouts, page types, slot
+geometry and placeholder contracts belong to [`layouts/`](./layouts/) or
+[`decks/`](./decks/) workspaces. When both apply, Layout supersedes only
+the structural segment of Deck.
 
-## 0. 上游规范
+## 0. Upstream Standards
 
-**硬规则**：本指南只定义 Chart/Table 两个 catalog family 的结构与中性预览合同。通用 SVG 语法、效果、原生数据接口和 PowerPoint 结构分别由以下权威文件定义：
+**Hard rule** — This guide covers only the structure and neutral previews of
+the Chart and Table catalog families. Use the upstream specifications for
+general SVG syntax, effects, native data interfaces and PowerPoint structure.
 
-| 合同 | 权威文件 |
+| Contract | Authority |
 |---|---|
-| 通用 SVG | [`shared-standards.md`](../references/shared-standards.md) |
-| 效果与兼容输入 | [`svg-effects.md`](../references/svg-effects.md) |
+| General SVG | [`shared-standards.md`](../references/shared-standards.md) |
+| Effects and compatible inputs | [`svg-effects.md`](../references/svg-effects.md) |
 | Native Chart/Table | [`native-data-interface.md`](../references/native-data-interface.md) |
-| 画布格式 | [`canvas-formats.md`](../references/canvas-formats.md) |
+| Canvas formats | [`canvas-formats.md`](../references/canvas-formats.md) |
 
-**禁止——重复定义第二套 SVG 规范**：不在本指南复述或放宽上游语法。发生冲突时以上游权威文件为准。
-
----
-
-## 1. 所有权边界
-
-### 1.1 作者合同与项目消费
-
-以下所有权只约束库内单个模板工件的维护，不把该工件变成项目页面的布局锁：
-
-| 单个 Visualization 模板的作者合同 | 项目页面决策拥有 |
-|---|---|
-| 该工件的 family 与相应信息模型 | 最终采用的页面级结构、类型与几何 |
-| 该工件内的数据映射或单元格关系 | 项目字体、字号、调色板与品牌色 |
-| 该工件的示例骨架和阅读顺序 | 实际分组、框架数量、项目数量、组合方式与容量适配 |
-| 必要的状态与语义区分 | 页面背景、页头、页脚和品牌 chrome |
-| 独立预览所需的中性样式 | 最终强调策略与页面级视觉层级 |
-
-**硬规则——编写完整性**：维护某个库模板时必须保持该模板自身的
-family 与信息模型：Chart 的数值映射、Table 的行 × 列事实网格。
-若修改结果属于定性关系拓扑，不新增第三类模板，而由 runtime Structure 方法构建；
-若仍属于另一 catalog family，应登记到正确 family，不能保留错误标签。最终视觉样式
-仍来自使用它的项目，而不是模板的示例审美。
-
-**硬规则——灵活的项目引用**：Executor 选中的 `family/key` 仍只是
-灵活的页内引用。Default 的 §IX 或 Quick 的页面决策拥有最终结构；
-选中引用不会锁死页面的可视化类型、几何、分组数、项目数或组合方式，Executor
-可按已确认的页面意图适配、重组或替换。项目若实际采用某一信息模型，必须保持
-其真实数据与关系准确；仅有引用本身不构成页面结构权威。
-
-### 1.2 保留判断
-
-对每个视觉元素按顺序判断：
-
-| 判断 | 处理 |
-|---|---|
-| 删除后会改变数据含义、关系、状态或阅读顺序 | 保留 |
-| 删除后会弱化分组、层级、边界或文本容量 | 保留结构表达；只简化不承载信息的样式层 |
-| 只让示例显得更精致、立体、品牌化或“高级” | 作为简化候选；通过文本与前后渲染核对后再删除 |
-| 只对某个项目风格成立 | 交给 Executor 重建 |
-
-**默认——信息优先（语义需要时可以覆盖）**：优先使用清楚的线、面、标签和留白。装饰不能成为理解信息的前提。
-
-### 1.3 保真优先
-
-**硬规则——先保真，再瘦身**：模板瘦身不得改写或删除原有可见标题、标签、说明、数值、单位、状态、来源、顺序、容量和关系。占位内容保持原文；只有明确重复的信息可以删除，并记录理由。
-
-**显式迁移例外**：经明确批准的 family/key 合并、重组或退役可以用
-中性占位内容重建 canonical SVG，或移除不再存活的工件；这不是普通模板瘦身。
-迁移必须在 §8 记录 catalog 边界和仍可读取的 legacy 语义。未列入批准迁移的模板
-仍受上一条逐字保真约束。
-
-**硬规则——保留结构框架**：框线、底色、分隔、标签页或面板只要表达真实的信息单元、父子层级、阶段范围、绘图区或输出区，就属于结构。可以减少叠加效果，但不得为了 token 数字把有效层级压平。
-
-**禁止——通过改写压缩**：不用缩写、概括、换词或删句降低 token。体积优化来自属性继承、重复样式合并和非语义效果简化，不来自内容编辑。
+**Forbidden — duplicate SVG specification** — Never restate or relax upstream
+syntax here. The upstream specification takes precedence in a conflict.
 
 ---
 
-## 2. 中性预览
+## 1. Ownership Boundaries
 
-### 2.1 独立可渲染
+### 1.1 Template Authoring and Project Use
 
-**硬规则**：每份静态模板保持完整 `<svg>`、`viewBox="0 0 1280 720"` 和一个直接的白色全画布背景，使文件无需外部样式即可打开审阅。
+The authoring contract governs individual library artifacts. It leaves the
+project's slide composition open.
+
+| Individual visualization template | Project slide decisions |
+|---|---|
+| Family and corresponding information model | Final slide structure, type and geometry |
+| Data mapping or cell relationships within the artifact | Project fonts, sizes, palette and brand colors |
+| Example structure and reading order | Actual grouping, frame and item counts, composition and capacity adjustments |
+| Necessary distinctions in state and meaning | Slide background, header, footer and brand chrome |
+| Neutral styling for standalone previews | Final emphasis and slide-level visual hierarchy |
+
+**Hard rule — authoring integrity** — Preserve the template's family and
+information model during maintenance. Charts map values and Tables arrange
+facts in a row × column grid. If the result expresses qualitative topology,
+use runtime Structure without creating a third family. If it belongs to the
+other catalog family, register it there and remove the incorrect label.
+The project supplies the final visual style independently of the example.
+
+**Hard rule — flexible project references** — Executor uses `family/key` as
+a flexible slide-level reference. For an Advanced Mode planned outline, follow
+§IX for slide intent and relationships. For an unrestricted outline or Standard
+Mode, resolve these from the sources and active context. The reference leaves
+visualization type, geometry, group and item counts, and composition open.
+Executor may adapt, regroup or replace it to serve the confirmed intent. Preserve
+the actual data and relationships of the information model used on the slide.
+
+### 1.2 What to Keep
+
+Evaluate each visual element in order.
+
+| Test | Action |
+|---|---|
+| Removal changes data meaning, relationships, state or reading order | Keep it |
+| Removal weakens grouping, hierarchy, boundaries or text capacity | Keep the structural treatment. Simplify only styling that conveys no information |
+| The element only makes the example look more polished, dimensional, branded or sophisticated | Consider simplifying it. Compare text and before/after renders before removal |
+| The element works only for one project's style | Leave it to Executor to recreate |
+
+**Default — prioritize information (may override for meaning)** — Prefer clear
+lines, fills, labels and whitespace. Readers must be able to understand the
+information without decoration.
+
+### 1.3 Fidelity First
+
+**Hard rule — preserve content before reducing size** — Keep visible titles,
+labels, explanations, values, units, states, sources, order, capacity and
+relationships intact. Preserve placeholder wording verbatim. Remove only
+demonstrably duplicated information and record the reason.
+
+**Explicit migration exception** — An explicitly approved `family/key` merger,
+reorganization or retirement may rebuild the canonical SVG with neutral
+placeholders or remove obsolete artifacts. Record the catalog boundary and
+readable legacy semantics in §8. Ordinary simplification and every template
+outside the approved migration still require verbatim fidelity.
+
+**Hard rule — preserve structural frames** — Borders, fills, dividers, tabs
+and panels are structural when they express information units, parent-child
+hierarchy, stage boundaries, plot areas or output regions. Reduce layered
+effects if appropriate. Never flatten meaningful hierarchy to save tokens.
+
+**Forbidden — compression by rewriting** — Never abbreviate, summarize,
+substitute words or delete sentences to save tokens. Use attribute inheritance,
+consolidate repeated styles and simplify effects that carry no meaning.
+
+---
+
+## 2. Neutral Previews
+
+### 2.1 Standalone Rendering
+
+**Hard rule** — Each static template must contain a complete `<svg>`,
+`viewBox="0 0 1280 720"` and a direct child covering the entire canvas in
+white. It must open for review without external styles.
 
 ```xml
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720"
@@ -105,122 +128,150 @@ family 与信息模型：Chart 的数值映射、Table 的行 × 列事实网格
 </svg>
 ```
 
-白色背景是预览基线，不是项目背景指令。Executor 必须按当前页面风格处理最终背景。
+White is the preview baseline only. Executor must adapt the final background
+to the current slide's style.
 
-### 2.2 中性参考色
+### 2.2 Neutral Reference Colors
 
-以下色值只保证模板独立展示时清晰。它们不是最终项目调色板：
+These values keep standalone previews clear. The project selects its own palette.
 
-| 角色 | 中性参考值 | 使用边界 |
+| Role | Neutral reference | Use |
 |---|---|---|
-| 主文本 | `#0F172A` | 标题、关键值 |
-| 正文 | `#475569` | 描述、图例 |
-| 次文本 | `#64748B` | 轴标签、辅助说明 |
-| 弱线 | `#CBD5E1` / `#E2E8F0` | 网格、边界、分隔 |
-| 参考强调 | `#2563EB` | 第一系列、当前状态或结构焦点 |
-| 正向语义 | `#059669` | 仅表示上升、完成、达标 |
-| 负向语义 | `#E11D48` | 仅表示下降、异常、未达标 |
-| 警示语义 | `#D97706` | 仅表示风险或待处理 |
+| Primary text | `#0F172A` | Titles, key values |
+| Body text | `#475569` | Descriptions, legends |
+| Secondary text | `#64748B` | Axis labels, supporting notes |
+| Light lines | `#CBD5E1` / `#E2E8F0` | Grids, borders, dividers |
+| Reference accent | `#2563EB` | First series, current state or structural focus |
+| Positive | `#059669` | Increase, completion or target met only |
+| Negative | `#E11D48` | Decline, exception or missed target only |
+| Warning | `#D97706` | Risk or pending action only |
 
-**硬规则**：多系列数据必须可区分；正负、完成/计划等语义状态必须可辨认。颜色承担这些信息时保留，颜色只承担装饰时移除。
+**Hard rule** — Readers must be able to distinguish multiple series and
+states such as positive/negative and completed/planned. Preserve color when
+it conveys these distinctions. Remove purely decorative color.
 
-**禁止——固定目录调色板**：不要求每个卡片、步骤或能力点使用不同 Tailwind hue。项目配色不从模板示例反向推导。
+**Forbidden — fixed catalog palette** — Never require a different Tailwind hue
+for each card, step or capability. Never derive the project palette from
+template examples.
 
-### 2.3 页面 chrome
+### 2.3 Slide Chrome
 
-| 元素 | 模板行为 |
+| Element | Template treatment |
 |---|---|
-| 标题/副标题 | 可用简短占位文本展示层级和可用空间；不附带装饰条、徽章或品牌图形 |
-| 数据来源 | 仅当该可视化结构需要来源/脚注槽时保留；不是每个模板的固定页脚 |
-| 页码、Logo、部门名 | 省略 |
-| 进度徽章、状态胶囊 | 只有状态本身属于信息时保留，移除纯装饰外壳 |
+| Title/subtitle | Short placeholders may show hierarchy and available space. Omit decorative bars, badges and brand graphics |
+| Data source | Keep only when the visualization requires a source or footnote slot. Avoid a universal footer |
+| Page number, logo, department name | Omit |
+| Progress badges, status pills | Keep only informative states. Remove purely decorative frames |
 
 ---
 
-## 3. 装饰与效果
+## 3. Decoration and Effects
 
-### 3.1 减少冗余效果
+### 3.1 Reduce Redundant Effects
 
-**默认——一种清楚的处理方式（结构需要深度时可以覆盖）**：中性模板避免阴影、发光、纹理、渐变和多层框同时叠加；保留能帮助读者识别真实边界、重叠或空间关系的最少效果。
+**Default — one clear treatment (may override for structural depth)** —
+Avoid stacking shadows, glows, textures, gradients and layered frames in a
+neutral template. Keep only effects that help readers recognize actual
+boundaries, overlaps or spatial relationships.
 
-| 效果 | 默认 | 允许条件 |
+| Effect | Default | Allowed when |
 |---|---|---|
-| 阴影/filter | 有描边或底色已能分组时省略 | 重叠、浮层或空间深度本身属于结构 |
-| 渐变 | 只承担审美时可换成实色 | 连续色阶、流量、深度面或方向确实承载编码 |
-| 透明光晕 | 省略 | 透明度本身编码范围或不确定性 |
-| 圆角卡片 | 保留真实信息单元的一层边界 | 圆角值与最终外观由项目适配 |
-| 图标底板 | 非默认 | 需要明确图标槽位或状态边界 |
+| Shadow/filter | Omit if stroke or fill already groups the content | Overlap, a floating layer or spatial depth is structural |
+| Gradient | A solid fill may replace purely aesthetic shading | A continuous scale, flow, depth plane or direction encodes information |
+| Translucent glow | Omit | Opacity encodes extent or uncertainty |
+| Rounded card | Keep one boundary for a real information unit | The project adapts the radius and final appearance |
+| Icon backplate | Omit by default | The icon slot or state needs a clear boundary |
 
-**硬规则**：Heatmap 色阶、Sankey 流量宽度、系列区分、Isometric 面向关系和真实模块边界属于信息编码或结构。普通卡片阴影、气泡高光、无含义色带和不承担顺序的大号淡色编号通常不属于；删除前仍需确认没有弱化层级。
+**Hard rule** — Heatmap scales, Sankey flow widths, series distinctions,
+isometric face orientations and meaningful module boundaries encode information
+or structure. Ordinary card shadows, bubble highlights, arbitrary color bands
+and large pale numerals without sequence meaning usually do not. Check that
+removal preserves hierarchy.
 
-### 3.2 容器克制
+### 3.2 Containers
 
-**硬规则**：每个真实信息单元保留至少一种清楚的边界表达：留白、分隔线、描边或底色。通常只需一种；父级区域与子级内容确实表达两个层级时可以保留两层。不要同时叠加无语义的描边、阴影、渐变和多层圆角框。
+**Hard rule** — Keep at least one clear boundary for each real information
+unit using whitespace, a divider, a stroke or a fill. One usually suffices.
+Keep two layers when a parent region and its contents express distinct levels.
+Avoid stacking strokes, shadows, gradients and nested rounded frames without
+semantic purpose.
 
-**参考说明——不是约束**：项目最终可能采用强装饰风格。那是 Executor 根据 Design Spec 重建的项目决策，不是共享模板的默认形态。
-
----
-
-## 4. 源码可读性与体积
-
-### 4.1 语义压缩
-
-**硬规则**：缩小模板时保留正常换行、缩进、语义 `id` 和必要分区注释。压缩目标是减少重复信息，不是把 XML 变成一行。
-
-| 做法 | 要求 |
-|---|---|
-| 字体继承 | 公共 `font-family` 放在根 `<svg>`；局部差异放在清楚的父 `<g>` |
-| 属性继承 | 同组重复的 `fill`、`stroke`、字号或锚点提升到父组；根节点不放 paint |
-| 注释 | 保留结构、语义和机器标记；删除色名、营销解释和重复说明 |
-| 文本 | 普通单行直接写在 `<text>`；只有多 run/多行需要 `<tspan>` |
-| 坐标 | 页面坐标从写入时就使用必要精度；质量检查只读验证，不在之后改写 |
-| ID | 使用 `chart-area`、`series-1`、`card-1` 等结构名称，避免示例业务名 |
-
-### 4.2 禁止的压缩
-
-**禁止——不可读源码**：
-
-- 单行 minify、随机缩写 ID 或删除结构注释。
-- 为省字符把核心构图拆成难以追踪的深层 `<symbol>/<use>` 图。
-- 把模板必要信息藏进外部 CSS、脚本或未登记依赖。
-- 用 Base64、压缩字符串或生成器说明替代可读的可视几何。
-
-静态同文档 `<use>` 只在重复原语保持清晰、且满足上游条件合同时使用；它不是默认瘦身手段。
-
-### 4.3 文本可读性
-
-| 角色 | 中性范围 |
-|---|---|
-| 页面标题 | `30–36`，`700–800` |
-| 区域标题 | `18–24`，`600–700` |
-| 正文/标签 | `13–16` |
-| 图注/轴刻度 | `12–14` |
-
-**硬规则**：所有文本 `font-size >= 12`，使用有限无单位数值。需要成为一个 PowerPoint 文本框的多格式逻辑行使用一个 `<text>` 加非定位 `<tspan>`；独立文本框使用独立 `<text>`。
+**Reference** — A project may call for elaborate decoration. Executor
+recreates it from project decisions in the Design Spec or active context.
+Shared templates retain neutral defaults.
 
 ---
 
-## 5. SVG 分组与边界
+## 4. Source Readability and Size
 
-### 5.1 语义分组
+### 4.1 Semantic Compression
 
-**硬规则**：使用描述性顶层 `<g id>` 表达页面级逻辑单元，例如 Header、Chart、Legend、Card Grid 或 Process。不要为每条文字、图标或数据点建立一个直属根组。
+**Hard rule** — Preserve normal line breaks, indentation, semantic `id` values
+and necessary section comments. Reduce repetition while keeping XML readable.
 
-| 顶层组 | 典型内容 |
+| Technique | Requirement |
 |---|---|
-| `header` | 标题与副标题 |
-| `chart-area` / replacement carrier | Chart 的轴、数据系列、标签、必要 metadata |
-| `legend` | 系列或状态说明 |
-| `table-area` / replacement carrier | Table 的行、列、单元格和必要 metadata |
-| `table-notes` | 来源、口径或脚注 |
+| Font inheritance | Place shared `font-family` on the root `<svg>` and local variations on a clear parent `<g>` |
+| Attribute inheritance | Move repeated `fill`, `stroke`, font size or text anchor within a group to its parent. Keep paint off the root |
+| Comments | Preserve structure, semantics and machine markers. Remove color names, promotional explanations and redundant notes |
+| Text | Write ordinary single lines directly in `<text>`. Use `<tspan>` only for multiple runs or lines |
+| Coordinates | Write slide coordinates at the required precision from the start. The quality checker validates read-only. Do not rewrite afterward |
+| IDs | Use structural names such as `chart-area`, `series-1` and `card-1`. Avoid business names from the example |
 
-**禁止——工作区元数据**：两个 catalog family 都不得写入
-Master/Layout/placeholder 所有权标记。运行时 Structure 即使占满整个
-`1280×720` 画布也仍是 Slide-local 构形，不会因此成为 Layout workspace。
+### 4.2 Prohibited Compression
+
+**Forbidden — unreadable source**
+
+- Minifying to one line, abbreviating IDs arbitrarily or deleting structural comments.
+- Splitting the core composition into a deeply nested `<symbol>/<use>` graph that is hard to follow just to save characters.
+- Hiding essential information in external CSS, scripts or unregistered dependencies.
+- Replacing readable visual geometry with Base64, compressed strings or generator instructions.
+
+Use static same-document `<use>` only when repeated primitives remain clear
+and the upstream conditions hold. Avoid it as a routine size reduction technique.
+
+### 4.3 Text Readability
+
+| Role | Neutral range |
+|---|---|
+| Slide title | `30–36`, weight `700–800` |
+| Section heading | `18–24`, weight `600–700` |
+| Body/labels | `13–16` |
+| Captions/axis ticks | `12–14` |
+
+**Hard rule** — All text requires finite, unitless `font-size >= 12`. For a
+logical line with multiple formats that must remain one PowerPoint text box,
+use one `<text>` with unpositioned `<tspan>` runs. Use separate `<text>`
+elements for independent text boxes.
+
+---
+
+## 5. SVG Grouping and Bounds
+
+### 5.1 Semantic Groups
+
+**Hard rule** — Use descriptive top-level `<g id>` elements for slide-level
+units such as Header, Chart, Legend, Card Grid or Process. Avoid separate
+direct root groups for every text run, icon or data point.
+
+| Top-level group | Typical contents |
+|---|---|
+| `header` | Title and subtitle |
+| `chart-area` / replacement carrier | Chart axes, series, labels and required metadata |
+| `legend` | Series or state descriptions |
+| `table-area` / replacement carrier | Table rows, columns, cells and required metadata |
+| `table-notes` | Sources, definitions or footnotes |
+
+**Forbidden — workspace metadata** — Neither catalog family may declare
+Master/Layout/placeholder ownership. Runtime Structure stays local to the
+Slide even when it fills the entire `1280×720` canvas. It never becomes a
+Layout workspace by filling the canvas.
 
 ### 5.2 `data-pptx-bounds`
 
-**硬规则**：每个可见直属根 `<g>` 都声明正数、根坐标系的 `data-pptx-bounds="x y width height"`。即使该组已有 native chart/table frame，也保留 bounds。
+**Hard rule** — Every visible direct root `<g>` must declare
+`data-pptx-bounds="x y width height"` in root coordinates with positive
+dimensions. Retain bounds even when the group has a native chart/table frame.
 
 ```xml
 <g id="header" data-pptx-bounds="60 40 1160 72">
@@ -232,51 +283,61 @@ Master/Layout/placeholder 所有权标记。运行时 Structure 即使占满整�
 </g>
 ```
 
-| 边界要求 | 行为 |
+| Bounds requirement | Behavior |
 |---|---|
-| 坐标系 | 使用根 `viewBox` 坐标，不使用局部 transform 后坐标 |
-| 范围 | 覆盖该逻辑单元允许使用的布局子画布，不从示例文字紧包围盒推断 |
-| 精度 | 最多两位小数 |
-| 嵌套组 | 不写；Checker 忽略嵌套 bounds |
-| 背景/defs | 直接背景 primitive 与非可见定义不需要 bounds |
+| Coordinate system | Use the root `viewBox` coordinates. Avoid transformed local coordinates |
+| Extent | Cover the region available to the logical unit. Never infer it from the example text's tight bounding box |
+| Precision | At most two decimal places |
+| Nested groups | Omit bounds. The checker ignores nested bounds |
+| Background/defs | Direct background primitives and invisible definitions require no bounds |
 
-**禁止——冗余 bounds**：不给每个嵌套 `<g>`、图标、数据点或实现碎片添加 bounds。
+**Forbidden — redundant bounds** — Never add bounds to every nested `<g>`,
+icon, data point or implementation fragment.
 
 ### 5.3 Shape-first
 
-| 对象 | 模板表达 |
+| Object | Template representation |
 |---|---|
-| 基础节点/容器 | `<rect>`、`<circle>`、`<ellipse>` |
-| 直线关系/分隔/引线 | `<line>` |
-| 预设可精确表达的弯折/曲线关系 | 完整 compact authored `bentConnector*` / `curvedConnector*` `<g>`；端点不附着 |
-| 单一预设不能表达、但封闭形状可组合的对象 | 优先用 `shape_boolean_svg.py` 物化 Merge Shapes 结果 |
-| 图元、预设、Boolean 都不能表达的数据/语义/锁定风格几何 | `<path>`、`<polygon>`、`<polyline>` |
-| 数据图表 | 默认 Shape fallback；符合条件时附带 native replacement marker |
+| Basic nodes/containers | `<rect>`, `<circle>`, `<ellipse>` |
+| Straight relationships/dividers/leaders | `<line>` |
+| Bent or curved relationships a preset can represent exactly | Complete compact authored `bentConnector*` / `curvedConnector*` `<g>` with unattached endpoints |
+| Objects requiring a combination of closed shapes beyond one preset | Prefer `shape_boolean_svg.py` to materialize the Merge Shapes result |
+| Data, semantic or locked-style geometry beyond primitives, presets and Booleans | `<path>`, `<polygon>`, `<polyline>` |
+| Data charts | Shape fallback by default. Include a native replacement marker when eligible |
 
-**禁止——推断原生语义**：概念图、流程图和框架图不添加 `data-pptx-replace-with="chart"`；普通关系线不添加 Connector attachment metadata。
+**Forbidden — inferred native semantics** — Never add
+`data-pptx-replace-with="chart"` to concept diagrams, flowcharts or framework
+diagrams. Never add Connector attachment metadata to ordinary relationship lines.
 
 ---
 
-## 6. Chart 与 Native Data 合同
+## 6. Chart and Native Data Contracts
 
-### 6.1 绘图区标记
+### 6.1 Plot Area Markers
 
-**硬规则**：calculator-supported 数据图表在 `<g id="chartArea">` 内、轴之后、首个数据元素之前保留精确机器注释：
+**Hard rule** — For data charts supported by the calculator, keep the exact
+machine-readable comment inside `<g id="chartArea">`, after the axes and
+before the first data element.
 
 ```xml
 <!-- chart-plot-area: 140,150,1160,550 -->
 ```
 
-Pie、Donut、Radar 使用对应中心和半径格式。该注释是工具输入，不得作为“清理注释”删除。
+Pie, Donut and Radar use the corresponding center and radius formats.
+The comment is tool input. Never remove it during comment cleanup.
 
-Catalog 模板本身只有一个主 Chart，可保留上述 unscoped marker 与
-`id="chartArea"`。Executor 在项目页面组合多个已验证 Chart 对象时，改用
-[`executor-chart.md`](../references/executor-chart.md) 定义的 semantic object key
-和 scoped marker；不能在同一 SVG 中复制多个 `chartArea` id。
+A catalog template contains one primary Chart and may keep this unscoped
+marker and `id="chartArea"`. When combining multiple verified Chart objects
+on a project slide, Executor must use the semantic object keys and scoped
+markers in [`executor-chart.md`](../references/executor-chart.md).
+Never repeat the `chartArea` ID within one SVG.
 
 ### 6.2 Native Chart/Table
 
-**硬规则**：只有 [`native-data-interface.md`](../references/native-data-interface.md) 支持的真实 Chart 或纯文本 Table 使用 replacement marker。JSON metadata 与可见 fallback 必须表达同一份数据。运行时构建的 Structure 永远不使用 Chart/Table replacement marker。
+**Hard rule** — Use replacement markers only for genuine Charts and text-only
+Tables supported by [`native-data-interface.md`](../references/native-data-interface.md).
+JSON metadata and the visible fallback must represent the same data.
+Runtime Structure never uses Chart/Table replacement markers.
 
 ```xml
 <g id="line-chart"
@@ -287,46 +348,51 @@ Catalog 模板本身只有一个主 Chart，可保留上述 unscoped marker 与
 </g>
 ```
 
-**硬规则**：项目颜色适配时同步修改可见系列颜色和 metadata `style.colors`。默认 Shape 输出与显式 native 输出都必须可验证。
+**Hard rule** — When adapting project colors, update visible series colors
+and metadata `style.colors` together. Both default Shape output and explicitly
+requested native output must be verifiable.
 
-### 6.3 数据装饰边界
+### 6.3 Data and Decoration
 
-| 元素 | 分类 |
+| Element | Classification |
 |---|---|
-| 轴、刻度、网格、图例 | 结构 |
-| 系列颜色、正负语义色 | 数据编码 |
-| 数据点节点 | `lineMarker` 等类型需要时保留 |
-| Area fill | 面积/累计量是信息时保留；普通 line chart 仅在确认填充不承担范围、基线或强调含义后简化 |
-| 柱体渐变、节点高光、卡片阴影 | 只承担审美时可简化；若用于区分重叠、层级或状态则保留结构作用 |
-| 来源与注释 | 内容需要时保留，不作为全库固定 chrome |
+| Axes, ticks, gridlines, legends | Structure |
+| Series colors, positive/negative colors | Data encoding |
+| Data point markers | Keep when required by types such as `lineMarker` |
+| Area fill | Keep when area or cumulative volume carries information. For ordinary line charts, simplify only after verifying that fill conveys no range, baseline or emphasis |
+| Bar gradients, node highlights, card shadows | Simplify purely aesthetic effects. Preserve their structural role when they distinguish overlaps, hierarchy or states |
+| Sources and annotations | Keep when the content requires them. Avoid universal catalog chrome |
 
 ---
 
-## 7. 占位内容与注册
+## 7. Placeholders and Registration
 
-### 7.1 占位内容
+### 7.1 Placeholder Content
 
-**硬规则**：模板占位文本使用英文，展示真实文本容量和数据格式，但不承载具体项目事实。
+**Hard rule** — Use English placeholder text to show realistic text capacity
+and data formats without project-specific facts.
 
-| 应展示 | 示例 |
+| Demonstrate | Example |
 |---|---|
-| 标题长度 | `Revenue Trend`、`Implementation Plan` |
-| 数据格式 | `$245.5M`、`98.5%`、`2026 Q1` |
-| 正常换行 | 2–3 行短描述 |
-| 结构容量 | 真实建议数量范围内的 series/items/nodes |
+| Title length | `Revenue Trend`, `Implementation Plan` |
+| Data format | `$245.5M`, `98.5%`, `2026 Q1` |
+| Normal line breaks | A short description spanning 2–3 lines |
+| Structural capacity | Series, items or nodes within a realistic recommended range |
 
-**禁止——用占位内容讲故事**：不写长篇营销文案、部门归属、真实品牌或无法复用的项目背景。
+**Forbidden — storytelling through placeholders** — Omit lengthy marketing
+copy, departmental affiliations, actual brands and project-specific background
+that cannot be reused.
 
-### 7.2 分类索引与规划投影
+### 7.2 Family Indexes and Planning Vocabularies
 
-新增模板只登记到其 owning family index：
+Register a new template only in its own family index.
 
-| 分类 | 目录 | 机器索引 | 规划词汇表 |
+| Family | Directory | Machine index | Planning vocabulary |
 |---|---|---|---|
 | `chart` | `charts/` | `charts_index.json` → `charts` | `chart-vocabulary.md` |
 | `table` | `tables/` | `tables_index.json` → `tables` | `table-vocabulary.md` |
 
-每个 `<key>.summary` 使用相同的选择句合同：
+Use the same selection sentence pattern for each `<key>.summary`.
 
 ```json
 "line_chart": {
@@ -336,57 +402,67 @@ Catalog 模板本身只有一个主 Chart，可保留上述 unscoped marker 与
 }
 ```
 
-`summary` 保留 `Pick for ... Skip if ...` 句式，供可选的机器召回诊断使用；
-规划主路径不读取这些记录。Chart 与 Table 的规划词汇表必须完整列出各自同一组
-canonical `family/<key>`，只说明信息关系，不写 SVG 实现、布局参数或选择结论。
+Keep `Pick for ... Skip if ...` in `summary` for optional machine recall
+diagnostics. The main planning workflow skips these records. Each Chart or Table
+planning vocabulary must list the complete set of canonical `family/<key>`
+references in its index. Describe only the information relationship.
+Omit SVG implementation, layout parameters and selection decisions.
 
-**硬规则**：每个分类的 `meta.total` 统计规范引用，规划词汇表的成员集合须与索引完全一致。
-省略 `kind` 的静态条目必须有同目录的 `<key>.svg`。生成器条目声明 `generator`，
-不填 `path`，不再保留同名 SVG。不要建立第二份成员清单。
+**Hard rule** — Count canonical references in each family's `meta.total`.
+Vocabulary membership must match the index exactly. Static entries with no
+`kind` require a sibling `<key>.svg`. Generator entries declare `generator`,
+omit `path` and retain no same-named SVG. Never create another membership list.
 
 ---
 
-## 8. 迁移边界
+## 8. Migration Boundaries
 
-两个分类保留 39 个规范引用，其中 Chart 33 个、Table 6 个。静态 SVG 共 24 份，
-包括 21 份图表和 3 份表格。其余 15 份同名静态预览已退役，规范引用保持有效。
-其中 11 种图表和 3 种表格由 [`data_visual_svg.py`](../scripts/docs/data-visual.md)
-根据同一份输入计算可见图形和原生投影。`chart/word_cloud` 使用
-[`diagram_fragment_svg.py`](../scripts/docs/diagram-fragment.md#wordcloud) 的
-`wordcloud` 类型。两份索引分别维护成员清单。
+The two families retain 39 canonical references, comprising 33 Charts and
+6 Tables. The 24 static SVGs cover 21 charts and 3 tables. The other 15
+references remain valid after retirement of their same-named previews.
+For 11 charts and 3 tables, [`data_visual_svg.py`](../scripts/docs/data-visual.md)
+computes both visible geometry and the native projection from the same input.
+`chart/word_cloud` uses [`diagram_fragment_svg.py`](../scripts/docs/diagram-fragment.md#wordcloud)
+with kind `wordcloud`. Each index maintains its own membership.
 
-**硬规则——拓扑由现场生成，不从目录召回**：从来源 deck 吸收的是 Shape
-grammar 和构形思维，而不是页面示例清单。先还原顺序、层级、分组、分区、连接、
-交叠等真实关系，再由 `executor-structure.md` 使用区域、节点、主轴、连接、标签与
-装饰等角色现场组合。Default 在 §IX 描述该关系，Quick 在当前上下文作同一判断；
-两条路径都不依赖 `structure/<key>` 或固定 SVG，不能因 Quick 跳过 §VII/lock 就跳过
-Structure 载体判断。
+**Hard rule — compose topology on demand** — Learn shape grammar and
+composition from source decks without compiling a catalog of example slides.
+Recover actual order, hierarchy, grouping, partitions, links and overlaps.
+When geometry carries these relationships, use `executor-structure.md` to
+compose fields, nodes, spines, edges, labels and garnish for the slide.
 
-**已批准的图表容量迁移**：
+Advanced Mode records relationships in §IX for a planned outline.
+With an unrestricted outline or in Standard Mode, make the same decision
+in active context. Neither mode relies on `structure/<key>` or a fixed SVG.
+Standard Mode must still assess whether geometry should carry relationships
+even though it skips §VII and the lock.
 
-| 规范 key | 已批准边界 | 兼容处理 |
+**Approved chart capacity migration**
+
+| Canonical key | Approved scope | Compatibility |
 |---|---|---|
-| `gauge_chart` | 2026-08-10：中性预览从三个并列 Gauge 重组为一个有界域、明确目标或阈值的 KPI；多个同级 KPI 改用 `bullet_chart` 或 `progress_bar_chart` | canonical key 保持不变；旧三指标示例不再作为可读取容量合同，无需 alias |
+| `gauge_chart` | On 2026-08-10, the neutral preview changed from three parallel gauges to a single KPI with a bounded domain and explicit target or threshold. Use `bullet_chart` or `progress_bar_chart` for multiple peer KPIs | The canonical key stays unchanged. The old three-metric example no longer defines capacity. No alias is needed |
 
-**规范 Table 集合**：
+**Canonical Table set**
 
-| 规范 key | 核心信息关系 |
+| Canonical key | Core information relationship |
 |---|---|
-| `record_table` | 每行一条记录、每列一个稳定字段 |
-| `metric_table` | 实体与 KPI 的交点承载度量、变化、状态或 cell 内微图形 |
-| `comparison_matrix` | 行维度与列方案的交点承载文本、精确值或异构事实 |
-| `feature_matrix` | 能力与方案的交点承载支持、不支持、部分支持或例外状态 |
-| `rating_matrix` | 评价维度与方案的交点使用同一套序数等级 |
-| `hierarchical_table` | 分组或缩进行、明细与小计/总计形成层级网格 |
+| `record_table` | One record per row, one stable field per column |
+| `metric_table` | Each entity × KPI intersection holds a measure, change, status or in-cell graphic |
+| `comparison_matrix` | Each row dimension × column option intersection holds text, an exact value or heterogeneous facts |
+| `feature_matrix` | Each capability × option intersection shows full, absent or partial support, or an exception |
+| `rating_matrix` | Each criterion × option intersection uses the same ordinal scale |
+| `hierarchical_table` | Grouped or indented rows, detail, subtotals and totals form a hierarchical grid |
 
-**硬规则——先判定语义分类，再看物理对象**：PowerPoint 中的物理
-Table 对象不自动属于 `table` family。只有行头与列头的交点可寻址为一个事实时才是
-Table；日期或持续时间决定 `x`/`width` 的排期是 `chart/gantt_chart`；阶段与泳道只
-表达定性活动位置时由 runtime Structure 构建。
+**Hard rule — classify meaning before physical objects** — A native
+PowerPoint Table belongs to `table` only when a row and column header jointly
+identify a fact. A schedule whose dates or durations determine `x`/`width`
+belongs to `chart/gantt_chart`. Use runtime Structure when stages and swimlanes
+express only the qualitative placement of activities.
 
-**规范目录别名**：
+**Canonical catalog aliases**
 
-| 规范引用 | 旧版裸 key |
+| Canonical reference | Legacy bare key |
 |---|---|
 | `table/record_table` | `basic_table` |
 | `table/metric_table` | `consulting_table` |
@@ -396,76 +472,85 @@ Table；日期或持续时间决定 `x`/`width` 的排期是 `chart/gantt_chart`
 | `table/hierarchical_table` | `financial_statement_table` |
 | `chart/gantt_chart` | `project_schedule_table` |
 
-新文档、§VII 和 `page_visualizations` 只写 canonical `chart|table/<key>`。表中 Alias
-只服务旧 `page_charts` 读取，不是新模板命名候选；旧的 family-qualified key 不获得
-兼容特权。此前 36 个 canonical Structure bare key 只在旧 `page_charts` 读取时保留为
-`legacy-structure-intent`：它没有 canonical SVG、path 或 reference，不参与 recall，
-也不能写入新 §VII/lock。消费方把该意图投影为定性关系提示，再交给 runtime Structure
-构形；不得把它伪装成仍存活的模板。
+Use only canonical `chart|table/<key>` references in new documents, §VII and
+`page_visualizations`. The aliases above serve only reads of legacy
+`page_charts`. Never use them to name new templates. Legacy family-qualified
+keys receive no special compatibility treatment.
 
-**硬规则**：修改一个仍属 canonical 的模板时先冻结可见文本、数据和结构层级，
-再简化确认无语义的效果、补齐直属根 bounds，并完成文本差异、独立渲染与双路线
-验证。经本节明确登记的 catalog 合并/重组/退役不要求保留旧示例文案；除此之外，未经
-说明的文本删除、改写或结构边界丢失都会阻断变更。
+The 36 former canonical bare Structure keys resolve to `legacy-structure-intent`
+only when reading legacy `page_charts`. These intents have no canonical SVG,
+path or reference. They never participate in recall or enter a new §VII or
+lock. Consumers convert the intent into a qualitative relationship hint for
+runtime Structure. Never present it as an active template.
 
----
-
-## 9. 检查清单
-
-### 9.1 结构与可读性
-
-- [ ] SVG 独立可渲染，`viewBox` 为 `0 0 1280 720`。
-- [ ] 源码有正常缩进、语义 ID 和必要结构注释。
-- [ ] 原有可见文本、数值、单位、来源、状态和关系保持不变；删除项只有审核过的重复信息。
-- [ ] 真实信息单元、父子层级、阶段范围和输出区仍有清楚边界。
-- [ ] 每个可见直属根 `<g>` 有准确的 `data-pptx-bounds`；嵌套组不滥加 bounds。
-- [ ] 模板只保留结构、数据编码和必要中性预览。
-- [ ] 字体在根或清楚父组继承，文本字号不小于 12。
-
-### 9.2 风格归属
-
-- [ ] 无固定项目调色板、品牌字体或品牌 chrome。
-- [ ] 纯装饰效果已减少，但没有以“去装饰”为由删除结构框线或压平层级。
-- [ ] 颜色差异确实表达 series、state、positive/negative 等语义。
-- [ ] 标题、副标题和来源只用于展示必要结构或容量。
-
-### 9.3 分类与 PowerPoint
-
-- [ ] 分类判定正确：Chart 为数值驱动、Table 为行 × 列事实网格；定性拓扑退出 catalog 并由 runtime Structure 构建。
-- [ ] Chart/Table 模板不含 Master/Layout/layer/placeholder ownership metadata。
-- [ ] Calculator-supported Chart 保留准确 `chart-plot-area` 标记。
-- [ ] Eligible Chart/Table 的 metadata 与可见 fallback 数据一致。
-- [ ] 默认 Shape-first 导出通过。
-- [ ] 存在 replacement marker 时，显式 native Chart/Table 导出通过。
-- [ ] `svg_quality_checker.py` 无 error；warning 已人工判断。
-
-### 9.4 目录
-
-- [ ] 每项只在所属分类登记一次，索引与词汇表一致，生成器和静态 SVG 条目数之和等于 `meta.total`。
-- [ ] 修改 key/summary 后通过 `visualization_recall.py validate` 和 recall 烟测。
-- [ ] 前后可见文本差异已审阅，非重复内容没有意外丢失或改写。
-- [ ] 前后渲染对比确认结构仍可读。
-- [ ] 记录 bytes/tokens 变化，但不以牺牲源码可读性换取数字。
+**Hard rule** — Before changing a canonical template, freeze its visible text,
+data and structural hierarchy. Simplify only effects verified to carry no
+meaning. Complete the direct root bounds, then review text differences,
+render standalone and validate both export paths. Only catalog mergers,
+reorganizations and retirements explicitly recorded here may omit old example
+wording. Otherwise, unexplained text deletion, rewriting or loss of structural
+boundaries blocks the change.
 
 ---
 
-## 10. 验证命令
+## 9. Checklist
+
+### 9.1 Structure and Readability
+
+- [ ] The SVG renders independently with `viewBox` set to `0 0 1280 720`.
+- [ ] Source has normal indentation, semantic IDs and necessary structural comments.
+- [ ] Original visible text, values, units, sources, states and relationships remain intact. Only reviewed duplicates were removed.
+- [ ] Information units, parent-child hierarchy, stage extents and output regions still have clear boundaries.
+- [ ] Each visible direct root `<g>` has accurate `data-pptx-bounds`. Nested groups carry no redundant bounds.
+- [ ] The template retains only structure, data encoding and essential neutral preview styling.
+- [ ] Fonts inherit from the root or a clear parent group. All text sizes are at least 12.
+
+### 9.2 Style Ownership
+
+- [ ] No fixed project palette, brand fonts or brand chrome.
+- [ ] Decorative effects were reduced without removing structural frames or flattening hierarchy.
+- [ ] Color differences convey series, state, positive/negative values or other meaning.
+- [ ] Titles, subtitles and sources demonstrate only necessary structure or capacity.
+
+### 9.3 Classification and PowerPoint
+
+- [ ] Charts are value-driven. Tables are row × column grids of facts. Runtime Structure handles qualitative topology outside the catalog.
+- [ ] Chart/Table templates contain no Master/Layout/layer/placeholder ownership metadata.
+- [ ] Calculator-supported Charts retain accurate `chart-plot-area` markers.
+- [ ] Eligible Chart/Table metadata matches visible fallback data.
+- [ ] Default Shape-first export passes.
+- [ ] Explicit native Chart/Table export passes when a replacement marker exists.
+- [ ] `svg_quality_checker.py` reports no errors. Warnings have been reviewed manually.
+
+### 9.4 Catalog
+
+- [ ] Each entry appears once in its own family. Index and vocabulary agree. Generator and static SVG counts sum to `meta.total`.
+- [ ] After key or summary changes, `visualization_recall.py validate` and a recall smoke test pass.
+- [ ] Before/after visible text differences were reviewed. No unique content was lost or rewritten accidentally.
+- [ ] Before/after renders confirm the structure remains readable.
+- [ ] Byte and token changes are recorded without sacrificing source readability.
+
+---
+
+## 10. Validation Commands
 
 ```bash
-# 静态 SVG
+# Static SVG
 python3 skills/ppt-master/scripts/svg_quality_checker.py \
   skills/ppt-master/templates/<family-directory>/<key>.svg \
   --canonical-authoring
 
-# 解析规范引用
+# Resolve a canonical reference
 python3 skills/ppt-master/scripts/visualization_recall.py validate \
   <family>/<key>
 
-# 生成器条目
+# Generator entries
 python3 skills/ppt-master/scripts/data_visual_svg.py describe line_chart
 python3 skills/ppt-master/scripts/diagram_fragment_svg.py describe wordcloud
 
-# 作者态必须已紧凑；Checker 只读验证，不在检查后重写
+# Author compact source. The checker is read-only. Do not rewrite after checking.
 ```
 
-**验证**：修改后至少完成 XML 解析、独立 SVG 渲染、Checker、默认 Shape-first 导出，以及 marker 模板的 native Chart/Table 导出。
+**Validation** — After a template change, at minimum parse the XML, render the
+standalone SVG, run the checker, verify default Shape-first export and verify
+native Chart/Table export for templates with markers.

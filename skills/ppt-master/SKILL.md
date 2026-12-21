@@ -31,14 +31,14 @@ Each route owns its procedure.
 3. Read [`workflows/routing.md`](workflows/routing.md) to select exactly one route and profile.
 4. Read only that selected runtime authority and its triggered supporting files.
 
-**Hard rule — selected authority only**: never load a second top-level route or both Default and Quick runtimes. Image to PPTX and Beautify are mutually exclusive.
+**Hard rule — selected authority only**: never load a second top-level route or both Standard Mode and Advanced Mode runtimes. Image to PPTX and Beautify are mutually exclusive.
 
 ## Authored Expression Range
 
 **Reference** — Native PowerPoint capabilities (contracts and boundaries live in route and Executor references):
 
 - **Text** — Editable `<text>` frames with rich inline `<tspan>` emphasis, solid outlines, gradient/picture fills, native bullets, rotation, and shadow/glow.
-- **Shapes & Geometry** — Primitives, 187 Office presets (with adjustments where defined) and bound connectors (`preset_shape_svg.py`), 6 Boolean contour operations including glyph cutouts (`shape_boolean_svg.py`), freeform paths, procedural fragments (`svg_draft.py`), per-page Python slide composition (`svg_slide.py`), and static `<use>` reuse.
+- **Shapes & Geometry** — Primitives, 187 Office presets (176 shapes with adjustments where defined and 11 bindable connectors) (`preset_shape_svg.py`), 6 Boolean contour operations including glyph cutouts (`shape_boolean_svg.py`), freeform paths, procedural fragments (`svg_draft.py`), per-page Python slide composition (`svg_slide.py`), and static `<use>` reuse.
 - **Images & Derivatives** — Fit/fill crops, single-contour `<clipPath>` shaping, addressable multi-window nested crops, transparent AI illustration/icon/lettering sheets (`slice_images.py`), animated `.gif`, registered RGBA layers, and deterministic pre-authoring pixel treatments (`image_treat.py`).
 - **Paint, Lines & Effects** — Solid/channel-alpha paint, linear/focal radial gradients, 54 DrawingML preset patterns, flat native background promotion, preset/custom dashes, native line-end markers, and outer shadow/glow filters.
 - **Icons** — 5 bundled vector libraries (`chunk-filled`, `tabler-filled`, `tabler-outline`, `phosphor-duotone`, `simple-icons` brand marks) synced via `icon_sync.py`, plus custom multi-color SVGs.

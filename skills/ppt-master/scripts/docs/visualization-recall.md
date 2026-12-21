@@ -1,6 +1,6 @@
 # Visualization Candidate Recall
 
-Default Strategist and Quick read both complete vocabularies before planning.
+Both Generate modes read both complete vocabularies before planning.
 They choose references under [`plan-core.md`](../../references/plan-core.md) §5.2
 and run `visualization_recall.py validate` on their selections. The optional
 `recall` command ranks candidates for diagnostic review.
@@ -10,9 +10,9 @@ and run `visualization_recall.py validate` on their selections. The optional
 | Chart | [`chart-vocabulary.md`](../../templates/charts/chart-vocabulary.md) | [`charts_index.json`](../../templates/charts/charts_index.json) |
 | Table | [`table-vocabulary.md`](../../templates/tables/table-vocabulary.md) | [`tables_index.json`](../../templates/tables/tables_index.json) |
 
-Qualitative Structure does not enter recall. Default records its relationship
-model in §IX; Quick keeps the same decision in active context. Both load
-`executor-structure.md` and compose the shapes for the current page.
+Qualitative structure stays outside recall. Advanced Mode records relationships
+in §IX only for a planned outline. Otherwise, as in Standard Mode, resolve them
+in context. Consult `executor-structure.md` when geometry carries the relationship.
 
 ## Optional recall diagnostics
 
@@ -59,8 +59,8 @@ results against both vocabularies. At low or no confidence, rerun with
 
 ## Validate selected references
 
-Validate every selected reference before Default writes Design Spec §VII and
-`spec_lock.md page_visualizations`, or before Quick uses it in active context.
+Validate selected references before using them in Standard Mode or recording
+them in the optional Design Spec §VII in Advanced Mode.
 
 ```bash
 python3 skills/ppt-master/scripts/visualization_recall.py validate \
@@ -92,15 +92,15 @@ python3 skills/ppt-master/scripts/visualization_recall.py validate \
   --legacy-bare pros_cons_chart
 ```
 
-A Default `no-template-match` page appears in neither §VII nor
-`page_visualizations`. Record its custom fallback in §IX.
+An Advanced Mode `no-template-match` page appears in neither §VII nor
+`page_visualizations`. Record its custom fallback in §IX when the outline is planned.
 
 ## Selection boundary
 
-- Default records `Page | Family | Template | Usage` for each positive
-  selection and projects `family/key` into `page_visualizations`.
-- Usage states one concise page-local purpose. Detailed adaptation remains in §IX.
-- Quick keeps the selected reference and purpose only in active context.
+- Standard Mode keeps the selected reference and purpose in active context.
+- Advanced Mode records planned references as `Page | Family | Template | Usage`.
+  `compile-lock` projects `family/key` into `page_visualizations`.
+- Usage states one concise page-local purpose. A planned outline can add detail in §IX.
 - Structure is a separate runtime information model, never a catalog candidate
   or `page_visualizations` entry.
 - Keep `no-template-match`, empty tables, summaries, paths, generator metadata

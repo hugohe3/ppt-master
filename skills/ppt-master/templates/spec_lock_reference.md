@@ -66,7 +66,7 @@ Optional data sections: `images`, `page_visualizations` (Chart/Table only).
 ## 4. Field Grammar Index
 
 - `font_family`, `title_family`, `body_family`, `<role>_family`: non-empty PPT-safe stack (`font_family` is compatibility default, never erasing role differences).
-- Size anchors: positive finite unitless px ([`executor-base.md`](../references/executor-base.md) §2.1 band & display rules).
+- Size anchors: positive finite unitless px ([`executor-base.md`](../references/executor-base.md) §2 band & display rules).
 - `icons.library`: `chunk-filled`, `tabler-filled`, `tabler-outline`, `phosphor-duotone`, or `none`; illustrated-icon slices belong under `images`, not `icons`.
 - `image_rendering`: catalog ID or `custom` + `image_rendering_behavior`.
 - `images`: `- <key>: images/<filename> | source=<ai|web|user|script|placeholder|slice> | crop=<adaptive|no-crop>` (omit unplaced `Source` / `Illustration Sheet` rows; `Image pattern` stays in §VIII).
@@ -89,4 +89,4 @@ Optional data sections: `images`, `page_visualizations` (Chart/Table only).
 
 ## 6. Anchor and Extension Semantics
 
-Confirmed palette roles and declared typography roles are cross-page anchors. Local tints, gradients, shadows, non-structural display numerals/callouts, and one-off display families need no lock row ([`executor-base.md`](../references/executor-base.md) §2.1). Add a new lock row only when a choice becomes a recurring structural role across pages — never to silence an advisory warning.
+Confirmed palette roles and declared typography roles are cross-page anchors. Local tints, gradients, shadows, non-structural display numerals/callouts, and one-off display families need no lock row ([`executor-base.md`](../references/executor-base.md) §2). Declare recurring restricted roles in `design_spec.md` and recompile. Never edit a lock to silence an advisory warning.

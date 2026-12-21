@@ -1,6 +1,6 @@
 # SVG Icon Library
 
-**12,027 SVG icons** across five libraries. Default Strategist or the Quick main agent chooses at most one primary stylistic library; `simple-icons` (real brand logos) may be prepared alongside it or alone and is never a Confirm UI choice. Licenses and notices: [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
+**12,027 SVG icons** across five libraries. Each Generate mode uses at most one primary stylistic library; `simple-icons` (real brand logos) may be prepared alongside it or alone and is never a Confirm UI choice. Licenses and notices: [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
 
 | Library | Style & Weight | Count | viewBox | Prefix |
 |---|---|---:|---|---|

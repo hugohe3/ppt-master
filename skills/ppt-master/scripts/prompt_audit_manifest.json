@@ -288,7 +288,7 @@
       "max_tokens": 70000
     },
     "route.generate.quick-generate.default-motion": {
-      "description": "Ordinary Quick Generate default path with speaker notes and default custom-animations stage (executor-notes + animations.md + customize-animations). Preservation profiles (Beautify, Image to PPTX) keep route.generate.quick-generate's independent budget.",
+      "description": "Ordinary Standard Mode default path with speaker notes and default custom-animations stage (executor-notes + animations.md + customize-animations). Preservation profiles (Beautify, Image to PPTX) keep route.generate.quick-generate's independent budget.",
       "scope": "cumulative",
       "include": [
         "route.generate.quick-generate",
@@ -299,7 +299,7 @@
       "max_tokens": 115000
     },
     "route.generate.quick-generate.beautify": {
-      "description": "Quick Generate with the shared strict 1:1 Beautify profile. Ceiling raised after BUDGET_LOAD_SET reported 136685 tokens.",
+      "description": "Standard Mode with the shared strict 1:1 Beautify profile. Ceiling raised after BUDGET_LOAD_SET reported 136685 tokens.",
       "scope": "cumulative",
       "include": [
         "route.generate.quick-generate",
@@ -309,7 +309,7 @@
       "max_tokens": 140000
     },
     "route.generate.quick-generate.image-to-pptx": {
-      "description": "Quick-only Image to PPTX with OCR text evidence, raw-SVG finishing core, text-removed bases, registration-checked reference-image layers, and shared plates.",
+      "description": "Image to PPTX in Standard Mode with OCR text evidence, raw-SVG finishing core, text-removed bases, registration-checked reference-image layers, and shared plates.",
       "scope": "cumulative",
       "include": [
         "route.generate.quick-generate.in-hand-image",
@@ -323,7 +323,7 @@
       "max_tokens": 160000
     },
     "route.generate.quick-generate.video-design": {
-      "description": "Quick Generate with conditional video-delivery design, frozen-script notes, custom animation, and narration/audio delivery. Ceiling raised after BUDGET_LOAD_SET reported 178699 tokens.",
+      "description": "Standard Mode with conditional video-delivery design, frozen-script notes, custom animation, and narration/audio delivery. Ceiling raised after BUDGET_LOAD_SET reported 178699 tokens.",
       "scope": "cumulative",
       "include": [
         "route.generate.quick-generate",
@@ -336,7 +336,7 @@
       "max_tokens": 180000
     },
     "route.generate.quick-generate.template-fusion": {
-      "description": "Quick Generate with the maximum Brand, Style, Layout, and Deck exact-root fusion; installed Layout/Deck ownership loads executor-structured.md and pptx-structure-interface.md unless visual-only keeps pages flat. Ceiling raised after BUDGET_LOAD_SET reported 150785 tokens.",
+      "description": "Standard Mode with the maximum Brand, Style, Layout, and Deck exact-root fusion; installed Layout/Deck ownership loads executor-structured.md and pptx-structure-interface.md unless visual-only keeps pages flat. Ceiling raised after BUDGET_LOAD_SET reported 150785 tokens.",
       "scope": "cumulative",
       "include": [
         "route.generate.quick-generate",
@@ -349,7 +349,7 @@
       "max_tokens": 155000
     },
     "route.generate.quick-generate.topic-research": {
-      "description": "Quick Generate with gap-targeted factual research before direct resource preparation and SVG authoring. Ceiling raised after BUDGET_LOAD_SET reported 131440 tokens.",
+      "description": "Standard Mode with gap-targeted factual research before direct resource preparation and SVG authoring. Ceiling raised after BUDGET_LOAD_SET reported 131440 tokens.",
       "scope": "cumulative",
       "include": [
         "route.generate.quick-generate",
@@ -359,7 +359,7 @@
       "max_tokens": 135000
     },
     "route.generate.quick-generate.icon": {
-      "description": "Quick Generate with project-local bundled icon selection and synchronization; the icon capability contract is already in the fixed planning context. Ceiling raised after BUDGET_LOAD_SET reported 128946 tokens.",
+      "description": "Standard Mode with project-local bundled icon selection and synchronization; the icon capability contract is already in the fixed planning context. Ceiling raised after BUDGET_LOAD_SET reported 128946 tokens.",
       "scope": "cumulative",
       "include": [
         "route.generate.quick-generate"
@@ -368,7 +368,7 @@
       "max_tokens": 130000
     },
     "route.generate.quick-generate.in-hand-image": {
-      "description": "Quick Generate with supplied, extracted, or placeholder image resources prepared before SVG authoring. Ceiling raised after BUDGET_LOAD_SET reported 133387 tokens.",
+      "description": "Standard Mode with supplied, extracted, or placeholder image resources prepared before SVG authoring. Ceiling raised after BUDGET_LOAD_SET reported 133387 tokens.",
       "scope": "cumulative",
       "include": [
         "route.generate.quick-generate",
@@ -378,7 +378,7 @@
       "max_tokens": 135000
     },
     "route.generate.quick-generate.formula": {
-      "description": "Quick Generate with direct PowerPoint-native formula marker authoring. Ceiling raised after BUDGET_LOAD_SET reported 131188 tokens.",
+      "description": "Standard Mode with direct PowerPoint-native formula marker authoring. Ceiling raised after BUDGET_LOAD_SET reported 131188 tokens.",
       "scope": "cumulative",
       "include": [
         "route.generate.quick-generate",
@@ -388,7 +388,7 @@
       "max_tokens": 135000
     },
     "route.generate.quick-generate.hyperlink": {
-      "description": "Quick Generate with direct PowerPoint-native external and same-deck hyperlink authoring. Ceiling raised after BUDGET_LOAD_SET reported 130116 tokens.",
+      "description": "Standard Mode with direct PowerPoint-native external and same-deck hyperlink authoring. Ceiling raised after BUDGET_LOAD_SET reported 130116 tokens.",
       "scope": "cumulative",
       "include": [
         "route.generate.quick-generate",
@@ -398,7 +398,7 @@
       "max_tokens": 135000
     },
     "route.generate.quick-generate.ai-two-types": {
-      "description": "Quick Generate with AI resource preparation, representative rendering inputs, and two local image types. Ceiling raised after BUDGET_LOAD_SET reported 160162 tokens.",
+      "description": "Standard Mode with AI resource preparation, representative rendering inputs, and two local image types. Ceiling raised after BUDGET_LOAD_SET reported 160162 tokens.",
       "scope": "cumulative",
       "include": [
         "route.generate.quick-generate",
@@ -409,7 +409,7 @@
       "max_tokens": 165000
     },
     "route.generate.quick-generate.web-image": {
-      "description": "Quick Generate with web resource preparation, provenance, attribution, and image execution. Ceiling raised after BUDGET_LOAD_SET reported 115146 tokens.",
+      "description": "Standard Mode with web resource preparation, provenance, attribution, and image execution. Ceiling raised after BUDGET_LOAD_SET reported 115146 tokens.",
       "scope": "cumulative",
       "include": [
         "route.generate.quick-generate",
@@ -421,7 +421,7 @@
       "max_tokens": 145000
     },
     "route.generate.quick-generate.visualization": {
-      "description": "Quick Generate with complete Chart/Table expression vocabularies already in the fixed planning context, their data-object branches, optional native-data metadata, and chart-coordinate verification before the final checker; the fixed Quick context already carries Shape Composition Grammar. Ceiling raised after BUDGET_LOAD_SET reported 147143 tokens.",
+      "description": "Standard Mode with complete Chart/Table expression vocabularies already in the fixed planning context, their data-object branches, optional native-data metadata, and chart-coordinate verification before the final checker. Ceiling raised after BUDGET_LOAD_SET reported 147143 tokens.",
       "scope": "cumulative",
       "include": [
         "route.generate.quick-generate",
@@ -462,7 +462,7 @@
       "max_tokens": 130000
     },
     "stage.generate.apply-template-workspace": {
-      "description": "Post-Stage-1 Default or Quick exact-root workspace validation, installation, and fusion framework.",
+      "description": "Advanced Mode post-Stage-1 or Standard Mode exact-root workspace validation, installation, and fusion framework.",
       "scope": "incremental",
       "files": [
         "skills/ppt-master/workflows/stages/apply-template-workspace.md",
@@ -585,7 +585,7 @@
       "max_tokens": 19000
     },
     "route.generate.flat-no-image": {
-      "description": "Default fixed Generate-PPTX context with no image-acquisition role. Ceiling raised after BUDGET_LOAD_SET reported 177085 tokens.",
+      "description": "Advanced Mode fixed Generate-PPTX context with no image-acquisition role. Ceiling raised after BUDGET_LOAD_SET reported 177085 tokens.",
       "scope": "cumulative",
       "include": [
         "route.generate.planning",
@@ -596,7 +596,7 @@
       "max_tokens": 195000
     },
     "route.generate.flat-no-image.default-motion": {
-      "description": "Default flat Generate-PPTX path with default speaker notes and default custom-animations stage (animations.md + customize-animations). Preservation profiles (Beautify) keep route.generate.flat-no-image's independent budget.",
+      "description": "Advanced Mode flat Generate-PPTX path with default speaker notes and default custom-animations stage (animations.md + customize-animations). Preservation profiles (Beautify) keep route.generate.flat-no-image's independent budget.",
       "scope": "cumulative",
       "include": [
         "route.generate.flat-no-image",
@@ -606,7 +606,7 @@
       "max_tokens": 195000
     },
     "route.generate.flat-formula": {
-      "description": "Default flat Generate-PPTX context with direct PowerPoint-native formula marker authoring and no image branch. Ceiling raised after BUDGET_LOAD_SET reported 179089 tokens.",
+      "description": "Advanced Mode flat Generate-PPTX context with direct PowerPoint-native formula marker authoring and no image branch. Ceiling raised after BUDGET_LOAD_SET reported 179089 tokens.",
       "scope": "cumulative",
       "include": [
         "route.generate.planning-formula",
@@ -618,7 +618,7 @@
       "max_tokens": 200000
     },
     "route.generate.flat-hyperlink": {
-      "description": "Default flat Generate-PPTX context with PowerPoint-native external and same-deck hyperlink authoring. Ceiling raised after BUDGET_LOAD_SET reported 178236 tokens.",
+      "description": "Advanced Mode flat Generate-PPTX context with PowerPoint-native external and same-deck hyperlink authoring. Ceiling raised after BUDGET_LOAD_SET reported 178236 tokens.",
       "scope": "cumulative",
       "include": [
         "route.generate.planning",
@@ -767,7 +767,7 @@
       "max_tokens": 205000
     },
     "route.generate.flat-no-image.video-design": {
-      "description": "Default flat Generate-PPTX path with conditional video-delivery design, custom animation, and narration/audio delivery. Ceiling raised after BUDGET_LOAD_SET reported 222116 tokens.",
+      "description": "Advanced Mode flat Generate-PPTX path with conditional video-delivery design, custom animation, and narration/audio delivery. Ceiling raised after BUDGET_LOAD_SET reported 222116 tokens.",
       "scope": "cumulative",
       "include": [
         "route.generate.flat-no-image",
@@ -779,7 +779,7 @@
       "max_tokens": 245000
     },
     "route.generate.flat-no-image-visualization": {
-      "description": "Default flat Generate-PPTX path with visualization-reference consumption, all three information-model branches from the fixed Executor core, optional native-data replacement, and chart verification. Ceiling raised after BUDGET_LOAD_SET reported 194079 tokens.",
+      "description": "Advanced Mode flat Generate-PPTX path with visualization-reference consumption, all three information-model branches, optional native-data replacement, and chart verification. Ceiling raised after BUDGET_LOAD_SET reported 194079 tokens.",
       "scope": "cumulative",
       "include": [
         "route.generate.flat-no-image",
@@ -841,7 +841,7 @@
       "max_tokens": 220000
     },
     "route.generate.topic-only-flat-no-image": {
-      "description": "Topic research followed by the default flat no-image Generate-PPTX path. Ceiling raised after BUDGET_LOAD_SET reported 179579 tokens.",
+      "description": "Topic research followed by the Advanced Mode flat no-image Generate-PPTX path. Ceiling raised after BUDGET_LOAD_SET reported 179579 tokens.",
       "scope": "cumulative",
       "include": [
         "stage.generate.topic-research",
@@ -984,7 +984,7 @@
       "max_tokens": 2750
     },
     "profile.generate.beautify-pptx": {
-      "description": "Strict 1:1 wording, order, and page-count profile with Default and explicit Quick branches.",
+      "description": "Strict 1:1 wording, order, and page-count profile with Standard Mode by default and Advanced Mode on request.",
       "scope": "incremental",
       "files": [
         "skills/ppt-master/workflows/profiles/beautify-pptx.md"
@@ -992,7 +992,7 @@
       "max_tokens": 7750
     },
     "profile.generate.image-to-pptx": {
-      "description": "Quick-only profile for reconstructing raster page frames as editable PPTX. Ceiling raised to 4250 when OCR text evidence and the page procedure were added (4046 tokens); one assembly path with layer checks since (4243 tokens).",
+      "description": "Standard Mode profile for reconstructing raster page frames as editable PPTX. Ceiling raised to 4250 when OCR text evidence and the page procedure were added (4046 tokens); one assembly path with layer checks since (4243 tokens).",
       "scope": "incremental",
       "files": [
         "skills/ppt-master/workflows/profiles/image-to-pptx.md"
@@ -1000,7 +1000,7 @@
       "max_tokens": 4250
     },
     "stage.generate.video-design": {
-      "description": "Conditional recorded/self-running delivery design and prepared final-script handling shared by Default and Quick.",
+      "description": "Conditional recorded/self-running delivery design and prepared final-script handling shared by Advanced Mode and Standard Mode.",
       "scope": "incremental",
       "files": [
         "skills/ppt-master/references/video-design.md"
@@ -1281,7 +1281,7 @@
       "max_tokens": 5000
     },
     "route.generate.quick-generate.effects": {
-      "description": "Quick Generate compatibility audit envelope including the resident effects module.",
+      "description": "Standard Mode compatibility audit envelope including the on-demand effects module.",
       "scope": "cumulative",
       "include": [
         "route.generate.quick-generate",
@@ -1291,7 +1291,7 @@
       "max_tokens": 130000
     },
     "route.generate.quick-generate.native-shape": {
-      "description": "Quick Generate compatibility audit envelope including the resident native-shape module.",
+      "description": "Standard Mode compatibility audit envelope including the on-demand native-shape module.",
       "scope": "cumulative",
       "include": [
         "route.generate.quick-generate",
@@ -1301,7 +1301,7 @@
       "max_tokens": 130000
     },
     "route.generate.quick-generate.structure": {
-      "description": "Quick Generate compatibility audit envelope including the resident structure module.",
+      "description": "Standard Mode compatibility audit envelope including the on-demand structure module.",
       "scope": "cumulative",
       "include": [
         "route.generate.quick-generate",
@@ -2122,7 +2122,7 @@
             {
               "path": "skills/ppt-master/references/executor-visualization.md",
               "role": "compatibility",
-              "fingerprint": "68bc926b12c4",
+              "fingerprint": "0c8a54d0fa18",
               "reason": "This site documents a legacy or omission compatibility boundary."
             },
             {
@@ -2158,7 +2158,7 @@
             {
               "path": "skills/ppt-master/workflows/stages/apply-template-workspace.md",
               "role": "consumer",
-              "fingerprint": "8490326d972a",
+              "fingerprint": "0ea9f2234583",
               "reason": "This stage documents how each Generate runtime consumes the prototype mapping."
             },
             {
@@ -2206,7 +2206,7 @@
             {
               "path": "skills/ppt-master/references/plan-core.md",
               "role": "reference",
-              "fingerprint": "52139ca1582a",
+              "fingerprint": "dcaa15c9eb32",
               "reason": "This shared planning core states the reading-mode lean of the tag as a bias, not a quota; the grammar stays with the schema."
             }
           ]
@@ -2218,7 +2218,7 @@
             {
               "path": "skills/ppt-master/references/executor-visualization.md",
               "role": "consumer",
-              "fingerprint": "063f2d19543f",
+              "fingerprint": "caa9e226a859",
               "reason": "This consumer needs the field contract for deterministic execution."
             },
             {
@@ -2445,7 +2445,7 @@
       },
       {
         "glob": "skills/ppt-master/scripts/docs/svg-contract.md",
-        "reason": "Closed SVG grammar reference for checker/exporter behavior; the always-read core carries the canonical forms, and generation roles open this file only when a check fails."
+        "reason": "Closed SVG grammar reference for checker/exporter behavior; the raw SVG core carries the canonical forms, and generation roles open this file only when a check fails."
       },
       {
         "glob": "skills/ppt-master/scripts/docs/confirm_ui.md",

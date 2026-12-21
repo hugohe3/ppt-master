@@ -1,16 +1,16 @@
-> See [`executor-base.md`](./executor-base.md) for the always-loaded Executor core.
+> See [`executor-base.md`](./executor-base.md) for the shared Executor core.
 
 # Executor Speaker-notes Branch
 
-Late-stage authority (loaded in the Executor bundle; apply after the final quality check when Speaker Notes is enabled) for generating or validating `notes/total.md`.
+After the final quality check, use this branch to generate or validate `notes/total.md` when enabled.
 
-**Trigger**: Speaker Notes enabled (Default: `design_spec.md §I`, missing legacy defaults enabled; Quick: agent enabled notes or narration). Narration requires notes; when disabled, skip this branch and create no `notes/total.md`.
+**Trigger**: Speaker Notes enabled (Advanced Mode: `design_spec.md §I`, missing legacy defaults enabled; Standard Mode: agent enabled notes or narration). Narration requires notes; when disabled, skip this branch and create no `notes/total.md`.
 
 ## 1. Complete Speaker-notes Document
 
 Write the whole deck to `notes/total.md` in one batch: `# <number>_<page_title>` per page (`# Slide <number>` valid for pre-roster scripts), separated by `---`. Only the heading is stripped before TTS — `notes_to_audio.py` reads the body verbatim, so write pure spoken prose only (no bullets, stage tags, labels, or duration lines). Keep one language unless bilingual is confirmed (then keep identical order with a blank line; audio-bound notes stay monolingual unless both should be read aloud). Spell out symbols/digits when literal TTS would misread them (e.g. Chinese "百分之六十八" instead of "68%").
 
-**Pre-SVG narration branch**: if `notes/total.md` already exists from any [`video-design.md`](./video-design.md) §3 pre-SVG path (supplied final/literal script, Default self-authored recorded/self-running narration, or Quick direct narrated video), validate instead of regenerating. Preserve every word/segment of a final/literal script; agent-authored pre-SVG narration (Default or Quick) may be repaired before audio only for final-SVG mismatches.
+**Pre-SVG narration branch**: if `notes/total.md` already exists from any [`video-design.md`](./video-design.md) §3 pre-SVG path (supplied final/literal script, Advanced Mode self-authored recorded/self-running narration, or Standard Mode direct narrated video), validate instead of regenerating. Preserve every word/segment of a final/literal script; agent-authored pre-SVG narration (either mode) may be repaired before audio only for final-SVG mismatches.
 
 **Length follows content**: typically 2–5 natural sentences (shorter on anchor pages, fuller on dense pages). Never pad, repeat, or drop meaning just to hit a duration target.
 
@@ -34,4 +34,4 @@ Flow in intended speaking order (claim → evidence/mechanism → implication/br
 | `balanced` | Link visible claim and evidence, explain trade-offs, bridge forward |
 | `presentation` | Carry reasoning, context, and detail intentionally kept off sparse slides |
 
-Put transitions naturally in the opening sentence. Return to Default Step 7.1 or `quick-generate.md` §4 to split and verify coverage.
+Put transitions naturally in the opening sentence. Return to Advanced Mode Step 7.1 or `quick-generate.md` §4 to split and verify coverage.

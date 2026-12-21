@@ -21,10 +21,10 @@ for text grids. The other three resolve to `<key>.svg`.
 objective planning-side information relationships without execution details or
 selection conclusions.
 
-Default Strategist and Quick read this vocabulary and the complete
+Both Generate modes read this vocabulary and the complete
 [`chart-vocabulary.md`](../charts/chart-vocabulary.md) before planning, then
-resolve their selections with `visualization_recall.py validate`. Default
-writes `table/<key>` to `page_visualizations`. Quick keeps it in active context.
+resolve their selections with `visualization_recall.py validate`. Advanced Mode
+compiles `table/<key>` into `page_visualizations`. Standard Mode keeps it in active context.
 See [`visualization-recall.md`](../../scripts/docs/visualization-recall.md) for
 SVG and generator resolutions, optional bilingual `recall --brief` diagnostics
 and legacy bare keys.
@@ -59,7 +59,7 @@ durations that drive horizontal task positions and lengths belong to
 `chart/gantt_chart`; qualitative stage/lane placement belongs to
 a page-specific Structure.
 
-Selecting a table reference does not itself select native output. Design Spec
-§IX/Quick names independent objects separately and decides
+Selecting a table reference does not itself select native output. Each mode
+names independent objects separately and decides
 `<object-key>=yes|no`; explicit `--native-charts-and-tables` export is a second
 opt-in.

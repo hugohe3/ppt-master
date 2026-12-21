@@ -84,7 +84,7 @@ A presentation is four layers: what is on the slide, how it is arranged, how it 
 | Concern | Status | Notes |
 |---|---|---|
 | Slide size | Systematized | The canvas contract selects the presentation format; the SVG `viewBox` is the single geometry truth with fail-closed validation, and every page in a deck must agree on one format |
-| Theme | Systematized | Lock-backed Default export derives each deck's `clrScheme`, major/minor fonts, and Master title/body size defaults from its palette and typography contract. Flat Quick keeps converter-default Theme scaffolding. Structured Quick retains installed per-Master source Themes when available and infers Master title/body size defaults from semantic slot carriers; SVG-derived page colors and fonts remain direct values |
+| Theme | Systematized | Standard Mode derives flat-deck colors, major/minor fonts and Master text sizes from authored SVGs. Advanced Mode honors locked roles and derives unrestricted ones. Structured export retains per-Master source Themes when available |
 | Font embedding | Bounded by design | Fonts are never embedded in the package; a brand or web face leads only after confirmed availability on the target system, otherwise export uses a safe family and keeps the intended face recorded in the Design Spec |
 | Slide sections | Asymmetric by design | Edit Native PPTX retains existing section metadata when the identity roster leaves presentation structure untouched; a `page_plan.json` roster drops sections. Routes that generate or rebuild a slide roster do not author PowerPoint Sections because page roles and optional Design Spec Parts do not form one required, route-wide section contract. Sections change only how the thumbnail rail organizes a deck and never change page appearance; grouping a long deck by hand in PowerPoint takes about a minute and is done once |
 | Master / Layout | Systematized | Real `p:sldMaster` / `p:sldLayout` parts on structured routes |
@@ -169,23 +169,7 @@ In the cost / speed / quality triangle this project picks **quality**. ~20 minut
 
 Will do: indirect improvements via prompt slimming / cache hit rate.
 
-Explicit `quick-generate` is a user-selected workflow shortcut: it skips
-Strategist and confirmation, then authors SVG, runs the shared mid-roster
-early gate on rosters of seven or more pages plus one lockless final quality
-gate, and exports the final PPTX. Because the whole
-planning phase no longer happens — the Strategist reference load, the
-`design_spec.md` / `spec_lock.md` artifacts, and the staged confirmation round
-trip — its token cost disappears with it, while per-page SVG authoring is
-unchanged. It keeps the same page-level visual and resource-authoring
-capabilities and the shared SVG/resource blocking standards. It does not run
-Spec Lock alignment checks or derive a current-project Theme from a lock. Flat
-Quick keeps converter-default Theme scaffolding; structured Quick retains
-installed per-Master source Themes when available and infers Master title/body
-size defaults from semantic slot carriers. Without a confirmed design contract
-or resumable decision history it does not promise the same design decisions or
-wall-clock time as Default.
-
-The default Generate pipeline continues to prefer quality over speed.
+Standard Mode runs by default. It skips separate Strategist planning and confirmation, reducing the cost of that stage. Both modes still author each slide, check resources and SVGs, run an early check on decks of seven or more slides, and verify the final draft before publishing. Standard Mode skips lock alignment. Advanced Mode adds planning and confirmation when requested. Actual design choices and elapsed time vary between runs.
 
 ### Standalone CLI / hosted SaaS / desktop app form factors
 

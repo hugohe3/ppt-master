@@ -2,8 +2,8 @@
 
 > **Design boundary**: keep provider credentials explicit, keep in-pipeline
 > acquisition manifest-driven, and treat external image references as authoring
-> inputs while delivery writes self-contained SVG previews and native PPTX
-> media.
+> inputs. Delivery embeds media in the native PPTX and can produce separate
+> SVG previews.
 
 Image tools cover prompt-based AI generation, web image search, image inspection,
 and Gemini watermark removal. Native formula authoring belongs to the SVG
@@ -12,7 +12,7 @@ pipeline, not the image pipeline.
 ## Legacy standalone `latex_render.py`
 
 This retained standalone utility renders a user-authored
-`images/formula_manifest.json` to PNG. Neither Default nor Quick Generate calls
+`images/formula_manifest.json` to PNG. Neither Generate mode calls
 it, and new projects do not create formula manifests or formula images. The
 supported generated-deck path authors a native formula marker in SVG and lets
 `svg_to_pptx.py` compile its LaTeX payload to editable PowerPoint OMML.
@@ -29,16 +29,14 @@ compatibility fallback for Keynote, WPS, LibreOffice, or another client.
 
 Unified image generation entry point.
 
-This script is the **Path A** API/proxy executor for generated images. Default
-Generate checks `design_spec.md §I / AI Image Acquisition Path` before manifest
-mode: only `api` / `auto` permits Path A; a missing or unknown value fails
-closed and returns to Step 4 recovery. Quick Generate has no Design Spec: use
-the explicit active-context path when supplied, otherwise `auto` selects the
-A → B chain defined in
-[`image-generator.md`](../../references/image-generator.md) §7 without asking;
-exhausted automation triggers Quick's no-AI replan rather than Offline Manual.
-In either profile, `host-native` uses the host image tool directly and an
-explicit `manual` choice uses the read-only Markdown sidecar.
+This script is the **Path A** API/proxy executor for generated images.
+Standard Mode uses the explicit path in active context or defaults to `auto`.
+If the A → B chain in [`image-generator.md`](../../references/image-generator.md) §7
+fails, it replans without AI images and continues without a manual stop.
+Advanced Mode checks `design_spec.md §I / AI Image Acquisition Path` before
+manifest mode. Only `api` or `auto` permits Path A. A missing or unknown value
+returns to Step 4 recovery. In either mode, `host-native` uses the host image
+tool directly and an explicit `manual` choice uses the read-only Markdown sidecar.
 
 ```bash
 python3 scripts/image_gen.py "A modern futuristic workspace"
@@ -435,8 +433,8 @@ the largest block (and only the first within 85% of it) takes `--title-font`
 and the group id `title`. When the stack's first family is monospace (Consolas, Courier, Menlo, `*Mono*`), `text-layer` recomputes each block's size with 0.55 em per non-CJK glyph instead of using `font_size`. Each group's `data-pptx-bounds` spans the estimated
 glyph extent plus a 4 px margin, widened rightward to the nearest zone on its
 right or to 8 px inside the canvas; remaining overlaps are split at the
-midpoint, top/bottom only for genuinely stacked zones and left/right otherwise. The generated page runs through the Quick final checker
-like any page; weight, emphasis runs, and alignment other than left-aligned
+midpoint, top/bottom only for genuinely stacked zones and left/right otherwise. The generated page runs through the Standard Mode final checker.
+Weight, emphasis runs, and alignment other than left-aligned
 are not inferred and are added by hand when the source shows them.
 
 ## `image_layers.py`

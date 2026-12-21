@@ -4,7 +4,7 @@
 
 ## §0 Prerequisites
 
-Required order: Executor finishes page → `svg_quality_checker.py` passes → `visual_review.py` renders PNG → this rubric runs. If the static checker has not run or failed, abort with status `prereq_failed`. Do not re-check what it already enforces: id uniqueness and XML well-formedness, canvas/structural checks, informational spec-lock comparison, `animation_config` compliance. Note that the checker only warns outside the union of declared font-size anchors and does not enforce per-role mapping — verify structural-role font mapping per [`executor-base.md`](./executor-base.md) §2.1 (keeping free display sizing and mirror exceptions intact).
+Required order: Executor finishes page → `svg_quality_checker.py` passes → `visual_review.py` renders PNG → this rubric runs. If the static checker has not run or failed, abort with status `prereq_failed`. Do not re-check what it already enforces: id uniqueness and XML well-formedness, canvas/structural checks, informational spec-lock comparison, `animation_config` compliance. Note that the checker only warns outside the union of declared font-size anchors and does not enforce per-role mapping — verify structural-role font mapping per [`executor-base.md`](./executor-base.md) §2 (free display sizing) and [`executor-structured.md`](./executor-structured.md) §1.1 (mirror exception).
 
 ## §0.1 Subagent inputs
 
@@ -20,7 +20,7 @@ Read inputs 2–5 once at the start, then iterate the batch sequentially: apply 
 | H2 | Text overflow | text bbox extends past its visual container | reduce font-size or line-break |
 | H3 | Text overlap | two `<text>` bboxes intersect (tspans within one text excluded) | reposition or resize |
 | H4 | Readability | contrast < 4.5 (small text) / < 3.0 (font-size ≥ 24px), or text directly atop a complex image with no scrim | when neither color is a brand token: position-only escape — add a `<rect>` scrim under the text, raise the text to ≥ 24px so the 3.0 threshold applies, or deepen the stops of a `decoration` gradient already under the text (same geometry and technique, sibling pages of that Layout alike); when either color is a brand token: do not edit → §1.1 |
-| H5 | Structural font-role drift | structural text visibly uses the wrong `spec_lock.typography` role (checker only checks the anchor union; exempt free display sizing and `mirror` per `executor-base.md` §2.1) | align to the declared role anchor `±2px` (never edit `mirror`) |
+| H5 | Structural font-role drift | structural text visibly uses the wrong `spec_lock.typography` role (checker only checks the anchor union; exempt free display sizing and `mirror` per `executor-base.md` §2 and `executor-structured.md` §1.1) | align to the declared role anchor `±2px` (never edit `mirror`) |
 | H6 | Element collision | rect/circle/path bboxes overlap with z-order violating semantics | open spacing |
 | H7 | Declared page chrome displaced | page number / header / footer explicitly declared by `design_spec §IX`, `spec_lock.md`, or the installed template with a concrete anchor is covered, missing, or outside `canvas.view_box` | restore only that declared chrome; never invent undeclared chrome |
 | H8 | Image rendering broken | `<image>` empty / broken / severely distorted | fix `href`; for `adaptive`, choose `meet` or a safer crop; a new complete-display requirement returns to §VIII `Crop Policy` and lock projection |

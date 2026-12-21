@@ -314,27 +314,15 @@ pip install -r requirements.txt
 你：请根据以下内容制作成 PPT：[粘贴你的文字内容...]
 ```
 
-默认流程下（除非显式要求快速生成），AI 会先确认设计规范：
+**默认使用[标准模式](./docs/zh/getting-started.md#标准模式)一步直出。** AI 遵循你明确提出的要求，自主决定其余设计细节，一次完成资料分析、页面创作、验证和 PPTX 导出。
+
+**需要先规划时，使用高级模式。** 你可以要求先比较设计方向、确认配色、审阅大纲，或分会话生成。例如，先审阅方案再制作页面。
 
 ```
-AI：好的，先确认设计规范：
-   [模板] B) 自由设计
-   [格式] PPT 16:9
-   [页数] 8-10 页
-   ...
+你：用 projects/q3-report/sources/report.pdf 做一份 5 页 PPT，先给我看大纲和设计方案，确认后再制作。
 ```
 
-AI 全程处理——内容分析、视觉设计、SVG 生成、PPTX 导出。
-
-**快速生成（跳过来回确认）：** 显式说明即可，AI 直接进入创作与导出。
-
-```
-你：用 projects/q3-report/sources/report.pdf 快速生成一份 5 页 PPT，不用跟我确认
-```
-
-你明确提的照做，你没提的由 AI 直接定，不再回来问你。它仍会转换来源、补齐事实、应用共享视觉基线，并按需使用图片 / 图标 / 原生形状 / 图表 / 表格 / PowerPoint 原生行内或块级公式——省掉的是交互与持久规划，不是 PPT 能力。它是不可续接的一次性生成，也不会产生 `svg_final/` 预览。完整说明 → [快速模式](./docs/zh/getting-started.md#快速模式)。
-
-> **输出说明：** 成品保存为 `exports/<name>_<timestamp>.pptx`，是可直接编辑的原生 DrawingML；默认流程还会在 `svg_final/` 生成自包含的页面预览。图表和表格默认导出为可逐形状编辑的对象；加 `--native-charts-and-tables` 可得到带数据源、支持**编辑数据**的 PowerPoint 原生 Chart / Table 对象，另存为 `_native_charts_tables.pptx`。公式编译为 PowerPoint 2010+ 可编辑的 OMML。备份、备注 / 动画 / 旁白开关，以及非 PowerPoint 客户端的边界 → [常见问题](./docs/zh/faq.md)。
+> **输出说明**　可直接编辑的原生 DrawingML 成品保存在 `exports/<name>_<timestamp>.pptx`。高级模式还会单独生成 `svg_final/` 页面预览。图表和表格默认导出为可逐形状编辑的对象。加 `--native-charts-and-tables` 可得到带数据源、支持**编辑数据**的 PowerPoint 原生图表和表格，文件名后缀为 `_native_charts_tables.pptx`。公式编译为 PowerPoint 2010+ 可编辑的 OMML。备份、备注、动画、旁白与兼容性详见[常见问题](./docs/zh/faq.md)。
 
 > **已有一份想复用的 `.pptx`？** 把 deck 连同素材给 AI，说「套模板」即可——Edit Native PPTX 会保留原设计，逐字节保留未改页面，只编辑选中页面，支持选页/重排，并可添加讲稿或旁白。详见 [常见问题](./docs/zh/faq.md) 与 [工作流](./skills/ppt-master/workflows/edit-native-pptx.md)。
 

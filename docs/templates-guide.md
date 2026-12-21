@@ -19,7 +19,7 @@ Choose the route by the artifact you already have and the result you want:
 | Starting point and goal | Route | Copy-ready request |
 |---|---|---|
 | A raw `.pptx`; keep its existing slide shells and replace content | **Edit Native PPTX** | `Fill projects/source/template.pptx with projects/source/content.md; keep its design and use only the pages that fit.` |
-| A reusable Brand/Style/Layout/Deck workspace; generate a fresh deck | **Generate PPTX → Stage-1 template controls** | `Make a deck from sources/report.pdf with template skills/ppt-master/templates/layouts/presentation_core/.` |
+| A reusable Brand/Style/Layout/Deck workspace; generate a fresh deck | **Generate PPTX → Standard Mode uses the exact root directly** | `Make a deck from sources/report.pdf with template skills/ppt-master/templates/layouts/presentation_core/.` |
 | A PPTX, SVG set, brand guide, website, images, or mixed references; first build a reusable system | **Create Template → Generate PPTX** | `Use /create-template to create a reusable Deck workspace from projects/brand/our_deck.pptx.` |
 
 Do not pass a raw `.pptx` as a Generate PPTX template path. Fill it directly when you want its existing pages, or run Create Template first when you want a reusable system.
@@ -43,8 +43,8 @@ stay separate.
 
 The two rules that prevent most mistakes:
 
-1. Default Generate [Step 3](../skills/ppt-master/workflows/generate-pptx.md#step-3-template-candidate-preparation) only prepares candidates. Stage 1 confirms the communication contract and free-design/template choice together.
-2. Ordinary requests start in free design. Explicit template intent or any exact workspace root opens template mode; exactly one supplied root is preselected, while multiple roots remain unselected candidates. A non-free selection is installed after Stage 1 and before template-aware final Stage 2.
+1. Standard Mode runs by default. Provide exact workspace roots to apply templates directly, or omit them for free design.
+2. For guided selection, use Advanced Mode. [Step 3](../skills/ppt-master/workflows/generate-pptx.md#step-3-template-candidate-preparation) prepares candidates. Stage 1 confirms the communication goal and template choice together. The agent installs the selected roots before Stage 2.
 
 ---
 
@@ -52,7 +52,7 @@ The two rules that prevent most mistakes:
 
 ### How selection works
 
-Default Generate places template selection inside **Stage 1**, beside the
+Advanced Mode places template selection inside **Stage 1**, beside the
 communication contract. The page first shows switchable
 Free design / Use templates choices. Ordinary requests initialize Free design
 and keep the detailed selectors collapsed. Explicit template intent or any
@@ -61,14 +61,13 @@ Brand/Style/Layout/Deck plus supplied-root candidates. Exactly one supplied root
 is preselected; multiple roots remain unselected candidates. The system does
 not infer a specific template from the topic.
 
-> **Quick Generate exception:** Quick never opens that page. Exact roots in the
+> **Standard Mode** skips the selector. Exact roots in the
 > request are validated and used directly, with at most one contribution per
 > kind. Layout and Deck may coexist, with Layout taking structural precedence;
 > a multi-kind root contributes all of its specs.
-> No exact root means free design. Bare names still do not resolve. Quick is
-> lockless, not structureless: free design and Brand/Style-only output stays
+> No exact root means free design. Bare names still do not resolve. Free design and Brand/Style-only output stays
 > flat, while an installed Layout/Deck structure owner remains explicit
-> Master/Layout/slot metadata in the authored SVGs and exported PPTX.
+> Master/Layout/slot metadata in the authored SVGs and exported PPTX unless you request visual-only use.
 
 ### How to use the selector
 
@@ -113,7 +112,7 @@ stronger fit exists. Reference-led use may redesign after studying the full
 roster; augment-only preserves existing non-slot objects, permits slot edits,
 and only adds; replacement-only changes information carriers while preserving
 the rest. These are examples, not fixed options. Any prototype-specific exception
-names the exact SVG basename. Quick makes and freezes the same paragraph only in
+names the exact SVG basename. Standard Mode makes and freezes the same paragraph only in
 its active context instead of writing confirmation/spec artifacts.
 
 > **Current-workspace preflight:** Step 3 accepts only a workspace root exposing its Design Spec under `templates/`. Flat-root, former atomic-placeholder, unmapped Master/Layout, and other semantic-legacy packages are rejected; run `create-template` to create a new workspace, then generate new structured pages from that workspace. Nothing upgrades the old package in place.
@@ -123,7 +122,7 @@ its active context instead of writing confirmation/spec artifacts.
 - **A bare template name in chat**: "presentation_core" / "China Telecom template" does not resolve implicitly or preselect a workspace. Choose the registered entry on the page or return its exact path in chat.
 - **Style descriptions**: "McKinsey style" / "Google style" / "minimalist" / "Keynote style" remain design briefs. They never activate a workspace unless the user selects one or supplies its exact root.
 
-This is intentional: the AI never makes a fuzzy or interpretive judgment about whether wording maps to a template. The Stage-1 mode switch is always available in Default Generate, while only an exact root selected from the indexed controls activates a workspace.
+Advanced Mode lets you switch between free design and templates in Stage 1. Only the exact roots selected there are installed.
 
 To browse in chat, ask "what templates are available?" The chat listing and Stage-1 selector use the same built-in and local indexes. Listing alone does not select anything; return one of those exact paths or make the choice on the page.
 
@@ -165,7 +164,7 @@ Built-in templates are organized into four kinds, each with a tracked discovery 
 - [`decks_index.json`](../skills/ppt-master/templates/decks/decks_index.json) — recurring presentation applications with integrated identity, structure, and factual prototype descriptions
 
 These four indexes plus any `templates/local/{brands,styles,layouts,decks}/*_index.json`
-files are the complete registered-library source for the Default Stage-1 template
+files are the complete registered-library source for the Advanced Mode Stage-1 template
 controls and chat discovery; directories are never scanned. Local indexes use
 the same schema and are Git-ignored with their personal workspaces.
 Ask "what templates are available?" for a readable list with exact workspace
@@ -186,14 +185,14 @@ A **style brief** is interpretive language ("minimalist" / "Keynote-style" / "ed
 |---|---|---|
 | How invoked | Stage-1 template selection, exact directory path, or current Create Template handoff | Free-form description in your message; does not select a workspace |
 | What it supplies | Reusable method, role/evidence discipline, and visual defaults; no identity truth or page prototypes | Intent that the Strategist interprets into mode, visual style, color, typography, icons, and imagery |
-| Confirmation | Stored values seed final Stage 2; Brand/Deck identity and user-confirmed choices remain authoritative | No pre-authored values; the Strategist proposes concrete candidates and the user confirms them |
+| Advanced Mode confirmation | Stored values seed final Stage 2; Brand/Deck identity and user-confirmed choices remain authoritative | No pre-authored values; the Strategist proposes concrete candidates and the user confirms them |
 | Best for | Repeating a design/argument approach across projects without freezing pages | Expressing a desired feel for the current project only |
 
 A style description and a Style workspace still go through different machinery: "minimalist" is interpretive language and stays in free design, while `templates/styles/<id>/` is a real registered workspace selected on the page or through an exact path. `kind: style`, final Stage-2 `visual_style`, and internal `template_reuse_scope: style` are separate axes.
 
 ### How style briefs are interpreted
 
-The Strategist separates two independent choices:
+In Advanced Mode, the Strategist separates two independent choices:
 
 - **Mode** controls how the deck communicates: `pyramid`, `narrative`, `instructional`, `showcase`, `briefing`, or a confirmed `custom` direction.
 - **Visual style** controls how the pages look: built-ins such as `swiss-minimal`, `editorial`, `dark-tech`, `data-journalism`, `ink-wash`, and others, plus `custom`.
@@ -302,9 +301,9 @@ After generation, both scopes run [`svg_quality_checker.py`](../skills/ppt-maste
 | `library` (default) | `skills/ppt-master/templates/local/<kind>/<id>/` | Create Brand/Create Style: N/A; Create Layout/Create Deck: optional for one Master, mandatory for multiple Masters | Register in the matching local `*_index.json` after validation |
 | `project` | `projects/<name>/` | Same kind-specific review behavior | Skip global index registration |
 
-Library registration makes the template **selectable** in the Default Stage-1 template controls and discoverable in chat because both read the same index. For project scope or an exact handoff, supply the workspace root, for example `use this template: projects/<name>/`; this initializes template mode, exactly one supplied root is preselected, multiple supplied roots remain unselected candidates, and an unregistered root remains labelled `explicit`. A project root remains directly reusable by another project and contributes every qualified spec it exposes. Moving one contribution into the single-kind library requires placing its unchanged spec body at that library workspace's bare `templates/design_spec.md` path and registering it.
+Library registration makes the template **selectable** in the Advanced Mode Stage-1 template controls and discoverable in chat because both read the same index. For project scope or an exact handoff, supply the workspace root, for example `use this template: projects/<name>/`. Standard Mode uses that root directly. Advanced Mode preselects a single root and leaves multiple candidates unselected. An unregistered root retains the `explicit` label. A project root remains directly reusable by another project and contributes every qualified spec it exposes. Moving one contribution into the single-kind library requires placing its unchanged spec body at that library workspace's bare `templates/design_spec.md` path and registering it.
 
-When a Deck/Layout template is selected, Strategist automatically authors the page/prototype plan. It may use the whole roster or a subset, repeat or reorder prototypes, and reorganize content where needed. `strict` / `adaptive` remain internal exporter values and do not appear as confirmation options.
+When a Deck/Layout template is selected, the agent automatically authors the page/prototype plan. It may use the whole roster or a subset, repeat or reorder prototypes, and reorganize content where needed. `strict` / `adaptive` remain internal exporter values and do not appear as confirmation options.
 
 ### Verify that Master and Layout were really applied
 
@@ -363,9 +362,7 @@ nor allowed.
 - **Library scope (`library`, default)** writes the workspace under Git-ignored `skills/ppt-master/templates/local/<kind>/<id>/` and registers it in the matching local index. Built-in workspaces and tracked indexes stay under `skills/ppt-master/templates/<kind>/`; maintainers use `register_template.py --builtin` only when maintaining that official library.
 - **Project scope (`project`)** writes a qualified spec at `projects/<name>/templates/design_spec.<kind>.<id>.md` and skips registration, so one project root can accumulate one contribution of every kind over separate runs and hand the complete bundle to any project that points at that root. Layout owns the active roster when Layout and Deck coexist.
 
-The result is not a private or reduced project-only format. Supplying an exact
-workspace root adds it to the Step-3 candidate input, defaults Stage 1 to
-template mode, and preselects that root only when it is the sole supplied root.
+Standard Mode applies a supplied root directly. Advanced Mode adds the root to the Step 3 candidates, opens Stage 1 in template mode, and preselects it only when it is the sole supplied root.
 Each distinct root migrates once with every qualified spec it exposes and any
 real package-owned `images/` and `icons/`; only the effective Layout-or-Deck SVG
 roster is installed;

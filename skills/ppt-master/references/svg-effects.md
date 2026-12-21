@@ -2,7 +2,7 @@
 
 # SVG Effects and Geometry Specification
 
-Use this module for advanced paint, filters, picture crops, transforms, and geometry. Generate Executor loads it in the always-read bundle ([`executor-base.md`](./executor-base.md)); other SVG routes load it per [`shared-standards-core.md`](./shared-standards-core.md). [`svg-contract.md`](../scripts/docs/svg-contract.md) Part II gives the checker and exporter grammar under matching §§6.2–6.10.
+Use this module for advanced paint, filters, picture crops, transforms, and geometry. Generate Executor loads it on demand ([`executor-base.md`](./executor-base.md)); other SVG routes load it per [`shared-standards-core.md`](./shared-standards-core.md). [`svg-contract.md`](../scripts/docs/svg-contract.md) Part II gives the checker and exporter grammar under matching §§6.2–6.10.
 
 Unqualified §1, §2, §4 references point to `shared-standards-core.md`; §6 references are local.
 
@@ -20,7 +20,7 @@ Apply advanced effects only when they materially improve hierarchy, legibility, 
 | Transforms, static reuse, freeforms, radial data, and layers | §§6.8–6.11 |
 | Effects requiring prepared assets or alternative geometry | §6.12 |
 
-**Precedence** — Apply the technical contract, then locked or Quick anchors, active `visual_style`, and page purpose. Keep authoritative text and data native. Derive paint from deck anchors and contextual tints. Review meaning-bearing `Approximate` exports in PowerPoint.
+**Precedence** — Apply the technical contract, then locked or Standard Mode anchors, active `visual_style`, and page purpose. Keep authoritative text and data native. Derive paint from deck anchors and contextual tints. Review meaning-bearing `Approximate` exports in PowerPoint.
 
 **Image-treatment implementation map** — Compose supported effects in SVG. For pixel changes, use the prepared derivative or registered layers. Return missing assets upstream.
 

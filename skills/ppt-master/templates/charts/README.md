@@ -23,10 +23,10 @@ projection. It lists all 33 exact `chart/<key>` references by information
 relationship and states only what each encoding represents. It contains no
 chart-authoring instructions and does not prescribe selection.
 
-Default Strategist and Quick read this vocabulary and the complete
+Both Generate modes read this vocabulary and the complete
 [`table-vocabulary.md`](../tables/table-vocabulary.md) before planning, then
-resolve their selections with `visualization_recall.py validate`. Default
-writes `chart/<key>` to `page_visualizations`. Quick keeps it in active context.
+resolve their selections with `visualization_recall.py validate`. Advanced Mode
+compiles `chart/<key>` into `page_visualizations`. Standard Mode keeps it in active context.
 See [`visualization-recall.md`](../../scripts/docs/visualization-recall.md) for
 SVG and generator resolutions, optional bilingual `recall --brief` diagnostics
 and legacy bare keys.
@@ -55,9 +55,9 @@ Structure built from those relationships.
 ## Runtime boundary
 
 One selected chart is a flexible reference for one mapped page. Design Spec §IX
-or the Quick active-context decision plus source data owns final semantics.
+or an active-context decision plus source data owns final semantics.
 Project palette, typography, chrome, grouping, capacity, and geometry remain
 adaptable. Selecting a chart reference does not itself select native output;
-§IX/Quick names independent objects separately and decides
+each mode names independent objects separately and decides
 `<object-key>=yes|no`, while explicit `--native-charts-and-tables` export is a
 second opt-in.

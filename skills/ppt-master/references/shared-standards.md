@@ -1,3 +1,3 @@
 # Shared Technical Standards
 
-Compatibility router for the split SVG specifications. The always-on authoring contract is [`shared-standards-core.md`](./shared-standards-core.md); Default and Quick Generate load the full universal Executor bundle per [`executor-base.md`](./executor-base.md), and other SVG-authoring routes (Create Template, Edit Native PPTX) load deeper modules conditionally per the top of the core. This file is a pointer, not a combined runtime authority.
+Generate uses [`executor-base.md`](./executor-base.md) in both modes. Consult [`shared-standards-core.md`](./shared-standards-core.md) for raw SVG, OCR finishing, structured pages and script-specific legibility. Create Template and Edit Native PPTX load specialist references through that core.

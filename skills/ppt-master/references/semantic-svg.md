@@ -12,7 +12,7 @@ Rendering-neutral compiler hints used only where ordinary SVG cannot express Pow
 | `data-pptx-placeholder` | Direct child `<g id>` of root | Declare reusable Layout slot (visible content stays Slide-local) |
 | `data-pptx-role` | Static framing element | Package/page-number/animation framing not owned by a specialized marker |
 
-**Hard rule — route boundary**: flat routes (free design, brand-only, `template_reuse_scope: style`) set `data-pptx-page-role` on `<svg>` and omit all Master/Layout/layer/placeholder markers. Structured routes (Default `mirror|layout`, or Quick with an installed Layout/Deck structure owner) declare Master/Layout before drawing and omit `data-pptx-page-role`; export compiles that contract literally and never infers structure.
+**Hard rule — route boundary**: flat routes (free design, brand-only, `template_reuse_scope: style`) set `data-pptx-page-role` on `<svg>` and omit all Master/Layout/layer/placeholder markers. Structured routes (Advanced Mode `mirror|layout`, or Standard Mode with an installed Layout/Deck structure owner) declare Master/Layout before drawing and omit `data-pptx-page-role`; export compiles that contract literally and never infers structure.
 
 **Hard rule — specialized metadata wins**: never duplicate Master/Layout/placeholder markers, `data-pptx-replace-with` (native Chart/Table/Formula), or shape metadata ([`shared-standards-core.md`](./shared-standards-core.md) §§1.4–1.5) with `data-pptx-role`.
 

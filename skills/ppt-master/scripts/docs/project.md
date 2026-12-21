@@ -11,7 +11,7 @@ Project tools create, validate, and inspect the standard PPT Master workspace.
 Main entry point for project setup and validation.
 
 ```bash
-python3 scripts/project_manager.py init <project_name> [--format <registered_format>]
+python3 scripts/project_manager.py init <project_name> [--quick-generate] [--format <registered_format>]
 python3 scripts/project_manager.py import-sources <project_path> <source1_or_dir> [<source2_or_dir> ...] [--no-image-propagation]
 python3 scripts/project_manager.py scaffold-spec <project_path>  # optional manual helper
 python3 scripts/project_manager.py scaffold-lock <project_path>  # optional manual helper
@@ -44,12 +44,12 @@ Notes:
   when the actual canvas exactly matches a registered format.
 - Without `--format`, `init` creates `<name>_<YYYYMMDD>`; a name that already
   ends in `_<YYYYMMDD>` is used as-is (no second date). Authoring records the
-  canvas in `spec_lock.md` for Default Generate or the first SVG for Quick
-  Generate.
+  canvas in the first SVG for Standard Mode or the Design Spec and compiled
+  `spec_lock.md` for Advanced Mode.
 - With `--format`, `init` preserves the registered form
   `<name>_<format>_<YYYYMMDD>` and normalizes aliases such as `xhs`.
-- `init --quick-generate`: `svg_output/` plus
-  `validation/workflow.log`; no README
+- Standard Mode (default) uses `init --quick-generate` to create `svg_output/`
+  and `validation/workflow.log` without a README.
 - Files outside `projects/` are always copied into `sources/`
 - `--move` applies only to sources under the repository's `projects/` tree
 - A directly supplied supported bitmap is also copied into `images/` with a
@@ -78,7 +78,7 @@ Notes:
 - Files already under `projects/` move into `sources/` by default. Pass `--copy`
   to preserve them in place.
 - `--move` and `--copy` are mutually exclusive.
-- `design_spec.md` is the source of truth. Record confirmed constraints and
+- In Advanced Mode, `design_spec.md` is the source of truth. Record confirmed constraints and
   leave unrestricted visual choices blank or omitted. In §I, `Outline Mode`
   defaults to `planned` for older specs. An `unrestricted` outline leaves
   the detailed §IX roster open. `compile-lock` validates the spec and atomically
@@ -124,8 +124,8 @@ python3 scripts/project_manager.py reconstruct-spec projects/demo --json
 python3 scripts/project_manager.py reconstruct-spec projects/demo --output-dir reports/demo
 ```
 
-The command reads local files only. Default projects with or without a plan
-and Quick projects share one archive format. The only output is
+The command reads local files only. Standard Mode and Advanced Mode share
+one archive format, with or without a planned outline. The only output is
 `analysis/design_spec.as-built.md` or `<output-dir>/design_spec.as-built.md`.
 Running it again replaces that draft. It leaves the root spec, lock, SVGs and
 validation reports untouched. The JSON receipt contains `path`, `page_count`
@@ -191,8 +191,8 @@ The deprecated `--bundle` flag remains accepted as a compatibility no-op. It
 never appends a Design Spec, prototype SVG, chart SVG, manifest, or text-slot
 sidecar to stdout.
 
-The projection keeps project-specific forbidden rules; universal SVG and icon
-rules remain in the always-loaded execution core. Image rows are selected from
+The projection keeps project-specific forbidden rules. See
+[`executor-base.md`](../../references/executor-base.md) for SVG and icon references. Image rows are selected from
 the current §IX brief, explicit §VIII page assignments, and mirror prototype
 references. When those sources assign images elsewhere but not to the current
 page, the view excludes those assigned images. Any still-unassigned legacy

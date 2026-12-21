@@ -17,7 +17,7 @@ Analyze sources, lead two-stage user confirmation to separate **restricted** req
 
 - **Confirmation evidence** — Follow [`confirm-surface.md`](./confirm-surface.md). Separate restricted decisions from unrestricted dimensions (`restricted_fields` vs `unrestricted_fields`), write only restricted sections into `design_spec.md`, and compile `spec_lock.md` via `compile-lock`.
 - **Selected direction & defaults**: default `design_directions.selected` to `"unrestricted"` and `outline_mode` to `"unrestricted"` (`design_spec_depth: brief`) for ordinary continuous runs unless the user or an installed template restricts a concrete direction or requires a planned outline (`split`, `refine_spec: true`, Beautify 1:1, `structured`/`mirror` templates, pre-SVG video narration, or explicit per-slide mandates). Proactive defaults: notes `true`, custom animations `true`, narration `false` (explicit user instructions win; narration requires notes).
-- **Continuity-aware solution (Default)**: before setting page count or Stage-2 motion intent, check [`plan-core.md`](./plan-core.md) §4's cross-slide visual continuity moves; when adjacent beats share one mental map with a legible state change, shape the spine around those visible states and keep `proactive_custom_animations: true` unless the user explicitly requested static or transition-only playback.
+- **Continuity-aware solution (Advanced Mode)**: before setting page count or Stage-2 motion intent, check [`plan-core.md`](./plan-core.md) §4's cross-slide visual continuity moves; when adjacent beats share one mental map with a legible state change, shape the spine around those visible states and keep `proactive_custom_animations: true` unless the user explicitly requested static or transition-only playback.
 
 **Confirmed-value semantics** (applied to the named property, not the whole object; accepting a recommendation keeps the field's default type; explicit *must/only/exactly/verbatim/do not/`no-crop`* strengthens only that property):
 
@@ -37,11 +37,11 @@ Recommend from scenario and project init ([`canvas-formats.md`](canvas-formats.m
 
 ### b. Page Count Confirmation
 
-Follow [`plan-core.md`](./plan-core.md) §3 (internal Stage-1 range estimate → Stage-2 confirmed count or allowed range → exact count frozen before Gate 1, invariant after Gate 1).
+Follow [`plan-core.md`](./plan-core.md) §3. Freeze an exact count before Gate 1 for `planned`. For `unrestricted`, retain the confirmed count, range or `unrestricted`.
 
 ### c. Communication Contract Confirmation
 
-Seed the six contract fields of [`plan-core.md`](./plan-core.md) §1 as editable open-prose drafts (`content_divergence` stays user-entered, never pre-recommended; blank = balanced default). **Hard rule**: confirmed current values win — cleared fields stay blank (never restored to recommendations); `locked: true` is the sole read-only exception. Reading mode (`delivery_purpose`, PPT only), fact provenance, and intent obligations follow `plan-core.md` §§1–3: for thematic talks, design/architecture shares, and multi-case decks with substantial material, default to **`balanced`** (`body: 16–20 px`, `title: 32–40 px`) rather than barren `presentation` (`24 px / 48 px`), reserving `presentation` for ultra-sparse keynote slides or explicit user requests.
+Seed the six contract fields of [`plan-core.md`](./plan-core.md) §1 as editable open-prose drafts (`content_divergence` stays user-entered, never pre-recommended; blank = balanced default). **Hard rule**: confirmed current values win — cleared fields stay blank (never restored to recommendations); `locked: true` is the sole read-only exception. Reading mode (`delivery_purpose`, PPT only), fact provenance, and intent obligations follow `plan-core.md` §§1–3. For initial sizes use [`canvas-formats.md`](./canvas-formats.md) § Typography Scale Start.
 
 ### d. Style Objective Confirmation
 
@@ -63,18 +63,18 @@ User/brand/template colors are truth. Fill all six Stage-2 roles (`background`, 
 
 Base option A/B/C/D and rules follow [`plan-core.md`](./plan-core.md) §6.3 and [`../templates/icons/README.md`](../templates/icons/README.md).
 
-1. Default to recommending one fitting bundled stylistic library (option B — e.g. `tabler-outline` / `tabler-filled` / `chunk-filled`) unless the user explicitly asked for no icons; resolve `tabler-outline` `stroke_width` (`1.5`, `2`, or `3`; default `2`). `simple-icons` is content-driven for real brands, never a confirmation choice.
+1. Default to recommending one fitting bundled stylistic library (option B — e.g. `tabler-outline` / `tabler-filled` / `chunk-filled` / `phosphor-duotone`) unless the user explicitly asked for no icons; resolve `tabler-outline` `stroke_width` (`1.5`, `2`, or `3`; default `2`). `simple-icons` is content-driven for real brands, never a confirmation choice.
 2. Search broadly and sync a generous thematic pool (~10–18 icons) before Step 6 (`generate-pptx.md` Step 4). In §VI list only `Icon Path | Meaning` — never assign icons to slides or explain where to use them; Executor chooses freely from the pool (and may sync extra icons within the same chosen library if needed).
 
 ### g. Typography Plan Confirmation (Font + Size)
 
-Apply only the chosen custom behavior and loaded `visual_style_references`. User/template stacks repeat across directions with `typography.fixed: true`. Family rules, PPT-safe faces, contrast/concord pairings, recurring role extensions (`Role rationale` in §IV), and size ratios follow [`plan-core.md`](./plan-core.md) §6.2. **Mandatory**: preserve Confirm UI `body_size` / `sizes` verbatim (canvas changes never rescale manually edited anchors) and declare every recurring structural role before locking. Record equations and links in §IX per `plan-core.md` §3.
+Apply only the chosen custom behavior and loaded `visual_style_references`. User/template stacks repeat across directions with `typography.fixed: true`. Family rules, PPT-safe faces, contrast/concord pairings, recurring role extensions (`Role rationale` in §IV), and size ratios follow [`plan-core.md`](./plan-core.md) §6.2. **Mandatory for restricted typography**: preserve Confirm UI `body_size` / `sizes` verbatim (canvas changes never rescale manually edited anchors) and declare every recurring structural role before locking. With a planned outline, record equations and links in §IX per `plan-core.md` §3.
 
 ### Resource Need and Reference Planning (non-blocking)
 
 Plan external acquisitions and reusable pools during roster authoring per [`plan-core.md`](./plan-core.md) §5 (never lock carrier mix, native geometry, or non-mandatory image-to-slide slots):
 - **Images / illustration families / decorative lettering**: route through [`strategist-image.md`](./strategist-image.md). Treat provided `user` images in §VIII as a free reusable pool (never lock them to one slide); list `- **Images (binding)**:` in §IX **only** when a specific image is strictly mandatory for that slide.
-- **Motion**: on any Slide with a visibly continuing unit from the previous page, name it and its previous-page partner in §IX `Motion suggestion` as a Morph candidate (even when Custom Animations is off); suggestions never trigger `customize-animations`.
+- **Motion** — Plan shared states per [`plan-core.md`](./plan-core.md) §4 even with Custom Animations off. Only `planned` outlines record Morph partners in §IX `Motion suggestion`. Suggestions never activate `customize-animations`.
 - **Charts / Tables**: validate optional §VII `Page | Family | Template | Usage` rows via `visualization_recall.py validate` (`plan-core.md` §5.2). When §IX declares a planned chart/table, add a sibling `Native-ready` line (`<key>=yes|no`); Executor may also create native charts/tables, `geo_map.py` basemaps, and `diagram_fragment_svg.py` / `mermaid_to_svg.py` visuals on the fly in Step 6 without upstream spec edits.
 
 ### h. Image Source Recommendation
@@ -89,7 +89,7 @@ Use the effective Speaker Notes outcome from `generate-pptx.md` Step 4. When dis
 
 ### 6.1 Content Planning Strategy
 
-Follow locked mode + reading mode (`plan-core.md` §§2–3); record **Reading Mode** in §I (`consumption_mode` in lock) and write §IX at the confirmed `design_spec_depth`.
+Follow confirmed mode and reading constraints (`plan-core.md` §§2–3). Record **Reading Mode** in §I when applicable. Write §IX only for `Outline Mode: planned` at the confirmed `design_spec_depth`.
 
 ### 6.2 Planning Artifact Content
 

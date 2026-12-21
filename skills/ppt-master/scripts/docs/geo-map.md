@@ -1,6 +1,6 @@
 # Geographic Basemap Tool (`geo_map.py`)
 
-Use [`geo_map.py`](../geo_map.py) to prepare a basemap and registered overlay coordinates for an `Acquire Via: script` visual. No source requires an API key or a GIS package.
+Use [`geo_map.py`](../geo_map.py) to prepare a basemap and registered overlay coordinates in advance (`Acquire Via: script`) or on demand during authoring. No source requires an API key or a GIS package.
 
 ## Purpose & Split-Layer Workflow
 
@@ -18,7 +18,7 @@ Keep pins, callout leaders, legends and text **out of the basemap**. Author them
 
 ### Coordinate Mapping Across Pipeline Stages
 
-- **Default Step 5 (preparation)**: run `geo_map.py` without `--slide-frame` so `--coords-out` records exact image-space `(image_x, image_y)` inside `--size WxH` without pre-locking Executor's slide geometry.
+- **Before placement** (including Advanced Mode Step 5), run `geo_map.py` without `--slide-frame` so `--coords-out` records exact image-space `(image_x, image_y)` inside `--size WxH` while leaving slide geometry open.
 - **`--slide-frame X,Y,W,H`**: optional convenience flag (requires `--coords-out`, `W > 0`, `H > 0`) that linearly maps `(image_x, image_y)` onto `(X..X+W, Y..Y+H)` independently per axis. Use it directly only when the final `<image>` frame is already known and matches `--size`'s aspect ratio (or uses `preserveAspectRatio="none"`).
 
 ### Read-only slide placement with `project`

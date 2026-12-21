@@ -11,7 +11,7 @@ SVG-to-DrawingML converter → native PPTX. An explicit dangerous compatibility
 path may apply its supported in-memory normalizations to the default
 `svg_output/` or to a project-relative directory selected with `-s`, then enter
 the same strict DrawingML converter.
-The mandatory `finalize_svg.py` step separately creates self-contained
+`finalize_svg.py` separately creates self-contained
 `svg_final/` visual previews, which may be opened directly or inserted into
 PowerPoint as SVG pictures. There is no SVG-image PPTX output, and PowerPoint's
 manual Convert-to-Shape operation is unsupported.
@@ -21,7 +21,7 @@ manual Convert-to-Shape operation is unsupported.
 `python3 scripts/project_manager.py next-commands <project_path> [--stage all|strategy|assets|author|finalize]`
 prints up to 14 shell examples with absolute paths. The default is `all`.
 The command reads no project content and runs no listed tool. Follow the
-selected route's gates and Quick exceptions. The `init` and `validate`
+selected mode's gates. The `init` and `validate`
 receipts link to this [command list](../project_management/commands.py).
 
 The `assets` stage includes [`image_search.py --promote-batch`](./image.md#reviewed-selections).
@@ -1012,16 +1012,19 @@ Do not confuse this tool with `extract_svg_assets.py`:
 
 ## Recommended Pipeline
 
-Run each step only after the previous command succeeds
-([`generate-pptx.md`](../../workflows/generate-pptx.md) Step 7).
+[Standard Mode](../../workflows/profiles/quick-generate.md) §4 is the default.
+The commands below show [Advanced Mode](../../workflows/generate-pptx.md) Step 7.
+For Standard Mode, use the active speaker notes decision, skip `finalize_svg.py`
+and add `--quick-generate` to the draft command. Both modes require a passing
+final SVG check before staging.
 
-When the effective Speaker Notes outcome in `design_spec.md §I` is enabled, run:
+Split notes when enabled (Advanced Mode records this choice in `design_spec.md §I`).
 
 ```bash
 python3 scripts/total_md_split.py <project_path>
 ```
 
-Build the SVG preview:
+Only Advanced Mode builds the separate SVG preview. Its absence does not block staging.
 
 ```bash
 python3 scripts/finalize_svg.py <project_path>
@@ -1075,7 +1078,7 @@ It aggregates:
 
 EMF/WMF images referenced by a page are preserved as external references, never embedded or rasterized.
 
-`svg_final/` is an optional Step 7.2 preview artifact; the native exporter reads `svg_output/` and never requires it. It is the self-contained visual reference and may be manually inserted as an SVG picture.
+`svg_final/` is an Advanced Mode Step 7.2 preview artifact; the native exporter reads `svg_output/` and never requires it. It is the self-contained visual reference and may be manually inserted as an SVG picture.
 
 ## `svg_to_pptx.py`
 
@@ -1085,7 +1088,7 @@ Each exported object is named after `data-pptx-shape-name`, else its SVG `id` (o
 
 Generated `notesMaster1.xml` computes its `sldImg` placeholder dynamically from the presentation's actual `p:sldSz` aspect ratio (centered inside the `5,486,400 × 3,429,000` EMU upper thumbnail region on the `6,858,000 × 9,144,000` EMU notes page, so 16:9, 4:3, portrait, and ultra-wide decks never distort or overlap the notes body). Postflight package validation checks both directions of OPC relationships — verifying every non-empty explicit `r:id`, `r:embed`, and `r:link` across package XML parts resolves in its owning `.rels` file — and validates slide-level `p:cNvPr/@id` uniqueness on both static and animated generated slides (accounting for mutually exclusive `mc:AlternateContent` branches; round-trip passthrough slides and patched slides that preserve source animations unchanged are exempt).
 
-The deck language — the lock's `primary_language`, else the first page's root `<svg lang="...">` (Quick's channel), else `--primary-language TAG` — tags base-template default text (new text boxes, master and layout placeholders) and docProps; a right-to-left language also makes those defaults right-to-left and right-aligned, and the theme's script font for that language (`Arab`, `Hebr`, `Thai`, `Deva`, ...) points at the locked face, which a lockless roster takes from its pages. A run of Latin letters inside a non-Latin deck is tagged `en-US`; the tag is per run, so an English phrase sharing one run with CJK text (both scripts in a single `<text>` with one style) takes the deck language — give it its own `<tspan>` with a distinct attribute when spell-check and hyphenation should treat it as English.
+The deck language — the lock's `primary_language`, else the first page's root `<svg lang="...">` (Standard Mode), else `--primary-language TAG` — tags base-template default text (new text boxes, master and layout placeholders) and docProps; a right-to-left language also makes those defaults right-to-left and right-aligned, and the theme's script font for that language (`Arab`, `Hebr`, `Thai`, `Deva`, ...) points at the locked face, which a lockless roster takes from its pages. A run of Latin letters inside a non-Latin deck is tagged `en-US`; the tag is per run, so an English phrase sharing one run with CJK text (both scripts in a single `<text>` with one style) takes the deck language — give it its own `<tspan>` with a distinct attribute when spell-check and hyphenation should treat it as English.
 
 Native formulas use the two markers owned by
 [`native-formula.md`](../../references/native-formula.md). A standalone block
@@ -1152,25 +1155,23 @@ images that require one of those transformations. The `display` command above
 is an explicit compact export; `--no-image-optimize` disables all native image
 optimization and forces original bytes.
 
-The normal command reads `pptx_structure.mode` from `spec_lock.md`. For legacy
+In Advanced Mode the exporter reads `pptx_structure.mode` from `spec_lock.md`. For legacy
 projects whose lock exists but predates that field, export emits one compatibility
 warning and uses `flat`; no SVG regeneration is required. A missing `spec_lock.md`,
 an explicit legacy/unknown mode, or a requested `structured` export without an
 explicit current structured contract remains blocking.
 
-Explicit direct generation may use the
-[`quick-generate`](../../workflows/profiles/quick-generate.md) profile after the
-current agent has converted/read sources, researched identified factual gaps,
-prepared the required images, icons, and resource manifests as needed, and
-retained any source LaTeX for direct native-marker authoring. That profile skips Strategist, Confirm UI, `design_spec.md`, and
-`spec_lock.md`; it does not skip the resources required by the authored pages.
-After the complete SVG roster exists, run its lockless final checker, then
-export:
+[Standard Mode](../../workflows/profiles/quick-generate.md) defaults to direct
+authoring without Strategist, Confirm UI, `design_spec.md` or `spec_lock.md`.
+The agent reads sources, researches factual gaps, prepares required images,
+icons and manifests, and retains source LaTeX for native formulas. After
+authoring, use `--quick-generate` on the final checker and draft export.
 
 ```bash
 python3 scripts/svg_quality_checker.py <project_path> \
   --quick-generate --canonical-authoring --stage final --receipt json
 python3 scripts/svg_to_pptx.py <project_path> --quick-generate --draft
+# Without LibreOffice, skip the preview and omit --pdf and --odp from the check.
 python3 scripts/pptx_preview.py <project_path>/validation/preview/draft.pptx --odp --json
 python3 scripts/pptx_delivery_check.py <project_path>/validation/preview/draft.pptx \
   --pdf <project_path>/validation/preview/draft.pdf \
@@ -1186,13 +1187,12 @@ structure mode from the authored SVGs: no structure metadata creates clean flat
 package scaffolding; any structure metadata requires every page to satisfy the
 complete Master/Layout/slot contract and creates structured output. A mixed or
 partial roster fails closed. Notes, motion, narration, native objects, conversion
-trace, and other ordinary exporter capabilities remain available; in ordinary
-Quick generation speaker notes and custom animations (`animations.json`) start
-on by default while narration starts off (Image to PPTX and Beautify keep their
-profile defaults). The exporter refuses a missing, blocking, non-final, or stale
-Quick final report before PPTX creation. Default-path output retains the normal
-postflight report and `backup/` snapshot; explicit `-o` retains the ordinary
-no-backup behavior. Existing source, analysis, image/icon, and resource-manifest
+trace, and other exporter capabilities remain available. Standard Mode enables
+speaker notes and custom animations (`animations.json`) by default and leaves
+narration off. Image to PPTX and Beautify keep their profile defaults.
+The exporter refuses a missing, blocking, non-final, or stale final report
+before PPTX creation. Publishing to the default path preserves the postflight
+report and `backup/` snapshot. Explicit `-o` skips the backup. Existing source, analysis, image/icon, and resource-manifest
 artifacts remain untouched; formula source stays inside its authored SVG marker.
 
 For generated-project narration, follow the
@@ -1209,8 +1209,8 @@ Behavior:
   - `validation/<project_name>_<timestamp>.report.json` — package postflight, quality-gate linkage, unresolved resource audit, and published part counts
   - `backup/<timestamp>/svg_output/` — copy of authored SVG source for re-export without re-running the LLM
 - `exports/` contains only verified user-requested final deliverables (never `preview/`, intermediate drafts, or unsolicited `.zip` bundles); machine-readable quality and postflight reports belong in `validation/`.
-- The default Generate flow always runs `finalize_svg.py` before export. This directory is the self-contained SVG visual preview; it is not packaged as a second PPTX. Quick-generate deliberately skips it.
-- In both Generate profiles, explicit `-o/--output` changes the native PPTX destination and skips `backup/`; the postflight report still uses the output stem under the project `validation/` directory.
+- Standard Mode skips `finalize_svg.py`. Advanced Mode runs it in Step 7.2 to create the separate `svg_final/` preview. Both modes export from `svg_output/`.
+- In both Generate modes, explicit `-o/--output` changes the native PPTX destination and skips `backup/`; the postflight report still uses the output stem under the project `validation/` directory.
 - A custom `-s/--source` also skips `backup/`: that directory remains the caller-owned SVG source and is never copied under a misleading `backup/<timestamp>/svg_output/` name. Default or explicit `-s output` export retains the normal SVG backup behavior.
 - Postflight reruns ZIP integrity and published Slide count. Internal relationships,
   structured-package validation, transitions, and animations are enforced before the
@@ -1240,19 +1240,19 @@ Behavior:
   inputs and package-level processing.
 - For PPTX template-import workspaces, use `-s svg-flat` when you need a visual round-trip check. The layered `svg/` tree is the machine-readable template source and intentionally does not inline inherited master / layout decoration into each slide.
 - Native mode is strict about unsupported visual SVG elements: if a visual element cannot be represented or safely preserved, export fails with the SVG file, element tag, and position instead of silently dropping content. Dangerous compatibility export first applies the registry in `svg_compatibility.py`; it currently lowers a filter on an otherwise attribute-free one-child group whose child is a supported native filter target. The complete strict preflight then runs normally; every remaining contract, resource, conversion, relationship, or package error still blocks export.
-- Default export omitting `--pptx-structure` reads `spec_lock.md`. Free-design, brand-only, and `template_reuse_scope: style` releases declare `mode: flat`, omit Master/Layout mappings and SVG structure metadata, and materialize one clean project-owned Master plus one Blank Layout from the current lock. Deck/layout templates use `mode: structured` only for `template_reuse_scope: mirror|layout`, with explicit registered `pptx_masters` / `pptx_layouts` sets and one `page_pptx_layouts` assignment per page. Only Layouts listed in `pptx_layouts` register; this may be a subset of installed prototypes. Every page assignment must reference that set. An unused prototype registers only when explicitly listed; Quick without a lock registers only Layouts used by its pages. The checker uses the same dependency set for typed chart/table export hints.
+- In Advanced Mode, omitting `--pptx-structure` selects the structure from `spec_lock.md`. Free-design, brand-only, and `template_reuse_scope: style` releases declare `mode: flat`, omit Master/Layout mappings and SVG structure metadata, and materialize one clean project-owned Master plus one Blank Layout from the current lock. Deck/layout templates use `mode: structured` only for `template_reuse_scope: mirror|layout`, with explicit registered `pptx_masters` / `pptx_layouts` sets and one `page_pptx_layouts` assignment per page. Only Layouts listed in `pptx_layouts` register; this may be a subset of installed prototypes. Every page assignment must reference that set. An unused prototype registers only when explicitly listed. Standard Mode registers only Layouts used by its pages. The checker uses the same dependency set for typed chart/table export hints.
 - On structured template routes, every page root repeats Master/Layout keys and picker names. Master/Layout fixed visuals are direct semantic atoms. The only allowed layer `<g>` is a validated compact preset atom ([`pptx-structure-interface.md`](../../references/pptx-structure-interface.md) §2).
 - Every visible direct root `<g>` except a compact helper-authored preset atom requires root-coordinate `data-pptx-bounds`; nested bounds are ignored. The text-free preset atom remains top-level when standalone, uses `data-pptx-frame`, and never carries bounds. Frame/native metadata never replaces bounds on any other group; placeholder bounds also define the slot frame. Overlapping root-module bounding boxes are allowed for layered graphics (recorded as informational `overlapping_root_bounds`); the checker instead blocks per-line visible text collisions exceeding `1px` across non-exempt root modules and severe same-module collisions (structured slots, registered structural-role groups, wholly off-canvas Morph staging groups, and unchanged mirror source geometry are excluded). Checker compares root bounds with `viewBox`, estimable descendant text—including the canonical direct first line plus later positioned tspan form—with its module using DrawingML wrapping headroom, and every estimable visible text carrier directly with the root `viewBox` before that headroom. Images, shapes, paths, `<use>`, effects, and object frames are excluded from module containment. Per side, ≤`1px` is ignored; module overflow ≤`5%` warns and >`5%` fails, while larger page text overflow always fails. Bounds never clip/reflow; unestimable visible text warns. A wholly off-canvas direct-root Morph endpoint may opt out of page containment with `data-pptx-morph-staging="true"`; it still needs valid module bounds, retained Morph uses an explicit pair, and partial overflow remains blocking.
 - Missing required root bounds fails on final pages/templates and under `--template-mode`; references warn until adapted.
 - On structured template routes, each normal slot is a direct root `<g id>` with semantic type, positive design-zone bounds, and exactly one compatible carrier. Composite `object` slots use explicit proxy binding; zero-slot Layouts are valid. Flat pages keep all SVG objects Slide-local.
-- Flat export maps locked typography/colors into a clean project-owned theme/Master, removes stock content placeholders and unused built-in Layouts, retains only the standard date/footer/slide-number capability hooks, and keeps one Blank Layout without promoting Slide content. Structured export additionally creates one reusable Layout per declared key and reopens the package to verify the full Presentation → Master → Layout → Slide graph, fixed-object order, placeholder identities/bounds, carrier bindings, hidden proxies, and zero-slot Layouts.
-- Template `page_layouts` remains input provenance. Strict preserves the prototype contract; adaptive keeps its Master; new Layouts require Default plan/lock or Quick's frozen Template Application. Construction cannot allocate or mutate Layout identity downstream.
+- Flat export maps locked or inferred typography and colors into a clean project-owned theme/Master, removes stock content placeholders and unused built-in Layouts, retains only the standard date/footer/slide-number capability hooks, and keeps one Blank Layout without promoting Slide content. Structured export additionally creates one reusable Layout per declared key and reopens the package to verify the full Presentation → Master → Layout → Slide graph, fixed-object order, placeholder identities/bounds, carrier bindings, hidden proxies, and zero-slot Layouts.
+- Template `page_layouts` remains input provenance. Strict preserves the prototype contract; adaptive keeps its Master; new Layouts require the Advanced Mode plan and compiled lock or the frozen Template Application in Standard Mode. Construction cannot allocate or mutate Layout identity downstream.
 - Legacy structured/template contracts using `baseline`, `template`, `preserve`, `layout_strategy`, `data-pptx-layout-kind`, `distilled`/`utility`, direct atomic placeholders, or incomplete Master identity are rejected with a pointer to [`create-template`](../../workflows/create-template.md). Create a new workspace and generate new structured SVG pages; do not upgrade the existing project in place. Explicit flat free-design/brand-only projects intentionally omit Master identity.
 - Native output uses content-hash media filenames, so identical images are reused and different images cannot overwrite each other by sharing a basename.
 - `[Content_Types].xml` is generated from the actual media extensions written into the PPTX. Unknown media extensions fail unless Python's `mimetypes` can identify them.
 - Native export writes to a temporary file first and publishes the requested PPTX only after conversion succeeds. A failed conversion does not replace the main output file.
 - `--conversion-trace` without a path writes `validation/<output_stem>.trace.json`. `--conversion-trace <path>` respects the explicit destination; relative paths are resolved from the project root, so `exports/<name>.trace.json` remains available when intentionally requested.
-- Formal default and `--quick-generate` release export compute the exact SVG source fingerprint and refuse a missing, unreadable, unsupported, non-final, blocking, stale, or unverifiable final quality report before PPTX creation. A project without `validation/svg_quality_report.json` exits nonzero with the `not-provided` gate status; run the final checker against its current `svg_output/` first. An explicit non-`output` `--source` remains outside this release gate. Dangerous compatibility export also stays outside it even when reading the default `svg_output/`: it automatically writes a conversion trace, marks postflight `passed-with-warnings`, and records its normalization count; it never claims that the source passed the normal authoring quality gate.
+- Release exports in both modes (with or without `--quick-generate`) compute the exact SVG source fingerprint and refuse a missing, unreadable, unsupported, non-final, blocking, stale, or unverifiable final quality report before PPTX creation. A project without `validation/svg_quality_report.json` exits nonzero with the `not-provided` gate status; run the final checker against its current `svg_output/` first. An explicit non-`output` `--source` remains outside this release gate. Dangerous compatibility export also stays outside it even when reading the default `svg_output/`: it automatically writes a conversion trace, marks postflight `passed-with-warnings`, and records its normalization count; it never claims that the source passed the normal authoring quality gate.
 - The final quality report carries an informational `carrier_receipt` aggregate plus each page's `files[].info.carrier_receipt`: actual text/image/icon counts, SVG geometry, native preset names, marker use, native Chart/Table/Formula markers, largest image-frame share, and effect use. `effects.inline_emphasis_runs` counts `<tspan>` elements inside `<text>` with no `x`/`y`/`dx`/`dy` that set `fill`, `font-weight`, `font-size`, `font-style`, `text-decoration`, or `letter-spacing`; `effects.gradient_uses` counts visible fill/stroke references that resolve to same-document linear/radial gradients; `effects.filter_uses` counts visible filter references that resolve to same-document filters; and `effects.text_effects` counts visible `<text>`/`<tspan>` elements with gradient/pattern paint, a filter, or a non-`none` stroke. Content inside `defs`, `clipPath`, `mask`, `pattern`, `marker`, or `symbol` is excluded. The terminal prints only the compact aggregate. These facts never affect exit status, create coverage quotas, or score design; the active Generate profile compares them with its retained page decisions before export.
 - After publication, native export writes `validation/<output_stem>.report.json`. The report distinguishes authored Slides from internal Layout definitions, reruns ZIP integrity and published Slide-count checks, records slide/layout/master/notes part counts, labels relationship/structured/transition/animation validation as enforced at build time, links the final SVG quality report only when its SHA-256 source fingerprint matches the exact export inputs, and surfaces stale/unverified gates, unresolved template tokens, generic-only font stacks, and external image references. A matching final quality report with introduced warnings yields `passed-with-warnings` and a `quality_introduced_warnings=<N>` receipt instead of a clean `passed` claim.
 - By default, a successful command also prints a compact receipt instead of requiring a report read: `[POSTFLIGHT] status=<...> quality_gate=<...> slides=<N> warning_categories=<N>`, followed by one compact line per warning category and the `[PPTX]` / `[REPORT]` paths. Resource-warning lines carry counts; a non-passing quality gate carries its status. Routine agents use this receipt and do not load either complete validation JSON into model context. Full reports remain cold audit artifacts; failure investigation and explicit audits extract only the required fields. `--quiet` keeps suppressing successful-run output.
@@ -1261,7 +1261,8 @@ Behavior:
   overflow-hidden viewport; preview-safe shape clips target the inner image in
   viewBox coordinates, while legacy imported wrapper clips remain compatible.
   Both map to native picture crop/geometry when possible.
-- Both Default and Quick Generate embed speaker notes automatically whenever `notes/` files exist unless `--no-notes` is used (`--with-notes` remains accepted explicitly)
+- Both Generate modes embed speaker notes automatically whenever `notes/` files exist unless `--no-notes` is used (`--with-notes` remains accepted explicitly)
+- In Generate, `--no-animations` disables visual transitions and object animations but still reads the selected config (by default `animations.json` when present) to retain `auto_advance`. A malformed file still blocks export.
 - Recorded narration is opt-in:
   - `notes_to_audio.py` uses `edge-tts` by default, or a configured cloud TTS provider (`elevenlabs`, `minimax`, `qwen`, `cosyvoice`, `openai`), and generates one audio file per slide into `audio/`; provider capabilities and configuration are in [`narration.md`](./narration.md)
   - Narration text is read strictly from the matching `notes/*.md` file; the script only skips Markdown heading lines (`# ...`) and does not summarize, rewrite, or filter delivery notes
@@ -1313,7 +1314,7 @@ pip install python-pptx
 
 Checker and exporter behavior behind [`pptx-structure-interface.md`](../../references/pptx-structure-interface.md) §2.
 
-**Master text styles**: the effective `title` anchor maps to every `a:defRPr@sz` in Master `p:titleStyle`. Level 1 in `p:bodyStyle` and `p:otherStyle` uses the `body` anchor; levels 2–9 descend deterministically from `15/16` through `8/16` of that size, rounded to 0.5 pt and floored at the smaller of 8 pt or the body size. Only `p:txStyles//a:defRPr@sz` changes; indentation, bullets, margins, paragraph settings, and direct run sizes on generated slides are untouched. Default reads the anchors from `spec_lock.md`; missing `title` / `body` rows fail flat or structured export. Structured Quick infers anchors from semantic slot carriers with deterministic fallbacks; flat Quick keeps stock defaults.
+**Master text styles**: the effective `title` anchor maps to every `a:defRPr@sz` in Master `p:titleStyle`. Level 1 in `p:bodyStyle` and `p:otherStyle` uses the `body` anchor; levels 2–9 descend deterministically from `15/16` through `8/16` of that size, rounded to 0.5 pt and floored at the smaller of 8 pt or the body size. Only `p:txStyles//a:defRPr@sz` changes; indentation, bullets, margins, paragraph settings, and direct run sizes on generated slides are untouched. Advanced Mode keeps locked `title` and `body` sizes and infers missing anchors from the SVGs. Standard Mode infers them from semantic slot carriers in structured decks and includes visible text in flat decks without templates. Both paths have deterministic fallbacks.
 
 | Master style | Effective source | XML field changed |
 |---|---|---|
@@ -1517,7 +1518,7 @@ existing fixed advances for monospaced faces.
   tracked role or a display-size line is sized per string with `measure
   --letter-spacing`. `--outline` adds the longest §IX planned
   line per role — the planned wording only; a line rewritten while authoring
-  is re-estimated with the rates. Quick projects have no Design Spec, so
+  is re-estimated with the rates. Standard Mode projects have no Design Spec, so
   the column stays empty there and the table says so. The checker's overflow
   diagnostic prints that line's average px per character, which is not a
   reusable rate. Without `<role>_family`, lock roles matching `cover` or

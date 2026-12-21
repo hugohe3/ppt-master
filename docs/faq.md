@@ -44,8 +44,8 @@ Yes. Besides the standard **16:9** and **4:3** presentation formats, PPT Master 
 
 When the canvas exactly matches a registered format, pass that key during
 initialization (for example, `--format xhs`). For any other canvas, omit
-`--format`; Default Generate records the confirmed viewBox in `spec_lock.md`,
-and Quick Generate uses the first SVG as the canvas authority. The output is
+`--format`; Advanced Mode records the confirmed viewBox in `spec_lock.md`,
+and Standard Mode uses the first SVG as the canvas authority. The output is
 still a `.pptx` file containing native shapes.
 
 ## Q: What AI tools work with PPT Master?
@@ -108,7 +108,7 @@ After installing the Python dependencies, run the same core import check used by
 python3 -c "import pptx; import fitz; print('All core dependencies OK')"
 ```
 
-Then ask the agent for a three-slide "Hello World" deck in Quick mode, with no source file. The import command checks the core Python packages; the Quick run checks project initialization, SVG authoring, validation, and export together. Success means a PPTX appears in the active project's `exports/` directory and the file opens in a presentation application. See the [Windows installation smoke test](./windows-installation.md) and the [Quick profile](../skills/ppt-master/workflows/profiles/quick-generate.md).
+Then ask the agent for a three-slide "Hello World" deck in Standard Mode, with no source file. The import command checks the core Python packages. The test deck checks project initialization, SVG authoring, validation, and export together. Success means a PPTX appears in the active project's `exports/` directory and the file opens in a presentation application. See the [Windows installation smoke test](./windows-installation.md) and the [Standard Mode workflow](../skills/ppt-master/workflows/profiles/quick-generate.md).
 
 ## Q: Can I install the dependencies in a Python virtual environment?
 
@@ -136,13 +136,13 @@ You do **not** need to activate the virtual environment before launching your ag
 
 ## Q: Do I need to create `projects/<name>` manually, and which `exports/` contains my deck?
 
-No. In an agent-driven run, Default Generate Step 2 or Quick initialization creates the active project, normally under `<working-folder>/projects/<generated-project-name>/`, and reports its exact path. With the default exporter path, the deck belongs to that project:
+No. In an agent-driven run, either mode creates the active project, normally under `<working-folder>/projects/<generated-project-name>/`, and reports its exact path. With the default exporter path, the deck belongs to that project:
 
 ```text
 <active-project>/exports/<project-name>_<timestamp>.pptx
 ```
 
-That is not an unqualified `exports/` at the repository root. An explicitly supplied output path is the exception. See [Generate project initialization and export](../skills/ppt-master/workflows/generate-pptx.md), the [Quick profile](../skills/ppt-master/workflows/profiles/quick-generate.md), and the [working-folder explanation](./getting-started.md#set-up-the-installation-and-working-folders).
+That is not an unqualified `exports/` at the repository root. An explicitly supplied output path is the exception. See [Advanced Mode initialization and export](../skills/ppt-master/workflows/generate-pptx.md), the [Standard Mode workflow](../skills/ppt-master/workflows/profiles/quick-generate.md), and the [working-folder explanation](./getting-started.md#set-up-the-installation-and-working-folders).
 
 ## Q: Can I use AI-generated images in my presentation?
 
@@ -150,9 +150,9 @@ Yes. When the agent host exposes a native image tool, PPT Master can use it with
 
 ## Q: Why are there no icons? Are icons supposed to appear on every slide?
 
-No per-slide icon coverage is required. In Default, `No base icons` is a valid confirmed choice alongside emoji, bundled SVG icons, and custom project icons. Default's `icons.inventory` indexes its curated prepared pool without assigning icons to pages. Both profiles may use project-local prepared icons; Quick creates neither a general resource roster nor an icon-to-page assignment. The author uses an icon only when it serves that page's communication task, so a deck or page may use none. AI-generated illustrated-icon slices are image assets under a separate path and are also optional.
+No per-slide icon coverage is required. In Advanced Mode, `No base icons` is a valid confirmed choice alongside emoji, bundled SVG icons, and custom project icons. Its `icons.inventory` indexes its curated prepared pool without assigning icons to pages. Both modes may use project-local prepared icons. Standard Mode creates neither a general resource roster nor an icon-to-page assignment. The author uses an icon only when it serves that page's communication task, so a deck or page may use none. AI-generated illustrated-icon slices are image assets under a separate path and are also optional.
 
-See the [Strategist icon choice](../skills/ppt-master/references/strategist.md), [Executor icon usage](../skills/ppt-master/references/executor-base.md), and [Quick resource preparation](../skills/ppt-master/workflows/profiles/quick-generate.md).
+See the [Strategist icon choice](../skills/ppt-master/references/strategist.md), [Executor icon usage](../skills/ppt-master/references/executor-base.md), and [Standard Mode resource preparation](../skills/ppt-master/workflows/profiles/quick-generate.md).
 
 ## Q: I don't have an image-generation API key — can I still get images?
 
@@ -164,15 +164,15 @@ Be clear on what this buys you: **web search only finds *a* relevant, downloadab
 
 ## Q: Can I turn AI-generated slide mockups or screenshots into editable PowerPoint slides?
 
-Yes. Provide one or more images and ask to reconstruct the represented pages as an editable PPTX; PPT Master routes that request to the **Image to PPTX** ([`image-to-pptx`](../skills/ppt-master/workflows/profiles/image-to-pptx.md)) profile. It needs an agent host that can view images; any layer that has to be generated uses the host's own reference-image editing or PPT Master's `image_gen.py --reference-image` with an OpenAI or Gemini backend — whichever is available; with both, OpenAI removes text and Gemini extracts layers. Image to PPTX always activates Quick; you do not need to ask for Quick separately. It first normalizes every input into one ordered page-frame roster, so slide count follows represented pages rather than file count.
+Yes. Provide one or more images and ask to reconstruct the represented pages as an editable PPTX; PPT Master routes that request to the **Image to PPTX** ([`image-to-pptx`](../skills/ppt-master/workflows/profiles/image-to-pptx.md)) profile. It needs an agent host that can view images; any layer that has to be generated uses the host's own reference-image editing or PPT Master's `image_gen.py --reference-image` with an OpenAI or Gemini backend — whichever is available; with both, OpenAI removes text and Gemini extracts layers. Image to PPTX runs only in Standard Mode. It first normalizes every input into one ordered page-frame roster, so slide count follows represented pages rather than file count.
 
 Every visible string is rebuilt as native editable text — read with OCR when the optional `rapidocr` package is installed — over a text-removed background. Photos, characters, and other objects that should move on their own become separate picture layers, each checked against the page for alignment; logos, icons, badges, and decorative graphics use the source directly when it is adequate; when it is too low-resolution, the reference-image path may reconstruct them from the reference, but identity, silhouette, proportions, colors, and wordmarks must remain fixed, and a merely similar substitute is forbidden. Charts, tables, and data graphics are never reconstructed generatively: they must be native objects with verifiable values, exact source assets, or marked `manual_required`. Photo and illustration scenes are rebuilt into at least a clean base plus subject or foreground layers. Multiple non-overlapping objects with padded bounding boxes may share one generated plate and then become independent PowerPoint picture objects through grid slicing or SVG bounding-box crops. AI may reconstruct pixels hidden by the separated layers, but it must not redesign the visible composition. A whole-slide screenshot skin with token editable overlays does not count as reconstruction.
 
 ## Q: Can I edit the generated presentations?
 
-Yes. The only PPTX converter in the SVG pipeline is PPT Master's own `svg_output/` → DrawingML conversion. It saves a timestamped native PowerPoint deck to the active project's `exports/`, with text, graphics, and colors directly editable as PowerPoint objects. With the default output path, both Default Generate and Quick Generate copy the authored `svg_output/` to `backup/<timestamp>/svg_output/`, so the same authored deck can be re-exported without re-running the LLM. For Quick this is package reconstruction, not a recoverable record of the AI's design decisions.
+Yes. The only PPTX converter in the SVG pipeline is PPT Master's own `svg_output/` → DrawingML conversion. It saves a timestamped native PowerPoint deck to the active project's `exports/`, with text, graphics, and colors directly editable as PowerPoint objects. With the default output path, both generation modes copy the authored `svg_output/` to `backup/<timestamp>/svg_output/`, so the same authored deck can be re-exported without re-running the LLM. In Standard Mode, the backup reconstructs the package. It cannot recover the AI’s unrecorded design decisions.
 
-`finalize_svg.py` remains a mandatory Step 7 operation in the default Generate flow even though native PPTX export reads `svg_output/`. It produces self-contained files in `svg_final/` for visual inspection and for manual insertion into another deck as SVG pictures. The explicit quick-generate profile skips this preview artifact, but still retains the normal postflight report and default-path backup after its lockless final quality check. PowerPoint's manual **Convert to Shape** command is not a supported round-trip path; use the generated native PPTX when you need editable shapes.
+Advanced Mode runs `finalize_svg.py` in Step 7 for `svg_final/` previews. Standard Mode skips that step. Both export the native deck from `svg_output/` and retain the postflight report. You may insert previews as SVG pictures. For editable shapes, use the generated PPTX. PowerPoint’s manual **Convert to Shape** command is outside the supported round trip.
 
 ## Q: How does multiline text export? Can PowerPoint reflow it?
 
@@ -200,19 +200,11 @@ PPT Master works in **unitless px end-to-end** — the confirm page, `spec_lock.
 
 PowerPoint displays pt, so the **export** converts px → pt automatically (`pt = px × 0.75`, kept to one decimal). For example a `24px` body becomes `18pt`, a `42px` title becomes `31.5pt`. So a non-integer like `13.5pt` or `31.5pt` in PowerPoint is **expected and intentional**, not a bug — the size is whatever the px works out to, no longer forced onto whole or half-point values.
 
-The body baseline is a fixed value per **reading mode** (not a range). This controls reading distance and density; it is separate from the open-ended communication intent:
-
-| Reading mode | Body px | ≈ exported pt |
-|---|---|---|
-| `text` (read-close: report / leave-behind) | 20px | 15pt |
-| `balanced` (default: roadshow / review) | 24px | 18pt |
-| `presentation` (projected / launch) | 32px | 24pt |
-
-Title, subtitle, footnote and the other roles derive from the body by ratio and snap to clean even px. You can override any role's px value on the confirm page.
+Body size depends on canvas and reading distance. See the [typography scale](../skills/ppt-master/references/canvas-formats.md) for the ranges and starting values. Advanced Mode also lets you adjust the role sizes during confirmation.
 
 ## Q: How does PPT Master decide a deck's style?
 
-Two independent choices, locked at confirmation `d`:
+The agent chooses two independent dimensions. Standard Mode follows your brief directly. Advanced Mode lets you confirm the choices or leave them unrestricted.
 
 - **Mode** (how the deck argues): `pyramid` / `narrative` / `instructional` / `showcase` / `briefing` — see `references/modes/`
 - **Visual style** (how it looks): `swiss-minimal` / `editorial` / `soft-rounded` / `dark-tech` … + `custom` — see `references/visual-styles/`
@@ -221,9 +213,9 @@ Any mode pairs with any visual style.
 
 ## Q: The result looks like only boxes and lines. What run facts should I check first?
 
-PPT Master has no documented `wireframe` runtime mode and no documented visual-equivalence guarantee between releases, so appearance alone does not identify a version regression. First record whether the run used Default or Quick, plus the actual mode, visual style, image-usage choice, base-icon choice, Custom Animations setting, and prepared-resource state. Quick keeps these decisions in the active agent context rather than writing `design_spec.md` or `spec_lock.md`.
+PPT Master has no documented `wireframe` runtime mode and no documented visual-equivalence guarantee between releases, so appearance alone does not identify a version regression. First record whether the run used Standard Mode or Advanced Mode, plus the actual mode, visual style, image-usage choice, base-icon choice, Custom Animations setting, and prepared-resource state. Standard Mode keeps these decisions in the active agent context rather than writing `design_spec.md` or `spec_lock.md`.
 
-Next compare the same page in the active project's `svg_output/` with the exported PPTX. If the SVG is already sparse, inspect the planning, resource, and SVG-authoring layers. If the SVG contains the intended objects but the PPTX loses or changes them, inspect the conversion or rendering layer. This boundary follows [Materials → Plan → Realization](./technical-design.md#materials--plan--realization-the-kitchen-contract), the [Default Generate workflow](../skills/ppt-master/workflows/generate-pptx.md), and the [Quick profile](../skills/ppt-master/workflows/profiles/quick-generate.md).
+Next compare the same page in the active project's `svg_output/` with the exported PPTX. If the SVG is already sparse, inspect the planning, resource, and SVG-authoring layers. If the SVG contains the intended objects but the PPTX loses or changes them, inspect the conversion or rendering layer. This boundary follows [Materials → Plan → Realization](./technical-design.md#materials--plan--realization-the-kitchen-contract), the [Advanced Mode workflow](../skills/ppt-master/workflows/generate-pptx.md), and the [Standard Mode workflow](../skills/ppt-master/workflows/profiles/quick-generate.md).
 
 ## Q: How is PPT Master priced, and does template reuse reduce token usage?
 
@@ -285,7 +277,7 @@ for the carrier and preservation boundaries.
 
 Animations were not removed. Standalone `svg_to_pptx.py` exports without `animations.json` keep page transitions on (`fade` 0.4s) and per-element object animation **off by default**—a page appears as a whole instead of having elements auto-cascade in one by one. Both are controlled by `svg_to_pptx.py` flags: `-t/--transition` for page-level and `-a/--animation` for element-level. The object registry includes entrance, emphasis, motion-path, and exit effects. `pptx_to_svg.py` also reconstructs exact current-registry page transitions and finite exact-duration object-animation rows into `animations.json`; unsupported source timing remains an explicit diagnostic.
 
-During ordinary Generate runs (both Default and Quick, excluding Image to PPTX reconstruction and Beautify preservation), Speaker Notes and Custom Animations (`animations.json` with restrained entrances and Morph continuity) are enabled by default unless you request static (`--no-animations`) or transition-only (`-a none`, keeping page transitions) playback, or uncheck Custom Animations in Stage-2 Confirm UI. Use `-a auto` for deck-wide automatic entrances, a canonical effect for one deck-wide effect, or a project-level `animations.json` for explicit page/object timing. A deck-wide-only request can remain exporter flags. When custom motion is disabled and no sidecar applies, the `fade`/`none` defaults remain. The [Generate workflow](../skills/ppt-master/workflows/generate-pptx.md) and [Quick profile](../skills/ppt-master/workflows/profiles/quick-generate.md) define those triggers.
+During ordinary Generate runs (Standard Mode and Advanced Mode, excluding Image to PPTX reconstruction and Beautify preservation), Speaker Notes and Custom Animations (`animations.json` with restrained entrances and Morph continuity) are enabled by default unless you request static (`--no-animations`) or transition-only (`-a none`, keeping page transitions) playback, or uncheck Custom Animations in the Advanced Mode Stage-2 Confirm UI. Use `-a auto` for deck-wide automatic entrances, a canonical effect for one deck-wide effect, or a project-level `animations.json` for explicit page/object timing. A deck-wide-only request can remain exporter flags. When custom motion is disabled and no sidecar applies, the `fade`/`none` defaults remain. The [Advanced Mode workflow](../skills/ppt-master/workflows/generate-pptx.md) and [Standard Mode workflow](../skills/ppt-master/workflows/profiles/quick-generate.md) define those triggers.
 
 ```bash
 python3 skills/ppt-master/scripts/svg_to_pptx.py <project> -t push       # different transition
@@ -331,23 +323,11 @@ A typical 10–15 page presentation takes about **10–20 minutes** with a fast 
 
 If generation feels slow, check your model's token throughput. The bottleneck is usually the model's output speed, not the scripts.
 
-If what you want is less process rather than a different model, explicitly ask
-for quick generation: it omits the Strategist analysis and the confirmation
-stop, while per-page SVG authoring remains. The repository does not promise a
-fixed time reduction for Quick. See the next question, "I don't want to confirm
-a design spec first — can I generate directly?".
+Standard Mode skips the separate planning exchange. Both modes still author each slide, so time savings vary.
 
 ## Q: I don't want to confirm a design spec first — can I generate directly?
 
-Yes. Explicitly request **quick generation**, and the Generate route uses the
-[`quick-generate` profile](../skills/ppt-master/workflows/profiles/quick-generate.md).
-
-**What it skips is the Strategist analysis, the `design_spec.md` /
-`spec_lock.md` artifacts, and the staged confirmation stop: whatever you state
-explicitly is followed, and whatever you leave unspecified the current agent
-decides directly and continues, without coming back for approval.** State
-nothing, and the agent decides everything. It also skips `finalize_svg.py`, so
-Quick creates no `svg_final/` preview.
+Yes. [Standard Mode](../skills/ppt-master/workflows/profiles/quick-generate.md) is the default for any slide count. State your requirements up front. The agent chooses the remaining details and completes the deck in one pass, without a confirmation UI, `design_spec.md`, `spec_lock.md`, or a separate `svg_final/` preview.
 
 It does not skip preparation or design capability. Source conversion, research
 on identified factual gaps, shared aesthetic references, and every resource the
@@ -357,36 +337,15 @@ required operational manifests or provenance records. Formulas are authored
 directly as PowerPoint-native markers in the affected SVG, not prepared as
 image assets. An explicitly selected manual path or another irreplaceable file
 dependency still blocks until you provide the required file. If automated AI
-generation or its required slicing is exhausted, Quick instead removes the
+generation or its required slicing is exhausted, the agent removes the
 failed jobs and stale manifest entries, replans their communication role with
 native editable text/SVG or already-prepared non-AI assets, continues the same
 run, and discloses the replacement in the final handoff. It never fills the gap
-with unrelated material. After preparation, the current agent hand-authors
-`svg_output/` to the shared standards, runs the lockless Quick final quality
-checker, fixes every blocking error, and only then exports the final PPTX.
+with unrelated material. The agent then authors each slide, resolves blocking checks, verifies a draft, and publishes that exact PPTX.
 
-Ordinary exporter capabilities remain available as needed, including native
-chart/table replacement, notes, motion, narration, and diagnostics. For ordinary
-Quick generation, speaker notes and custom object animations (`animations.json`)
-start on by default (matching Default), while narration starts off; Image to
-PPTX and Beautify keep their profile-specific preservation defaults, and explicit
-user instructions always win. A
-default-path export writes the normal postflight report and snapshots
-`svg_output/` under `backup/`; an explicit output path keeps the ordinary
-no-backup behavior. Page count alone neither activates nor blocks quick
-generation.
+Standard Mode supports native charts and tables, notes, motion, narration, and diagnostics. As in Advanced Mode, ordinary decks include notes and custom animations by default. Narration requires a request. Image to PPTX and Beautify follow their own preservation defaults. The standard output path includes postflight and an SVG backup. An explicit output path skips backup.
 
-Quick omits the separate planning phase, but the repository does not document
-a measured or guaranteed token reduction; per-page SVG authoring remains.
-Quick keeps the same page-level visual and
-resource-authoring capabilities and the shared SVG/resource blocking
-standards. It does not run Spec Lock alignment checks or derive a
-current-project Theme from a lock. Flat Quick keeps converter-default Theme
-scaffolding; structured Quick retains installed per-Master source Themes when
-available and infers Master title/body size defaults from semantic slot
-carriers. It does not promise the same
-design decisions or wall-clock time as Default because it has no confirmed
-design contract or resumable decision history.
+Flat decks derive PowerPoint theme colors and fonts from the finished SVGs. Structured decks preserve installed per-Master themes where available. To choose a direction, review the outline or split work across sessions, request [Advanced Mode](../skills/ppt-master/workflows/generate-pptx.md) before generation.
 
 ## Q: Will long decks blow out the context window in one shot?
 
@@ -394,9 +353,9 @@ Default recommendation: **continuous one-shot generation**. 10–15 page decks f
 
 When the current AI editor supports an isolated research worker, `topic-research` keeps raw fetches there and the main chat reads only the saved research supplement and fact-provenance file.
 
-Only when signals are heavy (≥ 18 pages, thick source material, or substantial research material remains in the main chat after a local fallback or unusually large imported supplement) does the AI surface an optional **split mode** hint at the Strategist phase: the planning session (Strategist confirmation stage + image acquisition) ends in the current chat; you open a fresh chat window and type `resume execution projects/<project_name>` to enter the execution session (SVG generation + export). The new session reloads `design_spec` / `spec_lock` / `sources` / `images` from disk and continues from there.
+Request a split run to select **Advanced Mode**. Its planning session ends after confirmation and asset preparation. In a fresh chat, type `resume execution projects/<project_name>` to reload `design_spec.md`, `spec_lock.md`, sources and images for slide authoring and export. A large project can prompt the agent to suggest splitting during planning.
 
-Split mode is a **compromise** — the fresh session pays the fixed cost of reloading the Generate authority and required execution references, but drops the planning-session noise and reuses the freed budget to re-read `sources/` for richer slide content. **Not needed when signals are normal**; the hint won't appear, and you can always ignore it and stay in continuous mode.
+A fresh session reloads required workflow references and frees room for the source material. You can keep continuous generation when the current session has enough room.
 
 ## Q: Can I preview or fix individual pages before the full export?
 
@@ -477,7 +436,7 @@ Create Template confirms the brief before writing either an indexed `library` wo
 
 ## Q: Does registering a template make every future deck use it automatically?
 
-No. Registration makes a workspace discoverable; it does not select it. In Default Generate, the template must still be confirmed in Stage 1. Supplying exactly one workspace root can preselect it there, but does not bypass confirmation; supplying several roots leaves them as unselected candidates. Quick has no template selector, so an exact root is validated and used directly, while no exact root means free design. A raw `.pptx`, an inner `templates/` directory, a bare template name, or a style phrase is not a workspace selection. See [How selection works](./templates-guide.md#how-selection-works) and the [Quick template boundary](../skills/ppt-master/workflows/profiles/quick-generate.md).
+No. Registration makes a workspace discoverable; it does not select it. In Advanced Mode, the template must still be confirmed in Stage 1. Supplying exactly one workspace root can preselect it there, but does not bypass confirmation; supplying several roots leaves them as unselected candidates. Standard Mode has no template selector, so an exact root is validated and used directly, while no exact root means free design. A raw `.pptx`, an inner `templates/` directory, a bare template name, or a style phrase is not a workspace selection. See [How selection works](./templates-guide.md#how-selection-works) and the [Standard Mode template boundary](../skills/ppt-master/workflows/profiles/quick-generate.md).
 
 ---
 
