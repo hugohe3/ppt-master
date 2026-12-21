@@ -80,12 +80,13 @@ Choose one of two clean single-directory layouts:
 
 **Optional.** By default PPT Master uses **free design** — you don't need a template, and you can skip to the next section. Reach for one when a deck must reuse a brand identity, a communication/design method, a fixed layout set, or a recurring deck application.
 
-**Two ways to reuse an existing `.pptx`, depending on what you want back:**
+**Three ways to work with an existing `.pptx`, depending on what you want back:**
 
 | You want… | Route | What happens |
 |---|---|---|
 | **Use this deck's native slide shells with new content** | Edit Native PPTX | Imports a round-trip workspace; unchanged pages restore byte-for-byte, `page_plan.json` may select/reorder/repeat/omit pages, and only planned pages are edited. |
-| **Build a reusable design system, then generate a new deck** | Create Template → Generate PPTX | Creates a validated Brand, Style, Layout, or Deck workspace from the reference, then authors a fresh deck. The new story, structure, and page count can differ from the source. |
+| **Borrow style/layout from 1–N reference decks for a one-off new deck** | Generate PPTX + isolated reference inspection | Pass the reference `.pptx` file(s) alongside your new material; visual cues, SVGs, colors, fonts, and contact sheets are isolated under `analysis/reference_decks/` (never mixed into `sources/`), and a fresh deck is authored directly without building a reusable template workspace. |
+| **Build a recurring reusable design system, then generate future decks** | Create Template → Generate PPTX | Creates a validated Brand, Style, Layout, or Deck workspace from the reference, then authors a fresh deck. The new story, structure, and page count can differ from the source. |
 
 For the first, give the AI your `.pptx` plus your material (or a topic) and ask it to "fill this deck with the new content" — see the [Edit Native PPTX workflow](../skills/ppt-master/workflows/edit-native-pptx.md). The rest of this section covers create-template.
 
@@ -128,7 +129,7 @@ Once the environment and working folder above are ready, the whole loop is three
    ```
 3. **Get an editable `.pptx`** at `<active-project>/exports/<project-name>_<timestamp>.pptx` unless you explicitly requested another output path. For a full-repository clone or repository ZIP this is commonly `<repository-root>/projects/<generated-project-name>/exports/...`; for skill-only installation it is `<working-folder>/projects/<generated-project-name>/exports/...`. Use the exact active-project path reported by the agent rather than looking for an unqualified repository-root `exports/`.
 
-The agent picks the mode from your request without showing a menu. A fixed palette or style goes straight to [Quick Mode](#quick-mode). Asking to choose among options or review the outline first selects [Guided Mode](#guided-mode), even if you also ask for a quick turnaround.
+The agent picks the mode from your request without showing a menu. Stating your requirements up front goes straight to [Quick Mode](#quick-mode). Asking to confirm constraints upfront, supply a reference spec document, or review the outline first selects [Guided Mode](#guided-mode), even if you also ask for a quick turnaround.
 
 ---
 
@@ -153,7 +154,7 @@ You: Turn this report into about 8 slides with a dark corporate look.
 
 ## Guided Mode
 
-Ask to compare designs, confirm colors, review the outline, or split generation across sessions. You can also request Guided Mode by name.
+Ask to confirm constraints upfront, supply a reference document, or review the outline before authoring. You can also request Guided Mode by name.
 
 Stage 1 confirms optional `reference_doc`, communication inputs, canvas, and template choice. After any selected templates are installed, Stage 2 opens a single-screen constraint board where every unspecified dimension defaults to **Unrestricted** — you only fill hard constraints (such as `custom_requirements`, page count, image usage, delivery purpose, or optional visual locks) and choose whether to plan a detailed outline, without AI-generated style directions locking you in. The agent records your decisions in `design_spec.md` and compiles `spec_lock.md` from it.
 
@@ -221,6 +222,6 @@ The [FAQ](./faq.md) is the living troubleshooting reference — continuously upd
 | Text overflows or elements overlap | Re-run that page, or fix it in live preview; see the [FAQ](./faq.md). |
 | No image-generation API key | Use the host's native image tool when available; otherwise zero-config web search still works. See the [FAQ](./faq.md). |
 | Animations or some effects look off in another app | Microsoft PowerPoint is the primary motion-validation target. Keynote / WPS / LibreOffice can open the `.pptx`, but may remap or omit individual effects or Start semantics; validate motion-critical delivery in PowerPoint. |
-| A long deck might blow the context window | Generation can run in split mode; details in the [FAQ](./faq.md). |
+| A long deck might blow the context window | Use Guided Mode with Spec Refinement (or open a fresh chat and say `resume execution projects/<project_name>`); details in the [FAQ](./faq.md). |
 
 For model choice, cost, chart editability, custom templates, and more, the [FAQ](./faq.md) is the place to look.
