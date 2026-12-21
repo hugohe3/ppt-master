@@ -96,7 +96,12 @@ class ImageViewportTests(unittest.TestCase):
                     sliced = content.replace("<image ", '<image preserveAspectRatio="xMidYMid slice" ')
                     self.assertEqual(_check_slide(slide, sliced)["errors"], [])
                     xml, *_ = convert_svg_to_slide_shapes(slide, resource_root=root)
-                    self.assertIn('<a:srcRect l="25000" t="0" r="25000" b="0"/>', xml)
+                    # Slice keeps the middle half. The clip then keeps its left 60%.
+                    self.assertIn('<a:srcRect l="25000" t="0" r="45000" b="0"/>', xml)
+                    self.assertIn('<a:ext cx="2286000" cy="3810000"/>', xml)
+                    slide.write_text(sliced.replace(' clip-path="url(#c)"', ''), encoding="utf-8")
+                    unclipped, *_ = convert_svg_to_slide_shapes(slide, resource_root=root)
+                    self.assertIn('<a:srcRect l="25000" t="0" r="25000" b="0"/>', unclipped)
 
 
 class PresetClipPathTests(unittest.TestCase):

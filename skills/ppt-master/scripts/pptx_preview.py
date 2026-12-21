@@ -20,10 +20,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 from types import ModuleType
@@ -101,23 +104,94 @@ def _add_bookmarks(pptx: Path, pdf: Path, engine: ModuleType) -> int:
     return len(titles)
 
 
-def _run(command: list[str]) -> None:
-    result = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=300)
+def _find_soffice() -> str | None:
+    """Prefer PATH, then check the platform's standard LibreOffice installs."""
+    executable = shutil.which("soffice") or shutil.which("libreoffice")
+    if executable:
+        return executable
+    candidates = []
+    if sys.platform == "darwin":
+        binary = "Applications/LibreOffice.app/Contents/MacOS/soffice"
+        candidates = [Path("/") / binary, Path.home() / binary]
+    elif sys.platform == "win32":
+        for name in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+            root = os.environ.get(name, "").strip()
+            if root:
+                base = Path(root) / "Programs" if name == "LOCALAPPDATA" else Path(root)
+                candidates.append(base / "LibreOffice/program/soffice.exe")
+    return next((str(path) for path in candidates if path.is_file()), None)
+
+
+def _libreoffice_env(work: Path) -> dict[str, str] | None:
+    """Isolate Linux desktop state while keeping HOME for user-installed fonts."""
+    if not sys.platform.startswith("linux"):
+        return None
+    env = os.environ.copy()
+    for key, folder in (
+        ("XDG_CONFIG_HOME", "config"), ("XDG_CACHE_HOME", "cache"), ("XDG_RUNTIME_DIR", "runtime"),
+    ):
+        path = work / folder
+        path.mkdir(mode=0o700, exist_ok=True)
+        env[key] = str(path)
+    return env
+
+
+def _run(command: list[str], *, env: dict[str, str] | None = None) -> None:
+    result = subprocess.run(command, env=env, capture_output=True, text=True, errors="replace", timeout=300)
     if result.returncode:
         detail = (result.stderr or result.stdout).strip()
         raise RuntimeError(f"{command[0]} exited with {result.returncode}: {detail}")
 
 
+def _needs_libreofficekit(soffice: str) -> bool:
+    """Use the selected installation's embedded engine if Linux denies local IPC."""
+    if not sys.platform.startswith("linux"):
+        return False
+    if not Path(soffice).resolve().with_name("libmergedlo.so").is_file():
+        return False
+    try:
+        # Linux autobind leaves no filesystem entry and needs no listener.
+        with socket.socket(socket.AF_UNIX) as probe:
+            probe.bind("")
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
 def _convert(soffice: str, pptx: Path, work: Path, fmt: str) -> Path:
     """Require a fresh result even when LibreOffice reports success without a file."""
-    _run([
-        soffice, "--headless", f"-env:UserInstallation={(work / 'profile').as_uri()}",
-        "--convert-to", fmt, "--outdir", str(work), str(pptx),
-    ])
     path = work / f"{pptx.stem}.{fmt}"
+    if _needs_libreofficekit(soffice):
+        worker = _SCRIPTS_DIR / "pptx_delivery/libreofficekit.py"
+        command = [sys.executable, str(worker), soffice, str(pptx), str(path)]
+    else:
+        command = [
+            soffice, "--headless", f"-env:UserInstallation={(work / 'profile').as_uri()}",
+            "--convert-to", fmt, "--outdir", str(work), str(pptx),
+        ]
+    _run(command, env=_libreoffice_env(work))
     if not path.is_file() or not path.stat().st_size:
         raise RuntimeError(f"LibreOffice produced no {fmt.upper()}. Check that {pptx} opens in Impress.")
     return path
+
+
+def _cleanup_work(work: Path) -> None:
+    """Allow Windows a moment to release LibreOffice's remaining file handles."""
+    for attempt in range(4):
+        try:
+            shutil.rmtree(work)
+            return
+        except FileNotFoundError:
+            return
+        except OSError as exc:
+            if sys.platform != "win32":
+                raise
+            if attempt == 3:
+                print(f"Warning: could not remove preview directory {work}: {exc}", file=sys.stderr)
+                return
+            time.sleep(0.1)
 
 
 def _render_pngs(pdf: Path, dpi: int, engine: ModuleType | None) -> list[Path]:
@@ -160,7 +234,7 @@ def _preview(args: argparse.Namespace, engine: ModuleType | None) -> dict:
     pptx = source.resolve()
     if pptx.suffix.lower() != ".pptx" or not pptx.is_file():
         raise ValueError(f"Provide an existing .pptx file: {pptx}")
-    soffice = shutil.which("soffice") or shutil.which("libreoffice")
+    soffice = _find_soffice()
     if not soffice:
         raise RuntimeError("Install LibreOffice Impress and add soffice or libreoffice to PATH.")
 
@@ -215,7 +289,7 @@ def _preview(args: argparse.Namespace, engine: ModuleType | None) -> dict:
             shutil.move(impress, odp)
         rendered.replace(pdf)
     finally:
-        shutil.rmtree(work)
+        _cleanup_work(work)
 
     summary = {
         "pptx": str(pptx), "pdf": str(pdf), "pdf_toc_entries": toc_entries,

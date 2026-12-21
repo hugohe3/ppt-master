@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import io
 import json
+import os
+import stat
 import subprocess
 import sys
 import tempfile
@@ -25,7 +27,7 @@ import unittest
 import zipfile
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 from PIL import Image
 
@@ -127,6 +129,152 @@ class PreviewTests(unittest.TestCase):
         for profile in self.profiles:
             self.assertFalse(profile.parent.exists())
         return code, out.getvalue(), err.getvalue()
+
+    def test_path_precedes_standard_installations_on_every_platform(self) -> None:
+        for platform in ("darwin", "win32", "linux"):
+            for first in ("bin/soffice", None):
+                with (
+                    self.subTest(platform=platform, first=first),
+                    patch.object(sys, "platform", platform),
+                    patch.object(pptx_preview.shutil, "which", side_effect=[first, "bin/libreoffice"]) as which,
+                    patch.object(Path, "is_file") as is_file,
+                ):
+                    self.assertEqual(pptx_preview._find_soffice(), first or "bin/libreoffice")
+                    expected = [call("soffice")] if first else [call("soffice"), call("libreoffice")]
+                    self.assertEqual(which.call_args_list, expected)
+                    is_file.assert_not_called()
+
+    def test_macos_finds_system_then_home_application(self) -> None:
+        relative = Path("Applications/LibreOffice.app/Contents/MacOS/soffice")
+        locations = [Path("/") / relative, self.root / relative]
+        with (
+            patch.object(sys, "platform", "darwin"),
+            patch.object(pptx_preview.shutil, "which", return_value=None),
+            patch.object(Path, "home", return_value=self.root),
+        ):
+            for i, location in enumerate(locations):
+                with patch.object(Path, "is_file", autospec=True, side_effect=[False] * i + [True]) as probe:
+                    self.assertEqual(pptx_preview._find_soffice(), str(location))
+                    self.assertEqual(probe.call_args_list, [call(path) for path in locations[:i + 1]])
+
+    def test_windows_finds_all_install_roots_and_ignores_empty_values(self) -> None:
+        variables = {
+            "ProgramFiles": str(self.root / "Program Files"),
+            "ProgramFiles(x86)": str(self.root / "Program Files (x86)"),
+            "LOCALAPPDATA": str(self.root / "Local"),
+        }
+        with (
+            patch.object(sys, "platform", "win32"),
+            patch.object(pptx_preview.shutil, "which", return_value=None),
+            patch.dict(os.environ, variables),
+        ):
+            for variable in reversed(variables):
+                base = Path(variables[variable])
+                if variable == "LOCALAPPDATA":
+                    base /= "Programs"
+                binary = base / "LibreOffice/program/soffice.exe"
+                binary.parent.mkdir(parents=True)
+                binary.touch()
+                self.assertEqual(pptx_preview._find_soffice(), str(binary))
+            with patch.dict(os.environ, {"ProgramFiles": "", "LOCALAPPDATA": "   "}, clear=True):
+                with patch.object(Path, "is_file") as probe:
+                    self.assertIsNone(pptx_preview._find_soffice())
+                    probe.assert_not_called()
+
+    def test_linux_only_isolates_office_for_both_conversions(self) -> None:
+        keys = ("XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR")
+        original = dict.fromkeys(keys, "/proc/nonexistent")
+        original["HOME"] = str(self.root / "user")
+
+        def convert(command, **kwargs):
+            env = kwargs.get("env")
+            if command[0] == "pdftoppm":
+                self.assertIsNone(env)
+            else:
+                work = Path(command[command.index("--outdir") + 1])
+                self.assertEqual(env["HOME"], original["HOME"])
+                self.assertEqual(len({env[key] for key in keys}), 3)
+                for key in keys:
+                    self.assertEqual(Path(env[key]).parent, work)
+                    self.assertTrue(Path(env[key]).is_dir())
+                    self.assertEqual(os.environ[key], original[key])
+                if os.name == "posix":
+                    self.assertEqual(stat.S_IMODE(Path(env["XDG_RUNTIME_DIR"]).stat().st_mode), 0o700)
+            return self._convert(command, **kwargs)
+
+        with patch.object(sys, "platform", "linux"), patch.dict(os.environ, original):
+            code, _, err = self._run("--odp", "--json", runner=convert)
+            self.assertEqual((code, err), (0, ""))
+            self.assertEqual(self.formats, ["pdf", "odp"])
+            with patch.object(pptx_preview.shutil, "which", return_value=None):
+                self.assertIsNone(pptx_preview._find_soffice())
+
+    def test_other_platforms_inherit_environment_without_creating_xdg_dirs(self) -> None:
+        before = os.environ.copy()
+        for platform in ("darwin", "win32", "freebsd"):
+            with self.subTest(platform=platform), patch.object(sys, "platform", platform):
+                self.assertIsNone(pptx_preview._libreoffice_env(self.root))
+                self.assertEqual(os.environ.copy(), before)
+                self.assertEqual(list(self.root.iterdir()), [self.pptx])
+
+    def test_embedded_office_requires_linux_library_and_denied_local_ipc(self) -> None:
+        binary = str(self.root / "soffice")
+        work = self.root / "work"
+        work.mkdir()
+        with (
+            patch.object(sys, "platform", "linux"),
+            patch.object(pptx_preview.socket, "AF_UNIX", create=True),
+            patch.object(pptx_preview.socket, "socket") as socket,
+        ):
+            self.assertFalse(pptx_preview._needs_libreofficekit(binary))
+            socket.assert_not_called()
+            (self.root / "libmergedlo.so").touch()
+            self.assertFalse(pptx_preview._needs_libreofficekit(binary))
+            bind = socket.return_value.__enter__.return_value.bind
+            bind.side_effect = PermissionError("local IPC unavailable")
+            with patch.object(pptx_preview, "_run") as run:
+                run.side_effect = lambda command, **kwargs: Path(command[-1]).write_bytes(b"pdf")
+                result = pptx_preview._convert(binary, self.pptx, work, "pdf")
+                command = run.call_args.args[0]
+                self.assertEqual(command[0], sys.executable)
+                self.assertEqual(Path(command[1]).name, "libreofficekit.py")
+                self.assertEqual(command[2:], [binary, str(self.pptx), str(result)])
+                self.assertEqual(run.call_args.kwargs["env"]["XDG_RUNTIME_DIR"], str(work / "runtime"))
+            for platform in ("darwin", "win32"):
+                with patch.object(sys, "platform", platform):
+                    self.assertFalse(pptx_preview._needs_libreofficekit(binary))
+
+    def test_windows_retries_busy_profile_without_losing_the_bundle(self) -> None:
+        remove = pptx_preview.shutil.rmtree
+        attempts = []
+
+        def busy(work):
+            attempts.append(work)
+            if len(attempts) < 3:
+                raise PermissionError("profile locked")
+            remove(work)
+
+        with (
+            patch.object(sys, "platform", "win32"),
+            patch.object(pptx_preview.shutil, "rmtree", side_effect=busy),
+            patch.object(pptx_preview.time, "sleep") as sleep,
+        ):
+            code, out, err = self._run("--json")
+        self.assertEqual((code, err), (0, ""))
+        self.assertTrue(Path(json.loads(out)["pdf"]).is_file())
+        self.assertEqual(attempts, [self.profiles[0].parent] * 3)
+        self.assertEqual(sleep.call_count, 2)
+
+    def test_windows_persistent_cleanup_error_is_a_warning(self) -> None:
+        error = io.StringIO()
+        with (
+            patch.object(sys, "platform", "win32"),
+            patch.object(pptx_preview.shutil, "rmtree", side_effect=PermissionError("profile locked")),
+            patch.object(pptx_preview.time, "sleep"),
+            redirect_stderr(error),
+        ):
+            pptx_preview._cleanup_work(self.root / "work")
+        self.assertIn("profile locked", error.getvalue())
 
     def test_default_bundle_uses_fresh_profiles_and_sorted_poppler_outputs(self) -> None:
         self.pages = 10
@@ -279,7 +427,8 @@ class PreviewTests(unittest.TestCase):
 
     def test_missing_tools_have_actionable_errors(self) -> None:
         self.tools.clear()
-        code, out, err = self._run()
+        with patch.object(pptx_preview, "_find_soffice", return_value=None):
+            code, out, err = self._run()
         self.assertEqual((code, out), (1, ""))
         self.assertIn("Install LibreOffice", err)
         self.tools["soffice"] = "soffice"
