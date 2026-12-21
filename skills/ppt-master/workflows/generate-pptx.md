@@ -43,6 +43,7 @@ python3 ${SKILL_DIR}/scripts/project_manager.py import-sources <project_path> [<
 
 - **Truthful canvas token**: pass `--format <registered_format>` only when an explicit user/source fact fixes an exact registered canvas ([`canvas-formats.md`](../references/canvas-formats.md)); otherwise confirm canvas in Stage 1.
 - **Auto image staging**: `import-sources` automatically copies supplied local images into `images/`, populates baseline `images/image_sources.json`, and generates `analysis/image_analysis.csv` — do **not** hand-write `image_sources.json` for already-imported files. Keep original sources and Step 1 Markdown sidecars (including both locations when `-o` wrote elsewhere) plus any `topic-research` pair; check `skipped` reasons ([`project.md`](../scripts/docs/project.md)).
+- **One-off visual reference PPTX(s)**: keep reference-only style/layout PPTXs out of `sources/` (so old facts never mix with content sources) and inspect them with `python3 ${SKILL_DIR}/scripts/project_manager.py inspect-reference <project_path> <ref1.pptx> [ref2.pptx ...] --json`. Review `analysis/reference_decks/<slug>/summary.json`, representative `authoring-svg/` files, and `contact_sheet.png` (when available) to inform Stage 2 constraints and copy any reusable generic background/brand asset into `images/` before refreshing `analyze_images.py`.
 - **Workflow log**: `init` creates cold audit log `<project_path>/validation/workflow.log` (tools append automatically; use `workflow_log.py` only for material handoffs/manual recovery; never read during generation).
 
 ---

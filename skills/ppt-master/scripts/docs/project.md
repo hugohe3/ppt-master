@@ -1,7 +1,7 @@
 # Project Tools
 
-> **Import boundary**: move only sources already under the repository's
-> `projects/` tree. Copy every other local path, even when `--move` is supplied.
+> **`import-sources`** moves only sources already under the repository's
+> `projects/` tree. It copies every other local path, even when `--move` is supplied.
 > Use `--copy` to preserve a projects-local source.
 
 Project tools create, validate, and inspect the standard PPT Master workspace.
@@ -13,6 +13,7 @@ Main entry point for project setup and validation.
 ```bash
 python3 scripts/project_manager.py init <project_name> [--quick-generate] [--format <registered_format>]
 python3 scripts/project_manager.py import-sources <project_path> <sources...> [--move | --copy] [--no-image-propagation]
+python3 scripts/project_manager.py inspect-reference <project_path> <ref1.pptx> [ref2.pptx ...] [--skip-preview] [--json]
 # Guided Mode after any requested review
 python3 scripts/project_manager.py compile-lock <project_path> [--json]
 python3 scripts/project_manager.py validate <project_path>
@@ -53,7 +54,7 @@ Notes:
   `<name>_<format>_<YYYYMMDD>` and normalizes aliases such as `xhs`.
 - Quick Mode (default) uses `init --quick-generate` to create `svg_output/`
   and `validation/workflow.log` without a README.
-- Files outside `projects/` are always copied into `sources/`
+- `import-sources` always copies files outside `projects/` into `sources/`.
 - `--move` applies only to sources under the repository's `projects/` tree
 - Supplied bitmaps and SVG/EMF/WMF files keep their original format in
   `sources/` and get collision-safe names in `images/`. Converter companions
@@ -132,12 +133,52 @@ Notes:
   marker. Markerless legacy artifacts are left on
   their prior validation path with a warning;
   malformed or unsupported markers are errors.
-- PPTX-family inputs are enriched automatically under `analysis/` with
+- `import-sources` enriches PPTX-family content inputs under `analysis/` with
   per-deck `<stem>.identity.json` / `<stem>.slide_library.json` plus the shared
   multi-deck index `source_profile.json` (`decks[]`).
   Multi-deck per project: `<stem>` is the archived stem, including any collision
   suffix. Each deck gets its own artifacts and `decks[]` entry; re-running
   intake for an existing archived stem replaces its entry.
+
+### Inspect one-off visual references
+
+Use `inspect-reference` in Quick or Guided Mode to study the look of existing
+decks while writing new content. Pass only content sources to `import-sources`.
+For a reusable template across projects, use [Create Template](../../workflows/create-template.md).
+
+```bash
+python3 scripts/project_manager.py inspect-reference "projects/demo" "Brand brief.pptx" "Annual report.pptx" --json
+```
+
+The project directory must exist. The command reads each local `.pptx` in place
+and leaves the project's `sources/`, `images/` and `svg_output/` unchanged.
+Each deck gets a separate `analysis/reference_decks/<slug>/` workspace, including
+the [template importer's](../pptx_template_import.py) own `sources/source.pptx`
+copy. Distinct files with the same stem get suffixes such as `_2` and `_3`.
+Inspecting the same resolved path again replaces its generated workspace.
+
+- `analysis/reference_decks/index.json` lists all inspected decks in `references`.
+  With `--json`, stdout contains one object with `index_path` and the `references`
+  from this call. Each entry links to its `summary_path` and optional `contact_sheet`.
+  Output paths are project-relative except for each slide's `svg_file`, which
+  is relative to the deck's `output_dir`.
+- `summary.json` gives canvas and structure counts, theme colors and fonts,
+  the 12 most frequent six-digit colors and 8 most frequent font stacks declared
+  in `authoring-svg/slide_*.svg`, and per-slide layouts, text samples and images.
+  Inspect `svg/` and `analysis/manifest.json` for master and layout details.
+- `reusable_images` lists extracted assets by descending area with dimensions,
+  aspect ratio, byte size, slide numbers, and master/layout provenance
+  (`used_in_masters`, `used_in_layouts`, `from_master_or_layout`).
+  `canvas_sized_image_count` counts assets at least as wide and tall as the
+  reference canvas; `master_layout_image_count` counts assets referenced by a
+  master or layout. When raster assets exist, Pillow also renders a compact
+  `assets_sheet.png` thumbnail sheet (`assets_sheet`) with `[M/L]` tags and
+  zero LibreOffice dependency.
+- A successful LibreOffice render sets `preview_status` to `passed` and writes
+  `preview/contact_sheet.png`. With `--skip-preview` the status is `skipped`.
+  Without LibreOffice it is `skipped_no_libreoffice`. A render error returns
+  `failed` with a short `preview_error`. Skipped and failed previews keep
+  the extracted visuals and set `contact_sheet` to `null`.
 
 ### Verify a Quick or Guided Mode draft
 

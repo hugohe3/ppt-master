@@ -32,8 +32,10 @@ python3 scripts/source_to_md/pdf_to_md.py <file.pdf>
 python3 scripts/source_to_md/ppt_to_md.py <deck.pptx>
 python3 scripts/source_to_md/excel_to_md.py <workbook.xlsx>
 python3 scripts/project_manager.py init <project_name> --quick-generate
-# Import only when a file, directory or URL is available.
+# Import content sources when available.
 python3 scripts/project_manager.py import-sources <project_path> <source_files_or_dirs...>
+# Optional one-off visual references for either Generate mode
+python3 scripts/project_manager.py inspect-reference <project_path> <ref1.pptx> [ref2.pptx ...] --json
 # Author pages and prepare the requested notes and animation sidecars.
 python3 scripts/project_manager.py quick-verify <project_path> --json
 ```
@@ -92,6 +94,7 @@ Project setup:
 ```bash
 python3 scripts/project_manager.py init <project_name> [--quick-generate] [--format <registered_format>]
 python3 scripts/project_manager.py import-sources <project_path> <source_files_or_dirs...>
+python3 scripts/project_manager.py inspect-reference <project_path> <ref1.pptx> [ref2.pptx ...] [--skip-preview] [--json]
 # Guided Mode only, after any requested review of design_spec.md
 python3 scripts/project_manager.py compile-lock <project_path>
 python3 scripts/project_manager.py validate <project_path>
@@ -103,6 +106,12 @@ python3 scripts/project_manager.py page-context-report <project_path>
 the actual canvas exactly matches one of those keys; otherwise omit it. Without
 the flag, `init` creates `<name>_<YYYYMMDD>`, and authoring records the canvas
 in the first SVG for Quick Mode or the Design Spec and compiled lock for Guided Mode.
+
+Use [`inspect-reference`](docs/project.md#inspect-one-off-visual-references) for
+one-off style and layout references in Quick or Guided Mode. Read each deck's
+`summary.json`, slide SVGs and optional LibreOffice contact sheet under
+`analysis/reference_decks/`. The project's `sources/` and `images/` stay unchanged.
+For recurring reuse, choose [Create Template](../workflows/create-template.md).
 
 `page-context` is an on-demand read-only current-page projection for diagnostics,
 routing checks, or context measurement. Guided Mode retains the complete

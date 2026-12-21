@@ -141,7 +141,7 @@ You: Make a deck from sources/report.pdf.
 You: Turn this report into about 8 slides with a dark corporate look.
 ```
 
-**Templates.** Supply up to one exact workspace root per kind (Brand, Style, Layout, Deck). The agent validates and installs them directly, reads the installed template SVGs, and decides how to use them before the first slide. Without a root it uses free design. Free design and Brand or Style alone produce flat slides. Layout or Deck normally yields reusable native Master, Layout, and placeholder structure.
+**Templates & reference decks.** For recurring reusable templates, supply up to one exact workspace root per kind (Brand, Style, Layout, Deck); the agent validates and installs them directly (Layout or Deck normally yields native Master/Layout/placeholder structure). For a **one-off** deck modeled on 1–N reference `.pptx` files plus new content, simply pass both — the agent keeps reference decks out of `sources/`, runs `project_manager.py inspect-reference` to inspect their SVGs, colors, fonts, and contact sheet, reuses any generic background assets as needed, and generates your new deck directly in one pass without building a full template workspace.
 
 **Materials.** The AI converts sources, researches factual gaps, and prepares images and icons as needed. It authors editable shapes, charts, tables, and math directly. If an irreplaceable file is missing, the AI asks for it. If automated image generation or required slicing fails after retries, it continues with editable text, SVG, or prepared assets and reports the substitution.
 

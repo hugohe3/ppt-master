@@ -24,7 +24,7 @@ Create one reusable template workspace under the local library (default) or `pro
 
 Never create an optional directory or placeholder solely to keep an empty path; leave pre-existing empty project scaffolding untouched and omit it from completion. Create Style contributes only its spec.
 
-**Boundaries**: Create Template never fills content into a PPTX, adds Master/Layout structure to an existing PPTX/SVG, or outputs the user's final deck. It authors a separate workspace whose root hands off to [`generate-pptx`](./generate-pptx.md) Step 3 or [`quick-generate`](./profiles/quick-generate.md) §2 as an exact candidate (a project-scoped workspace selected for its own project is consumed in place). Page images that should become final editable slides use [`image-to-pptx.md`](./profiles/image-to-pptx.md), not a template.
+**Boundaries**: Create Template is for **recurring reusable** Brand/Style/Layout/Deck workspaces; it never fills content into a PPTX, adds Master/Layout structure to an existing PPTX/SVG, or outputs the user's final deck. It authors a separate workspace whose root hands off to [`generate-pptx`](./generate-pptx.md) Step 3 or [`quick-generate`](./profiles/quick-generate.md) §2 as an exact candidate (a project-scoped workspace selected for its own project is consumed in place). For a **one-off** deck inspired by 1–N reference PPTXs plus new content, skip Create Template and route directly to Generate PPTX (`project_manager.py inspect-reference`). Page images that should become final editable slides use [`image-to-pptx.md`](./profiles/image-to-pptx.md), not a template.
 
 ## Child Workflow Dispatch
 

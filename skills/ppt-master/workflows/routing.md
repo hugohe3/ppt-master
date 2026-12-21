@@ -26,7 +26,7 @@ Sole route-selection authority for PPT Master. Pick exactly one top-level route,
 
 | Condition | Behavior |
 |---|---|
-| Ordinary sources, topic alone, fixed constraints (“use a dark blue business style”), compatible exact template roots, or a new recorded, narrated, self-running or video deck | **Quick Mode (default)** — load [`quick-generate.md`](./profiles/quick-generate.md) directly at any page count. Author in one pass without confirmation, spec or lock. Unspecified choices stay unrestricted. Derive the native theme from finished SVGs |
+| Ordinary sources, topic alone, fixed constraints (“use a dark blue business style”), one-off visual reference PPTX(s) + new content, compatible exact template roots, or a new recorded, narrated, self-running or video deck | **Quick Mode (default)** — load [`quick-generate.md`](./profiles/quick-generate.md) directly at any page count. Author in one pass without confirmation, spec or lock. Unspecified choices stay unrestricted. Derive the native theme from finished SVGs |
 | Explicit planning or confirmation, Confirm UI, interactive palette/constraint setup, outline review, `spec_review`, cross-session `split`, `live-preview`, `visual-review`, or interactive template selection (including same-kind comparisons) | **Guided Mode** — load [`generate-pptx.md`](./generate-pptx.md). Prepare candidates silently → Stage 1 contract, template choice & optional reference doc → [`apply-template-workspace`](./stages/apply-template-workspace.md) if selected → Stage 2 constraint board (all dimensions default to Unrestricted; user enters own constraints or reference-doc rules without AI-recommended style presets) → `design_spec.md` → optional review → `compile-lock` derives `spec_lock.md` → lean authoring & `quick-verify` |
 | Explicit “Guided Mode” or “常规模式” (also accept “Advanced Mode” and “高级模式”) | Keep Guided Mode even when the user delegates choices. Follow [`confirm-surface.md`](../references/confirm-surface.md) §1 for delegated confirmation |
 | Raster page frames → layered editable PPTX | [`image-to-pptx`](./profiles/image-to-pptx.md) (Quick Mode only, mutually exclusive with Beautify) |
@@ -50,7 +50,10 @@ Sole route-selection authority for PPT Master. Pick exactly one top-level route,
 
 **Hard rule — no direct structure grafting or in-place legacy upgrade**: never add Master/Layout/placeholder structure directly to an existing PPTX/SVG or migrate legacy contracts in place ([`pptx-structure-interface.md`](../references/pptx-structure-interface.md) §3). Run [`create-template`](./create-template.md) to build a new workspace, then author structured pages from it. Free-design, brand-only, and style-only runs stay `pptx_structure.mode: flat`.
 
-- **Raw PPTX called a template + new content** → Edit Native PPTX (unless user explicitly wants a reusable workspace → Create Template).
+- **Raw PPTX + new content (three-way boundary)**:
+  - Keep one raw PPTX's native slide shell (fill/replace text, select/reorder slides) → **Edit Native PPTX**.
+  - Build a long-term recurring reusable Master/Layout/Brand/Style workspace → **Create Template**.
+  - Reference 1–N raw PPTX decks for visual style, layout rhythm, or presentation form while authoring a fresh one-off deck from new content → **Generate PPTX** (default Quick Mode, or Guided Mode when upfront confirmation is requested) via `project_manager.py inspect-reference` (keep reference PPTXs out of `sources/`).
 
 ## 5. Create Template Child Workflows
 

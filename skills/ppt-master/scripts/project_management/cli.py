@@ -5,6 +5,7 @@ Usage:
     python3 scripts/project_manager.py init <project_name> [--format <registered_format>]
         [--dir <path>] [--quick-generate]
     python3 scripts/project_manager.py import-sources <project_path> <source1> [<source2> ...] [--move | --copy]
+    python3 scripts/project_manager.py inspect-reference <project_path> <ref.pptx> [...] [--skip-preview] [--json]
     python3 scripts/project_manager.py scaffold-spec <project_path>
     python3 scripts/project_manager.py scaffold-lock <project_path>
     python3 scripts/project_manager.py compile-lock <project_path> [--json]
@@ -1420,6 +1421,7 @@ def build_parser() -> argparse.ArgumentParser:
   python3 scripts/project_manager.py init demo
   python3 scripts/project_manager.py init widescreen --format ppt169
   python3 scripts/project_manager.py import-sources projects/demo file.md
+  python3 scripts/project_manager.py inspect-reference projects/demo report.pptx --json
   python3 scripts/project_manager.py quick-verify projects/demo --json
   python3 scripts/project_manager.py compile-lock projects/demo
   python3 scripts/project_manager.py validate projects/demo
@@ -1470,6 +1472,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="Move local sources under projects/; sources elsewhere are copied",
     )
     mode.add_argument("--copy", action="store_true", help="Copy local source files")
+
+    inspect = subparsers.add_parser(
+        "inspect-reference", help="Inspect one-off visual references without importing content sources",
+    )
+    inspect.add_argument("project_path", type=Path, help="Existing project directory")
+    inspect.add_argument("references", type=Path, nargs="+", metavar="ref.pptx", help="Reference decks")
+    inspect.add_argument("--skip-preview", action="store_true", help="Skip LibreOffice rendering")
+    inspect.add_argument("--json", action="store_true", help="Print one compact JSON receipt")
 
     scaffold_spec = subparsers.add_parser(
         "scaffold-spec",
@@ -1659,9 +1669,13 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[OK] Execution lock scaffold created: {artifact_path}")
             return 0
 
-        if args.command in {"compile-lock", "reconstruct-spec"}:
+        if args.command in {"compile-lock", "reconstruct-spec", "inspect-reference"}:
             try:
-                if args.command == "reconstruct-spec":
+                if args.command == "inspect-reference":
+                    from .reference_decks import format_inspection, inspect_references
+
+                    receipt = inspect_references(args.project_path, args.references, skip_preview=args.skip_preview)
+                elif args.command == "reconstruct-spec":
                     from .reconstruct_spec import reconstruct_spec
 
                     receipt = reconstruct_spec(args.project_path, args.output_dir)
@@ -1677,6 +1691,8 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
             if args.json:
                 print(json.dumps(receipt, ensure_ascii=False))
+            elif args.command == "inspect-reference":
+                print(format_inspection(receipt))
             elif args.command == "reconstruct-spec":
                 print(f"[OK] {receipt['path']} ({receipt['page_count']} slides)")
             else:
