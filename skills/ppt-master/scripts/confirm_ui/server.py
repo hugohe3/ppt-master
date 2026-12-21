@@ -1264,9 +1264,13 @@ def _stage2_defaults(data: dict) -> None:
     recommend = data.setdefault('recommend', {})
     if not isinstance(recommend, dict):
         raise ValueError('recommend must be an object')
-    recommend.setdefault('generation_mode', _recommended(data, 'generation_mode', 'continuous'))
+    legacy_mode = recommend.get('generation_mode')
+    if legacy_mode is None and 'generation_mode' in data:
+        legacy_mode = _recommended(data, 'generation_mode', None)
+        if legacy_mode is not None:
+            recommend['generation_mode'] = legacy_mode
     refine = data.setdefault('refine_spec', {'value': recommend.get('refine_spec', False)})
-    forced = recommend['generation_mode'] == 'split' or (isinstance(refine, dict) and refine.get('value') is True)
+    forced = legacy_mode == 'split' or (isinstance(refine, dict) and refine.get('value') is True)
     # Old grids without either outline control used complete slide briefs.
     legacy = _has_legacy_candidates(data) and 'outline_mode' not in data
     depth = data.setdefault('design_spec_depth', {'value': 'complete' if forced or legacy else 'brief'})
@@ -1310,7 +1314,7 @@ def _outline_error(mode: object, depth: str, requires_complete: bool) -> Optiona
         return 'outline_mode must be "unrestricted" or "planned"'
     if mode == 'unrestricted':
         if requires_complete:
-            return 'outline_mode must be "planned" for split generation or refinement'
+            return 'outline_mode must be "planned" when Spec Refinement is enabled (or legacy split mode is set)'
         if depth != 'brief':
             return 'outline_mode "unrestricted" requires design_spec_depth "brief"'
     return None
@@ -1324,7 +1328,7 @@ def _stage2_production_recommendations_error(
     if not isinstance(recommend, dict):
         recommend = {}
     generation_mode = recommend.get('generation_mode')
-    if generation_mode not in ('continuous', 'split'):
+    if generation_mode is not None and generation_mode not in ('continuous', 'split'):
         return 'recommend.generation_mode must be "continuous" or "split"'
     generation_lock = recommendations.get('generation_mode')
     if _recommendation_locked(generation_lock) and generation_lock.get('value') != generation_mode:
@@ -1358,8 +1362,8 @@ def _stage2_production_recommendations_error(
     if design_spec_depth_value == 'brief' and requires_complete:
         return (
             'Stage 2 recommendations must set design_spec_depth.value to '
-            '"complete" and outline_mode.value to "planned" when recommend.generation_mode is "split" or '
-            'refine_spec.value is true'
+            '"complete" and outline_mode.value to "planned" when refine_spec.value is true '
+            '(or legacy recommend.generation_mode is "split")'
         )
     outline = recommendations.get('outline_mode', 'planned')
     if isinstance(outline, dict):
@@ -1389,7 +1393,7 @@ def _stage2_production_result_error(
         if _recommendation_locked(field) and result.get(key) != field.get('value'):
             return f'final Stage 2 payload must preserve the locked {key} value'
     generation_mode = result.get('generation_mode')
-    if generation_mode not in ('continuous', 'split'):
+    if generation_mode is not None and generation_mode not in ('continuous', 'split'):
         return 'final generation_mode must be "continuous" or "split"'
     if not isinstance(result.get('refine_spec'), bool):
         return 'final Stage 2 payload must include refine_spec as a boolean'
@@ -1406,7 +1410,8 @@ def _stage2_production_result_error(
     if design_spec_depth == 'brief' and requires_complete:
         return (
             'final Stage 2 payload must set design_spec_depth to "complete" '
-            'and outline_mode to "planned" when generation_mode is "split" or refine_spec is true'
+            'and outline_mode to "planned" when refine_spec is true '
+            '(or legacy generation_mode is "split")'
         )
     error = _outline_error(result.get('outline_mode', 'planned'), design_spec_depth, requires_complete)
     if error:
@@ -1944,7 +1949,9 @@ def _stage2_solution_error(
 
 def _normalize_final(result: dict, recommendations: dict) -> None:
     """Fill omitted controls without turning examples into restrictions."""
-    result.setdefault('generation_mode', recommendations['recommend']['generation_mode'])
+    legacy_mode = recommendations.get('recommend', {}).get('generation_mode')
+    if legacy_mode is not None:
+        result.setdefault('generation_mode', legacy_mode)
     for key in ('refine_spec', 'outline_mode', 'design_spec_depth'):
         result.setdefault(key, recommendations[key]['value'])
     if 'image_notes' in result and not isinstance(result['image_notes'], str):

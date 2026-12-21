@@ -315,7 +315,12 @@ class CompilationTests(unittest.TestCase):
 
     def test_outline_decisions_are_mandatory_for_both_modes(self) -> None:
         for design in (MINIMAL, PLANNED):
-            for name in ("Required Coverage", "AI Image Acquisition Path", "Generation Mode",
+            # Generation Mode is retired for new specs; omitting it must succeed while legacy rows stay accepted.
+            without_legacy = design.replace("| Generation Mode | continuous |\n", "")
+            self.design.write_text(without_legacy, encoding="utf-8")
+            compile_lock(self.project)
+            self.assertEqual(validate_project_artifacts(self.project)[0], [])
+            for name in ("Required Coverage", "AI Image Acquisition Path",
                          "Spec Refinement", "Speaker Notes", "Custom Animations", "Narration Audio"):
                 line = next(row for row in design.splitlines() if row.startswith(f"| {name} |"))
                 for replacement in ("", f"| {name} | |"):

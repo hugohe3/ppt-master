@@ -2098,13 +2098,13 @@
             {
               "path": "skills/ppt-master/references/confirm-surface.md",
               "role": "producer",
-              "fingerprint": "fd99d2620cb8",
+              "fingerprint": "b28755b16781",
               "reason": "The confirmation surface produces and validates this field across Stage 1 and Stage 2 payloads."
             },
             {
               "path": "skills/ppt-master/references/strategist.md",
               "role": "producer",
-              "fingerprint": "68c0783fabac",
+              "fingerprint": "00ff62ed737c",
               "reason": "Strategist maps confirmed restrictions and defaults into design_spec.md."
             },
             {
@@ -2320,7 +2320,7 @@
             {
               "path": "skills/ppt-master/references/confirm-surface.md",
               "role": "producer",
-              "fingerprint": "83cab32fa4c1",
+              "fingerprint": "d86cf739f968",
               "reason": "The confirmation surface produces and validates this field across Stage 1 and Stage 2 payloads."
             },
             {
@@ -2417,7 +2417,7 @@
             {
               "path": "skills/ppt-master/templates/design_spec_reference.md",
               "role": "reference",
-              "fingerprint": "e25f02269ccf",
+              "fingerprint": "751d598bdc39",
               "reason": "This reference mirrors the design_spec.md owner grammar and boundary."
             },
             {
@@ -2493,7 +2493,7 @@
             {
               "path": "skills/ppt-master/references/strategist.md",
               "role": "producer",
-              "fingerprint": "fca1795a420e",
+              "fingerprint": "300d17c8979b",
               "reason": "Strategist maps confirmed restrictions and defaults into design_spec.md."
             },
             {
@@ -2511,7 +2511,7 @@
             {
               "path": "skills/ppt-master/references/strategist.md",
               "role": "producer",
-              "fingerprint": "4d99f1ab6c22",
+              "fingerprint": "62ca174d8b64",
               "reason": "Strategist maps confirmed restrictions and defaults into design_spec.md."
             },
             {
@@ -2650,18 +2650,18 @@
         },
         {
           "field": "outline_mode",
-          "owner_fingerprint": "f0c24d9c12ff",
+          "owner_fingerprint": "501732998cf7",
           "projections": [
             {
               "path": "skills/ppt-master/references/confirm-surface.md",
               "role": "producer",
-              "fingerprint": "fd99d2620cb8",
+              "fingerprint": "b28755b16781",
               "reason": "The confirmation surface produces and validates this field across Stage 1 and Stage 2 payloads."
             },
             {
               "path": "skills/ppt-master/references/strategist.md",
               "role": "producer",
-              "fingerprint": "68c0783fabac",
+              "fingerprint": "00ff62ed737c",
               "reason": "Strategist maps confirmed restrictions and defaults into design_spec.md."
             },
             {
@@ -2685,7 +2685,7 @@
             {
               "path": "skills/ppt-master/references/strategist.md",
               "role": "producer",
-              "fingerprint": "fb62b2abcc89",
+              "fingerprint": "8c8cfe464a2e",
               "reason": "Strategist maps confirmed restrictions and defaults into design_spec.md."
             },
             {
@@ -2721,7 +2721,7 @@
             {
               "path": "skills/ppt-master/references/strategist.md",
               "role": "producer",
-              "fingerprint": "0d927a25e898",
+              "fingerprint": "3f02e766e030",
               "reason": "Strategist maps confirmed restrictions and defaults into design_spec.md."
             },
             {

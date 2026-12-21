@@ -326,7 +326,7 @@ python3 skills/ppt-master/scripts/svg_to_pptx.py <project> -a auto --animation-t
 
 快速模式支持原生图表和表格、讲稿、动效、旁白及诊断。两种模式生成普通演示文稿时都默认开启讲稿和自定义动画，旁白按要求启用。图片还原和保真美化遵循各自的保留规则。默认输出路径包含导出报告与 SVG 备份，显式指定输出路径时不备份。
 
-扁平结构从成品 SVG 提取 PowerPoint 主题色和字体。结构化导出在有来源主题时按母版保留。要求选择设计方向、审阅大纲或分会话生成时，AI 会自动启用[常规模式](../../skills/ppt-master/workflows/generate-pptx.md)。
+扁平结构从成品 SVG 提取 PowerPoint 主题色和字体。结构化导出在有来源主题时按母版保留。要求前置确认限制条件、提供参考规范文档或审阅大纲时，AI 会自动启用[常规模式](../../skills/ppt-master/workflows/generate-pptx.md)。
 
 ## Q: 长 PPT 一次生成会不会上下文爆掉？
 
@@ -334,7 +334,7 @@ python3 skills/ppt-master/scripts/svg_to_pptx.py <project> -a auto --animation-t
 
 当前 AI 编辑器若支持隔离研究子代理，`topic-research` 会把原始网页抓取留在该上下文，主会话只读取落盘的研究摘要和事实来源文件。
 
-要求分会话生成会启用**常规模式**。规划会话在完成确认和备料后结束。新开聊天窗口，输入 `继续生成 projects/<项目名>`，即可从磁盘加载 `design_spec.md`、`spec_lock.md`、来源及图片，继续创作和导出。大型项目在规划阶段也可能收到拆分建议。
+如果希望写完设计规范后暂停检查，或为超大型**常规模式**项目换新会话继续，可在确认页开启**规范评审**（`refine_spec`）；或在 `design_spec.md` 与 `spec_lock.md` 生成后直接新开聊天窗口、输入 `继续生成 projects/<项目名>`，即可从磁盘加载设计规范、执行锁、来源及图片继续创作和导出。
 
 新会话需要重新加载必要的工作流参考，可以腾出更多上下文重读材料。当前会话空间充足时，可保持连续生成。
 

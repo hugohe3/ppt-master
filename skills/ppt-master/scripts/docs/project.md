@@ -99,7 +99,7 @@ Notes:
   derives `spec_lock.md`. Its JSON receipt lists the path, outline mode, page
   count and which sections are locked or unrestricted.
   Both explicit outline modes require non-empty `Required Coverage`,
-  `AI Image Acquisition Path`, `Generation Mode`, `Spec Refinement`,
+  `AI Image Acquisition Path`, `Spec Refinement`,
   `Speaker Notes`, `Custom Animations` and `Narration Audio` in §I.
   Write each prohibition under `## Forbidden` as `- <rule> (user)`.
 - For structured reuse, record `Template Reuse Scope` (`layout` or `mirror`)

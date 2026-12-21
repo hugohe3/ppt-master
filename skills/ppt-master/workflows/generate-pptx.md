@@ -137,7 +137,7 @@ After adding new files under `images/`, verify every §VIII row is terminal (no 
 
 ### Step 6: Lean Unified Authoring (Executor Phase)
 
-🚧 **GATE**: Step 4 (and Step 5 if triggered) complete. **Split handoff checkpoint**: if `generation_mode: split`, stop right here — whether or not Step 5 ran — and print a localized handoff naming `projects/<project_name>` and [`resume-execute`](stages/resume-execute.md).
+🚧 **GATE**: Step 4 (and Step 5 if triggered) complete. If the user resumes authoring later in a fresh session, follow [`resume-execute`](stages/resume-execute.md).
 
 Before P01, load the compact authoring core and inspect the Python slide composer once (do **not** preload style catalogs, `icons/README.md`, Chart/Table vocabularies, raw-SVG deep manuals, or `animations.md`):
 
@@ -157,7 +157,7 @@ python3 "${SKILL_DIR}/scripts/svg_slide.py" describe
   - Image-led advanced composition → [`image-layout-patterns.md`](../references/image-layout-patterns.md) / [`executor-image.md`](../references/executor-image.md) §1 / [`image-layout-spec.md`](../references/image-layout-spec.md) §4.
   - Structured templates (`pptx_structure.mode: structured`) → [`executor-structured.md`](../references/executor-structured.md) + [`pptx-structure-interface.md`](../references/pptx-structure-interface.md) + [`shared-standards-core.md`](../references/shared-standards-core.md) + [`semantic-svg.md`](../references/semantic-svg.md).
   - Raw SVG authoring → [`shared-standards-core.md`](../references/shared-standards-core.md) + [`semantic-svg.md`](../references/semantic-svg.md) (run `text_measure.py calibrate <project_path> --outline` once before P01 when typography is locked, or pass `--role NAME:FAMILY:SIZE [...]` from active typography when typography is unrestricted — `svg_slide.py` measures directly so no calibration call is needed).
-- **Context & lock discipline**: honor every restricted item in retained `design_spec.md` and `spec_lock.md`; on fresh/split/compacted context reload both once (`failure-recovery.md`). Re-read `spec_lock.md` once silently after P05, P10, P15, … when more pages follow.
+- **Context & lock discipline**: honor every restricted item in retained `design_spec.md` and `spec_lock.md`; on fresh or compacted context reload both once (`failure-recovery.md`). Re-read `spec_lock.md` once silently after P05, P10, P15, … when more pages follow.
   - **`Outline Mode: unrestricted`**: design and author contiguous `01..N` slides directly from `sources/`, `Required Coverage`, and `spec_lock.md` while deciding every omitted visual dimension freely (`svg_to_pptx.py` auto-derives PowerPoint theme colors and fonts for unrestricted dimensions).
   - **`Outline Mode: planned`**: preserve `§IX` exact ordered roster and `(binding)` directives; trust latest `analysis/image_analysis.csv`.
 - **Live Preview (when requested or interactive browser review is active)**: start `python3 ${SKILL_DIR}/scripts/svg_editor/server.py <project_path> --live --daemon` without waiting (skip on headless/non-interactive runs unless `live-preview` was requested).

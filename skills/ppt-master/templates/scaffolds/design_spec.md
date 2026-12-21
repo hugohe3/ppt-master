@@ -18,7 +18,6 @@
 | Reading Mode | unrestricted |
 | Image Usage | unrestricted |
 | AI Image Acquisition Path | auto |
-| Generation Mode | continuous |
 | Spec Refinement | disabled |
 | Speaker Notes | enabled — default |
 | Custom Animations | enabled — default |

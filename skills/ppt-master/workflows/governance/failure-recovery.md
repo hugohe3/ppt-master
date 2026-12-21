@@ -73,7 +73,7 @@ Guided Mode only (Quick Mode keeps no durable planning state and restarts cleanl
 | Both planning artifacts exist but Gate 1 fails | Read final evidence once, repair `design_spec.md`, run `refine-spec` to chat approval if `refine_spec: true` or `spec_review/` has pending comments/edits, then run `compile-lock`; never infer from the lock |
 | Gate 1 passes, Gate 2 fails | If `refine_spec: true` without current-spec approval (or `spec_review/` has pending items), finish `refine-spec` approval first; then correct the offending spec fields and rerun `compile-lock` and validation |
 | No final evidence | If `result.json` proves Stage 1, resume at Stage 2; else restart Step 4 at Stage 1 (never infer choices from partial artifacts) |
-| Both planning artifacts complete, split mode selected | [`resume-execute`](../stages/resume-execute.md) |
+| Both planning artifacts complete, resuming in a fresh session | [`resume-execute`](../stages/resume-execute.md) |
 | Images acquired, SVGs not started | [`generate-pptx`](../generate-pptx.md) Step 6 |
 | SVGs complete; notes, charts, or motion incomplete | Complete any enabled `verify-charts`, `notes/total.md`, opt-in `visual-review`, and `animations.json` → run `project_manager.py quick-verify` → 1 bounded check → `--publish-draft` |
 | `quick-verify` passed; draft unpublished | Review `contact_sheet.png` once (if `preview_status: passed`) and run `svg_to_pptx.py <project> --publish-draft` |

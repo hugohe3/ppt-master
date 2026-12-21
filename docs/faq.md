@@ -347,7 +347,7 @@ with unrelated material. The agent then authors each slide, resolves blocking ch
 
 Quick Mode supports native charts and tables, notes, motion, narration, and diagnostics. As in Guided Mode, ordinary decks include notes and custom animations by default. Narration requires a request. Image to PPTX and Beautify follow their own preservation defaults. The standard output path includes postflight and an SVG backup. An explicit output path skips backup.
 
-Flat decks derive PowerPoint theme colors and fonts from the finished SVGs. Structured decks preserve installed per-Master themes where available. Asking to confirm constraints upfront, supply a reference spec document, review the outline, or split work across sessions selects [Guided Mode](../skills/ppt-master/workflows/generate-pptx.md).
+Flat decks derive PowerPoint theme colors and fonts from the finished SVGs. Structured decks preserve installed per-Master themes where available. Asking to confirm constraints upfront, supply a reference spec document, or review the outline selects [Guided Mode](../skills/ppt-master/workflows/generate-pptx.md).
 
 ## Q: Will long decks blow out the context window in one shot?
 
@@ -355,7 +355,7 @@ Default recommendation: **continuous one-shot generation**. 10–15 page decks f
 
 When the current AI editor supports an isolated research worker, `topic-research` keeps raw fetches there and the main chat reads only the saved research supplement and fact-provenance file.
 
-Request a split run to select **Guided Mode**. Its planning session ends after confirmation and asset preparation. In a fresh chat, type `resume execution projects/<project_name>` to reload `design_spec.md`, `spec_lock.md`, sources and images for slide authoring and export. A large project can prompt the agent to suggest splitting during planning.
+If you want to pause after planning or continue a very large **Guided Mode** project in a fresh window, enable **Review Design Spec** (`refine_spec`) during confirmation — or open a fresh chat once `design_spec.md` and `spec_lock.md` exist and type `resume execution projects/<project_name>` to reload the spec, lock, sources, and images for slide authoring and export.
 
 A fresh session reloads required workflow references and frees room for the source material. You can keep continuous generation when the current session has enough room.
 

@@ -551,16 +551,18 @@ vm.runInNewContext(app.slice(0, app.indexOf('// ---- boot')) + exercise, {
         self.assertNotIn('color', result)
 
     def test_browser_outline_controls_and_locks(self) -> None:
-        for trigger in ('generation_mode', 'refine_spec'):
-            with self.subTest(trigger=trigger):
-                result = self._submit_from_browser(f"""
-                    outline()[0].fire();
-                    if (outline().length !== 2) throw Error('Depth must be hidden');
-                    control('{trigger}')[1].fire();
-                    outline()[0].fire();
-                    outline()[2].fire();
-                """)
-                self.assertEqual((result['outline_mode'], result['design_spec_depth']), ('planned', 'complete'))
+        result = self._submit_from_browser("""
+            if (all('.setting').some(row => row.dataset.field === 'generation_mode')) {
+                throw Error('generation_mode control must be retired');
+            }
+            outline()[0].fire();
+            if (outline().length !== 2) throw Error('Depth must be hidden');
+            control('refine_spec')[1].fire();
+            outline()[0].fire();
+            outline()[2].fire();
+        """)
+        self.assertEqual((result['outline_mode'], result['design_spec_depth']), ('planned', 'complete'))
+        self.assertNotIn('generation_mode', result)
         result = self._submit_from_browser("""
             outline()[0].fire();
             outline()[3].fire();
@@ -569,6 +571,14 @@ vm.runInNewContext(app.slice(0, app.indexOf('// ---- boot')) + exercise, {
             icons={'value': 'emoji', 'locked': True})
         self.assertEqual((result['outline_mode'], result['design_spec_depth']), ('planned', 'complete'))
         self.assertEqual(result['icons'], 'emoji')
+        self.assertNotIn('generation_mode', result)
+
+    def test_stage2_recommendations_and_final_omit_retired_generation_mode(self) -> None:
+        rec = {'recommend': {}, 'refine_spec': {'value': False}, 'design_spec_depth': {'value': 'brief'}}
+        self.assertIsNone(server._stage2_production_recommendations_error(rec))
+        self.assertIsNone(server._stage2_production_result_error({
+            'refine_spec': False, 'design_spec_depth': 'brief', 'outline_mode': 'unrestricted',
+        }))
 
     def test_proactive_execution_defaults_and_explicit_opt_out(self) -> None:
         resolved, error = server._resolve_proactive_execution_values({})

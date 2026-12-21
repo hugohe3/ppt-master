@@ -66,10 +66,9 @@
             sec_type: "Typography",
             sec_images: "Image sources",
             sec_proactive_execution: "Deliverables",
-            sec_mode: "Generation mode",
             sec_refine: "Review Design Spec",
             sec_outline_mode: "Outline Mode",
-            design_spec_depth_locked: "Split mode or Design Spec review requires a complete slide-by-slide outline.",
+            design_spec_depth_locked: "Design Spec review requires a complete slide-by-slide outline.",
             profile_locked: "This setting is locked by the current profile.",
             sec_design_directions: "Provided designs",
             direction_restore: "Restore authored direction",
@@ -131,8 +130,6 @@
             role_accent: "accent",
             role_secondary_accent: "2nd accent",
             role_body_text: "body text",
-            mode_continuous_desc: "Generate the whole deck in one pass.",
-            mode_split_desc: "Stop after the spec; resume SVG generation in a fresh window.",
             refine_off_desc: "Write the Design Spec and execution lock in sequence, then auto-proceed.",
             refine_on_desc: "Stop after the Design Spec. A review page opens: edit any page directly or leave comments; approval in chat then creates the execution lock and continues generation.",
             off_default: "Off",
@@ -199,10 +196,9 @@
             sec_type: "タイポグラフィ",
             sec_images: "画像の入手元",
             sec_proactive_execution: "成果物",
-            sec_mode: "生成モード",
             sec_refine: "設計仕様のレビュー",
             sec_outline_mode: "構成案の作成モード",
-            design_spec_depth_locked: "分割モードまたは設計仕様のレビューには、ページごとの詳細な構成案が必要です。",
+            design_spec_depth_locked: "設計仕様のレビューには、ページごとの詳細な構成案が必要です。",
             profile_locked: "この設定は現在のプロファイルで固定されています。",
             sec_design_directions: "指定されたデザイン案",
             direction_restore: "元の案に戻す",
@@ -264,8 +260,6 @@
             role_accent: "アクセント",
             role_secondary_accent: "第2アクセント",
             role_body_text: "本文テキスト",
-            mode_continuous_desc: "資料全体を一括で生成します。",
-            mode_split_desc: "設計仕様の作成後に停止し、新しいチャットでSVG生成を再開します。",
             refine_off_desc: "設計仕様と実行ロックを順番に作成し、そのまま自動で進みます。",
             refine_on_desc: "設計仕様の作成後に停止します。レビューページが開き、各ページを直接編集するかコメントを残せます。チャットで承認すると実行ロックを作成して生成を続けます。",
             off_default: "オフ",
@@ -332,10 +326,9 @@
             sec_type: "字体方案",
             sec_images: "图片来源",
             sec_proactive_execution: "产物开关",
-            sec_mode: "生成模式",
             sec_refine: "规范评审",
             sec_outline_mode: "大纲模式",
-            design_spec_depth_locked: "分段模式或设计规范评审需要先拟定完整的逐页大纲。",
+            design_spec_depth_locked: "设计规范评审需要先拟定完整的逐页大纲。",
             profile_locked: "当前模式已锁定此项。",
             sec_design_directions: "已有设计方案",
             direction_restore: "恢复原方案",
@@ -397,8 +390,6 @@
             role_accent: "强调色",
             role_secondary_accent: "次强调色",
             role_body_text: "正文文字",
-            mode_continuous_desc: "一次性连续生成整份演示文稿。",
-            mode_split_desc: "写完设计规范后停止，在新的对话窗口中继续生成 SVG 页面。",
             refine_off_desc: "依次生成设计规范和执行锁，然后自动继续。",
             refine_on_desc: "生成设计规范后暂停，并打开评审页面：可逐页直接修改或留下修改意见；在对话中明确确认后再生成执行锁并继续制作。",
             off_default: "关",
@@ -465,10 +456,9 @@
             sec_type: "字型方案",
             sec_images: "圖片來源",
             sec_proactive_execution: "產物開關",
-            sec_mode: "生成模式",
             sec_refine: "規範審閱",
             sec_outline_mode: "大綱模式",
-            design_spec_depth_locked: "分段模式或設計規範審閱需要先擬定完整的逐頁大綱。",
+            design_spec_depth_locked: "設計規範審閱需要先擬定完整的逐頁大綱。",
             profile_locked: "目前的設定檔已鎖定此項。",
             sec_design_directions: "現有設計方案",
             direction_restore: "還原原始方案",
@@ -530,8 +520,6 @@
             role_accent: "強調",
             role_secondary_accent: "次強調",
             role_body_text: "正文文字",
-            mode_continuous_desc: "一次性連續生成整份簡報。",
-            mode_split_desc: "寫完設計規範後停止，另開視窗繼續生成頁面。",
             refine_off_desc: "依次生成設計規範和執行鎖，然後自動繼續。",
             refine_on_desc: "生成設計規範後暫停，並開啟審閱頁面：可逐頁直接修改或留下修改意見；在對話中明確確認後再生成執行鎖並繼續製作。",
             off_default: "關",
@@ -2109,7 +2097,7 @@
     }
 
     function syncOutlineMode() {
-        if (STATE.generation_mode === "split" || STATE.refine_spec) {
+        if (STATE.refine_spec) {
             STATE.outline_mode = "planned";
             STATE.design_spec_depth = "complete";
             return;
@@ -2128,7 +2116,7 @@
         outline.className += " design-spec-depth-body";
         function paintOutline() {
             syncOutlineMode();
-            var forced = STATE.generation_mode === "split" || STATE.refine_spec;
+            var forced = STATE.refine_spec;
             var depthLocked = forced || recommendationFieldLocked("design_spec_depth");
             var outlineLocked = recommendationFieldLocked("outline_mode") ||
                 (depthLocked && STATE.design_spec_depth === "complete");
@@ -2160,21 +2148,16 @@
         });
 
         var advanced = drawer(sec, "workflow", "advanced_flow", false);
-        var mode = setting(advanced, "generation_mode", "sec_mode");
         var refine = setting(advanced, "refine_spec", "sec_refine");
-        var modeHint = el("span", "toggle-desc");
         var refineHint = el("span", "toggle-desc");
         function refresh() {
             paintOutline();
-            modeHint.textContent = t(STATE.generation_mode === "split" ? "mode_split_desc" : "mode_continuous_desc");
             refineHint.textContent = t(STATE.refine_spec ? "refine_on_desc" : "refine_off_desc");
         }
         var blocked = completeOutlineBlocked();
-        selectField(mode, "generation_mode", CAT.generation_mode, refresh, blocked);
         selectField(refine, "refine_spec", [
             {id: false, label: t("off_default")}, {id: true, label: t("on")}
         ], refresh, blocked);
-        mode.appendChild(modeHint);
         refine.appendChild(refineHint);
         refresh();
     }
@@ -2262,7 +2245,6 @@
         STATE.proactive_custom_animations = booleanRecommendation("proactive_custom_animations", true);
         STATE.proactive_narration_audio = booleanRecommendation("proactive_narration_audio", false);
 
-        STATE.generation_mode = recValue("generation_mode") || "continuous";
         STATE.refine_spec = booleanRecommendation("refine_spec", !!(REC.recommend && REC.recommend.refine_spec));
         STATE.outline_mode = recValue("outline_mode") || "unrestricted";
         STATE.design_spec_depth = recValue("design_spec_depth") || "brief";

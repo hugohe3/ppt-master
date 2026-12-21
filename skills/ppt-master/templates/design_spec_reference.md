@@ -6,8 +6,8 @@ Single source of truth for Guided Mode projects (`<!-- ppt-master-schema: design
 
 ## 1. Two Outline Modes & Partial Restrictions
 
-- **`Outline Mode: unrestricted` (default for ordinary continuous runs)**: omit `§IX Content Outline` (or keep it empty) and let Executor organize slides directly from `sources/` + `Required Coverage`. `Page Count` may be an exact integer (`16`), a range (`14-18`), or `unrestricted`.
-- **`Outline Mode: planned` (required for `split`, `refine_spec: true`, Beautify 1:1, `structured`/`mirror` templates, pre-SVG video narration, or explicit per-slide mandates)**: write `§IX Content Outline` covering `Slide 01..NN` contiguously (`Page Count` exact integer `N`) at the confirmed `design_spec_depth` (`brief` = compact 4–5 bullets/slide with all facts intact; `complete` = full usable wording).
+- **`Outline Mode: unrestricted` (default for ordinary runs)**: omit `§IX Content Outline` (or keep it empty) and let Executor organize slides directly from `sources/` + `Required Coverage`. `Page Count` may be an exact integer (`16`), a range (`14-18`), or `unrestricted`.
+- **`Outline Mode: planned` (required for `refine_spec: true`, Beautify 1:1, `structured`/`mirror` templates, pre-SVG video narration, or explicit per-slide mandates)**: write `§IX Content Outline` covering `Slide 01..NN` contiguously (`Page Count` exact integer `N`) at the confirmed `design_spec_depth` (`brief` = compact 4–5 bullets/slide with all facts intact; `complete` = full usable wording).
 - **Partial visual restrictions**: if the user chose **Unrestricted** (`unrestricted`) and customized only one dimension (for example, only `Color Scheme`), write only that subsection (`### Color Scheme`) and omit the other unrestricted visual sections (`Mode`, `Visual style`, `§IV Typography`, `§V Layout`, `§VI Icons`). `compile-lock` locks only what is written; `svg_to_pptx.py` auto-derives PowerPoint theme colors and fonts from finished SVGs for any unrestricted visual dimension.
 
 **Mandatory**: first non-empty line is `<!-- ppt-master-schema: design-spec/v1 -->`, then `# <Project Name> - Design Spec`. Never leave `[fill...]` placeholders or patch scaffolds.
@@ -34,7 +34,6 @@ Single source of truth for Guided Mode projects (`<!-- ppt-master-schema: design
 | Reading Mode | unrestricted |
 | Image Usage | unrestricted |
 | AI Image Acquisition Path | auto |
-| Generation Mode | continuous |
 | Spec Refinement | disabled |
 | Speaker Notes | enabled — default |
 | Custom Animations | enabled — default |

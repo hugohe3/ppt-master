@@ -311,7 +311,6 @@ def _project_fields(
         "Design Style": "visual_style",
         "Image Usage": "image_usage",
         "AI Image Acquisition Path": "image_ai_path",
-        "Generation Mode": "generation_mode",
         "Spec Refinement": "refine_spec",
         "Speaker Notes": "proactive_speaker_notes",
         "Custom Animations": "proactive_custom_animations",
@@ -324,6 +323,9 @@ def _project_fields(
         if isinstance(fallback, str):
             fallback = _recorded(fallback, allow_none=image_choice)
         fields[label] = _recorded(info.get(label), allow_none=image_choice) or fallback
+    legacy_mode = _recorded(info.get("Generation Mode")) or _recorded(confirmed.get("generation_mode"))
+    if legacy_mode:
+        fields["Generation Mode"] = legacy_mode
     acquisition = "AI Image Acquisition Path"
     # A superseded UI receipt cannot resolve conflicting acquisition permissions.
     if ("image_ai_path" in confirmed and fields[acquisition] != "none"

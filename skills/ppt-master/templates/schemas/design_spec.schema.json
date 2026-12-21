@@ -96,7 +96,7 @@
             {
               "section": "project_information",
               "fields": [
-                "Required Coverage", "AI Image Acquisition Path", "Generation Mode",
+                "Required Coverage", "AI Image Acquisition Path",
                 "Spec Refinement", "Speaker Notes", "Custom Animations", "Narration Audio"
               ]
             }

@@ -55,7 +55,7 @@ Each route owns its procedure.
 | **`Composition` / `Image pattern` / `Layout`** | `Composition` = §IX macro-composition Reference; `Image pattern` = optional §VIII image hint; `Layout` = PowerPoint Layout under a Master or the Layout template kind. |
 | **Carrier / `data-pptx-carrier`** | Carrier = what a page unit sits in (device, image, native shape); `data-pptx-carrier` = structured-slot XML attribute. The **carrier receipt** (`[CARRIERS]`) is the checker's per-page summary. |
 | **Sheet / slice / plate** | Sheet = multi-element generated image on transparent/chroma ground; slice = one cut element; plate = full-canvas registered layer of disjoint objects. |
-| **Mode** | Always qualified: communication `mode`, reading mode (`consumption_mode`), `generation_mode` (`continuous`/`split`), `pptx_structure.mode`, `replication_mode`. |
+| **Mode** | Always qualified: communication `mode`, reading mode (`consumption_mode`), `pptx_structure.mode`, `replication_mode`. |
 
 ## Global Execution Discipline
 

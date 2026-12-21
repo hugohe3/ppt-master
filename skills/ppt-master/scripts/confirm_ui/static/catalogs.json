@@ -1170,24 +1170,6 @@
       "desc_ja": "外部生成用のプロンプトを書き出し、画像を project/images/ に配置します。必要な全ファイルの配置と検証が済むまでエクスポートできません。"
     }
   ],
-  "generation_mode": [
-    {
-      "id": "continuous",
-      "label": "Continuous",
-      "label_zh": "连续执行",
-      "label_zh_tw": "連續執行",
-      "label_en": "Continuous",
-      "label_ja": "連続作成"
-    },
-    {
-      "id": "split",
-      "label": "Split handoff",
-      "label_zh": "分段交接",
-      "label_zh_tw": "分段交接",
-      "label_en": "Split handoff",
-      "label_ja": "分割して引き継ぐ"
-    }
-  ],
   "design_direction_mode": [
     {
       "id": "unrestricted",

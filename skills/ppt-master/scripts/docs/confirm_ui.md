@@ -343,7 +343,6 @@ same settings follows.
   "stage": "stage2",
   "selection_sha256": "<copy from template_selection.json>",
   "recommend": {
-    "generation_mode": "continuous",
     "delivery_purpose": "unrestricted",
     "image_usage": ["unrestricted"],
     "image_ai_path": "auto"
@@ -423,11 +422,13 @@ changes. Locked custom mode or style also requires its locked behavior field.
 | `planned` | `brief` | Short content blocks per slide. |
 | `planned` | `complete` | Complete slide briefs with wording. |
 
-Depth appears only for a planned outline. Advanced workflow settings default
-to continuous generation and no spec review. Either `generation_mode: "split"`
-or `refine_spec: true` requires `planned` with `complete`. The UI enforces
-this dependency and the server rejects contradictions. To require planning
-while leaving depth editable, set `"outline_mode":{"value":"planned","locked":true}`.
+Depth appears only for a planned outline. Spec review (`refine_spec`)
+defaults to `false`; enabling `refine_spec: true` requires `planned` with
+`complete` (legacy `generation_mode: "split"` payloads remain accepted with
+the same requirement, though the retired control is omitted for new runs).
+The UI enforces this dependency and the server rejects contradictions. To
+require planning while leaving depth editable, set
+`"outline_mode":{"value":"planned","locked":true}`.
 
 Speaker notes and custom animations default on. Narration defaults off.
 The receipt preserves all three booleans independently. If narration needs
@@ -455,7 +456,7 @@ retain `planned` and `complete`.
 The page loads `GET /api/catalogs`, falling back to `/static/catalogs.json`.
 The server refreshes canvas IDs and dimensions from `config.CANVAS_FORMATS`.
 `fonts` and `palettes` supply local editor choices. The other lists cover
-icons, common constraints, image paths, generation and outline settings.
+icons, common constraints, image paths and outline settings.
 Localized fields use the suffixes `_zh`, `_zh_tw`, `_en` and `_ja`. The
 language picker persists the user's choice over the suggested `lang`.
 Legacy direction text also accepts unsuffixed prose.
@@ -506,7 +507,6 @@ following values alongside the Stage-1 answers and production settings.
   "delivery_purpose": "unrestricted",
   "outline_mode": "unrestricted",
   "design_spec_depth": "brief",
-  "generation_mode": "continuous",
   "refine_spec": false,
   "proactive_speaker_notes": true,
   "proactive_custom_animations": true,
