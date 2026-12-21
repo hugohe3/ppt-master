@@ -241,49 +241,14 @@
       "max_tokens": 115000
     },
     "route.generate.quick-generate": {
-      "description": "Quick Mode, the default one-pass Generate profile with source intake, planning bundle, conservative audit envelope for selected mode/style/rendering bases, and the compact svg_slide.py-first Executor contract (executor-base.md); deep raw-SVG and specialist references load conditionally.",
+      "description": "Quick Mode, the default unified single-pass Generate profile: no standalone planning stage or upfront style catalogs; loads only routing, quick-generate.md, and executor-base.md (+ svg_slide.py describe); all specialist manuals load strictly on demand.",
       "scope": "cumulative",
       "include": [
         "bootstrap.routing"
       ],
       "files": [
         "skills/ppt-master/workflows/profiles/quick-generate.md",
-        "skills/ppt-master/references/plan-core.md",
-        "skills/ppt-master/references/executor-base.md",
-        "skills/ppt-master/references/canvas-formats.md",
-        "skills/ppt-master/references/modes/_index.md",
-        "skills/ppt-master/references/visual-styles/_index.md",
-        "skills/ppt-master/references/image-renderings/_index.md",
-        "skills/ppt-master/templates/icons/README.md",
-        "skills/ppt-master/templates/charts/chart-vocabulary.md",
-        "skills/ppt-master/templates/tables/table-vocabulary.md",
-        {
-          "glob": "skills/ppt-master/references/modes/*.md",
-          "exclude": [
-            "*/_index.md"
-          ],
-          "select": 5,
-          "load_event": "quick-selected-mode-bases",
-          "registry": "modes"
-        },
-        {
-          "glob": "skills/ppt-master/references/visual-styles/*.md",
-          "exclude": [
-            "*/_index.md"
-          ],
-          "select": 18,
-          "load_event": "quick-selected-visual-style-bases",
-          "registry": "visual-styles"
-        },
-        {
-          "glob": "skills/ppt-master/references/image-renderings/*.md",
-          "exclude": [
-            "*/_index.md"
-          ],
-          "select": 20,
-          "load_event": "quick-selected-image-rendering-bases",
-          "registry": "image-renderings"
-        }
+        "skills/ppt-master/references/executor-base.md"
       ],
       "max_tokens": 70000
     },
@@ -359,12 +324,14 @@
       "max_tokens": 135000
     },
     "route.generate.quick-generate.icon": {
-      "description": "Quick Mode with project-local bundled icon selection and synchronization; the icon capability contract is already in the fixed planning context. Ceiling raised after BUDGET_LOAD_SET reported 128946 tokens.",
+      "description": "Quick Mode with project-local bundled icon selection and synchronization (templates/icons/README.md loaded on demand when needed).",
       "scope": "cumulative",
       "include": [
         "route.generate.quick-generate"
       ],
-      "files": [],
+      "files": [
+        "skills/ppt-master/templates/icons/README.md"
+      ],
       "max_tokens": 130000
     },
     "route.generate.quick-generate.in-hand-image": {
@@ -421,7 +388,7 @@
       "max_tokens": 145000
     },
     "route.generate.quick-generate.visualization": {
-      "description": "Quick Mode with complete Chart/Table expression vocabularies already in the fixed planning context, their data-object branches, optional native-data metadata, and chart-coordinate verification before the final checker. Ceiling raised after BUDGET_LOAD_SET reported 147143 tokens.",
+      "description": "Quick Mode with on-demand Chart/Table expression vocabularies, their data-object branches, optional native-data metadata, and chart-coordinate verification before quick-verify.",
       "scope": "cumulative",
       "include": [
         "route.generate.quick-generate",
@@ -431,7 +398,10 @@
         "stage.generate.executor.native-data",
         "stage.generate.verify-charts"
       ],
-      "files": [],
+      "files": [
+        "skills/ppt-master/templates/charts/chart-vocabulary.md",
+        "skills/ppt-master/templates/tables/table-vocabulary.md"
+      ],
       "max_tokens": 150000
     },
     "route.generate.planning-image": {
