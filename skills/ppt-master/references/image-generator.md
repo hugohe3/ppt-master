@@ -24,16 +24,16 @@ Pick the `page_role` and `text_policy` that best serve the page:
 - **Deck colors**: core background / primary / accent / secondary-accent / text anchors guide field, forms, and sparse accents.
 - **Type**: optional internal skeleton for local structural infographics (`image-type-templates/_index.md`); omit for single-subject/portrait, sheets, and `hero_page`.
 
-**On-demand loading**: read [`image-renderings/_index.md`](./image-renderings/_index.md) and [`image-type-templates/_index.md`](./image-type-templates/_index.md) once at entry, then load **only** the selected preset/referenced rendering file(s) and actually used type file(s). Never glob a subdirectory.
+**On-demand loading**: read [`image-renderings/_index.md`](./image-renderings/_index.md) or [`image-type-templates/_index.md`](./image-type-templates/_index.md) **only when needed** (e.g., when a catalog rendering ID is locked or a structured infographic type template helps), then load **only** the selected rendering file(s) and actually used type file(s). Never glob a subdirectory or force catalog lookup when rendering is unrestricted.
 
 ## 3. Workflow
 
-1. Load the two indexes above, resolve deck rendering + core colors (below), and read only the selected rendering file(s).
+1. Resolve deck rendering + core colors (below); read any locked catalog rendering file(s) and any needed type template on demand.
 2. Resolve the active execution path (§7) **before** authoring sheet prompts so §4.3's transparency/chroma-key rule matches backend capability.
 3. Resolve each item's `page_role` (default `local`), `text_policy`, and type (sheet → §4.3; matching local infographic → type template; else §4.1 A–E), then assemble one prose prompt (§4 + §5). Never copy `Image pattern` into the prompt; carry any explicit subject/quiet-zone or seam contract from `Reference` / §IX.
 4. Write `images/image_prompts.json` (§6), run `--render-md`, and execute the resolved §7 path.
 
-**Rendering resolution**: Guided Mode reads `spec_lock.md colors` (`image_rendering` + `image_rendering_references` / `image_rendering_behavior` for `custom`); Quick Mode uses active context. If an existing Guided Mode lock omits `image_rendering` ([`failure-recovery.md`](../workflows/governance/failure-recovery.md) §2), infer the strongest catalog preset from any specified style and the image jobs, log the inference, and stop for spec repair and recompilation if inference lands on `custom` or empty. A missing Guided Mode lock stops Step 5.
+**Rendering resolution**: Guided Mode reads `spec_lock.md colors` (`image_rendering` + `image_rendering_references` / `image_rendering_behavior` for `custom`) when restricted; when `image_strategy` was intentionally left unrestricted in a current `design-spec/v1` project (or in Quick Mode), author one cohesive medium & material anchor directly in active context matching the deck's palette and visual temperament without requiring catalog lookup or spec edits. A missing Guided Mode lock stops Step 5.
 
 ## 4. Prompt Assembly Template
 

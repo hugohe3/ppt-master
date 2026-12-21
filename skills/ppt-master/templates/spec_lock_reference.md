@@ -1,29 +1,35 @@
-# Execution Lock Structure
+# Execution Lock Structure (`spec_lock.md`)
 
-`spec_lock.md` projects cross-page anchors and routing from the audited `design_spec.md` and context (excluding local paint/garnish). This file owns structure; [`schemas/spec_lock.schema.json`](./schemas/spec_lock.schema.json) owns grammar.
+`spec_lock.md` is the **deterministically compiled** projection of cross-page anchors and routing derived from `design_spec.md` by `project_manager.py compile-lock <project_path>` (excluding local paint/garnish). Never hand-author or hand-edit `spec_lock.md` in Guided Mode: edit `design_spec.md` and re-run `compile-lock`. This file documents the compiled contract; [`schemas/spec_lock.schema.json`](./schemas/spec_lock.schema.json) owns enforced grammar.
 
-## 1. Author the Complete Artifact
+## 1. Deterministic Compilation
 
-After Step 4 Gate 1 (and optional `refine-spec`), write `<project_path>/spec_lock.md` once from the approved Design Spec + context without reopening `result.json`. First non-empty line: `<!-- ppt-master-schema: spec-lock/v1 -->`, then `# Execution Lock`. Write only active sections and final values (no placeholders or `scaffold-lock`).
+After writing or refining `design_spec.md` (Step 4 Gate 1 and optional `refine-spec`), run:
+
+```bash
+python3 skills/ppt-master/scripts/project_manager.py compile-lock <project_path>
+```
+
+The compiler writes `<!-- ppt-master-schema: spec-lock/v1 -->`, `# Execution Lock`, always-present structural baseline sections, and **only** the optional sections that were explicitly restricted in `design_spec.md`. Unrestricted dimensions are omitted cleanly rather than filled with fake locks. Do not use legacy manual lock authoring or `scaffold-lock`.
 
 **Hard rule**: only `##` sections and `- key: value` lines, except `## forbidden` (literal list items); never paste guidance paragraphs.
 
-## 2. Base Sections
+## 2. Always-Present vs Optional Sections
 
-| Section | Required keys | Notes |
+| Section | Status | Keys & Notes |
 |---|---|---|
-| `canvas` | `viewBox`, `format` | Exact geometry + Format name or ID ([`canvas-formats.md`](../references/canvas-formats.md)) |
-| `communication` | `primary_language`, `audience`, `objective`, `core_message` | Canonical BCP-47; one-sentence `objective` merging intent/outcome; optional `consumption_mode` |
-| `mode` | `mode` | Preset or `custom` |
-| `visual_style` | `visual_style` | Preset or `custom` |
-| `colors` | Stable semantic roles | Core roles + `secondary_text`, `divider`, recurring neutral/polarity tiers; optional `image_rendering` (AI only) |
-| `typography` | `font_family`, `body`, `title` | New locks also write `title_family` + `body_family` + any `<role>_family`; unitless px sizes |
-| `icons` | `library`, `inventory` | Primary bundled library or `none`; curated synced pool (`none` when empty; includes `simple-icons/*`); conditional `stroke_width` |
-| `page_rhythm` | One `P<NN>` per page | `anchor`, `dense`, or `breathing` |
-| `pptx_structure` | `mode` | `flat` or `structured` |
-| `forbidden` | Literal rules | Technical baseline (untagged) + verbatim user prohibitions ending with `(user)` only — never project `visual_style_behavior` or general standards |
-
-Optional data sections: `images`, `page_visualizations` (Chart/Table only).
+| `canvas` | Always present | `viewBox`, `format` — exact geometry + Format name or ID ([`canvas-formats.md`](../references/canvas-formats.md)) |
+| `communication` | Always present | `primary_language` (canonical BCP-47), plus optional confirmed `audience`, `objective`, `core_message`, `consumption_mode` |
+| `pptx_structure` | Always present | `mode` (`flat` or `structured`), plus structured controls when `structured` |
+| `forbidden` | Always present | Technical baseline (untagged, sourced from `templates/scaffolds/spec_lock.md`) + verbatim user prohibitions ending with `(user)` |
+| `mode` | Optional (only when restricted) | `mode` (preset or `custom`); omitted when Unrestricted |
+| `visual_style` | Optional (only when restricted) | `visual_style` (preset or `custom`); omitted when Unrestricted |
+| `colors` | Optional (only when restricted) | Locked semantic HEX roles (`background`, `primary`, `accent`, `body_text`, etc.) and optional `image_rendering`; omitted when Unrestricted (export auto-derives PowerPoint theme colors from finished SVGs) |
+| `typography` | Optional (only when restricted) | Locked `font_family`, `title_family`, `body_family`, extra `<role>_family`, and unitless px size anchors (`body`, `title`, etc.); omitted when Unrestricted |
+| `icons` | Optional (only when restricted) | `library`, `inventory` (`none` when empty; includes `simple-icons/*`), conditional `stroke_width`; omitted when Unrestricted |
+| `page_rhythm` | Optional (`Outline Mode: planned` only) | One `P<NN>` per page (`anchor`, `dense`, or `breathing`); omitted when `Outline Mode: unrestricted` |
+| `images` | Optional (when placed rows exist) | Compiled from `design_spec.md §VIII` placed asset rows |
+| `page_visualizations` | Optional (when `§VII` rows exist) | Chart/Table reference mappings only |
 
 ```markdown
 ## forbidden
@@ -34,14 +40,14 @@ Optional data sections: `images`, `page_visualizations` (Chart/Table only).
 
 ## 3. Conditional Sections and Fields
 
-| Trigger | Required addition |
+| Trigger | Compiled addition |
 |---|---|
-| `mode.mode: custom` | `mode_behavior`; `mode_references` only when catalog bases are used |
-| `visual_style.visual_style: custom` | `visual_style_behavior`; `visual_style_references` only when catalog bases are used |
-| `colors.image_rendering: custom` | `image_rendering_behavior`; `image_rendering_references` only when catalog bases are used |
+| `mode.mode: custom` | `mode_behavior`; `mode_references` only when catalog bases are declared |
+| `visual_style.visual_style: custom` | `visual_style_behavior`; `visual_style_references` only when catalog bases are declared |
+| `colors.image_rendering: custom` | `image_rendering_behavior`; `image_rendering_references` only when catalog bases are declared |
 | `icons.library: tabler-outline` | `stroke_width: 1.5`, `2`, or `3` |
 | `pptx_structure.mode: structured` | `template_reuse_scope: layout\|mirror`, `template_adherence` (`strict` for `mirror`), plus `pptx_masters`, `pptx_layouts`, `page_pptx_layouts`, `page_layouts` |
-| `pptx_structure.mode: flat` (incl. `style`) | Omit all four structured sections |
+| `pptx_structure.mode: flat` (incl. `style` and visual-only) | Omit all four structured sections |
 
 ```markdown
 ## pptx_masters
@@ -61,7 +67,7 @@ Optional data sections: `images`, `page_visualizations` (Chart/Table only).
 - P09: table/record_table
 ```
 
-**Typography projection**: Title stack → `title_family`; Body stack → `body_family` + compatibility `font_family`; extra recurring role → `<role>_family`; each §IV size role → lowercase snake_case `<role>` px anchor. Always write both `title_family` and `body_family` in new locks.
+**Typography projection**: when `§IV` is restricted, Title stack → `title_family`; Body stack → `body_family` + compatibility `font_family`; extra recurring role → `<role>_family`; each `§IV` size role → lowercase snake_case `<role>` px anchor. Partial color or typography locks emit only the restricted keys; unrestricted roles remain free for Executor and export theme derivation.
 
 ## 4. Field Grammar Index
 
@@ -72,8 +78,8 @@ Optional data sections: `images`, `page_visualizations` (Chart/Table only).
 - `images`: `- <key>: images/<filename> | source=<ai|web|user|script|placeholder|slice> | crop=<adaptive|no-crop>` (omit unplaced `Source` / `Illustration Sheet` rows; `Image pattern` stays in §VIII).
 - `*_references`: comma-separated exact deduplicated catalog IDs (`custom` only; omit for novel custom).
 - `stroke_width`: `1.5`, `2`, or `3` (`tabler-outline` only).
-- `page_rhythm`: `P<NN>: anchor|dense|breathing`.
-- `page_visualizations`: `P<NN>: <chart|table>/<key>` resolving to one live SVG or generator reference (legacy `page_charts` read-only, never in new locks or dual-declared).
+- `page_rhythm`: `P<NN>: anchor|dense|breathing` (emitted only for `Outline Mode: planned`).
+- `page_visualizations`: `P<NN>: <chart|table>/<key>` resolving to one live SVG or generator reference (legacy `page_charts` read-only, never emitted in new locks or dual-declared).
 - Structured maps: `pptx_masters` (`<master_key>: <name>`); `pptx_layouts` (`<layout_key>: <master_key> | <name> | <prototype>`); `page_pptx_layouts` (`P<NN>: <layout_key>`); `page_layouts` (`P<NN>: <complete slide SVG basename>`).
 
 ```markdown
@@ -85,8 +91,8 @@ Optional data sections: `images`, `page_visualizations` (Chart/Table only).
 
 ## 5. Machine Validation
 
-`python3 skills/ppt-master/scripts/project_manager.py validate <project_path>` checks structure, enums, page keys, catalog assets, and conditional fields; Gate 2 checks semantic fidelity against `design_spec.md`.
+`python3 skills/ppt-master/scripts/project_manager.py validate <project_path>` verifies `design_spec.md` schema, `spec_lock.md` structure, enums, page keys, catalog assets, conditional fields, and projection fidelity between `design_spec.md` and `spec_lock.md`.
 
 ## 6. Anchor and Extension Semantics
 
-Confirmed palette roles and declared typography roles are cross-page anchors. Local tints, gradients, shadows, non-structural display numerals/callouts, and one-off display families need no lock row ([`executor-base.md`](../references/executor-base.md) §2). Declare recurring restricted roles in `design_spec.md` and recompile. Never edit a lock to silence an advisory warning.
+Confirmed palette roles and declared typography roles are cross-page anchors. Local tints, gradients, shadows, non-structural display numerals/callouts, and one-off display families need no lock row ([`executor-base.md`](../references/executor-base.md) §2). To promote a recurring restricted role or change a deck-wide color/font anchor, update `design_spec.md` and re-run `compile-lock` (or use `update_spec.py`, which updates `design_spec.md`, recompiles `spec_lock.md`, and propagates across `svg_output/`). Never hand-edit `spec_lock.md` to silence an advisory warning.

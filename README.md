@@ -326,14 +326,14 @@ You: Make a 5-slide deck from projects/q3-report/sources/report.pdf. Show me the
 
 Two paths for non-user images, mixable per image in the same deck:
 
-**A) AI generation** — use the agent host's native image tool when available, or `image_gen.py` with `IMAGE_BACKEND` plus the provider's `*_API_KEY`. Host-native generation needs no separate provider image API key; ask the agent to use its own image tool. Run `python3 skills/ppt-master/scripts/image_gen.py --list-backends` for the configured-provider path. `gpt-image-2.6-sunburst` is the current OpenAI default.
+**A) AI generation** — default `auto` prefers the configured provider API (`image_gen.py` with `IMAGE_BACKEND` plus the provider's `*_API_KEY`) when available, and automatically falls back to the agent host's native image tool (no separate image API key required) when no API backend is configured or API generation fails. You can also explicitly select `api`, `host-native`, or `manual`. Run `python3 skills/ppt-master/scripts/image_gen.py --list-backends` for the configured-provider path. `gpt-image-2.6-sunburst` is the current OpenAI default.
 
-**B) Web image search** — `image_search.py`. **Zero-config works**; configure `PEXELS_API_KEY` / `PIXABAY_API_KEY` (both free) for consistently higher-quality results:
+**B) Web image search** — subject-aware hybrid search combining `image_search.py` and host web search:
 
-- Without keys, search uses Openverse / Wikimedia Commons only — useful as a fallback, but image quality can be uneven because many results are ordinary user uploads
-- With keys, the default provider chain also appends Pexels / Pixabay, which materially improves modern stock photography, people, workplace, lifestyle, and illustration coverage
-- Licensing is handled automatically: CC0, Public Domain, Pexels / Pixabay no-attribution licenses, CC BY, and CC BY-SA are all considered together, and Executor adds a small inline credit whenever the selected image requires attribution. Use `--strict-no-attribution` only when a slide cannot tolerate any credit line
-- For high-impact covers, product shots, portraits, and branded scenes, prefer this order: user-provided high-resolution assets / AI generation > web search with Pexels / Pixabay keys > zero-config web search
+- **Generic stock photography, abstract textures, and mood scenes**: run `image_search.py --batch` directly. **Zero-config works** via Openverse / Wikimedia Commons; configuring free `PEXELS_API_KEY` / `PIXABAY_API_KEY` appends Pexels / Pixabay for consistently stronger modern stock, workplace, lifestyle, and illustration coverage
+- **Named real-world people, landmarks, specific artworks/buildings, or exact products**: prefer bounded host web search to find verifiable high-resolution official or editorial URLs and download them via `image_search.py --from-url --batch` (or `wikimedia`), falling back to stock search only if unavailable — never AI-fabricate real people or real product photos
+- Licensing is handled automatically: CC0, Public Domain, Pexels / Pixabay no-attribution licenses, CC BY, and CC BY-SA are considered together, and Executor adds a small inline credit whenever the selected image requires attribution. Use `--strict-no-attribution` only when a slide cannot tolerate any credit line
+- **Priority by subject**: for verifiable real-world people, buildings, and products, prefer user-provided assets > verified official/editorial web images; for original covers, editorial illustrations, and branded mood scenes, prefer user-provided high-resolution assets / AI generation > web search with Pexels / Pixabay keys > zero-config web search
 
 The API keys above all live in `.env`. Clone installs can use `cp .env.example .env`; skill marketplace installs should use a persistent user config:
 

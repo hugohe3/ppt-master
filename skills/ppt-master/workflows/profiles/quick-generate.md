@@ -36,6 +36,7 @@ Prepare only external assets that must exist on disk before coding. Fast local t
 3. **Initialize & import**:
    ```bash
    python3 "${SKILL_DIR}/scripts/project_manager.py" init <project_name> --quick-generate [--format <registered_format>]
+   # Run import-sources only when files, directories, URLs, or research pairs exist (skip for pure chat text):
    python3 "${SKILL_DIR}/scripts/project_manager.py" import-sources <project_path> <sources...> [research_pair...]
    ```
    `import-sources` automatically stages supplied local images into `images/`, populates baseline `images/image_sources.json`, and generates `analysis/image_analysis.csv` — do **not** hand-write `image_sources.json` for already-imported files. Check `skipped` reasons, keep EMF/WMF native, and drop trailing ads/QR promos/book boilerplate when curating extracted webpage images. Install supplied templates now (`apply-template-workspace`), read each installed template spec and Layout/Deck prototype once, and segment any literal narration script into `notes/total.md` (`# Slide <N>`, `---`) verbatim before P01.
@@ -64,7 +65,7 @@ Design the narrative arc, cohesive palette, PPT-safe typography, reading mode (`
   - Spatial topology → [`executor-structure.md`](../../references/executor-structure.md) + [`topology-assembly.md`](../../references/topology-assembly.md).
   - Image-led advanced composition → [`image-layout-patterns.md`](../../references/image-layout-patterns.md) / [`executor-image.md`](../../references/executor-image.md) §1 / [`image-layout-spec.md`](../../references/image-layout-spec.md) §4.
   - Structured templates (`pptx_structure.mode: structured`) → [`executor-structured.md`](../../references/executor-structured.md) + [`pptx-structure-interface.md`](../../references/pptx-structure-interface.md) + [`shared-standards-core.md`](../../references/shared-standards-core.md) + [`semantic-svg.md`](../../references/semantic-svg.md).
-  - Raw SVG or Image to PPTX → [`shared-standards-core.md`](../../references/shared-standards-core.md) + [`semantic-svg.md`](../../references/semantic-svg.md) (and [`image-to-pptx.md`](./image-to-pptx.md) §§4–7; run `text_measure.py calibrate` once before P01 for raw SVG / structured / Image to PPTX — `svg_slide.py` measures directly so no calibration call is needed).
+  - Raw SVG or Image to PPTX → [`shared-standards-core.md`](../../references/shared-standards-core.md) + [`semantic-svg.md`](../../references/semantic-svg.md) (and [`image-to-pptx.md`](./image-to-pptx.md) §§4–7; run `text_measure.py calibrate <project_path> --role NAME:FAMILY:SIZE [...]` once before P01 from active typography when hand-authoring raw SVG — `svg_slide.py` measures directly so no calibration call is needed).
 - **On-the-fly local assets**: invoke `geo_map.py`, `image_treat.py`, `svg_draft.py`, and targeted extra `icon_sync.py` or single image fetches directly during authoring whenever a slide benefits.
 - **Canvas & filenames**: shared exact `viewBox` across all pages (`0 0 1280 720` default), `lang="<BCP-47>"` on every root `<svg>`, zero-padded filenames (`01_cover.svg` …) in `svg_output/`. Flat free-design/Brand/Style pages carry root `data-pptx-page-role`; installed Layout/Deck templates emit structured Slide SVGs (omitting `data-pptx-page-role`) unless explicitly visual-only.
 - **Early sanity gate (`7+` slides)**: author `P01–P05` first, expand any inline markers used so far, and run `python3 "${SKILL_DIR}/scripts/svg_quality_checker.py" "<project_path>" --quick-generate --canonical-authoring --stage early --receipt json`. Resolve systematic issues before `P06` (`≤6` slides skip early gate).
@@ -78,17 +79,17 @@ Design the narrative arc, cohesive palette, PPT-safe typography, reading mode (`
 3. **Motion & sound (when custom motion is enabled or `animations.json` exists)**: load [`animations.md`](../../references/animations.md) + [`customize-animations`](../stages/customize-animations.md) **now** and author `animations.json` (optional post-motion sound per `animations.md` §2.2).
 4. **Run single-command `quick-verify`**:
    ```bash
-   python3 "${SKILL_DIR}/scripts/project_manager.py" quick-verify "<project_path>" [--native-charts-and-tables] [--no-notes] [--no-animations] [-a none] [--image-sizing display] [--reflow-text] [--no-merge] [--json]
+   python3 "${SKILL_DIR}/scripts/project_manager.py" quick-verify "<project_path>" [--native-charts-and-tables] [--no-notes] [--no-animations] [-a none] [--auto-advance <s>] [--kiosk] [--conversion-trace <path>] [--image-sizing display] [--reflow-text] [--no-merge] [--json]
    ```
    Pass `--native-charts-and-tables` for explicit editable charts/tables or structured `chart`/`table` slots (safe no-op when no native markers exist). `quick-verify` deterministically runs only needed inline expanders → final `svg_quality_checker` → `total_md_split.py` → `animation_config.py validate` → `svg_to_pptx.py --quick-generate --draft` → `pptx_preview.py --odp --json` (auto-skipped if LibreOffice is unavailable; never install LibreOffice) → `pptx_delivery_check.py`, returning a compact summary (`carriers`, `typography`, `delivery`, and `contact_sheet.png`).
 5. **Bounded visual inspection & publish (`exports/` holds ONLY final deliverables)**:
-   - Review `[CARRIERS]` per `executor-base.md` §3 and visually inspect `validation/preview/contact_sheet.png` **once** on a vision host (open individual `png/slide-XX.png` only for flagged slides).
+   - Review `[CARRIERS]` per `executor-base.md` §3. When `preview_status: passed`, visually inspect `validation/preview/contact_sheet.png` **once** on a vision host (open individual `png/slide-XX.png` only for flagged slides); when LibreOffice was unavailable (`preview_status: skipped_no_libreoffice`), skip contact-sheet inspection and never read stale previews.
    - Fix **only real blockers or clear visual defects** (overlap, clipping, broken image, illegible contrast) on affected slide functions in **at most ONE consolidated repair pass** per `executor-base.md` §3, rerun `quick-verify` once, and never loop through perfectionist multi-round preview polish.
    - Promote the exact verified draft into `exports/` and snapshot `backup/<timestamp>/svg_output/`:
      ```bash
      python3 "${SKILL_DIR}/scripts/svg_to_pptx.py" "<project_path>" --publish-draft [--also-pdf]
      ```
-     (`--also-pdf` only when PDF was explicitly requested).
+     (`--also-pdf` only when PDF was explicitly requested **and** `preview_status: passed`; if LibreOffice is unavailable, report that PDF delivery is blocked without running `--also-pdf`).
 6. **Narration audio (if enabled)**: run [`generate-audio`](../stages/generate-audio.md) after validated export.
 7. **Post-delivery revision**: revise affected slide functions/notes/`animations.json` (renumbering references if slides are added/removed/moved; never regenerate AI images unprompted), rerun `quick-verify`, and `--publish-draft` (+ `beautify_inventory.py --verify` per [`beautify-pptx.md`](./beautify-pptx.md) §7 for Beautify).
 

@@ -2,7 +2,7 @@
 
 # Executor Speaker-notes Branch
 
-After the final quality check, use this branch to generate or validate `notes/total.md` when enabled.
+After all `svg_output/` pages exist (and any inline expansions complete), use this branch to generate or validate `notes/total.md` before `project_manager.py quick-verify` when Speaker Notes is enabled.
 
 **Trigger**: Speaker Notes enabled (Guided Mode: `design_spec.md §I`, missing legacy defaults enabled; Quick Mode: agent enabled notes or narration). Narration requires notes; when disabled, skip this branch and create no `notes/total.md`.
 
@@ -34,4 +34,4 @@ Flow in intended speaking order (claim → evidence/mechanism → implication/br
 | `balanced` | Link visible claim and evidence, explain trade-offs, bridge forward |
 | `presentation` | Carry reasoning, context, and detail intentionally kept off sparse slides |
 
-Put transitions naturally in the opening sentence. Return to Guided Mode Step 7.1 or `quick-generate.md` §4 to split and verify coverage.
+Put transitions naturally in the opening sentence. Return to Guided Mode Step 7 or `quick-generate.md` §4 (`quick-verify` splits `notes/total.md` and verifies coverage automatically).

@@ -128,7 +128,7 @@ One ordered `#### Slide NN - <Title>` block per slide covering `01..Page Count` 
 - **Content**: <facts, claims, qualifiers; Fact IDs / Data class: scenario when applicable>
 ```
 
-Optional per-slide fields (only when needed): `Cover impact` (P01), `Images (binding)` (strictly enforced on that exact slide), `Native-ready` (`<key>=yes|no`), `Hyperlinks`, `Composition` (Reference unless `(binding)`), `Motion suggestion`, `Mathematical content`, `Notes outline`.
+Optional per-slide fields (only when needed): `Cover impact` (P01), `Prototype` (exact installed template SVG basename for structured `layout`/`mirror` reuse so `compile-lock` projects per-slide prototype mappings deterministically), `Images (binding)` (strictly enforced on that exact slide), `Native-ready` (`<key>=yes|no`), `Hyperlinks`, `Composition` (Reference unless `(binding)`), `Motion suggestion`, `Mathematical content`, `Notes outline`. When using structured templates, also record conditional `Template Reuse Scope` (`style` / `layout` / `mirror`) and `Template Adherence` (`strict` / `adaptive`, plus any adaptive layout mappings per [`spec_lock_reference.md`](./spec_lock_reference.md) §3) so `compile-lock` compiles `spec_lock.md` without manual edits.
 
 ### §X. Speaker Notes & `## Forbidden` (optional)
 

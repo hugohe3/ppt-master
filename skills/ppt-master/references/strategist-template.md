@@ -19,8 +19,8 @@ Conditional extension for applying an installed Brand/Style/Layout/Deck workspac
 | Output | Form |
 |---|---|
 | `recommendations.stage2.json` top-level `template_application.value` | One concise natural-language paragraph; omitted without a template |
-| `design_spec.md §I` | `- **Template Application**: <prose>` persisted from the confirmed `result.json` value (or exact chat answer); blank returns the decision to Strategist |
-| `spec_lock.md pptx_structure` | Only the derived internal values below (§3); never in `design_spec.md`, stage files, the Confirm UI, or `result.json` |
+| `design_spec.md §I` | `- **Template Application**: <prose>` persisted from confirmed `result.json` (or chat answer), plus conditional `Template Reuse Scope` (`style` / `layout` / `mirror`) and `Template Adherence` (`strict` / `adaptive`) when structured reuse is active so `compile-lock` projects `spec_lock.md` deterministically (never in Confirm UI or `result.json`) |
+| `spec_lock.md pptx_structure` | Deterministically compiled by `project_manager.py compile-lock` from `design_spec.md` (§3); never hand-authored or exposed in Confirm UI |
 
 | Internal value | When the plan requires it |
 |---|---|

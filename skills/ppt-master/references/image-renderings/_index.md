@@ -52,9 +52,9 @@ Each rendering keeps its own authoritative file (concise 30–50-word medium & m
 | [`pixel-art`](./pixel-art.md) | Crisp 8-bit / 16-bit pixel grid with limited retro palette |
 | [`nature`](./nature.md) | Organic botanical illustration with tactile natural textures |
 
-### 1.5 Editable `custom` projection
+### 1.5 Editable `custom` projection (Opt-In Only)
 
-Every coordinated Stage-2 direction carries one complete `rendering: custom` candidate even when `recommend.image_usage` does not include `ai`. `custom` is not constrained by its relationship to the catalog: it may use catalog material in any way or none, including carrying one fitting preset treatment unchanged. The three complete directions are plainly different designs, but no single component is required to carry that difference: rendering treatments and bases may coincide when other components express it, while a different name, note, or reference count alone is never a difference. The 20 fixed renderings remain lower-level single-select alternatives. A template-backed proposal must honor inherited identity and the confirmed template-application plan.
+Only when the user or an installed template explicitly restricts `image_strategy`, define a custom rendering with concise rendering-behavior prose (or pick one named preset from the 20 renderings above). A custom rendering may draw on zero, one, or several catalog bases. Do **not** browse this catalog or fabricate 3 candidates when `image_strategy` is left unrestricted — let `image-generator.md` match the deck's aesthetic directly.
 
 **Hard rule — `rendering_behavior` prose**:
 
@@ -69,7 +69,7 @@ Every coordinated Stage-2 direction carries one complete `rendering: custom` can
 - image_rendering_behavior: "Hand-screened silkscreen print on warm matte paper — flat ink fields with tactile halftone dot transitions, crisp stencil-cut silhouettes, subtle layer misregistration, and restrained print grain."
 ```
 
-Candidate authoring, the three-per-direction rule, and `image_rendering_references` projection are owned by [`strategist-image.md`](../strategist-image.md) §2.
+Restricted `image_strategy` projection and `image_rendering_references` rules live in [`strategist-image.md`](../strategist-image.md) §2.
 
 ---
 

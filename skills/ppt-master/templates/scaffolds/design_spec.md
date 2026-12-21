@@ -7,22 +7,23 @@
 | --- | --- |
 | Project Name | {{PROJECT_NAME}} |
 | Canvas Format | {{CANVAS_NAME}} ({{CANVAS_DIMENSIONS}}) |
-| Page Count | [fill exact final count matching §IX] |
-| Target Audience | [fill] |
-| Communication Intent | [fill] |
-| Desired Audience Outcome | [fill] |
-| Core Message / Ask / Action | [fill] |
-| Delivery Context | [fill] |
-| Artifact Afterlife | [fill] |
-| Reading Mode | [fill] |
-| Content Strategy | [fill] |
-| Design Style | [fill] |
-| AI Image Acquisition Path | [fill or not applicable] |
-| Generation Mode | [fill] |
-| Spec Refinement | [fill] |
-| Speaker Notes | [fill enabled/disabled plus provenance] |
-| Custom Animations | [fill enabled/disabled plus provenance] |
-| Narration Audio | [fill enabled/disabled plus provenance] |
+| Outline Mode | unrestricted |
+| Page Count | unrestricted |
+| Primary Language | [fill BCP-47, e.g. zh-CN or en-US] |
+| Target Audience | [optional or leave blank] |
+| Communication Intent | [optional or leave blank] |
+| Desired Audience Outcome | [optional or leave blank] |
+| Core Message / Ask / Action | [optional or leave blank] |
+| Delivery Context | [optional or leave blank] |
+| Reading Mode | unrestricted |
+| Image Usage | unrestricted |
+| AI Image Acquisition Path | auto |
+| Generation Mode | continuous |
+| Spec Refinement | disabled |
+| Speaker Notes | enabled — default |
+| Custom Animations | enabled — default |
+| Narration Audio | disabled — default |
+| Required Coverage | [fill 1-3 concise phrases of must-cover topics, facts, or qualifiers] |
 | Created Date | {{CREATED_DATE}} |
 
 ## II. Canvas Specification
@@ -32,85 +33,67 @@
 | Format | {{CANVAS_NAME}} |
 | Dimensions | {{CANVAS_DIMENSIONS}} |
 | viewBox | `{{VIEWBOX}}` |
-| Margins | [fill] |
-| Content Area | [fill] |
+
+<!--
+Optional restricted sections: keep ONLY sections explicitly restricted by the user,
+reference_doc, or an installed template; delete every unrestricted section before
+running `project_manager.py compile-lock <project_path>`.
 
 ## III. Visual Theme
 
 ### Theme Style
-
-- **Mode**: [fill]
-- **Visual style**: [fill]
-- **Theme**: [fill]
-- **Tone**: [fill]
+- **Mode**: [preset or custom]
+- **Visual style**: [preset or custom]
 
 ### Color Scheme
-
 | Role | HEX | Purpose |
 | --- | --- | --- |
-| Background | [fill] | [fill] |
-| Primary | [fill] | [fill] |
-| Accent | [fill] | [fill] |
-| Body text | [fill] | [fill] |
+| Background | #FFFFFF | Primary canvas |
+| Primary | #1E2A38 | Main structural color |
+| Accent | #B85C38 | Primary highlight |
+| Body text | #1D2430 | Primary copy |
 
 ## IV. Typography System
+- **Title stack**: [PPT-safe stack]
+- **Body stack**: [PPT-safe stack]
 
-### Font Plan
-
-| Role | Character (Reference) | Primary | English if non-English | Fallback tail |
-| --- | --- | --- | --- | --- |
-| Title | [fill] | [fill] | [fill] | [fill] |
-| Body | [fill] | [fill] | [fill] | [fill] |
-
-- **Typography upgrade (Reference)**: [fill post-export substitution by role after target installation, or omit]
-- **Title stack**: [fill]
-- **Body stack**: [fill]
-
-### Font Size Hierarchy
-
-| Purpose | Size |
-| --- | --- |
-| Body | [fill] |
-| Page title | [fill] |
-| Subtitle | [fill] |
-| Annotation | [fill] |
-| Footnote | [fill] |
+| Purpose | Anchor Size (px) |
+| --- | ---: |
+| Body | 18 |
+| Title | 36 |
+| Subtitle | 22 |
+| Annotation | 13 |
 
 ## V. Layout Principles
-
-### Deck-wide Direction
-
-- **Hierarchy direction**: [fill]
-- **Composition tendency**: [fill]
-- **Cross-page continuity**: [fill]
-- **Spacing posture**: [fill]
+- **Hierarchy direction**: [macro direction only]
 
 ## VI. Icon Usage Specification
+- **Primary bundled library**: [chunk-filled|tabler-filled|tabler-outline|phosphor-duotone|none]
 
-| Icon Path | Suitable Scenarios |
+| Icon Path | Meaning |
 | --- | --- |
-| [fill] | [fill] |
+
+## VII. Visualization Reference List
+| Page | Family | Template | Usage |
+| --- | --- | --- | --- |
 
 ## VIII. Image Resource List
+| Filename | Content | Crop Policy | Acquire Via | Status |
+| --- | --- | --- | --- | --- |
 
-| Filename | Dimensions | Ratio | Purpose | Type | Image pattern | Crop Policy | Acquire Via | Status | Reference | text_policy | page_role |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+## IX. Content Outline (Outline Mode: planned ONLY)
+### Part 1: [Section Title]
 
-## IX. Content Outline
-
-### Part 1: [fill]
-
-#### Slide 01 - [fill]
-
-- **Audience move**: [fill]
-- **Composition**: [non-binding macro composition direction]
+#### Slide 01 - [Title]
+- **Rhythm**: anchor
 - **Title**: [fill]
 - **Core message**: [fill]
 - **Content**: [fill]
-- **Mathematical content**: [fill exact delimiter-free LaTeX expression body, or omit]
 
 ## X. Speaker Notes Requirements
+- **Generation**: enabled
+- **Content**: [requirements]
 
-- **Generation**: [fill enabled or disabled]
-- **Filename**: match each SVG filename under `notes/`
-- **Content**: [fill]
+## Forbidden
+- [verbatim user prohibition only]
+-->

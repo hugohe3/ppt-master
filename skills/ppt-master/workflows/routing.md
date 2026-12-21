@@ -43,7 +43,7 @@ Sole route-selection authority for PPT Master. Pick exactly one top-level route,
 | Explicit visual-review request (outside Image to PPTX) | Guided Mode + [`visual-review`](./stages/visual-review.md) before post-processing (Image to PPTX keeps its own recomposition check) |
 | Preview/annotation request (outside Image to PPTX) | Guided Mode + [`live-preview`](./stages/live-preview.md) |
 | Deck-wide transitions / auto-advance / entrance without per-object motion | Load [`animations`](../references/animations.md) for export flags |
-| `animations.json` exists, explicit per-slide/object motion, `design_spec.md §I` Custom Animations enabled, or Quick Mode active-context Custom Animations enabled | [`customize-animations`](./stages/customize-animations.md) after final checker & notes, before export (§IX `Motion suggestion` never triggers it) |
+| `animations.json` exists, explicit per-slide/object motion, `design_spec.md §I` Custom Animations enabled, or Quick Mode active-context Custom Animations enabled | [`customize-animations`](./stages/customize-animations.md) after all SVG pages & notes exist, before `quick-verify` (§IX `Motion suggestion` never triggers it) |
 | Explicit narration or `§I` Narration Audio enabled (or confirmed in Edit Native plan) | [`generate-audio`](./stages/generate-audio.md) after notes readiness (audio requires notes on every output slide) |
 
 ## 4. Template and Master/Layout Boundary

@@ -155,7 +155,7 @@ You: Turn this report into about 8 slides with a dark corporate look.
 
 Ask to compare designs, confirm colors, review the outline, or split generation across sessions. You can also request Guided Mode by name.
 
-Stage 1 confirms the audience, purpose, reading context, canvas and template choice. After any selected templates are installed, Stage 2 offers Unrestricted alongside three design directions and lets you choose whether to plan a detailed outline. The agent records your decisions in `design_spec.md` and compiles `spec_lock.md` from it.
+Stage 1 confirms optional `reference_doc`, communication inputs, canvas, and template choice. After any selected templates are installed, Stage 2 opens a single-screen constraint board where every unspecified dimension defaults to **Unrestricted** — you only fill hard constraints (such as `custom_requirements`, page count, image usage, delivery purpose, or optional visual locks) and choose whether to plan a detailed outline, without AI-generated style directions locking you in. The agent records your decisions in `design_spec.md` and compiles `spec_lock.md` from it.
 
 “Use Guided Mode and choose for me” delegates both stages to the agent. It summarizes its choices in chat without opening the confirmation page.
 
@@ -165,7 +165,7 @@ Stage 1 confirms the audience, purpose, reading context, canvas and template cho
 
 ## Live preview & visual edits
 
-When you request live preview, Guided Mode opens a browser preview at the URL reported by the launcher while the deck is being generated. It prefers `http://localhost:5050` and uses the next free port when `5050` is occupied.
+When you request live preview, Guided Mode opens a browser preview at the URL reported by the launcher while the deck is being generated. It prefers `http://localhost:6060` and uses the next free port when `6060` is occupied.
 
 - **Watch pages render live** as the AI produces them.
 - **Edit directly, no AI** — select an element to change its text, color, font, or size in the side panel; drag it to reposition, or nudge with the arrow keys (`Shift` = 10px). `Ctrl+Z` undoes. Edits preview instantly and write to `svg_output/` when you click **Apply changes**.

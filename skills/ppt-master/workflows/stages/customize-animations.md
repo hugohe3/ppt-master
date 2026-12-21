@@ -4,7 +4,7 @@ description: Optional post-processing stage for per-slide and per-object animati
 
 # Customize Animations Stage
 
-> Generate stage after final SVG validation and any notes pass, before export. See [`animations.md`](../../references/animations.md) for capabilities and [`pptx-animations.md`](../../scripts/docs/pptx-animations.md) for sidecar grammar.
+> Generate stage after all `svg_output/` pages exist (and any inline expansion + speaker notes are written), right before `project_manager.py quick-verify`. See [`animations.md`](../../references/animations.md) for capabilities and [`pptx-animations.md`](../../scripts/docs/pptx-animations.md) for sidecar grammar.
 
 ## When to Run
 
@@ -45,7 +45,7 @@ For requests other than all-motion disable, first validate existing sidecars wit
 
 **Decision ownership** — Executor binds recorded Morph candidates, in-slide effects, order and timing to the final composition and speaker flow. A §IX suggestion describes the communication job. Explicit requirements bind. Never alter content to justify motion.
 
-**Hard rule — existing visible-layer boundary**: regroup only under §2 visual equivalence; never create or modify a crop, comparison layer, scrim, lens, hotspot, annotation, or other visible image state for motion. When a required state is missing and ordinary Slide-local authoring can supply it, return to page authoring, rerun the final gate (and notes when enabled), then resume; when a structural boundary prevents that, simplify a non-binding suggestion to legal units, a page transition, or `none`, and let an explicit requirement follow failure recovery.
+**Hard rule — existing visible-layer boundary**: regroup only under §2 visual equivalence; never create or modify a crop, comparison layer, scrim, lens, hotspot, annotation, or other visible image state for motion. When a required state is missing and ordinary Slide-local authoring can supply it, return to page authoring, refresh notes when affected, then resume; when a structural boundary prevents that, simplify a non-binding suggestion to legal units, a page transition, or `none`, and let an explicit requirement follow failure recovery.
 
 **No-op boundary**: return without creating a sidecar only when the resolved decision is static/transition-only or explicitly disabled (for an existing sidecar, follow the intent table above). When Custom Animations is enabled for an ordinary Generate run, author and validate `animations.json` before returning to export.
 
@@ -63,7 +63,7 @@ For requests other than all-motion disable, first validate existing sidecars wit
 
 **Hard rule — visual equivalence** — Preserve every pixel, paint order, coordinates, transforms, inherited paint, opacity, clips, filters, references and native metadata. Keep rendering wrappers nested. Never cross layer, placeholder, native chart/table, preset or imported object boundaries. A whole preset and its label may share a bounded parent.
 
-After a repair rerun the owning route's final SVG quality gate ([`generate-pptx.md`](../generate-pptx.md) Step 6 or [`quick-generate.md`](../profiles/quick-generate.md) §4). Refresh `list-groups` and update affected references before validation.
+After a repair, re-run any needed inline expansion, refresh `list-groups`, and update affected references before `quick-verify` runs final validation.
 
 ---
 
@@ -99,7 +99,7 @@ Only after visual transition, lifecycle, effect, order, and timing are complete,
 
 ## 5. Validate and Return to Generate Export
 
-Validate a new or changed `animations.json` with the §1 command. After SVG repairs, complete the §2 rerun. Return to Quick Mode ([`quick-generate.md`](../profiles/quick-generate.md) §4) or Guided Mode ([`generate-pptx.md`](../generate-pptx.md) Step 7.1). Both read the sidecar automatically. Never finalize or export here.
+Validate a new or changed `animations.json` with the §1 command (or let `quick-verify` validate it in the composite pipeline). Return to Quick Mode ([`quick-generate.md`](../profiles/quick-generate.md) §4) or Guided Mode ([`generate-pptx.md`](../generate-pptx.md) Step 7) to run `project_manager.py quick-verify` and `--publish-draft`. Both read the sidecar automatically. Never finalize or export here.
 
 **Validation**: every invalid field, target, or Morph pair fails rather than falling back ([`pptx-animations.md`](../../scripts/docs/pptx-animations.md) §6). A passing sidecar and read-back prove the PPTX configuration, not an exported MP4 audio track.
 

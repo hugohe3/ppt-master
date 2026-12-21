@@ -8,7 +8,7 @@ description: Optional quality-gate stage for per-page rubric-based visual review
 
 ## When to Run
 
-Run only in Guided Mode on explicit request, after Executor finishes and `svg_quality_checker.py` passes, before `finalize_svg.py` / `svg_to_pptx.py`. Image to PPTX uses its own recomposition check. Run [`verify-charts`](./verify-charts.md) first for data charts. Skip if `svg_output/` is incomplete, static check failed, or `live-preview` has active annotations or unapplied direct-edit drafts.
+Run only in Guided Mode on explicit request, after Executor finishes all pages and runs inline expansion + pre-review static check (`svg_quality_checker.py <project_path> --canonical-authoring --stage final --receipt json`), before `project_manager.py quick-verify`. Image to PPTX uses its own recomposition check. Run [`verify-charts`](./verify-charts.md) first for data charts. Skip if `svg_output/` is incomplete, static check failed, or `live-preview` has active annotations or unapplied direct-edit drafts.
 
 ---
 
@@ -39,7 +39,7 @@ Writes one PNG per page to `<project_path>/.preview/<page>.png` (plus an optiona
 
 ## Step 2 — Spawn the review team
 
-Read only `## VII. Review Focus` from any `<project>/templates/design_spec.style.*.md` once and include it in every batch prompt (never triggers the stage or widens edit permissions). Spawn an orchestrator (or run parallel anonymous subagents / sequential batches per host capability) following rubric §6 with absolute paths for: `<project_path>`, normalized page list (`page_role` + renderer `canvas`; missing `design_spec.md` restores via [`failure-recovery.md`](../governance/failure-recovery.md) §3 first; if an existing `design_spec.md` lacks §IX, default every page's `page_role` to `content` and record one explicit compatibility warning in the report), batch size K (default 5), iteration budget (default 1; opt-in 2 re-renders edited pages via `visual_review.py --pages <token>` and scans for new Hard hits per rubric §§4.1–4.2), rubric path, optional Style Review Focus, and the §3 don't-touch forbid list.
+Read only `## VII. Review Focus` from any `<project>/templates/design_spec.style.*.md` once when that optional section exists and include it in every batch prompt (never triggers the stage or widens edit permissions). Spawn an orchestrator (or run parallel anonymous subagents / sequential batches per host capability) following rubric §6 with absolute paths for: `<project_path>`, normalized page list (`page_role` read first from SVG root `data-pptx-page-role`, then §IX/rhythm, defaulting to `content` without warning on valid `Outline Mode: unrestricted` specs + renderer `canvas`; missing `design_spec.md` restores via [`failure-recovery.md`](../governance/failure-recovery.md) §3 first), batch size K (default 5), iteration budget (default 1; opt-in 2 re-renders edited pages via `visual_review.py --pages <token>` and scans for new Hard hits per rubric §§4.1–4.2), rubric path, optional Style Review Focus, and the §3 don't-touch forbid list.
 
 ---
 
@@ -51,7 +51,7 @@ The orchestrator returns `| page | role | status | hard_hits | soft_hits | fixes
 
 ## Step 4 — Decide next move
 
-`ok` / `fixed` — SVG updated in place (backup at `<project>/.review/backup/<page>.iter<N>.svg`). `needs_human` — takes precedence whenever any `needs_human_items` entry remains unresolved (even if other atomic fixes ran); review `needs_human_items[].suggested_fix_summary` with the user. `render_failed` — retry `visual_review.py --pages <token>` or hand off to manual review. `prereq_failed` — run `svg_quality_checker.py`. Apply any `brand_review.json` decision once deck-wide. If any page was edited, re-run [`generate-pptx`](../generate-pptx.md) Step 6's final quality gate (`--receipt json`), then continue to the next applicable gate in Steps 6–7 (shut down the preview server if started only for this stage).
+`ok` / `fixed` — SVG updated in place (backup at `<project>/.review/backup/<page>.iter<N>.svg`). `needs_human` — takes precedence whenever any `needs_human_items` entry remains unresolved (even if other atomic fixes ran); review `needs_human_items[].suggested_fix_summary` with the user. `render_failed` — retry `visual_review.py --pages <token>` or hand off to manual review. `prereq_failed` — run `svg_quality_checker.py`. Apply any `brand_review.json` decision once deck-wide. Shut down the preview server if started only for this stage, then return to [`generate-pptx`](../generate-pptx.md) Step 7 (motion → `project_manager.py quick-verify` → `--publish-draft`, which automatically re-runs the final quality check on edited SVGs).
 
 ---
 

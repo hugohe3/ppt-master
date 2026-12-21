@@ -62,23 +62,16 @@ PPT Master 不以“任意 SVG 都能转成 PPTX”为目标。`svg_output/` 使
     准备四类索引候选与本次提供的精确 root
     Stage 1 同时确认沟通契约与自由设计/模板使用；随后校验并安装所选工作区，再进入 Stage 2
     ↓
-[策略师] 第二阶段提供「不设限」和三套设计方向 → design_spec.md → compile-lock → spec_lock.md
+[策略师] 第二阶段一屏约束板（默认不设限 + 可选约束/大纲） → design_spec.md → compile-lock → spec_lock.md
     ↓
-[Image Acquisition] 图片获取（当资源列表中有需要 AI 生成、网络搜索或切片的图片时）
+[外部素材准备]（条件触发——仅在需要前置 AI 生图、网络搜图或切片时运行）
     ↓
 [Executor] 执行师
-    ├── 生成开始前启动 live preview，并在生成期间保持可用
+    ├── 仅在用户显式请求时启动 live preview
     ├── 先生成 P01 至 P05 → svg_quality_checker.py --stage early --json（计划 roster 不超过 6 页时跳过此门）
-    ├── 把已生成页面作为方法样本分类完整 issue set；消除全部 blocking error，并处理选定的 advisory warning
-    ├── 其余页面连续生成项目规范化 SVG 页面 → svg_output/（中途不再运行 checker）
-    ├── [Quality Check] svg_quality_checker.py --stage final --json（强制通过，0 错误；warning 非阻塞）
-    └── [讲稿，条件触发] Speaker Notes 有效结果为开启 → 完整讲稿 notes/total.md
-    ↓
-[图表校准（条件触发）] → verify-charts 工作流（含数据图表的 deck 必须在此步骤校准坐标）
-    ↓
-[视觉自检（可选，opt-in）] → visual-review 工作流（仅在用户明确请求时触发）
-    ↓
-[后处理] → [开启讲稿时运行 total_md_split.py] → finalize_svg.py → svg_to_pptx.py --draft → pptx_delivery_check.py → svg_to_pptx.py --publish-draft
+    ├── 修复全部阻断性错误并把方法规则带入后续页面，连续生成其余页面 → svg_output/
+    ├── [讲稿与自定义动画，条件触发] 在终检前完成 notes/total.md 与 animations.json
+    └── [一站式验收、有界看图与发布] → project_manager.py quick-verify --mode guided（展开 → 终检 → 图表核验 → 拆分讲稿 → finalize_svg → --draft → pptx_delivery_check → 缩略图拼图）→ 1 次看图（+ 至多 1 轮修复）→ svg_to_pptx.py --publish-draft
     ↓
 输出：
     svg_final/
@@ -423,11 +416,7 @@ PPT Master 把拥有 deck 状态的 Strategist、Image_Generator 和 Executor �
 
 **为什么是角色专属 reference 而不是一个超大 prompt。** Strategist 跑的是「跟用户协商」模式（开放式、对话式、可以回退），Executor 跑的是「产出严格 XML」模式：不得重选上游方案或漏掉必需属性，但在 Design Spec 留出的范围内仍拥有几何、构图、层级和视觉处理的实现权。把两者塞进同一个 prompt，强迫模型在同一个 turn 里持守相互矛盾的纪律——所有混合模式的 prompt 工程病灶都会出现。按角色拆开，每个角色只加载它需要的、扔掉其他。
 
-**常规模式的模板选择与沟通契约在 Stage 1 同时确认。** Step 3 只在内部准备候选；
-Stage-1 沟通推荐的编写不得打开候选 spec 或原型。模板不会改写沟通目标；精确 root 或交接 root 的 kind 与画布可以影响推荐的画布与页数范围，画布与项目初始化不一致时则是可见的 Stage-1 决定。UI 在同一次提交中
-确认沟通契约与可切换的自由设计/使用模板选择；只有确认后，Agent 才把非自由设计选择安装成彼此独立的项目本地 `spec`。Strategist 采用一个按依赖排序的两阶段 gate。`delivery_context` 在同一个开放文本字段中区分演讲者主导、读者主导、混合、录制/自动播放，明确主要场景并记录可选的次要用途；混合场景不能只写“混合”而不说明由哪一种主导。其中的文本框仍承载可编辑推荐，且没有任何一项要求非空：确认时按当前文本原样保存，清空后的值保持为空，不会回退到推荐内容。第二阶段提供「不设限」（默认）和三套方向，可选择是否规划详细大纲，同时确认完整 PPT 方案与生产机制：阅读模式、叙事 mode、页数、成套视觉系统、图片来源、生成图渲染、条件式 AI 图片获取路径、生成模式、Design Spec 审核开关，以及 Agent 是否主动生成讲稿、自定义动画和旁白音频。公式处理不是用户选择的生产策略：结构性数学内容在创作时直接成为原生公式 marker。仅在 Stage 1 确认后，存在已安装模板时，Strategist 才读取项目本地工作区和当前内容，推导**如何应用**并以可编辑的 `template_application` 自然语言展示；Stage 2 不会重新选模板，内部复用/遵循模式保持隐藏。阅读模式决定信息由页面、视觉、讲者和备注如何共同承担，其选项卡不展示 px 数值。浏览器可以在本地执行确定性的「阅读模式 → 正文基准 → 未锁定角色字号」联动；手动编辑字号即锁定可见值，不会重新计算 Stage 2。三个主动执行值是用户未明确要求时的兜底策略，不是能力禁用开关；优先级固定为「用户最新明确指令 → 最终 Stage 2 → `true / true / false` 默认值」。Strategist 仍可按内容给出非绑定的 Motion suggestion，建议本身不会启动自定义动画执行。生成图直接继承已选 PPT 色彩锚点，不再单设图片调色选择。最终状态有两个等价载体：默认 UI 路径在最终等待返回后只读取一次 `confirm_ui/result.json`；显式 chat-only 或委托路径保留等价的最终确认摘要，并可不产生 `result.json`。两条路径都会先解析并把生产流程的最终有效结果固化到同一份 `design_spec.md`，再完成 Gate 1 fidelity。未开启审核时立即运行 `compile-lock`。`refine_spec: true` 时，流程会在 `spec_lock.md` 之前暂停，用户可以通过正常聊天任意修改这同一份 Design Spec、迭代任意轮次，明确批准后才释放 Gate 2 并编译锁。流程不会维护第二份 Design Spec 或并行 lock。正常的锁编译与下游执行不再回读确认通道。必需人工素材未就绪仍可能引入条件式阻塞点，因此这里不是对所有 runtime gate 的排他声明。仅规划详细大纲时才包含 §IX 逐页内容。
-
-Strategist 先创建恰好三套完整、可行、贴合项目的方案，再把每套方案投影为自定义 mode、自定义 visual style、色彩、字体、图标和自定义生成图 rendering；固定目录仍是保守的下层单选备选。每套方向都是在已确认契约内自顶向下完成的一套完整设计，而不是自下而上从目录里拼选出来的；给三套是为了不让单一推荐把用户锁死，固定 preset 目录始终是供用户手动选择的下层。`custom` 与 preset 目录没有固定关系，一个最合适的 preset 也可以原样成为完整基础。三套方案在整份 deck 的层面本身就显著不同：先定下三个大方案，再补全各自细节，最后才映射到 mode、visual style、rendering、色彩、字体和图标等具体选项。差异存在于方案本身，而不是由某个指定字段来证明——由该方案设计真正需要的组件承担，任何组件都可以承担，也任何组件都允许一致。仅换名称、note 或参考数量不构成差异；所有组件都完全相同的三项也不成其为三套方案。当用户或模板的真值锁定了部分组件时，由其余开放组件承担差异；只有在没有任何开放组件时投影才可以完全相同，并须如实说明边界而不是强行制造差异。它不会事后从相互独立的组件选择中拼装这三套方案，也不会把它们硬套进 safe / shifted / bold 原型。三套成套方案全部完成后，自由设计按已确认契约与来源比较整体适配度，把最优者的零基索引写入 `design_directions.selected`。已安装模板时，三套方案都遵守同一套解析后的模板上下文；`selected` 指向其中最充分表达该模板的可行方案，另外两套只在开放维度上变化，不得通过弱化模板使用或拆分其片段来制造差异。数组顺序不表示偏好。选择参考前只读取 mode、visual style 与 rendering 的三个目录索引；各方向的基础冻结后，只读取去重后的已选细节文件并完成 `custom` 行为。图片来源是独立判断，所以即使最初不推荐 AI 图片，每套方向也已包含 `rendering` 候选。界面会标记推荐方向。点击未激活的方向卡片会应用其不可变的整套方案，选中的 `custom` 投影卡片随后可原位编辑，下层控件也可彼此分离。已调整的活动卡片提供显式恢复操作，最终状态只保存编辑后的当前组件值。
+**常规模式的确认以「约束优先、默认不设限」为核心。** Step 3 只在内部准备候选；Stage 1 一次性确认可选的 `reference_doc`（参考规范文档）、基础沟通信息、画布与自由设计/使用模板选择。模板不会改写沟通目标；精确 root 或交接 root 的 kind 与画布可以影响推荐的画布与页数范围，画布与项目初始化不一致时则是可见的 Stage-1 决定。只有 Stage 1 确认后，Agent 才把所选模板安装成项目本地 `spec`，并仅在安装模板时推导可编辑的 `template_application` 自然语言（内部复用/遵循模式保持隐藏）。Stage 2 打开一屏约束板，不再预读风格目录，也不再由 AI 提前编造三套设计方向：所有未指定维度默认保持**不设限（Unrestricted）**，用户只需填写自由格式的 `custom_requirements`，按需限制页数、`image_usage`、`delivery_purpose`、阅读模式、大纲模式（`unrestricted` 或 `planned`）、生成模式、`refine_spec`、讲稿/动画/旁白主动开关，或按需展开折叠的视觉约束项（`mode`、`visual_style`、`color`、`typography`、`icons`、`image_rendering`）。内置目录细节文件不会在规划阶段预加载，仅在用户或已安装模板明确点名某个目录 ID 时按需读取。公式处理不是用户选择的生产策略：结构性数学内容在创作时直接成为原生公式 marker。三个主动执行值是用户未明确要求时的兜底策略，不是能力禁用开关；优先级固定为「用户最新明确指令 → 最终 Stage 2 → `true / true / false` 默认值」。生成图直接继承整套 PPT 的色彩锚点，不再单设冲突的图片调色选择。最终状态有两个等价载体：默认 UI 路径在最终等待返回后只读取一次 `confirm_ui/result.json`；显式 chat-only 或委托路径保留等价的最终确认摘要，并可不产生 `result.json`。两条路径都会把最小基线与明确受限的章节固化到同一份 `design_spec.md` 并完成 Gate 1 fidelity。未开启审核时立即运行 `project_manager.py compile-lock` 编译 `spec_lock.md`；`refine_spec: true` 时在 `spec_lock.md` 之前暂停，用户可通过聊天或 `spec_review` 修订同一份 `design_spec.md`，明确批准后再编译锁。流程不维护第二份 Design Spec 或并行 lock，锁编译与下游执行也不再回读确认通道。仅 `Outline Mode: planned` 包含 §IX 逐页内容。
 
 最终 Stage 2 确认的三个主动执行值始终保留为相互独立的原始证据。
 尤其是，启用旁白可以在 Design Spec 中启用 Speaker Notes 的最终有效结果，
@@ -486,7 +475,7 @@ relationship；带页计划时只在输出目标唯一时重映射内部跳转�
 
 常规模式以 `design_spec.md` 为唯一编写的设计真源，记录基础要求、必覆盖内容、可复用资源及明确限制。仅 `Outline Mode: planned` 包含 §IX 逐页大纲。大纲不设限时，执行器依据来源和必覆盖内容组织页面。
 
-如需审核，先完成审核，再由 `project_manager.py compile-lock` 从当前设计规范编译 `spec_lock.md`。规范变更后重新编译。[常规模式第 6 步](../../skills/ppt-master/workflows/generate-pptx.md#step-6-executor-phase)在上下文完整时复用两份产物，新会话、续接或压缩后重新加载。未限制的配色与字体由执行器统一选择，导出时从成品 SVG 提取相应主题角色。
+如需审核，先完成审核，再由 `project_manager.py compile-lock` 从当前设计规范编译 `spec_lock.md`。规范变更后重新编译。[常规模式第 6 步](../../skills/ppt-master/workflows/generate-pptx.md#step-6-lean-unified-authoring-executor-phase)在上下文完整时复用两份产物，新会话、续接或压缩后重新加载。未限制的配色与字体由执行器统一选择，导出时从成品 SVG 提取相应主题角色。
 
 图片池支持跨页复用。详细大纲中显式标记的 `Images (binding)` 仍然具有约束力。规划时可用 33 项图表和 6 项表格参考。设计轮廓或连接关系时，执行器可按需查阅包含 176 个形状和 11 个连接器的 Office 预设词表。
 
@@ -551,7 +540,7 @@ relationship；带页计划时只在输出目标唯一时重映射内部跳转�
 
 **开发期外部引用，下游分叉成预览与原生导出两套嵌入策略。** 在 `svg_output/` 里编辑时，图片是外部文件引用——快速迭代、单点替换。随后分成两种表达：`svg_final/` 对普通位图和受支持的 SVG 资源执行 Base64 内联，EMF/WMF 则保留外部引用供 native PPTX passthrough；个别资源内联失败会计入处理错误，但不会回写作者源或让 finalizer 整体失败。native PPTX 则把位图或 Office vector 复制进 PPTX 的 media 文件夹，用 `<a:srcRect>` 表达受支持的位图裁剪。分叉的理由是职责不同：前者服务视觉预览，后者服务项目转换器生成的可编辑 DrawingML。`svg_final/` 不是无条件脱离项目资产即可搬运的交换格式，也不作为 PowerPoint 手工“转换为形状”的兼容源。
 
-**一份渲染锁、继承 PPT 色彩锚点、逐图确定构图。** 在决定是否推荐 AI 图片之前，Stage 2 就会在三套成套设计方向中各自准备一份完整的 deck 级 `custom` `rendering` 候选：先用 `rendering` 索引冻结所需基础，再只读取那些已选细节文件；一个选定的 `rendering` `preset` 可以不加人为差异地提供完整处理。图片来源是另一项独立判断：未选择 AI 时 UI 隐藏 `rendering` 控件，选择 AI 后直接显示已经准备好的三份可编辑 `custom` 候选与固定 `rendering` 目录，不再触发一次推荐。只有最终确认使用 AI，当前选中的 `rendering` 才进入执行契约。图片颜色不再形成第二次用户决策：Image_Generator 从 `spec_lock.md colors` 的核心 HEX 角色出发，只读取已选 `rendering` 项或 `custom` 的精确基础，再结合完整 Design Spec 与每项资源按用途推导的 `type` 或 hero-page 构图。渲染可以在不改变核心角色语义的前提下，按上下文派生色阶、材质色、明暗过渡与氛围色；不得用一套无关的图片专属调色替换 deck 身份。重复使用的派生色可以提升为具名 lock 角色。
+**可选渲染约束、继承 PPT 色彩锚点、逐图确定构图。** 生成图渲染与视觉板其他维度一样默认**不设限**，避免在用户未设限时强行锁死单一画面风格。仅当用户或已安装模板明确限定某个 `rendering` ID 或自定义渲染要求时，Image_Generator 才按需读取对应渲染细节文件（或精确基础），并结合整套 PPT 已解析的色彩锚点（锁定时来自 `spec_lock.md colors`，未锁定时来自当前 deck 配色）与单图题材构图执行。图片颜色不是独立于 PPT 的第二套调色：渲染只在保持核心角色语义的前提下派生明暗、材质与氛围色，不以无关的图片调色替代整套演示的视觉身份。
 
 ---
 

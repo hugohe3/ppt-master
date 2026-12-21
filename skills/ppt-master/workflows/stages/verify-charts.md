@@ -36,7 +36,7 @@ If the list is empty, output `verify-charts: active profile declares no data-dri
 
 ## Step 2: Verify the expanded SVGs
 
-Locate each key and its single scoped marker per [executor-chart.md](../../references/executor-chart.md) §2.1. Derive and add missing markers. Check embedded values and labels against the source and ranges against visible ticks.
+Expand any inline `data-pptx-visual-spec` declarations first (`python3 "${SKILL_DIR}/scripts/data_visual_svg.py" expand "<project_path>"`) so `verify_charts.py` never inspects unexpanded placeholders. Locate each key and its single scoped marker per [executor-chart.md](../../references/executor-chart.md) §2.1. Derive and add missing markers. Check embedded values and labels against the source and ranges against visible ticks.
 
 If the deck contains native charts, verify them together in one pass.
 
@@ -53,7 +53,7 @@ Match results to Step 1 by page and key. A passing [geometry check](../../script
 
 Confirm plot, scale and radial parameters before repair. Never apply results from mismatched scales. Regenerate only mismatched objects or repair by hand, synchronizing native data. Never use regex or bulk replacement. Reverify changes.
 
-After repairs Guided Mode reruns the Step 6 final quality gate in [`generate-pptx`](../generate-pptx.md) (`--canonical-authoring --stage final --receipt json`) for Step 7.3. Quick Mode finishes all comparisons and repairs without intermediate checker calls.
+After repairs, finish all comparisons cleanly; both Guided Mode and Quick Mode run their single-command `project_manager.py quick-verify` gate afterward (no extra intermediate checker calls).
 
 ## Step 3: Per-object receipt
 
@@ -66,4 +66,4 @@ verify-charts: 18_market_bubbles.svg | object=market-bubbles | type=bubble | mod
 
 ## After verification
 
-Guided Mode continues to the next applicable gate in [`generate-pptx`](../generate-pptx.md) Steps 6–7. Quick Mode returns to [`quick-generate`](../profiles/quick-generate.md) §4 for its final checker and direct export.
+Guided Mode returns to [`generate-pptx`](../generate-pptx.md) Step 7 (notes/motion → `quick-verify` → `--publish-draft`). Quick Mode returns to [`quick-generate`](../profiles/quick-generate.md) §4 (`notes` → motion → `quick-verify` → `--publish-draft`).

@@ -2074,7 +2074,7 @@
             {
               "path": "skills/ppt-master/templates/spec_lock_reference.md",
               "role": "reference",
-              "fingerprint": "869304d120c5",
+              "fingerprint": "7091aea92900",
               "reason": "This reference mirrors the owner field grammar or ownership boundary."
             }
           ]
@@ -2098,7 +2098,7 @@
             {
               "path": "skills/ppt-master/templates/spec_lock_reference.md",
               "role": "compatibility",
-              "fingerprint": "a74b10ae8a90",
+              "fingerprint": "b4c394165dab",
               "reason": "This site documents a legacy or omission compatibility boundary."
             }
           ]
@@ -2164,7 +2164,7 @@
             {
               "path": "skills/ppt-master/templates/spec_lock_reference.md",
               "role": "reference",
-              "fingerprint": "ce363652a38d",
+              "fingerprint": "505128e3c54a",
               "reason": "This reference mirrors the owner field grammar or ownership boundary."
             },
             {
@@ -2188,7 +2188,7 @@
             {
               "path": "skills/ppt-master/templates/spec_lock_reference.md",
               "role": "reference",
-              "fingerprint": "814fc4e1c7d7",
+              "fingerprint": "f8fec4578606",
               "reason": "This reference mirrors the owner field grammar or ownership boundary."
             },
             {

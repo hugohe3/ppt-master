@@ -332,14 +332,14 @@ pip install -r requirements.txt
 
 非用户自带图片有两条路径，可在同一份 deck 里按图混用：
 
-**A) AI 生图** — Agent host 提供原生生图工具时可直接使用；也可通过 `image_gen.py` 配置 `IMAGE_BACKEND` 和供应商 `*_API_KEY`。host-native 生图不需要另配供应商生图 API Key，直接要求 Agent 使用自身生图工具即可。`python3 skills/ppt-master/scripts/image_gen.py --list-backends` 查看供应商后端清单。OpenAI 后端当前默认 `gpt-image-2.6-sunburst`。
+**A) AI 生图** — 默认 `auto` 优先走已配置的供应商 API（通过 `image_gen.py` 配置 `IMAGE_BACKEND` 与供应商 `*_API_KEY`）；若未配置 API 或 API 生成失败，则自动回落到 Agent host 的原生生图工具（无需额外配生图 API Key）。你也可以显式指定 `api`、`host-native` 或 `manual`。`python3 skills/ppt-master/scripts/image_gen.py --list-backends` 查看供应商后端清单。OpenAI 后端当前默认 `gpt-image-2.6-sunburst`。
 
-**B) 网络图片搜索** — `image_search.py`。**零配置**可用；建议配置 `PEXELS_API_KEY` / `PIXABAY_API_KEY`（都免费申请）以获得稳定的高质量结果：
+**B) 网络图片搜索** — 按题材分流的混合检索（`image_search.py` + 宿主网页搜索）：
 
-- 不配置时只使用 Openverse / Wikimedia Commons，适合作为兜底，但容易出现构图随意、清晰度不稳定的图片
-- 配置后默认搜索链会追加 Pexels / Pixabay，现代商业摄影、人物、办公、生活方式和插画类图片质量明显更稳定
+- **泛化商业配图、材质纹理与氛围场景**：直接走 `image_search.py --batch`。**零配置**可用（Openverse / Wikimedia Commons 兜底）；建议免费配置 `PEXELS_API_KEY` / `PIXABAY_API_KEY`，追加 Pexels / Pixabay 后现代商业摄影、办公、生活方式和插画质量明显更稳定
+- **具名真实人物、地标建筑、特定艺术品或真实产品**：优先用有界宿主网页搜索定位高分辨率、可核验的官方/媒体图源 URL，再经 `image_search.py --from-url --batch`（或 `wikimedia`）下载；找不到时再退回图库检索，严禁用 AI 伪造真实人物或真实产品照
 - 许可自动处理：默认把 CC0、公有领域、Pexels / Pixabay 免署名许可、CC BY、CC BY-SA 一起纳入候选；选中需署名的图片时，Executor 会在该幻灯片自动添加小字署名。只有明确不能出现署名时，才使用 `--strict-no-attribution` 限制为免署名图片
-- 对视觉要求高的封面、产品图、人物图和品牌场景，优先级建议：用户自带高清素材 / AI 生图 > 配置 Pexels / Pixabay 的网络搜索 > 零配置网络搜索
+- **按题材优先级建议**：真实人物、地标建筑与真实产品优先走「用户自带高清素材 > 可核验的官方/媒体网络实拍」；原创封面、品牌氛围场景与风格化插画优先走「用户自带高清素材 / AI 生图 > 配置 Pexels / Pixabay 的网络搜索 > 零配置网络搜索」
 
 上面提到的 API Key 统一通过 `.env` 配置。clone 安装可以用 `cp .env.example .env`；skill marketplace 安装建议使用持久的用户级配置：
 

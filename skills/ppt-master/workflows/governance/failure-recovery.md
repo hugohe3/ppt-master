@@ -17,7 +17,7 @@ Global stop/continue rules for all three routes plus concrete Generate PPTX hand
 | Confirm UI launch failure | No | Re-check `result.json` once, then chat fallback | No | [`generate-pptx`](../generate-pptx.md) Step 4 chat |
 | Confirm UI wait timeout | No (if no final result) | Re-check `result.json` once; server cleanup stays mandatory | Only if page still wanted | Step 4 same stage or chat |
 | UI → chat mid-stage switch | Yes until stage confirmed | Per [`confirm-surface.md`](../../references/confirm-surface.md): keep persisted confirmed stages, continue in chat, never relaunch UI | Confirm in chat unless delegated | Step 4 current chat stage |
-| Stage 1 done, interrupted with UI selected | Yes until final Stage 2 | Read Stage 1 `result.json` + `template_selection.json`, verify/finish template install if `templates`, write fresh `recommendations.stage2.json`, `--wait-only` | Usually no | Step 4 install / Stage 2 |
+| Stage 1 done, interrupted with UI selected | Yes until final Stage 2 | Read Stage 1 `result.json` + `template_selection.json`, verify/finish template install if `templates`, read any confirmed `reference_doc` once, write fresh constraint-first `recommendations.stage2.json`, `--wait-only` | Usually no | Step 4 install / Stage 2 |
 | Missing final confirmation | Yes | None | User confirms or adjusts | Step 4 final confirmation |
 | Confirmed value / later override missing or weakened in `design_spec.md` | Yes | Repair from retained confirmation + newer instruction (only a fresh stateless recovery reads persisted evidence once) | Only if value cannot be honored | Step 4 Gate 1 |
 | `spec_lock.md` changes identity or omits a required anchor or routing | Yes | Repair `design_spec.md` if needed, then rerun `project_manager.py compile-lock` and validate | Only if Design Spec incomplete | Step 4 Gate 2 |
@@ -34,13 +34,10 @@ Global stop/continue rules for all three routes plus concrete Generate PPTX hand
 | User replaces/adds images after analysis | No | Re-run `analyze_images.py` before reading image facts | No | Step 4/5/6 image-fact read |
 | Live preview fails to start / closed by user | No | Continue generation; report unavailability | Only if the user requires browser preview | Step 6, or `live-preview` Step 1 on request |
 | Browser annotations submitted during generation | No | Defer application until after Step 7 | User asks to apply | `live-preview` Step 2 |
-| `svg_quality_checker.py` error | Yes | Inspect the complete issue set from one unfiltered run; fix all errors and chosen warnings in one batch, then verify once — never check between individual fixes | Only if an asset is missing | Step 6 early/final gate |
-| `svg_quality_checker.py` warning | No | Continue; preserve compatible user syntax and report material advice | No | Step 6 advisory |
-| Missing `notes/total.md` while Speaker Notes is enabled | Yes | Generate notes before Step 7 | No | Step 6 Speaker Notes |
+| `quick-verify` failure (`failed_step`: `expand` / `checker` / `notes` / `animations` / `draft` / `preview` / `delivery`) | Yes | Inspect `failed_step` and bounded `error` summary; fix the owning source artifact (SVGs, `notes/total.md`, `animations.json`, or assets) in one consolidated pass, then re-run `project_manager.py quick-verify` once (`finalize_svg.py` is advisory and never blocks draft export) | Only if a required manual asset or LibreOffice PDF prerequisite is missing | Step 7 `quick-verify` (Quick Mode §4) |
+| Missing `notes/total.md` while Speaker Notes is enabled | Yes | Author `notes/total.md` before `quick-verify` | No | Step 7 Speaker Notes (Quick Mode §4) |
 | Step 7 image readiness missing manual files | Yes | None; list exact required filenames and prompts | Yes | Step 7 readiness gate |
-| `total_md_split.py` / `finalize_svg.py` failure | Yes | Fix notes or SVG/assets, rerun the failed step | Only if a source asset is missing | Step 7.1 / 7.2 |
-| `svg_to_pptx.py` failure | Yes | Without a current passing final report: fix blocking errors from the final checker and rerun until `passed`; otherwise fix conversion and rerun Step 7.3 | Only if a required artifact is missing | Step 6 final gate or Step 7.3 |
-| Re-export browser edits after export | No | Rerun the owning final quality gate (`--canonical-authoring --stage final --receipt json`), then Steps 7.2–7.3 | No | Step 6 final gate → Step 7 |
+| Re-export browser edits after export | No | Run `project_manager.py quick-verify` once (fix any blocking error), then `--publish-draft` | No | `live-preview` Step 2 → `quick-verify` |
 
 ---
 
@@ -70,19 +67,16 @@ Guided Mode only (Quick Mode keeps no durable planning state and restarts cleanl
 
 | Last good state | Resume from |
 |---|---|
-| Stage 1 confirmed, final Stage 2 missing or unconfirmed, UI selected | Verify `template_selection.json` and Step 4 template installation (for `templates` mode), derive fresh `recommendations.stage2.json` from confirmed Stage 1, then `confirm_ui/server.py <project> --wait-only` |
-| Final evidence exists; `design_spec.md` missing (with or without a surviving lock) | Step 4 ([`strategist.md`](../../references/strategist.md) §6.2): read final evidence and [`design_spec_reference.md`](../../templates/design_spec_reference.md) once, author `design_spec.md`, pass Gate 1, run [`refine-spec`](../stages/refine-spec.md) to chat approval if `refine_spec: true`, then read [`spec_lock_reference.md`](../../templates/spec_lock_reference.md) and run `compile-lock` (replacing any orphan; never reconstruct the spec from an orphan lock) |
+| Stage 1 confirmed, final Stage 2 missing or unconfirmed, UI selected | Verify `template_selection.json` and Step 4 template installation (for `templates` mode), read any confirmed `reference_doc` once, write fresh `recommendations.stage2.json`, then `confirm_ui/server.py <project> --wait-only` |
+| Final evidence exists; `design_spec.md` missing (with or without a surviving lock) | Step 4 ([`strategist.md`](../../references/strategist.md) §2): read final evidence and [`design_spec_reference.md`](../../templates/design_spec_reference.md) once, author `design_spec.md`, pass Gate 1, run [`refine-spec`](../stages/refine-spec.md) to chat approval if `refine_spec: true`, then run `project_manager.py compile-lock` (replacing any orphan; never hand-write `spec_lock.md` or reconstruct the spec from an orphan lock) |
 | Final evidence exists; Design Spec exists, lock missing | Step 4: read final evidence once for Gate 1, run [`refine-spec`](../stages/refine-spec.md) to chat approval if `refine_spec: true` (or `spec_review/` has pending comments/edits), then run `compile-lock` at Gate 2 |
 | Both planning artifacts exist but Gate 1 fails | Read final evidence once, repair `design_spec.md`, run `refine-spec` to chat approval if `refine_spec: true` or `spec_review/` has pending comments/edits, then run `compile-lock`; never infer from the lock |
 | Gate 1 passes, Gate 2 fails | If `refine_spec: true` without current-spec approval (or `spec_review/` has pending items), finish `refine-spec` approval first; then correct the offending spec fields and rerun `compile-lock` and validation |
 | No final evidence | If `result.json` proves Stage 1, resume at Stage 2; else restart Step 4 at Stage 1 (never infer choices from partial artifacts) |
 | Both planning artifacts complete, split mode selected | [`resume-execute`](../stages/resume-execute.md) |
 | Images acquired, SVGs not started | [`generate-pptx`](../generate-pptx.md) Step 6 |
-| SVGs complete; Speaker Notes enabled, notes missing or pre-SVG notes unvalidated | Confirm final checker passed on current SVGs → Step 6 Speaker Notes (author or validate pre-SVG `notes/total.md`) → unrun conditional gates (`verify-charts`, opt-in `visual-review`) → motion |
-| SVGs complete; Notes off | Confirm final checker passed on current SVGs → unrun conditional gates (`verify-charts`, opt-in `visual-review`) → conditional motion → Step 7.2 and `--no-notes` export |
-| SVGs and validated notes complete | Confirm final checker passed on current SVGs → unrun conditional gates (`verify-charts`, opt-in `visual-review`) → conditional motion (`animations.json` if enabled) → Step 7.1 |
-| Step 7.1 complete | Step 7.2 |
-| Step 7.2 complete, PPTX missing | Step 7.3 |
-| Browser annotations saved after export | [`live-preview`](../stages/live-preview.md) Step 2 |
+| SVGs complete; notes, charts, or motion incomplete | Complete any enabled `verify-charts`, `notes/total.md`, opt-in `visual-review`, and `animations.json` → run `project_manager.py quick-verify` → 1 bounded check → `--publish-draft` |
+| `quick-verify` passed; draft unpublished | Review `contact_sheet.png` once (if `preview_status: passed`) and run `svg_to_pptx.py <project> --publish-draft` |
+| Browser edits or annotations saved after export | [`live-preview`](../stages/live-preview.md) Step 2 |
 
 **Default — resume at the owning failed step**: do not restart planning or regenerate prior artifacts unless the owning source changed.
