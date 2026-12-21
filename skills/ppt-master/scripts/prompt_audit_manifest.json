@@ -191,7 +191,7 @@
       "max_tokens": 14000
     },
     "route.generate.planning": {
-      "description": "Strategist planning includes the compact capability batch, single-source design_spec_reference.md, and complete Chart/Table vocabularies without preloading heavy Executor raw-SVG vocabularies, spec_lock_reference.md (replaced by deterministic compile-lock), or native-data-interface.md (loaded on demand for planned charts).",
+      "description": "Lean constraint-first Guided Mode planning: loads only generate-pptx.md, strategist.md, confirm-surface.md, canvas-formats.md, and design_spec_reference.md; no style-catalog preloading or AI-recommended 3 directions (plan-core.md, strategist-image.md, and catalog leaves load strictly on demand).",
       "scope": "cumulative",
       "include": [
         "bootstrap.routing"
@@ -199,24 +199,38 @@
       "files": [
         "skills/ppt-master/workflows/generate-pptx.md",
         "skills/ppt-master/references/strategist.md",
+        "skills/ppt-master/references/confirm-surface.md",
+        "skills/ppt-master/references/canvas-formats.md",
+        "skills/ppt-master/templates/design_spec_reference.md"
+      ],
+      "max_tokens": 115000
+    },
+    "stage.generate.planning.planned-outline": {
+      "description": "Conditional Strategist craft modules loaded on demand only when Outline Mode is planned or explicit upfront image/icon/chart planning is requested.",
+      "scope": "incremental",
+      "files": [
         "skills/ppt-master/references/plan-core.md",
         "skills/ppt-master/references/strategist-image.md",
-        "skills/ppt-master/references/canvas-formats.md",
-        "skills/ppt-master/templates/design_spec_reference.md",
+        "skills/ppt-master/templates/icons/README.md",
+        "skills/ppt-master/templates/charts/chart-vocabulary.md",
+        "skills/ppt-master/templates/tables/table-vocabulary.md"
+      ],
+      "max_tokens": 20000
+    },
+    "stage.generate.planning.style-catalogs": {
+      "description": "Opt-in built-in mode, visual-style, and image-rendering catalogs loaded strictly when a user or installed template explicitly names a catalog ID.",
+      "scope": "incremental",
+      "files": [
         "skills/ppt-master/references/modes/_index.md",
         "skills/ppt-master/references/visual-styles/_index.md",
         "skills/ppt-master/references/image-renderings/_index.md",
-        "skills/ppt-master/references/confirm-surface.md",
-        "skills/ppt-master/templates/icons/README.md",
-        "skills/ppt-master/templates/charts/chart-vocabulary.md",
-        "skills/ppt-master/templates/tables/table-vocabulary.md",
         {
           "glob": "skills/ppt-master/references/modes/*.md",
           "exclude": [
             "*/_index.md"
           ],
           "select": 5,
-          "load_event": "strategist-selected-mode-bases",
+          "load_event": "opt-in-mode-catalog",
           "registry": "modes"
         },
         {
@@ -225,7 +239,7 @@
             "*/_index.md"
           ],
           "select": 18,
-          "load_event": "strategist-selected-visual-style-bases",
+          "load_event": "opt-in-visual-style-catalog",
           "registry": "visual-styles"
         },
         {
@@ -234,11 +248,11 @@
             "*/_index.md"
           ],
           "select": 20,
-          "load_event": "strategist-selected-image-rendering-bases",
+          "load_event": "opt-in-image-rendering-catalog",
           "registry": "image-renderings"
         }
       ],
-      "max_tokens": 115000
+      "max_tokens": 55000
     },
     "route.generate.quick-generate": {
       "description": "Quick Mode, the default unified single-pass Generate profile: no standalone planning stage or upfront style catalogs; loads only routing, quick-generate.md, and executor-base.md (+ svg_slide.py describe); all specialist manuals load strictly on demand.",
@@ -821,30 +835,10 @@
       "max_tokens": 200000
     },
     "stage.generate.executor.flat": {
-      "description": "Executor compact resident bundle for flat pages: svg_slide.py-first authoring authority (executor-base.md) plus the confirmed mode/style catalog files when selected; deep raw-SVG manuals load conditionally.",
+      "description": "Executor compact resident bundle for flat pages: svg_slide.py-first authoring authority (executor-base.md); locked catalog leaves and deep raw-SVG manuals load conditionally on demand.",
       "scope": "incremental",
       "files": [
-        "skills/ppt-master/references/executor-base.md",
-        {
-          "glob": "skills/ppt-master/references/modes/*.md",
-          "exclude": [
-            "*/_index.md"
-          ],
-          "select": 5,
-          "load_event": "executor-selected-mode-bases",
-          "registry": "modes",
-          "allow_repeat": true
-        },
-        {
-          "glob": "skills/ppt-master/references/visual-styles/*.md",
-          "exclude": [
-            "*/_index.md"
-          ],
-          "select": 18,
-          "load_event": "executor-selected-visual-style-bases",
-          "registry": "visual-styles",
-          "allow_repeat": true
-        }
+        "skills/ppt-master/references/executor-base.md"
       ],
       "max_tokens": 25000
     },

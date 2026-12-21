@@ -25,14 +25,14 @@ Single source of truth for Guided Mode projects (`<!-- ppt-master-schema: design
 | Project Name | <resolved project name> |
 | Canvas Format | PPT 16:9 (1280×720) |
 | Outline Mode | unrestricted |
-| Page Count | 15-18 |
+| Page Count | unrestricted |
 | Primary Language | zh-CN |
 | Target Audience | <confirmed or blank> |
 | Communication Intent | <confirmed or blank> |
 | Desired Audience Outcome | <confirmed or blank> |
 | Core Message / Ask / Action | <confirmed or blank> |
-| Reading Mode | balanced |
-| AI Image Acquisition Path | none |
+| Reading Mode | unrestricted |
+| AI Image Acquisition Path | auto |
 | Generation Mode | continuous |
 | Spec Refinement | disabled |
 | Speaker Notes | enabled — default |
@@ -53,6 +53,8 @@ Single source of truth for Guided Mode projects (`<!-- ppt-master-schema: design
 | --- | --- | --- | --- | --- |
 | photo_01.png | Waterfront museum facade | adaptive | user | Existing |
 ```
+
+- When the user provided a reference document in Stage 1 (`reference_doc`), record its concrete constraints inside the relevant §I/§III–§VI/## Forbidden fields (never invent unstated locks); when `image_usage` stayed `unrestricted`, omit artificial source bans and list only supplied `user` files (plus any planned upfront `ai`/`web`/`slice` acquisitions) in `§VIII` so Executor may combine local photos, web images, AI images, and local maps freely.
 
 ## 3. Conditional Restricted Sections (Write ONLY When Restricted)
 
