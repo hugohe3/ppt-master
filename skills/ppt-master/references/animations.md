@@ -4,14 +4,14 @@ Execution contract for generated-PPTX **page transitions** and **per-element obj
 
 ## Capability Menu — Open Here
 
-Motion is several separate capabilities, not one dial; two of them are decided while pages are still being authored, so read this before the page plan is frozen.
+Page authoring establishes the two slide states for Morph and the groups that can animate independently ([`executor-base.md`](./executor-base.md) §1.3).
 
 | What the deck needs | Reach for | Decided at |
 |---|---|---|
 | A generic deck-wide entrance build | `-a auto` uses entrance presets; the default `after-previous` Start uses fixed `--animation-stagger` timing, not narration cues | Export; §2, §4 |
 | An object changes role within a page | Keep independently changing units and any separate click source addressable while drawing; an `animations.json` sidecar binds enter, emphasize, move, exit, order, and timing | Page authoring, then §2, §4, [`customize-animations`](../workflows/stages/customize-animations.md) |
 | Object reveals synchronized to recorded narration | Narration-cue sync derives `narration_animations.json` from `animations.json`, page-local SRT, and `narration_timing.json`; `-a auto` alone does not | Audio stage; [`generate-audio`](../workflows/stages/generate-audio.md) |
-| A continuous action — slide-in, flip, camera push-in, progressive reveal, camera pan | **Morph: author the action as two static pages**, then select Morph and add explicit pairs when identity must be deterministic; the difference between two editable slides *is* the animation | **Page authoring (Step 6), then motion post-processing** — §2.1, §3.1 |
+| A continuous action — slide-in, flip, camera push-in, progressive reveal, camera pan | **Morph: author the action as two static pages**, then select Morph and add explicit pairs when identity must be deterministic; the difference between two editable slides *is* the animation | **Page authoring, then motion post-processing** — §2.1, §3.1 |
 | Ambient motion behind a fixed foreground | Group the moving image or atmosphere layer and frame both ends of the preset `path_*` travel | Page authoring, then §4.1 |
 | Carousel, counting numerals, parallax depth, click-to-reveal | §4.2 illustrates recurring combinations of page states, paths, and shape triggers | Page authoring and motion pass |
 | Unattended looping playback | `--auto-advance <seconds>`, optionally with `-t none`; add `--kiosk` when the show must loop and ignore clicks (signage, a touch guide navigated by its own buttons) | Export; §3 |
