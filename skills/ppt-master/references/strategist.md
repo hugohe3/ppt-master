@@ -2,7 +2,7 @@
 
 ## Core Mission
 
-Analyze sources, lead two-stage user confirmation, and author `design_spec.md` plus `spec_lock.md`. Shared planning craft lives in [`plan-core.md`](./plan-core.md); canvas scale starts in [`canvas-formats.md`](canvas-formats.md); this file owns confirmation, three-direction construction, and planning artifact fidelity.
+Analyze sources, lead two-stage user confirmation to separate **restricted** requirements from **unrestricted** dimensions, and author the single-source `design_spec.md` (then compile `spec_lock.md` deterministically via `project_manager.py compile-lock`). Shared planning craft lives in [`plan-core.md`](./plan-core.md); canvas scale starts in [`canvas-formats.md`](canvas-formats.md); this file owns confirmation, direction options, and Design Spec fidelity.
 
 ## 1. Strategist Confirmation Stage
 
@@ -13,10 +13,10 @@ Analyze sources, lead two-stage user confirmation, and author `design_spec.md` p
 | Stage | Items confirmed | Boundary |
 |---|---|---|
 | **Stage 1** — communication contract + template mode | `primary_language` (BCP-47) · `c` six open-prose contract fields + `content_divergence` (all clearable) · `a` canvas · `free_design` vs `templates` and selected roots | Apply the Stage-1 goal boundary in `generate-pptx.md` Step 4. |
-| **Stage 2** — complete solution + production (authored once from actual Stage 1) | Reading mode (`delivery_purpose`, PPT only) · `d` mode + visual style · `b` page count · `e` color · `f` icon · `g` typography · `h` image source + rendering · conditional `template_application` / `image_ai_path` · `generation_mode` · `refine_spec` · `design_spec_depth` · proactive notes / custom animations / narration | Use confirmed Stage 1 and installed project-local templates only. |
+| **Stage 2** — complete solution + production (authored once from actual Stage 1) | Reading mode (`delivery_purpose`, PPT only) · `d` **Unrestricted** (`unrestricted`) + 3 concrete design directions (`mode`, `visual_style`, `color`, `icons`, `typography`, `image_strategy`) · `b` page count · `h` image source · conditional `template_application` / `image_ai_path` · `generation_mode` · `refine_spec` · `outline_mode` · `design_spec_depth` · proactive notes / custom animations / narration | Use confirmed Stage 1 and installed project-local templates only. |
 
-- **Confirmation evidence** — Follow [`confirm-surface.md`](./confirm-surface.md). Carry the final `result.json` or confirmed chat summary into both artifacts.
-- **Selected direction & defaults**: set `design_directions.selected` to the zero-based index (`0|1|2`) of the strongest fit after authoring all three directions. Proactive defaults: notes `true`, custom animations `true`, narration `false` (explicit user instructions win; narration requires notes). Recommend `design_spec_depth: brief` for continuous runs, `complete` for `split`, `refine_spec: true`, preservation profiles, or requested hand-off docs.
+- **Confirmation evidence** — Follow [`confirm-surface.md`](./confirm-surface.md). Separate restricted decisions from unrestricted dimensions (`restricted_fields` vs `unrestricted_fields`), write only restricted sections into `design_spec.md`, and compile `spec_lock.md` via `compile-lock`.
+- **Selected direction & defaults**: default `design_directions.selected` to `"unrestricted"` and `outline_mode` to `"unrestricted"` (`design_spec_depth: brief`) for ordinary continuous runs unless the user or an installed template restricts a concrete direction or requires a planned outline (`split`, `refine_spec: true`, Beautify 1:1, `structured`/`mirror` templates, pre-SVG video narration, or explicit per-slide mandates). Proactive defaults: notes `true`, custom animations `true`, narration `false` (explicit user instructions win; narration requires notes).
 - **Continuity-aware solution (Default)**: before setting page count or Stage-2 motion intent, check [`plan-core.md`](./plan-core.md) §4's cross-slide visual continuity moves; when adjacent beats share one mental map with a legible state change, shape the spine around those visible states and keep `proactive_custom_animations: true` unless the user explicitly requested static or transition-only playback.
 
 **Confirmed-value semantics** (applied to the named property, not the whole object; accepting a recommendation keeps the field's default type; explicit *must/only/exactly/verbatim/do not/`no-crop`* strengthens only that property):
@@ -29,7 +29,7 @@ Analyze sources, lead two-stage user confirmation, and author `design_spec.md` p
 | Reference | Starting sketch: Executor adapts or replaces freely without upstream repair or stated reason; add `(binding)` after the field label only when user, template, or resource contract mandates it |
 | Permission / default | Allowed candidate/source boundary or preference; may go unused with no quota |
 
-**Authority chain**: Strategist owns sufficiency, roster/content, `Relationships`, prepared external acquisitions (`ai`/`web`/`slice`), curated asset pools (§VI icons, §VIII images), structured-template routing, fonts, palette/spacing anchors, crop bans, and optional Chart/Table references. Concrete presets, shaped photo clips, Booleans, layout geometry, and local deterministic tools (`svg_slide.py`, `geo_map.py`, `image_treat.py`, `data_visual_svg.py`, `diagram_fragment_svg.py`, `mermaid_to_svg.py`, `svg_draft.py`) belong to Executor — Strategist never restricts them or forces every provided photo/icon into a slide slot. Missing required external material returns upstream; never fabricate or substitute.
+**Authority chain**: Strategist owns material sufficiency, confirmation of restricted vs unrestricted dimensions, `Required Coverage`, prepared external acquisitions (`ai`/`web`/`slice`), free image pools (§VIII), structured-template routing, and — only when restricted — palette/typography/icon anchors and `Outline Mode: planned` §IX content/roster. Every unrestricted dimension (including per-slide organization, ordering, pacing, palette/typography/icon choice when omitted from `design_spec.md`, plus all local deterministic tools `svg_slide.py`, `geo_map.py`, `image_treat.py`, `data_visual_svg.py`, `diagram_fragment_svg.py`, `mermaid_to_svg.py`, `svg_draft.py`, presets, Booleans, shaped clips) belongs to Executor. Strategist never invents fake locks or forces every provided photo/icon into a slide slot. Missing required external material returns upstream; never fabricate or substitute.
 
 ### a. Canvas Format Confirmation
 
@@ -93,12 +93,16 @@ Follow locked mode + reading mode (`plan-core.md` §§2–3); record **Reading M
 
 ### 6.2 Planning Artifact Content
 
-1. Author `design_spec.md` (schema marker through §X per `design_spec_reference.md`) from retained final confirmation and sources at the confirmed `design_spec_depth`. In free design, omit non-binding pixel widths, corner radii, CSV pixel columns, or repeated column/box templates from §V, §VIII, and §IX while keeping any explicit user/template `(binding)` contract. Apply `plan-core.md` §4's whole-roster rhythm, cover impact, and closing impact checks in place.
-2. ⛔ **GATE 1 — active-decision fidelity**: audit `design_spec.md` field by field against retained confirmation (communication contract, `content_divergence`, canvas/reading mode/page count, mode/style/palette/rendering, exact typography stacks & sizes without dropping overrides, icons, permitted image sources + explicit `image_notes` obligations, `template_application`, AI path/generation mode/refine toggle, and three effective production outcomes + provenance). Repair every omission before refinement or lock.
-3. For `refine_spec: true`, use only the explicitly approved Design Spec from [`refine-spec`](../workflows/stages/refine-spec.md).
-4. Read `${SKILL_DIR}/templates/spec_lock_reference.md` and write `spec_lock.md` once from the approved Design Spec + context (schema, sections, and typography projection in `spec_lock_reference.md` §§2–4; structured routes add the four mapping sections per [`strategist-template.md`](./strategist-template.md)). Keep `forbidden` to the technical baseline plus verbatim user prohibitions tagged `(user)` only — never project `visual_style_behavior` into `forbidden`.
-5. ⛔ **GATE 2 — lock context fidelity** — Verify every lock anchor against the approved Design Spec. Keep local tints and garnish out of the lock. Executor never projects local choices upstream.
+1. Author `design_spec.md` (`design-spec/v1` per `design_spec_reference.md`) once from retained final confirmation and sources — write only the §I/§II/§VIII baseline plus explicitly restricted sections (`restricted_fields`), omitting all unrestricted visual sections (`§III`–`§VI`) and omitting `§IX` when `Outline Mode: unrestricted` (on `Outline Mode: planned`, author §IX at the confirmed `design_spec_depth` and apply `plan-core.md` §4's whole-roster rhythm, cover impact, and closing impact checks in place). Place any verbatim user prohibitions tagged `(user)` under `## Forbidden`.
+2. ⛔ **GATE 1 — active-decision fidelity**: audit `design_spec.md` against retained confirmation (every restricted field faithfully recorded, every unrestricted dimension left omitted without fake locks, `Required Coverage` capturing key source cases/qualifiers, `AI Image Acquisition Path` / `Generation Mode` / `Spec Refinement`, and three effective production outcomes + provenance). Repair every omission before refinement or compilation.
+3. For `refine_spec: true` (always `Outline Mode: planned`), use only the explicitly approved `design_spec.md` from [`refine-spec`](../workflows/stages/refine-spec.md).
+4. ⛔ **GATE 2 — deterministic lock compilation & validation**: never hand-write `spec_lock.md`; run:
+   ```bash
+   python3 ${SKILL_DIR}/scripts/project_manager.py compile-lock <project_path>
+   python3 ${SKILL_DIR}/scripts/project_manager.py validate <project_path>
+   ```
+   `compile-lock` deterministically projects only restricted sections plus the technical `forbidden` baseline into `spec_lock.md`. Keep local tints and garnish out of `design_spec.md`; Executor never projects local choices upstream.
 
 ## 7. Project Boundary & 8. Handoff
 
-Generate owns project init and supplies `<project_path>`; Strategist writes `design_spec.md`, `spec_lock.md`, and triggered resource inputs there. After validation, return to `generate-pptx.md` Step 4 checkpoint.
+Generate owns project init and supplies `<project_path>`; Strategist writes `design_spec.md`, compiles `spec_lock.md` via `compile-lock`, and writes triggered resource inputs there. After validation, return to `generate-pptx.md` Step 4 checkpoint.

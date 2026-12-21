@@ -83,7 +83,7 @@ Read ${SKILL_DIR}/references/canvas-formats.md
    ```
    **Hard rule — Stage 1 is intermediate**: exit `0` means continue immediately (never end turn). Read `result.json` + `template_selection.json` once.
 2. **Template installation**: for `templates`, run [`apply-template-workspace.md`](./stages/apply-template-workspace.md) on every confirmed root, then load [`strategist-template.md`](../references/strategist-template.md); for `free_design`, skip.
-3. **Stage 2 capability batch** — If installation changed `images/`, refresh the image analysis before recommendations. Load the compact planning capability batch together before constructing all three directions under [`strategist.md`](../references/strategist.md) §d:
+3. **Stage 2 capability batch** — If installation changed `images/`, refresh the image analysis before recommendations. When building concrete Confirm UI Stage-2 candidates (or when the user requested a concrete catalog style/rendering), load the compact planning capability batch together before constructing recommendations under [`strategist.md`](../references/strategist.md) §d:
    ```
    Read ${SKILL_DIR}/references/strategist-image.md
    Read ${SKILL_DIR}/references/modes/_index.md
@@ -93,6 +93,7 @@ Read ${SKILL_DIR}/references/canvas-formats.md
    Read ${SKILL_DIR}/templates/charts/chart-vocabulary.md
    Read ${SKILL_DIR}/templates/tables/table-vocabulary.md
    ```
+   (On delegated or chat runs where the user left design direction and outline **Unrestricted**, skip reading catalog detail leaves and write only restricted fields into `design_spec.md`.)
 4. **Stage 2 wait & shutdown**: write `recommendations.stage2.json` (`stage: "stage2"`, `selection_sha256` from server receipt) without modifying Stage 1, wait, read final `result.json` **once** (`stage: final`, `status: confirmed`), then always shut down:
    ```bash
    python3 ${SKILL_DIR}/scripts/confirm_ui/server.py <project_path> --wait-only
@@ -104,16 +105,24 @@ Read ${SKILL_DIR}/references/canvas-formats.md
 
 ⛔ **BLOCKING — narration dependency** — If narration is on and the user explicitly disabled notes, stop before writing either row. Ask one question in the user's language — disable narration too, or keep the notes required for narration? Wait for the answer. If narration is on and notes are off only by default or proactive choice, enable notes and record `Narration Audio dependency` as their provenance.
 
-⛔ **GATE — final confirmation → Design Spec → optional refine → lock**
+⛔ **GATE — final confirmation → single-source `design_spec.md` → optional refine → deterministic `compile-lock`**
 
-1. Read `${SKILL_DIR}/templates/design_spec_reference.md` and write `design_spec.md` §§I–X once at the confirmed `design_spec_depth` from retained confirmation and sources ([`strategist.md`](../references/strategist.md) §§1, 6.2). Never reopen `result.json`.
-   - For §VI bundled icons, use `icon_sync.py search-batch --library <lib> <term1> <term2> ...` for multiple concepts (`search` for one, never shell loops). Sync the curated pool in one batch with `python3 "${SKILL_DIR}/scripts/icon_sync.py" "<project_path>" <lib/name> [...]`. Retry misses within the chosen library until clean (`plan-core.md` §6.3). Prepare reusable drawings directly under `<project_path>/icons/custom/` before Step 6.
-2. Audit field by field against retained confirmation (**Gate 1**).
-3. If `refine_spec: true`, run [`refine-spec`](stages/refine-spec.md) and wait for explicit chat approval before locking.
-4. Read `${SKILL_DIR}/templates/spec_lock_reference.md`, write `spec_lock.md` once from the approved Design Spec + context, verify lock fidelity (**Gate 2**), and run `python3 ${SKILL_DIR}/scripts/project_manager.py validate <project_path>`.
-5. After Gate 2, write any [`video-design.md`](../references/video-design.md) §3 pre-SVG narration (supplied final/literal script verbatim, or Default self-authored recorded/self-running narration) to `notes/total.md` once before Step 5. Split only in Step 7.1.
+**Core confirmation principle**: confirmation separates **restricted** items (explicitly chosen/customized by the user or required by a template/delivery contract) from **unrestricted** (`unrestricted`) dimensions. Never invent fake locks for dimensions the user left unrestricted.
 
-- **Confirmation 💡 notes** (in user's language): always offer opt-in Design Spec review (`refine_spec`, default OFF); add a split-mode handoff note (`resume-execute`) only when `split` is selected or the session is genuinely heavy.
+1. Read `${SKILL_DIR}/templates/design_spec_reference.md` and write `design_spec.md` once from retained confirmation and sources ([`strategist.md`](../references/strategist.md) §§1, 6.2). Never reopen `result.json` and **never hand-write `spec_lock.md`**:
+   - Always write `§I Project Information` (including `Outline Mode: unrestricted | planned`, `Page Count`, `Primary Language`, deliverables, `AI Image Acquisition Path`, and 1–3 concise `Required Coverage` obligations), `§II Canvas Specification`, and `§VIII Image Resource List` (when images exist, as a free 5-column pool).
+   - Write `§III`–`§VII`, `§IX`, `§X`, and `## Forbidden` **only** for explicitly restricted dimensions — omit every unrestricted section (and omit `§IX` whenever `Outline Mode: unrestricted`).
+   - If §VI icons are restricted to a bundled library, sync the curated pool in one batch with `icon_sync.py`; if §VI is unrestricted, Executor may pick one primary bundled library and sync freely in Step 6.
+2. Audit every restricted decision in `design_spec.md` against retained confirmation (**Gate 1**).
+3. If `refine_spec: true` (always `Outline Mode: planned`), run [`refine-spec`](stages/refine-spec.md) on `design_spec.md` and wait for explicit chat approval before compiling the lock.
+4. Compile `spec_lock.md` deterministically from `design_spec.md` (**Gate 2** — never hand-author `spec_lock.md` or read `spec_lock_reference.md`):
+   ```bash
+   python3 ${SKILL_DIR}/scripts/project_manager.py compile-lock <project_path>
+   python3 ${SKILL_DIR}/scripts/project_manager.py validate <project_path>
+   ```
+5. After Gate 2, write any [`video-design.md`](../references/video-design.md) §3 pre-SVG narration (supplied final/literal script verbatim, or Default self-authored recorded/self-running narration; always `Outline Mode: planned`) to `notes/total.md` once before Step 5. Split only in Step 7.1.
+
+- **Confirmation 💡 notes** (in user's language): always surface the **Unrestricted** option (default: no artificial design/outline locks unless customized) alongside concrete directions and opt-in `refine_spec`; add a split-mode handoff note (`resume-execute`) only when `split` is selected or the session is genuinely heavy.
 
 ---
 
@@ -126,7 +135,7 @@ For image acquisition, read `${SKILL_DIR}/references/image-base.md` plus only th
 | Preparation | Reference | Command / Rule |
 |---|---|---|
 | `ai` | `image-generator.md` | Resolve path under §7 (§I wins over `IMAGE_BACKEND`), write `images/image_prompts.json`, run `image_gen.py --render-md images/image_prompts.json`, then execute (`--manifest` for Path A, host tool for Path B, stop for `manual`) |
-| `web` | `image-searcher.md` | `image_search.py` (`--batch images/image_queries.json` for ≥2 rows). With vision, pass `--save-candidates` + `query_variants` and run [`web-image-review`](stages/web-image-review.md) before `--promote` (fetch one [`topic-research`](stages/topic-research.md) `source_url` package only after normal search exhausts). Without vision, metadata-ranked best-only or `Needs-Manual` |
+| `web` | `image-searcher.md` | `image_search.py` (`--batch images/image_queries.json` for ≥2 rows). With vision, pass `--save-candidates` + `query_variants` and run [`web-image-review`](stages/web-image-review.md) before `--promote` / `--promote-batch` (`slide` is optional when `Outline Mode: unrestricted`; fetch one [`topic-research`](stages/topic-research.md) `source_url` package only after normal search exhausts). Without vision, metadata-ranked best-only or `Needs-Manual` |
 | `slice` | `image-generator.md` §4.3 | After parent sheet is `Generated`: `slice_images.py <sheet>.png --grid RxC --names ... --trim --alpha --strict-alpha` (add `--bg KEY_HEX` for chroma-key) |
 | `script` | `image-base.md` §1 | Run `geo_map.py` (unlabeled basemap + image-space `--coords-out` JSON under `analysis/`) or a saved `project/scripts/<name>.py` emitting one asset into `project/images/`, verify all outputs, then set `Status: Rendered` |
 | **Pre-built procedural SVG fragments** | [`plan-core.md`](../references/plan-core.md) §5.1 | `svg_draft.py describe` → `project/scripts/<name>.py` → `project/fragments/<name>.svg` + `svg_components.json` `"file"` (optional `svg_draft.py preview`). Executor can also draft on demand in Step 6 (`executor-base.md` §3) |
@@ -159,7 +168,9 @@ python3 "${SKILL_DIR}/scripts/svg_slide.py" describe
 
 Load conditional specialist references **only** when needed (do not preload the remaining raw-SVG manuals before P01): [`executor-notes.md`](../references/executor-notes.md) when Speaker Notes is enabled; [`executor-structured.md`](../references/executor-structured.md) + [`pptx-structure-interface.md`](../references/pptx-structure-interface.md) (+ [`shared-standards-core.md`](../references/shared-standards-core.md) and [`semantic-svg.md`](../references/semantic-svg.md) for prototype edits) only for `pptx_structure.mode: structured`; and any Chart/Table catalog leaf or deep syntax lookup listed in `executor-base.md` on demand only. Never reopen indexes or read unselected siblings.
 
-- **Context & roster discipline**: reuse retained spec/lock while context is intact; on fresh/compacted context reload once (`failure-recovery.md`). Re-read `spec_lock.md` once silently after P05, P10, P15, … when more pages follow. §IX is the exact ordered roster (count/order invariant without upstream repair against confirmed scope). Trust latest `analysis/image_analysis.csv`.
+- **Context & roster discipline**: reuse retained `design_spec.md` and compiled `spec_lock.md` while context is intact; on fresh/compacted context reload once (`failure-recovery.md`). Re-read `spec_lock.md` once silently after P05, P10, P15, … when more pages follow.
+  - **`Outline Mode: unrestricted`**: Executor organizes slides directly from `sources/`, `design_spec.md` (`Required Coverage`, `§VIII`), and `spec_lock.md` (honoring every restricted anchor while deciding any omitted visual dimension — cohesive deck palette, PPT-safe typography, one bundled icon library synced via `icon_sync.py` if `## icons` is omitted — freely for the content; `svg_to_pptx.py` auto-derives PowerPoint theme colors and fonts for unrestricted dimensions). Deliver contiguous SVGs `01..N` matching `Page Count` (exact, within range, or `≥1` when `unrestricted`). On context compaction, re-read `design_spec.md` + `spec_lock.md` and inspect existing `scripts/build_slides.py` and `svg_output/` to reconcile remaining coverage and unconsumed required external assets.
+  - **`Outline Mode: planned`**: §IX is the exact ordered roster (count/order invariant without upstream repair against confirmed scope). Trust latest `analysis/image_analysis.csv`.
 - **Calibration & Live Preview (Mandatory before P01)**:
   1. For `svg_slide.py` flat decks, `g.text()` measures and wraps directly through `text_measure.py` at compose time (no separate calibration call needed). For hand-written raw SVG or structured prototype routes, run `python3 ${SKILL_DIR}/scripts/text_measure.py calibrate <project_path> --outline` once and estimate from `validation/text_calibration.json` (never call `text_measure.py measure` phrase-by-phrase or trim copy to satisfy an estimate).
   2. Start live preview (unless forbidden by run instructions) and keep it running through Step 7 without waiting (preview checks per `executor-base.md` §3):
@@ -251,4 +262,4 @@ Success: `svg_final/` populated (absence never blocks 7.3).
 
 ### Revision Round (Delivered Project)
 
-Stay in this route; act at the owning layer without restarting planning. Wording/content edits update the SVG, §IX block, `notes/total.md`, and any repeating page. Adding/dropping/moving slides renumbers files, footers, TOC, §IX, `page_rhythm`/`page_visualizations`, `animations.json`, `notes/total.md`, hyperlinks, and Morph `from` links, and clears stale per-slide `notes/` and `svg_final/` before rerunning. Deck-wide color/font swaps run [`update_spec.py`](../scripts/docs/update_spec.md) (report generated images baked with old accents instead of regenerating unprompted). Rerun final checker, `animation_config.py validate`, Step 7.1 (if notes changed), 7.2, and 7.3 (plus `beautify_inventory.py --verify` per [`beautify-pptx.md`](profiles/beautify-pptx.md) §7 for Beautify projects).
+Stay in this route; act at the owning layer without restarting planning. Wording/content edits update the SVG, `design_spec.md` (and §IX if `planned`), `notes/total.md`, and any repeating page. Any change to `design_spec.md` constraints or slide count re-runs `project_manager.py compile-lock <project_path>` to refresh `spec_lock.md` deterministically. Adding/dropping/moving slides renumbers files, footers, TOC, §IX (if present), `animations.json`, `notes/total.md`, hyperlinks, and Morph `from` links, and clears stale per-slide `notes/` and `svg_final/` before rerunning. Deck-wide color/font swaps run [`update_spec.py`](../scripts/docs/update_spec.md) (report generated images baked with old accents instead of regenerating unprompted). Rerun final checker, `animation_config.py validate`, Step 7.1 (if notes changed), 7.2, and 7.3 (plus `beautify_inventory.py --verify` per [`beautify-pptx.md`](profiles/beautify-pptx.md) §7 for Beautify projects).

@@ -45,7 +45,7 @@ Write before reading any template spec or prototype (`generate-pptx.md` Step 4).
 
 ## 3. `recommendations.stage2.json`
 
-Write only after Stage 1 and verified installation (or `free_design`); copy `selection_sha256` from the server-written selection without editing Stage 1. Required: `recommend.generation_mode`, boolean `refine_spec.value`, `design_spec_depth.value` (`brief` or `complete`; `brief` rejected with `split` or `refine_spec: true`), `image_usage` array (`ai`, `web`, `provided`, `placeholder`; `none` exclusive), and `recommend.image_ai_path` (`auto` / `api` / `host-native` / `manual`) whenever `image_usage` includes `ai`. `design_directions.candidates` MUST hold **exactly three** complete candidates with unique IDs (`selected` = `0|1|2`; the example below illustrates one candidate's full shape — author all three). Write candidate text once in the UI language using plain keys; include `typography.*.english` only for non-English decks; add `template_application.value` only in templates mode (never write `template_reuse_scope` or `template_adherence`).
+Write only after Stage 1 and verified installation (or `free_design`); copy `selection_sha256` from the server-written selection without editing Stage 1. Required: `recommend.generation_mode`, boolean `refine_spec.value`, `outline_mode.value` (`unrestricted` recommended default for ordinary continuous runs, or `planned`; lock `outline_mode: { "value": "planned", "locked": true }` for `structured`/`mirror` templates, Beautify 1:1, or pre-SVG video narration), `design_spec_depth.value` (`brief` or `complete`; `unrestricted + complete` rejected; `split` or `refine_spec: true` requires `planned + complete`), `image_usage` array (`ai`, `web`, `provided`, `placeholder`; `none` exclusive), and `recommend.image_ai_path` (`auto` / `api` / `host-native` / `manual`) whenever `image_usage` includes `ai`. `design_directions.candidates` holds **three** concrete candidates with unique IDs alongside the built-in **Unrestricted** (`"unrestricted"`) option; set `design_directions.selected` to `"unrestricted"` (recommended default unless user/template fixes a concrete direction) or `0|1|2`. Write candidate text once in the UI language using plain keys; include `typography.*.english` only for non-English decks; add `template_application.value` only in templates mode (never write `template_reuse_scope` or `template_adherence`).
 
 ```json
 {
@@ -67,10 +67,11 @@ Write only after Stage 1 and verified installation (or `free_design`); copy `sel
   "proactive_custom_animations": { "value": true },
   "proactive_narration_audio": { "value": false },
   "refine_spec": { "value": false },
+  "outline_mode": { "value": "unrestricted" },
   "design_spec_depth": { "value": "brief" },
   "template_application": { "value": "选用封面、章节页和数据页原型；跳过示例内容页。品牌标识和页脚保留，正文可按当前材料重组。" },
   "design_directions": {
-    "selected": 0,
+    "selected": "unrestricted",
     "candidates": [
       {
         "id": "executive-clarity",
@@ -107,4 +108,4 @@ Write only after Stage 1 and verified installation (or `free_design`); copy `sel
 
 ## 4. `result.json`
 
-Read once by Generate Step 4 on `stage: final`, `status: confirmed` and retained through Design Spec authoring. Contains Stage-1 prose, `primary_language`, `canvas`, `page_count`, confirmed `mode`/`visual_style` + `_behavior`, `color`, `icons`, `typography` (`body_size`, optional `sizes`), `delivery_purpose`, `image_usage`, `image_notes`, conditional `image_ai_path` & `image_strategy`, the three flat proactive booleans (legacy omission → `true/true/false`), `generation_mode`, `refine_spec`, and `design_spec_depth` (legacy omission → `complete`), bound by `stage1_sha256` and `selection_sha256`. Root/kind choices live in `template_selection.json`.
+Read once by Generate Step 4 on `stage: final`, `status: confirmed` and retained through `design_spec.md` authoring. Contains Stage-1 prose, `primary_language`, `canvas`, `page_count`, `design_direction_mode` (`"unrestricted"` or `"direction"`), `restricted_fields` / `unrestricted_fields` (under `"unrestricted"`, only explicitly customized visual fields carry values and become restrictions in `design_spec.md`, while omitted fields stay unrestricted), `delivery_purpose`, `image_usage`, `image_notes`, conditional `image_ai_path`, the three flat proactive booleans (legacy omission → `true/true/false`), `generation_mode`, `refine_spec`, `outline_mode` (legacy omission → `planned`), and `design_spec_depth` (legacy omission → `complete`), bound by `stage1_sha256` and `selection_sha256`. Root/kind choices live in `template_selection.json`.

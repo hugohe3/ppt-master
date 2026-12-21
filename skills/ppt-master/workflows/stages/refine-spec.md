@@ -47,8 +47,8 @@ Report the actual URL from the launch output (remote host: `--no-browser` plus p
 
 ---
 
-## Step 3: Approve and author the lock
+## Step 3: Approve and compile the lock
 
-After explicit approval, apply any pending review round, run `spec_review/server.py <project_path> --shutdown` instead of `--hold off`, and re-run `check_spec_annotations.py <project_path>` once after shutdown succeeds (comments remain accepted during `--hold on` and `--ack-edits` only advances already-listed direct edits); if any new comment or edit appeared before shutdown, apply it and re-confirm in chat before locking. Then return to [`generate-pptx`](../generate-pptx.md) Step 4 Gate 2: author or resynchronize `spec_lock.md` once from the approved Design Spec plus current context, validate, then continue to Step 5 or Step 6. Do not reopen `result.json`.
+After explicit approval, apply any pending review round, run `spec_review/server.py <project_path> --shutdown` instead of `--hold off`, and re-run `check_spec_annotations.py <project_path>` once after shutdown succeeds (comments remain accepted during `--hold on` and `--ack-edits` only advances already-listed direct edits); if any new comment or edit appeared before shutdown, apply it and re-confirm in chat before locking. Then return to [`generate-pptx`](../generate-pptx.md) Step 4 Gate 2: run `python3 ${SKILL_DIR}/scripts/project_manager.py compile-lock <project_path>` and `project_manager.py validate <project_path>` (never hand-write `spec_lock.md`), then continue to Step 5 or Step 6. Do not reopen `result.json`.
 
 > This stage inserts a review-and-revise checkpoint between Gate 1 and Gate 2; [`strategist.md`](../../references/strategist.md) and [`generate-pptx`](../generate-pptx.md) remain authoritative for content and sequencing.
