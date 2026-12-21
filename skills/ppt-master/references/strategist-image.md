@@ -2,11 +2,11 @@
 
 # Strategist Image Planning
 
-Always-on Stage-2 rendering-candidate extension plus post-confirmation `design_spec.md §VIII` resource planning.
+On-demand `design_spec.md §VIII` upfront image-planning module (and optional rendering brief when the user restricts AI image rendering).
 
-**Trigger**: load before every fresh Stage-2 direction set. Author the three `image_strategy` candidates (§2) from [`image-renderings/_index.md`](./image-renderings/_index.md) regardless of `recommend.image_usage`. Confirmed non-`none` activates §§1 & 3; confirmed `none` stops after §2.
+**Trigger**: load only on demand when planning upfront `ai`/`web`/`slice`/`script` rows in `design_spec.md §VIII` or when the user restricts `image_strategy` in Stage 2. Do **not** preload to invent 3 Stage-2 rendering candidates.
 
-**Contract — what this module writes**: one `image_strategy` per Stage-2 direction; §VIII rows only for planned images (`Filename` `.jpg` opaque / `.png` alpha or key / `.gif` animated / `.svg` vector; row grammar in `design_spec_reference.md` §VIII, status enum in [`svg-image-embedding.md`](./svg-image-embedding.md), lock projection in `spec_lock_reference.md` §4 — omit unplaced `Source` / `Illustration Sheet` parents; `Image pattern` never enters the lock). Keep unavailable required assets `Pending` / `Needs-Manual` — never delete or reclassify.
+**Contract — what this module writes**: optional restricted `image_strategy` prose plus §VIII rows for planned images (`Filename` `.jpg` opaque / `.png` alpha or key / `.gif` animated / `.svg` vector; row grammar in `design_spec_reference.md` §VIII, status enum in [`svg-image-embedding.md`](./svg-image-embedding.md), lock projection in `spec_lock_reference.md` §4 — omit unplaced `Source` / `Illustration Sheet` parents; `Image pattern` never enters the lock). Keep unavailable required assets `Pending` / `Needs-Manual` — never delete or reclassify.
 
 ## 1. Proposed and Confirmed Image Plan
 
@@ -17,9 +17,9 @@ Run inside [`strategist.md`](./strategist.md)'s one-pass resource-need scan (`pl
 - **Preparation & registration** — Check [`plan-core.md`](./plan-core.md) §5.1 before locking §VIII. Declare needed `image_treat.py` derivatives (including focal crops), `script` visuals (e.g., `geo_map.py` basemap + overlay coords JSON), `data-pptx-text-image-fill` textures, transparent `slice` sheets and registered RGBA layers (`image-generator.md` §4.4, `#A2-03`) before Step 5.
 - **Intricate native schematics and isometrics** — Note `svg_draft.py` fragments (`fragments/<name>.svg` via `svg_components.json` `"file"`) in §IX per [`plan-core.md`](./plan-core.md) §5.1, never as §VIII `<image>` rows or AI bitmaps.
 
-## 2. AI Image Strategy — Always Propose Three; Lock Only for Confirmed `ai`
+## 2. AI Image Strategy (Only When Restricted)
 
-Project one `image_strategy` into each Stage-2 direction from [`image-renderings/_index.md`](./image-renderings/_index.md) (selected-only reading per `strategist.md` §d), writing `name`, `rendering: custom`, `visual`, `mood` (with a real-world analogy), and non-empty `behavior` in the confirmed UI language. Inherit the direction's deck HEX roles (never write a second image palette). Lock `image_rendering_behavior` (and `image_rendering_references` only when catalog bases are used) only when `ai` is confirmed.
+When the user or template explicitly restricts `image_strategy` (or names a rendering catalog leaf under [`image-renderings/_index.md`](./image-renderings/_index.md) per `strategist.md` §c), record concise `image_rendering_behavior` (and `image_rendering_references` only when catalog bases are used) in `design_spec.md §III` while inheriting the deck's HEX roles (never write a second image palette). When `image_strategy` is left unrestricted, omit it from `design_spec.md` and let `image-generator.md` match the deck aesthetic directly.
 
 List proposed full-bleed/image-led hero pages in Stage-2 `image_notes`; mark only confirmed hero pages `page_role: hero_page` (default `local`). Reserve `text_policy: embedded` for stable diagram-internal labels or decorative lettering; titles, data, and prose stay native SVG. Keep paper-figure prompt depth per `image-generator.md` §4.2.
 

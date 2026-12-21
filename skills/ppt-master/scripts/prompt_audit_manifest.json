@@ -2194,7 +2194,7 @@
             {
               "path": "skills/ppt-master/workflows/profiles/beautify-pptx.md",
               "role": "producer",
-              "fingerprint": "e1bd978fcc83",
+              "fingerprint": "ebf4e47d357d",
               "reason": "This producer projects the owner field into the planning contract."
             }
           ]

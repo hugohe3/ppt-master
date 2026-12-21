@@ -16,7 +16,7 @@ forms belong to one visual system.
 
 ## 1. Catalog
 
-Each style keeps its own authoritative file (shape & decoration, typography character, color-usage discipline without HEX, texture / elevation, paired rendering). Selected-only loading after direction freeze is owned by [`strategist.md`](../strategist.md) §d / [`quick-generate.md`](../../workflows/profiles/quick-generate.md) §2. The catalog mirrors [`image-renderings`](../image-renderings/_index.md): "Paired rendering" names the illustration family that shares its aesthetic.
+Each style keeps its own authoritative file (shape & decoration, typography character, color-usage discipline without HEX, texture / elevation, paired rendering). Opt-in loading when explicitly referenced is owned by [`strategist.md`](../strategist.md) §c / [`quick-generate.md`](../../workflows/profiles/quick-generate.md) §3. The catalog mirrors [`image-renderings`](../image-renderings/_index.md): "Paired rendering" names the illustration family that shares its aesthetic.
 
 > The **`visual_style` value is only ever a first-column `id`** (`swiss-minimal`, `editorial`, …). The "Paired rendering" column lists **image-rendering** names (`flat`, `minimalist-swiss`, `digital-dashboard`, …) — never treat one of those as the `visual_style`. Guided Mode records rendering under confirmation h; Quick Mode keeps the selected rendering only in active context and any required image manifest.
 >
@@ -106,7 +106,7 @@ an exact authoring preset here.
 
 ## 3. Editable `custom` projection
 
-Each concrete Guided Mode Stage-2 direction authors one visible, non-empty `custom` aesthetic under [`strategist.md`](../strategist.md) §d — its cross-page visual identity (surface temperament, composition energy, density, whitespace rhythm, typography character, texture, and structural coherence), never generic filler ("modern/clean/minimal"), avoidance lists, per-page corner-radius/shadow/clipping/overlay bans outside the capability boundary above (prohibitions belong only to explicit user, material, or template constraints), or a lowest-common-denominator collapse when blending multiple references — naming only the catalog bases it actually uses. Quick Mode resolves one preset or custom behavior under [`quick-generate.md`](../../workflows/profiles/quick-generate.md) §2 and persists nothing.
+When a user or template restricts visual style under [`strategist.md`](../strategist.md) §c, author concise `custom` aesthetic guidance — surface temperament, composition energy, density, whitespace rhythm, typography character, texture, and structural coherence — never generic filler ("modern/clean/minimal"), avoidance lists, per-page corner-radius/shadow/clipping/overlay bans outside the capability boundary above (prohibitions belong only to explicit user, material, or template constraints), naming only catalog bases actually referenced. Quick Mode decides directly under [`quick-generate.md`](../../workflows/profiles/quick-generate.md) §3 and persists nothing.
 
 ---
 

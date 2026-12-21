@@ -8,7 +8,7 @@ A **mode** is the deck's **narrative + persuasion skeleton** — how the argumen
 
 ## 1. Catalog (5 modes)
 
-Each mode keeps its own authoritative file (narrative skeleton, page-structure tendencies, speaker-notes register, page skeleton example). Selected-only loading after direction freeze is owned by [`strategist.md`](../strategist.md) §d / [`quick-generate.md`](../../workflows/profiles/quick-generate.md) §2.
+Each mode keeps its own authoritative file (narrative skeleton, page-structure tendencies, speaker-notes register, page skeleton example). Opt-in loading when explicitly referenced is owned by [`strategist.md`](../strategist.md) §c / [`quick-generate.md`](../../workflows/profiles/quick-generate.md) §3.
 
 | Mode | Narrative skeleton | Typical communication context |
 |---|---|---|
@@ -49,10 +49,10 @@ selecting one for the current deck:
 
 ## 3. How to use
 
-**Resolution scope**: deck-wide (one mode per deck). The five are the catalog you select from; if the structure is genuinely mixed, pick the mode of the body pages and let pages vary within it, or use a warranted `custom` blend (§4). Guided Mode recommends and confirms under [`strategist.md`](../strategist.md) §d; Quick Mode decides directly under [`quick-generate.md`](../../workflows/profiles/quick-generate.md) §2; Executor reads the confirmed preset file or exact custom references.
+**Resolution scope**: deck-wide (one mode per deck). The five are opt-in catalog references when a user or installed template names one; otherwise keep mode unrestricted or write concise custom guidance. Guided Mode records confirmed restrictions under [`strategist.md`](../strategist.md) §c; Quick Mode decides directly under [`quick-generate.md`](../../workflows/profiles/quick-generate.md) §3; Executor reads a referenced preset leaf only when locked.
 
 ---
 
 ## 4. Editable projection and escape hatch — `custom`
 
-`custom` is the editable behavior carrier: one deck resolves a single `mode`, and a multi-mode blend is one custom behavior whose paragraph states the executable cadence, not several modes. A custom may use catalog material in any way or none — carrying one preset unchanged is valid — and names only the bases it actually uses. Guided Mode authors it for each concrete Stage-2 direction under [`strategist.md`](../strategist.md) §d; Quick Mode uses it only when a project-specific specialization or fusion serves the deck better than one preset and keeps the behavior in active context.
+`custom` is the editable behavior carrier: one deck resolves a single `mode`, and a multi-mode blend is one custom behavior whose paragraph states the executable cadence, not several modes. A custom may use catalog material in any way or none — carrying one preset unchanged is valid — and names only the bases it actually uses. Guided Mode records custom prose only when restricted under [`strategist.md`](../strategist.md) §c; Quick Mode keeps any pacing intent in active context.

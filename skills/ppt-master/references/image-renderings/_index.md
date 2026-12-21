@@ -10,7 +10,7 @@ A **rendering** is a deck-wide medium and visual-treatment family: mark/edge qua
 
 ## 1. Catalog (20 renderings)
 
-Each rendering keeps its own authoritative file (concise 30–50-word medium & material anchor, line/texture/depth notes, deck HEX usage, clean example prompt). Selected-only loading after direction freeze is owned by [`strategist.md`](../strategist.md) §d, [`quick-generate.md`](../../workflows/profiles/quick-generate.md) §2, and [`image-generator.md`](../image-generator.md) §2; whether AI imagery is recommended stays a separate source decision.
+Each rendering keeps its own authoritative file (concise 30–50-word medium & material anchor, line/texture/depth notes, deck HEX usage, clean example prompt). Opt-in loading when explicitly referenced is owned by [`strategist.md`](../strategist.md) §c, [`quick-generate.md`](../../workflows/profiles/quick-generate.md) §2, and [`image-generator.md`](../image-generator.md) §2; whether AI imagery is used stays a separate source decision.
 
 ### 1.1 Modern / commercial
 
@@ -62,7 +62,7 @@ Every coordinated Stage-2 direction carries one complete `rendering: custom` can
 |---|---|
 | Length | 1–3 crisp sentences (~30–50 words) |
 | Axes covered | medium / mark quality / texture / depth / material / lighting mood (never slide-layout metaphors or per-image camera prescriptions) |
-| Catalog basis | Only the ids actually used, each owning a distinct contribution (selection per [`strategist.md`](../strategist.md) §d or [`quick-generate.md`](../../workflows/profiles/quick-generate.md) §2) |
+| Catalog basis | Only the ids actually used, each owning a distinct contribution (selection per [`strategist.md`](../strategist.md) §c or [`quick-generate.md`](../../workflows/profiles/quick-generate.md) §2) |
 
 ```yaml
 - image_rendering: custom
