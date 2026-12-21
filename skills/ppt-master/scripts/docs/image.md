@@ -529,7 +529,7 @@ python3 scripts/image_search.py "offshore wind farm" \
   --orientation landscape -o projects/demo/images
 ```
 
-For multiple web rows, `--batch images/image_queries.json` searches them concurrently (modest default, `--concurrency N` / `IMAGE_SEARCH_CONCURRENCY` to tune) instead of one call per row — the web sister of `image_gen.py --manifest`. Schema and status semantics: [`image-searcher.md`](../../references/image-searcher.md) §5.
+Use `--batch images/image_queries.json` to search outstanding provider rows concurrently or to reconcile selected originals. Follow [`image-searcher.md`](../../references/image-searcher.md) §§2, 5 for subject selection and review.
 
 Providers (Pexels / Pixabay are tried first when keyed; Openverse and Wikimedia are zero-config fallbacks):
 
@@ -562,7 +562,7 @@ deduplicated before ranking.
 License filter:
 
 - **Default**: search all providers with `cc0,pdm,pexels,pixabay,cc by,cc by-sa` allowed together. The chosen image may be `no-attribution` or `attribution-required`; Executor adds an inline credit only when needed.
-- `--strict-no-attribution` restricts the search to `cc0,pdm,pexels,pixabay` — useful for full-bleed hero images or templates that cannot host a credit element.
+- `--strict-no-attribution` accepts only `no-attribution` across search, promotion and direct downloads. A query row's boolean `strict_no_attribution` can tighten any of these paths. A row set to `false` cannot relax the CLI flag. A strict rerun also rechecks previously sourced licenses.
 
 Pin a provider, refuse attribution, or override the manifest path:
 
@@ -578,7 +578,7 @@ python3 scripts/image_search.py "abstract gradient" \
   -o projects/demo/images
 ```
 
-Suitability & manual replacement (a web top hit is metadata-relevant, not guaranteed visually right):
+**Provider selection and review**
 
 - By default only the best match is downloaded, plus a downscaled review copy at `images/.review/<stem>.jpg` (the placed asset stays full-resolution). A downloaded camera multi-picture JPEG (MPO, common among Commons originals) is rewritten as its primary frame before validation so every later consumer sees a single-frame JPEG. An original above Pillow's decompression-warning size (about 89.5 megapixels) is first reduced by the smallest power of two that fits, keeping format, EXIF, and ICC data, so later readers neither warn nor decode hundreds of megabytes.
 - For exact subjects (landmarks, people, companies, products), use `--require-terms` or batch `required_terms` so visually plausible but wrong metadata is rejected before ranking. Example: `--require-terms Chongqing --require-terms "Jiefangbei|Liberation Monument"`. Keep proper-name / geography anchors; do not broaden to generic terms like `canyon`, `stone pillar`, or `ancient town` just to improve coverage.
@@ -587,13 +587,11 @@ Suitability & manual replacement (a web top hit is metadata-relevant, not guaran
 - Follow the [`image-searcher.md`](../../references/image-searcher.md) §5 replacement ladder on `no-pass`. Off-subject sheets stop as `pool-exhausted`. Use `--candidate-page 2` only for `next-page` when on-subject hits failed framing, crop or quality and `has_more_candidates` is true.
 - Keep the same query and filename. Single-query continuation inherits saved `required_terms`, `query_variants`, orientation and minimum dimensions unless overridden. A changed query requires a new page-1 pool. Batch `--candidate-page 2` advances every `Needs-Selection` row. For mixed outcomes copy each eligible row's `next_candidate_page` to `candidate_page` and reset only that row to `Pending`. Page 2 starts at rank 9. Earlier thumbnails in `candidates.json` (`saved_pages`) remain promotable without downloading originals.
 - Without multimodal inspection, omit `--save-candidates`. Best-only mode rejects visual-verification-required near matches, accepts only a strict metadata candidate, downloads one original, and records `selection_method: metadata-ranked`; if metadata cannot prove the entity or the active visual requirement, use `Needs-Manual` rather than claiming visual confirmation.
-- `--from-url <url> --filename <name>.jpg` downloads a directly selected public HTTP(S) image URL and replaces the target (recorded `license_tier: manual`, with public-host SSRF/redirect checks) — the model-agnostic manual and authoritative-archive path; works even without a multimodal model. Pair optionally with `--referer <url>` (HTTP `Referer` header for museum/archive hosts), `--source-page <url>` (recorded provenance page, no header sent), `--attribution "<text>"`, and `--archival` (`320×240` floor, overridable per axis via `--min-width`/`--min-height`).
 
 Output:
 
 - `--save-candidates`: thumbnail-only `candidates/<stem>/candidates.json`, at most 8 provider previews by default, and `review_sheet.jpg`; no target image or provenance entry. `--candidate-page N` advances through the ranked pool while keeping earlier pages' entries in `candidates.json`; `--max-candidates 0` explicitly dumps all candidates for exceptional debugging
-- Best-only / `--promote`: one original saved to the specified output directory (auto-converts webp → jpg via Pillow when the filename extension demands)
-- Best-only / `--promote`: `image_sources.json` manifest with full provenance (provider, license, license_tier, author, source URL, dimensions, attribution_text)
+- Best-only, promotion and `--from-url` save the original to the output directory and record provenance in `image_sources.json`. Pillow converts WebP to JPEG when the filename requires it.
 - Manifest is idempotent on `filename` and written atomically; damaged existing provenance blocks replacement
 
 Allowed licenses (default): CC0, Public Domain, Pexels License, Pixabay Content License, CC BY, CC BY-SA. Auto-rejected: CC BY-NC, CC BY-ND, CC BY-NC-SA, CC BY-NC-ND, all rights reserved, unknown.
@@ -611,20 +609,45 @@ The full role-level reference (intent → query translation, on-slide attributio
 | `--slide`, `--purpose`, `--orientation` | `""`, `""`, `any` | Recorded slide id; `background` / `hero` / `side` / `accent`; `landscape` / `portrait` / `square` |
 | `--min-width / --min-height` | `1200 / 800` | Downloaded-pixel floors; `--from-url` honors explicit lower overrides |
 | `--provider` | chain | Pin one provider |
-| `--strict-no-attribution` | off | Refuse CC BY / CC BY-SA |
+| `--strict-no-attribution` | off | Exclude credit-required and unverified sources |
 | `--require-terms` | — | Repeatable identity gate; comma separates groups, `A|B` aliases |
 | `--save-candidates` | off | Thumbnail mode: one ranked page of previews plus `review_sheet.jpg`, no original |
 | `--max-candidates` | `8` | Page size; `0` = complete pool, debugging only |
 | `--candidate-page` | `1` | Ranked page; page 2 starts at rank 9. Single-query continuation inherits the saved pool request; batch reruns every `Needs-Selection` row at that page |
 | `--promote <candidate>` | — | Download exactly one selected original, enforce gates, write provenance |
 | `--promote-batch <file or ->` | — | Promote reviewed selections from JSON or stdin |
-| `--from-url <url>` | — | Direct public HTTP(S) replacement recorded as `license_tier: manual`; works without vision |
+| `--from-url <url>` | — | Download one directly selected public HTTP(S) image into `--filename` |
 | `--referer <url>` | — | Public HTTP(S) `Referer` header (`--from-url` only) |
 | `--source-page <url>` | — | Public provenance page URL stored in `source_page_url` (`--from-url` only; sends no `Referer`) |
-| `--attribution <text>` | `""` | Explicit credit stored in `attribution_text` (`--from-url` only; license stays `manual`) |
+| `--author <str>` | `""` | Creator or credited organization (`--from-url` only) |
+| `--license <str>` | omitted | Explicit license name for `classify_license()` (`--from-url` only) |
+| `--license-url <url>` | `""` | Public HTTP(S) terms URL stored in `license_url` (`--from-url` only) |
+| `--attribution <text>` | `""` | Named credit for `attribution_text` (`--from-url` only) |
 | `--archival` | off | Lower `--from-url` minimum dimensions to `320×240` (explicit `--min-width`/`--min-height` override per axis) |
 | `--manifest <path>` | `<output>/image_sources.json` | Override the provenance path |
-| `--batch <path>` | — | Search a query manifest or reconcile its rows during promotion |
+| `--batch <path>` | — | Search a query manifest or reconcile selected rows with `--promote`, `--promote-batch` or `--from-url` |
+
+### Direct URLs
+
+```bash
+python3 scripts/image_search.py --from-url https://images.example.org/257.jpg \
+  --filename mural.jpg --batch images/image_queries.json -o images \
+  --source-page https://museum.example.org/objects/257 --author "Museum Archive" \
+  --license "CC BY 4.0" --license-url https://creativecommons.org/licenses/by/4.0/ --archival
+```
+
+Verify the original, subject and image-specific terms on the source page. The CLI checks public URLs and redirects and classifies supplied metadata. It does not fetch license text or verify identity. Only `--referer` sends a Referer header. The source page defaults to the image URL.
+
+| Evidence | Result in `image_sources.json` |
+|---|---|
+| Omitted `--license` | `provider` and `license_tier` stay `manual`, `license_name` stays `unverified — direct URL` and `attribution_required` is false. Neither a credit nor a terms URL grants a tier. Strict mode refuses this path |
+| Explicit CC0, Public Domain or another accepted credit-free license | `provider: direct-url`, `license_tier: no-attribution`, `attribution_required: false`. The record includes the normalized license name, license URL, author, source page and credit text |
+| CC BY or CC BY-SA | `provider: direct-url`, `license_tier: attribution-required`, `attribution_required: true`. Provide `--author` and `--source-page` for a generated credit, or supply a named `--attribution` such as `"Photo by Atlas, CC BY 4.0"`. The leading byline supplies the author when omitted. Set `--author` explicitly for complex credits. The tool adds a missing author or license to the credit. Every slide using the image needs both in the same visible text block |
+| Blank, unknown, prohibited or conflicting license evidence, missing required credit or strict-mode conflict | Exit nonzero before downloading or writing either manifest. No automatic fallback to `manual` |
+
+With `--batch`, supply one exact, case-sensitive `--filename`. Missing rows, duplicate names (including case variants) and shared query/provenance paths fail before download. Output defaults to the query file's directory. The source record retains the row's identity terms and query context. After validating the file and committing provenance, the tool atomically marks that row `Sourced`, records its tier and clears stale review results and errors. Other rows and provider pins stay intact. A query write failure returns nonzero and reports the saved image. Omit `--batch` for standalone use.
+
+Direct downloads check EXIF-oriented dimensions against `1200×800` or `320×240` with `--archival`. Explicit CLI or row minima replace each axis independently, with the larger of two explicit values prevailing. Provenance records `archival: true` when requested and saves archival or custom minima. Batch reruns recheck these records and legacy direct URLs with explicit row minima without applying the 480,000-pixel provider floor. Unreadable or undersized files still fail. Provider originals always retain the floor.
 
 ### Reviewed selections
 
@@ -639,8 +662,8 @@ pool for each target. Omit `--batch` for standalone pools.
 {"items":[{"candidate":"candidate_03.jpg","filename":"river.jpg","purpose":"hero","slide":"04","strict_no_attribution":true}]}
 ```
 
-Each row requires `candidate`, `filename`, `purpose` and `slide`. The optional
-boolean `strict_no_attribution` can tighten the pool or CLI requirement.
+Each row requires `candidate`, `filename` and `purpose`. Optional fields are
+`slide` and the boolean `strict_no_attribution`, which can tighten the pool or CLI requirement.
 Promotions run in order through the single-selection checks. Each successful
 image has its own atomic provenance update. A later failure preserves earlier
 records. Check stdout `items` for each target's `status` and any `error`,
@@ -677,7 +700,7 @@ Each successful download appends or replaces one entry keyed on `filename`; the 
 }
 ```
 
-`matched_query` is the query or variant that found the asset; `selection_method` is `visual-thumbnail` after a reviewed promotion or `metadata-ranked` for the strict path; `width` / `height` are measured from the saved file (use them for layout) while `metadata_dimensions` appears only when the upstream claim differs; `license_tier` drives Executor's attribution; `attribution_text` is the canonical credit source, compressed only through §7's grammar; `stage` is `all` or `no-attribution-only`.
+`selection_method` is `visual-thumbnail` for a reviewed promotion, `metadata-ranked` for provider best-only mode or `direct-url` for a selected URL. For providers, `matched_query` identifies the successful variant. Use measured `width` and `height` for layout. Only differing upstream dimensions appear in `metadata_dimensions`. The `license_tier` and `attribution_text` drive the credit under [`image-searcher.md`](../../references/image-searcher.md) §7. The `stage` is `all` or `no-attribution-only`.
 
 ---
 
