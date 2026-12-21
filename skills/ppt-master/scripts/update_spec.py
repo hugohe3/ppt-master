@@ -25,14 +25,18 @@ per-role family changes, revise design_spec.md, recompile and re-author affected
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import os
 import re
 import shutil
 import sys
 import tempfile
+from contextlib import ExitStack
 from pathlib import Path
 
 from console_encoding import configure_utf8_stdio
+from delivery_artifacts import file_sha256
 from project_management.compile_lock import color_role, compile_design
 from project_management.project_specs import (
     parse_spec_lock as parse_lock,
@@ -45,10 +49,12 @@ from project_management.spec_blocks import (
     split_spec_blocks,
     table_cells,
 )
+from project_utils import missing_design_error
 from stamp_native_fallbacks import (
     NativeFallbackStampError,
     prepare_native_fallback_baselines,
 )
+from svg_write_guard import directory_write_lock, read_slide_manifest, reject_svg_symlinks
 
 configure_utf8_stdio()
 
@@ -213,6 +219,24 @@ def _plan_native_fallback_updates(
     return stamped, restamped_markers
 
 
+def _updated_slide_manifest(project: Path, pages: list[tuple[Path, str, int]]) -> list[tuple[Path, str]]:
+    """Advance only baselines matching the original pages under the writer locks."""
+    manifest = project / "validation/svg_slide_hashes.json"
+    if not pages or not manifest.is_file():
+        return []
+    state = read_slide_manifest(manifest)
+    hashes = state["hashes"]
+    changed = False
+    for page, text, _ in pages:
+        key = page.relative_to(project).as_posix()
+        if key in hashes and hashes[key] == file_sha256(page):
+            hashes[key] = hashlib.sha256(text.encode("utf-8")).hexdigest()
+            changed = True
+    if not changed:
+        return []
+    return [(manifest, json.dumps(state, ensure_ascii=False, indent=2) + "\n")]
+
+
 def _publish_text_updates(updates: list[tuple[Path, str]]) -> None:
     """Publish existing text files as one rollback unit."""
     if not updates:
@@ -246,7 +270,7 @@ def _publish_text_updates(updates: list[tuple[Path, str]]) -> None:
                 )
             staged_path = staged_dir / f"{index:06d}.new"
             backup_path = backup_dir / f"{index:06d}.bak"
-            staged_path.write_text(text, encoding="utf-8")
+            staged_path.write_bytes(text.encode("utf-8"))
             shutil.copymode(target, staged_path)
             shutil.copy2(target, backup_path, follow_symlinks=False)
             staged.append((target, staged_path, backup_path))
@@ -361,6 +385,22 @@ def main() -> int:
         print(f"error: svg_output/ not found at {svg_dir}", file=sys.stderr)
         return 2
 
+    try:
+        with ExitStack() as stack:
+            if not args.dry_run:
+                for directory in (svg_dir, project / "validation"):
+                    reject_svg_symlinks(directory)
+                    if directory.is_dir():
+                        stack.enter_context(directory_write_lock(directory))
+            return _apply_update(args, project)
+    except (OSError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+
+def _apply_update(args: argparse.Namespace, project: Path) -> int:
+    lock = project / "spec_lock.md"
+    svg_dir = project / "svg_output"
     if "=" not in args.assignment:
         print("error: assignment must be [section.]key=value", file=sys.stderr)
         return 2
@@ -376,6 +416,8 @@ def main() -> int:
 
     source = project / "design_spec.md"
     try:
+        if error := missing_design_error(project):
+            raise ValueError(error)
         design = source.read_text(encoding="utf-8-sig") if source.is_file() else ""
         compiled = source.is_file()
         if compiled:
@@ -488,6 +530,7 @@ def main() -> int:
                 ),
                 *spec_updates,
                 (lock, planned_lock),
+                *_updated_slide_manifest(project, planned_svg),
             ])
         except (OSError, RuntimeError, ValueError) as exc:
             print(f"error: update was not published: {exc}", file=sys.stderr)

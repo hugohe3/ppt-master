@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 
 AI_IMAGE_PATHS = ("auto", "api", "host-native", "manual")
 _SOURCES = ("unrestricted", "provided", "web", "ai", "placeholder", "none")
@@ -35,6 +36,39 @@ def image_sources(value: object) -> list[str]:
     if len(sources) > 1 and ("unrestricted" in sources or "none" in sources):
         raise ValueError('image_usage "unrestricted" and "none" must each be selected alone')
     return sources
+
+
+def image_source_allowed(source: str, sources: list[str]) -> bool:
+    """Map an acquisition or local generator to its confirmed source."""
+    usage = {"user": "provided", "script": "provided", "slice": "ai"}.get(source, source)
+    return "none" not in sources and ("unrestricted" in sources or usage in sources)
+
+
+def quick_image_task_errors(project: Path) -> list[str]:
+    """Check active Quick acquisitions even if a file with the target name exists."""
+    errors = []
+    for name in ("image_queries.json", "image_prompts.json"):
+        path = project / "images" / name
+        if not path.exists():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+            items = data.get("items") if isinstance(data, dict) else None
+            if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+                raise ValueError("expected an items array of image tasks")
+        except (OSError, ValueError) as exc:
+            errors.append(f"Cannot check images/{name}: {exc}. Repair the manifest before export.")
+            continue
+        for index, item in enumerate(items):
+            if item.get("required") is False or item.get("active") is False or any(
+                item.get(flag) is True for flag in ("optional", "skipped", "cancelled", "replanned")
+            ):
+                continue
+            status = str(item.get("status", "")).strip()
+            if status.casefold() in {"needs-selection", "needs-manual", "pending", "failed"}:
+                filename = item.get("filename") or f"items[{index}]"
+                errors.append(f"images/{name}: {filename} is {status}. Complete or replan the required image.")
+    return errors
 
 
 def validate_ai_path(path: object, sources: list[str]) -> None:

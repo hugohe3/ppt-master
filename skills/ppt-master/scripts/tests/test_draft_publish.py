@@ -165,7 +165,17 @@ class DraftPublishTests(unittest.TestCase):
             self.assertIn(f"[PPTX] {pptx}", log)
             self.assertIn(f"[REPORT] {report}", log)
             published[pptx] = self.draft.read_bytes()
-            published[report] = self.report.read_bytes()
+            original = json.loads(self.report.read_bytes())
+            audit = json.loads(report.read_bytes())
+            self.assertEqual(audit["output"]["path"], str(pptx))
+            self.assertEqual(audit["backup_path"], str(snapshot.parent))
+            self.assertEqual(audit["draft_source"]["output"], original["output"])
+            self.assertEqual(audit["draft_source"]["output"]["path"], str(self.draft))
+            self.assertEqual(audit["draft_source"]["report_sha256"], _sha256(self.report))
+            self.assertEqual(audit["draft_source"]["draft_sha256"], _sha256(pptx))
+            for key in ("source", "checks", "package", "deck_motion", "resources"):
+                self.assertEqual(audit[key], original[key])
+            published[report] = report.read_bytes()
             published[snapshot] = self.svg.read_bytes()
         self.assertEqual(len(list(self.backup.iterdir())), 2)
         for path, expected in published.items():
@@ -236,6 +246,62 @@ class DraftPublishTests(unittest.TestCase):
                 source.write_bytes(original)
         self.svg.rename(self.svg.with_name("02_cover.svg"))
         self._export("--publish-draft", reject=True)
+
+    def test_draft_depends_on_specs_and_only_referenced_assets(self) -> None:
+        from PIL import Image
+        from svg_slide import Slide
+
+        photo = self.project / "images/team photo.png"
+        photo.parent.mkdir()
+        Image.new("RGB", (120, 120), "#224466").save(photo)
+        icon = self.project / "icons/chunk-filled/route.svg"
+        icon.parent.mkdir(parents=True)
+        icon.write_bytes((_SCRIPTS_DIR.parent / "templates/icons/chunk-filled/route.svg").read_bytes())
+        design = self.project / "design_spec.md"
+        design.write_text("## I. Project Information\n- Primary Language: en-US\n", encoding="utf-8")
+        lock = self.project / "spec_lock.md"
+        lock.write_text("## colors\n- accent: #224466\n", encoding="utf-8")
+        cover = Slide(project_path=self.project, role="cover", lang="en-US")
+        with cover.group("proof") as group:
+            group.photo(72, 80, 120, 120, photo.name)
+            group.icon("chunk-filled/route", 260, 80, 48, fill="#224466")
+            group.text(72, 250, 450, "Team", size=48)
+        cover.save(self.svg, force=True)
+        self._draft()
+        self._check()
+        for source in (design, lock, photo, icon):
+            with self.subTest(source=source):
+                original = source.read_bytes()
+                source.write_bytes(original + b"\n")
+                self.assertIn("stale", self._export("--publish-draft", reject=True))
+                source.write_bytes(original)
+        photo.with_name("unused.png").write_bytes(b"unrelated")
+        icon.with_name("unused.svg").write_bytes(b"unrelated")
+        moved = photo.rename(photo.with_name("moved.png"))
+        self.assertIn("stale", self._export("--publish-draft", reject=True))
+        moved.rename(photo)
+        self.project = Path(os.path.relpath(self.project))
+        self._export("--publish-draft")
+
+    def test_diagnostic_directory_resolves_legacy_xlink_assets_within_project(self) -> None:
+        from svg_to_pptx.pptx_package import export_artifacts
+
+        source = self.project / "diagnostic"
+        source.mkdir()
+        image = self.project / "images/demo (2).png"
+        image.parent.mkdir()
+        image.write_bytes(b"before")
+        (source / self.svg.name).write_text(
+            '<svg xmlns:xlink="http://www.w3.org/1999/xlink">'
+            '<image xlink:href="../images/demo%20%282%29.png"/></svg>', encoding="utf-8",
+        )
+        meta = export_artifacts.prepare_draft(
+            self.project, project_name="sample", svg_dir="diagnostic", diagnostic_source=True,
+            include_notes=False, animation_config=None,
+        )
+        image.write_bytes(b"after")
+        with self.assertRaisesRegex(ValueError, "stale"):
+            export_artifacts.finish_draft(self.project, meta, [])
 
     def test_publish_rejects_missing_or_changed_artifacts(self) -> None:
         self._draft()
@@ -313,6 +379,9 @@ class DraftPublishTests(unittest.TestCase):
         self.assertFalse(self.backup.exists())
         pptx, = self.exports.iterdir()
         self.assertTrue(pptx.name.endswith("_narrated_kiosk.pptx"))
+        report = json.loads((self.validation / f"{pptx.stem}.report.json").read_bytes())
+        self.assertIsNone(report["backup_path"])
+        self.assertEqual(report["output"]["path"], str(pptx))
 
     def test_only_selected_sidecars_invalidate_the_draft(self) -> None:
         custom = self.project / "custom.json"

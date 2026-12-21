@@ -43,6 +43,8 @@ try:
     from project_utils import (
         CANVAS_FORMATS,
         get_project_info as get_project_info_common,
+        is_compiled_lock,
+        missing_design_error,
         validate_communication_trace,
     )
 except ImportError:
@@ -54,6 +56,8 @@ except ImportError:
     from project_utils import (  # type: ignore
         CANVAS_FORMATS,
         get_project_info as get_project_info_common,
+        is_compiled_lock,
+        missing_design_error,
         validate_communication_trace,
     )
 
@@ -75,7 +79,7 @@ except ImportError:
 
 TOOLS_DIR = SCRIPTS_DIR
 
-_CUSTOM_REFERENCE_CATALOGS = (
+_SELECTOR_CATALOGS = (
     ("mode", "mode", "mode_references", SKILL_DIR / "references" / "modes"),
     (
         "visual_style",
@@ -192,7 +196,7 @@ def uses_compiled_lock(project: Path, design: str) -> bool:
     lock = project / "spec_lock.md"
     return (
         "Outline Mode" in project_information(design) or not lock.is_file()
-        or bool(re.search(r"^##[ \t]+project[ \t]*$", lock.read_text(encoding="utf-8-sig"), re.M))
+        or is_compiled_lock(lock.read_text(encoding="utf-8-sig"))
     )
 
 
@@ -1124,17 +1128,23 @@ def _validate_spec_lock_relations(
         assert isinstance(raw_fields, dict)
         return {str(key): str(value) for key, value in raw_fields.items()}
 
-    for section_id, selector_field, references_field, catalog_dir in (
-        _CUSTOM_REFERENCE_CATALOGS
-    ):
+    for section_id, selector_field, references_field, catalog_dir in _SELECTOR_CATALOGS:
         section_fields = fields(section_id)
-        is_custom = (
-            _normalize_schema_value(section_fields.get(selector_field, "")) == "custom"
-        )
+        selector = _normalize_schema_value(section_fields.get(selector_field, ""))
+        if not selector and references_field not in section_fields:
+            continue
+        catalog = {
+            path.stem for path in catalog_dir.glob("*.md")
+            if not path.name.startswith("_") and path.is_file()
+        }
         raw_references = _normalize_schema_value(
             section_fields.get(references_field, "")
         )
-        if not is_custom:
+        if selector != "custom":
+            if selector and selector not in catalog:
+                errors.append(
+                    f"{markdown_name} schema: field '{selector_field}' has unknown catalog id '{selector}'"
+                )
             if raw_references:
                 errors.append(
                     f"{markdown_name} schema: field '{references_field}' is valid "
@@ -1155,8 +1165,7 @@ def _validate_spec_lock_relations(
                 f"catalog id(s) {', '.join(duplicates)}"
             )
         for reference in references:
-            catalog_file = catalog_dir / f"{reference}.md"
-            if reference == "custom" or not catalog_file.is_file():
+            if reference not in catalog:
                 errors.append(
                     f"{markdown_name} schema: field '{references_field}' references "
                     f"unknown catalog id '{reference}'"
@@ -1594,6 +1603,8 @@ def validate_project_artifacts(
         except (OSError, UnicodeError) as exc:
             errors.append(f"Schema validation could not read {artifact_path.name}: {exc}")
             continue
+        if artifact_kind == "lock" and (error := missing_design_error(project_path, text)):
+            errors.append(error)
         marker, marker_error = _extract_schema_marker(text)
         if marker_error is not None:
             errors.append(f"{artifact_path.name} schema: {marker_error}")

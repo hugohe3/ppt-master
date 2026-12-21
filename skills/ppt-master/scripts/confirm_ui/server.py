@@ -124,7 +124,7 @@ _SKILL_DIR = Path(__file__).resolve().parents[2]
 _TEMPLATES_DIR = _SKILL_DIR / 'templates'
 _CATALOGS_PATH = Path(__file__).resolve().parent / 'static' / 'catalogs.json'
 _ICON_LIBRARY_DIR = _TEMPLATES_DIR / 'icons'
-_AI_IMAGE_COMPARISON_DIR = _SKILL_DIR / 'references' / 'ai-image-comparison'
+_IMAGE_RENDERINGS_DIR = _SKILL_DIR / 'references' / 'image-renderings'
 _TEMPLATE_LIBRARY_CONFIG = {
     'brand': ('brands', 'brands_index.json'),
     'style': ('styles', 'styles_index.json'),
@@ -1212,8 +1212,18 @@ def _recommended(data: dict, key: str, default: object) -> object:
     return field.get('value', default) if isinstance(field, dict) else field
 
 
-def _normalize_constraints(values: dict) -> None:
+def _normalize_constraints(values: dict, recommendations: Optional[dict] = None) -> None:
     """Canonicalize the same common choices on recommendation and submission."""
+    if recommendations is not None:
+        for key in (*_COMMON_FIELDS, 'custom_requirements'):
+            if key not in values:
+                default = 'unrestricted' if key in _COMMON_FIELDS else ''
+                values[key] = _recommended(recommendations, key, default)
+        for key in ('image_usage', 'delivery_purpose'):
+            if values[key] == '':
+                values[key] = 'unrestricted'
+        if values.get('image_ai_path') in ('', 'unrestricted'):
+            values['image_ai_path'] = 'auto'
     values['image_usage'] = _image_sources(values.get('image_usage', ['unrestricted']))
     if values.setdefault('delivery_purpose', 'unrestricted') not in (
         'unrestricted', 'presentation', 'balanced', 'text',
@@ -1224,11 +1234,19 @@ def _normalize_constraints(values: dict) -> None:
         if not isinstance(value, str):
             raise ValueError(f'{key} must be a string')
         values[key] = value.strip()
+    if values['custom_requirements'] == 'unrestricted':
+        values['custom_requirements'] = ''
     values['page_count'] = values['page_count'] or 'unrestricted'
     try:
         page_count_bounds(values['page_count'])
     except ValueError as exc:
         raise ValueError(f'page_count: {exc}') from exc
+    if recommendations is not None and 'image_ai_path' not in values:
+        path = _recommended(recommendations, 'image_ai_path', None)
+        if path not in (None, 'none') and (
+            values['image_usage'] == ['unrestricted'] or 'ai' in values['image_usage']
+        ):
+            values['image_ai_path'] = path
     if 'image_ai_path' in values:
         validate_ai_path(values['image_ai_path'], values['image_usage'])
     if values['image_usage'] == ['unrestricted']:
@@ -1935,16 +1953,20 @@ def _normalize_final(result: dict, recommendations: dict) -> None:
         result.setdefault('template_application', recommendations['template_application']['value'])
         if not isinstance(result['template_application'], str):
             raise ValueError('template_application must be a string')
-    _normalize_constraints(result)
+    _normalize_constraints(result, recommendations)
     if any(key in result for key in _DIRECTION_METADATA) or _has_legacy_candidates(recommendations):
         return
+    if 'image_notes' in recommendations and result['image_usage'] != ['none']:
+        result.setdefault('image_notes', _text_recommendation(recommendations, 'image_notes'))
     result['design_direction_mode'] = 'unrestricted'
     for key in _VISUAL_LOCK_KEYS:
         value = _recommended(recommendations, key, None)
         if value not in (None, '', 'unrestricted'):
             result.setdefault(key, value)
     result['restricted_fields'] = [
-        key for key in _VISUAL_FIELDS if _recommended(recommendations, key, None) not in (None, '', 'unrestricted')
+        key for key in _VISUAL_FIELDS
+        if result.get(key) not in (None, '', 'unrestricted')
+        and _recommended(recommendations, key, None) not in (None, '', 'unrestricted')
     ]
     result['unrestricted_fields'] = [key for key in _VISUAL_FIELDS if key not in result['restricted_fields']]
 
@@ -2499,41 +2521,14 @@ def _build_icon_previews() -> dict:
     return previews
 
 
-def _ai_comparison_items(kind: str) -> list[dict[str, str]]:
-    manifest = _AI_IMAGE_COMPARISON_DIR / kind / '_manifest.json'
-    if not manifest.exists():
-        return []
-    data = json.loads(manifest.read_text(encoding='utf-8'))
-    items = []
-    for item in data.get('items', []):
-        filename = item.get('filename')
-        if not isinstance(filename, str) or not filename.endswith('.png'):
-            continue
-        if not re.fullmatch(r'[A-Za-z0-9_.-]+\.png', filename):
-            continue
-        # The manifest names the generated PNG; the committed copy is WebP.
-        item_id = Path(filename).stem
-        filename = f'{item_id}.webp'
-        if not (_AI_IMAGE_COMPARISON_DIR / kind / filename).exists():
-            continue
-        items.append({
-            'id': item_id,
-            'label': item.get('type') or item_id,
-            'filename': filename,
-            'purpose': item.get('purpose') or '',
-            'alt_text': item.get('alt_text') or '',
-        })
-    return items
-
-
 def _ai_rendering_ids() -> set[str]:
-    """Return the rendering presets exposed by the confirmation UI."""
-    return {item['id'] for item in _ai_comparison_items('rendering')}
-
-
-def _build_ai_image_comparison() -> dict:
+    """Return the built-in image-rendering preset IDs from references/image-renderings."""
+    if not _IMAGE_RENDERINGS_DIR.is_dir():
+        return set()
     return {
-        'rendering': _ai_comparison_items('rendering'),
+        path.stem
+        for path in _IMAGE_RENDERINGS_DIR.glob('*.md')
+        if path.is_file() and path.stem != '_index'
     }
 
 
@@ -2669,25 +2664,6 @@ def create_app(
         resp = jsonify(_build_icon_previews())
         resp.headers['Cache-Control'] = 'no-store'
         return resp
-
-    @app.route('/api/ai-image-comparison')
-    def get_ai_image_comparison_manifest():
-        """Serve generated-image rendering references for the current UI."""
-        try:
-            resp = jsonify(_build_ai_image_comparison())
-            resp.headers['Cache-Control'] = 'no-store'
-            return resp
-        except (OSError, json.JSONDecodeError) as exc:
-            return jsonify({'error': f'invalid ai-image-comparison manifest: {exc}'}), 500
-
-    @app.route('/ai-image-comparison/<kind>/<filename>')
-    def get_ai_image_comparison(kind: str, filename: str):
-        """Serve rendering images for generated-image strategy candidates."""
-        if kind != 'rendering':
-            return jsonify({'error': 'invalid comparison kind'}), 404
-        if not re.fullmatch(r'[A-Za-z0-9_.-]+\.webp', filename or ''):
-            return jsonify({'error': 'invalid comparison filename'}), 404
-        return send_from_directory(_AI_IMAGE_COMPARISON_DIR / kind, filename)
 
     @app.route('/api/recommendations')
     def get_recommendations():

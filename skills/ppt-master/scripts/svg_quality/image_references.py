@@ -26,6 +26,8 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 from xml.etree import ElementTree as ET
 
+from svg_xml import is_svg_element
+
 from .xml_support import SVG_NS, XLINK_NS, local_name
 
 try:
@@ -135,8 +137,9 @@ def visible_image_elements(
     working_root, parent_by_id = expanded_svg_tree(root)
     images = [
         element
-        for element in working_root.iter(f'{{{SVG_NS}}}image')
-        if not is_hidden_element(element, parent_by_id)
+        for element in working_root.iter()
+        if is_svg_element(element, 'image', root=working_root)
+        and not is_hidden_element(element, parent_by_id)
         and not has_non_visual_ancestor(element, working_root, parent_by_id)
         and not has_zero_opacity(element, parent_by_id)
     ]
@@ -216,7 +219,9 @@ class ImageReference:
     parent_by_id: dict[int, ET.Element]
 
 
-def visible_image_references(root: ET.Element, svg_path: Path) -> Iterator[ImageReference]:
+def visible_image_references(
+    root: ET.Element, svg_path: Path, *, project_root: Path | None = None,
+) -> Iterator[ImageReference]:
     """Yield one reference per placement, keeping unresolved paths distinct from valid ones."""
     working_root, parents, images = visible_image_elements(root)
     text_fills = text_image_fill_images(working_root)
@@ -226,7 +231,7 @@ def visible_image_references(root: ET.Element, svg_path: Path) -> Iterator[Image
         filename = None if inline else external_image_reference_basename(href)
         resolved = None
         if filename and resolve_external_image_reference is not None:
-            resolved = resolve_external_image_reference(svg_path.parent, href)
+            resolved = resolve_external_image_reference(svg_path.parent, href, project_root=project_root)
         yield ImageReference(
             href, filename, resolved, inline, element in text_fills, element, working_root, parents,
         )

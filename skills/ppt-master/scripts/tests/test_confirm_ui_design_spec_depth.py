@@ -180,7 +180,11 @@ class ConfirmUiDesignSpecDepthTests(unittest.TestCase):
         stage2['recommend']['image_ai_path'] = 'api'
         stage2['image_usage'] = {'value': ['ai'], 'locked': True}
         final = self._prepare_stage2(stage2)
-        self._assert_rejected(final, 'image_ai_path')
+        final['image_strategy'] = {'rendering': 'flat'}
+        self._assert_rejected({**final, 'image_ai_path': 'invalid'}, 'image_ai_path')
+        response = self.client.post('/api/confirm', json=final)
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(json.loads(self.receipt.read_bytes())['image_ai_path'], 'api')
 
     @unittest.skipUnless(shutil.which('node'), 'Node.js is required for the Confirm UI VM')
     def test_explicit_false_overrides_legacy_refinement_with_locked_brief(self) -> None:

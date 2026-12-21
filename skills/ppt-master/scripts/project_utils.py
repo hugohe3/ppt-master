@@ -639,6 +639,28 @@ def validate_outline_hyperlinks(project_path: str | Path) -> List[str]:
     return errors
 
 
+def is_compiled_lock(text: str) -> bool:
+    """Identify compiler output independently of the shared v1 marker."""
+    return bool(re.search(r"^##[ \t]+project[ \t]*$", text, re.M))
+
+
+def missing_design_error(project: Path, lock_text: Optional[str] = None) -> Optional[str]:
+    """Require the canonical design source for locks containing a project section."""
+    if (project / "design_spec.md").is_file():
+        return None
+    if lock_text is None:
+        lock = project / "spec_lock.md"
+        if not lock.is_file():
+            return None
+        try:
+            lock_text = lock.read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeError) as exc:
+            return f"Cannot read spec_lock.md: {exc}"
+    if is_compiled_lock(lock_text):
+        return "Missing design_spec.md for compiled spec_lock.md. Restore the design source and run compile-lock."
+    return None
+
+
 def validate_project_structure(
     project_path: str,
     verbose: bool = False,
@@ -690,7 +712,9 @@ def validate_project_structure(
                                                            {'project_path': str(project_path)})
         warnings.append(msg)
 
-    if guided and not has_spec:
+    if error := missing_design_error(project_path):
+        errors.append(error)
+    elif guided and not has_spec:
         msg = "Missing design specification file (suggested filename: design_spec.md)"
         if use_helper and verbose:
             msg += "\n" + ErrorHelper.format_error_message('missing_spec')

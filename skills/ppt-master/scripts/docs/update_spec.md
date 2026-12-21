@@ -5,7 +5,9 @@ In a current Guided project, `design_spec.md` owns the constraints. The tool
 checks the existing projection, edits the declared §III color or §IV family
 fields in memory, and compiles a fresh `spec_lock.md`. It stages both files
 with the edited SVGs and rolls back published changes if a replacement fails.
-Older projects with only a lock retain direct lock updates.
+If the lock contains `## project`, restore a missing `design_spec.md` before
+running the command. Older standalone locks without that section retain
+direct lock updates.
 
 ## Usage
 
@@ -47,11 +49,17 @@ python3 skills/ppt-master/scripts/update_spec.py projects/acme_ppt169_20260301 \
 
 ## Rebuild and delivery
 
-The command updates the SVGs and refreshes affected native Chart/Table
-fallback signatures. For Python-authored pages, also synchronize
-`scripts/build_slides.py`, shared constants and any `slides_*.py` modules
-before rebuilding. The existing `svg_slide.py` hashes protect external edits.
-Inspect differences before intentionally overwriting edited pages.
+The command refreshes affected native Chart/Table fallback signatures and
+publishes the SVGs, specification changes and `validation/svg_slide_hashes.json`
+in one transaction. It updates a page hash only when the command rewrites
+that page and its original bytes match the recorded hash. Untracked pages,
+external edits and unchanged pages keep their previous protection. A dry run
+leaves all files untouched.
+
+Before rebuilding, synchronize `scripts/build_slides.py`, shared constants and
+any `slides_*.py` modules with the new values. You can rebuild matching pages
+normally. If `svg_slide.py` reports an external edit, review the differences
+and reconcile the authoring source first.
 After hand-editing a native fallback, use
 `stamp_native_fallbacks.py <project_path>/svg_output --write` to refresh its baseline.
 

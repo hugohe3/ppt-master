@@ -40,7 +40,7 @@
     "icons": {
       "type": "object",
       "properties": {
-        "library": {"type": "string"},
+        "library": {"enum": ["chunk-filled", "tabler-filled", "tabler-outline", "phosphor-duotone", "none"]},
         "inventory": {"type": "string"},
         "stroke_width": {"enum": [1.5, 2, 3]}
       }
@@ -126,7 +126,7 @@
         "required_fields": ["visual_style"],
         "allowed_fields": ["visual_style", "visual_style_behavior", "visual_style_references"],
         "field_patterns": {
-          "visual_style": "^\\S(?:.*\\S)?$",
+          "visual_style": "^[a-z0-9][a-z0-9-]*$",
           "visual_style_references": "^[a-z0-9][a-z0-9-]*(?:\\s*,\\s*[a-z0-9][a-z0-9-]*)*$"
         }
       },
@@ -136,6 +136,7 @@
         "required": false,
         "min_entries": 1,
         "field_patterns": {
+          "image_rendering": "^[a-z0-9][a-z0-9-]*$",
           "image_rendering_references": "^[a-z0-9][a-z0-9-]*(?:\\s*,\\s*[a-z0-9][a-z0-9-]*)*$"
         }
       },
@@ -168,6 +169,7 @@
         "allowed_fields": ["library", "inventory", "stroke_width"],
         "value_pattern": "^\\S(?:.*\\S)?$",
         "field_enums": {
+          "library": ["chunk-filled", "tabler-filled", "tabler-outline", "phosphor-duotone", "none"],
           "stroke_width": ["1.5", "2", "3"]
         }
       },

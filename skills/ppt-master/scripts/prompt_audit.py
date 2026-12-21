@@ -23,10 +23,13 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import html
 import json
 import re
 import statistics
+import subprocess
 import sys
+import unicodedata
 from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass, field
 from difflib import SequenceMatcher
@@ -35,11 +38,14 @@ from typing import Any, Iterable
 from urllib.parse import unquote
 
 from console_encoding import configure_utf8_stdio
+from project_management.spec_blocks import markdown_lines
 
 configure_utf8_stdio()
 
 
-_MARKDOWN_LINK_RE = re.compile(r"(?<!!)\[[^\]]+\]\(([^)]+)\)")
+_MARKDOWN_LINK_RE = re.compile(r"(?<![!\\])\[([^\]]+)\]\(((?:[^()]|\([^()]*\))+)\)")
+_HTML_ANCHOR_RE = re.compile(r"""<[a-z][^>]*?\s(?:id|name)\s*=\s*["']([^"']+)["']""", re.I)
+_CODE_SPAN_RE = re.compile(r"(`+)(.+?)\1")
 _WORD_RE = re.compile(r"[0-9A-Za-z_./<>:+-]+|[\u3400-\u9fff]")
 _HEADING_RE = re.compile(r"^#{1,6}\s+")
 _FENCE_RE = re.compile(r"^\s*(```|~~~)")
@@ -149,6 +155,31 @@ def load_manifest(path: Path) -> dict[str, Any]:
     documents = raw["documents"]
     if not isinstance(documents, dict):
         raise AuditError("documents must be an object")
+    generated = documents.get("generated", [])
+    if not isinstance(generated, list):
+        raise AuditError("documents.generated must be an array")
+    seen_generated: set[str] = set()
+    for index, item in enumerate(generated):
+        item_label = f"documents.generated[{index}]"
+        item_id = item.get("id") if isinstance(item, dict) else None
+        script = item.get("script") if isinstance(item, dict) else None
+        args = item.get("args", []) if isinstance(item, dict) else None
+        if (
+            not isinstance(item, dict)
+            or not isinstance(item_id, str)
+            or not item_id.strip()
+            or item_id.endswith(".md")
+            or not isinstance(script, str)
+            or not script.strip()
+            or not isinstance(args, list)
+            or not all(isinstance(arg, str) for arg in args)
+        ):
+            raise AuditError(
+                f"{item_label} requires non-Markdown string id, script path, and string args array"
+            )
+        if item_id in seen_generated:
+            raise AuditError(f"Duplicate documents.generated id: {item_id}")
+        seen_generated.add(item_id)
     _validate_fixed_budget("documents.max_tokens", documents.get("max_tokens"))
     for key in ("load_sets", "file_budgets", "duplicates", "coverage"):
         if key in raw and not isinstance(raw[key], dict):
@@ -379,6 +410,54 @@ def count_documents(root: Path, paths: list[Path], encoding_name: str) -> list[D
     return documents
 
 
+def count_generated_documents(
+    root: Path,
+    config: dict[str, Any],
+    encoding_name: str,
+) -> list[Document]:
+    """Run declared read-only CLI helpers and meter their stdout as corpus documents."""
+    entries = config.get("generated", [])
+    if not entries:
+        return []
+    encoder = _load_encoder(encoding_name)
+    root_resolved = root.resolve()
+    documents: list[Document] = []
+    for entry in entries:
+        doc_id = entry["id"]
+        script_path = (root / entry["script"]).resolve()
+        try:
+            script_path.relative_to(root_resolved)
+        except ValueError as exc:
+            raise AuditError(
+                f"Generated document script escapes repository root: {entry['script']}"
+            ) from exc
+        if not script_path.is_file():
+            raise AuditError(f"Generated document script does not exist: {entry['script']}")
+        proc = subprocess.run(
+            [sys.executable, str(script_path), *entry.get("args", [])],
+            cwd=root_resolved,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+            timeout=30,
+        )
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout).strip()[:240]
+            raise AuditError(
+                f"Generated document command failed for {doc_id} (exit {proc.returncode}): {detail}"
+            )
+        documents.append(
+            Document(
+                path=doc_id,
+                absolute_path=script_path,
+                text=proc.stdout,
+                tokens=len(encoder.encode(proc.stdout, disallowed_special=())),
+            )
+        )
+    return documents
+
+
 def _matches_any(path: str, patterns: Iterable[str]) -> bool:
     candidate = PurePosixPath(path)
     return any(candidate.match(pattern) for pattern in patterns)
@@ -422,12 +501,14 @@ def audit_load_sets(
     token_counts: dict[str, int],
     manifest_label: str,
     registry_members: dict[str, set[Any]],
+    generated_ids: set[str] | None = None,
 ) -> tuple[list[dict[str, Any]], list[Finding], set[str]]:
     """Resolve manifest-defined load scenarios and enforce their maximum budgets.
 
     Set names are opaque. Only ``include`` and ``files`` determine membership,
     including for cumulative sets. The ``scope`` label is report metadata.
     """
+    generated_ids = generated_ids or set()
     findings: list[Finding] = []
     results: list[dict[str, Any]] = []
     resolved_cache: dict[str, list[Any]] = {}
@@ -484,8 +565,13 @@ def audit_load_sets(
         selectors: list[dict[str, Any]] = []
         claimed_options: set[str] = set()
         for entry in entries:
-            paths, select, label = _load_entry_paths(root, entry)
-            relative = [_relative_path(root, path) for path in paths]
+            if isinstance(entry, str) and entry in generated_ids:
+                relative = [entry]
+                select = None
+                label = entry
+            else:
+                paths, select, label = _load_entry_paths(root, entry)
+                relative = [_relative_path(root, path) for path in paths]
             covered_paths.update(relative)
             missing_counts = [path for path in relative if path not in token_counts]
             if missing_counts:
@@ -930,7 +1016,64 @@ def _clean_link_target(raw: str) -> str:
         target = target[1 : target.index(">")]
     elif " " in target:
         target = target.split(" ", 1)[0]
-    return unquote(target.strip())
+    return target.strip()
+
+
+def _heading_slug(heading: str) -> str:
+    """Slug rendered heading text, retaining GitHub's consecutive hyphens."""
+    text = _MARKDOWN_LINK_RE.sub(r"\1", heading)
+    # A code span can contain literal tag names and paired underscores.
+    text = _CODE_SPAN_RE.sub(lambda m: html.escape(m[2]).replace("_", "&#95;"), text)
+    text = re.sub(r"</?[A-Za-z][^>]*>", "", text)
+    text = re.sub(r"(?<!\w)(_+)(\S.*?)(?<!\s)\1(?!\w)", r"\2", text)
+    text = html.unescape(text).strip().lower()
+    return "".join(
+        char for char in text
+        if char in " -_" or unicodedata.category(char)[0] in "LMN"
+    ).replace(" ", "-")
+
+
+def _reference_lines(text: str) -> Iterable[tuple[int, str]]:
+    """Keep source line numbers while excluding fenced examples and HTML comments."""
+    last_offset = 0
+    line_number = 1
+    commented = False
+    for offset, line in markdown_lines(text):
+        line_number += text.count("\n", last_offset, offset)
+        last_offset = offset
+        if commented:
+            _, end, line = line.partition("-->")
+            commented = not end
+        line = re.sub(r"<!--.*?-->", " ", line)
+        if "<!--" in line:
+            line = line.partition("<!--")[0]
+            commented = True
+        yield line_number, line
+
+
+def _markdown_anchors(text: str) -> set[str]:
+    """Collect ATX, Setext and explicit HTML targets outside fenced examples."""
+    anchors = set()
+    headings = set()
+    previous = ""
+    for _, line in _reference_lines(text):
+        anchors.update(_HTML_ANCHOR_RE.findall(line))
+        match = re.match(r"^ {0,3}#{1,6}[ \t]+(.+)", line)
+        if match:
+            heading = re.sub(r"\s+#+\s*$", "", match[1]).strip()
+        elif previous and re.fullmatch(r" {0,3}(?:=+|-+)\s*", line):
+            heading = previous
+        else:
+            previous = line.strip()
+            continue
+        previous = ""
+        base = slug = _heading_slug(heading)
+        suffix = 0
+        while slug in headings:
+            suffix += 1
+            slug = f"{base}-{suffix}"
+        headings.add(slug)
+    return anchors | headings
 
 
 def extract_references(
@@ -940,31 +1083,31 @@ def extract_references(
     """Extract local Markdown links and report missing targets."""
     edges: list[ReferenceEdge] = []
     findings: list[Finding] = []
+    anchors: dict[str, set[str]] = {}
+    sources = {document.path: document.text for document in documents}
 
     for document in documents:
         if not document.path.endswith(".md"):
             continue
-        in_fence = False
-        for line_number, line in enumerate(document.text.splitlines(), start=1):
-            if _FENCE_RE.match(line):
-                in_fence = not in_fence
-                continue
-            if in_fence:
-                continue
-            for match in _MARKDOWN_LINK_RE.finditer(line):
-                raw_target = _clean_link_target(match.group(1))
+        for line_number, line in _reference_lines(document.text):
+            prose = _CODE_SPAN_RE.sub("code", line)
+            for match in _MARKDOWN_LINK_RE.finditer(prose):
+                raw_target = _clean_link_target(match[2])
                 if (
                     not raw_target
-                    or raw_target.startswith("#")
-                    or raw_target.startswith(_EXTERNAL_SCHEMES)
+                    or raw_target.lower().startswith((*_EXTERNAL_SCHEMES, "//"))
                     or "${" in raw_target
                     or "<" in raw_target
                 ):
                     continue
-                target_without_anchor = raw_target.split("#", 1)[0].split("?", 1)[0]
-                if not target_without_anchor:
+                destination, _, fragment = raw_target.partition("#")
+                target_without_anchor = unquote(destination.split("?", 1)[0])
+                if not target_without_anchor and not fragment:
                     continue
-                target_path = (document.absolute_path.parent / target_without_anchor).resolve()
+                target_path = (
+                    (document.absolute_path.parent / target_without_anchor).resolve()
+                    if target_without_anchor else document.absolute_path
+                )
                 try:
                     target_relative = _relative_path(root, target_path)
                 except ValueError:
@@ -978,7 +1121,7 @@ def extract_references(
                         )
                     )
                     continue
-                if not target_path.exists():
+                if target_relative not in sources and not target_path.exists():
                     findings.append(
                         Finding(
                             severity="error",
@@ -988,6 +1131,21 @@ def extract_references(
                             line=line_number,
                         )
                     )
+                    continue
+                if fragment and target_path.suffix.lower() == ".md" and not target_path.is_dir():
+                    if target_relative not in anchors:
+                        text = sources.get(target_relative)
+                        content = text if text is not None else _read_utf8(target_path)
+                        anchors[target_relative] = _markdown_anchors(content)
+                    if unquote(fragment) not in anchors[target_relative]:
+                        findings.append(Finding(
+                            severity="error",
+                            code="REFERENCE_ANCHOR_MISSING",
+                            message=f"Markdown anchor does not exist: {raw_target}",
+                            path=document.path,
+                            line=line_number,
+                        ))
+                if not target_without_anchor:
                     continue
                 edges.append(
                     ReferenceEdge(
@@ -2019,6 +2177,15 @@ def run_audit(
     encoding_name = str(manifest["encoding"])
     paths = discover_documents(root, manifest["documents"])
     documents = count_documents(root, paths, encoding_name)
+    generated_documents = count_generated_documents(root, manifest["documents"], encoding_name)
+    generated_ids = {document.path for document in generated_documents}
+    overlap_generated = generated_ids & {document.path for document in documents}
+    if overlap_generated:
+        raise AuditError(
+            "documents.generated id collides with corpus file: "
+            + ", ".join(sorted(overlap_generated))
+        )
+    documents.extend(generated_documents)
     token_counts = {document.path: document.tokens for document in documents}
     findings: list[Finding] = []
     try:
@@ -2055,6 +2222,7 @@ def run_audit(
         token_counts,
         manifest_label,
         registry_members,
+        generated_ids=generated_ids,
     )
     findings.extend(load_findings)
 

@@ -32,7 +32,8 @@ Notes:
 - `import-sources --no-image-propagation` keeps extracted companion assets and
   their Markdown references in `sources/`, skipping their copy/manifest merge
   into the runtime `images/` pool. Create Template project-scope reference
-  intake requires this switch; see [Create Template §1A](../../workflows/create-template.md#1a-pptx-reference).
+  intake requires this switch. See
+  [Create Template §1A](../../workflows/create-template.md#1a-pptx-reference-single-or-multiple).
   Generate keeps the default propagation. It covers
   new conversions and existing companion Markdown. Explicit image inputs
   still enter `images/`. Previously imported images remain in place.
@@ -97,6 +98,10 @@ Notes:
   the detailed §IX roster open. `compile-lock` validates the spec and atomically
   derives `spec_lock.md`. Its JSON receipt lists the path, outline mode, page
   count and which sections are locked or unrestricted.
+  Both explicit outline modes require non-empty `Required Coverage`,
+  `AI Image Acquisition Path`, `Generation Mode`, `Spec Refinement`,
+  `Speaker Notes`, `Custom Animations` and `Narration Audio` in §I.
+  Write each prohibition under `## Forbidden` as `- <rule> (user)`.
 - For structured reuse, record `Template Reuse Scope` (`layout` or `mirror`)
   and `Template Adherence` (`strict` or `adaptive`) in §I. Declare the installed
   SVG basename in each planned §IX Slide's `Prototype` field. A complete
@@ -105,6 +110,8 @@ Notes:
   Visual-only reuse (`style` or `visual-only`) compiles to flat mode.
 - §I `Image Usage` accepts `unrestricted`, `none` or a comma-separated selection
   of `provided`, `ai`, `web` and `placeholder`. Supplied images use `user` in §VIII.
+  `provided` also permits local `script` outputs. With `none`, omit §VIII
+  and any on-demand image placements, including `geo_map.py` maps.
   `AI Image Acquisition Path` accepts `auto`, `api`, `host-native` or `manual`.
   Only projects excluding AI may use `none` for this path. Multiple §VIII
   tables can use separate headers and escaped pipes (`\|`) in descriptions.
@@ -117,13 +124,13 @@ Notes:
   `templates/schemas/spec_lock.schema.json`. It reports missing sections and
   fields, including planned slides' `Audience move` and `Relationships` lines,
   illegal enums, malformed page keys, and unmet conditional sections.
-  When optional custom reference lists are present, it also requires every id
-  to resolve to the matching mode, visual-style, or image-rendering catalog,
-  rejects duplicates, and rejects reference rows on non-custom selections;
-  under `## forbidden` on versioned locks, every non-empty, non-baseline list
-  item must end with `(user)`;
-  validation leaves both files unchanged. It checks the compiled projection
-  for current versioned specs and reports a missing or stale lock. It never reopens `confirm_ui/result.json`.
+  Built-in selectors and optional custom references must resolve to the matching
+  mode, visual-style or image-rendering catalog. Only custom selections accept
+  reference lists, and each list must contain distinct IDs. System emoji select
+  no bundled SVG library and compile to `icons.library: none`.
+  Validation leaves both files unchanged. It checks the compiled projection
+  for current versioned specs and reports a missing or stale lock. A lock with
+  `## project` requires `design_spec.md`. Validation never reopens `confirm_ui/result.json`.
   Review the spec against the confirmed choices before compilation. For
   structured template use, strict input prototypes must match their assigned
   Master/Layout; adaptive input prototypes retain the assigned Master while a
@@ -209,12 +216,17 @@ The command stops at the first hard failure and leaves publication to the caller
    and read `validation/svg_quality_report.json`. Guided Mode checks the compiled
    projection, page count and required assets. A missing `Needs-Manual` asset
    blocks release. Both modes require unique consecutive page numbers starting
-   at 01. Quick Mode adds `--quick-generate`. Warnings are advisory.
+   at 01. Quick Mode adds `--quick-generate` and checks active required tasks
+   in `images/image_queries.json` and `images/image_prompts.json`.
+   `Needs-Selection` and `Needs-Manual` block release even when the file exists.
+   Skipped, cancelled and replanned tasks are excluded. Warnings are advisory.
 3. Split `notes/total.md` when present. Guided §I `Speaker Notes` enabled requires
    the file and a non-empty body per slide. Disabled suppresses stale notes.
    Override with `--with-notes` or `--no-notes`.
 4. Validate the selected animation file. Guided §I `Custom Animations` enabled
-   requires a sidecar. Disabled suppresses motion unless explicitly overridden.
+   requires a sidecar. Disabled keeps existing `animations.json` settings.
+   Without a sidecar or an explicit motion choice, it passes `-a none` and
+   preserves the default transition.
    Use `--with-animations` to require it or `--no-animations` for static output.
    Static verification still parses the JSON and checks slide advance timings.
    Quick Mode follows the current request and available sidecars.
@@ -236,9 +248,11 @@ The default output is a short text summary. `--json` emits one compact object
 with the resolved `mode` (`quick` or `guided`), `svg_final` (`generated` or `skipped`),
 `status`, `failed_step`, `expanded`, `slide_count`, `checker` (passed, total,
 errors, warnings, p50_pt and nonzero carrier counts), `notes` (status and pages),
-`animations`, `draft_pptx`, `preview_status`, `contact_sheet`, `delivery` (status,
+`animations`, `draft_pptx`, `postflight`, `preview_status`, `contact_sheet`, `delivery` (status,
 blockers and warnings) and `publish_command`. A failed step returns exit 1 with
 `status: failed`, the step name and a bounded `error` message.
+Read `postflight.status`, `quality_gate`, `slides`, `warning_categories` and
+`warnings` for the export checks summarized under `[POSTFLIGHT]` in text mode.
 
 When `preview_status` is `passed`, inspect the returned contact sheet once.
 Make at most one round of visual repairs and rerun `quick-verify` after changes.

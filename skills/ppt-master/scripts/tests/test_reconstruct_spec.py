@@ -187,6 +187,30 @@ class ReconstructSpecTests(unittest.TestCase):
             self.assertIn(name, receipt["unknown_fields"])
         self.assertNotIn("stale", text)
 
+    def test_chat_image_constraints_and_inactive_path_survive_reconstruction(self) -> None:
+        self._page("01_cover", "<text>Report</text>")
+        for usage in ("provided", "none"):
+            with self.subTest(usage=usage):
+                self._write("design_spec.md", f"""## I. Project Information
+| Image Usage | {usage} |
+| AI Image Acquisition Path | none |
+| Content Strategy | none |
+""")
+                receipt = self._run()
+                fields = project_information(self.target.read_text(encoding="utf-8"))
+                self.assertEqual(fields["Image Usage"], usage)
+                self.assertEqual(fields["AI Image Acquisition Path"], "none")
+                self.assertNotIn("Image Usage", receipt["unknown_fields"])
+                self.assertNotIn("AI Image Acquisition Path", receipt["unknown_fields"])
+                self.assertIn("Content Strategy", receipt["unknown_fields"])
+        self._write("confirm_ui/result.json", {
+            "stage": "final", "status": "confirmed", "image_usage": ["ai"], "image_ai_path": "api",
+        })
+        self._run()
+        fields = project_information(self.target.read_text(encoding="utf-8"))
+        self.assertEqual(fields["Image Usage"], "none")
+        self.assertEqual(fields["AI Image Acquisition Path"], "none")
+
     def test_assets_native_markers_formulas_links_and_animations(self) -> None:
         self._write("images/image_sources.json", {"items": [
             {"filename": "scene.jpg", "author": "Ada", "provider": "Archive", "license_name": "CC BY",

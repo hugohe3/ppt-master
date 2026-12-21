@@ -86,6 +86,7 @@ from svg_write_guard import (  # noqa: E402
     _publish_staged,
     _stage_svg,
     directory_write_lock,
+    read_slide_manifest,
     reject_svg_symlinks,
 )
 from text_measure import _protected_units, _wrap_units, measure_text, text_box  # noqa: E402
@@ -933,14 +934,8 @@ class Slide:
             # even when separate source directories belong to the same project.
             for directory in sorted({target.parent.resolve(), manifest.parent.resolve()}):
                 stack.enter_context(directory_write_lock(directory))
-            reject_svg_symlinks(manifest)
             reject_svg_symlinks(target)
-            state = {"schema_version": 1, "hashes": {}}
-            if manifest.exists():
-                state = json.loads(manifest.read_text(encoding="utf-8"))
-                if (not isinstance(state, dict) or state.get("schema_version") != 1
-                        or not isinstance(state.get("hashes"), dict)):
-                    raise ValueError(f"Invalid slide hash manifest: {manifest}")
+            state = read_slide_manifest(manifest)
             hashes = state["hashes"]
             digest = None
             if target.exists():
@@ -1418,13 +1413,14 @@ class Group:
                          stroke_width=width, cap=cap, dash=dash, marker_end=marker_end, opacity=opacity)
 
 
-_CARD = r"""# SVG slide composer | px, one Slide per page
+_CARD = r"""import sys  # scripts/build_slides.py | px, one Slide per page
 from pathlib import Path
+SKILL_DIR = Path(__SKILL_PATH__)
+sys.path.insert(0, str(SKILL_DIR / "scripts"))
 from svg_slide import Grid, Rect, Slide
-project = Path("projects/report")
+project = Path(__file__).resolve().parents[1]
 s = Slide(project_path=project, role="cover", lang="zh-CN", bg="#FFFFFF")
-# Default 1280x720 content, also cover/toc/section/closing.
-grid = Grid(1280, 720, margin_x=72, margin_y=56, cols=12, gutter=20)
+grid = Grid(1280, 720, margin_x=72, margin_y=56, cols=12, gutter=20)  # content/cover/toc/section/closing
 area = grid.content  # Rect(x,y,w,h) unpacks, has right/bottom/cx/cy/size
 left = grid.col(1, 6, top=100, height=500)
 right = grid.span(7, 12, top=100, bottom=600)  # inclusive, 1-based
@@ -1475,9 +1471,8 @@ s.component("map",60,510,width=140,height=140)
 s.mermaid("flow", {"frame":[230,500,420,160],"code":"flowchart LR\nA --> B"})
 # s.diagram(id,spec) / s.word_cloud(id,spec): diagram_fragment_svg.py recall/describe.
 s.formula("ratio",r"\frac{a}{b}",700,480,360,120,align="center",preview_text="a / b")
-s.save(project / "svg_output" / "02.svg")
-# Sync icons, register svg_components.json, expand svg_components, mermaid_to_svg and data_visual_svg.
-# Expansion changes files. force=True discards outside edits."""
+s.save(project / "svg_output" / "02.svg")  # force=True discards outside edits, including expansions.
+# Sync icons, register svg_components.json, expand svg_components, mermaid_to_svg and data_visual_svg."""
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1485,7 +1480,7 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(required=True)
     commands.add_parser("describe", help="Print the Python API card")
     parser.parse_args(argv)
-    print(_CARD)
+    print(_CARD.replace("__SKILL_PATH__", repr(str(_SCRIPTS_DIR.parent))))
     return 0
 
 

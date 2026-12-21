@@ -42,6 +42,16 @@ import svg_components  # noqa: E402
 
 
 class ProjectCommandsTests(unittest.TestCase):
+    def test_marketplace_install_command_resolves_from_plugin_root(self) -> None:
+        repo = SCRIPTS_DIR.parents[2]
+        manifest = json.loads((repo / ".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
+        plugin = next(item for item in manifest["plugins"] if item["name"] == "ppt-master")
+        command = shlex.split(plugin["description"].split("`")[1])
+        self.assertEqual(command[:-1], ["python3", "-m", "pip", "install", "-r"])
+        requirements = repo / plugin["source"]["path"] / command[-1]
+        self.assertEqual(requirements, SCRIPTS_DIR.parent / "requirements.txt")
+        self.assertTrue(requirements.is_file())
+
     def _run(self, *args, expected=0):
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err):

@@ -1204,7 +1204,16 @@ selection, audio generation, and the narrated re-export workflow.
 Behavior:
 - Two-phase clean-export staging (`--draft` → `--publish-draft`):
   - `--draft` writes fixed staging files under `validation/preview/` (`draft.pptx`, `draft.report.json`, `draft_meta.json`) without touching `exports/` or `backup/`, so a verified repair replaces the staged files in place. `--draft` cannot combine with `--publish-draft`, `-o/--output`, `--roundtrip`, or `--also-pdf`.
-  - `--publish-draft` verifies `draft_meta.json`, checks that `svg_output/` (or diagnostic `-s` source) plus selected `notes/` and animation config match the exact recorded `svg_fingerprint`, verifies `validation/preview/delivery_receipt.json` (`pptx_sha256` match, `status` in `{"passed", "passed-with-advisories"}`, `blocking_count == 0`), and atomically promotes the verified `draft.pptx` bytes into `exports/<project_name>_<timestamp>[_tags].pptx`, copies `validation/<stem>.report.json`, and snapshots `backup/<timestamp>/svg_output/` (advancing the timestamp by whole seconds on same-second collisions so prior deliveries are never overwritten). Pass `--also-pdf` only when PDF delivery was explicitly requested (requires `pdf_sha256` in the receipt matching `validation/preview/draft.pdf`).
+  - `--publish-draft` checks `draft_meta.json` against the current SVG roster
+    (`svg_output/` or the diagnostic `-s` source), referenced local images and
+    icons, `design_spec.md`, `spec_lock.md`, selected notes and animation config.
+    Rerun `--draft` if the recorded `svg_fingerprint` has changed.
+  - Publication requires a matching `pptx_sha256` in `validation/preview/delivery_receipt.json`,
+    status `passed` or `passed-with-advisories`, and zero blockers. It promotes the
+    verified PPTX bytes and records the final `output.path` and `backup_path` in
+    `validation/<stem>.report.json`. The report retains the original paths and
+    digests in `draft_source`. Timestamp collisions advance to the next free second.
+    Pass `--also-pdf` only for a requested PDF with a matching `pdf_sha256` in the receipt.
   - Passing `--native-charts-and-tables` on a deck whose SVGs declare zero native chart/table markers is a safe no-op after preflight: export succeeds cleanly and omits the `_native_charts_tables` filename tag.
 - Formal published output (`--publish-draft`, or legacy direct export with no `-o`):
   - `exports/<project_name>_<timestamp>.pptx` — native editable pptx (canonical output; plus matching `.pdf` only with `--also-pdf`)

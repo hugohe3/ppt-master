@@ -28,9 +28,11 @@ from collections.abc import Iterator
 from contextlib import ExitStack
 from datetime import datetime, timedelta
 from pathlib import Path, PureWindowsPath
+from xml.etree import ElementTree as ET
 
 from delivery_artifacts import file_sha256, utc_timestamp, write_atomic_json
 from native_payloads import PAYLOAD_STORE_RELATIVE_PATH
+from resource_paths import icon_dir_for_project
 from slide_roster import discover_slide_svgs
 
 PREVIEW = Path("validation/preview")
@@ -130,20 +132,47 @@ def _regular_file(path: Path, *, required: bool = True) -> None:
         raise ValueError(f"Expected a regular file, not a symlink or missing file: {path}")
 
 
+def _referenced_assets(project: Path, source: Path, svgs: list[Path]) -> set[Path]:
+    """Resolve references relative to the live SVG directory even when verifying a snapshot."""
+    from svg_finalize.embed_icons import resolve_icon_path
+    from svg_finalize.icon_contract import icon_placeholders
+    from svg_quality.image_references import visible_image_references
+
+    assets = set()
+    icons = icon_dir_for_project(project)
+    for svg in svgs:
+        try:
+            root = ET.parse(svg).getroot()
+        except ET.ParseError as exc:
+            raise ValueError(f"Cannot read draft inputs from {svg.name}: {exc}") from exc
+        for reference in visible_image_references(root, source / svg.name, project_root=project):
+            if reference.resolved is not None:
+                assets.add(reference.resolved)
+        for node in icon_placeholders(root):
+            path, _ = resolve_icon_path(node.attrib["data-icon"], icons)
+            assets.add(path)
+    return assets
+
+
 def _fingerprint(project: Path, meta: dict, *, snapshot: Path | None = None) -> str:
-    """Bind the SVG digest and the selected sidecars, including additions and removals."""
-    source = _project_path(project, meta["svg_dir"]) if snapshot is None else snapshot
-    svgs = discover_slide_svgs(source)
+    """Bind slides, planning files, referenced assets and the selected sidecars."""
+    project = project.resolve()
+    source = _project_path(project, meta["svg_dir"])
+    svgs = discover_slide_svgs(snapshot or source)
     if not svgs:
         raise ValueError(f"No SVGs in {source}")
     svg_digest = svg_source_fingerprint(svgs)["digest"]
     digest = hashlib.sha256(str(svg_digest).encode("ascii"))
     animation = _project_path(project, meta.get("animation_config", "animations.json"))
-    sidecars = [animation] if animation.exists() else []
+    inputs = _referenced_assets(project, source, svgs)
+    for path in (animation, project / "design_spec.md", project / "spec_lock.md"):
+        if path.exists():
+            inputs.add(path)
     if meta.get("include_notes", True):
-        sidecars.extend(sorted((project / "notes").glob("*.md")))
-    for path in sidecars:
-        digest.update(path.relative_to(project).as_posix().encode("utf-8"))
+        inputs.update((project / "notes").glob("*.md"))
+    for relative in sorted(path.relative_to(project).as_posix() for path in inputs):
+        path = _project_path(project, relative)
+        digest.update(relative.encode("utf-8"))
         digest.update(b"\0")
         digest.update(file_sha256(path).encode("ascii"))
     return digest.hexdigest()
@@ -187,7 +216,7 @@ def check_draft_trace(project: Path, trace: Path) -> None:
 
 
 def _check_fingerprint(project: Path, meta: dict, *, snapshot: Path | None = None) -> None:
-    message = "draft.pptx is stale. SVG, notes or animation inputs changed. Rerun --draft."
+    message = "draft.pptx is stale. SVG, spec, asset, notes or animation inputs changed. Rerun --draft."
     try:
         current = _fingerprint(project, meta, snapshot=snapshot)
     except (ValueError, OSError) as exc:
@@ -309,6 +338,16 @@ def publish_draft(project: Path, project_name: str, *, now: datetime, also_pdf: 
         work = Path(directory)
         draft = _verified_copy(project, work, DRAFT, meta["draft_sha256"])
         report = _verified_copy(project, work, REPORT, meta["report_sha256"])
+        audit = _read_json(report)
+        if not isinstance(audit.get("output"), dict):
+            raise ValueError("Invalid draft report output. Rerun --draft.")
+        audit["draft_source"] = {
+            "output": audit["output"].copy(),
+            "backup_path": audit.get("backup_path"),
+            "report_path": str((project / REPORT).resolve()),
+            "draft_sha256": meta["draft_sha256"],
+            "report_sha256": meta["report_sha256"],
+        }
         _check_fingerprint(project, meta)
         pdf = _check_receipt(project, work, meta["draft_sha256"], also_pdf)
 
@@ -323,6 +362,9 @@ def publish_draft(project: Path, project_name: str, *, now: datetime, also_pdf: 
         # Install the PPTX last. A competing publisher can claim a timestamp
         # after the existence check, in which case try the next free second.
         for target, report_target, backup in _destinations(project, meta, now):
+            audit["output"]["path"] = str(target.resolve())
+            audit["backup_path"] = str((backup / "svg_output").resolve()) if snapshot else None
+            write_atomic_json(report, audit, indent=2)
             files = [(report, report_target)]
             if pdf is not None:
                 files.append((pdf, target.with_suffix(".pdf")))

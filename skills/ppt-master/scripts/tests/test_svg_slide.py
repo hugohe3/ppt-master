@@ -907,3 +907,11 @@ class PageTests(unittest.TestCase):
                      "component(", "icon(", "formula(", "save(", "force=True"):
             self.assertIn(word, card)
         compile(card, "describe", "exec")
+        build = self.project / "scripts" / "build_slides.py"
+        build.parent.mkdir()
+        build.write_text(card.split("s = Slide(", 1)[0] + "print(project)\n", encoding="utf-8")
+        result = subprocess.run(
+            [sys.executable, "-E", build], cwd=self.project.parent, capture_output=True, encoding="utf-8",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(Path(result.stdout.strip()), self.project.resolve())

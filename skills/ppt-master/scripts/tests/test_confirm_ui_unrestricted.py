@@ -311,6 +311,41 @@ class ConfirmUiUnrestrictedTests(unittest.TestCase):
         self.assertEqual(result['color'], original)
         self.assertEqual(result['restricted_fields'], ['color'])
 
+    def test_omission_preserves_common_choices_and_explicit_clears_win(self) -> None:
+        options = {
+            'page_count': {'value': '9'},
+            'recommend': {'image_usage': ['provided'], 'delivery_purpose': 'text'},
+            'custom_requirements': {'value': 'Keep the captions.'},
+            'color': {'value': _candidate(0)['color']},
+        }
+        for clear in (False, True):
+            client, receipt, _ = self._lean_session(options)
+            payload = {'stage': 'final'}
+            if clear:
+                payload.update(page_count='', image_usage='unrestricted', delivery_purpose='unrestricted',
+                               custom_requirements='  ', color='unrestricted')
+            response = client.post('/api/confirm', json=payload)
+            self.assertEqual(response.status_code, 200, response.get_json())
+            saved = json.loads(receipt.read_bytes())
+            self.assertEqual(saved['page_count'], 'unrestricted' if clear else '9')
+            self.assertEqual(saved['delivery_purpose'], 'unrestricted' if clear else 'text')
+            self.assertEqual(saved['image_usage'], ['unrestricted'] if clear else ['provided'])
+            self.assertEqual(saved['custom_requirements'], '' if clear else 'Keep the captions.')
+            restricted = ['color', *server._COMMON_FIELDS, 'custom_requirements']
+            self.assertEqual(saved['restricted_fields'], [] if clear else restricted)
+
+    def test_manual_path_survives_only_while_active_and_not_cleared(self) -> None:
+        for sources in (['unrestricted'], ['ai', 'web']):
+            for change, expected in (({}, 'manual'), ({'image_ai_path': 'auto'}, 'auto'),
+                                     ({'image_usage': ['none']}, None)):
+                with self.subTest(sources=sources, change=change):
+                    client, receipt, _ = self._lean_session({
+                        'recommend': {'image_usage': sources, 'image_ai_path': 'manual'},
+                    })
+                    response = client.post('/api/confirm', json={'stage': 'final', **change})
+                    self.assertEqual(response.status_code, 200, response.get_json())
+                    self.assertEqual(json.loads(receipt.read_bytes()).get('image_ai_path'), expected)
+
     def test_no_candidate_profile_locks_and_reference_clear(self) -> None:
         client, receipt, served = self._lean_session({
             'color': {'value': _candidate(0)['color'], 'locked': True},

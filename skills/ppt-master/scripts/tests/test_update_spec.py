@@ -3,6 +3,9 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 import re
 import shutil
 import subprocess
@@ -10,13 +13,16 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[1]
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+import update_spec  # noqa: E402
 from stamp_native_fallbacks import stamp_file  # noqa: E402
+from svg_slide import Slide  # noqa: E402
 
 
 UPDATE_SPEC = SCRIPTS_DIR / "update_spec.py"
@@ -87,6 +93,50 @@ class UpdateSpecNativeFallbackTests(unittest.TestCase):
         project = root / "project"
         shutil.copytree(fixture, project)
         return project
+
+    def test_only_rewritten_matching_pages_receive_new_baselines(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            project = self._copy_minimal_project(Path(temp_dir))
+            page = project / "svg_output/02.svg"
+            external = page.with_name("03.svg")
+            manifest = project / "validation/svg_slide_hashes.json"
+            slide = Slide(project_path=project, font="Arial", bg="#B23A2A")
+            slide.save(page)
+            slide.save(external)
+            external.write_bytes(external.read_bytes() + b"<!-- manual -->")
+            previous = json.loads(manifest.read_bytes())["hashes"]
+            for assignment in ("colors.accent=#334455", "typography.font_family=Georgia"):
+                before = page.read_bytes()
+                with patch.object(sys, "argv", [str(UPDATE_SPEC), str(project), assignment]):
+                    self.assertEqual(update_spec.main(), 0)
+                self.assertNotEqual(before, page.read_bytes())
+                hashes = json.loads(manifest.read_bytes())["hashes"]
+                digest = hashlib.sha256(page.read_bytes()).hexdigest()
+                self.assertEqual(hashes, {**previous, "svg_output/02.svg": digest})
+            Slide(project_path=project, font="Georgia", bg="#334455").save(page)
+            with self.assertRaises(FileExistsError):
+                slide.save(external)
+
+    def test_dry_run_and_manifest_failure_preserve_the_entire_project(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            project = self._copy_minimal_project(Path(temp_dir))
+            Slide(project_path=project, bg="#B23A2A").save(project / "svg_output/02.svg")
+            manifest = project / "validation/svg_slide_hashes.json"
+            before = {path: path.read_bytes() for path in project.rglob("*") if path.is_file()}
+            argv = [str(UPDATE_SPEC), str(project), "accent=#334455"]
+            with patch.object(sys, "argv", argv + ["--dry-run"]):
+                self.assertEqual(update_spec.main(), 0)
+            self.assertEqual(before, {path: path.read_bytes() for path in before})
+            replace = os.replace
+
+            def fail_manifest(src, dst):
+                if dst == manifest:
+                    raise OSError("busy")
+                replace(src, dst)
+
+            with patch.object(sys, "argv", argv), patch("update_spec.os.replace", side_effect=fail_manifest):
+                self.assertEqual(update_spec.main(), 2)
+            self.assertEqual(before, {path: path.read_bytes() for path in before})
 
     def test_update_restamps_touched_native_fallback_and_checker_passes(
         self,

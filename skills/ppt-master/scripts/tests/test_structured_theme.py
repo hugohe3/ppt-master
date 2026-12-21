@@ -212,6 +212,7 @@ class StructuredThemeTests(unittest.TestCase):
 | Project Name | Report |
 | Primary Language | zh-CN |
 | Outline Mode | planned |
+| Required Coverage | Summarize the report. |
 | Page Count | 1 |
 | Reading Mode | unrestricted |
 | Image Usage | unrestricted |

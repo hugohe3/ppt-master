@@ -288,6 +288,70 @@ class CompilationTests(unittest.TestCase):
         self.assertEqual(self.lock.read_bytes(), b"previous lock")
         self.assertEqual(set(self.project.iterdir()), before)
 
+    def test_compiled_lock_cannot_outlive_design_source(self) -> None:
+        from project_utils import validate_project_structure
+
+        self.design.write_text(MINIMAL + PALETTE, encoding="utf-8")
+        compile_lock(self.project)
+        before = {path: path.read_bytes() for path in (self.svg, self.lock)}
+        self.design.unlink()
+        for errors in (validate_project_artifacts(self.project)[0],
+                       validate_project_artifacts(self.project, include_design=False)[0],
+                       validate_project_structure(str(self.project))[1]):
+            self.assertIn("Missing design_spec.md", " ".join(errors))
+        result = subprocess.run(
+            [sys.executable, SCRIPTS_DIR / "update_spec.py", self.project, "accent=#334455"],
+            capture_output=True, encoding="utf-8",
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("Missing design_spec.md", result.stderr)
+        for mode in ("auto", "guided"):
+            receipt = json.loads(_cli(
+                "project_manager.py", "quick-verify", self.project, "--mode", mode, "--json", status=1,
+            ))
+            self.assertIn("Missing design_spec.md", receipt["error"])
+            self.assertEqual(receipt["expanded"], [])
+        self.assertEqual(before, {path: path.read_bytes() for path in before})
+
+    def test_outline_decisions_are_mandatory_for_both_modes(self) -> None:
+        for design in (MINIMAL, PLANNED):
+            for name in ("Required Coverage", "AI Image Acquisition Path", "Generation Mode",
+                         "Spec Refinement", "Speaker Notes", "Custom Animations", "Narration Audio"):
+                line = next(row for row in design.splitlines() if row.startswith(f"| {name} |"))
+                for replacement in ("", f"| {name} | |"):
+                    with self.subTest(name=name, replacement=replacement):
+                        self.design.write_text(design.replace(line, replacement), encoding="utf-8")
+                        with self.assertRaisesRegex(ValueError, name):
+                            compile_lock(self.project)
+                        self.assertIn(name, " ".join(validate_project_artifacts(self.project)[0]))
+
+    def test_forbidden_rejects_every_malformed_nonblank_row(self) -> None:
+        compile_lock(self.project)
+        previous = self.lock.read_bytes()
+        for invalid in ("- No logos", "* No logos (user)", "No logos (user)", "- (user)", "- No logos (user) extra"):
+            self.design.write_text(MINIMAL + f"## Forbidden\n- No shadows (user)\n\n{invalid}\n", encoding="utf-8")
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "Forbidden"):
+                compile_lock(self.project)
+            self.assertEqual(self.lock.read_bytes(), previous)
+
+    def test_primary_selectors_and_system_emoji(self) -> None:
+        for section, key, value in (
+            ("III. Visual Theme", "Mode", "unknown-mode"),
+            ("III. Visual Theme", "Visual style", "unknown-style"),
+            ("III. Visual Theme", "Image Rendering", "unknown-rendering"),
+            ("III. Visual Theme", "Image Rendering", "../modes/pyramid"),
+            ("VI. Icon Usage Specification", "Primary bundled library", "unknown-library"),
+        ):
+            self.design.write_text(MINIMAL + f"## {section}\n- **{key}**: {value}\n", encoding="utf-8")
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, value):
+                compile_lock(self.project)
+        icons = "## VI. Icon Usage Specification\n- Primary bundled library: emoji\n"
+        self.design.write_text(MINIMAL + icons, encoding="utf-8")
+        compile_lock(self.project)
+        self.assertEqual(parse_spec_lock(self.lock)["icons"], {"library": "none", "inventory": "none"})
+        bad = self.lock.read_text(encoding="utf-8").replace("library: none", "library: emoji")
+        self.assertTrue(validate_markdown_text(bad, SCHEMA_DIR / "spec_lock.schema.json", markdown_path=self.lock))
+
     def test_active_constraints_do_not_bypass_schema_checks(self) -> None:
         for body in (
             PALETTE.replace("#F4F6EE", "#BAD"),
@@ -561,6 +625,67 @@ class UnrestrictedConsumerTests(unittest.TestCase):
                 self.assertIn("proof.png", issues[0][2])
             else:
                 self.assertEqual(issues, [])
+
+    def test_binding_uses_longest_registered_filename_with_exact_boundaries(self) -> None:
+        from PIL import Image
+        from svg_quality.checker import SVGQualityChecker
+
+        names = ["team photo.png", "demo (2).png", "产品 样图.png"]
+        pool = "\n## VIII. Image Resource List\n| Filename | Content | Crop Policy | Acquire Via | Status |\n"
+        pool += "| --- | --- | --- | --- | --- |\n"
+        pool += "".join(f"| {name} | Sample | adaptive | user | Existing |\n" for name in [*names, "photo.png"])
+        binding = "- Images (binding): images/team photo.png, demo (2).png, 产品 样图.png, xphoto.png, photo.png.bak"
+        outline = OUTLINE.replace("- **Relationships**: none", binding + "\n- **Relationships**: none")
+        design = PLANNED.replace(OUTLINE, pool + outline)
+        self.spec.write_text(design, encoding="utf-8")
+        compile_lock(self.project)
+        self.assertEqual(SVGQualityChecker._extract_binding_outline_images(design), {1: set(names)})
+        self.assertEqual(SVGQualityChecker._extract_binding_outline_images(
+            "## IX. Content Outline\n### Slide 01\n- Images (binding): images/old.jpg",
+        ), {1: {"old.jpg"}})
+        for name in [*names, "photo.png"]:
+            Image.new("RGB", (40, 40), "red").save(self.images / name)
+        pictures = "".join(f'<image href="../images/{name}" width="40" height="40"/>' for name in names)
+        (self.pages / "01.svg").write_text(PAGE.replace("</svg>", pictures + "</svg>"), encoding="utf-8")
+        checker = SVGQualityChecker()
+        checker._check_illustration_resource_contract(self.project)
+        self.assertEqual(checker._illustration_issues, [])
+
+    def test_registered_and_on_demand_maps_share_the_same_permission(self) -> None:
+        from PIL import Image
+        from svg_quality.checker import SVGQualityChecker
+
+        Image.new("RGB", (40, 40), "orange").save(self.images / "map.png")
+        manifest = {"items": [{"filename": "map.png", "provider": "geo_map", "generated_by": "geo_map.py"}]}
+        (self.images / "image_sources.json").write_text(json.dumps(manifest), encoding="utf-8")
+        placed = '<image href="../images/map.png" width="40" height="40"/></svg>'
+        (self.pages / "01.svg").write_text(PAGE.replace("</svg>", placed), encoding="utf-8")
+        pool = """
+## VIII. Image Resource List
+| Filename | Content | Crop Policy | Acquire Via | Status |
+| --- | --- | --- | --- | --- |
+| map.png | Location | adaptive | script | Rendered |
+"""
+        for usage in ("provided", "none", "web"):
+            permitted = usage == "provided"
+            design = MINIMAL.replace("| Reading Mode", f"| Image Usage | {usage} |\n| Reading Mode")
+            for registered in (False, True):
+                with self.subTest(usage=usage, registered=registered):
+                    self.spec.write_text(design, encoding="utf-8")
+                    compile_lock(self.project)
+                    if registered:
+                        self.spec.write_text(design + pool, encoding="utf-8")
+                        if permitted:
+                            compile_lock(self.project)
+                        else:
+                            with self.assertRaisesRegex(ValueError, "Image Usage"):
+                                compile_lock(self.project)
+                    checker = SVGQualityChecker()
+                    checker._check_illustration_resource_contract(self.project)
+                    if permitted:
+                        self.assertEqual(checker._illustration_issues, [])
+                    else:
+                        self.assertIn("image_usage_conflict", [item[1] for item in checker._illustration_issues])
 
     def test_mixed_pool_and_manual_release_requirement(self) -> None:
         from project_management.page_context import _page_image_filenames

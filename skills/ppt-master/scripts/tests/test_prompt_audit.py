@@ -28,6 +28,51 @@ if str(SCRIPTS_DIR) not in sys.path:
 import prompt_audit  # noqa: E402
 
 
+class MarkdownAnchorTests(unittest.TestCase):
+    def test_local_and_cross_file_anchors_use_rendered_headings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "target file.md").write_text("""### 1A. `.pptx` reference (single or multiple)
+## **Data** & [Charts](guide.md)
+## `svg_quality_checker.py --template-mode`
+<a name="custom-id"></a>
+~~~
+# Example
+~~~
+""", encoding="utf-8")
+            text = """# Demo
+## Demo
+## Demo-1
+## 示例
+Another Title
+=============
+[one](#demo) [two](#demo-1) [three](#demo-1-1) [unicode](#%E7%A4%BA%E4%BE%8B) [setext](#another-title)
+[ref](target%20file.md#1a-pptx-reference-single-or-multiple)
+[labels](<target file.md#data--charts>)
+[command](target%20file.md#svg_quality_checkerpy---template-mode)
+[explicit](target%20file.md#custom-id "caption")
+[external](https://example.org/#absent) `[example](#absent)`
+````md
+```
+[ignored](#missing)
+````
+[bad](#absent)
+[old](target%20file.md#1a-pptx-reference)
+[fenced](target%20file.md#example)
+<!--
+[retired](#removed)
+-->
+## `__name__` and `<tag>`
+[code](#__name__-and-tag)
+"""
+            doc = prompt_audit.Document("guide.md", root / "guide.md", text, 0)
+            edges, findings = prompt_audit.extract_references(root, [doc])
+            self.assertEqual([item.line for item in findings], [17, 18, 19])
+            self.assertEqual({item.code for item in findings}, {"REFERENCE_ANCHOR_MISSING"})
+            self.assertTrue(all(item.path == "guide.md" for item in findings))
+            self.assertEqual([edge.target for edge in edges], ["target file.md"] * 6)
+
+
 class ThinLoadSetTests(unittest.TestCase):
     def setUp(self) -> None:
         temp = tempfile.TemporaryDirectory()
@@ -129,3 +174,43 @@ class ThinLoadSetTests(unittest.TestCase):
     def test_removed_runtime_read_still_requires_coverage(self) -> None:
         self.counts["unclassified.txt"] = 1
         self.assertEqual([item["code"] for item in self._audit()["findings"]], ["LOAD_COVERAGE_GAP"])
+
+    def test_generated_command_input_is_metered_in_load_sets(self) -> None:
+        helper = self.root / "card.py"
+        helper.write_text("print('250')\n", encoding="utf-8")
+        self.sets["generate.quick.core"]["files"].append("command:card.py describe")
+        self.sets["generate.quick.core"]["max_tokens"] = 5750
+        manifest = {
+            "schema_version": 1,
+            "audit_only": True,
+            "runtime_consumed": False,
+            "budget_policy": "fixed_upper_bound",
+            "encoding": "o200k_base",
+            "documents": {
+                "include": ["*.txt"],
+                "generated": [{"id": "command:card.py describe", "script": "card.py", "args": []}],
+                "max_tokens": 20000,
+            },
+            "file_budgets": {"command:card.py describe": 250},
+            "load_sets": self.sets,
+        }
+        path = self.root / "manifest.json"
+        path.write_text(json.dumps(manifest), encoding="utf-8")
+        for filename, tokens in self.counts.items():
+            (self.root / filename).write_text(str(tokens), encoding="utf-8")
+        with patch.object(prompt_audit, "_load_encoder") as encoder:
+            encoder.return_value.encode.side_effect = lambda text, **kwargs: range(int(text.strip()))
+            report = prompt_audit.run_audit(self.root, path)
+        self.assertEqual(report["findings"], [])
+        quick = next(item for item in report["load_sets"] if item["name"] == "generate.quick.core")
+        self.assertIn("command:card.py describe", quick["fixed_files"])
+        self.assertEqual(quick["tokens"]["max"], 5750)
+
+        helper.write_text("print('251')\n", encoding="utf-8")
+        with patch.object(prompt_audit, "_load_encoder") as encoder:
+            encoder.return_value.encode.side_effect = lambda text, **kwargs: range(int(text.strip()))
+            overflow = prompt_audit.run_audit(self.root, path)
+        self.assertEqual(
+            sorted(item["code"] for item in overflow["findings"]),
+            ["BUDGET_FILE", "BUDGET_LOAD_SET"],
+        )

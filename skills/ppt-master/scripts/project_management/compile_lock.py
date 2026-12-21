@@ -25,7 +25,7 @@ from pathlib import Path
 from slide_roster import discover_slide_svgs
 from svg_to_pptx.canvas_contract import parse_project_viewbox
 
-from .image_policy import design_image_sources
+from .image_policy import design_image_sources, image_source_allowed
 from .paths import SCHEMA_DIR
 from .project_specs import (
     IMAGE_TERMINAL_STATUSES,
@@ -143,6 +143,9 @@ def _icons(body: str) -> dict[str, str]:
     fields = _fields(body)
     rows = {}
     if library := fields.get("primary_bundled_library") or fields.get("library"):
+        # System emoji do not select a bundled SVG library.
+        if library.casefold() == "emoji":
+            library = "none"
         rows["library"] = library
     paths = [row["icon_path"] for row in _table_rows(body) if row.get("icon_path")]
     if paths:
@@ -165,8 +168,7 @@ def _images(body: str, sources: list[str]) -> dict[str, str]:
         source = row.get("Acquire Via", "").casefold()
         crop = row.get("Crop Policy", "").casefold()
         status = row.get("Status", "").casefold()
-        usage = {"user": "provided", "slice": "ai"}.get(source, source)
-        if "unrestricted" not in sources and usage not in sources:
+        if not image_source_allowed(source, sources):
             raise ValueError(
                 f"design_spec.md §VIII: Acquire Via {source!r} for {name!r} conflicts with "
                 f"§I Image Usage {', '.join(sources)}"
@@ -331,9 +333,13 @@ def render_lock(design: str, project: Path) -> str:
     lines.extend(("", "## forbidden"))
     lines.extend(f"- {row}" for row in current_spec_lock_forbidden())
     for section in ("Forbidden", "XI"):
-        for line in sections.get(section, "").splitlines():
-            if line.strip().startswith("- ") and line.strip().endswith("(user)"):
-                lines.append(line.strip())
+        for line in sections.get(section, "").splitlines()[1:]:
+            row = line.strip()
+            if not row:
+                continue
+            if not re.fullmatch(r"- \S.*\s+\(user\)", row):
+                raise ValueError(f"design_spec.md Forbidden: expected '- <rule> (user)', found {row!r}")
+            lines.append(row)
     text = "\n".join(lines) + "\n"
     _validate_lock(text, project, data["pptx_structure"]["mode"] == "structured")
     return text

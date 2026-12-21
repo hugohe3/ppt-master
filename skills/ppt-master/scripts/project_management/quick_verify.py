@@ -23,9 +23,10 @@ import sys
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+from project_utils import missing_design_error
 from slide_roster import discover_slide_svgs
 from svg_to_pptx.animation_config import resolve_animation_config_source
-from svg_to_pptx.pptx_package.export_artifacts import DRAFT
+from svg_to_pptx.pptx_package.export_artifacts import DRAFT, REPORT
 from svg_to_pptx.pptx_package.playback_options import add_playback_arguments
 from svg_xml import BOOLEAN_ATTR, COMPONENT_ATTR, MERMAID_ATTR
 
@@ -144,12 +145,31 @@ def _check(project: Path, summary: dict, mode_flags: tuple[str, ...]) -> None:
         "p50_pt": report["typography"].get("p50_pt"),
         "carriers": {name: count for name, count in totals.items() if count},
     }
+    tasks = [
+        issue["message"] for issue in report.get("project_issues", {}).get("illustration", [])
+        if issue.get("kind") == "quick_image_task"
+    ]
+    if tasks:
+        summary["checker"]["unfinished_image_tasks"] = len(tasks)
+        raise RuntimeError(" | ".join(tasks[:3]))
     if receipt["status"] != "passed" or counts["errors"]:
         errors = [
             f"{item['file'] or 'project'} [{item['rule']}] {item['message']}"[:220]
             for item in receipt.get("blocking", [])[:3]
         ]
         raise RuntimeError(" | ".join(errors) or f"Check failed. See {path}")
+
+
+def _postflight(project: Path) -> dict:
+    """Retain the exporter's compact warnings without copying the full audit."""
+    report = json.loads((project / REPORT).read_text(encoding="utf-8"))
+    warnings = report["warning_summaries"]
+    return {
+        "status": report["status"], "quality_gate": report["checks"]["quality_gate"],
+        "slides": report["package"]["slides"],
+        "warning_categories": [warning.partition("=")[0] for warning in warnings],
+        "warnings": warnings,
+    }
 
 
 def _preview(draft: Path, skip: bool, summary: dict) -> list[str]:
@@ -215,12 +235,14 @@ def _verify(args: argparse.Namespace) -> dict:
         "mode": mode, "svg_final": "skipped",
         "status": "failed", "failed_step": None, "expanded": [], "slide_count": 0,
         "checker": None, "notes": {"status": "not_run", "pages": 0}, "animations": "not_run",
-        "draft_pptx": None, "preview_status": "not_run", "contact_sheet": None,
+        "draft_pptx": None, "postflight": None, "preview_status": "not_run", "contact_sheet": None,
         "delivery": None, "publish_command": None,
     }
     step = "checker"
     try:
         design_path = project / "design_spec.md"
+        if mode == "guided" and (error := missing_design_error(project)):
+            raise RuntimeError(error)
         info = {}
         if args.mode != "quick" and design_path.is_file():
             design = design_path.read_text(encoding="utf-8-sig")
@@ -235,14 +257,15 @@ def _verify(args: argparse.Namespace) -> dict:
         motion = _switch(info, "Custom Animations")
         if notes == "disabled" and not args.with_notes:
             args.no_notes = True
-        if motion == "disabled" and not (
-            args.with_animations or args.animation_config or args.animation or args.transition
-        ):
-            args.no_animations = True
         config = resolve_animation_config_source(
             project, args.animation_config, recorded_narration=bool(args.recorded_narration),
             no_animations=args.no_animations, roundtrip=False,
         )
+        if motion == "disabled" and not (
+            args.no_animations or args.with_animations or args.animation or args.inherit_motion_from
+            or config or (project / "animations.json").is_file()
+        ):
+            args.animation = "none"
         config_flags = ("--animation-config", config) if config is not None else ()
         checker_flags = ("--no-animations",) if args.no_animations else config_flags
 
@@ -273,7 +296,7 @@ def _verify(args: argparse.Namespace) -> dict:
         elif not args.no_animations and (motion == "enabled" or args.with_animations or config is not None):
             raise RuntimeError(f"Custom Animations enabled. Missing {config or 'animations.json'}.")
         else:
-            summary["animations"] = "disabled" if args.no_animations else "absent"
+            summary["animations"] = "disabled" if args.no_animations or args.animation == "none" else "absent"
 
         step = "draft"
         if mode == "guided":
@@ -282,6 +305,7 @@ def _verify(args: argparse.Namespace) -> dict:
         if not draft.is_file():
             raise RuntimeError(f"Missing draft {draft}")
         summary["draft_pptx"] = str(draft)
+        summary["postflight"] = _postflight(project)
 
         step = "preview"
         renders = _preview(draft, args.skip_preview, summary)
@@ -310,6 +334,12 @@ def run(args: argparse.Namespace) -> int:
     else:
         for key, value in summary.items():
             if value is not None:
+                if key == "postflight":
+                    print(f"[POSTFLIGHT] status={value['status']} quality_gate={value['quality_gate']} "
+                          f"slides={value['slides']} warning_categories={len(value['warning_categories'])}")
+                    if value["warnings"]:
+                        print("[POSTFLIGHT][WARNING] " + " | ".join(value["warnings"]))
+                    continue
                 if isinstance(value, (dict, list)):
                     value = json.dumps(value, ensure_ascii=False)
                 print(f"{key}: {value}")

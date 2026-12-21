@@ -18,6 +18,7 @@ Dependencies:
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import stat
 import tempfile
@@ -50,6 +51,18 @@ def reject_svg_symlinks(path: Path) -> None:
     for part in (*reversed(path.parents), path):
         if part.is_symlink() or _is_junction(part):
             raise SvgWriteConflict(f"Refusing symlink or junction {part}. Use the real SVG path.")
+
+
+def read_slide_manifest(path: Path) -> dict:
+    """Read the composer's edit baselines without accepting unknown formats."""
+    reject_svg_symlinks(path)
+    if not path.exists():
+        return {"schema_version": 1, "hashes": {}}
+    state = json.loads(path.read_text(encoding="utf-8"))
+    if (not isinstance(state, dict) or state.get("schema_version") != 1
+            or not isinstance(state.get("hashes"), dict)):
+        raise ValueError(f"Invalid slide hash manifest: {path}")
+    return state
 
 
 def select_svg_pages(project: Path, pages: Sequence[str | Path]) -> list[Path]:

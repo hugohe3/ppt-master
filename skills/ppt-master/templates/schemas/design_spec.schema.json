@@ -87,6 +87,23 @@
         "required": false
       }
     ],
+    "conditions": [
+      {
+        "id": "outline_mode_decisions",
+        "when": {"section": "project_information", "field": "Outline Mode"},
+        "then": {
+          "required_fields": [
+            {
+              "section": "project_information",
+              "fields": [
+                "Required Coverage", "AI Image Acquisition Path", "Generation Mode",
+                "Spec Refinement", "Speaker Notes", "Custom Animations", "Narration Audio"
+              ]
+            }
+          ]
+        }
+      }
+    ],
     "slides": {
       "section": "content_outline",
       "default_mode": "planned",

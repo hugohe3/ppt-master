@@ -377,7 +377,7 @@ Internal `template_reuse_scope`, `template_adherence` and retired
 | `page_count` | Missing, blank or `unrestricted` resolves to `unrestricted`. A positive integer or an ordered inclusive range such as `"12-15"` sets a limit. Planned outlines resolve the range to an exact roster in §IX. |
 | `delivery_purpose` | `unrestricted` leaves reading mode open with a balanced sizing baseline. Explicit `presentation`, `balanced` or `text` selects presenter-led, shared or self-contained reading respectively. |
 | `image_usage` | A non-empty array of distinct source IDs. `["unrestricted"]` allows a subject-specific mix of source material, web images, generated images and maps. `["none"]` disallows images. Each of these two choices must stand alone. |
-| `image_ai_path` | `auto`, `api`, `host-native` or `manual`. Available under advanced image settings for unrestricted sources, expanded when `ai` is selected. Defaults to `auto`. A final explicit `ai` selection must carry a path. Other concrete selections omit it. |
+| `image_ai_path` | `auto`, `api`, `host-native` or `manual`. Available under advanced image settings for unrestricted sources, expanded when `ai` is selected. Defaults to `auto`. An active AI choice requires a submitted or prefilled path. Other concrete selections omit it. |
 | `image_notes` | Optional prose for required assets, page roles and exclusions. The browser omits blank notes. |
 
 Specific sources can combine `provided`, `web`, `ai` and `placeholder`.
@@ -469,6 +469,11 @@ fields. Earlier six-field submissions are expanded before saving. Non-empty
 `custom_requirements` joins the restricted list. Unrestricted visual keys
 and their behavior fields are omitted. Common fields retain their explicit
 unrestricted values.
+
+Omitted common fields in a compact final submission inherit the Stage 2
+values, including an active AI path. To release a prefilled constraint,
+submit `unrestricted` for that choice or clear the text in `custom_requirements`.
+Locked fields still follow the profile.
 
 For example, after setting only a palette, a final receipt contains the
 following values alongside the Stage-1 answers and production settings.

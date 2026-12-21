@@ -102,10 +102,12 @@ def _confirmed_result(project: Path) -> dict:
     return data
 
 
-def _recorded(value: object) -> str:
+def _recorded(value: object, *, allow_none: bool = False) -> str:
     """Discard empty cells and unfinished scaffold instructions."""
     text = value.strip() if isinstance(value, str) else ""
-    if text.casefold() in {"none", "unknown"} or text.startswith(("[fill", "{{")):
+    if text.casefold() == "none" and not allow_none:
+        return ""
+    if text.casefold() == "unknown" or text.startswith(("[fill", "{{")):
         return ""
     return text
 
@@ -307,6 +309,7 @@ def _project_fields(
         "Reading Mode": "delivery_purpose",
         "Content Strategy": "content_divergence",
         "Design Style": "visual_style",
+        "Image Usage": "image_usage",
         "AI Image Acquisition Path": "image_ai_path",
         "Generation Mode": "generation_mode",
         "Spec Refinement": "refine_spec",
@@ -316,13 +319,16 @@ def _project_fields(
         "Required Coverage": "required_coverage",
     }
     for label, key in records.items():
-        fields[label] = _recorded(info.get(label)) or confirmed.get(key)
+        image_choice = key in ("image_usage", "image_ai_path")
+        fallback = confirmed.get(key)
+        if isinstance(fallback, str):
+            fallback = _recorded(fallback, allow_none=image_choice)
+        fields[label] = _recorded(info.get(label), allow_none=image_choice) or fallback
     acquisition = "AI Image Acquisition Path"
     # A superseded UI receipt cannot resolve conflicting acquisition permissions.
-    if "image_ai_path" in confirmed and confirmed["image_ai_path"] != fields[acquisition]:
+    if ("image_ai_path" in confirmed and fields[acquisition] != "none"
+            and confirmed["image_ai_path"] != fields[acquisition]):
         fields[acquisition] = _UNKNOWN
-    for label in (acquisition, "Content Strategy"):
-        fields[label] = _recorded(fields[label])
     if fields["Speaker Notes"] is False and confirmed.get("proactive_narration_audio") is True:
         fields["Speaker Notes"] = "enabled — Narration Audio dependency"
     return fields
@@ -391,7 +397,7 @@ def _render(
         f"- **Confirmed UI receipt**: {'confirm_ui/result.json' if confirmed else 'No confirmed receipt'}",
     ]
     for key in ("design_spec_depth", "design_direction_mode", "restricted_fields", "unrestricted_fields",
-                "image_usage", "image_notes", "reference_doc", "custom_requirements"):
+                "image_notes", "reference_doc", "custom_requirements"):
         if key in confirmed:
             lines.append(f"- **{key}**: {_cell(confirmed[key])}")
     lines += [

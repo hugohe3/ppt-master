@@ -44,6 +44,19 @@ def _bands(percent, color, background='white'):
 
 
 class PixelHealthTests(unittest.TestCase):
+    def test_discover_live_preview_before_explicit_url_override(self):
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(visual_review, "process_alive", return_value=True),
+        ):
+            project = Path(directory)
+            lock = project / "live_preview" / "lock.json"
+            lock.parent.mkdir()
+            lock.write_text('{"port": 6123, "pid": 123}', encoding="utf-8")
+            self.assertEqual(visual_review.discover_server_url(project), "http://127.0.0.1:6123")
+        usage = visual_review.__doc__
+        self.assertLess(usage.index("live_preview/lock.json"), usage.index("--server-url http://localhost:6060"))
+
     def test_normal_layout_sparse_quote_and_primary_color_composition(self):
         normal = Image.new('RGB', (640, 360), 'white')
         draw = ImageDraw.Draw(normal)

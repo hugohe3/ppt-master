@@ -1730,14 +1730,6 @@ def _write_postflight_report(
             else None
         ),
     }
-    if draft:
-        write_atomic_json(report_path, report, indent=2)
-    else:
-        report_path.parent.mkdir(parents=True, exist_ok=True)
-        report_path.write_text(
-            json.dumps(report, ensure_ascii=False, indent=2) + '\n',
-            encoding='utf-8',
-        )
     warnings = _postflight_warning_summaries(
         quality_gate=quality_gate,
         introduced_warning_count=introduced_warning_count,
@@ -1748,6 +1740,15 @@ def _write_postflight_report(
         dangerous_nonconforming_export=dangerous_nonconforming_export,
         dangerous_normalization_count=dangerous_normalization_count,
     )
+    report['warning_summaries'] = list(warnings)
+    if draft:
+        write_atomic_json(report_path, report, indent=2)
+    else:
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        report_path.write_text(
+            json.dumps(report, ensure_ascii=False, indent=2) + '\n',
+            encoding='utf-8',
+        )
     return _PostflightReceipt(
         output_path=output_path,
         report_path=report_path,

@@ -12,10 +12,10 @@ because cairo's text API has no font-fallback chain — CJK characters render as
 tofu boxes for any deck whose font-family list relies on system fallback.
 
 Usage:
-    python3 scripts/visual_review.py <project_path>
+    python3 scripts/visual_review.py <project_path>  # Read live_preview/lock.json automatically
     python3 scripts/visual_review.py <project_path> --pages 02 03
     python3 scripts/visual_review.py <project_path> --contact-sheet
-    python3 scripts/visual_review.py <project_path> --server-url http://localhost:5050
+    python3 scripts/visual_review.py <project_path> --server-url http://localhost:6060
 
 Exit codes (per references/visual-review.md §7):
     0 — all requested pages rendered

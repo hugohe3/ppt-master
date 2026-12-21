@@ -35,6 +35,7 @@ if str(_SCRIPTS) not in sys.path:
 import pptx_preview  # noqa: E402
 import project_manager  # noqa: E402
 from project_management.compile_lock import compile_lock  # noqa: E402
+from project_management.image_policy import quick_image_task_errors  # noqa: E402
 
 _DESIGN = """<!-- ppt-master-schema: design-spec/v1 -->
 # Sales - Design Spec
@@ -45,6 +46,7 @@ _DESIGN = """<!-- ppt-master-schema: design-spec/v1 -->
 | Project Name | Sales |
 | Primary Language | en-US |
 | Outline Mode | unrestricted |
+| Required Coverage | Compare regional sales. |
 | Page Count | 1 |
 | Reading Mode | unrestricted |
 | Reference Document | docs/brand.md |
@@ -148,6 +150,9 @@ class QuickVerifyTests(unittest.TestCase):
         self.assertFalse(receipt["pdf_checked"])
         self.assertFalse(receipt["odp_checked"])
         self.assertEqual(result["delivery"]["blockers"], 0)
+        report = json.loads((self.preview / "draft.report.json").read_bytes())
+        self.assertEqual(result["postflight"]["status"], report["status"])
+        self.assertEqual(result["postflight"]["warnings"], report["warning_summaries"])
         with zipfile.ZipFile(self._publish(result)) as archive:
             self.assertIn(b"Regional results.", archive.read("ppt/notesSlides/notesSlide1.xml"))
 
@@ -209,6 +214,55 @@ class QuickVerifyTests(unittest.TestCase):
         self.assertIn("animations.json", result["error"])
         self.assertFalse(self.draft.exists())
 
+    def test_quick_image_tasks_block_only_the_final_gate(self) -> None:
+        images = self.project / "images"
+        images.mkdir()
+        for manifest, status in (("image_queries.json", "Needs-Selection"), ("image_prompts.json", "Needs-Manual")):
+            (images / manifest).write_text(json.dumps({"items": [{"filename": "team.png", "status": status}]}),
+                                           encoding="utf-8")
+        (images / "team.png").touch()
+        for stage in ("early", "final"):
+            result = subprocess.run([
+                sys.executable, _SCRIPTS / "svg_quality_checker.py", self.project, "--quick-generate",
+                "--stage", stage, "--receipt", "json",
+            ], capture_output=True, encoding="utf-8")
+            self.assertEqual(result.returncode, int(stage == "final"), result.stdout + result.stderr)
+            self.assertEqual(json.loads(result.stdout)["blocking_count"], 2 if stage == "final" else 0)
+        blocked = self._json("--skip-preview", expected=1)
+        self.assertEqual(blocked["checker"]["unfinished_image_tasks"], 2)
+        for name in ("Needs-Manual", "Needs-Selection"):
+            self.assertIn(name, blocked["error"])
+        self.assertFalse(self.draft.exists())
+        for status in ("Pending", "Failed"):
+            tasks = [{"filename": "team.png", "status": status}]
+            (images / "image_queries.json").write_text(json.dumps({"items": tasks}), encoding="utf-8")
+            self.assertIn(status, " ".join(quick_image_task_errors(self.project)))
+        ignored = [{"status": status} for status in ("skipped", "cancelled", "replanned", "Generated", "Sourced")]
+        ignored.extend({"status": "Needs-Manual", **flag} for flag in (
+            {"active": False}, {"required": False}, {"optional": True},
+            {"skipped": True}, {"cancelled": True}, {"replanned": True},
+        ))
+        for path in images.glob("*.json"):
+            path.write_text(json.dumps({"items": ignored}), encoding="utf-8")
+        self._json("--skip-preview")
+
+    def test_disabled_proactive_motion_keeps_existing_config_or_default_transition(self) -> None:
+        self._compile(_DESIGN.replace("enabled |", "disabled — by request |"))
+        sidecar = self.project / "animations.json"
+        sidecar.write_text('{"defaults":{"transition":{"effect":"push"}}}', encoding="utf-8")
+        self.assertEqual(self._json("--skip-preview")["animations"], "passed")
+        with zipfile.ZipFile(self.draft) as archive:
+            self.assertIn(b"<p:push", archive.read("ppt/slides/slide1.xml"))
+        sidecar.unlink()
+        self.assertEqual(self._json("--skip-preview")["animations"], "disabled")
+        with zipfile.ZipFile(self.draft) as archive:
+            page = archive.read("ppt/slides/slide1.xml")
+            self.assertIn(b"<p:fade", page)
+            self.assertNotIn(b"<p:timing", page)
+        self._json("--no-animations", "--skip-preview")
+        with zipfile.ZipFile(self.draft) as archive:
+            self.assertNotIn(b"<p:transition", archive.read("ppt/slides/slide1.xml"))
+
     def test_static_guided_keeps_timing_but_ignores_deleted_group(self) -> None:
         sidecar = self.project / "animations.json"
         config = {"slides": {"01_sales": {
@@ -219,7 +273,8 @@ class QuickVerifyTests(unittest.TestCase):
         self.assertIn("deleted", self._json("--skip-preview", expected=1)["error"])
         self._json("--no-animations", "--skip-preview")
         self._compile(_DESIGN.replace("enabled |", "disabled — by request |"))
-        result = self._json("--skip-preview")
+        self.assertIn("deleted", self._json("--skip-preview", expected=1)["error"])
+        result = self._json("--no-animations", "--skip-preview")
         self.assertEqual(result["notes"]["status"], "disabled")
         self.assertEqual(result["animations"], "disabled")
         with zipfile.ZipFile(self.draft) as archive:
@@ -307,6 +362,11 @@ class QuickVerifyTests(unittest.TestCase):
             data = {"status": "passed"}
         elif script == "svg_to_pptx":
             self.draft.touch()
+            report = {
+                "status": "passed-with-warnings", "checks": {"quality_gate": "passed"}, "package": {"slides": 1},
+                "warning_summaries": ["quality_introduced_warnings=2", "generic_only_font_stacks=1"],
+            }
+            (self.preview / "draft.report.json").write_text(json.dumps(report), encoding="utf-8")
         elif script == "pptx_preview":
             for key, name in (("contact_sheet", "contact_sheet.png"), ("odp", "draft.odp"), ("pdf", "draft.pdf")):
                 (self.preview / name).touch()
@@ -349,6 +409,9 @@ class QuickVerifyTests(unittest.TestCase):
                                          "--pdf", str(self.preview / "draft.pdf"),
                                          "--odp", str(self.preview / "draft.odp")])
         self.assertEqual(result["checker"]["warnings"], 2)
+        self.assertEqual(result["postflight"]["status"], "passed-with-warnings")
+        self.assertEqual(result["postflight"]["warning_categories"],
+                         ["quality_introduced_warnings", "generic_only_font_stacks"])
         self.assertEqual(result["contact_sheet"], str(self.preview / "contact_sheet.png"))
         self.assertEqual(result["delivery"], {"status": "passed-with-advisories", "blockers": 0, "warnings": 1})
 
@@ -383,6 +446,19 @@ class QuickVerifyTests(unittest.TestCase):
         self.assertEqual(export[export.index("--conversion-trace") + 1], "validation/custom.trace.json")
         self.assertIn("--with-notes", export)
 
+    def test_disabled_motion_forwards_only_the_object_animation_default(self) -> None:
+        self.failure = None
+        self._compile(_DESIGN.replace("enabled", "disabled"))
+        (self.project / "animations.json").unlink()
+        for args, expected in (((), ["-a", "none"]), (("-a", "auto"), ["-a", "auto"]),
+                               (("--no-animations",), ["--no-animations"])):
+            with self.subTest(args=args), patch("subprocess.run", side_effect=self._simulate) as child:
+                self._json("--skip-preview", *args)
+                export = next(
+                    call.args[0] for call in child.call_args_list if Path(call.args[0][1]).stem == "svg_to_pptx"
+                )
+                self.assertEqual(export[3:], ["--draft", "--no-notes", *expected])
+
     def test_guided_flags_and_optional_finalize_failure(self) -> None:
         self.failure = "finalize_svg"
         with patch("subprocess.run", side_effect=self._simulate) as child:
@@ -410,6 +486,9 @@ class QuickVerifyTests(unittest.TestCase):
         self.assertEqual(child.call_count, 3)
         self.assertIn("expanded: []", out)
         self.assertIn("animations: absent", out)
+        self.assertIn("[POSTFLIGHT] status=passed-with-warnings", out)
+        self.assertIn("warning_categories=2", out)
+        self.assertIn("generic_only_font_stacks=1", out)
         self.assertIn("--publish-draft", out)
 
     def test_one_read_per_page_and_no_expanders_for_comments_or_provenance(self) -> None:
