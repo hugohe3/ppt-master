@@ -1,12 +1,12 @@
 # Planning Core
 
-[Standard Mode](../workflows/profiles/quick-generate.md) §2 keeps decisions in context. In Advanced Mode Step 4, the [Strategist](./strategist.md) records restrictions in `design_spec.md` and runs `compile-lock` to derive `spec_lock.md`.
+[Quick Mode](../workflows/profiles/quick-generate.md) §2 keeps decisions in context. In Guided Mode Step 4, the [Strategist](./strategist.md) records restrictions in `design_spec.md` and runs `compile-lock` to derive `spec_lock.md`.
 
 Honor source facts, prepared resources and explicit restrictions. With a planned outline, content, `Relationships`, roster and rhythm bind. Macro `Composition`, motif and pattern hints remain flexible References unless marked `(binding)`.
 
 ## 1. Communication Contract
 
-Resolve six open-prose answers directly in Standard Mode or as editable, clearable Stage-1 drafts in Advanced Mode.
+Resolve six open-prose answers directly in Quick Mode or as editable, clearable Stage-1 drafts in Guided Mode.
 
 | Field | Question |
 |---|---|
@@ -38,10 +38,10 @@ With notes disabled, all required meaning stays on the slide or confirmed presen
 
 ## 3. Content
 
-- **Page count**: Advanced Mode forms a narrow internal range in Stage 1, confirms `Page Count` in Stage 2 (exact, range or `unrestricted`), and freezes an exact count for `planned` before Gate 1 from source volume, outcome, delivery context, and reading mode (*exactly*, *1:1*, or preservation locks it directly). When source material spans multiple parallel cases, artworks, or options, reserve room before locking the count for cross-case comparison or typology synthesis; on presenter-led decks that also serve as post-session leave-behinds, separate lean live slides from denser reference/appendix spreads rather than crowding every page with both roles. For a planned outline, finalized roster IDs, count, and order are invariant unless repaired upstream.
+- **Page count**: Guided Mode forms a narrow internal range in Stage 1, confirms `Page Count` in Stage 2 (exact, range or `unrestricted`), and freezes an exact count for `planned` before Gate 1 from source volume, outcome, delivery context, and reading mode (*exactly*, *1:1*, or preservation locks it directly). When source material spans multiple parallel cases, artworks, or options, reserve room before locking the count for cross-case comparison or typology synthesis; on presenter-led decks that also serve as post-session leave-behinds, separate lean live slides from denser reference/appendix spreads rather than crowding every page with both roles. For a planned outline, finalized roster IDs, count, and order are invariant unless repaired upstream.
 - **Material divergence** (`content_divergence`): spectrum from *stay close* → *balanced* (default when blank) → *free*. **Hard rule — facts stay sourced however free the user asks**: divergence reshapes source material and never licenses outside claims or numbers (gap-filling belongs to [`topic-research`](../workflows/stages/topic-research.md)).
 - **Fact provenance**: when `sources/*.facts.json` exists, cite its stable IDs (`Fact IDs: F001, ...`) on every page using external claims. Mark invented demo KPIs/targets/ratios `Data class: scenario` (never with a `fact_id`). Values readable only inside a source image are source facts naming that image as origin; when actionable reference material (such as a checklist, matrix, or worked steps) is trapped inside a low-legibility source photograph, transcribe it into an editable native slide or table instead of displaying the unreadable photo as the content.
-- **Per-block expression**: semantic relationship chooses the form — prose for argument, cause, and continuity; bullets/numbers only for genuinely parallel or ordered items, never to make layout easier or fill a template list slot. Advanced Mode §IX (`planned`) at `complete` depth writes usable phrasing; `brief` depth writes one compact bullet per block with every claim, fact, relationship, and qualifier intact (neither is a skeleton).
+- **Per-block expression**: semantic relationship chooses the form — prose for argument, cause, and continuity; bullets/numbers only for genuinely parallel or ordered items, never to make layout easier or fill a template list slot. Guided Mode §IX (`planned`) at `complete` depth writes usable phrasing; `brief` depth writes one compact bullet per block with every claim, fact, relationship, and qualifier intact (neither is a skeleton).
 - **Information model, not source object type**:
   - Qualitative `order` / `link` / `parent` / `membership` / `contrast` / `overlap` → record units and source-stated relationship (or `none`) on the page's `Relationships` line; no shapes, coordinates, or named models (Executor decides topology at runtime).
   - Values/dates/durations determining mark geometry → **Chart** (prefer native Excel). Row × column header matrix → **Table** (prefer native).

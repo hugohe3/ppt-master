@@ -344,8 +344,8 @@ Outputs (per source deck, prefixed by file stem):
 `project_manager.py import-sources` runs this automatically for PPTX/PPTM/PPSX/PPSM/POTX/POTM inputs and stores the bundle directly under `analysis/`. Multi-deck per project: each deck uses its archived stem, including any collision suffix, for `<stem>.*` artifacts and its `decks[]` entry in the shared `source_profile.json` index. Re-running intake for an existing archived stem replaces its entry. The beautify profile stays single-deck and reads one chosen deck's `<stem>.*` artifacts.
 
 Usage boundary:
-- Standard generation uses these fields as facts and recommendation candidates; it does not inherit source slide coordinates or page order by default.
-- Beautify promotes selected identity/content fields into locked constraints after confirmation and redraws SmartArt meaning with ordinary editable shapes.
+- Ordinary generation uses these fields as facts and recommendation candidates. Source coordinates and page order remain optional by default.
+- Beautify preserves wording, order and page count, then redraws SmartArt relationships with editable shapes. Quick Mode resolves identity directly. Guided Mode confirms it during planning.
 
 ## `pptx_to_svg.py`
 

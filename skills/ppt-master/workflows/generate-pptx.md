@@ -1,10 +1,10 @@
 ---
-description: Advanced Mode (opt-in guided Generate PPTX authority) for interactive confirmation, single-source design_spec.md, deterministic compile-lock, spec_review, split handoff, and verified native PPTX export.
+description: Guided Mode (opt-in Generate PPTX authority) for interactive confirmation, single-source design_spec.md, deterministic compile-lock, spec_review, split handoff, and verified native PPTX export.
 ---
 
-# Generate PPTX Route — Advanced Mode (Guided)
+# Generate PPTX Route — Guided Mode
 
-> Opt-in guided runtime selected by [`routing.md`](./routing.md) when the user asks for interactive confirmation / Confirm UI, style/palette selection before authoring, outline review (`refine_spec`), `split` handoff, `visual-review`, or `live-preview` annotation. Ordinary Generate PPTX requests default to **Standard Mode** ([`quick-generate.md`](./profiles/quick-generate.md)).
+> Enter only on the planning, confirmation or review triggers in [`routing.md`](./routing.md) §3. Delegated confirmation stays in Guided Mode. Other Generate PPTX requests default to [Quick Mode](./profiles/quick-generate.md).
 
 **Pipeline**: `Sources → [Topic Research] → Init → Template Prep → Stage-1 Confirm → [Install Template] → Stage-2 Solution → [Image Acquisition / Vector Prep] → Executor + Live Preview → Quality Check → Post-processing → Export`
 
@@ -120,7 +120,7 @@ Read ${SKILL_DIR}/references/canvas-formats.md
    python3 ${SKILL_DIR}/scripts/project_manager.py compile-lock <project_path>
    python3 ${SKILL_DIR}/scripts/project_manager.py validate <project_path>
    ```
-5. After Gate 2, write any [`video-design.md`](../references/video-design.md) §3 pre-SVG narration (supplied final/literal script verbatim, or Advanced Mode self-authored recorded/self-running narration; always `Outline Mode: planned`) to `notes/total.md` once before Step 5. Split only in Step 7.1.
+5. After Gate 2, write any [`video-design.md`](../references/video-design.md) §3 pre-SVG narration (supplied final/literal script verbatim, or Guided Mode self-authored recorded/self-running narration; always `Outline Mode: planned`) to `notes/total.md` once before Step 5. Split only in Step 7.1.
 
 - **Confirmation 💡 notes** (in user's language): always surface the **Unrestricted** option (default: no artificial design/outline locks unless customized) alongside concrete directions and opt-in `refine_spec`; add a split-mode handoff note (`resume-execute`) only when `split` is selected or the session is genuinely heavy.
 

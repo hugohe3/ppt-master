@@ -5,15 +5,15 @@ This directory is used for storing in-progress projects.
 ## Create a New Project
 
 ```bash
-# Defer the canvas to authoring:
-python3 skills/ppt-master/scripts/project_manager.py init my_project
-# Or record an exact registered canvas:
+# Quick Mode (default for Generate PPTX) defers the canvas to authoring here.
+python3 skills/ppt-master/scripts/project_manager.py init my_project --quick-generate
+# Guided Mode with an exact registered canvas
 python3 skills/ppt-master/scripts/project_manager.py init my_widescreen --format ppt169
 ```
 
 Pass `--format` only when the canvas exactly matches a registered format. If it
-is omitted, the canvas is determined during authoring and recorded in
-`spec_lock.md` for Default Generate or by the first SVG for Quick Generate.
+is omitted, Quick Mode uses the first SVG to establish the canvas.
+Guided Mode records it in `design_spec.md` and compiles `spec_lock.md` from that file.
 
 ## Directory Structure
 
@@ -21,8 +21,9 @@ A typical project usually contains the following:
 
 ```
 project_name[_registered_format]_YYYYMMDD/
-├── README.md
-├── design_spec.md
+├── README.md                     # Guided Mode project overview
+├── design_spec.md                # Guided Mode design decisions
+├── spec_lock.md                  # Compiled from design_spec.md in Guided Mode
 ├── sources/
 │   ├── Raw files / URL archives / Converted Markdown
 │   └── *_files/                  # Markdown companion resource directory (e.g., images)
@@ -35,7 +36,7 @@ project_name[_registered_format]_YYYYMMDD/
 ├── svg_output/
 │   ├── 01_xxx.svg
 │   └── ...
-├── svg_final/
+├── svg_final/                    # Guided Mode previews
 │   ├── 01_xxx.svg
 │   └── ...
 ├── templates/                    # Project-level templates (if any)

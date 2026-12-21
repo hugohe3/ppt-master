@@ -2,7 +2,7 @@
 """
 PPT Master - Draft and Publication Integration Tests
 
-Exercise the exporter and delivery checker against a temporary Quick project.
+Exercise the exporter and delivery checker against a temporary Quick Mode project.
 
 Usage:
     python3 -m unittest tests.test_draft_publish

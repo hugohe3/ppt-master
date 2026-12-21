@@ -31,7 +31,7 @@ Each route owns its procedure.
 3. Read [`workflows/routing.md`](workflows/routing.md) to select exactly one route and profile.
 4. Read only that selected runtime authority and its triggered supporting files.
 
-**Hard rule — selected authority only**: never load a second top-level route or both Standard Mode and Advanced Mode runtimes. Image to PPTX and Beautify are mutually exclusive.
+**Hard rule — selected authority only**: never load a second top-level route or both Quick Mode and Guided Mode. Image to PPTX and Beautify are mutually exclusive.
 
 ## Authored Expression Range
 

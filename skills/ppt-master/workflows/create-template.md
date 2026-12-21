@@ -337,7 +337,7 @@ Selection follows [`routing.md`](./routing.md) §7. Frontmatter examples live in
 
 Brand lists the spec plus real identity assets; Style lists only its spec; both state `SVG roster: N/A` and `Native structure: N/A`, and Style adds `Visual review trigger: N/A (advisory focus only)`.
 
-**Handoff**: the exact `<template_workspace>/` root is the current-conversation handoff to Advanced Mode Step 3 (appearing as the specified candidate, defaulting Stage 1 to template mode, preselected only when it is the sole root) or Standard Mode §2 (validated and installed directly via [`apply-template-workspace`](./stages/apply-template-workspace.md)). After selection/installation, application resolves its spec(s), ignores `exports/`, and authors new `svg_output/` pages — neither the reference nor the prototypes are upgraded in place, and any older flat or legacy package is evidence only.
+**Handoff**: the exact `<template_workspace>/` root is the current-conversation handoff to Guided Mode Step 3 (appearing as the specified candidate, defaulting Stage 1 to template mode, preselected only when it is the sole root) or Quick Mode §2 (validated and installed directly via [`apply-template-workspace`](./stages/apply-template-workspace.md)). After selection/installation, application resolves its spec(s), ignores `exports/`, and authors new `svg_output/` pages — neither the reference nor the prototypes are upgraded in place, and any older flat or legacy package is evidence only.
 
 ---
 

@@ -6,9 +6,9 @@ description: Shared post-processing stage for narration audio, PPTX embedding, P
 
 > Shared narration stage, run after the owning route's notes step. Edge, ElevenLabs, MiniMax, and timestamp-capable CosyVoice produce per-slide audio/SRT pairs; Qwen and OpenAI are audio-only. The caller owns final PPTX integration. Context-independent: it reads `notes/*.md` and the selected voice catalog, chooses no route, and patches no slide design. Tool behavior, prerequisites, keys, and every flag are documented in [`narration.md`](../../scripts/docs/narration.md).
 
-**Trigger** — Standard Mode selects narration by request or active context. Advanced Mode requires `Narration Audio` enabled in `design_spec.md` §I (update the outcome and provenance for a later request). Edit Native PPTX follows the confirmed plan.
+**Trigger** — Quick Mode selects narration by request or active context. Guided Mode requires `Narration Audio` enabled in `design_spec.md` §I (update the outcome and provenance for a later request). Edit Native PPTX follows the confirmed plan.
 
-**Hard dependency — speaker notes**: complete per-slide notes (`notes/*.md` — split from `notes/total.md` in Standard Mode §4 or Advanced Mode Step 7.1, or `notes/<svg-stem>.md` keyed by output page in Edit Native via `page_plan.json` where copies inherit source notes) must exist before entry. Missing notes return to the owning route (Generate: notes branch + `total_md_split.py`; Edit Native: [`edit-native-pptx`](../edit-native-pptx.md) §6 — never run `total_md_split.py` on a round-trip workspace).
+**Hard dependency — speaker notes**: complete per-slide notes (`notes/*.md` — split from `notes/total.md` in Quick Mode §4 or Guided Mode Step 7.1, or `notes/<svg-stem>.md` keyed by output page in Edit Native via `page_plan.json` where copies inherit source notes) must exist before entry. Missing notes return to the owning route (Generate: notes branch + `total_md_split.py`; Edit Native: [`edit-native-pptx`](../edit-native-pptx.md) §6 — never run `total_md_split.py` on a round-trip workspace).
 
 ## When to Run
 
@@ -19,7 +19,7 @@ description: Shared post-processing stage for narration audio, PPTX embedding, P
 
 ## Step 1: Determine the deck's language
 
-Infer `zh` / `en` / `ja` / `ko` / … from the notes without a detection script. For Chinese choose `zh-CN` (default), `zh-TW`, or `zh-HK` from context. If unclear, Standard Mode uses the best supported default. Advanced Mode may ask in Step 3.
+Infer `zh` / `en` / `ja` / `ko` / … from the notes without a detection script. For Chinese choose `zh-CN` (default), `zh-TW`, or `zh-HK` from context. If unclear, Quick Mode uses the best supported default. Guided Mode may ask in Step 3.
 
 ---
 
@@ -38,9 +38,9 @@ From the catalog, pick **3–6 candidates** covering both genders when available
 
 ## Step 3: Resolve generation settings
 
-**Standard Mode — no settings prompt**. Apply explicit values and resolve the rest from the recommendations below. Keep video off unless requested. For direct video, embed narration, run native export only if `powerpoint_video.py --check` succeeds and mix resolved sound cues automatically. Explicit slideshow capture stops at the capture-ready PPTX until the user supplies the recording. Require timestamp support only for cue sync or subtitle delivery.
+**Quick Mode — no settings prompt**. Apply explicit values and resolve the rest from the recommendations below. Keep video off unless requested. For direct video, embed narration, run native export only if `powerpoint_video.py --check` succeeds and mix resolved sound cues automatically. Explicit slideshow capture stops at the capture-ready PPTX until the user supplies the recording. Require timestamp support only for cue sync or subtitle delivery.
 
-**Advanced Mode / Edit Native PPTX only — one mandatory interaction**. Resolve all five decisions in a single message with one recommendation each. Run `powerpoint_video.py --check` before offering automatic video export (an explicit slideshow-capture choice skips the check and uses the manual handoff). **Cloned-voice fast path**: when the user mentioned a cloned voice or "my own voice", in any language, with a `voice_id`, skip the recommendation list, pin the named provider and `voice_id`, and confirm only rate + embed + video. "Embed" means SVG re-export for Generate or `svg_to_pptx.py --roundtrip --recorded-narration audio` for Edit Native.
+**Guided Mode / Edit Native PPTX only — one mandatory interaction**. Resolve all five decisions in a single message with one recommendation each. Run `powerpoint_video.py --check` before offering automatic video export (an explicit slideshow-capture choice skips the check and uses the manual handoff). **Cloned-voice fast path**: when the user mentioned a cloned voice or "my own voice", in any language, with a `voice_id`, skip the recommendation list, pin the named provider and `voice_id`, and confirm only rate + embed + video. "Embed" means SVG re-export for Generate or `svg_to_pptx.py --roundtrip --recorded-narration audio` for Edit Native.
 
 **One-shot prompt contents** (in the user's chat language, one recommended value per item, allowing a single "OK" or targeted overrides): (1) dominant language & locale + recommended **Provider** with reason; (2) numbered **Voice** candidates (`[1]..[N]`, marking one recommended, plus free entry); (3) **Rate / style** default; (4) **Embed audio in PPTX** (default Yes with recorded slide timings); (5) **Video export** (native Windows PowerPoint 2016+ if `--check` succeeded, or explicit live slideshow capture to preserve actual playback audio).
 
@@ -60,7 +60,7 @@ python3 "${SKILL_DIR}/scripts/notes_to_audio.py" <project_path> --provider <elev
 # 2A. Only when narration-cue sync is selected and page SRT + animations.json exist
 python3 "${SKILL_DIR}/scripts/narration_sync.py" animations <project_path> --inherit-motion-from "<base_postflight_report>" --narration-start-floor 0.8 --narration-padding 0.5 --force
 
-# 2B. Generate only, when embedding. Standard Mode adds --quick-generate to --draft.
+# 2B. Generate only, when embedding. Quick Mode adds --quick-generate to --draft.
 #     Repeat active non-motion base flags (e.g. --native-charts-and-tables,
 #     --reflow-text / --no-merge, --image-sizing display). For a native-export
 #     sound mix, add --conversion-trace <final_narrated_trace> under validation/.
@@ -68,7 +68,7 @@ python3 "${SKILL_DIR}/scripts/narration_sync.py" animations <project_path> --inh
 python3 "${SKILL_DIR}/scripts/svg_to_pptx.py" "<project_path>" --draft --recorded-narration audio --narration-start-floor 0.8 --narration-padding 0.5 --inherit-motion-from "<base_postflight_report>"
 #     For narration-independent custom motion add --animation-config animations.json.
 #     For static delivery replace inheritance with --no-animations and repeat --kiosk if active.
-#     Repeat the base delivery checks (Standard Mode §4 step 5 or Advanced Mode Step 7.3).
+#     Repeat the base delivery checks (Quick Mode §4 step 5 or Guided Mode Step 7.3).
 #     Refresh and review previews. Without LibreOffice skip this command and omit --pdf and --odp below.
 python3 "${SKILL_DIR}/scripts/pptx_preview.py" "<project_path>/validation/preview/draft.pptx" --odp --json
 python3 "${SKILL_DIR}/scripts/pptx_delivery_check.py" "<project_path>/validation/preview/draft.pptx" \

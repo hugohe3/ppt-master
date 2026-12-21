@@ -44,11 +44,11 @@ Notes:
   when the actual canvas exactly matches a registered format.
 - Without `--format`, `init` creates `<name>_<YYYYMMDD>`; a name that already
   ends in `_<YYYYMMDD>` is used as-is (no second date). Authoring records the
-  canvas in the first SVG for Standard Mode or the Design Spec and compiled
-  `spec_lock.md` for Advanced Mode.
+  canvas in the first SVG for Quick Mode or the Design Spec and compiled
+  `spec_lock.md` for Guided Mode.
 - With `--format`, `init` preserves the registered form
   `<name>_<format>_<YYYYMMDD>` and normalizes aliases such as `xhs`.
-- Standard Mode (default) uses `init --quick-generate` to create `svg_output/`
+- Quick Mode (default) uses `init --quick-generate` to create `svg_output/`
   and `validation/workflow.log` without a README.
 - Files outside `projects/` are always copied into `sources/`
 - `--move` applies only to sources under the repository's `projects/` tree
@@ -78,7 +78,7 @@ Notes:
 - Files already under `projects/` move into `sources/` by default. Pass `--copy`
   to preserve them in place.
 - `--move` and `--copy` are mutually exclusive.
-- In Advanced Mode, `design_spec.md` is the source of truth. Record confirmed constraints and
+- In Guided Mode, `design_spec.md` is the source of truth. Record confirmed constraints and
   leave unrestricted visual choices blank or omitted. In §I, `Outline Mode`
   defaults to `planned` for older specs. An `unrestricted` outline leaves
   the detailed §IX roster open. `compile-lock` validates the spec and atomically
@@ -124,7 +124,7 @@ python3 scripts/project_manager.py reconstruct-spec projects/demo --json
 python3 scripts/project_manager.py reconstruct-spec projects/demo --output-dir reports/demo
 ```
 
-The command reads local files only. Standard Mode and Advanced Mode share
+The command reads local files only. Quick Mode and Guided Mode share
 one archive format, with or without a planned outline. The only output is
 `analysis/design_spec.as-built.md` or `<output-dir>/design_spec.as-built.md`.
 Running it again replaces that draft. It leaves the root spec, lock, SVGs and

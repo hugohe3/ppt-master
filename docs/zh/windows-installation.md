@@ -89,13 +89,13 @@ python -c "import pptx; import fitz; print('All core dependencies OK')"
 请以“Hello World”为主题生成一个 3 页测试 PPT，包含封面、内容页和封底。
 ```
 
-默认使用[标准模式](./getting-started.md#标准模式)，直接创作并导出。若想体验高级模式，可以要求先审阅大纲或选择设计方向。
+默认使用[快速模式](./getting-started.md#快速模式)，直接创作并导出。若想体验[常规模式](./getting-started.md#常规模式)，可以要求先审阅大纲或选择设计方向。
 
 跑完后应看到：
 
 - `exports/` 下出现由项目转换器从 `svg_output/` 生成的原生 DrawingML `.pptx`，并能在 PowerPoint 中打开、逐元素编辑。
 
-文件能打开就说明**验证成功**。标准模式跳过 `finalize_svg.py`。只有高级模式会单独生成 `svg_final/` 预览，可将预览作为 SVG 图片手动插入 PowerPoint。手工“转换为形状”不在支持范围。
+文件能打开就说明**验证成功**。快速模式跳过 `finalize_svg.py`。只有常规模式会单独生成 `svg_final/` 预览，可将预览作为 SVG 图片手动插入 PowerPoint。手工“转换为形状”不在支持范围。
 
 ---
 

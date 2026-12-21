@@ -1,6 +1,6 @@
 # Design Spec Structure (`design_spec.md`)
 
-Single source of truth for Advanced Mode projects (`<!-- ppt-master-schema: design-spec/v1 -->`). [`schemas/design_spec.schema.json`](./schemas/design_spec.schema.json) owns enforced grammar.
+Single source of truth for Guided Mode projects (`<!-- ppt-master-schema: design-spec/v1 -->`). [`schemas/design_spec.schema.json`](./schemas/design_spec.schema.json) owns enforced grammar.
 
 **Core principle — write only what is restricted**: confirmation separates **restricted** decisions (explicitly fixed by the user or a hard template/delivery contract) from **unrestricted** dimensions (`unrestricted`). Write **only** the minimal project/canvas/asset baseline plus explicitly restricted sections — **omit every unrestricted section** (`§III`–`§VII`, `§IX`, `§X`) instead of inventing fake locks. Never hand-write `spec_lock.md`: run `python3 ${SKILL_DIR}/scripts/project_manager.py compile-lock <project_path>` after writing (or refining) `design_spec.md` to derive `spec_lock.md` deterministically.
 

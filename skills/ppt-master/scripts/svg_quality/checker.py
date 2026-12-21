@@ -1432,7 +1432,7 @@ class SVGQualityChecker:
                     )
                 ):
                     result['warnings'].append(
-                        'Quick roster declares no deck language: put '
+                        'Quick Mode roster declares no deck language: put '
                         'lang="<BCP-47>" (vi-VN, he-IL, ...) on the first '
                         "page's root <svg>; export reads it for run proofing "
                         'language, right-to-left defaults, theme script slots '
@@ -8749,7 +8749,7 @@ class SVGQualityChecker:
             ):
                 self._pptx_structure_issues.append((
                     'error',
-                    'Quick PPTX structure inference is unavailable because '
+                    'Quick Mode PPTX structure inference is unavailable because '
                     'the template_structure module could not be imported.',
                 ))
                 return

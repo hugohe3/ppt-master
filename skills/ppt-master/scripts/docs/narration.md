@@ -93,7 +93,7 @@ For Generate, stage a narrated draft, then verify and publish it as described in
 python3 skills/ppt-master/scripts/svg_to_pptx.py <project_path> --draft --recorded-narration audio --narration-start-floor 0.8 --narration-padding 0.5 --inherit-motion-from "<base_postflight_report>"
 #   [--animation-config animations.json]  canonical narration-independent motion
 #   [--no-animations]                     replaces --inherit-motion-from for static slides
-#   [--quick-generate]                    required on the draft command in Standard Mode
+#   [--quick-generate]                    required on the draft command in Quick Mode
 #   [--conversion-trace <final_narrated_trace>]  native-export mix branch
 ```
 

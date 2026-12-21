@@ -8,7 +8,7 @@ description: Optional quality-gate stage for per-page rubric-based visual review
 
 ## When to Run
 
-Run only in Advanced Mode on explicit request, after Executor finishes and `svg_quality_checker.py` passes, before `finalize_svg.py` / `svg_to_pptx.py`. Image to PPTX uses its own recomposition check. Run [`verify-charts`](./verify-charts.md) first for data charts. Skip if `svg_output/` is incomplete, static check failed, or `live-preview` has active annotations or unapplied direct-edit drafts.
+Run only in Guided Mode on explicit request, after Executor finishes and `svg_quality_checker.py` passes, before `finalize_svg.py` / `svg_to_pptx.py`. Image to PPTX uses its own recomposition check. Run [`verify-charts`](./verify-charts.md) first for data charts. Skip if `svg_output/` is incomplete, static check failed, or `live-preview` has active annotations or unapplied direct-edit drafts.
 
 ---
 

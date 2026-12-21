@@ -23,8 +23,8 @@ the shared resolver recognizes it as a Structure intent without an SVG path.
 The wrapper retains the original string in its historical `valid` list and adds
 a `resolved` item with `family`, `key`, and `kind`; a Structure intent omits
 `reference` and `path`. New projects describe qualitative relationships in
-§IX for planned outlines in Advanced Mode or in active context otherwise
-(including Standard Mode). They omit the legacy Structure catalog key.
+§IX for planned outlines in Guided Mode or in active context otherwise
+(including Quick Mode). They omit the legacy Structure catalog key.
 
 Do not use this wrapper in new planning prompts. See
 [`visualization-recall.md`](./visualization-recall.md) for the canonical

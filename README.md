@@ -15,7 +15,7 @@
   <a href="https://www.star-history.com/hugohe3/ppt-master"><picture><source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=hugohe3/ppt-master&type=rank&theme=dark" /><img alt="Star History Rank" src="https://api.star-history.com/badge?repo=hugohe3/ppt-master&type=rank" width="186" height="55" /></picture></a>
 </p>
 
-English | [中文](./README_CN.md)
+English | [Simplified Chinese](./README_CN.md)
 
 > 💼 **I'm open to new opportunities.** Investment background (CPA · CPV · Consulting Engineer), also building AI tools and open source. Happy to talk about any opportunity: [heyug3@gmail.com](mailto:heyug3@gmail.com) · [hehugo.com](https://www.hehugo.com/).
 
@@ -36,7 +36,7 @@ This project is kept free and open source with the support of <a href="https://w
 
 Thanks to [Kimi](https://www.kimi.com/code/?aff=ppt-master) for sponsoring this project! [Kimi K3](https://platform.kimi.ai/docs/guide/kimi-k3-quickstart) is the world's first open 3T-class model, featuring native vision and a 1-million-token context window. With PPT Master, K3 can understand source materials such as PDFs, DOCX files, and web pages, identify key points, structure the narrative, and generate a natively editable PPTX that you can continue refining in PowerPoint.
 
-**Try a [Kimi Code plan](https://www.kimi.com/code/?aff=ppt-master) ([中文站](https://www.kimi.com/code/?aff=ppt-master) | [Global](https://www.kimi.ai/code/?aff=ppt-master)), or access the API through the Kimi Open Platform ([中文站](https://platform.kimi.com?aff=ppt-master) | [Global](https://platform.kimi.ai?aff=ppt-master)).**
+**Try a [Kimi Code plan](https://www.kimi.com/code/?aff=ppt-master) ([Chinese site](https://www.kimi.com/code/?aff=ppt-master) | [Global](https://www.kimi.ai/code/?aff=ppt-master)), or access the API through the Kimi Open Platform ([Chinese site](https://platform.kimi.com?aff=ppt-master) | [Global](https://platform.kimi.ai?aff=ppt-master)).**
 
 <hr>
 
@@ -308,15 +308,15 @@ You: Please create a PPT from projects/q3-report/sources/report.pdf
 You: Please turn the following into a PPT: [paste your content here...]
 ```
 
-**[Standard Mode](./docs/getting-started.md#standard-mode) runs by default.** The AI follows your requirements, chooses the remaining design details, and takes the source material through authoring, verification, and PPTX export in one pass.
+**[Quick Mode](./docs/getting-started.md#quick-mode) runs by default.** The AI follows your requirements, chooses the remaining design details, and takes the source material through authoring, verification, and PPTX export in one pass.
 
-**Choose Advanced Mode** when you want to compare designs, confirm a palette, review the outline, or split the work across sessions. For example, you can ask to review the plan first.
+**[Guided Mode](./docs/getting-started.md#guided-mode) starts on request.** Ask to compare designs, confirm a palette, review the outline, or split the work across sessions.
 
 ```
 You: Make a 5-slide deck from projects/q3-report/sources/report.pdf. Show me the outline and design options before you create the slides.
 ```
 
-> **Output** — Find your editable DrawingML deck in `exports/<name>_<timestamp>.pptx`. Advanced Mode also runs a separate preview step for `svg_final/`. Charts and tables ship as editable shapes by default. Pass `--native-charts-and-tables` for data-backed PowerPoint Chart / Table objects with **Edit Data** and the filename suffix `_native_charts_tables.pptx`. Formulas compile to editable OMML for PowerPoint 2010+. See the [FAQ](./docs/faq.md) for backups, notes, animations, narration, and compatibility.
+> **Output** — Find your editable DrawingML deck in `exports/<name>_<timestamp>.pptx`. Guided Mode also runs a separate preview step for `svg_final/`. Charts and tables ship as editable shapes by default. Pass `--native-charts-and-tables` for data-backed PowerPoint Chart / Table objects with **Edit Data** and the filename suffix `_native_charts_tables.pptx`. Formulas compile to editable OMML for PowerPoint 2010+. See the [FAQ](./docs/faq.md) for backups, notes, animations, narration, and compatibility.
 
 > **Already have a `.pptx` you want to reuse?** Give the AI the deck and material and ask it to "fill this deck with the new content" — Edit Native PPTX keeps the design and unchanged pages byte-for-byte, edits chosen pages, supports selection/reordering, and can add notes or narration. See the [FAQ](./docs/faq.md) and [workflow](./skills/ppt-master/workflows/edit-native-pptx.md).
 

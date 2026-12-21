@@ -8,9 +8,9 @@ Authoring contract for editable PowerPoint math generated from exact LaTeX, inli
 
 | Layer | Ownership |
 |---|---|
-| Advanced Mode Strategist | Record exact mathematical content as a canonical delimiter-free LaTeX expression body; do not classify its implementation |
-| Advanced Mode Executor | Decide ordinary text versus inline versus block native math, then author the marker and SVG preview |
-| Active Standard Mode context | Both responsibilities directly |
+| Guided Mode Strategist | Record exact mathematical content as a canonical delimiter-free LaTeX expression body; do not classify its implementation |
+| Guided Mode Executor | Decide ordinary text versus inline versus block native math, then author the marker and SVG preview |
+| Active Quick Mode context | Both responsibilities directly |
 | SVG-to-PPTX exporter | Compile marker LaTeX to editable Office Math and replace only the registered preview |
 
 | Content form | Authoring choice |

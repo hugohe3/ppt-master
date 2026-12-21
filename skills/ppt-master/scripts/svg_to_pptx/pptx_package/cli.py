@@ -1881,8 +1881,7 @@ _XML_LANG_ATTR = '{http://www.w3.org/XML/1998/namespace}lang'
 def _svg_root_language(project_path: Path) -> str | None:
     """Return the ``lang`` / ``xml:lang`` the first svg_output page declares.
 
-    Quick has no lock; its pages carry the deck language on the root
-    ``<svg lang="...">`` instead.
+    Quick Mode pages carry the deck language on the root ``<svg lang="...">``.
     """
     pages = discover_slide_svgs(project_path / 'svg_output')
     for page in pages[:1]:
@@ -2269,7 +2268,7 @@ Speaker notes:
     - Supports two naming conventions:
       1. Match by filename (recommended): 01_cover.md corresponds to 01_cover.svg
       2. Match by index: slide01.md corresponds to the 1st SVG (backward compatible)
-    - Enabled by default whenever notes/ files exist (both Default and Quick Generate); use --no-notes to disable
+    - Quick Mode and Guided Mode embed notes/ files by default. Use --no-notes to disable embedding.
     - --with-notes remains accepted as an explicit opt-in flag
 
 Recorded narration:
@@ -2312,7 +2311,7 @@ Recorded narration:
         '--quick-generate',
         action='store_true',
         help=(
-            'Export a Quick Generate SVG roster from svg_output/ without '
+            'Export a Quick Mode SVG roster from svg_output/ without '
             'spec_lock.md. Require a matching final quality report, infer one '
             'consistent canvas, infer flat versus structured output from the '
             'complete SVG roster, and support normal export capabilities.'
@@ -2428,8 +2427,8 @@ Recorded narration:
         help=(
             'PPTX structure strategy for native export. Omitting this flag reads '
             'spec_lock.md; a legacy lock without pptx_structure.mode defaults to '
-            'flat. Quick Generate requires omission and infers flat/structured '
-            'from its complete SVG roster. Flat is the style-reference/free-design/'
+            'flat. Quick Mode requires this flag to be omitted and infers flat/structured '
+            'from the complete SVG roster. Flat is the style-reference/free-design/'
             'brand-only release mode and '
             'builds one clean project-owned Master plus Blank Layout while keeping '
             'all SVG objects slide-local; structured is the mirror/layout reuse '
@@ -2547,12 +2546,12 @@ Recorded narration:
     )
     parser.add_argument('--narration-audio-dir', type=str, default=None,
                         help='Low-level audio embedding from this directory; allows partial matches. '
-                             'Default-flow exports get the _narrated name suffix.')
+                             'The default export filename includes the _narrated suffix.')
     parser.add_argument('--use-narration-timings', action='store_true',
                         help='Set slide auto-advance timings from narration audio durations')
     parser.add_argument('--recorded-narration', type=str, default=None,
                         help='Prepare PowerPoint recorded timings and narrations from a complete audio '
-                             'directory. Default-flow exports get the _narrated name suffix '
+                             'directory. The default export filename includes the _narrated suffix '
                              '(<project>_<ts>_narrated.pptx) to tell them apart from silent exports.')
     parser.add_argument('--narration-padding', type=non_negative_float, default=0.5,
                         help='Seconds to add after each narration before auto-advance (default: 0.5)')
@@ -2677,7 +2676,7 @@ Recorded narration:
             conflicts.append('--source must be omitted or output')
         if args.pptx_structure is not None:
             conflicts.append(
-                '--pptx-structure must be omitted; Quick infers it from svg_output/'
+                '--pptx-structure must be omitted in Quick Mode (inferred from svg_output/)'
             )
         if conflicts:
             print(
@@ -2999,7 +2998,7 @@ Recorded narration:
             quick_template_specs = parse_optional_layout_slides(native_files)
         except TemplateStructureError as exc:
             print(
-                "Error: Quick Generate SVG structure inference failed: "
+                "Error: Quick Mode SVG structure inference failed: "
                 f"{exc}",
                 file=sys.stderr,
             )
@@ -3008,7 +3007,7 @@ Recorded narration:
             'structured' if quick_template_specs is not None else 'flat'
         )
         print(
-            "  Quick PPTX structure: "
+            "  Quick Mode PPTX structure: "
             f"{pptx_structure} (inferred from {len(native_files)} SVG page(s))"
         )
         # Brand and Style templates may also produce flat slides. Leave their
@@ -3036,7 +3035,7 @@ Recorded narration:
                     native_files, include_visible_text=infer_flat_theme, exclude_shifted=infer_flat_theme,
                 )
                 print(
-                    "  Quick Master text defaults: "
+                    "  Quick Mode Master text defaults: "
                     f"title {quick_title_px:g}px, body {quick_body_px:g}px "
                     f"(inferred from {pptx_structure} SVG pages)"
                 )
@@ -3047,7 +3046,7 @@ Recorded narration:
             if quick_template_specs is None:
                 print(
                     "Warning: templates/source_themes.json is ignored because "
-                    "Quick SVG pages declare no structured Master/Layout contract.",
+                    "Quick Mode SVG pages declare no structured Master/Layout contract.",
                     file=sys.stderr,
                 )
             else:
@@ -3064,7 +3063,7 @@ Recorded narration:
                 )
                 if missing_source_themes:
                     print(
-                        "Error: Quick structured SVG pages reference Master(s) "
+                        "Error: Quick Mode structured SVG pages reference Master(s) "
                         "missing from templates/source_themes.json: "
                         + ", ".join(missing_source_themes),
                         file=sys.stderr,

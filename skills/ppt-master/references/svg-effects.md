@@ -20,7 +20,7 @@ Apply advanced effects only when they materially improve hierarchy, legibility, 
 | Transforms, static reuse, freeforms, radial data, and layers | §§6.8–6.11 |
 | Effects requiring prepared assets or alternative geometry | §6.12 |
 
-**Precedence** — Apply the technical contract, then locked or Standard Mode anchors, active `visual_style`, and page purpose. Keep authoritative text and data native. Derive paint from deck anchors and contextual tints. Review meaning-bearing `Approximate` exports in PowerPoint.
+**Precedence** — Apply the technical contract, then locked or Quick Mode anchors, active `visual_style`, and page purpose. Keep authoritative text and data native. Derive paint from deck anchors and contextual tints. Review meaning-bearing `Approximate` exports in PowerPoint.
 
 **Image-treatment implementation map** — Compose supported effects in SVG. For pixel changes, use the prepared derivative or registered layers. Return missing assets upstream.
 

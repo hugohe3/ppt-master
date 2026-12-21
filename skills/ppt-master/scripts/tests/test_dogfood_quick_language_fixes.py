@@ -1,4 +1,4 @@
-"""Regressions from the Hebrew and Vietnamese Quick deck dogfoods (2026-09-12)."""
+"""Regressions from Hebrew and Vietnamese decks in Quick Mode (2026-09-12)."""
 
 from __future__ import annotations
 

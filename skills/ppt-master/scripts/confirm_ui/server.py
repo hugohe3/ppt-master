@@ -2,8 +2,8 @@
 """
 PPT Master - Template and Strategist confirmation UI Server (Steps 3-4)
 
-Lightweight Flask backend for the Default template choice and interactive
-Strategist confirmation page. Stage 1 combines template selection with the
+Lightweight Flask backend for template selection and interactive Strategist
+confirmation in Guided Mode. Stage 1 combines template selection with the
 communication contract; its submit writes ``template_selection.json`` and the
 stage1-confirmed ``result.json`` in one request. After the agent applies the
 choice, the server verifies ``template_install.json``, final Stage 2 confirms the deck

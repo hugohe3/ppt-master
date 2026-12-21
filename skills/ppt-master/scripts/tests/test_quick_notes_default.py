@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Focused tests for Quick Generate default speaker-notes embedding."""
+"""Focused tests for default speaker-notes embedding in Quick Mode."""
 
 from __future__ import annotations
 

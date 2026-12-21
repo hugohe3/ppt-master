@@ -23,8 +23,8 @@ selection conclusions.
 
 Both Generate modes read this vocabulary and the complete
 [`chart-vocabulary.md`](../charts/chart-vocabulary.md) before planning, then
-resolve their selections with `visualization_recall.py validate`. Advanced Mode
-compiles `table/<key>` into `page_visualizations`. Standard Mode keeps it in active context.
+resolve their selections with `visualization_recall.py validate`. Guided Mode
+compiles `table/<key>` into `page_visualizations`. Quick Mode keeps it in active context.
 See [`visualization-recall.md`](../../scripts/docs/visualization-recall.md) for
 SVG and generator resolutions, optional bilingual `recall --brief` diagnostics
 and legacy bare keys.

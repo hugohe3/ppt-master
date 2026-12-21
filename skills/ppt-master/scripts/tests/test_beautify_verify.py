@@ -631,7 +631,8 @@ class BeautifyVerifyTests(unittest.TestCase):
         ppt_to_md = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = ppt_to_md
         self.addCleanup(sys.modules.pop, spec.name, None)
-        spec.loader.exec_module(ppt_to_md)
+        with patch.object(sys, "path", [str(module_path.parent), *sys.path]):
+            spec.loader.exec_module(ppt_to_md)
 
         _chart(self.before, "Budget", {"Sales": [1, 2]})
         chart = self.before[-1].chart

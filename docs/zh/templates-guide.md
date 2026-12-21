@@ -19,7 +19,7 @@ PPT Master 模板是一种可复用工作区，明确分为四类：**Brand** �
 | 起点与目标 | 路线 | 可直接复制的请求 |
 |---|---|---|
 | 手里是原始 `.pptx`，想保留现有页面壳并替换内容 | **Edit Native PPTX** | `把 projects/source/content.md 的内容套进 projects/source/template.pptx；保留原设计，只选适合的页面。` |
-| 已有可复用 Brand/Style/Layout/Deck 工作区，想生成一份全新 deck | **标准模式直接应用精确工作区路径** | `用 sources/report.pdf 做 deck，模板用 skills/ppt-master/templates/layouts/presentation_core/。` |
+| 已有可复用 Brand/Style/Layout/Deck 工作区，想生成一份全新 deck | **快速模式直接应用精确工作区路径** | `用 sources/report.pdf 做 deck，模板用 skills/ppt-master/templates/layouts/presentation_core/。` |
 | 手里是 PPTX、SVG、品牌手册、网站、图片或混合参考，想先建立可复用系统 | **Create Template → Generate PPTX** | `用 /create-template 从 projects/brand/our_deck.pptx 创建一个可复用 Deck 工作区。` |
 
 不要把原始 `.pptx` 当作 Generate PPTX 的模板路径。想沿用它的现有页面就直接回填；想建立可复用系统，就先运行 Create Template。
@@ -37,8 +37,8 @@ Theme、Slide Master、Slide Layout 与 Placeholder 是 PowerPoint 原生对象�
 
 最容易避免误用的两条规则：
 
-1. 默认使用标准模式。提供精确工作区根目录即可直接应用模板，未提供时采用自由设计。
-2. 如需引导选择，使用高级模式。[第 3 步](../../skills/ppt-master/workflows/generate-pptx.md#step-3-template-candidate-preparation)准备候选，第一阶段同时确认沟通目标与模板选择，第二阶段前安装所选工作区。
+1. 默认使用快速模式。提供可组合的精确工作区根目录即可直接应用模板，未提供时采用自由设计。
+2. 要求交互选择模板或比较多个同类型模板时，AI 会进入常规模式。[第 3 步](../../skills/ppt-master/workflows/generate-pptx.md#step-3-template-candidate-preparation)准备候选，第一阶段同时确认沟通目标与模板选择，第二阶段前安装所选工作区。
 
 ---
 
@@ -46,13 +46,13 @@ Theme、Slide Master、Slide Layout 与 Placeholder 是 PowerPoint 原生对象�
 
 ### 选择方式
 
-高级模式把模板选择放进 **Stage 1**，与沟通契约
+常规模式把模板选择放进 **Stage 1**，与沟通契约
 同屏。页面先提供可切换的「自由设计 / 使用模板」；普通请求默认自由设计并
 收起详细选项，明确要求使用模板或提供任意精确 root 时默认展开模板模式。
 模板模式展示已注册 Brand/Style/Layout/Deck 与本次提供的 root；只提供一个
 root 时会预选，多 root 仍只作为未选候选。系统不会根据主题替用户推断具体模板。
 
-> **标准模式**跳过选择器。请求中的精确根目录会被直接
+> **快速模式**跳过选择器。请求中的精确根目录会被直接
 > 校验并使用，每个 kind 最多一份；Layout 与 Deck 可以共存，结构由 Layout
 > 优先提供。多 kind root
 > 会原子地贡献其全部 spec。没有精确 root 就直接自由设计，裸模板名仍不会
@@ -68,12 +68,12 @@ Stage-1 页面先让用户选择自由设计或使用模板；只有选择使用
 四种 kind，但每个 kind 最多一份。Layout 存在时由
 Layout 提供结构，否则由 Deck 提供。指定地址最多选一个，并原子携带
 该 root 暴露的全部 kind。已注册列表只来自四种内置索引与已存在的本地索引，工作流不会扫描模板
-目录。需要默认展开模板模式并预选某个 Brand/Style/Layout/Deck 工作区时，
-直接在对话里写出精确 root（位置不重要，只要明确即可）：
+目录。要在生成前确认模板，可以指定常规模式，提供一个精确的 Brand/Style/Layout/Deck
+工作区根目录。界面会展开模板选项并预选这个根目录。以下三种说法都可以。
 
-> "用这个模板做：`skills/ppt-master/templates/layouts/presentation_core/`" ✅
-> "用上次那个模板：`projects/last_deck/`" ✅
-> "做一份产品介绍，模板用 `/Users/me/Desktop/our_brand_v3/`" ✅
+> 「走常规模式，模板用 `skills/ppt-master/templates/layouts/presentation_core/`。」✅
+> 「先让我确认一下 `projects/last_deck/` 里的模板。」✅
+> 「用 `/Users/me/Desktop/our_brand_v3/` 做一份产品介绍，先给我看设计方向。」✅
 
 对于当前所有模板类型，显式路径都是**模板工作区根目录**。若精确路径与索引中的注册 root 一致，页面可以把它显示为 `library`；未注册 root 则单独标为 `explicit`，并由服务端解析其中真实的限定名 spec。`explicit` 只是来源，不是第五种类型，也不提高优先级。Stage 1 会原子校验每个已选 root；确认后，每个不同 root 的 spec 和真实包自有 `images/`、`icons/` 只映射一次，并只安装有效结构 roster（有 Layout 时用 Layout，否则用 Deck），始终不复制 `exports/`。Deck/Layout root 会在应用优先级前各自校验 structured SVG 合同；Brand/Style 校验各自无 roster 的 spec。路径可以指向 `skills/ppt-master/templates/<kind>/<id>/` 下的内置工作区、`skills/ppt-master/templates/local/<kind>/<id>/` 下的个人库工作区、`projects/<name>/` 下的项目工作区，或其他保持同样路由的工作区。当前对话刚完成 Create Template 时，可把精确的已验证工作区根目录直接交给下一次 Stage-1 选择器。
 
@@ -92,7 +92,7 @@ Layout 提供结构，否则由 Deck 提供。指定地址最多选一个，并�
 更强理由时，默认按参照型使用。参照型是在读完整套 SVG 后允许重新设计；增强型
 冻结已有非 slot 对象、允许修改 slot，并且只新增；替换型只更换信息载体，
 其余内容保持不动。这些只是常见意图表达，不是固定选项。任何只针对某一原型的
-规则都必须写出精确 SVG 文件名。标准模式
+规则都必须写出精确 SVG 文件名。快速模式
 也形成并冻结同样的一段方案，只是保留在当前上下文，不写确认页、Design Spec
 或 lock。
 
@@ -103,7 +103,7 @@ Layout 提供结构，否则由 Deck 提供。指定地址最多选一个，并�
 - **在聊天中只写模板名**："presentation_core" / "中国电信模板" 不会被隐式解析，也不会预选工作区。请在页面选择注册项，或在聊天中返回精确路径。
 - **风格描述**："麦肯锡风格" / "Google style" / "麦肯锡那种" / "极简风" / "Keynote 风" 仍只是自由设计说明；除非用户选择工作区或提供精确 root，否则不会激活模板。
 
-高级模式在第一阶段提供自由设计和使用模板的切换入口，仅安装在这里选定的精确工作区。
+常规模式在第一阶段提供自由设计和使用模板的切换入口，仅安装在这里选定的精确工作区。
 
 想在聊天中查看模板库，问一句“有哪些模板可以用？”即可。聊天列表与 Stage-1 选择器读取同一组内置与本地索引。单纯列出不代表选择；需要返回其中一条精确路径，或在页面完成选择。
 
@@ -133,7 +133,7 @@ Layout 工作区：skills/ppt-master/templates/layouts/presentation_core/
 
 在聊天中显式提供 root 时，“模板工作区”这些标签可以不写，但 root 必须精确；页面中的 library 选择已自带精确 root。页面中每个注册 kind 最多选一个、指定地址最多选一个，并拒绝同 kind 重复。Layout 与 Deck 可以同时选择：Layout 拥有结构，Deck 保留其他片段。指定的多 kind root 必须整包选择，其已暴露的 kind 不能再从 library 重复选择。
 
-你不需要选择模板使用模式。Strategist 会读取有效结构 roster（有 Layout 时用 Layout，否则用 Deck）和当前内容，决定选哪些页、哪些重复/跳过/重排，以及是否重组。Brand 只提供身份约束，Style 只提供方向/方法默认值；除非另一个工作区提供结构，否则两者都保持页面自由编排。如果你在意某个边界，直接在同一句请求里用普通语言说明即可，例如“封面和结束页原样保留，中间页由你选择”或“只参考视觉语言”；明确文字优先于 AI 判断。
+你不需要选择模板使用模式。AI 会读取有效结构 roster（有 Layout 时用 Layout，否则用 Deck）和当前内容，决定选哪些页、哪些重复/跳过/重排，以及是否重组。Brand 只提供身份约束，Style 只提供方向/方法默认值；除非另一个工作区提供结构，否则两者都保持页面自由编排。如果你在意某个边界，直接在同一句请求里用普通语言说明即可，例如“封面和结束页原样保留，中间页由你选择”或“只参考视觉语言”；明确文字优先于 AI 判断。
 
 ### 现有模板一览
 
@@ -145,7 +145,7 @@ Layout 工作区：skills/ppt-master/templates/layouts/presentation_core/
 - [`decks_index.json`](../../skills/ppt-master/templates/decks/decks_index.json) — 可重复演示应用，包含一体化身份、结构与原型事实描述
 
 这四个索引与已存在的 `templates/local/{brands,styles,layouts,decks}/*_index.json`
-共同构成 高级模式第一阶段 模板控件与聊天发现的完整已注册模板来源；目录永远不会被扫描。
+共同构成常规模式第一阶段模板控件与聊天发现的完整已注册模板来源；目录永远不会被扫描。
 本地索引沿用相同结构，并与个人工作区一起由 Git 忽略。直接问“有哪些模板可以用？”即可得到带精确工作区路径的
 可读清单；四类 README 负责定义合同。完整数据模型、安装与片段所有权
 规则见 [`templates-architecture.md`](./templates-architecture.md)。
@@ -164,14 +164,14 @@ Layout 工作区：skills/ppt-master/templates/layouts/presentation_core/
 |---|---|---|
 | 怎么启用 | 在 Stage 1 选择模板、消息里给出精确目录路径，或当前 Create Template 交接 | 消息里写自由描述；不选择工作区 |
 | 提供什么 | 可复用方法、角色/证据纪律和视觉默认值；无身份真值或页面原型 | 由 Strategist 解释为 mode、visual style、色彩、字体、图标与图片方向 |
-| 高级模式如何确认 | 已存值作为最终 Stage 2 起点；Brand/Deck 身份和用户最终确认仍然权威 | 没有预写数值；Strategist 给出具体候选，由用户确认 |
+| 常规模式如何确认 | 已存值作为最终 Stage 2 起点；Brand/Deck 身份和用户最终确认仍然权威 | 没有预写数值；Strategist 给出具体候选，由用户确认 |
 | 适用场景 | 跨项目复用论证与设计方法，但不锁页面 | 只表达当前项目想要的感觉 |
 
 风格描述和 Style 工作区仍走**两套机制**：“极简风”是解释性语言并留在自由设计，`templates/styles/<id>/` 则是真实注册工作区，必须在页面选择或通过精确路径提供。`kind: style`、最终 Stage 2 `visual_style` 与内部 `template_reuse_scope: style` 是三条不同轴。
 
 ### 风格说明如何被解释
 
-高级模式下，策略师 会把方向拆成两个彼此独立的选择：
+常规模式下，策略师会把方向拆成两个彼此独立的选择：
 
 - **Mode** 决定 deck 怎么表达：`pyramid`、`narrative`、`instructional`、`showcase`、`briefing`，或经过确认的 `custom`。
 - **Visual style** 决定页面怎么呈现：内置方向包括 `swiss-minimal`、`editorial`、`dark-tech`、`data-journalism`、`ink-wash` 等，也支持 `custom`。
@@ -275,7 +275,7 @@ Design Spec 对每个输出 Slide 原型按正常 roster 说明。若来源还�
 | `library`（默认） | `skills/ppt-master/templates/local/<kind>/<id>/` | Create Brand/Create Style：不适用；Create Layout/Create Deck：单 Master 可选、多 Master 必须 | 校验后注册到对应本地 `*_index.json` |
 | `project` | `projects/<name>/` | 沿用同一套 kind-specific 审阅规则 | 跳过全局索引注册 |
 
-全局注册会让模板出现在高级模式第一阶段的模板控件中，也可在聊天中发现，因为两者都读取同一个索引。项目范围或精确交接则提供工作区 root，例如 `用这个模板：projects/<name>/`。标准模式直接使用该路径。高级模式下，页面会预选唯一提供的根目录，多个根目录保留为未选候选，未注册的根目录仍标记为 `explicit`。项目 root 可被其他项目直接复用，并原子贡献其中全部限定名 spec。要把其中一项移入单 kind 全局库，则保持 spec 内容不变，把它放到该库工作区的裸 `templates/design_spec.md` 路径后再注册。
+全局注册会让模板出现在常规模式第一阶段的模板控件中，也可在聊天中发现，因为两者都读取同一个索引。项目范围或精确交接则提供工作区 root，例如 `用这个模板：projects/<name>/`。快速模式直接使用该路径。常规模式下，页面会预选唯一提供的根目录，多个根目录保留为未选候选，未注册的根目录仍标记为 `explicit`。项目 root 可被其他项目直接复用，并原子贡献其中全部限定名 spec。要把其中一项移入单 kind 全局库，则保持 spec 内容不变，把它放到该库工作区的裸 `templates/design_spec.md` 路径后再注册。
 
 选择 Deck/Layout 模板后，AI 会自动生成页面/原型应用计划：可以使用全套或子集，重复或重排原型，并按内容需要重组。`strict` / `adaptive` 只作为内部导出值，不再出现在确认选项中。
 
@@ -333,7 +333,7 @@ Brand 与 Style 只写 `templates/design_spec.md`（Brand 可带真实身份资�
 - **全局库范围（`library`，默认）**把工作区写入由 Git 忽略的 `skills/ppt-master/templates/local/<kind>/<id>/`，并注册到对应本地索引。内置工作区及 Git 跟踪的索引仍位于 `skills/ppt-master/templates/<kind>/`；维护者仅在维护官方库时使用 `register_template.py --builtin`。
 - **项目范围（`project`）**把限定名 spec 写入 `projects/<name>/templates/design_spec.<kind>.<id>.md` 并跳过注册，因此同一个项目根可以分多次积累四种 kind 各一份，并把整套 bundle 交给任何指向该 root 的项目。Layout 与 Deck 同时存在时，Layout 拥有有效 roster。
 
-标准模式直接应用提供的根目录。高级模式把它加入第 3 步候选，在第一阶段展开模板模式，仅在根目录唯一时预选。
+快速模式直接应用提供的根目录。常规模式把它加入第 3 步候选，在第一阶段展开模板模式，仅在根目录唯一时预选。
 每个不同 root 只迁移一次：携带其暴露的全部限定名 spec 及真实包自有
 `images/`、`icons/`，并只安装有效 Layout-or-Deck SVG roster；忽略无关项目脚手架和 `exports/`。
 若把其中一项迁入全局库，应将其放入单类型库工作区并执行对应注册命令，使发现结果反映新位置。

@@ -10,8 +10,8 @@ and run `visualization_recall.py validate` on their selections. The optional
 | Chart | [`chart-vocabulary.md`](../../templates/charts/chart-vocabulary.md) | [`charts_index.json`](../../templates/charts/charts_index.json) |
 | Table | [`table-vocabulary.md`](../../templates/tables/table-vocabulary.md) | [`tables_index.json`](../../templates/tables/tables_index.json) |
 
-Qualitative structure stays outside recall. Advanced Mode records relationships
-in §IX only for a planned outline. Otherwise, as in Standard Mode, resolve them
+Qualitative structure stays outside recall. Guided Mode records relationships
+in §IX only for a planned outline. Otherwise, as in Quick Mode, resolve them
 in context. Consult `executor-structure.md` when geometry carries the relationship.
 
 ## Optional recall diagnostics
@@ -29,7 +29,7 @@ python3 skills/ppt-master/scripts/visualization_recall.py recall \
   --tag "direction over time" \
   --limit 6
 python3 skills/ppt-master/scripts/visualization_recall.py recall \
-  --page P04 --tag "套餐" --tag "pricing" --brief
+  --page P04 --tag "plans" --tag "pricing" --brief
 ```
 
 Use `--family chart|table` to restrict the default `all` search. `--limit`
@@ -59,8 +59,8 @@ results against both vocabularies. At low or no confidence, rerun with
 
 ## Validate selected references
 
-Validate selected references before using them in Standard Mode or recording
-them in the optional Design Spec §VII in Advanced Mode.
+Validate selected references before using them in Quick Mode or recording
+them in the optional Design Spec §VII in Guided Mode.
 
 ```bash
 python3 skills/ppt-master/scripts/visualization_recall.py validate \
@@ -92,13 +92,13 @@ python3 skills/ppt-master/scripts/visualization_recall.py validate \
   --legacy-bare pros_cons_chart
 ```
 
-An Advanced Mode `no-template-match` page appears in neither §VII nor
+A Guided Mode `no-template-match` page appears in neither §VII nor
 `page_visualizations`. Record its custom fallback in §IX when the outline is planned.
 
 ## Selection boundary
 
-- Standard Mode keeps the selected reference and purpose in active context.
-- Advanced Mode records planned references as `Page | Family | Template | Usage`.
+- Quick Mode keeps the selected reference and purpose in active context.
+- Guided Mode records planned references as `Page | Family | Template | Usage`.
   `compile-lock` projects `family/key` into `page_visualizations`.
 - Usage states one concise page-local purpose. A planned outline can add detail in §IX.
 - Structure is a separate runtime information model, never a catalog candidate

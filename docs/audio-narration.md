@@ -22,7 +22,7 @@ PPT Master can turn speaker notes into per-slide narration via [`edge-tts`](http
 
 1. **Speaker notes are written as pure spoken narration.** PPT Master's notes spec produces TTS input prose without bracketed stage markers or `Key points:` / `Duration:` meta-lines. The script sends the spoken note text to the selected provider.
 2. **AI picks the voice for you.** When you ask for narration, the AI checks the deck's primary language (`zh-CN` / `en-US` / `ja-JP` / `ko-KR` / …), uses the selected provider's voice catalog (remote for Edge and ElevenLabs, static built-in voices for OpenAI; MiniMax, Qwen, and CosyVoice use a voice ID you supply or documented system voices), and recommends 3–6 candidates with a one-line tone description for each (e.g. "steady male voice for financial reporting"). It also recommends a speaking rate or provider defaults based on notes density.
-3. **Settings resolve once.** Standard Mode applies your choices and fills in the provider, voice, rate, and embedding settings without stopping. Video stays off unless you request it. Advanced Mode and Edit Native PPTX ask for all settings together.
+3. **Settings resolve once.** Quick Mode applies your choices and fills in the provider, voice, rate, and embedding settings without stopping. Video stays off unless you request it. Guided Mode and Edit Native PPTX ask for all settings together.
 4. **Generation runs.** Edge, ElevenLabs, MiniMax, and timestamp-capable CosyVoice voices write each page's audio and SRT from provider timing returned by the same synthesis; Qwen, OpenAI, and explicit CosyVoice audio-only mode write audio only. A complete run atomically writes `audio/manifest.json` for provenance. For Generate PPTX with narration-cue synchronization, page-local SRT and canonical custom animation let the AI map current SVG content groups to numbered SRT cues and derive click-free `narration_animations.json`; narration-independent custom motion keeps canonical timing, while no animation sidecar inherits the base export's resolved motion. It then re-exports the deck with audio attached and, when page-local SRT exists, merges it using timing values read from that final PPTX. Automatic video delivery continues through PowerPoint's native encoder and, when cues exist, the verified sound mix. An explicitly selected slideshow capture instead records PowerPoint's real-time full-screen picture and system audio, skips that mixer, and aligns any delivery SRT against the accepted capture. Long-audio import and automatic long-audio splitting are not supported.
 
 Subtitles remain external artifacts: PPT Master does not embed them into the PPTX or burn them into the MP4. Automatic video export delegates to installed Windows PowerPoint; it is not a separate renderer.
@@ -50,9 +50,9 @@ You: Generate narration for this deck and re-export with audio embedded.
 You: Add Japanese voice narration; pick a calm female voice.
 ```
 
-The Generate route also runs this stage when final Stage 2 resolves effective
-Narration Audio to enabled. A later explicit request still wins over the
-proactive default. The AI handles the rest.
+For a new deck, request narration up front. Quick Mode prepares it directly.
+Guided Mode runs this stage when Stage 2 enables Narration Audio. A later
+explicit request takes precedence in either mode.
 
 ## Languages
 
@@ -144,7 +144,7 @@ python3 skills/ppt-master/scripts/svg_to_pptx.py <project_path> \
   --narration-start-floor 0.8 --narration-padding 0.5 \
   --inherit-motion-from "<base_postflight_report>"
 
-# Standard Mode appends --quick-generate to the selected command (notes enabled by default).
+# Quick Mode appends --quick-generate to the selected command (notes enabled by default).
 # For the native-export mix branch with resolved sound cues, also append
 # --conversion-trace <final_narrated_trace>. Slideshow capture does not need
 # that trace for sound delivery.

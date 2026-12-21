@@ -2,7 +2,7 @@
 
 # SVG Image Embedding Guide
 
-Status lifecycle and canonical `<image>` embedding contract shared by Advanced Mode (`design_spec.md §VIII` + `spec_lock.md`) and Standard Mode (active context).
+Status lifecycle and canonical `<image>` embedding contract shared by Guided Mode (`design_spec.md §VIII` + `spec_lock.md`) and Quick Mode (active context).
 
 ## Image Status Enum
 
@@ -12,9 +12,9 @@ Status lifecycle and canonical `<image>` embedding contract shared by Advanced M
 | `Generated` | AI or `slice` output materialized | `<image href="../images/<name>" …/>` (unplaced `Illustration Sheet` stays out of slides) |
 | `Sourced` | Web-sourced asset verified | `<image href="../images/<name>" …/>`; add inline credit only when `image_sources.json` marks `license_tier: attribution-required` ([`executor-web-image.md`](./executor-web-image.md)) |
 | `Rendered` | Local script-rendered visual block (`Acquire Via: script`, e.g. `geo_map.py` basemap or non-chart visual plate) | `<image href="../images/<name>" …/>` (for `geo_map.py` maps, place at matching aspect or map `image_x`/`image_y` from `--coords-out` uniformly into the actual rendered `meet` image rect to draw native editable SVG pins, arcs, and labels) |
-| `Needs-Manual` | Manual fulfillment required | Advanced Mode uses dashed placeholder until Step 7 readiness gate; Standard Mode blocks every required row until a validated replacement reaches terminal status |
+| `Needs-Manual` | Manual fulfillment required | Guided Mode uses dashed placeholder until Step 7 readiness gate; Quick Mode blocks every required row until a validated replacement reaches terminal status |
 | `Placeholder` | Intentionally deferred (`Acquire Via: placeholder`) | Dashed `<rect stroke-dasharray="8,4" …/>` + description |
-| `Pending` / `Failed` / `Needs-Selection` | Non-terminal acquisition states | Resolved in Advanced Mode Step 5 / Standard Mode §2 before SVG authoring; never placed |
+| `Pending` / `Failed` / `Needs-Selection` | Non-terminal acquisition states | Resolved in Guided Mode Step 5 / Quick Mode §2 before SVG authoring; never placed |
 
 ## Canonical `<image>` Form
 

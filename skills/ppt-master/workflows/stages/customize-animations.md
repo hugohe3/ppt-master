@@ -20,7 +20,7 @@ description: Optional post-processing stage for per-slide and per-object animati
 | An object-animation sound is requested | Run — the cue must bind to a resolved row and real target |
 | `svg_output/*.svg` missing | Complete the Executor phase first |
 
-**Decision precedence** — Latest explicit instruction → Standard Mode active context or Advanced Mode Stage 2 → workflow default `true` (Image to PPTX and Beautify retain their defaults). Advanced Mode records provenance only in §I. Stage-2 `false` blocks new creation. Preserve existing sidecars on disable.
+**Decision precedence** — Latest explicit instruction → Quick Mode active context or Guided Mode Stage 2 → workflow default `true` (Image to PPTX and Beautify retain their defaults). Guided Mode records provenance only in §I. Stage-2 `false` blocks new creation. Preserve existing sidecars on disable.
 
 ---
 
@@ -37,7 +37,7 @@ Before editing `animations.json`, read every semantic file that exists — `desi
 | Stage activated with a sidecar and new §IX suggestions, no replacement request | Validate first; preserve valid choreography, adjust only affected units |
 | Sidecar with no new instruction | Validate and preserve unchanged; repair an invalid sidecar/group reference before export |
 | Roster changed (page inserted, dropped, or renumbered) | Rename keys with the pages, re-point each Morph `from` to the new preceding page, and move a preview group's endpoint with its page; then validate |
-| Ambiguous request | Standard Mode decides from the request, SVG and sidecar. Advanced Mode asks whether to regenerate or modify |
+| Ambiguous request | Quick Mode decides from the request, SVG and sidecar. Guided Mode asks whether to regenerate or modify |
 
 For requests other than all-motion disable, first validate existing sidecars with `python3 "${SKILL_DIR}/scripts/animation_config.py" validate "<project_path>"`.
 
@@ -99,7 +99,7 @@ Only after visual transition, lifecycle, effect, order, and timing are complete,
 
 ## 5. Validate and Return to Generate Export
 
-Validate a new or changed `animations.json` with the §1 command. After SVG repairs, complete the §2 rerun. Return to Standard Mode ([`quick-generate.md`](../profiles/quick-generate.md) §4) or Advanced Mode ([`generate-pptx.md`](../generate-pptx.md) Step 7.1). Both read the sidecar automatically. Never finalize or export here.
+Validate a new or changed `animations.json` with the §1 command. After SVG repairs, complete the §2 rerun. Return to Quick Mode ([`quick-generate.md`](../profiles/quick-generate.md) §4) or Guided Mode ([`generate-pptx.md`](../generate-pptx.md) Step 7.1). Both read the sidecar automatically. Never finalize or export here.
 
 **Validation**: every invalid field, target, or Morph pair fails rather than falling back ([`pptx-animations.md`](../../scripts/docs/pptx-animations.md) §6). A passing sidecar and read-back prove the PPTX configuration, not an exported MP4 audio track.
 

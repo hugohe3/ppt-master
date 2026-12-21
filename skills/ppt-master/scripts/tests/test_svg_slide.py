@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """PPT Master - SVG Slide Composer Tests
 
-Exercise the standalone composer and the Quick SVG-to-PPTX pipeline.
+Exercise the standalone composer and the SVG-to-PPTX pipeline in Quick Mode.
 
 Usage:
     python3 -m unittest tests.test_svg_slide

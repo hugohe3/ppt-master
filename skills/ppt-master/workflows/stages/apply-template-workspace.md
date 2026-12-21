@@ -8,7 +8,7 @@ description: Generate-PPTX runbook for validating and installing selected Brand,
 
 ## 1. Gate and Normalize Inputs
 
-🚧 **GATE**: Advanced Mode Stage 1 confirmed a non-free selection, or Standard Mode received exact roots directly from the user/current Create Template handoff — in Standard Mode that input is the complete selection authority (no Confirm UI recommendations or selection receipt). Every selected input resolves to one current contract:
+🚧 **GATE**: Guided Mode Stage 1 confirmed a non-free selection, or Quick Mode received exact roots directly from the user/current Create Template handoff — in Quick Mode that input is the complete selection authority (no Confirm UI recommendations or selection receipt). Every selected input resolves to one current contract:
 
 | Input shape | Spec and SVG source | Asset source |
 |---|---|---|
@@ -26,7 +26,7 @@ Discovery follows [`routing.md`](../routing.md) §7; labels affect provenance on
 
 **Selection cardinality**: at most one root per kind; all four kinds may coexist. A multi-kind explicit root contributes all its specs atomically and combines only with non-overlapping kinds; reject duplicate kinds before validation.
 
-**Hard rule — raw source boundary**: a raw PPTX is not a template workspace. Raw PPTX plus new content uses [`edit-native-pptx`](../edit-native-pptx.md); a reusable template request runs [`create-template`](../create-template.md) first, whose validated root becomes a Stage-1 candidate preselected only when it is the sole supplied root. Never add Master/Layout/placeholder structure directly to an existing PPTX or SVG project.
+**Hard rule — raw source boundary**: a raw PPTX is not a template workspace. Raw PPTX plus new content uses [`edit-native-pptx`](../edit-native-pptx.md); a reusable template request runs [`create-template`](../create-template.md) first, then uses the validated root under [`routing.md`](../routing.md) §3. Never add Master/Layout/placeholder structure directly to an existing PPTX or SVG project.
 
 **Current-contract gate**: reject a flat-root, semantic-legacy, or incomplete structured package under [`pptx-structure-interface.md`](../../references/pptx-structure-interface.md) §3; a new workspace comes from Create Template.
 
@@ -61,13 +61,13 @@ Validate each normalized root once. The effective structural owner is Layout whe
 python3 ${SKILL_DIR}/scripts/apply_template.py <project_path> --root <workspace_root> [--root <workspace_root> ...]
 ```
 
-**Hard rule — project-local consumer boundary**: after installation, Advanced Mode final Stage 2, Standard Mode's agent before authoring, and every later role read only `<project_path>/templates/` and the project-local `images/` / `icons/` pools; the library or external root is installation input only.
+**Hard rule — project-local consumer boundary**: after installation, Guided Mode final Stage 2, Quick Mode's agent before authoring, and every later role read only `<project_path>/templates/` and the project-local `images/` / `icons/` pools; the library or external root is installation input only.
 
-Template SVGs are complete Slide authoring prototypes (Master + Layout context already resolved), so `page_layouts` selects one directly; standalone Master/Layout definition SVGs are invalid, and an unselected authored prototype may still back a reusable Layout definition. Advanced Mode records `page_layouts` and the structure lock; Standard Mode freezes the natural-language application paragraph in active context and writes the Master/Layout/slot contract directly into the output SVGs, staying flat only without a structure owner or under an explicit visual-only instruction. For a template-owned Chart/Table carrying `data-pptx-native-authority="json"`, the installed inline JSON remains the object's authority: a page may keep or regenerate the preview from that JSON but never derives replacement JSON from the preview.
+Template SVGs are complete Slide authoring prototypes (Master + Layout context already resolved), so `page_layouts` selects one directly; standalone Master/Layout definition SVGs are invalid, and an unselected authored prototype may still back a reusable Layout definition. Guided Mode records `page_layouts` and the structure lock; Quick Mode freezes the natural-language application paragraph in active context and writes the Master/Layout/slot contract directly into the output SVGs, staying flat only without a structure owner or under an explicit visual-only instruction. For a template-owned Chart/Table carrying `data-pptx-native-authority="json"`, the installed inline JSON remains the object's authority: a page may keep or regenerate the preview from that JSON but never derives replacement JSON from the preview.
 
 ## 5. Segment Precedence Is Resolved While Reading
 
-Installation copies specs; it never merges them. The consuming role — Advanced Mode final Stage 2 through [`strategist-template.md`](../../references/strategist-template.md), or Standard Mode's agent before authoring — reads every installed `design_spec.<kind>.<id>.md` and resolves the segments in context; asset collisions are rejected at install time (§4), segment conflicts are a reading decision. Never reinterpret the confirmed Stage-1 contract here: Advanced Mode obtains any additional material conflict decision through chat after Stage 1 without reopening selection; Standard Mode follows explicit conflict instructions, and an unresolved material conflict is a hard prerequisite handled in chat, never by Confirm UI or path order.
+Installation copies specs; it never merges them. The consuming role — Guided Mode final Stage 2 through [`strategist-template.md`](../../references/strategist-template.md), or Quick Mode's agent before authoring — reads every installed `design_spec.<kind>.<id>.md` and resolves the segments in context; asset collisions are rejected at install time (§4), segment conflicts are a reading decision. Never reinterpret the confirmed Stage-1 contract here: Guided Mode obtains any additional material conflict decision through chat after Stage 1 without reopening selection; Quick Mode follows explicit conflict instructions, and an unresolved material conflict is a hard prerequisite handled in chat, never by Confirm UI or path order.
 
 ### 5.1 Different Kinds
 
@@ -78,11 +78,11 @@ Installation copies specs; it never merges them. The consuming role — Advanced
 | Reusable application context | Deck only; preserved for comparison, never the current project's application contract |
 | Direction / method | Style when present, otherwise unresolved; Deck prototypes and Signature facts inform compatibility but do not own this segment |
 
-Apply each segment wholesale; never mix fields implicitly. Brand or Deck identity overrides Style's identity-adjacent defaults; a Style direction adapts to that identity but cannot relabel its candidates as brand facts. **Hard rule — an owned segment governs visual weight, not only values**: when an owner declares how a value dominates, recedes, or stays rare, that instruction carries the value's authority; a Style's whitespace tendency never demotes a Brand's dominant color to an accent. Before Style overlays Layout or Deck guidance, verify its method fits the structure (and, for Deck, its reusable context); on mismatch require omitting Style or choosing a compatible pair, never silently weakening a segment. Field-level micro-adjustments such as a primary-color override are not a workspace selection: Advanced Mode carries them into the Stage-2 confirmation fields, Standard Mode treats them as direct authoring constraints.
+Apply each segment wholesale; never mix fields implicitly. Brand or Deck identity overrides Style's identity-adjacent defaults; a Style direction adapts to that identity but cannot relabel its candidates as brand facts. **Hard rule — an owned segment governs visual weight, not only values**: when an owner declares how a value dominates, recedes, or stays rare, that instruction carries the value's authority; a Style's whitespace tendency never demotes a Brand's dominant color to an accent. Before Style overlays Layout or Deck guidance, verify its method fits the structure (and, for Deck, its reusable context); on mismatch require omitting Style or choosing a compatible pair, never silently weakening a segment. Field-level micro-adjustments such as a primary-color override are not a workspace selection: Guided Mode carries them into the Stage-2 confirmation fields, Quick Mode treats them as direct authoring constraints.
 
 ### 5.2 Selection Conflicts
 
-Duplicate kinds are selection errors: Advanced Mode returns them to Stage 1, Standard Mode asks for narrower roots. Layout plus Deck is valid — Layout owns structure, Deck keeps its other segments. Never split a multi-kind root, average same-kind specs, or choose by path order.
+Duplicate kinds are selection errors: Guided Mode returns them to Stage 1, Quick Mode asks for narrower roots. Layout plus Deck is valid — Layout owns structure, Deck keeps its other segments. Never split a multi-kind root, average same-kind specs, or choose by path order.
 
 ### 5.3 Installed Set
 
@@ -96,4 +96,4 @@ Each installed file keeps its own frontmatter `kind` and `<id>`; nothing is rela
 - [x] Every kind schema passed preflight; structured SVG checks ran only for Layout/Deck inputs
 - [x] Duplicate kinds and destination collisions were rejected before one atomic install; Layout-over-Deck precedence selected exactly one active roster
 - [x] `<project_path>/templates/` and portable sibling assets are complete and the only downstream template source
-- [ ] **Next**: Advanced Mode continues [`generate-pptx.md`](../generate-pptx.md) Step 4 Stage 2 (UI branch after server selection/install verification; chat branch with its confirmed summary); Standard Mode returns to [`quick-generate`](../profiles/quick-generate.md) §2
+- [ ] **Next**: Guided Mode continues [`generate-pptx.md`](../generate-pptx.md) Step 4 Stage 2 (UI branch after server selection/install verification; chat branch with its confirmed summary); Quick Mode returns to [`quick-generate`](../profiles/quick-generate.md) §2

@@ -58,7 +58,7 @@ Prefer per-element `fill-opacity` / `stroke-opacity` / `opacity`; `<g opacity>` 
 
 ## 3. Canvas Format Quick Reference
 
-Use the locked `viewBox="0 0 W H"` from [`canvas-formats.md`](canvas-formats.md) (Standard Mode establishes it on P01); all pages share the exact `viewBox`, optional root `width`/`height` never override it, and root `<svg>` transforms are forbidden (`1 SVG px = 9,525 EMU`).
+Use the locked `viewBox="0 0 W H"` from [`canvas-formats.md`](canvas-formats.md) (Quick Mode establishes it on P01); all pages share the exact `viewBox`, optional root `width`/`height` never override it, and root `<svg>` transforms are forbidden (`1 SVG px = 9,525 EMU`).
 
 ---
 

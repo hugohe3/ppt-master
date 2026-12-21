@@ -4,7 +4,7 @@
 
 Role definition for the **web image acquisition path**: translate the resource owner's intent into keyword queries, search openly-licensed providers, download one license-cleared image into `project/images/`, and record provenance and license in `image_sources.json`.
 
-**Trigger**: the Advanced Mode resource list contains `Acquire Via: web`, or Standard Mode has resolved a required web image in active context.
+**Trigger**: the Guided Mode resource list contains `Acquire Via: web`, or Quick Mode has resolved a required web image in active context.
 
 ---
 
@@ -45,12 +45,12 @@ Default chain: `pexels` → `pixabay` (each when keyed) → `openverse` → `wik
 
 | Layer | Owner and grammar |
 |---|---|
-| Advanced Mode `design_spec.md §VIII Reference` / Standard Mode active `Reference` | The owner's complete visual intent — exact subject, view/mood, focal or quiet region, crop safety, positive quality cues — fixed for the run and never rewritten by this role |
+| Guided Mode `design_spec.md §VIII Reference` / Quick Mode active `Reference` | The owner's complete visual intent — exact subject, view/mood, focal or quiet region, crop safety, positive quality cues — fixed for the run and never rewritten by this role |
 | `image_queries.json.items[].query` / positional query | This role's concrete entity keyword string: the shortest phrase that preserves identity, keeping exact multi-word names and disambiguators even beyond four words; no mood, quality, composition, HEX, or negative wording |
 
 Web APIs match metadata, not intent: providers try each explicit query, then progressively simplified four/three/two/one-word variants, so keep a concise primary `query` plus `query_variants` for materially different official translations, spellings, aliases, or Chinese names (never cosmetic word-order changes); for Chinese landmarks pair the Wikimedia Chinese name with compact English identity terms. Follow the §5 replacement ladder. Never loosen `required_terms`, the license policy, or the intent to manufacture a match.
 
-**Hard rule — `required_terms` for exact entities** (landmarks, people, companies, products, venues, named artworks and institutions): write them with the query — one group per identity anchor, `|` for aliases, e.g. `["Chongqing|重庆", "Jiefangbei|解放碑|Liberation Monument"]`. Never loosen them to category words (`canyon`, `stone pillar`, `ancient town`, `bridge`, `temple`); those belong in the query, and a small or local attraction that neither metadata nor visual verification can confirm ends in `Needs-Manual` or a user `--from-url`, never a plausible image of the wrong place. Never use them for generic mood rows ("modern city skyline", "team collaboration"). **Forbidden — negative words** (`not tourist snapshot`, `no amateur photo`): keyword APIs search them literally.
+**Hard rule — `required_terms` for exact entities** (landmarks, people, companies, products, venues, named artworks and institutions): write them with the query — one group per identity anchor, `|` for aliases, e.g. `["Chongqing|Chungking", "Jiefangbei|Liberation Monument"]`. Never loosen them to category words (`canyon`, `stone pillar`, `ancient town`, `bridge`, `temple`); those belong in the query, and a small or local attraction that neither metadata nor visual verification can confirm ends in `Needs-Manual` or a user `--from-url`, never a plausible image of the wrong place. Never use them for generic mood rows ("modern city skyline", "team collaboration"). **Forbidden — negative words** (`not tourist snapshot`, `no amateur photo`): keyword APIs search them literally.
 
 | §VIII Reference (intent) | Provider query |
 |---|---|
@@ -79,7 +79,7 @@ python3 "${SKILL_DIR}/scripts/image_search.py" --batch <project_path>/images/ima
 { "items": [ {
   "filename": "jiefangbei.jpg",
   "query": "Jiefangbei Chongqing downtown monument",
-  "query_variants": ["Chongqing Liberation Monument", "重庆 解放碑"],
+  "query_variants": ["Chongqing Liberation Monument", "Chongqing Jiefangbei"],
   "slide": "03_landmark", "purpose": "exact landmark photo", "orientation": "landscape",
   "required_terms": ["Chongqing", "Jiefangbei|Liberation Monument"],
   "status": "Pending"
@@ -92,15 +92,15 @@ Required per item: `filename`, `query`, `status`; optional: `query_variants`, `c
 
 - **With vision**: `--save-candidates` saves up to 8 ranked previews under `candidates/<stem>/review/` and a sheet. Run [`web-image-review.md`](../workflows/stages/web-image-review.md) with one isolated reviewer for the batch when available, otherwise locally. Only the image owner promotes the winner. On `no-pass` follow the replacement ladder below. Never promote the least-bad candidate.
 - **Exact entities with vision**: `required_terms` gates metadata; when metadata evidence is partial, candidate mode may flag `visual-verification-required` — confirm subject, focus, and crop visually in [`web-image-review.md`](../workflows/stages/web-image-review.md) (matching `Ground Fissure` can return an unrelated station named Yunlong).
-- **Without vision**: omit `--save-candidates`; the tool excludes near matches, downloads only the first candidate passing every strict metadata, license, and dimension gate, and records `selection_method: metadata-ranked` — never described as visual confirmation. With no strict candidate, or an intent that needs a viewpoint, crop, expression, or fine identity metadata cannot establish, mark `Needs-Manual`; Standard Mode opens no interaction.
+- **Without vision**: omit `--save-candidates`; the tool excludes near matches, downloads only the first candidate passing every strict metadata, license, and dimension gate, and records `selection_method: metadata-ranked` — never described as visual confirmation. With no strict candidate, or an intent that needs a viewpoint, crop, expression, or fine identity metadata cannot establish, mark `Needs-Manual`; Quick Mode opens no interaction.
 
 **Replacement ladder** — Stop after one successful promotion per row.
 
 1. With vision, promote one passing thumbnail. On `no-pass`, advance only for `next-page` with `has_more_candidates` when on-subject hits failed framing, crop or quality (page 2 starts at `candidate_09`; in batch mode, never pass global `--candidate-page N` for one row because it advances every `Needs-Selection` row — instead set `candidate_page = next_candidate_page` and `status = Pending` on the target row only, then re-run batch `--save-candidates` without `--candidate-page`). Off-subject sheets stop immediately as `pool-exhausted`. Cap each pool at **2 ranked pages** (top 16 hits), or **3** (top 24) for local review or a reusable reviewer.
 2. At the cap or pool exhaustion, revise the query or provider using materially different identity, translation, alias, viewpoint or disambiguation terms (in batch mode reset only the target row to `candidate_page = 1` and `status = Pending` before re-running without global `--candidate-page`). Limit each row to **2 search pools** including the first.
 3. With vision, if search fails and an adopted `source_url` exists, fetch just one as a Markdown + companion-image package under [`topic-research`](../workflows/stages/topic-research.md) § Hand-off. Copy one passing image into `images/` and reconcile the row and `image_sources.json` from its `image_manifest.json` entry with `license_tier: manual`. Never auto-expand facts URLs or promote the whole package.
-4. For authoritative primary-source/museum/archive originals located via host web search or user-supplied links, run `python3 "${SKILL_DIR}/scripts/image_search.py" --from-url <image-url> --filename <name>.jpg -o <project_path>/images [--referer <page-url>] [--source-page <page-url>] [--attribution "<credit>"] [--archival]` (Standard Mode requires an already supplied or directly verified public URL). This validates the public host, updates the image and `image_sources.json` (`manual`) only; validate the file and reconcile `image_queries.json` and the roster to `Sourced` before export ([`executor-web-image.md`](./executor-web-image.md) §1).
-5. Otherwise mark `Needs-Manual` without acquisition-time interaction ([`image-base.md`](./image-base.md) §3). Advanced Mode may continue to Step 6 with a placeholder. Standard Mode blocks direct export for required images.
+4. For authoritative primary-source/museum/archive originals located via host web search or user-supplied links, run `python3 "${SKILL_DIR}/scripts/image_search.py" --from-url <image-url> --filename <name>.jpg -o <project_path>/images [--referer <page-url>] [--source-page <page-url>] [--attribution "<credit>"] [--archival]` (Quick Mode requires an already supplied or directly verified public URL). This validates the public host, updates the image and `image_sources.json` (`manual`) only; validate the file and reconcile `image_queries.json` and the roster to `Sourced` before export ([`executor-web-image.md`](./executor-web-image.md) §1).
+5. Otherwise mark `Needs-Manual` without acquisition-time interaction ([`image-base.md`](./image-base.md) §3). Guided Mode may continue to Step 6 with a placeholder. Quick Mode blocks direct export for required images.
 
 **Standalone thumbnail selection**: single-row search accepts `--save-candidates`, `--candidate-page N`, and `--promote candidate_XX.jpg [--batch <queries.json>]` (previews land in `images/candidates/<stem>/review/` leaving target and manifest untouched until promotion).
 

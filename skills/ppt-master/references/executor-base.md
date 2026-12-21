@@ -1,12 +1,12 @@
 # Executor Flat and Shared Core
 
-Standard Mode takes constraints from the request and active context. Advanced Mode uses `design_spec.md` and its compiled `spec_lock.md`. Executor owns canvas decisions and every unrestricted dimension (§2).
+Quick Mode takes constraints from the request and active context. Guided Mode uses `design_spec.md` and its compiled `spec_lock.md`. Executor owns canvas decisions and every unrestricted dimension (§2).
 
 ## Executor Reference Bundle
 
 Before P01, load only the compact resident set and inspect the slide-composer API once:
 
-- **Always resident before P01**: `executor-base.md`, confirmed catalog leaves (`modes/<id>.md`, `visual-styles/<id>.md` for preset or exact `*_references` only; continuous Advanced Mode sessions already hold them from Step 4), plus `python3 "${SKILL_DIR}/scripts/svg_slide.py" describe`.
+- **Always resident before P01**: `executor-base.md`, confirmed catalog leaves (`modes/<id>.md`, `visual-styles/<id>.md` for preset or exact `*_references` only; continuous Guided Mode sessions already hold them from Step 4), plus `python3 "${SKILL_DIR}/scripts/svg_slide.py" describe`.
 - **When Speaker Notes are enabled**: load [`executor-notes.md`](./executor-notes.md) when validating or authoring `notes/total.md`.
 - **Conditional loads** — Consult specialist files where triggered. Never preload the full set.
   - `pptx_structure.mode: structured` → [`executor-structured.md`](./executor-structured.md) + [`pptx-structure-interface.md`](./pptx-structure-interface.md) + [`shared-standards-core.md`](./shared-standards-core.md) + [`semantic-svg.md`](./semantic-svg.md).
@@ -72,4 +72,4 @@ Honor canvas, `Primary Language`, `Page Count`, `Required Coverage`, crop policy
 - **Revisions** — `expand` changes SVG bytes outside `s.save()` and invalidates the recorded hash in `validation/svg_slide_hashes.json`. For Python-authored pages, edit the corresponding function in `build_slides.py`, rebuild only that page and repeat expansion. Inspect outside changes first. Use `s.save(..., force=True)` only after verifying that the affected page differs solely through expansion, never deck-wide. For hand-finished pages keep XML authoritative, edit `svg_output/` directly and skip those pages on rebuild.
 - **Gates** — Follow the route’s early/final `svg_quality_checker.py` cadence (`generate-pptx.md` Step 6 / `quick-generate.md` §§3–4). Consolidate repairs and re-verify once. Never `cat` a passing report.
 - **Final `[CARRIERS]` review** — Check for missed heroes, charts reduced to prose, crude substitute paths or repeated header grids. Read `image_placements`, `shaped_clips`, `nested_crops`, `expressive_preset_shapes`, `gradient_uses`, `filter_uses` and `text_effects` together for unintended repetition of rectangular photo grids. Correct genuine mismatches only. Counts carry no quotas.
-- **Advanced Mode only** — After the final gate, complete enabled notes, conditional motion and [`generate-pptx.md`](../workflows/generate-pptx.md) Step 7.
+- **Guided Mode only** — After the final gate, complete enabled notes, conditional motion and [`generate-pptx.md`](../workflows/generate-pptx.md) Step 7.

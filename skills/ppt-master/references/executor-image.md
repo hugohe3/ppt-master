@@ -25,7 +25,7 @@ On-demand guidance for prepared images, crop policy and slide composition.
 <image href="../images/hero.jpg" x="…" y="…" width="…" height="…" preserveAspectRatio="xMidYMid slice" clip-path="url(#heroClip)"/>
 ```
 
-**Crop policy** — Read §VIII and its lock projection (`source`, `crop`) or Standard Mode context. Return missing or conflicting projections upstream.
+**Crop policy** — Read §VIII and its lock projection (`source`, `crop`) or Quick Mode context. Return missing or conflicting projections upstream.
 
 - **`crop=no-crop`** — On each slide using the asset, keep at least one complete, visible, unclipped instance with any of the nine `meet` anchors. An auxiliary detail may crop the same source only while that complete instance stays visible on the slide. Never stretch any instance.
 - **`crop=adaptive`** — Choose complete display or a focal-safe crop from purpose, source ratio, and available space. If focus is uncertain, use unclipped `meet`.

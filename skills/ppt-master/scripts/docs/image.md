@@ -30,10 +30,10 @@ compatibility fallback for Keynote, WPS, LibreOffice, or another client.
 Unified image generation entry point.
 
 This script is the **Path A** API/proxy executor for generated images.
-Standard Mode uses the explicit path in active context or defaults to `auto`.
+Quick Mode uses the explicit path in active context or defaults to `auto`.
 If the A → B chain in [`image-generator.md`](../../references/image-generator.md) §7
 fails, it replans without AI images and continues without a manual stop.
-Advanced Mode checks `design_spec.md §I / AI Image Acquisition Path` before
+Guided Mode checks `design_spec.md §I / AI Image Acquisition Path` before
 manifest mode. Only `api` or `auto` permits Path A. A missing or unknown value
 returns to Step 4 recovery. In either mode, `host-native` uses the host image
 tool directly and an explicit `manual` choice uses the read-only Markdown sidecar.
@@ -55,7 +55,7 @@ Backend selection:
 python3 scripts/image_gen.py "A cat" --backend openai
 python3 scripts/image_gen.py "A cinematic portrait" --backend minimax
 python3 scripts/image_gen.py "A product launch hero image" --backend qwen
-python3 scripts/image_gen.py "科技感背景图" --backend zhipu
+python3 scripts/image_gen.py "A technology-themed background" --backend zhipu
 python3 scripts/image_gen.py "A product KV in cinematic style" --backend volcengine
 python3 scripts/image_gen.py "A mountain landscape" --backend tencent
 ```
@@ -433,7 +433,7 @@ the largest block (and only the first within 85% of it) takes `--title-font`
 and the group id `title`. When the stack's first family is monospace (Consolas, Courier, Menlo, `*Mono*`), `text-layer` recomputes each block's size with 0.55 em per non-CJK glyph instead of using `font_size`. Each group's `data-pptx-bounds` spans the estimated
 glyph extent plus a 4 px margin, widened rightward to the nearest zone on its
 right or to 8 px inside the canvas; remaining overlaps are split at the
-midpoint, top/bottom only for genuinely stacked zones and left/right otherwise. The generated page runs through the Standard Mode final checker.
+midpoint, top/bottom only for genuinely stacked zones and left/right otherwise. The generated page runs through the Quick Mode final checker.
 Weight, emphasis runs, and alignment other than left-aligned
 are not inferred and are added by hand when the source shows them.
 

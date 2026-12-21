@@ -4,7 +4,7 @@
 
 Role manual for the **AI image path**: turn each active `Acquire Via: ai` row into one coherent prose prompt, generate into `project/images/`, and slice `slice` elements from illustration, illustrated-icon, and lettering sheets.
 
-**Trigger**: Advanced Mode §VIII has `ai` or `slice` rows, or Standard Mode resolved an AI/sliced image.
+**Trigger**: Guided Mode §VIII has `ai` or `slice` rows, or Quick Mode resolved an AI/sliced image.
 
 ## 1. Core Principle
 
@@ -20,7 +20,7 @@ Pick the `page_role` and `text_policy` that best serve the page:
 
 ## 2. Style and Composition Inputs
 
-- **Rendering**: fixed once per deck (`spec_lock.md colors` when restricted in Advanced Mode, otherwise active context).
+- **Rendering**: fixed once per deck (`spec_lock.md colors` when restricted in Guided Mode, otherwise active context).
 - **Deck colors**: core background / primary / accent / secondary-accent / text anchors guide field, forms, and sparse accents.
 - **Type**: optional internal skeleton for local structural infographics (`image-type-templates/_index.md`); omit for single-subject/portrait, sheets, and `hero_page`.
 
@@ -33,7 +33,7 @@ Pick the `page_role` and `text_policy` that best serve the page:
 3. Resolve each item's `page_role` (default `local`), `text_policy`, and type (sheet → §4.3; matching local infographic → type template; else §4.1 A–E), then assemble one prose prompt (§4 + §5). Never copy `Image pattern` into the prompt; carry any explicit subject/quiet-zone or seam contract from `Reference` / §IX.
 4. Write `images/image_prompts.json` (§6), run `--render-md`, and execute the resolved §7 path.
 
-**Rendering resolution**: Advanced Mode reads `spec_lock.md colors` (`image_rendering` + `image_rendering_references` / `image_rendering_behavior` for `custom`); Standard Mode uses active context. If an existing Advanced Mode lock omits `image_rendering` ([`failure-recovery.md`](../workflows/governance/failure-recovery.md) §2), infer the strongest catalog preset from any specified style and the image jobs, log the inference, and stop for spec repair and recompilation if inference lands on `custom` or empty. A missing Advanced Mode lock stops Step 5.
+**Rendering resolution**: Guided Mode reads `spec_lock.md colors` (`image_rendering` + `image_rendering_references` / `image_rendering_behavior` for `custom`); Quick Mode uses active context. If an existing Guided Mode lock omits `image_rendering` ([`failure-recovery.md`](../workflows/governance/failure-recovery.md) §2), infer the strongest catalog preset from any specified style and the image jobs, log the inference, and stop for spec repair and recompilation if inference lands on `custom` or empty. A missing Guided Mode lock stops Step 5.
 
 ## 4. Prompt Assembly Template
 
@@ -130,16 +130,16 @@ Required item fields: `filename`, `page_role` (`local|hero_page`), `text_policy`
 
 ## 7. Generation Execution
 
-Resolve active path from `design_spec.md §I` (Advanced Mode) or request/`auto` (Standard Mode) — never reopen `result.json` or probe during planning:
+Resolve active path from `design_spec.md §I` (Guided Mode) or request/`auto` (Quick Mode) — never reopen `result.json` or probe during planning:
 - **Path A (`api`, or `auto` with `IMAGE_BACKEND`)**:
   ```bash
   python3 "${SKILL_DIR}/scripts/image_gen.py" --manifest <project_path>/images/image_prompts.json --output <project_path>/images
   ```
   Retries retryable rows atomically; backfill actual pixel dimensions (`analyze_images.py`), never upscale (export handles `--image-sizing`). Ad-hoc single re-rolls use positional `image_gen.py "prompt" --filename ...`.
 - **Path B (`host-native`, or `auto` fallback after 2 Path A failures / no `IMAGE_BACKEND`)**: invoke the host's native image tool using `items[].prompt` (batch ~3–4 if parallel), run `image_gen.py --render-md project/images/image_prompts.json` (never `--manifest`), save to `project/images/<filename>`, and mark each item `Generated`. Before switching a sheet from Path A to Path B/Manual, re-apply §4.3 ground rules (`background` removed outside Path A, prompt updated if transparency changed, `--render-md` refreshed).
-- **Offline Manual Mode** (only on confirmed/explicit `manual`): set items `Needs-Manual`, hand off filenames + `image_prompts.md` prompts + target paths. Advanced Mode draws dashed placeholders and blocks Step 7 export; Standard Mode blocks export until supplied and validated.
-- **Advanced Mode exhausted automation**: keep items `Failed`, pause once with filenames/prompts/errors, and ask the user to choose one of: (1) repair & retry same path, (2) generate manually (`manual` → `Needs-Manual`), or (3) cancel affected AI/slice rows and revise the Design Spec for native SVG or confirmed non-AI sources and recompile the lock.
-- **Standard Mode exhausted automation (no-AI replan)**: never ask or enter Offline Manual — remove affected AI/slice items from manifest/context, carry the job with native SVG/text or non-AI assets, and disclose filename, error, and replacement in the final report.
+- **Offline Manual Mode** (only on confirmed/explicit `manual`): set items `Needs-Manual`, hand off filenames + `image_prompts.md` prompts + target paths. Guided Mode draws dashed placeholders and blocks Step 7 export; Quick Mode blocks export until supplied and validated.
+- **Guided Mode exhausted automation**: keep items `Failed`, pause once with filenames/prompts/errors, and ask the user to choose one of: (1) repair & retry same path, (2) generate manually (`manual` → `Needs-Manual`), or (3) cancel affected AI/slice rows and revise the Design Spec for native SVG or confirmed non-AI sources and recompile the lock.
+- **Quick Mode exhausted automation (no-AI replan)**: never ask or enter Offline Manual — remove affected AI/slice items from manifest/context, carry the job with native SVG/text or non-AI assets, and disclose filename, error, and replacement in the final report.
 - **Guardrails**: never mark `Generated` without a real file on disk; never switch a confirmed `api`/`host-native` path automatically (retry once only). Watermarked third-party outputs: `scripts/gemini_watermark_remover.py`.
 
 ## 8. Common Issues & Variants

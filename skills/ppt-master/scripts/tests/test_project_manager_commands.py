@@ -79,6 +79,8 @@ class ProjectCommandsTests(unittest.TestCase):
             output = self._run("next-commands", tmp)
             self.assertIn("--stage early", output)
             self.assertIn("list-groups", output)
+            self.assertIn("Quick Mode adds --quick-generate", output)
+            self.assertIn("Guided Mode only", output)
             commands = [shlex.split(line, comments=True) for line in output.splitlines()]
             self.assertEqual([Path(argv[1]).name for argv in commands[-2:]],
                              ["svg_to_pptx.py", "pptx_delivery_check.py"])
@@ -138,14 +140,19 @@ class ProjectCommandsTests(unittest.TestCase):
             project = Path(tmp) / "demo_20261218"
             init = self._run("init", project.name, "--dir", tmp)
             self.assertIn(f"[OK] Project initialized: {project}\nNext:\n", init)
+            self.assertIn("In Guided Mode, save design_spec.md", init)
             self.assertIn("3. Generate SVG files into svg_output/\nNext commands:", init)
             self.assertTrue(init.rstrip().endswith("--stage strategy"))
             valid = self._run("validate", project)
             self.assertIn("[OK] Project structure is valid, with warnings.\nNext commands:", valid)
             self.assertIn("next-commands", valid.splitlines()[-1])
-            quick = self._run("init", "quick_20261218", "--dir", tmp, "--quick-generate")
-            self.assertIn("2. Run the Quick Generate final checker and exporter\nNext commands:", quick)
+            quick_project = Path(tmp) / "quick_20261218"
+            quick = self._run("init", quick_project.name, "--dir", tmp, "--quick-generate")
+            self.assertIn("2. Run the Quick Mode final checker and exporter\nNext commands:", quick)
             self.assertTrue(quick.rstrip().endswith("--stage author"))
+            for path, profile in ((project, "default"), (quick_project, "quick")):
+                log = (path / "validation/workflow.log").read_text(encoding="utf-8")
+                self.assertIn(f"profile={profile};", log)
             invalid = self._run("validate", tmp, expected=1)
             self.assertIn("[ERROR] Project structure is invalid.\nNext commands:", invalid)
             report = json.loads(self._run("page-context-report", project))

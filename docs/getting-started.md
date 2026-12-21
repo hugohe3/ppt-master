@@ -9,7 +9,8 @@ The short path to your first deck, how to use everything around it — templates
 - [Set up the installation and working folders](#set-up-the-installation-and-working-folders)
 - [Start from a template](#start-from-a-template)
 - [Generate your first deck](#generate-your-first-deck)
-- [Standard Mode](#standard-mode)
+- [Quick Mode](#quick-mode)
+- [Guided Mode](#guided-mode)
 - [Live preview & visual edits](#live-preview--visual-edits)
 - [Animations & transitions](#animations--transitions)
 - [Narration & video](#narration--video)
@@ -105,7 +106,7 @@ A created template lives in one of two places:
 | **Registered in the skill library** | `skills/ppt-master/templates/local/<kind>/<id>/` | Git-ignored personal workspace plus local index registration, so it appears when you ask "what templates are available?" |
 | **Under projects** | `projects/<name>/` | A shared qualified-spec root without global registration; all four kinds may coexist, with Layout taking structural precedence over Deck |
 
-**Standard Mode** directly applies any exact workspace roots you supply. **Advanced Mode** offers a template selector in Stage 1 alongside the communication goal. A single supplied root may be preselected. Multiple roots remain candidates until you choose. You can switch to free design. A bare template name never resolves to a path. See the [Templates Guide](./templates-guide.md#how-selection-works) for the selection rules.
+**Quick Mode** directly applies the compatible workspace roots you supply. Ask to compare templates of the same kind to open the Stage 1 selector in **Guided Mode** alongside the communication goal. A single supplied root may be preselected. Multiple roots remain candidates until you choose. You can switch to free design. A bare template name never resolves to a path. See the [Templates Guide](./templates-guide.md#how-selection-works) for the selection rules.
 
 ```
 You: Make a deck from sources/report.pdf with template skills/ppt-master/templates/layouts/presentation_core/
@@ -120,20 +121,20 @@ Full guide → [Templates Guide](./templates-guide.md)
 Once the environment and working folder above are ready, the whole loop is three steps:
 
 1. **Give the agent source material it can read** — a PDF, DOCX, Markdown file, a URL, or text pasted into chat. A folder such as `<working-folder>/inputs/` is fine; you do not need to pre-create the final `projects/<name>/` directory.
-2. **Tell the AI in chat** what to turn into a deck. [Standard Mode](../skills/ppt-master/workflows/profiles/quick-generate.md) creates the active project under your working folder's `projects/` directory, reports its path, imports any files, and goes straight to authoring and export. Pasted text stays in the conversation.
+2. **Tell the AI in chat** what to turn into a deck. [Quick Mode](../skills/ppt-master/workflows/profiles/quick-generate.md) creates the active project under your working folder's `projects/` directory, reports its path, imports any files, and goes straight to authoring and export. Pasted text stays in the conversation.
    ```
    You: Make a deck from <path-to-report.pdf>
    You: Turn this text into a deck: <paste your text>
    ```
 3. **Get an editable `.pptx`** at `<active-project>/exports/<project-name>_<timestamp>.pptx` unless you explicitly requested another output path. For a full-repository clone or repository ZIP this is commonly `<repository-root>/projects/<generated-project-name>/exports/...`; for skill-only installation it is `<working-folder>/projects/<generated-project-name>/exports/...`. Use the exact active-project path reported by the agent rather than looking for an unqualified repository-root `exports/`.
 
-For interactive planning, ask to compare designs, confirm colors, review the outline, or split generation across sessions. This selects [Advanced Mode](../skills/ppt-master/workflows/generate-pptx.md). Stage 1 confirms the audience, purpose, reading context, canvas and template choice. After template installation, Stage 2 offers Unrestricted alongside three design directions and lets you choose whether to plan a detailed outline. The agent records your decisions in `design_spec.md` and compiles `spec_lock.md` from it.
+The agent picks the mode from your request without showing a menu. A fixed palette or style goes straight to [Quick Mode](#quick-mode). Asking to choose among options or review the outline first selects [Guided Mode](#guided-mode), even if you also ask for a quick turnaround.
 
 ---
 
-## Standard Mode
+## Quick Mode
 
-Standard Mode is the default. State any constraints up front. The AI makes the remaining choices without a confirmation round.
+Quick Mode is the default. State any constraints up front. The AI makes the remaining choices without a confirmation round.
 
 ```
 You: Make a deck from sources/report.pdf.
@@ -144,15 +145,27 @@ You: Turn this report into about 8 slides with a dark corporate look.
 
 **Materials.** The AI converts sources, researches factual gaps, and prepares images and icons as needed. It authors editable shapes, charts, tables, and math directly. If an irreplaceable file is missing, the AI asks for it. If automated image generation or required slicing fails after retries, it continues with editable text, SVG, or prepared assets and reports the substitution.
 
-**Delivery.** Standard Mode verifies the draft before publishing. It derives the PowerPoint theme for flat decks from finished SVGs and skips the separate `svg_final/` preview. Decisions stay in the current session. If context is lost before delivery, start again. Afterward, `reconstruct-spec` can document the finished deck in `analysis/design_spec.as-built.md`. This report cannot recover unrecorded design intent.
+**Delivery.** Quick Mode verifies the draft before publishing. It derives the PowerPoint theme for flat decks from finished SVGs and skips the separate `svg_final/` preview. Decisions stay in the current session. If context is lost before delivery, start again. Afterward, `reconstruct-spec` can document the finished deck in `analysis/design_spec.as-built.md`. This report cannot recover unrecorded design intent.
 
-[Standard Mode workflow](../skills/ppt-master/workflows/profiles/quick-generate.md)
+[Quick Mode workflow](../skills/ppt-master/workflows/profiles/quick-generate.md)
+
+---
+
+## Guided Mode
+
+Ask to compare designs, confirm colors, review the outline, or split generation across sessions. You can also request Guided Mode by name.
+
+Stage 1 confirms the audience, purpose, reading context, canvas and template choice. After any selected templates are installed, Stage 2 offers Unrestricted alongside three design directions and lets you choose whether to plan a detailed outline. The agent records your decisions in `design_spec.md` and compiles `spec_lock.md` from it.
+
+“Use Guided Mode and choose for me” delegates both stages to the agent. It summarizes its choices in chat without opening the confirmation page.
+
+[Guided Mode workflow](../skills/ppt-master/workflows/generate-pptx.md)
 
 ---
 
 ## Live preview & visual edits
 
-When you request live preview, Advanced Mode opens a browser preview at the URL reported by the launcher while the deck is being generated. It prefers `http://localhost:5050` and uses the next free port when `5050` is occupied.
+When you request live preview, Guided Mode opens a browser preview at the URL reported by the launcher while the deck is being generated. It prefers `http://localhost:5050` and uses the next free port when `5050` is occupied.
 
 - **Watch pages render live** as the AI produces them.
 - **Edit directly, no AI** — select an element to change its text, color, font, or size in the side panel; drag it to reposition, or nudge with the arrow keys (`Shift` = 10px). `Ctrl+Z` undoes. Edits preview instantly and write to `svg_output/` when you click **Apply changes**.
@@ -166,7 +179,7 @@ Full guide → [Live Preview Stage](../skills/ppt-master/workflows/stages/live-p
 
 ## Animations & transitions
 
-Ordinary generation in Standard Mode and Advanced Mode creates `animations.json` by default. PowerPoint stores transitions and object animation as native OOXML. Standalone CLI export without a sidecar defaults to a `fade` transition and no object animation. Use `-a auto` or one of the 203 `entrance_*` / `emphasis_*` / `path_*` / `exit_*` presets for deck-wide effects. The 29 former short names remain valid for compatibility.
+Ordinary generation in Quick Mode and Guided Mode creates `animations.json` by default. PowerPoint stores transitions and object animation as native OOXML. Standalone CLI export without a sidecar defaults to a `fade` transition and no object animation. Use `-a auto` or one of the 203 `entrance_*` / `emphasis_*` / `path_*` / `exit_*` presets for deck-wide effects. The 29 former short names remain valid for compatibility.
 
 Animation settings are strict: unknown effects or Start modes, invalid timing values, and missing sidecar targets fail instead of silently becoming another effect. Before the result replaces an existing output, PPT Master reads the candidate package back and checks timing placement, IDs, shape targets, effects, durations, and Start modes. Microsoft PowerPoint is the primary motion-validation target; other presentation apps can open the PPTX but may map individual animation effects differently.
 
@@ -183,7 +196,7 @@ You: Generate narration for this deck and re-export with audio embedded.
 You: Generate narration audio for this deck
 ```
 
-Narration defaults to `edge-tts` (about 90 locales). Cloud providers offer additional voices. Standard Mode applies your choices and fills in missing settings automatically. Advanced Mode and Edit Native PPTX confirm the settings once.
+Narration defaults to `edge-tts` (about 90 locales). Cloud providers offer additional voices. Quick Mode applies your choices and fills in missing settings automatically. Guided Mode and Edit Native PPTX confirm the settings once.
 
 Full guide → [Audio Narration & Video Export](./audio-narration.md)
 

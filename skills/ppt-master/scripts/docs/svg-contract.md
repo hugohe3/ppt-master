@@ -440,9 +440,9 @@ narrower explicit solid-background ownership contract in
 **Flat packaging**: `pptx_structure.mode: flat` keeps represented objects
 Slide-local; export emits one clean Master plus Blank Layout, removes stock
 content placeholders/Layout inventory, and retains the standard
-date/footer/slide-number hooks. Standard Mode derives themes from SVG pages
-for flat decks without templates. For structured decks, Standard Mode resolves
-Layouts from the complete SVG roster. Advanced Mode uses `page_layouts` for
+date/footer/slide-number hooks. Quick Mode derives themes from SVG pages
+for flat decks without templates. For structured decks, Quick Mode resolves
+Layouts from the complete SVG roster. Guided Mode uses `page_layouts` for
 input provenance and `page_pptx_layouts` for output assignments. Neither mode
 infers ownership from repeated Slide-local geometry.
 

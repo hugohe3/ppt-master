@@ -16,11 +16,11 @@ from svg_quality.checker import SVGQualityChecker  # noqa: E402
 from svg_to_pptx.drawingml.theme_fonts import load_theme_font_spec_from_pages  # noqa: E402
 from svg_to_pptx.pptx_package.cli import _declared_primary_language  # noqa: E402
 
-NO_DECK_LANGUAGE = "Quick roster declares no deck language"
+NO_DECK_LANGUAGE = "Quick Mode roster declares no deck language"
 
 
 def _page(title_family: str, body_family: str, language: str = "") -> str:
-    """One Quick page: root font-family is the body face, the 72px text the title face."""
+    """A Quick Mode page uses the root font-family for body text and the 72px font for the title."""
     language_attribute = f' lang="{language}"' if language else ""
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720"'

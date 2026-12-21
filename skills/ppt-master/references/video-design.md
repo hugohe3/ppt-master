@@ -2,7 +2,7 @@
 
 **Trigger** — Load for video/MP4, recorded narration or unattended playback. Ordinary notes, animation or audio alone do not qualify. Apply script rules to explicitly final or literal narration.
 
-**Scope** — Keep the Generate profile, stage commands and schemas. Preserve Beautify wording, pages and order. Standard Mode direct delivery follows §3.
+**Scope** — Keep the Generate profile, stage commands and schemas. Preserve Beautify wording, pages and order. Quick Mode direct delivery follows §3.
 
 ---
 
@@ -52,9 +52,9 @@
 
 ## 3. Planning Handoff by Mode
 
-**Advanced Mode**: Stage 1 confirms the existing open-text `delivery_context`, no separate video question. When the confirmed value identifies recorded/self-running/video delivery, load this reference before authoring the three Stage-2 solutions and apply its scene grammar to every direction; it adds no catalog or confirmation field. Record delivery context and afterlife in §I, visible states and optional motion jobs in §IX, script/notes policy plus target duration in §X. On the final-script branch, create the frozen `notes/total.md` after the approved roster/lock and before Step 5 or split-mode handoff. Reading mode leans `presentation`; choose `balanced` when close-reading afterlife materially outweighs video delivery.
+**Guided Mode**: Stage 1 confirms the existing open-text `delivery_context`, no separate video question. When the confirmed value identifies recorded/self-running/video delivery, load this reference before authoring the three Stage-2 solutions and apply its scene grammar to every direction; it adds no catalog or confirmation field. Record delivery context and afterlife in §I, visible states and optional motion jobs in §IX, script/notes policy plus target duration in §X. On the final-script branch, create the frozen `notes/total.md` after the approved roster/lock and before Step 5 or split-mode handoff. Reading mode leans `presentation`; choose `balanced` when close-reading afterlife materially outweighs video delivery.
 
-**Standard Mode** — For explicit video, recorded or self-running delivery, apply this guidance after source sufficiency and before one-pass roster, resource and motion decisions. Final narration alone triggers only script rules. Pre-SVG `notes/total.md` adds no confirmation, Design Spec, lock or storyboard.
+**Quick Mode** — For explicit video, recorded or self-running delivery, apply this guidance after source sufficiency and before one-pass roster, resource and motion decisions. Final narration alone triggers only script rules. Pre-SVG `notes/total.md` adds no confirmation, Design Spec, lock or storyboard.
 
 **Production outcomes**:
 
@@ -63,13 +63,13 @@
 | Spoken delivery or a supplied final script | Enable Speaker Notes |
 | User asks the workflow to synthesize narration | Enable Narration Audio (Speaker Notes is its dependency) |
 | Progressive reveal, continuing geometry, or timed emphasis materially aids explanation | Enable/load the appropriate animation capability |
-| Standard Mode generates a PPTX for recorded, self-running, or video delivery | **Hard rule**: enable Custom Animations before SVG authoring, use semantic groups and page-specific choreography, and complete the stage with a validated `animations.json` before base export; deck-wide `-a auto` and page transitions do not satisfy it; pages or groups may stay static — no coverage quota |
-| Standard Mode directly delivers a narrated video or MP4 | **Mandatory**: also enable Speaker Notes, Narration Audio, and video export; write the complete per-scene narration to `notes/total.md` before P01 as page-design input (agent-authored wording may be finalized after the roster, final/literal input stays verbatim); resolve narration-governed timing before audio, requiring timestamped page-local SRT for cue sync or subtitle delivery |
-| Advanced Mode generates a recorded or self-running deck and the workflow writes the narration itself | Enable Speaker Notes, Narration Audio, and Custom Animations at Stage 2; write the complete per-scene narration to `notes/total.md` after the approved roster/lock and before Step 5 as page-design input (agent-authored wording may be finalized during final-SVG validation, before audio) |
+| Quick Mode generates a PPTX for recorded, self-running, or video delivery | **Hard rule**: enable Custom Animations before SVG authoring, use semantic groups and page-specific choreography, and complete the stage with a validated `animations.json` before base export; deck-wide `-a auto` and page transitions do not satisfy it; pages or groups may stay static — no coverage quota |
+| Quick Mode directly delivers a narrated video or MP4 | **Mandatory**: also enable Speaker Notes, Narration Audio, and video export; write the complete per-scene narration to `notes/total.md` before P01 as page-design input (agent-authored wording may be finalized after the roster, final/literal input stays verbatim); resolve narration-governed timing before audio, requiring timestamped page-local SRT for cue sync or subtitle delivery |
+| Guided Mode generates a recorded or self-running deck and the workflow writes the narration itself | Enable Speaker Notes, Narration Audio, and Custom Animations at Stage 2; write the complete per-scene narration to `notes/total.md` after the approved roster/lock and before Step 5 as page-design input (agent-authored wording may be finalized during final-SVG validation, before audio) |
 | Self-running signage, animated, no narration | Custom Animations on, notes and audio off, `--auto-advance` dwell above each page's animation total plus reading time |
 | The user explicitly requests static or page-transition-only playback | Keep object animation off; retain the remaining notes/audio/video outcomes |
 
-Advanced Mode never forces object animation or audio because a deck may later be recorded; the Standard Mode requirement selects the capability, not motion coverage.
+Guided Mode never forces object animation or audio because a deck may later be recorded; the Quick Mode requirement selects the capability, not motion coverage.
 
 ---
 
@@ -81,7 +81,7 @@ When §3 created `notes/total.md` before SVG, read it once before the first SVG 
 
 **Motion**: load `animations.md` before SVG authoring whenever the plan needs Morph endpoints or page/object-specific motion, and author every required start/end state and semantic group before the final checker — post-processing cannot invent endpoints or target IDs. Use transitions, reveals, emphasis, and Morph only for a named communication job; `effect: none` remains valid. Auto-running narration uses `after-previous` / `with-previous`, never `on-click` or click-dependent after-effects (`dim`, `hide-on-next-click`).
 
-**Mandatory when narration governs object motion**: before SVG, load `animations.md` and preserve semantic groups; before audio, create and validate canonical `animations.json`. After the base PPTX/report and timestamped page audio/SRT, map timed groups in `narration_timing.json`, derive `narration_animations.json`, and export the narrated PPTX/MP4. Only derived triggers/delays wait for SRT; identity, effect, and order do not. `-a auto` or inherited fixed stagger is not semantic synchronization. For a user-selected static/page-transition-only Standard Mode exception, or ordinary Advanced Mode narration-independent deck-wide motion, omit these sidecars and the object-sync claim.
+**Mandatory when narration governs object motion**: before SVG, load `animations.md` and preserve semantic groups; before audio, create and validate canonical `animations.json`. After the base PPTX/report and timestamped page audio/SRT, map timed groups in `narration_timing.json`, derive `narration_animations.json`, and export the narrated PPTX/MP4. Only derived triggers/delays wait for SRT; identity, effect, and order do not. `-a auto` or inherited fixed stagger is not semantic synchronization. For a user-selected static/page-transition-only Quick Mode exception, or ordinary Guided Mode narration-independent deck-wide motion, omit these sidecars and the object-sync claim.
 
 **Sound effects**: excluded from this pass and planning artifacts. After final SVG/motion, animation post-processing owns on-demand selection and native configuration. For direct narrated MP4, `generate-audio` owns the sound-delivery branch (§5); gain and limiting never enter `animations.json`.
 

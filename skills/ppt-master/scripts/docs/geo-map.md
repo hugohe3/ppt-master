@@ -18,7 +18,7 @@ Keep pins, callout leaders, legends and text **out of the basemap**. Author them
 
 ### Coordinate Mapping Across Pipeline Stages
 
-- **Before placement** (including Advanced Mode Step 5), run `geo_map.py` without `--slide-frame` so `--coords-out` records exact image-space `(image_x, image_y)` inside `--size WxH` while leaving slide geometry open.
+- **Before placement** (including Guided Mode Step 5), run `geo_map.py` without `--slide-frame` so `--coords-out` records exact image-space `(image_x, image_y)` inside `--size WxH` while leaving slide geometry open.
 - **`--slide-frame X,Y,W,H`**: optional convenience flag (requires `--coords-out`, `W > 0`, `H > 0`) that linearly maps `(image_x, image_y)` onto `(X..X+W, Y..Y+H)` independently per axis. Use it directly only when the final `<image>` frame is already known and matches `--size`'s aspect ratio (or uses `preserveAspectRatio="none"`).
 
 ### Read-only slide placement with `project`

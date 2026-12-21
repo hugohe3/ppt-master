@@ -2144,7 +2144,7 @@ def structured_layout_definition_files(
     converts that SVG on an internal trailing slide and removes the carrier slide
     after registering the reusable Layout.
     Installed prototypes absent from ``pptx_layouts`` are never compiled.
-    Lockless Quick export compiles only its public pages' Layouts.
+    Quick Mode compiles only the Layouts used by published pages.
     """
     if structure_lock.mode != "structured":
         return []

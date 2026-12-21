@@ -111,7 +111,7 @@ IMAGE_ASSET_SUFFIXES = BITMAP_IMAGE_SUFFIXES | {
 }
 DEFERRED_CANVAS_MESSAGE = (
     "Canvas is determined during authoring and recorded in spec_lock.md "
-    "(Default) or the first SVG (Quick)."
+    "(Guided Mode) or the first SVG (Quick Mode)."
 )
 
 
@@ -461,7 +461,8 @@ class ProjectManager:
                     "- `analysis/`: machine-extracted intermediate analysis (PPTX intake, image_analysis.csv) — the pipeline's canonical must-read source/asset facts\n"
                     "- `validation/`: cold workflow audit log, SVG quality reports, and PPTX postflight audit reports\n"
                     "- `exports/`: final native DrawingML pptx deliverables only (timestamped); `_native_charts_tables.pptx` name with `--native-charts-and-tables`, `_narrated.pptx` name when narration audio is embedded\n"
-                    "- `backup/<timestamp>/`: svg_output/ archive (always written in default-flow mode; safe to delete old timestamps)\n"
+                    "- `backup/<timestamp>/`: svg_output/ archive for exports to the default output path "
+                    "(safe to delete old timestamps)\n"
                 ),
                 encoding="utf-8",
             )
@@ -1457,8 +1458,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--quick-generate",
         action="store_true",
         help=(
-            "Create svg_output plus the validation workflow audit log and "
-            "omit README.md"
+            "Use Quick Mode. Create svg_output/ and the validation workflow "
+            "audit log and omit README.md"
         ),
     )
 
@@ -1568,11 +1569,11 @@ def main(argv: list[str] | None = None) -> int:
             print("Next:")
             if args.quick_generate:
                 print("1. Generate SVG files into svg_output/")
-                print("2. Run the Quick Generate final checker and exporter")
+                print("2. Run the Quick Mode final checker and exporter")
                 profile = "quick"
             else:
                 print("1. Put source files into sources/ (or use import-sources)")
-                print("2. Save your design spec to the project root")
+                print("2. In Guided Mode, save design_spec.md at the project root and run compile-lock after any review")
                 print("3. Generate SVG files into svg_output/")
                 profile = "default"
             try:

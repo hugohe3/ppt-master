@@ -8,9 +8,9 @@ Authoring contract for PowerPoint-native click hyperlinks on complete objects an
 
 | Layer | Ownership |
 |---|---|
-| Advanced Mode Strategist (`planned`) | Record each linked text/object and its exact target on the §IX page block's `Hyperlinks` line — same-deck jumps as `#slide-N`, external destinations as the full URI; never invent or normalize an unknown destination |
-| Advanced Mode Executor | Resolve links from source evidence when §IX is absent. Choose the whole-object or inline carrier and author the canonical SVG anchor |
-| Active Standard Mode context | Both responsibilities directly |
+| Guided Mode Strategist (`planned`) | Record each linked text/object and its exact target on the §IX page block's `Hyperlinks` line — same-deck jumps as `#slide-N`, external destinations as the full URI; never invent or normalize an unknown destination |
+| Guided Mode Executor | Resolve links from source evidence when §IX is absent. Choose the whole-object or inline carrier and author the canonical SVG anchor |
+| Active Quick Mode context | Both responsibilities directly |
 | SVG-to-PPTX exporter | Validate the target, create the native relationship, and attach the click action |
 
 **Hard rule — page content only**: hyperlinks are not a confirmation field, resource, manifest, or `spec_lock.md` entry. Missing or ambiguous targets return upstream; never substitute a search result or guessed URL.
@@ -43,4 +43,4 @@ Authoring contract for PowerPoint-native click hyperlinks on complete objects an
 
 **Forbidden — unsupported action settings**: mouse-over links, custom shows, first/last/next/previous navigation, program or macro execution, OLE or file actions, and arbitrary `ppaction://` or relationship injection. An `actionButton*` preset stays visual geometry until wrapped in a supported anchor.
 
-Ensure each page's anchors match its planned destinations (Advanced Mode: §IX `Hyperlinks` when planned, otherwise source evidence; Standard Mode: active context; Edit Native: final output roster).
+Ensure each page's anchors match its planned destinations (Guided Mode: §IX `Hyperlinks` when planned, otherwise source evidence; Quick Mode: active context; Edit Native: final output roster).

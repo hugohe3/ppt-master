@@ -14,8 +14,8 @@ Usage::
 
 A root is a workspace directory exposing ``templates/design_spec.md`` (library
 shape) or one ``templates/design_spec.<kind>.<id>.md`` per kind (project
-shape). A root that resolves to the target project is consumed in place. The
-tool selects nothing: which roots to pass is the Stage-1 / Quick decision.
+shape). A root that resolves to the target project is consumed in place.
+Quick Mode supplies exact roots directly. Guided Mode selects them in Stage 1.
 """
 
 from __future__ import annotations

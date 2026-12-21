@@ -11,7 +11,7 @@ theme to produce a `<g>` for the slide. Executor can adapt either form to the pr
 | `chart` | Value-driven visualization | Values, categories, time, weights or durations determine a mark's position, length, area, angle, type size or link width |
 | `table` | Row × column grid of facts | A row header and a column header jointly identify a cell's fact. Merges, alignment and borders preserve this intersection |
 
-**Hard rule — Structure as a method** — In Standard Mode and Advanced Mode,
+**Hard rule — Structure as a method** — In Quick Mode and Guided Mode,
 first identify the slide's actual information model. When geometry must carry
 qualitative order, hierarchy, roles, partitions or relationships, use
 [`executor-structure.md`](../references/executor-structure.md) to compose them
@@ -66,9 +66,9 @@ other catalog family, register it there and remove the incorrect label.
 The project supplies the final visual style independently of the example.
 
 **Hard rule — flexible project references** — Executor uses `family/key` as
-a flexible slide-level reference. For an Advanced Mode planned outline, follow
-§IX for slide intent and relationships. For an unrestricted outline or Standard
-Mode, resolve these from the sources and active context. The reference leaves
+a flexible slide-level reference. For a Guided Mode planned outline, follow
+§IX for slide intent and relationships. For an unrestricted outline or in Quick Mode,
+resolve these from the sources and active context. The reference leaves
 visualization type, geometry, group and item counts, and composition open.
 Executor may adapt, regroup or replace it to serve the confirmed intent. Preserve
 the actual data and relationships of the information model used on the slide.
@@ -431,10 +431,10 @@ Recover actual order, hierarchy, grouping, partitions, links and overlaps.
 When geometry carries these relationships, use `executor-structure.md` to
 compose fields, nodes, spines, edges, labels and garnish for the slide.
 
-Advanced Mode records relationships in §IX for a planned outline.
-With an unrestricted outline or in Standard Mode, make the same decision
+Guided Mode records relationships in §IX for a planned outline.
+With an unrestricted outline or in Quick Mode, make the same decision
 in active context. Neither mode relies on `structure/<key>` or a fixed SVG.
-Standard Mode must still assess whether geometry should carry relationships
+Quick Mode must still assess whether geometry should carry relationships
 even though it skips §VII and the lock.
 
 **Approved chart capacity migration**

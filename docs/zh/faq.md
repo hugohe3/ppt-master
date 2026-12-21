@@ -43,8 +43,8 @@ DOCX 转换会把内嵌图片素材抽取到配套素材目录，并写入图片
 | A4 印刷 | 印刷海报、传单 |
 
 实际画布与已注册格式完全一致时，初始化可传对应键（如 `--format xhs`）。
-其他画布应省略 `--format`；高级模式会把确认后的 viewBox 记录到
-`spec_lock.md`，标准模式则以第一张 SVG 为画布真值。输出仍然是包含原生形状的
+其他画布应省略 `--format`；常规模式会把确认后的 viewBox 记录到
+`spec_lock.md`，快速模式则以第一张 SVG 为画布真值。输出仍然是包含原生形状的
 `.pptx` 文件。
 
 ## Q: PPT Master 支持哪些 AI 工具？
@@ -107,7 +107,7 @@ Skill 安装目录与工作目录承担不同角色。Python 依赖从包含已�
 python3 -c "import pptx; import fitz; print('All core dependencies OK')"
 ```
 
-然后让 Agent 用标准模式生成一份无来源文件的 3 页 “Hello World” deck。导入命令只检查核心 Python 包。测试演示文稿会连同项目初始化、SVG 创作、校验和导出一起检查。成功标志是活动项目的 `exports/` 目录出现 PPTX，并且该文件能在演示文稿应用中打开。依据见 [Windows 安装 smoke](./windows-installation.md)和[标准模式工作流](../../skills/ppt-master/workflows/profiles/quick-generate.md)。
+然后让 Agent 用快速模式生成一份无来源文件的 3 页 “Hello World” deck。导入命令只检查核心 Python 包。测试演示文稿会连同项目初始化、SVG 创作、校验和导出一起检查。成功标志是活动项目的 `exports/` 目录出现 PPTX，并且该文件能在演示文稿应用中打开。依据见 [Windows 安装 smoke](./windows-installation.md)和[快速模式工作流](../../skills/ppt-master/workflows/profiles/quick-generate.md)。
 
 ## Q: 可以把依赖安装到 Python 虚拟环境里吗？
 
@@ -141,7 +141,7 @@ python -m venv .venv
 <活动项目>/exports/<项目名>_<时间戳>.pptx
 ```
 
-它不是仓库根目录下一个没有项目上下文的 `exports/`；只有显式指定输出路径时例外。依据见 [高级模式的项目初始化与导出](../../skills/ppt-master/workflows/generate-pptx.md)、[标准模式工作流](../../skills/ppt-master/workflows/profiles/quick-generate.md)和[工作目录说明](./getting-started.md#配置安装目录与工作目录)。
+它不是仓库根目录下一个没有项目上下文的 `exports/`；只有显式指定输出路径时例外。依据见 [常规模式的项目初始化与导出](../../skills/ppt-master/workflows/generate-pptx.md)、[快速模式工作流](../../skills/ppt-master/workflows/profiles/quick-generate.md)和[工作目录说明](./getting-started.md#配置安装目录与工作目录)。
 
 ## Q: 能用 AI 生成配图吗？
 
@@ -149,9 +149,9 @@ python -m venv .venv
 
 ## Q: 为什么没有图标？图标应该默认出现在每一页吗？
 
-不要求逐页使用图标。高级模式中的 `No base icons` 与 Emoji、内置 SVG 图标、自定义项目图标一样，都是合法的确认选项。高级模式的 `icons.inventory` 只索引其精选的已备素材池，不会把图标分配到页面。两种模式 都可以使用项目内已备图标。标准模式不创建通用资源 roster，也不创建逐页图标分配表。只有页面沟通任务需要时才会使用图标，因此整份 deck 或某一页可以不用。AI 生成的插画图标切片属于另一条图片素材路径，同样不是必选项。
+不要求逐页使用图标。常规模式中的 `No base icons` 与 Emoji、内置 SVG 图标、自定义项目图标一样，都是合法的确认选项。常规模式的 `icons.inventory` 只索引其精选的已备素材池，不会把图标分配到页面。两种模式都可以使用项目内已备图标。快速模式不创建通用资源 roster，也不创建逐页图标分配表。只有页面沟通任务需要时才会使用图标，因此整份 deck 或某一页可以不用。AI 生成的插画图标切片属于另一条图片素材路径，同样不是必选项。
 
-依据见[策略师的图标选择](../../skills/ppt-master/references/strategist.md)、[执行器的图标用法](../../skills/ppt-master/references/executor-base.md)与[标准模式资源准备](../../skills/ppt-master/workflows/profiles/quick-generate.md)。
+依据见[策略师的图标选择](../../skills/ppt-master/references/strategist.md)、[执行器的图标用法](../../skills/ppt-master/references/executor-base.md)与[快速模式资源准备](../../skills/ppt-master/workflows/profiles/quick-generate.md)。
 
 ## Q: 没有生图 API Key，还能配图吗？
 
@@ -163,15 +163,15 @@ python -m venv .venv
 
 ## Q: 能把 AI 生成的 PPT 效果图或截图还原成可编辑 PowerPoint 吗？
 
-可以。提供一张或多张图片，并要求把其中的页面还原为可编辑 PPTX，PPT Master 就会把请求路由到**图片还原为 PPTX**（[`image-to-pptx`](../../skills/ppt-master/workflows/profiles/image-to-pptx.md)）profile。它需要能看图的 Agent host；需要生成的图层使用 host 自带的参考图编辑能力，或 PPT Master 的 `image_gen.py --reference-image`（OpenAI 或 Gemini 后端）。有哪个用哪个；两者都有时，OpenAI 负责去字，Gemini 负责抠出图层。图片还原为 PPTX 只使用标准模式。它会先把所有输入规范化为一份有序页面画面清单，所以最终页数由实际页面画面决定，而不是由文件数决定。
+可以。提供一张或多张图片，并要求把其中的页面还原为可编辑 PPTX，PPT Master 就会把请求路由到**图片还原为 PPTX**（[`image-to-pptx`](../../skills/ppt-master/workflows/profiles/image-to-pptx.md)）profile。它需要能看图的 Agent host；需要生成的图层使用 host 自带的参考图编辑能力，或 PPT Master 的 `image_gen.py --reference-image`（OpenAI 或 Gemini 后端）。有哪个用哪个；两者都有时，OpenAI 负责去字，Gemini 负责抠出图层。图片还原为 PPTX 只使用快速模式。它会先把所有输入规范化为一份有序页面画面清单，所以最终页数由实际页面画面决定，而不是由文件数决定。
 
 所有可见文字都还原为原生可编辑文本（安装了可选的 `rapidocr` 时用 OCR 读取），底下是一张去掉文字的背景图；照片、人物等需要单独移动的对象拆成独立的图片图层，并逐一检查是否与原图对齐。Logo、图标、徽标和装饰图形在原图足够清晰时直接使用；像素过低时可通过参考图路径重建，但必须锁定身份、轮廓、比例、颜色和字标，禁止换成仅仅相似的替代物。图表、表格和数据图形禁止生成式重建：必须使用可核对数值的原生对象、精确源资产，或标记 `manual_required`。照片和插画场景至少拆成干净背景层与人物 / 前景层。多个带 padding 包围盒且互不重叠的对象可共用一次生成的底图（plate），再通过网格切片或 SVG 包围盒裁切拆成 PowerPoint 中的独立图片对象。AI 可以补全拆层后露出的隐藏场景像素，但不能改掉可见构图。把整页截图铺底、只叠少量可编辑元素，不算还原成功。
 
 ## Q: 生成的 PPT 可以编辑吗？
 
-可以。SVG 管线统一由项目转换器读取 `svg_output/` 并生成原生 DrawingML `.pptx`；文字、图形和颜色无需额外转换即可编辑，文件以时间戳命名保存至活动项目的 `exports/`。使用默认输出路径时，两种生成模式都会把作者源 `svg_output/` 镜像到 `backup/<timestamp>/svg_output/`，便于归档或基于该版重新导出 PPTX，无需再走 LLM。标准模式的备份可用于重建文件包，无法恢复未记录的设计决策。
+可以。SVG 管线统一由项目转换器读取 `svg_output/` 并生成原生 DrawingML `.pptx`；文字、图形和颜色无需额外转换即可编辑，文件以时间戳命名保存至活动项目的 `exports/`。使用默认输出路径时，两种生成模式都会把作者源 `svg_output/` 镜像到 `backup/<timestamp>/svg_output/`，便于归档或基于该版重新导出 PPTX，无需再走 LLM。快速模式的备份可用于重建文件包，无法恢复未记录的设计决策。
 
-高级模式在第 7 步运行 `finalize_svg.py` 生成 `svg_final/` 预览。标准模式跳过这一步。两种模式都读取 `svg_output/` 导出原生 PPTX，并保留导出报告。预览可作为 SVG 图片手动插入。需要可编辑形状时请使用生成的 PPTX，PowerPoint 手工“转换为形状”不在支持范围。
+常规模式在第 7 步运行 `finalize_svg.py` 生成 `svg_final/` 预览。快速模式跳过这一步。两种模式都读取 `svg_output/` 导出原生 PPTX，并保留导出报告。预览可作为 SVG 图片手动插入。需要可编辑形状时请使用生成的 PPTX，PowerPoint 手工“转换为形状”不在支持范围。
 
 ## Q: 多行文本会怎样导出？可以让 PowerPoint 自动重排吗？
 
@@ -199,11 +199,11 @@ PPT Master 内部**全程只用 px**（无单位像素）——确认页、`spec
 
 PowerPoint 最终显示的是 pt，所以**导出时**自动把 px 换成 pt（`pt = px × 0.75`，保留 1 位小数）。例如正文 `24px` 导出后是 `18pt`、标题 `42px` 是 `31.5pt`。所以你在 PowerPoint 里看到 `13.5pt`、`31.5pt` 这种非整数是**正常的、有意的**，不是 bug——字号算出来是多少就是多少，不再强行凑成整数或半磅。
 
-正文字号取决于画布和阅读距离。具体范围和起始值见[字号基准表](../../skills/ppt-master/references/canvas-formats.md)。高级模式还允许在确认时调整各角色字号。
+正文字号取决于画布和阅读距离。具体范围和起始值见[字号基准表](../../skills/ppt-master/references/canvas-formats.md)。常规模式还允许在确认时调整各角色字号。
 
 ## Q: PPT Master 怎么确定演示的风格？
 
-AI 分别决定以下两个独立维度。标准模式直接遵循你的要求，高级模式允许你确认具体选项或保持不设限。
+AI 分别决定以下两个独立维度。快速模式直接遵循你的要求，常规模式允许你确认具体选项或保持不设限。
 
 - **Mode（怎么讲）**：`pyramid` / `narrative` / `instructional` / `showcase` / `briefing` —— 见 `references/modes/`
 - **Visual style（长什么样）**：`swiss-minimal` / `editorial` / `soft-rounded` / `dark-tech` … + `custom` —— 见 `references/visual-styles/`
@@ -212,9 +212,9 @@ AI 分别决定以下两个独立维度。标准模式直接遵循你的要求�
 
 ## Q: 结果看起来只有框和线，应该先核对哪些运行事实？
 
-PPT Master 没有文档化的 `wireframe` 运行模式，也没有跨版本视觉等价保证，因此不能只凭观感判定版本回归。先记录本次使用标准模式还是高级模式，以及实际的 mode、visual style、图片方案、基础图标选择、Custom Animations 设置和资源备妥状态。标准模式不写 `design_spec.md` 或 `spec_lock.md`，这些决定只保留在 Agent 的当前上下文。
+PPT Master 没有文档化的 `wireframe` 运行模式，也没有跨版本视觉等价保证，因此不能只凭观感判定版本回归。先记录本次使用快速模式还是常规模式，以及实际的 mode、visual style、图片方案、基础图标选择、Custom Animations 设置和资源备妥状态。快速模式不写 `design_spec.md` 或 `spec_lock.md`，这些决定只保留在 Agent 的当前上下文。
 
-再比较活动项目 `svg_output/` 中的同一页与导出的 PPTX。SVG 本身已经稀疏时，应检查规划、资源与 SVG 创作层；SVG 中存在预期对象、PPTX 却丢失或改变时，才检查转换或渲染层。这个分界依据[材料 → 规划 → 实现](./technical-design.md#材料--规划--实现餐厅合同)、[高级模式工作流](../../skills/ppt-master/workflows/generate-pptx.md)与[标准模式工作流](../../skills/ppt-master/workflows/profiles/quick-generate.md)。
+再比较活动项目 `svg_output/` 中的同一页与导出的 PPTX。SVG 本身已经稀疏时，应检查规划、资源与 SVG 创作层；SVG 中存在预期对象、PPTX 却丢失或改变时，才检查转换或渲染层。这个分界依据[材料 → 规划 → 实现](./technical-design.md#材料--规划--实现餐厅合同)、[常规模式工作流](../../skills/ppt-master/workflows/generate-pptx.md)与[快速模式工作流](../../skills/ppt-master/workflows/profiles/quick-generate.md)。
 
 ## Q: PPT Master 如何计费？复用模板会降低 token 用量吗？
 
@@ -268,7 +268,7 @@ carrier 与保留边界见 [PowerPoint ↔ SVG 映射指南](./powerpoint-svg-ma
 
 动画没有被移除。直接单独运行 `svg_to_pptx.py`（无 `animations.json` 时）默认只开页间转场（`fade` 0.4s）、关闭自动逐元素级联，两者通过 `-t/--transition`（页级）与 `-a/--animation`（元素级）控制。对象注册表已包含进入、强调、动作路径和退出效果；`pptx_to_svg.py` 也会把当前注册表内可精确读回的页面切换和具有精确时长的有限对象动画重建到 `animations.json`，不支持的来源 timing 会保留明确诊断。
 
-在常规生成流程中（包含标准模式与高级模式，不含 Image to PPTX 像素还原与 Beautify 保真美化），演讲稿与自定义动画（`animations.json`，克制入场 + Morph 连续过渡）现在**默认开启**；若需要全静态（无转场也无对象动画）可在对话中说明或导出加 `--no-animations`，若需要仅保留页间转场、关闭对象动画则可在高级模式第二阶段确认页取消勾选或导出加 `-a none`。整份 deck 的自动入场也可用 `-a auto` 或统一规范效果名；只涉及整份 deck 的要求可保留为导出参数。关闭自定义动画且无 sidecar 生效时，保留 `fade` / `none` 默认值。触发边界见 [高级模式工作流](../../skills/ppt-master/workflows/generate-pptx.md)与[标准模式工作流](../../skills/ppt-master/workflows/profiles/quick-generate.md)。
+生成普通演示文稿时（包含快速模式与常规模式，不含 Image to PPTX 像素还原与 Beautify 保真美化），演讲稿与自定义动画（`animations.json`，克制入场 + Morph 连续过渡）现在**默认开启**；若需要全静态（无转场也无对象动画）可在对话中说明或导出加 `--no-animations`，若需要仅保留页间转场、关闭对象动画则可在常规模式第二阶段确认页取消勾选或导出加 `-a none`。整份 deck 的自动入场也可用 `-a auto` 或统一规范效果名；只涉及整份 deck 的要求可保留为导出参数。关闭自定义动画且无 sidecar 生效时，保留 `fade` / `none` 默认值。触发边界见 [常规模式工作流](../../skills/ppt-master/workflows/generate-pptx.md)与[快速模式工作流](../../skills/ppt-master/workflows/profiles/quick-generate.md)。
 
 ```bash
 python3 skills/ppt-master/scripts/svg_to_pptx.py <project> -t push       # 换转场效果
@@ -314,17 +314,17 @@ python3 skills/ppt-master/scripts/svg_to_pptx.py <project> -a auto --animation-t
 
 如果感觉生成很慢，检查一下模型的 token 吞吐速度。瓶颈通常在模型的输出速度，而不是脚本本身。
 
-标准模式省去独立的规划确认环节。两种模式都要逐页创作，实际节省的时间因项目而异。
+快速模式省去独立的规划确认环节。两种模式都要逐页创作，实际节省的时间因项目而异。
 
 ## Q: 不想先确认设计规格，能直接生成吗？
 
-可以。任何页数都默认使用[标准模式](../../skills/ppt-master/workflows/profiles/quick-generate.md)。开场说明你的要求，剩余细节由 AI 自主决定，一次完成。它跳过确认界面、`design_spec.md`、`spec_lock.md` 及独立的 `svg_final/` 预览。
+可以。任何页数都默认使用[快速模式](../../skills/ppt-master/workflows/profiles/quick-generate.md)。开场说明你的要求，剩余细节由 AI 自主决定，一次完成。它跳过确认界面、`design_spec.md`、`spec_lock.md` 及独立的 `svg_final/` 预览。
 
 它不跳过备料或设计能力：来源转换、已识别事实缺口的研究、共享美学参考，以及生成 deck 所需的资源仍按需准备——用户提供或源文件抽取的图片、AI / 网络 / 切片图片、项目图标、原生形状、图表 / 表格，以及对应的必要运行 manifest 或来源记录。公式由当前 Agent 直接写成受影响 SVG 中的 PowerPoint 原生 marker，不再作为图片资源准备。显式选择的 manual 路径或其他不可替代的文件依赖未就绪时，AI 会阻塞并索取文件。自动 AI 生成或其必需切片路径耗尽时，AI 则会移除失败任务与过期 manifest 条目，改用原生可编辑文字 / SVG 或已经备好的非 AI 素材承载原沟通任务，继续本次运行，并在最终交接中披露替代结果；它不会拿无关材料顶替。备料完成后，当前 Agent 逐页创作，修复所有阻塞错误，验证草稿后发布已检查的 PPTX。
 
-标准模式支持原生图表和表格、讲稿、动效、旁白及诊断。两种模式常规生成时都默认开启讲稿和自定义动画，旁白按要求启用。图片还原和保真美化遵循各自的保留规则。默认输出路径包含导出报告与 SVG 备份，显式指定输出路径时不备份。
+快速模式支持原生图表和表格、讲稿、动效、旁白及诊断。两种模式生成普通演示文稿时都默认开启讲稿和自定义动画，旁白按要求启用。图片还原和保真美化遵循各自的保留规则。默认输出路径包含导出报告与 SVG 备份，显式指定输出路径时不备份。
 
-扁平结构从成品 SVG 提取 PowerPoint 主题色和字体。结构化导出在有来源主题时按母版保留。需要选择设计方向、审阅大纲或分会话生成时，请在开始前要求使用[高级模式](../../skills/ppt-master/workflows/generate-pptx.md)。
+扁平结构从成品 SVG 提取 PowerPoint 主题色和字体。结构化导出在有来源主题时按母版保留。要求选择设计方向、审阅大纲或分会话生成时，AI 会自动启用[常规模式](../../skills/ppt-master/workflows/generate-pptx.md)。
 
 ## Q: 长 PPT 一次生成会不会上下文爆掉？
 
@@ -332,7 +332,7 @@ python3 skills/ppt-master/scripts/svg_to_pptx.py <project> -a auto --animation-t
 
 当前 AI 编辑器若支持隔离研究子代理，`topic-research` 会把原始网页抓取留在该上下文，主会话只读取落盘的研究摘要和事实来源文件。
 
-要求分会话生成会启用**高级模式**。规划会话在完成确认和备料后结束。新开聊天窗口，输入 `继续生成 projects/<项目名>`，即可从磁盘加载 `design_spec.md`、`spec_lock.md`、来源及图片，继续创作和导出。大型项目在规划阶段也可能收到拆分建议。
+要求分会话生成会启用**常规模式**。规划会话在完成确认和备料后结束。新开聊天窗口，输入 `继续生成 projects/<项目名>`，即可从磁盘加载 `design_spec.md`、`spec_lock.md`、来源及图片，继续创作和导出。大型项目在规划阶段也可能收到拆分建议。
 
 新会话需要重新加载必要的工作流参考，可以腾出更多上下文重读材料。当前会话空间充足时，可保持连续生成。
 
@@ -415,7 +415,7 @@ Create Template 会先确认简报，再写入已注册、可发现的 `library`
 
 ## Q: 模板注册后，以后每次生成都会自动使用吗？
 
-不会。注册只让工作区可被发现，不会自动选中。高级模式每次仍需在 Stage 1 确认；只提供一个精确工作区 root 时可在页面中预选，但不会跳过确认，提供多个 root 时则都只作为未选候选。标准模式没有模板选择页，因此精确 root 会被直接校验并使用；没有精确 root 就走自由设计。原始 `.pptx`、内层 `templates/` 目录、裸模板名或风格词都不算选中工作区。详见[选择方式](./templates-guide.md#选择方式)与[标准模式模板边界](../../skills/ppt-master/workflows/profiles/quick-generate.md)。
+不会。注册只让工作区可被发现，不会自动选中。常规模式每次仍需在 Stage 1 确认；只提供一个精确工作区 root 时可在页面中预选，但不会跳过确认，提供多个 root 时则都只作为未选候选。快速模式没有模板选择页，因此会直接校验并使用可组合的精确 root；没有精确 root 就走自由设计。原始 `.pptx`、内层 `templates/` 目录、裸模板名或风格词都不算选中工作区。详见[选择方式](./templates-guide.md#选择方式)与[快速模式模板边界](../../skills/ppt-master/workflows/profiles/quick-generate.md)。
 
 ---
 

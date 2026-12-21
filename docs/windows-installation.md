@@ -89,13 +89,13 @@ Open the `ppt-master` folder in an agent-capable AI tool (Claude Code, Codex, Cu
 Make a 3-slide test deck about "Hello World" with a cover, a content slide, and a closing slide.
 ```
 
-[Standard Mode](./getting-started.md#standard-mode) runs by default and goes directly to authoring and export. To try Advanced Mode, ask to review the outline or choose a design first.
+[Quick Mode](./getting-started.md#quick-mode) runs by default and goes directly to authoring and export. To try [Guided Mode](./getting-started.md#guided-mode), ask to review the outline or choose a design first.
 
 When it finishes, you should see:
 
 - A native DrawingML `.pptx` under `exports/`, generated from `svg_output/`, that opens in PowerPoint and remains editable element by element.
 
-If the file opens, **you're done.** Standard Mode skips `finalize_svg.py`. Only Advanced Mode runs that separate `svg_final/` preview step. You can insert the previews as SVG pictures. Manual **Convert to Shape** is outside the supported workflow.
+If the file opens, **you're done.** Quick Mode skips `finalize_svg.py`. Only Guided Mode runs that separate `svg_final/` preview step. You can insert the previews as SVG pictures. Manual **Convert to Shape** is outside the supported workflow.
 
 ---
 
