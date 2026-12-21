@@ -1,10 +1,19 @@
 ---
-description: One-pass Generate profile for agent-decided preparation, direct SVG authoring, and final PPTX delivery without durable planning or confirmation artifacts.
+description: Standard Mode (default Generate PPTX profile) for direct one-pass authoring with unrestricted defaults, signature native PowerPoint capabilities, automatic theme derivation, and verified PPTX delivery.
 ---
 
-# Quick Generate Profile
+# Standard Mode (Default Generate Profile)
 
-> Generate-PPTX profile, not a top-level route: the main agent completes one uninterrupted run without Strategist, Confirm UI, `design_spec.md`, or `spec_lock.md`. Speed removes interaction and durable planning — never source fidelity, resources, or authoring craft.
+> **Default Generate PPTX runtime** (CLI compatibility flag `--quick-generate`): completes one uninterrupted run without Strategist, Confirm UI, `design_spec.md`, or `spec_lock.md`. Removing upfront bureaucracy never compromises source fidelity, visual craft, or native PowerPoint quality — flat exports automatically derive native PowerPoint theme colors, theme fonts, and master text sizes from your authored SVGs, and `project_manager.py reconstruct-spec` can archive an as-built `design_spec.as-built.md` anytime after delivery. For interactive confirmation, custom palette selection via UI, `spec_review`, or `split` handoff, use **Advanced Mode** ([`generate-pptx.md`](../generate-pptx.md)).
+
+## Signature Capabilities Spotlight (PPT Master's Edge — Use Freely Where Content Invites Them)
+
+Standard Mode puts PPT Master's full PowerPoint-native toolkit directly in your hands via `svg_slide.py` (no quotas — activate what genuinely elevates clarity and editorial impact):
+
+- **Bespoke per-slide composition & shaped photography**: continuous focal framing + shaped clips (`arch`, `snip1Rect`, `ellipse`, polygons) + automatic shadowed clipped frames (`g.photo(..., clip=..., filter=shadow)`) + silky 7-stop `s.scrim()` over full-bleed hero/chapter/closing spreads.
+- **Native DrawingML effects**: soft `s.glow()` & `s.drop_shadow()`, 54 native vector `s.pattern()` fills (`smGrid`, `dotGrid`, `ltUpDiag`, `diagCross`, `pct10`, `weave`, `plaid`, ...), preset dashes (`dash="dash"|"dot"|"dashDot"|"lgDash"`) & native arrow/dot markers (`marker_end="arrow"|"stealth"|"dot"`), precision `g.ring()` / `g.arc()` radial gauges, and enhanced `g.text()` (gradient fills, solid strokes, rotation, and native `sup`/`sub` spans instead of missing Unicode subscript glyphs).
+- **Offline real maps, native charts & tables**: `geo_map.py` Natural Earth maps with exact JSON overlay coordinates (or `--fragment-out` editable native regions); `data_visual_svg.py` / `s.chart()` / `s.table()` compiling real embedded Excel workbooks and editable PowerPoint tables (`--native-charts-and-tables`), plus bespoke chart templates via `visualization_recall.py`.
+- **Office presets, Booleans, diagrams & icons**: 187 adjustable `g.preset()` contours, true `g.boolean("subtract"|"intersect"|"union", ...)` cutouts, 11 structural/flow diagram families (`s.diagram()` via `diagram_fragment_svg.py`), `s.mermaid()`, `svg_draft.py` procedural cutaways, 5 bundled vector icon libraries (`icon_sync.py`), always-native OMML math (`s.formula()`), and Morph continuity + native transitions/animations.
 
 ---
 

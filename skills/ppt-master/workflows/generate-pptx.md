@@ -1,10 +1,10 @@
 ---
-description: Default Generate PPTX authority for source intake, planning, SVG authoring, quality gates, and native PPTX export.
+description: Advanced Mode (opt-in guided Generate PPTX authority) for interactive confirmation, single-source design_spec.md, deterministic compile-lock, spec_review, split handoff, and verified native PPTX export.
 ---
 
-# Generate PPTX Route
+# Generate PPTX Route — Advanced Mode (Guided)
 
-> Load only after [`routing.md`](./routing.md) selects Default Generate or its Default Beautify profile. Explicit Quick loads [`quick-generate.md`](./profiles/quick-generate.md) instead.
+> Opt-in guided runtime selected by [`routing.md`](./routing.md) when the user asks for interactive confirmation / Confirm UI, style/palette selection before authoring, outline review (`refine_spec`), `split` handoff, `visual-review`, or `live-preview` annotation. Ordinary Generate PPTX requests default to **Standard Mode** ([`quick-generate.md`](./profiles/quick-generate.md)).
 
 **Pipeline**: `Sources → [Topic Research] → Init → Template Prep → Stage-1 Confirm → [Install Template] → Stage-2 Solution → [Image Acquisition / Vector Prep] → Executor + Live Preview → Quality Check → Post-processing → Export`
 

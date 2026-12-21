@@ -16,7 +16,7 @@ Sole route-selection authority for PPT Master. Pick exactly one top-level route,
 
 | Route | Request shape | Authority | Preconditions | Mutation & Output |
 |---|---|---|---|---|
-| **Generate PPTX** | Create, reconstruct, or visually regenerate a presentation/video from sources or topic; templates optional | [`image-to-pptx`](./profiles/image-to-pptx.md) (always Quick); [`beautify-pptx`](./profiles/beautify-pptx.md) (Default or Quick); ordinary [`generate-pptx`](./generate-pptx.md) / [`quick-generate`](./profiles/quick-generate.md) | Facts exist or research can gather them; Image to PPTX needs a vision host + ordered page frames | Hand-author SVG pages → export new PPTX (Default writes spec/lock; Quick skips them; either may add narrated PPTX/MP4) |
+| **Generate PPTX** | Create, reconstruct, or visually regenerate a presentation/video from sources or topic; templates optional | **Standard Mode (default)**: [`quick-generate`](./profiles/quick-generate.md) (one-pass direct authoring, unrestricted defaults, auto-derived native PowerPoint theme); **Advanced Mode (opt-in)**: [`generate-pptx`](./generate-pptx.md) (Confirm UI, single-source `design_spec.md` + `compile-lock`, `spec_review`, `split`); profiles [`image-to-pptx`](./profiles/image-to-pptx.md) (Standard-only) and [`beautify-pptx`](./profiles/beautify-pptx.md) (Standard or Advanced) | Facts exist or research can gather them; Image to PPTX needs a vision host + ordered page frames | Hand-author SVG pages → export new PPTX (Standard skips confirmation/spec/lock; Advanced writes restricted `design_spec.md` + compiled `spec_lock.md`; either may add narrated PPTX/MP4) |
 | **Create Template** | Build a reusable `brand` / `style` / `layout` / `deck` workspace from PPTX/SVG, images/PDFs, text, docs/URLs, brand assets, or mixed bundle | [`create-template`](./create-template.md) | Reusable-template request (references optional; project scope needs an initialized project) | New portable workspace (`templates/`, optional `images/`/`icons/`/`exports/`); never edits references in place |
 | **Edit Native PPTX** | Keep an existing PPTX's native design: fill with new content, edit/restructure slides, or add notes/narration/timings/transitions with slides untouched | [`edit-native-pptx`](./edit-native-pptx.md) | Source PPTX exists (new material only when content changes) | `pptx_to_svg.py --roundtrip`: unchanged slides byte-for-byte, edited slides rebuild only edited objects → new PPTX in `exports/` |
 
@@ -24,23 +24,23 @@ Sole route-selection authority for PPT Master. Pick exactly one top-level route,
 
 | Condition | Behavior |
 |---|---|
-| Raster page frames → layered editable PPTX | [`image-to-pptx`](./profiles/image-to-pptx.md) (Quick-only; mutually exclusive with Beautify) |
-| Existing PPTX keeping wording, count, and order 1:1 | [`beautify-pptx`](./profiles/beautify-pptx.md) (Quick only on explicit Quick intent, else Default) |
+| Raster page frames → layered editable PPTX | [`image-to-pptx`](./profiles/image-to-pptx.md) (Standard-only; mutually exclusive with Beautify) |
+| Existing PPTX keeping wording, count, and order 1:1 | [`beautify-pptx`](./profiles/beautify-pptx.md) (Standard by default; Advanced on explicit planning/confirmation/review intent) |
 | Recorded, self-running, or video-directed delivery | Load [`video-design`](../references/video-design.md) inside the selected runtime before planning |
-| Explicit quick/fast, skip-strategy, or direct SVG→PPTX (no preview/visual-review request) | Load [`quick-generate`](./profiles/quick-generate.md) directly without `generate-pptx.md` (mutually exclusive runtimes; page count never triggers/blocks Quick). Applies ≤1 supplied exact workspace root per kind (Layout precedes Deck; multi-kind root applies atomically; Layout/Deck produces explicit all-page structured SVG unless an explicit visual-only instruction keeps it flat, else flat) |
+| Ordinary Generate PPTX request (no explicit planning/confirmation/review/split trigger) | **Standard Mode (default)** — load [`quick-generate`](./profiles/quick-generate.md) directly without `generate-pptx.md` (mutually exclusive runtimes; page count never blocks Standard). Anything left unspecified upfront starts unrestricted. Applies ≤1 supplied exact workspace root per kind (Layout precedes Deck; multi-kind root applies atomically; Layout/Deck produces explicit all-page structured SVG unless an explicit visual-only instruction keeps it flat, else flat with auto-derived PowerPoint themes) |
+| Explicit planning, interactive confirmation / Confirm UI, color/style exploration before authoring, outline review (`refine_spec`), `split` cross-session generation, `visual-review`, `live-preview` annotation, or multi-template guided selection | **Advanced Mode (opt-in)** — load [`generate-pptx`](./generate-pptx.md) directly without `quick-generate.md`: Step 3 prepares candidates silently → Stage 1 confirms contract + template mode → non-free runs [`apply-template-workspace`](./stages/apply-template-workspace.md) before Stage 2 (Unrestricted + 3 directions + Outline Mode) → single-source `design_spec.md` → `compile-lock` |
 | Topic-only, or sources leave planning-critical factual gaps | [`topic-research`](./stages/topic-research.md) inside source intake (gaps only) |
-| Existing PPTX redesigned (split/merged/re-outlined) | Generate source intake (Default unless explicit Quick). Dropping/reordering/repeating without redesign → Edit Native PPTX |
-| Default Generate reaches planning | Step 3 prepares candidates silently → Stage 1 confirms contract + template mode → non-free runs [`apply-template-workspace`](./stages/apply-template-workspace.md) before Stage 2 |
-| Explicit template workspace root (outside Image to PPTX) | Default preserves as Stage-1 candidate; Quick validates/installs directly. `library` only on exact registered-index match, else `explicit`; consume workspace root, never inner `templates/` |
-| Split-mode resume in fresh chat | [`resume-execute`](./stages/resume-execute.md) inside Generate |
-| Deck-wide `colors.*` or universal `typography.font_family` substitution on a Default project | Load [`update_spec.py`](../scripts/docs/update_spec.md), honor its supported-key boundary, rerun final gate + Step 7 export |
-| Post-delivery revision | `generate-pptx.md` Revision Round, `quick-generate.md` §4, or `edit-native-pptx.md` §7 |
-| Explicit spec refinement (`refine_spec: true`) | [`refine-spec`](./stages/refine-spec.md) after Design Spec Gate 1, before lock Gate 2 |
+| Existing PPTX redesigned (split/merged/re-outlined) | Generate source intake (Standard by default; Advanced on explicit planning/confirmation intent). Dropping/reordering/repeating without redesign → Edit Native PPTX |
+| Explicit template workspace root (outside Image to PPTX) | Standard validates/installs directly; Advanced preserves as Stage-1 candidate. `library` only on exact registered-index match, else `explicit`; consume workspace root, never inner `templates/` |
+| Split-mode resume in fresh chat | [`resume-execute`](./stages/resume-execute.md) inside Advanced Generate |
+| Deck-wide `colors.*` or universal `typography.font_family` substitution on an Advanced project | Load [`update_spec.py`](../scripts/docs/update_spec.md), honor its supported-key boundary, rerun final gate + Step 7 export |
+| Post-delivery revision | `quick-generate.md` §4 (Standard), `generate-pptx.md` Revision Round (Advanced), or `edit-native-pptx.md` §7 |
+| Explicit spec refinement (`refine_spec: true`) | Advanced + [`refine-spec`](./stages/refine-spec.md) after Design Spec Gate 1, before `compile-lock` Gate 2 |
 | Data charts authored | [`verify-charts`](./stages/verify-charts.md) before export |
-| Explicit visual-review request (outside Image to PPTX) | Default + [`visual-review`](./stages/visual-review.md) before post-processing (explicit Quick + visual review falls back to Default; Image to PPTX keeps its own Quick recomposition check) |
-| Preview/annotation request (outside Image to PPTX) | Default + [`live-preview`](./stages/live-preview.md) (explicit Quick + preview falls back to Default) |
+| Explicit visual-review request (outside Image to PPTX) | Advanced + [`visual-review`](./stages/visual-review.md) before post-processing (Image to PPTX keeps its own Standard recomposition check) |
+| Preview/annotation request (outside Image to PPTX) | Advanced + [`live-preview`](./stages/live-preview.md) |
 | Deck-wide transitions / auto-advance / entrance without per-object motion | Load [`animations`](../references/animations.md) for export flags |
-| `animations.json` exists, explicit per-slide/object motion, `design_spec.md §I` Custom Animations enabled, or Quick active-context Custom Animations enabled | [`customize-animations`](./stages/customize-animations.md) after final checker & notes, before export (§IX `Motion suggestion` never triggers it) |
+| `animations.json` exists, explicit per-slide/object motion, `design_spec.md §I` Custom Animations enabled, or Standard active-context Custom Animations enabled | [`customize-animations`](./stages/customize-animations.md) after final checker & notes, before export (§IX `Motion suggestion` never triggers it) |
 | Explicit narration or `§I` Narration Audio enabled (or confirmed in Edit Native plan) | [`generate-audio`](./stages/generate-audio.md) after notes readiness (audio requires notes on every output slide) |
 
 ## 4. Template and Master/Layout Boundary
@@ -48,7 +48,7 @@ Sole route-selection authority for PPT Master. Pick exactly one top-level route,
 **Hard rule — no direct structure grafting or in-place legacy upgrade**: never add Master/Layout/placeholder structure directly to an existing PPTX/SVG or migrate legacy contracts in place ([`pptx-structure-interface.md`](../references/pptx-structure-interface.md) §3). Run [`create-template`](./create-template.md) to build a new workspace, then author structured pages from it. Free-design, brand-only, and style-only runs stay `pptx_structure.mode: flat`.
 
 - **Raw PPTX called a template + new content** → Edit Native PPTX (unless user explicitly wants a reusable workspace → Create Template).
-- **Current workspace root + content** → Default Stage-1 candidate or explicit Quick direct application.
+- **Current workspace root + content** → Standard direct application or Advanced Stage-1 candidate.
 
 ## 5. Create Template Child Workflows
 
