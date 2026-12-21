@@ -4,20 +4,11 @@
   "title": "PPT Master spec_lock.md",
   "description": "Schema for the Markdown section-and-data-line model emitted by the spec-lock parser.",
   "type": "object",
-  "required": [
-    "canvas",
-    "communication",
-    "mode",
-    "visual_style",
-    "colors",
-    "typography",
-    "icons",
-    "page_rhythm",
-    "forbidden"
-  ],
+  "required": ["canvas", "communication", "forbidden"],
   "properties": {
     "canvas": {"type": "object"},
     "communication": {"type": "object"},
+    "project": {"type": "object"},
     "mode": {"type": "object"},
     "visual_style": {"type": "object"},
     "colors": {
@@ -108,9 +99,17 @@
         }
       },
       {
+        "id": "project",
+        "pattern": "^project$",
+        "required": false,
+        "required_fields": ["outline_mode", "page_count"],
+        "allowed_fields": ["outline_mode", "page_count"],
+        "field_enums": {"outline_mode": ["planned", "unrestricted"]}
+      },
+      {
         "id": "mode",
         "pattern": "^mode$",
-        "required": true,
+        "required": false,
         "required_fields": ["mode"],
         "allowed_fields": ["mode", "mode_behavior", "mode_references"],
         "field_patterns": {
@@ -123,17 +122,18 @@
       {
         "id": "visual_style",
         "pattern": "^visual_style$",
-        "required": true,
+        "required": false,
         "required_fields": ["visual_style"],
         "allowed_fields": ["visual_style", "visual_style_behavior", "visual_style_references"],
         "field_patterns": {
+          "visual_style": "^\\S(?:.*\\S)?$",
           "visual_style_references": "^[a-z0-9][a-z0-9-]*(?:\\s*,\\s*[a-z0-9][a-z0-9-]*)*$"
         }
       },
       {
         "id": "colors",
         "pattern": "^colors$",
-        "required": true,
+        "required": false,
         "min_entries": 1,
         "field_patterns": {
           "image_rendering_references": "^[a-z0-9][a-z0-9-]*(?:\\s*,\\s*[a-z0-9][a-z0-9-]*)*$"
@@ -142,8 +142,8 @@
       {
         "id": "typography",
         "pattern": "^typography$",
-        "required": true,
-        "required_fields": ["font_family", "body", "title"],
+        "required": false,
+        "min_entries": 1,
         "entry_key_pattern": "^[a-z][a-z0-9_]*$",
         "field_value_rules": [
           {
@@ -163,9 +163,10 @@
       {
         "id": "icons",
         "pattern": "^icons$",
-        "required": true,
-        "required_fields": ["library", "inventory"],
+        "required": false,
+        "min_entries": 1,
         "allowed_fields": ["library", "inventory", "stroke_width"],
+        "value_pattern": "^\\S(?:.*\\S)?$",
         "field_enums": {
           "stroke_width": ["1.5", "2", "3"]
         }
@@ -174,7 +175,7 @@
       {
         "id": "page_rhythm",
         "pattern": "^page_rhythm$",
-        "required": true,
+        "required": false,
         "min_entries": 1,
         "entry_key_pattern": "^P[0-9]{2,}$",
         "value_enum": ["anchor", "dense", "breathing"]
@@ -242,6 +243,22 @@
       {"id": "forbidden", "pattern": "^forbidden$", "required": true, "min_body_chars": 1}
     ],
     "conditions": [
+      {
+        "id": "compiled-project",
+        "when": {"section": "project"},
+        "then": {
+          "required_sections": ["pptx_structure"],
+          "required_fields": [{"section": "communication", "fields": ["primary_language"]}]
+        }
+      },
+      {
+        "id": "unrestricted-outline",
+        "when": {"section": "project", "field": "outline_mode", "equals": "unrestricted"},
+        "then": {
+          "forbidden_sections": ["page_rhythm"],
+          "field_values": [{"section": "pptx_structure", "field": "mode", "enum": ["flat"]}]
+        }
+      },
       {
         "id": "custom-mode",
         "when": {"section": "mode", "field": "mode", "equals": "custom"},

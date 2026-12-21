@@ -59,6 +59,7 @@ from pathlib import Path
 
 from console_encoding import configure_utf8_stdio
 from config import load_prefixed_env_file, resolve_env_path
+from project_management.spec_blocks import project_information
 
 configure_utf8_stdio()
 
@@ -451,10 +452,6 @@ def _resolve_backend() -> tuple[object, str]:
     sys.exit(1)
 
 
-_AI_IMAGE_PATH_ROW_RE = re.compile(
-    r"^\s*\|\s*AI Image Acquisition Path\s*\|\s*([^|]+?)\s*\|\s*$",
-    re.MULTILINE,
-)
 VALID_AI_IMAGE_ACQUISITION_PATHS = {
     "api",
     "auto",
@@ -480,20 +477,11 @@ def _confirmed_image_acquisition_path_for_manifest(
     if design_spec is None:
         return None
     try:
-        text = design_spec.read_text(encoding="utf-8")
-    except OSError:
+        info = project_information(design_spec.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
         return None
-    match = _AI_IMAGE_PATH_ROW_RE.search(text)
-    if not match:
-        return None
-    value = match.group(1).strip().lstrip("`*_ ").strip()
-    token_match = re.match(
-        r"^(host[\s_-]*native|api|auto|manual)(?![A-Za-z0-9_-])",
-        value,
-        re.IGNORECASE,
-    )
-    selected = token_match.group(1) if token_match else value
-    return re.sub(r"[\s_]+", "-", selected.strip().lower())
+    # A token prefix (for example "api / manual") is not explicit consent.
+    return info.get("AI Image Acquisition Path", "").strip().lower() or None
 
 
 def _guard_confirmed_non_api_path(manifest_path: str) -> None:

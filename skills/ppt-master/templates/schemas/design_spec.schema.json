@@ -4,28 +4,19 @@
   "title": "PPT Master design_spec.md",
   "description": "Schema for the Markdown section model emitted by the design-spec parser.",
   "type": "object",
-  "required": [
-    "project_information",
-    "canvas_specification",
-    "visual_theme",
-    "typography_system",
-    "layout_principles",
-    "icon_usage",
-    "image_resource_list",
-    "content_outline",
-    "speaker_notes"
-  ],
+  "required": ["project_information", "canvas_specification"],
   "properties": {
     "project_information": {"type": "string", "minLength": 1},
     "canvas_specification": {"type": "string", "minLength": 1},
-    "visual_theme": {"type": "string", "minLength": 1},
-    "typography_system": {"type": "string", "minLength": 1},
-    "layout_principles": {"type": "string", "minLength": 1},
-    "icon_usage": {"type": "string", "minLength": 1},
+    "visual_theme": {"type": "string"},
+    "typography_system": {"type": "string"},
+    "layout_principles": {"type": "string"},
+    "icon_usage": {"type": "string"},
     "visualization_reference": {"type": "string"},
     "image_resource_list": {"type": "string"},
-    "content_outline": {"type": "string", "minLength": 1},
-    "speaker_notes": {"type": "string", "minLength": 1}
+    "content_outline": {"type": "string"},
+    "speaker_notes": {"type": "string"},
+    "forbidden": {"type": "string"}
   },
   "x-markdown": {
     "version": 1,
@@ -45,12 +36,21 @@
       "speaker_notes"
     ],
     "sections": [
-      {"id": "project_information", "pattern": "^I\\. Project Information$", "required": true, "min_body_chars": 1},
+      {
+        "id": "project_information",
+        "pattern": "^I\\. Project Information$",
+        "required": true,
+        "min_body_chars": 1,
+        "field_enums": {
+          "Outline Mode": ["planned", "unrestricted"],
+          "Reading Mode": ["text", "balanced", "presentation", "unrestricted", ""]
+        }
+      },
       {"id": "canvas_specification", "pattern": "^II\\. Canvas Specification$", "required": true, "min_body_chars": 1},
-      {"id": "visual_theme", "pattern": "^III\\. Visual Theme$", "required": true, "min_body_chars": 1},
-      {"id": "typography_system", "pattern": "^IV\\. Typography System$", "required": true, "min_body_chars": 1},
-      {"id": "layout_principles", "pattern": "^V\\. Layout Principles$", "required": true, "min_body_chars": 1},
-      {"id": "icon_usage", "pattern": "^VI\\. Icon Usage Specification$", "required": true, "min_body_chars": 1},
+      {"id": "visual_theme", "pattern": "^III\\. Visual Theme$", "required": false},
+      {"id": "typography_system", "pattern": "^IV\\. Typography System$", "required": false},
+      {"id": "layout_principles", "pattern": "^V\\. Layout Principles$", "required": false},
+      {"id": "icon_usage", "pattern": "^VI\\. Icon Usage Specification$", "required": false},
       {
         "id": "visualization_reference",
         "pattern": "^VII\\. Visualization Reference List(?: \\(if needed\\))?$",
@@ -59,33 +59,23 @@
       {
         "id": "image_resource_list",
         "pattern": "^VIII\\. Image Resource List(?: \\(if needed\\))?$",
-        "required": true
+        "required": false
       },
-      {"id": "content_outline", "pattern": "^IX\\. Content Outline$", "required": true, "min_body_chars": 1},
+      {"id": "content_outline", "pattern": "^IX\\. Content Outline$", "required": false},
       {
         "id": "speaker_notes",
-        "pattern": "^X\\. Speaker Notes (?:Requirements|Plan|Strategy)$",
-        "required": true,
-        "min_body_chars": 1
-      }
-    ],
-    "conditions": [
+        "pattern": "^X\\. Speaker Notes(?: Requirements| Plan| Strategy)?$",
+        "required": false
+      },
       {
-        "id": "ai-image-strategy",
-        "when": {
-          "section": "image_resource_list",
-          "body_regex": "(?im)^\\|[^\\n]*\\|\\s*ai\\s*\\|"
-        },
-        "then": {
-          "required_subheadings": [
-            {"section": "visual_theme", "heading": "AI Image Strategy"}
-          ]
-        }
+        "id": "forbidden",
+        "pattern": "^(?:Forbidden|XI\\. Prohibitions)$",
+        "required": false
       }
     ],
     "slides": {
       "section": "content_outline",
-      "heading_pattern": "^Slide[ \\t]+(?:[0-9]+|NN)\\b",
+      "default_mode": "planned",
       "required_fields": ["Audience move", "Relationships"]
     }
   }

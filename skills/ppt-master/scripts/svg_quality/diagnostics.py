@@ -182,7 +182,7 @@ def file_diagnostics(result: dict, root: ET.Element | None) -> list[dict]:
 
 _PROJECT_HINTS = {
     "input": "Check the target path and permissions, then retry with the current authored files.",
-    "source_in_lock": "Remove the Source parent from spec_lock.md ## images. Lock only placed derivatives.",
+    "source_in_lock": "Check the §VIII Source and derivative rows, then regenerate spec_lock.md with compile-lock.",
     "source_referenced": (
         "Point SVG href to the placed derivative or give the original a placed Type in design_spec.md §VIII."
     ),
@@ -195,7 +195,8 @@ _PROJECT_HINTS = {
     "planned_image_no_crop_violation": (
         "Regenerate from the no-crop original without --crop-aspect and place the result with an unclipped meet."
     ),
-    "locked_image_source_mismatch": "Match spec_lock.md source= to design_spec.md §VIII Acquire Via.",
+    "locked_image_unreferenced": "Place the image on its binding slide or verify the §VIII resource entry.",
+    "locked_image_source_mismatch": "Check §VIII Acquire Via, then rerun project_manager.py compile-lock.",
     "illustration": "Reconcile design_spec.md §VIII placed rows, spec_lock.md ## images and SVG href.",
     "animation": "Align animations.json slide and target IDs with the authored SVG roster.",
     "template": "Reconcile the template roster and placeholders with its design_spec.md.",
@@ -208,7 +209,7 @@ def project_diagnostic(scope: str, severity: str, message: str, kind: str = "") 
     """Reuse project rule identifiers. Deck-wide findings have no single page."""
     hint = _PROJECT_HINTS.get(kind, _PROJECT_HINTS[scope])
     if scope == "pptx_structure" and "spec_lock.md" in message:
-        hint = "Align the cited spec_lock.md section with design_spec.md, then rerun project_manager.py validate."
+        hint = "Check design_spec.md and rerun project_manager.py compile-lock followed by validate."
     if scope == "communication_trace" and "Native-ready" in message:
         hint = "Match the design_spec.md Native-ready keys to the page's data-pptx-replace-with markers."
     return dict(

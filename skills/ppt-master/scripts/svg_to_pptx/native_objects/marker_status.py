@@ -9,7 +9,10 @@ from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
 
+from project_management.spec_blocks import outline_mode
+
 from ..drawingml.utils import svg_hidden_reason
+from .marker_common import _load_payload
 from .marker_attributes import (
     FALLBACK_KIND_ATTR,
     IMPORT_SOURCE_ATTR,
@@ -549,6 +552,33 @@ def collect_active_native_markers(
     return active_count, identifiers
 
 
+def _unplanned_marker_errors(root: ET.Element, filename: str) -> Iterator[str]:
+    """Validate every runtime chart/table when there is no planned key map."""
+    # The converter imports marker_status before defining its projection check.
+    from . import native_object_projection_warnings
+
+    seen: set[str] = set()
+    for elem in root.iter():
+        if elem.tag.rsplit("}", 1)[-1] == "metadata":
+            continue
+        elem_id = (elem.get("id") or "").strip()
+        where = f"{filename} marker {elem_id or '<unnamed>'}"
+        try:
+            kind = native_replacement_kind(elem)
+            if kind not in {"chart", "table"}:
+                continue
+            name = _load_payload(elem, kind).get("name")
+            if not elem_id or elem_id != name:
+                yield f"{where} identity disagrees (id={elem_id!r}, metadata.name={name!r})"
+            if elem_id in seen:
+                yield f"{where} repeats a marker identity on this slide"
+            seen.add(elem_id)
+            for finding in native_object_projection_warnings(elem, document_root=root):
+                yield f"{where} projection: {finding}"
+        except (RuntimeError, ValueError) as exc:
+            yield f"{where}: {exc}"
+
+
 def reconcile_design_spec_native_ready(
     spec_text: str,
     svg_files: list[Path],
@@ -556,7 +586,8 @@ def reconcile_design_spec_native_ready(
     require_declared_slides: bool = True,
 ) -> list[str]:
     """Reconcile all active SVG markers against the per-slide §IX declarations."""
-    if not _OUTLINE_SECTION_RE.search(spec_text):
+    unrestricted = outline_mode(spec_text) == "unrestricted"
+    if not unrestricted and not _OUTLINE_SECTION_RE.search(spec_text):
         return []
     by_slide = parse_design_spec_native_ready_by_slide(spec_text)
     errors: list[str] = []
@@ -568,6 +599,9 @@ def reconcile_design_spec_native_ready(
             root = ET.parse(svg_path).getroot()
         except (OSError, ET.ParseError) as exc:
             errors.append(f"Cannot reconcile Native-ready markers in {svg_path.name}: {exc}")
+            continue
+        if unrestricted:
+            errors.extend(_unplanned_marker_errors(root, svg_path.name))
             continue
         markers = _iter_visible_active_native_markers(root)
         if slide_num is None or slide_num not in by_slide:

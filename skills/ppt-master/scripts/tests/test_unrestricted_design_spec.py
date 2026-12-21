@@ -1,0 +1,704 @@
+#!/usr/bin/env python3
+"""PPT Master - Unrestricted design contract and native export regression tests.
+
+Usage:
+    python3 -m unittest tests.test_unrestricted_design_spec
+
+Examples:
+    python3 -m unittest tests.test_unrestricted_design_spec.CompilationTests
+
+Dependencies:
+    Local PPT Master scripts and their ordinary export dependencies.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+from xml.etree import ElementTree as ET
+
+SCRIPTS_DIR = Path(__file__).resolve().parents[1]
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+from project_management.compile_lock import compile_lock  # noqa: E402
+from project_management.project_specs import (  # noqa: E402
+    SCHEMA_DIR,
+    parse_spec_lock,
+    validate_markdown_text,
+    validate_project_artifacts,
+)
+
+MINIMAL = """<!-- ppt-master-schema: design-spec/v1 -->
+# Survey - Design Spec
+
+## I. Project Information
+
+| Item | Value |
+| --- | --- |
+| Project Name | Survey |
+| Outline Mode | unrestricted |
+| Page Count | unrestricted |
+| Primary Language | zh-CN |
+| Target Audience | |
+| Communication Intent | |
+| Desired Audience Outcome | |
+| Core Message / Ask / Action | |
+| Delivery Context | |
+| Artifact Afterlife | |
+| Reading Mode | unrestricted |
+| Content Strategy | |
+| Design Style | unrestricted |
+| AI Image Acquisition Path | manual |
+| Generation Mode | continuous |
+| Spec Refinement | disabled |
+| Speaker Notes | disabled |
+| Custom Animations | disabled |
+| Narration Audio | disabled |
+| Required Coverage | Report the survey results. |
+
+## II. Canvas Specification
+
+| Property | Value |
+| --- | --- |
+| Format | PPT 16:9 |
+| Dimensions | 1280 × 720 |
+| viewBox | `0 0 1280 720` |
+"""
+
+PALETTE = """
+## III. Visual Theme
+### Color Scheme
+
+| Role | HEX | Purpose |
+| --- | --- | --- |
+| Background | #F4F6EE | Canvas |
+| Primary | #315578 | Title |
+| Accent | #A64620 | Highlights |
+| Body text | #182B35 | Text |
+"""
+
+OUTLINE = """
+## IX. Content Outline
+### Part 1 - Results
+
+#### Slide 01 - Heading
+- **Audience move**: Learn the scope.
+- **Relationships**: none
+
+#### Slide 02 - Result
+- **Audience move**: Compare results.
+- **Relationships**: contrast
+"""
+
+PLANNED = MINIMAL.replace("Outline Mode | unrestricted", "Outline Mode | planned").replace(
+    "Page Count | unrestricted", "Page Count | 2",
+) + OUTLINE
+
+PAGE = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720"
+        data-pptx-page-role="cover" lang="zh-CN" font-family="Arial, sans-serif">
+  <rect id="paper" data-pptx-role="background" width="1280" height="720" fill="#F4F6EE"/>
+  <g id="summary" data-pptx-bounds="80 120 800 300">
+    <rect x="80" y="130" width="120" height="8" fill="#A64620"/>
+    <text x="80" y="228" font-size="52" font-family="Georgia, serif" fill="#315578">Survey</text>
+    <text x="80" y="316" font-size="28" fill="#182B35">Results in 2026</text>
+  </g>
+</svg>
+"""
+
+
+def _cli(script: str, *args: str | Path, status: int = 0) -> str:
+    result = subprocess.run(
+        [sys.executable, SCRIPTS_DIR / script, *args], capture_output=True, encoding="utf-8",
+    )
+    if result.returncode != status:
+        raise AssertionError(f"{script} exited {result.returncode}\n{result.stdout}\n{result.stderr}")
+    return result.stdout
+
+
+class CompilationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.project = Path(temp.name) / "survey_ppt169_20261220"
+        self.svg = self.project / "svg_output" / "01_cover.svg"
+        self.svg.parent.mkdir(parents=True)
+        self.svg.write_text(PAGE, encoding="utf-8")
+        self.design = self.project / "design_spec.md"
+        self.lock = self.project / "spec_lock.md"
+        self.design.write_text(MINIMAL, encoding="utf-8")
+
+    def _check_and_export(self, *args: str) -> None:
+        _cli("project_manager.py", "validate", self.project)
+        _cli("svg_quality_checker.py", self.project, "--canonical-authoring", "--stage", "final", "--receipt", "json")
+        _cli("svg_to_pptx.py", self.project, *args)
+
+    def _verify_package(self, path: Path, first_accent: str) -> None:
+        with zipfile.ZipFile(path) as package:
+            theme = ET.fromstring(package.read("ppt/theme/theme1.xml"))
+            master = ET.fromstring(package.read("ppt/slideMasters/slideMaster1.xml"))
+            presentation = ET.fromstring(package.read("ppt/presentation.xml"))
+            properties = ET.fromstring(package.read("docProps/core.xml"))
+        slots = theme.find(".//{*}clrScheme")
+        for name, color in (("lt1", "F4F6EE"), ("dk1", "182B35"), ("accent1", first_accent)):
+            self.assertEqual(slots.find(f"{{*}}{name}/{{*}}srgbClr").get("val"), color)
+        for role, family in (("majorFont", "Georgia"), ("minorFont", "Arial")):
+            self.assertEqual(theme.find(f".//{{*}}{role}/{{*}}latin").get("typeface"), family)
+        for role, size in (("titleStyle", "3900"), ("bodyStyle", "2100")):
+            defaults = master.find(f".//{{*}}{role}/{{*}}lvl1pPr/{{*}}defRPr")
+            self.assertEqual(defaults.get("sz"), size)
+        self.assertEqual(properties.findtext("{*}language"), "zh-CN")
+        canvas = presentation.find("{*}sldSz")
+        self.assertEqual((canvas.get("cx"), canvas.get("cy")), ("12192000", "6858000"))
+
+    def test_minimal_native_export_draft_and_publish(self) -> None:
+        self.assertEqual(len(MINIMAL.splitlines()), 35)
+        _cli("project_manager.py", "validate", self.project)
+        receipt = json.loads(_cli("project_manager.py", "compile-lock", self.project, "--json"))
+        self.assertIn("colors", receipt["unrestricted"])
+        self.assertEqual(set(receipt["locked"]), {"canvas", "communication", "project", "pptx_structure", "forbidden"})
+        locked = parse_spec_lock(self.lock)
+        self.assertEqual(locked["project"], {"outline_mode": "unrestricted", "page_count": "unrestricted"})
+        self.assertEqual(locked["communication"], {
+            "primary_language": "zh-CN", "audience": "", "objective": "", "core_message": "",
+        })
+        before = self.lock.read_bytes()
+        summary = _cli("project_manager.py", "compile-lock", self.project)
+        self.assertIn("locked=[", summary)
+        self.assertIn("unrestricted=[", summary)
+        self.assertEqual(before, self.lock.read_bytes())
+        self._check_and_export("--draft")
+        preview = self.project / "validation" / "preview"
+        draft = preview / "draft.pptx"
+        self._verify_package(draft, "A64620")
+        _cli("pptx_delivery_check.py", draft, "--json", "--receipt-out", preview / "delivery_receipt.json")
+        _cli("svg_to_pptx.py", self.project, "--publish-draft")
+        published, = (self.project / "exports").glob("*.pptx")
+        self.assertEqual(published.read_bytes(), draft.read_bytes())
+        _cli("svg_to_pptx.py", self.project)
+        self.assertEqual(len(list((self.project / "exports").glob("*.pptx"))), 2)
+
+    def test_palette_only_overrides_observed_accent_and_infers_fonts(self) -> None:
+        self.design.write_text(MINIMAL + PALETTE, encoding="utf-8")
+        compile_lock(self.project)
+        self.assertEqual(set(parse_spec_lock(self.lock)), {
+            "project", "canvas", "communication", "pptx_structure", "colors", "forbidden",
+        })
+        self._check_and_export()
+        output, = (self.project / "exports").glob("*.pptx")
+        self._verify_package(output, "315578")
+
+    def test_independent_type_and_image_rendering_choices(self) -> None:
+        from svg_to_pptx.drawingml.theme_colors import resolve_project_colors
+        from svg_to_pptx.drawingml.theme_fonts import resolve_project_typography
+
+        self.design.write_text(MINIMAL + """
+## III. Visual Theme
+- **Mode**:
+- **Visual style**: unrestricted
+### AI Image Strategy
+- **Image Rendering**: flat
+## IV. Typography System
+- **Body stack**: Calibri, sans-serif
+### Font Size Hierarchy
+| Purpose | Size |
+| --- | --- |
+| Title | 60px |
+""", encoding="utf-8")
+        compile_lock(self.project)
+        lock = parse_spec_lock(self.lock)
+        self.assertNotIn("visual_style", lock)
+        self.assertNotIn("mode", lock)
+        self.assertEqual(lock["typography"], {"body_family": "Calibri, sans-serif", "title": "60"})
+        self.assertEqual(lock["colors"], {"image_rendering": "flat"})
+        self.assertEqual(resolve_project_colors(self.project).slots["accent1"], "A64620")
+        faces, sizes = resolve_project_typography(self.project, "zh-CN")
+        self.assertEqual((faces.major.latin, faces.minor.latin), ("Georgia", "Calibri"))
+        self.assertEqual((sizes.title_hpt, sizes.body_hpt), (4500, 2100))
+
+    def test_atomic_replace_failure_preserves_lock_and_cleans_temporary_file(self) -> None:
+        self.lock.write_bytes(b"previous lock")
+        before = set(self.project.iterdir())
+        with patch("project_management.compile_lock.os.replace", side_effect=OSError("busy")):
+            with self.assertRaisesRegex(OSError, "busy"):
+                compile_lock(self.project)
+        self.assertEqual(self.lock.read_bytes(), b"previous lock")
+        self.assertEqual(set(self.project.iterdir()), before)
+
+    def test_active_constraints_do_not_bypass_schema_checks(self) -> None:
+        for body in (
+            PALETTE.replace("#F4F6EE", "#BAD"),
+            "## III. Visual Theme\n- **Mode**: invalid",
+            "## III. Visual Theme\n- **Visual style**: custom",
+            "## IV. Typography System\n| Purpose | Size |\n| --- | --- |\n| Body | 0 |",
+            "## VI. Icon Usage Specification\n- **Primary bundled library**: tabler-outline",
+            "## VII. Visualization Reference List\n| Page | Family | Template |\n| P03 | chart | line_chart |",
+        ):
+            with self.subTest(body=body):
+                text = MINIMAL.replace("Page Count | unrestricted", "Page Count | 1-2") + "\n" + body
+                self.assertTrue(validate_markdown_text(
+                    text, SCHEMA_DIR / "design_spec.schema.json", markdown_path=self.design,
+                ))
+
+    def test_blank_sections_and_user_prohibitions(self) -> None:
+        optional = """
+## III. Visual Theme
+unrestricted
+## IV. Typography System
+## V. Layout Principles
+unrestricted
+## VI. Icon Usage Specification
+## VII. Visualization Reference List
+unrestricted
+## VIII. Image Resource List
+## IX. Content Outline
+- **Outline Mode**: unrestricted
+## X. Speaker Notes
+unrestricted
+"""
+        for section in ("Forbidden", "XI. Prohibitions"):
+            bans = f"## {section}\n- Avoid: shadows (user)\n- Avoid: glows (user)\n"
+            self.design.write_text(MINIMAL + optional + bans, encoding="utf-8")
+            compile_lock(self.project)
+            self.assertIn(bans.split("\n", 1)[1], self.lock.read_text(encoding="utf-8"))
+            self.assertNotIn("icons", parse_spec_lock(self.lock))
+            self.assertEqual(validate_project_artifacts(self.project)[0], [])
+
+    def test_planned_and_legacy_default_require_a_roster_without_inventing_rhythm(self) -> None:
+        for text in (PLANNED, PLANNED.replace("| Outline Mode | planned |\n", "")):
+            self.design.write_text(text, encoding="utf-8")
+            compile_lock(self.project)
+            self.assertEqual(parse_spec_lock(self.lock)["project"]["outline_mode"], "planned")
+            self.assertNotIn("page_rhythm", parse_spec_lock(self.lock))
+            self.assertEqual(validate_project_artifacts(self.project)[0], [])
+
+    def test_conflicts_and_invalid_fields_leave_existing_lock_untouched(self) -> None:
+        compile_lock(self.project)
+        saved = self.lock.read_bytes()
+        invalid = [
+            MINIMAL + OUTLINE, MINIMAL.replace("continuous", "split"),
+            MINIMAL.replace("Spec Refinement | disabled", "Spec Refinement | enabled"),
+            MINIMAL.replace("Spec Refinement | disabled", "refine_spec | true"),
+            MINIMAL.replace("Design Style | unrestricted", "PPTX Structure | structured"),
+            MINIMAL.replace("Design Style | unrestricted", "Template Reuse Scope | mirror"),
+            MINIMAL.replace("Reading Mode | unrestricted", "Reading Mode | video"),
+            MINIMAL.replace("Page Count | unrestricted", "Page Count | 5-3"),
+            MINIMAL.replace("Page Count | unrestricted", "Page Count | 0"),
+            MINIMAL.replace("Outline Mode | unrestricted", "Outline Mode | unknown"),
+            PLANNED.replace("Page Count | 2", "Page Count | 1-2"),
+            PLANNED.replace("Page Count | 2", "Page Count | 3"),
+            PLANNED.replace("| Page Count | 2 |", ""),
+            PLANNED.replace(OUTLINE, ""),
+            PLANNED.replace("Slide 02", "Slide 01"),
+            PLANNED.replace("Slide 01", "Slide 00"),
+            PLANNED.replace("Slide 02", "Slide 03"),
+            PLANNED.replace("Learn the scope.", "   "),
+            PLANNED.replace("contrast", ""),
+        ]
+        for candidate in invalid:
+            with self.subTest(spec=candidate):
+                self.assertTrue(validate_markdown_text(candidate, SCHEMA_DIR / "design_spec.schema.json"))
+                self.design.write_text(candidate, encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    compile_lock(self.project)
+                self.assertEqual(self.lock.read_bytes(), saved)
+        error = json.loads(_cli("project_manager.py", "compile-lock", self.project, "--json", status=1))
+        self.assertIn("Relationships", error["error"])
+
+    def test_validate_catches_lock_drift(self) -> None:
+        compile_lock(self.project)
+        self.design.write_text(MINIMAL + PALETTE, encoding="utf-8")
+        self.assertIn("colors", " ".join(validate_project_artifacts(self.project)[0]))
+        compile_lock(self.project)
+        self.lock.write_text(self.lock.read_text(encoding="utf-8").replace("zh-CN", "ja-JP"), encoding="utf-8")
+        self.assertIn("communication", " ".join(validate_project_artifacts(self.project)[0]))
+
+
+class UnrestrictedConsumerTests(unittest.TestCase):
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.project = Path(folder.name)
+        self.spec = self.project / "design_spec.md"
+        self.spec.write_text(MINIMAL, encoding="utf-8")
+        self.pages = self.project / "svg_output"
+        self.pages.mkdir()
+        self.images = self.project / "images"
+        self.images.mkdir()
+
+    def test_final_roster_requires_continuity_and_unique_pages_under_each_policy(self) -> None:
+        from project_utils import validate_outline_roster
+
+        def check(count: str, *, partial: bool = False) -> list[str]:
+            text = MINIMAL.replace("| Page Count | unrestricted |", f"| Page Count | {count} |")
+            self.spec.write_text(text, encoding="utf-8")
+            return validate_outline_roster(self.project, partial_roster=partial)
+
+        self.assertTrue(check("unrestricted"))
+        (self.pages / "01.svg").touch()
+        self.assertEqual(check("unrestricted"), [])
+        self.assertTrue(check("2"))
+        self.assertTrue(check("2-3"))
+        (self.pages / "02_a.svg").touch()
+        for count in ("2", "2-3", "unrestricted"):
+            self.assertEqual(check(count), [])
+        (self.pages / "04_oops.svg").touch()
+        self.assertEqual(check("2-4", partial=True), [])
+        self.assertTrue(check("2-3", partial=True))
+        for count in ("3", "2-4", "unrestricted"):
+            self.assertIn("Slide 03", " ".join(check(count)))
+        (self.pages / "03.svg").touch()
+        self.assertTrue(check("2-3"))
+        self.assertEqual(check("4"), [])
+        (self.pages / "02_b.svg").touch()
+        for count in ("4", "2-4", "unrestricted"):
+            self.assertIn("duplicate", " ".join(check(count)))
+            self.assertIn("duplicate", " ".join(check(count, partial=True)))
+
+    def test_early_checker_rejects_illegal_numbers_without_requiring_last_page(self) -> None:
+        from svg_quality.checker import SVGQualityChecker
+
+        compile_lock(self.project)
+        for name in ("00.svg", "cover.svg", "02_a.svg", "02_b.svg"):
+            (self.pages / name).write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720"/>', encoding="utf-8",
+            )
+        checker = SVGQualityChecker()
+        checker.partial_roster = True
+        with redirect_stdout(io.StringIO()):
+            checker.check_directory(str(self.pages / "02_a.svg"))
+        issues = " ".join(message for _, message in checker._communication_trace_issues)
+        for name in ("00.svg", "cover.svg", "02_a.svg", "02_b.svg"):
+            self.assertIn(name, issues)
+        self.assertIsNone(checker._carrier_receipt_summary()["relationship_pages"])
+
+    def test_binding_cannot_be_satisfied_by_another_slide(self) -> None:
+        from PIL import Image
+        from svg_quality.checker import SVGQualityChecker
+
+        planned = MINIMAL.replace("| Outline Mode | unrestricted |", "| Outline Mode | planned |")
+        planned = planned.replace("| Page Count | unrestricted |", "| Page Count | 2 |")
+        planned += """
+## VIII. Image Resource List
+| Filename | Content | Crop Policy | Acquire Via | Status |
+| --- | --- | --- | --- | --- |
+| proof.png | Evidence | adaptive | user | Existing |
+## IX. Content Outline
+### Slide 01
+- Audience move: Inspect
+- Relationships: none
+- **Images (binding)**: images/proof.png
+### Slide 02
+- Audience move: Decide
+- Relationships: none
+"""
+        self.spec.write_text(planned, encoding="utf-8")
+        compile_lock(self.project)
+        with Image.new("RGB", (40, 40), "orange") as photo:
+            photo.save(self.images / "proof.png")
+        empty = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720"></svg>'
+        placed = empty.replace("</svg>", '<image href="../images/proof.png" width="40" height="40"/></svg>')
+        (self.pages / "02.svg").write_text(placed, encoding="utf-8")
+        for first in (empty, placed):
+            (self.pages / "01.svg").write_text(first, encoding="utf-8")
+            checker = SVGQualityChecker()
+            checker._check_illustration_resource_contract(self.project)
+            issues = checker._illustration_issues
+            if first == empty:
+                self.assertEqual(len(issues), 1, issues)
+                self.assertIn("Slide 01", issues[0][2])
+                self.assertIn("proof.png", issues[0][2])
+            else:
+                self.assertEqual(issues, [])
+
+    def test_manifest_requires_unambiguous_api_consent_in_section_i(self) -> None:
+        import image_gen
+
+        manifest = str(self.images / "image_prompts.json")
+        row = "| AI Image Acquisition Path | manual |"
+        for path in ("api", "auto", "host-native", "manual", "api / manual", "other", "", None):
+            with self.subTest(path=path), redirect_stdout(io.StringIO()):
+                replacement = row.replace("manual", path) if path is not None else ""
+                text = MINIMAL.replace(row, replacement) + "\n## Other\n| AI Image Acquisition Path | api |\n"
+                self.spec.write_text(text, encoding="utf-8")
+                if path in ("api", "auto"):
+                    image_gen._guard_confirmed_non_api_path(manifest)
+                else:
+                    with self.assertRaises(SystemExit):
+                        image_gen._guard_confirmed_non_api_path(manifest)
+        api = row.replace("manual", "api")
+        for replacement in (row + "\n" + api, api.replace("api", "api | manual"), f"~~~\n{api}\n~~~"):
+            self.spec.write_text(MINIMAL.replace(row, replacement), encoding="utf-8")
+            with redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+                image_gen._guard_confirmed_non_api_path(manifest)
+
+    def test_promote_batch_only_requires_filename_candidate_and_purpose(self) -> None:
+        import image_search
+
+        item = {"filename": "lake.jpg", "candidate": "candidate_03.jpg", "purpose": "Landscape"}
+        source = self.project / "selections.json"
+        for key in (None, *item):
+            row = {**item, key: " "} if key else item
+            source.write_text(json.dumps([row]), encoding="utf-8")
+            with patch.object(image_search, "_promote_candidate") as promote, redirect_stdout(io.StringIO()):
+                code = image_search.main(["--promote-batch", str(source), "-o", str(self.images)])
+                if key:
+                    self.assertEqual(code, 1)
+                    promote.assert_not_called()
+                else:
+                    self.assertEqual(code, 0)
+                    self.assertEqual(promote.call_args.kwargs["slide"], "")
+
+    def test_context_and_calibration_do_not_invent_roles_or_rhythm(self) -> None:
+        import text_measure
+        from project_management.page_context import build_page_context
+
+        compile_lock(self.project)
+        context = build_page_context(self.project, "P01").context
+        self.assertEqual(context["global"]["required_coverage"], "Report the survey results.")
+        self.assertNotIn("rhythm", context["page_context"])
+        self.assertFalse(context["page_context"]["brief_markdown"])
+        self.assertNotIn("colors", context["global"])
+        self.assertNotIn("typography", context["global"])
+        for roles in ([], ["--role", "body:Arial:20"]):
+            with redirect_stdout(io.StringIO()) as output:
+                result = text_measure.main(["calibrate", str(self.project), "--outline", "--json", *roles])
+            self.assertEqual(result, 0)
+            measured = json.loads(output.getvalue())["roles"]
+            if roles:
+                self.assertIsNone(measured["body"]["longest_planned_line"])
+            else:
+                self.assertEqual(measured, {})
+
+
+class RuntimeMarkerTests(unittest.TestCase):
+    def _errors(self, kind, metadata, fallback=""):
+        from svg_to_pptx.native_objects.marker_status import reconcile_design_spec_native_ready
+
+        spec = "## I. Project Information\n- **Outline Mode**: unrestricted\n"
+        authority = '' if fallback else ' data-pptx-native-authority="json"'
+        with tempfile.TemporaryDirectory() as tmp:
+            page = Path(tmp) / "01_runtime.svg"
+            page.write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">'
+                f'<g id="runtime" data-pptx-replace-with="{kind}"{authority}>'
+                f'<metadata type="application/json">{metadata}</metadata>{fallback}</g></svg>',
+                encoding="utf-8",
+            )
+            return reconcile_design_spec_native_ready(spec, [page])
+
+    def test_runtime_marker_identity_metadata_and_payload(self) -> None:
+        for kind, data in (
+            ("chart", {"type": "column", "categories": ["A"], "series": [{"name": "S", "values": [1]}]}),
+            ("table", {"schema": "ppt-master.semantic-table.v2", "rows": [["A", "1"]]}),
+        ):
+            with self.subTest(kind=kind):
+                bounds = {"name": "runtime", "x": 0, "y": 0, "width": 400, "height": 200}
+                payload = {**bounds, **data}
+                self.assertEqual(self._errors(kind, json.dumps(payload)), [])
+                self.assertIn("metadata", " ".join(self._errors(kind, "{")))
+                mismatch = self._errors(kind, json.dumps({**payload, "name": "other"}))
+                self.assertIn("identity disagrees", " ".join(mismatch))
+                self.assertTrue(self._errors(kind, json.dumps(bounds)))
+
+    def test_runtime_table_projection_requires_matching_fallback(self) -> None:
+        payload = {
+            "name": "runtime", "schema": "ppt-master.semantic-table.v2",
+            "x": 0, "y": 100, "width": 400, "height": 100,
+            "rows": [["A", "10"], ["B", "20"]], "column_widths": [1, 1], "row_heights": [1, 1],
+        }
+        fallback = (
+            '<rect x="0" y="100" width="400" height="100" fill="#FFFFFF"/>'
+            '<text x="10" y="130">A</text><text x="210" y="130">10</text>'
+            '<text x="10" y="180">B</text><text x="210" y="180">20</text>'
+        )
+        self.assertEqual(self._errors("table", json.dumps(payload), fallback), [])
+        payload["rows"] = [["A", "20"], ["B", "10"]]
+        self.assertIn("projection", " ".join(self._errors("table", json.dumps(payload), fallback)))
+
+
+class FullLockProjectionTests(unittest.TestCase):
+    """Exercise historical v1 and template projections independently of the CLI."""
+
+    design = """<!-- ppt-master-schema: design-spec/v1 -->
+# Review - Design Spec
+## I. Project Information
+| Item | Value |
+| --- | --- |
+| Page Count | 1 |
+| Primary Language | en-US |
+| Target Audience | Managers |
+| Communication Intent | Review |
+| Desired Audience Outcome | Decide |
+| Core Message / Ask / Action | Continue |
+| Reading Mode | balanced |
+| AI Image Acquisition Path | manual |
+## II. Canvas Specification
+| Property | Value |
+| --- | --- |
+| Format | PPT 16:9 |
+| viewBox | `0 0 1280 720` |
+## III. Visual Theme
+### Theme Style
+- **Mode**: custom
+- **Mode References**: pyramid, narrative
+- **Mode Behavior**: Start with the result.
+- **Visual style**: editorial
+### Color Scheme
+| Role | HEX | Purpose |
+| --- | --- | --- |
+| Background | #FFFFFC | Base |
+| Body text | #231F20 | Copy |
+### AI Image Strategy
+- **Image Rendering**: flat
+## IV. Typography System
+- **Title stack**: Georgia, serif
+- **Body stack**: Arial, sans-serif
+- **Code stack**: Consolas
+### Font Size Hierarchy
+| Purpose | Anchor Size (px) |
+| --- | ---: |
+| Page title | 36px |
+| Body | 21.5 |
+## V. Layout Principles
+Wide margins.
+## VI. Icon Usage Specification
+- **Primary bundled library**: tabler-outline
+- **Stroke Width**: 2
+
+| Icon Path | Meaning |
+| --- | --- |
+| tabler-outline/home | Home |
+## VII. Visualization Reference List
+| Page | Family | Template | Usage |
+| --- | --- | --- | --- |
+| P01 | chart | line_chart | Sales |
+## VIII. Image Resource List
+| Filename | Content | Crop Policy | Acquire Via | Status | Type |
+| --- | --- | --- | --- | --- | --- |
+| input.png | Source | no-crop | user | Existing | Source |
+| parent.png | Sheet | no-crop | ai | Pending | Illustration Sheet |
+| chart.png | Chart | no-crop | user | Existing | |
+| photo.jpg | Project | adaptive | web | Pending | |
+## IX. Content Outline
+#### Slide 01 - Sales
+- **Audience move**: Decide.
+- **Relationships**: none
+- **Rhythm**: anchor
+## X. Speaker Notes Requirements
+- **Generation**: disabled
+## XI. Prohibitions
+- Avoid: shadows (user)
+- Avoid: gradients (user)
+"""
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.project = Path(temporary.name)
+        self.source = self.project / "design_spec.md"
+        self.source.write_text(self.design, encoding="utf-8")
+        self.target = self.project / "spec_lock.md"
+
+    def test_legacy_v1_and_full_compilation(self) -> None:
+        self.target.write_text("""<!-- ppt-master-schema: spec-lock/v1 -->
+## canvas
+- format: PPT 16:9
+- viewBox: 0 0 1280 720
+## communication
+- audience: Managers
+- objective: Review for a decision
+- core_message: Continue
+## mode
+- mode: narrative
+## visual_style
+- visual_style: editorial
+## colors
+- bg: #FFFFFC
+## typography
+- font_family: Arial
+- title: 36
+- body: 21.5
+## icons
+- library: none
+- inventory: none
+## page_rhythm
+- P01: anchor
+## pptx_structure
+- mode: flat
+## forbidden
+- Mixing icon libraries
+""", encoding="utf-8")
+        self.assertEqual(validate_project_artifacts(self.project), ([], []))
+        receipt = compile_lock(self.project)
+        self.assertEqual(receipt["unrestricted"], [])
+        self.assertEqual(validate_project_artifacts(self.project), ([], []))
+        lock = parse_spec_lock(self.target)
+        self.assertEqual(lock["project"], {"outline_mode": "planned", "page_count": "1"})
+        self.assertEqual(lock["mode"]["mode_references"], "pyramid, narrative")
+        self.assertEqual(lock["communication"]["consumption_mode"], "balanced")
+        self.assertEqual(lock["colors"], {"bg": "#FFFFFC", "text": "#231F20", "image_rendering": "flat"})
+        self.assertEqual(lock["typography"], {
+            "title_family": "Georgia, serif", "font_family": "Arial, sans-serif",
+            "body_family": "Arial, sans-serif", "code_family": "Consolas", "title": "36", "body": "21.5",
+        })
+        self.assertEqual(lock["icons"], {
+            "library": "tabler-outline", "inventory": "tabler-outline/home", "stroke_width": "2",
+        })
+        self.assertEqual(list(lock["images"].values()), [
+            "images/chart.png | source=user | crop=no-crop", "images/photo.jpg | source=web | crop=adaptive",
+        ])
+        self.assertEqual(lock["page_visualizations"], {"P01": "chart/line_chart"})
+        self.assertEqual(lock["page_rhythm"], {"P01": "anchor"})
+        self.assertIn("- Avoid: shadows (user)\n- Avoid: gradients (user)", self.target.read_text(encoding="utf-8"))
+
+    def test_structure_from_installed_prototypes_without_rhythm(self) -> None:
+        templates = self.project / "templates"
+        templates.mkdir()
+        (templates / "design_spec.layout.demo.md").write_text(
+            "---\nkind: layout\nreplication_mode: mirror\n---\n", encoding="utf-8",
+        )
+        (templates / "01_cover.svg").write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" '
+            'data-pptx-master="base" data-pptx-master-name="Base" '
+            'data-pptx-layout="title" data-pptx-layout-name="Title"/>', encoding="utf-8",
+        )
+        design = self.design.replace("- **Rhythm**: anchor", "")
+        self.source.write_text(design, encoding="utf-8")
+        compile_lock(self.project)
+        lock = parse_spec_lock(self.target)
+        self.assertNotIn("page_rhythm", lock)
+        self.assertEqual(lock["pptx_structure"], {
+            "mode": "structured", "template_reuse_scope": "mirror", "template_adherence": "strict",
+        })
+        self.assertEqual(lock["pptx_masters"], {"base": "Base"})
+        self.assertEqual(lock["pptx_layouts"], {"title": "base | Title | template:01_cover"})
+        self.assertEqual(lock["page_pptx_layouts"], {"P01": "title"})
+        self.assertEqual(lock["page_layouts"], {"P01": "01_cover"})
+        self.assertEqual(validate_project_artifacts(self.project), ([], []))
+        self.source.write_text(design + "\n## pptx_masters\n- base: Wrong\n", encoding="utf-8")
+        before = self.target.read_bytes()
+        with self.assertRaisesRegex(ValueError, "Master"):
+            compile_lock(self.project)
+        self.assertEqual(self.target.read_bytes(), before)
+
+    def test_declared_constraints_are_checked_before_replace(self) -> None:
+        self.target.write_bytes(b"prior lock")
+        for old, new in (
+            ("#FFFFFC", "red"), ("36px", "36pt"), ("anchor", "guess"),
+            ("pyramid, narrative", "pyramid, pyramid"), ("Stroke Width**: 2", "Stroke Width**: 5"),
+            ("line_chart", "unknown_chart"), ("photo.jpg", "../photo.jpg"),
+        ):
+            with self.subTest(new=new):
+                self.source.write_text(self.design.replace(old, new), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    compile_lock(self.project)
+                self.assertEqual(self.target.read_bytes(), b"prior lock")

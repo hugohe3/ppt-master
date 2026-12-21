@@ -7,6 +7,7 @@ Usage:
     python3 scripts/project_manager.py import-sources <project_path> <source1> [<source2> ...] [--move | --copy]
     python3 scripts/project_manager.py scaffold-spec <project_path>
     python3 scripts/project_manager.py scaffold-lock <project_path>
+    python3 scripts/project_manager.py compile-lock <project_path> [--json]
     python3 scripts/project_manager.py validate <project_path>
     python3 scripts/project_manager.py next-commands <project_path> [--stage STAGE]
     python3 scripts/project_manager.py info <project_path>
@@ -1428,6 +1429,7 @@ def build_parser() -> argparse.ArgumentParser:
   python3 scripts/project_manager.py import-sources projects/demo file.md
   python3 scripts/project_manager.py scaffold-spec projects/demo_ppt169_20260718
   python3 scripts/project_manager.py scaffold-lock projects/demo_ppt169_20260718
+  python3 scripts/project_manager.py compile-lock projects/demo_ppt169_20260718
   python3 scripts/project_manager.py validate projects/demo
   python3 scripts/project_manager.py info projects/demo
   python3 scripts/project_manager.py page-context projects/demo P07 --record-usage
@@ -1487,6 +1489,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Create spec_lock.md from the versioned scaffold",
     )
     scaffold_lock.add_argument("project_path", help="Project directory")
+
+    compile_parser = subparsers.add_parser(
+        "compile-lock", help="Compile design_spec.md into spec_lock.md atomically",
+    )
+    compile_parser.add_argument("project_path", type=Path, help="Project directory")
+    compile_parser.add_argument("--json", action="store_true", help="Print a JSON receipt")
 
     validate = subparsers.add_parser("validate", help="Validate a project directory")
     validate.add_argument("project_path", help="Project directory")
@@ -1642,6 +1650,24 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "scaffold-lock":
             artifact_path = manager.scaffold_artifact(args.project_path, "spec_lock")
             print(f"[OK] Execution lock scaffold created: {artifact_path}")
+            return 0
+
+        if args.command == "compile-lock":
+            from .compile_lock import compile_lock
+
+            try:
+                receipt = compile_lock(args.project_path)
+            except (ValueError, OSError) as exc:
+                if args.json:
+                    print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+                else:
+                    print(f"[ERROR] {exc}", file=sys.stderr)
+                return 1
+            if args.json:
+                print(json.dumps(receipt, ensure_ascii=False))
+            else:
+                print(f"[OK] {receipt['path']} locked=[{', '.join(receipt['locked'])}] "
+                      f"unrestricted=[{', '.join(receipt['unrestricted'])}]")
             return 0
 
         if args.command == "validate":

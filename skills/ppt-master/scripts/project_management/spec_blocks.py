@@ -58,8 +58,8 @@ class SpecBlocks:
     blocks: tuple[SpecBlock, ...]
 
 
-def markdown_headings(text: str) -> Iterator[tuple[int, int, str]]:
-    """Yield (character offset, level, original line) outside fenced code."""
+def _markdown_lines(text: str) -> Iterator[tuple[int, str]]:
+    """Skip fenced examples, which must never supply project settings."""
     fence = ""
     offset = 0
     for raw_line in text.splitlines(keepends=True):
@@ -71,10 +71,70 @@ def markdown_headings(text: str) -> Iterator[tuple[int, int, str]]:
         elif match and not (match[1][0] == "`" and "`" in match[2]):
             fence = match[1]
         else:
-            heading = _HEADING_RE.fullmatch(line)
-            if heading:
-                yield offset, len(heading[1]), line
+            yield offset, line
         offset += len(raw_line)
+
+
+def markdown_headings(text: str) -> Iterator[tuple[int, int, str]]:
+    """Yield (character offset, level, original line) outside fenced code."""
+    for offset, line in _markdown_lines(text):
+        if heading := _HEADING_RE.fullmatch(line):
+            yield offset, len(heading[1]), line
+
+
+def field_rows(body: str) -> Iterator[tuple[str, str]]:
+    """Read scalar fields in a two-column table or Markdown bullet list."""
+    for _, line in _markdown_lines(body):
+        line = line.strip()
+        if line.startswith("|") and line.endswith("|"):
+            cells = re.split(r"(?<!\\)\|", line[1:-1], maxsplit=2)
+            if len(cells) != 2:
+                continue
+            key, value = cells
+        elif line.startswith("- ") and ":" in line:
+            key, value = line[2:].split(":", 1)
+        else:
+            continue
+        value = value.strip()
+        if len(value) >= 2 and value.startswith("`") and value.endswith("`"):
+            value = value[1:-1].strip()
+        yield key.strip().strip("*").strip(), value
+
+
+def project_information(text: str) -> dict[str, str]:
+    """Read §I without matching similarly named fields in later sections."""
+    headings = [(offset, line.strip()) for offset, level, line in markdown_headings(text) if level == 2]
+    starts = [
+        i for i, (_, title) in enumerate(headings)
+        if re.fullmatch(r"##[ \t]+I\. Project Information", title, re.I)
+    ]
+    if len(starts) != 1:
+        return {}
+    index = starts[0]
+    end = headings[index + 1][0] if index + 1 < len(headings) else len(text)
+    fields = {}
+    for key, value in field_rows(text[headings[index][0]:end]):
+        # Never resolve ambiguous permissions by taking the last occurrence.
+        fields[key] = "" if key in fields else value
+    return fields
+
+
+def outline_mode(text: str) -> str:
+    """Keep historical projects on the planned outline contract."""
+    return project_information(text).get("Outline Mode", "planned")
+
+
+def page_count_bounds(value: str) -> tuple[int, int | None]:
+    """Return inclusive limits, using None for an unrestricted upper bound."""
+    if value == "unrestricted":
+        return 1, None
+    match = re.fullmatch(r"([1-9][0-9]*)(?:-([1-9][0-9]*))?", value)
+    if match:
+        lower = int(match[1])
+        upper = int(match[2] or match[1])
+        if lower <= upper:
+            return lower, upper
+    raise ValueError("Page Count must be a positive integer, an ordered range A-B, or unrestricted")
 
 
 def split_spec_blocks(text: str) -> SpecBlocks:

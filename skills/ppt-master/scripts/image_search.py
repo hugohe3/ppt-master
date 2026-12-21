@@ -1809,10 +1809,10 @@ def _promote_batch(args: argparse.Namespace) -> int:
                     raise ValueError(f"{key} must be a non-empty string")
                 if key in result:
                     result[key] = value
-            slide = item.get("slide")
+            slide = item.get("slide", "")
             if isinstance(slide, int) and not isinstance(slide, bool) and slide > 0:
                 slide = str(slide)
-            if not isinstance(slide, str) or not slide.strip():
+            if "slide" in item and (not isinstance(slide, str) or not slide.strip()):
                 raise ValueError("slide must be a non-empty identifier or positive integer")
             strict = item.get("strict_no_attribution", False)
             if not isinstance(strict, bool):
@@ -2729,7 +2729,7 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Promote a JSON array of reviewed selections (or an items object) "
             "from a file or '-' for stdin. Each row needs candidate, filename, "
-            "purpose and slide, with optional strict_no_attribution."
+            "and purpose. Optional fields are slide and strict_no_attribution."
         ),
     )
     parser.add_argument(
@@ -2816,7 +2816,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         if args.query or args.promote or args.from_url or args.save_candidates:
             parser.error("--promote-batch cannot be combined with search or single-image modes")
         if args.filename or args.purpose or args.slide:
-            parser.error("--promote-batch requires filename, purpose and slide in each item")
+            parser.error("--promote-batch takes filename, purpose and optional slide per item")
         return _promote_batch(args)
     if args.promote:
         if not args.filename:

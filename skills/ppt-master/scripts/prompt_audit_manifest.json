@@ -2198,7 +2198,7 @@
         },
         {
           "field": "page_rhythm",
-          "owner_fingerprint": "9d8344e389b1",
+          "owner_fingerprint": "7189b4a453b2",
           "projections": [
             {
               "path": "skills/ppt-master/templates/spec_lock_reference.md",

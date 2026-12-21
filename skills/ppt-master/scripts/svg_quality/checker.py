@@ -34,7 +34,7 @@ from pptx_workspace import (
     NATIVE_STRUCTURE_PATH,
     SOURCE_PPTX_PATH,
 )
-from project_management.spec_blocks import split_spec_blocks
+from project_management.spec_blocks import outline_mode, split_spec_blocks
 from slide_roster import discover_slide_svgs
 from svg_authoring_contract import canonical_authoring_errors
 from svg_authoring_view import (
@@ -430,19 +430,17 @@ except ImportError:
 try:
     from svg_to_pptx.drawingml.theme_colors import (
         ThemeColorError as _ThemeColorError,
-        load_theme_color_spec as _load_theme_color_spec,
+        resolve_project_colors as _resolve_project_colors,
     )
     from svg_to_pptx.drawingml.theme_fonts import (
         ThemeFontError as _ThemeFontError,
-        load_master_text_style_spec as _load_master_text_style_spec,
-        load_theme_font_spec as _load_theme_font_spec,
+        resolve_project_typography as _resolve_project_typography,
     )
 except ImportError:
     _ThemeColorError = None
     _ThemeFontError = None
-    _load_theme_color_spec = None
-    _load_master_text_style_spec = None
-    _load_theme_font_spec = None
+    _resolve_project_colors = None
+    _resolve_project_typography = None
 
 try:
     from svg_finalize.embed_icons import (
@@ -688,32 +686,19 @@ def _generated_theme_contract_errors(project_path: Path) -> List[str]:
     if (
         _ThemeColorError is None
         or _ThemeFontError is None
-        or _load_theme_color_spec is None
-        or _load_master_text_style_spec is None
-        or _load_theme_font_spec is None
+        or _resolve_project_colors is None
+        or _resolve_project_typography is None
     ):
         return [
             "PowerPoint theme contract validation is unavailable because the "
             "theme loader modules could not be imported."
         ]
     try:
-        theme_font_spec = _load_theme_font_spec(project_path)
-        _load_master_text_style_spec(project_path)
-        theme_color_spec = _load_theme_color_spec(project_path)
-    except (_ThemeFontError, _ThemeColorError) as exc:
+        _resolve_project_typography(project_path)
+        _resolve_project_colors(project_path)
+    except (_ThemeFontError, _ThemeColorError, ValueError) as exc:
         return [str(exc)]
-
-    missing: List[str] = []
-    if theme_font_spec is None:
-        missing.append("typography font_family/title_family/body_family")
-    if theme_color_spec is None:
-        missing.append("colors")
-    if not missing:
-        return []
-    return [
-        "spec_lock.md generated PowerPoint theme contract is missing: "
-        + ", ".join(missing)
-    ]
+    return []
 
 
 def _parse_positive_bounds(
@@ -1318,7 +1303,8 @@ class SVGQualityChecker:
         }
         self._undeclared_size_occurrences: Counter[str] = Counter()
         self._undeclared_size_counts_ready = False
-        self._lock_seen = False  # True once we locate at least one spec_lock.md
+        self._lock_seen = False  # True when a palette or typography anchor is present.
+        self._theme_checked_projects: set[Path] = set()
         self._source_manifest_cache: Dict[
             Path,
             Tuple[Dict, str | None],
@@ -7371,8 +7357,6 @@ class SVGQualityChecker:
                 except Exception:
                     data = None
                 self._lock_cache[candidate] = data
-                if data is not None:
-                    self._lock_seen = True
                 return data
         return None
 
@@ -7673,6 +7657,8 @@ class SVGQualityChecker:
                 _typography, locked_sizes, anchor_sizes, _invalid = (
                     self._declared_typography_size_anchors(lock)
                 )
+                if not locked_sizes:
+                    continue
                 self._active_prototype_path = self._prototype_by_output.get(
                     svg_path.resolve()
                 )
@@ -7722,7 +7708,7 @@ class SVGQualityChecker:
         Generate route's required-artifact gate owns whether execution may begin.
         """
         lock = self._get_spec_lock(svg_path)
-        if lock is None:
+        if not lock or not (lock.get('colors') or lock.get('typography')):
             return
         prototype_colors, prototype_fonts, prototype_sizes = (
             self._prototype_drift_allowances()
@@ -7740,11 +7726,15 @@ class SVGQualityChecker:
                 if color:
                     allowed_colors.add(color)
 
+        has_palette = bool(allowed_colors)
+        if has_palette or lock.get('typography'):
+            self._lock_seen = True
         # A validated compact preset may contain registry-derived darken/lighten
         # layer colors.  Their base paint still comes from spec_lock; the exact
         # child HEX values are deterministic compiler evidence, not color drift.
         if (
-            _authored_preset_encoding is not None
+            has_palette
+            and _authored_preset_encoding is not None
             and _validate_authored_preset_group is not None
         ):
             for group in root.iter():
@@ -7806,7 +7796,7 @@ class SVGQualityChecker:
         # Scan SVG for used values
         color_drifts = set()
         inherited_colors = set()
-        for attr in _PAINT_PROPERTIES or ():
+        for attr in (_PAINT_PROPERTIES or ()) if has_palette else ():
             for raw_value in self._svg_property_values(content, attr):
                 normalized = raw_value.strip()
                 if normalized.lower() in {'none', 'transparent'} or re.fullmatch(
@@ -7830,7 +7820,7 @@ class SVGQualityChecker:
 
         font_drifts = set()
         inherited_fonts = set()
-        for val in self._font_family_values(content):
+        for val in self._font_family_values(content) if locked_fonts else ():
             normalized_font = self._normalize_font_stack(val)
             if allowed_fonts and normalized_font not in allowed_fonts:
                 font_drifts.add(val)
@@ -7848,7 +7838,7 @@ class SVGQualityChecker:
         )
         size_drifts = set(size_drift_counts)
         inherited_sizes = set()
-        for val in self._effective_text_size_counts(root):
+        for val in self._effective_text_size_counts(root) if locked_sizes else ():
             if val in prototype_sizes and val not in locked_sizes:
                 inherited_sizes.add(val)
 
@@ -8876,10 +8866,10 @@ class SVGQualityChecker:
                     ('error', message)
                     for message in validate_communication_trace(project_path)
                 )
-                if not self.partial_roster and validate_outline_roster is not None:
+                if validate_outline_roster is not None:
                     self._communication_trace_issues.extend(
                         ('error', message)
-                        for message in validate_outline_roster(project_path)
+                        for message in validate_outline_roster(project_path, partial_roster=self.partial_roster)
                     )
                 if not self.partial_roster and validate_outline_hyperlinks is not None:
                     self._communication_trace_issues.extend(
@@ -8970,7 +8960,11 @@ class SVGQualityChecker:
                 'template.',
             ))
             declared_mode = 'flat'
-        if standard_project and declared_mode in {'flat', 'structured'}:
+        if (
+            standard_project and declared_mode in {'flat', 'structured'}
+            and project_path not in self._theme_checked_projects
+        ):
+            self._theme_checked_projects.add(project_path)
             self._pptx_structure_issues.extend(
                 ('error', message)
                 for message in _generated_theme_contract_errors(project_path)
@@ -9531,29 +9525,22 @@ class SVGQualityChecker:
         """Split a simple Markdown table row into stripped cells."""
         return [cell.strip().strip('`') for cell in line.strip().strip('|').split('|')]
 
-    @classmethod
-    def _extract_binding_outline_images(cls, spec_text: str) -> set[str]:
-        """Extract filenames explicitly marked as Images (binding) in §IX."""
-        section_match = re.search(
-            r"^##\s+IX\.\s+Content Outline\b.*?(?=^##\s+|\Z)",
-            spec_text,
-            re.MULTILINE | re.DOTALL,
-        )
-        if not section_match:
-            return set()
+    @staticmethod
+    def _extract_binding_outline_images(spec_text: str) -> dict[int, set[str]]:
+        """Extract the mandatory filenames of each §IX slide independently."""
         exts = '|'.join(re.escape(ext.lstrip('.')) for ext in sorted(IMAGE_EXTENSIONS))
-        file_re = re.compile(rf'(?:images/)?([A-Za-z0-9._-]+\.(?:{exts}))\b', re.IGNORECASE)
-        bound: set[str] = set()
-        for line in section_match.group(0).splitlines():
-            match = re.match(
-                r'^\s*[-*+]\s+(?:\*\*|__)?Images?\s*\(binding\)(?:\*\*|__)?\s*[:：]\s*(.+)$',
-                line,
-                re.IGNORECASE,
-            )
-            if not match:
+        file_re = re.compile(rf'(?:images/)?([\w.-]+\.(?:{exts}))\b', re.IGNORECASE)
+        binding_re = re.compile(
+            r'^[ \t]*[-*+][ \t]+(?:\*\*|__)?Images?[ \t]*\(binding\)(?:\*\*|__)?[ \t]*[:：](.+)$',
+            re.IGNORECASE | re.MULTILINE,
+        )
+        bound: dict[int, set[str]] = {}
+        for block in split_spec_blocks(spec_text).blocks:
+            if block.kind != 'slide':
                 continue
-            for m in file_re.finditer(match.group(1)):
-                bound.add(Path(m.group(1)).name)
+            number = int(block.key.split(':')[1].partition('~')[0])
+            for match in binding_re.finditer(spec_text, block.start, block.end):
+                bound.setdefault(number, set()).update(file_re.findall(match[1]))
         return bound
 
     @classmethod
@@ -10089,7 +10076,7 @@ class SVGQualityChecker:
         inline_image_counts: Dict[Path, int],
         image_placements: Dict[str, List[_ImagePlacement]],
         *,
-        binding_images: set[str] | None = None,
+        binding_images: dict[int, set[str]] | None = None,
     ) -> set[str]:
         """Close planned images and return parents consumed by unplanned derivatives."""
         project_root = project_path.resolve()
@@ -10210,9 +10197,20 @@ class SVGQualityChecker:
             and self._row_acquire(row) in IMAGE_TERMINAL_STATUSES
         }
         referenced_paths: _ImageReferences = defaultdict(set)
-        for references in svg_references.values():
+        referenced_by_slide: dict[int, set[str]] = defaultdict(set)
+        for path, references in svg_references.items():
+            if match := re.match(r'[0-9]+', path.stem):
+                referenced_by_slide[int(match[0])].update(references)
             for filename, paths in references.items():
                 referenced_paths[filename].update(paths)
+        for number, required in (binding_images or {}).items():
+            for filename in sorted(required - referenced_by_slide[number]):
+                self._illustration_issues.append((
+                    'error',
+                    'locked_image_unreferenced',
+                    f"§IX Slide {number:02d} requires {filename} in Images (binding), "
+                    "but that page has no visible reference to it.",
+                ))
         derivatives = self._placed_image_derivatives(
             project_root, planned, lock_entries, referenced_paths,
         )
@@ -10398,21 +10396,10 @@ class SVGQualityChecker:
                     "from its locked project path.",
                 ))
 
-            required_binding = binding_images or set()
             should_be_referenced = (
-                acquire != 'placeholder'
+                acquire not in {'placeholder', 'user'}
                 and asset_exists
-                and (
-                    (
-                        acquire != 'user'
-                        and status in {'generated', 'sourced', 'rendered', 'needs-manual'}
-                    )
-                    or (
-                        acquire == 'user'
-                        and status == 'existing'
-                        and filename in required_binding
-                    )
-                )
+                and status in {'generated', 'sourced', 'rendered', 'needs-manual'}
             )
             if should_be_referenced and filename not in used_parents and not (actual_paths & expected_paths):
                 self._illustration_issues.append((
@@ -11311,6 +11298,8 @@ class SVGQualityChecker:
             return None
         try:
             text = spec_path.read_text(encoding='utf-8-sig')
+            if outline_mode(text) == 'unrestricted':
+                return None
             blocks = split_spec_blocks(text).blocks
         except (OSError, ValueError):
             return None

@@ -30,6 +30,13 @@ from .paths import (
     SCRIPTS_DIR,
     SKILL_DIR,
 )
+from .spec_blocks import (
+    field_rows,
+    markdown_headings,
+    page_count_bounds,
+    project_information,
+    split_spec_blocks,
+)
 
 try:
     from project_utils import (
@@ -191,7 +198,7 @@ def _parse_markdown_sections(
         for field_match in _MARKDOWN_DATA_LINE_RE.finditer(body):
             field_name = field_match.group(1).strip()
             field_key = field_name
-            if field_key in fields and report_duplicate_fields:
+            if field_key in fields and report_duplicate_fields and heading_match[1] != "forbidden":
                 errors.append(
                     f"section '{heading_match.group(1).strip()}' repeats data key "
                     f"'{field_name}'"
@@ -427,8 +434,8 @@ def parse_spec_lock(
     return parsed
 
 
-def default_spec_lock_forbidden() -> frozenset[str]:
-    """Return the versioned scaffold's universal forbidden-item defaults."""
+def current_spec_lock_forbidden() -> tuple[str, ...]:
+    """Read the current technical baseline in scaffold order."""
     sections = parse_markdown_artifact(SCAFFOLD_DIR / "spec_lock.md")
     section = next(
         (
@@ -440,12 +447,16 @@ def default_spec_lock_forbidden() -> frozenset[str]:
     )
     if section is None:
         raise ValueError("spec-lock scaffold has no forbidden section")
-    current = frozenset(
+    return tuple(
         re.sub(r"^-[ \t]+", "", line.strip())
         for line in str(section.get("body", "")).splitlines()
         if line.strip()
     )
-    return current | _LEGACY_SPEC_LOCK_FORBIDDEN
+
+
+def default_spec_lock_forbidden() -> frozenset[str]:
+    """Recognize both current and historical baseline rules."""
+    return frozenset(current_spec_lock_forbidden()) | _LEGACY_SPEC_LOCK_FORBIDDEN
 
 
 def _normalize_forbidden_row(row: str) -> str:
@@ -853,69 +864,92 @@ def _validate_condition(
     return errors
 
 
-_PAGE_COUNT_ROW_RE = re.compile(
-    r"^\|[ \t]*Page Count[ \t]*\|[ \t]*([0-9]+)[ \t]*\|",
-    flags=re.IGNORECASE | re.MULTILINE,
-)
+def _validate_page_count(value: str, mode: str) -> int | None:
+    """Check the count contract and return its inclusive upper bound."""
+    if mode == "planned" and not re.fullmatch(r"[1-9][0-9]*", value):
+        raise ValueError("planned outlines require an exact positive integer Page Count")
+    return page_count_bounds(value)[1]
 
 
-def _declared_page_count(section: Mapping[str, object] | None) -> int | None:
-    """Return the exact integer §I Page Count, or None when absent or not exact."""
-    if section is None:
-        return None
-    match = _PAGE_COUNT_ROW_RE.search(str(section.get("body", "")))
-    return int(match.group(1)) if match else None
+def _unrestricted_conflicts(fields: dict[str, str], text: str) -> list[str]:
+    """Identify planning decisions which require an explicit page roster."""
+    conflicts = []
+    for key, value in fields.items():
+        name = key.lower().replace("_", " ")
+        setting = value.lower().split(" ", 1)[0]
+        if name == "generation mode" and setting == "split":
+            conflicts.append(key)
+        if name in ("spec refinement", "refine spec") and setting in ("enabled", "true", "yes"):
+            conflicts.append(key)
+        if any(word in name for word in ("template", "structure", "replication")) and re.search(
+            r"\b(structured|mirror)\b", value, re.I
+        ):
+            conflicts.append(key)
+    if re.search(r"(?im)^##[ \t]+(?:pptx_masters|pptx_layouts|page_pptx_layouts|page_layouts)\s*$", text):
+        conflicts.append("structured mappings")
+    if re.search(r"(?im)^-[ \t]+(?:mode:[ \t]+structured|template_reuse_scope:[ \t]+mirror)\s*$", text):
+        conflicts.append("structured template")
+    if any(re.match(r"^#{3,6}\s+Slide\s+(?:\d+|NN)\b", line.strip(), re.I)
+           for _, _, line in markdown_headings(text)):
+        conflicts.append("Slide blocks")
+    return conflicts
 
 
 def _validate_slides(
     *,
     markdown_name: str,
+    text: str,
     slide_contract: Mapping[str, object],
     matched: Mapping[str, dict[str, object] | None],
 ) -> list[str]:
-    """Validate repeated slide blocks inside the configured outline section."""
-    outline = matched.get(str(slide_contract.get("section", "")))
-    heading_pattern = str(slide_contract.get("heading_pattern", ""))
-    if outline is None or not heading_pattern:
-        return []
-
-    body = str(outline["body"])
-    heading_matches = [
-        match
-        for match in _MARKDOWN_SUBHEADING_RE.finditer(body)
-        if re.match(heading_pattern, match.group(1))
-    ]
-    if not heading_matches:
-        return [f"{markdown_name} schema: content outline has no Slide blocks"]
-
+    """Validate outline policy, then check each planned slide in source order."""
+    prefix = f"{markdown_name} schema: "
     errors: list[str] = []
-    declared = _declared_page_count(matched.get("project_information"))
-    if declared is not None and declared != len(heading_matches):
-        errors.append(
-            f"{markdown_name} schema: §I Page Count is {declared} but the "
-            f"content outline has {len(heading_matches)} Slide block(s); "
-            "the two must match"
-        )
-    required_fields = slide_contract.get("required_fields", [])
-    if not isinstance(required_fields, list):
+    info = (matched.get("project_information") or {}).get("fields", {})
+    mode = info.get("Outline Mode", slide_contract["default_mode"])
+    declared = None
+    # Older v1 prose-only §I sections did not have a project field table.
+    if info:
+        try:
+            declared = _validate_page_count(info.get("Page Count", ""), mode)
+        except ValueError as exc:
+            errors.append(f"{prefix}§I {exc}")
+    coverage = info.get("Required Coverage", "")
+    if len(re.findall(r"[。！？!?]+|\.(?=\s|$)|[^。！？!?.\s]$", coverage)) > 3:
+        errors.append(f"{prefix}Required Coverage must contain at most three sentences")
+
+    outline = matched.get(str(slide_contract["section"]))
+    body = str(outline["body"]).strip() if outline else ""
+    if mode == "unrestricted":
+        conflicts = _unrestricted_conflicts(info, text)
+        if conflicts:
+            errors.append(f"{prefix}Outline Mode unrestricted conflicts with {', '.join(conflicts)}; use planned")
+        if body and not re.fullmatch(r"-[ \t]+(?:\*\*)?Outline Mode(?:\*\*)?[ \t]*:[ \t]*unrestricted", body):
+            errors.append(f"{prefix}leave §IX empty or declare only Outline Mode: unrestricted")
         return errors
-    for index, slide_match in enumerate(heading_matches):
-        block_end = (
-            heading_matches[index + 1].start()
-            if index + 1 < len(heading_matches)
-            else len(body)
+
+    if outline is None:
+        return errors + [f"{prefix}missing section 'content_outline' (§IX is required for planned)"]
+    if dict(field_rows(body)).get("Outline Mode") == "unrestricted":
+        errors.append(f"{prefix}§IX Outline Mode conflicts with planned §I")
+    slides = [block for block in split_spec_blocks(text).blocks if block.kind == "slide"]
+    if not slides:
+        return errors + [f"{prefix}content outline has no Slide blocks"]
+    if declared is not None and declared != len(slides):
+        errors.append(
+            f"{prefix}§I Page Count is {declared} but the content outline has "
+            f"{len(slides)} Slide block(s); the two must match"
         )
-        block = body[slide_match.end():block_end]
-        for field_name in required_fields:
-            pattern = (
-                rf"^[ \t]*-[ \t]+(?:\*\*)?{re.escape(str(field_name))}"
-                rf"(?:\*\*)?[ \t]*:"
+    for index, slide in enumerate(slides, 1):
+        if slide.key != f"slide:{index:02d}":
+            errors.append(
+                f"{prefix}expected Slide {index:02d}, found '{slide.title}'; "
+                "Slide numbers must be unique and consecutive from 01"
             )
-            if re.search(pattern, block, flags=re.MULTILINE) is None:
-                errors.append(
-                    f"{markdown_name} schema: '{slide_match.group(1)}' is missing "
-                    f"field '{field_name}'"
-                )
+        fields = {m[1]: m[2] for m in _MARKDOWN_DATA_LINE_RE.finditer(text[slide.start:slide.end])}
+        for name in slide_contract["required_fields"]:
+            if not _normalize_schema_value(fields.get(name, "")):
+                errors.append(f"{prefix}'{slide.title}' is missing non-empty field '{name}'")
     return errors
 
 
@@ -1127,6 +1161,41 @@ def _validate_spec_lock_relations(
     page_visualizations = fields("page_visualizations")
     legacy_page_charts = fields("page_charts")
     structure = fields("pptx_structure")
+    project = fields("project")
+    upper = None
+    if project:
+        try:
+            upper = _validate_page_count(project.get("page_count", ""), project.get("outline_mode", ""))
+        except ValueError as exc:
+            errors.append(f"{markdown_name} schema: project.page_count: {exc}")
+        icons = fields("icons")
+        if matched.get("icons") and not {"library", "inventory"}.intersection(icons):
+            errors.append(f"{markdown_name} schema: icons requires a library or inventory")
+        if "stroke_width" in icons and icons.get("library") != "tabler-outline":
+            errors.append(f"{markdown_name} schema: icons.stroke_width requires tabler-outline")
+        for key, value in fields("colors").items():
+            if key not in _LEGACY_IMAGE_METADATA_KEYS and not re.fullmatch(r"#[0-9a-fA-F]{6}", value):
+                errors.append(f"{markdown_name} schema: colors.{key} must be a #RRGGBB color")
+    else:
+        for section_id, required in (("typography", ("font_family", "body", "title")),
+                                     ("icons", ("library", "inventory"))):
+            if matched.get(section_id):
+                for key in required:
+                    if not fields(section_id).get(key):
+                        errors.append(f"{markdown_name} schema: section '{section_id}' is missing field '{key}'")
+
+    def valid_page(key: str) -> bool:
+        if not project and rhythm:
+            return key in rhythm
+        if not re.fullmatch(r"P[0-9]{2,}", key):
+            return False
+        number = int(key[1:])
+        return number >= 1 and key == f"P{number:02d}" and (upper is None or number <= upper)
+
+    if project:
+        for page in rhythm:
+            if not valid_page(page):
+                errors.append(f"{markdown_name} schema: page_rhythm has unknown page {page}")
 
     for layout_key, raw_value in layouts.items():
         parts = [part.strip() for part in raw_value.split("|")]
@@ -1143,20 +1212,22 @@ def _validate_spec_lock_relations(
                     f"{markdown_name} schema: layout '{layout_key}' references "
                     f"missing template SVG '{basename}.svg'"
                 )
-        elif source not in rhythm:
+        elif not valid_page(source):
             errors.append(
                 f"{markdown_name} schema: layout '{layout_key}' has unknown "
                 f"prototype source '{source}'"
             )
 
     if structure.get("mode") == "structured":
-        expected_pages = set(rhythm)
+        expected_pages = set(rhythm) if rhythm and not project else set(page_pptx_layouts)
         for section_id, mapping in (
             ("page_pptx_layouts", page_pptx_layouts),
             ("page_layouts", page_layouts),
         ):
+            if project and len(mapping) != upper:
+                errors.append(f"{markdown_name} schema: {section_id} must map all {upper} planned pages")
             missing = sorted(expected_pages - set(mapping))
-            extra = sorted(set(mapping) - expected_pages)
+            extra = sorted(page for page in mapping if page not in expected_pages or not valid_page(page))
             if missing:
                 errors.append(
                     f"{markdown_name} schema: section '{section_id}' misses pages "
@@ -1183,7 +1254,7 @@ def _validate_spec_lock_relations(
         ("page_visualizations", page_visualizations, False),
         ("page_charts", legacy_page_charts, True),
     ):
-        unknown_pages = sorted(set(mapping) - set(rhythm))
+        unknown_pages = sorted(page for page in mapping if not valid_page(page))
         if unknown_pages:
             errors.append(
                 f"{markdown_name} schema: {section_id} has unknown pages "
@@ -1206,6 +1277,13 @@ def _validate_spec_lock_relations(
     format_key = str(info.get("format", "unknown"))
     canvas = CANVAS_FORMATS.get(format_key)
     canvas_fields = fields("canvas")
+    if project and canvas is None:
+        name = canvas_fields.get("format")
+        format_key = next(
+            (key for key, item in CANVAS_FORMATS.items() if name in (key, item["name"])),
+            "unknown",
+        )
+        canvas = CANVAS_FORMATS.get(format_key)
     if canvas is not None:
         expected_format = str(canvas["name"])
         expected_viewbox = str(canvas["viewbox"])
@@ -1247,11 +1325,13 @@ def validate_markdown_text(
     schema_path: Path,
     *,
     markdown_path: Path = Path("design_spec.md"),
+    check_projection: bool = True,
 ) -> list[str]:
     """Validate a candidate without reading or writing its Markdown file.
 
     The path supplies diagnostic names and a base for schema-declared asset
-    references. A design-spec schema never loads the execution lock.
+    references. A design-spec schema never loads the execution lock. Callers
+    about to render or compare a lock can defer projection to that step.
     """
     text = text.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
     try:
@@ -1321,6 +1401,13 @@ def validate_markdown_text(
             errors.append(f"{markdown_name} schema: missing section '{section_id}'")
             continue
         if section is not None:
+            if section_id == "project_information":
+                section["fields"] = project_information(text)
+                seen = set()
+                for key, _ in field_rows(str(section["body"])):
+                    if key in seen and key and key[0].isalpha():
+                        errors.append(f"{markdown_name} schema: §I repeats field '{key}'")
+                    seen.add(key)
             errors.extend(
                 _validate_section(
                     markdown_name=markdown_name,
@@ -1378,10 +1465,16 @@ def validate_markdown_text(
         errors.extend(
             _validate_slides(
                 markdown_name=markdown_name,
+                text=text,
                 slide_contract=slide_contract,
                 matched=matched,
             )
         )
+        from svg_to_pptx.native_objects.marker_status import parse_design_spec_native_ready_by_slide
+
+        parse_design_spec_native_ready_by_slide(text, preflight_errors=errors)
+        if check_projection and not errors:
+            errors.extend(_validate_projection(markdown_path.parent, text, None))
     if contract.get("strict_lines") is True:
         errors.extend(
             _validate_strict_data_surface(markdown_name, text, sections, matched)
@@ -1389,6 +1482,55 @@ def validate_markdown_text(
     if schema.get("$id") == "ppt-master://schemas/spec-lock/v1":
         errors.extend(_validate_spec_lock_relations(markdown_path, matched))
     return errors
+
+
+def _validate_projection(project: Path, design: str, lock: str | None) -> list[str]:
+    """Compare compiled fields without treating Markdown spacing as drift."""
+    from .compile_lock import render_lock
+
+    info = project_information(design)
+    actual = {}
+    if lock is not None:
+        sections, _ = _parse_markdown_sections(lock, report_duplicate_fields=False)
+        actual = {section["heading"]: section for section in sections}
+    if "Outline Mode" not in info and "project" not in actual:
+        # Historical v1 locks were written independently of the design brief.
+        errors = []
+        if "communication" in actual:
+            communication = actual["communication"]["fields"]
+            for name, key in (("Primary Language", "primary_language"), ("Reading Mode", "consumption_mode")):
+                if info.get(name) and key in communication and info[name] != communication[key]:
+                    errors.append(f"spec_lock.md communication.{key} conflicts with design_spec.md {name}")
+        if "page_rhythm" in actual and "Page Count" in info:
+            rhythm = actual["page_rhythm"]["fields"]
+            if len(rhythm) != int(info["Page Count"]) or any(
+                f"P{i:02d}" not in rhythm for i in range(1, len(rhythm) + 1)
+            ):
+                errors.append("spec_lock.md page_rhythm conflicts with design_spec.md Page Count")
+        return errors
+    try:
+        expected = render_lock(design, project)
+    except (OSError, ValueError) as exc:
+        return [f"design_spec.md: {exc}"]
+    if lock is None:
+        return []
+    sections, _ = _parse_markdown_sections(expected, report_duplicate_fields=False)
+    changes = set(actual).symmetric_difference(section["heading"] for section in sections)
+    for section in sections:
+        name = section["heading"]
+        if name not in actual:
+            continue
+        if name == "forbidden":
+            if section["body"].strip() != actual[name]["body"].strip():
+                changes.add(name)
+        elif section["fields"] != actual[name]["fields"]:
+            changes.add(name)
+    if not changes:
+        return []
+    return [
+        f"spec_lock.md conflicts with design_spec.md in {', '.join(sorted(changes))}; "
+        "run project_manager.py compile-lock again"
+    ]
 
 
 def validate_project_artifacts(
@@ -1414,7 +1556,7 @@ def validate_project_artifacts(
     lock_path = project_path / "spec_lock.md"
     if lock_path.is_file():
         artifacts.append((lock_path, SCHEMA_DIR / "spec_lock.schema.json", "lock"))
-    elif isinstance(spec_name, str):
+    elif not include_design and isinstance(spec_name, str):
         errors.append(
             "Communication trace: missing spec_lock.md with a "
             "## communication section."
@@ -1423,21 +1565,22 @@ def validate_project_artifacts(
     legacy_design = False
     legacy_lock = False
     versioned_lock_valid = False
+    versioned = {}
     for artifact_path, schema_path, artifact_kind in artifacts:
         try:
             text = artifact_path.read_text(encoding="utf-8-sig")
         except (OSError, UnicodeError) as exc:
             errors.append(f"Schema validation could not read {artifact_path.name}: {exc}")
             continue
-        if artifact_kind == "design":
-            from svg_to_pptx.native_objects.marker_status import parse_design_spec_native_ready_by_slide
-
-            parse_design_spec_native_ready_by_slide(text, preflight_errors=errors)
         marker, marker_error = _extract_schema_marker(text)
         if marker_error is not None:
             errors.append(f"{artifact_path.name} schema: {marker_error}")
             continue
         if marker is None:
+            if artifact_kind == "design":
+                from svg_to_pptx.native_objects.marker_status import parse_design_spec_native_ready_by_slide
+
+                parse_design_spec_native_ready_by_slide(text, preflight_errors=errors)
             warnings.append(
                 f"{artifact_path.name}: legacy artifact has no ppt-master-schema "
                 "marker; skipped versioned schema validation"
@@ -1445,8 +1588,11 @@ def validate_project_artifacts(
             legacy_design = legacy_design or artifact_kind == "design"
             legacy_lock = legacy_lock or artifact_kind == "lock"
             continue
-        artifact_errors = validate_markdown_schema(artifact_path, schema_path)
+        artifact_errors = validate_markdown_text(
+            text, schema_path, markdown_path=artifact_path, check_projection=False,
+        )
         errors.extend(artifact_errors)
+        versioned[artifact_kind] = text
         if artifact_kind == "lock" and not artifact_errors:
             try:
                 parse_spec_lock_artifact(
@@ -1457,6 +1603,11 @@ def validate_project_artifacts(
                 errors.append(f"spec_lock.md compatibility parse failed: {exc}")
                 continue
             versioned_lock_valid = True
+    if not errors and "design" in versioned:
+        if legacy_lock and "Outline Mode" in project_information(versioned["design"]):
+            errors.append("Missing spec-lock/v1 marker for this design; rerun project_manager.py compile-lock")
+        elif not legacy_lock:
+            errors.extend(_validate_projection(project_path, versioned["design"], versioned.get("lock")))
     if versioned_lock_valid:
         try:
             from svg_to_pptx.pptx_package.template_structure import (

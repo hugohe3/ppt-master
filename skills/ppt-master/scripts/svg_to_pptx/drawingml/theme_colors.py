@@ -3,15 +3,27 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from .utils import parse_hex_color
+from project_management.project_specs import parse_spec_lock
+from slide_roster import discover_slide_svgs
+
+from ..canvas_contract import parse_project_viewbox
+from .theme_fonts import iter_theme_text
+from .utils import (
+    _extract_inheritable_styles,
+    parse_hex_color,
+    parse_inline_style,
+    parse_opacity,
+    parse_svg_color,
+    parse_svg_length,
+)
 
 
 DML_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
-_LOCK_ROW_RE = re.compile(r"^-\s+([A-Za-z0-9_]+)\s*:\s*(.+?)\s*$")
 _SRGB_PAIR_RE = re.compile(
     r"<a:srgbClr\b(?P<attrs>[^>]*?)(?<!/)>(?P<body>.*?)</a:srgbClr>",
     re.DOTALL,
@@ -86,7 +98,7 @@ class ThemeColorError(RuntimeError):
 
 @dataclass(frozen=True)
 class ThemeColorSpec:
-    """PowerPoint color scheme derived from one project's color lock."""
+    """PowerPoint color scheme derived from locked or observed project colors."""
 
     slots: dict[str, str]
     roles: dict[str, str]
@@ -125,22 +137,16 @@ def _extra_role_usages(role: str) -> frozenset[str]:
 
 def _color_rows(lock_path: Path) -> dict[str, str]:
     rows: dict[str, str] = {}
-    current_section: str | None = None
     try:
-        lines = lock_path.read_text(encoding="utf-8").splitlines()
-    except OSError as exc:
+        colors = parse_spec_lock(lock_path).get("colors")
+    except (OSError, ValueError) as exc:
         raise ThemeColorError(f"Cannot read {lock_path}: {exc}") from exc
-    for raw_line in lines:
-        line = raw_line.strip()
-        if line.startswith("## "):
-            current_section = line[3:].strip()
+    if colors is None:
+        return rows
+    palette = {key: value for key, value in colors.items() if not key.startswith("image_rendering")}
+    for key, raw_color in palette.items():
+        if not raw_color:
             continue
-        if current_section != "colors":
-            continue
-        match = _LOCK_ROW_RE.fullmatch(line)
-        if not match:
-            continue
-        raw_color = match.group(2).strip()
         if (
             len(raw_color) >= 2
             and raw_color[0] == raw_color[-1]
@@ -149,7 +155,9 @@ def _color_rows(lock_path: Path) -> dict[str, str]:
             raw_color = raw_color[1:-1].strip()
         color = parse_hex_color(raw_color)
         if color is not None:
-            rows[match.group(1)] = color
+            rows[key] = color
+    if not rows and (palette or not colors.get("image_rendering")):
+        raise ThemeColorError("spec_lock.md colors has no valid colors; supply #RRGGBB values or omit the section")
     return rows
 
 
@@ -165,7 +173,10 @@ def load_theme_color_spec(project_path: Path) -> ThemeColorSpec | None:
     roles = _color_rows(lock_path)
     if not roles:
         return None
+    return _theme_from_roles(roles)
 
+
+def _theme_from_roles(roles: dict[str, str]) -> ThemeColorSpec:
     extra_roles = tuple(
         key
         for key, color in roles.items()
@@ -211,6 +222,108 @@ def load_theme_color_spec(project_path: Path) -> ThemeColorSpec | None:
         role_slots=role_slots,
         extra_roles=extra_roles,
     )
+
+
+def _observe_shape_colors(
+    root: ET.Element,
+    backgrounds: Counter[str],
+    fills: Counter[str],
+    strokes: Counter[str],
+) -> None:
+    """Count visible solid paints, separating full-canvas backgrounds."""
+    width, height = parse_project_viewbox(root.get("viewBox")).pixel_dimensions
+
+    def walk(node: ET.Element, inherited: dict[str, str]) -> None:
+        tag = node.tag.rsplit("}", 1)[-1]
+        inline = parse_inline_style(node.get("style"))
+        if inline.get("display", node.get("display")) == "none":
+            return
+        if parse_opacity(inline.get("opacity", node.get("opacity")), allow_percentage=True) == 0:
+            return
+        style = {**inherited, **_extract_inheritable_styles(node)}
+        style["visibility"] = inline.get("visibility", node.get("visibility", inherited.get("visibility", "")))
+        if tag in {"g", "a", "svg", "switch"}:
+            for child in node:
+                walk(child, style)
+            return
+        if tag not in {"rect", "circle", "ellipse", "path", "polygon", "polyline", "line"}:
+            return
+        if style["visibility"] in {"hidden", "collapse"}:
+            return
+        background = (
+            tag == "rect"
+            and parse_svg_length(node.get("x"), percent_base=width) == 0
+            and parse_svg_length(node.get("y"), percent_base=height) == 0
+            and parse_svg_length(node.get("width"), percent_base=width) == width
+            and parse_svg_length(node.get("height"), percent_base=height) == height
+        )
+        for key, counts in (("fill", backgrounds if background else fills), ("stroke", strokes)):
+            if key == "fill" and tag == "line":
+                continue
+            color, alpha = parse_svg_color(style.get(key, ""))
+            if color and alpha and parse_opacity(style.get(f"{key}-opacity"), allow_percentage=True):
+                counts[color] += 1
+
+    walk(root, {})
+
+
+def _mix(color: str, target: str, fraction: float) -> str:
+    """Interpolate an unobserved theme slot between two sampled RGB colors."""
+    return "".join(
+        f"{round(start + (end - start) * fraction):02X}"
+        for start, end in zip(bytes.fromhex(color), bytes.fromhex(target))
+    )
+
+
+def resolve_project_colors(project_path: Path) -> ThemeColorSpec:
+    """Use a declared palette verbatim, else sample the actual SVG roster."""
+    locked = load_theme_color_spec(project_path)
+    if locked is not None:
+        return locked
+    backgrounds: Counter[str] = Counter()
+    body: Counter[str] = Counter()
+    titles: Counter[str] = Counter()
+    fills: Counter[str] = Counter()
+    strokes: Counter[str] = Counter()
+    for page in discover_slide_svgs(project_path / "svg_output"):
+        try:
+            root = ET.parse(page).getroot()
+            _observe_shape_colors(root, backgrounds, fills, strokes)
+            for role, _size, style in iter_theme_text(root):
+                color = parse_hex_color(style.get("fill", "#000000"))
+                if color:
+                    (titles if role == "title" else body)[color] += 1
+        except (OSError, ET.ParseError, ValueError) as exc:
+            raise ThemeColorError(f"Cannot infer theme colors from {page}: {exc}") from exc
+
+    roles = {}
+    for key, counts in (("bg", backgrounds), ("text", body or titles)):
+        if counts:
+            roles[key] = counts.most_common(1)[0][0]
+    # Tie order is SVG paint order. Favor independent fills before title
+    # colors, strokes and secondary text. Never promote a paper or ink twice.
+    accents = dict.fromkeys(
+        color for counts in (fills, titles, strokes, body)
+        for color, _ in counts.most_common() if color not in roles.values()
+    )
+    keys = ("primary", "accent", "secondary_accent", "border", "accent5", "accent6")
+    roles.update(zip(keys, accents))
+    theme = _theme_from_roles(roles)
+    if roles:
+        # Complete sparse palettes with tints and shades of the sampled ink
+        # and primary paint. Only exact observations may retheme a shape.
+        slots = theme.slots
+        paper, ink = slots["lt1"], slots["dk1"]
+        primary = roles.get("primary", _mix(ink, paper, 0.2))
+        slots["lt2"] = _mix(paper, ink, 0.1)
+        slots["dk2"] = _mix(ink, paper, 0.3)
+        for index, key in enumerate(keys):
+            if key not in roles:
+                target = ink if index % 2 else paper
+                slots[f"accent{index + 1}"] = _mix(primary, target, index * 0.12)
+        slots["hlink"] = slots["accent1"]
+        slots["folHlink"] = slots["accent2"]
+    return theme
 
 
 def color_node_xml(

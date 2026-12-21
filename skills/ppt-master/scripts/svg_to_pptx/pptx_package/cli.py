@@ -81,6 +81,7 @@ from pptx_workspace import (  # noqa: E402
     validate_roundtrip_output_path,
     workspace_resource_specs,
 )
+from project_management.spec_blocks import outline_mode  # noqa: E402
 from slide_roster import discover_slide_svgs  # noqa: E402
 
 configure_utf8_stdio()
@@ -120,7 +121,7 @@ from ..native_objects.marker_status import (
 from ..drawingml.theme_colors import (
     ThemeColorError,
     ThemeColorSpec,
-    load_theme_color_spec,
+    resolve_project_colors,
 )
 from ..drawingml.context import (
     TEXT_FLOW_PRESERVE,
@@ -132,9 +133,8 @@ from ..drawingml.theme_fonts import (
     ThemeFontFace,
     ThemeFontSpec,
     infer_master_text_style_spec,
-    load_master_text_style_spec,
-    load_theme_font_spec,
     load_theme_font_spec_from_pages,
+    resolve_project_typography,
 )
 from ..drawingml.utils import unsafe_exported_font_faces
 from .narration import (
@@ -2860,26 +2860,12 @@ Recorded narration:
         and not lockless_export
     ):
         try:
-            theme_font_spec = load_theme_font_spec(project_path, primary_language)
-            master_text_style_spec = load_master_text_style_spec(project_path)
-            theme_color_spec = load_theme_color_spec(project_path)
+            theme_font_spec, master_text_style_spec = resolve_project_typography(
+                project_path, primary_language,
+            )
+            theme_color_spec = resolve_project_colors(project_path)
         except (ThemeFontError, ThemeColorError) as exc:
             print(f"Error: {exc}", file=sys.stderr)
-            return 1
-        missing_theme_fields = []
-        if theme_font_spec is None:
-            missing_theme_fields.append(
-                'typography font_family/title_family/body_family'
-            )
-        if theme_color_spec is None:
-            missing_theme_fields.append('colors')
-        if missing_theme_fields:
-            print(
-                f"Error: {pptx_structure} export requires a current-project "
-                "theme contract in spec_lock.md; missing: "
-                + ", ".join(missing_theme_fields),
-                file=sys.stderr,
-            )
             return 1
     elif (
         pptx_structure in {'flat', 'preserve'}
@@ -3506,7 +3492,16 @@ Recorded narration:
                 file=sys.stderr,
             )
 
-    if use_native_objects:
+    spec_text = ""
+    spec_path = project_path / "design_spec.md"
+    if not args.roundtrip and (args.native_objects or not lockless_export) and spec_path.is_file():
+        try:
+            spec_text = spec_path.read_text(encoding="utf-8")
+        except OSError as exc:
+            print(f"Error: cannot check native markers against {spec_path}: {exc}", file=sys.stderr)
+            return 1
+    unrestricted = outline_mode(spec_text) == "unrestricted"
+    if use_native_objects and not unrestricted:
         payload_findings, projection_findings = _native_object_preflight_findings(native_files)
         if payload_findings:
             print(
@@ -3541,30 +3536,23 @@ Recorded narration:
         if payload_findings or projection_findings:
             return 1
 
-    # A missing planned replacement is still an error on a marker-free deck.
+    # Runtime markers have no §IX counterpart. Validate their metadata and
+    # projection even when exporting their fallback shapes.
+    if spec_text and (unrestricted or args.native_objects):
+        spec_errors = reconcile_design_spec_native_ready(spec_text, native_files)
+        if spec_errors:
+            print(
+                "Error: invalid runtime chart/table markers:"
+                if unrestricted else
+                "Error: --native-charts-and-tables stopped because design_spec.md §IX "
+                "Native-ready declarations disagree with visible active markers:",
+                file=sys.stderr,
+            )
+            for message in spec_errors:
+                print(f"  {message}", file=sys.stderr)
+            return 1
     if args.native_objects:
         if not args.roundtrip:
-            spec_path = project_path / 'design_spec.md'
-            if spec_path.is_file():
-                try:
-                    spec_text = spec_path.read_text(encoding='utf-8')
-                except OSError:
-                    spec_text = ''
-                spec_errors = reconcile_design_spec_native_ready(
-                    spec_text,
-                    native_files,
-                    require_declared_slides=True,
-                )
-                if spec_errors:
-                    print(
-                        "Error: --native-charts-and-tables stopped because "
-                        "design_spec.md §IX Native-ready declarations disagree "
-                        "with visible active markers:",
-                        file=sys.stderr,
-                    )
-                    for message in spec_errors:
-                        print(f"  {message}", file=sys.stderr)
-                    return 1
             if use_native_objects and not collect_active_native_markers(native_files)[0]:
                 print(
                     "Error: --native-charts-and-tables found 0 visible active "

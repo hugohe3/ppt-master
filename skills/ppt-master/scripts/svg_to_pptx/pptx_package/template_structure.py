@@ -554,9 +554,12 @@ def _portable_project_file(
     return resolved
 
 
-def _template_replication_mode(template_dir: Path) -> str | None:
-    """Read the optional replication mode from template design frontmatter."""
-    spec_path = template_dir / "design_spec.md"
+def template_replication_mode(template_dir: Path) -> str | None:
+    """Read the structure owner's mode, preferring installed Layout over Deck."""
+    paths = sorted(template_dir.glob("design_spec.layout.*.md")) or sorted(
+        template_dir.glob("design_spec.deck.*.md")
+    )
+    spec_path = paths[0] if paths else template_dir / "design_spec.md"
     try:
         lines = spec_path.read_text(encoding="utf-8").splitlines()
     except OSError:
@@ -694,19 +697,20 @@ def _template_svg_path(
     return basename, svg_path
 
 
-def load_pptx_structure_lock(project_path: Path) -> PptxStructureLock | None:
-    """Load optional native-structure sections from spec_lock.md."""
-    lock_path = project_path / "spec_lock.md"
-    if not lock_path.is_file():
-        return None
-    try:
-        lines = lock_path.read_text(encoding="utf-8").splitlines()
-    except OSError as exc:
-        raise TemplateStructureError(f"Cannot read {lock_path}: {exc}") from exc
+def load_pptx_structure_lock(project_path: Path, *, text: str | None = None) -> PptxStructureLock | None:
+    """Load optional native-structure sections from the lock or a candidate."""
+    if text is None:
+        lock_path = project_path / "spec_lock.md"
+        if not lock_path.is_file():
+            return None
+        try:
+            text = lock_path.read_text(encoding="utf-8")
+        except OSError as exc:
+            raise TemplateStructureError(f"Cannot read {lock_path}: {exc}") from exc
 
     sections: dict[str, list[tuple[str, str]]] = {}
     current_section: str | None = None
-    for line_number, raw_line in enumerate(lines, start=1):
+    for line_number, raw_line in enumerate(text.splitlines(), start=1):
         line = raw_line.strip()
         if line.startswith("## "):
             current_section = line[3:].strip()
@@ -902,7 +906,7 @@ def load_pptx_structure_lock(project_path: Path) -> PptxStructureLock | None:
     prototypes: list[PptxPrototypeReference] = []
     seen_prototype_slides: set[int] = set()
     template_dir = (project_path / "templates").resolve()
-    template_replication_mode = _template_replication_mode(template_dir)
+    replication_mode = template_replication_mode(template_dir)
     if mode != "structured" and prototype_section_present:
         raise TemplateStructureError(
             "spec_lock.md page_layouts section is allowed only when pptx_structure.mode "
@@ -936,7 +940,7 @@ def load_pptx_structure_lock(project_path: Path) -> PptxStructureLock | None:
             slide_num=slide_num,
             template_basename=basename,
             svg_path=svg_path,
-            replication_mode=template_replication_mode,
+            replication_mode=replication_mode,
         ))
 
     if mode == "structured" and template_adherence and not prototypes:

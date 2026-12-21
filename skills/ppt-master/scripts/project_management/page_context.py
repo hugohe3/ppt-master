@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Callable, Iterable
 
 from .paths import SKILL_DIR as _SKILL_DIR
-from .spec_blocks import SLIDE_HEADING_RE as _SLIDE_HEADING_RE
+from .spec_blocks import SLIDE_HEADING_RE as _SLIDE_HEADING_RE, project_information
 from .project_specs import (
     default_spec_lock_forbidden,
     parse_markdown_artifact,
@@ -476,16 +476,13 @@ def build_page_context(project: str | Path, raw_page: str) -> PageContextResult:
             report_duplicate_fields=True,
         )
         design_sections = parse_markdown_artifact(design_path)
+        info = project_information(design_path.read_text(encoding="utf-8-sig"))
+        unrestricted = info.get("Outline Mode") == "unrestricted"
     except (OSError, ValueError) as exc:
         raise PageContextError(str(exc)) from exc
     lock_sections = _section_index(lock_sections_raw)
-    part, brief = _slide_block(design_sections, page_number)
-    warnings: list[str] = []
-    rhythm_fields = _section_fields(lock_sections, "page_rhythm")
-    rhythm = rhythm_fields.get(page)
-    if rhythm is None:
-        rhythm = "dense"
-        warnings.append(f"page_rhythm has no {page}; using compatibility default dense")
+    part, brief = (None, "") if unrestricted else _slide_block(design_sections, page_number)
+    rhythm = _section_fields(lock_sections, "page_rhythm").get(page)
     visualization_value = _section_fields(
         lock_sections,
         "page_visualizations",
@@ -510,9 +507,8 @@ def build_page_context(project: str | Path, raw_page: str) -> PageContextResult:
         if prototype_path is not None
         else []
     )
-    table_assigned_filenames, assigned_filenames = _page_image_filenames(
-        design_sections,
-        page_number,
+    table_assigned_filenames, assigned_filenames = (
+        (set(), set()) if unrestricted else _page_image_filenames(design_sections, page_number)
     )
     locked_images = _section_fields(lock_sections, "images")
     resolved_filenames = (
@@ -585,6 +581,8 @@ def build_page_context(project: str | Path, raw_page: str) -> PageContextResult:
     # Each on-demand projection includes bounded lock anchors; large reference
     # payloads stay outside it and are represented by reference_set.
     global_context = {
+        "project": _section_fields(lock_sections, "project"),
+        "required_coverage": info.get("Required Coverage"),
         "communication": _section_fields(lock_sections, "communication"),
         "canvas": _section_fields(lock_sections, "canvas"),
         "mode": mode_fields.get("mode"),
@@ -607,9 +605,10 @@ def build_page_context(project: str | Path, raw_page: str) -> PageContextResult:
     current_page: dict[str, object] = {
         "part": part,
         "brief_markdown": brief,
-        "rhythm": rhythm,
         "image_selection": image_selection,
     }
+    if rhythm is not None:
+        current_page["rhythm"] = rhythm
     if visualization_entry is not None:
         if visualization_entry.kind == LEGACY_STRUCTURE_INTENT_KIND:
             current_page["structure_intent"] = visualization_entry.key
@@ -633,8 +632,6 @@ def build_page_context(project: str | Path, raw_page: str) -> PageContextResult:
         "page_context": current_page,
         "reference_set": reference_set,
     }
-    if warnings:
-        context["warnings"] = warnings
     unique_inputs = tuple(dict.fromkeys(path.resolve() for path in inputs))
     return PageContextResult(
         project_path=project_path,

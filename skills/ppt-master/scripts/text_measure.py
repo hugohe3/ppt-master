@@ -476,13 +476,11 @@ def _roles_from_spec_lock(
             )
             fallback = 'title_family' if display_role else 'body_family'
             family = rows.get(fallback, '') or rows.get('font_family', '')
-            if fallbacks is not None:
+            if family and fallbacks is not None:
                 fallbacks[role] = fallback
-        if not family:
-            raise ValueError(
-                f'spec_lock.md typography role {role!r} has no resolvable font family'
-            )
-        roles[role] = (family, size)
+        # Size-only locks leave the face open until an explicit --role is supplied.
+        if family:
+            roles[role] = (family, size)
     return roles
 
 
@@ -940,8 +938,6 @@ def _run_calibrate(args: argparse.Namespace) -> int:
             row for row in _ordered_roles(roles)
             if row[0] in named_roles or row[0] not in previous_roles
         ]
-        if not ordered_roles:
-            raise ValueError('no typography size roles were found')
         source = 'spec_lock.md' if lock_path.is_file() else '--role'
         payload = _calibration_payload(
             ordered_roles,
@@ -976,6 +972,8 @@ def _run_calibrate(args: argparse.Namespace) -> int:
             'realized as bold deck-wide with --role NAME:FAMILY:SIZE:bold: '
             'bold widens Latin and digits about 7%, while the bundled advance '
             'table gives CJK one width for both weights'
+            if merged_roles else
+            'no typography roles with both family and size; supply --role NAME:FAMILY:SIZE to calibrate'
         )
         output_path.parent.mkdir(parents=True, exist_ok=True)
         rendered_json = json.dumps(payload, ensure_ascii=False, indent=2)
