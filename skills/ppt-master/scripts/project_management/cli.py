@@ -11,7 +11,7 @@ Usage:
     python3 scripts/project_manager.py reconstruct-spec <project_path> [--output-dir DIR] [--json]
     python3 scripts/project_manager.py validate <project_path>
     python3 scripts/project_manager.py next-commands <project_path> [--stage STAGE]
-    python3 scripts/project_manager.py quick-verify <project_path> [--json]
+    python3 scripts/project_manager.py quick-verify <project_path> [--mode {auto,quick,guided}] [--json]
     python3 scripts/project_manager.py info <project_path>
     python3 scripts/project_manager.py page-context <project_path> P07 [--record-usage]
     python3 scripts/project_manager.py page-context-report <project_path>
@@ -1510,7 +1510,7 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_argument("--stage", choices=COMMAND_STAGES, default="all")
 
     quick_verify.add_arguments(subparsers.add_parser(
-        "quick-verify", help="Expand, check, export and verify a Quick Mode draft without publishing",
+        "quick-verify", help="Check and stage a verified Quick or Guided Mode draft without publishing",
     ))
 
     info = subparsers.add_parser("info", help="Print project metadata")

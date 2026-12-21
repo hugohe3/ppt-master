@@ -8,23 +8,13 @@
 </head>
 <body>
     <div id="app">
-        <aside id="preview-panel" aria-label="Design preview">
-            <div class="brand-block">
-                <div class="brand-mark">PM</div>
-                <div>
-                    <div class="panel-kicker">PPT Master</div>
-                    <div class="panel-title" data-i18n="page_title">PPT Master - Confirm Design</div>
-                </div>
-            </div>
-            <div id="topbar-preview"></div>
-        </aside>
-
         <section id="control-panel">
             <header id="topbar">
                 <div id="topbar-inner">
-                    <div class="topbar-titles">
-                        <h1 data-i18n="page_title">PPT Master - Confirm Design</h1>
-                        <p id="topbar-hint" data-i18n="topbar_hint">After confirming, return to the chat and say “done”.</p>
+                    <div class="brand-block">
+                        <span class="brand-mark" aria-hidden="true"></span>
+                        <strong>PPT Master</strong>
+                        <span id="stage-progress"></span>
                     </div>
                     <div class="lang-select">
                         <button id="btn-lang-toggle" class="lang-select-btn" type="button" title="Switch language" aria-haspopup="listbox" aria-expanded="false"><span id="lang-current"></span><span class="lang-caret" aria-hidden="true">▾</span></button>
@@ -36,6 +26,11 @@
                         </ul>
                     </div>
                 </div>
+                <div class="topbar-titles">
+                    <h1 data-i18n="page_title">PPT Master</h1>
+                    <p id="topbar-hint" data-i18n="topbar_hint"></p>
+                </div>
+                <div id="topbar-preview"></div>
             </header>
 
             <main id="form">
@@ -44,7 +39,7 @@
                 <div id="sections" style="display:none;"></div>
             </main>
             <footer id="actionbar" style="display:none;">
-                <span id="confirm-status"></span>
+                <span id="confirm-status" role="alert"></span>
                 <button id="btn-confirm" data-i18n="btn_confirm">Confirm</button>
             </footer>
         </section>

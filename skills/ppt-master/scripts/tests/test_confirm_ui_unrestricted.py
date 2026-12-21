@@ -163,7 +163,7 @@ class ConfirmUiUnrestrictedTests(unittest.TestCase):
         rec['outline_mode']['locked'] = True
         self.assertIn('locked outline_mode', self._error(_result(outline_mode='planned'), rec) or '')
 
-    def _prepare_stage2(self):
+    def _prepare_stage2(self, *, fields: dict | None = None, **submitted: object):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         tmp = temporary.name
@@ -175,17 +175,158 @@ class ConfirmUiUnrestrictedTests(unittest.TestCase):
                 'schema_version': 1, 'phase': 'template', 'default_mode': 'free_design',
                 'explicit_workspace_roots': [],
             },
+            **(fields or {}),
         }
         (confirm / 'recommendations.stage1.json').write_text(json.dumps(stage1), encoding='utf-8')
         client = server.create_app(tmp, idle_timeout=0).test_client()
-        options = client.get('/api/recommendations').get_json()['template_options']
+        served = client.get('/api/recommendations').get_json()
+        self.assertEqual(served['reference_doc'], stage1.get('reference_doc', {'value': ''}))
+        options = served['template_options']
         response = client.post('/api/confirm', json={
             'stage': 'stage1', 'options_sha256': options['options_sha256'],
             'template_selection': {'mode': 'free_design', 'selection_keys': []},
+            **submitted,
         })
         self.assertEqual(response.status_code, 200, response.get_json())
         receipt = confirm / 'result.json'
         return client, confirm, receipt
+
+    def _lean_session(self, options: dict, **stage1: object):
+        client, confirm, receipt = self._prepare_stage2(**stage1)
+        first = json.loads(receipt.read_bytes())
+        data = {'stage': 'stage2', 'selection_sha256': first['selection_sha256'], **options}
+        path = confirm / 'recommendations.stage2.json'
+        path.write_text(json.dumps(data), encoding='utf-8')
+        response = client.get('/api/recommendations')
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(json.loads(path.read_bytes()), data)
+        return client, receipt, response.get_json()
+
+    def test_minimal_stage2_keeps_reference_and_cleared_stage1_choices(self) -> None:
+        for directions in ({}, {'design_directions': {}},
+                           {'design_directions': {'selected': 'unrestricted', 'candidates': []}}):
+            with self.subTest(directions=directions):
+                client, receipt, served = self._lean_session(
+                    {**directions, 'reference_doc': {'value': 'not-the-reference'}},
+                    fields={'reference_doc': {'value': 'old.md'}, 'audience': {'value': 'Executives'}},
+                    reference_doc='  docs/my brand.md  ', audience='', canvas='', primary_language='',
+                )
+                stage1 = json.loads(receipt.read_bytes())
+                self.assertEqual(stage1['reference_doc'], 'docs/my brand.md')
+                self.assertEqual(served['reference_doc'], {'value': 'docs/my brand.md'})
+                self.assertEqual(served['custom_requirements'], {'value': ''})
+                self.assertEqual(served['design_direction_mode'], 'unrestricted')
+                self.assertEqual(served['recommend']['image_usage'], ['unrestricted'])
+                self.assertEqual(served['recommend']['image_ai_path'], 'auto')
+                self.assertEqual(served['recommend']['delivery_purpose'], 'unrestricted')
+                self.assertEqual(served['recommend']['canvas'], '')
+                self.assertEqual(served['primary_language'], '')
+                self.assertEqual(served['audience'], {'value': ''})
+                self.assertEqual(served['outline_mode'], {'value': 'unrestricted'})
+                self.assertEqual(served['design_spec_depth'], {'value': 'brief'})
+                response = client.post('/api/confirm', json={
+                    'stage': 'final', 'reference_doc': 'replace.md', 'audience': 'overwrite', 'page_count': '',
+                })
+                self.assertEqual(response.status_code, 200, response.get_json())
+                final = json.loads(receipt.read_bytes())
+                for key in ('stage1_sha256', 'selection_sha256', 'reference_doc', 'audience', 'primary_language'):
+                    self.assertEqual(final[key], stage1[key])
+                self.assertEqual(final['design_direction_mode'], 'unrestricted')
+                self.assertEqual(final['restricted_fields'], [])
+                self.assertCountEqual(final['unrestricted_fields'], [*FIELDS, *server._COMMON_FIELDS])
+                self.assertTrue(set(FIELDS).isdisjoint(final))
+                self.assertEqual(final['page_count'], 'unrestricted')
+                self.assertEqual(final['image_usage'], ['unrestricted'])
+                self.assertEqual(final['image_ai_path'], 'auto')
+                self.assertEqual(final['custom_requirements'], '')
+                self.assertEqual(client.get('/api/session').get_json()['status'], 'done')
+
+    def test_common_constraints_are_canonical_and_independent_of_production(self) -> None:
+        for sources in (['provided'], ['ai', 'web'], ['none'], ['placeholder']):
+            with self.subTest(sources=sources):
+                client, receipt, served = self._lean_session({
+                    'recommend': {'generation_mode': 'split', 'image_usage': sources},
+                    'custom_requirements': {'value': 'Keep the examples.'},
+                })
+                self.assertEqual(served['reference_doc'], {'value': ''})
+                self.assertEqual(served['outline_mode']['value'], 'planned')
+                self.assertEqual(served['design_spec_depth']['value'], 'complete')
+                response = client.post('/api/confirm', json={
+                    'stage': 'final', 'delivery_purpose': 'text', 'page_count': ' 16 ',
+                    'image_usage': sources, 'image_ai_path': 'auto', 'custom_requirements': '  Keep section 3.  ',
+                })
+                self.assertEqual(response.status_code, 200, response.get_json())
+                final = json.loads(receipt.read_bytes())
+                self.assertEqual(final['restricted_fields'], [*server._COMMON_FIELDS, 'custom_requirements'])
+                self.assertEqual(final['unrestricted_fields'], FIELDS)
+                self.assertEqual(final['custom_requirements'], 'Keep section 3.')
+                self.assertEqual(final['image_usage'], sources)
+                self.assertEqual('image_ai_path' in final, 'ai' in sources)
+                self.assertEqual(final['page_count'], '16')
+                self.assertEqual(final['outline_mode'], 'planned')
+
+    def test_invalid_common_choices_and_stale_digest_never_replace_stage1(self) -> None:
+        client, receipt, served = self._lean_session({})
+        original = receipt.read_bytes()
+        path = receipt.parent / 'recommendations.stage2.json'
+        stage2 = json.loads(path.read_bytes())
+        for value in (['unrestricted', 'web'], ['none', 'provided'], ['ai', 'ai'], [], ['other'], [{}]):
+            with self.subTest(sources=value):
+                invalid = {**stage2, 'recommend': {'image_usage': value}}
+                path.write_text(json.dumps(invalid), encoding='utf-8')
+                self.assertEqual(client.get('/api/recommendations').status_code, 400)
+                path.write_text(json.dumps(stage2), encoding='utf-8')
+                response = client.post('/api/confirm', json={'stage': 'final', 'image_usage': value})
+                self.assertEqual(response.status_code, 400)
+                self.assertIn('image_usage', response.get_json()['error'])
+        free = [*FIELDS, *server._COMMON_FIELDS]
+        for change in (
+            {'page_count': '15-12'}, {'page_count': '0'}, {'delivery_purpose': 'video'},
+            {'custom_requirements': {}}, {'color': _candidate(0)['color']},
+            {'design_direction_mode': 'unrestricted', 'restricted_fields': [], 'unrestricted_fields': free,
+             'image_usage': ['none']},
+            {'design_direction_mode': 'unrestricted', 'restricted_fields': ['color'], 'unrestricted_fields': free},
+            {'design_directions': {'selected': 0}}, {'selection_sha256': '0' * 64},
+        ):
+            with self.subTest(change=change):
+                response = client.post('/api/confirm', json={'stage': 'final', **change})
+                self.assertIn(response.status_code, (400, 409), response.get_json())
+        self.assertEqual(receipt.read_bytes(), original)
+        self.assertEqual(served['selection_sha256'], stage2['selection_sha256'])
+
+    def test_no_candidate_profile_locks_and_reference_clear(self) -> None:
+        client, receipt, served = self._lean_session({
+            'color': {'value': _candidate(0)['color'], 'locked': True},
+            'delivery_purpose': {'value': 'balanced', 'locked': True},
+            'image_usage': {'value': ['provided'], 'locked': True},
+            'proactive_custom_animations': {'value': False, 'locked': True},
+        }, fields={'reference_doc': {'value': 'guide.md'}}, reference_doc=' ')
+        self.assertEqual(served['reference_doc'], {'value': ''})
+        self.assertEqual(served['recommend']['image_usage'], ['provided'])
+        response = client.post('/api/confirm', json={
+            'stage': 'final', 'delivery_purpose': 'text', 'image_usage': ['web'],
+            'proactive_custom_animations': True,
+        })
+        self.assertEqual(response.status_code, 200, response.get_json())
+        final = json.loads(receipt.read_bytes())
+        self.assertEqual(final['reference_doc'], '')
+        self.assertEqual(final['restricted_fields'], ['color', 'image_usage', 'delivery_purpose'])
+        self.assertEqual(final['color'], _candidate(0)['color'])
+        self.assertIs(final['proactive_custom_animations'], False)
+        self.assertEqual(final['delivery_purpose'], 'balanced')
+        self.assertEqual(final['image_usage'], ['provided'])
+
+    def test_revised_reference_doc_invalidates_the_original_round(self) -> None:
+        client, receipt, _ = self._lean_session({}, fields={'reference_doc': {'value': 'first.md'}})
+        original = receipt.read_bytes()
+        stage1 = receipt.parent / 'recommendations.stage1.json'
+        rec = json.loads(stage1.read_bytes())
+        rec['reference_doc']['value'] = 'second.md'
+        stage1.write_text(json.dumps(rec), encoding='utf-8')
+        self.assertTrue(server._fresh_template_restart(receipt.parent))
+        self.assertEqual(client.get('/api/recommendations').get_json()['stage'], 'stage1')
+        self.assertNotEqual(client.post('/api/confirm', json={'stage': 'final'}).status_code, 200)
+        self.assertEqual(receipt.read_bytes(), original)
 
     def test_legacy_staged_file_uses_planned_complete_without_rewriting(self) -> None:
         client, confirm, receipt = self._prepare_stage2()

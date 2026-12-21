@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-PPT Master - Quick Mode Draft Verification
+PPT Master - Quick and Guided Mode Draft Verification
 
 Run the existing project tools in order and summarize their receipts. See docs/project.md.
 
@@ -47,8 +47,12 @@ _SWITCHES = {
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
-    """Register the Quick Mode controls and supported export options."""
+    """Register draft verification controls and supported export options."""
     parser.add_argument("project_path", type=Path, help="Project directory")
+    parser.add_argument(
+        "--mode", choices=("auto", "quick", "guided"), default="auto",
+        help="With auto, use Guided Mode when spec_lock.md exists and Quick Mode otherwise",
+    )
     for flag, help_text in _SWITCHES.items():
         parser.add_argument(flag, action="store_true", help=help_text)
     parser.add_argument("-a", "--animation-effect", help="Object animation effect for svg_to_pptx.py -a")
@@ -108,11 +112,11 @@ def _run(script: str, *args: str | Path, receipt: bool = False) -> dict:
     return {}
 
 
-def _check(project: Path, summary: dict) -> None:
+def _check(project: Path, summary: dict, mode_flags: tuple[str, ...]) -> None:
     if not (project / "svg_output").is_dir():
         raise RuntimeError(f"Expected a project with an svg_output directory at {project}")
     receipt = _run(
-        "svg_quality_checker.py", project, "--quick-generate", "--canonical-authoring",
+        "svg_quality_checker.py", project, *mode_flags, "--canonical-authoring",
         "--stage", "final", "--receipt", "json", receipt=True,
     )
     path = project / "validation/svg_quality_report.json"
@@ -170,10 +174,26 @@ def _delivery(draft: Path, renders: list[str], summary: dict) -> None:
         raise RuntimeError(f"Missing delivery receipt {path}")
 
 
+def _finalize_svg(project: Path) -> str:
+    """Build the optional Guided Mode preview. Native export always reads svg_output."""
+    try:
+        _run("finalize_svg.py", project)
+        if any((project / "svg_final").glob("*.svg")):
+            return "generated"
+    except (OSError, RuntimeError):
+        return "skipped"
+    return "skipped"
+
+
 def _verify(args: argparse.Namespace) -> dict:
     project = args.project_path.resolve()
+    mode = args.mode
+    if mode == "auto":
+        mode = "guided" if (project / "spec_lock.md").exists() else "quick"
+    mode_flags = ("--quick-generate",) if mode == "quick" else ()
     draft = project / DRAFT
     summary = {
+        "mode": mode, "svg_final": "skipped",
         "status": "failed", "failed_step": None, "expanded": [], "slide_count": 0,
         "checker": None, "notes": {"status": "not_run", "pages": 0}, "animations": "not_run",
         "draft_pptx": None, "preview_status": "not_run", "contact_sheet": None,
@@ -189,7 +209,7 @@ def _verify(args: argparse.Namespace) -> dict:
                 summary["expanded"].append(script)
 
         step = "checker"
-        _check(project, summary)
+        _check(project, summary, mode_flags)
 
         step = "notes"
         if not args.no_notes and (project / "notes/total.md").is_file():
@@ -206,7 +226,9 @@ def _verify(args: argparse.Namespace) -> dict:
             summary["animations"] = "disabled" if args.no_animations else "absent"
 
         step = "draft"
-        _run("svg_to_pptx.py", project, "--quick-generate", "--draft", *_export_options(args))
+        if mode == "guided":
+            summary["svg_final"] = _finalize_svg(project)
+        _run("svg_to_pptx.py", project, *mode_flags, "--draft", *_export_options(args))
         if not draft.is_file():
             raise RuntimeError(f"Missing draft {draft}")
         summary["draft_pptx"] = str(draft)

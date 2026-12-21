@@ -332,8 +332,8 @@ class TemplateBrowserTests(unittest.TestCase):
         source = (SCRIPTS_DIR / 'confirm_ui' / 'static' / 'app.js').read_text(encoding='utf-8')
         selection_code = source[source.index('    function normalizeTemplateCandidates('):
                                 source.index('    function normalizeRecId(')]
-        validation_code = source[source.index('    function templateSelectionValid('):
-                                 source.index('    function submitStage1(')]
+        start = source.index('    function templateSelectionValid(')
+        validation_code = source[start:source.index('\n    function ', start)]
         script = '''
 const assert = require('node:assert/strict');
 var TEMPLATE_KINDS = ['brand', 'style', 'layout', 'deck'];

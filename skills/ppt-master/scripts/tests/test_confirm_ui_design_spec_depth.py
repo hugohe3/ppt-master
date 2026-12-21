@@ -68,7 +68,7 @@ class ConfirmUiDesignSpecDepthTests(unittest.TestCase):
         )
         self.assertIsNone(server._stage2_production_result_error(_result()))
 
-    def _prepare_stage2(self, production: dict, **stage1_fields: dict) -> dict:
+    def _prepare_stage2(self, production: dict, *, legacy_grids: bool = True, **stage1_fields: dict) -> dict:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         confirm = Path(temporary.name) / 'confirm_ui'
@@ -102,7 +102,7 @@ class ConfirmUiDesignSpecDepthTests(unittest.TestCase):
             'selection_sha256': json.loads(self.receipt.read_bytes())['selection_sha256'],
             **production,
         }
-        if 'design_directions' not in stage2:
+        if legacy_grids and 'design_directions' not in stage2:
             stage2.update(color={'candidates': [palette] * 3}, typography={'candidates': fonts})
         (confirm / 'recommendations.stage2.json').write_text(json.dumps(stage2), encoding='utf-8')
         response = self.client.get('/api/recommendations')
@@ -288,7 +288,7 @@ process.stdout.write(JSON.stringify(states));
         self.assertEqual(result['design_spec_depth'], 'complete')
         self.assertEqual(result['outline_mode'], 'planned')
 
-    def _submit_from_browser(self, actions: str, *, selected='unrestricted', **options) -> dict:
+    def _submit_from_browser(self, actions: str, *, selected=None, **options) -> dict:
         """Run the shipped UI against the Flask catalogs and post the intercepted request."""
         if not shutil.which('node'):
             self.skipTest('Node.js is required for the Confirm UI VM')
@@ -312,13 +312,9 @@ process.stdout.write(JSON.stringify(states));
                     'visual': 'Sketch', 'mood': 'Bright',
                 },
             })
-        recommendation = _recommendations()
-        recommendation['recommend'].update(image_usage=['ai'], image_ai_path='manual')
-        self._prepare_stage2({
-            **recommendation,
-            'design_directions': {'selected': selected, 'candidates': candidates},
-            **options,
-        })
+        if selected is not None:
+            options['design_directions'] = {'selected': selected, 'candidates': candidates}
+        self._prepare_stage2(options, legacy_grids=False, reference_doc={'value': ' guide.md '})
         script = r"""
 const fs = require('node:fs');
 const vm = require('node:vm');
@@ -377,8 +373,17 @@ const exercise = `
     const host = document.getElementById('sections');
     const all = selector => host.querySelectorAll(selector);
     const outline = () => host.querySelector('.design-spec-depth-body').querySelectorAll('.chip');
-    const control = key => all('.section').find(section =>
-        section.querySelector('.section-title').textContent === t(key)).querySelectorAll('.chip');
+    const control = key => all('.setting').find(row => row.dataset.field === key).querySelectorAll('.chip');
+    const toggle = (key, on = true) => control(key)[Number(on)].fire();
+    const type = (name, value) => {
+        const input = all('input, textarea').find(node => node.name === name);
+        input.value = value;
+        input.fire('input');
+    };
+    const expectError = key => {
+        confirm();
+        if (document.getElementById('confirm-status').textContent !== t(key)) throw Error('Expected ' + key);
+    };
     ${data.actions}
     confirm();
 })();`;
@@ -406,32 +411,44 @@ vm.runInNewContext(app.slice(0, app.indexOf('// ---- boot')) + exercise, {
         return final
 
     def test_browser_unrestricted_omits_preview_values(self) -> None:
-        result = self._submit_from_browser('', outline_mode={'value': 'unrestricted'})
+        result = self._submit_from_browser("""
+            if (all('.section').length !== 3 || all('.visual-editor').length ||
+                    all('.design-direction-card').length || all('.style-preview').length ||
+                    all('.drawer').some(node => node.open)) throw Error('Initial screen should be compact');
+            if (all('.reference-badge')[0].querySelector('code').textContent !== 'guide.md') throw Error('Path');
+        """)
         self.assertEqual(result['design_direction_mode'], 'unrestricted')
         self.assertEqual(result['restricted_fields'], [])
-        self.assertCountEqual(result['unrestricted_fields'], server._VISUAL_FIELDS)
+        self.assertCountEqual(result['unrestricted_fields'], server._VISUAL_FIELDS + server._COMMON_FIELDS)
         for key in (*server._VISUAL_FIELDS, 'mode_behavior', 'visual_style_behavior', 'image_strategy_custom'):
             self.assertNotIn(key, result)
-        self.assertEqual(result['image_ai_path'], 'manual')
+        self.assertEqual(result['image_usage'], ['unrestricted'])
+        self.assertEqual(result['image_ai_path'], 'auto')
+        self.assertEqual(result['reference_doc'], 'guide.md')
+        self.assertEqual(result['page_count'], 'unrestricted')
+        self.assertEqual(result['delivery_purpose'], 'unrestricted')
         self.assertEqual((result['outline_mode'], result['design_spec_depth']), ('unrestricted', 'brief'))
 
     def test_browser_manual_color_is_the_only_restriction(self) -> None:
         result = self._submit_from_browser("""
-            all('.design-direction-card')[0].fire();
-            all('summary')[0].fire();
+            toggle('color');
+            const names = all('.color-name').map(node => node.textContent);
+            if (new Set(names).size !== names.length) throw Error('Missing localized palette names');
             all('.color-card')[1].fire();
             const input = all('.hex-input-line')[0].querySelector('input');
             input.value = '#AAF010';
             input.fire('input');
             renderAll();
-        """, selected=2)
-        self.assertEqual(result['design_directions'], {'selected': 'unrestricted'})
+        """)
+        self.assertNotIn('design_directions', result)
         self.assertEqual(result['restricted_fields'], ['color'])
-        self.assertEqual(result['color']['palette']['primary'], '#123456')
+        palette = self.client.get('/api/catalogs').get_json()['palettes'][1]['palette']
+        self.assertEqual(result['color']['palette']['primary'], palette['primary'])
         self.assertEqual(result['color']['palette']['background'], '#AAF010')
-        self.assertCountEqual(result['unrestricted_fields'], set(server._VISUAL_FIELDS) - {'color'})
-        self.assertTrue(set(result['unrestricted_fields']).isdisjoint(result))
-        self.assertEqual(result['outline_mode'], 'planned')
+        fields = server._VISUAL_FIELDS + server._COMMON_FIELDS
+        self.assertCountEqual(result['unrestricted_fields'], set(fields) - {'color'})
+        self.assertTrue((set(server._VISUAL_FIELDS) - {'color'}).isdisjoint(result))
+        self.assertEqual(result['outline_mode'], 'unrestricted')
 
     def test_browser_localization_and_reading_mode_do_not_lock_the_preview(self) -> None:
         result = self._submit_from_browser("""
@@ -440,40 +457,45 @@ vm.runInNewContext(app.slice(0, app.indexOf('// ---- boot')) + exercise, {
             })) {
                 LANG = language;
                 renderAll();
-                if (all('.design-direction-card')[0].textContent !== label ||
-                        !outline()[0].querySelector('.chip-text').textContent.startsWith(label) ||
-                        !all('summary').every(s => s.textContent.startsWith(label))) {
+                if (!outline()[0].querySelector('.chip-text').textContent.startsWith(label) ||
+                        !['color', 'icons', 'style', 'typography'].every(key =>
+                            control(key)[0].querySelector('.chip-text').textContent === label)) {
                     throw Error('Missing localized option for ' + language);
                 }
             }
-            control('delivery_purpose')[0].fire();
+            control('delivery_purpose')[1].fire();
         """)
-        self.assertEqual(result['restricted_fields'], [])
+        self.assertEqual(result['restricted_fields'], ['delivery_purpose'])
+        self.assertEqual(result['delivery_purpose'], 'presentation')
         self.assertNotIn('typography', result)
 
     def test_browser_component_clicks_survive_other_component_rerenders(self) -> None:
         result = self._submit_from_browser("""
+            toggle('typography');
             const font = all('.font-sample-heading-box')[1].closest('.font-card');
             font.fire();
-            control('sec_icons')[0].fire();
-            all('.scheme-component-card')[4].fire();
+            toggle('icons');
+            all('.visual-editor')[1].querySelector('.chip').fire();
+            toggle('style');
+            all('.scheme-component-card')[1].fire();
             all('.scheme-component-card')[8].fire();
-        """)
+        """, selected='unrestricted')
         self.assertCountEqual(result['restricted_fields'], ['typography', 'icons', 'visual_style', 'image_strategy'])
         self.assertEqual(result['typography']['body']['primary'], 'Georgia')
         self.assertEqual(result['visual_style_behavior'], 'Use style 1')
         self.assertEqual(result['image_strategy']['behavior'], 'Draw 2')
-        self.assertCountEqual(result['unrestricted_fields'], ['mode', 'color'])
+        self.assertCountEqual(result['unrestricted_fields'], ['mode', 'color', *server._COMMON_FIELDS])
 
     def test_browser_switch_back_to_concrete_direction(self) -> None:
         result = self._submit_from_browser("""
+            toggle('color');
             all('.color-card')[2].fire();
             all('.design-direction-card')[2].fire();
-        """, image_usage={'value': ['none'], 'locked': True})
+        """, selected='unrestricted', image_usage={'value': ['none'], 'locked': True})
         self.assertEqual(result['design_directions'], {'selected': 1})
         self.assertEqual(result['design_direction_mode'], 'direction')
-        self.assertCountEqual(result['restricted_fields'], server._VISUAL_FIELDS)
-        self.assertEqual(result['unrestricted_fields'], [])
+        self.assertCountEqual(result['restricted_fields'], [*server._VISUAL_FIELDS, 'image_usage'])
+        self.assertCountEqual(result['unrestricted_fields'], ['page_count', 'delivery_purpose'])
         self.assertEqual(result['color']['palette']['primary'], '#123456')
         self.assertEqual(result['typography']['body']['primary'], 'Georgia')
         self.assertEqual(result['mode_behavior'], 'Tell story 1')
@@ -482,19 +504,22 @@ vm.runInNewContext(app.slice(0, app.indexOf('// ---- boot')) + exercise, {
 
     def test_browser_releasing_one_edit_preserves_the_others_and_profile_locks(self) -> None:
         result = self._submit_from_browser("""
+            all('.design-direction-card')[0].fire();
+            toggle('color');
             all('.color-card')[0].fire();
-            all('.scheme-component-card')[2].fire();
-            const color = all('.color-grid')[0].closest('.section');
-            color.querySelector('.direction-reset-button').fire();
-            control('sec_icons')[0].fire();
-        """, icons={'value': 'emoji', 'locked': True})
+            toggle('style');
+            all('.scheme-component-card')[5].fire();
+            toggle('color', false);
+            all('.visual-editor')[0].querySelector('.chip').fire();
+        """, selected=2, icons={'value': 'emoji', 'locked': True})
+        self.assertEqual(result['design_directions'], {'selected': 'unrestricted'})
         self.assertEqual(result['restricted_fields'], ['mode', 'icons'])
         self.assertEqual(result['mode_behavior'], 'Tell story 2')
         self.assertEqual(result['icons'], 'emoji')
         self.assertNotIn('color', result)
 
     def test_browser_outline_controls_and_locks(self) -> None:
-        for trigger in ('sec_mode', 'sec_refine'):
+        for trigger in ('generation_mode', 'refine_spec'):
             with self.subTest(trigger=trigger):
                 result = self._submit_from_browser(f"""
                     outline()[0].fire();
@@ -508,7 +533,8 @@ vm.runInNewContext(app.slice(0, app.indexOf('// ---- boot')) + exercise, {
             outline()[0].fire();
             outline()[3].fire();
             all('.design-direction-card')[1].fire();
-        """, outline_mode={'value': 'planned', 'locked': True}, icons={'value': 'emoji', 'locked': True})
+        """, selected='unrestricted', outline_mode={'value': 'planned', 'locked': True},
+            icons={'value': 'emoji', 'locked': True})
         self.assertEqual((result['outline_mode'], result['design_spec_depth']), ('planned', 'complete'))
         self.assertEqual(result['icons'], 'emoji')
 
@@ -540,21 +566,98 @@ vm.runInNewContext(app.slice(0, app.indexOf('// ---- boot')) + exercise, {
         self.assertIsNone(error)
         self.assertIs(explicit_off['proactive_custom_animations'], False)
 
-    def test_frontend_app_js_uses_true_default_for_both_state_and_recommendation(self) -> None:
-        app_js = (SCRIPTS_DIR / 'confirm_ui' / 'static' / 'app.js').read_text(encoding='utf-8')
-        self.assertIn(
-            'STATE.proactive_custom_animations = booleanRecommendation("proactive_custom_animations", true);',
-            app_js,
-        )
-        self.assertIn(
-            'addToggle(\n'
-            '            "proactive_custom_animations",\n'
-            '            "proactive_custom_animations_desc",\n'
-            '            "proactive_custom_animations",\n'
-            '            true\n'
-            '        );',
-            app_js,
-        )
+    def test_switches_preserve_independent_proactive_defaults(self) -> None:
+        result = self._submit_from_browser("""
+            const switches = all('.switch');
+            if (!switches[0].checked || !switches[1].checked || switches[2].checked) throw Error('Defaults');
+            switches[0].checked = false;
+            switches[0].fire('change');
+            switches[2].checked = true;
+            switches[2].fire('change');
+        """)
+        self.assertIs(result['proactive_speaker_notes'], False)
+        self.assertIs(result['proactive_custom_animations'], True)
+        self.assertIs(result['proactive_narration_audio'], True)
+
+    def test_open_empty_then_release_does_not_leak_editor_values(self) -> None:
+        result = self._submit_from_browser("""
+            for (const [key, message] of Object.entries({
+                color: 'color_required', icons: 'icons_required', style: 'custom_behavior_required',
+                typography: 'font_required', page_count: 'pages_required'
+            })) {
+                toggle(key);
+                expectError(message);
+                toggle(key, false);
+                if (document.getElementById('confirm-status').textContent) throw Error('Stale error');
+            }
+        """, design_directions={'selected': 'unrestricted', 'candidates': []})
+        self.assertEqual(result['restricted_fields'], [])
+        self.assertTrue(set(server._VISUAL_FIELDS).isdisjoint(result))
+
+    def test_independent_style_prose_and_image_source_switches(self) -> None:
+        result = self._submit_from_browser("""
+            type('custom_requirements', '  Keep section 3.  ');
+            toggle('page_count');
+            type('page_count', '12-15');
+            for (const value of ['web', 'none', 'provided', 'unrestricted', 'ai', 'web']) {
+                control('image_usage').find(button => button.dataset.value === value).fire();
+            }
+            type('image_notes', 'Use source diagrams.');
+            toggle('style');
+            type('mode_behavior', 'State the conclusion first.');
+            type('visual_style_behavior', 'Remove me');
+            type('visual_style_behavior', '');
+            renderAll();
+        """)
+        self.assertEqual(result['custom_requirements'], 'Keep section 3.')
+        self.assertEqual(result['image_usage'], ['ai', 'web'])
+        self.assertEqual(result['image_ai_path'], 'auto')
+        self.assertEqual(result['page_count'], '12-15')
+        self.assertEqual(result['mode'], 'custom')
+        self.assertEqual(result['mode_behavior'], 'State the conclusion first.')
+        self.assertNotIn('visual_style_behavior', result)
+        self.assertCountEqual(result['restricted_fields'], ['custom_requirements', 'page_count', 'image_usage', 'mode'])
+
+    def test_typography_edits_survive_reading_mode_and_rerender(self) -> None:
+        result = self._submit_from_browser("""
+            toggle('typography');
+            type('body_size', '26');
+            control('delivery_purpose')[2].fire();
+            renderAll();
+        """)
+        self.assertEqual(result['restricted_fields'], ['typography', 'delivery_purpose'])
+        self.assertEqual(result['typography']['body_size'], 26)
+        self.assertEqual(result['typography']['sizes']['title'], 52)
+
+    def test_custom_color_and_manual_acquisition_do_not_require_a_direction(self) -> None:
+        result = self._submit_from_browser("""
+            toggle('color');
+            all('.color-card-custom')[0].fire();
+            expectError('color_required');
+            type('color_description', 'White and brass.');
+            toggle('style');
+            type('image_strategy', 'Use natural light.');
+            all('.chip').find(button => button.dataset.value === 'manual').fire();
+            renderAll();
+        """)
+        self.assertEqual(result['restricted_fields'], ['color', 'image_strategy'])
+        self.assertEqual(result['color'], {'name': 'custom', 'custom': 'White and brass.'})
+        self.assertEqual(result['image_strategy'], {'rendering': 'custom', 'behavior': 'Use natural light.'})
+        self.assertEqual(result['image_usage'], ['unrestricted'])
+        self.assertEqual(result['image_ai_path'], 'manual')
+
+    def test_releasing_style_preserves_only_the_locked_component(self) -> None:
+        result = self._submit_from_browser("""
+            toggle('style');
+            type('visual_style_behavior', 'Use soft edges.');
+            toggle('style', false);
+            toggle('icons');
+            all('.visual-editor')[0].querySelectorAll('.chip').find(b => b.dataset.value === 'none').fire();
+        """, mode={'locked': True, 'value': 'custom'}, mode_behavior={'locked': True, 'value': 'Start with data.'})
+        self.assertEqual(result['restricted_fields'], ['mode', 'icons'])
+        self.assertEqual(result['icons'], 'none')
+        self.assertEqual(result['mode_behavior'], 'Start with data.')
+        self.assertNotIn('visual_style_behavior', result)
 
 
 if __name__ == '__main__':

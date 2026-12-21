@@ -6,9 +6,9 @@
 > submission. That submission writes the Strategist contract to `result.json`
 > and the selection sidecar to `template_selection.json`. The agent then installs
 > any selected workspace; the server verifies its `template_install.json` before
-> exposing final Stage 2, which reads installed template state and confirms the coordinated deck
-> solution plus production mechanics. The chat path mirrors these boundaries
-> without fabricating UI receipts.
+> exposing Stage 2. Users can confirm all defaults or set individual constraints
+> and delivery options. Chat confirmation follows the same order without
+> creating UI receipts.
 
 ## Authority and Scope
 
@@ -263,328 +263,254 @@ Keep the confirmed Stage-1 file unchanged while authoring Stage 2. A new
 Stage-1 content revision starts another round without deleting any prior files;
 old files cannot authorize Stage 2 for that new input.
 
-## Field shapes
-
-The following fields belong to the Strategist stages, not to the
-template-selection receipt.
-
-- **Enumerable + custom** — canvas / base icons retain blank manual inputs. The base icon field stays single-select: one generic SVG style, Emoji, custom, or none. `simple-icons` is not listed; Strategist prepares actual brand marks from content as needed. Mode and visual style first show three project-specific `custom` values projected from the complete directions, then the full fixed base catalog as conservative single-select alternatives. Selecting a projected card expands its behavior editor in place; edits change only the current value, while the adjusted active whole-direction card exposes an explicit restore action for the authored text.
-- **Visual examples for hard-to-name choices** — the full-screen confirmation page loads real SVG page samples from `static/style_previews/` for fixed `visual_style` catalog choices, and renders real sample SVGs from `templates/icons` for the base `icons` field. Project-specific `custom` direction cards show their authored summary instead of requesting a nonexistent preset asset. These thumbnails and summaries make style and icon-library choices visually comparable before the user locks them. Preview copy is fixed role text (big title / section title / body / points), not project content from recommendation files, so users compare visual treatment rather than copywriting. These previews are a confirmation aid only: they do not add fields to recommendation stage files or `result.json`, and they do not replace the later Step 6 live preview.
-- **Image usage multi-select** — image sources are selected as one or more catalog ids: `ai` = AI-generated, `web` = Web-sourced, `provided` = User-provided (also covers project-local deterministic `script` assets such as `geo_map.py` basemaps when noted in `image_notes`), `placeholder` = Placeholder, `none` = No images. `none` is exclusive. A confirmed non-`none` set is the allowed acquisition-source boundary, not a requirement to use every selected source; only explicit `image_notes` wording can require a source, asset, or page role. Recommendation and result values may be a legacy single string, but new files should use an array. When several sources are recommended, write the source ids to `recommend.image_usage` and write the actual usage strategy to `image_notes`, not a custom prose value.
-- **Closed enumerable** — PPT reading mode (`delivery_purpose` compatibility key), generation mode / refine spec, plus AI source only when image usage includes `ai`. These have no Custom box; out-of-catalog values snap back to the recommended option.
-- **Proactive execution booleans** — Final Stage 2 carries top-level `proactive_speaker_notes`, `proactive_custom_animations`, and `proactive_narration_audio` values. Defaults are `true`, `true`, and `false`, respectively. They control what the Agent does proactively only when the user has not explicitly instructed otherwise; the latest explicit user instruction always wins. These three values are raw confirmation evidence: the UI and server neither couple nor rewrite them, and every boolean combination is valid. When narration audio is enabled, Strategist later resolves the effective Speaker Notes outcome to enabled and records `Narration Audio dependency` as its Design Spec provenance. Disabling proactive custom animation does not suppress the Strategist's advisory motion recommendations.
-- **Open prose** — `audience`, `communication_intent`, `audience_outcome`, `core_message`, `delivery_context`, `artifact_afterlife`, `content_divergence`, and `page_count`. `communication_intent` may carry several purposes plus priority / sequence; common paths appear only as help text. `delivery_context` states one primary presenter-led / reader-led / hybrid / recorded-self-running context plus optional secondary use; a hybrid recommendation names which context leads. `content_divergence` is the source-treatment axis. `page_count` may be a range here; a planned outline resolves it to the exact §IX roster.
-- **Coordinated generative directions** — `design_directions` carries exactly three complete candidates authored top-down from the project contract. Each has a unique stable id and bundles `custom` mode, `custom` visual style, color, typography, icon id, and `custom` generated-image rendering regardless of recommended image source. Its localized note is a compact, user-facing style summary. It may reuse localized display labels from `catalogs.visual_styles` when they describe the result concisely, but those labels are optional vocabulary rather than a selection constraint or required mapping. Otherwise it uses concise natural language and never forces the nearest label. The summary stays within one or two short sentences and does not expose catalog ids or reference mechanics. Each candidate is one complete design authored top-down within the confirmed contract, never assembled bottom-up from catalog picks; three exist so a single recommendation cannot lock the user in, while the fixed catalogs stay the manual lower layer. Its custom projections are unrestricted by catalog relationship and may carry one preset unchanged. The candidates are plainly different whole-deck designs; any component may carry the difference or coincide. Names, notes, or reference counts alone do not distinguish them, and identical projections are valid only when authoritative truth leaves nothing open, stated in the note instead of inventing variation. Do not force safe / shifted / bold archetypes. All three respect the installed template context and vary only open dimensions. The page can still render legacy top-level `color`, `typography`, and `image_strategy` candidates, but new staged recommendations use the coordinated bundle.
-- **Unrestricted** is an extra choice beside the three candidates. Recommend it with `design_directions.selected: "unrestricted"`. The six fields start open unless a profile locks a value. Opening an editor, seeing a sample or changing reading mode never fixes a visual choice. Selecting a component or editing a value fixes only that dimension. Resetting a dimension releases it. Selecting a concrete card applies that entire bundle.
-
-Direction-local custom projections apply to mode, visual style, and generated-image rendering; all three are editable after selection and a selected custom value cannot be blank. The original recommendation remains immutable so the active whole-direction card can explicitly restore every edited component without making an ordinary card click destructive. Legacy standalone `custom_candidates` remain readable but are optional and are not authored in new files. Color / typography keep their existing manual Custom cards. Image usage uses source ids plus `image_notes`; closed sets have no Custom path.
-
-**Stage-2 catalog read gate.** Before choosing component bases, Strategist reads only `modes/_index.md`, `visual-styles/_index.md`, and `image-renderings/_index.md`. It authors the three whole solution intents first, freezes every basis id from those indexes, and only then reads the deduplicated selected detail files before completing the custom behaviors. `custom` has no required catalog relationship: one exact preset may supply an entire editable projection unchanged, several may contribute distinct jobs, or no preset may be used. These are examples, not a closed classification. The behavior remains non-empty; omit every source whose contribution it cannot state and never add a decorative second basis. Unselected sibling files never enter context.
-
-**Stage-1 current-value contract.** Each editable prose box starts with the Strategist's recommendation, if one exists. The user may retain, revise, or clear it; no Stage-1 prose field has a non-empty validation gate. On confirmation, the browser submits the current strings and the server preserves them through every later stage and the final `result.json`, including `""`. Blank means no explicit user constraint and may cause downstream default judgment, but it never causes the initial recommendation to be restored. A profile-declared `locked: true` field is read-only and remains the sole exception.
-
-`image_ai_path` is conditional: the page shows it and writes it to `result.json` only when `image_usage` includes `ai`. Web-sourced / User-provided / Placeholder / No images paths do not carry an AI backend choice.
-
-## Catalogs — `static/catalogs.json` (the finite option universe)
-
-The front-end loads `/api/catalogs` (served by the confirm server) and falls back to the static `/static/catalogs.json` if that route is unavailable. `/api/catalogs` returns the static file **with the `canvas` list synced live from `config.py CANVAS_FORMATS`** — the set of formats and their `dim` come from config (single source of truth, zero drift), while four-language labels / use text stay in catalogs.json (a plain fallback label is synthesized for any new id config adds). Keys: `canvas`, `modes`, `visual_styles` (grouped), `icons`, `image_usage`, `image_ai_path`, `generation_mode`, `design_direction_mode`, `outline_mode`, `design_spec_depth`, `delivery_purpose`. `simple-icons` is content-driven and has no option. Each catalog entry is `{ "id", "label", "label_zh", "label_zh_tw", "label_en", "label_ja", ... }`; descriptions use `desc_zh` / `desc_zh_tw` / `desc_en` / `desc_ja`, and `visual_styles` groups use `group_zh` / `group_zh_tw` / `group_en` / `group_ja`. The front-end falls back to legacy `label` / `desc` / `group`, so old catalogs still load, but new user-facing catalog text must cover all four languages (zh / zh-TW / en / ja). English labels should mirror canonical reference names (`pyramid`, `swiss-minimal`, `Path A`, `continuous`, etc.); Simplified Chinese, Traditional Chinese, and Japanese labels should be translated for users. Descriptions render inline after the option title, not as a separate selected-option line. `visual_styles` is `[{ "group", "group_zh", "group_zh_tw", "group_en", "group_ja", "items": [...] }]`. For `canvas` you only need to maintain the four-language labels in catalogs.json; the format set and dimensions are authoritative in `config.py CANVAS_FORMATS`.
-
 ## Round-trip data contract
 
-UI recommendations, selection and result files live under
-`<project_path>/confirm_ui/`. Stage 1 embeds `template_options` and submits
-`result.json` with `template_selection.json`. Stage 2 requires matching selection
-and installation content (or free design); see the protocol above. Chat uses the
-same logical order without fabricating UI receipts.
+The server derives the active stage from the two recommendation files and the
+receipts under `<project_path>/confirm_ui/`. Each file has a top-level `stage`.
+`GET /api/session` reports `ready_user`, `waiting_agent`, `error` or `done`.
+`GET /api/recommendations` serves the current stage with `Cache-Control: no-store`.
+`POST /api/confirm` checks the declared stage, predecessor and the bindings above
+before writing any receipt.
 
-### Current two-stage flow
+| Input | Browser submits | Result | Next action |
+| --- | --- | --- | --- |
+| `recommendations.stage1.json` | `stage1`, `options_sha256`, template keys and current answers | `stage1`, `stage1-confirmed` plus the selection sidecar | Keep the page open while the agent installs selected templates and prepares Stage 2. |
+| `recommendations.stage2.json` | `final`, the current `selection_sha256`, constraints and production choices | `final`, `confirmed` | The browser requests shutdown after a successful write. |
 
-The page runs a **two-stage Strategist wizard in one browser session**. Stage 1
-contains the communication contract and template/free-design controls. Each stage
-has its own Strategist-authored file and top-level `"stage"` selector. The active,
-unconfirmed stage may be overwritten any number of times when the user asks for
-a better recommendation; refresh the page to load the replacement. Once the
-user confirms it, normal progression writes the next stage file rather than
-repurposing the previous one. The server derives the active Strategist filename
-from `result.json` and its Stage-1 content binding; verified installation is the prerequisite for Stage 2.
-
-A changed Stage-1 recommendation starts a new round; unchanged content resumes
-the current round. A new `revision` value can request another round with the same
-choices. Stale selection/results and Stage-2 files cannot satisfy the new content
-binding. Completed results stay closed until a new round starts.
-
-| Recommendation file | Declared stage | Page renders | Button | On submit |
-|---|---|---|---|---|
-| `recommendations.stage1.json` (embedded `template_options`) | `"stage1"` | communication contract — content language; audience; open `communication_intent`; audience outcome; core message / primary delivery context + optional secondary use / artifact afterlife / `content_divergence` (all prose fields may be blank); canvas; free-design/template mode and conditional candidate selectors | **Confirm contract & template choice** | writes Stage-1 `result.json` plus `template_selection.json` in one submission; the page stays open and polls while the agent installs and the server verifies the selected roots |
-| `recommendations.stage2.json` | `"stage2"` | complete deck solution and production — conditional natural-language template application, reading mode, mode, page count, visual direction, color, icons, typography, image usage/rendering, conditional AI acquisition path, proactive notes/custom-animation/narration-audio toggles, generation mode, Design Spec review toggle, and Outline Mode with conditional Design Spec depth | **Confirm final plan** | writes `result.json` `{ stage: "final", status: "confirmed", <all fields> }`, then shuts the page down |
-
-In the UI branch, the AI authors Stage 1 without reading candidate indexes or
-workspaces — template facts already in context inform only the canvas and page
-range ([`generate-pptx.md`](../../workflows/generate-pptx.md) Step 4) — then
-launches the combined page. In chat/delegated confirmation it authors the
-same communication recommendation before listing template candidates. After
-the one Stage-1 confirmation, the AI installs any selection, completes the
-handoff/equivalent state, then inspects only the project-local template and
-authors the complete final Stage-2 solution plus production mechanics once from
-the user's actual communication contract. An edit inside
-the current stage never requests another recommendation. The page preserves
-earlier answers across transitions. `GET /api/session` reports `phase:
-"strategist"` with current Stage 1 from launch; after Stage-1 submission it
-reports `waiting_agent` until the bound handoff and fresh Stage-2 file exist.
-`GET /api/recommendations`
-is `no-store`, and the server folds confirmed earlier-stage choices back into
-the final Stage-2 payload so an in-run refresh preserves the confirmed Stage-1
-communication contract. Unsubmitted Stage-2 edits are browser-local and a
-completed final result is never reopened.
-
-**Progression guard.** Stage 1 requires valid recommendations with embedded
-template options. Its submit binds the result and selection to that content.
-Stage 2 requires the current confirmed result, the selected roots' verified
-installation (or free design), and a recommendation with matching
-`selection_sha256`. File timestamps do not authorize progression.
-`/api/confirm` accepts only the submit stage matching the
-active filename and its required predecessor; the declared `stage` must also
-match the filename. A confirmed templates-mode workspace does not exempt final
-Stage 2: its recommendations must include `template_application.value`.
+The browser polls while waiting for Stage 2. Reloading a ready Stage 2 restores
+the confirmed Stage-1 contract. Unsubmitted Stage-2 edits are browser-local.
+An unchanged completed round remains closed.
 
 ### Input — `recommendations.stage1.json` (includes template options)
-
-Author the Stage-1 communication recommendation with embedded `template_options`.
-Template facts may inform canvas/page recommendations but never rewrite the
-confirmed communication goal. The template block supplies candidate display
-state and does not confirm a choice.
 
 ```json
 {
   "stage": "stage1",
   "lang": "en",
-  "primary_language": "zh-CN",
+  "primary_language": "en-US",
+  "recommend": { "canvas": "ppt169" },
+  "audience": { "value": "Product leads" },
+  "communication_intent": { "value": "" },
+  "audience_outcome": { "value": "" },
+  "core_message": { "value": "" },
+  "delivery_context": { "value": "" },
+  "artifact_afterlife": { "value": "" },
+  "content_divergence": { "value": "" },
+  "reference_doc": { "value": "" },
   "template_options": {
     "schema_version": 1,
     "phase": "template",
-    "lang": "en",
     "default_mode": "free_design",
     "explicit_workspace_roots": []
-  },
-  "recommend": {
-    "canvas": "ppt169"
-  },
-  "audience": { "value": "Company leadership, including finance and product leads" },
-  "communication_intent": {
-    "value": "Report progress and delivery risk first, then seek a funding decision"
-  },
-  "audience_outcome": {
-    "value": "Compare three options and choose one to fund"
-  },
-  "core_message": {
-    "value": "Funding option B now protects the launch date at an acceptable cost"
-  },
-  "delivery_context": {
-    "value": "A presenter leads a 20-minute management review. The slides also support independent review."
-  },
-  "artifact_afterlife": {
-    "value": "Approval record, handoff and quarterly audit"
-  },
-  "content_divergence": { "value": "" }
+  }
 }
 ```
 
-All seven Stage-1 prose values may be blank. `primary_language` is required canonical BCP-47. The server normalizes legacy English / Chinese / Japanese / Korean aliases, rejects `und` and Chinese without script/region, and carries it forward; `lang` is UI-only. Prose submits verbatim, including `""`. A profile's `{ "locked": true }` value is read-only, persisted, and stripped of that marker in final `result.json`.
+The seven communication fields accept free text. They preserve the exact
+submitted strings, including cleared values. A profile can set
+`{"value": "...", "locked": true}` to keep a field read-only. For example,
+Beautify can lock `content_divergence` to preserve wording and page structure.
 
-The common paths — inform / explain / persuade / decide / align / teach / report and account / mobilize / record and hand off — appear only as help text for `communication_intent`. They are not catalog ids and must not be emitted as a `primary_job` field.
+`recommend.canvas` can select a registered canvas. The browser also accepts
+a custom size or a cleared selection. Non-empty `primary_language` values
+are normalized to BCP-47. The server accepts supported legacy aliases and
+rejects ambiguous tags such as `und` and bare `zh`. A blank leaves the
+content language open for the Strategist. The UI language `lang` is separate.
 
-After Stage 1 is confirmed, create `recommendations.stage2.json` with the complete solution; leave Stage 1 unchanged (the server folds confirmed communication fields back in when serving the page):
+`reference_doc.value` is optional and defaults to `""`. The user may enter a
+local Markdown file, a `design_spec.md` or brand guidelines. The server trims
+the path and stores it as a string. The Strategist resolves and reads the
+document after Stage 1. Neither the browser nor the server checks that path
+or treats it as a template workspace. Stage 2 shows the confirmed path as
+read-only and the final receipt retains it even when a client omits it.
 
-**Stage-2 production contract**
+### Input — `recommendations.stage2.json`
 
-Supply `recommend.generation_mode`, boolean `refine_spec.value`, `outline_mode.value`
-and `design_spec_depth.value`. The final payload carries their direct values.
-When `image_usage` includes `ai`, also supply `recommend.image_ai_path` and submit
-`image_ai_path`, even when image styling is unrestricted. Formula realization
-belongs to Executor. The server discards legacy `formula_policy`.
-
-Outline Mode is independent of the choice of design direction. Use the first
-row as the default recommendation when no prior constraint requires planning.
-
-| Outline Mode | Design Spec depth | Effect |
-| --- | --- | --- |
-| `unrestricted` | `brief` | Skip advance page planning. Omit the detailed §IX roster. |
-| `planned` | `brief` | Plan each slide using short content blocks. |
-| `planned` | `complete` | Plan each slide with full wording. |
-
-The depth choices appear only under **Plan each slide first**. Split generation
-or enabled refinement forces and locks `planned` + `complete`. The server rejects
-inconsistent recommendations and submissions, including `unrestricted` +
-`complete`. To require planning while leaving depth editable, use
-`"outline_mode": {"value": "planned", "locked": true}`. Historical records
-without an outline mode resolve to `planned`. The legacy depth default is
-`complete`. Always supply depth in new Stage-2 recommendations and submissions.
+For free design, this minimal input enables a single-click confirmation.
 
 ```json
 {
   "stage": "stage2",
-  "selection_sha256": "<copy from the current template_selection.json>",
-  "lang": "en",
-  "recommend": {
-    "delivery_purpose": "balanced",
-    "mode": "custom",
-    "visual_style": "custom",
-    "image_strategy": "custom",
-    "image_usage": ["ai", "provided"],
-    "image_ai_path": "auto",
-    "generation_mode": "continuous"
-  },
-  "page_count": { "value": "12-15" },
-  "image_notes": { "value": "Use AI for cover and section art. Prefer supplied product photography." },
-  "proactive_speaker_notes": { "value": true },
-  "proactive_custom_animations": { "value": true },
-  "proactive_narration_audio": { "value": false },
-  "refine_spec": { "value": false },
-  "outline_mode": { "value": "unrestricted" },
-  "design_spec_depth": { "value": "brief" },
-  "design_directions": {
-    "selected": "unrestricted",
-    "candidates": [
-      {
-        "id": "executive-clarity",
-        "name": "Executive clarity",
-        "note": "A Swiss grid with softly rounded panels and editorial rules.",
-        "mode": "custom",
-        "mode_behavior": "Use pyramid structure. Open each chapter with a judgment, support it with evidence and close with an action.",
-        "visual_style": "custom",
-        "visual_style_behavior": "Use swiss-minimal grids, soft-rounded panels and editorial rules to separate claims from evidence.",
-        "icons": "tabler-outline",
-        "color": { "name": "Cool neutrals", "palette": {
-          "background": "#FFFFFF", "secondary_bg": "#F4F6F8",
-          "primary": "#1A3A6B", "accent": "#E8A317",
-          "secondary_accent": "#4A7BB5", "body_text": "#1D2430"
-        } },
-        "typography": {
-          "name": "Microsoft YaHei + Arial",
-          "heading": { "primary": "Microsoft YaHei", "english": "Arial", "css": "sans-serif" },
-          "body": { "primary": "Microsoft YaHei", "english": "Arial", "css": "sans-serif" },
-          "body_size": 24
-        },
-        "image_strategy": {
-          "name": "Editorial evidence",
-          "rendering": "custom",
-          "visual": "Clean vector subjects with editorial notes and subtle texture",
-          "mood": "Measured and credible, like a reporting illustration",
-          "behavior": "Use vector-illustration contours with minimalist-swiss spacing, restrained screen-print texture and warm-scene lighting. Follow the deck palette."
-        }
-      }
-    ]
-  }
+  "selection_sha256": "<copy from template_selection.json>"
 }
 ```
 
-The example shows one candidate's complete shape; the actual array repeats that shape for exactly three candidates. Every candidate requires a unique stable `id`, literal `custom` mode/style/rendering with localized behavior, an icon value, complete six-role palette, complete heading/body stack, and complete image strategy even when `recommend.image_usage` excludes AI. The server rejects any fixed mode/style/rendering inside a new direction and any explicit `design_directions.selected` other than `"unrestricted"` or integer `0`, `1`, `2`. An omitted selection retains the legacy index-`0` fallback. Legacy grids remain readable only with three complete palettes and complete typography.
-
-- `design_directions.selected` sets the Recommended card. A numeric selection applies its mode, style and image rendering together. The unrestricted card has no candidate index and adds no candidate to the array. Use `design_directions.locked: true` to prevent changing the selected card. A top-level visual field with `{ "value": ..., "locked": true }` remains fixed across cards. `recommend.*` entries are compatibility hints.
-- The three proactive-execution fields are top-level boolean `{ "value": ... }` objects, not catalog ids. Omitted fields use `true / true / false` for notes / custom animation / narration audio. These are absence-of-instruction defaults, not permission to override the user's latest explicit request. Preserve all three raw values independently through `result.json`; do not couple or rewrite them. Strategist derives effective Speaker Notes as enabled when audio is `true` and records `Narration Audio dependency` as provenance in the Design Spec. `proactive_custom_animations: false` leaves Strategist animation suggestions unchanged; it only prevents unrequested custom-animation execution.
-- `custom_candidates` is an optional legacy recommendation-only shape. New files place all three project-specific variants inside `design_directions`; each remains separately selectable and becomes editable in place. A custom behavior may use zero, one, or many exact catalog bases. Reference count has no fixed cap: every named id must contribute a distinct executable job, the behavior omits any id whose contribution it cannot state, and one basis never requires a decorative second. The UI rejects a selected blank and submits only the edited current value. Template-backed variants obey inherited identity, prototype capacity, and `template_application`.
-- Seed `audience`, `communication_intent`, `audience_outcome`, and `delivery_context` when evidence supports them; users need not supply them, and every Stage-1 prose field may end blank. The contract and `primary_language` stay in `result.json` and `design_spec.md`; `spec_lock.md communication` receives `primary_language`, compact `audience` / `objective` / `core_message`, and reading mode. `communication_intent` may preserve multiple purposes and priority/sequence; never add a `primary_job` enum.
-- Keep internal template reuse and adherence choices out of the UI. Record template requirements in `design_spec.md` and derive `spec_lock.md` with `project_manager.py compile-lock`.
-- For a confirmed templates-mode handoff, write one editable prose paragraph as top-level `template_application.value`. It summarizes **how to use** the already selected project-local template after every installed template SVG has been inspected: actual prototype use and preservation/reorganization decisions, with the exact SVG basename for every prototype-specific rule. Explicit user instructions win; otherwise Strategist decides from the content and workspace, falling back to reference-led use when no stronger fit exists. Reference, augment-only, and replacement-only are useful interpretations, never submitted enum values or a fixed option menu. The field never chooses, changes, or reinstalls a workspace. Omit it for free design. The UI returns the current string through final Stage 2; Strategist then persists the final effective plan as `- **Template Application**: ...` in `design_spec.md §I`, which Executor reads from the retained Design Spec. Never replace it with internal reuse/adherence ids.
-
-Template-mode-only Stage-2 fragment:
+The server supplies omitted defaults in memory. An explicit version of the
+same settings follows.
 
 ```json
 {
-  "template_application": {
-    "value": "Use the cover, section and data prototypes. Retain brand marks and footers. Reorganize body content for this report."
-  }
+  "stage": "stage2",
+  "selection_sha256": "<copy from template_selection.json>",
+  "recommend": {
+    "generation_mode": "continuous",
+    "delivery_purpose": "unrestricted",
+    "image_usage": ["unrestricted"],
+    "image_ai_path": "auto"
+  },
+  "page_count": { "value": "unrestricted" },
+  "custom_requirements": { "value": "" },
+  "image_notes": { "value": "" },
+  "outline_mode": { "value": "unrestricted" },
+  "design_spec_depth": { "value": "brief" },
+  "refine_spec": { "value": false },
+  "proactive_speaker_notes": { "value": true },
+  "proactive_custom_animations": { "value": true },
+  "proactive_narration_audio": { "value": false }
 }
 ```
 
-- `recommend.image_usage` should be an array of source ids when more than one source applies, e.g. `["ai", "provided"]`. A single string is still accepted for backward compatibility. Do not write bare `"custom"` and do not encode a mixed-source plan as prose here; write the prose to top-level `image_notes.value`.
-- `image_notes` is the initial strategy note shown under the image source chips. Use it for page-role guidance and constraints: which source applies where, what to avoid, which user assets are authoritative, how realistic / abstract the imagery should be, and what can remain as placeholders. It is intent guidance, not a separate finite option.
-- Final Stage 2 shows and submits `recommend.image_ai_path` as one of `auto` / `api` / `host-native` / `manual` only while its current `image_usage` includes `ai`; changing sources refreshes that production control on the same page.
-- **Color candidates carry the user-facing core `palette`**: `background`, `secondary_bg`, `primary`, `accent`, `secondary_accent`, and `body_text`. The page renders every role as a labelled swatch with its HEX value visible, and offers per-role override inputs for precise single-role edits, plus a **Custom color card with a free-text box** — the user can describe the palette in words or paste HEX values instead of filling each role; this writes `color: { "name": "custom", "custom": "<text>" }` to `result.json` for the AI to interpret. Legacy `text` is accepted as an alias for `body_text`, but new files should write `body_text`. Record the confirmed palette in `design_spec.md` only when `color` is restricted.
-- **Candidate display text is written once, in the confirmed UI language**: use the plain keys (`name`, `note`, `mode_behavior`, `visual_style_behavior`, `visual`, `mood`, `behavior`). The server accepts the plain key or, as legacy fallbacks, any one of the `_zh` / `_zh_tw` / `_en` / `_ja` suffixed variants, and the page falls back across them, so authoring the same text in several languages only adds output.
-- **Typography candidates** use concrete heading/body `primary`; non-English decks also use `english`, while English-primary decks omit it. `cjk` / `latin` remain legacy aliases. Localized `name` labels the pair and `css` only previews. Bundles differ overall; font pairs may repeat without blocking. Fixed pairs require `fixed: true`. Catalog `fonts` supplies language-filtered dropdowns plus Other without limiting recommendations; edits mark Custom and refresh the preview. Include topic samples. [`canvas-formats.md`](../../references/canvas-formats.md) § "Typography Scale Start" is the single owner of initial body anchors and sanity bands; the browser mirrors that rule, and submitted values remain px.
-- **Per-role size override** (parallel to color's per-role HEX override): besides `body_size`, the page exposes editable inputs for `title` / `subtitle` / `annotation`. The browser applies one documented deterministic dependency chain: PPT uses `reading mode → body baseline`, non-PPT uses `canvas → body baseline`, then every canvas uses `body baseline → unpinned role sizes` (role ramp: `body ×` the §g ratios). Changing reading mode updates a PPT body and all unpinned roles locally; changing body updates unpinned roles locally. Editing body or a role pins that value, so later reading-mode changes do not overwrite it. A font-only selection preserves current sizes; applying a different complete direction, or using the active card's explicit restore action, restores that direction's typography baseline and derived unpinned sizes. This is a browser-only state update: it performs no fetch and asks the backend to author no new recommendations. Each role input is labelled as px and shows an approximate pt equivalent (`1px = 0.75pt`) for orientation. The final values are written to `result.json` as `typography.sizes: { "title", "subtitle", "annotation" }` in **px** — every canvas, no pt and no `sizes_pt` provenance. These confirmed values are Strategist input anchors: the completed page plan may add recurring roles, and downstream execution owns bounded per-occurrence treatment. Candidate `sizes` remain accepted for compatibility; fresh Stage 2 preserves a candidate `body_size` as its baseline and derives only missing or unpinned role sizes from the same local ramp before first render.
-- **`delivery_purpose` compatibility key / Reading mode** (enumerable, PPT only) decides where meaning is carried, not merely how large type is: `text` makes pages self-contained with complete sentences, short prose, captions, tables, and necessary detail; `balanced` shares explanation between page and presenter; `presentation` uses one idea, concise claims, and visual evidence while speech / notes carry the detail. It therefore governs page grammar, granularity, density / rhythm, and note burden. Reading-mode cards intentionally show **no px value**; the typography section owns the separately visible body / role sizes and applies any local default. It is surfaced in Stage 2 beside the visual system, separate from communication intent. `recommend.delivery_purpose` pre-selects one; `result.json` retains the key, while `spec_lock.md` uses canonical `consumption_mode`. Non-PPT canvases omit it.
-- **Combined style preview** — a compact live "overall impression" strip sits just above the color section and is **sticky**: it pins under the topbar so it stays visible while the user scrolls through the color / icon / typography sections, keeping the picking controls and their combined effect on screen together. It applies the currently selected color palette **and** typography (heading sample in `primary` over `background`, body sample in `body_text`, an `accent` bar, a `secondary_bg` chip) and repaints on every color / HEX-override / font / `body_size` change. It does not replace the per-candidate swatches or font samples (those stay for picking); it is deliberately an abstract style chip, **not** a slide-layout preview — page layout preview remains the live-preview server's job (Step 6). No schema field; it derives entirely from the existing color + typography selections.
-- **Generated-image direction** is editable under Unrestricted or when `image_usage` includes `ai`, but all three custom project candidates already exist in `design_directions` before that toggle. Turning AI on reveals those candidates immediately without a backend rerun, followed by the 20 fixed system styles. Selecting a project candidate expands its behavior editor in that card; a fixed preset submits its id, while a project candidate submits `rendering: "custom"` + edited non-empty `behavior`. A concrete selection retains its rendering even with AI off. A rendering alone never enables AI acquisition. Legacy standalone grids omit the rendering when AI is off. Catalog-based custom behavior names exact ids for optional `image_rendering_references`; a novel behavior has none. The left preview follows selection. No image palette is written; deck colors remain authoritative, and legacy `image_strategy.palette` is ignored. Illustrated icons and decorative lettering are downstream AI carrier decisions; neither adds a Confirm UI field or `result.json` key.
-- **`design_directions`** is the canonical Stage-2 starting set: exactly three top-down, project-fit bundles with stable ids, localized copy, custom mode/style/rendering, icons, complete language-aware typography, and HEX `background`, `secondary_bg`, `primary`, `accent`, `secondary_accent`, `body_text`. The `selected` card carries the persistent Recommended marker and is applied first. A custom direction card uses its localized style-summary note—or the required behavior fallback—instead of requesting a preset-style preview. Newly authored notes may borrow localized catalog display labels where useful or use concise natural language freely; they never force an approximate label or expose internal catalog ids. Clicking an inactive card applies every field it owns; projected custom fields can then be edited in place and all lower controls may diverge. The active card shows an adjusted state and exposes an explicit restore action for its immutable authored bundle. The final result retains the selection and current restricted values.
-- The Outline Mode table above governs planning depth and the split and refinement controls.
-- `content_divergence` is a **free-text** Stage-1 source-treatment field. Blank means a balanced default; facts stay sourced at every level. Strategist records it in `design_spec.md §I`; it is not written to `spec_lock.md`. Beautify sends `{ "value": "keep source wording and page structure verbatim", "locked": true }`, so the UI displays it read-only and the server restores it on every staged submit. Edit Native PPTX uses its source-backed round-trip plan instead of this confirmation flow and does not surface the field.
-- `lang` is the soft UI-language default (`zh` / `zh-TW` / `en` / `ja`); the persisted user choice wins. It never sets `primary_language`.
+For `templates`, also supply `template_application.value` as one editable
+paragraph describing how to apply the installed prototypes. Use exact SVG
+basenames for prototype-specific instructions. The final string goes to
+**Template Application** in Design Spec §I. Free design strips this field.
+Internal `template_reuse_scope`, `template_adherence` and retired
+`formula_policy` controls stay out of the receipt.
+
+## Field shapes
+
+### Common constraints
+
+| Field | Input and result |
+| --- | --- |
+| `custom_requirements` | A top-level `{ "value": "" }` accepts instructions and exclusions. The trimmed result string becomes a restriction when non-empty. |
+| `page_count` | Missing, blank or `unrestricted` resolves to `unrestricted`. A positive integer or an ordered inclusive range such as `"12-15"` sets a limit. Planned outlines resolve the range to an exact roster in §IX. |
+| `delivery_purpose` | `unrestricted` leaves reading mode open with a balanced sizing baseline. Explicit `presentation`, `balanced` or `text` selects presenter-led, shared or self-contained reading respectively. |
+| `image_usage` | A non-empty array of distinct source IDs. `["unrestricted"]` allows a subject-specific mix of source material, web images, generated images and maps. `["none"]` disallows images. Each of these two choices must stand alone. |
+| `image_ai_path` | `auto`, `api`, `host-native` or `manual`. Available under advanced image settings for unrestricted sources, expanded when `ai` is selected. Defaults to `auto`. A final explicit `ai` selection must carry a path. Other concrete selections omit it. |
+| `image_notes` | Optional prose for required assets, page roles and exclusions. The browser omits blank notes. |
+
+Specific sources can combine `provided`, `web`, `ai` and `placeholder`.
+`provided` includes project-local deterministic assets such as `geo_map.py`
+basemaps when noted. The set limits eligible sources. Only explicit
+instructions require a given asset or source. A legacy single ID is accepted
+and saved as an array.
+
+### Visual constraints
+
+The four editors start collapsed. Opening a control does not commit its
+examples. Choose or edit a value to set a limit. An empty active editor shows
+a validation message. Switching back to **Unrestricted** removes the
+corresponding edits and clears the message. A top-level field with
+`locked: true` and a complete `value` stays fixed across edits and direction
+changes. Locked custom mode or style also requires its locked behavior field.
+
+- **Color** accepts a six-role `color.palette` or
+  `{"name":"custom","custom":"Warm white with a navy accent"}`.
+  The palette uses `background`, `secondary_bg`, `primary`, `accent`,
+  `secondary_accent` and `body_text` (legacy `text` accepted). The editor
+  previews the current HEX values inline.
+- **Typography** offers language-filtered Office fonts and installed font
+  names. Both `heading` and `body` carry `primary` and `css`, plus `english`
+  for non-English decks. Legacy `cjk` and `latin` aliases remain readable.
+  `body_size` and `sizes.title`, `sizes.subtitle`, `sizes.annotation` are
+  positive pixel values. See [canvas formats](../../references/canvas-formats.md)
+  for baseline sizing. Reading-mode changes update only unpinned sizes.
+  Approximate point equivalents are display-only.
+- **Icons** selects a single library, emoji or `none`. Content-driven brand
+  marks stay outside this control.
+- **Visual style and narrative** accepts any subset of three descriptions.
+  A filled field produces `visual_style: "custom"` with `visual_style_behavior`,
+  `mode: "custom"` with `mode_behavior`, or
+  `image_strategy: {"rendering":"custom","behavior":"..."}`.
+  An image description alone never selects AI acquisition.
+
+### Delivery and workflow
+
+| `outline_mode` | `design_spec_depth` | Effect |
+| --- | --- | --- |
+| `unrestricted` | `brief` | No advance slide-by-slide outline. |
+| `planned` | `brief` | Short content blocks per slide. |
+| `planned` | `complete` | Complete slide briefs with wording. |
+
+Depth appears only for a planned outline. Advanced workflow settings default
+to continuous generation and no spec review. Either `generation_mode: "split"`
+or `refine_spec: true` requires `planned` with `complete`. The UI enforces
+this dependency and the server rejects contradictions. To require planning
+while leaving depth editable, set `"outline_mode":{"value":"planned","locked":true}`.
+
+Speaker notes and custom animations default on. Narration defaults off.
+The receipt preserves all three booleans independently. If narration needs
+notes, the Strategist records the effective dependency in the Design Spec.
+
+### Compatibility with earlier sessions
+
+Omit `design_directions` for new sessions. A missing candidate array or
+`{"selected":"unrestricted","candidates":[]}` also starts unrestricted.
+No color or typography candidates are required. The page loads neither an
+image gallery nor the old preview strips.
+
+A non-empty legacy direction list still requires exactly three complete
+candidates with unique IDs, names, custom mode and style behaviors, a
+palette, typography, icons, and custom image rendering with name, visual,
+mood and behavior. `selected` accepts `"unrestricted"` or an integer index
+from 0 to 2. Omission with candidates selects index 0. A concrete selection
+restricts all six visual fields. The supplied direction can be restored
+after editing, and profile locks still apply. Legacy standalone palette and
+font grids remain optional. Historical receipts without outline and depth
+retain `planned` and `complete`.
+
+## Catalogs — `static/catalogs.json` (the finite option universe)
+
+The page loads `GET /api/catalogs`, falling back to `/static/catalogs.json`.
+The server refreshes canvas IDs and dimensions from `config.CANVAS_FORMATS`.
+`fonts` and `palettes` supply local editor choices. The other lists cover
+icons, common constraints, image paths, generation and outline settings.
+Localized fields use the suffixes `_zh`, `_zh_tw`, `_en` and `_ja`. The
+language picker persists the user's choice over the suggested `lang`.
+Legacy direction text also accepts unsuffixed prose.
 
 ### Output — `result.json` (written on submit, read by the AI)
 
-The example shows a user who chose only a palette. `restricted_fields` and
-`unrestricted_fields` partition exactly `mode`, `visual_style`, `color`,
-`typography`, `icons` and `image_strategy`, with no duplicates or overlap.
-The browser omits unrestricted values and their custom descriptions.
-Without edits or profile locks, `restricted_fields` is empty. Choosing
-`0`, `1` or `2` sets `design_direction_mode` to `direction` and fixes all six.
-Older clients using the original direction format can omit the new metadata.
+The two field lists partition the six visual fields plus `page_count`,
+`image_usage` and `delivery_purpose`. The server checks for duplicates,
+overlap, missing names, contradictory concrete values and changes to locked
+fields. Earlier six-field submissions are expanded before saving. Non-empty
+`custom_requirements` joins the restricted list. Unrestricted visual keys
+and their behavior fields are omitted. Common fields retain their explicit
+unrestricted values.
+
+For example, after setting only a palette, a final receipt contains the
+following values alongside the Stage-1 answers and production settings.
 
 ```json
 {
-  "primary_language": "zh-CN",
-  "canvas": "ppt169",
-  "page_count": "12-15",
-  "audience": "...",
-  "communication_intent": "Report progress and expose risk first; then obtain an investment decision",
-  "audience_outcome": "The committee compares the options and chooses one funded path",
-  "core_message": "Fund option B now to protect the launch date at acceptable incremental cost",
-  "delivery_context": "Primary: presenter-led 20-minute leadership review; secondary: reader-led approval copy shared afterward",
-  "artifact_afterlife": "Approval record, hand-off reference, and audit trail",
-  "content_divergence": "freely restructure and expand within the source",
-  "design_directions": { "selected": "unrestricted" },
-  "design_direction_mode": "unrestricted",
-  "restricted_fields": ["color"],
-  "unrestricted_fields": ["mode", "visual_style", "typography", "icons", "image_strategy"],
-  "color": { "name": "Cool neutrals", "palette": {
-    "background": "#FFFFFF", "secondary_bg": "#F4F6F8",
-    "primary": "#1A3A6B", "accent": "#E8A317",
-    "secondary_accent": "#4A7BB5", "body_text": "#1D2430"
-  } },
-  "delivery_purpose": "balanced",
-  "image_usage": ["ai", "provided"],
-  "image_notes": "Use AI for cover and section art. Prefer supplied product photography.",
-  "image_ai_path": "auto",
-  "proactive_speaker_notes": true,
-  "proactive_custom_animations": true,
-  "proactive_narration_audio": false,
-  "generation_mode": "continuous",
-  "refine_spec": false,
-  "outline_mode": "unrestricted",
-  "design_spec_depth": "brief",
   "stage": "final",
   "status": "confirmed",
-  "confirmed_at": "2026-06-15T11:44:44"
+  "stage1_sha256": "<server-bound Stage-1 digest>",
+  "selection_sha256": "<current selection digest>",
+  "reference_doc": "",
+  "custom_requirements": "",
+  "design_direction_mode": "unrestricted",
+  "restricted_fields": ["color"],
+  "unrestricted_fields": [
+    "mode", "visual_style", "typography", "icons", "image_strategy",
+    "page_count", "image_usage", "delivery_purpose"
+  ],
+  "color": {
+    "name": "Coast",
+    "palette": {
+      "background": "#F7FAFF", "secondary_bg": "#E4EEFB",
+      "primary": "#163E76", "accent": "#2575E4",
+      "secondary_accent": "#29B6B9", "body_text": "#12263C"
+    }
+  },
+  "page_count": "unrestricted",
+  "image_usage": ["unrestricted"],
+  "image_ai_path": "auto",
+  "delivery_purpose": "unrestricted",
+  "outline_mode": "unrestricted",
+  "design_spec_depth": "brief",
+  "generation_mode": "continuous",
+  "refine_spec": false,
+  "proactive_speaker_notes": true,
+  "proactive_custom_animations": true,
+  "proactive_narration_audio": false
 }
 ```
 
-The shape above is final for Strategist confirmation. It intentionally contains
-no template-selection field: `template_selection.json`, its agent handoff, and
-the installed project-local state own the parallel Stage-1 decision. The proactive-execution values
-are independent flat booleans in `result.json`; old recommendations and results
-that omit them resolve to `true / true / false`. They remain raw evidence even
-when `proactive_speaker_notes` is `false` and `proactive_narration_audio` is
-`true`; Strategist owns the effective dependency resolution described above.
-Selected custom values use `mode: custom` + `mode_behavior`, `visual_style:
-custom` + `visual_style_behavior`, or `image_strategy.rendering: custom` +
-`behavior`. During Design Spec and lock authoring, Strategist projects optional
-`mode_references`, `visual_style_references`, or
-`image_rendering_references` only when that confirmed behavior actually uses
-named catalog sources. These lists have no fixed item limit. One item may carry
-the complete preset behavior unchanged; with several, each owns a distinct
-executable contribution. Genuinely novel custom behavior has no reference list.
-The Stage-1 intermediate write retains the communication contract for Stage 2.
-Legacy final results default to `outline_mode: planned` and `design_spec_depth: complete` when those fields are missing.
-
-**Final-result consumption contract.** After the final wait, read the confirmed result once. Preserve all communication, acquisition and production choices in `design_spec.md`. Record only the restricted visual fields and leave the others blank or omitted. A browser preview never supplies a constraint. Check the result against every explicit requirement before running `project_manager.py compile-lock`. The Design Spec remains the durable authority. Report any requirement that cannot be honored.
-
-- Bespoke mode / style prose lives only in the required behavior sibling; image custom prose lives in `image_strategy.behavior`. Canvas / icons retain free-text edge cases, color / typography retain `name: "custom"`, and image usage remains a source-id array plus `image_notes`.
-- `image_ai_path` controls acquisition when `image_usage` includes `ai`. A restricted `image_strategy` supplies the visual direction for any generated images. Individual prompts may adapt the subject, composition and atmosphere within it.
-- Stage-1 **Confirm contract & template choice** writes the Stage-1 `result.json` and `template_selection.json` together, then keeps the page open while the agent installs the selection. A successful Stage-1 wait is explicitly intermediate and cannot end the task. In the same active run, the agent writes Stage 2 bound to the selection after installation and enters the final wait while the page keeps polling. Stage-2 **Confirm final plan** saves the final `result.json` and shuts the server down (auto-close). The AI reads each receipt at its owning boundary; chat fallback mirrors the same decisions without UI artifacts. Either way, Step 4 ends with `--shutdown` so a never-confirmed page does not outlive Step 4.
-
-## Scope
-
-- Confirmation surface only — Strategist authors every recommendation; the page never generates deck content.
-- No SVG / layout preview here — that is the live preview server's job (`workflows/stages/live-preview.md`, Step 6).
+After final confirmation, preserve the confirmed contract, reference
+instructions, explicit limits and delivery choices in `design_spec.md`.
+Run [`project_manager.py compile-lock`](project.md) after any review.
+The compiled `spec_lock.md` selects Guided Mode in
+[`project_manager.py quick-verify`](project.md#verify-a-quick-or-guided-mode-draft).

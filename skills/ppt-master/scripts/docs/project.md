@@ -127,26 +127,37 @@ Notes:
   suffix. Each deck gets its own artifacts and `decks[]` entry; re-running
   intake for an existing archived stem replaces its entry.
 
-### Verify a Quick Mode draft
+### Verify a Quick or Guided Mode draft
 
 ```bash
-python3 scripts/project_manager.py quick-verify "<project_path>" [--native-charts-and-tables] \
+python3 scripts/project_manager.py quick-verify "<project_path>" [--mode {auto,quick,guided}] \
+  [--native-charts-and-tables] \
   [--no-notes] [--no-animations] [-a EFFECT] [-t TRANSITION] [--reflow-text] \
   [--no-merge] [--image-sizing {cap,display}] [--skip-preview] [--skip-expand] [--json]
 ```
 
-[`quick-verify`](../project_management/quick_verify.py) stops at the first hard
-failure. It runs these steps in order and leaves publication to the caller.
+Use [`quick-verify`](../project_management/quick_verify.py) for either mode.
+With the default `--mode auto`, the presence of `<project_path>/spec_lock.md`
+selects Guided Mode. Its absence selects Quick Mode. An explicit `--mode quick`
+or `--mode guided` takes precedence. Compile the lock before verifying a Guided
+Mode project. A failed Guided check never falls back to Quick Mode.
+
+The command stops at the first hard failure and leaves publication to the caller.
 
 1. Scan `svg_output/*.svg` once and expand only declared components, Boolean
    shapes, presets, Mermaid and data visuals, in that order. `--skip-expand`
    bypasses the scan and expansion.
-2. Run the canonical Quick Mode final checker and read
-   `validation/svg_quality_report.json`. Warnings are advisory.
+2. Run `svg_quality_checker.py <project_path> --canonical-authoring --stage final --receipt json`
+   and read `validation/svg_quality_report.json`. Guided Mode checks the compiled
+   specification. Quick Mode adds `--quick-generate`. Warnings are advisory.
 3. Split `notes/total.md` when present. `--no-notes` skips splitting and embedding.
 4. Validate `animations.json` when present. `--no-animations` skips this separate
    validation and disables motion. Omit effect and transition overrides in that case.
-5. Run `svg_to_pptx.py <project_path> --quick-generate --draft` with the selected export flags.
+   In Guided Mode only, run `finalize_svg.py <project_path>` after this step to
+   build `svg_final/`. Missing or failed preview generation leaves `svg_final`
+   as `skipped` and still allows the native draft to use `svg_output/`.
+5. Run `svg_to_pptx.py <project_path> --draft` with the selected export flags.
+   Only Quick Mode adds `--quick-generate`.
    `-a` / `--animation-effect` and `-t` / `--transition` forward the exporter's
    `-a` and `-t` values. The draft is `validation/preview/draft.pptx`.
 6. Render the PDF, ODP and contact sheet when LibreOffice is available.
@@ -157,10 +168,11 @@ failure. It runs these steps in order and leaves publication to the caller.
    even with advisories.
 
 The default output is a short text summary. `--json` emits one compact object
-with `status`, `failed_step`, `expanded`, `slide_count`, `checker` (passed, total,
+with the resolved `mode` (`quick` or `guided`), `svg_final` (`generated` or `skipped`),
+`status`, `failed_step`, `expanded`, `slide_count`, `checker` (passed, total,
 errors, warnings, p50_pt and nonzero carrier counts), `notes` (status and pages),
 `animations`, `draft_pptx`, `preview_status`, `contact_sheet`, `delivery` (status,
-blockers and warnings) and `publish_command`. A failure returns nonzero with
+blockers and warnings) and `publish_command`. A failed step returns exit 1 with
 `status: failed`, the step name and a bounded `error` message.
 
 On success (`status: passed`, exit 0), review the preview if available and run

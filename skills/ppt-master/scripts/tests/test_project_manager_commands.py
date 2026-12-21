@@ -81,7 +81,8 @@ class ProjectCommandsTests(unittest.TestCase):
             self.assertIn("--stage early", output)
             self.assertIn("list-groups", output)
             self.assertIn("Quick Mode adds --quick-generate", output)
-            self.assertIn("Guided Mode only", output)
+            self.assertIn("preferred for Quick and Guided Mode", output)
+            self.assertLess(output.index(" quick-verify "), output.index("finalize_svg.py"))
             commands = [shlex.split(line, comments=True) for line in output.splitlines()]
             self.assertEqual([Path(argv[1]).name for argv in commands[-2:]],
                              ["svg_to_pptx.py", "pptx_delivery_check.py"])
@@ -99,6 +100,7 @@ class ProjectCommandsTests(unittest.TestCase):
             parsed = [project_manager.build_parser().parse_args(argv) for argv in args]
             self.assertTrue({"scaffold-spec", "scaffold-lock"} <= {item.command for item in parsed})
             verify, = [item for item in parsed if item.command == "quick-verify"]
+            self.assertEqual(verify.mode, "auto")
             self.assertTrue(verify.json)
             self.assertIn("--publish-draft", output)
             self.assertTrue(all(Path(item.project_path) == Path(root) for item in parsed))

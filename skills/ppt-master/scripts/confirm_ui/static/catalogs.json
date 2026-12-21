@@ -1,5 +1,5 @@
 {
-  "_comment": "Enumerable (finite) option universe for the confirm page. Served by Flask static at /static/catalogs.json; the front-end prefers /api/catalogs when the server provides it. These fields list fixed options and the AI marks one as recommended via the active recommendation stage's `recommend` object. Color, coordinated typography recommendations, and generated-image style remain generative. `fonts` supplies the manual typography dropdowns outside those recommendations; users may still enter another installed font. 'canvas' mirrors scripts/config.py CANVAS_FORMATS — keep in sync. User-facing catalog text supports label_zh/label_en/label_ja, desc_zh/desc_en/desc_ja, group_zh/group_en/group_ja; Traditional-Chinese variants use the _zh_tw suffix (label_zh_tw, desc_zh_tw, group_zh_tw, use_zh_tw).",
+  "_comment": "Localized controls for the confirmation page. The server refreshes canvas formats from config.py. Palette swatches and fonts are optional editor choices. Use _zh, _zh_tw, _en and _ja for display text.",
   "canvas": [
     {
       "id": "ppt169",
@@ -1000,331 +1000,6 @@
       "availability": "office-safe"
     }
   ],
-  "modes": [
-    {
-      "id": "pyramid",
-      "label": "pyramid",
-      "label_zh": "金字塔",
-      "label_zh_tw": "金字塔",
-      "label_en": "pyramid",
-      "label_ja": "ピラミッド",
-      "desc_zh": "结论先行；材料支持时采用相互独立、完全穷尽的论证，并为数据配上有依据的对比。适合决策、分析、战略、汇报。",
-      "desc_zh_tw": "結論先行；材料支持時採用相互獨立、完全窮盡的論證，並為數據配上有依據的對比。適合決策、分析、策略、報告。",
-      "desc_en": "Lead with the answer, use MECE reasoning where the source supports it, and give data a supported comparison where useful. Best for decisions, analysis, strategy, and reporting.",
-      "desc_ja": "結論を先に示し、元資料が裏付ける範囲でMECEな論理構成をとり、根拠のある比較で数値の意味を示す。意思決定・分析・戦略・報告に最適。"
-    },
-    {
-      "id": "narrative",
-      "label": "narrative",
-      "label_zh": "叙事",
-      "label_zh_tw": "敘事",
-      "label_en": "narrative",
-      "label_ja": "ナラティブ",
-      "desc_zh": "从情境到张力再到化解，形成故事弧线，保留悬念与转折。适合路演、案例、品牌故事、融资。",
-      "desc_zh_tw": "情境、張力、解決方案形成故事弧線，保留懸念與轉折。適合路演、案例、品牌、募資。",
-      "desc_en": "Build a story arc from context to tension to resolution, with suspense and turns. Best for roadshows, cases, brand stories, and fundraising.",
-      "desc_ja": "状況設定から緊張、解決へと物語の流れを組み立て、先が気になる展開や転換を残す。ピッチ・事例紹介・ブランドストーリー・資金調達向け。"
-    },
-    {
-      "id": "instructional",
-      "label": "instructional",
-      "label_zh": "教学",
-      "label_zh_tw": "教學",
-      "label_en": "instructional",
-      "label_ja": "教育・解説",
-      "desc_zh": "概念拆解、分步推进、并列讲解。适合培训、教程、科普、知识分享。",
-      "desc_zh_tw": "概念拆解、分步推進、並列講解。適合培訓、教學、科普、知識分享。",
-      "desc_en": "Break concepts down, advance step by step, and explain parallel ideas clearly. Best for training, tutorials, popular science, and knowledge sharing.",
-      "desc_ja": "概念を分解し、段階的に進め、並列する要素を明確に説明する。研修・チュートリアル・科学解説・知識共有に最適。"
-    },
-    {
-      "id": "showcase",
-      "label": "showcase",
-      "label_zh": "展演",
-      "label_zh_tw": "展演",
-      "label_en": "showcase",
-      "label_ja": "ショーケース",
-      "desc_zh": "视觉主导，大图、大数字和情绪节奏优先。适合发布会、品牌秀、活动。",
-      "desc_zh_tw": "視覺主導，大圖、大數和情緒節奏優先。適合發表、品牌秀、活動。",
-      "desc_en": "Lead visually with large images, strong numbers, and emotional rhythm. Best for launches, brand showcases, and events.",
-      "desc_ja": "ビジュアル主導で、大きな画像・インパクトのある数字・感情のリズムを優先する。製品発表・ブランド紹介・イベント向け。"
-    },
-    {
-      "id": "briefing",
-      "label": "briefing",
-      "label_zh": "简报",
-      "label_zh_tw": "簡報",
-      "label_en": "briefing",
-      "label_ja": "ブリーフィング",
-      "desc_zh": "中性完整、便于速览，采用主题式标题和均匀权重。适合周报、参考材料、常见问题、会议资料。",
-      "desc_zh_tw": "中性完整、便於速覽，採用主題式標題和均勻權重。適合週報、參考資料、常見問題、會議簡報。",
-      "desc_en": "Stay neutral, complete, and scannable with topical headings and balanced weight. Best for weekly reports, reference packs, FAQs, and meeting decks.",
-      "desc_ja": "中立的で漏れがなく、ざっと目を通しやすい構成。話題ごとに見出しを立て、各項目を均等な比重で扱う。週次報告・参考資料・FAQ・会議資料に最適。"
-    }
-  ],
-  "visual_styles": [
-    {
-      "group": "Corporate / product",
-      "group_zh": "企业 / 产品",
-      "group_zh_tw": "企業 / 產品",
-      "group_en": "Corporate / product",
-      "group_ja": "企業／プロダクト",
-      "items": [
-        {
-          "id": "swiss-minimal",
-          "label": "swiss-minimal",
-          "label_zh": "瑞士极简",
-          "label_zh_tw": "瑞士極簡",
-          "label_en": "swiss-minimal",
-          "label_ja": "スイス・ミニマル",
-          "desc_zh": "网格严谨、层级分明、大量留白、装饰极少。",
-          "desc_zh_tw": "網格鎖定、銳利層級、大留白、少裝飾。",
-          "desc_en": "Grid-locked layout, sharp hierarchy, generous whitespace, and minimal decoration.",
-          "desc_ja": "グリッドに沿ったレイアウト、明快な階層、余白を活かした装飾の少ないデザイン。"
-        },
-        {
-          "id": "soft-rounded",
-          "label": "soft-rounded",
-          "label_zh": "柔和圆角",
-          "label_zh_tw": "柔和圓角",
-          "label_en": "soft-rounded",
-          "label_ja": "ソフト・ラウンド",
-          "desc_zh": "圆角卡片、柔和投影、亲和现代。",
-          "desc_zh_tw": "圓角卡片、柔和陰影、親和現代。",
-          "desc_en": "Rounded cards, soft shadows, and a friendly modern tone.",
-          "desc_ja": "角丸のカード、柔らかい影、親しみやすいモダンな雰囲気。"
-        },
-        {
-          "id": "glassmorphism",
-          "label": "glassmorphism",
-          "label_zh": "玻璃拟态",
-          "label_zh_tw": "玻璃擬態",
-          "label_en": "glassmorphism",
-          "label_ja": "グラスモーフィズム",
-          "desc_zh": "半透明玻璃面板、渐变光感、漂浮层次。",
-          "desc_zh_tw": "半透明玻璃面板、漸層光感、漂浮層次。",
-          "desc_en": "Translucent glass panels, gradient light, and floating depth.",
-          "desc_ja": "半透明のガラスパネル、グラデーションの光、浮遊感のある奥行き。"
-        },
-        {
-          "id": "dark-tech",
-          "label": "dark-tech",
-          "label_zh": "深色科技",
-          "label_zh_tw": "深色科技",
-          "label_en": "dark-tech",
-          "label_ja": "ダークテック",
-          "desc_zh": "深色背景、发光强调色、几何精确。",
-          "desc_zh_tw": "深色畫布、發光強調、幾何精確。",
-          "desc_en": "Dark canvas, glowing accents, and precise geometry.",
-          "desc_ja": "ダークな背景、光るアクセント、精密な幾何学表現。"
-        },
-        {
-          "id": "blueprint",
-          "label": "blueprint",
-          "label_zh": "蓝图",
-          "label_zh_tw": "藍圖",
-          "label_en": "blueprint",
-          "label_ja": "ブループリント",
-          "desc_zh": "深底蓝图线稿、等距结构、工程标注。",
-          "desc_zh_tw": "深底藍圖線稿、等距結構、工程標註。",
-          "desc_en": "Dark blueprint linework, isometric structure, and engineering annotations.",
-          "desc_ja": "濃紺の設計図風の線画、アイソメトリック構造、技術的な注記。"
-        }
-      ]
-    },
-    {
-      "group": "Editorial / publication",
-      "group_zh": "编辑 / 出版",
-      "group_zh_tw": "編輯 / 出版",
-      "group_en": "Editorial / publication",
-      "group_ja": "エディトリアル／出版",
-      "items": [
-        {
-          "id": "editorial",
-          "label": "editorial",
-          "label_zh": "杂志编辑风",
-          "label_zh_tw": "編輯出版",
-          "label_en": "editorial",
-          "label_ja": "エディトリアル",
-          "desc_zh": "杂志式层级、栏线、衬线与无衬线交织。",
-          "desc_zh_tw": "雜誌式層級、欄線、襯線與無襯線交織。",
-          "desc_en": "Magazine hierarchy, column rules, and a serif/sans-serif mix.",
-          "desc_ja": "雑誌のような階層構造、段組み罫線、セリフ・サンセリフの混在。"
-        },
-        {
-          "id": "photo-editorial",
-          "label": "photo-editorial",
-          "label_zh": "摄影编辑风",
-          "label_zh_tw": "攝影編輯",
-          "label_en": "photo-editorial",
-          "label_ja": "フォトエディトリアル",
-          "desc_zh": "满版摄影主导，文字点缀与图注配合。",
-          "desc_zh_tw": "滿版攝影主導，文字點綴與圖說配合。",
-          "desc_en": "Full-bleed photography leads, supported by light text and captions.",
-          "desc_ja": "裁ち落とし写真を主役に、控えめなテキストとキャプションで補う。"
-        },
-        {
-          "id": "data-journalism",
-          "label": "data-journalism",
-          "label_zh": "数据新闻",
-          "label_zh_tw": "數據新聞",
-          "label_en": "data-journalism",
-          "label_ja": "データジャーナリズム",
-          "desc_zh": "多栏微图表、侧栏、来源线、信息密度高。",
-          "desc_zh_tw": "多欄微圖表、側欄、來源線、資訊密度高。",
-          "desc_en": "Multi-column microcharts, sidebars, source lines, and dense information.",
-          "desc_ja": "多段組みの小型チャート、サイドバー、出典表記、高い情報密度。"
-        },
-        {
-          "id": "brutalist",
-          "label": "brutalist",
-          "label_zh": "粗野主义",
-          "label_zh_tw": "粗野主義",
-          "label_en": "brutalist",
-          "label_ja": "ブルータリズム",
-          "desc_zh": "报纸密度、粗线框、原始结构、扁平表达。",
-          "desc_zh_tw": "報紙密度、粗線框、原始結構、扁平表達。",
-          "desc_en": "Newspaper-like density, heavy rules, raw structure, and flat treatment.",
-          "desc_ja": "新聞のような情報密度、太い罫線、むき出しの構造、フラットな表現。"
-        }
-      ]
-    },
-    {
-      "group": "Expressive / print",
-      "group_zh": "表现 / 印刷",
-      "group_zh_tw": "表現 / 印刷",
-      "group_en": "Expressive / print",
-      "group_ja": "表現重視／印刷物風",
-      "items": [
-        {
-          "id": "memphis",
-          "label": "memphis",
-          "label_zh": "孟菲斯",
-          "label_zh_tw": "孟菲斯",
-          "label_en": "memphis",
-          "label_ja": "メンフィス",
-          "desc_zh": "撞色块、几何碎片、粗描边。",
-          "desc_zh_tw": "撞色塊、幾何碎片、粗描邊。",
-          "desc_en": "Contrasting color blocks, geometric scraps, and heavy outlines.",
-          "desc_ja": "コントラストの強い色面、幾何学的な断片、太いアウトライン。"
-        },
-        {
-          "id": "zine",
-          "label": "zine",
-          "label_zh": "小刊",
-          "label_zh_tw": "小刊",
-          "label_en": "zine",
-          "label_ja": "ジン（自主制作誌）",
-          "desc_zh": "孔版印刷错位、半色调、有限色、印刷颗粒。",
-          "desc_zh_tw": "孔版印刷錯位、半色調、有限色、印刷顆粒。",
-          "desc_en": "Riso offsets, halftones, limited colors, and print grain.",
-          "desc_ja": "リソグラフ印刷特有の版ズレ、ハーフトーン、限られた色数、印刷の粒感。"
-        },
-        {
-          "id": "vintage-poster",
-          "label": "vintage-poster",
-          "label_zh": "复古海报",
-          "label_zh_tw": "復古海報",
-          "label_en": "vintage-poster",
-          "label_ja": "ヴィンテージポスター",
-          "desc_zh": "20 世纪中期风格的扁平色块、半色调与暖调复古几何。",
-          "desc_zh_tw": "二十世紀中期的扁平色塊、半色調與暖調復古幾何。",
-          "desc_en": "Mid-century flat color blocks, halftones, and warm vintage geometry.",
-          "desc_ja": "ミッドセンチュリー調のフラットな色面、ハーフトーン、温かみのあるレトロな幾何学模様。"
-        },
-        {
-          "id": "paper-cut",
-          "label": "paper-cut",
-          "label_zh": "剪纸",
-          "label_zh_tw": "剪紙",
-          "label_en": "paper-cut",
-          "label_ja": "切り絵",
-          "desc_zh": "层叠剪纸、层间柔影、手作质感。",
-          "desc_zh_tw": "層疊剪紙、層間柔影、手作質感。",
-          "desc_en": "Layered cut paper, soft inter-layer shadows, and a handmade feel.",
-          "desc_ja": "重なり合う切り絵、層間の柔らかな影、手作り感のある質感。"
-        }
-      ]
-    },
-    {
-      "group": "Hand-drawn / brush",
-      "group_zh": "手绘 / 笔触",
-      "group_zh_tw": "手繪 / 筆觸",
-      "group_en": "Hand-drawn / brush",
-      "group_ja": "手描き／筆致",
-      "items": [
-        {
-          "id": "sketch-notes",
-          "label": "sketch-notes",
-          "label_zh": "手绘笔记",
-          "label_zh_tw": "手繪筆記",
-          "label_en": "sketch-notes",
-          "label_ja": "スケッチノート",
-          "desc_zh": "暖纸底、涂鸦线条、柔和彩块。",
-          "desc_zh_tw": "暖紙底、塗鴉線條、柔和彩塊。",
-          "desc_en": "Warm paper, doodle lines, and soft color blocks.",
-          "desc_ja": "温かみのある紙の質感、落書き風の線、柔らかい色面。"
-        },
-        {
-          "id": "ink-notes",
-          "label": "ink-notes",
-          "label_zh": "墨迹笔记",
-          "label_zh_tw": "墨跡筆記",
-          "label_en": "ink-notes",
-          "label_ja": "インクノート",
-          "desc_zh": "浅底、黑色手写墨迹、稀疏语义强调。",
-          "desc_zh_tw": "淺底、黑色手寫墨跡、稀疏語義強調。",
-          "desc_en": "Light background, black handwritten ink, and sparse semantic emphasis.",
-          "desc_ja": "明るい背景に黒の手書きインク、要所を絞った強調表現。"
-        },
-        {
-          "id": "chalkboard",
-          "label": "chalkboard",
-          "label_zh": "黑板",
-          "label_zh_tw": "黑板",
-          "label_en": "chalkboard",
-          "label_ja": "黒板",
-          "desc_zh": "深石板底、粉笔笔触、粉彩强调。",
-          "desc_zh_tw": "深板岩底、粉筆筆觸、粉彩強調。",
-          "desc_en": "Dark slate surface, chalk strokes, and pastel emphasis.",
-          "desc_ja": "濃いスレート調の背景に、チョークの筆致とパステルの強調色。"
-        },
-        {
-          "id": "ink-wash",
-          "label": "ink-wash",
-          "label_zh": "水墨",
-          "label_zh_tw": "水墨",
-          "label_en": "ink-wash",
-          "label_ja": "水墨画",
-          "desc_zh": "宣纸留白、笔触、印章、静气，新中式表达。",
-          "desc_zh_tw": "宣紙留白、筆觸、印章、靜氣，新中式表達。",
-          "desc_en": "Rice-paper whitespace, brushwork, seals, and a quiet contemporary Chinese tone.",
-          "desc_ja": "画仙紙の余白、筆致、落款印、静謐な現代中国風の表現。"
-        }
-      ]
-    },
-    {
-      "group": "Specialty",
-      "group_zh": "特殊风格",
-      "group_zh_tw": "特殊風格",
-      "group_en": "Specialty",
-      "group_ja": "特殊スタイル",
-      "items": [
-        {
-          "id": "pixel-art",
-          "label": "pixel-art",
-          "label_zh": "像素风",
-          "label_zh_tw": "像素風",
-          "label_en": "pixel-art",
-          "label_ja": "ピクセルアート",
-          "desc_zh": "严格像素网格、块状形体、有限色、扁平表达。",
-          "desc_zh_tw": "嚴格像素網格、塊狀形體、有限色、扁平表達。",
-          "desc_en": "Strict pixel grid, blocky shapes, limited colors, and flat treatment.",
-          "desc_ja": "厳密なピクセルグリッド、ブロック状の形状、限られた色数、フラットな表現。"
-        }
-      ]
-    }
-  ],
   "icons": [
     {
       "id": "chunk-filled",
@@ -1397,42 +1072,50 @@
   ],
   "image_usage": [
     {
-      "id": "ai",
-      "label": "AI 生成",
-      "label_zh": "AI 生成图",
-      "label_zh_tw": "生成配圖",
-      "label_en": "AI-generated",
-      "label_ja": "AI生成"
-    },
-    {
-      "id": "web",
-      "label": "Web 来源",
-      "label_zh": "网络来源",
-      "label_zh_tw": "網路來源",
-      "label_en": "Web-sourced",
-      "label_ja": "Webから取得"
+      "id": "unrestricted",
+      "label": "Unrestricted (AI chooses the mix)",
+      "label_zh": "不设限（AI 按题材自动组合）",
+      "label_zh_tw": "不設限（AI 按主題自動搭配）",
+      "label_en": "Unrestricted (AI chooses the mix)",
+      "label_ja": "制限なし（テーマに合わせて AI が選択）"
     },
     {
       "id": "provided",
-      "label": "用户提供",
-      "label_zh": "用户提供",
-      "label_zh_tw": "使用者提供",
-      "label_en": "User-provided",
-      "label_ja": "ユーザー提供"
+      "label": "Provided assets",
+      "label_zh": "已有素材",
+      "label_zh_tw": "現有素材",
+      "label_en": "Provided assets",
+      "label_ja": "手持ちの素材"
+    },
+    {
+      "id": "web",
+      "label": "Web search",
+      "label_zh": "网络搜索",
+      "label_zh_tw": "網路搜尋",
+      "label_en": "Web search",
+      "label_ja": "ウェブ検索"
+    },
+    {
+      "id": "ai",
+      "label": "AI images",
+      "label_zh": "AI 生图",
+      "label_zh_tw": "AI 生圖",
+      "label_en": "AI images",
+      "label_ja": "AI 画像生成"
     },
     {
       "id": "placeholder",
-      "label": "占位符",
-      "label_zh": "占位符",
+      "label": "Placeholders",
+      "label_zh": "占位",
       "label_zh_tw": "預留位置",
-      "label_en": "Placeholder",
+      "label_en": "Placeholders",
       "label_ja": "プレースホルダー"
     },
     {
       "id": "none",
-      "label": "不使用图片",
-      "label_zh": "不使用图片",
-      "label_zh_tw": "不使用圖片",
+      "label": "No images",
+      "label_zh": "无图",
+      "label_zh_tw": "無圖",
       "label_en": "No images",
       "label_ja": "画像なし"
     }
@@ -1490,19 +1173,19 @@
   "generation_mode": [
     {
       "id": "continuous",
-      "label": "continuous",
-      "label_zh": "连续模式",
-      "label_zh_tw": "連續模式",
-      "label_en": "continuous",
-      "label_ja": "連続モード"
+      "label": "Continuous",
+      "label_zh": "连续执行",
+      "label_zh_tw": "連續執行",
+      "label_en": "Continuous",
+      "label_ja": "連続作成"
     },
     {
       "id": "split",
-      "label": "split",
-      "label_zh": "分段模式",
-      "label_zh_tw": "分段模式",
-      "label_en": "split",
-      "label_ja": "分割モード"
+      "label": "Split handoff",
+      "label_zh": "分段交接",
+      "label_zh_tw": "分段交接",
+      "label_en": "Split handoff",
+      "label_ja": "分割して引き継ぐ"
     }
   ],
   "design_direction_mode": [
@@ -1526,11 +1209,11 @@
   "outline_mode": [
     {
       "id": "unrestricted",
-      "label": "Unrestricted",
-      "label_zh": "不设限",
-      "label_zh_tw": "不設限",
-      "label_en": "Unrestricted",
-      "label_ja": "制限なし",
+      "label": "Unrestricted (no fixed slide outline)",
+      "label_zh": "不设限（不锁逐页大纲）",
+      "label_zh_tw": "不設限（不固定逐頁大綱）",
+      "label_en": "Unrestricted (no fixed slide outline)",
+      "label_ja": "制限なし（各ページの構成は未定）",
       "desc_zh": "不预写逐页大纲，由 AI 在制作时自由编排内容与节奏。",
       "desc_zh_tw": "不預先撰寫逐頁大綱，由 AI 在製作時自由安排內容與節奏。",
       "desc_en": "Let AI arrange the content and pacing during production without a slide-by-slide outline.",
@@ -1573,40 +1256,148 @@
   ],
   "delivery_purpose": [
     {
-      "id": "text",
-      "label": "text",
-      "label_zh": "文字型 · 近读",
-      "label_zh_tw": "文字型 · 閱讀",
-      "label_en": "text / read-close",
-      "label_ja": "文書型・手元で読む",
-      "desc_zh": "页面脱离演讲者也能独立读懂：使用完整句、短段落、图注、表格和必要细节；项目符号只用于真正并列的项目。",
-      "desc_zh_tw": "即使沒有講者，頁面也能獨立讀懂：使用完整句、短段落、圖說、表格和必要細節；bullet 只用於真正並列的項目。",
-      "desc_en": "The page stands alone without a presenter: use complete sentences, short prose, captions, tables, and necessary detail; reserve bullets for genuinely parallel items.",
-      "desc_ja": "発表者がいなくてもページ単体で理解できる構成。完結した文、短い段落、キャプション、表、必要な細部を用い、箇条書きは本当に並列な項目だけに使う。"
+      "id": "unrestricted",
+      "label": "Unrestricted (balanced)",
+      "label_zh": "不设限（均衡）",
+      "label_zh_tw": "不設限（均衡）",
+      "label_en": "Unrestricted (balanced)",
+      "label_ja": "制限なし（バランス重視）"
+    },
+    {
+      "id": "presentation",
+      "label": "Presentation",
+      "label_zh": "演讲精简",
+      "label_zh_tw": "演講精簡",
+      "label_en": "Presentation",
+      "label_ja": "発表向け",
+      "desc_zh": "演讲者与视觉承担主要表达：一页一意，以简短主张、关键词、大图或大数字为主，细节交给口头讲述或备注，避免段落堆积。",
+      "desc_zh_tw": "講者與視覺承擔主要表達：一頁一意，以簡短主張、關鍵字、大圖或大數字為主，解釋進入講述或備忘稿，避免段落堆積。",
+      "desc_en": "The presenter and visuals carry the explanation: use one idea per page, concise claims, keywords, large visuals, or hero numbers; move detail into speech or notes and avoid paragraph dumps.",
+      "desc_ja": "発表者とビジュアルが説明を主に担う構成。1枚1メッセージで、短い主張、キーワード、大きな図や数値を中心にする。詳細は発表者の話やノートに回し、文章の詰め込みは避ける。"
     },
     {
       "id": "balanced",
-      "label": "balanced",
-      "label_zh": "均衡 · 商务",
-      "label_zh_tw": "均衡 · 商務",
-      "label_en": "balanced / business",
-      "label_ja": "バランス型・ビジネス",
+      "label": "Balanced",
+      "label_zh": "均衡",
+      "label_zh_tw": "均衡",
+      "label_en": "Balanced",
+      "label_ja": "バランス型",
       "desc_zh": "页面与演讲者共同承担信息：一条主结论配合简短说明、结构化证据或必要列表，适合路演和业务评审。",
       "desc_zh_tw": "頁面與講者共同承擔資訊：一個主結論配合簡短說明、結構化證據或必要列表，適合路演和業務評審。",
       "desc_en": "The page and presenter share the load: pair one primary claim with concise explanation, structured evidence, or a necessary list. Best for roadshows and business reviews.",
       "desc_ja": "ページと発表者で情報を分担する構成。主張を一つ置き、短い説明、構造化した根拠、または必要なリストを組み合わせる。ピッチや事業レビュー向け。"
     },
     {
-      "id": "presentation",
-      "label": "presentation",
-      "label_zh": "展示型 · 演讲",
-      "label_zh_tw": "展示型 · 演講",
-      "label_en": "presentation / keynote",
-      "label_ja": "プレゼン型・講演",
-      "desc_zh": "演讲者与视觉承担主要表达：一页一意，以简短主张、关键词、大图或大数字为主，细节交给口头讲述或备注，避免段落堆积。",
-      "desc_zh_tw": "講者與視覺承擔主要表達：一頁一意，以簡短主張、關鍵字、大圖或大數字為主，解釋進入講述或備忘稿，避免段落堆積。",
-      "desc_en": "The presenter and visuals carry the explanation: use one idea per page, concise claims, keywords, large visuals, or hero numbers; move detail into speech or notes and avoid paragraph dumps.",
-      "desc_ja": "発表者とビジュアルが説明を主に担う構成。1枚1メッセージで、短い主張、キーワード、大きな図や数値を中心にする。詳細は発表者の話やノートに回し、文章の詰め込みは避ける。"
+      "id": "text",
+      "label": "In-depth reading",
+      "label_zh": "深度查阅",
+      "label_zh_tw": "深入閱讀",
+      "label_en": "In-depth reading",
+      "label_ja": "じっくり読む",
+      "desc_zh": "页面脱离演讲者也能独立读懂：使用完整句、短段落、图注、表格和必要细节；项目符号只用于真正并列的项目。",
+      "desc_zh_tw": "即使沒有講者，頁面也能獨立讀懂：使用完整句、短段落、圖說、表格和必要細節；bullet 只用於真正並列的項目。",
+      "desc_en": "The page stands alone without a presenter: use complete sentences, short prose, captions, tables, and necessary detail; reserve bullets for genuinely parallel items.",
+      "desc_ja": "発表者がいなくてもページ単体で理解できる構成。完結した文、短い段落、キャプション、表、必要な細部を用い、箇条書きは本当に並列な項目だけに使う。"
+    }
+  ],
+  "page_count": [
+    {
+      "id": "unrestricted",
+      "label": "Unrestricted (default)",
+      "label_zh": "不设限（默认）",
+      "label_zh_tw": "不設限（預設）",
+      "label_en": "Unrestricted (default)",
+      "label_ja": "制限なし（既定）"
+    },
+    {
+      "id": "specified",
+      "label": "Set a count or range",
+      "label_zh": "指定页数或区间",
+      "label_zh_tw": "指定頁數或範圍",
+      "label_en": "Set a count or range",
+      "label_ja": "ページ数または範囲を指定"
+    }
+  ],
+  "palettes": [
+    {
+      "id": "tide",
+      "label": "Coast",
+      "label_zh": "海岸",
+      "label_zh_tw": "海岸",
+      "label_en": "Coast",
+      "label_ja": "海岸",
+      "palette": {
+        "background": "#F7FAFF",
+        "secondary_bg": "#E4EEFB",
+        "primary": "#163E76",
+        "accent": "#2575E4",
+        "secondary_accent": "#29B6B9",
+        "body_text": "#12263C"
+      }
+    },
+    {
+      "id": "orchard",
+      "label": "Tea garden",
+      "label_zh": "茶园",
+      "label_zh_tw": "茶園",
+      "label_en": "Tea garden",
+      "label_ja": "茶畑",
+      "palette": {
+        "background": "#FAF9F3",
+        "secondary_bg": "#E8EEE3",
+        "primary": "#194F43",
+        "accent": "#368C72",
+        "secondary_accent": "#E6A349",
+        "body_text": "#213934"
+      }
+    },
+    {
+      "id": "clay",
+      "label": "Terracotta",
+      "label_zh": "陶土",
+      "label_zh_tw": "陶土",
+      "label_en": "Terracotta",
+      "label_ja": "テラコッタ",
+      "palette": {
+        "background": "#FFFAF5",
+        "secondary_bg": "#F4E7DA",
+        "primary": "#673832",
+        "accent": "#D95C37",
+        "secondary_accent": "#E8AB63",
+        "body_text": "#392A2B"
+      }
+    },
+    {
+      "id": "iris",
+      "label": "Iris",
+      "label_zh": "鸢尾",
+      "label_zh_tw": "鳶尾",
+      "label_en": "Iris",
+      "label_ja": "アイリス",
+      "palette": {
+        "background": "#FBF9FF",
+        "secondary_bg": "#EFE8FF",
+        "primary": "#483281",
+        "accent": "#7756D2",
+        "secondary_accent": "#E783AF",
+        "body_text": "#27203D"
+      }
+    },
+    {
+      "id": "night",
+      "label": "Nightfall",
+      "label_zh": "夜航",
+      "label_zh_tw": "夜航",
+      "label_en": "Nightfall",
+      "label_ja": "夜空",
+      "palette": {
+        "background": "#131D32",
+        "secondary_bg": "#253452",
+        "primary": "#B2DEFF",
+        "accent": "#57D6C9",
+        "secondary_accent": "#FBBE65",
+        "body_text": "#F2F6FD"
+      }
     }
   ]
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-PPT Master - Quick Mode Verification Tests
+PPT Master - Quick and Guided Mode Verification Tests
 
 Check the project CLI against real draft publication and isolated step failures.
 
@@ -34,7 +34,35 @@ if str(_SCRIPTS) not in sys.path:
 
 import pptx_preview  # noqa: E402
 import project_manager  # noqa: E402
+from project_management.compile_lock import compile_lock  # noqa: E402
 
+_DESIGN = """<!-- ppt-master-schema: design-spec/v1 -->
+# Sales - Design Spec
+
+## I. Project Information
+| Item | Value |
+| --- | --- |
+| Project Name | Sales |
+| Primary Language | en-US |
+| Outline Mode | unrestricted |
+| Page Count | 1 |
+| Reading Mode | unrestricted |
+| Reference Document | docs/brand.md |
+| Image Usage | unrestricted |
+| AI Image Acquisition Path | auto |
+| Generation Mode | continuous |
+| Spec Refinement | disabled |
+| Speaker Notes | enabled |
+| Custom Animations | enabled |
+| Narration Audio | disabled |
+
+## II. Canvas Specification
+| Property | Value |
+| --- | --- |
+| Format | PPT 16:9 |
+| Dimensions | 1280 × 720 |
+| viewBox | `0 0 1280 720` |
+"""
 _SVG = (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" lang="en-US" '
     'data-pptx-page-role="cover" font-family="Arial, sans-serif">'
@@ -104,6 +132,8 @@ class QuickVerifyTests(unittest.TestCase):
             (self.preview / name).write_bytes(b"stale")
         with patch.object(pptx_preview, "_find_soffice", return_value=None):
             result = self._json("--animation-effect", "none", "-t", "fade", "--image-sizing", "display")
+        self.assertEqual(result["mode"], "quick")
+        self.assertEqual(result["svg_final"], "skipped")
         self.assertEqual(result["expanded"], [])
         self.assertEqual(result["slide_count"], 1)
         self.assertEqual(result["checker"]["passed"], 1)
@@ -120,6 +150,34 @@ class QuickVerifyTests(unittest.TestCase):
         self.assertEqual(result["delivery"]["blockers"], 0)
         with zipfile.ZipFile(self._publish(result)) as archive:
             self.assertIn(b"Regional results.", archive.read("ppt/notesSlides/notesSlide1.xml"))
+
+    def _compile(self, design: str = _DESIGN) -> None:
+        (self.project / "design_spec.md").write_text(design, encoding="utf-8")
+        compile_lock(self.project)
+
+    def test_real_locked_project_verifies_and_publishes_in_each_mode(self) -> None:
+        self._compile()
+        for mode in ("auto", "guided", "quick"):
+            with self.subTest(mode=mode):
+                result = self._json("--mode", mode, "--skip-preview")
+                guided = mode != "quick"
+                self.assertEqual(result["mode"], "guided" if guided else "quick")
+                self.assertEqual(result["svg_final"], "generated" if guided else "skipped")
+                if guided:
+                    self.assertTrue((self.project / "svg_final" / self.slide.name).is_file())
+                self.assertEqual(result["notes"]["status"], "split")
+                self.assertEqual(result["animations"], "passed")
+                self.assertEqual(result["delivery"]["blockers"], 0)
+                self._publish(result)
+                (self.project / "exports").rename(self.project / f"published-{mode}")
+
+    def test_auto_uses_guided_roster_guard_before_drafting(self) -> None:
+        self._compile(_DESIGN.replace("Page Count | 1", "Page Count | 2"))
+        result = self._json("--skip-preview", expected=1)
+        self.assertEqual(result["mode"], "guided")
+        self.assertEqual(result["failed_step"], "checker")
+        self.assertIn("Page Count", result["error"])
+        self.assertFalse(self.draft.exists())
 
     def test_real_native_expansion_and_static_publication(self) -> None:
         chart = (
@@ -226,6 +284,23 @@ class QuickVerifyTests(unittest.TestCase):
                 self.assertIn("broken slide" if step == "delivery" else "deliberate failure", result["error"])
                 self.assertEqual(child.call_count, index)
                 self.assertEqual(Path(child.call_args.args[0][1]).stem, script)
+
+    def test_guided_flags_and_optional_finalize_failure(self) -> None:
+        self.failure = "finalize_svg"
+        with patch("subprocess.run", side_effect=self._simulate) as child:
+            result = self._json("--mode", "guided", "--skip-preview", "--no-merge")
+        calls = [call.args[0] for call in child.call_args_list]
+        self.assertEqual([Path(c[1]).stem for c in calls], [
+            "svg_quality_checker", "total_md_split", "animation_config", "finalize_svg",
+            "svg_to_pptx", "pptx_delivery_check",
+        ])
+        project = str(self.project)
+        self.assertEqual(calls[0][2:], [project, "--canonical-authoring", "--stage", "final", "--receipt", "json"])
+        self.assertEqual(calls[3][2:], [project])
+        self.assertEqual(calls[4][2:], [project, "--draft", "--no-merge"])
+        self.assertEqual(result["mode"], "guided")
+        self.assertEqual(result["svg_final"], "skipped")
+        self.assertIn("--publish-draft", result["publish_command"])
 
     def test_skip_expand_and_absent_sidecars_in_text_mode(self) -> None:
         self.failure = None
