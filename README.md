@@ -290,7 +290,7 @@ pip install -r requirements.txt
 > /plugin install ppt-master@ppt-master
 > ```
 >
-> Both install paths above only fetch the skill files (not the full repo); you still need to `pip install -r requirements.txt` from the installed location for the post-processing scripts to run.
+> Both install paths above only fetch the skill files (not the full repo); install Python dependencies from the directory containing `SKILL.md` (for plugin-root installs under `skills/`, run `python3 -m pip install -r "ppt-master/requirements.txt"`; for single-skill directory installs, run `python3 -m pip install -r requirements.txt`).
 
 ### 4. Create
 
@@ -310,15 +310,15 @@ You: Please turn the following into a PPT: [paste your content here...]
 
 **[Quick Mode](./docs/getting-started.md#quick-mode) runs by default.** The AI follows your requirements, chooses the remaining design details, and takes the source material through authoring, verification, and PPTX export in one pass.
 
-**[Guided Mode](./docs/getting-started.md#guided-mode) starts on request.** Ask to compare designs, confirm a palette, review the outline, or split the work across sessions.
+**[Guided Mode](./docs/getting-started.md#guided-mode) starts on request.** Ask to confirm constraints upfront, supply a reference spec document, review the outline, or split the work across sessions.
 
 ```
-You: Make a 5-slide deck from projects/q3-report/sources/report.pdf. Show me the outline and design options before you create the slides.
+You: Make a 5-slide deck from projects/q3-report/sources/report.pdf. Confirm my constraints and show me the outline before creating slides.
 ```
 
 > **Output** — Find your editable DrawingML deck in `exports/<name>_<timestamp>.pptx`. Guided Mode also runs a separate preview step for `svg_final/`. Charts and tables ship as editable shapes by default. Pass `--native-charts-and-tables` for data-backed PowerPoint Chart / Table objects with **Edit Data** and the filename suffix `_native_charts_tables.pptx`. Formulas compile to editable OMML for PowerPoint 2010+. See the [FAQ](./docs/faq.md) for backups, notes, animations, narration, and compatibility.
 
-> **Already have a `.pptx` you want to reuse?** Give the AI the deck and material and ask it to "fill this deck with the new content" — Edit Native PPTX keeps the design and unchanged pages byte-for-byte, edits chosen pages, supports selection/reordering, and can add notes or narration. See the [FAQ](./docs/faq.md) and [workflow](./skills/ppt-master/workflows/edit-native-pptx.md).
+> **Already have one or more `.pptx` files?** To keep one deck's exact slide shell and fill/edit selected slides, ask to "fill this deck with the new content" (**Edit Native PPTX** keeps unchanged slides byte-for-byte). To use 1–N `.pptx` decks as one-off style/layout references while authoring a fresh deck from new content, simply pass both — **Generate PPTX** runs `project_manager.py inspect-reference` to isolate visual cues without mixing old content. See the [FAQ](./docs/faq.md).
 
 > **Something went wrong?** If the AI loses context, ask it to read `skills/ppt-master/SKILL.md`; for everything else, check the **[FAQ](./docs/faq.md)** — it covers model selection, layout issues, export problems, and more. Continuously updated from real user reports.
 

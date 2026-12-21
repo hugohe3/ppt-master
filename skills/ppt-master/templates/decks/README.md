@@ -6,7 +6,7 @@
 |---|---|
 | Template kind | `deck`: application context + integrated identity + structure |
 | Internal creation strategy | AI-derived `standard` / `fidelity` for a new system or `mirror` for validated source materialization; tool provenance, not a user choice |
-| Application planning | Strategist decides which prototypes to select, repeat, skip, or reorganize and derives the exporter behavior |
+| Application planning | Guided Mode Strategist (or Quick Mode active context) decides which prototypes to select, repeat, skip, or reorganize and derives the exporter behavior |
 | PPTX structure | The workspace is `structured`; the plan decides whether pages compile its structure or use it as visual reference |
 
 The tracked built-in [`decks_index.json`](./decks_index.json) maps `deck_id → { summary, canvas_format, page_count, primary_color }`; this README enumerates no decks. Index summaries lead with the presentation family and outcome — visual tone alone never selects a Deck; open its Template Overview to judge fit.
@@ -39,14 +39,14 @@ page_count: <N>
 
 ## I. Template Overview
 ## II. Color Scheme
-## III. Typography                 # optional — omit when left unrestricted downstream
+## III. Typography
 ## IV. Signature Design Elements
 ## V. Page Roster
-## VI. Assets                      # omit when none
-## VII. Placeholder Overrides      # omit when none
+## VI. Assets
+## VII. Placeholder Overrides
 ```
 
-`replication_mode` records how the workspace was produced. `Template Overview` is descriptive application context — family, intended audiences/outcomes, delivery/reading assumptions, representative roles — broad when the source supports related uses yet specific enough to help Strategist understand the resource. `Page Roster` lists every SVG with its Master/Layout identity, role, visual character, reusable slots, and capacity, never marking pages required/optional/repeatable or content fixed/replaceable/example-only. Every additional authored Master is a distinct reusable design family.
+Omit `## III. Typography` when left unrestricted downstream, and omit `## VI. Assets` or `## VII. Placeholder Overrides` when none apply (never append inline comments to `##` headings). `replication_mode` records how the workspace was produced. `Template Overview` is descriptive application context — family, intended audiences/outcomes, delivery/reading assumptions, representative roles — broad when the source supports related uses yet specific enough to help Strategist understand the resource. `Page Roster` lists every SVG with its Master/Layout identity, role, visual character, reusable slots, and capacity, never marking pages required/optional/repeatable or content fixed/replaceable/example-only. Every additional authored Master is a distinct reusable design family.
 
 ## Structured SVG contract
 

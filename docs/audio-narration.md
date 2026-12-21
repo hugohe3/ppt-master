@@ -69,7 +69,7 @@ The manual examples select a destination with `-o`. For verified delivery in eit
 If you want to skip the AI flow and call the script directly:
 
 ```bash
-# 1. Make sure speaker notes are split (post-processing Step 7.1):
+# 1. Make sure speaker notes are split (quick-verify runs this automatically):
 python3 skills/ppt-master/scripts/total_md_split.py <project_path>
 
 # 2A. Generate MP3/SRT pairs with edge-tts (default, no API key)

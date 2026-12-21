@@ -92,7 +92,7 @@ python3 "${SKILL_DIR}/scripts/slice_images.py" <project>/images/<group>_plate_ke
 ## 5. Global Hard Rules (Append to Every Prompt)
 
 - **5.1 HEX is not text**: *"Color values (HEX codes like #1E3A5F) and color names are rendering guidance only — do NOT display HEX codes, color names, or palette labels as visible text anywhere in the image."*
-- **5.2 Human depiction**: match facial detail/realism to the rendering; never request an identifiable real person/celebrity likeness without explicit user authorization in `Reference`.
+- **5.2 Human depiction**: match facial detail/realism to the rendering; never fabricate documentary photographs or likenesses of real named people or exact commercial products with AI — source verifiable user or official/editorial web images instead.
 - **5.3 Text policy (two-layer ownership)**: Layer 1 (baked `embedded`) owns figure-internal labels (axes, units, schematic nodes, panel markers) and stable decorative lettering; Layer 2 (native `<text>`) owns editable titles, body, bullets, captions, chrome, and data. Decide by **editability**, never pre-judge by script or string length:
   - `none`: *"NO text of any kind anywhere in the image — no letters, numbers, signs, watermarks, labels, or written symbols."*
   - `embedded`: quote exact characters and describe glyph treatment (echo deck typography family when matching; freely style decorative lettering). For non-Latin `embedded` lettering, inspect once purely for exact character match — retry up to 3 times on typo, then fall back to native `<text>`.

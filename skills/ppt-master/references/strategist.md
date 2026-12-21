@@ -59,7 +59,7 @@ Omit any visual dimension the user left **Unrestricted** — do not backfill cat
 ### d. Image Sources (`image_usage`) & Upfront vs On-the-Fly Assets
 
 - **`image_usage: ["unrestricted"]` (default)**: no artificial image-source lock. In `§VIII Image Resource List`, list any already-imported `user` (`Existing`) photos as a free reusable pool (never lock `user` photos to slide slots) plus any upfront `ai`/`web`/`slice` acquisitions you choose to stage before Step 6; Executor remains free to combine `provided`, `web`, `ai`, and local deterministic `geo_map.py` / `image_treat.py` / `svg_draft.py` assets by subject.
-- **Restricted `image_usage`**: honor exact selected sources (`provided→user`, `web→web`, `ai→ai`, `placeholder→placeholder`, or `none` = omit §VIII and forbid images; record explicit bans like `No AI-generated images (user)` under `## Forbidden` when user excluded a source). For upfront external `ai`/`web`/`slice` briefs, load [`strategist-image.md`](./strategist-image.md) on demand.
+- **Restricted `image_usage`**: record explicit `Image Usage` in `§I Project Information` and honor exact selected sources (`provided→user` plus local deterministic `script`, `web→web`, `ai→ai`, `placeholder→placeholder`, or `none` = omit `§VIII`, set `AI Image Acquisition Path: none`, and forbid images; record explicit bans like `No AI-generated images (user)` under `## Forbidden` when user excluded a source). When `Image Usage` excludes `ai` and is not `unrestricted`, set `AI Image Acquisition Path: none`. For upfront external `ai`/`web`/`slice` briefs, load [`strategist-image.md`](./strategist-image.md) on demand.
 
 ### e. Planned Outlines, Charts & Speaker Notes
 
@@ -69,7 +69,7 @@ Omit any visual dimension the user left **Unrestricted** — do not backfill cat
 
 ## 2. Authoring `design_spec.md` & Compiling `spec_lock.md`
 
-1. Read `${SKILL_DIR}/templates/design_spec_reference.md` and write `design_spec.md` (`design-spec/v1`) once from retained final confirmation and sources — write ONLY the §I/§II/§VIII baseline plus explicitly restricted sections (`restricted_fields`, `custom_requirements`, explicit `reference_doc` / template rules), omitting every unrestricted visual section (`§III`–`§VI`) and omitting `§IX` when `Outline Mode: unrestricted`. Place verbatim user prohibitions tagged `(user)` under `## Forbidden`.
+1. Read `${SKILL_DIR}/templates/design_spec_reference.md` and write `design_spec.md` (`design-spec/v1`) once from retained final confirmation and sources — write ONLY the `§I`/`§II` baseline (plus `§VIII` when images exist/are planned; omit `§VIII` when `Image Usage: none`) and explicitly restricted sections (`restricted_fields`, `custom_requirements`, explicit `reference_doc` / template rules), omitting every unrestricted visual section (`§III`–`§VI`) and omitting `§IX` when `Outline Mode: unrestricted`. Place verbatim user prohibitions tagged `(user)` under `## Forbidden`.
 2. ⛔ **GATE 1 — active-decision fidelity**: verify every restricted choice is faithfully captured and zero fake locks were invented for unrestricted dimensions (`Required Coverage`, `AI Image Acquisition Path`, `Generation Mode`, `Spec Refinement`, and three effective production outcomes + provenance). Repair any omission before refinement or compilation.
 3. For `refine_spec: true` (always `Outline Mode: planned`), run [`refine-spec`](../workflows/stages/refine-spec.md) and wait for explicit chat approval.
 4. ⛔ **GATE 2 — deterministic lock compilation & validation**: never hand-write `spec_lock.md`; run:

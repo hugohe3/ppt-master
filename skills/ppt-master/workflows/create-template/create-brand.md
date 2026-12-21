@@ -63,33 +63,35 @@ primary_color: "#XXXXXX"   # required with II. Color Scheme; omit otherwise
 | Tone | <one-line tone or unrestricted> |
 | Sources | <official URL or bundled asset paths; version/date when known> |
 
-## II. Color Scheme   # optional — omit if unrestricted
+<!-- Optional sections II–VII: include only dimensions this Brand locks; omit unrestricted sections (never append comments to ## headings). -->
+
+## II. Color Scheme
 | Role | HEX | Provenance |
 |---|---|---|
 | primary | #XXXXXX | fact \| approx \| user |
 | secondary | #XXXXXX | fact \| approx \| user |
 | accent | #XXXXXX | fact \| approx \| user |
 
-## III. Typography   # optional
+## III. Typography
 | Role | Family | Weight |
 |---|---|---|
 | title | <family> | <weight> |
 | body | <family> | <weight> |
 
-## IV. Logo   # optional
+## IV. Logo
 - File: `../images/logo.<ext>` or `none`
 - Usage: cover-only \| every-page \| never
 
-## V. Voice & Tone   # optional
+## V. Voice & Tone
 - Formality: formal \| neutral \| casual
 - Person: informal-you \| formal-you \| we \| none
 - Emoji: allowed \| forbidden
 - Abbreviations: spell-out-first \| common-abbrev-allowed
 
-## VI. Icon Style   # optional
+## VI. Icon Style
 - Preference: linear \| filled \| duotone \| <custom>
 
-## VII. Visual Assets   # only with real images/ or icons/
+## VII. Visual Assets
 ```
 
 A manual's usage rules — color frequency, logo prohibitions, banned words, size scale, photo policy, fixed footer text — belong as bullets under the section they govern. Keep a supplied logo's extension; name one default entity when several lockups exist; create a separate workspace for materially different subsidiary/campaign identities.

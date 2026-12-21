@@ -57,7 +57,7 @@ Verify current behavior before accepting a "fix" or "feature".
 
 - **Fix the root cause; don't paper over an attribute/state nobody consumes** — removing an unconsumed `width`/`height` requirement beat backfilling it (#221).
 - **Checks/validation should guard only what downstream actually consumes** (#221).
-- **Respect abstraction layers and the single confirmation point** — image strategy is a Step 4 (Eight Confirmations) decision; Step 5 is execution, not a place to re-decide (#88).
+- **Respect abstraction layers and the single confirmation point** — image strategy is a Step 4 (two-stage constraint-first confirmation) decision; Step 5 is execution, not a place to re-decide (#88).
 - **Take the valid signal, land it our way** — fold the real gain into the existing path instead of swapping an engine or adding a dependency (#207).
 
 ### E. Evidence & process

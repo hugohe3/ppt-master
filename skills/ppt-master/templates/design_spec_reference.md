@@ -32,6 +32,7 @@ Single source of truth for Guided Mode projects (`<!-- ppt-master-schema: design
 | Desired Audience Outcome | <confirmed or blank> |
 | Core Message / Ask / Action | <confirmed or blank> |
 | Reading Mode | unrestricted |
+| Image Usage | unrestricted |
 | AI Image Acquisition Path | auto |
 | Generation Mode | continuous |
 | Spec Refinement | disabled |

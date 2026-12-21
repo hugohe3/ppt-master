@@ -161,7 +161,7 @@ authorship, so a source outside that boundary must either use `standard` /
 
 ## 2. `design_spec.md` schema per kind
 
-The schema only specifies the **required** fields. "Don't write what isn't necessary" — if a field isn't listed here, don't add it.
+Constraint-first template rule: every kind defines a minimal required core plus **optional** locked sections — omit any dimension this template does not intentionally lock so downstream Generate keeps it `unrestricted`.
 
 ### Brand schema
 
@@ -171,21 +171,21 @@ The schema only specifies the **required** fields. "Don't write what isn't neces
 ---
 brand_id: <slug>
 kind: brand
-summary: <one-line use cases, including primary color>
-primary_color: "<HEX>"
+summary: <one-line use cases>
+primary_color: "<HEX>"   # required only when II. Color Scheme is present
 ---
 ```
 
-**Body sections** (full identity segment)
+**Body sections** (`I. Brand Overview` + at least one locked section from `II`–`VI`; omit unrestricted sections)
 
-| § | Title | Required fields |
+| § | Title | Status & fields |
 |---|---|---|
-| I | Brand Overview | Brand Name / Use Cases / Tone |
-| II | Color Scheme | role / HEX / provenance (`fact` official truth \| `approx` derived) / notes |
-| III | Typography | role / family / weight |
-| IV | Logo | file / form / usage + clearspace and lockup rules |
-| V | Voice & Tone | formality / person / emoji / abbreviation policy |
-| VI | Icon Style | preference (stroke / filled / duotone …) + recommended libraries |
+| I | Brand Overview | **Required** — Brand Name / Use Cases / Tone / Sources |
+| II | Color Scheme | Optional — role / HEX / provenance (`fact` \| `approx` \| `user`) / notes |
+| III | Typography | Optional — role / family / weight |
+| IV | Logo | Optional — file / form / usage + clearspace and lockup rules |
+| V | Voice & Tone | Optional — formality / person / emoji / abbreviation policy |
+| VI | Icon Style | Optional — preference (stroke / filled / duotone …) + recommended libraries |
 
 **Forbidden**: canvas viewBox, page types, SVG roster — those are layout's responsibility.
 
@@ -202,17 +202,17 @@ keywords: [tag1, tag2, tag3]
 ---
 ```
 
-**Body sections** (direction/method segment)
+**Body sections** (`I. Style Overview` + at least one substantive direction section from `II`–`VI`; omit unrestricted sections)
 
-| § | Title | Required content |
+| § | Title | Status & content |
 |---|---|---|
-| I | Style Overview | Name, broad best fit, reusable intent, and sources; no bound audience/outcome |
-| II | Communication Method | Preferred mode seed, argument flow, page-message discipline, and evidence discipline |
-| III | Page Role Vocabulary | Open roles with communication jobs, evidence obligations, and composition tendencies; no order/count |
-| IV | Evidence & Data Expression | Claim/evidence rules, fact/assumption/implication/recommendation distinction, chart/table/source guidance |
-| V | Visual System Defaults | Visual-style seed, composition, density, decoration, rhythm, and optional fallback palette/type defaults |
-| VI | Image & Icon Direction | Rendering, usage, and treatment guidance without an inventory or page mapping |
-| VII | Review Focus | Extra checks used only when the user separately enables visual review |
+| I | Style Overview | **Required** — Name, broad best fit, reusable intent, and sources; no bound audience/outcome |
+| II | Communication Method | Optional — optional mode seed, argument flow, page-message discipline, and evidence discipline |
+| III | Page Role Vocabulary | Optional — open roles with communication jobs, evidence obligations, and composition tendencies; no order/count |
+| IV | Evidence & Data Expression | Optional — claim/evidence rules, chart/table/source guidance |
+| V | Visual System Defaults | Optional — optional visual-style seed, composition, density, decoration, rhythm, and optional fallback palette/type defaults |
+| VI | Image & Icon Direction | Optional — rendering, usage, and treatment guidance without an inventory or page mapping |
+| VII | Review Focus | Optional — extra checks used only when the user separately enables visual review |
 
 Style writes no SVG and never owns official Brand identity, Deck application,
 canvas, page count/order, Master/Layout/placeholder structure, or page-specific
@@ -292,27 +292,27 @@ primary_color: "<HEX>"
 
 **Body sections** (application + integrated identity/structure)
 
-| § | Title | Segment |
+| § | Title | Segment & status |
 |---|---|---|
-| I | Template Overview | Application |
-| II | Color Scheme | Identity |
-| III | Typography | Identity; omit only when the shared default stack is used |
-| IV | Signature Design Elements | Template-specific identity motifs and reusable structural grammar |
-| V | Page Roster | Structure |
-| VI | Assets | Identity/supporting assets; omit when none |
-| VII | Placeholder Overrides | Structure vocabulary; omit when none |
+| I | Template Overview | **Required** — Application |
+| II | Color Scheme | Optional (when identity palette is locked; frontmatter `primary_color` stays required on Deck) — Identity |
+| III | Typography | Optional — omit when typography stays unrestricted downstream |
+| IV | Signature Design Elements | **Required** — Template-specific identity motifs and reusable structural grammar |
+| V | Page Roster | **Required** — Structure |
+| VI | Assets | Optional — Identity/supporting assets; omit when none |
+| VII | Placeholder Overrides | Optional — Structure vocabulary; omit when none |
 
 Template Overview identifies the recurring presentation family, intended
 audiences and outcomes, delivery/reading assumptions, and representative
 narrative or page roles. Page Roster factually describes each prototype's
 Master/Layout/slot contract, visual character, intended role, and capacity. It
 must not assign required/optional/repeatable or fixed/replaceable/example-only
-policy; Strategist derives those decisions for the current content.
+policy; Guided Mode Strategist or Quick Mode's active agent derives those decisions for the current content.
 
 Portable canvas fields, `page_count`, and the explicit SVG roster carry the
 rest of the structure contract. General spacing, font-ratio, SVG, and
 placeholder rules remain centralized and are not copied into each deck spec.
-Omitted conditional sections mean “shared default or no asset”, not “another
+Omitted conditional sections mean “left unrestricted downstream or no asset”, not “another
 kind owns this segment”.
 
 ---

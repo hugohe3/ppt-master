@@ -10,11 +10,11 @@
 | Outline Mode | unrestricted |
 | Page Count | unrestricted |
 | Primary Language | [fill BCP-47, e.g. zh-CN or en-US] |
-| Target Audience | [optional or leave blank] |
-| Communication Intent | [optional or leave blank] |
-| Desired Audience Outcome | [optional or leave blank] |
-| Core Message / Ask / Action | [optional or leave blank] |
-| Delivery Context | [optional or leave blank] |
+| Target Audience | |
+| Communication Intent | |
+| Desired Audience Outcome | |
+| Core Message / Ask / Action | |
+| Delivery Context | |
 | Reading Mode | unrestricted |
 | Image Usage | unrestricted |
 | AI Image Acquisition Path | auto |
@@ -81,10 +81,13 @@ running `project_manager.py compile-lock <project_path>`.
 | Filename | Content | Crop Policy | Acquire Via | Status |
 | --- | --- | --- | --- | --- |
 
-## IX. Content Outline (Outline Mode: planned ONLY)
+<!-- Outline Mode: planned ONLY (omit §IX when Outline Mode is unrestricted) -->
+## IX. Content Outline
 ### Part 1: [Section Title]
 
 #### Slide 01 - [Title]
+- **Audience move**: [fill]
+- **Relationships**: [fill or none]
 - **Rhythm**: anchor
 - **Title**: [fill]
 - **Core message**: [fill]
@@ -95,5 +98,5 @@ running `project_manager.py compile-lock <project_path>`.
 - **Content**: [requirements]
 
 ## Forbidden
-- [verbatim user prohibition only]
+- [verbatim user prohibition] (user)
 -->

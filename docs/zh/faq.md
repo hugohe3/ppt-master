@@ -145,7 +145,7 @@ python -m venv .venv
 
 ## Q: 能用 AI 生成配图吗？
 
-可以。Agent host 提供原生生图工具时，PPT Master 可直接使用，不需要另配服务商生图 API Key；也可以通过内置 `image_gen.py` 使用已配置的服务商后端。图片方案选择"AI 生图"即可，也可明确要求 Agent 使用自身生图工具。你还可以把自己的图片放到项目的 `images/` 目录下。
+可以。默认 `auto` 路径下，PPT Master 会优先使用已配置的供应商 API（`image_gen.py` 配置 `IMAGE_BACKEND` 与供应商 `*_API_KEY`）；若未配置 API 或 API 生成失败，则自动回落到 Agent host 的原生生图工具（无需另配生图 API Key）。你也可以显式指定 `api`、`host-native` 或 `manual`，或直接把自有图片放进项目的 `images/` 目录。
 
 ## Q: 为什么没有图标？图标应该默认出现在每一页吗？
 
@@ -155,11 +155,13 @@ python -m venv .venv
 
 ## Q: 没有生图 API Key，还能配图吗？
 
-可以。Agent host 提供原生生图能力时，选择"AI 生图"并要求它使用自身生图工具，不需要服务商生图 API Key。否则可在策略师的"图片方案"步骤选择"网络图片"；PPT Master 内置零配置的 `image_search.py`，在 Openverse 和 Wikimedia Commons 中搜索可商用的开放许可图片。零配置搜索适合作为兜底：能直接用，但图片质量不稳定，容易出现普通用户上传、构图随意、清晰度一般的素材。
+可以。若 Agent host 提供原生生图能力，`auto` 会自动回落到宿主自身生图工具（也可直接要求 `host-native`），无需另配生图 API Key；也可以使用网络搜图——默认快速模式按题材直接执行无需前置确认，常规模式也默认保持 `image_usage` 不设限。
 
-如果想要更现代的商业风照片，建议在 `.env` 里设置 `PEXELS_API_KEY` 和/或 `PIXABAY_API_KEY`（都是免费申请）。搜索会自动纳入 Pexels / Pixabay，人物、办公、生活方式、产品和插画类图片质量通常会明显更稳定。两种路径可以在同一份 deck 里混用（比如 hero 图用 AI 生成、团队照片用网络搜索）；如果选中的图片需要署名，Executor 会在该幻灯片自动添加就地小字署名。
+PPT Master 采用**按题材分流的混合网络搜图**：
 
-要清楚一点：**网络搜索只负责「找到一张相关、可下载、授权合规的图」，并不保证它在这一页里好看或贴切**——排序只看文字元数据，看不到画面。生成时多模态模型会读一份缩略图自查、不合适会重搜；但**要真正高质量，最可靠的还是你自己去搜**：在任何来源找到更合适的图，把链接给 AI，它会用 `image_search.py --from-url <链接>` 直接下载替换（记为手动来源、版权由你把关）。换图随时能做——生成途中或在实时预览里都行，不会打断流程。简而言之：把网络搜索当「兜底占位」，把人工挑图当「精修」。
+- **泛化商业配图、材质纹理与氛围场景**：直接走 `image_search.py --batch`，零配置即可通过 Openverse 与 Wikimedia Commons 检索；在 `.env` 里免费配置 `PEXELS_API_KEY` / `PIXABAY_API_KEY` 后会自动追加 Pexels / Pixabay，现代商业、办公、生活方式与插画质量明显更稳定。
+- **具名真实人物、地标建筑、特定艺术品或真实产品**：优先通过有界宿主网页搜索或 `wikimedia` 定位可核验的官方/媒体高清图源，再通过 `image_search.py --from-url <链接> --filename <文件名.jpg>` 下载（有明确许可时记录 `--license` / `--author` / `--license-url`，未核验许可时记为 `manual` 供用户把关；严禁用 AI 伪造真实人物或商业产品照）。
+- 同一份 deck 可按图混用路径（如原创封面用 AI，真实产品/建筑用可核验网图，自有素材放 `images/`）；选中需署名图片时 Executor 自动加就地小字署名。生成途中或实时预览时随时可用 `--from-url <链接> --filename <文件名.jpg>` 替换指定图片。
 
 ## Q: 能把 AI 生成的 PPT 效果图或截图还原成可编辑 PowerPoint 吗？
 
@@ -349,7 +351,8 @@ python3 skills/ppt-master/scripts/svg_to_pptx.py <project> -a auto --animation-t
 | 意图 | 路线 | 固定不变的东西 |
 |---|---|---|
 | 留内容 + 重做版式 | **Generate PPTX + beautify profile** | 页数、页序、每页文字、图表/表格数据 |
-| 换内容 + 留设计 | **Edit Native PPTX** | 保留原生设计；未改页面逐字节保留，选中页面可编辑、重排、重复或省略 |
+| 换内容 + 留原 PPT 页面壳 | **Edit Native PPTX** | 保留原生设计；未改页面逐字节保留，选中页面可编辑、重排、重复或省略 |
+| 一次性参考 1～N 份 PPT 风格/版式 + 新资料重做 | **Generate PPTX + `inspect-reference`** | 新内容严格留在 `sources/`；参考 PPT 隔离在 `analysis/reference_decks/` 中转 SVG、提取色值/字体与缩略图，无需建模板工作区 |
 | 只留内容，设计与分页都重来 | **Generate PPTX** | 源事实；故事结构和页数都可重构 |
 | 留内容 + 留设计 | 不必生成 | 直接用原文件 |
 

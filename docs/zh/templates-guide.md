@@ -158,25 +158,25 @@ Layout 工作区：skills/ppt-master/templates/layouts/presentation_core/
 
 ### 风格说明不是 Style 工作区
 
-**风格说明**是解释性语言（“极简风” / “Keynote 风” / “杂志风”），由 Strategist 转化为当前 deck 的具体设计选择。**Style 工作区**则是真实存在的 `kind: style` 模板，预写可复用沟通方法与视觉默认值；只有用户选择注册项、提供精确工作区 root，或接到当前 Create Template 交接后才会消费。
+**风格说明**是自由描述（“极简风” / “Keynote 风” / “杂志风”），在快速模式下直接作为本次创作约束，在常规模式下则作为可选限制项写入约束板。**Style 工作区**则是真实存在的 `kind: style` 模板，预写可复用沟通方法与视觉默认值；只有用户选择注册项、提供精确工作区 root，或接到当前 Create Template 交接后才会消费。
 
 | | Style 工作区 | 风格说明 |
 |---|---|---|
 | 怎么启用 | 在 Stage 1 选择模板、消息里给出精确目录路径，或当前 Create Template 交接 | 消息里写自由描述；不选择工作区 |
-| 提供什么 | 可复用方法、角色/证据纪律和视觉默认值；无身份真值或页面原型 | 由 Strategist 解释为 mode、visual style、色彩、字体、图标与图片方向 |
-| 常规模式如何确认 | 已存值作为最终 Stage 2 起点；Brand/Deck 身份和用户最终确认仍然权威 | 没有预写数值；Strategist 给出具体候选，由用户确认 |
+| 提供什么 | 可复用方法、角色/证据纪律和可选视觉默认值；无身份真值或页面原型 | 按用户原话记录限制条件，其余未声明维度一律保持 `unrestricted`（不设限） |
+| 常规模式如何确认 | 模板已锁定的章节预填进 Stage 2；Brand/Deck 身份与用户确认最高，模板省略维度保持不设限 | 进入 Stage 2 可编辑限制项（`custom_requirements` 或自定义视觉说明）；AI 不生成三套候选方案 |
 | 适用场景 | 跨项目复用论证与设计方法，但不锁页面 | 只表达当前项目想要的感觉 |
 
-风格描述和 Style 工作区仍走**两套机制**：“极简风”是解释性语言并留在自由设计，`templates/styles/<id>/` 则是真实注册工作区，必须在页面选择或通过精确路径提供。`kind: style`、最终 Stage 2 `visual_style` 与内部 `template_reuse_scope: style` 是三条不同轴。
+风格描述和 Style 工作区仍走**两套机制**：“极简风”是解释性语言并留在自由设计，`templates/styles/<id>/` 则是真实注册工作区，必须在页面选择或通过精确路径提供。`kind: style`、可选的 Stage 2 `visual_style` 与内部 `template_reuse_scope: style` 是三条不同轴。
 
 ### 风格说明如何被解释
 
-常规模式下，策略师会把方向拆成两个彼此独立的选择：
+快速模式（默认）下，AI 直接按你的风格说明创作，其余未指定维度全部自由发挥。常规模式下，明确要求的约束写入 Stage 2（所有未限制维度默认「不设限」），位于 [`references/modes/`](../../skills/ppt-master/references/modes/) 与 [`references/visual-styles/`](../../skills/ppt-master/references/visual-styles/) 的内置目录仅在用户或已安装模板明确点名某个目录 ID 时按需读取，不再预加载或拼装 AI 推荐候选：
 
-- **Mode** 决定 deck 怎么表达：`pyramid`、`narrative`、`instructional`、`showcase`、`briefing`，或经过确认的 `custom`。
-- **Visual style** 决定页面怎么呈现：内置方向包括 `swiss-minimal`、`editorial`、`dark-tech`、`data-journalism`、`ink-wash` 等，也支持 `custom`。
+- **Mode**（可选限制）：`pyramid`、`narrative`、`instructional`、`showcase`、`briefing`，或 `custom` 自定义说明。
+- **Visual style**（可选限制）：`swiss-minimal`、`editorial`、`dark-tech`、`data-journalism`、`ink-wash` 等内置 ID，或 `custom` 自定义说明。
 
-任意 mode 都可以搭配任意 visual style。“Keynote 风产品发布”这类描述可能同时影响两条轴，例如形成 `showcase` 叙事与高留白视觉系统，但它永远不是模板查找词。生成前，用户会确认最终组合。规范目录位于 [`references/modes/`](../../skills/ppt-master/references/modes/) 与 [`references/visual-styles/`](../../skills/ppt-master/references/visual-styles/)。
+“Keynote 风产品发布”这类描述永远不是模板查找词，它只引导本次 deck 的风格限制，同时保持未提及的维度全部开放。
 
 ---
 

@@ -146,7 +146,7 @@ That is not an unqualified `exports/` at the repository root. An explicitly supp
 
 ## Q: Can I use AI-generated images in my presentation?
 
-Yes. When the agent host exposes a native image tool, PPT Master can use it without a separate provider image-generation API key. It can also use the built-in `image_gen.py` through a configured provider. Choose "AI generation" for the image approach; you can explicitly ask the agent to use its own image tool. You can also place your own images in the project's `images/` folder.
+Yes. Under the default `auto` path, PPT Master prefers a configured provider API via `image_gen.py` (`IMAGE_BACKEND` + provider `*_API_KEY`) and automatically falls back to the agent host's native image tool (no separate image API key needed) when no API is configured or API generation fails. You can also explicitly select `api`, `host-native`, or `manual`, or place your own images in the project's `images/` folder.
 
 ## Q: Why are there no icons? Are icons supposed to appear on every slide?
 
@@ -156,11 +156,13 @@ See the [Strategist icon choice](../skills/ppt-master/references/strategist.md),
 
 ## Q: I don't have an image-generation API key — can I still get images?
 
-Yes. If the agent host exposes native image generation, choose "AI generation" and ask it to use its own image tool; this needs no provider image API key. Otherwise, pick "Web-sourced" in the Strategist's Image Usage step. PPT Master ships a zero-config `image_search.py` that searches openly-licensed images across Openverse and Wikimedia Commons. Zero-config search is a fallback: it works immediately, but quality can be uneven because many results are ordinary user uploads.
+Yes. If the agent host exposes native image generation, `auto` automatically falls back to the host's image tool (or explicitly request `host-native`) with no separate image API key. You can also use web image search — Quick Mode runs it automatically by subject with no upfront confirmation, and Guided Mode leaves `image_usage` `unrestricted` by default unless you restrict it.
 
-For better contemporary stock photography, set `PEXELS_API_KEY` and/or `PIXABAY_API_KEY` in `.env` (both are free). The search will include Pexels / Pixabay automatically, which usually improves people, workplace, lifestyle, product, and illustration images. You can mix paths in one deck (e.g. AI for hero illustrations, web for team photos). If a selected image requires attribution, Executor adds a small inline credit on the affected slide.
+PPT Master uses subject-aware hybrid web discovery:
 
-Be clear on what this buys you: **web search only finds *a* relevant, downloadable, license-clean image — it does not guarantee the image is good or right for that page**, because ranking sees text metadata, not the picture. During generation a multimodal model reads a thumbnail to sanity-check and re-queries a poor fit, but **the most reliable route to high quality is to search yourself**: find a better image anywhere, hand the AI its URL, and it downloads and swaps it in via `image_search.py --from-url <url>` (recorded as a manual source; rights are yours to verify). Replacement can happen any time — mid-generation or from live preview — without stopping the run. In short: treat web search as a placeholder fallback and manual picking as the polish step.
+- **Generic stock scenes, abstract textures, and moods**: `image_search.py --batch` works zero-config via Openverse and Wikimedia Commons, and automatically appends Pexels / Pixabay when free `PEXELS_API_KEY` / `PIXABAY_API_KEY` are set in `.env` for consistently stronger commercial stock quality.
+- **Named real-world people, landmarks, buildings, artworks, or exact products**: prefers bounded host web search or `wikimedia` to locate verifiable official/editorial URLs, downloaded via `image_search.py --from-url <url> --filename <name.jpg>` (recording explicit `--license` / `--author` / `--license-url` when available, or `manual` when unverified — never AI-fabricate real people or commercial products).
+- You can mix paths in one deck (e.g., AI for original hero illustrations, verified web images for real products/buildings, local photos from `images/`). If a selected image requires attribution, Executor adds a small inline credit on the slide. Swapping any image via `--from-url <url> --filename <name.jpg>` works mid-generation or from live preview.
 
 ## Q: Can I turn AI-generated slide mockups or screenshots into editable PowerPoint slides?
 
@@ -345,7 +347,7 @@ with unrelated material. The agent then authors each slide, resolves blocking ch
 
 Quick Mode supports native charts and tables, notes, motion, narration, and diagnostics. As in Guided Mode, ordinary decks include notes and custom animations by default. Narration requires a request. Image to PPTX and Beautify follow their own preservation defaults. The standard output path includes postflight and an SVG backup. An explicit output path skips backup.
 
-Flat decks derive PowerPoint theme colors and fonts from the finished SVGs. Structured decks preserve installed per-Master themes where available. Asking to choose a direction, review the outline or split work across sessions selects [Guided Mode](../skills/ppt-master/workflows/generate-pptx.md).
+Flat decks derive PowerPoint theme colors and fonts from the finished SVGs. Structured decks preserve installed per-Master themes where available. Asking to confirm constraints upfront, supply a reference spec document, review the outline, or split work across sessions selects [Guided Mode](../skills/ppt-master/workflows/generate-pptx.md).
 
 ## Q: Will long decks blow out the context window in one shot?
 
@@ -370,7 +372,8 @@ Think of "using an existing PPT" as two questions: **keep its content or not**, 
 | Intent | Route | What stays fixed |
 |---|---|---|
 | Keep content + redo layout | **Generate PPTX + beautify profile** | Page count, page order, per-slide wording, chart/table data |
-| Replace content + keep design | **Edit Native PPTX** | Native source design; unchanged pages stay byte-for-byte, while selected pages may be edited, reordered, repeated, or omitted |
+| Replace content + keep exact slide shell | **Edit Native PPTX** | Native source design; unchanged pages stay byte-for-byte, while selected pages may be edited, reordered, repeated, or omitted |
+| Reference 1–N PPTs for one-off style/layout + new content | **Generate PPTX + `inspect-reference`** | New content lives strictly in `sources/`; reference decks are isolated under `analysis/reference_decks/` for SVG/color/font/contact-sheet cues without building a reusable template |
 | Keep only content, redo design and pagination | **Generate PPTX** | Source facts; story structure and page count may change |
 | Keep content + keep design | No generation needed | Use the original file |
 

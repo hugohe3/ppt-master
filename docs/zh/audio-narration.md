@@ -66,7 +66,7 @@ python3 skills/ppt-master/scripts/notes_to_audio.py --list-voices --locale ja-JP
 手动示例用 `-o` 指定输出路径。两种生成模式正式交付时，都按[生成旁白第 4 步的 2B 分支](../../skills/ppt-master/workflows/stages/generate-audio.md#step-4-execute-no-further-interaction)暂存旁白草稿、验证并发布已通过检查的文件。
 
 ```bash
-# 1. 确保备注已切分（后处理 Step 7.1）
+# 1. 确保备注已切分（quick-verify 会自动执行此步骤）
 python3 skills/ppt-master/scripts/total_md_split.py <project_path>
 
 # 2A. 用 edge-tts 生成 MP3/SRT 对（默认，无需 API Key）

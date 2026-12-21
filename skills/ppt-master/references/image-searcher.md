@@ -24,7 +24,7 @@ Provider results and explicitly licensed URLs must qualify for one of the first 
 
 ## 2. Search Strategy
 
-Use `--batch` for moods, stock, people and landscapes. For Chinese landmarks, contemporary buildings, companies, products, current events and museum objects, pin `wikimedia` or try one host search and one authoritative page per subject if available. Add aliases to `query_variants`.
+Use `--batch` for moods, stock, generic scenes/people, and landscapes. For named real people, Chinese landmarks, contemporary buildings, companies, exact products, current events, and museum objects, pin `wikimedia` or try one bounded host web search and one authoritative page per subject if available — never fall back to AI fabrication for documentary real people or products. Add aliases to `query_variants`.
 
 Verify identity and open terms before one `--from-url --batch` attempt (`--license`, `--author`, `--license-url`). Unverified, blocked or failed → providers.
 

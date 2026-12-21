@@ -30,8 +30,8 @@ Maintainer-only inventory for adding, moving, or removing workflow documents. Ru
 | `web-image-review` | Image-review stage | [`stages/web-image-review.md`](./stages/web-image-review.md) | Quick Mode §2 or Guided Mode Step 5, bounded multimodal review between web candidate-page save and promotion |
 | `resume-execute` | Control stage | [`stages/resume-execute.md`](./stages/resume-execute.md) | Guided Mode Step 6 resume |
 | `refine-spec` | Planning stage | [`stages/refine-spec.md`](./stages/refine-spec.md) | After Design Spec Gate 1, before lock Gate 2 |
-| `verify-charts` | Quality gate | [`stages/verify-charts.md`](./stages/verify-charts.md) | Quick Mode §4 or before Guided Mode Step 7 |
-| `visual-review` | Quality gate | [`stages/visual-review.md`](./stages/visual-review.md) | Before Guided Mode Step 7 |
+| `verify-charts` | Quality gate | [`stages/verify-charts.md`](./stages/verify-charts.md) | Quick Mode §4 or Guided Mode Step 7 (before `quick-verify`) |
+| `visual-review` | Quality gate | [`stages/visual-review.md`](./stages/visual-review.md) | Guided Mode Step 7 (optional opt-in before `quick-verify`) |
 | `live-preview` | Editor stage | [`stages/live-preview.md`](./stages/live-preview.md) | Generate preview / post-export |
 | `customize-animations` | Post-processing stage | [`stages/customize-animations.md`](./stages/customize-animations.md) | Generate conditional export |
 | `generate-audio` | Shared audio stage | [`stages/generate-audio.md`](./stages/generate-audio.md) | Generate / Edit Native |

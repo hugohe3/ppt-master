@@ -128,7 +128,7 @@ Deck 编码的是**一类可重复演示**，而不只是预先组合好的 Bran
 
 ## 二、各分类的 `design_spec.md` 结构定义
 
-字段集只规定**必须写**的部分。「非必要不表明」——当前结构定义没列出的字段，不写。
+约束优先模板原则：每种类型只规定**最小必需核心** + **可选锁定章节**——该模板不打算锁定的维度直接省略，留给下游生成保持 `unrestricted`（不设限）。
 
 ### Brand 结构定义
 
@@ -138,21 +138,21 @@ Deck 编码的是**一类可重复演示**，而不只是预先组合好的 Bran
 ---
 brand_id: <slug>
 kind: brand
-summary: <一句话描述用途，含主色>
-primary_color: "<HEX>"
+summary: <一句话描述用途>
+primary_color: "<HEX>"   # 仅包含 II. Color Scheme 时必填
 ---
 ```
 
-**正文章节**（身份段全集）
+**正文章节**（`I. Brand Overview` + `II`–`VI` 中至少 1 个锁定章节；未限制章节省略）
 
-| 节 | 标题 | 必写字段 |
+| 节 | 标题 | 必填性与字段 |
 |---|---|---|
-| I | Brand Overview | Brand Name / Use Cases / Tone |
-| II | Color Scheme | role / HEX / provenance（`fact` 官方真值 \| `approx` 推导）/ notes |
-| III | Typography | role / family / weight |
-| IV | Logo | file / form / usage + clearspace 与组合规则 |
-| V | Voice & Tone | formality / person / emoji / abbreviation 策略 |
-| VI | Icon Style | preference（stroke / filled / duotone …）+ 推荐字库 |
+| I | Brand Overview | **必写** — Brand Name / Use Cases / Tone / Sources |
+| II | Color Scheme | 可选 — role / HEX / provenance（`fact` \| `approx` \| `user`）/ notes |
+| III | Typography | 可选 — role / family / weight |
+| IV | Logo | 可选 — file / form / usage + clearspace 与组合规则 |
+| V | Voice & Tone | 可选 — formality / person / emoji / abbreviation 策略 |
+| VI | Icon Style | 可选 — preference（stroke / filled / duotone …）+ 推荐字库 |
 
 **不允许出现**：canvas viewBox、page types、SVG roster——这些是 layout 的职责。
 
@@ -169,17 +169,17 @@ keywords: [tag1, tag2, tag3]
 ---
 ```
 
-**正文章节**（方向/方法段）
+**正文章节**（`I. Style Overview` + `II`–`VI` 中至少 1 个实质方向章节；未限制章节省略）
 
-| 节 | 标题 | 必写内容 |
+| 节 | 标题 | 必填性与内容 |
 |---|---|---|
-| I | Style Overview | 名称、宽泛适用语境、复用意图与来源；不绑定受众/结果 |
-| II | Communication Method | mode 候选、论证流、页面信息纪律与证据纪律 |
-| III | Page Role Vocabulary | 开放角色及其沟通任务、证据义务和构图倾向；不规定顺序/页数 |
-| IV | Evidence & Data Expression | 主张/证据、事实/假设/含义/建议区分，以及图表/表格/来源规则 |
-| V | Visual System Defaults | visual-style 候选、构图、密度、装饰、节奏及可选色彩/字体 fallback |
-| VI | Image & Icon Direction | 渲染、使用与处理方向；不写 inventory 或逐页映射 |
-| VII | Review Focus | 仅在用户另行开启 visual review 后追加的检查点 |
+| I | Style Overview | **必写** — 名称、宽泛适用语境、复用意图与来源；不绑定受众/结果 |
+| II | Communication Method | 可选 — 可选 mode 候选、论证流、页面信息纪律与证据纪律 |
+| III | Page Role Vocabulary | 可选 — 开放角色及其沟通任务、证据义务和构图倾向；不规定顺序/页数 |
+| IV | Evidence & Data Expression | 可选 — 主张/证据及图表/表格/来源规则 |
+| V | Visual System Defaults | 可选 — 可选 visual-style 候选、构图、密度、装饰、节奏及可选色彩/字体 fallback |
+| VI | Image & Icon Direction | 可选 — 渲染、使用与处理方向；不写 inventory 或逐页映射 |
+| VII | Review Focus | 可选 — 仅在用户另行开启 visual review 后追加的检查点 |
 
 Style 不写 SVG，也不拥有 Brand 官方身份、Deck 应用契约、canvas、页数/
 顺序、Master/Layout/placeholder 结构或逐页资源。其色彩与字体只是可覆盖
@@ -253,19 +253,19 @@ primary_color: "<HEX>"
 
 **正文章节**（应用契约 + 一体化身份/结构）
 
-| 节 | 标题 | 归属段 |
+| 节 | 标题 | 归属段与必填性 |
 |---|---|---|
-| I | Template Overview | 应用段 |
-| II | Color Scheme | 身份段 |
-| III | Typography | 身份段；只有使用共享默认字体栈时才省略 |
-| IV | Signature Design Elements | 模板特有的身份图形与可复用结构语法 |
-| V | Page Roster | 结构段 |
-| VI | Assets | 身份/支撑资产；无资产时省略 |
-| VII | Placeholder Overrides | 结构词汇；无覆盖时省略 |
+| I | Template Overview | **必写** — 应用段 |
+| II | Color Scheme | 可选（锁定身份配色时写入；前置元数据 `primary_color` 仍为 Deck 必填）— 身份段 |
+| III | Typography | 可选 — 字体留给下游不设限时省略 |
+| IV | Signature Design Elements | **必写** — 模板特有的身份图形与可复用结构语法 |
+| V | Page Roster | **必写** — 结构段 |
+| VI | Assets | 可选 — 身份/支撑资产；无资产时省略 |
+| VII | Placeholder Overrides | 可选 — 结构词汇；无覆盖时省略 |
 
-Template Overview 写明可重复演示类型、目标受众与结果、交付/阅读假设及代表性叙事或页面角色。Page Roster 只需如实描述每个原型的 Master/Layout/slot 合同、视觉特征、用途和容量，不得添加必需/可选/可重复或固定/可替换/仅示例政策；当前 Strategist 会按实际内容推导这些决定。
+Template Overview 写明可重复演示类型、目标受众与结果、交付/阅读假设及代表性叙事或页面角色。Page Roster 只需如实描述每个原型的 Master/Layout/slot 合同、视觉特征、用途和容量，不得添加必需/可选/可重复或固定/可替换/仅示例政策；常规模式由 Strategist、快速模式由当前代理按实际内容推导这些决定。
 
-可移植 canvas 字段、`page_count` 和显式 SVG roster 承载其余结构合同。通用间距、字号比例、SVG 和 placeholder 规则保持集中管理，不复制进每个 deck spec。省略条件章节只表示“采用共享默认值或没有资产”，不表示该段改由其他 kind 所有。
+可移植 canvas 字段、`page_count` 和显式 SVG roster 承载其余结构合同。通用间距、字号比例、SVG 和 placeholder 规则保持集中管理，不复制进每个 deck spec。省略条件章节只表示“留给下游不设限或没有资产”，不表示该段改由其他 kind 所有。
 
 ---
 

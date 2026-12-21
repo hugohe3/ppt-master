@@ -8,7 +8,7 @@ description: Shared post-processing stage for narration audio, PPTX embedding, P
 
 **Trigger** — Quick Mode selects narration by request or active context. Guided Mode requires `Narration Audio` enabled in `design_spec.md` §I (update the outcome and provenance for a later request). Edit Native PPTX follows the confirmed plan.
 
-**Hard dependency — speaker notes**: complete per-slide notes (`notes/*.md` — split from `notes/total.md` in Quick Mode §4 or Guided Mode Step 7.1, or `notes/<svg-stem>.md` keyed by output page in Edit Native via `page_plan.json` where copies inherit source notes) must exist before entry. Missing notes return to the owning route (Generate: notes branch + `total_md_split.py`; Edit Native: [`edit-native-pptx`](../edit-native-pptx.md) §6 — never run `total_md_split.py` on a round-trip workspace).
+**Hard dependency — speaker notes**: complete per-slide notes (`notes/*.md` — split from `notes/total.md` during Quick Mode §4 or Guided Mode Step 7 `quick-verify`, or `notes/<svg-stem>.md` keyed by output page in Edit Native via `page_plan.json` where copies inherit source notes) must exist before entry. Missing notes return to the owning route (Generate: notes branch + `total_md_split.py`; Edit Native: [`edit-native-pptx`](../edit-native-pptx.md) §6 — never run `total_md_split.py` on a round-trip workspace).
 
 ## When to Run
 
@@ -68,7 +68,7 @@ python3 "${SKILL_DIR}/scripts/narration_sync.py" animations <project_path> --inh
 python3 "${SKILL_DIR}/scripts/svg_to_pptx.py" "<project_path>" --draft --recorded-narration audio --narration-start-floor 0.8 --narration-padding 0.5 --inherit-motion-from "<base_postflight_report>"
 #     For narration-independent custom motion add --animation-config animations.json.
 #     For static delivery replace inheritance with --no-animations and repeat --kiosk if active.
-#     Repeat the base delivery checks (Quick Mode §4 step 5 or Guided Mode Step 7.3).
+#     Repeat the base delivery checks (Quick Mode §4 or Guided Mode Step 7 bounded check).
 #     Refresh and review previews. Without LibreOffice skip this command and omit --pdf and --odp below.
 python3 "${SKILL_DIR}/scripts/pptx_preview.py" "<project_path>/validation/preview/draft.pptx" --odp --json
 python3 "${SKILL_DIR}/scripts/pptx_delivery_check.py" "<project_path>/validation/preview/draft.pptx" \

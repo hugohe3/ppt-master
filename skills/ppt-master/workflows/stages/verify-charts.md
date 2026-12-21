@@ -8,12 +8,14 @@ description: Conditional quality-gate stage for data-chart geometry and encoding
 
 Run for any value-driven geometry or encoding, including embedded charts and composites, after all `svg_output/` pages exist and before post-processing/export. Guided Mode follows Step 6. Quick Mode verifies before its one lockless final checker.
 
-## Step 1: List chart objects
+## Step 1: Expand inline declarations and list chart objects
+
+Expand any inline `data-pptx-visual-spec` declarations first (`python3 "${SKILL_DIR}/scripts/data_visual_svg.py" expand "<project_path>"`) so `s.chart()` outputs materialize `chart-plot-area` and `data-pptx-replace-with="chart"` before enumeration (preventing unexpanded charts from being misclassified as "no charts").
 
 | Profile | Authority |
 |---|---|
 | Guided Mode | List the union of every keyed `design_spec.md §IX` data-driven visualization (empty when `Outline Mode: unrestricted`) AND any additional Executor-authored data chart in `svg_output/` (`chart-plot-area` or `data-pptx-replace-with="chart"`). §VII resolves references only, except one real data-chart row may supply a legacy object when §IX predates keys. |
-| Quick Mode | Match active page decisions and keys one-for-one to a single search of `svg_output/` for `chart-plot-area`. Investigate unexpected markers. Keep the list in session and restart Quick Mode if context is lost. |
+| Quick Mode | Match active page decisions and keys one-for-one to a single search of `svg_output/` for `chart-plot-area` or `data-pptx-replace-with="chart"`. Investigate unexpected markers. Keep the list in session and restart Quick Mode if context is lost. |
 
 Never infer data charts from incidental decorative graphics. Keep every Executor-added data chart verified under its own object key (no §IX rewrite needed unless a planned chart was dropped). In Quick Mode, decide promotion in context and update the marker.
 
@@ -36,7 +38,7 @@ If the list is empty, output `verify-charts: active profile declares no data-dri
 
 ## Step 2: Verify the expanded SVGs
 
-Expand any inline `data-pptx-visual-spec` declarations first (`python3 "${SKILL_DIR}/scripts/data_visual_svg.py" expand "<project_path>"`) so `verify_charts.py` never inspects unexpanded placeholders. Locate each key and its single scoped marker per [executor-chart.md](../../references/executor-chart.md) §2.1. Derive and add missing markers. Check embedded values and labels against the source and ranges against visible ticks.
+Confirm Step 1 expanded all inline `data-pptx-visual-spec` declarations (`verify_charts.py` rejects unexpanded placeholders). Locate each key and its single scoped marker per [executor-chart.md](../../references/executor-chart.md) §2.1. Derive and add missing markers. Check embedded values and labels against the source and ranges against visible ticks.
 
 If the deck contains native charts, verify them together in one pass.
 

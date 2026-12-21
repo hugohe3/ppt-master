@@ -296,7 +296,7 @@ pip install -r requirements.txt
 > /plugin install ppt-master@ppt-master
 > ```
 >
-> 上述两种安装方式都只会拉取 skill 文件本身（不含完整仓库），后处理脚本仍需在安装目录跑 `pip install -r requirements.txt`。
+> 上述两种安装方式都只会拉取 skill 文件本身（不含完整仓库），后处理脚本仍需在包含 `SKILL.md` 的目录安装依赖（插件根 `skills/` 下运行 `python3 -m pip install -r "ppt-master/requirements.txt"`；单目录 skill 安装则运行 `python3 -m pip install -r requirements.txt`）。
 
 ### 4. 开始创作
 
@@ -316,15 +316,15 @@ pip install -r requirements.txt
 
 **默认使用[快速模式](./docs/zh/getting-started.md#快速模式)一步直出。** AI 遵循你明确提出的要求，自主决定其余设计细节，一次完成资料分析、页面创作、验证和 PPTX 导出。
 
-**需要先规划时，AI 会进入[常规模式](./docs/zh/getting-started.md#常规模式)。** 你可以要求先比较设计方向、确认配色、审阅大纲，或分会话生成。
+**需要前置确认约束或审大纲时，AI 会进入[常规模式](./docs/zh/getting-started.md#常规模式)。** 你可以要求先确认限制条件、指定参考规范文档、审阅大纲，或分会话生成。
 
 ```
-你：用 projects/q3-report/sources/report.pdf 做一份 5 页 PPT，先给我看大纲和设计方案，确认后再制作。
+你：用 projects/q3-report/sources/report.pdf 做一份 5 页 PPT，先确认我的限制要求并给我看大纲，确认后再制作。
 ```
 
 > **输出说明**　可直接编辑的原生 DrawingML 成品保存在 `exports/<name>_<timestamp>.pptx`。常规模式还会单独生成 `svg_final/` 页面预览。图表和表格默认导出为可逐形状编辑的对象。加 `--native-charts-and-tables` 可得到带数据源、支持**编辑数据**的 PowerPoint 原生图表和表格，文件名后缀为 `_native_charts_tables.pptx`。公式编译为 PowerPoint 2010+ 可编辑的 OMML。备份、备注、动画、旁白与兼容性详见[常见问题](./docs/zh/faq.md)。
 
-> **已有一份想复用的 `.pptx`？** 把 deck 连同素材给 AI，说「套模板」即可——Edit Native PPTX 会保留原设计，逐字节保留未改页面，只编辑选中页面，支持选页/重排，并可添加讲稿或旁白。详见 [常见问题](./docs/zh/faq.md) 与 [工作流](./skills/ppt-master/workflows/edit-native-pptx.md)。
+> **已有现成的 `.pptx`？** 若保留单份 PPT 原壳直接填新内容或改选定页，说「套模板 / 填进这份 PPT」即可（**Edit Native PPTX** 逐字节保留未改页面）；若只是**一次性参考 1～N 份 PPT 的风格与呈现形式**来按新资料做新 PPT，把参考 PPT 与新资料一起发给 AI 即可（**Generate PPTX** 会自动用 `project_manager.py inspect-reference` 隔离提取视觉风格而不混入旧内容）。详见[常见问题](./docs/zh/faq.md)。
 
 > **遇到问题？** AI 迷失上下文时，让它先读 `skills/ppt-master/SKILL.md`；其他问题查看 **[常见问题](./docs/zh/faq.md)** — 涵盖模型选择、排版问题、导出异常等，基于真实用户反馈持续更新。
 

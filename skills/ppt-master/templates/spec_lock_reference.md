@@ -18,6 +18,7 @@ The compiler writes `<!-- ppt-master-schema: spec-lock/v1 -->`, `# Execution Loc
 
 | Section | Status | Keys & Notes |
 |---|---|---|
+| `project` | Always present | `outline_mode` (`unrestricted` \| `planned`), `page_count` (exact int, range, or `unrestricted`) |
 | `canvas` | Always present | `viewBox`, `format` — exact geometry + Format name or ID ([`canvas-formats.md`](../references/canvas-formats.md)) |
 | `communication` | Always present | `primary_language` (canonical BCP-47), plus optional confirmed `audience`, `objective`, `core_message`, `consumption_mode` |
 | `pptx_structure` | Always present | `mode` (`flat` or `structured`), plus structured controls when `structured` |
@@ -67,7 +68,7 @@ The compiler writes `<!-- ppt-master-schema: spec-lock/v1 -->`, `# Execution Loc
 - P09: table/record_table
 ```
 
-**Typography projection**: when `§IV` is restricted, Title stack → `title_family`; Body stack → `body_family` + compatibility `font_family`; extra recurring role → `<role>_family`; each `§IV` size role → lowercase snake_case `<role>` px anchor. Partial color or typography locks emit only the restricted keys; unrestricted roles remain free for Executor and export theme derivation.
+**Typography projection**: when `§IV` is restricted, Title stack → `title_family`; Body stack → `body_family` (`font_family` compatibility key is derived when both title and body stacks are present); extra recurring role → `<role>_family`; each `§IV` size role → lowercase snake_case `<role>` px anchor. Partial color or typography locks emit only the restricted keys; unrestricted roles remain free for Executor and export theme derivation.
 
 ## 4. Field Grammar Index
 

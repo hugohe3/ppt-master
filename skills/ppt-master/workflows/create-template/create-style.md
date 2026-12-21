@@ -55,41 +55,43 @@ keywords: [<three-to-five discovery tags>]
 | Reusable Intent | <stable method/design outcome> |
 | Sources | <URLs, references, or user brief; date/version when known> |
 
-## II. Communication Method   # optional — include relevant bullets only
+<!-- Optional sections II–VII: include at least one substantive direction section (II–VI); omit unrestricted sections and never append comments to ##/### headings. -->
+
+## II. Communication Method
 - **Argument Flow**: <prose>
 - **Page Message Discipline**: <prose>
 - **Claim Discipline**: <prose>
 
-## III. Page Role Vocabulary   # optional — omit if unrestricted
+## III. Page Role Vocabulary
 | Role | Communication Job | Evidence Obligation | Composition Tendency |
 |---|---|---|---|
 
-## IV. Evidence & Data Expression   # optional — include relevant bullets only
+## IV. Evidence & Data Expression
 - **Charts**: <prose>
 - **Tables**: <prose>
 - **Sources**: <prose>
 
-## V. Visual System Defaults   # optional — include relevant bullets only
+## V. Visual System Defaults
 - **Composition**: <prose; no identity claim>
 - **Density**: <prose>
 - **Decoration**: <prose>
 - **Color Behavior**: <prose>
 - **Typography Character**: <prose>
 
-### Fallback Color Scheme   # optional — omit when unrestricted
+### Fallback Color Scheme
 | Role | HEX | Purpose |
 |---|---|---|
 
-### Fallback Typography   # optional — omit when unrestricted
+### Fallback Typography
 | Role | Primary | Fallback Tail | Character |
 |---|---|---|---|
 
-## VI. Image & Icon Direction   # optional — include relevant bullets only
+## VI. Image & Icon Direction
 - **Image Usage**: <prose>
 - **Image Treatment**: <prose>
 - **Icon Treatment**: <prose; library and inventory stay downstream decisions>
 
-## VII. Review Focus   # optional — omit unless defining explicit review checks
+## VII. Review Focus
 <!-- visual-review-trigger: explicit-user-only -->
 > Apply only after the user explicitly activates visual review. It never triggers that stage.
 - <style-specific check>

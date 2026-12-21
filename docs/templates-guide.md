@@ -179,25 +179,25 @@ Free design is **not** "no structure" or "no style" — the Strategist still pla
 
 ### A style brief is not a Style workspace
 
-A **style brief** is interpretive language ("minimalist" / "Keynote-style" / "editorial") that the Strategist turns into concrete design choices for one deck. A **Style workspace** is a real `kind: style` template with pre-authored communication method and visual defaults, consumed only after the user chooses its registered entry, supplies its exact workspace root, or receives it through the current Create Template handoff.
+A **style brief** is free-form descriptive language ("minimalist" / "Keynote-style" / "editorial") that becomes a direct authoring constraint in Quick Mode or an optional restriction in Guided Mode. A **Style workspace** is a real `kind: style` template with pre-authored communication method and visual defaults, consumed only after the user chooses its registered entry, supplies its exact workspace root, or receives it through the current Create Template handoff.
 
 | | Style workspace | Style brief |
 |---|---|---|
 | How invoked | Stage-1 template selection, exact directory path, or current Create Template handoff | Free-form description in your message; does not select a workspace |
-| What it supplies | Reusable method, role/evidence discipline, and visual defaults; no identity truth or page prototypes | Intent that the Strategist interprets into mode, visual style, color, typography, icons, and imagery |
-| Guided Mode confirmation | Stored values seed final Stage 2; Brand/Deck identity and user-confirmed choices remain authoritative | No pre-authored values; the Strategist proposes concrete candidates and the user confirms them |
+| What it supplies | Reusable method, role/evidence discipline, and optional visual defaults; no identity truth or page prototypes | Direct constraint in your own words; all unspecified dimensions stay `unrestricted` |
+| Guided Mode confirmation | Locked template sections pre-fill Stage 2; Brand/Deck identity and user-confirmed choices remain authoritative, while omitted dimensions stay `unrestricted` | Enters Stage 2 as an editable constraint (`custom_requirements` or visual prose); no AI-generated design candidates are manufactured |
 | Best for | Repeating a design/argument approach across projects without freezing pages | Expressing a desired feel for the current project only |
 
-A style description and a Style workspace still go through different machinery: "minimalist" is interpretive language and stays in free design, while `templates/styles/<id>/` is a real registered workspace selected on the page or through an exact path. `kind: style`, final Stage-2 `visual_style`, and internal `template_reuse_scope: style` are separate axes.
+A style description and a Style workspace still go through different machinery: "minimalist" is interpretive language and stays in free design, while `templates/styles/<id>/` is a real registered workspace selected on the page or through an exact path. `kind: style`, optional Stage-2 `visual_style`, and internal `template_reuse_scope: style` are separate axes.
 
 ### How style briefs are interpreted
 
-In Guided Mode, the Strategist separates two independent choices:
+In Quick Mode (default), the agent applies your stated style brief directly while authoring and leaves every unspecified dimension free. In Guided Mode, any explicitly requested constraint is recorded in Stage 2 (with all open dimensions defaulting to **Unrestricted**) — built-in catalogs under [`references/modes/`](../skills/ppt-master/references/modes/) and [`references/visual-styles/`](../skills/ppt-master/references/visual-styles/) are loaded strictly on demand only when a user or installed template explicitly names a catalog ID, never preloaded to propose AI design candidates:
 
-- **Mode** controls how the deck communicates: `pyramid`, `narrative`, `instructional`, `showcase`, `briefing`, or a confirmed `custom` direction.
-- **Visual style** controls how the pages look: built-ins such as `swiss-minimal`, `editorial`, `dark-tech`, `data-journalism`, `ink-wash`, and others, plus `custom`.
+- **Mode** (optional restriction): `pyramid`, `narrative`, `instructional`, `showcase`, `briefing`, or `custom` prose.
+- **Visual style** (optional restriction): built-ins such as `swiss-minimal`, `editorial`, `dark-tech`, `data-journalism`, `ink-wash`, and others, or `custom` prose.
 
-Any mode can pair with any visual style. Terms such as "Keynote-style product launch" may influence both axes — for example, a `showcase` narrative with a restrained high-whitespace visual system — but they are never a template lookup token. The user confirms the resulting choices before generation. The canonical catalogs live under [`references/modes/`](../skills/ppt-master/references/modes/) and [`references/visual-styles/`](../skills/ppt-master/references/visual-styles/).
+Terms such as "Keynote-style product launch" are never template lookup tokens; they simply guide the current deck's style constraint while keeping everything unstated open.
 
 ---
 
