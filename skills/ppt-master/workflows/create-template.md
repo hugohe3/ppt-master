@@ -63,9 +63,9 @@ Run every applicable branch for the bundle (one source, several files, mixed typ
 
 Future decks need not keep source page count/order.
 
-### 1A. `.pptx` reference
+### 1A. `.pptx` reference (single or multiple)
 
-Run `pptx_template_import.py "<reference.pptx>" -o "<import_workspace>"` (without `-o` the workspace lands beside the source file); the workspace it produces and each artifact's role are [`template-tools.md`](../scripts/docs/template-tools.md). Type A is the canonical mirror path; in `standard` / `fidelity`, imported facts do not define output topology. Never copy lossless or flat pages into `templates/`. For Type A `mirror`, run the unchanged importer output through the [mirror publication tools](../scripts/docs/template-tools.md#mirror-publication); authored modes never use the materializer.
+Run `pptx_template_import.py "<reference.pptx>" -o "<import_workspace>"` (without `-o` the workspace lands beside the source file; when the user supplies **two or more** reference `.pptx` decks, import each into its own separate `<import_workspace>/<slug>/` directory so their manifests, layouts, and assets never overwrite one another, then resolve in Step 2 whether they synthesize one shared system or split roles — e.g., Deck A for palette/identity, Deck B for layout rhythm — and which conflicts are resolved vs left `unrestricted`). The workspace it produces and each artifact's role are [`template-tools.md`](../scripts/docs/template-tools.md). Type A is the canonical mirror path (single coherent source deck only); in `standard` / `fidelity`, imported facts do not define output topology. Never copy lossless or flat pages into `templates/`. For Type A `mirror`, run the unchanged importer output through the [mirror publication tools](../scripts/docs/template-tools.md#mirror-publication); authored modes never use the materializer.
 
 **Explicit complex-SVG picture normalization** (`standard` / `fidelity` only): when one imported native group is deliberately retained as one complex SVG picture rather than rebuilt as editable paths, select its exact id in the layered IR with `extract_svg_pictures.py ... --select "<group_id>" --resource-root "<import_workspace>" --images-dir "<import_workspace>/picture-assets" --inplace` (repeat `--select` for independent siblings; select the outer group when an ancestor carries a transform, style, clip, or opacity). If chosen for a Master or Layout, copy the asset into the image pool and author the fixed atom as a direct `<image data-pptx-layer="master|layout">`. This is a semantic decision, never automatic, never by repetition, never a way to infer ownership. Not for placeholders, individual native shapes, table/chart fallbacks, icon placeholders, authored presets, or `mirror`.
 
@@ -133,7 +133,7 @@ Skip analysis; Step 2 lists every Required item as `[decision]`. Create Brand ma
 
 ## Step 2: Fact-Based Brief Proposal
 
-Compose one concise natural-language proposal, in the user's language, describing the intended result with every material value labelled. Present one recommended creation plan — never a menu of modes, fidelity levels, or checklists; map a request such as "restore it as-is", "extract a reusable master and layouts", or "keep the style but redesign it" (in any language) directly into the plan. Ask a follow-up only when a missing decision would materially change the artifact. Technical IDs appear only in a compact audit note.
+Compose one concise natural-language proposal, in the user's language, describing the intended result with every material value labelled — **explicitly separating what this template locks (`restricted`) from dimensions intentionally left open (`unrestricted`) for downstream Generate**. Present one recommended creation plan — never a menu of modes, fidelity levels, or checklists; map a request such as "restore it as-is", "extract a reusable master and layouts", or "keep the style but redesign it" (in any language) directly into the plan. Never invent fake locks (such as voice, icon style, catalog seeds, or review checklists) for dimensions the user did not ask the template to constrain. Ask a follow-up only when a missing decision would materially change the artifact. Technical IDs appear only in a compact audit note.
 
 | Label | Meaning |
 |---|---|
@@ -171,10 +171,10 @@ Before emitting the marker, all of these hold:
 | All | Every Required item shown with provenance; one natural-language plan, no mode menu; internal IDs absent or confined to an audit note; the user replied with corrections or acceptance; scope confirmed (project with an explicit initialized path); every channel analyzed or explicitly excluded with conflicts surfaced; child-specific norms surfaced or marked N/A; library metadata complete enough to register, or project scope with no registration planned |
 | Layout/Deck | The canvas is fixed; the strategy matches the evidence (`fidelity` needs A/B, `mirror` needs A, C/D/E permit only `standard`; Layout mirror evidence is brand/application-neutral); structure ownership explicit |
 | Mirror | Every source Slide and reachable chain valid and context-complete, with omitted identities and missing facts reported |
-| Style | Method, vocabulary, evidence rules, defaults, direction, and review focus confirmed with project-specific context; identity/structure N/A |
-| Deck | Application context understood without turning it into policy |
+| Style | Overview plus the specific direction dimensions to lock confirmed (omitted sections stay unrestricted); identity/structure N/A |
+| Deck | Application context understood without turning it into policy; locked vs unrestricted identity dimensions explicit |
 | Layout | No application or identity leaked |
-| Brand | All identity fields confirmed; canvas/replication/structure N/A |
+| Brand | Overview plus the specific identity dimensions to lock confirmed (omitted sections stay unrestricted); canvas/replication/structure N/A |
 
 ---
 

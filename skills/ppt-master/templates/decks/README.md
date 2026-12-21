@@ -39,7 +39,7 @@ page_count: <N>
 
 ## I. Template Overview
 ## II. Color Scheme
-## III. Typography                 # omit only when the shared default is used
+## III. Typography                 # optional — omit when left unrestricted downstream
 ## IV. Signature Design Elements
 ## V. Page Roster
 ## VI. Assets                      # omit when none

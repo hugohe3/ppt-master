@@ -23,11 +23,17 @@ Enter only after [`Create Template`](../create-template.md) dispatches `kind: st
 | Brand or organization material | A lower-priority fallback direction when the user wants it generalized | Official identity truth, logos, proprietary palettes, voice, trademarked rules |
 | Existing mode / visual-style / image-rendering catalog entry | A preferred seed plus a concise Style-owned overlay | A duplicated catalog file |
 
-**Mandatory — series-aware PPTX analysis**: before inferring cross-page cadence from a composite reference, distinguish coherent finished-deck series from page/layout libraries; infer cadence only within a series and treat library pages as independent composition evidence. Preserve provenance in `Style Overview`; keep user-authored decisions distinct from AI defaults; reject organization-confidential examples and never generalize proprietary frameworks. **Reference — not a constraint**: preferred catalog mode, visual style, rendering, fallback palette, or font stack seed the Stage-2 solution; they are never execution locks and never bypass confirmation.
+**Mandatory — series-aware PPTX analysis**: before inferring cross-page cadence from a composite reference, distinguish coherent finished-deck series from page/layout libraries; infer cadence only within a series and treat library pages as independent composition evidence. Preserve provenance in `Style Overview`; keep user-authored decisions distinct from AI defaults; reject organization-confidential examples and never generalize proprietary frameworks. **Guidance — not unsolicited catalog locks**: Style supplies reusable communication and visual defaults in natural language (optional catalog seeds are never required); omitted sections stay **unrestricted** downstream and never bypass confirmation.
 
-## 2. Style Brief and Schema
+## 2. Style Brief and Schema (Lock Only What Matters)
 
-Add to Create Template Step 2 (all required): Style ID (filesystem-safe portable slug) and display name; best fit (reusable decision/explanation/expression situations without binding audience or outcome); reusable intent; communication method (argument flow, page-message discipline, claim/evidence treatment; preferred mode optional); page-role vocabulary (roles, jobs, evidence obligations, composition tendencies — no order or inclusion policy); evidence and data expression (chart, table, source, editability guidance without numeric quotas); visual-system defaults (composition, density, decoration, color behavior, native-text character; seeds and literal fallbacks optional; carrier and construction eligibility stay downstream); image and icon direction (rendering, centrality, recurrence, treatment defaults without source restrictions, inventory, or page mapping); review focus (checks applied only if the user explicitly activates visual review).
+Add to Create Template Step 2: Style ID (filesystem-safe portable slug), display name, best fit, and reusable intent (required), plus **only the direction dimensions that genuinely belong in this Style** (at least one substantive section among `II`–`VI`; omit any dimension left unrestricted downstream instead of filling boilerplate or forcing catalog seeds):
+- `II. Communication Method` (optional: argument flow, page-message discipline, claim/evidence treatment; optional `Preferred Mode` only when intentionally naming a catalog ID);
+- `III. Page Role Vocabulary` (optional: roles, jobs, evidence obligations, composition tendencies — no order or inclusion policy);
+- `IV. Evidence & Data Expression` (optional: chart, table, source, editability guidance without numeric quotas);
+- `V. Visual System Defaults` (optional: composition, density, decoration, color behavior, native-text character; optional `Fallback Color Scheme` / `Fallback Typography` or catalog seed only when needed);
+- `VI. Image & Icon Direction` (optional: rendering, framing, treatment defaults without source restrictions, inventory, or page mapping);
+- `VII. Review Focus` (optional: checks applied only if the user explicitly activates visual review).
 
 ```markdown
 ---
@@ -39,7 +45,7 @@ keywords: [<three-to-five discovery tags>]
 
 # <Style Name> — Style Specification
 
-> Method and design defaults only. No project communication contract, brand identity, page structure, or SVG prototypes.
+> Method and design defaults only. No project communication contract, brand identity, page structure, or SVG prototypes; omitted sections stay unrestricted downstream.
 
 ## I. Style Overview
 | Property | Value |
@@ -49,58 +55,47 @@ keywords: [<three-to-five discovery tags>]
 | Reusable Intent | <stable method/design outcome> |
 | Sources | <URLs, references, or user brief; date/version when known> |
 
-## II. Communication Method
-- **Preferred Mode**: <catalog id or custom; omit when none>
-- **Mode References**: <custom only — omit otherwise: catalog ids used as seed>
-- **Mode Behavior**: <custom only — omit for a preset>
+## II. Communication Method   # optional — include relevant bullets only
 - **Argument Flow**: <prose>
 - **Page Message Discipline**: <prose>
 - **Claim Discipline**: <prose>
 
-## III. Page Role Vocabulary
+## III. Page Role Vocabulary   # optional — omit if unrestricted
 | Role | Communication Job | Evidence Obligation | Composition Tendency |
 |---|---|---|---|
 
-## IV. Evidence & Data Expression
-- **Argument Trace**: <prose>
+## IV. Evidence & Data Expression   # optional — include relevant bullets only
 - **Charts**: <prose>
 - **Tables**: <prose>
 - **Sources**: <prose>
-- **Native Editability**: <prose>
 
-## V. Visual System Defaults
-- **Preferred Visual Style**: <catalog id or custom; omit when none>
-- **Visual Style References**: <custom only — omit otherwise>
-- **Visual Style Behavior**: <custom only — omit for a preset>
+## V. Visual System Defaults   # optional — include relevant bullets only
 - **Composition**: <prose; no identity claim>
 - **Density**: <prose>
 - **Decoration**: <prose>
 - **Color Behavior**: <prose>
 - **Typography Character**: <prose>
 
-### Fallback Color Scheme
+### Fallback Color Scheme   # optional — omit when unrestricted
 | Role | HEX | Purpose |
 |---|---|---|
 
-### Fallback Typography
+### Fallback Typography   # optional — omit when unrestricted
 | Role | Primary | Fallback Tail | Character |
 |---|---|---|---|
 
-## VI. Image & Icon Direction
-- **Preferred Image Rendering**: <catalog id or custom; omit when none>
-- **Image Rendering References**: <custom only — omit otherwise>
-- **Image Rendering Behavior**: <custom only — omit for a preset>
+## VI. Image & Icon Direction   # optional — include relevant bullets only
 - **Image Usage**: <prose>
 - **Image Treatment**: <prose>
-- **Icon Treatment**: <prose; library and inventory stay Stage-2 decisions>
+- **Icon Treatment**: <prose; library and inventory stay downstream decisions>
 
-## VII. Review Focus
+## VII. Review Focus   # optional — omit unless defining explicit review checks
 <!-- visual-review-trigger: explicit-user-only -->
 > Apply only after the user explicitly activates visual review. It never triggers that stage.
 - <style-specific check>
 ```
 
-Keep each required label on its own bullet and keep `### Fallback Color Scheme` / `### Fallback Typography` headings exact (no `(conditional)` suffix — simply omit either subsection when no literal values exist); exact colors use `#RRGGBB`. A supplied Brand or Deck identity replaces overlapping fallback colors, fonts, voice, and icon identity as one decision without erasing the method. Preferred seeds are recommendations; a preset must be a real catalog ID, and `custom` keeps only real references actually used plus behavior prose. **Hard rule — Style never becomes a capability policy**: it may tune treatment, weight, density, recurrence, and coherence but never bans or requires a carrier, selects image source, or narrows primitives, presets, composition, Boolean, or freeform. `Page Role Vocabulary` is a vocabulary, not a roster: no order, status, count, filenames, identities, slots, or content policy.
+Keep `### Fallback Color Scheme` / `### Fallback Typography` headings exact when present (omit either subsection when no literal values exist); exact colors use `#RRGGBB`. A supplied Brand or Deck identity replaces overlapping fallback colors, fonts, voice, and icon identity as one decision without erasing the method. Optional catalog seeds (`Preferred Mode`, `Preferred Visual Style`, `Preferred Image Rendering`) are never required; when written, a preset must resolve to a real catalog ID and `custom` carries behavior prose plus only actually used catalog references. **Hard rule — Style never becomes a capability policy**: it may tune treatment, weight, density, recurrence, and coherence but never bans or requires a carrier, selects image source, or narrows primitives, presets, composition, Boolean, or freeform. `Page Role Vocabulary` is a vocabulary, not a roster: no order, status, count, filenames, identities, slots, or content policy.
 
 ## 3. Materialize the Confirmed Style
 
@@ -108,6 +103,6 @@ Write only `templates/design_spec.md` (project: `design_spec.style.<style_id>.md
 
 ## 4. Style Validation
 
-Return to Create Template: non-empty `style_id`, `kind: style`, `summary`, and three-to-five `keywords` with no other frontmatter field; `style_id` matches the library workspace ID; sections I–VII exist with preset seeds resolving to real IDs and custom seeds carrying behavior prose; no `*.svg`, asset directory, export, or payload; no `primary_color`, canvas, page-count/type, replication, structure, Master/Layout, placeholder, Page Roster, or Signature Design Elements; no current-project audience, objective, delivery context, afterlife, outline, page assignment, icon inventory, or image mapping; Brand-only and Deck-only sections absent, fallback subsections keeping their exact names; `Review Focus` carries exactly one `<!-- visual-review-trigger: explicit-user-only -->` marker and cannot activate the stage.
+Return to Create Template: non-empty `style_id`, `kind: style`, `summary`, and three-to-five `keywords` with no other frontmatter field; `style_id` matches the library workspace ID; `I. Style Overview` and at least one substantive direction section (`II`–`VI`) exist (each present section carrying non-empty guidance, with any optional catalog seed resolving to a real ID and custom seeds carrying behavior prose); no `*.svg`, asset directory, export, or payload; no `primary_color`, canvas, page-count/type, replication, structure, Master/Layout, placeholder, Page Roster, or Signature Design Elements; no current-project audience, objective, delivery context, afterlife, outline, page assignment, icon inventory, or image mapping; Brand-only and Deck-only sections absent, fallback subsections keeping their exact names; if `VII. Review Focus` is present, it carries exactly one `<!-- visual-review-trigger: explicit-user-only -->` marker and cannot activate the stage.
 
 Validation, library `--kind style --dry-run` / registration, and downstream handoff follow [`Create Template`](../create-template.md) Steps 5, 7, and 8 (project scope skips registration; a bare Style name never activates it).

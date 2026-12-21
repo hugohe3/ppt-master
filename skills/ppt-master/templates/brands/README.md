@@ -18,7 +18,7 @@ templates/local/brands/<brand_id>/
 └── exports/                   # normally absent; Git-ignored derived artifacts only
 ```
 
-Logo filenames are descriptive; `design_spec.md` §IV lists the exact `../images/...` paths and usage. The six required sections are I Brand Overview / II Color Scheme / III Typography / IV Logo / V Voice & Tone / VI Icon Style; omit empty optional directories.
+Logo filenames are descriptive; `design_spec.md` §IV lists the exact `../images/...` paths and usage. `I. Brand Overview` plus at least one locked identity section (`II. Color Scheme`, `III. Typography`, `IV. Logo`, `V. Voice & Tone`, `VI. Icon Style`) are required; omit any section intentionally left unrestricted downstream (and omit `primary_color` only when `II. Color Scheme` is omitted) and omit empty optional directories.
 
 ## Discovery index
 
