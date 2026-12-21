@@ -51,7 +51,143 @@ def _run_cli(script: str, *args: str | Path) -> str:
     return result.stdout
 
 
+def _effects_page(project: Path) -> Path:
+    (project / "images").mkdir(parents=True)
+    Image.new("RGB", (600, 400), "#205570").save(project / "images" / "lake.png")
+    ink, sea, clay = "#162A39", "#137A83", "#CA5826"
+    s = Slide(project_path=project, lang="en-US", font="Arial, sans-serif", bg="#F4F7F2")
+    glow = s.glow()
+    shadow = s.drop_shadow(blur=5, dy=4)
+    pattern = s.pattern("smGrid", "#184960", "#D3EFE1", fg_opacity=0.65, bg_opacity=0.35)
+    grad = s.linear_gradient([(0, sea), (1, clay)], angle=30)
+    s.bg_photo(1020, 80, 140, 140, "lake.png", clip="circle", filter=glow)
+    s.line(80, 164, 710, 164, stroke=sea, stroke_width=3, dash="lgDash", marker_end="arrow")
+    s.rule(80, 600, 740, 600, stroke=clay, width=2, dash=(7, 3), marker_start="dot")
+    with s.group("title") as g:
+        g.text(80, 52, 780, "Lake survey", size=52, font="Georgia, serif", fill=grad,
+               stroke=ink, stroke_width=1.5, rotate=-5, filter=glow)
+    with s.group("sample") as g:
+        g.text(80, 205, 660, "Surface area and samples", size=28, color=ink)
+        g.text(80, 260, 660, "H2S per m2", size=28, color=ink, rotate=6, spans=[
+            ("H", {}), ("2", {"sub": True}), ("S", {"underline": True, "strike": True}),
+            (" per ", {"italic": True, "letter_spacing": 1, "opacity": 0.7}),
+            ("m", {}), ("2", {"sup": True}),
+        ])
+    with s.group("symbols") as g:
+        g.rect(80, 360, 120, 70, rx=12, fill=pattern, rotate=12)
+        g.circle(262, 395, 35, fill=sea, rotate=20)
+        g.ellipse(375, 395, 48, 30, fill=clay, rotate=-20)
+        g.polygon([(480, 365), (550, 365), (515, 425)], fill=sea, rotate=15)
+        g.preset("hexagon", 600, 360, 90, 70, fill=clay, rotate=10)
+        g.line(80, 470, 670, 470, stroke=sea, stroke_width=3, dash="dashDot",
+               marker_start="diamond", marker_end="stealth", marker_size="lg")
+        g.path("M80 530 Q320 560 660 530", stroke=clay, stroke_width=3,
+               dash="sysDashDotDot", marker_start="oval", marker_end="open_arrow", marker_size="sm")
+        g.rule(80, 570, 660, 570, stroke=ink, dash="6,3")
+    with s.group("gauge") as g:
+        g.ring(940, 432, 130, 100, fill="#D7E0E5")
+        g.ring(940, 432, 130, 100, sweep_deg=240, fill=sea, filter=shadow)
+        g.ring(940, 432, 130, 100, sweep_deg=0)
+        g.arc(940, 432, 154, sweep_deg=240, stroke=clay, dash="dot", marker_end="arrow")
+    s.group("photo").photo(755, 55, 140, 140, "lake.png", clip="snip1Rect",
+                           filter=shadow, rotate=12, border=ink)
+    return s.save(project / "svg_output" / "01_effects.svg")
+
+
 class SlidePipelineTests(unittest.TestCase):
+    def test_effects_and_theme_in_one_quick_export(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        project = Path(temporary.name) / "effects_ppt169_20261221"
+        page = _effects_page(project)
+        quality = json.loads(_run_cli(
+            "svg_quality_checker.py", project, "--quick-generate", "--canonical-authoring",
+            "--stage", "final", "--receipt", "json",
+        ))
+        self.assertEqual(quality["files_checked"], 1)
+        self._assert_clean(quality)
+        log = _run_cli("svg_to_pptx.py", project, "--quick-generate")
+        self.assertIn("skipped 0", log)
+        self.assertIn("warning_categories=0", log)
+        output, = (project / "exports").glob("*.pptx")
+        self._assert_clean(json.loads(_run_cli("pptx_delivery_check.py", output, "--json")))
+        with zipfile.ZipFile(output) as archive:
+            slide = ET.fromstring(archive.read("ppt/slides/slide1.xml"))
+            theme = ET.fromstring(archive.read("ppt/theme/theme1.xml"))
+            master = ET.fromstring(archive.read("ppt/slideMasters/slideMaster1.xml"))
+        self.assertFalse((project / "spec_lock.md").exists())
+        for key, expected in (("lt1", "F4F7F2"), ("dk1", "162A39"), ("accent1", "137A83"), ("accent2", "CA5826")):
+            self.assertEqual(theme.find(f".//{{*}}clrScheme/{{*}}{key}/{{*}}srgbClr").get("val"), expected)
+        for key, family in (("majorFont", "Georgia"), ("minorFont", "Arial")):
+            self.assertEqual(theme.find(f".//{{*}}{key}/{{*}}latin").get("typeface"), family)
+        for role, size in (("titleStyle", "3900"), ("bodyStyle", "2100")):
+            self.assertEqual(master.find(f".//{{*}}{role}/{{*}}lvl1pPr/{{*}}defRPr").get("sz"), size)
+
+        svg = ET.parse(page).getroot()
+        self._assert_native_pictures_and_paint(svg, slide)
+        self._assert_native_text(svg, slide)
+        self._assert_native_lines_and_gauge(slide)
+
+    def _assert_native_pictures_and_paint(self, svg: ET.Element, slide: ET.Element) -> None:
+        wrappers = svg.findall(".//{*}g[@filter]")
+        self.assertEqual(len(wrappers), 2)
+        for wrapper in wrappers:
+            image, = wrapper
+            self.assertTrue(image.tag.endswith("}image"))
+            self.assertIn("clip-path", image.attrib)
+            self.assertNotIn("filter", image.attrib)
+        background, photo = slide.findall(".//{*}pic/{*}spPr")
+        self.assertEqual(background.find("{*}prstGeom").get("prst"), "ellipse")
+        self.assertEqual(background.find("{*}effectLst/{*}glow").get("rad"), "76200")
+        self.assertIsNotNone(photo.find("{*}custGeom"))
+        self.assertIsNotNone(photo.find("{*}effectLst/{*}outerShdw"))
+        self.assertEqual(photo.find("{*}xfrm").get("rot"), "720000")
+        pattern, = slide.findall(".//{*}pattFill")
+        self.assertEqual(pattern.get("prst"), "smGrid")
+        for tag, color, alpha in (("fgClr", "184960", "65000"), ("bgClr", "D3EFE1", "35000")):
+            paint = pattern.find(f"{{*}}{tag}/{{*}}srgbClr")
+            self.assertEqual((paint.get("val"), paint.find("{*}alpha").get("val")), (color, alpha))
+        rect = slide.find(".//{*}spPr/{*}pattFill/..")
+        self.assertEqual(rect.find("{*}prstGeom").get("prst"), "roundRect")
+        self.assertEqual(rect.find("{*}xfrm").get("rot"), "720000")
+
+    def _assert_native_text(self, svg: ET.Element, slide: ET.Element) -> None:
+        title = svg.find("./{*}g[@id='title']/{*}text")
+        self.assertRegex(title.get("transform"), r"^rotate\(-5 [\d.]+ [\d.]+\)$")
+        shifts = svg.findall(".//{*}tspan[@baseline-shift]")
+        self.assertEqual([(n.text, n.get("baseline-shift"), n.get("font-size")) for n in shifts],
+                         [("2", "sub", "19.04"), ("2", "super", "19.04")])
+        headline = slide.find(".//{*}sp/{*}spPr/{*}xfrm[@rot='-300000']/../..")
+        run = headline.find(".//{*}rPr")
+        self.assertEqual(run.find("{*}latin").get("typeface"), "+mj-lt")
+        self.assertEqual(run.find("{*}ln").get("w"), "14288")
+        self.assertEqual(run.find("{*}ln/{*}solidFill/{*}schemeClr").get("val"), "dk1")
+        self.assertEqual(len(run.findall("{*}gradFill/{*}gsLst/{*}gs")), 2)
+        self.assertEqual(run.find("{*}effectLst/{*}glow/{*}srgbClr/{*}alpha").get("val"), "45000")
+        shifted = slide.findall(".//{*}rPr[@baseline]")
+        self.assertEqual([(r.get("baseline"), r.get("sz")) for r in shifted],
+                         [("-25000", "1430"), ("30000", "1430")])
+        self.assertIsNotNone(slide.find(".//{*}rPr[@u='sng'][@strike='sngStrike']"))
+        italic = slide.find(".//{*}rPr[@i='1'][@spc='75']")
+        self.assertEqual(italic.find("{*}solidFill/{*}schemeClr/{*}alphaMod").get("val"), "70000")
+
+    def _assert_native_lines_and_gauge(self, slide: ET.Element) -> None:
+        lines = {dash.get("val"): line for line in slide.findall(".//{*}ln")
+                 if (dash := line.find("{*}prstDash")) is not None}
+        self.assertEqual(set(lines), {"lgDash", "dashDot", "sysDashDotDot", "dash", "dot"})
+        self.assertEqual(slide.find(".//{*}custDash/{*}ds").attrib, {"d": "350000", "sp": "150000"})
+        for dash, start, end, size in (("dashDot", "diamond", "stealth", "lg"),
+                                       ("sysDashDotDot", "oval", "arrow", "sm")):
+            for tag, kind in (("headEnd", start), ("tailEnd", end)):
+                self.assertEqual(lines[dash].find(f"{{*}}{tag}").attrib, {"type": kind, "w": size, "len": size})
+        self.assertEqual(lines["dot"].get("cap"), "rnd")
+        self.assertEqual(lines["dot"].find("{*}tailEnd").attrib, {"type": "triangle", "w": "med", "len": "med"})
+        paths = [[cmd.tag.split("}")[-1] for cmd in path]
+                 for path in slide.findall(".//{*}custGeom/{*}pathLst/{*}path")]
+        self.assertIn((["moveTo"] + ["cubicBezTo"] * 4 + ["close"]) * 2, paths)
+        self.assertIn(["moveTo"] + ["cubicBezTo"] * 3 + ["lnTo"] + ["cubicBezTo"] * 3 + ["close"], paths)
+        self.assertIn(["moveTo"] + ["cubicBezTo"] * 3, paths)
+
     def test_quick_project_exports_native_objects_without_warnings(self) -> None:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -195,13 +331,15 @@ class PageTests(unittest.TestCase):
         self.check_written_page()
         return ET.parse(self.page).getroot()
 
-    def check_written_page(self) -> None:
+    def check_written_page(self) -> ET.Element:
         checker = SVGQualityChecker(quick_generate=True, canonical_authoring=True)
         result = checker.check_file(str(self.page))
         self.assertEqual(result["errors"], [])
         self.assertEqual(result["warnings"], [])
         xml, *_ = convert_svg_to_slide_shapes(self.page, resource_root=self.project, native_objects=True)
-        self.assertTrue(ET.fromstring(xml).tag.endswith("}sld"))
+        slide = ET.fromstring(xml)
+        self.assertTrue(slide.tag.endswith("}sld"))
+        return slide
 
     def test_root_defaults_roles_and_input_validation(self) -> None:
         root = ET.fromstring(self.slide.render())
@@ -317,6 +455,146 @@ class PageTests(unittest.TestCase):
             self.slide.group("light")
         with self.assertRaises(ValueError):
             self.slide.linear_gradient([(1, "#FFFFFF"), (0, "#AAAAAA")])
+
+    def test_all_pattern_presets_and_transparent_background(self) -> None:
+        presets = sorted(SVGQualityChecker._OOXML_PATTERN_PRESETS)
+        self.assertEqual(len(presets), 54)
+        g = self.slide.group("patterns")
+        for index, name in enumerate(presets):
+            paint = self.slide.pattern(name, fg_opacity=0.42)
+            g.rect(80 + 120 * (index % 9), 60 + 100 * (index // 9), 92, 72, fill=paint)
+        for name in ("ltGrid", "pct15", "pct100", "SmGrid", "wdHorz", "narUpDiag", "smGrid ", None):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                self.slide.pattern(name)
+        for kwargs in (dict(fg="none"), dict(bg="red"), dict(fg_opacity=-1), dict(bg_opacity=1.1)):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                self.slide.pattern("wave", **kwargs)
+        self.slide.save(self.page)
+        patterns = ET.parse(self.page).findall("./{*}defs/{*}pattern")
+        self.assertEqual([p.get("data-pptx-pattern") for p in patterns], presets)
+        for pattern in patterns:
+            self.assertNotIn("patternTransform", pattern.attrib)
+            self.assertEqual(pattern.get("patternUnits"), "userSpaceOnUse")
+            self.assertEqual((pattern.get("width"), pattern.get("height")), ("12", "12"))
+            self.assertEqual(pattern[0].get("fill-opacity"), "0")
+        native = self.check_written_page().findall(".//{*}pattFill")
+        self.assertEqual([p.get("prst") for p in native], presets)
+        for fill in native:
+            self.assertEqual(fill.find("{*}fgClr/{*}srgbClr/{*}alpha").get("val"), "42000")
+            self.assertEqual(fill.find("{*}bgClr/{*}srgbClr/{*}alpha").get("val"), "0")
+
+    def test_dash_aliases_and_native_marker_vertices(self) -> None:
+        g = self.slide.group("lines")
+        presets = ["solid", "none", "dot", "dash", "lgDash", "dashDot", "lgDashDot", "lgDashDotDot",
+                   "sysDot", "sysDash", "sysDashDot", "sysDashDotDot", "6,3", (6, 3)]
+        markers = ("arrow", "open_arrow", "stealth", "diamond", "oval", "dot")
+        for i, dash in enumerate(presets):
+            y = 60 + 40 * i
+            g.line(80, y, 800, y, stroke="#22778A", dash=dash, marker_start=markers[i % 6], marker_end="arrow")
+        self.slide.rule(80, 640, 800, 640, dash=(5, 2, 1, 2))
+        for kwargs in (dict(dash="long"), dict(dash=(2, 0)), dict(dash="-1,3"), dict(marker_end="bad"),
+                       dict(marker_size="xl"), dict(marker_start="dot", stroke="none")):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                g.line(10, 20, 80, 20, **kwargs)
+        self.slide.save(self.page)
+        svg = ET.parse(self.page)
+        self.assertEqual(svg.find("./{*}line").get("stroke-dasharray"), "5 2")
+        definitions = svg.findall("./{*}defs/{*}marker")
+        self.assertEqual(len(definitions), 5)
+        for marker in definitions:
+            shape, = marker
+            self.assertEqual(marker.get("orient"), "auto-start-reverse")
+            if shape.tag.endswith("}path"):
+                self.assertRegex(shape.get("d"), r"^M [\d.]+ [\d.]+( L [\d.]+ [\d.]+){2,3}( [Zz])?$")
+            else:
+                self.assertTrue(shape.tag.endswith("}circle"))
+            paint = "stroke" if shape.get("fill") == "none" else "fill"
+            self.assertEqual(shape.get(paint), "#22778A")
+        native = self.check_written_page()
+        self.assertEqual([p.get("val") for p in native.findall(".//{*}prstDash")],
+                         ["solid", "solid", *presets[2:-2], "dash", "dash"])
+        self.assertEqual({n.get("type") for n in native.findall(".//{*}headEnd")},
+                         {"triangle", "arrow", "stealth", "diamond", "oval"})
+        self.assertEqual(len(native.findall(".//{*}tailEnd[@type='triangle']")), len(presets))
+
+    def test_exact_gauge_paths_and_zero_sweep(self) -> None:
+        g = self.slide.group("gauge")
+        self.assertIsNone(g.ring(200, 200, 90, 70, sweep_deg=0))
+        self.assertIsNone(g.ring(200, 200, 90, 70, sweep_deg=-10))
+        self.assertIsNone(g.arc(200, 200, 95, sweep_deg=0))
+        self.assertIs(g.ring(200, 200, 90, 70, sweep_deg=420, stroke="#123456", stroke_width=1), g)
+        g.ring(200, 200, 90, 70, sweep_deg=240)
+        g.arc(200, 200, 100, start_deg=0, sweep_deg=90, marker_end="open_arrow")
+        whole, segment, arc = self.check_page().findall("./{*}g/{*}path")
+        self.assertNotIn("fill-rule", whole.attrib)
+        self.assertEqual(whole.get("d").count("A"), 4)
+        self.assertEqual(whole.get("d").count("Z"), 2)
+        self.assertNotIn("L", whole.get("d"))
+        self.assertTrue(segment.get("d").startswith("M 200 110 A 90 90 0 1 1 "))
+        self.assertTrue(segment.get("d").endswith(" A 70 70 0 1 0 200 130 Z"))
+        self.assertEqual(segment.get("d").count("M"), 1)
+        self.assertEqual(arc.get("d"), "M 300 200 A 100 100 0 0 1 200 300")
+        self.assertEqual((arc.get("fill"), arc.get("stroke-linecap")), ("none", "round"))
+        for r in (0, 90, 100):
+            with self.assertRaises(ValueError):
+                g.ring(200, 200, 90, r)
+        with self.assertRaises(ValueError):
+            g.arc(200, 200, 90, cap="flat")
+
+    def test_zero_value_in_its_own_group_can_be_drawn_later(self) -> None:
+        self.slide.group("track").ring(200, 200, 90, 70, fill="#DDDDDD")
+        value = self.slide.group("value")
+        self.assertIsNone(value.ring(200, 200, 90, 70, sweep_deg=0))
+        self.assertIsNone(self.check_page().find("./{*}g[@id='value']"))
+        value.ring(200, 200, 90, 70, sweep_deg=90)
+        self.assertIsNotNone(self.check_page().find("./{*}g[@id='value']/{*}path"))
+
+    def test_rotations_keep_bounds_and_photo_border_in_page_space(self) -> None:
+        Image.new("RGB", (800, 400)).save(self.images / "lake.png")
+        s = self.slide
+        shade, glow = s.drop_shadow(), s.glow()
+        s.bg_photo(900, 50, 180, 180, "lake.png", rx=20, filter=shade)
+        g = s.group("photos")
+        g.photo(120, 100, 160, 120, "lake.png", focal=(0.8, 0.2), clip="ellipse",
+                filter=glow, border="#BB5500", rotate=30)
+        g.photo(420, 100, 160, 120, "lake.png", filter=shade, rotate=-15)
+        g.photo(720, 100, 160, 120, "lake.png", focal=(0.8, 0.5), rotate=12)
+        shapes = s.group("shapes")
+        shapes.rect(100, 370, 160, 90, rx=8, fill="#222222", rotate=90)
+        shapes.circle(360, 415, 30, fill="#222222", rotate=12)
+        shapes.ellipse(520, 415, 60, 30, fill="#222222", rotate=15)
+        shapes.polygon([(660, 370), (810, 370), (680, 460)], fill="#222222", rotate=-15)
+        shapes.preset("chevron", 900, 370, 120, 90, fill="#222222", rotate=20)
+        root = self.check_page()
+        bg = root.find("./{*}g[@data-pptx-role='background']")
+        self.assertEqual(bg.get("filter"), shade)
+        self.assertIn("clip-path", bg[0].attrib)
+        clipped, border, plain, nested = root.find("./{*}g[@id='photos']")
+        self.assertEqual(clipped.get("filter"), glow)
+        self.assertIn("clip-path", clipped[0].attrib)
+        self.assertNotIn("filter", clipped[0].attrib)
+        self.assertEqual(clipped[0].get("transform"), "rotate(30 200 160)")
+        self.assertEqual(border.get("transform"), clipped[0].get("transform"))
+        self.assertEqual(plain.get("filter"), shade)
+        self.assertEqual(nested.get("transform"), "rotate(12 800 160)")
+        self.assertEqual([node.get("transform") for node in root.find("./{*}g[@id='shapes']")], [
+            "rotate(90 180 415)", "rotate(12 360 415)", "rotate(15 520 415)",
+            "rotate(-15 735 415)", "rotate(20 960 415)",
+        ])
+
+    def test_rotated_rich_text_bounds_and_invalid_styles(self) -> None:
+        g = self.slide.group("caption")
+        g.text(400, 250, 480, "H2S", size=30, rotate=90, spans=[
+            ("H", {}), ("2", {"sub": True}), ("S", {"letter_spacing": 0.5, "italic": True}),
+        ])
+        node = self.check_page().find("./{*}g")
+        _, _, w, h = map(float, node.get("data-pptx-bounds").split())
+        self.assertAlmostEqual(w, 36, delta=0.02)
+        self.assertGreater(h, w)
+        for kwargs in (dict(spans=[("A", {"sup": True, "sub": True})]), dict(stroke="url(#gradient)"),
+                       dict(stroke="#111111", stroke_width=0), dict(rotate=math.nan)):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                g.text(40, 100, 140, "A", **kwargs)
 
     def test_scrim_is_directional_and_ends_at_zero(self) -> None:
         for side, axis in {"left": (0, 0.5, 1, 0.5), "right": (1, 0.5, 0, 0.5),
@@ -622,7 +900,9 @@ class PageTests(unittest.TestCase):
     def test_describe_cli(self) -> None:
         card = _run_cli("svg_slide.py", "describe")
         self.assertLess(len(card), 5000)
+        self.assertLessEqual(len(card.splitlines()), 60)
         for word in ("Rect", "Grid", "Slide", "Group", "top-of-box", "bottom_y", "text(", "photo(",
+                     "glow(", "pattern(", "ring(", "arc(", "marker_end=", "dash=", "rotate=", "filter=shadow",
                      "picture_text(", "scrim(", "preset(", "boolean(", "chart(", "table(", "mermaid(",
                      "component(", "icon(", "formula(", "save(", "force=True"):
             self.assertIn(word, card)

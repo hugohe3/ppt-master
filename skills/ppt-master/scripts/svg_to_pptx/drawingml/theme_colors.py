@@ -275,7 +275,7 @@ def _mix(color: str, target: str, fraction: float) -> str:
     )
 
 
-def resolve_project_colors(project_path: Path) -> ThemeColorSpec:
+def resolve_project_colors(project_path: Path, *, exclude_shifted: bool = False) -> ThemeColorSpec:
     """Use a declared palette verbatim, else sample the actual SVG roster."""
     locked = load_theme_color_spec(project_path)
     if locked is not None:
@@ -289,7 +289,7 @@ def resolve_project_colors(project_path: Path) -> ThemeColorSpec:
         try:
             root = ET.parse(page).getroot()
             _observe_shape_colors(root, backgrounds, fills, strokes)
-            for role, _size, style in iter_theme_text(root):
+            for role, _size, style in iter_theme_text(root, exclude_shifted=exclude_shifted):
                 color = parse_hex_color(style.get("fill", "#000000"))
                 if color:
                     (titles if role == "title" else body)[color] += 1

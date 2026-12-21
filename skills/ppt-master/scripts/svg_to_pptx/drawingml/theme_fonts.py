@@ -85,11 +85,16 @@ class MasterTextStyleSpec:
         return tuple(sizes)
 
 
-def iter_theme_text(root: ET.Element) -> Iterator[tuple[str, float, dict[str, str]]]:
+def iter_theme_text(
+    root: ET.Element, *, exclude_shifted: bool = False,
+) -> Iterator[tuple[str, float, dict[str, str]]]:
     """Classify painted text by placeholder or, for flat slides, relative size."""
     sizes, _ = _resolve_font_sizes(root)
     parents = {id(child): node for node in root.iter() for child in node}
     runs = list(iter_visible_text_styles(root))
+    if exclude_shifted:
+        # A small subscript in a headline must not become the first body sample.
+        runs = [run for run in runs if run[1].get("baseline-shift") not in {"sub", "super"}] or runs
     if not runs:
         return
     largest = max(sizes[id(node)] for _, node, _ in runs)
@@ -111,6 +116,7 @@ def infer_master_text_style_spec(
     svg_files: list[Path],
     *,
     include_visible_text: bool = False,
+    exclude_shifted: bool = False,
 ) -> tuple[MasterTextStyleSpec, float, float]:
     """Infer Master defaults from structured carriers or visible text runs."""
     title_sizes: list[float] = []
@@ -124,7 +130,7 @@ def infer_master_text_style_spec(
                 f"Cannot infer Master text defaults from {svg_path}: {exc}"
             ) from exc
         if include_visible_text:
-            for role, size, _style in iter_theme_text(root):
+            for role, size, _style in iter_theme_text(root, exclude_shifted=exclude_shifted):
                 (title_sizes if role == "title" else body_sizes).append(size)
             continue
         parents = {id(child): node for node in root.iter() for child in node}
@@ -214,6 +220,8 @@ def _font_spec_from_rows(
 def load_theme_font_spec_from_pages(
     project_path: Path,
     language: str | None = None,
+    *,
+    exclude_shifted: bool = False,
 ) -> ThemeFontSpec | None:
     """Derive major/minor theme fonts from the first usable svg_output page.
 
@@ -229,7 +237,7 @@ def load_theme_font_spec_from_pages(
             continue
         except OSError as exc:
             raise ThemeFontError(f"Cannot infer theme fonts from {page}: {exc}") from exc
-        for role, _size, style in iter_theme_text(root):
+        for role, _size, style in iter_theme_text(root, exclude_shifted=exclude_shifted):
             if role not in families:
                 families[role] = style.get("font-family") or parse_font_family("", language)["latin"]
         root_family = root_family or _project_effective_presentation_value(root, "font-family", {})

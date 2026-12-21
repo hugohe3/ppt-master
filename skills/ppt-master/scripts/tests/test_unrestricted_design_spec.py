@@ -141,15 +141,20 @@ class CompilationTests(unittest.TestCase):
         _cli("svg_quality_checker.py", self.project, "--canonical-authoring", "--stage", "final", "--receipt", "json")
         _cli("svg_to_pptx.py", self.project, *args)
 
-    def _verify_package(self, path: Path, first_accent: str) -> None:
+    def _verify_package(self, path: Path, first_accent: str, second_accent: str) -> None:
         with zipfile.ZipFile(path) as package:
             theme = ET.fromstring(package.read("ppt/theme/theme1.xml"))
             master = ET.fromstring(package.read("ppt/slideMasters/slideMaster1.xml"))
+            slide = ET.fromstring(package.read("ppt/slides/slide1.xml"))
             presentation = ET.fromstring(package.read("ppt/presentation.xml"))
             properties = ET.fromstring(package.read("docProps/core.xml"))
         slots = theme.find(".//{*}clrScheme")
-        for name, color in (("lt1", "F4F6EE"), ("dk1", "182B35"), ("accent1", first_accent)):
+        expected = {"lt1": "F4F6EE", "dk1": "182B35", "accent1": first_accent, "accent2": second_accent}
+        for name, color in expected.items():
             self.assertEqual(slots.find(f"{{*}}{name}/{{*}}srgbClr").get("val"), color)
+        self.assertEqual({node.get("val") for node in slide.iterfind(".//{*}schemeClr")}, set(expected))
+        self.assertEqual([node.get("typeface") for node in slide.iterfind(".//{*}rPr/{*}latin")],
+                         ["+mj-lt", "+mn-lt"])
         for role, family in (("majorFont", "Georgia"), ("minorFont", "Arial")):
             self.assertEqual(theme.find(f".//{{*}}{role}/{{*}}latin").get("typeface"), family)
         for role, size in (("titleStyle", "3900"), ("bodyStyle", "2100")):
@@ -178,7 +183,7 @@ class CompilationTests(unittest.TestCase):
         self._check_and_export("--draft")
         preview = self.project / "validation" / "preview"
         draft = preview / "draft.pptx"
-        self._verify_package(draft, "A64620")
+        self._verify_package(draft, "A64620", "315578")
         _cli("pptx_delivery_check.py", draft, "--json", "--receipt-out", preview / "delivery_receipt.json")
         _cli("svg_to_pptx.py", self.project, "--publish-draft")
         published, = (self.project / "exports").glob("*.pptx")
@@ -194,7 +199,49 @@ class CompilationTests(unittest.TestCase):
         })
         self._check_and_export()
         output, = (self.project / "exports").glob("*.pptx")
-        self._verify_package(output, "315578")
+        self._verify_package(output, "315578", "A64620")
+
+    def _quick_export(self, project: Path, page: str = PAGE) -> Path:
+        svg = project / "svg_output" / "01_cover.svg"
+        svg.parent.mkdir(parents=True)
+        svg.write_text(page, encoding="utf-8")
+        receipt = json.loads(_cli(
+            "svg_quality_checker.py", project, "--quick-generate", "--canonical-authoring",
+            "--stage", "final", "--receipt", "json",
+        ))
+        self.assertEqual((receipt["blocking_count"], receipt["warning_count"]), (0, 0), receipt)
+        _cli("svg_to_pptx.py", project, "--quick-generate")
+        output, = (project / "exports").glob("*.pptx")
+        return output
+
+    def test_flat_quick_infers_theme_and_master_from_finished_pages(self) -> None:
+        project = self.project.parent / "quick_ppt169_20261220"
+        self._verify_package(self._quick_export(project), "A64620", "315578")
+        self.assertFalse((project / "spec_lock.md").exists())
+
+    def test_quick_title_subscript_is_not_a_body_style_sample(self) -> None:
+        project = self.project.parent / "chemistry_ppt169_20261220"
+        page = PAGE.replace(">Survey<", '>H<tspan baseline-shift="sub" font-size="35.36">2</tspan>S<')
+        with zipfile.ZipFile(self._quick_export(project, page)) as package:
+            theme = ET.fromstring(package.read("ppt/theme/theme1.xml"))
+            master = ET.fromstring(package.read("ppt/slideMasters/slideMaster1.xml"))
+        self.assertEqual(theme.find(".//{*}dk1/{*}srgbClr").get("val"), "182B35")
+        self.assertEqual(theme.find(".//{*}minorFont/{*}latin").get("typeface"), "Arial")
+        self.assertEqual(master.find(".//{*}bodyStyle/{*}lvl1pPr/{*}defRPr").get("sz"), "2100")
+
+    def test_flat_quick_preserves_existing_lock_and_template_behavior(self) -> None:
+        for marker in ("spec_lock.md", "templates/design_spec.md", "templates/design_spec.style.demo.md"):
+            with self.subTest(marker=marker):
+                project = self.project.parent / Path(marker).stem
+                path = project / marker
+                path.parent.mkdir(parents=True)
+                path.write_text("## colors\n- primary: #FF6600\n", encoding="utf-8")
+                with zipfile.ZipFile(self._quick_export(project)) as package:
+                    slide = ET.fromstring(package.read("ppt/slides/slide1.xml"))
+                    master = ET.fromstring(package.read("ppt/slideMasters/slideMaster1.xml"))
+                self.assertIsNone(slide.find(".//{*}schemeClr"))
+                self.assertIsNotNone(slide.find(".//{*}srgbClr[@val='A64620']"))
+                self.assertNotEqual(master.find(".//{*}titleStyle/{*}lvl1pPr/{*}defRPr").get("sz"), "3900")
 
     def test_independent_type_and_image_rendering_choices(self) -> None:
         from svg_to_pptx.drawingml.theme_colors import resolve_project_colors

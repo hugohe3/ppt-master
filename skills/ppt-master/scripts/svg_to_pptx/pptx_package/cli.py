@@ -2881,7 +2881,8 @@ Recorded narration:
         except (EmbeddedFontError, ThemeFontError, ThemeColorError) as exc:
             print(f"Error: {exc}", file=sys.stderr)
             return 1
-    source_themes_path = project_path / "templates" / SOURCE_THEMES_FILENAME
+    template_dir = project_path / "templates"
+    source_themes_path = template_dir / SOURCE_THEMES_FILENAME
     mirror_source_themes = (
         structure_lock is not None
         and structure_lock.mode == "structured"
@@ -2900,9 +2901,7 @@ Recorded narration:
         return 1
     if mirror_source_themes:
         try:
-            source_theme_xml_by_master = load_template_source_themes(
-                project_path / "templates"
-            )
+            source_theme_xml_by_master = load_template_source_themes(template_dir)
         except TemplateStructureError as exc:
             print(f"Error: {exc}", file=sys.stderr)
             return 1
@@ -3012,25 +3011,38 @@ Recorded narration:
             "  Quick PPTX structure: "
             f"{pptx_structure} (inferred from {len(native_files)} SVG page(s))"
         )
-        if primary_language is not None and theme_font_spec is None:
-            # A lockless roster that declares its language still gets theme
-            # fonts (and their script slots) from the faces its pages use.
-            theme_font_spec = load_theme_font_spec_from_pages(project_path, primary_language)
-        if quick_template_specs is not None:
-            try:
+        # Brand and Style templates may also produce flat slides. Leave their
+        # existing theme handling and structured placeholder sizing intact.
+        infer_flat_theme = (
+            quick_template_specs is None
+            and not lock_path.is_file()
+            and not source_themes_path.exists()
+            and not (template_dir / "design_spec.md").is_file()
+            and not any(template_dir.glob("design_spec.*.*.md"))
+        )
+        try:
+            if (infer_flat_theme or primary_language is not None) and theme_font_spec is None:
+                theme_font_spec = load_theme_font_spec_from_pages(
+                    project_path, primary_language, exclude_shifted=infer_flat_theme,
+                )
+            if infer_flat_theme:
+                theme_color_spec = resolve_project_colors(project_path, exclude_shifted=True)
+            if infer_flat_theme or quick_template_specs is not None:
                 (
                     master_text_style_spec,
                     quick_title_px,
                     quick_body_px,
-                ) = infer_master_text_style_spec(native_files)
-            except ThemeFontError as exc:
-                print(f"Error: {exc}", file=sys.stderr)
-                return 1
-            print(
-                "  Quick Master text defaults: "
-                f"title {quick_title_px:g}px, body {quick_body_px:g}px "
-                "(inferred from structured SVG pages)"
-            )
+                ) = infer_master_text_style_spec(
+                    native_files, include_visible_text=infer_flat_theme, exclude_shifted=infer_flat_theme,
+                )
+                print(
+                    "  Quick Master text defaults: "
+                    f"title {quick_title_px:g}px, body {quick_body_px:g}px "
+                    f"(inferred from {pptx_structure} SVG pages)"
+                )
+        except (ThemeFontError, ThemeColorError, ValueError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
         if source_themes_path.exists():
             if quick_template_specs is None:
                 print(
@@ -3040,9 +3052,7 @@ Recorded narration:
                 )
             else:
                 try:
-                    available_source_themes = load_template_source_themes(
-                        project_path / "templates"
-                    ) or {}
+                    available_source_themes = load_template_source_themes(template_dir) or {}
                 except TemplateStructureError as exc:
                     print(f"Error: {exc}", file=sys.stderr)
                     return 1
