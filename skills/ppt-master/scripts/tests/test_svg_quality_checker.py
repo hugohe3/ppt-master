@@ -112,13 +112,14 @@ class ReleaseQualityReceiptTests(unittest.TestCase):
             with self.subTest(marker=marker):
                 root = _parse_svg(
                     f'<g id="sales" {marker}><g font-size="24"><text x="50" y="70">{"x" * 60}</text></g></g>'
-                    f'<text x="50" y="200" font-size="14">{"a" * 40}</text>',
+                    f'<text x="50" y="200" font-size="15">{"a" * 40}</text>',
                     view_box='0 0 1280 720',
                 )
                 # Isolate size classification from native payload validation and stub expansion.
-                counts, body, _ = SVGQualityChecker()._record_typography(root, Path('01.svg'))
-                self.assertEqual(counts, {18.0: 60, 10.5: 40})
-                self.assertEqual(body, {10.5: 40})
+                counts, body, authored_body, _ = SVGQualityChecker()._record_typography(root, Path('01.svg'))
+                self.assertEqual(counts, {18.0: 60, 11.2: 40})
+                self.assertEqual(body, {11.2: 40})
+                self.assertEqual(authored_body, {11.25: 40})
 
     def test_flat_swiss_deck_has_no_visual_craft_warning(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

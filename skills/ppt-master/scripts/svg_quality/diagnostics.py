@@ -61,7 +61,10 @@ def body_readability_issue(
 ) -> None:
     """Show the median and the character share even when only one trips the rule."""
     median_threshold = threshold_pt if blocking else target_pt
-    target = "20-24 px (15-18 pt)" if mode == "balanced" else f"{target_pt / 0.75:g} px ({target_pt:g} pt)"
+    target = (
+        "18-22 px (13.5-16.5 pt, start 20 px)" if mode == "balanced"
+        else f"{target_pt / 0.75:g} px ({target_pt:g} pt)"
+    )
     if blocking:
         hint = (
             f"Main body copy fell below {threshold_pt:g} pt ({threshold_pt / 0.75:g} px on 1280x720). "

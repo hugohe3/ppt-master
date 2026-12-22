@@ -154,17 +154,20 @@ class ReadabilityTests(unittest.TestCase):
 
     def test_body_floor_median_and_strict_advisory_shares(self):
         for mode, floor, target, small_pt, limit in (
-            ('balanced', 12, 15, 13.5, 30),
+            ('balanced', 12, 13.5, 12.75, 30),
             ('presentation', 15, 18, 16.5, 25),
-            ('text', 10.5, 13.5, 12, 35),
-            ('handout', 10.5, 13.5, 12, 35),
+            ('text', 10.5, 12, 11.25, 35),
+            ('handout', 10.5, 12, 11.25, 35),
         ):
             at_limit = 40 * limit // 100
             for size, count, expected in (
                 (floor - 0.1, 20, _FLOOR),  # Exactly half below, even though the median is higher.
                 (floor - 0.1, 19, _ADVISORY),
+                (floor - 0.01, 40, _ADVISORY),  # Export rounds up to the floor.
                 (floor, 40, _ADVISORY),
                 (target - 0.1, 40, _ADVISORY),  # Median alone triggers the warning.
+                (target - 0.01, 40, None if mode == 'presentation' else _ADVISORY),
+                (target, 40, None),
                 (small_pt - 0.1, at_limit + 1, _ADVISORY),
                 (small_pt - 0.1, at_limit, None),
                 (small_pt, at_limit + 1, None),
@@ -180,7 +183,10 @@ class ReadabilityTests(unittest.TestCase):
                         metrics = found[expected]['metrics']
                         self.assertEqual(metrics['body_total'], 40)
                         self.assertEqual(metrics['consumption_mode'], mode)
+                        self.assertEqual(metrics['median_threshold_pt'], floor if expected == _FLOOR else target)
                         self.assertEqual(metrics['small_threshold_pt'], floor if expected == _FLOOR else small_pt)
+                        if mode == 'balanced':
+                            self.assertIn('18-22 px (13.5-16.5 pt, start 20 px)', found[expected]['fix_hint'])
                         if expected == _FLOOR:
                             self.assertEqual(metrics['body_below_pct'], 50)
                             self.assertGreater(metrics['body_median_pt'], floor)

@@ -2198,7 +2198,7 @@
 
     function deriveSize(role, bodyVal) {
         var raw = (bodyVal || 0) * (SIZE_RATIO[role] || 1);
-        // PPT rounds to even pixels (body 24 → title 42, subtitle 32, annotation 18).
+        // PPT rounds to even pixels (body 20 → title 36, subtitle 28, annotation 16).
         // Other canvases round to the nearest pixel.
         if (isPptCanvas(STATE.canvas)) return Math.round(raw / 2) * 2;
         return Math.round(raw);
@@ -2225,9 +2225,9 @@
     function bodySizeBandForCanvas(canvasVal, purposeId) {
         var dims = canvasDimensions(canvasVal);
         if (!dims || isPptCanvas(canvasVal)) {
-            if (purposeId === "text") return {low: 18, start: 20, high: 22};
-            if (purposeId === "presentation") return {low: 26, start: 28, high: 32};
-            return {low: 22, start: 24, high: 26};
+            if (purposeId === "text") return {low: 16, start: 18, high: 20};
+            if (purposeId === "presentation") return {low: 24, start: 26, high: 28};
+            return {low: 18, start: 20, high: 22};
         }
         var shortSide = Math.min(dims.width, dims.height);
         var longSide = Math.max(dims.width, dims.height);

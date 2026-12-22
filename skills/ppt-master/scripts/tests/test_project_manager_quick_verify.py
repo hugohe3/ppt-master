@@ -738,7 +738,7 @@ class QuickVerifyTests(unittest.TestCase):
 
     def test_body_advisory_surfaces_in_quick_verify_without_blocking(self) -> None:
         self.slide.write_text(
-            _SVG.replace('font-size="40"', 'font-size="18"').replace(
+            _SVG.replace('font-size="40"', 'font-size="17"').replace(
                 "Sales by region", "Regional sales increased throughout the final quarter."
             ), encoding="utf-8",
         )
@@ -747,5 +747,5 @@ class QuickVerifyTests(unittest.TestCase):
         warning, = result["checker"]["warning_summary"]
         self.assertEqual(warning["rule"], "readability_body_small_text")
         self.assertEqual(warning["files"], [self.slide.name])
-        self.assertIn("13.5 pt", warning["sample"])
+        self.assertIn("median 12.75 pt (balanced, target 13.5 pt)", warning["sample"])
         self.assertTrue(self.draft.is_file())

@@ -1679,8 +1679,8 @@ rule did not fire. Whole-page `readability_small_text_ratio` and per-table
 | Reading mode | `readability_body_too_small` (blocking error) | `readability_body_small_text` (warning) | `readability_small_text_ratio` (whole page) | `native_table_small_font` (per table) |
 |---|---|---|---|---|
 | `presentation` | Body median `< 15 pt` or `>= 50%` `< 15 pt` | Body median `< 18 pt` or `> 25%` `< 16.5 pt` | `> 25%` below `12 pt` | Below `12 pt` |
-| `balanced` | Body median `< 12 pt` or `>= 50%` `< 12 pt` | Body median `< 15 pt` or `> 30%` `< 13.5 pt` | `> 40%` below `11 pt` | Below `10.5 pt` |
-| `text` (`handout`) | Body median `< 10.5 pt` or `>= 50%` `< 10.5 pt` | Body median `< 13.5 pt` or `> 35%` `< 12 pt` | `> 45%` below `9 pt` | Below `9 pt` |
+| `balanced` | Body median `< 12 pt` or `>= 50%` `< 12 pt` | Body median `< 13.5 pt` or `> 30%` `< 12.75 pt` | `> 40%` below `11 pt` | Below `10.5 pt` |
+| `text` (`handout`) | Body median `< 10.5 pt` or `>= 50%` `< 10.5 pt` | Body median `< 12 pt` or `> 35%` `< 11.25 pt` | `> 45%` below `9 pt` | Below `9 pt` |
 
 All ratios and medians weight each run by visible character count. Only `text`
 / `handout` layouts allow dense reference waivers.

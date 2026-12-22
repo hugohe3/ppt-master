@@ -73,10 +73,10 @@ Each style keeps its own authoritative file (shape & decoration, typography char
 
 ## 2. Selection Boundary
 
-**Reference — not a constraint**: Resolve the audience task, outcome, delivery
+**Reference — not a constraint (anti-homogenization owner)**: Resolve the audience task, outcome, delivery
 context, required carriers, and artifact afterlife before choosing. Compare the
 complete catalog's character, composition language, density, typography, and
-texture with the project as a whole — **actively use all five families** (including dark-ground `dark-tech`/`blueprint`, crisp pure-white `swiss-minimal`, approachable `soft-rounded`/`chalkboard`/`sketch-notes`, atmospheric `photo-editorial`/`glassmorphism`, and craft/print `ink-wash`/`paper-cut`/`vintage-poster`/`brutalist`) rather than collapsing different genres into one recurring warm-beige newsprint default. A topic, industry, or style keyword never
+texture with the project as a whole — **actively match ground polarity and visual family across all five families** (deep dark-ground `dark-tech`/`blueprint` with chamfered frames for aerospace/hardware/cyber/engineering; crisp `#FFFFFF` architectural `swiss-minimal` for sharp quantitative theses; approachable `soft-rounded`/`chalkboard`/`sketch-notes` for classroom courseware and explainers; atmospheric `photo-editorial`/`glassmorphism` or expressive craft/print `ink-wash`/`paper-cut`/`vintage-poster`/`brutalist`/`memphis` for brand, product, and cultural stories) rather than collapsing different genres into one recurring `#F6F3EB` warm-beige newsprint + teal/orange reflex. A topic, industry, or style keyword never
 selects a row; the same subject may support different visual systems when its
 communication job changes.
 

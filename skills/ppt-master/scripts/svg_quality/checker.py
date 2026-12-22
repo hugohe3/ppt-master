@@ -1254,7 +1254,7 @@ class _ReadingLimits:
 _READING_LIMITS = {
     'balanced': _ReadingLimits(
         small_pt=11, limit_pct=40, table_pt=10.5,
-        body_floor_pt=12, body_target_pt=15, body_small_pt=13.5, body_limit_pct=30,
+        body_floor_pt=12, body_target_pt=13.5, body_small_pt=12.75, body_limit_pct=30,
     ),
     'presentation': _ReadingLimits(
         small_pt=12, limit_pct=25, table_pt=12,
@@ -1262,7 +1262,7 @@ _READING_LIMITS = {
     ),
     'text': _ReadingLimits(
         small_pt=9, limit_pct=45, table_pt=9,
-        body_floor_pt=10.5, body_target_pt=13.5, body_small_pt=12, body_limit_pct=35,
+        body_floor_pt=10.5, body_target_pt=12, body_small_pt=11.25, body_limit_pct=35,
     ),
 }
 
@@ -7569,7 +7569,7 @@ class SVGQualityChecker:
                 _, y = _transform_point(matrix, *position) if matrix is not None else position
                 if y >= strip_y:
                     category = 'footer_source'
-            yield _font_px_to_hpt(size) / 100, raw, table, category, cls._resolved_font_family(node, parents)
+            yield size, raw, table, category, cls._resolved_font_family(node, parents)
 
         def visit(node, table=None, category='body', position=None):
             tag = _local_name(node)
@@ -7630,15 +7630,20 @@ class SVGQualityChecker:
             if lower is None and cumulative * 2 >= total:
                 lower = size
             if cumulative * 2 > total:
-                return round((lower + size) / 2, 2)
+                return (lower + size) / 2
 
     def _record_typography(self, root: ET.Element, svg_path: Path, table_pt: float = 0.0, content: str = ''):
         """Share the visible-run scan with readability checks where they apply."""
         groups = defaultdict(Counter)
+        authored_body = Counter()
         small_runs = defaultdict(list)
-        for pt, raw, table, category, family in self._readability_runs(root, content):
+        for size_px, raw, table, category, family in self._readability_runs(root, content):
+            pt = _font_px_to_hpt(size_px) / 100
             chars = sum(not ch.isspace() for ch in _split_project_text_clusters(raw))
             groups[category][pt] += chars
+            if category == 'body':
+                # Export rounds to tenths of a point, turning 15 px (11.25 pt) into 11.2 pt.
+                authored_body[size_px * 0.75] += chars
             if table is not None and pt < table_pt:
                 small_runs[table].append(pt)
             if family:
@@ -7654,16 +7659,17 @@ class SVGQualityChecker:
                     if ch in '0123456789':
                         usage['digits'] = True
         self._typography[self.typography_prefix + svg_path.name] = groups
-        return sum(groups.values(), Counter()), groups.get('body', Counter()), small_runs
+        return sum(groups.values(), Counter()), groups.get('body', Counter()), authored_body, small_runs
 
     def _check_body_readability(
-        self, body_counts: Counter, svg_path: Path, result: Dict, mode: str, limits: _ReadingLimits,
+        self, body_counts: Counter, authored_body: Counter, svg_path: Path, result: Dict,
+        mode: str, limits: _ReadingLimits,
     ) -> None:
         """Apply one body finding per slide using unrounded character shares."""
         body_total = sum(body_counts.values())
         if self.template_mode or body_total < 40:
             return
-        median = self._weighted_median_pt(body_counts, body_total)
+        median = round(self._weighted_median_pt(body_counts, body_total), 2)
         below_floor = sum(n for pt, n in body_counts.items() if pt < limits.body_floor_pt)
         lock = self._get_spec_lock(svg_path) or {}
         anchor = self._typography_anchor_px(lock.get('typography', {}).get('body', ''))
@@ -7672,6 +7678,10 @@ class SVGQualityChecker:
         if blocking:
             threshold, limit, below = limits.body_floor_pt, 50, below_floor
         else:
+            # Compare quarter-point advisory bands before export rounding.
+            if mode != 'presentation':
+                body_counts = authored_body
+                median = self._weighted_median_pt(body_counts, body_total)
             threshold, limit = limits.body_small_pt, limits.body_limit_pct
             below = sum(n for pt, n in body_counts.items() if pt < threshold)
             if median >= limits.body_target_pt and below * 100 <= body_total * limit:
@@ -7689,8 +7699,8 @@ class SVGQualityChecker:
         reading = mode in {'text', 'handout'}
         limits = _READING_LIMITS['text' if reading else mode]
         small_pt, limit_pct, table_pt = limits.small_pt, limits.limit_pct, limits.table_pt
-        counts, body_counts, small_runs = self._record_typography(root, svg_path, table_pt, content)
-        self._check_body_readability(body_counts, svg_path, result, mode, limits)
+        counts, body_counts, authored_body, small_runs = self._record_typography(root, svg_path, table_pt, content)
+        self._check_body_readability(body_counts, authored_body, svg_path, result, mode, limits)
         total = sum(counts.values())
         small = sum(count for pt, count in counts.items() if pt < small_pt)
         if small * 100 > total * limit_pct:
@@ -7701,7 +7711,8 @@ class SVGQualityChecker:
                 rule='readability_small_text_ratio', repair_kind='layout_decision',
                 metrics=dict(
                     consumption_mode=mode, small_threshold_pt=small_pt, small_char_ratio_pct=ratio,
-                    limit_pct=limit_pct, median_pt=self._weighted_median_pt(counts, total), min_pt=min(counts),
+                    limit_pct=limit_pct, median_pt=round(self._weighted_median_pt(counts, total), 2),
+                    min_pt=min(counts),
                 ),
                 fix_hint=(
                     'Enlarge text, rebalance layout, or tighten wording (1280x720 SVG px = 0.75 pt).'

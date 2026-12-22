@@ -621,7 +621,7 @@ vm.runInNewContext(app.slice(0, app.indexOf('function boot()')) + exercise, {
         self.assertEqual(result['page_count'], '15')
         self.assertEqual(result['image_usage'], ['ai'])
         self.assertEqual(result['delivery_purpose'], 'presentation')
-        self.assertEqual(result['typography']['body_size'], 28)
+        self.assertEqual(result['typography']['body_size'], 26)
         self.assertEqual(result['typography']['heading']['english'], 'Georgia')
         self.assertEqual(result['typography']['body']['english'], 'Arial')
         for role, face in (('heading', 'STZhongsong'), ('body', 'Microsoft YaHei')):
@@ -1065,11 +1065,13 @@ vm.runInNewContext(app.slice(0, app.indexOf('function boot()')) + exercise, {
         result = self._submit_from_browser("""
             toggle('typography');
             for (const [mode, sizes, band] of [
-                ['unrestricted', [24, 42, 32, 18], '22–26'],
-                ['text', [20, 36, 28, 16], '18–22'],
-                ['balanced', [24, 42, 32, 18], '22–26'],
-                ['presentation', [28, 50, 38, 22], '26–32']
+                ['unrestricted', [20, 36, 28, 16], '18–22'],
+                ['text', [18, 32, 24, 14], '16–20'],
+                ['balanced', [20, 36, 28, 16], '18–22'],
+                ['presentation', [26, 46, 36, 20], '24–28']
             ]) {
+                const {low, start, high} = bodySizeBandForCanvas('ppt43', mode);
+                if (start !== sizes[0] || low + '–' + high !== band) throw Error('ppt43 ' + mode);
                 select('delivery_purpose', mode);
                 const inputs = all('.font-size-input');
                 if (inputs.map(input => input.value).join() !== sizes.join()) throw Error(mode);
@@ -1087,7 +1089,7 @@ vm.runInNewContext(app.slice(0, app.indexOf('function boot()')) + exercise, {
         result = self._submit_from_browser("""
             toggle('typography');
             type('title', '56');
-            for (const [size, expected] of [[21, 1], [22, 0], [26, 0], [27, 1]]) {
+            for (const [size, expected] of [[17, 1], [18, 0], [22, 0], [23, 1], [27, 1]]) {
                 type('body_size', String(size));
                 if (all('.outside-range').length !== expected) throw Error(size);
             }
@@ -1097,7 +1099,7 @@ vm.runInNewContext(app.slice(0, app.indexOf('function boot()')) + exercise, {
             for (const lang of ['zh', 'zh-TW', 'ja', 'en']) {
                 LANG = lang;
                 renderAll();
-                if (!all('.outside-range')[0].textContent.includes('18–22 px')) throw Error(lang);
+                if (!all('.outside-range')[0].textContent.includes('16–20 px')) throw Error(lang);
             }
         """)
         self.assertEqual(result['typography']['body_size'], 27)

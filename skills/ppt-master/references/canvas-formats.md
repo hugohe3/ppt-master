@@ -27,9 +27,9 @@ Reserve keep-clear zones only for real platform obstructions. For `story`, keep 
 
 | Canvas | Reading mode | Advisory band | Initial body |
 |---|---|---:|---:|
-| `ppt169` / `ppt43` | `text` | 18–22 | 20 |
-| `ppt169` / `ppt43` | `balanced` | 22–26 | 24 |
-| `ppt169` / `ppt43` | `presentation` | 26–32 | 28 |
+| `ppt169` / `ppt43` | `text` | 16–20 | 18 |
+| `ppt169` / `ppt43` | `balanced` | 18–22 | 20 |
+| `ppt169` / `ppt43` | `presentation` | 24–28 | 26 |
 
 Non-PPT and custom canvases compute one effective span:
 `short = min(W, H); long = max(W, H); span = min(long, 3 * short)`

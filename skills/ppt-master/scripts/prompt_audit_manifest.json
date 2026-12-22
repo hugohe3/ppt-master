@@ -2467,7 +2467,7 @@
             {
               "path": "skills/ppt-master/references/executor-base.md",
               "role": "consumer",
-              "fingerprint": "932280d14f46",
+              "fingerprint": "a97090b41ed3",
               "reason": "Executor follows Outline Mode when reading sources or §IX."
             },
             {

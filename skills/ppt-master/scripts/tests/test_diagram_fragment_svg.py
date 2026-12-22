@@ -51,7 +51,6 @@ NS = {
 FONT_FAMILY = "Arial, Microsoft YaHei"
 PALETTE = ["#145C58", "#B34732", "#235485", "#693A73"]
 ICON = "tabler-outline/compass"
-_BODY_WARNING = "readability_body_small_text"
 
 
 def _spec(**changes) -> dict:
@@ -726,7 +725,7 @@ class DiagramFragmentTests(unittest.TestCase):
         self.assertGreater(len(lines), 1)
         for word in ("Validate", "evidence", "closing"):
             self.assertTrue(any(word in line for line in lines), lines)
-        xml = self._export(root, expected_readability=_BODY_WARNING)
+        xml = self._export(root)
         self.assertGreater(len(xml.findall(".//a:br", NS)), 0)
 
     def test_switchback_icons_turns_and_auto_split(self) -> None:
@@ -1399,7 +1398,7 @@ class DiagramFragmentTests(unittest.TestCase):
                     node.update(icon=ICON, stroke_width=3)
                 root, _ = self._render(spec)
                 self.assertEqual([u.get("stroke-width") for u in root.iter("use")], ["3"] * 4)
-                xml = self._export(root, expected_readability=_BODY_WARNING)
+                xml = self._export(root)
                 self.assertEqual(len(xml.findall(".//a:buChar", NS)), 8)
                 self.assertEqual(len(xml.findall(".//a:tailEnd", NS)), 2)
                 self.assertIsNotNone(xml.find(".//a:custGeom", NS))
@@ -1419,7 +1418,7 @@ class DiagramFragmentTests(unittest.TestCase):
         self.assertEqual(list(_boxes(summary)), list("SWOT"))
         self.assertEqual("".join(root.itertext()).count("•"), 8)
         self.assertIsNotNone(root.find(".//text/tspan"))
-        xml = self._export(root, expected_readability=_BODY_WARNING)
+        xml = self._export(root)
         horizontal, vertical = _native_routes(xml)
         self.assertEqual(len(xml.findall(".//a:buChar[@char='•']", NS)), 8)
         self.assertEqual([p[1] for p in horizontal], [360, 360])
@@ -1429,7 +1428,7 @@ class DiagramFragmentTests(unittest.TestCase):
         self.assertEqual(len(xml.findall(".//a:tailEnd", NS)), 2)
         del spec["axes"]
         root, summary = self._render(spec)
-        self.assertFalse(_native_routes(self._export(root, expected_readability=_BODY_WARNING)))
+        self.assertFalse(_native_routes(self._export(root)))
         tl, tr, bl, br = _boxes(summary).values()
         self.assertEqual((tl[3], bl[3]), (tr[3], br[3]))
         self.assertLess(tl[3], bl[3])
@@ -1444,7 +1443,7 @@ class DiagramFragmentTests(unittest.TestCase):
         root, _ = self._render(spec)
         for block in root.iter("text"):
             self.assertNotIn("•", [line.strip() for line in block.itertext()])
-        xml = self._export(root, expected_readability=_BODY_WARNING)
+        xml = self._export(root)
         self.assertEqual(len(xml.findall(".//a:buChar", NS)), 8)
 
     def test_shared_pyramid_taper_is_collinear_in_native_drawingml(self) -> None:
@@ -1662,7 +1661,7 @@ class DiagramFragmentTests(unittest.TestCase):
         for connector in ("arrow", "line", "none"):
             spec = _spec(variant="zigzag-diamonds", connector=connector, nodes=nodes)
             root, summary = self._render(spec)
-            xml = self._export(root, expected_readability=_BODY_WARNING)
+            xml = self._export(root)
             diamonds = [_circle(p) for p in _native_shapes(xml, "diamond")]
             self.assertEqual(len(diamonds), 5)
             self.assertEqual(len(root.findall("./g/use")), 5)
@@ -1874,7 +1873,7 @@ class DiagramFragmentTests(unittest.TestCase):
         self._prepare_icon(ICON)
         root, summary = self._render(spec)
         self.assertEqual(summary["edge_count"], 4)
-        xml = self._export(root, expected_readability=_BODY_WARNING)
+        xml = self._export(root)
         self.assertEqual(len(_native_shapes(xml, "straightConnector1")), 7)
         self.assertEqual(len(xml.findall(".//a:tailEnd", NS)), 4)
         self.assertEqual(len(xml.findall(".//a:headEnd", NS)), 1)
@@ -1899,7 +1898,7 @@ class DiagramFragmentTests(unittest.TestCase):
                 spec = fixtures[variant]
                 root, summary = self._render(spec)
                 facets = 2 * len(spec["nodes"]) if variant == "mountain" else 0
-                xml = self._export(root, facets=facets, expected_readability=_BODY_WARNING)
+                xml = self._export(root, facets=facets)
                 solids = _native_shapes(xml, preset)
                 self.assertEqual(len(solids), len(spec["nodes"]))
                 self.assertGreaterEqual(len(xml.findall(".//a:outerShdw", NS)), len(solids))
@@ -2163,7 +2162,7 @@ class DiagramFragmentTests(unittest.TestCase):
 
     def test_card_grid_preserves_native_indicators_and_states(self) -> None:
         root, _ = self._render(_card_grid())
-        xml = self._export(root, expected_readability=_BODY_WARNING)
+        xml = self._export(root)
         self.assertEqual(len(_native_shapes(xml, "roundRect")), 9)
         self.assertEqual(len(_native_shapes(xml, "ellipse")), 3)
         self.assertEqual(len(xml.findall(".//a:outerShdw", NS)), 6)
