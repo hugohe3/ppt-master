@@ -129,6 +129,7 @@ Compose flat editable SVG slides from project-local Python scripts under `<proje
 - `s.measure_text` and `g.text` measure each span with its own `font` or `font-family`, support signed scalar `dx`, independent span `stroke`/`stroke_width`/`stroke_opacity`/`fill_opacity`, and accept slide gradients or `s.picture_fill(...)` references on `fill` (inline formulas require a visible solid color). Gradient/pattern paint tuples `(url_ref, alpha)` set independent channel opacity.
 - `g.line`/`g.rule` accept `cap`, `g.polygon` accepts `join`/`miterlimit`, and `g.path` accepts `cap`/`join`/`miterlimit`/`rotate`.
 - Size a backplate with `s.measure_text(...)`, or pass `container=Rect(x, y, w, h)` to `g.text(...)` to enforce all four edges before drawing. Both calls reject unbreakable tokens whose unpadded width exceeds the line by more than `max(1px, 5% of width)`.
+- `g.text` defaults to `valign="top"` at `y`. Use `valign="middle"` (alias `"center"`) to center visible ink or `"bottom"` to align the full frame. Both use `box_h` starting at `y`, falling back to the container's vertical span. The returned bottom includes descent.
 - `s.save(...)` publishes each page atomically and records its SHA-256 digest in `validation/svg_slide_hashes.json` under the project directory write lock; subsequent reruns refuse to overwrite an SVG modified outside `svg_slide.py` unless `force=True` is passed.
 
 ## Procedural vector drafting (`svg_draft.py`)
@@ -1640,6 +1641,13 @@ thin strips, ambiguous overlaps, rotated or clipped/masked content, native
 chart/table internals, slots and Morph staging are excluded. The report gives
 the inferred host `[x, y, width, height]`, available and required space, and
 per-edge excess in SVG pixels. Resize the plate, move the text or reflow it.
+
+`dangling_accent_bar` reports a vertical accent extending at least 32 px
+and 22% of its height below adjacent content. `top_heavy_box_content`
+compares visible top and bottom padding in simple text panels. Both are
+advisory and estimate the ink bottom at 0.10 em below the baseline.
+Use `g.text(..., valign="middle", container=box)` for a label or measure the
+stack with `s.measure_text(...)` before sizing the plate or accent.
 
 `crowded_sibling_panels` reports the tightest gap and both panel IDs once per
 slide. On a 1280 × 720 canvas, one gap up to 8 px or two distinct gaps below

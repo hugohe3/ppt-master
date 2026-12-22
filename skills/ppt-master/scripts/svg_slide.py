@@ -106,6 +106,7 @@ from svg_write_guard import (  # noqa: E402
     slide_write_lock,
 )
 from text_measure import (  # noqa: E402
+    VISUAL_DESCENT_EM,
     _protected_units,
     _validate_unbreakable_width,
     _wrap_units,
@@ -1536,6 +1537,7 @@ class Group:
     def text(self, x: float, y: float, w: float, content: str = "", *, size: float = 20,
              font: str | None = None, color: str = "#1A1917", weight: str = "normal",
              style: str = "normal", leading: float | None = None, align: str = "start",
+             valign: str = "top", box_h: float | None = None,
              letter_spacing: float | None = None, opacity: float | None = None,
              spans: Sequence[tuple[str, dict]] | None = None, preserve_space: bool = False,
              fill: Paint | None = None, fill_opacity: float | None = None,
@@ -1544,6 +1546,8 @@ class Group:
         """Place text at top-of-box y and SVG anchor x, wrapping within w.
 
         Leading is a size multiplier. Large runs and math expand the line envelope.
+        Middle (or center) aligns visible ink, bottom aligns the full frame.
+        Both use the band from y through y + box_h, or the container's height and origin.
         Return the bottom including descent, ready for stacking the next box.
         Spans supply the same content in styled runs, or replace empty content.
         Fill overrides color. Legacy opacity scales only the fill channel.
@@ -1555,6 +1559,10 @@ class Group:
         if align not in align_map:
             raise ValueError("Use start, middle, end (or left, center, right)")
         align = align_map[align]
+        if valign not in ("top", "middle", "center", "bottom"):
+            raise ValueError("Use top, middle (or center), or bottom for valign")
+        if box_h is not None:
+            _positive(box_h)
         paint = _paint("fill", color if fill is None else fill)
         if paint["fill"].startswith("url("):
             _local_fill(paint["fill"], self._slide._defs, text=True)
@@ -1568,6 +1576,18 @@ class Group:
             linked=self._linked, native_preview=self._root._node.get("data-pptx-replace-with"),
             opacity=paint.get("fill-opacity"),
         )
+        container = Rect(*container) if container is not None else None
+        if valign != "top":
+            if box_h is None:
+                if container is None:
+                    raise ValueError("valign='middle'/'bottom' requires box_h or container")
+                y, box_h = container.y, container.h
+            # Keep the full descent inside a tight band, even when centering visible ink.
+            offset = max(0, box_h - metrics["height"])
+            if valign != "bottom":
+                ink_h = metrics["height"] - metrics["descent"] + VISUAL_DESCENT_EM * size
+                offset = min(offset, max(0, (box_h - ink_h) / 2))
+            y += offset
         baseline, dy = y + metrics["ascent"], metrics["dy"]
         attrs = _attrs(x=x, y=baseline, font_size=size, font_family=font, text_anchor=align,
                        letter_spacing=letter_spacing)
@@ -1600,7 +1620,7 @@ class Group:
         box = text_box(x=x, baseline_y=baseline, size=size, lines=metrics["lines"], dy=dy,
                        width=metrics["width"], anchor=align)
         frame = _rotate_frame(node, Rect(box["x"], y, metrics["width"], metrics["height"]), rotate)
-        check = (frame, Rect(*container) if container is not None else None, self._node.get("id"), metrics["lines"])
+        check = (frame, container, self._node.get("id"), metrics["lines"])
         if self._rotated_text is None:
             self._check_text_frame(*check)
         else:
@@ -1811,10 +1831,10 @@ s.preset("hexagon",1080,50,80,70,fill="#22778A",rotate=15,filter=shadow)  # 176 
 # s.preset_layout(preset,x,y,w,h,adjust=...,rotate=...) -> text_rect, text_corners, sites
 # s.group(id,role="footer") skips auto animation. No nested links or linked trigger_shape.
 # grid.content: Rect, right/bottom/cx/cy/size, inset(12,8), split_h([2,1],gap=20), split_v, cells(2,3)
-# x=anchor (middle=center, end=right), y=top-of-box. preserve_space=True, signed dx. fill=s.picture_fill("lake.jpg")
-with s.group("hero-copy") as g:  # Group plays as one. bounds=Rect(...), off-canvas morph_staging
+# x=anchor (middle=center,end=right), y=top-of-box. valign="middle" via box_h= or container=
+with s.group("hero-copy") as g:  # Group playback. bounds=Rect(...), off-canvas morph_staging
     h = s.measure_text("Lake survey",w,size=48)["height"]  # leading 1.5 <30 else 1.25
-    box = Rect(x,y,w,h)
+    box = Rect(x,y,w,h)  # preserve_space=True, signed dx, fill=s.picture_fill("lake.jpg")
     bottom_y = g.text(x,y,w,"Lake survey",size=48,color="#FFFFFF",filter=glow,container=box)  # incl descent
     g.text(72,bottom_y+20,480,size=32,rotate=-5,stroke="#22778A",stroke_width=1,
            spans=[("H", {"font":"Cambria","fill":grad}), ("2", {"sub":True}), ("S ", {"weight":"bold","italic":True}),

@@ -41,6 +41,9 @@ from svg_to_pptx.drawingml.utils import (  # noqa: E402
 )
 
 
+# Optical alignment estimates ink below the baseline. Frame checks keep the full descent.
+VISUAL_DESCENT_EM = 0.10
+
 _CLOSING_PUNCTUATION = frozenset(',.;:!?)]}、，。；：！？）》」』】”’،؛؟')
 _OPENING_PUNCTUATION = frozenset('([{（《「『【“‘')
 # Japanese line-start prohibitions beyond punctuation: small kana, the long

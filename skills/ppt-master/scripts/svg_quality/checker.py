@@ -68,6 +68,7 @@ from svg_xml import (
     mermaid_stubs,
     is_svg_element,
 )
+from text_measure import VISUAL_DESCENT_EM
 from typography_summary import format_typography, summarize_svg_typography
 
 from . import (
@@ -77,6 +78,7 @@ from . import (
     panel_spacing,
     svg_contracts,
     text_containers,
+    vertical_alignment,
 )
 from .image_references import NON_VISUAL_SVG_TAGS as _NON_VISUAL_SVG_TAGS
 from .xml_support import (
@@ -5211,7 +5213,7 @@ class SVGQualityChecker:
             declared = cls._resolved_root_module_bounds(node)
             if declared is not None:
                 return declared[1]
-        if _native_replacement_kind is None:
+        if kind not in {'chart', 'table'} or _native_replacement_kind is None:
             return None
         from svg_to_pptx.native_objects.marker_common import (
             _load_payload,
@@ -5407,6 +5409,123 @@ class SVGQualityChecker:
 
         line_geometry.check_lines(result, rules, text_spans, canvas)
 
+    @classmethod
+    def _alignment_shape(cls, node, parents, definitions, tag, preset):
+        """Resolve one painted shape, folding a preset's fallback into its frame."""
+        from svg_to_pptx.native_objects.marker_common import _apply_matrix_bbox, _element_local_bbox
+
+        if tag in {'image', 'svg'}:
+            return cls._transformed_rect_bounds(node, cls._rect_geometry(node), parents), 'graphic'
+        filled = tag != 'line' and cls._visible_rect_paint(node, parents, definitions, 'fill')
+        if not filled and not cls._visible_rect_paint(node, parents, definitions, 'stroke'):
+            return None, None
+        if tag == 'use' and node.get('size'):
+            size = _parse_project_geometry_length(node.get('size'), 'size')
+            x = _parse_project_geometry_length(node.get('x', '0'), 'x')
+            y = _parse_project_geometry_length(node.get('y', '0'), 'y')
+            return cls._transformed_rect_bounds(node, (x, y, size, size), parents), 'mark'
+        matrix = cls._accumulated_transform_matrix(node, parents)
+        if preset and node.get('data-pptx-frame'):
+            frame = _parse_positive_bounds(node.get('data-pptx-frame'))
+            bounds = cls._transformed_rect_bounds(node, frame, parents)
+        else:
+            local = _element_local_bbox(node)
+            bounds = _apply_matrix_bbox(local, matrix) if local else None
+        if bounds is None:
+            return None, None
+        x, y, right, bottom = bounds
+        w, h = right - x, bottom - y
+        if tag == 'line' or (tag in {'path', 'polyline'} and min(w, h) == 0):
+            if filled and not cls._visible_rect_paint(node, parents, definitions, 'stroke'):
+                return None, None
+            raw = _effective_presentation_value(node, 'stroke-width', parents) or '1'
+            stroke = _parse_project_geometry_length(raw, 'stroke-width')
+            if w <= 0.05 * h:
+                thickness = stroke * matrix[0]
+                bounds = (x - thickness / 2, y, right + thickness / 2, bottom)
+                markers = any(node.get(f'marker-{end}') for end in ('start', 'mid', 'end'))
+                if tag == 'line' and 4 <= thickness <= 14 and not markers:
+                    color = _effective_presentation_value(node, 'stroke', parents)
+                    rgb, _ = cls._resolve_solid_rgb_and_alpha(color, None, 1)
+                    if rgb and max(rgb) - min(rgb) > 20:
+                        return bounds, 'bar'
+            elif h <= 0.05 * w:
+                pad = stroke * matrix[3] / 2
+                bounds = (x, y - pad, right, bottom + pad)
+        if tag == 'rect' and filled and 3 <= w <= 14:
+            return bounds, 'bar'
+        if w >= 80 and h >= 36 and vertical_alignment.box_like(node, tag, preset):
+            return bounds, 'box'
+        return bounds, 'mark'
+
+    @classmethod
+    def _check_vertical_alignment(cls, root, result, parents, definitions, canvas, text_layouts):
+        """Keep native objects as obstacles and reuse measured ink for visible copy."""
+        from svg_to_pptx.native_objects.marker_common import _fallback_bbox
+
+        items = []
+
+        def visit(node, group_id=None):
+            tag = _local_name(node)
+            name = node.get('id', '').lower()
+            if tag in _NON_VISUAL_SVG_TAGS or 'footer' in name:
+                return
+            if tag in {'image', 'svg'}:
+                if cls._is_hidden_element(node, parents) or cls._has_zero_opacity(node, parents):
+                    return
+            elif not cls._visible_panel_frame(node, parents):
+                return
+            preset = node.get('data-pptx-prst') or node.get('data-pptx-preset')
+            native = cls._carrier_native_replacement_kind(node)
+            role = (node.get('data-pptx-role') or node.get('role') or '').lower()
+            # Expanded diagram_layout fragments keep numbered node groups under their own ID.
+            diagram = tag == 'g' and name and node.get(_BOUNDS_ATTR) and any(
+                child.get('id', '').startswith(node.get('id') + '--node-') for child in node
+            )
+            graphic = (
+                native or diagram or role in {'chart', 'table', 'diagram'} or name.endswith('-chartarea')
+                or node.get(SEMANTIC_OBJECT_ATTRIBUTE) == SEMANTIC_TABLE_KIND
+                or any(key in node.attrib for key in ('data-pptx-visual-spec', 'data-pptx-diagram',
+                                                      'data-pptx-mermaid', 'data-pptx-component'))
+            )
+            decoration = role == 'decoration' and tag in {'rect', 'line', 'path', 'polyline'}
+            if not graphic and not decoration and tag != 'image' and cls._container_exempt(node):
+                return
+            if not graphic and tag in {'g', 'a'} and not preset:
+                for child in node:
+                    visit(child, node.get('id') or group_id)
+                return
+            lines = 0
+            try:
+                if graphic:
+                    kind = 'graphic'
+                    bounds = cls._native_panel_bounds(node, native, parents)
+                    if bounds is None:
+                        parent = parents.get(id(node))
+                        bounds = _fallback_bbox(node, cls._accumulated_transform_matrix(parent, parents))
+                elif tag == 'text':
+                    if node not in text_layouts or cls._is_invisible_text_paint(node, parents, check_color_alpha=True):
+                        return
+                    kind = 'text'
+                    frame, rows = text_layouts[node]
+                    # Only replace the descent tail. Keep each line's actual transformed baseline.
+                    ink_bottom = max(
+                        _transform_point(cls._accumulated_transform_matrix(row, parents),
+                                         x, y + VISUAL_DESCENT_EM * size)[1]
+                        for row, x, y, _, size in rows
+                    )
+                    bounds, lines = (*frame[:3], ink_bottom), len(rows)
+                else:
+                    bounds, kind = cls._alignment_shape(node, parents, definitions, tag, preset)
+            except (RuntimeError, TypeError, ValueError, OverflowError):
+                return  # Geometry and paint validators own malformed inputs.
+            if bounds and bounds[2] > bounds[0] and bounds[3] > bounds[1]:
+                items.append(vertical_alignment.Item(bounds, kind, group_id, node.get('id'), lines))
+
+        for child in root:
+            visit(child)
+        vertical_alignment.check_alignment(result, items, canvas)
+
     def _check_text_container(
         self, result, text, parents, canvas, lines, polygons, text_bounds, rect_bounds,
     ) -> None:
@@ -5514,6 +5633,7 @@ class SVGQualityChecker:
             Tuple[ET.Element, ET.Element, List[Tuple[Tuple[Tuple[float, float], ...], float, bool]]]
         ] = []
         page_overflow_text_ids: set[int] = set()
+        text_layouts = {}
         unverified: List[str] = []
         structured_page = all(
             (root.get(attribute) or '').strip()
@@ -5638,6 +5758,8 @@ class SVGQualityChecker:
                     result, text_element, parent_by_id, canvas,
                     lines, line_polys, page_estimated, rect_bounds,
                 )
+                if len(lines) == len(line_polys) and all(aligned for _, _, aligned in line_polys):
+                    text_layouts[text_element] = page_estimated, lines
             if (
                 not morph_staging
                 and self._record_canvas_text_overflow(
@@ -5799,6 +5921,7 @@ class SVGQualityChecker:
 
         if not self.template_mode and included_text_ids is None and canvas is not None:
             self._check_line_geometry(root, result, collision_candidates, parent_by_id, canvas)
+            self._check_vertical_alignment(root, result, parent_by_id, definitions, canvas, text_layouts)
 
     def _check_unmergeable_leading_text(self, root: ET.Element, result: Dict) -> None:
         """Warn when leading text cannot be normalized into one PPT text frame."""

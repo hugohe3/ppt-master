@@ -117,6 +117,44 @@ def text_container_issue(
     )
 
 
+def dangling_accent_bar(
+    result: dict, bounds: tuple, group_id: str | None, element_id: str | None, content_bottom: float,
+) -> None:
+    """Report the empty tail against the lowest adjacent content."""
+    x, y, right, bottom = bounds
+    height, dangling = bottom - y, bottom - content_bottom
+    hint = 'Measure and place text first, then fit the bar to [text_top, text_bottom] or center the text beside it.'
+    record(
+        result, 'warning',
+        f'Accent bar at ({x:g}, {y:g}), height {height:g}px, extends {dangling:.1f}px '
+        f'below adjacent content ending at y={content_bottom:.1f}. {hint}',
+        rule='dangling_accent_bar', repair_kind='layout_decision', fix_hint=hint,
+        group_id=group_id, element_id=element_id,
+        metrics=dict(bar_bounds=[x, y, right - x, height], content_bottom=content_bottom, dangling_px=dangling),
+    )
+
+
+def top_heavy_box_content(
+    result: dict, bounds: tuple, group_id: str | None, element_id: str | None,
+    top_pad: float, bottom_pad: float, lines: int, single: bool,
+) -> None:
+    """Distinguish one-line placement from sizing a complete content stack."""
+    x, y, right, bottom = bounds
+    width, height = right - x, bottom - y
+    hint = (
+        'Use valign="middle" with box_h or container in g.text().' if single else
+        'Use s.measure_text() to shrink the box or vertically center the stack.'
+    )
+    record(
+        result, 'warning',
+        f'Top-heavy {width:g} × {height:g}px box at ({x:g}, {y:g}) has '
+        f'{top_pad:.1f}px top padding and {bottom_pad:.1f}px bottom padding. {hint}',
+        rule='top_heavy_box_content', repair_kind='layout_decision', fix_hint=hint,
+        group_id=group_id, element_id=element_id,
+        metrics=dict(box_bounds=[x, y, width, height], top_pad=top_pad, bottom_pad=bottom_pad, line_count=lines),
+    )
+
+
 def _chart_length_metrics(marker: ET.Element) -> dict:
     """Locate a mismatched category series using the native payload reader."""
     from svg_to_pptx.native_objects.marker_common import _load_payload
