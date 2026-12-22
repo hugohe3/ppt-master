@@ -16,7 +16,7 @@ forms belong to one visual system.
 
 ## 1. Catalog
 
-Each style keeps its own authoritative file (shape & decoration, typography character, color-usage discipline without HEX, texture / elevation, paired rendering). Opt-in loading when explicitly referenced is owned by [`strategist.md`](../strategist.md) §c / [`quick-generate.md`](../../workflows/profiles/quick-generate.md) §3. The catalog mirrors [`image-renderings`](../image-renderings/_index.md): "Paired rendering" names the illustration family that shares its aesthetic.
+Each style keeps its own authoritative file (shape & decoration, typography character, color-usage discipline without HEX, texture / elevation, paired rendering). Opt-in loading in Guided Mode confirmation is owned by [`strategist.md`](../strategist.md) §c; selective on-demand absorption for free design is owned by [`quick-generate.md`](../../workflows/profiles/quick-generate.md) §2 and [`generate-pptx.md`](../../workflows/generate-pptx.md) Step 6. The catalog mirrors [`image-renderings`](../image-renderings/_index.md): "Paired rendering" names the illustration family that shares its aesthetic.
 
 > The **`visual_style` value is only ever a first-column `id`** (`swiss-minimal`, `editorial`, …). The "Paired rendering" column lists **image-rendering** names (`flat`, `minimalist-swiss`, `digital-dashboard`, …) — never treat one of those as the `visual_style`. Guided Mode records rendering under confirmation h; Quick Mode keeps the selected rendering only in active context and any required image manifest.
 >
@@ -76,7 +76,7 @@ Each style keeps its own authoritative file (shape & decoration, typography char
 **Reference — not a constraint**: Resolve the audience task, outcome, delivery
 context, required carriers, and artifact afterlife before choosing. Compare the
 complete catalog's character, composition language, density, typography, and
-texture with the project as a whole. A topic, industry, or style keyword never
+texture with the project as a whole — **actively use all five families** (including dark-ground `dark-tech`/`blueprint`, crisp pure-white `swiss-minimal`, approachable `soft-rounded`/`chalkboard`/`sketch-notes`, atmospheric `photo-editorial`/`glassmorphism`, and craft/print `ink-wash`/`paper-cut`/`vintage-poster`/`brutalist`) rather than collapsing different genres into one recurring warm-beige newsprint default. A topic, industry, or style keyword never
 selects a row; the same subject may support different visual systems when its
 communication job changes.
 
@@ -104,9 +104,11 @@ an exact authoring preset here.
 
 ---
 
-## 3. Editable `custom` projection
+## 3. Multi-reference synthesis & editable `custom` projection
 
-When a user or template restricts visual style under [`strategist.md`](../strategist.md) §c, author concise `custom` aesthetic guidance — surface temperament, composition energy, density, whitespace rhythm, typography character, texture, and structural coherence — never generic filler ("modern/clean/minimal"), avoidance lists, per-page corner-radius/shadow/clipping/overlay bans outside the capability boundary above (prohibitions belong only to explicit user, material, or template constraints), naming only catalog bases actually referenced. Quick Mode decides directly under [`quick-generate.md`](../../workflows/profiles/quick-generate.md) §3 and persists nothing.
+When combining a lead style with 1 complementary reference (or a rare 3rd with a genuinely separate job), assign each reference a concrete design role (e.g., `data-journalism` for evidence/micro-charts, `blueprint` for technical schematics, `swiss-minimal` for numeral scale and whitespace) and synthesize **one dominant visual system** — never average references into a bland generic corporate lowest common denominator.
+
+When a user or template restricts visual style under [`strategist.md`](../strategist.md) §c, author concise `custom` aesthetic guidance — surface temperament, composition energy, density, whitespace rhythm, typography character, texture, and structural coherence — never generic filler ("modern/clean/minimal"), avoidance lists, per-page corner-radius/shadow/clipping/overlay bans outside the capability boundary above (prohibitions belong only to explicit user, material, or template constraints), naming only catalog bases actually referenced. Quick Mode and unrestricted Guided Mode synthesize in active context under [`quick-generate.md`](../../workflows/profiles/quick-generate.md) §2 / [`generate-pptx.md`](../../workflows/generate-pptx.md) Step 6 without writing unrequested locks.
 
 ---
 

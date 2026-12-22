@@ -122,8 +122,10 @@ def check_lines(
             overlap_x = min(lx2, span.right) - max(lx1, span.left)
             if overlap_x < min(20.0 * scale, 0.5 * span_w) or overlap_x <= 0:
                 continue
-            margin_y = 0.18 * span.font_size
-            if span.top + margin_y < ly < span.bottom - margin_y:
+            # CJK glyphs reach the top of the box. Leave more room for underlines below.
+            top_margin = 0.04 * span.font_size
+            bottom_margin = 0.15 * span.font_size
+            if span.top + top_margin < ly < span.bottom - bottom_margin:
                 crossings.append((ly, seg, span))
 
     if crossings:

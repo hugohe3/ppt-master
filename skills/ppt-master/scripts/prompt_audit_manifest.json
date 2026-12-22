@@ -201,7 +201,7 @@
       "max_tokens": 14000
     },
     "route.generate.planning": {
-      "description": "Lean constraint-first Guided Mode planning: loads only generate-pptx.md, strategist.md, confirm-surface.md, canvas-formats.md, and design_spec_reference.md; no style-catalog preloading or AI-recommended 3 directions (plan-core.md, strategist-image.md, and catalog leaves load strictly on demand).",
+      "description": "Guided Mode planning loads the confirmation core and three catalog indexes for Stage 2 suggestions. Catalog leaves and outline modules load on demand.",
       "scope": "cumulative",
       "include": [
         "bootstrap.routing"
@@ -211,6 +211,9 @@
         "skills/ppt-master/references/strategist.md",
         "skills/ppt-master/references/confirm-surface.md",
         "skills/ppt-master/references/canvas-formats.md",
+        "skills/ppt-master/references/modes/_index.md",
+        "skills/ppt-master/references/visual-styles/_index.md",
+        "skills/ppt-master/references/image-renderings/_index.md",
         "skills/ppt-master/templates/design_spec_reference.md"
       ],
       "max_tokens": 115000
@@ -228,12 +231,9 @@
       "max_tokens": 20000
     },
     "stage.generate.planning.style-catalogs": {
-      "description": "Opt-in built-in mode, visual-style, and image-rendering catalogs loaded strictly when a user or installed template explicitly names a catalog ID.",
+      "description": "Combined upper bound for all mode, visual-style and image-rendering leaves. Guided Mode loads individual leaves on demand after reading the indexes.",
       "scope": "incremental",
       "files": [
-        "skills/ppt-master/references/modes/_index.md",
-        "skills/ppt-master/references/visual-styles/_index.md",
-        "skills/ppt-master/references/image-renderings/_index.md",
         {
           "glob": "skills/ppt-master/references/modes/*.md",
           "exclude": [
@@ -265,15 +265,14 @@
       "max_tokens": 55000
     },
     "route.generate.quick-generate": {
-      "description": "Quick Mode, the default unified single-pass Generate profile: no standalone planning stage or upfront style catalogs; loads only routing, quick-generate.md, executor-base.md, and svg_slide.py describe; all specialist manuals load strictly on demand.",
+      "description": "Quick Mode loads routing, quick-generate.md and the shared Executor bundle before P01. Style catalogs and specialist manuals load on demand.",
       "scope": "cumulative",
       "include": [
-        "bootstrap.routing"
+        "bootstrap.routing",
+        "stage.generate.executor.flat"
       ],
       "files": [
-        "skills/ppt-master/workflows/profiles/quick-generate.md",
-        "skills/ppt-master/references/executor-base.md",
-        "command:svg_slide.py describe"
+        "skills/ppt-master/workflows/profiles/quick-generate.md"
       ],
       "max_tokens": 70000
     },
@@ -287,6 +286,46 @@
       ],
       "files": [],
       "max_tokens": 115000
+    },
+    "route.generate.quick-generate.style-reference": {
+      "description": "Quick Mode free design with on-demand visual-style and mode indexes, up to three selected visual styles and one mode.",
+      "scope": "cumulative",
+      "include": [
+        "route.generate.quick-generate"
+      ],
+      "files": [
+        "skills/ppt-master/references/visual-styles/_index.md",
+        "skills/ppt-master/references/modes/_index.md",
+        {
+          "glob": "skills/ppt-master/references/visual-styles/*.md",
+          "exclude": [
+            "*/_index.md"
+          ],
+          "select": 3,
+          "load_event": "quick-selected-visual-style-bases",
+          "registry": "visual-styles"
+        },
+        {
+          "glob": "skills/ppt-master/references/modes/*.md",
+          "exclude": [
+            "*/_index.md"
+          ],
+          "select": 1,
+          "load_event": "quick-selected-mode-base",
+          "registry": "modes"
+        }
+      ],
+      "max_tokens": 45000
+    },
+    "route.generate.quick-generate.style-reference.default-motion": {
+      "description": "Quick Mode with selective style references, speaker notes and default custom animations.",
+      "scope": "cumulative",
+      "include": [
+        "route.generate.quick-generate.style-reference",
+        "route.generate.quick-generate.default-motion"
+      ],
+      "files": [],
+      "max_tokens": 50000
     },
     "route.generate.quick-generate.beautify": {
       "description": "Quick Mode with the shared strict 1:1 Beautify profile. Ceiling raised after BUDGET_LOAD_SET reported 136685 tokens.",
@@ -350,14 +389,12 @@
       "max_tokens": 135000
     },
     "route.generate.quick-generate.icon": {
-      "description": "Quick Mode with project-local bundled icon selection and synchronization (templates/icons/README.md loaded on demand when needed).",
+      "description": "Quick Mode uses the resident icon guide for project-local icon selection and synchronization.",
       "scope": "cumulative",
       "include": [
         "route.generate.quick-generate"
       ],
-      "files": [
-        "skills/ppt-master/templates/icons/README.md"
-      ],
+      "files": [],
       "max_tokens": 130000
     },
     "route.generate.quick-generate.in-hand-image": {
@@ -414,7 +451,7 @@
       "max_tokens": 145000
     },
     "route.generate.quick-generate.visualization": {
-      "description": "Quick Mode with on-demand Chart/Table expression vocabularies, their data-object branches, optional native-data metadata, and chart-coordinate verification before quick-verify.",
+      "description": "Quick Mode uses the resident chart and table menus with on-demand data-object branches, optional native-data metadata and chart verification.",
       "scope": "cumulative",
       "include": [
         "route.generate.quick-generate",
@@ -424,10 +461,7 @@
         "stage.generate.executor.native-data",
         "stage.generate.verify-charts"
       ],
-      "files": [
-        "skills/ppt-master/templates/charts/chart-vocabulary.md",
-        "skills/ppt-master/templates/tables/table-vocabulary.md"
-      ],
+      "files": [],
       "max_tokens": 150000
     },
     "route.generate.planning-image": {
@@ -600,6 +634,34 @@
       ],
       "files": [],
       "max_tokens": 195000
+    },
+    "route.generate.flat-no-image.style-reference": {
+      "description": "Guided Mode free design reuses the planning indexes and reads up to two visual styles and one mode before authoring.",
+      "scope": "cumulative",
+      "include": [
+        "route.generate.flat-no-image"
+      ],
+      "files": [
+        {
+          "glob": "skills/ppt-master/references/visual-styles/*.md",
+          "exclude": [
+            "*/_index.md"
+          ],
+          "select": 2,
+          "load_event": "guided-selected-visual-style-bases",
+          "registry": "visual-styles"
+        },
+        {
+          "glob": "skills/ppt-master/references/modes/*.md",
+          "exclude": [
+            "*/_index.md"
+          ],
+          "select": 1,
+          "load_event": "guided-selected-mode-base",
+          "registry": "modes"
+        }
+      ],
+      "max_tokens": 45000
     },
     "route.generate.flat-formula": {
       "description": "Guided Mode flat Generate-PPTX context with direct PowerPoint-native formula marker authoring and no image branch. Ceiling raised after BUDGET_LOAD_SET reported 179089 tokens.",
@@ -777,7 +839,7 @@
       "max_tokens": 245000
     },
     "route.generate.flat-no-image-visualization": {
-      "description": "Guided Mode flat Generate-PPTX path with on-demand Chart/Table expression vocabularies, visualization-reference consumption, optional native-data replacement, and chart verification. Ceiling raised after BUDGET_LOAD_SET reported 194079 tokens.",
+      "description": "Guided Mode uses the resident chart and table menus with selected visualization references, optional native-data replacement and chart verification. Ceiling raised after BUDGET_LOAD_SET reported 194079 tokens.",
       "scope": "cumulative",
       "include": [
         "route.generate.flat-no-image",
@@ -787,10 +849,7 @@
         "stage.generate.executor.native-data",
         "stage.generate.verify-charts"
       ],
-      "files": [
-        "skills/ppt-master/templates/charts/chart-vocabulary.md",
-        "skills/ppt-master/templates/tables/table-vocabulary.md"
-      ],
+      "files": [],
       "max_tokens": 215000
     },
     "route.generate.brand-flat-no-image": {
@@ -852,10 +911,14 @@
       "max_tokens": 200000
     },
     "stage.generate.executor.flat": {
-      "description": "Executor compact resident bundle for flat pages: svg_slide.py-first authoring authority (executor-base.md + svg_slide.py describe); locked catalog leaves and deep raw-SVG manuals load conditionally on demand.",
+      "description": "Quick and Guided Mode load executor-base.md, the preset, chart, table and icon menus, and svg_slide.py describe before P01. Catalog leaves and raw-SVG manuals load on demand.",
       "scope": "incremental",
       "files": [
         "skills/ppt-master/references/executor-base.md",
+        "skills/ppt-master/references/preset-shape-vocabulary.md",
+        "skills/ppt-master/templates/charts/chart-vocabulary.md",
+        "skills/ppt-master/templates/tables/table-vocabulary.md",
+        "skills/ppt-master/templates/icons/README.md",
         "command:svg_slide.py describe"
       ],
       "max_tokens": 25000
@@ -1222,11 +1285,10 @@
       "max_tokens": 1000
     },
     "stage.generate.executor.native-shape": {
-      "description": "Conditional on-demand specialist slice for raw-SVG native-shape selection, preset vocabulary, and Boolean construction.",
+      "description": "On-demand raw-SVG guidance for native shapes and Boolean construction supplements the resident preset menu.",
       "scope": "incremental",
       "files": [
-        "skills/ppt-master/references/native-shape-authoring.md",
-        "skills/ppt-master/references/preset-shape-vocabulary.md"
+        "skills/ppt-master/references/native-shape-authoring.md"
       ],
       "max_tokens": 5000
     },
@@ -2405,7 +2467,7 @@
             {
               "path": "skills/ppt-master/references/executor-base.md",
               "role": "consumer",
-              "fingerprint": "f799c308943d",
+              "fingerprint": "932280d14f46",
               "reason": "Executor follows Outline Mode when reading sources or §IX."
             },
             {
@@ -2435,7 +2497,7 @@
             {
               "path": "skills/ppt-master/workflows/generate-pptx.md",
               "role": "producer",
-              "fingerprint": "f7925254dc9a",
+              "fingerprint": "d5612e50021a",
               "reason": "Guided Mode orchestrates confirmation persistence and conditional planning branches using this field."
             },
             {
@@ -2499,13 +2561,13 @@
             {
               "path": "skills/ppt-master/references/strategist.md",
               "role": "producer",
-              "fingerprint": "edec5d08108b",
+              "fingerprint": "dfb353908994",
               "reason": "Strategist maps confirmed restrictions and defaults into design_spec.md."
             },
             {
               "path": "skills/ppt-master/workflows/generate-pptx.md",
               "role": "producer",
-              "fingerprint": "54a8c9b52b20",
+              "fingerprint": "0ed2f4089f53",
               "reason": "Guided Mode orchestrates confirmation persistence and conditional planning branches using this field."
             }
           ]
@@ -2517,7 +2579,7 @@
             {
               "path": "skills/ppt-master/references/strategist.md",
               "role": "producer",
-              "fingerprint": "4fb77c8f12b8",
+              "fingerprint": "f7c92091c520",
               "reason": "Strategist maps confirmed restrictions and defaults into design_spec.md."
             },
             {
@@ -2691,7 +2753,7 @@
             {
               "path": "skills/ppt-master/references/strategist.md",
               "role": "producer",
-              "fingerprint": "061f94e37a8c",
+              "fingerprint": "8bfdfbbe3e35",
               "reason": "Strategist maps confirmed restrictions and defaults into design_spec.md."
             },
             {
@@ -2727,13 +2789,13 @@
             {
               "path": "skills/ppt-master/references/strategist.md",
               "role": "producer",
-              "fingerprint": "fd4d2bb909a9",
+              "fingerprint": "afe34bbb0f57",
               "reason": "Strategist maps confirmed restrictions and defaults into design_spec.md."
             },
             {
               "path": "skills/ppt-master/workflows/generate-pptx.md",
               "role": "producer",
-              "fingerprint": "ef6f7fec4d03",
+              "fingerprint": "43d7a9258eb4",
               "reason": "Guided Mode orchestrates confirmation persistence and conditional planning branches using this field."
             }
           ]

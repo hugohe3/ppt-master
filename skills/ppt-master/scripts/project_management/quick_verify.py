@@ -137,13 +137,13 @@ def _compact_typography(report: dict) -> dict:
         for key in ("p10_pt", "p50_pt", "p90_pt", "pct_below_11pt", "pct_below_12pt", "by_category")
         if typo.get(key) is not None
     }
-    readability_warning = any(
-        isinstance(diag, dict) and diag.get("severity") == "warning"
+    readability_issue = any(
+        isinstance(diag, dict) and diag.get("severity") in {"warning", "error"}
         and (str(diag.get("rule")).startswith("readability_") or diag.get("rule") == "native_table_small_font")
         for diag in report.get("diagnostics") or []
     )
     if not (
-        readability_warning
+        readability_issue
         or ("p50_pt" in out and out["p50_pt"] < 11.5)
         or out.get("pct_below_12pt", 0) > 45.0
         or out.get("pct_below_11pt", 0) > 35.0
@@ -206,6 +206,7 @@ def _compact_warnings(receipt: dict, report: dict) -> list[dict]:
         "crowded_sibling_panels": 1,
         "near_axis_slanted_line": 2,
         "rule_crosses_text": 3,
+        "readability_body_small_text": 4,
     }
     ordered = sorted(
         (item for item in items if isinstance(item, dict)),

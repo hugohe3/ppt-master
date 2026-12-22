@@ -89,6 +89,23 @@ class LineGeometryTests(unittest.TestCase):
         self.assertEqual(len(hits), 1)
         self.assertAlmostEqual(hits[0]["metrics"]["rule_y"], 574.0, places=1)
 
+    def test_cjk_top_cut_and_underline_have_different_margins(self) -> None:
+        # At 32 px the estimated line box runs from y=370 to y=408.4.
+        for y, expected in ((371, 0), (374, 1), (403, 1), (405, 0)):
+            with self.subTest(y=y):
+                result = self._check_svg(
+                    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" '
+                    'lang="zh-CN" font-family="Microsoft YaHei" data-pptx-page-role="content">'
+                    '<g id="ledger" data-pptx-bounds="70 360 1140 60">'
+                    f'<line x1="72" y1="{y}" x2="1208" y2="{y}" stroke="#333333"/>'
+                    '<text x="964" y="397.2" font-size="32" fill="#111111">延期</text></g></svg>'
+                )
+                self.assertTrue(result["passed"], result["errors"])
+                hits = self._rules(result, "rule_crosses_text")
+                self.assertEqual(len(hits), expected)
+                if hits:
+                    self.assertEqual(hits[0]["metrics"], {"count": 1, "rule_y": y, "text": "延期"})
+
     def test_ignores_low_opacity_or_decoration_grid_lines(self) -> None:
         svg = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" lang="zh-CN" font-family="Microsoft YaHei, Calibri">
   <rect width="1280" height="720" fill="#07191D"/>

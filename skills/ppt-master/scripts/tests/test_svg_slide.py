@@ -35,11 +35,12 @@ if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
 from diagram_layout.colors import _luminance  # noqa: E402
-from pptx_to_svg.preset_authoring import validate_authored_preset_tree  # noqa: E402
+from pptx_to_svg.preset_authoring import connector_target, validate_authored_preset_tree  # noqa: E402
 from svg_draft import Draft  # noqa: E402
 from svg_quality.checker import SVGQualityChecker  # noqa: E402
 from svg_slide import Grid, Rect, Slide  # noqa: E402
 from svg_to_pptx.animation_config import build_scaffold  # noqa: E402
+from svg_to_pptx.drawingml.connectors import resolve_connector_targets  # noqa: E402
 from svg_to_pptx.drawingml.converter import convert_svg_to_slide_shapes  # noqa: E402
 from svg_to_pptx.semantic_markers import STRUCTURAL_ROLES  # noqa: E402
 from svg_write_guard import SvgWriteConflict, guarded_svg_batch, guarded_svg_replace  # noqa: E402
@@ -966,7 +967,7 @@ class PageTests(unittest.TestCase):
             "surface": "#F5F2EB", "border": "#D5CEC1",
             "text": "#1A1917", "secondary_text": "#55524B",
             "accent": "#22778A", "connector": "#22778A",
-            "title_size": 20, "body_size": 15,
+            "title_size": 24, "body_size": 20,
         }
         self.slide.diagram("steps", {
             "kind": "sequence", "item_style": "card", "connector": "arrow",
@@ -1431,24 +1432,35 @@ class PageTests(unittest.TestCase):
         self.assertIn("title_size=24,body_size=18", card)
         for anchor in ("Georgia", "card = Rect(", 'item_style="card"'):
             self.assertNotIn(anchor, card)
-        for word in ("scripts/{build_slides,deck_common,slides_*}.py", 'role="footer"', "g.subgroup(",
-                     '"font":', '"fill":grad', "path(join=", "Rect", "Grid", "Slide", "Group",
-                     "top-of-box", "bottom_y", "text(", "photo(",
-                     "glow(", "pattern(", "ring(", "arc(", "marker_end=", "dash=", "rotate=", "filter=shadow",
+        self.assertIn("scripts/{build_slides,deck_common,slide_NN}.py", card.splitlines()[0])
+        for word in ('role="footer"', "g.subgroup(", '"font":', '"fill":grad', "g.path(", "Rect", "Grid", "Slide",
+                     "Group", "top-of-box", "bottom_y", "text(", "spans=", "bg_photo(", "g.photo(", "rule(",
+                     "linear_gradient(", "radial_gradient(", "drop_shadow(", "glow(", "pattern(", 'bg="none"',
+                     "ring(", "arc(", "g.line(", "marker_end=", "dash=", "rotate=", "filter=shadow", "rx=",
+                     "connector(", "native_object(", "diagram(", "word_cloud",
                      "picture_text(", "scrim(", "preset(", "boolean(", "chart(", "table(", "mermaid(",
                      "component(", "icon(", "formula(", "measure_text(", "container=", "save(", "force=True",
                      "picture_fill(", "preset_layout(", "background(", "g.rect(", 'id="src"', "pivot=",
                      "alt=", "href=", "piece_fills=", "exclude_cutters=", "params=", "plot_area("):
             self.assertIn(word, card)
-        compile(card, "describe", "exec")
+        Image.new("RGB", (320, 180), "#184960").save(self.images / "lake.jpg")
         build = self.project / "scripts" / "build_slides.py"
         build.parent.mkdir()
-        build.write_text(card.split("s = Slide(", 1)[0] + "print(project)\n", encoding="utf-8")
+        build.write_text(card + "print(project)\n", encoding="utf-8")
         result = subprocess.run(
             [sys.executable, "-E", build], cwd=self.project.parent, capture_output=True, encoding="utf-8",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(Path(result.stdout.strip()), self.project.resolve())
+        root = ET.parse(self.page).getroot()
+        self.assertIsNotNone(root.find(".//{*}path[@stroke-linejoin='round']"))
+        targets = resolve_connector_targets(root)
+        self.assertEqual(targets["dst"].get("data-pptx-prst"), "snip2DiagRect")
+        wire = root.find(".//{*}g/{*}g[@data-pptx-prst='bentConnector3']")
+        self.assertIsNotNone(wire)
+        self.assertEqual(connector_target(wire.attrib, "start"), ("src", 3))
+        self.assertEqual(connector_target(wire.attrib, "end"), ("dst", 1))
+        self.assertIsNotNone(wire.find("./{*}path[@marker-end]"))
 
 
 class SlideHashSyncTests(unittest.TestCase):

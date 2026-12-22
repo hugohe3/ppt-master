@@ -1788,52 +1788,52 @@ class Group:
                          stroke_width=width, cap=cap, dash=dash, marker_end=marker_end, opacity=opacity)
 
 
-_CARD = r"""import sys  # scripts/{build_slides,deck_common,slides_*}.py | px, one Slide/page
+_CARD = r"""import sys  # scripts/{build_slides,deck_common,slide_NN}.py | px, one Slide/page
 from pathlib import Path
 SKILL_DIR = Path(__SKILL_PATH__)
 sys.path.insert(0, str(SKILL_DIR / "scripts"))
 from svg_slide import Grid, Rect, Slide
 project = Path(__file__).resolve().parents[1]
-FONT = "Arial, Microsoft YaHei"  # pick by tone
-s = Slide(project_path=project, role="cover", lang="zh-CN", bg="#FFFFFF", font=FONT)
-grid = Grid(1280,720,margin_x=72,margin_y=56,cols=12,gutter=20)  # content/cover/toc/section/closing
-area = grid.content  # Rect(x,y,w,h) unpacks, right/bottom/cx/cy/size
-left, right = grid.col(1,6,top=100,height=500), grid.span(7,12,top=100,bottom=600)  # inclusive, 1-based
-a, b = area.inset(12, 8).split_h([2, 1], gap=20)
-rows, cells = area.split_v(3,gap=20), area.cells(2,3,gap_x=20,gap_y=20)
+grid = Grid(1280,720,margin_x=72,margin_y=56,cols=12,gutter=20)
+x,y,w,_ = grid.col(1,9,top=92)  # 1-based start, span
+FONT = "Arial, Microsoft YaHei"  # fallback, adapt to subject
+s = Slide(project_path=project,role="cover",lang="zh-CN",bg="#FFFFFF",font=FONT)  # content/cover/toc/section/closing
 s.bg_photo(0,0,1280,720,"lake.jpg")  # project/images or path, match aspect
-s.scrim(0, 0, 900, 720, side="left", max_opacity=0.8)
+s.scrim(0,0,900,720,side="left",max_opacity=0.8)
+with s.group("shore") as g:  # g.circle, ellipse, polygon, rule, picture_text(x,y,text,image=...,w=...)
+    g.path("M72 580 Q200 480 320 560 L560 520",stroke="#FFFFFF",stroke_width=6,join="round")
 s.rule(72,620,1208,620,width=2,dash="lgDash",cap="round")  # x1,y1,x2,y2
 grad = s.linear_gradient([(0,"#FFFFFF"),(1,"#99CCFF")],angle=30)  # s.background(grad)
-halo = s.radial_gradient([(0, "#FFFFFF"), (1, "#55AAFF", 0.3)], fx=0.4, fy=0.6)
+halo = s.radial_gradient([(0,"#FFFFFF"),(1,"#55AAFF",0.3)],fx=0.4,fy=0.6)
 shadow, glow = s.drop_shadow(dx=0,dy=4,blur=6,opacity=0.2), s.glow(blur=8)
 tile = s.pattern("smGrid",fg="#22778A",bg="none",fg_opacity=0.3)  # 54 patterns
-s.preset("hexagon",1080,50,80,70,fill="#22778A",rotate=15,filter=shadow)  # s/g, 176 presets + 11 connectors
+s.preset("hexagon",1080,50,80,70,fill="#22778A",rotate=15,filter=shadow)  # 176 shapes + 11 connectors
 # s.preset_layout(preset,x,y,w,h,adjust=...,rotate=...) -> text_rect, text_corners, sites
-# g.connector("bentConnector3",x,y,w,h,start_target=("src",3),end_target="dst:1",marker_end="arrow")
 # s.group(id,role="footer") skips auto animation. No nested links or linked trigger_shape.
+# grid.content: Rect, right/bottom/cx/cy/size, inset(12,8), split_h([2,1],gap=20), split_v, cells(2,3)
 # x=anchor (middle=center, end=right), y=top-of-box. preserve_space=True, signed dx. fill=s.picture_fill("lake.jpg")
 with s.group("hero-copy") as g:  # Group plays as one. bounds=Rect(...), off-canvas morph_staging
-    h = s.measure_text("Lake survey",left.w,size=48)["height"]  # leading 1.5 <30 else 1.25
-    box = Rect(left.x,left.y,left.w,h)
-    bottom_y = g.text(box.x,box.y,box.w,"Lake survey",size=48,color="#FFFFFF",filter=glow,container=box)  # incl descent
+    h = s.measure_text("Lake survey",w,size=48)["height"]  # leading 1.5 <30 else 1.25
+    box = Rect(x,y,w,h)
+    bottom_y = g.text(x,y,w,"Lake survey",size=48,color="#FFFFFF",filter=glow,container=box)  # incl descent
     g.text(72,bottom_y+20,480,size=32,rotate=-5,stroke="#22778A",stroke_width=1,
            spans=[("H", {"font":"Cambria","fill":grad}), ("2", {"sub":True}), ("S ", {"weight":"bold","italic":True}),
                   ("ratio ", {"href":"https://example.com", "size":24}), ("a/b", {"formula":r"\frac{a}{b}"})])
-    g.photo(*right, "lake.jpg", focal=(0.8, 0.2), clip="snip1Rect", filter=shadow)  # OR unit crop=(u,v,w,h)
+    inset = grid.span(10,12,top=420,bottom=584)  # inclusive
+    g.photo(*inset,"lake.jpg",focal=(0.8,0.2),clip="snip1Rect",filter=shadow)  # or crop=(u,v,w,h)
     with g.subgroup("gauge",rotate=10,pivot=(180,340),href="#slide-2",alt="Details") as dial:
         dial.ring(180,340,60,48,sweep_deg=240,fill=grad)
         dial.arc(180,340,72,marker_end="arrow")
-    g.line(280,340,560,340, stroke_width=3, dash="dashDot", marker_end="stealth")
+    g.line(280,340,560,340,stroke_width=3,dash=(6,3),marker_end="stealth")  # marker_start, marker_size="sm|med|lg"
     g.icon("chunk-filled/route",72,450,size=32)
-    g.rect(140,450,80,36,rx=8,id="src",fill=(tile,0.8),rotate=10,filter=shadow)
-    parts = [dict(type="rect",frame=[240,450,80,36]),dict(type="rect",frame=[275,440,8,60])]
+    g.rect(340,420,80,40,rx=8,id="src",fill=(tile,0.8),filter=shadow)
+    g.preset("snip2DiagRect",520,440,40,80,rotate=90,id="dst",fill=grad)
+    g.connector("bentConnector3",420,440,80,40,start_target=("src",3),end_target="dst:1",marker_end="arrow")
+    parts = [dict(type="rect",frame=f) for f in ([240,450,80,36],[275,440,8,60])]
     g.boolean("partition",parts,piece_fills=[grad,halo],exclude_cutters=True)
 # union/subtract/intersect/combine(xor)/fragment/partition. Text operand: text,x,y,font_size,font_family
-# g.circle, ellipse, polygon, g.path(join="round"), rule, picture_text(x,y,text,image=...,w=...)
-# Lines/paths: dash=(6,3)|preset, marker_start/end, marker_size="sm|med|lg"
-# No crop: one intact original/page via fit="contain", anchor="top-left" (default center). Zoom only as extra.
-s.save(project / "svg_output" / "01.svg")
+# No crop: fit="contain", anchor="top-left" (default center). One intact original/page + optional zoom.
+s.save(project/"svg_output"/"01.svg")
 s = Slide(project_path=project, font=FONT)
 # data_visual_svg.py describe TYPE | 17 native-ready + SVG-only bullet,dumbbell,heatmap,gantt,sankey
 s.chart("n",dict(type="column_chart",frame=[60,90,560,360],categories=list("AB"),series=[dict(name="N",values=[3,7])]))
@@ -1842,8 +1842,8 @@ s.table("totals", {"type":"record_table","frame":[680,120,520,300],"headers":["T
 # --native-charts-and-tables. SVG-only: g.plot_area(x,y,w,h) before marks
 s.component("map",60,510,width=140,height=140,params={"label":"Lake"})
 s.mermaid("flow", {"frame":[230,500,420,160],"code":"flowchart LR\nA --> B"})
-s.diagram("steps", dict(kind="sequence",item_style="underline",connector="arrow",frame=[680,425,520,140],
-    nodes=[dict(id=x,title=x) for x in ("plan","build","ship")],  # also s.word_cloud
+s.diagram("steps",dict(kind="sequence",  # sequence|cycle|hierarchy|swimlane|quadrant|pyramid ... or s.word_cloud
+    item_style="underline",connector="arrow",frame=[680,425,520,140],nodes=[dict(id=x,title=x) for x in "ABC"],
     theme=dict(border="#22778A",text="#123456",secondary_text="#445566",accent="#22778A",title_size=24,body_size=18)))
 s.formula("ratio",r"\frac{a}{b}",700,575,360,120,align="center",preview_text="a / b")
 s.save(project/"svg_output"/"02.svg")  # Expand syncs hashes. force=True overwrites outside edits.

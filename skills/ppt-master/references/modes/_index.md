@@ -8,7 +8,7 @@ A **mode** is the deck's **narrative + persuasion skeleton** — how the argumen
 
 ## 1. Catalog (5 modes)
 
-Each mode keeps its own authoritative file (narrative skeleton, page-structure tendencies, speaker-notes register, page skeleton example). Opt-in loading when explicitly referenced is owned by [`strategist.md`](../strategist.md) §c / [`quick-generate.md`](../../workflows/profiles/quick-generate.md) §3.
+Each mode keeps its own authoritative file (narrative skeleton, page-structure tendencies, speaker-notes register, page skeleton example). Opt-in loading in Guided Mode confirmation is owned by [`strategist.md`](../strategist.md) §c; selective on-demand lookup for free design is owned by [`quick-generate.md`](../../workflows/profiles/quick-generate.md) §2 and [`generate-pptx.md`](../../workflows/generate-pptx.md) Step 6.
 
 | Mode | Narrative skeleton | Typical communication context |
 |---|---|---|
@@ -49,7 +49,7 @@ selecting one for the current deck:
 
 ## 3. How to use
 
-**Resolution scope**: deck-wide (one mode per deck). The five are opt-in catalog references when a user or installed template names one; otherwise keep mode unrestricted or write concise custom guidance. Guided Mode records confirmed restrictions under [`strategist.md`](../strategist.md) §c; Quick Mode decides directly under [`quick-generate.md`](../../workflows/profiles/quick-generate.md) §3; Executor reads a referenced preset leaf only when locked.
+**Resolution scope**: deck-wide (one mode per deck). The five are opt-in catalog references when a user or installed template names one, or selective references when free design needs narrative structure under [`quick-generate.md`](../../workflows/profiles/quick-generate.md) §2 / [`generate-pptx.md`](../../workflows/generate-pptx.md) Step 6; otherwise keep mode unrestricted or write concise custom guidance. Guided Mode records confirmed restrictions under [`strategist.md`](../strategist.md) §c; Executor reads a confirmed or selected preset leaf directly.
 
 ---
 

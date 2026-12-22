@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """PPT Master - Reading-size diagnostics
 
-Check warning boundaries through the public CLI and its final JSON receipt.
+Check blocking and advisory boundaries through the public CLI and its final JSON receipt.
 
 Usage:
     python3 -m unittest tests.test_svg_quality_readability
@@ -27,13 +27,15 @@ SCRIPTS_DIR = Path(__file__).resolve().parents[1]
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from svg_quality_checker import main  # noqa: E402
+from svg_quality_checker import SVGQualityChecker, main  # noqa: E402
 from svg_to_pptx.native_objects.fallback_hash import stamp_native_fallback_baseline  # noqa: E402
 from svg_to_pptx.pptx_package.cli import main as export_main  # noqa: E402
 
 
 _RATIO = 'readability_small_text_ratio'
 _TABLE = 'native_table_small_font'
+_FLOOR = 'readability_body_too_small'
+_ADVISORY = 'readability_body_small_text'
 
 
 def _table(size, marker='data-pptx-replace-with'):
@@ -48,7 +50,10 @@ def _table(size, marker='data-pptx-replace-with'):
 
 
 class ReadabilityTests(unittest.TestCase):
-    def _check(self, body, mode=None, *, canvas='1280 720', quick=False, export=False, typography=False):
+    def _check(
+        self, body, mode=None, *, canvas='1280 720', quick=False, export=False, typography=False,
+        anchor=20, blocking=False,
+    ):
         with tempfile.TemporaryDirectory() as directory:
             project = Path(directory)
             page = project / 'svg_output' / '01.svg'
@@ -56,7 +61,7 @@ class ReadabilityTests(unittest.TestCase):
             reading = f'## communication\n- consumption_mode: {mode}\n' if mode else ''
             (project / 'spec_lock.md').write_text(
                 f'## canvas\n- viewBox: 0 0 {canvas}\n{reading}## pptx_structure\n- mode: flat\n'
-                '## typography\n- title: 36\n- body: 20\n- font_family: Arial\n## colors\n- accent: #112233\n',
+                f'## typography\n- title: 36\n- body: {anchor}\n- font_family: Arial\n## colors\n- accent: #112233\n',
                 encoding='utf-8',
             )
             svg = (
@@ -76,18 +81,25 @@ class ReadabilityTests(unittest.TestCase):
             with patch.object(sys, 'argv', args), redirect_stdout(log), redirect_stderr(log):
                 with self.assertRaises(SystemExit) as status:
                     main()
-            self.assertEqual(status.exception.code, 0, log.getvalue())
+            self.assertEqual(status.exception.code, int(blocking), log.getvalue())
             data = json.loads((project / 'validation/svg_quality_report.json').read_text(encoding='utf-8'))
-            self.assertEqual(data['categories']['blocking']['count'], 0)
+            self.assertEqual(data['categories']['blocking']['count'], int(blocking), data['diagnostics'])
             findings = {}
             for item in data['diagnostics']:
-                if item['rule'] in {_RATIO, _TABLE}:
-                    self.assertEqual(item['severity'], 'warning')
+                rule = item['rule']
+                if rule in {_RATIO, _TABLE, _FLOOR, _ADVISORY}:
+                    self.assertEqual(item['severity'], 'error' if rule == _FLOOR else 'warning')
                     self.assertEqual(item['repair_kind'], 'layout_decision')
-                    self.assertIn('Ignore', item['fix_hint'])
+                    reading = item['metrics']['consumption_mode'] in {'text', 'handout'}
+                    self.assertEqual('Ignore' in item['fix_hint'], reading and rule in {_RATIO, _TABLE})
+                    if rule in {_FLOOR, _ADVISORY}:
+                        self.assertIn(f"[{rule}|layout_decision] {item['fix_hint']}", log.getvalue())
                     self.assertEqual(item['page'], page.name)
-                    self.assertNotIn(item['rule'], findings)
-                    findings[item['rule']] = item
+                    self.assertNotIn(rule, findings)
+                    findings[rule] = item
+            self.assertEqual(_FLOOR in findings, blocking)
+            if blocking:
+                self.assertNotIn(_ADVISORY, findings)
             if export:
                 self.assertCountEqual([item['rule'] for item in data['diagnostics']], [_TABLE, _RATIO])
                 output = project / 'release.pptx'
@@ -118,8 +130,8 @@ class ReadabilityTests(unittest.TestCase):
 
     def test_strict_character_and_point_boundaries(self):
         for mode, limit, threshold in (
-            ('presentation', 25, 10), ('balanced', 45, 10), (None, 45, 10),
-            ('handout', 45, 8), ('text', 45, 8),
+            ('presentation', 25, 12), ('balanced', 40, 11), (None, 40, 11),
+            ('handout', 45, 9), ('text', 45, 9),
         ):
             for extra in (0, 1):
                 with self.subTest(mode=mode, extra=extra):
@@ -140,9 +152,120 @@ class ReadabilityTests(unittest.TestCase):
                         'min_pt': threshold - 0.1,
                     })
 
+    def test_body_floor_median_and_strict_advisory_shares(self):
+        for mode, floor, target, small_pt, limit in (
+            ('balanced', 12, 15, 13.5, 30),
+            ('presentation', 15, 18, 16.5, 25),
+            ('text', 10.5, 13.5, 12, 35),
+            ('handout', 10.5, 13.5, 12, 35),
+        ):
+            at_limit = 40 * limit // 100
+            for size, count, expected in (
+                (floor - 0.1, 20, _FLOOR),  # Exactly half below, even though the median is higher.
+                (floor - 0.1, 19, _ADVISORY),
+                (floor, 40, _ADVISORY),
+                (target - 0.1, 40, _ADVISORY),  # Median alone triggers the warning.
+                (small_pt - 0.1, at_limit + 1, _ADVISORY),
+                (small_pt - 0.1, at_limit, None),
+                (small_pt, at_limit + 1, None),
+            ):
+                with self.subTest(mode=mode, size=size, count=count):
+                    body = (
+                        f'<text x="50" y="60" font-size="{target}pt">'
+                        f'<tspan font-size="{size}pt">{"s" * count}</tspan>{"L" * (40 - count)}</text>'
+                    )
+                    found = self._check(body, mode, blocking=expected == _FLOOR)
+                    self.assertEqual(set(found), {expected} if expected else set())
+                    if expected:
+                        metrics = found[expected]['metrics']
+                        self.assertEqual(metrics['body_total'], 40)
+                        self.assertEqual(metrics['consumption_mode'], mode)
+                        self.assertEqual(metrics['small_threshold_pt'], floor if expected == _FLOOR else small_pt)
+                        if expected == _FLOOR:
+                            self.assertEqual(metrics['body_below_pct'], 50)
+                            self.assertGreater(metrics['body_median_pt'], floor)
+
+    def test_locked_small_body_keeps_advisories_but_quick_mode_ignores_lock(self):
+        body = f'<text x="50" y="60" font-size="13">{"a" * 40}</text>'
+        for mode, cutoff in (('balanced', 16), ('presentation', 20), ('text', 14)):
+            with self.subTest(mode=mode):
+                found = self._check(body, mode, anchor=cutoff - 1)
+                self.assertIn(_ADVISORY, found)
+                self._check(body, mode, anchor=cutoff, blocking=True)
+        self.assertEqual(set(self._check(body, anchor=14)), {_ADVISORY, _RATIO})
+        found = self._check(body, anchor=14, quick=True, blocking=True)
+        self.assertEqual(set(found), {_FLOOR, _RATIO})
+        self.assertIn('12 pt (16 px on 1280x720)', found[_FLOOR]['fix_hint'])
+
+    def test_body_minimum_counts_visible_clusters_only(self):
+        body = (
+            '<text x="50" y="60" font-size="14">'
+            f'{"A&#x301; " * 39}<tspan opacity="0">invisible</tspan></text>'
+        )
+        self.assertEqual(set(self._check(body, quick=True)), {_RATIO})
+        found = self._check(body.replace('</text>', 'B</text>'), quick=True, blocking=True)
+        self.assertEqual(found[_FLOOR]['metrics']['body_total'], 40)
+        self.assertEqual(found[_FLOOR]['metrics']['body_median_pt'], 10.5)
+
+    def test_non_body_runs_still_count_toward_slide_density(self):
+        copy = (
+            '<g id="body" data-pptx-bounds="40 20 500 60">'
+            f'<text x="50" y="50" font-size="14">{"b" * 39}</text></g>'
+        )
+        labels = (
+            'id="credit" data-pptx-role="footer"', 'id="note" role="footer"', 'id="pageFooTer01"',
+            'id="sales-chartArea"', 'id="chart-plot-area"', 'id="trim" data-pptx-role="decoration"',
+        )
+        groups = ''.join(
+            f'<g {marker} data-pptx-bounds="40 {y - 20} 60 40">'
+            f'<g font-size="12"><text x="50" y="{y}">A</text></g></g>'
+            for marker, y in zip(labels, range(250, 550, 50), strict=True)
+        )
+        plot = (
+            '<g id="income" data-pptx-bounds="40 550 500 70">'
+            '<!-- chart-plot-area: object=income | 50,550,500,620 -->'
+            '<text x="50" y="600" font-size="12">B</text></g>'
+        )
+        found = self._check(copy + _table('12') + groups + plot, quick=True)
+        self.assertEqual(set(found), {_RATIO, _TABLE})
+        self.assertEqual(found[_RATIO]['metrics']['small_char_ratio_pct'], 100)
+
+    def test_bottom_strip_uses_canvas_height_and_effective_run_size(self):
+        for y, size, blocking in ((480.6, 12, False), (480.5, 12, True), (480.6, 13, True)):
+            with self.subTest(y=y, size=size):
+                body = (
+                    f'<text x="30" y="{y}" font-size="20"><tspan font-size="{size}">{"a" * 40}</tspan></text>'
+                )
+                self._check(body, canvas='960 540', quick=True, blocking=blocking)
+
+    def test_bottom_strip_follows_positioned_lines_and_group_translation(self):
+        body = (
+            '<g id="copy" data-pptx-bounds="30 550 600 150" transform="translate(0 30)">'
+            '<text x="50" y="580" font-size="14">First'
+            '<tspan x="50" dy="20">Second</tspan>'
+            f'<tspan x="50" dy="20">{"a" * 40}</tspan></text></g>'
+        )
+        self.assertEqual(set(self._check(body, quick=True)), {_RATIO})
+        self._check(body.replace('translate(0 30)', 'translate(0 10)'), quick=True, blocking=True)
+
+    def test_templates_skip_body_checks_and_invalid_anchors_do_not_exempt_body(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / '01.svg'
+            path.write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" lang="en-US">'
+                f'<text x="50" y="60" font-size="14">{"a" * 40}</text></svg>', encoding='utf-8',
+            )
+            for anchor in ('- caption: 10', '- body: 0', '- body: 10px'):
+                with self.subTest(anchor=anchor):
+                    path.with_name('spec_lock.md').write_text(f'## typography\n{anchor}\n', encoding='utf-8')
+                    result = SVGQualityChecker().check_file(str(path))
+                    self.assertIn(_FLOOR, {d['rule'] for d in result['diagnostics']})
+            result = SVGQualityChecker(template_mode=True).check_file(str(path))
+            self.assertFalse({_FLOOR, _ADVISORY} & {d['rule'] for d in result['diagnostics']})
+
     def test_table_minimum_and_run_count(self):
         for mode, threshold in (
-            ('presentation', 10), ('balanced', 9), (None, 9), ('text', 7.5), ('handout', 7.5),
+            ('presentation', 12), ('balanced', 10.5), (None, 10.5), ('text', 9), ('handout', 9),
         ):
             with self.subTest(mode=mode):
                 self.assertNotIn(_TABLE, self._check(_table(f'{threshold}pt'), mode))
@@ -157,7 +280,7 @@ class ReadabilityTests(unittest.TestCase):
     def test_handout_sizes_and_portrait_defaults(self):
         body = (
             '<text x="50" y="60" font-size="9.5pt">Reading copy</text>'
-            + _table('8.5pt', 'data-pptx-native')
+            + _table('9pt', 'data-pptx-native')
         )
         for mode, canvas in (
             ('handout', '1280 720'), ('text', '1280 720'), (None, '1240 1754'), (None, '1080 3600'),
@@ -202,7 +325,7 @@ class ReadabilityTests(unittest.TestCase):
         )
         warning = self._check(body)[_TABLE]
         self.assertEqual(warning['group_id'], 'facts')
-        self.assertEqual(warning['metrics']['small_runs'], 2)
+        self.assertEqual(warning['metrics']['small_runs'], 3)
         self.assertEqual(warning['metrics']['min_pt'], 8.2)
 
     def test_warning_only_final_report_allows_release_export(self):

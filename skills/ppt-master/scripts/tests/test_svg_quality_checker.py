@@ -62,7 +62,7 @@ class ReleaseQualityReceiptTests(unittest.TestCase):
         report = project / 'validation' / 'svg_quality_report.json'
         return json.loads(report.read_text(encoding='utf-8'))
 
-    def test_typography_weighs_visible_characters_and_ranks_pages_without_findings(self) -> None:
+    def test_typography_weighs_visible_characters_and_ranks_pages_with_warnings(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
             pages = project / 'svg_output'
@@ -83,7 +83,10 @@ class ReleaseQualityReceiptTests(unittest.TestCase):
                 )
             receipt = json.loads(self._run_checker(project, '--quick-generate', '--receipt', 'json'))
             report = json.loads(Path(receipt['report_path']).read_text(encoding='utf-8'))
-            self.assertEqual(receipt['warning_count'], 0, receipt['warning_summary'])
+            self.assertEqual(receipt['warning_count'], 2, receipt['warning_summary'])
+            warning, = receipt['warning_summary']
+            self.assertEqual(warning['rule'], 'readability_small_text_ratio')
+            self.assertEqual(warning['files'], ['02.svg', '03.svg'])
             self.assertEqual(receipt['typography'], report['typography'])
             self.assertEqual(receipt['typography'], {
                 'total_visible_chars': 36, 'p10_pt': 10.9, 'p50_pt': 12.0, 'p90_pt': 12.0,
@@ -103,6 +106,44 @@ class ReleaseQualityReceiptTests(unittest.TestCase):
             log = self._run_checker(project, '--quick-generate')
             self.assertEqual(log.count('Typography (pt):'), 1)
             self.assertIn('P10=10.9 P50=12.0 P90=12.0 | <11pt=19.4% <12pt=41.7%', log)
+
+    def test_native_and_unexpanded_chart_labels_do_not_mask_small_body_copy(self) -> None:
+        for marker in ('data-pptx-replace-with="chart"', 'data-pptx-visual-spec="1"'):
+            with self.subTest(marker=marker):
+                root = _parse_svg(
+                    f'<g id="sales" {marker}><g font-size="24"><text x="50" y="70">{"x" * 60}</text></g></g>'
+                    f'<text x="50" y="200" font-size="14">{"a" * 40}</text>',
+                    view_box='0 0 1280 720',
+                )
+                # Isolate size classification from native payload validation and stub expansion.
+                counts, body, _ = SVGQualityChecker()._record_typography(root, Path('01.svg'))
+                self.assertEqual(counts, {18.0: 60, 10.5: 40})
+                self.assertEqual(body, {10.5: 40})
+
+    def test_flat_swiss_deck_has_no_visual_craft_warning(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            pages = project / 'svg_output'
+            pages.mkdir()
+            for index in range(1, 9):
+                (pages / f'{index:02}.svg').write_text(
+                    f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720" lang="en-US" '
+                    'data-pptx-page-role="content" font-family="Arial">'
+                    '<rect width="1280" height="720" fill="#FFFFFF"/>'
+                    '<g id="title" data-pptx-bounds="72 90 1000 160">'
+                    '<rect x="72" y="90" width="1000" height="8" fill="#E32119"/>'
+                    f'<text x="72" y="210" font-size="88" fill="#111111">Solar / {index:02}</text>'
+                    '</g></svg>',
+                    encoding='utf-8',
+                )
+            report = self._check(project, '--quick-generate')
+            self.assertNotIn('deck_flat_visual_craft', {d['rule'] for d in report['diagnostics']})
+            self.assertEqual(report['summary']['warnings'], 0, report['diagnostics'])
+            carriers = report['carrier_receipt']
+            self.assertEqual(carriers['pages'], 8)
+            self.assertEqual(carriers['totals']['text_elements'], 8)
+            for key in ('image_placements', 'gradient_uses', 'filter_uses'):
+                self.assertEqual(carriers['totals'][key], 0, key)
 
     def test_compact_receipt_writes_exportable_report_and_keeps_early_separate(self) -> None:
         with tempfile.TemporaryDirectory(prefix="deck's receipt ") as tmp:
@@ -1587,7 +1628,7 @@ class AggregatedProjectErrorSummaryTests(unittest.TestCase):
                 good_res['diagnostics'],
             )
 
-    def test_deck_visual_craft_warnings_for_table_dump_and_flat_deck(self) -> None:
+    def test_deck_visual_craft_warns_for_dominant_tables(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             svg_dir = Path(tmp) / 'svg_output'
             svg_dir.mkdir()
@@ -1611,9 +1652,10 @@ class AggregatedProjectErrorSummaryTests(unittest.TestCase):
                 )
             checker = SVGQualityChecker(quick_generate=True)
             checker.check_directory(str(svg_dir))
-            craft_rules = {kind for _sev, kind, _msg in checker._visual_craft_issues}
-            self.assertIn('deck_table_overuse', craft_rules)
-            self.assertIn('deck_flat_visual_craft', craft_rules)
+            self.assertEqual(
+                [(severity, kind) for severity, kind, _ in checker._visual_craft_issues],
+                [('warning', 'deck_table_overuse')],
+            )
 
     def test_opaque_pattern_overlay_blocks_occluded_gradient_background(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

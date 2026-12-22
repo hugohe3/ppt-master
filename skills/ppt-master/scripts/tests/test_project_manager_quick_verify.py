@@ -697,25 +697,31 @@ class QuickVerifyTests(unittest.TestCase):
             with self.subTest(change=change):
                 typo = metrics | pages | change
                 self.assertEqual(_compact_typography({"typography": typo}), typo)
-        for rule in ("readability_small_text_ratio", "native_table_small_font"):
+        for rule in ("readability_small_text_ratio", "native_table_small_font", "readability_body_small_text"):
             with self.subTest(rule=rule):
                 report["diagnostics"] = [{"severity": "warning", "rule": rule}]
                 self.assertEqual(_compact_typography(report), metrics | pages)
+        report["diagnostics"] = [{"severity": "error", "rule": "readability_body_too_small"}]
+        self.assertEqual(_compact_typography(report), metrics | pages)
 
-    def test_readability_warnings_and_typography_surface_in_quick_verify(self) -> None:
+    def test_body_floor_stops_quick_verify_and_keeps_page_warnings(self) -> None:
         small_svg = (
             '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" lang="en-US" '
             'data-pptx-page-role="content" font-family="Arial, sans-serif">'
             '<g id="body" data-pptx-bounds="80 80 800 200">'
             '<text x="80" y="120" font-size="11" fill="#182F42">'
-            'Small body paragraph repeated enough times to trigger readability advisory cleanly.'
+            'Small body paragraph repeated enough times to trigger the readability floor.'
             '</text></g></svg>'
         )
         self.slide.write_text(small_svg, encoding="utf-8")
-        result = self._json("--skip-preview", "--no-notes", "--no-animations")
+        result = self._json("--skip-preview", "--no-notes", "--no-animations", expected=1)
+        self.assertEqual(result["failed_step"], "checker")
+        self.assertIn("[readability_body_too_small]", result["error"])
+        self.assertFalse(self.draft.exists())
         checker = result["checker"]
-        self.assertEqual(checker["errors"], 0)
-        self.assertGreater(checker["warnings"], 0)
+        self.assertEqual(checker["errors"], 1)
+        # Page counts are exclusive. The failed page still contributes a warning summary.
+        self.assertEqual(checker["warnings"], 0)
         typo = checker["typography"]
         self.assertEqual(checker["p50_pt"], typo["p50_pt"])
         self.assertLess(typo["p50_pt"], 10.0)
@@ -727,4 +733,19 @@ class QuickVerifyTests(unittest.TestCase):
         self.assertIn("readability_small_text_ratio", rules)
         self.assertEqual(rules["readability_small_text_ratio"]["count"], 1)
         self.assertEqual(rules["readability_small_text_ratio"]["files"], [self.slide.name])
-        self.assertIn("below 10 pt", rules["readability_small_text_ratio"]["sample"])
+        self.assertIn("below 11 pt", rules["readability_small_text_ratio"]["sample"])
+        self.assertNotIn("readability_body_small_text", rules)
+
+    def test_body_advisory_surfaces_in_quick_verify_without_blocking(self) -> None:
+        self.slide.write_text(
+            _SVG.replace('font-size="40"', 'font-size="18"').replace(
+                "Sales by region", "Regional sales increased throughout the final quarter."
+            ), encoding="utf-8",
+        )
+        result = self._json("--skip-preview", "--no-notes", "--no-animations")
+        self.assertEqual(result["checker"]["errors"], 0)
+        warning, = result["checker"]["warning_summary"]
+        self.assertEqual(warning["rule"], "readability_body_small_text")
+        self.assertEqual(warning["files"], [self.slide.name])
+        self.assertIn("13.5 pt", warning["sample"])
+        self.assertTrue(self.draft.is_file())

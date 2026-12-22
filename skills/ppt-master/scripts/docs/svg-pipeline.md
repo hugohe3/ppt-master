@@ -119,7 +119,7 @@ Place an empty group in `svg_output/` at the intended paint order.
 
 ## Slide composition (`svg_slide.py`)
 
-Compose flat editable SVG slides from project-local Python scripts under `<project>/scripts/` (`build_slides.py` as CLI entry; single file for `≤5` slides, or `deck_common.py` + 4–5-slide section modules `slides_01_05.py`… / single-page `slide_NN.py` for `≥6` slides) with one bespoke function per slide (`slide_01_*()` … `slide_N_*()`). Run [`python3 scripts/svg_slide.py describe`](../svg_slide.py) for the compact API card.
+Compose flat editable SVG slides from project-local Python scripts under `<project>/scripts/` (`build_slides.py` as CLI entry; single file for `≤5` slides, or `deck_common.py` + one per-slide module `slide_01.py`…`slide_NN.py` for `≥6` slides) with one bespoke function per slide (`slide_01_*()` … `slide_N_*()`). Run [`python3 scripts/svg_slide.py describe`](../svg_slide.py) for the compact API card.
 
 - `Grid` and `Rect` compute 12-column layouts, weighted splits, insets, and grids without hand-computed XML coordinates.
 - `Slide` manages root `<svg>`, solid/gradient/pattern `background(fill)` fills (`p:bg`), `bg_photo`, directional 7-stop translucent `scrim` (default `max_opacity=0.80`), gradients, shadows, `picture_fill(image, fit=...)`, `preset_layout(...)`, inline `diagram` (`diagram_fragment_svg.py` with automatic `<defs>` lifting), `formula` (direct OMML compilation, optional `href=`), and inline stubs for `chart`, `table`, `mermaid`, and `component(..., params=...)` (native objects accept optional `href=`).
@@ -1659,22 +1659,31 @@ nearly vertical (`0.5–10 px` horizontal drift over `>= 24 px` height, slope
 `<= 0.25`, scaled to canvas) or nearly horizontal (`0.5–10 px` vertical drift
 over `>= 120 px` width, slope `<= 0.12`). `rule_crosses_text` warns once per
 slide when an opaque non-decoration horizontal divider rule (`80 px` to `< 95%`
-canvas width, effective opacity `>= 0.6`) cuts through the middle vertical band
-of a visible text line box.
+canvas width, effective opacity `>= 0.6`) penetrates a visible text line box
+beyond asymmetric edge tolerances (`4%` of `font-size` from the top edge and
+`15%` from the bottom edge, catching top-edge cuts without false-positiving
+underlines).
 
-Two advisory `layout_decision` warnings use PowerPoint font sizes and
-`communication.consumption_mode` in `spec_lock.md`. Neither changes exit status
-or blocks export. Without an explicit mode, portrait documents such as A4 and
-long images use the reading thresholds. Other canvases default to `balanced`.
+Readability `layout_decision` checks use PowerPoint font sizes and
+`communication.consumption_mode` in `spec_lock.md`. Without an explicit mode,
+portrait documents such as A4 and long images use the `text` thresholds; other
+canvases default to `balanced`. Two body-only rules exclude footers/source
+strips, chart internals, decoration roles, and native tables (skipped when
+`template_mode` is active or a slide has fewer than 40 visible body
+characters): `readability_body_too_small` is a **blocking error** (waived only
+when an explicit locked `spec_lock.md` body anchor sits below the floor), while
+`readability_body_small_text` emits a non-blocking warning when the blocking
+rule did not fire. Whole-page `readability_small_text_ratio` and per-table
+`native_table_small_font` remain non-blocking warnings.
 
-| Reading mode | `readability_small_text_ratio` per page | `native_table_small_font` per marked table |
-|---|---|---|
-| `presentation` | More than 25% of visible characters below 10 pt | Any visible run below 10 pt |
-| `balanced` | More than 45% below 10 pt | Below 9 pt |
-| `text` (also accepts `handout`) | More than 45% below 8 pt | Below 7.5 pt |
+| Reading mode | `readability_body_too_small` (blocking error) | `readability_body_small_text` (warning) | `readability_small_text_ratio` (whole page) | `native_table_small_font` (per table) |
+|---|---|---|---|---|
+| `presentation` | Body median `< 15 pt` or `>= 50%` `< 15 pt` | Body median `< 18 pt` or `> 25%` `< 16.5 pt` | `> 25%` below `12 pt` | Below `12 pt` |
+| `balanced` | Body median `< 12 pt` or `>= 50%` `< 12 pt` | Body median `< 15 pt` or `> 30%` `< 13.5 pt` | `> 40%` below `11 pt` | Below `10.5 pt` |
+| `text` (`handout`) | Body median `< 10.5 pt` or `>= 50%` `< 10.5 pt` | Body median `< 13.5 pt` or `> 35%` `< 12 pt` | `> 45%` below `9 pt` | Below `9 pt` |
 
-The page ratio and median weight each run by visible character count. Intentional
-dense reading layouts can keep their smaller type.
+All ratios and medians weight each run by visible character count. Only `text`
+/ `handout` layouts allow dense reference waivers.
 
 `--fix-mechanical` opts into in-place inherited style cleanup on the selected
 SVGs before the normal checks and fingerprinting. It reports changed and
