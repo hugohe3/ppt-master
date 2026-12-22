@@ -52,9 +52,9 @@ Each rendering keeps its own authoritative file (concise 30–50-word medium & m
 | [`pixel-art`](./pixel-art.md) | Crisp 8-bit / 16-bit pixel grid with limited retro palette |
 | [`nature`](./nature.md) | Organic botanical illustration with tactile natural textures |
 
-### 1.5 Editable `custom` projection (Opt-In Only)
+### 1.5 Editable `custom` projection
 
-Only when the user or an installed template explicitly restricts `image_strategy`, define a custom rendering with concise rendering-behavior prose (or pick one named preset from the 20 renderings above). A custom rendering may draw on zero, one, or several catalog bases. Do **not** browse this catalog or fabricate 3 candidates when `image_strategy` is left unrestricted — let `image-generator.md` match the deck's aesthetic directly.
+When the user or an installed template restricts `image_strategy`, record the confirmed preset ID or concise `custom` rendering-behavior prose in `design_spec.md` (Guided Mode reads this index once in Step 4 to ground Stage-2 suggestions without preloading detail leaves or auto-locking). When `image_strategy` is left unrestricted, do not write unrequested locks — let [`image-generator.md`](../image-generator.md) §2 load the 1–2 selected rendering leaves on demand to ground AI art direction.
 
 **Hard rule — `rendering_behavior` prose**:
 
