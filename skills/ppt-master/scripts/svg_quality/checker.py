@@ -1323,6 +1323,8 @@ class SVGQualityChecker:
         self._communication_trace_issues: List[Tuple[str, str]] = []
         self._communication_traced_projects: set[Path] = set()
         self._pptx_structure_issues: List[Tuple[str, str]] = []
+        self._visual_craft_issues: List[Tuple[str, str, str]] = []
+        self._craft_pages: list[dict] = []
         self._has_incomplete_page_roster = False
         self._structured_native_slots: list[str] = []
         self._active_slide_count: int | None = None
@@ -1581,8 +1583,11 @@ class SVGQualityChecker:
                         root,
                         result,
                     )
+                    self._check_opaque_pattern_overlay(root, result)
                     self._check_readability(root, svg_path, result)
+                    self._check_cjk_orphan_wraps(root, result)
                     self._check_panel_spacing(root, result)
+                    self._record_craft_page(root, svg_path)
 
             # Determine pass/fail
             if self.template_mode:
@@ -7614,6 +7619,294 @@ class SVGQualityChecker:
                 fix_hint='Enlarge table text, widen columns, or shorten cell copy. Ignore only for intentional dense reference tables.',
             )
 
+    @staticmethod
+    def _extract_text_visual_lines(text_elem: ET.Element) -> list[str]:
+        """Split a <text> element into rendered visual lines using positional <tspan> breaks."""
+        lines: list[str] = []
+        current: list[str] = [text_elem.text or '']
+        for child in text_elem:
+            if _local_name(child) == 'tspan':
+                is_newline = child.get('y') is not None
+                if not is_newline:
+                    dy_raw = child.get('dy')
+                    if dy_raw is not None:
+                        try:
+                            is_newline = float(re.sub(r'(px|pt|em)$', '', dy_raw.strip())) > 0
+                        except ValueError:
+                            is_newline = False
+                inner = ''.join(child.itertext())
+                if is_newline:
+                    lines.append(''.join(current).strip())
+                    current = [inner]
+                else:
+                    current.append(inner)
+                if child.tail:
+                    current.append(child.tail)
+            elif child.tail:
+                current.append(child.tail)
+        lines.append(''.join(current).strip())
+        return [line for line in lines if line]
+
+    def _check_cjk_orphan_wraps(self, root: ET.Element, result: Dict) -> None:
+        """Flag CJK wrapped prose/title blocks that strand 1-2 hanzi alone on the final line."""
+        cjk_re = re.compile(r'[\u4e00-\u9fff]')
+        punct_strip = ' \t\r\n。！？；：、，.?!,;:"\'“”‘’（）()【】[]〔〕《》〈〉「」『』—–-·…'
+        sentence_end = frozenset('。！？；：.?!;:')
+        bullet_lead = frozenset('·•●▪■◆◇◦‣-–—')
+        skip_roles = frozenset({'footer', 'page-number', 'slide-number', 'watermark', 'chrome'})
+        parents = {id(child): node for node in root.iter() for child in node}
+
+        def is_exempt(node: ET.Element) -> bool:
+            cur = node
+            while cur is not None:
+                if cur.get('data-pptx-replace-with') in {'chart', 'table', 'formula'}:
+                    return True
+                role = (cur.get('data-pptx-role') or '').strip().lower()
+                if role in skip_roles:
+                    return True
+                elem_id = cur.get('id') or ''
+                if elem_id.endswith('-chartArea'):
+                    return True
+                cur = parents.get(id(cur))
+            return False
+
+        orphans: list[str] = []
+        for elem in root.iter():
+            if _local_name(elem) != 'text' or is_exempt(elem):
+                continue
+            lines = self._extract_text_visual_lines(elem)
+            if len(lines) < 2:
+                continue
+            prev_line, last_line = lines[-2], lines[-1]
+            if not (cjk_re.search(prev_line) and cjk_re.search(last_line)):
+                continue
+            if last_line[0] in bullet_lead or prev_line[-1] in sentence_end:
+                continue
+            core_last = last_line.strip(punct_strip)
+            if not core_last or not all(cjk_re.match(ch) for ch in core_last):
+                continue
+            prev_compact_len = len(re.sub(r'\s+', '', prev_line))
+            if (len(core_last) == 1 and prev_compact_len >= 8) or (
+                len(core_last) == 2 and prev_compact_len >= 12
+            ):
+                orphans.append(last_line)
+
+        if orphans:
+            samples = ', '.join(f'"{item}"' for item in orphans[:3])
+            more = f' (+{len(orphans) - 3} more)' if len(orphans) > 3 else ''
+            diagnostics.record(
+                result, 'warning',
+                f'Slide has {len(orphans)} CJK orphan line wrap(s) stranding 1-2 characters on the final line ({samples}{more}).',
+                rule='cjk_orphan_wrap', repair_kind='layout_decision',
+                metrics=dict(orphan_count=len(orphans), samples=orphans[:3]),
+                fix_hint='Widen the text box slightly or tighten 1-2 characters so wrapped CJK lines do not strand a lone character.',
+            )
+
+    def _check_opaque_pattern_overlay(self, root: ET.Element, result: Dict) -> None:
+        """Block full-canvas pattern overlays whose opaque bg hides the slide background in PowerPoint."""
+        canvas = _parse_viewbox_values(root.get('viewBox', ''))
+        if canvas is None:
+            return
+        _vx, _vy, vw, vh = canvas
+        if vw <= 0 or vh <= 0:
+            return
+        definitions, _ = _direct_defs_index(root)
+        if not definitions:
+            return
+        parent_by_id = {id(child): node for node in root.iter() for child in node}
+
+        def _pattern_opaque_bg(pat: ET.Element, elem_opacity: float) -> Tuple[str, float] | None:
+            first_rect = next((c for c in pat if _local_name(c) == 'rect'), None)
+            if first_rect is None:
+                return None
+            bg_fill = (first_rect.get('fill') or '').strip()
+            if not bg_fill or bg_fill.lower() in {'none', 'transparent'}:
+                return None
+            try:
+                bg_op = float((first_rect.get('fill-opacity') or '1').strip())
+            except ValueError:
+                bg_op = 1.0
+            eff = bg_op * elem_opacity
+            if eff < 0.85:
+                return None
+            return bg_fill, eff
+
+        def _rel_luminance(color_str: str) -> float | None:
+            rgb, _a = self._resolve_solid_rgb_and_alpha(color_str, None, 1.0)
+            if rgb is None:
+                return None
+            def _lin(ch: int) -> float:
+                c = ch / 255.0
+                return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+            return 0.2126 * _lin(rgb[0]) + 0.7152 * _lin(rgb[1]) + 0.0722 * _lin(rgb[2])
+
+        base_bg_fill: str | None = None
+        base_bg_is_gradient = False
+        first_visual_seen = False
+
+        for elem in root.iter():
+            tag = _local_name(elem)
+            if tag in {'svg', 'defs', 'g', 'a', 'title', 'desc', 'metadata'}:
+                continue
+            # Skip elements inside <defs>
+            anc = parent_by_id.get(id(elem))
+            in_defs = False
+            eff_op = 1.0
+            cur = elem
+            while cur is not None:
+                if _local_name(cur) in {'defs', 'pattern', 'clipPath', 'mask', 'symbol', 'marker'}:
+                    in_defs = True
+                    break
+                raw_op = cur.get('opacity')
+                if raw_op is not None:
+                    try:
+                        eff_op *= max(0.0, min(1.0, float(raw_op.strip())))
+                    except ValueError:
+                        pass
+                cur = parent_by_id.get(id(cur))
+            if in_defs:
+                continue
+
+            if tag == 'rect':
+                try:
+                    rw = float((elem.get('width') or '0').strip())
+                    rh = float((elem.get('height') or '0').strip())
+                except ValueError:
+                    rw = rh = 0.0
+                fill_raw = (_effective_presentation_value(elem, 'fill', parent_by_id) or '').strip()
+                is_full = rw >= 0.95 * vw and rh >= 0.95 * vh
+                if not first_visual_seen:
+                    first_visual_seen = True
+                    if is_full:
+                        base_bg_fill = fill_raw
+                        m_grad = re.fullmatch(r'url\(#([^)]+)\)', fill_raw)
+                        if m_grad and m_grad.group(1) in definitions:
+                            base_bg_is_gradient = _local_name(definitions[m_grad.group(1)]) in {
+                                'linearGradient', 'radialGradient'
+                            }
+                    continue
+                if is_full and base_bg_fill:
+                    m_pat = re.fullmatch(r'url\(#([^)]+)\)', fill_raw)
+                    if m_pat and m_pat.group(1) in definitions:
+                        pat = definitions[m_pat.group(1)]
+                        if _local_name(pat) == 'pattern':
+                            fill_op_raw = _effective_presentation_value(elem, 'fill-opacity', parent_by_id)
+                            try:
+                                fill_op = float(fill_op_raw.strip()) if fill_op_raw else 1.0
+                            except ValueError:
+                                fill_op = 1.0
+                            opaque = _pattern_opaque_bg(pat, eff_op * fill_op)
+                            if opaque is not None:
+                                pat_bg, pat_eff = opaque
+                                pat_lum = _rel_luminance(pat_bg)
+                                base_lum = _rel_luminance(base_bg_fill)
+                                occludes = base_bg_is_gradient or (
+                                    pat_lum is not None and base_lum is not None
+                                    and abs(pat_lum - base_lum) > 0.25
+                                )
+                                severity = 'error' if occludes else 'warning'
+                                diagnostics.record(
+                                    result, severity,
+                                    f'Full-canvas <pattern id="{m_pat.group(1)}"> overlay has opaque background '
+                                    f'{pat_bg} (opacity {pat_eff:.2f}), which covers the slide background in PowerPoint '
+                                    '(even if LibreOffice previews omit it).',
+                                    rule='opaque_pattern_occludes_background',
+                                    repair_kind='layout_decision',
+                                    element_id=elem.get('id') or m_pat.group(1),
+                                    fix_hint='Pass bg="none" (or bg_opacity=0) to s.pattern() for a transparent overlay over a slide background, or use s.background(pattern) for a pattern-only background.',
+                                )
+            elif not first_visual_seen:
+                first_visual_seen = True
+
+    def _record_craft_page(self, root: ET.Element, svg_path: Path) -> None:
+        """Record lightweight per-slide visual-craft signals for deck-level checks."""
+        canvas = _parse_viewbox_values(root.get('viewBox', ''))
+        vw = canvas[2] if canvas and canvas[2] > 0 else 1280.0
+        vh = canvas[3] if canvas and canvas[3] > 0 else 720.0
+        mode = self._readability_mode(svg_path, root)
+        has_table = False
+        dominant_table = False
+        has_image = False
+        gradients = 0
+        filters = 0
+        patterns = 0
+        for elem in root.iter():
+            tag = _local_name(elem)
+            if tag in {'linearGradient', 'radialGradient'}:
+                gradients += 1
+            elif tag == 'filter':
+                filters += 1
+            elif tag == 'pattern':
+                patterns += 1
+            elif tag == 'image':
+                has_image = True
+            elif elem.get('data-pptx-replace-with') == 'table':
+                has_table = True
+                tw = th = None
+                raw_w, raw_h = elem.get('data-pptx-width'), elem.get('data-pptx-height')
+                if raw_w and raw_h:
+                    try:
+                        tw, th = float(raw_w), float(raw_h)
+                    except ValueError:
+                        tw = th = None
+                if tw is None and elem.get('data-pptx-bounds'):
+                    parts = elem.get('data-pptx-bounds', '').split()
+                    if len(parts) == 4:
+                        try:
+                            tw, th = float(parts[2]), float(parts[3])
+                        except ValueError:
+                            tw = th = None
+                if tw is None:
+                    meta = next((c for c in elem if _local_name(c) == 'metadata'), None)
+                    if meta is not None and meta.text:
+                        try:
+                            payload = json.loads(meta.text)
+                            if isinstance(payload, dict) and payload.get('width') and payload.get('height'):
+                                tw, th = float(payload['width']), float(payload['height'])
+                        except (ValueError, TypeError):
+                            pass
+                if tw is not None and th is not None and tw >= 0.65 * vw and th >= 0.36 * vh:
+                    dominant_table = True
+        self._craft_pages.append({
+            'file': svg_path.name,
+            'mode': mode,
+            'has_table': has_table,
+            'dominant_table': dominant_table,
+            'has_image': has_image,
+            'gradients': gradients,
+            'filters': filters,
+            'patterns': patterns,
+        })
+
+    def _check_deck_visual_craft(self) -> None:
+        """Emit deck-level advisory warnings for spreadsheet dumps or flat zero-depth decks."""
+        if self.template_mode or self.partial_roster or len(self._craft_pages) < 6:
+            return
+        total = len(self._craft_pages)
+        non_handout = sum(1 for p in self._craft_pages if p['mode'] not in {'text', 'handout'})
+        if non_handout * 2 >= total:
+            table_pages = sum(1 for p in self._craft_pages if p['has_table'])
+            dominant_tables = sum(1 for p in self._craft_pages if p['dominant_table'])
+            if dominant_tables >= 3 or (table_pages >= 5 and table_pages * 5 >= total * 2):
+                self._visual_craft_issues.append((
+                    'warning',
+                    'deck_table_overuse',
+                    f'{table_pages}/{total} slides contain tables ({dominant_tables} full-width table slide(s)); '
+                    'limit full-page tables to 1-2 slides and convert multi-region, process, or quantitative slides into '
+                    'geo_map.py maps, diagrams, or charts.',
+                ))
+        if total >= 8:
+            image_pages = sum(1 for p in self._craft_pages if p['has_image'])
+            total_depth = sum(p['gradients'] + p['filters'] + p['patterns'] for p in self._craft_pages)
+            if image_pages == 0 and total_depth == 0:
+                self._visual_craft_issues.append((
+                    'warning',
+                    'deck_flat_visual_craft',
+                    f'{total}-slide non-photo deck uses zero gradients, shadows/glows, or patterns; '
+                    'add surface depth (s.background(), drop_shadow/glow, subtle patterns) and bespoke focal visuals '
+                    'so covers and key spreads do not read like flat text/spreadsheets.',
+                ))
+
     def _prototype_drift_allowances(
         self,
     ) -> Tuple[set[str], set[str], set[str]]:
@@ -9003,6 +9296,8 @@ class SVGQualityChecker:
                                     spec_text,
                                 )
                             )
+        if not self.template_mode and dir_path.is_dir():
+            self._check_deck_visual_craft()
         return self.results
 
     def _check_pptx_structure_contract(
@@ -11238,6 +11533,9 @@ class SVGQualityChecker:
         # Explicit PowerPoint master/layout structure aggregation.
         self._print_pptx_structure_summary()
 
+        # Deck-level visual craft advisories.
+        self._print_visual_craft_summary()
+
         # Source-owned import recovery belongs to the template, not this run.
         self._print_source_import_summary()
 
@@ -11552,6 +11850,14 @@ class SVGQualityChecker:
         for severity, message in self._communication_trace_issues:
             print(f"  [{severity.upper()}] {message}")
 
+    def _print_visual_craft_summary(self):
+        """Print deck-level visual craft advisory warnings."""
+        if not self._visual_craft_issues:
+            return
+        print("\n[VISUAL CRAFT] Deck-level visual variety and richness checks")
+        for severity, kind, message in self._visual_craft_issues:
+            print(f"  [{severity.upper()}] [{kind}] {message}")
+
     def _print_source_import_summary(self):
         """Print source-owned tolerant-import diagnostics as information."""
         warning_count = _source_import_warning_count(
@@ -11654,6 +11960,13 @@ class SVGQualityChecker:
         self.summary['warnings'] += len(structure_warnings)
         for severity, _msg in self._pptx_structure_issues:
             self.issue_types[f'pptx_structure_{severity}'] += 1
+
+        craft_errors = [item for item in self._visual_craft_issues if item[0] == 'error']
+        craft_warnings = [item for item in self._visual_craft_issues if item[0] == 'warning']
+        self.summary['errors'] += len(craft_errors)
+        self.summary['warnings'] += len(craft_warnings)
+        for severity, kind, _msg in self._visual_craft_issues:
+            self.issue_types[f'visual_craft_{kind}_{severity}'] += 1
 
         self.summary['project_errors'] = self.summary['errors'] - self.summary['file_errors']
         self.summary['project_warnings'] = self.summary['warnings'] - self.summary['file_warnings']
@@ -11794,6 +12107,10 @@ class SVGQualityChecker:
             'pptx_structure': [
                 {'severity': severity, 'message': message}
                 for severity, message in self._pptx_structure_issues
+            ],
+            'visual_craft': [
+                {'severity': severity, 'kind': kind, 'message': message}
+                for severity, kind, message in self._visual_craft_issues
             ],
         }
         if self._input_issues:

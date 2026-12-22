@@ -1807,7 +1807,7 @@ s.rule(72,620,1208,620,width=2,dash="lgDash",cap="round")  # x1,y1,x2,y2
 grad = s.linear_gradient([(0,"#FFFFFF"),(1,"#99CCFF")],angle=30)  # s.background(grad)
 halo = s.radial_gradient([(0, "#FFFFFF"), (1, "#55AAFF", 0.3)], fx=0.4, fy=0.6)
 shadow, glow = s.drop_shadow(dx=0,dy=4,blur=6,opacity=0.2), s.glow(blur=8)
-tile = s.pattern("smGrid","#FFFFFF","#22778A",fg_opacity=0.4)  # 54 patterns
+tile = s.pattern("smGrid",fg="#22778A",bg="none",fg_opacity=0.3)  # 54 patterns
 s.preset("hexagon",1080,50,80,70,fill="#22778A",rotate=15,filter=shadow)  # s/g, 176 presets + 11 connectors
 # s.preset_layout(preset,x,y,w,h,adjust=...,rotate=...) -> text_rect, text_corners, sites
 # g.connector("bentConnector3",x,y,w,h,start_target=("src",3),end_target="dst:1",marker_end="arrow")

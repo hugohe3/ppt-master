@@ -1544,3 +1544,111 @@ class AggregatedProjectErrorSummaryTests(unittest.TestCase):
                 any('Font stack' in w for w in good_res['warnings']),
                 good_res['warnings'],
             )
+
+    def test_cjk_orphan_wrap_warning_and_exemptions(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / '01_orphan.svg'
+            bad.write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" lang="zh-CN" '
+                'data-pptx-page-role="cover" font-family="Arial, Microsoft YaHei">'
+                '<rect width="1280" height="720" fill="#0A1D2A"/>'
+                '<g id="copy" data-pptx-bounds="72 150 560 160">'
+                '<text x="72" y="180" font-size="30" fill="#FFFFFF">'
+                '数据中心能源革命与“算电协同”投资图<tspan x="72" dy="40">景</tspan></text>'
+                '<text x="72" y="250" font-size="22" fill="#FFFFFF">'
+                '备用电源在多座数据中心同时切换时带来新压<tspan x="72" dy="30">力。</tspan></text>'
+                '</g>'
+                '<g id="foot" data-pptx-role="footer" data-pptx-bounds="72 668 500 40">'
+                '<text x="72" y="680" font-size="14" fill="#BFD3DC">'
+                '来源：国际能源署数据中心用电研究报告附表<tspan x="72" dy="18">一。</tspan></text>'
+                '</g></svg>',
+                encoding='utf-8',
+            )
+            res = SVGQualityChecker(quick_generate=True).check_file(str(bad))
+            orphan_diags = [d for d in res['diagnostics'] if d['rule'] == 'cjk_orphan_wrap']
+            self.assertEqual(len(orphan_diags), 1, res['diagnostics'])
+            self.assertEqual(orphan_diags[0]['metrics']['orphan_count'], 2)
+            self.assertEqual(orphan_diags[0]['metrics']['samples'], ['景', '力。'])
+
+            good = Path(tmp) / '02_balanced.svg'
+            good.write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" lang="zh-CN" '
+                'data-pptx-page-role="content" font-family="Arial, Microsoft YaHei">'
+                '<rect width="1280" height="720" fill="#FFFFFF"/>'
+                '<g id="title" data-pptx-bounds="72 60 600 160">'
+                '<text x="72" y="100" font-size="48" fill="#12202A">'
+                '2026 全球 AI 算力<tspan x="72" dy="58">与电力瓶颈</tspan></text>'
+                '</g></svg>',
+                encoding='utf-8',
+            )
+            good_res = SVGQualityChecker(quick_generate=True).check_file(str(good))
+            self.assertFalse(
+                any(d['rule'] == 'cjk_orphan_wrap' for d in good_res['diagnostics']),
+                good_res['diagnostics'],
+            )
+
+    def test_deck_visual_craft_warnings_for_table_dump_and_flat_deck(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            svg_dir = Path(tmp) / 'svg_output'
+            svg_dir.mkdir()
+            for idx in range(1, 9):
+                table_block = (
+                    '<g id="tbl" data-pptx-replace-with="table" data-pptx-bounds="72 150 1136 420">'
+                    '<metadata type="application/json">{"schema":"ppt-master.semantic-table.v2",'
+                    '"x":72,"y":150,"width":1136,"height":420,"columns":["A","B"],"rows":[["1","2"]]}</metadata>'
+                    '<rect x="72" y="150" width="1136" height="420" fill="#FFFFFF" stroke="#CCCCCC"/>'
+                    '<text x="90" y="190" font-size="18" fill="#111111">A</text></g>'
+                ) if idx <= 3 else (
+                    '<g id="body" data-pptx-bounds="72 150 600 100">'
+                    '<text x="72" y="190" font-size="24" fill="#111111">内容摘要</text></g>'
+                )
+                (svg_dir / f'{idx:02d}_slide.svg').write_text(
+                    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" lang="zh-CN" '
+                    f'data-pptx-page-role="{"cover" if idx == 1 else "content"}" '
+                    f'font-family="Arial, Microsoft YaHei">'
+                    f'<rect width="1280" height="720" fill="#FFFFFF"/>{table_block}</svg>',
+                    encoding='utf-8',
+                )
+            checker = SVGQualityChecker(quick_generate=True)
+            checker.check_directory(str(svg_dir))
+            craft_rules = {kind for _sev, kind, _msg in checker._visual_craft_issues}
+            self.assertIn('deck_table_overuse', craft_rules)
+            self.assertIn('deck_flat_visual_craft', craft_rules)
+
+    def test_opaque_pattern_overlay_blocks_occluded_gradient_background(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / '01_cover_bad.svg'
+            bad.write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" lang="zh-CN" '
+                'data-pptx-page-role="cover" font-family="Arial, Microsoft YaHei">'
+                '<defs>'
+                '<linearGradient id="g1"><stop offset="0%" stop-color="#06172E"/>'
+                '<stop offset="100%" stop-color="#14407A"/></linearGradient>'
+                '<pattern id="p1" data-pptx-pattern="smGrid" patternUnits="userSpaceOnUse" width="12" height="12">'
+                '<rect width="12" height="12" fill="#FFFFFF" fill-opacity="1"/>'
+                '<path fill="none" stroke="#0B2545" stroke-width="0.5" stroke-opacity="0.05" d="M3 0V12"/>'
+                '</pattern></defs>'
+                '<rect width="1280" height="720" fill="url(#g1)"/>'
+                '<g id="bg" data-pptx-role="decoration" data-pptx-bounds="0 0 1280 720">'
+                '<rect x="0" y="0" width="1280" height="720" fill="url(#p1)"/></g>'
+                '<g id="title" data-pptx-bounds="72 150 500 80">'
+                '<text x="72" y="200" font-size="48" fill="#FFFFFF">封面标题</text></g></svg>',
+                encoding='utf-8',
+            )
+            res = SVGQualityChecker(quick_generate=True).check_file(str(bad))
+            self.assertTrue(
+                any(d['rule'] == 'opaque_pattern_occludes_background' and d['severity'] == 'error'
+                    for d in res['diagnostics']),
+                res['diagnostics'],
+            )
+
+            good = Path(tmp) / '01_cover_good.svg'
+            good.write_text(
+                bad.read_text(encoding='utf-8').replace('fill-opacity="1"', 'fill-opacity="0"'),
+                encoding='utf-8',
+            )
+            good_res = SVGQualityChecker(quick_generate=True).check_file(str(good))
+            self.assertFalse(
+                any(d['rule'] == 'opaque_pattern_occludes_background' for d in good_res['diagnostics']),
+                good_res['diagnostics'],
+            )
