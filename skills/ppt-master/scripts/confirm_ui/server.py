@@ -1471,9 +1471,13 @@ def _preset_ids(key: str) -> set[str]:
 
 def _validate_font_suggestion(item: dict, label: str) -> None:
     """Check a pairing before the editor supplies the remaining font and size slots."""
-    for field in ('title_font', 'body_font'):
+    for field in ('title_font', 'body_font', 'title_english', 'body_english'):
+        if field.endswith('_english') and field not in item:
+            continue
         if not isinstance(item.get(field), str) or not item[field].strip():
             raise ValueError(f'{label}.{field} must be a non-empty font name')
+        if field.endswith('_english') and ',' in item[field]:
+            raise ValueError(f'{label}.{field} must specify one English font name')
         item[field] = item[field].strip()
     sizes = item.get('sizes', {})
     if not isinstance(sizes, dict) or sizes.keys() - set(_TYPOGRAPHY_SIZE_ROLES):

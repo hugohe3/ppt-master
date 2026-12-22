@@ -378,12 +378,16 @@ constraints, confirming immediately keeps all nine fields unrestricted.
 | Key in `suggestions` | Accepted value |
 | --- | --- |
 | `color` | Up to three objects with a `palette` containing all six HEX roles listed under Visual constraints. |
-| `typography` | Up to three pairs such as `{"title_font":"Georgia","body_font":"Arial","body_size":20}`. Optional `body_size` and individual `sizes.title`, `sizes.subtitle`, `sizes.annotation` are positive pixel numbers. |
+| `typography` | Up to three pairs of `title_font` and `body_font`. Optional `title_english` and `body_english` each name one English face. Optional `body_size` and individual `sizes.title`, `sizes.subtitle`, `sizes.annotation` are positive pixel numbers. |
 | `visual_style`, `image_strategy`, `mode`, `icons` | Up to three IDs per picker from its own catalog. Both `"blueprint"` and `{"id":"blueprint","note":"Technical diagrams"}` become ID objects in the API. Use rendering IDs for `image_strategy`. |
 | `page_count`, `delivery_purpose`, `image_usage` | One value per control using the common constraints below, e.g. `"10-12"`, `"balanced"`, `["provided","web"]`. Integer page counts become strings. |
 
 Palette and font cards accept optional `name` and `note` strings. The server
 checks preset IDs by filename without reading the preset documents.
+
+On non-English decks, a single suggested family updates only `primary`.
+The editor splits a bilingual stack in either order using catalog language
+metadata. An explicit English face takes precedence over the stack.
 
 ### Common constraints
 
@@ -421,7 +425,7 @@ Locked custom mode or visual style also requires its locked behavior field.
   `body_size` and `sizes.title`, `sizes.subtitle`, `sizes.annotation` are
   positive pixel values. See [canvas formats](../../references/canvas-formats.md)
   for baseline sizing. Reading-mode changes update only unpinned sizes.
-  Approximate point equivalents are display-only.
+  Point equivalents and out-of-range reminders are advisory.
 - **Icons** previews libraries via `/api/icon-previews` and selects one
   library, emoji or `none`. Content-driven brand marks stay outside this control.
 

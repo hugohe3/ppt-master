@@ -758,9 +758,12 @@ def _font_diagnostics(roles: dict, samples: list[str]) -> list[dict]:
     diagnostics = []
     for name, row in roles.items():
         family, weight = row['family'], row.get('weight', 'normal')
-        fonts = parse_font_family(family)
+        fonts = parse_font_family(family, row.get('language'))
         samples_by_slot = {'latin': characters}
-        if east_asian and fonts['ea'] != fonts['latin']:
+        if row.get('slots'):
+            # Quick verification records painted slots without persisting slide text.
+            samples_by_slot = {slot: set() for slot in row['slots']}
+        elif east_asian and fonts['ea'] != fonts['latin']:
             samples_by_slot = {'latin': characters - east_asian, 'ea': east_asian}
         for slot, chars in samples_by_slot.items():
             target = fonts[slot]

@@ -146,6 +146,7 @@ class QuickVerifyTests(unittest.TestCase):
         self.assertEqual(result["checker"]["typography"], {
             "p10_pt": 30.0, "p50_pt": 30.0, "p90_pt": 30.0,
             "pct_below_11pt": 0.0, "pct_below_12pt": 0.0,
+            "by_category": {"body": {"pct_chars": 100.0, "p50_pt": 30.0}},
         })
         self.assertEqual(result["notes"], {"status": "split", "pages": 1})
         self.assertEqual(result["animations"], "passed")
@@ -585,6 +586,79 @@ class QuickVerifyTests(unittest.TestCase):
         self.assertEqual(second["count"], 4)
         self.assertEqual(second["files"], gap["files"][:1])
         self.assertIn("6.0px (matrix -> note)", second["sample"])
+
+    def test_font_notes_only_probe_painted_stacks_and_leave_export_unchanged(self) -> None:
+        svg = _SVG.replace("Arial, sans-serif", "Georgia, Microsoft YaHei").replace(
+            "Sales by region", 'Sales <tspan font-family="georgia,Microsoft YaHei">2026</tspan>',
+        ).replace(
+            "</svg>", '<g id="source" data-pptx-bounds="80 620 600 60">'
+            '<text x="80" y="660" font-size="16" fill="#182F42">来源</text></g></svg>',
+        )
+        self.slide.write_text(svg, encoding="utf-8")
+        with patch("text_measure._preview_face") as probe:
+            probe.side_effect = lambda target, *_: {
+                "substituted": target == "Microsoft YaHei", "preview": "Local Substitute",
+            }
+            checker = self._json("--skip-preview", "--no-notes", "--no-animations")["checker"]
+        self.assertEqual([call.args[0] for call in probe.call_args_list], ["Georgia", "Microsoft YaHei"])
+        self.assertEqual(checker["font_notes"], [
+            "Georgia uses old-style numerals", "Local preview substitutes Local Substitute for Microsoft YaHei",
+        ])
+        self.assertEqual(checker["typography"]["by_category"], {
+            "body": {"pct_chars": 81.8, "p50_pt": 30.0},
+            "footer_source": {"pct_chars": 18.2, "p50_pt": 12.0},
+        })
+        with zipfile.ZipFile(self.draft) as draft:
+            theme = draft.read("ppt/theme/theme1.xml")
+            self.assertIn(b'Microsoft YaHei', theme)
+            self.assertNotIn(b'Local Substitute', theme)
+
+    def test_preview_unavailable_or_no_digits_does_not_create_notes(self) -> None:
+        from project_management.quick_verify import _font_notes
+
+        usage = [{"family": "Georgia", "slots": ["latin"], "digits": False}]
+        with patch("text_measure.subprocess.run", side_effect=FileNotFoundError):
+            self.assertEqual(_font_notes({"font_usage": usage}), [])
+            usage[0]["digits"] = True
+            self.assertEqual(_font_notes({"font_usage": usage}), ["Georgia uses old-style numerals"])
+
+    def test_multibyte_receipt_keeps_category_metrics_and_a_preview_note(self) -> None:
+        from project_management.quick_verify import _json_receipt
+
+        categories = {key: {"p50_pt": 12, "pct_chars": pct} for key, pct in (
+            ("body", 75), ("table", 15), ("footer_source", 10),
+        )}
+        summary = {
+            "status": "failed", "error": "错" * 700,
+            "checker": {
+                "errors": 1, "font_notes": ["替代字体" * 20] * 3,
+                "typography": {"p50_pt": 12, "by_category": categories},
+                "warning_summary": [{"files": ["字" * 80], "sample": "警" * 140}],
+            },
+        }
+        receipt = _json_receipt(summary)
+        self.assertLess(len(receipt.encode("utf-8")) + 1, 2400)
+        compact = json.loads(receipt)
+        self.assertEqual(compact["status"], "failed")
+        self.assertTrue(compact["error"])
+        self.assertTrue(compact["checker"]["font_notes"])
+        self.assertEqual(compact["checker"]["typography"]["by_category"], categories)
+
+    def test_receipt_bounds_escaped_errors_and_never_cuts_a_command_in_half(self) -> None:
+        from project_management.quick_verify import _json_receipt
+
+        summary = {
+            "status": "failed", "failed_step": "delivery", "error": "\x01" * 700,
+            "checker": {"carriers": {f"carrier_{i}": 100 for i in range(70)}, "errors": 1},
+            "draft_pptx": "字" * 800,
+        }
+        receipt = _json_receipt(summary)
+        self.assertLess(len(receipt.encode("utf-8")) + 1, 2400)
+        self.assertEqual(json.loads(receipt)["failed_step"], "delivery")
+        publish = "python3 " + "字" * 500
+        receipt = _json_receipt({"status": "passed", "draft_pptx": "字" * 500, "publish_command": publish})
+        self.assertLess(len(receipt.encode("utf-8")) + 1, 2400)
+        self.assertEqual(json.loads(receipt)["publish_command"], publish)
 
     def test_large_utf8_locations_preserve_both_layout_rules_before_typography_samples(self) -> None:
         from project_management.quick_verify import _compact_warnings, _json_receipt

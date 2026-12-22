@@ -210,6 +210,8 @@ class PresetTests(unittest.TestCase):
             {'icons': ['simple-icons']}, {'icons': [{'id': 'none', 'note': 5}]},
             {'color': [{'palette': {'background': '#FFF'}}]}, {'color': ['lake']},
             {'typography': [{**pair, 'body_font': '  '}]}, {'typography': [{'body_font': 'Arial'}]},
+            {'typography': [{**pair, 'title_english': '  '}]}, {'typography': [{**pair, 'body_english': 3}]},
+            {'typography': [{**pair, 'body_english': 'Arial, Calibri'}]},
             {'typography': [{**pair, 'sizes': []}]}, {'typography': [{**pair, 'sizes': {'typo': 40}}]},
             {'typography': [{**pair, 'sizes': {'subtitle': -1}}]},
             {'page_count': 0}, {'page_count': True}, {'page_count': ''}, {'page_count': '12-10'},

@@ -134,7 +134,7 @@ def _compact_typography(report: dict) -> dict:
         return {}
     out = {
         key: typo[key]
-        for key in ("p10_pt", "p50_pt", "p90_pt", "pct_below_11pt", "pct_below_12pt")
+        for key in ("p10_pt", "p50_pt", "p90_pt", "pct_below_11pt", "pct_below_12pt", "by_category")
         if typo.get(key) is not None
     }
     readability_warning = any(
@@ -165,6 +165,21 @@ def _compact_typography(report: dict) -> dict:
     if densest:
         out["densest_slides"] = densest
     return out
+
+
+def _font_notes(report: dict) -> list[str]:
+    """Check each painted stack once, sharing local face probes across the deck."""
+    from text_measure import _font_diagnostics
+
+    roles = {row["family"]: row for row in report.get("font_usage", [])}
+    notes = []
+    for info in _font_diagnostics(roles, []):
+        target = info["target"][:48]
+        if info["substituted"]:
+            notes.append(f"Local preview substitutes {info['preview'][:48]} for {target}")
+        if info.get("old_style_numerals") and roles[info["role"]]["digits"]:
+            notes.append(f"{target} uses old-style numerals")
+    return list(dict.fromkeys(notes))[:3]
 
 
 def _compact_warnings(receipt: dict, report: dict) -> list[dict]:
@@ -239,6 +254,7 @@ def _json_receipt(summary: dict) -> str:
     for entry in reversed(warnings):
         trim(entry.get("files") or [], 1)
     trim(warnings, 2)
+    trim(checker.get("font_notes") or [], 1)
     page_lists = ("densest_slides", "smallest_slides")
     for key in page_lists:
         trim(typography.get(key) or [], 1)
@@ -247,6 +263,28 @@ def _json_receipt(summary: dict) -> str:
             del typography[key]
             output = encode()
     trim(warnings, 1)
+    if not over_budget():
+        return output
+
+    # Long translated errors and project paths can exhaust the budget even
+    # without samples. Preserve the result and never print a partial command.
+    summary["truncated"] = True
+    if summary.get("error"):
+        summary["error"] = summary["error"][:180]
+        output = encode()
+    if over_budget() and warnings:
+        checker.pop("warning_summary")
+        output = encode()
+    for key in ("contact_sheet", "postflight", "draft_pptx", "publish_command"):
+        if summary.get(key) and over_budget():
+            summary[key] = None
+            output = encode()
+    # JSON escaping can still expand a short error to six bytes per character.
+    if over_budget():
+        checker.pop("carriers", None)
+        if summary.get("error"):
+            summary["error"] = summary["error"][:64]
+        output = encode()
     return output
 
 
@@ -272,6 +310,8 @@ def _check(project: Path, summary: dict, mode_flags: tuple[str, ...]) -> None:
     compact_typo = _compact_typography(report)
     if compact_typo:
         checker_summary["typography"] = compact_typo
+    if notes := _font_notes(report):
+        checker_summary["font_notes"] = notes
     compact_warnings = _compact_warnings(receipt, report)
     if compact_warnings:
         checker_summary["warning_summary"] = compact_warnings

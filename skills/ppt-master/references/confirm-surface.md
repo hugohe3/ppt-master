@@ -68,7 +68,7 @@ Required/standard fields: boolean `refine_spec.value` (`false` default), `outlin
       { "name": "Warm Slate Teal", "note": "Calm editorial report", "palette": { "background": "#F7F5EF", "secondary_bg": "#ECE7DC", "primary": "#12263A", "accent": "#0C7C86", "secondary_accent": "#C9741C", "body_text": "#1C2A35" } }
     ],
     "typography": [
-      { "name": "Editorial Clean", "note": "Crisp CJK + lining serif numerals", "title_font": "Cambria, Microsoft YaHei", "body_font": "Microsoft YaHei, Calibri", "body_size": 20 }
+      { "name": "Modern Crisp", "note": "Clean CJK + lining numerals", "title_font": "Microsoft YaHei", "body_font": "DengXian" }
     ],
     "visual_style": ["swiss-minimal", "data-journalism", "editorial"],
     "image_strategy": ["vector-illustration", "editorial", "blueprint"],

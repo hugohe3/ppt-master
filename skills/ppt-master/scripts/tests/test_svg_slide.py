@@ -348,7 +348,7 @@ class PageTests(unittest.TestCase):
         root = ET.fromstring(self.slide.render())
         self.assertEqual(root.tag, "{http://www.w3.org/2000/svg}svg")
         self.assertEqual(root.attrib, {"lang": "zh-CN", "viewBox": "0 0 1280 720",
-                                      "font-family": "Microsoft YaHei, Segoe UI, sans-serif",
+                                      "font-family": "Arial, Microsoft YaHei",
                                       "data-pptx-page-role": "content"})
         self.assertEqual(root[0].attrib, {"width": "1280", "height": "720", "fill": "#FFFFFF"})
         for role in ("cover", "section", "toc", "closing"):
@@ -1012,6 +1012,25 @@ class PageTests(unittest.TestCase):
         self.assertEqual(axes["value"]["color"], theme["secondary_text"])
         self.assertEqual(json.loads(table[0].text)["defaults"]["cell"]["color"], theme["text"])
 
+    def test_mermaid_inherits_font_through_expansion_and_respects_overrides(self) -> None:
+        slide = Slide(project_path=self.project, font="Calibri, DengXian")
+        base = {"code": "flowchart LR\nA --> B", "theme": {"font_size": 24}}
+        override = {"font_family": "Cambria, SimSun"}
+        slide.mermaid("inherited", dict(base, frame=[40, 40, 560, 240]))
+        slide.mermaid("explicit", dict(base, frame=[640, 40, 560, 240], theme=override))
+        self.assertEqual(base["theme"], {"font_size": 24})
+        with self.assertRaisesRegex(ValueError, "theme"):
+            slide.mermaid("invalid", dict(base, theme=[]))
+        slide.save(self.page)
+        inherited, explicit = ET.parse(self.page).findall("./{*}g")
+        self.assertEqual(json.loads(inherited[0].text)["theme"], {"font_size": 24, "font_family": slide.font})
+        self.assertEqual(json.loads(explicit[0].text)["theme"], override)
+        _run_cli("mermaid_to_svg.py", "expand", self.project)
+        root = ET.parse(self.page).getroot()
+        inherited, explicit = root.findall("./{*}g")
+        self.assertEqual(inherited.get("font-family", root.get("font-family")), slide.font)
+        self.assertEqual(explicit.get("font-family"), "Cambria, SimSun")
+
     def test_fragment_and_mermaid_expansion(self) -> None:
         draft = Draft("map", 100, 100)
         draft.rect(0, 0, 100, 100, fill="#112244")
@@ -1100,6 +1119,9 @@ class PageTests(unittest.TestCase):
         card = _run_cli("svg_slide.py", "describe")
         self.assertLess(len(card), 5000)
         self.assertLessEqual(len(card.splitlines()), 60)
+        self.assertIn(f'FONT = "{self.slide.font}"', card)
+        self.assertEqual(card.count("font=FONT"), 2)
+        self.assertIn("title_size=24,body_size=18", card)
         for word in ("Rect", "Grid", "Slide", "Group", "top-of-box", "bottom_y", "text(", "photo(",
                      "glow(", "pattern(", "ring(", "arc(", "marker_end=", "dash=", "rotate=", "filter=shadow",
                      "picture_text(", "scrim(", "preset(", "boolean(", "chart(", "table(", "mermaid(",

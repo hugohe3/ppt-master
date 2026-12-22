@@ -305,6 +305,15 @@ def _readable_ink(paper: str, candidates: list[str]) -> str:
     return max(("1A1A1A", "FFFFFF"), key=lambda color: _contrast_ratio(color, paper))
 
 
+def _readable_tint(base: str, target: str, percent: int, against: tuple[str, ...]) -> str:
+    """Keep as much of the proposed tint as contrast on every surface allows."""
+    for step in range(percent, 0, -1):
+        color = _mix(base, target, step / 100)
+        if all(_contrast_ratio(color, other) >= 4.5 for other in against):
+            return color
+    return base
+
+
 def _ensure_link_contrast(slots: dict[str, str]) -> None:
     """Keep legible links, then try another accent or shade toward readable ink."""
     paper = slots["lt1"]
@@ -365,8 +374,11 @@ def _complete_theme(roles: dict[str, str]) -> ThemeColorSpec:
         slots = theme.slots
         paper, ink = slots["lt1"], slots["dk1"]
         primary = roles.get("primary", _mix(ink, paper, 0.2))
-        slots["lt2"] = roles.get("secondary_bg") or _mix(paper, ink, 0.1)
-        slots["dk2"] = roles.get("secondary_text") or _mix(ink, paper, 0.3)
+        if "secondary_bg" not in roles:
+            # A 10% surface tint can make even the primary ink illegible.
+            slots["lt2"] = _readable_tint(paper, ink, 10, (ink,))
+        if "secondary_text" not in roles:
+            slots["dk2"] = _readable_tint(ink, paper, 30, (paper, slots["lt2"]))
         for index, key in enumerate(_ACCENT_ROLES):
             target = ink if index % 2 else paper
             slots[f"accent{index + 1}"] = roles.get(key) or _mix(primary, target, index * 0.12)

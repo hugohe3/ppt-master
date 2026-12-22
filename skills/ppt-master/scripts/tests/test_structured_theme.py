@@ -191,6 +191,63 @@ class StructuredThemeTests(unittest.TestCase):
         _, fonts = _theme_values(self._export()[0])
         self.assertEqual(fonts[1:], ["SimSun", "Microsoft YaHei", "Microsoft YaHei"])
 
+    def test_cover_kicker_yields_to_content_and_semantic_body(self) -> None:
+        self.slide.write_text(_flat_page(
+            COVER_TEXT + '<text font-family="Georgia" font-size="20">ANNUAL REPORT</text>'
+        ), encoding="utf-8")
+        pages = [self.slide]
+        for index, family, text in (
+            (2, "Cambria", "Review"),
+            (3, "Arial", "市场分析"),
+            (4, "Arial", "市场需求"),
+        ):
+            page = self.templates / f"0{index}_body.svg"
+            page.write_text(_flat_page(
+                f'<text font-family="{family}" font-size="24">{text}</text>', role="content",
+            ), encoding="utf-8")
+            pages.append(page)
+        spec = load_theme_font_spec_from_pages(self.project, svg_files=pages)
+        self.assertEqual((spec.major_family, spec.minor_family), ("SimSun", "Arial"))
+
+        pages[-1].write_text(PAGE, encoding="utf-8")
+        spec = load_theme_font_spec_from_pages(self.project, svg_files=pages)
+        self.assertEqual((spec.major_family, spec.minor.latin), ("SimSun", "Segoe UI"))
+
+    def test_stronger_content_page_outweighs_unmarked_first_page(self) -> None:
+        self.slide.write_text(_flat_page(
+            COVER_TEXT + '<text font-size="20">市场概览</text>'
+        ).replace(' data-pptx-page-role="cover"', ''), encoding="utf-8")
+        second = self.templates / "02_content.svg"
+        second.write_text(_flat_page(
+            '<text font-size="24" font-family="Arial">Sales increased this quarter.</text>',
+            role="content",
+        ), encoding="utf-8")
+        spec = load_theme_font_spec_from_pages(self.project, svg_files=[self.slide, second])
+        self.assertEqual((spec.major_family, spec.minor_family), ("SimSun", "Arial"))
+
+    def test_oversized_amounts_do_not_contribute_to_title_or_body(self) -> None:
+        for value in (
+            "945", "50%", "2030年", "100 GW", "404 TWh", "82.6%", "3,800 MW",
+            "85<tspan>GW</tspan>", "7.5 kg", "52 亿元",
+        ):
+            with self.subTest(value=value):
+                self.slide.write_text(_flat_page(
+                    f'<text font-family="Georgia" font-size="90">{value}</text>'
+                    '<text font-family="Cambria" font-size="42">2026 AI</text>'
+                    '<text font-family="Arial" font-size="24">市场</text>'
+                ), encoding="utf-8")
+                spec = load_theme_font_spec_from_pages(self.project, svg_files=[self.slide])
+                self.assertEqual((spec.major_family, spec.minor_family), ("Cambria", "Arial"))
+
+    def test_unit_amounts_at_title_and_body_sizes_still_count(self) -> None:
+        self.slide.write_text(_flat_page(
+            '<text font-family="Cambria" font-size="42">峰值</text>'
+            '<text font-family="Georgia" font-size="42">100 GW</text>'
+            '<text font-family="Arial" font-size="24">2030年</text>'
+        ), encoding="utf-8")
+        spec = load_theme_font_spec_from_pages(self.project, svg_files=[self.slide])
+        self.assertEqual((spec.major_family, spec.minor_family), ("Georgia", "Arial"))
+
     def test_font_weights_count_visible_spans_and_tails_once(self) -> None:
         self.slide.write_text(_flat_page("""
             <text font-family="Arial" font-size="42">1      2</text>
@@ -268,6 +325,36 @@ class StructuredThemeTests(unittest.TestCase):
         ).slots
         self.assertEqual((colors["lt1"], colors["dk1"], colors["accent1"]), ("101010", "FFFFFF", "121212"))
         self.assertEqual(colors["hlink"], "E6A349")
+
+    def test_auto_secondary_ink_is_legible_on_both_surfaces(self) -> None:
+        pages = self.project / "svg_output"
+        pages.mkdir()
+        for paper, ink in (("FFFFFF", "555555"), ("202020", "B0B0B0"), ("FFFFFF", "707070")):
+            with self.subTest(paper=paper, ink=ink):
+                (pages / "01_body.svg").write_text(_flat_page(
+                    f'<rect width="1280" height="720" fill="#{paper}"/>'
+                    f'<text fill="#{ink}">Body text</text>'
+                ), encoding="utf-8")
+                slots = resolve_project_colors(self.project).slots
+                self.assertEqual((slots["lt1"], slots["dk1"]), (paper, ink))
+                self.assertNotEqual(slots["lt2"], paper)
+                for surface in ("lt1", "lt2"):
+                    self.assertGreaterEqual(_contrast_ratio(slots["dk2"], slots[surface]), 4.5)
+
+    def test_secondary_contrast_preserves_explicit_surface_and_ink(self) -> None:
+        palette = {"paper": "FFFFFF", "ink": "222222", "surface": "BBBBBB"}
+        slots = resolve_structured_colors(self.project, [self.slide], palette).slots
+        self.assertEqual(slots["lt2"], "BBBBBB")
+        self.assertGreaterEqual(_contrast_ratio(slots["dk2"], slots["lt2"]), 4.5)
+        palette["muted_text"] = "EEEEEE"
+        slots = resolve_structured_colors(self.project, [self.slide], palette).slots
+        self.assertEqual((slots["lt2"], slots["dk2"]), ("BBBBBB", "EEEEEE"))
+
+        (self.project / "spec_lock.md").write_text(
+            "## colors\n- secondary_bg: #CCCCCC\n- text_secondary: #DDDDDD\n", encoding="utf-8",
+        )
+        slots = resolve_structured_colors(self.project, [self.slide], palette).slots
+        self.assertEqual((slots["lt2"], slots["dk2"]), ("CCCCCC", "DDDDDD"))
 
     def test_preview_and_quick_apply_deck_palette_and_svg_faces_to_each_master(self) -> None:
         self._second_master()

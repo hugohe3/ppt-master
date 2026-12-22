@@ -123,7 +123,7 @@ Compose flat editable SVG slides from a project-local Python script (`<project>/
 
 - `Grid` and `Rect` compute 12-column layouts, weighted splits, insets, and grids without hand-computed XML coordinates.
 - `Slide` manages root `<svg>`, background fills, `bg_photo`, directional 7-stop translucent `scrim` (default `max_opacity=0.80`), gradients, shadows, inline `diagram` (`diagram_fragment_svg.py` with automatic `<defs>` lifting), `formula` (direct OMML compilation), and inline stubs for `chart`, `table`, `mermaid`, and `component`.
-- `s.chart()` and `s.table()` inherit the slide font and solid `#RRGGBB` background. On dark canvases they also supply contrasting text and a matching surface. Explicit theme values take precedence. The original spec stays unchanged.
+- `s.chart()`, `s.table()`, `s.diagram()`, and `s.mermaid()` inherit the slide font (default `Arial, Microsoft YaHei`) unless the spec sets `theme.font_family`. Charts and tables also inherit solid `#RRGGBB` backgrounds and supply contrasting text and a matching surface on dark canvases. Explicit theme values take precedence. The original spec stays unchanged.
 - `Group` (`with s.group("id") as g:`) computes `data-pptx-bounds` automatically, wraps `\n`-separated prose via `text_measure.py` (`g.text`), performs continuous focal-point crops and shaped clips (`g.photo`), emits expanded native Office presets (`g.preset`) and Booleans (`g.boolean`), places synced icons (`g.icon`), and offers opt-in `g.picture_text`.
 - Size a backplate with `s.measure_text(...)`, or pass `container=Rect(x, y, w, h)` to `g.text(...)` to enforce all four edges before drawing. Both calls reject unbreakable tokens whose unpadded width exceeds the line by more than `max(1px, 5% of width)`.
 - `s.save(...)` publishes each page atomically and records its SHA-256 digest in `validation/svg_slide_hashes.json` under the project directory write lock; subsequent reruns refuse to overwrite an SVG modified outside `svg_slide.py` unless `force=True` is passed.
@@ -1185,6 +1185,10 @@ For diagnostic runs, `--quick-generate` takes `svg_output/` as its authored
 page source, resolves project-local resources and infers one consistent
 canvas without requiring a lock. Flat exports in either mode retain declared
 theme roles and infer missing colors, fonts and sizes from the finished pages.
+Oversized numeric displays with common units are excluded from flat title
+and body samples. Content pages supply body fonts ahead of cover subtitles.
+Automatic secondary text moves toward primary ink until it reaches 4.5:1
+against both surfaces or reaches the primary ink. Explicit colors stay fixed.
 Installing a Brand or Style workspace keeps this inference active.
 It infers one all-page PPTX
 structure mode from the authored SVGs: no structure metadata creates clean flat
@@ -1581,9 +1585,14 @@ object to stdout regardless of `--json`. It includes `stage`, `status`, `ok`,
 `report_path`, `files_checked`, `blocking_count`, `mechanical_auto_count`,
 `mechanical_fix_cmd` (null if unavailable), non-blocking `typography`
 distribution telemetry (`total_visible_chars`, `p10_pt`, `p50_pt`, `p90_pt`,
-`pct_below_11pt`, `pct_below_12pt`, `smallest_slides`, `densest_slides`), and
+`pct_below_11pt`, `pct_below_12pt`, `smallest_slides`, `densest_slides`, `by_category`), and
 aggregate `carriers` (maps omit zero counts). `blocking` lists `file`, `rule`,
 `message`, `fix_hint` and `count` per distinct error (`[]` on success).
+
+`by_category` reports visible character share (`pct_chars`) and median point
+size (`p50_pt`) for nonempty categories. Table runs count as `table` first.
+Footer and page-number markers or footer, source and footnote IDs identify
+`footer_source`. All remaining text, including headings, counts as `body`.
 
 `warning_summary` groups introduced warnings by `rule` and `repair_kind`.
 Each group reports `count` (including repeats), `sample` (first message) and

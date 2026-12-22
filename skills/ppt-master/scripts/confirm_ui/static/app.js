@@ -130,6 +130,8 @@
             other_font_placeholder: "Exact installed font name",
             font_body_size: "Body baseline size",
             font_body_size_hint: "All type sizes derive from this body baseline.",
+            body_size_range: "Suggested {range} px",
+            body_size_outside: "Outside the suggested {range} px",
             role_size_pt_hint: "≈ {pt} pt",
             delivery_purpose: "Reading mode",
             size_role_title: "title",
@@ -273,6 +275,8 @@
             other_font_placeholder: "インストール済みフォントの正確な名前",
             font_body_size: "本文の基準サイズ",
             font_body_size_hint: "すべての文字サイズは、この本文の基準サイズをもとに決まります。",
+            body_size_range: "推奨 {range} px",
+            body_size_outside: "推奨範囲（{range} px）外です",
             role_size_pt_hint: "約{pt}pt",
             delivery_purpose: "閲覧モード",
             size_role_title: "タイトル",
@@ -416,6 +420,8 @@
             other_font_placeholder: "输入精确的已安装字体名称",
             font_body_size: "正文基准字号",
             font_body_size_hint: "所有字号按这个正文基准推导。",
+            body_size_range: "建议 {range} px",
+            body_size_outside: "当前字号超出建议范围 {range} px",
             role_size_pt_hint: "约 {pt} pt",
             delivery_purpose: "阅读模式",
             size_role_title: "标题",
@@ -559,6 +565,8 @@
             other_font_placeholder: "輸入精確的已安裝字型名稱",
             font_body_size: "正文基準字級",
             font_body_size_hint: "所有字級按這個正文基準推導。",
+            body_size_range: "建議 {range} px",
+            body_size_outside: "目前字級超出建議範圍 {range} px",
             role_size_pt_hint: "約 {pt} pt",
             delivery_purpose: "閱讀模式",
             size_role_title: "標題",
@@ -2172,11 +2180,9 @@
 
     var refreshSizeInputs = function () {};
 
-    // Per-role size slots the user can edit directly (parallel to color roles).
-    // Defaults derive from `body` via mid-band ramp ratios (strategist.md §g);
-    // values are px (the system's only unit).
+    // Derive unpinned sizes from the body baseline in px.
     var SIZE_ROLES = ["title", "subtitle", "annotation"];
-    var SIZE_RATIO = { title: 2.0, subtitle: 1.35, annotation: 0.78 };
+    var SIZE_RATIO = { title: 1.75, subtitle: 1.35, annotation: 0.78 };
     var TYPOGRAPHY_SIZE_OVERRIDES = {
         body: false,
         title: false,
@@ -2192,7 +2198,7 @@
 
     function deriveSize(role, bodyVal) {
         var raw = (bodyVal || 0) * (SIZE_RATIO[role] || 1);
-        // PPT rounds to even pixels (body 20 → title 40, subtitle 28, annotation 16).
+        // PPT rounds to even pixels (body 24 → title 42, subtitle 32, annotation 18).
         // Other canvases round to the nearest pixel.
         if (isPptCanvas(STATE.canvas)) return Math.round(raw / 2) * 2;
         return Math.round(raw);
@@ -2216,22 +2222,28 @@
 
     // Mirror references/canvas-formats.md. Unrestricted uses the balanced
     // editor baseline. Values stay local until the user edits typography.
-    function defaultBodySizeForCanvas(canvasVal, purposeId) {
+    function bodySizeBandForCanvas(canvasVal, purposeId) {
         var dims = canvasDimensions(canvasVal);
         if (!dims || isPptCanvas(canvasVal)) {
-            if (purposeId === "text") return 16;
-            return purposeId === "presentation" ? 24 : 20;
+            if (purposeId === "text") return {low: 18, start: 20, high: 22};
+            if (purposeId === "presentation") return {low: 26, start: 28, high: 32};
+            return {low: 22, start: 24, high: 26};
         }
         var shortSide = Math.min(dims.width, dims.height);
         var longSide = Math.max(dims.width, dims.height);
-        return Math.round(Math.min(longSide, 3 * shortSide) * 0.029);
+        var span = Math.min(longSide, 3 * shortSide);
+        return {low: Math.round(span * 0.025), start: Math.round(span * 0.029), high: Math.round(span * 0.033)};
+    }
+
+    function defaultBodySizeForCanvas(canvasVal, purposeId) {
+        return bodySizeBandForCanvas(canvasVal, purposeId).start;
     }
 
     // Resolve the only deterministic same-stage size dependency locally. The
     // backend authors Stage 2 once; changing reading mode or body size updates
     // only unpinned values already visible in this page.
     function syncUnpinnedTypographySizes(resetBodyFromReadingMode) {
-        if (recommendationFieldLocked("typography")) return;
+        if (recommendationFieldLocked("typography")) return refreshSizeInputs();
         if (!STATE.typography) STATE.typography = { name: "", heading: {}, body: {} };
         if (!STATE.typography.sizes) STATE.typography.sizes = {};
         if (resetBodyFromReadingMode && !TYPOGRAPHY_SIZE_OVERRIDES.body) {
@@ -2317,6 +2329,10 @@
     function editorTypography() {
         var fonts = {};
         ["primary", "english"].forEach(function (field) {
+            if (field === "english" && /^zh(?:-|$)/i.test(recommendationLanguage())) {
+                fonts.english = "Arial";
+                return;
+            }
             var list = fontCatalogEntries(field);
             var safe = list.find(function (font) { return font.availability === "office-safe"; });
             fonts[field] = (safe || list[0] || {}).id || "";
@@ -2325,6 +2341,30 @@
             name: "custom", heading: fonts, body: fonts,
             body_size: defaultBodySizeForCanvas(STATE.canvas, STATE.delivery_purpose)
         });
+    }
+
+    // Match either stack order using the same language metadata as the pickers.
+    // A single suggested face leaves the user's English selection untouched.
+    function suggestedFontRole(stack, english) {
+        var names = stack.split(",").map(function (name) {
+            return name.trim().replace(/^(['"])(.*)\1$/, "$2");
+        }).filter(function (name) {
+            return name && !/^(sans-serif|serif|monospace|system-ui|cursive|fantasy)$/i.test(name);
+        });
+        function faceFor(language) {
+            return names.find(function (name) {
+                var font = findFontCatalogEntry(name);
+                return font && fontSupportsLanguage(font, language);
+            });
+        }
+        var first = names[0] || stack.split(",")[0].trim();
+        if (isEnglishProject()) return {primary: faceFor("en") || first};
+        if (names.length < 2) return {primary: first, english: english};
+        var latin = faceFor("en");
+        var primary = faceFor(recommendationLanguage()) ||
+            names.find(function (name) { return name !== latin; }) || first;
+        if (!latin || latin === primary) latin = names.find(function (name) { return name !== primary; });
+        return {primary: primary, english: english || latin};
     }
 
     function renderFontSuggestions(host, typography) {
@@ -2338,32 +2378,42 @@
         entries.forEach(function (entry) {
             var name = localized(entry, "name") || entry.title_font;
             var size = entry.body_size;
+            var fonts = {
+                heading: suggestedFontRole(entry.title_font, entry.title_english),
+                body: suggestedFontRole(entry.body_font, entry.body_english)
+            };
             var button = el("button", "font-card");
             button.type = "button";
             var title = el("span", "font-card-name", name);
             suggestionBadge(title);
             button.appendChild(title);
             function specimen(role, family, text) {
+                var font = fonts[role];
+                if (font.english) family = font.english + ", " + font.primary;
                 var line = el("span", "font-specimen-" + role, text);
-                line.style.fontFamily = family + ", " + derivedFontCss({primary: family});
+                line.style.fontFamily = family + ", " + derivedFontCss(font);
                 button.appendChild(line);
+                return family;
             }
-            specimen("heading", entry.title_font, samples.font_specimen_title);
-            specimen("body", entry.body_font, samples.font_specimen_body);
-            var families = entry.title_font + " · " + entry.body_font + (size ? " · " + size + " px" : "");
+            var heading = specimen("heading", entry.title_font, samples.font_specimen_title);
+            var body = specimen("body", entry.body_font, samples.font_specimen_body);
+            var families = heading + " · " + body + (size ? " · " + size + " px" : "");
             button.appendChild(el("span", "font-families", families));
             var note = localized(entry, "note");
             if (note) button.appendChild(el("span", "color-note", note));
             markSelected(button, !visualFieldFree("typography") && typography.name === name &&
-                typography.heading.primary === entry.title_font && typography.body.primary === entry.body_font &&
+                Object.keys(fonts).every(function (role) {
+                    return typography[role].primary === fonts[role].primary &&
+                        (!fonts[role].english || typography[role].english === fonts[role].english);
+                }) &&
                 (!size || Number(typography.body_size) === size));
             button.addEventListener("click", function () {
                 VISUAL_EDITS.add("typography");
                 typography.name = name;
-                ["heading", "body"].forEach(function (role) {
+                Object.keys(fonts).forEach(function (role) {
                     typography[role] = normalizedFontRole({
-                        primary: role === "heading" ? entry.title_font : entry.body_font,
-                        english: typography[role].english || defaults[role].english
+                        primary: fonts[role].primary,
+                        english: fonts[role].english || typography[role].english || defaults[role].english
                     });
                 });
                 if (size) {
@@ -2479,6 +2529,7 @@
             input.step = "any";
             input.name = role === "body" ? "body_size" : role;
             var hint = el("span", "toggle-desc");
+            if (role === "body") hint.setAttribute("aria-live", "polite");
             input.addEventListener("input", function () {
                 edited();
                 TYPOGRAPHY_SIZE_OVERRIDES[role] = true;
@@ -2503,7 +2554,16 @@
                 var value = role === "body" ? typography.body_size : typography.sizes[role];
                 if (document.activeElement !== control.input) control.input.value = value;
                 var pt = formatPtFromPx(value);
-                control.hint.textContent = pt ? t("role_size_pt_hint").replace("{pt}", pt) : "";
+                var text = pt ? t("role_size_pt_hint").replace("{pt}", pt) : "";
+                if (role === "body") {
+                    var band = bodySizeBandForCanvas(STATE.canvas, STATE.delivery_purpose);
+                    var px = Number(value);
+                    var outside = px > 0 && (px < band.low || px > band.high);
+                    control.hint.classList.toggle("outside-range", outside);
+                    text += (text ? " · " : "") + t(outside ? "body_size_outside" : "body_size_range")
+                        .replace("{range}", band.low + "–" + band.high);
+                }
+                control.hint.textContent = text;
             });
         };
         refreshSizeInputs();

@@ -88,6 +88,7 @@ class ReleaseQualityReceiptTests(unittest.TestCase):
             self.assertEqual(receipt['typography'], {
                 'total_visible_chars': 36, 'p10_pt': 10.9, 'p50_pt': 12.0, 'p90_pt': 12.0,
                 'pct_below_11pt': 19.4, 'pct_below_12pt': 41.7,
+                'by_category': {'body': {'pct_chars': 100.0, 'p50_pt': 12.0}},
                 'smallest_slides': [
                     {'slide': '03.svg', 'p50_pt': 10.5, 'pct_below_11pt': 100.0, 'visible_chars': 3},
                     {'slide': '02.svg', 'p50_pt': 11.0, 'pct_below_11pt': 42.9, 'visible_chars': 7},

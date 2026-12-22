@@ -67,7 +67,7 @@ from svg_xml import (
     mermaid_stubs,
     is_svg_element,
 )
-from typography_summary import format_typography, summarize_typography
+from typography_summary import format_typography, summarize_svg_typography
 
 from . import (
     diagnostics,
@@ -1276,7 +1276,8 @@ class SVGQualityChecker:
         self.animation_config = animation_config
         self.results = []
         self.typography_prefix = ''
-        self._typography: dict[str, Counter[float]] = {}
+        self._typography: dict[str, dict[str, Counter]] = {}
+        self._font_usage: dict[str, dict] = {}
         self._input_issues: list[str] = []
         self._roundtrip_source_fingerprint: Dict[str, object] | None = None
         self.summary = {
@@ -2235,7 +2236,7 @@ class SVGQualityChecker:
         return ET.tostring(scoped_root, encoding='unicode')
 
     @staticmethod
-    def _roundtrip_resolved_font_family(
+    def _resolved_font_family(
         element: ET.Element,
         parent_by_id: Dict[int, ET.Element],
     ) -> str | None:
@@ -2349,7 +2350,7 @@ class SVGQualityChecker:
                     continue
                 if not re.sub(r'\s+', ' ', ''.join(carrier.itertext())).strip():
                     continue
-                current_family = cls._roundtrip_resolved_font_family(
+                current_family = cls._resolved_font_family(
                     carrier,
                     parent_by_id,
                 )
@@ -2368,7 +2369,7 @@ class SVGQualityChecker:
                             baseline_owner,
                             relative_path,
                         )
-                baseline_family = cls._roundtrip_resolved_font_family(
+                baseline_family = cls._resolved_font_family(
                     baseline_context,
                     baseline_parent_by_id,
                 )
@@ -7524,7 +7525,7 @@ class SVGQualityChecker:
 
     @classmethod
     def _readability_runs(cls, root: ET.Element):
-        """Yield (PowerPoint points, visible characters, table owner) per painted run."""
+        """Classify painted runs while retaining the table owner for advisory checks."""
         if not (_resolve_project_font_sizes and _font_px_to_hpt and _split_project_text_clusters):
             return
         root, parents = cls._expanded_svg_tree(root)
@@ -7535,7 +7536,7 @@ class SVGQualityChecker:
 
         canvas = _parse_viewbox_values(root.get('viewBox', ''))
 
-        def visit(node, table=None, in_text=False):
+        def visit(node, table=None, in_text=False, footer=False):
             tag = _local_name(node)
             if tag in _NON_VISUAL_SVG_TAGS or tag in {'clipPath', 'mask', 'filter', 'pattern', 'symbol', 'marker'}:
                 return
@@ -7549,6 +7550,11 @@ class SVGQualityChecker:
                 or tag == 'table'
             ):
                 table = node
+            footer = footer or (
+                node.get('data-pptx-role') in {'footer', 'page-number', 'source'}
+                or node.get('data-pptx-placeholder') in {'footer', 'slide-number'}
+                or re.search(r'(?:^|[-_.])(footer|sources?|footnotes?)(?:$|[-_.])', node.get('id', ''), re.I)
+            )
             in_text = in_text or tag == 'text'
             if (
                 in_text
@@ -7557,13 +7563,14 @@ class SVGQualityChecker:
                 and not cls._is_invisible_text_paint(node, parents, check_color_alpha=True)
             ):
                 pt = _font_px_to_hpt(sizes[id(node)]) / 100
+                category = 'table' if table is not None else 'footer_source' if footer else 'body'
+                family = cls._resolved_font_family(node, parents)
                 # A child's tail inherits its parent's size and visibility.
                 for raw in (node.text, *(child.tail for child in node)):
                     if raw and raw.strip():
-                        count = sum(not ch.isspace() for ch in _split_project_text_clusters(raw))
-                        yield pt, count, table
+                        yield pt, raw, table, category, family
             for child in node:
-                yield from visit(child, table, in_text)
+                yield from visit(child, table, in_text, footer)
 
         yield from visit(root)
 
@@ -7581,14 +7588,27 @@ class SVGQualityChecker:
 
     def _record_typography(self, root: ET.Element, svg_path: Path, table_pt: float = 0.0):
         """Share the visible-run scan with readability checks where they apply."""
-        counts = Counter()
+        groups = defaultdict(Counter)
         small_runs = defaultdict(list)
-        for pt, chars, table in self._readability_runs(root):
-            counts[pt] += chars
+        for pt, raw, table, category, family in self._readability_runs(root):
+            chars = sum(not ch.isspace() for ch in _split_project_text_clusters(raw))
+            groups[category][pt] += chars
             if table is not None and pt < table_pt:
                 small_runs[table].append(pt)
-        self._typography[self.typography_prefix + svg_path.name] = counts
-        return counts, small_runs
+            if family:
+                usage = self._font_usage.setdefault(self._normalize_font_stack(family), {
+                    'family': family, 'language': root.get('lang'), 'slots': [], 'digits': False,
+                })
+                for ch in raw:
+                    if ch.isspace():
+                        continue
+                    slot = 'ea' if _is_cjk_char(ch) else 'latin'
+                    if slot not in usage['slots']:
+                        usage['slots'].append(slot)
+                    if ch in '0123456789':
+                        usage['digits'] = True
+        self._typography[self.typography_prefix + svg_path.name] = groups
+        return sum(groups.values(), Counter()), small_runs
 
     def _check_readability(self, root: ET.Element, svg_path: Path, result: Dict) -> None:
         """Report voluntary layout decisions independently of locked typography."""
@@ -11224,7 +11244,7 @@ class SVGQualityChecker:
             f"  [ERROR] Files with errors: {file_errors} ({self._percentage(file_errors)}%){err_suffix}")
 
         self._print_provenance_category_summary()
-        print(format_typography(summarize_typography(self._typography)))
+        print(format_typography(summarize_svg_typography(self._typography)))
         self._print_carrier_receipt_summary()
 
         if self.issue_types:
@@ -11926,7 +11946,8 @@ class SVGQualityChecker:
             },
             'drift': drift,
             'carrier_receipt': self._carrier_receipt_summary(),
-            'typography': summarize_typography(self._typography),
+            'typography': summarize_svg_typography(self._typography),
+            'font_usage': list(self._font_usage.values()),
             'project_issues': project_issues,
             'diagnostics': [
                 item for result in self.results for item in result['diagnostics']

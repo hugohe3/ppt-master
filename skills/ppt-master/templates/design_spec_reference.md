@@ -88,15 +88,15 @@ Single source of truth for Guided Mode projects (`<!-- ppt-master-schema: design
 ```markdown
 ## IV. Typography System
 
-- **Title stack**: Microsoft YaHei, Georgia
-- **Body stack**: Microsoft YaHei, Arial
+- **Title stack**: Cambria, Microsoft YaHei
+- **Body stack**: Arial, Microsoft YaHei
 
 | Purpose | Anchor Size (px) |
 | --- | ---: |
-| Body | 18 |
-| Title | 36 |
-| Subtitle | 22 |
-| Annotation | 13 |
+| Body | 24 |
+| Title | 42 |
+| Subtitle | 32 |
+| Annotation | 18 |
 ```
 
 ### §V. Layout Principles & §VI. Icon Usage Specification (omit if unrestricted)

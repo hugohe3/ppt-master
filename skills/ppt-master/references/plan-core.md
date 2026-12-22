@@ -127,9 +127,9 @@ Precedence: user/brand → active template → project-specific proposal (60-30-
 
 ### 6.2 Typography
 
-- **Target & portability** (owner: [`shared-standards-core.md`](./shared-standards-core.md) §4.1): user/template first, else Windows PowerPoint — never the authoring host's fonts; max 4 families; concrete named faces (max one Latin + one CJK face per stack, no alternative fallback lists because export takes the first face per script). Avoid near-equivalent splits (`YaHei`↔`PingFang`, `SimSun`↔`Songti`, `Arial`↔`Helvetica`↔`Segoe UI`). Across multi-direction sets include both concord and contrast pairings unless fixed; let the style pick the title character rather than defaulting automatically to neutral sans.
+- **Target & portability** (owner: [`shared-standards-core.md`](./shared-standards-core.md) §4.1): user/template first, else Windows PowerPoint — never the authoring host's fonts; max 4 families; concrete named faces (max one Latin + one CJK face per stack, Latin first, no alternative fallback lists because export takes the first face per script). Avoid near-equivalent splits (`YaHei`↔`PingFang`, `SimSun`↔`Songti`, `Arial`↔`Helvetica`↔`Segoe UI`); let the style pick the title character rather than defaulting automatically to neutral sans.
 - **PPT-safe face recall (not a whitelist)**:
-  - Simplified Chinese: sans `Microsoft YaHei` / `DengXian` / `SimHei` (for modern architectural, design, tech, or executive titles, prefer `Microsoft YaHei` Bold or `DengXian` Bold paired with `Cambria` / `Calibri` / `Arial` / `Consolas` lining numerals — never `Georgia` for numerals/data due to old-style bouncing figures, and avoid thin legacy `SimSun` for modern display titles); serif/calligraphic `SimSun` / `FangSong` / `KaiTi` reserved for heritage, literary, classical, or accent pull-quote duties (pair with Latin when bilingual, e.g. `SimSun, Cambria`). Traditional: `Microsoft JhengHei`, `PMingLiU` / `DFKai-SB`. Japanese: `Yu Gothic` / `Meiryo`, `Yu Mincho`. Korean: `Malgun Gothic`, `Batang`.
+  - Simplified Chinese: default modern stacks `Arial, Microsoft YaHei` or `Calibri, DengXian` / `Calibri, Microsoft YaHei` (`SimHei` for heavy display titles; pair `Cambria` / `Arial` / `Calibri` / `Consolas` for lining numerals — never `Georgia` for numerals/data due to old-style bouncing figures, and avoid thin legacy `SimSun` for modern display titles); serif/calligraphic `SimSun` / `FangSong` / `KaiTi` reserved for heritage, literary, classical, or pull-quote duties (`Cambria, SimSun`). Traditional: `Microsoft JhengHei`, `PMingLiU` / `DFKai-SB`. Japanese: `Yu Gothic` / `Meiryo`, `Yu Mincho`. Korean: `Malgun Gothic`, `Batang`.
   - Latin / Cyrillic / Greek: sans `Arial` / `Calibri` / `Segoe UI` / `Verdana` / `Trebuchet MS`; serif `Times New Roman` / `Georgia` (old-style figures — use `Cambria`/`Times New Roman`/sans/mono for hero numbers & data) / `Cambria` / `Palatino` / `Garamond`; mono `Consolas` / `Courier New`; math `Cambria Math`; display `Impact` / `Arial Black`.
   - Arabic: `Segoe UI` / `Tahoma` / `Times New Roman`. Hebrew: `Segoe UI` / `Arial` / `David`. Indic: `Nirmala UI` / `Mangal`. Thai: `Leelawadee UI` / `Tahoma`.
   - Non-pre-installed/brand fonts need user-confirmed installation on target or stay Design Spec upgrade references.
@@ -137,9 +137,9 @@ Precedence: user/brand → active template → project-specific proposal (60-30-
 
 | Recurring role | Ratio to body |
 |---|---:|
-| Cover title / single-focus hero | 2.8–5× |
-| Chapter title | 2.2–2.8× |
-| Page title / KPI hero | 1.8–2.4× |
+| Cover title / single-focus hero | 2.5–5× |
+| Chapter title | 2–2.5× |
+| Page title / KPI hero | 1.5–2× |
 | Subtitle | 1.2–1.5× |
 | Lead / subheading | 1.1–1.4× |
 | Body | 1× |

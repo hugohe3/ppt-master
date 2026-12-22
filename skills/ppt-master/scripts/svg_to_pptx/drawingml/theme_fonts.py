@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import statistics
 from collections import Counter
 from collections.abc import Iterator
@@ -37,6 +38,12 @@ _DEFAULT_MASTER_TITLE_PX = 40.0
 _DEFAULT_MASTER_BODY_PX = 24.0
 _MIN_BODY_SAMPLE_PX = 14.0
 _MIN_INFERRED_MASTER_BODY_PX = 16.0
+# Keep short number-led headings such as "2026 AI" eligible as titles.
+_UNIT_AMOUNT_RE = re.compile(
+    r"\s*[+−-]?\d+(?:[,.]\d+)*\s*"
+    r"(?:[KMGT]?(?:Wh?|Hz|B|bps|m[²³]?|g|s|J)|USD|CNY|RMB|[万亿]?[元人件台吨]|[年月日天倍万亿])\s*",
+    re.IGNORECASE,
+)
 
 
 class ThemeFontError(RuntimeError):
@@ -118,7 +125,10 @@ def _iter_theme_runs(
         runs = [run for run in runs if run[1].get("baseline-shift") not in {"sub", "super"}] or runs
     if not runs:
         return
-    word_runs = [run for run in runs if _node_has_word_char(run[1])]
+    # A unit can be styled separately from its value in a nested tspan.
+    frames = {frame for frame, _, _ in runs}
+    amounts = {frame for frame in frames if _UNIT_AMOUNT_RE.fullmatch("".join(frame.itertext()))}
+    word_runs = [run for run in runs if run[0] not in amounts and _node_has_word_char(run[1])]
     title_pool = word_runs or runs
     largest = max(sizes[id(node)] for _, node, _ in title_pool)
     has_smaller = any(sizes[id(node)] < largest for _, node, _ in runs)
@@ -139,8 +149,8 @@ def _iter_theme_runs(
         if placeholder in {"title", "body"}:
             yield _ThemeRun(placeholder, size, style, True, chars)
         else:
-            if word_runs and size > largest and not _node_has_word_char(node):
-                # Oversized numeric-only KPI numerals must not hijack majorFont or pollute body counts.
+            if size > largest:
+                # An oversized KPI is evidence for neither majorFont nor minorFont.
                 continue
             title = size == largest and (has_smaller or size >= _DEFAULT_MASTER_TITLE_PX)
             ordinary.append(_ThemeRun("title" if title else "body", size, style, False, chars))
@@ -276,10 +286,12 @@ def load_theme_font_spec_from_pages(
 ) -> ThemeFontSpec | None:
     """Derive theme families by visible character weight, preferring carriers.
 
-    Preserve a usable cover pair. If the cover lacks body copy, pool body
-    runs across later pages before considering the first page of small print.
+    Pool ordinary body runs across content pages. A cover subtitle is a
+    fallback when no body samples are available beyond the first page.
     """
     title_family = body_family = small_family = root_family = None
+    first_body = None
+    first_weight = 0
     deck_body: Counter[str] = Counter()
     default_family = parse_font_family("", language)["latin"]
     if svg_files is None:
@@ -305,15 +317,23 @@ def load_theme_font_spec_from_pages(
                 small[family] += run.chars
 
         title_family = title_family or _dominant_family(carriers["title"] or titles)
-        if index == 0 or carriers["body"]:
-            body_family = body_family or _dominant_family(carriers["body"] or body)
-        deck_body.update(body)
-        small_family = small_family or _dominant_family(small)
+        body_family = body_family or _dominant_family(carriers["body"])
         root_family = root_family or _project_effective_presentation_value(root, "font-family", {})
+        if index == 0:
+            first_body = _dominant_family(body)
+            # Keep a first content page's inherited family when later pages
+            # offer only equally sparse labels.
+            if root.get("data-pptx-page-role") != "cover" and first_body == root_family:
+                first_weight = max(body.values(), default=0)
+        else:
+            deck_body.update(body)
+            if max(body.values(), default=0) > first_weight:
+                first_body = None
+        small_family = small_family or _dominant_family(small)
         if title_family and body_family:
             break
     body_family = (
-        body_family or _dominant_family(deck_body) or small_family or root_family or title_family
+        body_family or first_body or _dominant_family(deck_body) or small_family or root_family or title_family
     )
     if not body_family:
         return None

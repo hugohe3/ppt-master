@@ -68,7 +68,7 @@ _WINDOWS_EA_FACES = {
 EA_FONTS = _WINDOWS_EA_FACES | {
     'PingFang SC', 'PingFang TC', 'PingFang HK',
     'Microsoft JhengHei',
-    'SimSun', 'SimHei', 'FangSong', 'KaiTi', 'STKaiti',
+    'SimSun', 'NSimSun', 'SimHei', 'FangSong', 'KaiTi', 'STKaiti',
     'STHeiti', 'STSong', 'STFangsong', 'STXihei', 'STZhongsong',
     'Hiragino Sans', 'Hiragino Sans GB', 'Hiragino Mincho ProN',
     'Hiragino Kaku Gothic ProN', 'Hiragino Kaku Gothic Pro',
@@ -105,7 +105,6 @@ SYSTEM_FONTS = {'system-ui', '-apple-system', 'BlinkMacSystemFont'}
 
 # macOS/Linux-only fonts -> Windows equivalents
 FONT_FALLBACK_WIN = {
-    '微软雅黑': 'Microsoft YaHei',
     'PingFang SC': 'Microsoft YaHei',
     'PingFang TC': 'Microsoft JhengHei',
     'PingFang HK': 'Microsoft JhengHei',
@@ -171,17 +170,40 @@ GENERIC_FONT_MAP = {
     'serif': 'Times New Roman',
 }
 
-_FONT_CANONICAL_NAMES = {
-    name.casefold(): name
-    for name in EA_FONTS | SYSTEM_FONTS | FONT_FALLBACK_WIN.keys() | GENERIC_FONT_MAP.keys()
-}
-
 # When the latin font is serif and no EA font is specified,
 # prefer SimSun (serif CJK) over Microsoft YaHei (sans-serif CJK).
 _SERIF_LATIN = {
     'Times New Roman', 'Georgia', 'Garamond', 'Palatino', 'Palatino Linotype',
     'Book Antiqua', 'Cambria', 'SimSun', 'Liberation Serif', 'DejaVu Serif',
 }
+
+# Resolve localized names and case before classifying scripts and applying Windows fallbacks.
+_FONT_CANONICAL_NAMES = {
+    name.casefold(): name
+    for name in EA_FONTS | SYSTEM_FONTS | _SERIF_LATIN | FONT_FALLBACK_WIN.keys() | GENERIC_FONT_MAP.keys()
+}
+_FONT_CANONICAL_NAMES.update({
+    '微软雅黑': 'Microsoft YaHei', '微軟雅黑': 'Microsoft YaHei',
+    '微软雅黑 light': 'Microsoft YaHei Light', '微軟雅黑 light': 'Microsoft YaHei Light',
+    '等线': 'DengXian', '等線': 'DengXian',
+    '等线 light': 'DengXian Light', '等線 light': 'DengXian Light',
+    '宋体': 'SimSun', '宋體': 'SimSun',
+    '新宋体': 'NSimSun', '新宋體': 'NSimSun',
+    '黑体': 'SimHei', '黑體': 'SimHei',
+    '楷体': 'KaiTi', '楷體': 'KaiTi',
+    '仿宋': 'FangSong',
+    '华文细黑': 'STXihei', '華文細黑': 'STXihei',
+    '华文中宋': 'STZhongsong', '華文中宋': 'STZhongsong',
+    '华文楷体': 'STKaiti', '華文楷體': 'STKaiti',
+    '华文仿宋': 'STFangsong', '華文仿宋': 'STFangsong',
+    '华文行楷': 'STXingkai', '華文行楷': 'STXingkai',
+    '华文新魏': 'STXinwei', '華文新魏': 'STXinwei',
+    '微软正黑体': 'Microsoft JhengHei', '微軟正黑體': 'Microsoft JhengHei',
+    '细明体': 'MingLiU', '細明體': 'MingLiU',
+    '新细明体': 'PMingLiU', '新細明體': 'PMingLiU',
+    '细明体 hkscs': 'MingLiU_HKSCS', '細明體 hkscs': 'MingLiU_HKSCS',
+    '标楷体': 'DFKai-SB', '標楷體': 'DFKai-SB',
+})
 
 # Common Office/OS faces accepted without a custom-font warning on their
 # corresponding target locale. Actual playback availability remains

@@ -621,11 +621,54 @@ vm.runInNewContext(app.slice(0, app.indexOf('function boot()')) + exercise, {
         self.assertEqual(result['page_count'], '15')
         self.assertEqual(result['image_usage'], ['ai'])
         self.assertEqual(result['delivery_purpose'], 'presentation')
-        self.assertEqual(result['typography']['body_size'], 24)
+        self.assertEqual(result['typography']['body_size'], 28)
         self.assertEqual(result['typography']['heading']['english'], 'Georgia')
+        self.assertEqual(result['typography']['body']['english'], 'Arial')
         for role, face in (('heading', 'STZhongsong'), ('body', 'Microsoft YaHei')):
             self.assertEqual(result['typography'][role]['primary'], face)
-            self.assertTrue(result['typography'][role]['english'])
+
+    def test_font_suggestions_split_stacks_in_either_order_and_keep_the_card_selected(self) -> None:
+        result = self._submit_from_browser("""
+            toggle('typography');
+            all('.font-card')[0].fire();
+            renderAll();
+            if (all('.font-card')[0].attributes['aria-pressed'] !== 'true') throw Error('Lost selection');
+            const selected = all('.font-select').map(node => node.value);
+            if (selected.join() !== 'Microsoft YaHei,Cambria,Microsoft YaHei,Calibri') throw Error(selected);
+        """, language='zh-CN', suggestions={'typography': [{
+            'title_font': 'Cambria, Microsoft YaHei', 'body_font': '"Microsoft YaHei", Calibri, sans-serif',
+        }]})
+        for role, english in (('heading', 'Cambria'), ('body', 'Calibri')):
+            self.assertEqual(result['typography'][role]['primary'], 'Microsoft YaHei')
+            self.assertEqual(result['typography'][role]['english'], english)
+
+    def test_separate_english_faces_override_stack_and_chinese_editor_defaults(self) -> None:
+        result = self._submit_from_browser("""
+            toggle('typography');
+            const selected = all('.font-select').map(node => node.value);
+            if (selected.join() !== 'Microsoft JhengHei,Arial,Microsoft JhengHei,Arial') throw Error(selected);
+            if (!all('.font-specimen-heading')[0].style.fontFamily.startsWith('Georgia, PMingLiU,')) {
+                throw Error('Preview omits the explicit English face');
+            }
+            all('.font-card')[0].fire();
+        """, language='zh-TW', suggestions={'typography': [{
+            'title_font': 'Calibri, PMingLiU', 'title_english': ' Georgia ',
+            'body_font': 'Microsoft JhengHei', 'body_english': 'Cambria',
+        }]})
+        fonts = result['typography']
+        self.assertEqual((fonts['heading']['primary'], fonts['heading']['english']), ('PMingLiU', 'Georgia'))
+        self.assertEqual((fonts['body']['primary'], fonts['body']['english']), ('Microsoft JhengHei', 'Cambria'))
+
+    def test_english_decks_keep_only_the_english_face_of_a_bilingual_suggestion(self) -> None:
+        result = self._submit_from_browser("""
+            toggle('typography');
+            all('.font-card')[0].fire();
+        """, suggestions={'typography': [{
+            'title_font': 'Microsoft YaHei, Cambria', 'body_font': 'Arial, Microsoft YaHei',
+        }]})
+        for role, face in (('heading', 'Cambria'), ('body', 'Arial')):
+            self.assertEqual(result['typography'][role]['primary'], face)
+            self.assertNotIn('english', result['typography'][role])
 
     def test_releasing_suggestions_restores_the_original_receipt(self) -> None:
         result = self._submit_from_browser("""
@@ -1018,6 +1061,49 @@ vm.runInNewContext(app.slice(0, app.indexOf('function boot()')) + exercise, {
         self.assertNotIn('visual_style_behavior', result)
         self.assertCountEqual(result['restricted_fields'], ['custom_requirements', 'page_count', 'image_usage', 'mode'])
 
+    def test_reading_mode_ladders_are_visible_without_pinning_typography(self) -> None:
+        result = self._submit_from_browser("""
+            toggle('typography');
+            for (const [mode, sizes, band] of [
+                ['unrestricted', [24, 42, 32, 18], '22–26'],
+                ['text', [20, 36, 28, 16], '18–22'],
+                ['balanced', [24, 42, 32, 18], '22–26'],
+                ['presentation', [28, 50, 38, 22], '26–32']
+            ]) {
+                select('delivery_purpose', mode);
+                const inputs = all('.font-size-input');
+                if (inputs.map(input => input.value).join() !== sizes.join()) throw Error(mode);
+                const hint = inputs[0].closest('label').querySelector('.toggle-desc');
+                if (!hint.textContent.includes(band + ' px') || !hint.textContent.includes('pt') ||
+                        all('.outside-range').length) throw Error(hint.textContent);
+            }
+            const banner = bodySizeBandForCanvas('3000x400', 'text');
+            if ([banner.low, banner.start, banner.high].join() !== '30,35,40') throw Error('Canvas span');
+        """)
+        self.assertEqual(result['restricted_fields'], ['delivery_purpose'])
+        self.assertNotIn('typography', result)
+
+    def test_body_size_reminder_is_advisory_and_tracks_the_current_mode(self) -> None:
+        result = self._submit_from_browser("""
+            toggle('typography');
+            type('title', '56');
+            for (const [size, expected] of [[21, 1], [22, 0], [26, 0], [27, 1]]) {
+                type('body_size', String(size));
+                if (all('.outside-range').length !== expected) throw Error(size);
+            }
+            select('delivery_purpose', 'presentation');
+            if (all('.outside-range').length) throw Error('Stale reminder');
+            select('delivery_purpose', 'text');
+            for (const lang of ['zh', 'zh-TW', 'ja', 'en']) {
+                LANG = lang;
+                renderAll();
+                if (!all('.outside-range')[0].textContent.includes('18–22 px')) throw Error(lang);
+            }
+        """)
+        self.assertEqual(result['typography']['body_size'], 27)
+        self.assertEqual(result['typography']['sizes']['title'], 56)
+        self.assertEqual(result['delivery_purpose'], 'text')
+
     def test_typography_edits_survive_reading_mode_and_rerender(self) -> None:
         result = self._submit_from_browser("""
             toggle('typography');
@@ -1027,7 +1113,7 @@ vm.runInNewContext(app.slice(0, app.indexOf('function boot()')) + exercise, {
         """)
         self.assertEqual(result['restricted_fields'], ['typography', 'delivery_purpose'])
         self.assertEqual(result['typography']['body_size'], 26)
-        self.assertEqual(result['typography']['sizes']['title'], 52)
+        self.assertEqual(result['typography']['sizes']['title'], 46)
 
     def test_custom_color_and_manual_acquisition_do_not_require_a_direction(self) -> None:
         result = self._submit_from_browser("""

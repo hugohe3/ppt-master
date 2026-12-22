@@ -468,7 +468,7 @@ class Slide:
 
     def __init__(self, width: float = 1280, height: float = 720, *, lang: str = "zh-CN",
                  role: str = "content", bg: str = "#FFFFFF",
-                 font: str = "Microsoft YaHei, Segoe UI, sans-serif",
+                 font: str = "Arial, Microsoft YaHei",
                  project_path: str | Path | None = None) -> None:
         if role not in ("cover", "toc", "section", "content", "closing"):
             raise ValueError("Use cover, toc, section, content or closing")
@@ -802,16 +802,22 @@ class Slide:
         self._root.append(group)
         return self
 
-    def _visual_stub(self, obj_id, spec):
-        """Inherit the canvas without changing the caller's reusable visual spec."""
-        from visualization_layout.spec import THEME, native_enabled
-
-        native_enabled(spec)
+    def _theme_with_font(self, spec):
+        """Inherit the slide font without changing the caller's reusable spec."""
+        if not isinstance(spec, dict):
+            raise ValueError("Supply a JSON object")
         supplied = spec.get("theme", {})
         if not isinstance(supplied, dict):
             raise ValueError("Supply a JSON object for the visual theme")
         theme = supplied.copy()
         theme.setdefault("font_family", self.font)
+        return theme
+
+    def _visual_stub(self, obj_id, spec):
+        from visualization_layout.spec import THEME, native_enabled
+
+        native_enabled(spec)
+        theme = self._theme_with_font(spec)
         bg = self._root[0].get("fill", "")
         if "bg" not in theme and _HEX_RE.fullmatch(bg):
             theme["bg"] = bg
@@ -884,7 +890,8 @@ class Slide:
         return self.diagram(obj_id, {**spec, "kind": "wordcloud"})
 
     def mermaid(self, obj_id: str, spec: dict) -> Slide:
-        return self._stub(obj_id, spec, "data-pptx-mermaid")
+        theme = self._theme_with_font(spec)
+        return self._stub(obj_id, dict(spec, theme=theme), "data-pptx-mermaid")
 
     def diagram(self, obj_id: str, spec: dict) -> Slide:
         """Render a measured native diagram fragment (diagram_fragment_svg.py) inline."""
@@ -1511,13 +1518,13 @@ SKILL_DIR = Path(__SKILL_PATH__)
 sys.path.insert(0, str(SKILL_DIR / "scripts"))
 from svg_slide import Grid, Rect, Slide
 project = Path(__file__).resolve().parents[1]
-s = Slide(project_path=project, role="cover", lang="zh-CN", bg="#FFFFFF", font="Microsoft YaHei, Calibri")
+FONT = "Arial, Microsoft YaHei"  # pick by tone
+s = Slide(project_path=project, role="cover", lang="zh-CN", bg="#FFFFFF", font=FONT)
 grid = Grid(1280, 720, margin_x=72, margin_y=56, cols=12, gutter=20)  # content/cover/toc/section/closing
 area = grid.content  # Rect(x,y,w,h) unpacks, has right/bottom/cx/cy/size
 left, right = grid.col(1,6,top=100,height=500), grid.span(7,12,top=100,bottom=600)  # inclusive, 1-based
 a, b = area.inset(12, 8).split_h([2, 1], gap=20)
-rows = area.split_v(3, gap=20)  # split by count or weights
-cells = area.cells(2, 3, gap_x=20, gap_y=20)
+rows, cells = area.split_v(3, gap=20), area.cells(2, 3, gap_x=20, gap_y=20)  # split by count or weights
 s.bg_photo(0,0,1280,720, "lake.jpg")  # photo/bg_photo: project/images or path, opacity=0..1. Match aspect.
 s.scrim(0, 0, 900, 720, side="left", max_opacity=0.8)
 s.rule(72,620,1208,620, width=2, dash="lgDash")  # x1,y1,x2,y2; vertical: x1==x2 or rect
@@ -1550,7 +1557,7 @@ with s.group("hero-copy") as g:  # Group: playback unit; bounds=Rect(...), morph
 # s/g.line, rule, g.path: dash=(6,3)|preset, marker_start/end, marker_size="sm|med|lg".
 # no-crop: one intact original/page via fit="contain", anchor="top-left" (9, default center). Zoom only as extra.
 s.save(project / "svg_output" / "01.svg")
-s = Slide(project_path=project)
+s = Slide(project_path=project, font=FONT)
 # s.chart has 22 built-ins like waterfall_chart, funnel_chart, radar_chart, treemap_chart, bubble_chart, pareto_chart.
 # SVG only: bullet_chart, dumbbell_chart, heatmap_chart, gantt_chart, sankey_chart. data_visual_svg.py describe TYPE
 s.chart("n",dict(type="column_chart",frame=[60,90,560,360],categories=list("AB"),series=[dict(name="N",values=[3,7])]))
@@ -1561,7 +1568,7 @@ s.component("map",60,510,width=140,height=140)
 s.mermaid("flow", {"frame":[230,500,420,160],"code":"flowchart LR\nA --> B"})
 s.diagram("steps", dict(kind="sequence",item_style="card",connector="arrow",frame=[680,425,520,140],
     nodes=[dict(id=x,title=x) for x in ("plan","build","ship")],  # s.word_cloud too: diagram_fragment_svg.py
-    theme=dict(border="#22778A",text="#123456",secondary_text="#445566",accent="#22778A",title_size=20,body_size=16)))
+    theme=dict(border="#22778A",text="#123456",secondary_text="#445566",accent="#22778A",title_size=24,body_size=18)))
 s.formula("ratio",r"\frac{a}{b}",700,575,360,120,align="center",preview_text="a / b")
 s.save(project / "svg_output" / "02.svg")  # Trusted expand syncs hashes. force=True overwrites outside edits.
 # Sync icons, register svg_components.json, expand svg_components, mermaid_to_svg and data_visual_svg."""

@@ -48,7 +48,7 @@ def _table(size, marker='data-pptx-replace-with'):
 
 
 class ReadabilityTests(unittest.TestCase):
-    def _check(self, body, mode=None, *, canvas='1280 720', quick=False, export=False):
+    def _check(self, body, mode=None, *, canvas='1280 720', quick=False, export=False, typography=False):
         with tempfile.TemporaryDirectory() as directory:
             project = Path(directory)
             page = project / 'svg_output' / '01.svg'
@@ -95,7 +95,26 @@ class ReadabilityTests(unittest.TestCase):
                     code = export_main([str(project), *flags, '-o', str(output)])
                 self.assertEqual(code, 0, log.getvalue())
                 self.assertTrue(output.is_file())
-            return findings
+            return data['typography'] if typography else findings
+
+    def test_size_categories_use_visible_clusters_and_inherit_markers(self):
+        body = (
+            '<g id="resources" data-pptx-bounds="20 10 400 100">'
+            '<text x="30" y="50" font-size="24">AB<tspan font-size="16">C</tspan>D</text></g>'
+            + _table('18') +
+            '<g id="source" data-pptx-bounds="20 300 400 60" font-size="12">'
+            '<text x="30" y="330">A&#x301; BC<tspan opacity="0">Hidden</tspan> DEF</text></g>'
+            '<g id="credit" data-pptx-role="footer" data-pptx-bounds="20 600 400 60">'
+            '<text x="30" y="630" font-size="10">G HIJ</text></g>'
+        )
+        stats = self._check(body, quick=True, typography=True)
+        self.assertEqual(stats['total_visible_chars'], 16)
+        self.assertEqual(stats['p50_pt'], 9.0)
+        self.assertEqual(stats['by_category'], {
+            'body': {'pct_chars': 25.0, 'p50_pt': 18.0},
+            'table': {'pct_chars': 12.5, 'p50_pt': 13.5},
+            'footer_source': {'pct_chars': 62.5, 'p50_pt': 9.0},
+        })
 
     def test_strict_character_and_point_boundaries(self):
         for mode, limit, threshold in (

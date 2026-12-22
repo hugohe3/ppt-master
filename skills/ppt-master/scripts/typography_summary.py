@@ -16,7 +16,7 @@ Dependencies:
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Mapping
 
 
@@ -82,6 +82,27 @@ def summarize_typography(
     return result
 
 
+def summarize_svg_typography(slides: Mapping[str, Mapping[str, Counter]]) -> dict:
+    """Pool visible SVG runs by category while retaining the original slide rankings."""
+    pages = {}
+    categories = defaultdict(Counter)
+    for slide, groups in slides.items():
+        pages[slide] = sum(groups.values(), Counter())
+        for name, histogram in groups.items():
+            categories[name].update(histogram)
+    result = summarize_typography(pages)
+    total = result["total_visible_chars"]
+    if total:
+        result["by_category"] = {
+            name: {
+                "pct_chars": round(100 * count / total, 1),
+                "p50_pt": _percentile(sorted(histogram.items()), count, 50),
+            }
+            for name, histogram in categories.items() if (count := sum(histogram.values()))
+        }
+    return result
+
+
 def format_typography(summary: dict) -> str:
     """Format one informational line for either CLI."""
     sizes = " ".join(
@@ -95,4 +116,6 @@ def format_typography(summary: dict) -> str:
     )
     if summary.get("unresolved_chars"):
         line += f" | unresolved: {summary['unresolved_chars']}"
+    for name, group in summary.get("by_category", {}).items():
+        line += f" | {name}={group['pct_chars']:.1f}% P50={group['p50_pt']:.1f}"
     return line

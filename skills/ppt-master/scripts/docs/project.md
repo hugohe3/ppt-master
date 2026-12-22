@@ -247,14 +247,23 @@ The command stops at the first hard failure and leaves publication to the caller
 The default output is a short text summary. `--json` emits one compact object
 with the resolved `mode` (`quick` or `guided`), `svg_final` (`generated` or `skipped`),
 `status`, `failed_step`, `expanded`, `slide_count`, `checker` (passed, total, errors, warnings, p50_pt, nonzero carrier counts,
-compact `typography` percentiles — with `smallest_slides`/`densest_slides`
-included only when a readability signal is triggered — and optional grouped
-`warning_summary`), `notes` (status and pages),
+compact `typography` percentiles and `by_category`, optional `font_notes` and
+grouped `warning_summary`), `notes` (status and pages),
 `animations`, `draft_pptx`, `postflight`, `preview_status`, `contact_sheet`, `delivery` (status,
 blockers and warnings) and `publish_command`. A failed step returns exit 1 with
 `status: failed`, the step name and a bounded `error` message.
 Read `postflight.status`, `quality_gate`, `slides`, `warning_categories` and
 `warnings` for the export checks summarized under `[POSTFLIGHT]` in text mode.
+
+`checker.typography.by_category` gives `pct_chars` and `p50_pt` for each visible
+category (`body`, `table`, `footer_source`). A readability signal adds
+`smallest_slides` and `densest_slides`. Each distinct painted font stack is
+checked once. `checker.font_notes` reports local preview substitutions or
+old-style numerals in use. These observations leave export fonts and warning
+thresholds unchanged. The JSON receipt trims optional samples to stay below
+2,400 UTF-8 bytes. If long paths or errors still exceed the budget, it sets
+`truncated` and can omit paths or the publish command. See
+`validation/svg_quality_report.json` for full metrics.
 
 When `preview_status` is `passed`, inspect the returned contact sheet once.
 Make at most one round of visual repairs and rerun `quick-verify` after changes.

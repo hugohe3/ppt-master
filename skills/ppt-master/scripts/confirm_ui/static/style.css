@@ -506,6 +506,7 @@ input[name="page_count"] { max-width: 160px; padding: 5px 10px; }
 .hex-cell input[aria-invalid="true"] { border-color: #b42318; }
 .font-picker-fields { grid-template-columns: repeat(auto-fit, minmax(min(182px, 100%), 1fr)); }
 .font-picker-fields .toggle-desc { margin: 0; }
+.font-picker-fields .outside-range { color: #95520b; }
 .toggle-row {
     display: inline-flex;
     align-items: center;
