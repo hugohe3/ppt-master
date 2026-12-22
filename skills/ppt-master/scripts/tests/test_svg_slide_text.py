@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""PPT Master - Slide Text and Paint Tests
+
+Exercise native text paint, spacing and channel alpha through a packaged slide.
+
+Usage:
+    python3 -m unittest tests.test_svg_slide_text
+
+Examples:
+    python3 -m unittest tests.test_svg_slide_text.SlideTextTests
+
+Dependencies:
+    Pillow and the local PPT Master scripts.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from xml.etree import ElementTree as ET
+from zipfile import ZipFile
+
+from PIL import Image
+
+_SCRIPTS_DIR = Path(__file__).resolve().parents[1]
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+from svg_slide import Slide  # noqa: E402
+from tests.test_svg_slide import _run_cli  # noqa: E402
+
+_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
+
+
+class SlideTextTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.project = Path(temporary.name) / "text_ppt169_20261222"
+        images = self.project / "images"
+        images.mkdir(parents=True)
+        Image.new("RGB", (80, 40), "#205570").save(images / "texture.png")
+        self.slide = Slide(project_path=self.project)
+        self.group = self.slide.group("overview")
+
+    def test_text_and_paint_channels_in_native_package(self) -> None:
+        s, g = self.slide, self.group
+        tile = s.picture_fill(Path("texture.png"), fit="tile")
+        g.text(90, 90, 990, stroke="#332211", stroke_width=2, stroke_opacity=0.4, opacity=0.3,
+               preserve_space=True, spans=[
+                   ("Dark    blue", {"fill": tile, "fill_opacity": 0.6, "stroke": "#554433",
+                                     "stroke_width": 3, "stroke_opacity": 0.7}),
+                   ("Lake", {"dx": -2, "stroke": "none"}), ("hue", {}),
+               ])
+        bottom = g.picture_text(90, 180, "Water survey", image="texture.png", w=180,
+                                size=42, font="Calibri", leading=1.5, letter_spacing=1,
+                                stroke="#004499", stroke_width=1, stroke_opacity=0.4, opacity=0.6,
+                                rotate=8, filter=s.glow(), container=(40, 130, 430, 250))
+        self.assertAlmostEqual(bottom, 180 + 42 * (1.2 + 1.5))
+        captions = g.subgroup("captions")
+        captions.text(400, 220, 500, "Tile", fill=tile, fill_opacity=0.3)
+        captions.text(400, 260, 500, "Texture", color=tile)
+        gradient = s.linear_gradient([(0, "#123456"), (1, "#000088")])
+        pattern = s.pattern("smGrid", "#005588", "#EEEEFF")
+        g.rect(70, 420, 240, 80, fill=(pattern, 0.6), stroke=(gradient, 0.4), stroke_width=4, opacity=0.5)
+        outlines = g.subgroup("outlines")
+        outlines.rect(470, 420, 240, 80, fill=(gradient, 0.8), stroke=(pattern, 0.3), stroke_width=4, opacity=0.5)
+        outlines.rect(770, 420, 240, 80, stroke=(pattern, 0.15), stroke_width=4)
+        path = s.save(self.project / "svg_output" / "01.svg")
+        svg = ET.parse(path)
+        self.assertEqual(svg.find(".//{*}text").get(_SPACE), "preserve")
+        self.assertEqual(svg.find(".//{*}tspan[@dx='-2']").text, "Lake")
+        receipt = json.loads(_run_cli("svg_quality_checker.py", self.project, "--quick-generate",
+                                      "--canonical-authoring", "--stage", "final", "--receipt", "json"))
+        self.assertEqual((receipt["blocking_count"], receipt["warning_count"]), (0, 0), receipt)
+        log = _run_cli("svg_to_pptx.py", self.project, "--quick-generate", "--draft")
+        self.assertIn("warning_categories=0", log)
+        with ZipFile(self.project / "validation" / "preview" / "draft.pptx") as deck:
+            slide = ET.fromstring(deck.read("ppt/slides/slide1.xml"))
+        runs = {r.findtext("{*}t"): r.find("{*}rPr") for r in slide.findall(".//{*}r")}
+        local = runs["Dark    blue"]
+        self.assertEqual(local.find("{*}ln").get("w"), "28575")
+        self.assertEqual(local.find("{*}ln//{*}alphaMod").get("val"), "70000")
+        self.assertEqual(local.find("{*}blipFill//{*}alphaModFix").get("amt"), "60000")
+        self.assertIsNotNone(local.find("{*}blipFill/{*}tile"))
+        self.assertEqual(runs["Tile"].find("{*}blipFill//{*}alphaModFix").get("amt"), "30000")
+        self.assertIsNotNone(runs["Texture"].find("{*}blipFill/{*}tile"))
+        self.assertLess(int(runs["\u00a0"].get("spc")), 0)
+        self.assertIsNone(runs["Lake"].find("{*}ln"))
+        self.assertEqual(runs["hue"].find("{*}ln//{*}alphaMod").get("val"), "40000")
+        self.assertEqual(runs["hue"].find("{*}solidFill//{*}alphaMod").get("val"), "30000")
+        self.assertIsNotNone(slide.find(".//{*}xfrm[@rot='480000']"))
+        for word in ("Water", "survey"):
+            self.assertIsNotNone(runs[word].find("{*}blipFill/{*}stretch"))
+            self.assertIsNotNone(runs[word].find("{*}effectLst/{*}glow"))
+            self.assertEqual(runs[word].get("spc"), "75")
+        for key, alpha, count in (("pattFill", "30000", 2), ("ln/{*}gradFill", "20000", 2),
+                                  ("gradFill", "40000", 2), ("ln/{*}pattFill", "15000", 4)):
+            nodes = slide.findall(f".//{{*}}spPr/{{*}}{key}//{{*}}alpha")
+            self.assertEqual([node.get("val") for node in nodes], [alpha] * count)
+
+    def test_space_measurement_and_wrapped_span_ownership(self) -> None:
+        s, g = self.slide, self.group
+        compact = s.measure_text("Dark blue", 500)
+        self.assertEqual(s.measure_text("Dark    blue", 500), compact)
+        preserved = s.measure_text("Dark    blue", 500, preserve_space=True)
+        self.assertGreater(preserved["width"], compact["width"])
+        width = (compact["width"] + preserved["width"]) / 2
+        spans = [("Dark  ", {}), ("  blue", {"fill": "#ABCDEF"}), ("\nA\t\tB", {})]
+        metrics = s.measure_text(width=width, spans=spans, preserve_space=True)
+        self.assertEqual(metrics["lines"], 3)
+        bottom = g.text(100, 80, width, spans=spans, preserve_space=True)
+        self.assertEqual(bottom, 80 + metrics["height"])
+        g.text(100, 300, width, "Dark    blue")
+        first, second = ET.fromstring(s.render()).findall(".//{*}text")
+        self.assertEqual(first.find(".//{*}tspan[@fill='#ABCDEF']").text, "blue")
+        self.assertEqual(first[-1][0].text, "A  B")
+        self.assertIsNone(second.get(_SPACE))
+        self.assertEqual(second.text, "Dark blue")
+        tight = s.measure_text(width=500, spans=[("Dark", {}), ("blue", {"dx": -2})])
+        unshifted = s.measure_text(width=500, spans=[("Dark", {}), ("blue", {})])
+        self.assertAlmostEqual(tight["width"], unshifted["width"] - 2)
+
+    def test_text_paint_and_spacing_guards(self) -> None:
+        s, g = self.slide, self.group
+        with self.assertRaises(ValueError):
+            s.picture_fill("texture.png", fit="contain")
+        tile = s.picture_fill("texture.png")
+        for style in ({"fill": s.pattern("smGrid")}, {"stroke": tile}, {"stroke_width": 0},
+                      {"stroke_width": math.inf}, {"stroke_opacity": -0.01}, {"fill_opacity": 2},
+                      {"stroke_miterlimit": 4}, {"dx": math.nan}, {"dx": True}, {"size": -2},
+                      {"formula": "x", "fill": tile}, {"formula": "x", "fill_opacity": 0}):
+            with self.subTest(style=style):
+                with self.assertRaises(ValueError):
+                    s.measure_text(width=300, spans=[("x", style)])
+                with self.assertRaises(ValueError):
+                    g.text(100, 70, 300, spans=[("x", style)])
+        for params in ({"stroke": tile}, {"stroke_opacity": math.nan}, {"fill_opacity": -1},
+                       {"fill": (tile, 1.1)}, {"color": "url(#foreign)"}, {"preserve_space": "false"}):
+            with self.subTest(params=params), self.assertRaises(ValueError):
+                g.text(100, 70, 300, "x", **params)
+        g.text(100, 70, 300, color=tile, spans=[("x", {"formula": "x", "fill": "#003366"})])
+        s.render()
+        g.text(100, 180, 300, fill=tile, spans=[("x", {"formula": "x"})])
+        with self.assertRaisesRegex(ValueError, "visible solid"):
+            s.render()

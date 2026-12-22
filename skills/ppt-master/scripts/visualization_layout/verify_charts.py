@@ -78,9 +78,13 @@ def _plot_comment(text, key):
     return x, y, right - x, bottom - y
 
 
+def _plot_comments(group):
+    return [node.text.strip() for node in group.iter(ET.Comment)
+            if node.text and node.text.strip().startswith("chart-plot-area:")]
+
+
 def _plot_area(marker, data, tolerance):
-    comments = [node.text.strip() for node in marker.iter(ET.Comment)
-                if node.text and node.text.strip().startswith("chart-plot-area:")]
+    comments = _plot_comments(marker)
     area = data.get("plot_area")
     if len(comments) > 1 or not (comments or area):
         raise ValueError("Supply one scoped chart-plot-area marker or JSON plot_area, or verify manually")
@@ -463,13 +467,14 @@ def _check_chart(marker, parents, result, tolerance):
 
 
 def verify_charts(path: Path, tolerance: float) -> dict:
-    """Check every native chart in the selection, isolating page and object errors."""
+    """Reproject native charts and report SVG-only plot rectangles separately."""
     if not math.isfinite(tolerance) or tolerance < 0:
         raise ValueError("--tolerance must be finite and nonnegative")
     pages = sort_slide_paths(resolve_expand_targets([str(path)]))
     if not pages:
         raise ValueError(f"No SVG files in {path}")
     results = []
+    svg_plot_areas = []
     for page in pages:
         try:
             parser = ET.XMLParser(target=ET.TreeBuilder(insert_comments=True))
@@ -493,13 +498,25 @@ def verify_charts(path: Path, tolerance: float) -> dict:
                         continue
                     raise ValueError("Unexpanded chart. Run data_visual_svg.py expand before verifying charts.")
                 if native_replacement_kind(marker) != "chart":
+                    # A scoped SVG-only plot has coordinates but no workbook values to compare.
+                    key = marker.get("id")
+                    if not key or not is_svg_element(marker, "g"):
+                        continue
+                    if not any(child.get("id") == key + "-chartArea" and _plot_comments(child) for child in marker):
+                        continue
+                    area = _plot_area(marker, {}, tolerance)
+                    svg_plot_areas.append(dict(page=page.name, key=key, x=area.x_min, y=area.y_min,
+                                               width=area.width, height=area.height))
                     continue
                 _check_chart(marker, parents, row, tolerance)
             except (ValueError, RuntimeError, ArithmeticError, ET.ParseError) as exc:
                 row.update(status="error", error=str(exc))
             results.append(row)
     failed = sum(row["status"] == "error" for row in results)
-    return dict(ok=not failed, checked=len(results), failed=failed, tolerance_px=tolerance, results=results)
+    report = dict(ok=not failed, checked=len(results), failed=failed, tolerance_px=tolerance, results=results)
+    if svg_plot_areas:
+        report["svg_plot_areas"] = svg_plot_areas
+    return report
 
 
 def summary(report: dict) -> str:
@@ -511,4 +528,7 @@ def summary(report: dict) -> str:
         lines.append(f"{label}: {row['status']} {info}")
         for issue in row.get("deviations", []):
             lines.append(f"  {issue['series']}[{issue['point']}]: {issue['drift_px']:g} px")
+    for plot in report.get("svg_plot_areas", []):
+        lines.append(f"{plot['page']} {plot['key']}: SVG plot only, x={plot['x']:g} y={plot['y']:g} "
+                     f"width={plot['width']:g} height={plot['height']:g}")
     return "\n".join(lines)

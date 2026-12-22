@@ -223,16 +223,17 @@ def _last_base_char(text: str) -> str:
     return ''
 
 
-def _lexical_units(text: str) -> list[str]:
+def _lexical_units(text: str, *, preserve_space: bool = False) -> list[str]:
     """Split a paragraph while keeping space-delimited runs atomic and unspaced scripts breakable."""
-    clusters = split_project_text_clusters(_normalize_wrap_whitespace(text))
+    text = re.sub(r'[\t\r\n]', ' ', text) if preserve_space else _normalize_wrap_whitespace(text)
+    clusters = split_project_text_clusters(text)
     units: list[str] = []
-    pending_space = False
+    pending_spaces = 0
     index = 0
     while index < len(clusters):
         cluster = clusters[index]
         if cluster == ' ':
-            pending_space = bool(units)
+            pending_spaces += 1
             index += 1
             continue
 
@@ -253,15 +254,16 @@ def _lexical_units(text: str) -> list[str]:
                     break
                 end += 1
 
-        prefix = ' ' if pending_space else ''
-        units.append(prefix + ''.join(clusters[index:end]))
-        pending_space = False
+        units.append(' ' * pending_spaces + ''.join(clusters[index:end]))
+        pending_spaces = 0
         index = end
+    if units and pending_spaces:
+        units[-1] += ' ' * pending_spaces
     return units
 
 
-def _protected_units(text: str) -> list[str]:
-    units = _lexical_units(text)
+def _protected_units(text: str, *, preserve_space: bool = False) -> list[str]:
+    units = _lexical_units(text, preserve_space=preserve_space)
     groups: list[list[str]] = []
     last_visible: list[str] = []
     prev_glues_right = False
@@ -307,7 +309,9 @@ def _protected_units(text: str) -> list[str]:
 
 
 def _joined_units(units: list[str], start: int, end: int) -> str:
-    return ''.join(units[start:end]).lstrip(' ')
+    # Drop only spaces consumed by a soft break, never preserved indentation.
+    line = ''.join(units[start:end])
+    return line.lstrip(' ') if start else line
 
 
 def _preferred_break_after(text: str) -> bool:

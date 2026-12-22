@@ -206,6 +206,15 @@ def build_gradient_fill(
     return ''
 
 
+def _reference_fill_xml(definition, ctx, opacity, usage, gradient_size):
+    """Resolve a validated paint server for a shape fill or line."""
+    if definition.tag.replace(f'{{{SVG_NS}}}', '') == 'pattern':
+        return build_pattern_fill(definition, opacity, ctx.theme_color_spec, usage) or '<a:noFill/>'
+    return build_gradient_fill(
+        definition, opacity, ctx.theme_color_spec, usage, gradient_size=gradient_size,
+    )
+
+
 def build_fill_xml(
     elem: ET.Element,
     ctx: ConvertContext,
@@ -224,25 +233,7 @@ def build_fill_xml(
 
     ref_id = resolve_url_id(fill)
     if ref_id and ref_id in ctx.defs:
-        ref_elem = ctx.defs[ref_id]
-        ref_tag = ref_elem.tag.replace(f'{{{SVG_NS}}}', '')
-        if ref_tag == 'pattern':
-            patt_xml = build_pattern_fill(
-                ref_elem,
-                opacity,
-                ctx.theme_color_spec,
-                usage,
-            )
-            if patt_xml:
-                return patt_xml
-            return '<a:noFill/>'
-        return build_gradient_fill(
-            ref_elem,
-            opacity,
-            ctx.theme_color_spec,
-            usage,
-            gradient_size=gradient_size,
-        )
+        return _reference_fill_xml(ctx.defs[ref_id], ctx, opacity, usage, gradient_size)
 
     color, color_alpha = parse_svg_color(fill)
     if color:
@@ -590,17 +581,10 @@ def build_stroke_xml(
     tail_end = _emit_line_end(elem, ctx, 'tail', width_emu)
     line_ends = head_end + tail_end
 
-    # Gradient stroke
-    grad_id = resolve_url_id(stroke)
-    if grad_id and grad_id in ctx.defs:
-        grad_fill = build_gradient_fill(
-            ctx.defs[grad_id],
-            opacity,
-            ctx.theme_color_spec,
-            "stroke",
-            gradient_size=gradient_size,
-        )
-        return f'<a:ln w="{width_emu}"{cap_attr}>{grad_fill}{dash_xml}{join_xml}{line_ends}</a:ln>'
+    ref_id = resolve_url_id(stroke)
+    if ref_id and ref_id in ctx.defs:
+        paint = _reference_fill_xml(ctx.defs[ref_id], ctx, opacity, "stroke", gradient_size)
+        return f'<a:ln w="{width_emu}"{cap_attr}>{paint}{dash_xml}{join_xml}{line_ends}</a:ln>'
 
     # Solid color stroke
     color, color_alpha = parse_svg_color(stroke)

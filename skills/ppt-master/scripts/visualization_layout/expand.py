@@ -21,6 +21,7 @@ from collections import Counter
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+from hyperlink_contract import anchor_wrapped_group, parse_hyperlink_target, svg_hyperlink_href
 from pptx_to_svg.preset_shorthand import _check_reuse, _local_use_targets, resolve_expand_targets
 from svg_to_pptx.canvas_contract import parse_project_viewbox
 from svg_to_pptx.drawingml.styles import get_element_opacity
@@ -65,6 +66,9 @@ def _read_stub(elem, root, parents, targets):
         raise ValueError(f"{key}: place visual stubs outside <symbol> and local <use> targets") from exc
     data = load_spec(elem[0].text or "")
     parent = parents.get(elem)
+    if parent is not None and anchor_wrapped_group(parent) is elem:
+        parse_hyperlink_target(svg_hyperlink_href(parent))
+        parent = parents.get(parent)
     while parent is not None:
         if (parent is not root and not is_svg_element(parent, "g", root=root)
                 or any(attr in parent.attrib for attr in ("transform", "data-pptx-replace-with", STUB))):
@@ -91,7 +95,8 @@ def _prepare(source):
         data = _read_stub(elem, root, parents, targets)
         group = build_group(data, canvas=canvas)
         parent = parents[elem]
-        if (parent is root and not root.get("style")
+        top_level = parent is root or (parents.get(parent) is root and anchor_wrapped_group(parent) is elem)
+        if (top_level and not root.get("style")
                 and root.get("font-family") == group.get("font-family")):
             group.attrib.pop("font-family")
         if span.namespace is not None:

@@ -69,11 +69,13 @@ from .text_properties import (
     resolve_project_letter_spacings,
 )
 from .utils import (
+    ANGLE_UNIT,
     EMU_PER_PX,
     SVG_NS,
     _extract_inheritable_styles,
     _get_attr,
     _is_unit_axis_reflection,
+    _rotate_matrix,
     _xml_escape,
     accumulated_transform_matrix,
     is_picture_effect_carrier,
@@ -141,6 +143,7 @@ from ..native_objects import (
 )
 from ..native_objects.formula import formula_fallback_xml
 from ..native_objects.inline_formula import wrap_inline_formula_shape
+from ..native_objects.marker_common import _apply_matrix_bbox
 from ..native_objects.marker_status import native_marker_status_errors
 from ..semantic_markers import is_static_page_frame
 
@@ -1362,7 +1365,8 @@ def convert_g(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
     # below instead.
     rotate_pivot = _extract_rotate_pivot(transform) if not matrix_supported else None
     if rotate_pivot is not None:
-        angle_deg = parse_transform_operations(transform)[0][1][0]
+        # Preserve the sign at a half turn while keeping rot within ST_Angle.
+        angle_deg = math.fmod(parse_transform_operations(transform)[0][1][0], 360.0)
     if matrix_supported:
         child_ctx = ctx.child(
             0, 0, 1.0, 1.0,
@@ -1573,10 +1577,15 @@ def convert_g(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
             matrix=accumulated_transform_matrix(elem, ctx.parent_by_id),
         )
 
-    rot_emu = 0 if matrix_supported else int(angle_deg * 60000)
+    rot_emu = 0 if matrix_supported else int(angle_deg * ANGLE_UNIT)
     rot_attr = f' rot="{rot_emu}"' if rot_emu else ''
     validate_ooxml_xfrm(off_x, off_y, group_w, group_h)
     validate_ooxml_xfrm(group_x, group_y, group_w, group_h)
+    # A parent encloses the displayed group, not its unrotated child coordinate space.
+    bounds = (off_x, off_y, off_x + group_w, off_y + group_h)
+    if rot_emu:
+        rotation = _rotate_matrix(rot_emu / ANGLE_UNIT, off_x + group_w / 2, off_y + group_h / 2)
+        bounds = tuple(round(v) for v in _apply_matrix_bbox(bounds, rotation))
 
     return ShapeResult(xml=f'''<p:grpSp>
 <p:nvGrpSpPr>
@@ -1594,7 +1603,7 @@ def convert_g(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
 {group_effect}
 </p:grpSpPr>
 {shapes_xml}
-</p:grpSp>''', bounds_emu=(group_x, group_y, group_x + group_w, group_y + group_h))
+</p:grpSp>''', bounds_emu=bounds)
 
 
 def convert_a(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:

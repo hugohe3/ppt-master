@@ -75,6 +75,164 @@ class NativeSlideTests(unittest.TestCase):
         self.assertIn("warning_categories=0", log)
         return ZipFile(self.project / "validation" / "preview" / "draft.pptx")
 
+    def test_linked_subgroups_rotate_about_local_and_external_pivots(self) -> None:
+        root = self.slide.group("controls", alt="Volume & balance")
+        with root.subgroup("volume", rotate=90, href=_URL, alt="Open report") as left:
+            left.rect(100, 100, 120, 60, fill="#ABCDEF")
+            left.subgroup("unit").text(110, 110, 100, "dB")
+        self.assertEqual(left._node.get("transform"), "rotate(90 160 130)")
+        right = root.subgroup("balance", rotate=-90, pivot=(500, 200), href="#slide-1", alt="Replay")
+        right.rect(500, 200, 100, 40, fill="#BBCCDD")
+        right.text(510, 210, 90, "Left")
+        group = self._check().find("./{*}g")
+        self.assertEqual(group.get("data-pptx-bounds"), "130 70 410 130")
+        self.assertEqual(group.find("./{*}a/{*}g[@id='balance']").get("transform"), "rotate(-90 500 200)")
+        self.assertEqual(self.slide.render(), (self.output / "01.svg").read_text(encoding="utf-8"))
+        targets, _ = scan_svg_targets(self.output / "01.svg")
+        self.assertEqual([t.group_id for t in targets if t.has_hyperlink], ["controls"])
+        with self._export() as deck:
+            slide = ET.fromstring(deck.read("ppt/slides/slide1.xml"))
+            rels = ET.fromstring(deck.read("ppt/slides/_rels/slide1.xml.rels"))
+        by_id = {rel.get("Id"): rel.get("Target") for rel in rels}
+        outer = slide.find(".//{*}spTree/{*}grpSp")
+        self.assertEqual(outer.find("./{*}nvGrpSpPr/{*}cNvPr").get("descr"), "Volume & balance")
+        frame = outer.find("./{*}grpSpPr/{*}xfrm")
+        for tag in ("off", "chOff"):
+            self.assertEqual(frame.find(f"{{*}}{tag}").attrib, {"x": str(130 * 9525), "y": str(70 * 9525)})
+        for tag in ("ext", "chExt"):
+            self.assertEqual(frame.find(f"{{*}}{tag}").attrib, {"cx": str(410 * 9525), "cy": str(130 * 9525)})
+        for g, desc, target, angle in zip(outer.findall("./{*}grpSp"), ("Open report", "Replay"),
+                                          (_URL, "slide1.xml"), (90, -90), strict=True):
+            self.assertEqual(g.find("./{*}nvGrpSpPr/{*}cNvPr").get("descr"), desc)
+            self.assertEqual([by_id[n.attrib[_RID]] for n in g.findall(".//{*}hlinkClick")], [target] * 2)
+            xfrm = g.find("./{*}grpSpPr/{*}xfrm")
+            self.assertEqual(int(xfrm.get("rot")), angle * 60000)
+            if angle == -90:
+                self.assertEqual(xfrm.find("{*}off").attrib, {"x": str(470 * 9525), "y": str(130 * 9525)})
+                self.assertEqual(xfrm.find("{*}chOff").attrib, {"x": str(500 * 9525), "y": str(200 * 9525)})
+
+    def test_rotated_subgroup_checks_text_in_page_coordinates(self) -> None:
+        box = (340, 110, 80, 100)
+        group = self.slide.group("axis", bounds=box)
+        with group.subgroup("labels", rotate=90, pivot=(300, 100)) as labels:
+            labels.subgroup("value").text(320, 30, 100, "Sales", container=box)
+        self.slide.group("other").subgroup("turn", rotate=36001).text(720, 330, 120, "Revenue")
+        self._check()
+        xml, *_ = convert_svg_to_slide_shapes(self.output / "01.svg", resource_root=self.project)
+        self.assertIsNotNone(ET.fromstring(xml).find(".//{*}grpSpPr/{*}xfrm[@rot='60000']"))
+        with self.assertRaisesRegex(ValueError, "bounds"):
+            with group.subgroup("outside", rotate=90, pivot=(300, 100)) as labels:
+                labels.text(350, 125, 60, "Q1")
+
+    def test_subgroup_validation_and_late_edits(self) -> None:
+        root = self.slide.group("root")
+        for options in (dict(rotate=math.nan), dict(rotate=True), dict(pivot=(1, "2")),
+                        dict(pivot=(1,)), dict(pivot=(0, math.inf)), dict(href="local"), dict(alt=" ")):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                root.subgroup("bad", **options)
+        parent = root.subgroup("linked", href=_URL, rotate=90)
+        child = parent.subgroup("middle")
+        with self.assertRaisesRegex(ValueError, "href"):
+            child.subgroup("nested", href="#slide-1")
+        with self.assertRaisesRegex(ValueError, "href"):
+            child.text(60, 80, 250, spans=[("Site", {"href": _URL})])
+        with self.assertRaisesRegex(ValueError, "rotation"):
+            child.subgroup("nested", rotate=15)
+        child.rect(100, 100, 80, 40, fill="#CCCCCC")
+        self.assertIn('transform="rotate(90 140 120)"', self.slide.render())
+        child.rect(180, 100, 40, 40, fill="#AAAAAA")
+        self.assertIn('transform="rotate(90 160 120)"', self.slide.render())
+        table = {"schema": "ppt-master.semantic-table.v2", "rows": [["Value"]]}
+        preview = self.slide.native_object("preview", table)
+        for kwargs in (dict(rotate=45), dict(href=_URL)):
+            with self.assertRaisesRegex(ValueError, "Native object"):
+                preview.subgroup("inner", **kwargs)
+        for method, args in ((self.slide.formula, ("eq", "x", 200, 80, 90, 50)),
+                             (self.slide.chart, ("chart", {})), (self.slide.table, ("table", {})),
+                             (self.slide.native_object, ("rows", table))):
+            with self.assertRaisesRegex(ValueError, "hyperlink"):
+                method(*args, href="file:///private")
+
+    def test_native_object_links_and_non_solid_backgrounds(self) -> None:
+        s = self.slide
+        stops = [(0, "#FFFFFF"), (1, "#D7E9F0")]
+        self.assertIs(s.background(s.linear_gradient(stops)), s)
+        s.chart("counts", {
+            "type": "column_chart", "frame": [64, 132, 640, 380], "categories": ["Q1", "Q2", "Q3"],
+            "series": [{"name": "R&D", "values": [12, 20, 30]}],
+        }, href=_URL)
+        s.table("records", {
+            "type": "record_table", "frame": [742, 132, 474, 280],
+            "headers": ["Region", "Net"], "rows": [["East", 20], ["North", 10]],
+        }, href="#slide-2")
+        s.formula("ratio", r"\frac{a}{b}", 742, 464, 474, 128, href="https://example.com/math")
+        s.save(self.output / "01.svg")
+        self.slide = s = Slide(project_path=self.project)
+        tile = s.pattern("smGrid", "#CEDAFF", "#FFFFFF", fg_opacity=0.8)
+        s.background(tile)
+        pie = {"type": "pie", "categories": ["A", "B"], "series": [{"name": "Sales", "values": [1, 1]}],
+               "show_legend": False, "style": {"colors": ["#24638C", "#C17A3D"]}}
+        with s.native_object("share", pie, plot_area=(80, 100, 200, 200), href="#slide-1") as g:
+            g.path("M180 100 A100 100 0 0 1 180 300 L180 200 Z", fill="#24638C")
+            g.path("M180 300 A100 100 0 0 1 180 100 L180 200 Z", fill="#C17A3D")
+        s.group("sample").rect(350, 100, 120, 80, fill=(s.linear_gradient(stops), 0.6),
+                               stroke=(tile, 0.5), stroke_width=4)
+        self._check("02.svg")
+        self.slide = s = Slide(project_path=self.project)
+        s.background(s.radial_gradient(stops))
+        s.group("marks").circle(120, 150, 40, fill="#445566")
+        self._check("03.svg")
+        self.assertEqual(json.loads(_run_cli("data_visual_svg.py", "expand", self.project))["expanded"], 2)
+        verification = verify_charts(self.project, 0.1)
+        self.assertEqual((verification["checked"], verification["failed"]), (2, 0), verification)
+        with self._export("--native-charts-and-tables") as deck:
+            for page, destinations in ((1, [_URL, "slide2.xml", "https://example.com/math"]), (2, ["slide1.xml"])):
+                xml = ET.fromstring(deck.read(f"ppt/slides/slide{page}.xml"))
+                rels = ET.fromstring(deck.read(f"ppt/slides/_rels/slide{page}.xml.rels"))
+                by_id = {rel.get("Id"): rel.get("Target") for rel in rels}
+                frames = xml.findall(".//{*}graphicFrame")
+                self.assertIsNotNone(frames[0].find(".//{*}chart"))
+                if page == 1:
+                    self.assertIsNotNone(xml.find(".//{*}bgPr/{*}gradFill/{*}lin"))
+                    self.assertIsNotNone(frames[1].find(".//{*}tbl"))
+                    math_shape, = [sp for sp in xml.findall(".//{*}sp") if sp.find(f".//{_MATH}f") is not None]
+                    frames.append(math_shape)
+                else:
+                    self.assertIsNotNone(xml.find(".//{*}bgPr/{*}pattFill[@prst='smGrid']"))
+                    alpha = xml.find(".//{*}ln/{*}pattFill/{*}fgClr/*/{*}alpha")
+                    self.assertEqual(alpha.get("val"), "40000")
+                    self.assertEqual(xml.find(".//{*}spPr/{*}gradFill//{*}alpha").get("val"), "60000")
+                for obj, target in zip(frames, destinations, strict=True):
+                    click = obj.find("./*/{*}cNvPr/{*}hlinkClick")
+                    self.assertEqual(by_id[click.attrib[_RID]], target)
+            radial = ET.fromstring(deck.read("ppt/slides/slide3.xml"))
+            self.assertIsNotNone(radial.find(".//{*}bgPr/{*}gradFill/{*}path"))
+
+    def test_hand_drawn_plot_and_replacing_background(self) -> None:
+        s = self.slide
+        for fill in ("none", "url(#absent)", s.glow(), ("#123456", 1.1)):
+            with self.assertRaises(ValueError):
+                s.background(fill)
+        s.background(("#112233", 0.7)).background("#FAFAFA")
+        g = s.group("daily-views")
+        g.line(80, 360, 480, 360)
+        self.assertIs(g.plot_area(80, 120, 400, 240), g)
+        g.rect(100, 160, 40, 200, fill="#29415A")
+        with self.assertRaisesRegex(ValueError, "plot area"):
+            g.plot_area(90, 120, 400, 240)
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
+            s.group("daily-views-chartArea")
+        base = self._check().find("./{*}rect")
+        self.assertEqual(base.get("fill"), "#FAFAFA")
+        self.assertNotIn("fill-opacity", base.attrib)
+        report = verify_charts(self.project, 0)
+        self.assertEqual((report["checked"], report["failed"]), (0, 0))
+        self.assertEqual(report["svg_plot_areas"], [
+            dict(page="01.svg", key="daily-views", x=80, y=120, width=400, height=240),
+        ])
+        xml, *_ = convert_svg_to_slide_shapes(self.output / "01.svg", resource_root=self.project)
+        self.assertIsNotNone(ET.fromstring(xml).find(".//{*}bgPr/{*}solidFill"))
+
     def test_windows_links_math_and_bound_connector_in_package(self) -> None:
         s = self.slide
         Image.new("RGB", (1600, 900), "#205570").save(self.images / "lake.png")
@@ -230,7 +388,7 @@ class NativeSlideTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "href"):
             link.text(50, 50, 300, spans=[("A", {"href": "#slide-3"})])
         for fields in ({"formula": ""}, {"formula": " "}, {"formula": "x", "sup": True},
-                       {"dx": 1, "formula": "a"}, {"dx": 1, "href": _URL}, {"dx": [1]}, {"dx": -10},
+                       {"dx": 1, "formula": "a"}, {"dx": 1, "href": _URL}, {"dx": [1]}, {"dx": -math.inf},
                        {"size": 0}, {"size": math.inf}, {"formula": 1}):
             with self.subTest(fields=fields), self.assertRaises(ValueError):
                 g.text(50, 50, 300, spans=[("A", fields)])

@@ -1429,12 +1429,16 @@ class PageTests(unittest.TestCase):
         self.assertIn(f'FONT = "{self.slide.font}"', card)
         self.assertEqual(card.count("font=FONT"), 2)
         self.assertIn("title_size=24,body_size=18", card)
+        for anchor in ("Georgia", "card = Rect(", 'item_style="card"'):
+            self.assertNotIn(anchor, card)
         for word in ("scripts/{build_slides,deck_common,slides_*}.py", 'role="footer"', "g.subgroup(",
                      '"font":', '"fill":grad', "path(join=", "Rect", "Grid", "Slide", "Group",
                      "top-of-box", "bottom_y", "text(", "photo(",
                      "glow(", "pattern(", "ring(", "arc(", "marker_end=", "dash=", "rotate=", "filter=shadow",
                      "picture_text(", "scrim(", "preset(", "boolean(", "chart(", "table(", "mermaid(",
-                     "component(", "icon(", "formula(", "measure_text(", "container=", "save(", "force=True"):
+                     "component(", "icon(", "formula(", "measure_text(", "container=", "save(", "force=True",
+                     "picture_fill(", "preset_layout(", "background(", "g.rect(", 'id="src"', "pivot=",
+                     "alt=", "href=", "piece_fills=", "exclude_cutters=", "params=", "plot_area("):
             self.assertIn(word, card)
         compile(card, "describe", "exec")
         build = self.project / "scripts" / "build_slides.py"

@@ -2619,7 +2619,7 @@ def project_paint_reference_errors(root: ET.Element) -> list[str]:
             elif property_name == 'fill' and elem_tag_lower in fill_shape_tags:
                 allowed_tags = ('lineargradient', 'radialgradient', 'pattern')
             elif property_name == 'stroke' and elem_tag_lower in stroke_shape_tags:
-                allowed_tags = ('lineargradient', 'radialgradient')
+                allowed_tags = ('lineargradient', 'radialgradient', 'pattern')
             elif property_name == 'fill' and elem_tag_lower in {'text', 'tspan'}:
                 target_tag = (_svg_element_tag(target) or str(target.tag)).lower()
                 if target_tag == 'pattern' and target.get(PROJECT_TEXT_IMAGE_FILL_ATTR) is not None:
@@ -2637,7 +2637,7 @@ def project_paint_reference_errors(root: ET.Element) -> list[str]:
                 and elem_tag_lower == 'g'
                 and not has_text_descendant
             ):
-                allowed_tags = ('lineargradient', 'radialgradient')
+                allowed_tags = ('lineargradient', 'radialgradient', 'pattern')
             else:
                 allowed_tags = ()
 

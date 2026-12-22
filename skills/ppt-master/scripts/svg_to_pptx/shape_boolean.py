@@ -124,13 +124,17 @@ _RESULT_PRECISION = 6
 _BEZIER_QUARTER_K = 0.5522847498307936
 
 
-def _normalize_operation(operation: str) -> str:
+def _normalize_operation(operation: str, *, exclude_cutters: bool = False) -> str:
     if not isinstance(operation, str):
         raise ValueError("Shape Boolean operation must be a string")
     normalized = operation.strip().lower()
     if normalized not in BOOLEAN_OPERATIONS:
         allowed = ", ".join(sorted(BOOLEAN_OPERATIONS))
         raise ValueError(f"Unsupported shape Boolean operation {operation!r}; use {allowed}")
+    if not isinstance(exclude_cutters, bool):
+        raise ValueError("exclude_cutters must be a boolean")
+    if exclude_cutters and normalized != "partition":
+        raise ValueError("exclude_cutters is supported only with operation='partition'")
     return normalized
 
 
@@ -156,13 +160,7 @@ def render_boolean_svg_fragments(
     return top-to-bottom, left-to-right sibling paths named ``<output_id>-1``
     onward; every other operation returns one path named exactly ``output_id``.
     """
-    normalized_operation = _normalize_operation(operation)
-    if not isinstance(exclude_cutters, bool):
-        raise ValueError("exclude_cutters must be a boolean")
-    if exclude_cutters and normalized_operation != "partition":
-        raise ValueError(
-            "exclude_cutters is supported only with operation='partition'"
-        )
+    normalized_operation = _normalize_operation(operation, exclude_cutters=exclude_cutters)
     if not isinstance(as_clip_path, bool):
         raise ValueError("as_clip_path must be a boolean")
     source_id_list = _validate_source_ids(source_ids)
@@ -205,13 +203,7 @@ def render_boolean_svg_fragments_from_xml(
     as_clip_path: bool = False,
 ) -> str:
     """Return canonical SVG path fragments from an in-memory SVG XML string."""
-    normalized_operation = _normalize_operation(operation)
-    if not isinstance(exclude_cutters, bool):
-        raise ValueError("exclude_cutters must be a boolean")
-    if exclude_cutters and normalized_operation != "partition":
-        raise ValueError(
-            "exclude_cutters is supported only with operation='partition'"
-        )
+    normalized_operation = _normalize_operation(operation, exclude_cutters=exclude_cutters)
     if not isinstance(as_clip_path, bool):
         raise ValueError("as_clip_path must be a boolean")
     source_id_list = _validate_source_ids(source_ids)
@@ -426,13 +418,17 @@ def _spec_svg(
     return '<svg xmlns="http://www.w3.org/2000/svg">' + "".join(markup) + "</svg>", ids
 
 
-def boolean_path_data(operation: str, operands: Sequence[dict]) -> list[str]:
+def boolean_path_data(
+    operation: str, operands: Sequence[dict], *, exclude_cutters: bool = False,
+) -> list[str]:
     """Compute local path data without allocating output IDs or prescribing paint."""
-    operation = _normalize_operation(operation)
+    operation = _normalize_operation(operation, exclude_cutters=exclude_cutters)
     source, _ = _spec_svg(operands, {}, "boolean")
     root = ET.fromstring(source)
     pathops = _load_pathops()
-    results = _result_paths(operation, list(root), {node: root for node in root}, pathops)
+    results = _result_paths(
+        operation, list(root), {node: root for node in root}, pathops, exclude_cutters=exclude_cutters,
+    )
     return [_pathops_to_svg_path(path, pathops) for path in results]
 
 

@@ -39,7 +39,7 @@ from xml.sax.saxutils import quoteattr
 from console_encoding import configure_utf8_stdio
 from pptx_to_svg.preset_authoring import authored_preset_encoding
 from svg_to_pptx.drawingml.text_properties import project_text_property_errors, resolve_project_font_sizes
-from svg_to_pptx.drawingml.utils import INHERITABLE_ATTRS
+from svg_to_pptx.drawingml.utils import INHERITABLE_ATTRS, PROJECT_TEXT_IMAGE_FILL_ATTR, project_definition_index
 from svg_write_guard import guarded_svg_replace
 from svg_xml import is_svg_element, svg_element_spans
 
@@ -357,6 +357,7 @@ def _normalize_container_inherited_styles(
 def _promote_common_group_defaults(
     element: ET.Element,
     stats: StyleCompactionStats,
+    picture_fills: set[str],
 ) -> None:
     """Factor proven direct-child repetition into an existing SVG group."""
     if (
@@ -365,7 +366,7 @@ def _promote_common_group_defaults(
     ):
         return
     for child in element:
-        _promote_common_group_defaults(child, stats)
+        _promote_common_group_defaults(child, stats, picture_fills)
     if _local_name(element.tag) != "g":
         return
 
@@ -409,6 +410,8 @@ def _promote_common_group_defaults(
                 break
             values.append(value)
         if len(values) != len(children) or len(set(values)) != 1:
+            continue
+        if name == "fill" and values[0].strip() in picture_fills:
             continue
 
         element.set(name, values[0])
@@ -500,7 +503,11 @@ def compact_svg_style_tree(
     _normalize_container_inherited_styles(root, stats)
     if promote_root_font:
         _normalize_root_font_family(root, stats)
-    _promote_common_group_defaults(root, stats)
+    # Picture fills must stay on text/tspan even when all siblings share one texture.
+    definitions, _ = project_definition_index(root)
+    picture_fills = {f"url(#{key})" for key, definition in definitions.items()
+                     if definition.get(PROJECT_TEXT_IMAGE_FILL_ATTR) is not None}
+    _promote_common_group_defaults(root, stats, picture_fills)
     _remove_redundant_inherited_styles(root, {}, stats)
     return stats
 
