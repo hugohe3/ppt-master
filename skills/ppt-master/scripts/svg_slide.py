@@ -1812,7 +1812,7 @@ s.preset("hexagon",1080,50,80,70,fill="#22778A",rotate=15,filter=shadow)  # s/g,
 # s.preset_layout(preset,x,y,w,h,adjust=...,rotate=...) -> text_rect, text_corners, sites
 # g.connector("bentConnector3",x,y,w,h,start_target=("src",3),end_target="dst:1",marker_end="arrow")
 # s.group(id,role="footer") skips auto animation. No nested links or linked trigger_shape.
-# x=anchor, y=top-of-box. preserve_space=True, signed span dx. Text/span fill=s.picture_fill("lake.jpg")
+# x=anchor (middle=center, end=right), y=top-of-box. preserve_space=True, signed dx. fill=s.picture_fill("lake.jpg")
 with s.group("hero-copy") as g:  # Group plays as one. bounds=Rect(...), off-canvas morph_staging
     h = s.measure_text("Lake survey",left.w,size=48)["height"]  # leading 1.5 <30 else 1.25
     box = Rect(left.x,left.y,left.w,h)
@@ -1826,7 +1826,7 @@ with s.group("hero-copy") as g:  # Group plays as one. bounds=Rect(...), off-can
         dial.arc(180,340,72,marker_end="arrow")
     g.line(280,340,560,340, stroke_width=3, dash="dashDot", marker_end="stealth")
     g.icon("chunk-filled/route",72,450,size=32)
-    g.rect(140,450,80,36,id="src",fill=(tile,0.8),rotate=10,filter=shadow)
+    g.rect(140,450,80,36,rx=8,id="src",fill=(tile,0.8),rotate=10,filter=shadow)
     parts = [dict(type="rect",frame=[240,450,80,36]),dict(type="rect",frame=[275,440,8,60])]
     g.boolean("partition",parts,piece_fills=[grad,halo],exclude_cutters=True)
 # union/subtract/intersect/combine(xor)/fragment/partition. Text operand: text,x,y,font_size,font_family

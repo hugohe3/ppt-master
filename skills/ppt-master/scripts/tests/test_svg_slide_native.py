@@ -281,8 +281,11 @@ class NativeSlideTests(unittest.TestCase):
         self.assertEqual(logo.get("preserveAspectRatio"), "xMinYMax meet")
         with self._export() as deck:
             slide = ET.fromstring(deck.read("ppt/slides/slide1.xml"))
-            self.assertIsNone(slide.find(".//{*}svgBlip"))
             background, window, vector = slide.findall(".//{*}pic")
+            self.assertIsNone(background.find(".//{*}svgBlip"))
+            self.assertIsNone(window.find(".//{*}svgBlip"))
+            self.assertIsNotNone(vector.find(".//{*}svgBlip"))
+            self.assertGreater(len(slide.findall(".//{*}sp")), 1)
             for pic, sides, alpha in ((background, (10000, 20000, 40000, 30000), 40000),
                                       (window, (20000, 10000, 40000, 50000), 52000)):
                 self.assertEqual(pic.find(".//{*}srcRect").attrib, dict(zip("ltrb", map(str, sides))))
