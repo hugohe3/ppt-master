@@ -74,6 +74,8 @@ from .formula_profile import (
 _MAX_PARSE_DEPTH = 128
 _MAX_MACRO_EXPANSIONS = 500
 _MAX_EXPANDED_LENGTH = 1_048_576
+_MACRO_REFERENCE_RE = re.compile(r"\\.|#([0-9]+)")
+_TRAILING_CONTROL_WORD_RE = re.compile(r"(?<!\\)(?:\\\\)*\\[A-Za-z]+\Z")
 _ENVIRONMENT_NAME_RE = re.compile(r"[A-Za-z]+\*?")
 _COLOR_HEX_RE = re.compile(r"#[0-9A-Fa-f]{6}")
 _LENGTH_RE = re.compile(
@@ -168,7 +170,7 @@ class FormulaCompileError(ValueError):
 @dataclass(frozen=True)
 class _Macro:
     parameter_count: int
-    body: str
+    parts: tuple[str | int, ...]
 
 
 def _is_command_letter(char: str) -> bool:
@@ -238,13 +240,38 @@ def _read_optional_integer(source: str, position: int) -> tuple[int | None, int]
     return int(raw), closing + 1
 
 
+def _parse_macro(count: int, body: str) -> _Macro:
+    """Split literal text from parameter slots once, leaving escaped hashes intact."""
+    parts: list[str | int] = []
+    start = 0
+    for match in _MACRO_REFERENCE_RE.finditer(body):
+        number = match.group(1)
+        if number is None:
+            continue
+        if len(number) != 1 or not 1 <= int(number) <= count:
+            raise FormulaCompileError(f"Macro body uses an invalid parameter number #{number}")
+        parts.extend((body[start:match.start()], int(number) - 1))
+        start = match.end()
+    parts.append(body[start:])
+    return _Macro(count, tuple(parts))
+
+
+def _append_macro_piece(output: list[str], piece: str) -> None:
+    """Keep a control word separate from a following letter after substitution."""
+    if not piece:
+        return
+    if _is_command_letter(piece[0]) and output and _TRAILING_CONTROL_WORD_RE.search(output[-1]):
+        output.append(" ")
+    output.append(piece)
+
+
 def _collect_macros(source: str) -> tuple[str, dict[str, _Macro]]:
     macros: dict[str, _Macro] = {}
     output: list[str] = []
     position = 0
     while position < len(source):
         if source[position] != "\\":
-            output.append(source[position])
+            _append_macro_piece(output, source[position])
             position += 1
             continue
         try:
@@ -267,11 +294,8 @@ def _collect_macros(source: str) -> tuple[str, dict[str, _Macro]]:
                     f"\\{command} requires one control-word macro name"
                 )
             parameter_count, cursor = _read_optional_integer(source, cursor)
-            body, cursor = _read_raw_group(source, cursor)
+            name = name_group[1:]
             count = parameter_count or 0
-            if re.search(r"#(?:0|[1-9][0-9])", body):
-                raise FormulaCompileError("Macro body uses an invalid parameter number")
-            macros[name_group[1:]] = _Macro(count, body)
         else:
             if cursor >= len(source) or source[cursor] != "\\":
                 raise FormulaCompileError("\\def requires one control-word macro name")
@@ -286,8 +310,9 @@ def _collect_macros(source: str) -> tuple[str, dict[str, _Macro]]:
             expected = list(range(1, len(parameters) + 1))
             if parameters != expected:
                 raise FormulaCompileError("\\def parameters must be consecutive from #1")
-            body, cursor = _read_raw_group(source, cursor)
-            macros[name] = _Macro(len(parameters), body)
+            count = len(parameters)
+        body, cursor = _read_raw_group(source, cursor)
+        macros[name] = _parse_macro(count, body)
         position = cursor
     return "".join(output), macros
 
@@ -318,7 +343,7 @@ def _expand_macros(source: str, macros: dict[str, _Macro]) -> str:
         replaced = False
         while position < len(source):
             if source[position] != "\\" or position + 1 >= len(source):
-                output.append(source[position])
+                _append_macro_piece(output, source[position])
                 position += 1
                 continue
             if not _is_command_letter(source[position + 1]):
@@ -335,10 +360,8 @@ def _expand_macros(source: str, macros: dict[str, _Macro]) -> str:
             for _ in range(macro.parameter_count):
                 argument, cursor = _read_macro_argument(source, cursor)
                 arguments.append(argument)
-            body = macro.body
-            for index, argument in enumerate(arguments, start=1):
-                body = body.replace(f"#{index}", argument)
-            output.append(body)
+            for part in macro.parts:
+                _append_macro_piece(output, arguments[part] if isinstance(part, int) else part)
             position = cursor
             expansion_count += 1
             if expansion_count > _MAX_MACRO_EXPANSIONS:
@@ -346,11 +369,11 @@ def _expand_macros(source: str, macros: dict[str, _Macro]) -> str:
                     f"Formula exceeds the {_MAX_MACRO_EXPANSIONS}-macro expansion limit"
                 )
             replaced = True
-        source = "".join(output)
-        if len(source) > _MAX_EXPANDED_LENGTH:
+        if sum(map(len, output)) > _MAX_EXPANDED_LENGTH:
             raise FormulaCompileError(
                 f"Expanded formula exceeds the {_MAX_EXPANDED_LENGTH}-character limit"
             )
+        source = "".join(output)
         if not replaced:
             return source
 

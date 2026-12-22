@@ -31,7 +31,7 @@ from pptx_effects import (
     NATIVE_EFFECT_SHA256_ATTR,
     preserved_native_effect_xml,
 )
-from hyperlink_contract import svg_hyperlink_href
+from hyperlink_contract import anchor_wrapped_group, svg_hyperlink_href
 from pptx_to_svg.preset_authoring import (
     AUTHORING_ATTR,
     AUTHORING_VALUE,
@@ -2399,6 +2399,8 @@ def _extract_text_bullet(
     if first_nonspace and (
         first_nonspace.get(_INLINE_FORMULA_KEY) is not None
         or first_nonspace.get(HYPERLINK_RID_KEY) is not None
+        # DrawingML bullet colors cannot preserve gradient or picture fills.
+        or resolve_url_id(first_nonspace.get('fill_raw', '')) is not None
     ):
         return runs, None
     full_text = ''.join(str(run.get('text', '')) for run in runs)
@@ -2409,7 +2411,7 @@ def _extract_text_bullet(
         return runs, None
 
     marker = match.group('marker')
-    marker_run = _first_nonspace_run(runs) or {}
+    marker_run = first_nonspace or {}
     prefix_runs = _take_leading_chars_from_runs(runs, match.end())
     replacement_prefix = _TEXT_BULLET_MARKERS.get(marker, marker) + (match.group('space') or ' ')
     replacement_runs = [{**marker_run, 'text': replacement_prefix}] if marker_run else []
@@ -5285,7 +5287,7 @@ def project_nested_svg_crop_errors(root: ET.Element) -> list[str]:
         invalid_ancestor: ET.Element | None = None
         while ancestor is not None and ancestor is not root:
             if (
-                ancestor.tag != f'{{{SVG_NS}}}g'
+                (ancestor.tag != f'{{{SVG_NS}}}g' and anchor_wrapped_group(ancestor) is None)
                 or ancestor.get('data-pptx-part') is not None
             ):
                 invalid_ancestor = ancestor

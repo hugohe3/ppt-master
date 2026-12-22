@@ -137,6 +137,6 @@ def treemap(v: Visual) -> dict:
     tiles = element(d.root, "g", id=v.key + "-tiles")
     for i, (name, value) in enumerate(zip(names, values)):
         _tile(d, tiles, boxes[i], name, value, d.colors[i], headings.get(i, ""))
-    d.payload.update(type="treemap", values=values, levels=[groups, names] if groups else [names],
+    d.payload.update(type="treemap", series=v.data["series"], levels=[groups, names] if groups else [names],
                      parent_label_layout="banner" if groups else "none")
     return d.payload

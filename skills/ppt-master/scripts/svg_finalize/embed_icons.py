@@ -127,14 +127,6 @@ def _validate_icon_attr(value: str, attr: str, pattern: re.Pattern[str]) -> str:
     return value
 
 
-def _get_viewbox_size(content: str) -> float:
-    """Extract the width from viewBox attribute (assumed square). Returns 0 if not found."""
-    m = re.search(r'viewBox=["\']0 0 ([\d.]+)', content)
-    if m:
-        return float(m.group(1))
-    return 0
-
-
 def _format_number(value: object) -> str:
     """Format SVG numeric values compactly without losing meaningful precision."""
     if isinstance(value, float):
@@ -378,7 +370,7 @@ def extract_paths_from_icon(
     Returns:
         (elements, style, base_size)
         style: 'fill', 'stroke', or 'preserve'
-        base_size: square icon size, or full viewBox geometry for preserve assets
+        base_size: full viewBox geometry, or the legacy default when absent
     """
     if not icon_path.exists():
         return [], 'fill', 16
@@ -393,11 +385,8 @@ def extract_paths_from_icon(
         raise ValueError(f'{icon_path}: invalid icon XML: {exc}') from exc
     reject_icon_presets(icon_root, source=str(icon_path))
     require_inlined_icons(icon_root, source=str(icon_path))
+    geometry = parse_use_viewbox(icon_root) if 'viewBox' in icon_root.attrib else None
     if preserves_icon_color(icon_root) or (use_element is not None and preserves_icon_color(use_element)):
-        geometry = (
-            parse_use_viewbox(icon_root) if 'viewBox' in icon_root.attrib
-            else _base_geometry(DEFAULT_ICON_BASE_SIZE)
-        )
         elements = _extract_svg_body(content)
         root_attrs = _root_presentation_attrs(content)
         # The body may still use prefixes declared on the discarded SVG root,
@@ -419,12 +408,11 @@ def extract_paths_from_icon(
                 )
                 for element in elements
             ]
-        return elements, 'preserve', geometry
+        return elements, 'preserve', geometry or _base_geometry(DEFAULT_ICON_BASE_SIZE)
 
     style = _detect_icon_style(content)
-    base_size = _get_viewbox_size(content) or 16
     elements = _extract_shape_elements(content, style)
-    return elements, style, base_size
+    return elements, style, geometry or 16
 
 
 def _attr_value(tag_text: str, attr: str) -> str | None:
@@ -601,7 +589,7 @@ def generate_icon_group(
         attrs:     Attributes of the use element
         elements:  List of drawable SVG elements
         style:     'fill', 'stroke', or 'preserve'
-        base_size: Icon's natural size, or full viewBox geometry for preserve assets
+        base_size: Icon's natural size or full viewBox geometry
         used_ids:  Document IDs, extended with each embedded instance's internal IDs
 
     Returns:
@@ -659,10 +647,10 @@ def generate_icon_group(
         if _is_context_attr(key)
     )
 
+    if min_x or min_y:
+        inner_transform = f'translate({_format_number(-min_x)}, {_format_number(-min_y)})'
+        elements_str = f'<g transform="{_xml_attr(inner_transform)}">\n    {elements_str}\n    </g>'
     if style == 'preserve':
-        if min_x or min_y:
-            inner_transform = f'translate({_format_number(-min_x)}, {_format_number(-min_y)})'
-            elements_str = f'<g transform="{_xml_attr(inner_transform)}">\n    {elements_str}\n    </g>'
         return f'''<!-- icon: {_xml_attr(icon_name)} -->
   <g transform="{_xml_attr(transform)}"{context_attrs}>
     {elements_str}

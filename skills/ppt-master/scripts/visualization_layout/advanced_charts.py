@@ -45,7 +45,7 @@ def _header(d):
 
 def _columns(d, top, pareto=False):
     v, s = d.v, d.v.size
-    names, values = d.payload["categories"], d.payload["values"]
+    names, values = d.payload["categories"], d.payload["series"][0]["values"]
     right = s + d.width("100%") if pareto else 0
     width = v.width - right
     slot = width / len(names)
@@ -75,7 +75,7 @@ def _bar(d, x, width, y1, y2, color):
 
 def _waterfall(d, top):
     v, s = d.v, d.v.size
-    values = d.payload["values"]
+    values = d.payload["series"][0]["values"]
     d.payload["subtotals"] = v.data.get("subtotals", [0])
     totals = set(d.payload["subtotals"])
     balance = Decimal(0)
@@ -111,7 +111,7 @@ def _waterfall(d, top):
 
 def _funnel(d, top):
     v, s = d.v, d.v.size
-    stages, values = d.payload["categories"], d.payload["values"]
+    stages, values = d.payload["categories"], d.payload["series"][0]["values"]
     largest = max(values)
     rates = [f"{100 * (n / values[0]):.1f}".removesuffix(".0") + "%" for n in values]
     left = max(map(d.width, stages)) + s
@@ -141,7 +141,7 @@ def _funnel(d, top):
 
 def _pareto(d, top):
     v, s = d.v, d.v.size
-    values = d.payload["values"]
+    values = d.payload["series"][0]["values"]
     slot = _columns(d, top, pareto=True)
     d.payload.update(width=d.w, height=d.y + d.h - v.y - top)
     if d.h < 7 * s:
@@ -176,16 +176,16 @@ def _pareto(d, top):
 
 def chart_ex(v: Visual) -> dict:
     """Share category order and values between editable marks and the workbook."""
-    categories = v.data["categories"]
-    values = v.data["series"][0]["values"]
+    categories, series = v.data["categories"], v.data["series"]
     if v.kind == "pareto_chart":
-        ranked = sorted(zip(categories, values), key=lambda pair: -pair[1])
+        ranked = sorted(zip(categories, series[0]["values"]), key=lambda pair: -pair[1])
         categories, values = map(list, zip(*ranked))
-    count = {"waterfall_chart": 3, "pareto_chart": 2}.get(v.kind, len(values))
+        series = [dict(series[0], values=values)]
+    count = {"waterfall_chart": 3, "pareto_chart": 2}.get(v.kind, len(categories))
     d = Drawing(v, count)
     if len(set(d.colors)) == 1 and count > 1:
         d.colors[:] = [tint_toward(d.colors[0], v.theme["bg"], 0.6 * i / (count - 1)) for i in range(count)]
-    d.payload.update(type=v.kind.removesuffix("_chart"), categories=categories, values=values)
+    d.payload.update(type=v.kind.removesuffix("_chart"), categories=categories, series=series)
     draw = {"waterfall_chart": _waterfall, "pareto_chart": _pareto, "funnel_chart": _funnel}
     draw[v.kind](d, _header(d))
     # Keep the SVG plot comment. ChartEx lays out its own axes.

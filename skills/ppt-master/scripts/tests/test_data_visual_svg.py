@@ -48,6 +48,7 @@ from svg_to_pptx.drawingml.utils import px_to_emu  # noqa: E402
 from svg_to_pptx.native_objects import validate_native_object_marker_with_warnings  # noqa: E402
 from visualization_layout import render  # noqa: E402
 from visualization_layout.spec import (  # noqa: E402
+    CHARTEX,
     CHARTS,
     SVG_ONLY_CHARTS,
     TABLES,
@@ -890,6 +891,16 @@ class AdvancedChartTests(unittest.TestCase):
                     self.assertEqual((code, err), (1, ""), out)
                     self.assertGreater(json.loads(out)["results"][0]["max_drift_px"], 0.5)
 
+    def test_chart_ex_preserves_series_name_in_metadata_and_native_xml(self):
+        for kind in CHARTEX:
+            with self.subTest(kind=kind):
+                spec = _spec(kind)
+                name = spec["series"][0]["name"]
+                fragment = render(spec)
+                _, chart = _native(fragment)
+                self.assertEqual(chart.findtext(".//{*}series/{*}tx/{*}txData/{*}v"), name)
+                self.assertEqual(_payload(ET.fromstring(fragment))["series"][0]["name"], name)
+
     def test_chart_ex_order_labels_and_subtotals(self):
         waterfall = ET.fromstring(render(_spec("waterfall_chart")))
         self.assertEqual(_payload(waterfall)["subtotals"], [0, 2, 4])
@@ -905,7 +916,7 @@ class AdvancedChartTests(unittest.TestCase):
         pareto = ET.fromstring(render(_spec("pareto_chart")))
         payload = _payload(pareto)
         self.assertEqual(payload["categories"], list("ABC"))
-        self.assertEqual(payload["values"], [50, 30, 20])
+        self.assertEqual(payload["series"][0]["values"], [50, 30, 20])
         self.assertTrue({"50", "30", "20", "80%", "100%"} <= {n["text"] for n in payload["notes"]})
         self.assertIsNotNone(pareto.find(".//line[@stroke-dasharray]"))
         tree = _payload(ET.fromstring(render(_spec("treemap_chart"))))

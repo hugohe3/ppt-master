@@ -256,6 +256,37 @@ def build_fill_xml(
     return '<a:noFill/>'
 
 
+# OOXML ST_PresetPatternVal enum — anything outside this set produces a
+# PPTX schema violation ("PowerPoint found a problem with the content").
+OOXML_PATTERN_PRESETS = frozenset({
+    'pct5', 'pct10', 'pct20', 'pct25', 'pct30', 'pct40', 'pct50', 'pct60',
+    'pct70', 'pct75', 'pct80', 'pct90',
+    'horz', 'vert', 'ltHorz', 'ltVert', 'dkHorz', 'dkVert',
+    'narHorz', 'narVert', 'dashHorz', 'dashVert',
+    'cross', 'dnDiag', 'upDiag', 'ltDnDiag', 'ltUpDiag', 'dkDnDiag',
+    'dkUpDiag', 'wdDnDiag', 'wdUpDiag',
+    'dashDnDiag', 'dashUpDiag', 'diagCross',
+    'smCheck', 'lgCheck', 'smGrid', 'lgGrid', 'dotGrid', 'smConfetti',
+    'lgConfetti', 'horzBrick', 'diagBrick', 'solidDmnd', 'openDmnd',
+    'dotDmnd', 'plaid', 'sphere', 'weave', 'wave', 'trellis', 'zigZag',
+    'divot', 'shingle',
+})
+
+
+def parse_pattern_preset(pattern: ET.Element) -> str:
+    """Validate a native pattern, retaining compatibility with unmarked tiles."""
+    label = f'<pattern id="{pattern.get("id", "<unnamed>")}">'
+    if pattern.get('patternTransform') is not None:
+        raise ValueError(f'{label} cannot use patternTransform; remove the unsupported tile transform')
+    preset = pattern.get('data-pptx-pattern') or 'ltUpDiag'
+    if preset not in OOXML_PATTERN_PRESETS:
+        raise ValueError(
+            f'{label} uses data-pptx-pattern="{preset}" which is not in OOXML ST_PresetPatternVal. '
+            'Choose a preset such as smGrid, lgGrid, dotGrid, or ltUpDiag.'
+        )
+    return preset
+
+
 def parse_pattern_colors(
     pattern_elem: ET.Element,
     opacity: float | None = None,
@@ -366,7 +397,7 @@ def build_pattern_fill(
     usage: str = "fill",
 ) -> str:
     """Build native pattFill, retaining the unmarked-pattern compatibility fallback."""
-    prst = pattern_elem.get('data-pptx-pattern') or 'ltUpDiag'
+    prst = parse_pattern_preset(pattern_elem)
     fg_hex, bg_hex, fg_opacity, bg_opacity = parse_pattern_colors(pattern_elem, opacity)
     if not fg_hex:
         return ''

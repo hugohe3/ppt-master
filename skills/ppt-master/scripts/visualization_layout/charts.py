@@ -52,7 +52,7 @@ def _axes(d, left, other, horizontal):
     top = d.legend([a["name"] for a in data["series"]], paired=v.kind in AREAS)
     axis = element(d.root, "g", id=v.key + "-value-axis")
     grid = element(d.root, "g", id=v.key + "-grid")
-    pale = tint_toward(v.theme["secondary_text"], v.theme["bg"], 0.76)
+    pale = v.theme.get("grid") or tint_toward(v.theme["secondary_text"], v.theme["bg"], 0.76)
     ink = v.theme["secondary_text"]
     titles = {}
     primary = data.get("value_title")
@@ -143,7 +143,10 @@ def _axes(d, left, other, horizontal):
             elif n == 0 and not side:
                 element(axis, "line", **ends, stroke=ink, stroke_width=1.35)
             elif guides:
-                element(grid, "line", **ends, stroke=pale, stroke_width=1, stroke_opacity=0.14)
+                if "grid" in v.theme:
+                    d.style["grid_color"] = pale
+                element(grid, "line", **ends, stroke=pale, stroke_width=1,
+                        stroke_opacity=1 if "grid" in v.theme else 0.14)
     d.payload["axes"] = axes
 
 

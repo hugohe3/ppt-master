@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from xml.etree import ElementTree as ET
 
+from hyperlink_contract import effective_top_level
 from pptx_animations import (
     AnimationRowSummary,
     effective_animation_effect_options,
@@ -194,7 +195,7 @@ def _top_level_shape_group_index(slide_svg: str) -> dict[int, tuple[str, ...]]:
 
     groups: dict[int, list[str]] = {}
     group_id_counts: dict[str, int] = {}
-    for child in list(root):
+    for child in map(effective_top_level, root):
         if child.tag != f"{{{_SVG_NS}}}g":
             continue
         if child.get("data-pptx-shape-scope") != "slide":

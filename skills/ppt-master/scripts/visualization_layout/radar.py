@@ -63,8 +63,10 @@ def _web(d, directions, axis):
     d.plot(cx - radius, cy - radius, 2 * radius, 2 * radius)
     d.root[0].text = (f" chart-plot-area: object={v.key} | radar | "
                       f"center: {fmt(cx)},{fmt(cy)} | radius: {fmt(radius)} ")
-    grid = element(d.root, "g", id=v.key + "-grid", fill="none",
-                   stroke=tint_toward(v.theme["secondary_text"], v.theme["bg"], 0.7))
+    pale = v.theme.get("grid") or tint_toward(v.theme["secondary_text"], v.theme["bg"], 0.7)
+    if "grid" in v.theme:
+        d.style["grid_color"] = pale
+    grid = element(d.root, "g", id=v.key + "-grid", fill="none", stroke=pale)
     for tick in axis.ticks[1:]:
         r = radius * axis.fraction(tick)
         vertices = [(cx + dx * r, cy + dy * r) for dx, dy in directions]

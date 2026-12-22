@@ -33,6 +33,7 @@ from pptx_transitions import (
     validate_pptx_morph_pairs,
 )
 from svg_to_pptx.drawingml.converter import convert_svg_to_slide_shapes
+from svg_to_pptx.native_objects import stamp_native_fallback_baseline
 
 
 NS = {
@@ -78,7 +79,7 @@ def _blob(data: bytes) -> dict:
 
 
 class NativeChartRoundtripIdentityTests(unittest.TestCase):
-    def _export(self, body: str, *, trace_out: list | None = None) -> tuple:
+    def _export(self, body: str, **options: object) -> tuple:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             svg = root / "chart.svg"
@@ -87,7 +88,7 @@ class NativeChartRoundtripIdentityTests(unittest.TestCase):
                 encoding="utf-8",
             )
             xml, _media, rels, targets, parts, content_types = convert_svg_to_slide_shapes(
-                svg, resource_root=root, native_objects=True, trace_out=trace_out,
+                svg, resource_root=root, native_objects=True, **options,
             )
         return ET.fromstring(xml), rels, parts, content_types, targets
 
@@ -219,6 +220,41 @@ class NativeChartRoundtripIdentityTests(unittest.TestCase):
         self.assertEqual(len(set(targets)), 2)
         self._assert_unique_ids(slide)
 
+    def _assert_static_frame_identity(self, body: str) -> ET.Element:
+        for explicit in (False, True):
+            ids = {"chart": []}
+            trace = []
+            slide, *_, targets = self._export(
+                body, trace_out=trace, group_shape_ids=ids,
+                animation_group_overrides=frozenset({"chart"}) if explicit else frozenset(),
+            )
+            self.assertEqual(ids["chart"], [29])
+            self.assertEqual(targets, [(29, "chart")] if explicit else [])
+            event = next(event for event in trace[0]["events"] if event.get("id") == "chart")
+            self.assertEqual(event["shape_id"], 29)
+            self.assertTrue(event["identity_required"])
+        return slide
+
+    def test_preserved_graphic_frame_keeps_identity_and_explicit_animation(self) -> None:
+        frame = ET.fromstring(
+            f'<p:graphicFrame xmlns:p="{NS["p"]}" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+            '<p:nvGraphicFramePr><p:cNvPr id="29" name="Source" descr="Original"/>'
+            '<p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>'
+            '<p:xfrm><a:off x="95250" y="95250"/><a:ext cx="952500" cy="952500"/></p:xfrm>'
+            '<a:graphic><a:graphicData uri="urn:test"/></a:graphic></p:graphicFrame>'
+        )
+        blob = _blob(ET.tostring(frame))
+        group = ET.fromstring(
+            f'<g xmlns="{SVG_NS}" id="chart" data-pptx-role="decoration" data-pptx-object="graphic-frame" '
+            'data-pptx-roundtrip-object="graphic-frame" data-pptx-shape-id="29" data-pptx-frame="10 10 100 100">'
+            '<metadata data-pptx-part="roundtrip-graphic-frame" data-pptx-encoding="base64" '
+            f'data-pptx-ooxml-sha256="{blob["sha256"]}">{blob["payload"]}</metadata>'
+            '<rect x="10" y="10" width="100" height="100"/></g>'
+        )
+        stamp_native_fallback_baseline(group)
+        slide = self._assert_static_frame_identity(ET.tostring(group, encoding="unicode"))
+        self.assertEqual(ET.tostring(slide.find(".//p:graphicFrame", NS)).rstrip(), ET.tostring(frame))
+
     def test_source_package_keeps_frame_name_and_exact_parts(self) -> None:
         source, rels, parts, content_types, _targets = self._export(_chart(name="!!source-chart"))
         frame = source.find(".//p:graphicFrame", NS)
@@ -242,3 +278,11 @@ class NativeChartRoundtripIdentityTests(unittest.TestCase):
         self.assertEqual(result_types, content_types)
         self.assertIsNone(slide.find(".//p:grpSp", NS))
         self._assert_unique_ids(slide)
+
+        # Imported frames retain attribute order, and names can contain id-like text.
+        frame.find("p:nvGraphicFramePr/p:cNvPr", NS).attrib = {"name": "Chart id='45'", "id": "29"}
+        package["frame"] = _blob(ET.tostring(frame))
+        slide = self._assert_static_frame_identity(_chart(
+            {"data-pptx-shape-id": "29", "data-pptx-role": "decoration"}, source_package=package,
+        ))
+        self.assertEqual(ET.tostring(slide.find(".//p:graphicFrame", NS)), ET.tostring(frame))

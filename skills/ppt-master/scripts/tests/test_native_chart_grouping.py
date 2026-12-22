@@ -5,12 +5,14 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import io
 import json
 import random
 import sys
 import unittest
 from pathlib import Path
 from xml.etree import ElementTree as ET
+from zipfile import ZipFile
 
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[1]
@@ -87,6 +89,34 @@ def _box(shape: ET.Element, path: str) -> tuple[int, int, int, int]:
 
 
 class NativeChartGroupingTests(unittest.TestCase):
+    def test_chartex_series_names_reference_the_matching_workbook_headers(self) -> None:
+        for kind, columns in (
+            ("treemap", "C"), ("sunburst", "C"), ("histogram", "A"),
+            ("pareto", "B"), ("waterfall", "B"), ("funnel", "B"), ("boxWhisker", "BD"),
+        ):
+            with self.subTest(kind=kind):
+                series = [{"name": f"Revenue & <{col}>", "values": [10, 20]} for col in columns]
+                payload = _payload(type=kind, name="Internal", title="Visible", series=series)
+                if kind in {"histogram", "boxWhisker", "treemap", "sunburst"}:
+                    payload.pop("categories")
+                if kind in {"treemap", "sunburst"}:
+                    payload["levels"] = [["Parent", "Parent"], ["A", "B"]]
+                _, _, ctx = self._convert(_marker(payload))
+                chart = ET.fromstring(ctx.package_files["ppt/charts/chartEx101.xml"])
+                labels = chart.findall(".//cx:series/cx:tx/cx:txData", NS)
+                self.assertEqual(len(labels), len(series))
+                workbook = ctx.package_files["ppt/embeddings/Microsoft_Excel_Sheet101.xlsx"]
+                with ZipFile(io.BytesIO(workbook)) as book:
+                    sheet = ET.fromstring(book.read("xl/worksheets/sheet1.xml"))
+                    for col, item, label in zip(columns, series, labels):
+                        self.assertEqual(label.findtext("cx:f", namespaces=NS), f"Sheet1!${col}$1")
+                        self.assertEqual(label.findtext("cx:v", namespaces=NS), item["name"])
+                        cell = sheet.find(f".//{{*}}c[@r='{col}1']")
+                        if cell.get("t") == "s":
+                            strings = ET.fromstring(book.read("xl/sharedStrings.xml"))
+                            cell = strings[int(cell.findtext("{*}v"))]
+                        self.assertEqual(cell.findtext(".//{*}t"), item["name"])
+
     def test_chartex_resolves_area_and_outside_labels(self) -> None:
         for fill in (None, "none", "#15262C"):
             with self.subTest(fill=fill):

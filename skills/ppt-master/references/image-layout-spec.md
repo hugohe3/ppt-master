@@ -8,7 +8,7 @@ Neutral geometry and review rules for image placement. Select each region from p
 
 ## 1. Geometry Notation & Measured Source Rule
 
-`(x0, y0, W, H)` selected region; `(ws, hs)` measured source size; `R = ws / hs`; `Q = W / H`; `g`, `gx`, `gy` gaps; `ax`, `ay ∈ [0,1]` anchor fractions (`0.5` = centered). All dimensions are finite and positive; **always derive `R` from current measured source data** (`analysis/image_analysis.csv`, or own `viewBox` for standalone `.svg`), never a planned size.
+`(x0, y0, W, H)` selected region; `(ws, hs)` measured source size; `R = ws / hs`; `Q = W / H`; `g`, `gx`, `gy` gaps; `ax`, `ay ∈ [0,1]` anchor fractions (`0.5` = centered). All dimensions are finite and positive; **always derive `R` from current measured source data** (`analysis/image_analysis.csv`, or root `width`/`height` falling back to `viewBox` for standalone `.svg`), never a planned size.
 
 ---
 

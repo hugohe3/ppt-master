@@ -48,6 +48,20 @@ class DrawingMLPaintGeometryTests(unittest.TestCase):
         xml, *_ = convert_svg_to_slide_shapes(self.source, resource_root=self.source.parent)
         return ET.fromstring(xml)
 
+    def test_curve_after_close_starts_at_the_latest_moveto(self) -> None:
+        from svg_to_pptx.drawingml.paths import normalize_path_commands, parse_svg_path, svg_path_to_absolute
+
+        def cubic(path):
+            commands = normalize_path_commands(svg_path_to_absolute(parse_svg_path(path)))
+            return [cmd.args for cmd in commands if cmd.cmd == "C"]
+
+        for prefix in ("M10 10 L100 100 Z", "M3 4L5 6z M10 10 L100 100 z"):
+            for curve in ("Q100 20 140 20", "S100 20 140 20", "A80 50 0 0 1 140 20"):
+                with self.subTest(prefix=prefix, curve=curve):
+                    actual = cubic(f"{prefix} {curve}")
+                    self.assertTrue(actual)
+                    self.assertEqual(actual, cubic(f"{prefix} M10 10 {curve}"))
+
     def test_polyline_closes_only_the_fill(self) -> None:
         self._write(
             '<g fill="#CC2200" fill-opacity="0.5">'

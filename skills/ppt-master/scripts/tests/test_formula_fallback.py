@@ -31,8 +31,15 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 from pptx_ooxml.ooxml import _text_containers  # noqa: E402
 from pptx_shapes.semantic_hash import svg_text_fingerprint  # noqa: E402
+from pptx_to_svg.formula_import import import_formula, opaque_formula_preview  # noqa: E402
 from pptx_to_svg.shape_walker import _resolve_alternate_content  # noqa: E402
+from svg_quality.checker import SVGQualityChecker  # noqa: E402
+from svg_slide import Slide  # noqa: E402
 from svg_to_pptx.drawingml.converter import convert_svg_to_slide_shapes  # noqa: E402
+from svg_to_pptx.native_objects.formula_compiler import (  # noqa: E402
+    FormulaCompileError,
+    compile_latex_to_omml,
+)
 
 
 NS = {
@@ -90,6 +97,30 @@ def _preserved_formula_shape(extra_attributes: str = '') -> str:
     )
 
 
+class FormulaMacroTests(unittest.TestCase):
+    def test_substitution_preserves_control_word_boundaries(self) -> None:
+        for source, expected in (
+            (r'\newcommand{\op}[1]{#1h}\op{\sin}', r'\sin h'),
+            (r'\newcommand{\op}[1]{#1x}\op{\alpha}', r'\alpha x'),
+            (r'\newcommand{\op}[1]{\sin#1}\op{h}', r'\sin h'),
+            (r'\def\op#1#2{#1#2}\op{\sin}{h}', r'\sin h'),
+            (r'\newcommand{\op}[1]{#1}\op{\alpha}x', r'\alpha x'),
+            (r'\sin\newcommand{\op}[1]{#1}h', r'\sin h'),
+            (r'\newcommand{\op}[2]{#1+#2}\op{\#2}{x}', r'\#2+x'),
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(compile_latex_to_omml(source), compile_latex_to_omml(expected))
+
+    def test_unused_macros_reject_invalid_references_at_definition(self) -> None:
+        for source in (
+            r'\newcommand{\op}[1]{#2}x', r'\renewcommand{\op}{#1}x',
+            r'\def\op#1{#2}x', r'\newcommand{\op}[1]{#0}x', r'\newcommand{\op}[1]{#10}x',
+        ):
+            with self.subTest(source=source), self.assertRaisesRegex(FormulaCompileError, 'parameter'):
+                compile_latex_to_omml(source)
+        self.assertEqual(compile_latex_to_omml(r'\newcommand{\op}{\#2}\op'), compile_latex_to_omml(r'\#2'))
+
+
 class FormulaFallbackTests(unittest.TestCase):
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory()
@@ -97,16 +128,77 @@ class FormulaFallbackTests(unittest.TestCase):
         self.root = Path(temporary.name)
         self.svg_path = self.root / '01_formula.svg'
 
-    def _export(self, body: str) -> ET.Element:
+    def _write(self, body: str) -> None:
         self.svg_path.write_text(
             '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">'
             f'{body}</svg>',
             encoding='utf-8',
         )
+
+    def _export(self, body: str) -> ET.Element:
+        self._write(body)
         xml, *_rest = convert_svg_to_slide_shapes(
             self.svg_path, resource_root=self.root,
         )
         return ET.fromstring(xml)
+
+    def _assert_invalid_preview(self, body: str, reason: str) -> None:
+        self._write(body)
+        errors = SVGQualityChecker().check_file(str(self.svg_path))['errors']
+        self.assertTrue(any(reason in error for error in errors), errors)
+        with self.assertRaisesRegex(RuntimeError, reason):
+            convert_svg_to_slide_shapes(self.svg_path, resource_root=self.root)
+
+    def test_block_requires_visible_preview_even_with_explicit_bounds(self) -> None:
+        for preview in (
+            '', '<g/>', '<text x="300" y="290">  </text>',
+            '<g opacity="0"><text x="300" y="290">invisible</text></g>',
+            '<text x="300" y="290" fill="none">invisible</text>',
+            '<rect x="300" y="240" width="30" height="30" opacity="0"/>',
+            '<line x1="300" y1="290" x2="330" y2="290" stroke="#112233" stroke-width="0"/>',
+            '<path d="M300 240"/>',
+        ):
+            with self.subTest(preview=preview):
+                self._assert_invalid_preview(_block_formula(preview), 'visible SVG preview')
+        slide = self._export(_block_formula('<path d="M300 240 L330 240 L330 270 Z" fill="#112233"/>'))
+        self.assertIsNotNone(self._alternate_content(slide).find('mc:Fallback/p:sp', NS))
+
+    def test_shape_only_preview_accepts_non_solid_paint(self) -> None:
+        gradient = (
+            '<defs><linearGradient id="ink" x1="0%" y1="0%" x2="100%" y2="0%">'
+            '<stop offset="0%" stop-color="#334455"/><stop offset="100%" stop-color="#556677"/>'
+            '</linearGradient></defs>'
+        )
+        slide = self._export(gradient + _block_formula('<path d="M300 240 L330 240 L330 270 Z" fill="url(#ink)"/>'))
+        self.assertIsNotNone(self._alternate_content(slide).find('mc:Fallback//a:gradFill', NS))
+        self.assertEqual(SVGQualityChecker().check_file(str(self.svg_path))['errors'], [])
+
+    def test_raw_latex_in_block_or_inline_preview_is_rejected(self) -> None:
+        for preview in (
+            r'\frac{a}{b}', r'\binom{n}{k}', r'\sqrt{x}', r'y=\sum_i x', r'\int', r'\alpha', r'\begin{matrix}',
+        ):
+            with self.subTest(preview=preview, kind='block'):
+                block = _block_formula(f'<text x="300" y="290"><tspan>{preview}</tspan></text>')
+                self._assert_invalid_preview(block, 'raw LaTeX')
+            with self.subTest(preview=preview, kind='inline'):
+                marker = rf'<tspan data-pptx-inline-formula="\frac{{a}}{{b}}">{preview}</tspan>'
+                self._assert_invalid_preview(f'<text x="300" y="290">{marker}</text>', 'raw LaTeX')
+        self._assert_invalid_preview(
+            _block_formula(r'<text x="300" y="290">\fr<tspan>ac</tspan>{a}{b}</text>'), 'raw LaTeX',
+        )
+
+    def test_plain_text_and_symbols_do_not_trigger_raw_latex_errors(self) -> None:
+        preview = r'α + ∫√x, A\B, C:\integer'
+        for body in (
+            _block_formula(
+                rf'<text x="300" y="290"><tspan opacity="0">\frac</tspan>{preview}</text>'
+            ),
+            f'<text x="300" y="290"><tspan data-pptx-inline-formula="x">{preview}</tspan></text>',
+        ):
+            with self.subTest(body=body):
+                self._export(body)
+                errors = SVGQualityChecker().check_file(str(self.svg_path))['errors']
+                self.assertFalse(any('raw LaTeX' in error for error in errors), errors)
 
     def _alternate_content(self, slide: ET.Element) -> ET.Element:
         wrappers = slide.findall('.//mc:AlternateContent', NS)
@@ -136,6 +228,25 @@ class FormulaFallbackTests(unittest.TestCase):
         )
         self.assertEqual(fallback_text, 'DSCR = EBITDA / PD')
         self._assert_unique_shape_ids(slide)
+
+    def test_generated_preview_matches_fallback_and_import(self) -> None:
+        for latex, expected in (
+            (r'\newcommand{\op}[1]{#1h}\op{\sin}', 'sin h'),
+            (r'\binom{n}{k}', 'C(n, k)'), (r'\dbinom{n}{k}', 'C(n, k)'),
+            (r'\tbinom{n}{k}', 'C(n, k)'), (r'\left(\frac{n}{k}\right)', '((n)/(k))'),
+            (r'a\phantom{X}b', 'ab'), (r'a\hphantom{X}b', 'ab'), (r'a\vphantom{X}b', 'ab'),
+        ):
+            with self.subTest(latex=latex):
+                page = Slide().formula('eq', latex, 50, 50, 400, 80)
+                self.svg_path.write_text(page.render(), encoding='utf-8')
+                self.assertEqual(ET.parse(self.svg_path).findtext('.//{*}text'), expected)
+                xml, *_ = convert_svg_to_slide_shapes(self.svg_path, resource_root=self.root)
+                wrapper = self._alternate_content(ET.fromstring(xml))
+                self.assertEqual(wrapper.findtext('mc:Fallback//a:t', namespaces=NS), expected)
+                zone = wrapper.find('mc:Choice//a14:m', NS)
+                self.assertEqual(import_formula(zone, display=True).preview, expected)
+                if 'phantom' in latex:
+                    self.assertEqual(opaque_formula_preview(zone), expected)
 
     def test_missing_formula_style_uses_visible_preview_per_property(self) -> None:
         preview = (

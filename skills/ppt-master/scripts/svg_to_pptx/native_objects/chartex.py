@@ -128,7 +128,8 @@ def _chart_ex_series_name(
     chart_data: dict[str, Any],
 ) -> str:
     return str(
-        _chart_ex_title_text(payload)
+        chart_data.get("series_name")
+        or _chart_ex_title_text(payload)
         or payload.get("name")
         or chart_data["type"].replace("_", " ").title()
     )
@@ -141,6 +142,7 @@ def _chart_ex_series_xml(
     chart_type = chart_data["type"]
     series_name = _xml_escape(_chart_ex_series_name(payload, chart_data))
     if chart_type in {"sunburst", "treemap"}:
+        value_col = _excel_col(len(chart_data["levels"]) + 1)
         layout_id = chart_type
         label_pos = "ctr" if chart_type == "sunburst" else "inEnd"
         layout_pr = ""
@@ -153,7 +155,7 @@ def _chart_ex_series_xml(
             )
         return (
             f'<cx:series layoutId="{layout_id}" uniqueId="{{00000000-0000-4000-8000-000000000001}}">'
-            f'<cx:tx><cx:txData><cx:f>Sheet1!$A$1</cx:f><cx:v>{series_name}</cx:v></cx:txData></cx:tx>'
+            f'<cx:tx><cx:txData><cx:f>Sheet1!${value_col}$1</cx:f><cx:v>{series_name}</cx:v></cx:txData></cx:tx>'
             f'<cx:dataLabels pos="{label_pos}"><cx:visibility seriesName="0" categoryName="1" value="1"/></cx:dataLabels>'
             '<cx:dataId val="0"/>'
             f"{layout_pr}"

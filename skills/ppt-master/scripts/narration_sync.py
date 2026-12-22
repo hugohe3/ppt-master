@@ -65,7 +65,6 @@ from pptx_transitions import (  # noqa: E402
 from svg_to_pptx.animation_config import (  # noqa: E402
     AnimationEffectRow,
     animation_group_effect_entries,
-    morph_group_overrides,
     ordered_animation_effects,
     resolve_morph_pairs,
     resolve_slide_svg_files,
@@ -622,7 +621,6 @@ def _resolve_animation_groups(
     settings: SlideAnimationSettings,
     plan_entries: list[TimingPlanEntry] | None,
     *,
-    morph_ids: set[str] | None = None,
     slide_count: int | None = None,
 ) -> tuple[list[AnimationGroupState], bool]:
     """Resolve one effective sequence, parsing only an ambiguous page SVG."""
@@ -670,8 +668,6 @@ def _resolve_animation_groups(
                 f"top-level group(s): {', '.join(missing_ids)}"
             )
         active_ids = {row.group_id for row in rows}
-        if morph_ids:
-            active_ids.update(morph_ids)
         structural_ids = sorted(
             group_id for group_id in referenced_ids
             if targets_by_id[group_id].structurally_static
@@ -811,7 +807,7 @@ def rebuild_animations(
         motion = _load_deck_motion_handoff(project_path, str(report_path), svg_files)
     canonical = _load_canonical_animation_config(canonical_path)
     slide_names = _animation_slide_names(project_path, canonical, subtitle_dir)
-    morph_overrides = morph_group_overrides(resolve_morph_pairs(slide_names, canonical))
+    resolve_morph_pairs(slide_names, canonical)
     subtitle_paths = [subtitle_dir / f"{slide_name}.srt" for slide_name in slide_names]
     _reject_output_alias(
         output_path,
@@ -914,7 +910,6 @@ def rebuild_animations(
         else:
             states, used_svg = _resolve_animation_groups(
                 project_path, slide_name, canonical_slide, settings, plan_entries,
-                morph_ids=morph_overrides.get(slide_name),
                 slide_count=len(slide_names),
             )
         if used_svg:

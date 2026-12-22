@@ -113,7 +113,7 @@ def _style(v, grid, indents, header_rows, pad):
         level = 0 if header else indents[r - header_rows]
         parent = v.kind == "hierarchical_table" and indented and not level and not header
         band = tint_toward(ink, bg, 0.96) if (r - header_rows) % 2 and not header else bg
-        rule = {"style": "solid", "color": tint_toward(ink, bg, 0.86), "width": 1}
+        rule = {"style": "solid", "color": v.theme.get("border") or tint_toward(ink, bg, 0.86), "width": 1}
         if r == header_rows - 1:
             rule.update(color=accent, width=1.6)
         for c, cell in enumerate(row):

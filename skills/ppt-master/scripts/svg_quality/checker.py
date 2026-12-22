@@ -123,7 +123,6 @@ except ImportError:
 try:
     from svg_to_pptx.animation_config import (
         advance_only_config,
-        effective_top_level as _effective_top_level,
         load_animation_config as _load_animation_config,
         usable_animation_group_id as _usable_animation_group_id,
         validate_animation_config as _validate_animation_config,
@@ -131,7 +130,6 @@ try:
         validate_transition_config as _validate_transition_config,
     )
 except ImportError as exc:
-    _effective_top_level = None
     _load_animation_config = None
     _validate_animation_config = None
     _validate_animation_config_errors = None
@@ -211,11 +209,15 @@ except ImportError:
 try:
     from hyperlink_contract import (
         SHAPE_HYPERLINK_ATTR as _SHAPE_HYPERLINK_ATTR,
+        effective_top_level as _effective_top_level,
         project_hyperlink_errors as _project_hyperlink_errors,
     )
 except ImportError:
     _SHAPE_HYPERLINK_ATTR = 'data-pptx-shape-hyperlink'
     _project_hyperlink_errors = None
+
+    def _effective_top_level(child: ET.Element) -> ET.Element:
+        return child
 
 try:
     from svg_to_pptx.drawingml.converter import (
@@ -231,8 +233,14 @@ except ImportError:
     _preserved_native_text_body = None
 
 try:
-    from svg_to_pptx.drawingml.styles import parse_pattern_colors as _parse_pattern_colors
+    from svg_to_pptx.drawingml.styles import (
+        OOXML_PATTERN_PRESETS,
+        parse_pattern_colors as _parse_pattern_colors,
+        parse_pattern_preset as _parse_pattern_preset,
+    )
 except ImportError:
+    OOXML_PATTERN_PRESETS = frozenset()
+    _parse_pattern_preset = None
     _parse_pattern_colors = None
 
 try:
@@ -4912,6 +4920,7 @@ class SVGQualityChecker:
                     'only on <g> layout modules'
                 )
 
+        root_groups = [unit for unit in map(_effective_top_level, root) if _local_name(unit) == 'g']
         for element in root.iter():
             raw_staging = element.get(_MORPH_STAGING_ATTR)
             if raw_staging is None:
@@ -4929,7 +4938,7 @@ class SVGQualityChecker:
                     'move it to the enclosing ordinary direct-root group'
                 )
                 continue
-            if parent_by_id.get(id(element)) is not root:
+            if element not in root_groups:
                 result['errors'].append(
                     f'{label} {_MORPH_STAGING_ATTR} requires a direct-root '
                     '<g>; move the marked group directly under <svg> or remove '
@@ -4982,11 +4991,6 @@ class SVGQualityChecker:
         bounded_root_groups: List[
             Tuple[ET.Element, Tuple[float, float, float, float]]
         ] = []
-        root_groups = [
-            child
-            for child in list(root)
-            if _local_name(child) == 'g'
-        ]
         require_bounds = (
             self.canonical_authoring
             or self.template_mode
@@ -5508,6 +5512,7 @@ class SVGQualityChecker:
             while parent is not None and parent is not root:
                 direct_child = parent
                 parent = parent_by_id.get(id(direct_child))
+            direct_child = _effective_top_level(direct_child)
 
             lines = self._resolved_text_lines(
                 text_element, parent_by_id, font_sizes, letter_spacings,
@@ -5636,11 +5641,7 @@ class SVGQualityChecker:
                 'indent needs its own <text>)'
             )
 
-        root_groups = [
-            child
-            for child in list(root)
-            if _local_name(child) == 'g'
-        ]
+        root_groups = [unit for unit in map(_effective_top_level, root) if _local_name(unit) == 'g']
         for module in root_groups:
             if self._is_hidden_element(module, parent_by_id):
                 continue
@@ -5888,7 +5889,7 @@ class SVGQualityChecker:
             }
 
         suspects: List[str] = []
-        for group in list(root):
+        for group in map(_effective_top_level, root):
             if (
                 _local_name(group) != 'g'
                 or self._is_hidden_element(group, parent_by_id)
@@ -6783,9 +6784,7 @@ class SVGQualityChecker:
         ungrouped_signatures: List[Tuple[object, ...]] = []
         visual_index = 0
 
-        for child in root:
-            if _effective_top_level is not None:
-                child = _effective_top_level(child)
+        for child in map(_effective_top_level, root):
             tag = _local_name(child)
             if tag in non_visual:
                 continue
@@ -6887,9 +6886,7 @@ class SVGQualityChecker:
         descriptors: List[str] = []
         signatures: List[Tuple[object, ...]] = []
         visual_index = 0
-        for child in root:
-            if _effective_top_level is not None:
-                child = _effective_top_level(child)
+        for child in map(_effective_top_level, root):
             tag = _local_name(child)
             if tag in non_visual:
                 continue
@@ -6914,21 +6911,7 @@ class SVGQualityChecker:
             signatures.append(self._prototype_element_signature(child))
         return descriptors, signatures
 
-    # OOXML ST_PresetPatternVal enum — anything outside this set produces a
-    # PPTX schema violation ("PowerPoint found a problem with the content").
-    _OOXML_PATTERN_PRESETS = frozenset({
-        'pct5', 'pct10', 'pct20', 'pct25', 'pct30', 'pct40', 'pct50', 'pct60',
-        'pct70', 'pct75', 'pct80', 'pct90',
-        'horz', 'vert', 'ltHorz', 'ltVert', 'dkHorz', 'dkVert',
-        'narHorz', 'narVert', 'dashHorz', 'dashVert',
-        'cross', 'dnDiag', 'upDiag', 'ltDnDiag', 'ltUpDiag', 'dkDnDiag',
-        'dkUpDiag', 'wdDnDiag', 'wdUpDiag',
-        'dashDnDiag', 'dashUpDiag', 'diagCross',
-        'smCheck', 'lgCheck', 'smGrid', 'lgGrid', 'dotGrid', 'smConfetti',
-        'lgConfetti', 'horzBrick', 'diagBrick', 'solidDmnd', 'openDmnd',
-        'dotDmnd', 'plaid', 'sphere', 'weave', 'wave', 'trellis', 'zigZag',
-        'divot', 'shingle',
-    })
+    _OOXML_PATTERN_PRESETS = OOXML_PATTERN_PRESETS
 
     def _check_pattern_fills(self, root: ET.Element, result: Dict):
         """Audit <pattern> defs that drive PPTX <a:pattFill> output.
@@ -6981,26 +6964,11 @@ class SVGQualityChecker:
                     "when explicit pattern colors are required. No change is "
                     "required for export."
                 )
-            if pat_id in referenced_patterns and pattern.get('patternTransform'):
-                result['errors'].append(
-                    f"<pattern id=\"{pat_id}\"> cannot use patternTransform; "
-                    "the native preset mapping does not preserve custom tile transforms"
-                )
-            if prst not in self._OOXML_PATTERN_PRESETS:
-                if not prst:
-                    continue
-                result['errors'].append(
-                    f"<pattern id=\"{pat_id}\"> uses data-pptx-pattern=\"{prst}\" "
-                    "which is not in OOXML ST_PresetPatternVal — exported PPTX "
-                    "will fail schema validation ('needs to be repaired'). "
-                    "Use one of: smGrid / lgGrid / dotGrid (grids), "
-                    "ltUpDiag / dkUpDiag / cross / diagCross / weave / plaid / "
-                    "horzBrick (others); see references/native-data-interface.md §1 "
-                    "for the full authoring enum."
-                )
-            elif prst and _parse_pattern_colors is not None:
+            if _parse_pattern_preset is not None:
                 try:
-                    _parse_pattern_colors(pattern)
+                    _parse_pattern_preset(pattern)
+                    if prst:
+                        _parse_pattern_colors(pattern)
                 except ValueError as exc:
                     result['errors'].append(str(exc))
 

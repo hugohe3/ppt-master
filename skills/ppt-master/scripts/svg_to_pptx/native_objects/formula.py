@@ -26,15 +26,31 @@ from xml.etree import ElementTree as ET
 
 from ..drawingml.context import ConvertContext, ShapeResult
 from ..drawingml.text_properties import _resolve_font_sizes, iter_visible_text_styles
-from ..drawingml.utils import _xml_escape, font_px_to_hpt, parse_hex_color
+from ..drawingml.utils import (
+    _extract_inheritable_styles,
+    _xml_escape,
+    font_px_to_hpt,
+    parse_hex_color,
+    parse_opacity,
+    parse_project_geometry_length,
+    parse_project_paint,
+)
 from .formula_compiler import FormulaCompileError, compile_latex_to_omml
+from .formula_profile import (
+    ACCENT_COMMANDS,
+    DELIMITER_COMMANDS,
+    LIMIT_FUNCTIONS,
+    NARY_COMMANDS,
+    STANDARD_FUNCTIONS,
+    SYMBOL_COMMANDS,
+)
 from .formula_run_properties import (
     merge_formula_control_properties,
     merge_formula_run_properties,
     serialize_styled_formula_omml,
 )
 from .marker_attributes import native_import_source
-from .marker_common import _bounds, _hex_or_none
+from .marker_common import _bounds, _element_local_bbox, _fallback_opacity, _hex_or_none, _local_tag, _style_attr
 
 
 DML_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
@@ -44,6 +60,13 @@ MC_NS = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 _MATH_RUN = f"{{{MATH_NS}}}r"
 _DML_RUN_PROPERTIES = f"{{{DML_NS}}}rPr"
 _LANGUAGE_RE = re.compile(r"^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$")
+_PREVIEW_COMMAND_RE = re.compile(r"\\([A-Za-z]+)")
+_MATH_COMMANDS = frozenset({
+    *SYMBOL_COMMANDS, *NARY_COMMANDS, *LIMIT_FUNCTIONS, *STANDARD_FUNCTIONS,
+    *ACCENT_COMMANDS, *DELIMITER_COMMANDS,
+    "frac", "dfrac", "tfrac", "cfrac", "ifrac", "genfrac", "binom", "dbinom", "tbinom",
+    "sqrt", "root", "begin", "end", "left", "right", "middle", "over", "atop", "choose",
+})
 _ALIGNMENTS = {
     "center": ("ctr", "center"),
     "left": ("l", "left"),
@@ -97,6 +120,68 @@ def _formula_language(payload: dict[str, Any], ctx: ConvertContext | None) -> st
     return language
 
 
+def raw_latex_preview_command(text: str) -> str | None:
+    """Match whole math control words or braced commands, not arbitrary backslashes."""
+    for match in _PREVIEW_COMMAND_RE.finditer(text):
+        if match[1] in _MATH_COMMANDS or text.startswith("{", match.end()):
+            return match[0]
+    return None
+
+
+def _has_preview_geometry(node: ET.Element, inherited: dict[str, str]) -> bool:
+    """Allow painted vector previews, including gradients and pre-expansion references."""
+    if _style_attr(node, "display") == "none" or not _fallback_opacity(node, "opacity", 1):
+        return False
+    style = {**inherited, **_extract_inheritable_styles(node)}
+    style["visibility"] = _style_attr(node, "visibility") or inherited.get("visibility", "")
+    tag = _local_tag(node)
+    if tag in {"g", "a", "svg"}:
+        return any(_has_preview_geometry(child, style) for child in node)
+    if style["visibility"] in {"hidden", "collapse"}:
+        return False
+    if tag == "use":
+        return True
+    if tag not in {"circle", "ellipse", "line", "path", "polygon", "polyline", "rect"}:
+        return False
+    bounds = _element_local_bbox(node)
+    if not bounds or bounds[:2] == bounds[2:]:
+        return False
+    try:
+        for channel, default in (("fill", "#000000"), ("stroke", "none")):
+            kind, _, alpha = parse_project_paint(style.get(channel, default), channel)
+            if kind == "none" or not alpha or not parse_opacity(style.get(f"{channel}-opacity")):
+                continue
+            if channel == "stroke":
+                return parse_project_geometry_length(style.get("stroke-width", "1"), "stroke-width") > 0
+            if tag != "line" and bounds[0] != bounds[2] and bounds[1] != bounds[3]:
+                return True
+    except ValueError as exc:
+        raise RuntimeError(f"Invalid native formula preview paint: {exc}") from exc
+    return False
+
+
+def _validate_formula_preview(elem: ET.Element, ctx: ConvertContext | None) -> None:
+    inherited = ctx.inherited_styles if ctx is not None else None
+    frames: dict[ET.Element, set[ET.Element]] = {}
+    for frame, owner, _style in iter_visible_text_styles(elem, inherited):
+        frames.setdefault(frame, set()).add(owner)
+    if not frames and not _has_preview_geometry(elem, inherited or {}):
+        raise RuntimeError("Native PPTX formula requires a non-empty visible SVG preview")
+
+    def visible_text(node: ET.Element, owners: set[ET.Element]):
+        if node in owners:
+            yield node.text or ""
+        for child in node:
+            yield from visible_text(child, owners)
+            if node in owners:
+                yield child.tail or ""
+
+    for frame, owners in frames.items():
+        command = raw_latex_preview_command("".join(visible_text(frame, owners)))
+        if command:
+            raise RuntimeError(f"Native PPTX formula preview contains raw LaTeX {command}; use readable text")
+
+
 def _preview_text_style(elem: ET.Element, ctx: ConvertContext | None) -> dict[str, Any]:
     """Use the first visible preview run, keeping absent properties unspecified."""
     inherited = ctx.inherited_styles if ctx is not None else None
@@ -116,6 +201,16 @@ def _preview_text_style(elem: ET.Element, ctx: ConvertContext | None) -> dict[st
     return defaults
 
 
+def formula_font_size_hpt(size: float) -> int:
+    """Apply the block formula cap and DrawingML's rounded point-size limits."""
+    if size > 400:
+        raise ValueError("Native PPTX formula font_size must not exceed 400 px")
+    try:
+        return font_px_to_hpt(size)
+    except ValueError as exc:
+        raise ValueError("Native PPTX formula font_size is outside the PowerPoint range") from exc
+
+
 def validate_formula_payload(
     payload: dict[str, Any],
     *,
@@ -133,6 +228,8 @@ def validate_formula_payload(
             "Native PPTX formula currently supports independent block formulas only"
         )
 
+    if preview is not None:
+        _validate_formula_preview(preview, ctx)
     if (
         preview is not None and ("color" not in payload or "font_size" not in payload)
         and native_import_source(preview) != "pptx" and not payload.get("preserve_source_style")
@@ -140,14 +237,10 @@ def validate_formula_payload(
         payload = {**_preview_text_style(preview, ctx), **payload}
     raw_font_size = payload.get("font_size", 28)
     font_size_px = _positive_number(raw_font_size, "font_size")
-    if font_size_px > 400:
-        raise RuntimeError("Native PPTX formula font_size must not exceed 400 px")
     try:
-        font_size_hpt = font_px_to_hpt(font_size_px)
+        font_size_hpt = formula_font_size_hpt(font_size_px)
     except ValueError as exc:
-        raise RuntimeError(
-            "Native PPTX formula font_size is outside the PowerPoint range"
-        ) from exc
+        raise RuntimeError(str(exc)) from exc
 
     raw_color = payload.get("color", "#000000")
     color = _hex_or_none(raw_color)
@@ -287,7 +380,8 @@ def build_native_formula(
     )
     omml = _styled_omml(formula_spec)
     fallback_xml = _preview_fallback_xml(elem, ctx, name)
-    fallback = f"\n<mc:Fallback>\n{fallback_xml}\n</mc:Fallback>" if fallback_xml else ""
+    if not fallback_xml:
+        raise RuntimeError("Native PPTX formula requires a convertible visible SVG preview")
 
     xml = f'''<mc:AlternateContent xmlns:mc="{MC_NS}">
 <mc:Choice xmlns:a14="{A14_NS}" Requires="a14">
@@ -313,7 +407,10 @@ def build_native_formula(
 </a:p>
 </p:txBody>
 </p:sp>
-</mc:Choice>{fallback}
+</mc:Choice>
+<mc:Fallback>
+{fallback_xml}
+</mc:Fallback>
 </mc:AlternateContent>'''
     return ShapeResult(
         xml=xml,

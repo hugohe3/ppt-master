@@ -11,7 +11,7 @@ from pathlib import Path, PureWindowsPath
 from typing import Any
 from xml.etree import ElementTree as ET
 
-from hyperlink_contract import SHAPE_HYPERLINK_ATTR
+from hyperlink_contract import SHAPE_HYPERLINK_ATTR, anchor_wrapped_group, effective_top_level
 
 from pptx_animations import (
     ANIMATIONS,
@@ -35,7 +35,7 @@ from pptx_transitions import (
 )
 from slide_roster import discover_slide_svgs
 
-from .drawingml.utils import SVG_NS, XLINK_NS
+from .drawingml.utils import SVG_NS
 from .pptx_package.narration import AUDIO_CONTENT_TYPES
 from .semantic_markers import is_static_page_frame
 
@@ -93,6 +93,7 @@ class GroupTarget:
     hidden_reason: str | None = None
     placeholder: str | None = None
     on_structured_page: bool = False
+    morph_staging: bool = False
 
 
 @dataclass(frozen=True)
@@ -218,39 +219,6 @@ def scan_root_primitives(svg_path: Path) -> dict[str, str]:
     return primitives
 
 
-_ANCHOR_OWN_ATTRIBUTES = frozenset((
-    'href',
-    f'{{{XLINK_NS}}}href',
-    'xlink:href',
-))
-
-
-def anchor_wrapped_group(elem: ET.Element) -> ET.Element | None:
-    """Return the single ``<g>`` a bare hyperlink anchor wraps, else ``None``.
-
-    ``<a href><g id>…</g></a>`` is the canonical whole-object link
-    (native-hyperlinks.md §2). The anchor carries only its target, so the
-    group inside is the page's real top-level unit: it stays the animation
-    anchor and the checker's grouping unit, and export attaches the click to
-    its leaves. An anchor with other attributes or several children is an
-    ordinary container.
-    """
-    if _tag_name(elem) != 'a':
-        return None
-    if any(attr not in _ANCHOR_OWN_ATTRIBUTES for attr in elem.attrib):
-        return None
-    visual = [child for child in elem if _tag_name(child) not in _NON_VISUAL_TAGS]
-    if len(visual) != 1 or _tag_name(visual[0]) != 'g':
-        return None
-    return visual[0]
-
-
-def effective_top_level(elem: ET.Element) -> ET.Element:
-    """Return the element a top-level scan should treat ``elem`` as."""
-    wrapped = anchor_wrapped_group(elem)
-    return elem if wrapped is None else wrapped
-
-
 def usable_animation_group_id(raw: str | None) -> str | None:
     """Return one nonblank SVG animation anchor verbatim, else ``None``."""
     return raw if raw and raw.strip() else None
@@ -327,6 +295,7 @@ def scan_svg_targets(
                 hidden_reason=hidden_reason,
                 placeholder=placeholder,
                 on_structured_page=root.get('data-pptx-layout') is not None,
+                morph_staging=child.get('data-pptx-morph-staging') == 'true',
                 has_hyperlink=(
                     wrapped_by_anchor
                     or raw_child.get(SHAPE_HYPERLINK_ATTR) is not None
@@ -616,14 +585,14 @@ def ordered_animation_effects(
             f'.groups[{json.dumps(group_id, ensure_ascii=False)}]'
         )
         entries = animation_group_effect_entries(group, path=path)
-        # Unnumbered groups follow earlier numbered groups. An SVG index can
-        # collide with the author's order and put a heading behind its body.
+        # The nearest numbered group sets the order, even when it decreases.
+        # For a lifecycle the last explicit row wins.
         for effect_path, cfg in entries:
             if 'order' in cfg:
                 order = cfg['order']
                 if isinstance(order, bool) or not isinstance(order, int) or order <= 0:
                     raise ValueError(f'animations.json {effect_path}.order must be a positive integer')
-                inherited_order = max(inherited_order, order)
+                inherited_order = order
         for index, (effect_path, cfg) in enumerate(entries):
             effect = normalize_animation_effect(cfg.get('effect', slide_effect))
             if effect is not None:
@@ -1716,12 +1685,45 @@ def _unreachable_entrances(rows: list[AnimationEffectRow]) -> list[str]:
     return sorted(hidden)
 
 
+def _morph_staging_errors(
+    targets_by_slide: dict[str, list[GroupTarget]],
+    pairs: list[MorphPair],
+    slides: dict[str, Any],
+    default_transition: str | None,
+    override_transition: bool,
+) -> list[str]:
+    """Require each staged endpoint to be paired on its own Morph transition."""
+    paired_from = {(pair.destination_slide, pair.source_group_id) for pair in pairs}
+    paired_to = {(pair.destination_slide, pair.destination_group_id) for pair in pairs}
+    errors: list[str] = []
+    order = list(targets_by_slide)
+    for source, destination in zip(order, order[1:]):
+        slide = slides.get(destination, {})
+        transition = slide.get('transition') if isinstance(slide, dict) else None
+        effect = default_transition
+        if not override_transition and isinstance(transition, dict):
+            effect = transition.get('effect', effect)
+        if effect != 'morph':
+            continue
+        for name, paired, side in ((source, paired_from, 'from'), (destination, paired_to, 'to')):
+            for target in targets_by_slide[name]:
+                if target.morph_staging and (destination, target.group_id) not in paired:
+                    errors.append(
+                        f'animations.json Morph staging group {name}/{target.group_id} '
+                        f'must be explicitly paired in slide "{destination}" morph.pairs '
+                        f'as "{side}"'
+                    )
+    return errors
+
+
 def validate_animation_config(
     project_path: Path,
     config: dict[str, Any] | None = None,
     config_path: str | None = None,
     *,
     svg_files: list[Path] | None = None,
+    default_transition: str | None = None,
+    override_transition: bool = False,
 ) -> list[str]:
     """Return sidecar-reference diagnostics for the selected SVG slides.
 
@@ -1729,12 +1731,14 @@ def validate_animation_config(
     :func:`validate_animation_config_errors`. Anonymous groups are warnings;
     references to invalid sound files, missing slides/groups, and structural
     targets are fatal at export call sites. Slides omitted from a sparse
-    sidecar inherit defaults.
+    sidecar inherit defaults. Export can supply a resolved deck transition
+    (including "none") and override per-slide effects with a CLI request.
     """
     if config is None:
         config = load_animation_config(project_path, config_path)
-    if not config:
+    if not config and default_transition != 'morph':
         return []
+    config = config or {}
 
     authored = not (project_path / ROUNDTRIP_AUTHORING_DIR).is_dir()
     warnings = _animation_sound_path_errors(project_path, config, check_payload=authored)
@@ -1767,6 +1771,9 @@ def validate_animation_config(
     default_animation: dict[str, Any] = {'effect': 'none'}
     defaults = config.get('defaults', {})
     if isinstance(defaults, dict):
+        transition = defaults.get('transition')
+        if default_transition is None and isinstance(transition, dict):
+            default_transition = transition.get('effect')
         animation_value = defaults.get('animation', {})
         if isinstance(animation_value, dict):
             default_animation = resolve_slide_animation_config(
@@ -1921,6 +1928,9 @@ def validate_animation_config(
         config,
     )
     warnings.extend(morph_errors)
+    warnings.extend(_morph_staging_errors(
+        targets_by_slide, morph_pairs, slides, default_transition, override_transition,
+    ))
     root_primitives_by_slide: dict[str, dict[str, str]] = {}
     if morph_pairs:
         scan_files = svg_files

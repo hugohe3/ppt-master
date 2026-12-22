@@ -162,9 +162,9 @@ Morph tweens matched objects across consecutive slides, so any continuous action
 
 **Hard rule — match object kind and topology**. Pair shape↔shape, picture↔picture or similarly structured group↔group (§2.1). IDs and geometry may differ. A shape paired with a picture or multi-child group cross-fades. Exclude `data-pptx-replace-with="chart"` or `"table"` containers.
 
-**Off-canvas staging** — To slide text through the frame, stage incoming copy below the canvas and outgoing copy above. Use `s.group(..., morph_staging=True)` only for wholly off-canvas endpoints (raw SVG requires a direct-root `<g id>` with valid `data-pptx-bounds` and `data-pptx-morph-staging="true"`). When Morph is enabled, explicitly pair via the destination’s `morph` block. Reserve `data-pptx-shape-name` for imports.
+**Off-canvas staging** — To slide text through the frame, stage incoming copy below the canvas and outgoing copy above. Use `s.group(..., morph_staging=True)` only for wholly off-canvas endpoints (raw SVG requires a direct-root `<g id>` — optionally wrapped in a transparent `<a>` hyperlink — with valid `data-pptx-bounds` and `data-pptx-morph-staging="true"`). When Morph is active on the transition, explicitly pair every staging endpoint via the destination’s `morph.pairs` block. Reserve `data-pptx-shape-name` for imports.
 
-**Not supported**: Slide Zoom / Summary Zoom (build click navigation with `trigger_shape` or hyperlinks) and 3D — perspective, extrusion, and shear fail closed ([`svg-effects.md`](./svg-effects.md) §6.8); build the impression with offset, scale, overlap, and per-facet lightness.
+**Not supported**: Slide Zoom / Summary Zoom (use `trigger_shape` for same-slide click reveals and `#slide-N` hyperlinks for cross-slide navigation) and 3D — perspective, extrusion, and shear fail closed ([`svg-effects.md`](./svg-effects.md) §6.8); build the impression with offset, scale, overlap, and per-facet lightness.
 
 ---
 
@@ -184,7 +184,7 @@ Morph tweens matched objects across consecutive slides, so any continuous action
 | Change one unit across multiple beats | `effects[]` gives the same group ordered successive duties, e.g. enter → move → emphasize → exit (§2) |
 | Let the audience choose what to reveal | `trigger_shape` binds an animation row (`trigger: "on-click"`) to clicking a separate visible control group (§4.2) |
 
-**Registry**: **203 native object presets** — `entrance_*`, `emphasis_*`, `path_*`, `exit_*` (`pptx_animations.py --list` prints the categorized keys; `--describe <effect>` prints exact options). Modes (`auto`, `mixed`, `random`) supply generic entrances only and never select emphasis, path, or exit. Full flags, grammar, and narration interactions: [`pptx-animations.md`](../scripts/docs/pptx-animations.md) §3, §8.
+**Registry**: **203 native object presets** — `entrance_*`, `emphasis_*`, `path_*`, `exit_*` (`pptx_animations.py --list` prints the categorized keys; `--describe <effect>` prints required/optional `effect_options`, e.g. `emphasis_change_font` requires `font_name`). Modes (`auto`, `mixed`, `random`) supply generic entrances only and never select emphasis, path, or exit. Full flags, grammar, and narration interactions: [`pptx-animations.md`](../scripts/docs/pptx-animations.md) §3, §8.
 
 | Start (`--animation-trigger`) | Behavior |
 |---|---|
@@ -215,7 +215,7 @@ For first-pass units follow [`shared-standards-core.md`](./shared-standards-core
 
 **Static layers** — Structural `data-pptx-layer` groups and promoted full-canvas background rectangles cannot animate. Hidden groups (`display="none"`, `visibility="hidden"` or zero opacity) do not export. Hyperlinked groups cannot serve as `trigger_shape` sources.
 
-**Chrome** — Static role/placeholder markers and chrome IDs exclude groups from automatic motion and scaffolding. Name eligible groups explicitly in the sidecar for effects such as background pans (§4.1). Check `list-groups` for classifications including background, header/footer, decor, watermark, page number, nav, logo, `rule` and `hairline-rule` (`commit-rule` remains content).
+**Chrome** — Explicit static role/placeholder markers (`group(role=...)` / `data-pptx-role`) reliably exclude chrome from automatic motion and scaffolding even when referenced as a `trigger_shape` control. Marker-free chrome IDs follow a name heuristic (a `*-header`/`*-footer` group reaching the page's median font size stays a title/content target). Name eligible groups explicitly in the sidecar for intentional effects such as background pans (§4.1). Check `list-groups` for classifications including background, header/footer, decor, watermark, page number, nav, logo, `rule` and `hairline-rule` (`commit-rule` remains content).
 
 **Fallback** — Without a top-level group, automatic animation can target up to 8 eligible root primitives. More than 8 disables fallback.
 
@@ -223,7 +223,7 @@ For first-pass units follow [`shared-standards-core.md`](./shared-standards-core
 
 ## 6. Video Adaptation & Limitations
 
-Video renderers consume the resolved conversion trace through `video_motion_plan.py` ([`video-motion-plan.md`](../scripts/docs/video-motion-plan.md)), never a raw sidecar; the plan locks identity, order, effect, direction, and timing. Validation, read-back, and reverse import rules live in [`pptx-animations.md`](../scripts/docs/pptx-animations.md) §6 and [`pptx-transitions.md`](../scripts/docs/pptx-transitions.md) §6.
+Native PPTX export supports all **203 object animations and 48 transitions** (used directly by PowerPoint's native MP4 export or live slideshow capture per [`video-design.md`](./video-design.md)). Separately, external SVG-native video renderers consume the resolved conversion trace through the auxiliary `video_motion_plan.py` adapter ([`video-motion-plan.md`](../scripts/docs/video-motion-plan.md)), never a raw sidecar; that auxiliary planner currently maps **22 entrance keys and 5 canonical transitions** (unmapped object effects and remaining transitions degrade with `source_effect_supported=false` / `adaptive_crossfade`). Validation, read-back, and reverse import rules live in [`pptx-animations.md`](../scripts/docs/pptx-animations.md) §6 and [`pptx-transitions.md`](../scripts/docs/pptx-transitions.md) §6.
 
 - Generated animation belongs to the native PPTX built from `svg_output/`; `svg_final/` is static and inserting it creates no anchors.
 - PowerPoint OOXML is the compatibility target; other apps may reinterpret behavior trees.

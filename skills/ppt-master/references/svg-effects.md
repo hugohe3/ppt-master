@@ -34,7 +34,7 @@ Write solid paint as `#RRGGBB`, `none`, or `url(#id)`. Put alpha on the owning c
 
 ### 6.3 Gradients and Paint Effects
 
-**Gradients** — Define `<linearGradient>` or `<radialGradient>` directly in `<defs>` with at least two explicit-color stops at non-decreasing offsets in `0..1` (`objectBoundingBox`). Linear export preserves the angle (`Native-normalized`); radial export normalizes the outer circle and retains the focus (`Approximate`).
+**Gradients** — Define `<linearGradient>` or `<radialGradient>` directly in `<defs>` with at least two explicit-color stops at non-decreasing offsets in `0..1` (`objectBoundingBox`). Linear export preserves the angle (`Native-normalized`); radial export normalizes the outer circle and retains the focus (`Approximate`; keep focus `(fx, fy)` strictly inside the outer circle `r`).
 
 **Gradient targets** — Text accepts gradient fills only. For images, place paint on separate overlay geometry. A gradient stroke fails if either intrinsic width or height is zero. Use a closed filled band for a horizontal or vertical gradient.
 
@@ -64,7 +64,7 @@ Write solid paint as `#RRGGBB`, `none`, or `url(#id)`. Put alpha on the owning c
 </defs>
 ```
 
-**Targets** — Apply to `<rect>`, `<circle>`, `<polygon>`, `<path>`, `<text>`, unclipped `<image>`, or helper-authored shape presets. Ordinary groups and `<tspan>` cannot carry filters. For clipped images follow §6.5.
+**Targets** — Apply to `<rect>`, `<circle>`, `<polygon>`, `<path>`, `<text>`, unclipped `<image>`, or helper-authored shape presets and validated compact connectors. Ordinary groups and `<tspan>` cannot carry filters. For clipped images follow §6.5.
 
 **Blur graph** — The full `feGaussianBlur` + optional `feOffset` + `feFlood` + `feComposite` (in) + `feMerge` graph also maps to shadow or glow. Never author bare blur (§6.12).
 
@@ -93,23 +93,23 @@ Write solid paint as `#RRGGBB`, `none`, or `url(#id)`. Put alpha on the owning c
 
 **Lines** — Native preset `stroke-dasharray` sequences (commas or spaces): `none` (`solid`), `1,3` (`dot`), `4,4` or `6,3` (`dash`), `8,4` (`lgDash`), `4,4,1,4` (`dashDot`), `8,4,2,4` (`lgDashDot`), `8,4,2,4,2,4` (`lgDashDotDot`); system dashes: `2,2` (`sysDot`), `3,3` (`sysDash`), `3,3,1,3` (`sysDashDot`), `3,3,1,3,1,3` (`sysDashDotDot`). For a custom dash use one positive unitless `dash gap` pair (longer custom arrays keep only the first pair). `stroke-dashoffset` is specific to §6.10. Caps support `butt|round|square`, joins `miter|round|bevel`, unitless `stroke-miterlimit ≥ 1`, and `vector-effect="non-scaling-stroke"` resolves to native line width.
 
-**Markers** — Match marker paint to line paint using fill for closed ends and stroke for open ends. Marker `<path>` commands must use explicit `M`/`L` per vertex (no `H`/`V`/curves); `markerWidth` maps to DrawingML `sm` (`≤ 2.0`), `med` (`2.0–3.5`), or `lg` (`≥ 3.5`) relative to `stroke-width`. See §1.1 for native line-end geometry.
+**Markers** — Match solid marker paint to matching solid line paint using fill for closed ends and stroke for open ends (gradient strokes cannot combine with line-end markers). Marker `<path>` commands must use explicit `M`/`L` per vertex (no `H`/`V`/curves); `markerWidth` maps to DrawingML `sm` (`≤ 2.0`), `med` (`2.0–3.5`), or `lg` (`≥ 3.5`) relative to `stroke-width`. See §1.1 for native line-end geometry.
 
 ---
 
 ### 6.7 Advanced Text Treatments
 
-Canonical attributes only: `font-weight` (`normal`/`bold`/`100..900`; DrawingML collapses bold at `600`), `font-style` (`normal`/`italic`), `text-anchor` (on `<text>` or ancestor), `text-decoration` (`underline`, `line-through`, or both), direct `baseline-shift="super|sub"` on `<tspan>` (keeps its own `font-size` without auto-shrinking), unitless-px `letter-spacing` & `font-size`, and `xml:space="default|preserve"`. Supported run treatments: inline `<tspan>` emphasis (independent fill/alpha/weight/size/spacing; scalar inline `dx` shifts run spacing but disables bullet promotion), solid outline (`stroke` + `stroke-width`), gradient fill (§6.3), picture/texture fill (§6.3), `<text>` filter shadow/glow (§6.4), and native bullets (leading `· • ● ▪ ■ ◆ ◇ ◦ ‣`, whose marker run may carry its own fill/alpha). Generated text frames top-align.
+Canonical attributes only: `font-weight` (`normal`/`bold`/`100..900`; DrawingML collapses bold at `600`), `font-style` (`normal`/`italic`), `text-anchor` (on `<text>` or ancestor), `text-decoration` (`underline`, `line-through`, or both), direct `baseline-shift="super|sub"` on `<tspan>` (raw SVG keeps its own `font-size` without auto-shrinking; `svg_slide.py` defaults sub/sup to `0.68×` unless `size` is passed), unitless-px `letter-spacing` & `font-size`, and `xml:space="default|preserve"`. Supported run treatments: inline `<tspan>` emphasis (independent fill/alpha/weight/size/spacing; scalar inline `dx` shifts run spacing but disables bullet promotion), solid outline (`stroke` + `stroke-width`), gradient fill (§6.3), picture/texture fill (§6.3), `<text>` filter shadow/glow (§6.4), and native bullets (leading `· • ● ▪ ■ ◆ ◇ ◦ ‣` with solid fill/alpha promote to native bullets; gradient or picture-filled leading symbols remain ordinary text runs to preserve their fill). Generated text frames top-align.
 
-Keep CJK tracking near/below 2% of `font-size` (>5% triggers review). Text outlines are solid only; `textPath`, masks, and text-image knockouts are unsupported. AI decorative lettering is a prepared `<image>`, never native WordArt/warp.
+Keep CJK tracking near/below 2% of `font-size` (>5% requires manual visual review). Text outlines are solid only and reject inherited `stroke-miterlimit`; `textPath`, masks, and text-image knockouts are unsupported. AI decorative lettering is a prepared `<image>`, never native WordArt/warp.
 
 ---
 
 ### 6.8 Transforms, Layering, and Static Reuse
 
-Lowercase `translate`, `scale`, `rotate`, and orthogonal `matrix` only (no `skewX`/`skewY`/shear; `matrix` excludes rounded rects). `<text>` and text-bearing `<g>` accept translate-only lists or a single `rotate` (never scale text — set `font-size` directly). Native chart/table markers accept translate/scale only. Mirror geometry around `cx` with `translate(cx 0) scale(-1 1) translate(-cx 0)` (never mirror text, logos, or directional evidence).
+Lowercase `translate`, `scale`, `rotate`, and orthogonal `matrix` only (no `skewX`/`skewY`/shear; `matrix` excludes rounded rects). `<text>` and text-bearing `<g>` accept translate-only lists or a single `rotate` (never scale text — set `font-size` directly). Native chart/table markers accept translate/scale only. Mirror geometry around `cx` in raw SVG with `translate(cx 0) scale(-1 1) translate(-cx 0)` (never mirror text, logos, or directional evidence).
 
-Document order determines PowerPoint z-order. Local `<use>` expands to cloned native shapes at export.
+Document order determines PowerPoint z-order. Local `<use>` (raw SVG) expands to cloned native shapes at export.
 
 ---
 

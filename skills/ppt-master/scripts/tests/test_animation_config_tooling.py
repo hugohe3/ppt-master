@@ -21,6 +21,7 @@ from pptx_transitions import read_slide_transition_xml  # noqa: E402
 from svg_to_pptx.animation_config import (  # noqa: E402
     build_group_listing,
     build_scaffold,
+    ordered_animation_effects,
     validate_animation_config,
 )
 from svg_to_pptx.pptx_package import cli  # noqa: E402
@@ -53,6 +54,90 @@ class AnimationConfigToolingTests(unittest.TestCase):
             code = animation_main([command, str(self.root), *args])
         self.assertEqual(code, expected, stderr.getvalue())
         return stderr.getvalue() if expected else stdout.getvalue()
+
+    def test_unlisted_group_inherits_nearest_order_after_a_decrease(self) -> None:
+        groups = {'a': {'order': 3}, 'b': {'order': 1}, 'd': {'order': 2}}
+        rows = ordered_animation_effects(['a', 'b', 'c', 'd'], '01', groups, 'entrance_fade')
+        self.assertEqual([row.group_id for row in rows], ['b', 'c', 'd', 'a'])
+
+    def test_unlisted_group_inherits_last_explicit_effect_order(self) -> None:
+        groups = {
+            'a': {'effects': [
+                {'effect': 'exit_fade', 'order': 3},
+                {'effect': 'entrance_fade', 'order': 1},
+            ]},
+            'c': {'order': 2},
+        }
+        rows = ordered_animation_effects(['a', 'b', 'c'], '01', groups, 'entrance_fade')
+        self.assertEqual(
+            [(row.group_id, row.index) for row in rows],
+            [('a', 1), ('b', None), ('c', None), ('a', 0)],
+        )
+
+    def _staged_slides(self) -> None:
+        _write_svg(
+            self.root, '01',
+            '<a href="#slide-2"><g id="incoming" data-pptx-morph-staging="true" '
+            'data-pptx-bounds="1300 40 40 20"><rect x="1300" y="40" width="40" height="20"/></g></a>'
+            '<g id="old"><rect x="80" y="40" width="40" height="20"/></g>',
+        )
+        _write_svg(
+            self.root, '02',
+            '<g id="new"><rect x="80" y="40" width="40" height="20"/></g>'
+            '<g id="outgoing" data-pptx-morph-staging="true" data-pptx-bounds="-80 40 40 20">'
+            '<rect x="-80" y="40" width="40" height="20"/></g>',
+        )
+
+    def test_staging_requires_explicit_pair_on_both_sides_of_morph(self) -> None:
+        self._staged_slides()
+        destination = {'transition': {'effect': 'morph'}}
+        config = {'slides': {'02': destination}}
+        messages = validate_animation_config(self.root, config)
+        self.assertEqual(len(messages), 2, messages)
+        self.assertIn('01/incoming', messages[0])
+        self.assertIn('02/outgoing', messages[1])
+        self.assertTrue(all('morph.pairs' in message for message in messages))
+
+        pairs = {'in': {'from': 'incoming', 'to': 'new'}}
+        destination['morph'] = {'from': '01', 'pairs': pairs}
+        self.assertEqual(validate_animation_config(self.root, config), [messages[1]])
+        pairs['out'] = {'from': 'old', 'to': 'outgoing'}
+        self.assertEqual(validate_animation_config(self.root, config), [])
+
+    def test_staging_on_middle_slide_is_checked_per_active_transition(self) -> None:
+        self._staged_slides()
+        _write_svg(self.root, '03', '<g id="other"><rect width="40" height="20"/></g>')
+        config = {
+            'defaults': {'transition': {'effect': 'morph'}},
+            'slides': {'02': {
+                'transition': {'effect': 'morph'},
+                'morph': {'from': '01', 'pairs': {
+                    'in': {'from': 'incoming', 'to': 'new'},
+                    'out': {'from': 'old', 'to': 'outgoing'},
+                }},
+            }},
+        }
+        messages = validate_animation_config(self.root, config)
+        self.assertEqual(len(messages), 1, messages)
+        self.assertIn('02/outgoing', messages[0])
+        self.assertIn('03', messages[0])
+        config['slides']['03'] = {'transition': {'effect': 'fade'}}
+        self.assertEqual(validate_animation_config(self.root, config), [])
+
+    def test_staging_checks_effective_cli_transition_with_and_without_sidecar(self) -> None:
+        self._staged_slides()
+        args = [str(self.root), '-s', 'svg_output', '-o', str(self.root / 'motion.pptx')]
+        log = io.StringIO()
+        with redirect_stdout(log), redirect_stderr(log):
+            code = cli.main([*args, '-t', 'morph'])
+        self.assertEqual(code, 1, log.getvalue())
+        self.assertIn('morph.pairs', log.getvalue())
+
+        config = {'slides': {'02': {'transition': {'effect': 'morph'}}}}
+        (self.root / 'animations.json').write_text(json.dumps(config), encoding='utf-8')
+        for flags in (['-t', 'none'], ['--no-animations']):
+            with self.subTest(flags=flags), redirect_stdout(log), redirect_stderr(log):
+                self.assertEqual(cli.main([*args, *flags]), 0, log.getvalue())
 
     def test_auto_plan_validates_and_uses_only_visible_content_in_svg_order(self) -> None:
         _write_svg(

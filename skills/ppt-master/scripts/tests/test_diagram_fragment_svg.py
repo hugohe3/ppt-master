@@ -415,7 +415,7 @@ class DiagramFragmentTests(unittest.TestCase):
         return root, summary
 
     def _export(self, *fragments: ET.Element, host_attrs: str = "", facets: int = 0,
-                view_box: str = "0 0 1280 720") -> ET.Element:
+                view_box: str = "0 0 1280 720", expected_panel_gap: float | None = None) -> ET.Element:
         body = "".join(ET.tostring(el, encoding="unicode") for el in fragments)
         slide = self.project / "svg_output/01_flow.svg"
         slide.write_text(
@@ -425,7 +425,13 @@ class DiagramFragmentTests(unittest.TestCase):
         )
         result = SVGQualityChecker(quick_generate=True, canonical_authoring=True).check_file(str(slide))
         self.assertEqual(result["errors"], [])
-        self.assertEqual(result["warnings"], [])
+        if expected_panel_gap is None:
+            self.assertEqual(result["warnings"], [])
+        else:
+            # These dense fixtures exercise card borders and native shape recovery.
+            finding, = [item for item in result["diagnostics"] if item["rule"] == "crowded_sibling_panels"]
+            self.assertEqual(finding["metrics"]["gap_px"], expected_panel_gap)
+            self.assertEqual(result["warnings"], [finding["message"]])
         expected = [el for f in fragments for el in f.findall("./g[@data-pptx-object='connector']")]
         arrows = sum(edge.find("path[@marker-end]") is not None for edge in expected)
         self.assertEqual(result["info"]["carrier_receipt"]["geometry"]["marker_uses"]["end"], arrows)
@@ -2189,7 +2195,7 @@ class DiagramFragmentTests(unittest.TestCase):
                 root, _ = self._render(_spec(nodes=nodes, variant=variant))
                 ids = [e.get("id") for e in root.iter() if e.get("id")]
                 self.assertEqual(len(ids), len(set(ids)))
-                xml = self._export(root)
+                xml = self._export(root, expected_panel_gap=8.49 if variant == "stairs-front" else None)
                 self.assertEqual(len(_native_shapes(xml, "blockArc")), 1 + int(variant == "color-snake"))
                 self.assertGreaterEqual(len(_native_shapes(xml, "roundRect")), 6)
 
@@ -2663,7 +2669,7 @@ class DiagramFragmentTests(unittest.TestCase):
         self.assertEqual((root.get("stroke"), root.get("stroke-width")), ("none", "1"))
         host = ET.Element("g", id="stage", **{"data-pptx-bounds": "0 0 1280 720", "stroke-width": "12"})
         host.append(root)
-        xml = self._export(host)
+        xml = self._export(host, expected_panel_gap=2.0)
         self.assertEqual([int(p.find("a:ln", NS).get("w")) for p in _native_shapes(xml, "roundRect")],
                          [EMU_PER_PX, EMU_PER_PX])
 

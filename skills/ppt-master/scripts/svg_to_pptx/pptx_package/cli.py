@@ -3581,37 +3581,6 @@ Recorded narration:
             print(f"Error: {error}", file=sys.stderr)
         return 1
 
-    config_warnings: list[str] = []
-    if animation_config:
-        reference_messages = validate_animation_config(
-            project_path,
-            animation_config,
-            svg_files=native_files,
-        )
-        config_warnings = [
-            message for message in reference_messages
-            if ' has no id and cannot be customized in animations.json' in message
-        ]
-        reference_errors = [
-            message for message in reference_messages
-            if message not in config_warnings
-        ]
-        if reference_errors:
-            for error in reference_errors:
-                print(f"Error: {error}", file=sys.stderr)
-            return 1
-
-    if animation_config and verbose:
-        config_label = (
-            effective_animation_config
-            or str(project_path / 'animations.json')
-        )
-        print(f"  Animation config: {config_label}")
-        for warning in config_warnings:
-            print(f"  [warn] {warning}")
-    elif args.no_animations and verbose:
-        print("  Animations: disabled")
-
     inherited_motion: dict[str, object] = {}
     if args.inherit_motion_from:
         try:
@@ -3828,6 +3797,39 @@ Recorded narration:
             or inherited_overrides.get('animation_trigger') is True
         ),
     }
+
+    config_warnings: list[str] = []
+    if animation_config or transition == 'morph':
+        reference_messages = validate_animation_config(
+            project_path,
+            animation_config or {},
+            svg_files=native_files,
+            default_transition=transition or 'none',
+            override_transition=animation_cli_overrides['transition'],
+        )
+        config_warnings = [
+            message for message in reference_messages
+            if ' has no id and cannot be customized in animations.json' in message
+        ]
+        reference_errors = [
+            message for message in reference_messages
+            if message not in config_warnings
+        ]
+        if reference_errors:
+            for error in reference_errors:
+                print(f"Error: {error}", file=sys.stderr)
+            return 1
+
+    if animation_config and verbose:
+        config_label = (
+            effective_animation_config
+            or str(project_path / 'animations.json')
+        )
+        print(f"  Animation config: {config_label}")
+        for warning in config_warnings:
+            print(f"  [warn] {warning}")
+    elif args.no_animations and verbose:
+        print("  Animations: disabled")
 
     kiosk = args.kiosk or inherited_motion.get('kiosk') is True
     deck_motion: dict[str, object] = {

@@ -694,6 +694,7 @@ def normalize_path_commands(commands: list[PathCommand]) -> list[PathCommand]:
     """
     result: list[PathCommand] = []
     cx, cy = 0.0, 0.0
+    start_x, start_y = cx, cy
     last_cp_x, last_cp_y = 0.0, 0.0
     last_cmd = ''
 
@@ -702,6 +703,7 @@ def normalize_path_commands(commands: list[PathCommand]) -> list[PathCommand]:
 
         if cmd.cmd == 'M':
             cx, cy = a[0], a[1]
+            start_x, start_y = cx, cy
             last_cp_x, last_cp_y = cx, cy
             result.append(cmd)
         elif cmd.cmd == 'L':
@@ -743,8 +745,10 @@ def normalize_path_commands(commands: list[PathCommand]) -> list[PathCommand]:
                 result.append(bc)
             cx, cy = a[5], a[6]
             last_cp_x, last_cp_y = cx, cy
-        elif cmd.cmd == 'Z':
-            result.append(cmd)
+        elif cmd.cmd in ('Z', 'z'):
+            cx, cy = start_x, start_y
+            last_cp_x, last_cp_y = cx, cy
+            result.append(PathCommand('Z', []))
         else:
             result.append(cmd)
 

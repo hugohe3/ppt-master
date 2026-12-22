@@ -113,7 +113,7 @@ def gantt(v: Visual) -> None:
     for i in range(0, len(tasks), 2):
         element(grid, "rect", x=v.x, y=d.y + i * row, width=v.width, height=row,
                 fill=v.theme["surface"])
-    pale = tint_toward(v.theme["secondary_text"], v.theme["bg"], 0.75)
+    pale = v.theme.get("grid") or tint_toward(v.theme["secondary_text"], v.theme["bg"], 0.75)
     for offset, label in ticks:
         x = d.x + offset * d.w
         d.label(grid, label, x, v.y + 0.85 * s)

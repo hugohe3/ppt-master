@@ -105,7 +105,7 @@ def _common():
     extent = {**_NUMBER, "exclusiveMinimum": 0, "maximum": _MAX_SIDE}
     frame = {"x": origin, "y": origin, "width": extent, "height": extent}
     theme = dict.fromkeys(THEME, _COLOR)
-    theme.update(palette=_array(_COLOR), font_family=_STRING)
+    theme.update(palette=_array(_COLOR), font_family=_STRING, grid=_COLOR, border=_COLOR)
     return {
         "key": {"type": "string", "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"},
         "frame": _object(frame, frame),

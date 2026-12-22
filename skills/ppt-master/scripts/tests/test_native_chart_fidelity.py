@@ -163,6 +163,29 @@ class NumberFormatTests(unittest.TestCase):
 
 
 class ChartExPayloadGuardTests(unittest.TestCase):
+    def test_chartex_rejects_unrepresented_classic_titles_and_style(self) -> None:
+        for kind in ("treemap", "sunburst", "histogram", "pareto", "waterfall", "funnel", "boxWhisker"):
+            payload = {"type": kind, "series": [{"name": "Revenue", "values": [3, 4]}]}
+            if kind not in {"histogram", "boxWhisker"}:
+                payload["categories"] = ["A", "B"]
+            self.assertEqual(_chart_data(payload)["kind"], "chartex")
+            for scope, key, value in (
+                ("", "axis_titles", {"value": "USD"}),
+                ("style", "plot_area_fill", "#123456"),
+                ("style", "grid_color", "#123456"),
+                ("style", "axisTitles", {"category": "Month"}),
+                ("", "valueAxisTitle", "Revenue"),
+                ("", "plotBackground", "#abcdef"),
+                ("", "gridlineColor", "#abcdef"),
+            ):
+                extra = {key: value}
+                if scope:
+                    extra = {scope: extra}
+                with self.subTest(kind=kind, key=key), self.assertRaisesRegex(
+                    RuntimeError, rf"{key}.*classic charts only",
+                ):
+                    _chart_data({**payload, **extra})
+
     def test_chartex_refuses_a_classic_axes_block(self) -> None:
         from svg_to_pptx.native_objects.chart_data import _chart_data
 
@@ -177,6 +200,39 @@ class ChartExPayloadGuardTests(unittest.TestCase):
         self.assertIn("classic charts only", str(caught.exception))
         payload.pop("axes")
         self.assertEqual(_chart_data(payload)["kind"], "chartex")
+
+
+class ClassicSeriesStyleTests(unittest.TestCase):
+    def test_rejects_series_style_fields_the_chart_does_not_render(self) -> None:
+        for key, value, kinds in (
+            ("point_colors", ["#abcdef"] * 3, ("area", "radar", "radarMarkers", "radarFilled")),
+            ("line_width", 2, ("column", "bar")),
+            ("fill_opacity", 0, ("bar", "column", "line", "pie", "doughnut", "pieOfPie", "radar")),
+        ):
+            for kind in kinds:
+                with self.subTest(kind=kind, key=key), self.assertRaisesRegex(RuntimeError, key):
+                    _chart_data(_bar_payload(type=kind, series=[{"values": [1, 2, 3], key: value}]))
+        with self.assertRaisesRegex(RuntimeError, "point_colors"):
+            _chart_data(_bar_payload(type="area", pointColors=["#abcdef"] * 3))
+
+    def test_combo_normalizes_plot_type_before_checking_series_style(self) -> None:
+        chart = {"type": "combo", "categories": ["A", "B"]}
+        area = {"type": "line", "area_fill": True, "values": [1, 2], "fillOpacity": 0.3, "lineWidth": 2}
+        line = {"type": "line", "values": [3, 4], "line_width": 3, "pointColors": [None, "#123456"]}
+        data = _chart_data({**chart, "series": [area, line]})
+        self.assertEqual([plot["type"] for plot in data["plots"]], ["area", "line"])
+        self.assertEqual(data["series"][0]["fill_opacity"], 0.3)
+        self.assertEqual(data["series"][1]["line_width"], 3)
+        for kind, key, value in (
+            ("column", "line_width", 2), ("line", "fill_opacity", 0.4),
+            ("area", "point_colors", ["#123456", "#abcdef"]),
+        ):
+            item = {"values": [4, 5], key: value}
+            with self.subTest(kind=kind, key=key):
+                with self.assertRaisesRegex(RuntimeError, key):
+                    _chart_data({**chart, "series": [line, {"type": kind, **item}]})
+                with self.assertRaisesRegex(RuntimeError, key):
+                    _chart_data({**chart, "plots": [{"type": kind, "series": [item]}]})
 
 
 class CategoryOrderTests(unittest.TestCase):

@@ -160,7 +160,7 @@ class MotionContractTests(unittest.TestCase):
         self.assertEqual([row.offset_ms for row in rows], [0, 400, 1000])
         self.assertEqual([row.shape_id for row in rows], sorted(row.shape_id for row in rows))
 
-    def test_sync_counts_chrome_promoted_by_both_morph_endpoints(self) -> None:
+    def test_sync_excludes_static_morph_endpoints_from_automatic_entrances(self) -> None:
         page = self.slide.read_text(encoding="utf-8").replace('id="alpha"', 'id="footer"')
         self.slide.write_text(page, encoding="utf-8")
         (self.source / "02.svg").write_text(page, encoding="utf-8")
@@ -178,10 +178,37 @@ class MotionContractTests(unittest.TestCase):
         with zipfile.ZipFile(self._export("morph", "--recorded-narration", "audio")) as deck:
             for number in (1, 2):
                 groups = derived["slides"][f"{number:02}"]["groups"]
-                self.assertIn("footer", groups)
+                self.assertNotIn("footer", groups)
                 slide = deck.read(f"ppt/slides/slide{number}.xml")
                 rows = read_slide_animation_sequence(slide).rows
-                self.assertEqual(rows[1].offset_ms, 400)
+                endpoint = ET.fromstring(slide).find(".//{*}cNvPr[@name='!!k']")
+                self.assertIsNotNone(endpoint)
+                self.assertEqual(len(rows), 2)
+                self.assertNotIn(int(endpoint.get("id")), [row.shape_id for row in rows])
+                # Beta still starts at the narration cue after its lead-in.
+                self.assertEqual(rows[0].offset_ms, 400)
+
+    def test_trigger_identity_does_not_grant_automatic_entrance(self) -> None:
+        page = self.slide.read_text(encoding="utf-8").replace(
+            'id="alpha"', 'id="control" data-pptx-role="decoration"')
+        self.slide.write_text(page, encoding="utf-8")
+        for mode in ("auto", "entrance_fade"):
+            for explicit in (False, True):
+                with self.subTest(mode=mode, explicit=explicit):
+                    groups = {"beta": {"effect": "entrance_fade", "trigger_shape": "control"}}
+                    if explicit:
+                        groups["control"] = {"effect": "entrance_appear"}
+                    config = {"slides": {"01": {"groups": groups}}}
+                    self.config.write_text(json.dumps(config), encoding="utf-8")
+                    with zipfile.ZipFile(self._export(f"trigger-{mode}-{explicit}", "-a", mode)) as deck:
+                        slide = deck.read("ppt/slides/slide1.xml")
+                    rows = read_slide_animation_sequence(slide).rows
+                    control = ET.fromstring(slide).find(".//{*}cNvPr[@name='control']")
+                    control_id = int(control.get("id"))
+                    self.assertEqual([r.trigger_shape_id for r in rows if r.trigger_shape_id], [control_id])
+                    self.assertEqual([r.effect for r in rows if r.shape_id == control_id],
+                                     ["entrance_appear"] if explicit else [])
+                    self.assertEqual(len(rows), 3 if explicit else 2)
 
     def test_recording_inherits_no_transition_and_kiosk(self) -> None:
         config = {"defaults": {"animation": {"effect": "entrance_fade"}}}

@@ -21,6 +21,7 @@ from __future__ import annotations
 from xml.etree import ElementTree as ET
 
 from ..drawingml.utils import parse_inline_style, parse_svg_color
+from .formula import raw_latex_preview_command
 from .formula_compiler import (
     FormulaCompileError,
     compile_latex_to_inline_omml,
@@ -124,6 +125,8 @@ def inline_formula_marker_errors(root: ET.Element) -> list[str]:
                 f"{label} preview cannot contain leading or trailing whitespace; "
                 "place spacing in the surrounding text"
             )
+        elif command := raw_latex_preview_command(marker.text):
+            errors.append(f"{label} preview contains raw LaTeX {command}; use readable text")
 
         positioned = [name for name in _POSITION_ATTRIBUTES if marker.get(name) is not None]
         if positioned:

@@ -46,33 +46,36 @@ def _chart_list(value: Any, field_name: str) -> list[Any]:
     return value
 
 
-_ALLOWED_CHART_STYLE_KEYS = frozenset({
+_CLASSIC_ONLY_STYLE_KEYS = frozenset({
+    "axis_titles", "axisTitles",
+    "category_axis_title", "categoryAxisTitle",
+    "grid_color", "gridColor", "gridline_color", "gridlineColor",
+    "plot_area_fill", "plotAreaFill", "plot_background", "plotBackground",
+    "secondary_value_axis_title", "secondaryValueAxisTitle",
+    "value_axis_title", "valueAxisTitle",
+    "x_axis_title", "xAxisTitle",
+    "y_axis_title", "yAxisTitle",
+})
+
+_ALLOWED_CHART_STYLE_KEYS = _CLASSIC_ONLY_STYLE_KEYS | frozenset({
     "axis_color", "axisColor", "axis_line_color", "axisLineColor",
     "axis_font_size", "axisFontSize",
     "axis_title_font_size", "axisTitleFontSize",
-    "axis_titles", "axisTitles",
     "background", "background_color", "backgroundColor",
     "caption_font_size", "captionFontSize",
-    "category_axis_title", "categoryAxisTitle",
     "chart_area_fill", "chartAreaFill", "chart_fill", "chartFill",
     "chart_font_size", "chartFontSize",
     "colors", "fill",
     "font_color", "fontColor", "font_face", "fontFace",
     "font_family", "fontFamily", "font_size",
-    "grid_color", "gridColor", "gridline_color", "gridlineColor",
     "label_color", "labelColor",
     "legend_font_size", "legendFontSize", "legend_position",
     "note_font_size", "noteFontSize",
-    "plot_area_fill", "plotAreaFill", "plot_background", "plotBackground",
-    "secondary_value_axis_title", "secondaryValueAxisTitle",
     "show_legend", "show_value_axis_labels", "showValueAxisLabels",
     "subtitle_font_size", "subtitleFontSize",
     "text_color", "textColor",
     "tick_font_size", "tickFontSize",
     "title_font_size", "titleFontSize",
-    "value_axis_title", "valueAxisTitle",
-    "x_axis_title", "xAxisTitle",
-    "y_axis_title", "yAxisTitle",
 })
 
 _COMMON_CHART_TOP_LEVEL_KEYS = (
@@ -1215,6 +1218,11 @@ def _category_series(
             item.get("pointColors"),
             root_point_colors if idx == 1 else None,
         )
+        if raw_point_colors is not None and chart_type in {"area", "radar"}:
+            raise RuntimeError(
+                f"Native PPTX {chart_type} chart does not support series[].point_colors; "
+                "use series colors instead"
+            )
         point_colors = [
             _point_color(color, chart_type)
             for color in _chart_list(raw_point_colors, "series[].point_colors")
@@ -1232,6 +1240,11 @@ def _category_series(
             item.get("fillOpacity"),
         )
         if fill_opacity is not None:
+            if chart_type != "area":
+                raise RuntimeError(
+                    f"Native PPTX {chart_type} chart series[].fill_opacity requires an area series "
+                    "(for a combo line plot, set area_fill: true)"
+                )
             fill_opacity = _number(fill_opacity, "series fill_opacity")
             if not 0 <= fill_opacity <= 1:
                 raise RuntimeError(
@@ -1243,6 +1256,11 @@ def _category_series(
             item.get("lineWidth"),
         )
         if line_width is not None:
+            if chart_type in {"bar", "column"}:
+                raise RuntimeError(
+                    f"Native PPTX {chart_type} chart does not support series[].line_width; "
+                    "use line_width on a line or area series"
+                )
             line_width = _number(line_width, "series line_width")
             if line_width <= 0:
                 raise RuntimeError("Native PPTX chart series line_width must be positive")
@@ -1391,18 +1409,6 @@ def _combo_plot_type(plot_payload: dict[str, Any]) -> tuple[str, str | None, str
     return chart_type, alias_grouping, alias_style
 
 
-def _plot_series_area_style(plot_payload: dict[str, Any]) -> bool:
-    for item in _chart_list(plot_payload.get("series", []), "series"):
-        if not isinstance(item, dict):
-            continue
-        if _first_present(
-            item.get("fill_opacity"),
-            item.get("fillOpacity"),
-        ) is not None:
-            return True
-    return False
-
-
 def _combo_series_indices(
     plot_payload: dict[str, Any],
     series_count: int,
@@ -1433,10 +1439,6 @@ def _combo_plot_entry(
     fallback_series: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     chart_type, alias_grouping, alias_style = _combo_plot_type(plot_payload)
-    if chart_type == "line" and _plot_series_area_style(plot_payload):
-        raise RuntimeError(
-            "Native PPTX combo line plot with series fill_opacity requires area_fill: true"
-        )
     axis = _combo_axis_name(plot_payload)
     category_role = "secondary_category" if axis == "secondary" else "category"
     axis_is_date = axes.get(category_role, {}).get("kind") == "date"
@@ -1691,14 +1693,13 @@ def _combo_chart_data(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _chart_values(payload: dict[str, Any], field_name: str = "values") -> list[int | float]:
-    raw_values = payload.get(field_name)
+def _single_series_chartex_data(payload: dict[str, Any], chart_type: str) -> dict[str, Any]:
+    raw_values = payload.get("values")
     raw_series = payload.get("series")
+    name = None
     if raw_values is not None and raw_series is not None:
-        raise RuntimeError(
-            f"Native PPTX chart cannot specify both {field_name} and series"
-        )
-    if raw_values is None and raw_series is not None:
+        raise RuntimeError("Native PPTX chart cannot specify both values and series")
+    if raw_series is not None:
         series_list = _chart_list(raw_series, "series")
         if len(series_list) != 1:
             raise RuntimeError(
@@ -1712,11 +1713,15 @@ def _chart_values(payload: dict[str, Any], field_name: str = "values") -> list[i
             frozenset({"name", "values"}),
             "ChartEx series[]",
         )
+        name = first_series.get("name")
         raw_values = first_series.get("values")
-    values = [_chart_number(value) for value in _chart_list(raw_values, field_name)]
+    values = [_chart_number(value) for value in _chart_list(raw_values, "values")]
     if not values:
-        raise RuntimeError(f"Native PPTX chart {field_name} must be a non-empty list")
-    return values
+        raise RuntimeError("Native PPTX chart values must be a non-empty list")
+    data = {"kind": "chartex", "type": chart_type, "values": values}
+    if name is not None and name != "":
+        data["series_name"] = str(name)
+    return data
 
 
 def _chart_categories(payload: dict[str, Any], count: int | None = None) -> list[str]:
@@ -1791,33 +1796,19 @@ def _treemap_parent_labels(payload: dict[str, Any]) -> str:
 
 def _chartex_chart_data(payload: dict[str, Any], chart_type: str) -> dict[str, Any]:
     if chart_type in {"sunburst", "treemap"}:
-        values = _chart_values(payload)
-        levels = _hierarchy_levels(payload, len(values))
-        data = {
-            "kind": "chartex",
-            "levels": levels,
-            "type": chart_type,
-            "values": values,
-        }
+        data = _single_series_chartex_data(payload, chart_type)
+        data["levels"] = _hierarchy_levels(payload, len(data["values"]))
         if chart_type == "treemap":
             data["parent_labels"] = _treemap_parent_labels(payload)
         return data
 
     if chart_type == "histogram":
-        return {
-            "kind": "chartex",
-            "type": chart_type,
-            "values": _chart_values(payload),
-        }
+        return _single_series_chartex_data(payload, chart_type)
 
     if chart_type in {"funnel", "pareto", "waterfall"}:
-        values = _chart_values(payload)
-        data = {
-            "categories": _chart_categories(payload, len(values)),
-            "kind": "chartex",
-            "type": chart_type,
-            "values": values,
-        }
+        data = _single_series_chartex_data(payload, chart_type)
+        values = data["values"]
+        data["categories"] = _chart_categories(payload, len(values))
         if chart_type == "waterfall":
             _reject_conflicting_aliases(
                 payload,
@@ -2105,6 +2096,15 @@ def _chart_data(payload: dict[str, Any], *, preserve_source: bool = False) -> di
         chart_data["plot_area"] = plot_area
         return chart_data
     if chart_type in _CHARTEX_CHART_TYPES:
+        unsupported = sorted(_CLASSIC_ONLY_STYLE_KEYS.intersection(payload))
+        unsupported.extend(
+            f"style.{key}" for key in sorted(_CLASSIC_ONLY_STYLE_KEYS.intersection(raw_style or {}))
+        )
+        if unsupported:
+            raise RuntimeError(
+                f"Native PPTX chart fields {', '.join(unsupported)} are supported for classic charts only; "
+                f"use companion text for axis titles and supported ChartEx {chart_type} style fields"
+            )
         return _chartex_chart_data(payload, chart_type)
     if chart_type == "stock":
         chart_data = _stock_chart_data(payload)

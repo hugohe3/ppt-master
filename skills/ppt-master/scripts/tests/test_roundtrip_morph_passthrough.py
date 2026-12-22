@@ -152,6 +152,22 @@ class RoundtripMorphPassthroughTests(unittest.TestCase):
         rels = f'ppt/slides/_rels/slide{index}.xml.rels'
         self.assertEqual(parts[rels], self.source_parts[rels])
 
+    def test_linked_imported_group_owns_animation_and_preserved_morph_identity(self) -> None:
+        from pptx_to_svg.animation_import import _top_level_shape_group_index
+        from svg_to_pptx.pptx_package.builder import _roundtrip_morph_shape_ids
+
+        path = self.root / 'slide_01.svg'
+        xml = (
+            f'<svg xmlns="{NS["s"]}" viewBox="0 0 960 540">'
+            '<a href="#slide-2" data-pptx-source-href="#slide-2">'
+            '<g id="hero" data-pptx-shape-id="29" data-pptx-shape-scope="slide">'
+            '<rect width="40" height="20"/></g></a></svg>'
+        )
+        path.write_text(xml, encoding='utf-8')
+        self.assertEqual(_top_level_shape_group_index(xml), {29: ('hero',)})
+        self.assertEqual(_roundtrip_morph_shape_ids(path, {'hero'}), {('slide_01', 'hero'): 29})
+        self.assertEqual(_top_level_shape_group_index(xml.replace('<a ', '<a opacity="0.5" ')), {})
+
     def test_preserved_source_and_rebuilt_destination(self) -> None:
         self._import()
         self._edit(2)

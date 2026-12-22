@@ -188,11 +188,20 @@ def _normalize_colors(root: ET.Element, palette: ColorPalette | None) -> float:
     return next(iter(opacities), 1.0)
 
 
+def _hidden_phantom(element: ET.Element) -> bool:
+    return _property_value(element, "phantPr", "show", "on") in {"off", "false", "0"}
+
+
 def opaque_formula_preview(math_zone: ET.Element) -> str:
     """Return readable source text without claiming native reconstruction."""
+    hidden = {
+        item for phantom in math_zone.iter(f"{_M}phant") if _hidden_phantom(phantom)
+        for item in phantom.iter(f"{_M}t")
+    }
     text = "".join(
         item.text or ""
         for item in math_zone.iter(f"{_M}t")
+        if item not in hidden
     ).strip()
     return text or "[unsupported formula]"
 
@@ -564,7 +573,13 @@ def _preview_node(element: ET.Element) -> str:
         left = _property_value(element, "dPr", "begChr", "(")
         right = _property_value(element, "dPr", "endChr", ")")
         separator = _property_value(element, "dPr", "sepChr", "")
-        segments = [_preview_children(child) for child in element.findall(f"{_M}e")]
+        arguments = element.findall(f"{_M}e")
+        # Office represents a binomial as a single barless stack in parentheses.
+        if (left, right) == ("(", ")") and len(arguments) == 1 and len(arguments[0]) == 1:
+            stack = arguments[0][0]
+            if stack.tag == f"{_M}f" and _property_value(stack, "fPr", "type", "bar") == "noBar":
+                return f"C({_preview_argument(stack, 'num')}, {_preview_argument(stack, 'den')})"
+        segments = [_preview_children(child) for child in arguments]
         return left + separator.join(segments) + right
     if name == "m":
         rows = [
@@ -598,7 +613,12 @@ def _preview_node(element: ET.Element) -> str:
             _preview_argument(element, "lim"),
         )
     if name == "func":
-        return _preview_argument(element, "fName") + _preview_argument(element, "e")
+        function = _preview_argument(element, "fName")
+        argument = _preview_argument(element, "e")
+        separator = " " if function[-1:].isalpha() and argument[:1].isalpha() else ""
+        return function + separator + argument
+    if name == "phant" and _hidden_phantom(element):
+        return ""
     if name in {"box", "phant"}:
         return _preview_argument(element, "e")
     if name == "borderBox":

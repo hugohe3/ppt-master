@@ -64,6 +64,8 @@ conversion trace.
 
 ## 3. Effect Mapping
 
+`video_motion_plan.py` currently maps 22 canonical entrance keys (below) and 5 canonical transitions; other PowerPoint-native animations/transitions remain fully supported in PPTX export but mark `source_effect_supported=false` and fall back (e.g. `adaptive_crossfade`) in this auxiliary planner. Official MP4 delivery uses PowerPoint's native export or live slideshow capture per [`video-design.md`](../../references/video-design.md).
+
 Each object keeps `source_effect` and receives a compatible video family:
 
 | Source effect | Video family |

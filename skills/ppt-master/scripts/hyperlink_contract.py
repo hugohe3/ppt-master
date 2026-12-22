@@ -37,6 +37,9 @@ SLIDE_JUMP_ACTION = "ppaction://hlinksldjump"
 SHAPE_HYPERLINK_ATTR = "data-pptx-shape-hyperlink"
 SOURCE_HREF_ATTR = "data-pptx-source-href"
 ADOPTED_SOURCE_LINK_ATTR = "data-pptx-adopted-source-link"
+_ANCHOR_OWN_ATTRIBUTES = frozenset({
+    "href", f"{{{XLINK_NS}}}href", "xlink:href", SOURCE_HREF_ATTR, ADOPTED_SOURCE_LINK_ATTR,
+})
 
 _SLIDE_TARGET_RE = re.compile(r"#slide-([1-9][0-9]*)")
 _URI_SCHEME_RE = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*):")
@@ -85,6 +88,22 @@ def _local_name(elem: ET.Element) -> str:
     if not isinstance(elem.tag, str):
         return str(elem.tag)
     return elem.tag.rsplit("}", 1)[-1]
+
+
+def anchor_wrapped_group(elem: ET.Element) -> ET.Element | None:
+    """Unwrap only a single group with a link and optional round-trip provenance."""
+    if elem.tag not in ("a", f"{{{SVG_NS}}}a") or not _ANCHOR_OWN_ATTRIBUTES.issuperset(elem.attrib):
+        return None
+    visual = [child for child in elem if _local_name(child) not in _NON_OUTPUT_ANCESTORS]
+    if len(visual) != 1 or visual[0].tag not in ("g", f"{{{SVG_NS}}}g"):
+        return None
+    return visual[0]
+
+
+def effective_top_level(elem: ET.Element) -> ET.Element:
+    """Return the visual unit used by layout, animation, and shape identity scans."""
+    wrapped = anchor_wrapped_group(elem)
+    return elem if wrapped is None else wrapped
 
 
 def parse_hyperlink_target(

@@ -41,7 +41,7 @@ if str(_SCRIPTS_DIR) not in sys.path:
 
 from console_encoding import configure_utf8_stdio  # noqa: E402
 from delivery_artifacts import file_sha256, write_atomic_json  # noqa: E402
-from diagram_layout.colors import _luminance, contrast_text, readable  # noqa: E402
+from diagram_layout.colors import _luminance, contrast_text, readable, tint_toward  # noqa: E402
 from hyperlink_contract import parse_hyperlink_target  # noqa: E402
 from pptx_shapes import CONNECTOR_PRESET_TYPES  # noqa: E402
 from pptx_to_svg.ln_to_svg import SIZE_BUCKET, _build_arrow_marker  # noqa: E402
@@ -123,6 +123,28 @@ _MARKER_TYPES = {
 def _positive(*values):
     if any(isinstance(v, bool) or not math.isfinite(v) or v <= 0 for v in values):
         raise ValueError("Expected positive finite dimensions or weights")
+
+
+def _icon_size(name: str, size: float, project: Path | None) -> tuple[float, float]:
+    """Mirror the icon expander's longest-side sizing when artwork is available."""
+    from resource_paths import icon_dir_for_project
+    from svg_finalize.embed_icons import resolve_icon_path
+    from svg_to_pptx.use_expander import parse_use_viewbox
+
+    roots = [_SCRIPTS_DIR.parent / "templates" / "icons"]
+    if project is not None:
+        roots.insert(0, icon_dir_for_project(project))
+    for root in roots:
+        try:
+            path, _ = resolve_icon_path(name, root)
+            _, _, width, height = parse_use_viewbox(ET.parse(path).getroot())
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError, ET.ParseError):
+            break
+        scale = size / max(width, height)
+        return width * scale, height * scale
+    return size, size
 
 
 def _count(n):
@@ -830,14 +852,16 @@ class Slide:
 
         native_enabled(spec)
         theme = self._theme_with_font(spec)
-        bg = self._root[0].get("fill", "")
-        if "bg" not in theme and _HEX_RE.fullmatch(bg):
+        bg = theme.get("bg") or self._root[0].get("fill", "")
+        if isinstance(bg, str) and _HEX_RE.fullmatch(bg):
             theme["bg"] = bg
             # Chart labels sit directly on the canvas, table cells use the surface.
             if _luminance(bg) < 0.5:
                 theme.setdefault("text", contrast_text(bg))
                 theme.setdefault("secondary_text", readable(THEME["secondary_text"], bg))
                 theme.setdefault("surface", bg)
+                theme.setdefault("grid", tint_toward(contrast_text(bg), bg, 0.65))
+                theme.setdefault("border", tint_toward(contrast_text(bg), bg, 0.55))
         return self._stub(obj_id, dict(spec, theme=theme), "data-pptx-visual-spec")
 
     def chart(self, obj_id: str, spec: dict) -> Slide:
@@ -966,9 +990,11 @@ class Slide:
                 align: str = "center") -> Slide:
         """Compile delimiter-free block math and derive a readable preview from its OMML."""
         from pptx_to_svg.formula_import import _preview_root
+        from svg_to_pptx.native_objects.formula import formula_font_size_hpt
         from svg_to_pptx.native_objects.formula_compiler import compile_latex_to_omml
 
         _positive(size)
+        formula_font_size_hpt(size)
         frame = Rect(x, y, w, h)
         anchors = {"left": (x, "start"), "center": (frame.cx, "middle"), "right": (frame.right, "end")}
         if align not in anchors:
@@ -1477,14 +1503,24 @@ class Group:
         return self
 
     def icon(self, lib_name: str, x: float, y: float, size: float = 24, *, fill: str = "#333333",
-             stroke_width: float = 2, preserve_color: bool = False) -> Group:
-        _positive(size, stroke_width)
-        attrs = _attrs(data_icon=lib_name, x=x, y=y, width=size, height=size)
+             stroke_width: float = 2, preserve_color: bool = False,
+             w: float | None = None, h: float | None = None) -> Group:
+        _positive(stroke_width)
+        attrs = _attrs(data_icon=lib_name, x=x, y=y)
+        if (w is None) != (h is None):
+            raise ValueError("icon() requires both w and h together, or omit both to scale by size")
+        if w is not None and h is not None:
+            _positive(w, h)
+            attrs.update(_attrs(width=w, height=h))
+        else:
+            _positive(size)
+            attrs.update(_attrs(size=size))
+            w, h = _icon_size(lib_name, size, self._slide.project_path)
         if preserve_color:
             attrs["data-icon-style"] = "preserve-color"
         else:
             attrs.update(_attrs(fill=_color(fill), stroke_width=stroke_width))
-        return self._add(ET.Element("use", attrs), Rect(x, y, size, size))
+        return self._add(ET.Element("use", attrs), Rect(x, y, w, h))
 
     def rect(self, x: float, y: float, w: float, h: float, *, rx: float = 0, rotate: float = 0,
              **paint: Paint | Dash | float) -> Group:
