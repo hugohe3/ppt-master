@@ -22,6 +22,11 @@ from svg_to_pptx.drawingml.converter import (  # noqa: E402
     SvgNativeConversionError,
     convert_svg_to_slide_shapes,
 )
+from svg_to_pptx.drawingml.paths import (  # noqa: E402
+    normalize_path_commands,
+    parse_svg_path,
+    svg_path_to_absolute,
+)
 
 
 _STOPS = (
@@ -47,6 +52,19 @@ class DrawingMLPaintGeometryTests(unittest.TestCase):
     def _export(self) -> ET.Element:
         xml, *_ = convert_svg_to_slide_shapes(self.source, resource_root=self.source.parent)
         return ET.fromstring(xml)
+
+    def test_curves_after_close_start_from_the_subpath_start(self) -> None:
+        # After Z the current point is the subpath start, as if the path said "Z M0 0"
+        def curves(d: str) -> list[list[float]]:
+            commands = normalize_path_commands(svg_path_to_absolute(parse_svg_path(d)))
+            return [[round(value, 6) for value in command.args] for command in commands if command.cmd == "C"]
+
+        for segment in ("Q50 50 0 100", "T0 100", "S0 50 0 100", "A50 50 0 0 1 100 0"):
+            with self.subTest(segment=segment):
+                self.assertEqual(
+                    curves(f"M0 0 L100 0 L100 100 Z {segment}"),
+                    curves(f"M0 0 L100 0 L100 100 Z M0 0 {segment}"),
+                )
 
     def test_polyline_closes_only_the_fill(self) -> None:
         self._write(
