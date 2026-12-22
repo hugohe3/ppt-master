@@ -1,9 +1,23 @@
 #!/usr/bin/env python3
-"""Exercise both SVG-to-PPTX export modes with the same 14 measured fragments."""
+"""
+PPT Master - Measured Data Visual Export Tests
+
+Exercise editable SVG shapes and native workbook projections in real packages.
+
+Usage:
+    python3 -m unittest tests.test_data_visual_export
+
+Examples:
+    python3 -m unittest tests.test_data_visual_export.DataVisualExportTests
+
+Dependencies:
+    Standard library and local PPT Master scripts.
+"""
 
 from __future__ import annotations
 
 import io
+import json
 import sys
 import tempfile
 import unittest
@@ -28,7 +42,10 @@ from pptx_ooxml.ooxml import (  # noqa: E402
     _parse_slide_refs,
     _rels_name_for_part,
 )
+from svg_slide import Slide  # noqa: E402
+from svg_to_pptx.native_objects.marker_common import CHARTEX_REL_TYPE  # noqa: E402
 from svg_to_pptx.pptx_package.cli import main as export_main  # noqa: E402
+from tests.test_svg_slide import _run_cli  # noqa: E402
 from visualization_layout import render  # noqa: E402
 
 FRAME = {"x": 75, "y": 95, "width": 940, "height": 440}
@@ -74,6 +91,38 @@ def _cases() -> dict:
     }
 
 
+def _advanced_cases() -> dict:
+    def categories(names, values, **options):
+        return dict(categories=names, series=[dict(name="Orders", values=values)], **options)
+
+    return {
+        "waterfall_chart": categories(["Opening", "Gains", "Costs", "Closing"], [42, 12, -6, 48],
+                                      subtotals=[0, 3], unit="k"),
+        "funnel_chart": categories(["Visits", "Trials", "Orders"], [120, 60, 15]),
+        "radar_chart": dict(categories=["Speed", "Capacity", "Quality", "Range"], style="markers",
+                            series=[dict(name="A", values=[4, 9, 8, 5]), dict(name="B", values=[8, 4, 5, 7])]),
+        "treemap_chart": categories(["East", "West", "South", "North"], [15, 32, 21, 13],
+                                    groups=["Retail", "Retail", "Wholesale", "Wholesale"], unit="k"),
+        "bubble_chart": dict(series=[dict(name="Stores", x=[2, 8, 13], y=[6, 17, 9], size=[15, 60, 32],
+                                          labels=["East", "South", "West"])],
+                             reference_x=7, reference_y=11, x_title="Cost", value_title="Revenue"),
+        "pareto_chart": categories(["Quality", "Price", "Delay"], [20, 30, 50], show_80=True),
+        "bullet_chart": dict(items=[dict(label="East", actual=55, target=60, ranges=[30, 50, 75]),
+                                    dict(label="West", actual=72, target=65, ranges=[30, 50, 75])]),
+        "dumbbell_chart": dict(categories=["East", "North", "West"],
+                               series=[dict(name="Before", values=[4, 7, 5]), dict(name="After", values=[8, 2, 6])]),
+        "heatmap_chart": dict(rows=["East", "West"], columns=["Q1", "Q2", "Q3"], values=[[1, 6, 4], [4, 9, 5]]),
+        "gantt_chart": dict(tasks=[dict(name="Build", start=0, end=4, progress=0.65),
+                                   dict(name="Test", start=3, end=6),
+                                   dict(name="Ship", start=6, end=6, milestone=True)],
+                            today=3),
+        "sankey_chart": dict(links=[dict(source="Web", target="Orders", value=70),
+                                    dict(source="Store", target="Orders", value=30),
+                                    dict(source="Orders", target="Direct", value=65),
+                                    dict(source="Orders", target="Partner", value=35)]),
+    }
+
+
 class DataVisualExportTests(unittest.TestCase):
     def _target(self, deck, part, node, rel_type):
         rid = node.attrib[f"{{{NS['r']}}}id"]
@@ -95,6 +144,83 @@ class DataVisualExportTests(unittest.TestCase):
         self.assertGreaterEqual(left, 2800)
         self.assertTrue(8 <= right < 100)
         self.assertIn("%", axes["r"].find("c:numFmt", NS).get("formatCode"))
+
+    def test_advanced_slides_expand_check_and_export(self):
+        cases = _advanced_cases()
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "advanced_ppt169_20261222"
+            (project / "images").mkdir(parents=True)
+            for i, (kind, fields) in enumerate(cases.items(), 1):
+                slide = Slide(project_path=project)
+                slide.chart("results", dict(type=kind, frame=FRAME, **fields))
+                slide.save(project / "svg_output" / f"{i:02}.svg")
+            receipt = json.loads(_run_cli("data_visual_svg.py", "expand", project))
+            self.assertEqual(receipt, dict(expanded=11, changed=11, checked=11))
+            verification = json.loads(_run_cli("data_visual_svg.py", "verify", project, "--json"))
+            self.assertEqual((verification["checked"], verification["failed"]), (6, 0))
+            quality = json.loads(_run_cli("svg_quality_checker.py", project, "--quick-generate",
+                                          "--canonical-authoring", "--stage", "final", "--receipt", "json"))
+            self.assertEqual((quality["files_checked"], quality["blocking_count"], quality["warning_count"]),
+                             (11, 0, 0), quality)
+            log = _run_cli("svg_to_pptx.py", project, "--quick-generate", "--draft", "--native-charts-and-tables")
+            self.assertIn("warning_categories=0", log)
+            draft = project / "validation" / "preview" / "draft.pptx"
+            report = audit_pptx_delivery(draft)
+            self.assertEqual((report["errors"], report["advisories"]), ([], []))
+            with ZipFile(draft) as deck:
+                self._check_advanced_package(deck, cases)
+
+    def _check_advanced_package(self, deck, cases):
+        layouts = {"waterfall_chart": ["waterfall"], "funnel_chart": ["funnel"],
+                   "treemap_chart": ["treemap"], "pareto_chart": ["clusteredColumn", "paretoLine"]}
+        classic = {"bubble_chart": "bubbleChart", "radar_chart": "radarChart"}
+        books = set()
+        refs = _parse_slide_refs(deck)
+        self.assertEqual(len(refs), 11)
+        for ref, (kind, spec) in zip(refs, cases.items()):
+            with self.subTest(kind=kind):
+                slide = ET.fromstring(deck.read(ref.part_name))
+                self.assertIsNone(slide.find(".//p:pic", NS))
+                charts = slide.findall(".//{*}chart")
+                if kind not in layouts and kind not in classic:
+                    self.assertFalse(charts)
+                    self.assertTrue(slide.findall(".//p:sp//a:t", NS))
+                    shapes = [s for s in slide.findall(".//p:sp", NS) if s.find(".//a:t", NS) is None]
+                    self.assertGreater(len(shapes), 3)
+                    if kind in ("sankey_chart", "gantt_chart"):
+                        self.assertIsNotNone(slide.find(".//a:custGeom", NS))
+                    with self.assertRaisesRegex(ValueError, "editable DrawingML vector SVG only"):
+                        Slide().chart("results", dict(type=kind, frame=FRAME, native=True, **spec))
+                    continue
+                node, = charts
+                relation = CHARTEX_REL_TYPE if kind in layouts else CHART_REL_TYPE
+                part = self._target(deck, ref.part_name, node, relation)
+                chart = ET.fromstring(deck.read(part))
+                if kind in layouts:
+                    self.assertRegex(part, r"^ppt/charts/chartEx\d+\.xml$")
+                    self.assertEqual([s.get("layoutId") for s in chart.findall(".//{*}series")], layouts[kind])
+                    if kind == "waterfall_chart":
+                        self.assertEqual([s.get("val") for s in chart.findall(".//{*}subtotals/{*}idx")], ["0", "3"])
+                    if kind == "pareto_chart":
+                        self.assertIn("80%", [s.text for s in slide.findall(".//a:t", NS)])
+                else:
+                    self.assertRegex(part, r"^ppt/charts/chart\d+\.xml$")
+                    self.assertIsNotNone(chart.find(f".//c:{classic[kind]}", NS))
+                external = chart.find(".//{*}externalData")
+                book = self._target(deck, part, external, PACKAGE_REL_TYPE)
+                books.add(book)
+                with ZipFile(io.BytesIO(deck.read(book))) as workbook:
+                    self.assertIsNone(workbook.testzip())
+                    cells = ET.fromstring(workbook.read("xl/worksheets/sheet1.xml"))
+                    col = "C" if kind in ("bubble_chart", "treemap_chart") else "B"
+                    row = spec["series"][0]
+                    values = row["size"] if kind == "bubble_chart" else row["values"]
+                    if kind == "pareto_chart":
+                        values = sorted(values, reverse=True)
+                    for i, value in enumerate(values, 2):
+                        self.assertEqual(float(cells.findtext(f".//{{*}}c[@r='{col}{i}']/{{*}}v")), value)
+        self.assertEqual(len(books), 6)
+        self.assertEqual(books, {name for name in deck.namelist() if name.endswith(".xlsx")})
 
     def _check_horizontal_axis(self, chart, spec):
         axis, = chart.findall(".//c:valAx", NS)

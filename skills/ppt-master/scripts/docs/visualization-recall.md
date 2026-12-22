@@ -78,8 +78,9 @@ listing them in `invalid` alongside successful resolutions in `valid`.
 | `visualization-generator` | Canonical `reference` and `generator` capability metadata, without an SVG path |
 | `legacy-structure-intent` | No additional fields. Only retired bare Structure keys qualify. |
 
-Of the 39 canonical references, 24 use the SVG default. Each generator entry
-keeps its `summary` and omits `path`. For 11 charts and three tables, pass
+Of the 39 canonical references, 13 use the SVG default. Each generator entry
+keeps its `summary` and omits `path`, even when an earlier SVG preview remains
+on disk. For 22 charts and three tables, pass
 `generator.type` to [`data_visual_svg.py describe`](./data-visual.md).
 For `chart/word_cloud`, pass `generator.kind` (`wordcloud`) to
 [`diagram_fragment_svg.py describe`](./diagram-fragment.md#wordcloud).

@@ -4,7 +4,7 @@
 
 On-demand `design_spec.md §VIII` upfront image-planning module (and optional rendering brief when the user restricts AI image rendering).
 
-**Trigger**: load only on demand when planning upfront `ai`/`web`/`slice`/`script` rows in `design_spec.md §VIII` or when the user restricts `image_strategy` in Stage 2. Do **not** preload to invent 3 Stage-2 rendering candidates.
+**Trigger**: load only on demand when planning upfront `ai`/`web`/`slice`/`script` rows in `design_spec.md §VIII` or when the user supplies custom `image_strategy` prose in Stage 2 (a named `image_rendering` preset ID alone can be written directly into `design_spec.md §III` without loading this module or `_index.md`). Do **not** preload to invent 3 Stage-2 rendering candidates.
 
 **Contract — what this module writes**: optional restricted `image_strategy` prose plus §VIII rows for planned images (`Filename` `.jpg` opaque / `.png` alpha or key / `.gif` animated / `.svg` vector; row grammar in `design_spec_reference.md` §VIII, status enum in [`svg-image-embedding.md`](./svg-image-embedding.md), lock projection in `spec_lock_reference.md` §4 — omit unplaced `Source` / `Illustration Sheet` parents; `Image pattern` never enters the lock). Keep unavailable required assets `Pending` / `Needs-Manual` — never delete or reclassify.
 
@@ -19,7 +19,7 @@ Run inside [`strategist.md`](./strategist.md)'s one-pass resource-need scan (`pl
 
 ## 2. AI Image Strategy (Only When Restricted)
 
-When the user or template explicitly restricts `image_strategy` (or names a rendering catalog leaf under [`image-renderings/_index.md`](./image-renderings/_index.md) per `strategist.md` §c), record concise `image_rendering_behavior` (and `image_rendering_references` only when catalog bases are used) in `design_spec.md §III` while inheriting the deck's HEX roles (never write a second image palette). When `image_strategy` is left unrestricted, omit it from `design_spec.md` and let `image-generator.md` match the deck aesthetic directly.
+When the user or template explicitly selects a built-in rendering preset ID (`image_strategy.rendering`), record `- **Image Rendering**: <id>` verbatim in `design_spec.md §III` (inheriting the deck's HEX roles; read `image-renderings/<id>.md` directly only when authoring prompts, never `_index.md`). When custom prose is supplied, record `- **Image Rendering**: custom` with concise `Image Rendering Behavior` (and `Image Rendering References` only when catalog bases are used). When `image_strategy` is left unrestricted, omit it from `design_spec.md` and let `image-generator.md` match the deck aesthetic directly.
 
 List proposed full-bleed/image-led hero pages in Stage-2 `image_notes`; mark only confirmed hero pages `page_role: hero_page` (default `local`). Reserve `text_policy: embedded` for stable diagram-internal labels or decorative lettering; titles, data, and prose stay native SVG. Keep paper-figure prompt depth per `image-generator.md` §4.2.
 

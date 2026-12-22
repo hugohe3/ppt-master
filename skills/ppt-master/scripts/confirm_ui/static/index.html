@@ -34,7 +34,7 @@
             </header>
 
             <main id="form">
-                <div id="loading" data-i18n="loading">Loading recommendations…</div>
+                <div id="loading" data-i18n="loading">Loading…</div>
                 <div id="error" style="display:none;"></div>
                 <div id="sections" style="display:none;"></div>
             </main>
@@ -44,6 +44,14 @@
             </footer>
         </section>
     </div>
+
+    <dialog id="preset-preview" aria-labelledby="preset-title">
+        <form method="dialog">
+            <strong id="preset-title"></strong>
+            <button type="submit" data-i18n="preset_close" autofocus>Close preview</button>
+        </form>
+        <img id="preset-image" alt="">
+    </dialog>
 
     <div id="confirmed-overlay" style="display:none;">
         <div class="cf-card">

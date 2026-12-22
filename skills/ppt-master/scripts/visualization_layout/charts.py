@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-PPT Master - Classic Chart Layout
+PPT Master - Chart Dispatch and Cartesian Layout
 
 Solve plot space from the legend, axis titles, measured categories and scales.
 Each plot consumes the same numeric arrays as the native chart writer.
@@ -17,65 +17,39 @@ Dependencies:
 
 from __future__ import annotations
 
+import math
 from decimal import Decimal
 from itertools import accumulate, groupby
 
 from compact_svg_coordinates import format_coordinate as fmt
 from diagram_layout.colors import contrast_text, tint_toward
 
-from .geometry import Drawing, element, number_format, scale
-from .spec import AREAS, BARS, DUAL, ROUND, XY, LayoutError, Visual
-
-
-def _legend(d, names):
-    v, s = d.v, d.v.size
-    if len(names) < 2:
-        return 0
-    # Paired area/line plots would produce duplicate native legend entries.
-    paired = v.kind in AREAS
-    widths = [d.width(name, paired) + (0 if paired else 1.25 * s) for name in names]
-    width = sum(widths) + (len(names) - 1) * 1.6 * s
-    if width > v.width:
-        raise LayoutError("Extend the legend row", width, v.height)
-    if not paired:
-        d.payload.update(show_legend=True, legend_position="top")
-    group = element(d.root, "g", id=v.key + "-legend")
-    x, y = v.x + (v.width - width) / 2, v.y + 0.75 * s
-    for name, color, w in zip(names, d.colors, widths):
-        if paired:
-            d.label(group, name, x, y, "start", bold=True, color=color, note=True)
-        else:
-            element(group, "rect", x=x, y=y - 0.33 * s, width=0.8 * s, height=0.66 * s, fill=color)
-            d.label(group, name, x + 1.25 * s, y, "start", color=v.theme["text"])
-        x += w + 1.6 * s
-    return 2 * s
-
-
-def _category_label(d, parent, value, lines, x, y, horizontal):
-    """Keep wrapped categories as a single text record for native attribution."""
-    s = d.v.size
-    anchor = "start" if horizontal else "middle"
-    y -= (len(lines) - 1) * s * 0.67 if horizontal else 0
-    for i, line in enumerate(lines):
-        d.label(parent, line, x, y + i * 1.34 * s, anchor, color=d.v.theme["text"])
-    if len(lines) == 1:
-        return
-    label = parent[-len(lines)]
-    for child in list(parent)[1 - len(lines):]:
-        parent.remove(child)
-    label.text = None
-    cursor = 0
-    for i, line in enumerate(lines):
-        end = value.index(line, cursor) + len(line)
-        element(label, "tspan", x=x, dy=1.34 * s if i else 0).text = value[cursor:end]
-        cursor = end
+from .geometry import (
+    Drawing,
+    element,
+    line_path,
+    number_format,
+    scale,
+)
+from .spec import (
+    AREAS,
+    BARS,
+    BUBBLE,
+    CHARTEX,
+    DUAL,
+    ROUND,
+    SVG_ONLY_CHARTS,
+    XY,
+    LayoutError,
+    Visual,
+)
 
 
 def _axes(d, left, other, horizontal):
     v, s, data = d.v, d.v.size, d.v.data
     categories = data.get("categories", [])
-    scatter = v.kind == XY
-    top = _legend(d, [a["name"] for a in data["series"]])
+    scatter = v.kind in (XY, BUBBLE)
+    top = d.legend([a["name"] for a in data["series"]], paired=v.kind in AREAS)
     axis = element(d.root, "g", id=v.key + "-value-axis")
     grid = element(d.root, "g", id=v.key + "-grid")
     pale = tint_toward(v.theme["secondary_text"], v.theme["bg"], 0.76)
@@ -115,6 +89,8 @@ def _axes(d, left, other, horizontal):
         right = 3 * s if secondary else s
         if other is not None:
             right += max(map(d.width, other.labels)) * (0.5 if scatter else 1)
+            if scatter:
+                margin = max(margin, d.width(other.labels[0]) / 2 + s)
     width = v.width - margin - right
     slot = width / max(1, len(categories))
     wrap = min(max(map(d.width, categories)), v.width * 0.32) if horizontal else slot - s * 0.45
@@ -136,7 +112,7 @@ def _axes(d, left, other, horizontal):
         for i, (cat, row) in enumerate(zip(categories, lines)):
             cx = v.x if horizontal else x + (i + 0.5) * slot
             cy = y + (i + 0.5) * h / len(categories) if horizontal else y + h + s * 1.35
-            _category_label(d, cats, cat, row, cx, cy, horizontal)
+            d.category_label(cats, cat, row, cx, cy, horizontal)
     for side, sc in enumerate((left, other)):
         if sc is None:
             continue
@@ -161,12 +137,13 @@ def _axes(d, left, other, horizontal):
                 py = y + (1 - offset) * h
                 ends = dict(x1=x, x2=x + w, y1=py, y2=py)
                 d.label(axis, text, x + w + s * 0.65 if side else x - s * 0.65, py, "start" if side else "end")
-            if n == 0 and not side:
+            guide = n == data.get("reference_" + role)
+            if guide:
+                element(grid, "line", **ends, stroke=ink, stroke_width=1.5, stroke_dasharray="6 4")
+            elif n == 0 and not side:
                 element(axis, "line", **ends, stroke=ink, stroke_width=1.35)
             elif guides:
-                guide = n == data.get("reference_" + role)
-                element(grid, "line", **ends, stroke=pale, stroke_width=2 if guide else 1,
-                        stroke_opacity=1 if guide else 0.14)
+                element(grid, "line", **ends, stroke=pale, stroke_width=1, stroke_opacity=0.14)
     d.payload["axes"] = axes
 
 
@@ -252,10 +229,6 @@ def _bar_plot(d, series, axis, horizontal, stacked=False):
     return plot
 
 
-def _path(xs, ys):
-    return "M " + " L ".join(f"{fmt(x)} {fmt(y)}" for x, y in zip(xs, ys))
-
-
 def _line_plot(d, series, axis, color_index=0):
     v, s = d.v, d.v.size
     rows = []
@@ -272,7 +245,7 @@ def _line_plot(d, series, axis, color_index=0):
                 segment = list(run)
                 if len(segment) > 1:
                     d.segments.extend(zip(segment, segment[1:]))
-                    element(group, "path", d=_path(*zip(*segment)), stroke=color, fill="none",
+                    element(group, "path", d=line_path(*zip(*segment)), stroke=color, fill="none",
                             stroke_width=3, stroke_linejoin="round")
         item = dict(row, line_width=3)
         rows.append(item)
@@ -316,9 +289,10 @@ def _area_plot(d, series, axis, stacked):
         tops = [x + y for x, y in zip(bases, row["values"])]
         bottom = [d.y + d.h * (1 - axis.fraction(a)) for a in bases]
         top = [d.y + d.h * (1 - axis.fraction(a)) for a in tops]
-        path = _path(xs, top) + " L " + _path(reversed(xs), reversed(bottom))[2:] + " Z"
+        edge = line_path(xs, top)
+        path = edge + " L " + line_path(reversed(xs), reversed(bottom))[2:] + " Z"
         element(group, "path", d=path, fill=color, fill_opacity=opacity)
-        strokes.append((_path(xs, top), color))
+        strokes.append((edge, color))
         if stacked:
             bases = tops
     for path, color in strokes:
@@ -334,43 +308,76 @@ def _area_plot(d, series, axis, stacked):
 def _scatter(d, series, x_scale, y_scale):
     group = element(d.root, "g", id=d.v.key + "-points")
     labels = []
+    bubbles = d.v.kind == BUBBLE
+    if bubbles:
+        largest = max(max(row["size"]) for row in series)
+        max_radius = min(d.w, d.h) * 0.08
     for row, color in zip(series, d.colors):
         for i, (a, b) in enumerate(zip(row["x"], row["y"])):
             x, y = d.x + d.w * x_scale.fraction(a), d.y + d.h * (1 - y_scale.fraction(b))
-            element(group, "circle", cx=x, cy=y, r=5, fill=color)
-            d.markers.append((x - 6, y - 6, 12, 12))
+            radius = 5
+            if bubbles:
+                radius = max_radius * math.sqrt(row["size"][i] / largest)
+                if fmt(radius) == "0":
+                    raise LayoutError("Bubble below SVG precision", d.v.width * 2, d.v.height * 2)
+                element(group, "circle", cx=x, cy=y, r=radius, fill=color, fill_opacity=0.52,
+                        stroke=color, stroke_width=1.5)
+            else:
+                element(group, "circle", cx=x, cy=y, r=radius, fill=color)
+            edge = radius + 1
+            d.markers.append((x - edge, y - edge, 2 * edge, 2 * edge))
             if "labels" in row:
-                labels.append((row["labels"][i], x, y))
-    for name, x, y in labels:
-        offset = 0.8 * d.v.size + 6
-        sides = [(10, 0, "start"), (-10, 0, "end")]
-        if x + 10 + d.width(name) > d.x + d.w:
+                labels.append((row["labels"][i], x, y, edge))
+    for name, x, y, edge in labels:
+        offset = 0.8 * d.v.size + edge
+        gap = edge + 4
+        sides = [(gap, 0, "start"), (-gap, 0, "end")]
+        if x + gap + d.width(name) > d.x + d.w:
             sides.reverse()
         for dx, dy, anchor in [*sides, (0, -offset, "middle"), (0, offset, "middle")]:
             if d.label(group, name, x + dx, y + dy, anchor, note=True, optional=True, color=d.v.theme["text"]):
                 break
         else:
             raise LayoutError(f"No free label position for {name}", d.v.width * 1.3, d.v.height * 1.3)
+    if bubbles:
+        return dict(type="bubble", series=[{k: r[k] for k in ("name", "x", "y", "size")} for r in series])
     return dict(type="scatter", scatter_style="marker",
                 series=[dict(name=r["name"], x=r["x"], y=r["y"]) for r in series])
 
 
 def chart(v: Visual) -> dict:
     """Resolve one or two domains before painting marks in the same plot area."""
+    kind, data = v.kind, v.data
+    if kind in SVG_ONLY_CHARTS:
+        from .comparison_charts import bullet, dumbbell, heatmap
+        from .flow_charts import gantt, sankey
+
+        draw = {"bullet_chart": bullet, "dumbbell_chart": dumbbell, "heatmap_chart": heatmap,
+                "gantt_chart": gantt, "sankey_chart": sankey}
+        draw[kind](v)
+        return {}
     if v.width < 4 * v.size or v.height < 2 * v.size:
         raise LayoutError("Increase the visual frame", max(v.width, 12 * v.size), max(v.height, 12 * v.size))
-    kind, data = v.kind, v.data
-    series = data["series"]
+    if kind == "radar_chart":
+        from .radar import radar
+        return radar(v)
+    if kind == "treemap_chart":
+        from .treemap import treemap
+        return treemap(v)
+    if kind in CHARTEX:
+        from .advanced_charts import chart_ex
+        return chart_ex(v)
     if kind in ROUND:
         from .pie import pie
         return pie(v)
+    series = data["series"]
     d = Drawing(v, len(series))
     horizontal = kind == BARS[1] or data.get("orientation") == "horizontal"
     secondary = None
-    if kind == XY:
+    if kind in (XY, BUBBLE):
         values = [n for r in series for n in r["y"]]
         secondary = scale([n for r in series for n in r["x"]], data.get("x_unit", ""),
-                          zero=False, reference=data.get("reference_x"))
+                          zero=False, reference=data.get("reference_x"), bubbles=kind == BUBBLE)
     else:
         d.payload["categories"] = data["categories"]
         rows = [r["values"] for r in series]
@@ -384,8 +391,8 @@ def chart(v: Visual) -> dict:
             values += [sum(min(a, 0) for a in row) for row in zip(*rows)]
         else:
             values = [a for row in rows for a in row if a is not None]
-    axis = scale(values, data.get("unit", ""), zero=kind not in (XY, "line_chart"),
-                 reference=data.get("reference_y"))
+    axis = scale(values, data.get("unit", ""), zero=kind not in (XY, BUBBLE, "line_chart"),
+                 reference=data.get("reference_y"), bubbles=kind == BUBBLE)
     _axes(d, axis, secondary, horizontal)
     if kind in BARS:
         marks = _bar_plot(d, series, axis, horizontal, kind == "stacked_bar_chart")
@@ -396,7 +403,7 @@ def chart(v: Visual) -> dict:
                    else _bar_plot(d, series[:1], axis, False))
         other = _line_plot(d, series[1:], secondary, 1)
         marks = dict(type="combo", plots=[dict(primary, axis="primary"), dict(other, axis="secondary")])
-    elif kind == XY:
+    elif kind in (XY, BUBBLE):
         marks = _scatter(d, series, secondary, axis)
     else:
         marks = _line_plot(d, series, axis)

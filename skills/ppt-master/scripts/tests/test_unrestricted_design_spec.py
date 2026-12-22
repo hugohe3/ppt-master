@@ -639,22 +639,51 @@ class UnrestrictedConsumerTests(unittest.TestCase):
         pool = "\n## VIII. Image Resource List\n| Filename | Content | Crop Policy | Acquire Via | Status |\n"
         pool += "| --- | --- | --- | --- | --- |\n"
         pool += "".join(f"| {name} | Sample | adaptive | user | Existing |\n" for name in [*names, "photo.png"])
-        binding = "- Images (binding): images/team photo.png, demo (2).png, 产品 样图.png, xphoto.png, photo.png.bak"
+        binding = "- Images (binding): images/team photo.png, demo (2).png, 产品 样图.png, photo.png.bak"
         outline = OUTLINE.replace("- **Relationships**: none", binding + "\n- **Relationships**: none")
         design = PLANNED.replace(OUTLINE, pool + outline)
-        self.spec.write_text(design, encoding="utf-8")
-        compile_lock(self.project)
-        self.assertEqual(SVGQualityChecker._extract_binding_outline_images(design), {1: set(names)})
-        self.assertEqual(SVGQualityChecker._extract_binding_outline_images(
-            "## IX. Content Outline\n### Slide 01\n- Images (binding): images/old.jpg",
-        ), {1: {"old.jpg"}})
         for name in [*names, "photo.png"]:
             Image.new("RGB", (40, 40), "red").save(self.images / name)
         pictures = "".join(f'<image href="../images/{name}" width="40" height="40"/>' for name in names)
         (self.pages / "01.svg").write_text(PAGE.replace("</svg>", pictures + "</svg>"), encoding="utf-8")
+        for extra in ("", ", xphoto.png"):
+            with self.subTest(extra=extra):
+                spec = design.replace(binding, binding + extra)
+                self.assertEqual(SVGQualityChecker._extract_binding_outline_images(spec), {1: set(names)})
+                self.spec.write_text(spec, encoding="utf-8")
+                compile_lock(self.project)
+                checker = SVGQualityChecker()
+                checker._check_illustration_resource_contract(self.project)
+                if not extra:
+                    self.assertEqual(checker._illustration_issues, [])
+                    continue
+                self.assertEqual(len(checker._illustration_issues), 1)
+                issue = checker._illustration_issues[0]
+                self.assertEqual(issue[:2], ("error", "binding_image_unregistered"))
+                self.assertIn("Slide 01", issue[2])
+                self.assertIn("xphoto.png", issue[2])
+
+    def test_unregistered_bindings_are_reported_once_per_slide_without_a_pool(self) -> None:
+        from svg_quality.checker import SVGQualityChecker
+
+        self.assertEqual(SVGQualityChecker._extract_binding_outline_images(
+            "## IX. Content Outline\n### Slide 01\n- Images (binding): images/old.jpg, legacy.tif, photo.png.bak",
+        ), {1: {"old.jpg", "legacy.tif"}})
+        names = [
+            "old.jpg", "miss (2).PNG", "图.jpeg", "a@2x.webp", "b.svg", "c.gif", "d.bmp", "e.emf", "f.wmf",
+        ]
+        spec = PLANNED.replace("- **Relationships**: none", "- Images: optional.png\n- **Relationships**: none")
+        spec += "- **Images (binding)**: " + ", ".join(f"`images/{name}`" for name in names) + "\n"
+        spec += "- Image (binding)：old.jpg, photo.png.bak, notes.txt\n"
+        self.spec.write_text(spec, encoding="utf-8")
+        compile_lock(self.project)
         checker = SVGQualityChecker()
         checker._check_illustration_resource_contract(self.project)
-        self.assertEqual(checker._illustration_issues, [])
+        self.assertEqual(len(checker._illustration_issues), len(names))
+        for issue, filename in zip(checker._illustration_issues, sorted(names)):
+            self.assertEqual(issue[:2], ("error", "binding_image_unregistered"))
+            self.assertIn("Slide 02", issue[2])
+            self.assertIn(filename, issue[2])
 
     def test_registered_and_on_demand_maps_share_the_same_permission(self) -> None:
         from PIL import Image

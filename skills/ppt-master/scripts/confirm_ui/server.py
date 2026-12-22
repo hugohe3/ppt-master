@@ -61,6 +61,7 @@ from language_tags import (  # noqa: E402
     normalize_language_tag,
 )
 from project_management.image_policy import image_sources as _image_sources, validate_ai_path  # noqa: E402
+from project_management.project_specs import selector_preset_ids  # noqa: E402
 from project_management.spec_blocks import (  # noqa: E402
     TEMPLATE_SPEC_NAME_RE as _TEMPLATE_SPEC_NAME_RE,
     page_count_bounds,
@@ -115,7 +116,9 @@ _DESIGN_SPEC_DEPTH_VALUES = {'brief', 'complete'}
 _STAGE2_PRODUCTION_KEYS = ('page_count', 'outline_mode', 'design_spec_depth', 'generation_mode', 'refine_spec')
 _VISUAL_FIELDS = ('mode', 'visual_style', 'color', 'typography', 'icons', 'image_strategy')
 _COMMON_FIELDS = ('page_count', 'image_usage', 'delivery_purpose')
-_VISUAL_LOCK_KEYS = _VISUAL_FIELDS + ('mode_behavior', 'visual_style_behavior')
+_PRESET_FIELDS = ('mode', 'visual_style', 'image_strategy')
+_BEHAVIOR_FIELDS = ('mode_behavior', 'visual_style_behavior')
+_VISUAL_LOCK_KEYS = _VISUAL_FIELDS + _BEHAVIOR_FIELDS
 _DIRECTION_METADATA = ('design_direction_mode', 'restricted_fields', 'unrestricted_fields')
 _HEX_COLOR_RE = re.compile(r'#?(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})\Z')
 
@@ -124,7 +127,6 @@ _SKILL_DIR = Path(__file__).resolve().parents[2]
 _TEMPLATES_DIR = _SKILL_DIR / 'templates'
 _CATALOGS_PATH = Path(__file__).resolve().parent / 'static' / 'catalogs.json'
 _ICON_LIBRARY_DIR = _TEMPLATES_DIR / 'icons'
-_IMAGE_RENDERINGS_DIR = _SKILL_DIR / 'references' / 'image-renderings'
 _TEMPLATE_LIBRARY_CONFIG = {
     'brand': ('brands', 'brands_index.json'),
     'style': ('styles', 'styles_index.json'),
@@ -1156,6 +1158,8 @@ def _read_active_recommendations(
             selection = _read_template_selection(confirm_dir / TEMPLATE_SELECTION_NAME)
             if data.get('selection_sha256') != selection['selection_sha256']:
                 raise ValueError(f'{filename} selection_sha256 must match template_selection.json')
+            if 'suggestions' in data:
+                data['suggestions'] = _normalized_suggestions(data['suggestions'])
             _stage2_defaults(data)
             production_error = _stage2_production_recommendations_error(data)
             if production_error:
@@ -1264,6 +1268,14 @@ def _stage2_defaults(data: dict) -> None:
     recommend = data.setdefault('recommend', {})
     if not isinstance(recommend, dict):
         raise ValueError('recommend must be an object')
+    for key in _PRESET_FIELDS + _BEHAVIOR_FIELDS:
+        field = data.get(key)
+        if isinstance(field, dict) and 'value' in field:
+            field['value'] = _normalized_choice(key, field['value'])
+        elif isinstance(field, str):
+            data[key] = field.strip()
+        if key in recommend:
+            recommend[key] = _normalized_choice(key, recommend[key])
     legacy_mode = recommend.get('generation_mode')
     if legacy_mode is None and 'generation_mode' in data:
         legacy_mode = _recommended(data, 'generation_mode', None)
@@ -1445,9 +1457,91 @@ def _positive_number(value: object) -> bool:
     """Return whether a JSON value is a positive finite number."""
     try:
         number = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return False
     return number > 0 and number != float('inf')
+
+
+def _preset_ids(key: str) -> set[str]:
+    """Resolve a picker field against its own catalog without loading preset prose."""
+    if key == 'icons':
+        return {entry['id'] for entry in _read_json_object(_CATALOGS_PATH)['icons']}
+    return selector_preset_ids('image_rendering' if key == 'image_strategy' else key)
+
+
+def _validate_font_suggestion(item: dict, label: str) -> None:
+    """Check a pairing before the editor supplies the remaining font and size slots."""
+    for field in ('title_font', 'body_font'):
+        if not isinstance(item.get(field), str) or not item[field].strip():
+            raise ValueError(f'{label}.{field} must be a non-empty font name')
+        item[field] = item[field].strip()
+    sizes = item.get('sizes', {})
+    if not isinstance(sizes, dict) or sizes.keys() - set(_TYPOGRAPHY_SIZE_ROLES):
+        raise ValueError(f'{label}.sizes must be an object with title, subtitle or annotation sizes')
+    values = {f'sizes.{role}': size for role, size in sizes.items()}
+    if 'body_size' in item:
+        values['body_size'] = item['body_size']
+    for field, value in values.items():
+        if type(value) not in (int, float) or not _positive_number(value):
+            raise ValueError(f'{label}.{field} must be a positive number in pixels')
+
+
+def _visual_suggestions(key: str, items: object) -> list[dict]:
+    """Normalize short IDs and validate up to three independent picker options."""
+    if not isinstance(items, list) or len(items) > 3:
+        raise ValueError(f'suggestions.{key} must be an array of at most 3 items')
+    ids = _preset_ids(key) if key in (*_PRESET_FIELDS, 'icons') else None
+    options = []
+    for index, raw in enumerate(items):
+        label = f'suggestions.{key}[{index}]'
+        if ids is not None and isinstance(raw, str):
+            raw = {'id': raw}
+        if not isinstance(raw, dict):
+            raise ValueError(f'{label} must be an object')
+        item = dict(raw)
+        for field in ('name', 'note'):
+            if field in item and not isinstance(item[field], str):
+                raise ValueError(f'{label}.{field} must be a string')
+        if ids is not None:
+            value = item.get('id')
+            if not isinstance(value, str) or value.strip() not in ids:
+                raise ValueError(f'{label}.id must be a {key} ID from /api/catalogs, got {value!r}')
+            item['id'] = value.strip()
+        elif key == 'color':
+            palette = item.get('palette')
+            if not isinstance(palette, dict) or set(palette) != set(_PALETTE_ROLES):
+                raise ValueError(f'{label}.palette requires the six roles {", ".join(_PALETTE_ROLES)}')
+            error = _palette_error(item, label)
+            if error:
+                raise ValueError(error)
+        else:
+            _validate_font_suggestion(item, label)
+        options.append(item)
+    return options
+
+
+def _normalized_suggestions(raw: object) -> dict:
+    """Validate hints in isolation so defaults and locks never see them as choices."""
+    if not isinstance(raw, dict):
+        raise ValueError('suggestions must be an object')
+    unknown = raw.keys() - set(_VISUAL_FIELDS + _COMMON_FIELDS)
+    if unknown:
+        raise ValueError(f'Unknown suggestions field: {sorted(unknown)[0]}')
+    common = {key: raw[key] for key in _COMMON_FIELDS if key in raw}
+    if 'page_count' in common:
+        pages = common['page_count']
+        if type(pages) is int:
+            common['page_count'] = str(pages)
+        elif not isinstance(pages, str) or not pages.strip():
+            raise ValueError('suggestions.page_count must be an integer or a page range')
+    try:
+        _normalize_constraints(common)
+    except ValueError as exc:
+        raise ValueError(f'suggestions.{exc}') from exc
+    return {
+        key: common[key] if key in _COMMON_FIELDS else _visual_suggestions(key, value)
+        for key, value in raw.items()
+    }
 
 
 def _is_english_language(language: object) -> bool:
@@ -1932,6 +2026,8 @@ def _stage2_solution_error(
     main_language: object = '',
 ) -> Optional[str]:
     """Check only the confirmed constraints, preserving legacy full submissions."""
+    if 'image_rendering' in result:
+        return 'Use image_strategy.rendering for Stage 2. image_rendering belongs in spec_lock.md under colors.'
     production_error = _stage2_production_result_error(result, recommendations)
     if production_error:
         return production_error
@@ -1961,15 +2057,18 @@ def _normalize_final(result: dict, recommendations: dict) -> None:
         if not isinstance(result['template_application'], str):
             raise ValueError('template_application must be a string')
     _normalize_constraints(result, recommendations)
-    if any(key in result for key in _DIRECTION_METADATA) or _has_legacy_candidates(recommendations):
+    compact = not any(key in result for key in _DIRECTION_METADATA) and not _has_legacy_candidates(recommendations)
+    if compact:
+        if 'image_notes' in recommendations and result['image_usage'] != ['none']:
+            result.setdefault('image_notes', _text_recommendation(recommendations, 'image_notes'))
+        for key in _VISUAL_LOCK_KEYS:
+            value = _recommended(recommendations, key, None)
+            if value not in (None, '', 'unrestricted'):
+                result.setdefault(key, value)
+    _normalize_custom_selections(result)
+    if not compact:
         return
-    if 'image_notes' in recommendations and result['image_usage'] != ['none']:
-        result.setdefault('image_notes', _text_recommendation(recommendations, 'image_notes'))
     result['design_direction_mode'] = 'unrestricted'
-    for key in _VISUAL_LOCK_KEYS:
-        value = _recommended(recommendations, key, None)
-        if value not in (None, '', 'unrestricted'):
-            result.setdefault(key, value)
     result['restricted_fields'] = [
         key for key in _VISUAL_FIELDS
         if result.get(key) not in (None, '', 'unrestricted')
@@ -1994,11 +2093,24 @@ def _persist_constraints(result: dict) -> None:
 
 def _visual_values_error(result: dict, required: list[str], main_language: object) -> Optional[str]:
     """Apply the same value checks to profile locks and selected restrictions."""
-    for key in ('mode', 'visual_style', 'icons'):
-        if key in required:
-            value = result.get(key)
-            if not isinstance(value, str) or not value.strip() or value.strip() == 'unrestricted':
-                return f'restricted_fields requires a concrete {key} value'
+    for key in _PRESET_FIELDS:
+        value = result.get(key)
+        # Legacy submissions can supply presets without a field partition.
+        if key not in required and value in (None, '', 'unrestricted'):
+            continue
+        label = key
+        if key == 'image_strategy':
+            label = 'image_strategy.rendering'
+            value = value.get('rendering') if isinstance(value, dict) else None
+        if not isinstance(value, str) or not value or value == 'unrestricted':
+            return f'restricted_fields requires a concrete {label} value'
+        if value != 'custom' and value not in _preset_ids(key):
+            return f'Unknown {label} preset {value!r}. Choose an ID from /api/catalogs or custom with behavior.'
+
+    if 'icons' in required:
+        icons = result.get('icons')
+        if not isinstance(icons, str) or icons.strip() in ('', 'unrestricted'):
+            return 'restricted_fields requires a concrete icons value'
 
     if 'color' in required:
         color = result.get('color')
@@ -2022,34 +2134,36 @@ def _visual_values_error(result: dict, required: list[str], main_language: objec
         if typography_error:
             return typography_error
 
-    if 'image_strategy' in required:
-        image_strategy = result.get('image_strategy')
-        rendering = image_strategy.get('rendering') if isinstance(image_strategy, dict) else None
-        if not isinstance(rendering, str) or not rendering.strip():
-            return 'image_strategy.rendering must be non-empty'
-        rendering = rendering.strip()
-        if rendering != 'custom' and rendering not in _ai_rendering_ids():
-            return f'image_strategy.rendering is not a known preset: {rendering}'
     return _custom_selection_error(result)
+
+
+def _normalized_choice(key: str, value: object) -> object:
+    """Normalize both sides of a profile lock before comparing them."""
+    if isinstance(value, str):
+        return value.strip()
+    if key != 'image_strategy' or not isinstance(value, dict):
+        return value
+    strategy = dict(value)
+    legacy_behavior = strategy.pop('custom', None)
+    if 'behavior' not in strategy and legacy_behavior:
+        strategy['behavior'] = legacy_behavior
+    for field in ('rendering', 'behavior'):
+        if isinstance(strategy.get(field), str):
+            strategy[field] = strategy[field].strip()
+    if strategy.get('rendering') != 'custom':
+        strategy.pop('behavior', None)
+    return strategy
 
 
 def _normalize_custom_selections(result: dict) -> None:
     """Keep custom prose only for the creative choices actually selected."""
     result.pop('image_strategy_custom', None)
-    if result.get('mode') != 'custom':
-        result.pop('mode_behavior', None)
-    if result.get('visual_style') != 'custom':
-        result.pop('visual_style_behavior', None)
-
-    image_strategy = result.get('image_strategy')
-    if not isinstance(image_strategy, dict):
-        return
-    legacy_behavior = image_strategy.pop('custom', None)
-    if image_strategy.get('rendering') == 'custom':
-        if not image_strategy.get('behavior') and legacy_behavior:
-            image_strategy['behavior'] = legacy_behavior
-        return
-    image_strategy.pop('behavior', None)
+    for key in _PRESET_FIELDS + _BEHAVIOR_FIELDS:
+        if key in result:
+            result[key] = _normalized_choice(key, result[key])
+    for key in ('mode', 'visual_style'):
+        if result.get(key) != 'custom':
+            result.pop(f'{key}_behavior', None)
 
 
 def _expected_result_stage(confirm_dir: Path) -> str:
@@ -2328,7 +2442,10 @@ def _apply_locked_recommendations(
         # Keep submitted values intact so validation can reject edits to locks.
         if key in _STAGE2_PRODUCTION_KEYS or key == 'primary_language':
             continue
-        if key in _VISUAL_LOCK_KEYS and 'design_direction_mode' in result:
+        # Compact v8 submissions inherit omitted visual locks in _normalize_final.
+        if key in _VISUAL_LOCK_KEYS and (
+            'design_direction_mode' in result or not _has_legacy_candidates(recommendations)
+        ):
             continue
         if _recommendation_locked(field) and 'value' in field:
             locked_values[key] = field['value']
@@ -2526,17 +2643,6 @@ def _build_icon_previews() -> dict:
                 logger.warning('icon preview sample missing: %s/%s (%s)', library, name, exc)
         previews[library] = items
     return previews
-
-
-def _ai_rendering_ids() -> set[str]:
-    """Return the built-in image-rendering preset IDs from references/image-renderings."""
-    if not _IMAGE_RENDERINGS_DIR.is_dir():
-        return set()
-    return {
-        path.stem
-        for path in _IMAGE_RENDERINGS_DIR.glob('*.md')
-        if path.is_file() and path.stem != '_index'
-    }
 
 
 # --- app --------------------------------------------------------------------
@@ -2905,6 +3011,7 @@ def create_app(
             return jsonify({'error': f'invalid primary_language: {exc}'}), 400
         if rec_stage_number == 2:
             result.pop('recommend', None)
+            result.pop('suggestions', None)
             proactive_defaults, proactive_recommendation_error = (
                 _resolve_proactive_execution_values(current_recommendations)
             )
@@ -2918,7 +3025,6 @@ def create_app(
             )
             if proactive_result_error:
                 return jsonify({'error': proactive_result_error}), 400
-        _normalize_custom_selections(result)
         locked_values = _apply_locked_recommendations(
             result,
             current_recommendations,
@@ -2941,6 +3047,7 @@ def create_app(
                 return jsonify({'error': solution_error}), 400
             _persist_constraints(result)
         else:
+            _normalize_custom_selections(result)
             custom_error = _custom_selection_error(result)
             if custom_error:
                 return jsonify({'error': custom_error}), 400

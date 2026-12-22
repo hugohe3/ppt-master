@@ -368,6 +368,23 @@ Internal `template_reuse_scope`, `template_adherence` and retired
 
 ## Field shapes
 
+### Optional content suggestions
+
+Stage 2 accepts a top-level `suggestions` object. Each key is optional.
+Hints never prefill a control, change a lock or enter `result.json`.
+Choosing one uses the same result shape as a manual selection. With no
+constraints, confirming immediately keeps all nine fields unrestricted.
+
+| Key in `suggestions` | Accepted value |
+| --- | --- |
+| `color` | Up to three objects with a `palette` containing all six HEX roles listed under Visual constraints. |
+| `typography` | Up to three pairs such as `{"title_font":"Georgia","body_font":"Arial","body_size":20}`. Optional `body_size` and individual `sizes.title`, `sizes.subtitle`, `sizes.annotation` are positive pixel numbers. |
+| `visual_style`, `image_strategy`, `mode`, `icons` | Up to three IDs per picker from its own catalog. Both `"blueprint"` and `{"id":"blueprint","note":"Technical diagrams"}` become ID objects in the API. Use rendering IDs for `image_strategy`. |
+| `page_count`, `delivery_purpose`, `image_usage` | One value per control using the common constraints below, e.g. `"10-12"`, `"balanced"`, `["provided","web"]`. Integer page counts become strings. |
+
+Palette and font cards accept optional `name` and `note` strings. The server
+checks preset IDs by filename without reading the preset documents.
+
 ### Common constraints
 
 | Field | Input and result |
@@ -387,12 +404,11 @@ and saved as an array.
 
 ### Visual constraints
 
-The four editors start collapsed. Opening a control does not commit its
-examples. Choose or edit a value to set a limit. An empty active editor shows
-a validation message. Switching back to **Unrestricted** removes the
-corresponding edits and clears the message. A top-level field with
-`locked: true` and a complete `value` stays fixed across edits and direction
-changes. Locked custom mode or style also requires its locked behavior field.
+All six controls default to **Unrestricted**. Browsing previews and changing
+the interface language leave selections unchanged. Choosing a value restricts
+that field alone. Returning it to **Unrestricted** clears only that field.
+A top-level field with `locked: true` and a complete `value` stays fixed.
+Locked custom mode or visual style also requires its locked behavior field.
 
 - **Color** accepts a six-role `color.palette` or
   `{"name":"custom","custom":"Warm white with a navy accent"}`.
@@ -406,13 +422,25 @@ changes. Locked custom mode or style also requires its locked behavior field.
   positive pixel values. See [canvas formats](../../references/canvas-formats.md)
   for baseline sizing. Reading-mode changes update only unpinned sizes.
   Approximate point equivalents are display-only.
-- **Icons** selects a single library, emoji or `none`. Content-driven brand
-  marks stay outside this control.
-- **Visual style and narrative** accepts any subset of three descriptions.
-  A filled field produces `visual_style: "custom"` with `visual_style_behavior`,
-  `mode: "custom"` with `mode_behavior`, or
-  `image_strategy: {"rendering":"custom","behavior":"..."}`.
-  An image description alone never selects AI acquisition.
+- **Icons** previews libraries via `/api/icon-previews` and selects one
+  library, emoji or `none`. Content-driven brand marks stay outside this control.
+
+| Picker | Preset example in the final payload | Required prose for `custom` |
+| --- | --- | --- |
+| Visual style | `"visual_style":"swiss-minimal"` | `visual_style_behavior` |
+| Image style | `"image_strategy":{"rendering":"sketch-notes"}` | `image_strategy.behavior` |
+| Narrative mode | `"mode":"pyramid"` | `mode_behavior` |
+
+Image style applies only to AI-generated visuals. It leaves `image_usage`
+unchanged, stays available with unrestricted sources or `ai`, and is disabled
+for `none`. With other sources, the selection stays dormant until AI is enabled.
+
+The server trims IDs and validates each against the corresponding Markdown
+filenames under `references/visual-styles/`, `references/image-renderings/` or
+`references/modes/`. Unknown IDs, blank custom prose and top-level
+`image_rendering` return HTTP 400. Use `image_strategy` in `restricted_fields`
+and copy its `rendering` ID to **Image Rendering** in Design Spec §III.
+The compiler writes `colors.image_rendering` independently of palette choices.
 
 ### Delivery and workflow
 
@@ -438,8 +466,7 @@ notes, the Strategist records the effective dependency in the Design Spec.
 
 Omit `design_directions` for new sessions. A missing candidate array or
 `{"selected":"unrestricted","candidates":[]}` also starts unrestricted.
-No color or typography candidates are required. The page loads neither an
-image gallery nor the old preview strips.
+No color or typography candidates are required.
 
 A non-empty legacy direction list still requires exactly three complete
 candidates with unique IDs, names, custom mode and style behaviors, a
@@ -455,8 +482,9 @@ retain `planned` and `complete`.
 
 The page loads `GET /api/catalogs`, falling back to `/static/catalogs.json`.
 The server refreshes canvas IDs and dimensions from `config.CANVAS_FORMATS`.
-`fonts` and `palettes` supply local editor choices. The other lists cover
-icons, common constraints, image paths and outline settings.
+`fonts`, `palettes` and `modes` supply local editor choices. Grouped
+`visual_styles` and `image_renderings` items carry `preview` URLs under
+`/static/style_previews/` and `/static/rendering_previews/` respectively.
 Localized fields use the suffixes `_zh`, `_zh_tw`, `_en` and `_ja`. The
 language picker persists the user's choice over the suggested `lang`.
 Legacy direction text also accepts unsuffixed prose.

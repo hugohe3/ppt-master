@@ -47,6 +47,26 @@ def _result(
     }
 
 
+def _browser_suggestions() -> dict:
+    return {
+        'color': [{
+            'name': name, 'note': 'Survey highlights',
+            'palette': {role: f'#{i}{index}ABCD' for index, role in enumerate(server._PALETTE_ROLES)},
+        } for i, name in enumerate(('Watershed', 'Forest', 'Coast'))],
+        'typography': [
+            {'title_font': 'Georgia, Microsoft YaHei', 'body_font': 'Verdana'},
+            {'name': 'Survey', 'note': 'Dense text', 'title_font': 'Aptos Display', 'body_font': 'Calibri',
+             'body_size': 22, 'sizes': {'title': 48}},
+            {'title_font': 'STZhongsong', 'body_font': 'Microsoft YaHei'},
+        ],
+        'visual_style': [{'id': 'blueprint', 'note': 'Grid layout'}, 'swiss-minimal', 'data-journalism'],
+        'image_strategy': ['vector-illustration', 'blueprint', 'editorial'],
+        'mode': ['briefing', 'pyramid', 'narrative'],
+        'icons': ['emoji', 'tabler-outline', 'chunk-filled'],
+        'page_count': '10-12', 'delivery_purpose': 'balanced', 'image_usage': ['provided', 'web'],
+    }
+
+
 class ConfirmUiDesignSpecDepthTests(unittest.TestCase):
     def test_missing_recommendation_field_is_rejected(self) -> None:
         error = server._stage2_production_recommendations_error(
@@ -68,7 +88,7 @@ class ConfirmUiDesignSpecDepthTests(unittest.TestCase):
         )
         self.assertIsNone(server._stage2_production_result_error(_result()))
 
-    def _prepare_stage2(self, production: dict, *, legacy_grids: bool = True, **stage1_fields: dict) -> dict:
+    def _prepare_stage2(self, production: dict, *, legacy_grids: bool = True, **stage1_fields: object) -> dict:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         confirm = Path(temporary.name) / 'confirm_ui'
@@ -292,7 +312,9 @@ process.stdout.write(JSON.stringify(states));
         self.assertEqual(result['design_spec_depth'], 'complete')
         self.assertEqual(result['outline_mode'], 'planned')
 
-    def _submit_from_browser(self, actions: str, *, selected=None, **options) -> dict:
+    def _submit_from_browser(
+        self, actions: str, *, selected: int | str | None = None, language: str = 'en', **options: object,
+    ) -> dict:
         """Run the shipped UI against the Flask catalogs and post the intercepted request."""
         if not shutil.which('node'):
             self.skipTest('Node.js is required for the Confirm UI VM')
@@ -318,7 +340,9 @@ process.stdout.write(JSON.stringify(states));
             })
         if selected is not None:
             options['design_directions'] = {'selected': selected, 'candidates': candidates}
-        self._prepare_stage2(options, legacy_grids=False, reference_doc={'value': ' guide.md '})
+        self._prepare_stage2(
+            options, legacy_grids=False, primary_language=language, reference_doc={'value': ' guide.md '},
+        )
         script = r"""
 const fs = require('node:fs');
 const vm = require('node:vm');
@@ -331,12 +355,25 @@ class Element {
         this.children = [];
         this.style = {};
         this.dataset = {};
+        this.attributes = {};
         this.events = {};
-        this.classList = {add() {}, remove() {}, toggle() {}};
+        this.classList = {
+            add: name => this.classList.toggle(name, true),
+            remove: name => this.classList.toggle(name, false),
+            toggle: (name, enabled) => {
+                const names = new Set(this.className.split(' ').filter(Boolean));
+                if (enabled ?? !names.has(name)) names.add(name);
+                else names.delete(name);
+                this.className = [...names].join(' ');
+            }
+        };
     }
     get firstElementChild() { return this.children[0]; }
     set innerHTML(value) { this.children = []; }
-    setAttribute() {}
+    setAttribute(name, value) { this.attributes[name] = value; }
+    removeAttribute(name) { delete this.attributes[name]; }
+    showModal() { this.open = true; }
+    close() { this.open = false; }
     focus() {}
     appendChild(child) {
         if (child.parent) child.parent.children.splice(child.parent.children.indexOf(child), 1);
@@ -352,11 +389,12 @@ class Element {
     }
     querySelector(s) { return this.querySelectorAll(s)[0]; }
     addEventListener(event, fn, capture = false) { this.events[event + capture] = fn; }
-    fire(event = 'click') {
+    click() { this.fire(); }
+    fire(event = 'click', key) {
         const path = [];
         for (let p = this; p; p = p.parent) path.push(p);
         if (this.disabled || path.some(p => p.inert)) return;
-        const e = {target: this, stopPropagation() { this.stopped = true; }};
+        const e = {target: this, key, preventDefault() {}, stopPropagation() { this.stopped = true; }};
         for (const p of [...path].reverse()) p.events[event + true]?.(e);
         for (const p of path) {
             p.events[event + false]?.(e);
@@ -377,8 +415,15 @@ const exercise = `
     const host = document.getElementById('sections');
     const all = selector => host.querySelectorAll(selector);
     const outline = () => host.querySelector('.design-spec-depth-body').querySelectorAll('.chip');
-    const control = key => all('.setting').find(row => row.dataset.field === key).querySelectorAll('.chip');
+    const row = key => all('.setting').find(node => node.dataset.field === key);
+    const editor = key => all('.visual-editor').find(node => node.dataset.field === key);
+    const control = key => row(key).querySelectorAll('.chip');
     const toggle = (key, on = true) => control(key)[Number(on)].fire();
+    const select = (key, value) => control(key).find(chip => chip.dataset.value === value).fire();
+    const pick = (key, id) => {
+        if (!editor(key)) toggle(key);
+        editor(key).querySelectorAll('.preset-card').find(card => card.dataset.value === id).fire();
+    };
     const type = (name, value) => {
         const input = all('input, textarea').find(node => node.name === name);
         input.value = value;
@@ -388,18 +433,28 @@ const exercise = `
         confirm();
         if (document.getElementById('confirm-status').textContent !== t(key)) throw Error('Expected ' + key);
     };
-    ${data.actions}
-    confirm();
+    return (async () => {
+        ${data.actions}
+        confirm();
+    })();
 })();`;
-vm.runInNewContext(app.slice(0, app.indexOf('// ---- boot')) + exercise, {
+vm.runInNewContext(app.slice(0, app.indexOf('function boot()')) + exercise, {
     data, document, navigator: {language: 'en'}, window: {requestAnimationFrame() {}},
-    fetch(url, options) { process.stdout.write(options.body); return new Promise(() => {}); }
+    fetch(url, options) {
+        if (url === '/api/icon-previews') {
+            return Promise.resolve({ok: true, text: async () => JSON.stringify(data.icons)});
+        }
+        if (url !== '/api/confirm') throw Error(url);
+        process.stdout.write(options.body);
+        return new Promise(() => {});
+    }
 });
 """
         run = subprocess.run(
             ['node', '-e', script, str(SCRIPTS_DIR / 'confirm_ui' / 'static' / 'app.js')],
             input=json.dumps({
                 'actions': actions, 'catalogs': self.client.get('/api/catalogs').get_json(),
+                'icons': self.client.get('/api/icon-previews').get_json(),
                 'recommendations': self.client.get('/api/recommendations').get_json(),
             }),
             text=True, capture_output=True, check=False,
@@ -445,7 +500,7 @@ vm.runInNewContext(app.slice(0, app.indexOf('// ---- boot')) + exercise, {
     def test_browser_unrestricted_omits_preview_values(self) -> None:
         result = self._submit_from_browser("""
             if (all('.section').length !== 3 || all('.visual-editor').length ||
-                    all('.design-direction-card').length || all('.style-preview').length ||
+                    all('.design-direction-card').length || all('.preset-thumbnail').length ||
                     all('.drawer').some(node => node.open)) throw Error('Initial screen should be compact');
             if (all('.reference-badge')[0].querySelector('code').textContent !== 'guide.md') throw Error('Path');
         """)
@@ -460,6 +515,138 @@ vm.runInNewContext(app.slice(0, app.indexOf('// ---- boot')) + exercise, {
         self.assertEqual(result['page_count'], 'unrestricted')
         self.assertEqual(result['delivery_purpose'], 'unrestricted')
         self.assertEqual((result['outline_mode'], result['design_spec_depth']), ('unrestricted', 'brief'))
+
+    def test_suggestion_shelves_localize_and_browsing_keeps_the_receipt_free(self) -> None:
+        result = self._submit_from_browser("""
+            const baseline = JSON.stringify(finalPayload());
+            for (const key of VISUAL_FIELDS) toggle(key);
+            for (const [lang, badge] of Object.entries({en: 'Suggested', zh: '推荐', 'zh-TW': '推薦', ja: 'おすすめ'})) {
+                LANG = lang;
+                renderAll();
+                await iconPreviews;
+                const shelves = all('.suggestion-shelf');
+                if (shelves.length !== 5 || shelves.some(s => s.children.length !== 3 ||
+                        s.querySelectorAll('.suggestion-badge').length !== 3) ||
+                        all('.suggestion-badge').some(b => b.textContent !== badge) ||
+                        all('.suggestion-heading').some(h => h.textContent !== t('suggestion_heading')) ||
+                        all('.palette-heading')[0].textContent !== t('general_palettes')) throw Error(lang);
+                if (all('.color-card').length !== 3 + CAT.palettes.length + 1 ||
+                        shelves[0].querySelectorAll('.swatch').length !== 18 ||
+                        all('.hex-input-line').length !== 6) throw Error('Palettes');
+                if (!all('.font-specimen-heading')[0].style.fontFamily.startsWith('Georgia, Microsoft YaHei,') ||
+                        !all('.font-specimen-heading')[1].style.fontFamily.includes('Aptos Display') ||
+                        !all('.font-specimen-body')[1].style.fontFamily.includes('Calibri') ||
+                        !all('.font-select').length || all('.font-size-input').length !== 4) throw Error('Fonts');
+                if (editor('icons').querySelectorAll('.suggestion-badge').length !== 3 ||
+                        !editor('icons').querySelector('img').src.startsWith('data:image/svg+xml')) {
+                    throw Error('Icons');
+                }
+                for (const [key, count] of [['mode', 5], ['visual_style', 18], ['image_strategy', 20]]) {
+                    const view = editor(key);
+                    const shelf = view.querySelector('.suggestion-shelf');
+                    const cards = shelf.querySelectorAll('.preset-card');
+                    if (view.querySelectorAll('.preset-card').length !== count + 3 ||
+                            view.querySelectorAll('.suggestion-badge').length !== 6 ||
+                            cards.some((c, i) => c.dataset.value !== REC.suggestions[key][i].id ||
+                                !c.querySelector('.preset-thumbnail').src)) throw Error(key);
+                    shelf.querySelector('.preset-zoom').fire();
+                    document.getElementById('preset-preview').close();
+                }
+                if (all('.suggestion-hint').length !== 2 || JSON.stringify(finalPayload()) !== baseline) {
+                    throw Error('Browsing changed choices');
+                }
+            }
+            for (const key of VISUAL_FIELDS) toggle(key);
+        """, suggestions=_browser_suggestions())
+        self.assertEqual(result['restricted_fields'], [])
+        self.assertCountEqual(result['unrestricted_fields'], server._VISUAL_FIELDS + server._COMMON_FIELDS)
+        self.assertNotIn('suggestions', result)
+
+    def test_clicks_share_preset_state_and_save_the_suggested_values(self) -> None:
+        hints = _browser_suggestions()
+        result = self._submit_from_browser("""
+            const shelf = key => editor(key).querySelector('.suggestion-shelf');
+            for (const key of ['visual_style', 'mode', 'image_strategy']) {
+                toggle(key);
+                editor(key).querySelector('.preset-filters')?.children.at(-1).fire();
+                shelf(key).querySelectorAll('.preset-card')[1].fire();
+                toggle(key);
+                const active = () => editor(key).querySelectorAll('.preset-card')
+                    .filter(c => c.attributes['aria-pressed'] === 'true').map(c => c.dataset.value);
+                const id = REC.suggestions[key][1].id;
+                if (active().join() !== [id, id].join()) throw Error('Shelf to grid ' + key);
+                const other = REC.suggestions[key][0].id;
+                editor(key).querySelectorAll('.preset-card').filter(c => c.dataset.value === other).at(-1).fire();
+                toggle(key);
+                if (active().join() !== [other, other].join()) throw Error('Grid to shelf ' + key);
+            }
+            toggle('color');
+            shelf('color').children[2].fire();
+            toggle('typography');
+            shelf('typography').children[1].fire();
+            toggle('icons');
+            editor('icons').querySelectorAll('.chip').find(b => b.dataset.value === 'tabler-outline').fire();
+            row('page_count').querySelector('.suggestion-hint').fire();
+            row('image_usage').querySelector('.suggestion-hint').fire();
+            row('delivery_purpose').querySelector('.suggestion-badge').closest('.chip').fire();
+            LANG = 'ja';
+            renderAll();
+        """, suggestions=hints)
+        self.assertCountEqual(result['restricted_fields'], server._VISUAL_FIELDS + server._COMMON_FIELDS)
+        self.assertEqual(result['color'], {'name': 'Coast', 'palette': hints['color'][2]['palette']})
+        fonts = result['typography']
+        self.assertEqual((fonts['heading']['primary'], fonts['body']['primary']), ('Aptos Display', 'Calibri'))
+        self.assertEqual((fonts['body_size'], fonts['sizes']['title'], fonts['sizes']['subtitle']), (22, 48, 30))
+        self.assertEqual(result['visual_style'], 'blueprint')
+        self.assertEqual(result['image_strategy'], {'rendering': 'vector-illustration'})
+        self.assertEqual(result['mode'], 'briefing')
+        self.assertEqual(result['icons'], 'tabler-outline')
+        self.assertEqual(result['page_count'], '10-12')
+        self.assertEqual(result['image_usage'], ['provided', 'web'])
+        self.assertEqual(result['delivery_purpose'], 'balanced')
+
+    def test_suggestions_respect_locks_and_fill_language_specific_fonts(self) -> None:
+        result = self._submit_from_browser("""
+            if (all('.suggestion-hint').length || row('delivery_purpose').querySelector('.suggestion-badge') ||
+                    editor('icons').querySelector('.suggestion-badge')) throw Error('Locked suggestions');
+            toggle('typography');
+            const english = all('.font-select')[1];
+            english.value = 'Georgia';
+            english.fire('change');
+            all('.font-card')[2].fire();
+        """, suggestions=_browser_suggestions(), language='zh-CN', icons={'locked': True, 'value': 'none'},
+            page_count={'locked': True, 'value': '15'}, image_usage={'locked': True, 'value': ['ai']},
+            delivery_purpose={'locked': True, 'value': 'presentation'})
+        self.assertEqual(result['icons'], 'none')
+        self.assertEqual(result['page_count'], '15')
+        self.assertEqual(result['image_usage'], ['ai'])
+        self.assertEqual(result['delivery_purpose'], 'presentation')
+        self.assertEqual(result['typography']['body_size'], 24)
+        self.assertEqual(result['typography']['heading']['english'], 'Georgia')
+        for role, face in (('heading', 'STZhongsong'), ('body', 'Microsoft YaHei')):
+            self.assertEqual(result['typography'][role]['primary'], face)
+            self.assertTrue(result['typography'][role]['english'])
+
+    def test_releasing_suggestions_restores_the_original_receipt(self) -> None:
+        result = self._submit_from_browser("""
+            const original = JSON.stringify(finalPayload());
+            for (const key of ['color', 'typography']) {
+                toggle(key);
+                editor(key).querySelector('.suggestion-shelf').children[1].fire();
+                if (finalPayload().restricted_fields.join() !== key) throw Error(key);
+                toggle(key, false);
+            }
+            pick('visual_style', 'blueprint');
+            toggle('visual_style', false);
+            row('page_count').querySelector('.suggestion-hint').fire();
+            if (finalPayload().page_count !== '14') throw Error('Integer page count');
+            select('page_count', 'unrestricted');
+            row('image_usage').querySelector('.suggestion-hint').fire();
+            select('image_usage', 'unrestricted');
+            renderAll();
+            if (JSON.stringify(finalPayload()) !== original) throw Error('Stale suggestions');
+        """, suggestions={**_browser_suggestions(), 'page_count': 14})
+        self.assertEqual(result['restricted_fields'], [])
 
     def test_browser_manual_color_is_the_only_restriction(self) -> None:
         result = self._submit_from_browser("""
@@ -482,6 +669,167 @@ vm.runInNewContext(app.slice(0, app.indexOf('// ---- boot')) + exercise, {
         self.assertTrue((set(server._VISUAL_FIELDS) - {'color'}).isdisjoint(result))
         self.assertEqual(result['outline_mode'], 'unrestricted')
 
+    def test_browsing_filtering_and_zoom_keep_every_field_unrestricted(self) -> None:
+        result = self._submit_from_browser("""
+            const baseline = JSON.stringify(finalPayload());
+            for (const key of VISUAL_FIELDS) toggle(key);
+            await iconPreviews;
+            const samples = editor('icons').querySelectorAll('img');
+            if (!samples.length || samples.some(img => !img.src.startsWith('data:image/svg+xml'))) {
+                throw Error('Missing live icons');
+            }
+            for (const [key, count] of [['mode', 5], ['visual_style', 18], ['image_strategy', 20]]) {
+                const cards = editor(key).querySelectorAll('.preset-card');
+                if (cards.length !== count || control(key)[0].attributes['aria-pressed'] !== 'true' ||
+                        !control(key)[1].querySelector('.chip-text').textContent.includes(count)) {
+                    throw Error('Incorrect options for ' + key);
+                }
+            }
+            const catalogs = {image_strategy: CAT.image_renderings, visual_style: CAT.visual_styles};
+            for (const [key, groups] of Object.entries(catalogs)) {
+                const tabs = editor(key).querySelector('.preset-filters').querySelectorAll('.chip');
+                if (tabs.length !== groups.length + 1) throw Error('Missing filters');
+                tabs[0].fire('keydown', 'ArrowLeft');
+                if (tabs.at(-1).attributes['aria-pressed'] !== 'true') throw Error('Keyboard navigation');
+                tabs.at(-1).fire('keydown', 'ArrowRight');
+                if (tabs[0].attributes['aria-pressed'] !== 'true') throw Error('Keyboard wrap');
+                groups.forEach((group, i) => {
+                    tabs[i + 1].fire();
+                    const thumbnails = editor(key).querySelectorAll('.preset-thumbnail');
+                    if (thumbnails.length !== group.items.length ||
+                            thumbnails.some((img, j) => img.src !== group.items[j].preview)) throw Error('Filter');
+                    editor(key).querySelector('.preset-zoom').fire();
+                    const dialog = document.getElementById('preset-preview');
+                    if (!dialog.open || document.getElementById('preset-image').src !== thumbnails[0].src) {
+                        throw Error('Wrong preview');
+                    }
+                    dialog.close();
+                });
+                tabs[0].fire();
+            }
+            if (JSON.stringify(finalPayload()) !== baseline || validationMessage(finalPayload())) {
+                throw Error('Browsing changed the receipt');
+            }
+            for (const key of VISUAL_FIELDS) toggle(key);
+            if (all('.visual-editor').length || JSON.stringify(finalPayload()) !== baseline) throw Error('Closing');
+            toggle('image_strategy');
+        """)
+        self.assertEqual(result['restricted_fields'], [])
+        self.assertNotIn('image_strategy', result)
+
+    def test_all_presets_can_be_selected_individually_and_cleared(self) -> None:
+        result = self._submit_from_browser("""
+            const catalogs = {
+                mode: CAT.modes, visual_style: CAT.visual_styles.flatMap(group => group.items),
+                image_strategy: CAT.image_renderings.flatMap(group => group.items)
+            };
+            for (const [key, entries] of Object.entries(catalogs)) {
+                for (const {id} of entries) {
+                    pick(key, id);
+                    const payload = finalPayload();
+                    const value = key === 'image_strategy' ? payload[key].rendering : payload[key];
+                    if (value !== id || payload.restricted_fields.join() !== key || validationMessage(payload)) {
+                        throw Error(key + ' ' + id);
+                    }
+                    toggle(key, false);
+                    if (finalPayload().restricted_fields.length) throw Error('Stale selection ' + key);
+                }
+            }
+            pick('image_strategy', 'sketch-notes');
+        """)
+        self.assertEqual(result['restricted_fields'], ['image_strategy'])
+        self.assertEqual(result['image_strategy'], {'rendering': 'sketch-notes'})
+        self.assertEqual(result['image_usage'], ['unrestricted'])
+
+    def test_preset_ids_survive_language_switches_and_custom_replacement(self) -> None:
+        result = self._submit_from_browser("""
+            const choices = {
+                mode: CAT.modes[0],
+                visual_style: CAT.visual_styles.flatMap(g => g.items).find(item => item.id === 'swiss-minimal'),
+                image_strategy: CAT.image_renderings.flatMap(g => g.items).find(item => item.id === 'minimalist-swiss')
+            };
+            for (const [key, item] of Object.entries(choices)) {
+                pick(key, item.id);
+                select(key, 'custom');
+                expectError('custom_behavior_required');
+                type(key === 'image_strategy' ? key : key + '_behavior', 'Keep this draft');
+                pick(key, item.id);
+                toggle(key);
+            }
+            for (const lang of ['zh', 'zh-TW', 'en', 'ja']) {
+                LANG = lang;
+                renderAll();
+                const payload = finalPayload();
+                for (const [key, item] of Object.entries(choices)) {
+                    const suffix = lang === 'zh-TW' ? 'zh_tw' : lang;
+                    const cards = editor(key).querySelectorAll('.preset-card');
+                    const selected = cards.filter(card => card.attributes['aria-pressed'] === 'true');
+                    if (selected.length !== 1 || selected[0].dataset.value !== item.id ||
+                            row(key).querySelector('.visual-choice').textContent !== item['label_' + suffix] ||
+                            selected[0].querySelector('.preset-desc').textContent !== item['desc_' + suffix]) {
+                        throw Error('Localized selection ' + key + ' in ' + lang);
+                    }
+                    const value = key === 'image_strategy' ? payload[key].rendering : payload[key];
+                    if (value !== item.id || JSON.stringify(payload).includes('Keep this draft')) throw Error(key);
+                }
+            }
+        """)
+        self.assertCountEqual(result['restricted_fields'], ['mode', 'visual_style', 'image_strategy'])
+        self.assertEqual(result['mode'], 'pyramid')
+        self.assertEqual(result['visual_style'], 'swiss-minimal')
+        self.assertEqual(result['image_strategy'], {'rendering': 'minimalist-swiss'})
+
+    def test_shared_ids_and_image_source_changes_preserve_independent_choices(self) -> None:
+        result = self._submit_from_browser("""
+            const note = () => row('image_strategy').querySelector('.toggle-desc')?.textContent;
+            if (note() !== t('rendering_optional')) throw Error('Missing AI-only note');
+            const styles = CAT.visual_styles.flatMap(group => group.items.map(item => item.id));
+            const common = CAT.image_renderings.flatMap(group => group.items).filter(item => styles.includes(item.id));
+            if (common.length !== 9) throw Error('Missing shared IDs');
+            pick('mode', 'pyramid');
+            for (const {id} of common) {
+                pick('visual_style', id);
+                pick('image_strategy', id);
+                toggle('visual_style', false);
+                if (finalPayload().image_strategy.rendering !== id) throw Error('Lost image style ' + id);
+                pick('visual_style', id);
+                toggle('image_strategy', false);
+                if (finalPayload().visual_style !== id) throw Error('Lost visual style ' + id);
+            }
+            pick('image_strategy', 'sketch-notes');
+            pick('visual_style', 'sketch-notes');
+            toggle('mode', false);
+            for (const source of ['web', 'provided']) {
+                select('image_usage', source);
+                if (note() !== t('rendering_inactive')) throw Error('Missing source hint');
+            }
+            select('image_usage', 'ai');
+            if (note() || control('image_strategy')[1].disabled) throw Error('Inactive AI picker');
+            toggle('image_strategy');
+            select('image_usage', 'none');
+            toggle('image_strategy');
+            if (note() !== t('rendering_disabled') || !control('image_strategy')[1].disabled ||
+                    !control('image_strategy')[2].disabled || editor('image_strategy')) throw Error('No images');
+            select('image_usage', 'unrestricted');
+            if (control('image_strategy')[1].disabled) throw Error('Picker still disabled');
+        """)
+        self.assertCountEqual(result['restricted_fields'], ['visual_style', 'image_strategy'])
+        self.assertEqual(result['visual_style'], 'sketch-notes')
+        self.assertEqual(result['image_strategy'], {'rendering': 'sketch-notes'})
+
+    def test_locked_presets_cannot_be_edited_or_cleared(self) -> None:
+        result = self._submit_from_browser("""
+            for (const key of ['mode', 'visual_style', 'image_strategy']) {
+                if (control(key).some(chip => !chip.disabled)) throw Error('Unlocked control ' + key);
+                toggle(key, false);
+                select(key, 'custom');
+            }
+        """, mode={'locked': True, 'value': 'pyramid'}, visual_style={'locked': True, 'value': 'blueprint'},
+            image_strategy={'locked': True, 'value': {'rendering': 'watercolor'}})
+        self.assertEqual(result['mode'], 'pyramid')
+        self.assertEqual(result['visual_style'], 'blueprint')
+        self.assertEqual(result['image_strategy'], {'rendering': 'watercolor'})
+
     def test_browser_localization_and_reading_mode_do_not_lock_the_preview(self) -> None:
         result = self._submit_from_browser("""
             for (const [language, label] of Object.entries({
@@ -490,7 +838,7 @@ vm.runInNewContext(app.slice(0, app.indexOf('// ---- boot')) + exercise, {
                 LANG = language;
                 renderAll();
                 if (!outline()[0].querySelector('.chip-text').textContent.startsWith(label) ||
-                        !['color', 'icons', 'style', 'typography'].every(key =>
+                        !['color', 'icons', 'visual_style', 'mode', 'image_strategy', 'typography'].every(key =>
                             control(key)[0].querySelector('.chip-text').textContent === label)) {
                     throw Error('Missing localized option for ' + language);
                 }
@@ -508,9 +856,10 @@ vm.runInNewContext(app.slice(0, app.indexOf('// ---- boot')) + exercise, {
             font.fire();
             toggle('icons');
             all('.visual-editor')[1].querySelector('.chip').fire();
-            toggle('style');
-            all('.scheme-component-card')[1].fire();
-            all('.scheme-component-card')[8].fire();
+            toggle('visual_style');
+            editor('visual_style').querySelectorAll('.scheme-component-card')[1].fire();
+            toggle('image_strategy');
+            editor('image_strategy').querySelectorAll('.scheme-component-card')[2].fire();
         """, selected='unrestricted')
         self.assertCountEqual(result['restricted_fields'], ['typography', 'icons', 'visual_style', 'image_strategy'])
         self.assertEqual(result['typography']['body']['primary'], 'Georgia')
@@ -539,8 +888,8 @@ vm.runInNewContext(app.slice(0, app.indexOf('// ---- boot')) + exercise, {
             all('.design-direction-card')[0].fire();
             toggle('color');
             all('.color-card')[0].fire();
-            toggle('style');
-            all('.scheme-component-card')[5].fire();
+            toggle('mode');
+            editor('mode').querySelectorAll('.scheme-component-card')[2].fire();
             toggle('color', false);
             all('.visual-editor')[0].querySelector('.chip').fire();
         """, selected=2, icons={'value': 'emoji', 'locked': True})
@@ -621,14 +970,20 @@ vm.runInNewContext(app.slice(0, app.indexOf('// ---- boot')) + exercise, {
         self.assertIs(result['proactive_custom_animations'], True)
         self.assertIs(result['proactive_narration_audio'], True)
 
-    def test_open_empty_then_release_does_not_leak_editor_values(self) -> None:
+    def test_empty_custom_then_release_does_not_leak_editor_values(self) -> None:
         result = self._submit_from_browser("""
-            for (const [key, message] of Object.entries({
-                color: 'color_required', icons: 'icons_required', style: 'custom_behavior_required',
-                typography: 'font_required', page_count: 'pages_required'
-            })) {
-                toggle(key);
-                expectError(message);
+            toggle('page_count');
+            expectError('pages_required');
+            toggle('page_count', false);
+            toggle('typography');
+            type('body_size', '0');
+            expectError('font_required');
+            toggle('typography', false);
+            for (const key of ['visual_style', 'mode', 'image_strategy']) {
+                select(key, 'custom');
+                expectError('custom_behavior_required');
+                type(key === 'image_strategy' ? key : key + '_behavior', '  ');
+                expectError('custom_behavior_required');
                 toggle(key, false);
                 if (document.getElementById('confirm-status').textContent) throw Error('Stale error');
             }
@@ -645,10 +1000,13 @@ vm.runInNewContext(app.slice(0, app.indexOf('// ---- boot')) + exercise, {
                 control('image_usage').find(button => button.dataset.value === value).fire();
             }
             type('image_notes', 'Use source diagrams.');
-            toggle('style');
-            type('mode_behavior', 'State the conclusion first.');
+            select('mode', 'custom');
+            type('mode_behavior', '  State the conclusion first.  ');
+            select('visual_style', 'custom');
             type('visual_style_behavior', 'Remove me');
             type('visual_style_behavior', '');
+            expectError('custom_behavior_required');
+            toggle('visual_style', false);
             renderAll();
         """)
         self.assertEqual(result['custom_requirements'], 'Keep section 3.')
@@ -677,8 +1035,8 @@ vm.runInNewContext(app.slice(0, app.indexOf('// ---- boot')) + exercise, {
             all('.color-card-custom')[0].fire();
             expectError('color_required');
             type('color_description', 'White and brass.');
-            toggle('style');
-            type('image_strategy', 'Use natural light.');
+            select('image_strategy', 'custom');
+            type('image_strategy', '  Use natural light.  ');
             all('.chip').find(button => button.dataset.value === 'manual').fire();
             renderAll();
         """)
@@ -690,9 +1048,9 @@ vm.runInNewContext(app.slice(0, app.indexOf('// ---- boot')) + exercise, {
 
     def test_releasing_style_preserves_only_the_locked_component(self) -> None:
         result = self._submit_from_browser("""
-            toggle('style');
+            select('visual_style', 'custom');
             type('visual_style_behavior', 'Use soft edges.');
-            toggle('style', false);
+            toggle('visual_style', false);
             toggle('icons');
             all('.visual-editor')[0].querySelectorAll('.chip').find(b => b.dataset.value === 'none').fire();
         """, mode={'locked': True, 'value': 'custom'}, mode_behavior={'locked': True, 'value': 'Start with data.'})

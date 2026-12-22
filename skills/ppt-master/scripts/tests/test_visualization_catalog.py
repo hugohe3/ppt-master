@@ -82,6 +82,7 @@ class VisualizationCatalogTests(unittest.TestCase):
         current = catalog.load_visualization_catalog()
         self.assertEqual(len(current.entries), 39)
         self.assertEqual(len(current.aliases), 7)
+        self.assertEqual((len(CHARTS), len(TABLES)), (22, 3))
         generated = set()
         for reference in current.entries:
             with self.subTest(reference=reference):
@@ -107,6 +108,9 @@ class VisualizationCatalogTests(unittest.TestCase):
             | {f"table/{key}" for key in TABLES}
             | {"chart/word_cloud"}
         ))
+        remaining = current.entries.keys() - generated
+        self.assertEqual(sum(ref.startswith("chart/") for ref in remaining), 10)
+        self.assertEqual(sum(ref.startswith("table/") for ref in remaining), 3)
         for alias, target in current.aliases.items():
             with self.subTest(alias=alias):
                 bare = alias.split("/")[1]
@@ -134,10 +138,10 @@ class VisualizationCatalogTests(unittest.TestCase):
     def test_page_context_keeps_svg_file_tracking_separate_from_intent(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             project = Path(temp)
-            _write_project(project, "## page_visualizations\n- P01: chart/pareto_chart")
+            _write_project(project, "## page_visualizations\n- P01: chart/box_plot_chart")
             result = page_context.build_page_context(project, "P01")
             ref = result.context["reference_set"][-1]
-            self.assertEqual(ref["path"], "templates/charts/pareto_chart.svg")
+            self.assertEqual(ref["path"], "templates/charts/box_plot_chart.svg")
             self.assertEqual(len(ref["sha256"]), 64)
             self.assertIn(SCRIPTS_DIR.parent / ref["path"], result.inputs)
 

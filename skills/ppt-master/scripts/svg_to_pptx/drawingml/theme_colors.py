@@ -12,7 +12,7 @@ from project_management.project_specs import parse_spec_lock
 from slide_roster import discover_slide_svgs
 
 from ..canvas_contract import parse_project_viewbox
-from .theme_fonts import iter_theme_text
+from .theme_fonts import _iter_theme_runs
 from .utils import (
     _extract_inheritable_styles,
     parse_hex_color,
@@ -182,7 +182,9 @@ def load_theme_color_spec(project_path: Path) -> ThemeColorSpec | None:
     roles = _color_rows(lock_path)
     if not roles:
         return None
-    return _theme_from_roles(roles)
+    theme = _theme_from_roles(roles)
+    _ensure_link_contrast(theme.slots)
+    return theme
 
 
 def _theme_from_roles(roles: dict[str, str]) -> ThemeColorSpec:
@@ -284,7 +286,45 @@ def _mix(color: str, target: str, fraction: float) -> str:
     )
 
 
-def _observed_roles(svg_files: list[Path], *, exclude_shifted: bool) -> dict[str, str]:
+def _contrast_ratio(hex_a: str, hex_b: str) -> float:
+    """Return the WCAG 2.1 contrast ratio of two sRGB colors."""
+    # Native tables also consume theme colors. Defer the import to avoid a cycle.
+    from ..native_objects.marker_common import _relative_luminance
+
+    a = _relative_luminance(hex_a.lstrip("#")) + 0.05
+    b = _relative_luminance(hex_b.lstrip("#")) + 0.05
+    return max(a, b) / min(a, b)
+
+
+def _readable_ink(paper: str, candidates: list[str]) -> str:
+    """Prefer a sampled text color, then choose a contrasting neutral."""
+    for minimum in (4.5, 3.0):
+        for color in candidates:
+            if _contrast_ratio(color, paper) >= minimum:
+                return color
+    return max(("1A1A1A", "FFFFFF"), key=lambda color: _contrast_ratio(color, paper))
+
+
+def _ensure_link_contrast(slots: dict[str, str]) -> None:
+    """Keep legible links, then try another accent or shade toward readable ink."""
+    paper = slots["lt1"]
+    accents = [slots[f"accent{index}"] for index in range(1, 7)]
+    for key in ("hlink", "folHlink"):
+        link = slots[key]
+        if _contrast_ratio(link, paper) >= 3.0:
+            continue
+        # Even an explicitly declared text color can be too faint.
+        ink = _readable_ink(paper, [slots["dk1"]])
+        shades = [_mix(link, ink, step / 10) for step in range(1, 10)]
+        slots[key] = next(
+            (color for color in accents + shades if _contrast_ratio(color, paper) >= 3.0),
+            ink,
+        )
+
+
+def _observed_roles(
+    svg_files: list[Path], *, exclude_shifted: bool, paper: str | None = None,
+) -> dict[str, str]:
     """Sample only the pages and Layout prototypes entering this export."""
     backgrounds: Counter[str] = Counter()
     body: Counter[str] = Counter()
@@ -295,24 +335,25 @@ def _observed_roles(svg_files: list[Path], *, exclude_shifted: bool) -> dict[str
         try:
             root = ET.parse(page).getroot()
             _observe_shape_colors(root, backgrounds, fills, strokes)
-            for role, _size, style in iter_theme_text(root, exclude_shifted=exclude_shifted):
-                color = parse_hex_color(style.get("fill", "#000000"))
+            for run in _iter_theme_runs(root, exclude_shifted=exclude_shifted):
+                color = parse_hex_color(run.style.get("fill", "#000000"))
                 if color:
-                    (titles if role == "title" else body)[color] += 1
+                    (titles if run.role == "title" else body)[color] += run.chars
         except (OSError, ET.ParseError, ValueError) as exc:
             raise ThemeColorError(f"Cannot infer theme colors from {page}: {exc}") from exc
 
-    roles = {}
-    for key, counts in (("bg", backgrounds), ("text", body or titles)):
-        if counts:
-            roles[key] = counts.most_common(1)[0][0]
+    if paper is None:
+        paper = backgrounds.most_common(1)[0][0] if backgrounds else _OFFICE_DEFAULTS["lt1"]
+    text = [color for color, _ in (body + titles).most_common()]
+    roles = {"bg": paper, "text": _readable_ink(paper, text)}
     # Tie order is SVG paint order. Favor independent fills before title
     # colors, strokes and secondary text. Never promote a paper or ink twice.
     accents = dict.fromkeys(
         color for counts in (fills, titles, strokes, body)
         for color, _ in counts.most_common() if color not in roles.values()
     )
-    roles.update(zip(_ACCENT_ROLES, accents))
+    distinct = [color for color in accents if _contrast_ratio(color, paper) >= 1.8]
+    roles.update(zip(_ACCENT_ROLES, distinct or accents))
     return roles
 
 
@@ -331,6 +372,7 @@ def _complete_theme(roles: dict[str, str]) -> ThemeColorSpec:
             slots[f"accent{index + 1}"] = roles.get(key) or _mix(primary, target, index * 0.12)
         slots["hlink"] = slots["accent1"]
         slots["folHlink"] = slots["accent2"]
+        _ensure_link_contrast(slots)
     return theme
 
 
@@ -339,8 +381,7 @@ def resolve_project_colors(project_path: Path, *, exclude_shifted: bool = False)
     lock = project_path / "spec_lock.md"
     locked = _color_rows(lock) if lock.is_file() else {}
     pages = discover_slide_svgs(project_path / "svg_output")
-    observed = _observed_roles(pages, exclude_shifted=exclude_shifted)
-    return _merge_theme_roles(locked, observed)
+    return _merge_theme_roles(locked, pages, exclude_shifted=exclude_shifted)
 
 
 def resolve_structured_colors(
@@ -349,11 +390,12 @@ def resolve_structured_colors(
     """Prefer locked roles, then named palette colors, then observed SVG paint."""
     lock = project_path / "spec_lock.md"
     locked = _color_rows(lock) if lock.is_file() else {}
-    observed = _observed_roles(svg_files, exclude_shifted=True)
-    return _merge_theme_roles(locked or template_colors, observed)
+    return _merge_theme_roles(locked or template_colors, svg_files, exclude_shifted=True)
 
 
-def _merge_theme_roles(declared: dict[str, str], observed: dict[str, str]) -> ThemeColorSpec:
+def _merge_theme_roles(
+    declared: dict[str, str], svg_files: list[Path], *, exclude_shifted: bool,
+) -> ThemeColorSpec:
     """Reserve named slots before assigning unused paints to the remaining accents."""
     roles = {}
     named = []
@@ -365,15 +407,15 @@ def _merge_theme_roles(declared: dict[str, str], observed: dict[str, str]) -> Th
         else:
             named.append(color)
 
+    observed = _observed_roles(svg_files, exclude_shifted=exclude_shifted, paper=roles.get("bg"))
     for key in ("bg", "text"):
-        if key in observed:
-            roles.setdefault(key, observed[key])
+        roles.setdefault(key, observed[key])
     # Free-form Deck palettes often name swatches instead of numbering accents.
     candidates = named + [observed[key] for key in _ACCENT_ROLES if key in observed]
     unused = [color for color in dict.fromkeys(candidates) if color not in roles.values()]
     free_roles = [key for key in _ACCENT_ROLES if key not in roles]
     roles.update(zip(free_roles, unused))
-    return _complete_theme(roles or {"bg": "FFFFFF"})
+    return _complete_theme(roles)
 
 
 def color_node_xml(

@@ -241,9 +241,10 @@ class MermaidTests(unittest.TestCase):
         self.page.write_bytes(_page(_stub(FLOW)))
         publish = cli.guarded_svg_batch
 
-        def concurrent_edit(plans):
+        def concurrent_edit(plans, *, sync_slide_hashes):
+            self.assertTrue(sync_slide_hashes)
             self.page.write_bytes(_page("<!-- changed -->"))
-            publish(plans)
+            publish(plans, sync_slide_hashes=sync_slide_hashes)
 
         with patch.object(cli, "guarded_svg_batch", concurrent_edit):
             self._run("expand", self.project, status=2)

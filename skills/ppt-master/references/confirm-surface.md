@@ -48,9 +48,9 @@ Write before reading any template spec or prototype (`generate-pptx.md` Step 4).
 
 Write only after Stage 1, verified template installation (if `templates`), and reading any Stage-1 `reference_doc` once; copy `selection_sha256` from the server-written selection without editing Stage 1.
 
-**Constraint-first — no AI-invented style candidates**: omit `design_directions` (do **not** browse style catalogs or invent 3 recommended design directions). Every open dimension starts **Unrestricted** so the user restricts only what they care about (typing custom requirements, adjusting color/typography/icons/style prose, or relying on their `reference_doc` / installed template).
+**Constraint-first with non-binding content suggestions**: omit `design_directions` (do **not** preload style catalogs or manufacture 3 bundled directions). Every open dimension starts **Unrestricted**, while Strategist attaches an optional `suggestions` object tailored to the source material — 3 custom 6-color palettes (`color`), 3 font pairings (`typography`), up to 3 fitting preset IDs each for `visual_style`, `image_strategy`, `mode`, and `icons`, plus advisory hints for `page_count`, `delivery_purpose`, and `image_usage`. The UI highlights these suggestions for one-click adoption without ever auto-locking any field; browsing never locks a field, and untouched dimensions remain unrestricted.
 
-Required/standard fields: boolean `refine_spec.value` (`false` default), `outline_mode.value` (`unrestricted` default; lock `outline_mode: { "value": "planned", "locked": true }` for `structured`/`mirror` templates, Beautify 1:1, or pre-SVG video narration), `design_spec_depth.value` (`brief` default; `unrestricted + complete` rejected; `refine_spec: true` requires `planned + complete`), `recommend.delivery_purpose` (`unrestricted` default, or `presentation`/`balanced`/`text`), `page_count.value` (`unrestricted` default, or explicit count/range), `recommend.image_usage` (`["unrestricted"]` default, or explicit subset of `ai`/`web`/`provided`/`placeholder`, or exclusive `["none"]`), optional `recommend.image_ai_path` (`auto` default when `unrestricted` or `ai` is active), optional `custom_requirements.value`, `image_notes.value`, and the three proactive booleans (`true / true / false`). Add `template_application.value` only in templates mode (never write `template_reuse_scope` or `template_adherence`). Pre-populate visual fields (`color`, `typography`, `icons`, `visual_style`, `mode`) **only** when fixed by an installed template, Stage-1 `reference_doc`, or explicit user instructions.
+Required/standard fields: boolean `refine_spec.value` (`false` default), `outline_mode.value` (`unrestricted` default; lock `outline_mode: { "value": "planned", "locked": true }` for `structured`/`mirror` templates, Beautify 1:1, or pre-SVG video narration), `design_spec_depth.value` (`brief` default; `unrestricted + complete` rejected; `refine_spec: true` requires `planned + complete`), `recommend.delivery_purpose` (`unrestricted` default, or `presentation`/`balanced`/`text`), `page_count.value` (`unrestricted` default, or explicit count/range), `recommend.image_usage` (`["unrestricted"]` default, or explicit subset of `ai`/`web`/`provided`/`placeholder`, or exclusive `["none"]`), optional `recommend.image_ai_path` (`auto` default when `unrestricted` or `ai` is active), optional `suggestions`, optional `custom_requirements.value`, `image_notes.value`, and the three proactive booleans (`true / true / false`). Add `template_application.value` only in templates mode (never write `template_reuse_scope` or `template_adherence`). Pre-populate visual fields (`color`, `typography`, `icons`, `visual_style`, `mode`, `image_strategy`) **only** when fixed by an installed template, Stage-1 `reference_doc`, or explicit user instructions.
 
 ```json
 {
@@ -63,6 +63,21 @@ Required/standard fields: boolean `refine_spec.value` (`false` default), `outlin
     "image_ai_path": "auto"
   },
   "page_count": { "value": "unrestricted" },
+  "suggestions": {
+    "color": [
+      { "name": "Warm Slate Teal", "note": "Calm editorial report", "palette": { "background": "#F7F5EF", "secondary_bg": "#ECE7DC", "primary": "#12263A", "accent": "#0C7C86", "secondary_accent": "#C9741C", "body_text": "#1C2A35" } }
+    ],
+    "typography": [
+      { "name": "Editorial Clean", "note": "Crisp CJK + lining serif numerals", "title_font": "Cambria, Microsoft YaHei", "body_font": "Microsoft YaHei, Calibri", "body_size": 20 }
+    ],
+    "visual_style": ["swiss-minimal", "data-journalism", "editorial"],
+    "image_strategy": ["vector-illustration", "editorial", "blueprint"],
+    "mode": ["pyramid", "briefing"],
+    "icons": ["tabler-outline", "phosphor-duotone"],
+    "page_count": "10-12",
+    "delivery_purpose": "balanced",
+    "image_usage": ["provided", "web"]
+  },
   "custom_requirements": { "value": "" },
   "image_notes": { "value": "" },
   "proactive_speaker_notes": { "value": true },

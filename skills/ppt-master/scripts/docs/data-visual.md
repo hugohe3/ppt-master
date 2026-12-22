@@ -8,6 +8,11 @@ use `generator.type` as `type`. The separate `chart/word_cloud` entry routes to
 [`diagram_fragment_svg.py describe wordcloud`](./diagram-fragment.md#wordcloud)
 and uses that tool's input format.
 
+The same input works with `Slide.chart(id, spec)` in [`svg_slide.py`](../svg_slide.py).
+Omit `key` there and expand the slide before export. Of the 22 measured chart
+types, 17 support native PowerPoint charts with embedded workbooks. Five
+produce editable DrawingML shapes and text in both export modes.
+
 ## Commands
 
 With `SKILL_DIR` pointing to the installed `skills/ppt-master` directory,
@@ -123,7 +128,7 @@ if fixed-point labels would require more than 30 decimal places.
 |---|---|
 | `key` | Unique page-local lowercase kebab-case ID beginning with a letter |
 | `frame` | Nonnegative `x`, `y` and positive `width`, `height` in SVG units. Keep the full frame inside the page and within 5,376 px on each axis. |
-| `native` | Defaults to `true`. Set `false` for Shape-only SVG without replacement metadata or hash. |
+| `native` | Defaults to `true` for native-ready charts and tables. Set `false` to omit replacement metadata and hash. The five SVG-only charts accept only `false` or omission. |
 | `font_size` | Base text size, default 16, minimum 8 |
 | `theme` | Optional `bg`, `surface`, `accent`, `text`, `secondary_text`, nonempty `palette` array and `font_family`. Use uppercase `#RRGGBB` colors. |
 
@@ -141,10 +146,27 @@ Units are literal suffixes without leading or trailing spaces, so a value of 18 
 | `area_chart`, `stacked_area_chart` | At least two categories. Stacking requires multiple series. The fill and top stroke share one workbook column per input series. |
 | `dual_axis_line_chart` | Exactly two series. `primary_type` is `column` (default) or `line`. The second is a line with its own right-hand scale, `secondary_title` and `secondary_unit`. |
 | `pie_chart`, `donut_chart` | One strictly positive series. The donut accepts `center`, `center_title` and integer `hole_size` from 10 to 90 percent. |
+| `radar_chart` | 3–10 categories, 1–3 nonnegative series on a common scale. Choose `style` from `standard` (default), `markers`, `filled`. Optional `unit`. |
 
-### Numeric scatter
+### ChartEx breakdowns
 
-Give each series a name and matching numeric `x` and `y` arrays. Optional
+Supply `categories` and one `series` entry with `name` and matching `values`.
+Optional `value_title` and `unit` appear above the plot. ChartEx handles its
+own axes and automatic labels. Conversion rates and Pareto annotations use
+editable companion text.
+
+| Type | Data and options |
+|---|---|
+| `waterfall_chart` | Signed changes. Zero-based `subtotals` defaults to `[0]`. Each indexed bar starts at zero and shows the balance without adding it again. After the opening bar, a subtotal must equal the running balance. For example, use `[10,5,-2,13]` with `subtotals: [0,3]`. |
+| `funnel_chart` | Positive values in stage order. Each rate compares the stage to the first stage. |
+| `treemap_chart` | Positive leaf values. Use leaf names as categories and optionally give one parent name per leaf in `groups`. Repeated parent names group the leaves. The workbook stores parents before leaves. |
+| `pareto_chart` | Positive values with distinct categories. Bars and workbook rows sort together by descending value. The right axis tracks cumulative share. Set `show_80: true` for an 80% guide in SVG. |
+
+### Numeric scatter and bubble charts
+
+For `scatter_chart` and `bubble_chart`, give each series a name and matching
+numeric `x` and `y` arrays. Bubbles also require a positive `size` array of
+the same length. Circle area is proportional to size across series. Optional
 point `labels` follow the same order. Use `x_title` and `x_unit` for X,
 `value_title` and `unit` for Y. Guides take numeric axis values.
 
@@ -157,6 +179,19 @@ point `labels` follow the same order. Use `x_title` and `x_unit` for X,
   "reference_x": 15, "reference_y": 12
 }
 ```
+
+### SVG-only charts
+
+These five types accept `unit`. Each uses measured labels and a scoped plot
+comment. Setting `native: true` raises an input error.
+
+| Type | Data and options |
+|---|---|
+| `bullet_chart` | 1–10 `items` with `label`, nonnegative `actual` and `target`, and three increasing positive upper bounds in `ranges`. Each KPI has its own scale. Use `orientation` of `horizontal` (default) or `vertical`. |
+| `dumbbell_chart` | 2–12 `categories` and two named `series` with matching `values`. Deltas equal second minus first. Same orientation options as bullet charts. |
+| `heatmap_chart` | String `rows` and `columns`, plus a rectangular numeric `values` matrix in row order. Optional `low_color`, `high_color` and `show_values` (default `true`). |
+| `gantt_chart` | Each entry in `tasks` has `name`, `start`, `end` and optional `group`, `progress` (0–1) and `milestone`. Use numbers or ISO `YYYY-MM-DD` throughout, including optional `today`. End follows start, with equality allowed for milestones drawn at end. Optional `axis_labels` span the timeline at equal intervals. |
+| `sankey_chart` | Acyclic `links` with string `source`, `target` and positive `value`. Optional `nodes` list each endpoint once by `id` with optional `label` and nonnegative integer `stage`. Stages increase along links and are inferred when omitted. Node height uses the larger of inflow and outflow. |
 
 ### Text grids
 
@@ -189,7 +224,10 @@ without editing files. It projects embedded series using the scoped plot
 comment or JSON `plot_area`, axis ranges and native slots. Missing SVG-first
 spacing and tick crossing follow [native export](./native-data.md) §2.
 It compares bar edges, line vertices and markers, area boundaries, scatter
-centers and pie/doughnut arcs in SVG paint order after transforms.
+centers, bubble radii, radar polygons and pie/doughnut arcs in SVG paint order
+after transforms. For measured ChartEx fallbacks it checks waterfall balances,
+funnel widths, treemap area shares and Pareto bars and cumulative points.
+Shape-only groups have no embedded series and are excluded from `checked`.
 Tolerance is finite and nonnegative, default 0.5 px per coordinate.
 
 `--json` reports `checked`, `failed`, `tolerance_px` and per-page/key `results`

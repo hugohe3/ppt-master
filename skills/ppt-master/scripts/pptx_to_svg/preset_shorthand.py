@@ -618,7 +618,10 @@ def expand_preset_shorthands_in_file(
     original = svg_path.read_bytes()
     expanded, stats, _warnings = expand_preset_shorthands_in_svg_text(original.decode("utf-8"))
     if stats.total and not dry_run:
-        guarded_svg_replace(svg_path, hashlib.sha256(original).hexdigest(), expanded.encode("utf-8"))
+        guarded_svg_replace(
+            svg_path, hashlib.sha256(original).hexdigest(), expanded.encode("utf-8"),
+            sync_slide_hashes=True,
+        )
     return stats
 
 

@@ -127,6 +127,129 @@ def _run(script: str, *args: str | Path, receipt: bool = False) -> dict:
     return {}
 
 
+def _compact_typography(report: dict) -> dict:
+    """Report deck metrics and only name pages when readability needs attention."""
+    typo = report.get("typography")
+    if not isinstance(typo, dict):
+        return {}
+    out = {
+        key: typo[key]
+        for key in ("p10_pt", "p50_pt", "p90_pt", "pct_below_11pt", "pct_below_12pt")
+        if typo.get(key) is not None
+    }
+    readability_warning = any(
+        isinstance(diag, dict) and diag.get("severity") == "warning"
+        and (str(diag.get("rule")).startswith("readability_") or diag.get("rule") == "native_table_small_font")
+        for diag in report.get("diagnostics") or []
+    )
+    if not (
+        readability_warning
+        or ("p50_pt" in out and out["p50_pt"] < 11.5)
+        or out.get("pct_below_12pt", 0) > 45.0
+        or out.get("pct_below_11pt", 0) > 35.0
+    ):
+        return out
+
+    smallest = [
+        {k: row[k] for k in ("slide", "p50_pt", "pct_below_11pt") if k in row}
+        for row in (typo.get("smallest_slides") or [])[:3]
+        if isinstance(row, dict)
+    ]
+    if smallest:
+        out["smallest_slides"] = smallest
+    densest = [
+        {k: row[k] for k in ("slide", "visible_chars", "p50_pt") if k in row}
+        for row in (typo.get("densest_slides") or [])[:3]
+        if isinstance(row, dict)
+    ]
+    if densest:
+        out["densest_slides"] = densest
+    return out
+
+
+def _compact_warnings(receipt: dict, report: dict) -> list[dict]:
+    """Keep local overflow and panel spacing visible ahead of frequent deck-wide rules."""
+    raw = receipt.get("warning_summary")
+    if isinstance(raw, list) and raw:
+        items = raw
+    else:
+        buckets: dict[str, dict] = {}
+        for diag in report.get("diagnostics") or []:
+            if not isinstance(diag, dict) or diag.get("severity") != "warning":
+                continue
+            rule = str(diag.get("rule") or "warning")
+            bucket = buckets.setdefault(
+                rule, {"rule": rule, "count": 0, "files": [], "sample": str(diag.get("message") or "")},
+            )
+            bucket["count"] += 1
+            page = diag.get("page")
+            if page and page not in bucket["files"]:
+                bucket["files"].append(page)
+        items = sorted(buckets.values(), key=lambda entry: (-int(entry["count"]), str(entry["rule"])))
+    priority = {
+        "text_container_overflow": 0,
+        "crowded_sibling_panels": 1,
+        "near_axis_slanted_line": 2,
+        "rule_crosses_text": 3,
+    }
+    ordered = sorted(
+        (item for item in items if isinstance(item, dict)),
+        key=lambda item: priority.get(item.get("rule"), len(priority)),
+    )
+    compact = []
+    for entry in ordered[:5]:
+        files = [str(f) for f in (entry.get("files") or [])[:4]]
+        sample = str(entry.get("sample") or "")
+        if entry.get("rule") == "text_container_overflow":
+            sample = sample.partition(" — ")[0]
+        elif entry.get("rule") in {"crowded_sibling_panels", "near_axis_slanted_line", "rule_crosses_text"}:
+            sample = sample.partition(". ")[0]
+        record = {
+            "rule": str(entry.get("rule") or "warning"),
+            "count": int(entry.get("count") or 0),
+            "files": files,
+            "sample": sample[:140],
+        }
+        compact.append(record)
+    return compact
+
+
+def _json_receipt(summary: dict) -> str:
+    """Trim optional samples to the UTF-8 budget, keeping counts and the first location."""
+    checker = summary.get("checker") or {}
+    warnings = checker.get("warning_summary") or []
+    typography = checker.get("typography") or {}
+
+    def encode() -> str:
+        return json.dumps(summary, ensure_ascii=False, separators=(",", ":"))
+
+    output = encode()
+
+    # Reserve a byte for the newline. Keep both layout warnings ahead of repeated
+    # page names. The complete lists remain in svg_quality_report.json.
+    def over_budget() -> bool:
+        return len(output.encode("utf-8")) + 1 >= 2400
+
+    def trim(rows: list, keep: int) -> None:
+        nonlocal output
+        while len(rows) > keep and over_budget():
+            rows.pop()
+            output = encode()
+
+    for entry in reversed(warnings):
+        trim(entry.get("files") or [], 1)
+    trim(warnings, 2)
+    page_lists = ("densest_slides", "smallest_slides")
+    for key in page_lists:
+        trim(typography.get(key) or [], 1)
+    for key in page_lists:
+        if key in typography and over_budget():
+            del typography[key]
+            output = encode()
+    trim(warnings, 1)
+    return output
+
+
 def _check(project: Path, summary: dict, mode_flags: tuple[str, ...]) -> None:
     if not (project / "svg_output").is_dir():
         raise RuntimeError(f"Expected a project with an svg_output directory at {project}")
@@ -139,12 +262,20 @@ def _check(project: Path, summary: dict, mode_flags: tuple[str, ...]) -> None:
     counts = report["summary"]
     carriers = report["carrier_receipt"]
     totals = {**carriers["totals"], **carriers.get("native_objects", {})}
+    typo = report.get("typography") or {}
     summary["slide_count"] = counts["total"]
-    summary["checker"] = {
+    checker_summary: dict = {
         **{key: counts[key] for key in ("passed", "total", "errors", "warnings")},
-        "p50_pt": report["typography"].get("p50_pt"),
+        "p50_pt": typo.get("p50_pt"),
         "carriers": {name: count for name, count in totals.items() if count},
     }
+    compact_typo = _compact_typography(report)
+    if compact_typo:
+        checker_summary["typography"] = compact_typo
+    compact_warnings = _compact_warnings(receipt, report)
+    if compact_warnings:
+        checker_summary["warning_summary"] = compact_warnings
+    summary["checker"] = checker_summary
     tasks = [
         issue["message"] for issue in report.get("project_issues", {}).get("illustration", [])
         if issue.get("kind") == "quick_image_task"
@@ -330,7 +461,7 @@ def run(args: argparse.Namespace) -> int:
     """Print one bounded receipt and leave publication to the caller."""
     summary = _verify(args)
     if args.json:
-        print(json.dumps(summary, ensure_ascii=False, separators=(",", ":")))
+        print(_json_receipt(summary))
     else:
         for key, value in summary.items():
             if value is not None:

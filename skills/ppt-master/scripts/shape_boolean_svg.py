@@ -174,7 +174,7 @@ def expand(project: Path, pages: Sequence[str | Path] = ()) -> dict:
             raise ValueError(f"{path.name}: {exc}") from exc
         plans.append((path, original, result))
         total += len(stubs)
-    guarded_svg_batch(plans)
+    guarded_svg_batch(plans, sync_slide_hashes=True)
     return {"expanded": total, "changed": len(plans), "checked": len(paths)}
 
 

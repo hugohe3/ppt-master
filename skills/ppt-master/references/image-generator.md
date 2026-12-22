@@ -24,7 +24,7 @@ Pick the `page_role` and `text_policy` that best serve the page:
 - **Deck colors**: core background / primary / accent / secondary-accent / text anchors guide field, forms, and sparse accents.
 - **Type**: optional internal skeleton for local structural infographics (`image-type-templates/_index.md`); omit for single-subject/portrait, sheets, and `hero_page`.
 
-**On-demand loading**: read [`image-renderings/_index.md`](./image-renderings/_index.md) or [`image-type-templates/_index.md`](./image-type-templates/_index.md) **only when needed** (e.g., when a catalog rendering ID is locked or a structured infographic type template helps), then load **only** the selected rendering file(s) and actually used type file(s). Never glob a subdirectory or force catalog lookup when rendering is unrestricted.
+**On-demand loading**: when `spec_lock.md` already names a specific rendering preset ID (`image_rendering` or `image_rendering_references`), read `references/image-renderings/<id>.md` directly and skip `image-renderings/_index.md`. Read [`image-type-templates/_index.md`](./image-type-templates/_index.md) only when a structured local infographic type template helps, then load only the actually used type file(s). Never glob a subdirectory or force catalog lookup when rendering is unrestricted.
 
 ## 3. Workflow
 

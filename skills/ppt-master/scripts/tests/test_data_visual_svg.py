@@ -1,5 +1,18 @@
 #!/usr/bin/env python3
-"""Exercise the data visual CLI, fallback geometry and in-place publication."""
+"""
+PPT Master - Measured Data Visual Tests
+
+Exercise the data visual CLI, fallback geometry and in-place publication.
+
+Usage:
+    python3 -m unittest tests.test_data_visual_svg
+
+Examples:
+    python3 -m unittest tests.test_data_visual_svg.AdvancedChartTests
+
+Dependencies:
+    Standard library and local PPT Master scripts.
+"""
 
 from __future__ import annotations
 
@@ -21,23 +34,60 @@ SCRIPTS_DIR = Path(__file__).resolve().parents[1]
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from data_visual_svg import main
-from pptx_shapes.semantic_hash import svg_native_fallback_fingerprint
-from pptx_ooxml.ooxml import NS
-from svg_position_calculator import ChartArea, CoordinateSystem, LineChartCalculator, parse_xy_data_string
-from svg_to_pptx.drawingml.converter import convert_svg_to_slide_shapes
-from svg_to_pptx.drawingml.utils import px_to_emu
-from svg_to_pptx.native_objects import validate_native_object_marker_with_warnings
-from visualization_layout import render
-from visualization_layout.spec import CHARTS, TABLES, describe
+from data_visual_svg import main  # noqa: E402
+from pptx_ooxml.ooxml import NS  # noqa: E402
+from pptx_shapes.semantic_hash import svg_native_fallback_fingerprint  # noqa: E402
+from svg_position_calculator import (  # noqa: E402
+    ChartArea,
+    CoordinateSystem,
+    LineChartCalculator,
+    parse_xy_data_string,
+)
+from svg_to_pptx.drawingml.converter import convert_svg_to_slide_shapes  # noqa: E402
+from svg_to_pptx.drawingml.utils import px_to_emu  # noqa: E402
+from svg_to_pptx.native_objects import validate_native_object_marker_with_warnings  # noqa: E402
+from visualization_layout import render  # noqa: E402
+from visualization_layout.spec import (  # noqa: E402
+    CHARTS,
+    SVG_ONLY_CHARTS,
+    TABLES,
+    LayoutError,
+    describe,
+)
 
 FRAME = dict(x=40, y=110, width=680, height=360)
 PAPER = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">'
 DIGEST = "data-pptx-fallback-sha256"
+ADVANCED = {
+    "waterfall_chart": dict(categories=["Start", "Sales", "Net", "Fees", "End"],
+                            series=[dict(name="Net", values=[10, 3, 13, -5, 8])], subtotals=[0, 2, 4]),
+    "funnel_chart": dict(categories=["Visits", "Trials", "Paid"],
+                         series=[dict(name="People", values=[100, 50, 12])]),
+    "radar_chart": dict(categories=["Cost", "Speed", "Size", "Range"], style="markers",
+                        series=[dict(name="A", values=[1, 3, 5, 4]), dict(name="B", values=[3, 4, 2, 1])]),
+    "treemap_chart": dict(categories=["A", "B", "C", "D"], groups=["East", "West", "West", "East"],
+                          series=[dict(name="Orders", values=[10, 9, 25, 22])]),
+    "bubble_chart": dict(series=[dict(name="Stores", x=[0, 2], y=[3, -1], size=[4, 16], labels=["A", "B"])],
+                         reference_x=1, reference_y=0, x_title="Cost", value_title="Margin", unit="%"),
+    "pareto_chart": dict(categories=["B", "C", "A"], series=[dict(name="Count", values=[30, 20, 50])],
+                         show_80=True),
+    "bullet_chart": dict(items=[dict(label="Share", actual=22, target=30, ranges=[15, 25, 40])], unit="%"),
+    "dumbbell_chart": dict(categories=["East", "West", "South"], series=[
+        dict(name="Before", values=[10, -5, 7]), dict(name="After", values=[7, 3, 7])]),
+    "heatmap_chart": dict(rows=["A", "B"], columns=["Q1", "Q2"], values=[[-1, 0], [2, 3]],
+                          low_color="#FFFFFF", high_color="#000000"),
+    "gantt_chart": dict(tasks=[dict(name="Build", start="2024-02-27", end="2024-03-02", group="A", progress=0.5),
+                               dict(name="Ship", start="2024-03-02", end="2024-03-02", milestone=True)],
+                        today="2024-02-29"),
+    "sankey_chart": dict(links=[dict(source="A", target="B", value=9), dict(source="B", target="C", value=9),
+                                dict(source="A", target="C", value=3)]),
+}
 
 
 def _spec(kind="column_chart"):
     v = dict(key="net-sales", type=kind, frame=FRAME)
+    if kind in ADVANCED:
+        return dict(v, **ADVANCED[kind])
     if kind in TABLES:
         return dict(v, headers=["Region", "Net"], rows=[["华东", 20], ["North", -10]])
     if kind == "scatter_chart":
@@ -172,7 +222,7 @@ class DataVisualTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             pages = Path(tmp) / "svg_output"
             pages.mkdir()
-            specs = [_spec(kind) for kind in CHARTS]
+            specs = [_spec(kind) for kind in CHARTS if kind not in SVG_ONLY_CHARTS]
             specs += [dict(_spec("dual_axis_line_chart"), primary_type="line"),
                       dict(_spec("line_chart"), series=[dict(name="Gaps", values=[1, None, 4, 5])]),
                       dict(_spec("donut_chart"), categories=["Total"], series=[dict(name="All", values=[1])])]
@@ -426,24 +476,29 @@ class DataVisualTests(unittest.TestCase):
                     spec = _spec(kind)
                     fragment = render(spec)
                     group = ET.fromstring(fragment)
-                    self.assertEqual(group.get("data-pptx-replace-with"), family)
-                    self.assertEqual(group.get(DIGEST), svg_native_fallback_fingerprint(group))
-                    self.assertEqual(_payload(group)["name"], spec["key"])
-                    self.assertEqual(validate_native_object_marker_with_warnings(group), [])
+                    if kind not in SVG_ONLY_CHARTS:
+                        self.assertEqual(group.get("data-pptx-replace-with"), family)
+                        self.assertEqual(group.get(DIGEST), svg_native_fallback_fingerprint(group))
+                        self.assertEqual(_payload(group)["name"], spec["key"])
+                        self.assertEqual(validate_native_object_marker_with_warnings(group), [])
                     for key, value in (("text-anchor", "start"), ("font-weight", "normal"),
                                        ("font-style", "normal"), ("letter-spacing", "0"),
                                        ("stroke", "none"), ("stroke-width", "1")):
                         self.assertEqual(group.get(key), value)
                     self.assertNotIn("foreignObject", fragment)
                     if family == "chart":
-                        self.assertEqual(fragment.count("chart-plot-area: object=net-sales x="), 1)
+                        suffix = "| radar | center:" if kind == "radar_chart" else "x="
+                        self.assertEqual(fragment.count(f"chart-plot-area: object=net-sales {suffix}"), 1)
                     else:
                         self.assertEqual(_payload(group)["schema"], "ppt-master.semantic-table.v2")
                     shapes = ET.fromstring(render(dict(spec, native=False)))
                     self.assertIsNone(shapes.find("metadata"))
                     self.assertIsNone(shapes.get("data-pptx-replace-with"))
                     self.assertIsNone(shapes.get(DIGEST))
-                    self.assertEqual(svg_native_fallback_fingerprint(shapes), group.get(DIGEST))
+                    if kind in SVG_ONLY_CHARTS:
+                        self.assertEqual(fragment, render(dict(spec, native=False)))
+                    else:
+                        self.assertEqual(svg_native_fallback_fingerprint(shapes), group.get(DIGEST))
 
     def test_signed_bars_keep_the_zero_baseline_and_category_order(self):
         for kind in ("column_chart", "horizontal_bar_chart"):
@@ -761,6 +816,145 @@ class DataVisualTests(unittest.TestCase):
                 code, out, errors = _cli("render", "--input", "-", "--check-only", stdin=json.dumps(spec))
                 self.assertEqual((code, out), (2, ""))
                 self.assertGreater(json.loads(errors)["min_required"]["height"], 14)
+
+
+class AdvancedChartTests(unittest.TestCase):
+    def test_examples_receipts_and_frame_errors(self):
+        self.assertEqual(len(ADVANCED), 11)
+        for kind in ADVANCED:
+            with self.subTest(kind=kind):
+                expected = kind not in SVG_ONLY_CHARTS
+                spec = _spec(kind)
+                self.assertEqual(describe(kind)["properties"]["native"]["default"], expected)
+                code, output, error = _cli("describe", kind, "--compact")
+                self.assertEqual((code, error), (0, ""))
+                example = json.loads(output)["types"][kind]["example"]
+                self.assertEqual(DIGEST in render(example), expected)
+                code, output, error = _cli("render", "--input", "-", "--check-only", stdin=json.dumps(spec))
+                self.assertEqual((code, error), (0, ""))
+                self.assertEqual(json.loads(output)["native"], expected)
+                with self.assertRaises(LayoutError) as caught:
+                    render(dict(spec, frame=[0, 0, 32, 24]))
+                self.assertGreater(caught.exception.min_required["width"], 32)
+                if not expected:
+                    render(dict(spec, frame=dict(x=0, y=0, **caught.exception.min_required)))
+                with self.assertRaisesRegex(ValueError, "unknown"):
+                    render(dict(spec, unknown=True))
+                if not expected:
+                    with self.assertRaisesRegex(ValueError, "editable DrawingML vector SVG only"):
+                        render(dict(spec, native=True))
+                else:
+                    self.assertEqual(render(spec), render(dict(spec, native=True)))
+
+    def test_semantic_input_errors(self):
+        cases = {
+            "waterfall_chart": [dict(subtotals=t) for t in ([0, 0], [-1], [5], [1], [0.5])],
+            "funnel_chart": [dict(series=[dict(name="N", values=[4, 0, 2])])],
+            "radar_chart": [dict(style="line"), dict(categories=["A", "B"]),
+                            dict(series=[dict(name="N", values=[1, 1, -1, 2])]),
+                            dict(series=ADVANCED["radar_chart"]["series"] * 2)],
+            "treemap_chart": [dict(groups=["X"]), dict(series=[dict(name="N", values=[3, 0, 1, 1])])],
+            "bubble_chart": [dict(series=[dict(name="N", x=[1], y=[2], size=x)]) for x in ([1, 2], [0])],
+            "pareto_chart": [dict(series=[dict(name="N", values=[4, 1, -1])]), dict(categories=list("AAB"))],
+            "bullet_chart": [dict(items=[dict(label="A", actual=5, target=4, ranges=x)])
+                             for x in ([0, 3, 4], [3, 2, 4], [1, 2])],
+            "dumbbell_chart": [dict(categories=["A"]), dict(series=[dict(name="A", values=[1, 2, 3])])],
+            "heatmap_chart": [dict(values=[[1], [2, 3]]), dict(rows=["one"]), dict(low_color="red")],
+            "gantt_chart": [dict(today=1), dict(today="2023-02-29"),
+                            dict(tasks=[dict(name="A", start=2, end=1)]),
+                            dict(tasks=[dict(name="B", start=0, end=1, progress=1.1)])],
+            "sankey_chart": [dict(nodes=[dict(id="A")]), dict(links=[dict(source="A", target="A", value=1)]),
+                             dict(links=[dict(source="A", target="B", value=0)]),
+                             dict(nodes=[dict(id=k, stage=1) for k in "ABC"])],
+        }
+        self.assertEqual(cases.keys(), ADVANCED.keys())
+        for kind, invalid in cases.items():
+            for fields in invalid:
+                with self.subTest(kind=kind, fields=fields), self.assertRaises(ValueError):
+                    render(dict(_spec(kind), **fields))
+
+    def test_advanced_verification_rejects_changed_marks(self):
+        edits = {"waterfall_chart": ("rect", "y"), "funnel_chart": ("rect", "x"),
+                 "treemap_chart": ("rect", "width"), "pareto_chart": ("circle", "cy"),
+                 "radar_chart": ("circle", "cx"), "bubble_chart": ("circle", "r")}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "marks.svg"
+            for kind, (tag, field) in edits.items():
+                with self.subTest(kind=kind):
+                    parser = ET.XMLParser(target=ET.TreeBuilder(insert_comments=True))
+                    group = ET.fromstring(render(_spec(kind)), parser=parser)
+                    mark = group.find(f".//{tag}")
+                    mark.set(field, str(float(mark.get(field)) + 12))
+                    path.write_bytes(ET.tostring(group, encoding="utf-8"))
+                    code, out, err = _cli("verify", str(path), "--json")
+                    self.assertEqual((code, err), (1, ""), out)
+                    self.assertGreater(json.loads(out)["results"][0]["max_drift_px"], 0.5)
+
+    def test_chart_ex_order_labels_and_subtotals(self):
+        waterfall = ET.fromstring(render(_spec("waterfall_chart")))
+        self.assertEqual(_payload(waterfall)["subtotals"], [0, 2, 4])
+        start, gain, total, loss, end = waterfall.findall(".//rect")
+        self.assertEqual(total.get("y"), gain.get("y"))
+        self.assertEqual(start.get("fill"), end.get("fill"))
+        self.assertNotEqual(gain.get("fill"), loss.get("fill"))
+        self.assertAlmostEqual(float(end.get("y")), float(loss.get("y")) + float(loss.get("height")), delta=0.02)
+        funnel = ET.fromstring(render(_spec("funnel_chart")))
+        self.assertEqual([n["text"] for n in _payload(funnel)["notes"]], ["100%", "50%", "12%"])
+        widths = [float(node.get("width")) for node in funnel.findall(".//rect")]
+        self.assertAlmostEqual(widths[1] / widths[0], 0.5, places=4)
+        pareto = ET.fromstring(render(_spec("pareto_chart")))
+        payload = _payload(pareto)
+        self.assertEqual(payload["categories"], list("ABC"))
+        self.assertEqual(payload["values"], [50, 30, 20])
+        self.assertTrue({"50", "30", "20", "80%", "100%"} <= {n["text"] for n in payload["notes"]})
+        self.assertIsNotNone(pareto.find(".//line[@stroke-dasharray]"))
+        tree = _payload(ET.fromstring(render(_spec("treemap_chart"))))
+        self.assertEqual(tree["levels"], [["East", "West", "West", "East"], list("ABCD")])
+        for group in (waterfall, funnel, pareto):
+            self.assertFalse({"plot_area", "axes", "data_labels"} & _payload(group).keys())
+
+    def test_radar_variants_and_bubble_area(self):
+        for style, kind in (("standard", "radar"), ("markers", "radarMarkers"), ("filled", "radarFilled")):
+            group = ET.fromstring(render(dict(_spec("radar_chart"), style=style)))
+            self.assertEqual(_payload(group)["type"], kind)
+            self.assertEqual(len(group.findall(".//circle")), 8 if style == "markers" else 0)
+            self.assertTrue(_payload(group)["show_legend"])
+        group = ET.fromstring(render(_spec("bubble_chart")))
+        small, large = group.findall(".//circle")
+        self.assertAlmostEqual(float(large.get("r")) / float(small.get("r")), 2, delta=0.002)
+        self.assertEqual([n["text"] for n in _payload(group)["notes"]], ["A", "B"])
+        self.assertEqual(len(group.findall(".//line[@stroke-dasharray]")), 2)
+
+    def test_wrapped_treemap_names_keep_native_attribution(self):
+        spec = dict(_spec("treemap_chart"), frame=[10, 10, 460, 300],
+                    categories=["First  Second  Third Fourth Fifth", "B", "C", "D"])
+        group = ET.fromstring(render(spec))
+        self.assertTrue(group.findall(".//tspan"))
+        self.assertEqual(_payload(group)["levels"][-1], spec["categories"])
+
+    def test_vector_orientations_contrast_schedule_and_flow(self):
+        for orientation in ("horizontal", "vertical"):
+            bullet = ET.fromstring(render(dict(_spec("bullet_chart"), orientation=orientation)))
+            self.assertEqual(len(bullet.findall(".//rect")), 4)
+            dumbbell = ET.fromstring(render(dict(_spec("dumbbell_chart"), orientation=orientation)))
+            self.assertEqual(len(dumbbell.findall(".//circle")), 8)
+            self.assertIn("Δ -3", list(dumbbell.itertext()))
+        heat = ET.fromstring(render(_spec("heatmap_chart")))
+        colors = {t.text: t.get("fill") for t in heat.findall(".//*[@id='net-sales-cells']/text")}
+        self.assertEqual((colors["-1"], colors["3"]), ("#080D12", "#FFFFFF"))
+        hidden = ET.fromstring(render(dict(_spec("heatmap_chart"), show_values=False)))
+        self.assertEqual(len(heat.findall(".//text")) - len(hidden.findall(".//text")), 4)
+        gantt = ET.fromstring(render(_spec("gantt_chart")))
+        self.assertIsNotNone(gantt.find(".//polygon"))
+        self.assertIsNotNone(gantt.find(".//line[@stroke-dasharray]"))
+        self.assertIn("2024-02-29", list(gantt.itertext()))
+        numeric = dict(_spec("gantt_chart"), today=1, axis_labels=["A", "B"], tasks=[dict(name="Job", start=0, end=2)])
+        self.assertIn("Job", render(numeric))
+        nodes = [dict(id=x, stage=i) for i, x in enumerate("ABC")]
+        flow = ET.fromstring(render(dict(_spec("sankey_chart"), nodes=nodes)))
+        self.assertEqual(len(flow.findall(".//rect")), 3)
+        self.assertEqual(len(flow.findall(".//path")), 3)
+        self.assertTrue(all(" C " in p.get("d") and p.get("d").endswith("Z") for p in flow.findall(".//path")))
 
 
 class ExpansionTests(unittest.TestCase):

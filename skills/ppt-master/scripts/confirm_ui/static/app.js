@@ -19,8 +19,21 @@
             requirements_placeholder: "Avoid dark backgrounds, keep the case study in section 3, follow the reference style…",
             pages_required: "Enter a positive number or an ordered range such as 12-15.",
             image_settings: "Image notes and AI settings",
-            sec_style: "Visual style and narrative",
-            restrict: "Set limits",
+            browse: "Browse",
+            browse_presets: "Browse {count} presets",
+            preset_custom: "Custom",
+            preset_all: "All",
+            preset_zoom: "Enlarge preview",
+            preset_close: "Close preview",
+            suggested: "Suggested",
+            suggestion_heading: "Suggested for your content",
+            general_palettes: "General palettes",
+            suggested_pages: "Suggested · {count} slides",
+            font_specimen_title: "Ideas in focus",
+            font_specimen_body: "Read the details at a glance.",
+            rendering_optional: "Applies only to AI-generated images.",
+            rendering_inactive: "Enable AI images in Image sources to apply this style.",
+            rendering_disabled: "No images selected. Change Image sources to choose a style.",
             color_required: "Pick a palette, fill all six HEX values or describe your colors.",
             font_required: "Select a font or change a size. Each font name and a positive size are required.",
             icons_required: "Choose an icon library or No icons.",
@@ -59,10 +72,10 @@
             sec_pages: "Slide count",
             sec_audience: "Target audience",
             sec_communication: "What this presentation must accomplish",
-            sec_narrative: "Narrative structure",
-            sec_visual: "Visual constraints",
-            sec_color: "Color scheme",
-            sec_icons: "Icon usage",
+            sec_narrative: "Narrative mode",
+            sec_visual: "Visual settings",
+            sec_color: "Color palette",
+            sec_icons: "Icons",
             sec_type: "Typography",
             sec_images: "Image sources",
             sec_proactive_execution: "Deliverables",
@@ -89,7 +102,7 @@
             placeholder_artifact_afterlife: "e.g. approval, review, audit, archive, hand-off, or reuse; leave blank when no later use is expected.",
             stage1_current_value_hint: "Keep, change or clear any optional field.",
             content_divergence_locked_hint: "This profile preserves the source wording and page structure, so this field is fixed.",
-            custom_behavior_required: "Describe at least one style or narrative choice.",
+            custom_behavior_required: "Describe each custom choice or set the field to Unrestricted.",
             mode_behavior_placeholder: "e.g. Start with the decision, then show the evidence",
             visual_style_behavior_placeholder: "e.g. Wide margins, fine lines and quiet backgrounds",
             placeholder_audience: "Who is this deck for?",
@@ -149,8 +162,21 @@
             requirements_placeholder: "暗い背景は使わず、第3節の事例は残し、参考資料のスタイルに合わせる…",
             pages_required: "正の整数か、12-15 のような範囲を指定してください。",
             image_settings: "画像の補足と AI 設定",
-            sec_style: "スタイルと構成",
-            restrict: "指定する",
+            browse: "選択肢を見る",
+            browse_presets: "{count} 種のプリセットを見る",
+            preset_custom: "カスタム",
+            preset_all: "すべて",
+            preset_zoom: "プレビューを拡大",
+            preset_close: "プレビューを閉じる",
+            suggested: "おすすめ",
+            suggestion_heading: "今回の内容に合うおすすめ",
+            general_palettes: "基本の配色",
+            suggested_pages: "おすすめ · {count} ページ",
+            font_specimen_title: "伝えたいこと",
+            font_specimen_body: "要点と背景をわかりやすく。",
+            rendering_optional: "AI で生成する画像にのみ適用されます。",
+            rendering_inactive: "画像の入手元で AI 画像生成を有効にすると適用されます。",
+            rendering_disabled: "画像なしのため、スタイルを選ぶには画像の入手元を変更してください。",
             color_required: "配色を選ぶか、6 色の HEX 値または配色の説明を入力してください。",
             font_required: "フォントを選ぶか文字サイズを変更してください。各フォント名と正のサイズが必要です。",
             icons_required: "アイコンの種類または「アイコンなし」を選択してください。",
@@ -189,8 +215,8 @@
             sec_pages: "ページ数",
             sec_audience: "対象者",
             sec_communication: "このプレゼンで何を実現するか",
-            sec_narrative: "説明の構成",
-            sec_visual: "デザインの指定",
+            sec_narrative: "ストーリー構成",
+            sec_visual: "デザイン設定",
             sec_color: "配色",
             sec_icons: "アイコンの使用",
             sec_type: "タイポグラフィ",
@@ -219,7 +245,7 @@
             placeholder_artifact_afterlife: "例：承認、レビュー、監査、保管、引き継ぎ、再利用。後で使う予定がなければ空欄で構いません。",
             stage1_current_value_hint: "任意の項目は変更したり空欄にしたりできます。",
             content_divergence_locked_hint: "このプロファイルは原文とページ構成を保持するため、この項目は固定されています。",
-            custom_behavior_required: "スタイルや構成を少なくとも一つ記入してください。",
+            custom_behavior_required: "カスタムを選んだ項目に説明を入力するか、制限なしに戻してください。",
             mode_behavior_placeholder: "例：結論の後に根拠を示す",
             visual_style_behavior_placeholder: "例：広い余白、細い線、落ち着いた背景",
             placeholder_audience: "この資料は誰に向けたものですか？",
@@ -279,8 +305,21 @@
             requirements_placeholder: "例如：不要深色背景、第 3 节案例必须保留、按参考文档风格来…",
             pages_required: "请填写正整数或从小到大的区间，如 12-15。",
             image_settings: "图片补充要求与 AI 设置",
-            sec_style: "视觉风格与叙述方式",
-            restrict: "设限",
+            browse: "查看选项",
+            browse_presets: "浏览 {count} 种预设",
+            preset_custom: "自定义",
+            preset_all: "全部",
+            preset_zoom: "放大预览",
+            preset_close: "关闭预览",
+            suggested: "推荐",
+            suggestion_heading: "契合本次内容的推荐",
+            general_palettes: "通用基础色板",
+            suggested_pages: "建议 {count} 页",
+            font_specimen_title: "聚焦关键观点",
+            font_specimen_body: "在细节中读懂变化的脉络。",
+            rendering_optional: "仅在使用 AI 生图时生效。",
+            rendering_inactive: "在图片来源中启用 AI 生图后，此风格才会生效。",
+            rendering_disabled: "已选择无图。如需设置配图风格，请先更改图片来源。",
             color_required: "请选择色板、填写完整的 6 色 HEX，或用文字描述配色。",
             font_required: "请指定字体或修改字号，确保字体名完整且字号大于 0。",
             icons_required: "请选择图标库或“不使用图标”。",
@@ -319,10 +358,10 @@
             sec_pages: "页数范围",
             sec_audience: "目标受众",
             sec_communication: "这份演示要完成什么",
-            sec_narrative: "叙述结构描述",
-            sec_visual: "视觉设限",
+            sec_narrative: "叙事模式",
+            sec_visual: "视觉设置",
             sec_color: "配色方案",
-            sec_icons: "图标使用",
+            sec_icons: "图标",
             sec_type: "字体方案",
             sec_images: "图片来源",
             sec_proactive_execution: "产物开关",
@@ -334,7 +373,7 @@
             direction_restore: "恢复原方案",
             sec_template_application: "模板应用方式",
             placeholder_template_application: "页面级规则请写明精确 SVG 文件名；说明使用、跳过、重复或重排哪些原型，哪些内容固定，哪些可以替换或重组。",
-            sub_visual: "视觉风格描述",
+            sub_visual: "视觉风格",
             sub_divergence: "材料发散度（多大程度重塑，还是贴近源材料）",
             placeholder_divergence: "用你自己的话写，例如“严格贴着文档来”/“在源材料范围内自由重组并展开”。留空则按平衡处理。",
             communication_intent: "这份演示文稿需要完成什么？",
@@ -349,14 +388,14 @@
             placeholder_artifact_afterlife: "例如：审批、评审、审计、留档、交接或复用；没有后续用途时可留空。",
             stage1_current_value_hint: "以下内容均可修改或清空，留空即不设限。",
             content_divergence_locked_hint: "当前模式会保留原文措辞和页面结构，因此该字段已锁定。",
-            custom_behavior_required: "请至少填写一项风格或叙述要求。",
+            custom_behavior_required: "请为每个自定义选项填写说明，或改回不设限。",
             mode_behavior_placeholder: "例如：先给结论，再用案例和数据论证",
             visual_style_behavior_placeholder: "例如：留白充足，少用装饰线条",
             placeholder_audience: "这份演示文稿面向谁？",
             placeholder_pages: "例如：12-15",
             hex_override: "微调 HEX 色值",
             image_ai_path: "AI 生成图路径",
-            image_strategy: "配图风格描述",
+            image_strategy: "配图风格",
             image_strategy_custom_placeholder: "例如：自然光下的纪实摄影",
             image_usage_notes: "图片补充要求（可选）",
             image_usage_notes_placeholder: "例如：优先真实洗手场景；不要卡通病菌；产品照片保持原样。",
@@ -409,8 +448,21 @@
             requirements_placeholder: "例如：不要深色背景、保留第 3 節案例、依照參考文件的風格…",
             pages_required: "請填寫正整數或由小到大的範圍，例如 12-15。",
             image_settings: "圖片補充要求與 AI 設定",
-            sec_style: "視覺風格與敘述方式",
-            restrict: "設限",
+            browse: "查看選項",
+            browse_presets: "瀏覽 {count} 種預設",
+            preset_custom: "自訂",
+            preset_all: "全部",
+            preset_zoom: "放大預覽",
+            preset_close: "關閉預覽",
+            suggested: "推薦",
+            suggestion_heading: "符合本次內容的推薦",
+            general_palettes: "通用基本色盤",
+            suggested_pages: "建議 {count} 頁",
+            font_specimen_title: "聚焦關鍵觀點",
+            font_specimen_body: "在細節中讀懂變化的脈絡。",
+            rendering_optional: "僅在使用 AI 生成圖片時生效。",
+            rendering_inactive: "在圖片來源中啟用 AI 生成圖片後，此風格才會生效。",
+            rendering_disabled: "已選擇無圖。如需設定配圖風格，請先變更圖片來源。",
             color_required: "請選擇色盤、填寫完整的 6 色 HEX，或用文字描述配色。",
             font_required: "請指定字型或修改字級，確保字型名稱完整且字級大於 0。",
             icons_required: "請選擇圖示庫或「不用圖示」。",
@@ -449,10 +501,10 @@
             sec_pages: "頁數範圍",
             sec_audience: "目標受眾",
             sec_communication: "這份簡報要完成什麼",
-            sec_narrative: "敘述結構描述",
-            sec_visual: "視覺設限",
+            sec_narrative: "敘事模式",
+            sec_visual: "視覺設定",
             sec_color: "色彩方案",
-            sec_icons: "圖示使用",
+            sec_icons: "圖示",
             sec_type: "字型方案",
             sec_images: "圖片來源",
             sec_proactive_execution: "產物開關",
@@ -464,7 +516,7 @@
             direction_restore: "還原原始方案",
             sec_template_application: "範本套用方式",
             placeholder_template_application: "頁面級規則請寫明精確 SVG 檔名；說明使用、略過、重複或重排哪些原型，哪些內容固定，哪些可以替換或重組。",
-            sub_visual: "視覺風格描述",
+            sub_visual: "視覺風格",
             sub_divergence: "素材發散度（要多自由地重塑，還是貼近來源素材）",
             placeholder_divergence: "用你自己的話寫，例如「嚴格貼著文件來」/「在來源素材範圍內自由重組並展開」。留空則採平衡處理。",
             communication_intent: "這份簡報需要完成什麼？",
@@ -479,14 +531,14 @@
             placeholder_artifact_afterlife: "例如：簽核、評審、稽核、留檔、交接或重複使用；沒有後續用途時可留空。",
             stage1_current_value_hint: "以下內容均可修改或清空，留空即不設限。",
             content_divergence_locked_hint: "目前流程要求原文和頁面結構保持不變，因此該欄位已鎖定。",
-            custom_behavior_required: "請至少填寫一項風格或敘述要求。",
+            custom_behavior_required: "請為每個自訂選項填寫說明，或改回不設限。",
             mode_behavior_placeholder: "例如：先給結論，再用案例和數據論證",
             visual_style_behavior_placeholder: "例如：保留充足留白，少用裝飾線條",
             placeholder_audience: "這份簡報是給誰看的？",
             placeholder_pages: "如：12-15",
             hex_override: "微調 HEX 色碼",
             image_ai_path: "AI 生成圖片路徑",
-            image_strategy: "配圖風格描述",
+            image_strategy: "配圖風格",
             image_strategy_custom_placeholder: "例如：自然光下的紀實攝影",
             image_usage_notes: "圖片補充要求（選填）",
             image_usage_notes_placeholder: "例如：優先真實洗手場景；不要卡通病菌；產品照片保持原樣。",
@@ -623,7 +675,8 @@
     var ACTIVE_DIRECTION = "unrestricted";
     var VISUAL_EDITS = new Set();
     var STAGE = 1;
-    var STYLE_FIELDS = ["visual_style", "mode", "image_strategy"];
+    var STYLE_FIELDS = ["visual_style", "image_strategy", "mode"];
+    var PRESET_FILTERS = {};
     var EDITORS = new Set();
     var OPEN_DRAWERS = new Set();
 
@@ -685,6 +738,68 @@
         document.getElementById("confirm-status").textContent = "";
     }
 
+    function markSelected(button, selected) {
+        button.classList.toggle("selected", selected);
+        button.setAttribute("aria-pressed", String(selected));
+    }
+
+    function markChoice(group, id) {
+        group.querySelectorAll(".chip").forEach(function (button) {
+            markSelected(button, button.dataset.value === id);
+        });
+    }
+
+    // Suggestions are display data. Only a click enters the normal choice path.
+    function suggestion(key) {
+        if (visualFieldLocked(key)) return;
+        var value = REC.suggestions && REC.suggestions[key];
+        if (value === "unrestricted" || (key === "image_usage" && value && value[0] === "unrestricted")) return;
+        return value;
+    }
+
+    function suggestedIds(key) {
+        var entries = suggestion(key) || [];
+        if (!Array.isArray(entries)) entries = [entries];
+        return new Map(entries.map(function (item) {
+            return typeof item === "string" ? [item, ""] : [item.id, localized(item, "note")];
+        }));
+    }
+
+    function suggestionBadge(host) {
+        host.appendChild(el("span", "suggestion-badge", t("suggested")));
+    }
+
+    function badgeChoices(group, key) {
+        var suggested = suggestedIds(key);
+        if (!suggested.size) return;
+        group.querySelectorAll(".chip").forEach(function (button) {
+            var id = button.dataset.value;
+            if (!suggested.has(id)) return;
+            suggestionBadge(button);
+            if (suggested.get(id)) button.title = suggested.get(id);
+        });
+    }
+
+    function suggestionHint(host, label, onApply) {
+        var button = el("button", "suggestion-hint", label);
+        button.type = "button";
+        button.addEventListener("click", function () {
+            clearStatus();
+            onApply();
+        });
+        host.appendChild(button);
+    }
+
+    function suggestionShelf(host) {
+        var title = t("suggestion_heading");
+        host.appendChild(el("h3", "suggestion-heading", title));
+        var grid = el("div", "suggestion-shelf");
+        grid.setAttribute("role", "group");
+        grid.setAttribute("aria-label", title);
+        host.appendChild(grid);
+        return grid;
+    }
+
     function choices(host, list, selected, onSelect, disabled) {
         var row = el("div", "chips");
         list.forEach(function (item) {
@@ -710,11 +825,12 @@
         var slot = el("div", "choice-slot");
         function paint() {
             slot.innerHTML = "";
-            choices(slot, options, STATE[key], function (value) {
+            var group = choices(slot, options, STATE[key], function (value) {
                 STATE[key] = value;
                 if (onChange) onChange(value);
                 paint();
             }, locked || recommendationFieldLocked(key));
+            badgeChoices(group, key);
         }
         paint();
         host.appendChild(slot);
@@ -1454,6 +1570,7 @@
     function renderPages(host) {
         var body = setting(host, "page_count", "sec_pages");
         var locked = recommendationFieldLocked("page_count");
+        var count = suggestion("page_count");
         function paint() {
             var free = STATE.page_count === "unrestricted";
             body.innerHTML = "";
@@ -1467,6 +1584,14 @@
                 var input = inputField(body, "page_count", null, "placeholder_pages");
                 input.setAttribute("aria-label", t("sec_pages"));
             }
+            if (count) {
+                var label = t("suggested_pages").replace("{count}", String(count).replace("-", "–"));
+                suggestionHint(body, label, function () {
+                    STATE.page_count = String(count);
+                    paint();
+                    body.querySelector("input").focus();
+                });
+            }
         }
         paint();
     }
@@ -1477,16 +1602,26 @@
 
     function renderImages(host) {
         var body = setting(host, "image_usage", "sec_images");
+        var sources = suggestion("image_usage");
         function paint() {
             body.innerHTML = "";
             var current = STATE.image_usage;
-            choices(body, CAT.image_usage, current, function (id) {
+            var chips = choices(body, CAT.image_usage, current, function (id) {
                 var next = current.filter(function (item) { return !exclusiveSource(item) && item !== id; });
                 if (exclusiveSource(id)) next = [id];
                 else if (!current.includes(id)) next.push(id);
                 STATE.image_usage = next.length ? next : ["unrestricted"];
-                paint();
+                renderAll();
             }, recommendationFieldLocked("image_usage"));
+            if (sources && sources.length) {
+                var labels = sources.map(function (id) {
+                    return optionLabel(CAT.image_usage.find(function (item) { return item.id === id; }));
+                });
+                suggestionHint(chips, t("suggested") + " · " + labels.join(" + "), function () {
+                    STATE.image_usage = sources.slice();
+                    renderAll();
+                });
+            }
             if (current.includes("none")) return;
             var ai = current.includes("ai");
             var path = ai || current.includes("unrestricted");
@@ -1535,6 +1670,7 @@
     function applyDesignDirection(index) {
         ACTIVE_DIRECTION = index;
         EDITORS.clear();
+        PRESET_FILTERS = {};
         VISUAL_FIELDS.forEach(resetField);
         var candidate = designDirectionCandidates()[index];
         if (candidate) {
@@ -1548,7 +1684,7 @@
             STATE.visual_style_behavior = directionBehavior(candidate, "visual_style");
             STATE.image_strategy = normalizedImageStrategy(candidate.image_strategy);
             syncUnpinnedTypographySizes(false);
-            ["color", "typography", "icons", "style"].forEach(function (key) { EDITORS.add(key); });
+            ["color", "typography", "icons"].forEach(function (key) { EDITORS.add(key); });
         }
         restoreVisualLocks(STATE);
     }
@@ -1592,38 +1728,142 @@
         }
     }
 
-    function visualEditor(host, key, title, render) {
-        var fields = key === "style" ? STYLE_FIELDS : [key];
-        var allLocked = fields.every(visualFieldLocked);
-        var fixed = allLocked ||
+    function releaseVisualField(key) {
+        // Releasing one field of a legacy direction keeps the other five choices.
+        if (ACTIVE_DIRECTION !== "unrestricted") {
+            ACTIVE_DIRECTION = "unrestricted";
+            VISUAL_FIELDS.forEach(function (field) { VISUAL_EDITS.add(field); });
+        }
+        EDITORS.delete(key);
+        delete PRESET_FILTERS[key];
+        resetField(key);
+    }
+
+    function selectedPreset(key) {
+        return key === "image_strategy" ? (STATE[key] || {}).rendering : STATE[key];
+    }
+
+    function choosePreset(key, id, candidate) {
+        resetField(key);
+        VISUAL_EDITS.add(key);
+        if (key === "image_strategy") {
+            STATE[key] = candidate ? normalizedImageStrategy(candidate.image_strategy) : { rendering: id };
+        } else {
+            STATE[key] = id;
+            if (id === "custom") STATE[key + "_behavior"] = directionBehavior(candidate, key);
+        }
+    }
+
+    function renderCustomStyle(host, key, label, locked) {
+        var image = key === "image_strategy";
+        var input = el("textarea", "text-input");
+        input.rows = 2;
+        input.name = image ? key : key + "_behavior";
+        input.dir = "auto";
+        input.setAttribute("aria-label", t(label) + " · " + t("preset_custom"));
+        input.placeholder = t(image ? "image_strategy_custom_placeholder" : key + "_behavior_placeholder");
+        input.readOnly = locked;
+        input.value = image ? (STATE[key].behavior || STATE[key].custom || "") : (STATE[input.name] || "");
+        input.addEventListener("input", function () {
+            clearStatus();
+            if (image) STATE[key] = {rendering: "custom", behavior: input.value};
+            else STATE[input.name] = input.value;
+        });
+        host.appendChild(input);
+        return input;
+    }
+
+    function imageStyleNote() {
+        if (STATE.image_usage.includes("none")) return t("rendering_disabled");
+        if (STATE.image_usage.includes("unrestricted")) return t("rendering_optional");
+        return STATE.image_usage.includes("ai") ? "" : t("rendering_inactive");
+    }
+
+    function visualSummary(key, presets) {
+        var value = STATE[key];
+        if (key === "color") return value.name === "custom" ? t("preset_custom") : value.name;
+        if (key === "typography") {
+            var fonts = new Set([value.heading.primary, value.body.primary]);
+            return Array.from(fonts).join(" · ");
+        }
+        var id = selectedPreset(key);
+        if (id === "custom") return "";
+        var match = (presets || CAT.icons).find(function (item) { return item.id === id; });
+        return match ? optionLabel(match) : id;
+    }
+
+    function visualEditor(host, key, title, render, groups) {
+        var panel = el("div", "visual-panel");
+        host.appendChild(panel);
+        var presets = groups && groups.flatMap(function (group) { return group.items; });
+        var locked = visualFieldLocked(key) ||
             (ACTIVE_DIRECTION !== "unrestricted" && recommendationFieldLocked("design_directions"));
-        var enabled = EDITORS.has(key);
-        var row = setting(host, key, title);
-        var opts = [{id: "unrestricted", label: unrestrictedLabel()}, {id: "restrict", label: t("restrict")}];
-        if (fixed) row.appendChild(el("span", "lock-note", t("profile_locked")));
-        if (!fixed) {
-            choices(row, opts, enabled ? "restrict" : "unrestricted", function (id) {
-                if (id === "restrict") {
-                    if (enabled) return;
-                    EDITORS.add(key);
-                } else {
-                    if (!enabled) return;
-                    if (ACTIVE_DIRECTION !== "unrestricted") {
-                        ACTIVE_DIRECTION = "unrestricted";
-                        VISUAL_FIELDS.forEach(function (field) { VISUAL_EDITS.add(field); });
-                    }
+        var disabled = key === "image_strategy" && STATE.image_usage.includes("none");
+        var options = [
+            {id: "unrestricted", label: unrestrictedLabel()},
+            {id: "browse", label: presets ? t("browse_presets").replace("{count}", presets.length) : t("browse")}
+        ];
+        if (presets) options.push({id: "custom", label: t("preset_custom")});
+
+        function paint(focus) {
+            panel.innerHTML = "";
+            var row = setting(panel, key, title);
+            var open = !disabled && (EDITORS.has(key) || (locked && !presets));
+            var current = presets && selectedPreset(key);
+            var controls = choices(row, options, null, function (id) {
+                if (id === "unrestricted") {
+                    var wasDirection = ACTIVE_DIRECTION !== "unrestricted";
+                    releaseVisualField(key);
+                    if (wasDirection) return renderAll();
+                } else if (id === "custom") {
+                    if (current !== id) choosePreset(key, id);
                     EDITORS.delete(key);
-                    fields.forEach(resetField);
-                }
-                renderAll();
-            });
+                } else if (open) EDITORS.delete(key);
+                else EDITORS.add(key);
+                paint(id);
+            }, locked);
+            var clear = controls.children[0], browse = controls.children[1], custom = controls.children[2];
+            browse.setAttribute("aria-expanded", String(open));
+            browse.removeAttribute("aria-pressed");
+            if (disabled) {
+                browse.disabled = custom.disabled = true;
+                clear.disabled = locked || visualFieldFree(key);
+            }
+            var summary = el("span", "visual-choice");
+            controls.appendChild(summary);
+            function refresh() {
+                var free = visualFieldFree(key);
+                markSelected(clear, free);
+                if (custom) markSelected(custom, current === "custom");
+                summary.textContent = free ? "" : visualSummary(key, presets);
+            }
+            if (locked) row.appendChild(el("span", "lock-note", t("profile_locked")));
+            var note = key === "image_strategy" && imageStyleNote();
+            if (note) row.appendChild(el("span", "toggle-desc", note));
+            var input;
+            if (current === "custom") input = renderCustomStyle(row, key, title, locked || disabled);
+            if (open) {
+                var body = el("div", "visual-editor");
+                body.dataset.field = key;
+                body.inert = locked;
+                body.id = "picker-" + key;
+                body.setAttribute("role", "group");
+                body.setAttribute("aria-labelledby", "label-" + key);
+                browse.setAttribute("aria-controls", body.id);
+                if (presets) {
+                    renderPresets(body, key, groups, function (id, candidate) {
+                        choosePreset(key, id, candidate);
+                        EDITORS.delete(key);
+                        paint("browse");
+                    });
+                } else render(body, refresh);
+                panel.appendChild(body);
+            }
+            refresh();
+            if (focus === "custom") input.focus();
+            else if (focus) (focus === "browse" ? browse : clear).focus();
         }
-        if (enabled || fields.some(visualFieldLocked)) {
-            var body = el("div", "visual-editor");
-            body.inert = allLocked;
-            render(body);
-            host.appendChild(body);
-        }
+        paint();
     }
 
     function renderVisual(host) {
@@ -1631,62 +1871,168 @@
         if (designDirectionCandidates().length) renderDesignDirections(sec);
         visualEditor(sec, "color", "sec_color", renderColor);
         visualEditor(sec, "typography", "sec_type", renderTypography);
-        visualEditor(sec, "icons", "sec_icons", function (body) {
-            selectField(body, "icons", CAT.icons, function () { VISUAL_EDITS.add("icons"); });
-        });
-        visualEditor(sec, "style", "sec_style", renderStyleText);
+        visualEditor(sec, "icons", "sec_icons", renderIcons);
+        visualEditor(sec, "visual_style", "sub_visual", null, CAT.visual_styles);
+        visualEditor(sec, "image_strategy", "image_strategy", null, CAT.image_renderings);
+        visualEditor(sec, "mode", "sec_narrative", null, [{items: CAT.modes}]);
     }
 
-    function renderStyleText(host) {
-        STYLE_FIELDS.forEach(function (key) {
-            var image = key === "image_strategy";
-            var label = image ? "image_strategy" : (key === "mode" ? "sec_narrative" : "sub_visual");
-            var locked = visualFieldLocked(key);
-            if (!locked && !EDITORS.has("style")) return;
-            var field = el("label", "input-field");
-            field.appendChild(el("span", "subfield-label", t(label) + (locked ? " · " + t("profile_locked") : "")));
-            var input = el("textarea", "text-input");
-            input.rows = 2;
-            input.name = image ? "image_strategy" : key + "_behavior";
-            input.dir = "auto";
-            input.placeholder = t(image ? "image_strategy_custom_placeholder" : key + "_behavior_placeholder");
-            input.readOnly = locked;
-            var strategy = STATE.image_strategy || {};
-            input.value = image ? (strategy.behavior || strategy.rendering || "") :
-                (STATE[key + "_behavior"] || STATE[key] || "");
-            function edit() {
-                clearStatus();
-                if (!input.value.trim()) {
-                    resetField(key);
-                    return;
-                }
-                VISUAL_EDITS.add(key);
-                if (image) STATE.image_strategy = { rendering: "custom", behavior: input.value };
-                else {
-                    STATE[key] = "custom";
-                    STATE[key + "_behavior"] = input.value;
-                }
-            }
-            input.addEventListener("input", edit);
-            field.appendChild(input);
-            host.appendChild(field);
-            if (!locked && designDirectionCandidates().length) {
-                var list = el("div", "chips");
-                designDirectionCandidates().forEach(function (candidate) {
-                    var button = el("button", "scheme-component-card", localized(candidate, "name"));
-                    button.type = "button";
-                    button.title = image ? localized(candidate.image_strategy, "behavior") :
-                        directionBehavior(candidate, key);
-                    button.addEventListener("click", function () {
-                        input.value = button.title;
-                        edit();
-                        if (image) STATE.image_strategy = normalizedImageStrategy(candidate.image_strategy);
-                    });
-                    list.appendChild(button);
-                });
-                host.appendChild(list);
-            }
+    var iconPreviews;
+    function renderIcons(host, refresh) {
+        if (!iconPreviews) {
+            iconPreviews = fetchJson("/api/icon-previews", "icon previews").catch(function () {
+                iconPreviews = null;  // Keep text choices available and retry on the next open.
+                return {};
+            });
+        }
+        var grid = choices(host, CAT.icons, STATE.icons, function (id) {
+            STATE.icons = id;
+            VISUAL_EDITS.add("icons");
+            markChoice(grid, id);
+            refresh();
         });
+        grid.classList.add("icon-grid");
+        badgeChoices(grid, "icons");
+        iconPreviews.then(function (samples) {
+            CAT.icons.forEach(function (item, index) {
+                var preview = el("span", "icon-samples", item.id === "emoji" ? "🏠 📈 👥 💡" : "");
+                preview.setAttribute("aria-hidden", "true");
+                (samples[item.id] || []).forEach(function (sample) {
+                    var icon = el("img");
+                    icon.alt = "";
+                    icon.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(sample.svg);
+                    preview.appendChild(icon);
+                });
+                if (item.id !== "none") grid.children[index].appendChild(preview);
+            });
+        });
+    }
+
+    function showPresetPreview(item) {
+        var dialog = document.getElementById("preset-preview");
+        var image = document.getElementById("preset-image");
+        image.src = item.preview;
+        image.alt = optionDesc(item);
+        document.getElementById("preset-title").textContent = optionLabel(item);
+        dialog.showModal();
+    }
+
+    // Modes describe a sequence, so their shelf thumbnails sketch the structure.
+    function modeThumbnail(id) {
+        var paths = {
+            pyramid: "M71 18h18M56 33h48M41 48h78",
+            narrative: "M26 47C57 47 59 15 86 15S109 37 134 37",
+            instructional: "M26 47H62V32H98V17H134",
+            showcase: "M32 14H84V50H32ZM101 22H128M101 38H119",
+            briefing: "M36 16h2m15 0h71M36 32h2m15 0h71M36 48h2m15 0h71"
+        };
+        if (!paths[id]) return "";
+        return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 64">' +
+            '<path fill="none" stroke="#665ad6" stroke-width="7" stroke-linecap="round" ' +
+            'stroke-linejoin="round" d="' + paths[id] + '"/></svg>'
+        );
+    }
+
+    function presetCard(item, key, onChoose, suggested, note) {
+        var tile = el("div", "preset-tile");
+        var selected = selectedPreset(key) === item.id;
+        var card = el("button", "preset-card" + (selected ? " selected" : ""));
+        card.type = "button";
+        card.dataset.value = item.id;
+        card.setAttribute("aria-pressed", String(selected));
+        card.addEventListener("click", function () {
+            clearStatus();
+            onChoose(item.id);
+        });
+        tile.appendChild(card);
+        if (item.preview) {
+            var zoom = el("button", "preset-zoom", "⤢");
+            zoom.type = "button";
+            zoom.title = t("preset_zoom") + " · " + optionLabel(item);
+            zoom.setAttribute("aria-label", zoom.title);
+            zoom.setAttribute("aria-haspopup", "dialog");
+            zoom.addEventListener("click", function () { showPresetPreview(item); });
+            tile.appendChild(zoom);
+            var img = el("img", "preset-thumbnail");
+            img.alt = "";
+            img.loading = "lazy";
+            img.addEventListener("error", function () { img.hidden = zoom.hidden = true; });
+            img.src = item.preview;
+            card.appendChild(img);
+        }
+        var name = el("span", "preset-name", optionLabel(item));
+        if (suggested) suggestionBadge(name);
+        card.appendChild(name);
+        card.appendChild(el("span", "preset-desc", note || optionDesc(item)));
+        return tile;
+    }
+
+    function renderPresets(host, key, groups, onChoose) {
+        var suggested = suggestedIds(key);
+        if (suggested.size) {
+            var shelf = suggestionShelf(host);
+            var catalog = groups.flatMap(function (group) { return group.items; });
+            suggested.forEach(function (note, id) {
+                var item = catalog.find(function (entry) { return entry.id === id; });
+                if (!item) return;
+                if (key === "mode") item = Object.assign({preview: modeThumbnail(id)}, item);
+                shelf.appendChild(presetCard(item, key, function () {
+                    delete PRESET_FILTERS[key];
+                    onChoose(id);
+                }, true, note));
+            });
+        }
+        var candidates = designDirectionCandidates();
+        if (candidates.length) {
+            var list = el("div", "chips");
+            candidates.forEach(function (candidate) {
+                var button = el("button", "scheme-component-card", localized(candidate, "name"));
+                button.type = "button";
+                button.title = key === "image_strategy" ? localized(candidate.image_strategy, "behavior") :
+                    directionBehavior(candidate, key);
+                button.addEventListener("click", function () {
+                    clearStatus();
+                    onChoose("custom", candidate);
+                });
+                list.appendChild(button);
+            });
+            host.appendChild(list);
+        }
+        var grid = el("div", key === "mode" ? "mode-list" : "preset-grid");
+        function paint() {
+            grid.innerHTML = "";
+            groups.forEach(function (group) {
+                if (PRESET_FILTERS[key] && PRESET_FILTERS[key] !== group.group) return;
+                group.items.forEach(function (item) {
+                    grid.appendChild(presetCard(item, key, onChoose, suggested.has(item.id)));
+                });
+            });
+        }
+        if (groups.length > 1) {
+            var filters = [{id: "", label: t("preset_all")}].concat(groups.map(function (group) {
+                return {id: group.group, label: localized(group, "group")};
+            }));
+            var tabs = choices(host, filters, PRESET_FILTERS[key] || "", function (id) {
+                PRESET_FILTERS[key] = id;
+                markChoice(tabs, id);
+                paint();
+            });
+            tabs.classList.add("preset-filters");
+            tabs.addEventListener("keydown", function (event) {
+                if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+                var buttons = Array.from(tabs.children);
+                var index = buttons.indexOf(event.target);
+                if (index < 0) return;
+                event.preventDefault();
+                var delta = event.key === "ArrowLeft" ? -1 : 1;
+                var next = buttons[(index + delta + buttons.length) % buttons.length];
+                next.focus();
+                next.click();
+            });
+        }
+        host.appendChild(grid);
+        paint();
     }
 
     var PALETTE_ROLES = [
@@ -1716,9 +2062,10 @@
         return strip;
     }
 
-    function renderColor(host) {
+    function renderColor(host, refresh) {
         var candidates = componentCandidates("color");
-        if (!candidates.length) candidates = CAT.palettes;
+        var suggestions = suggestion("color") || [];
+        var cards = [];
         var grid = el("div", "color-grid");
         var preview = el("div", "palette-preview");
         var row = el("div", "hex-row");
@@ -1747,33 +2094,45 @@
                 if (input.value !== (palette[role] || "")) input.value = palette[role] || "";
                 input.setAttribute("aria-invalid", String(!!input.value && !normHex(input.value)));
             });
-            grid.querySelectorAll(".color-card").forEach(function (card, index) {
-                var selected = index === candidates.length ? prose :
-                    !prose && PALETTE_ROLES.every(function (role) {
-                        return palette[role] === normPalette(candidates[index])[role];
-                    });
-                card.classList.toggle("selected", selected);
-                card.setAttribute("aria-pressed", String(selected));
+            markSelected(custom, prose);
+            cards.forEach(function (card) {
+                markSelected(card.button, !prose && PALETTE_ROLES.every(function (role) {
+                    return palette[role] === card.palette[role];
+                }));
             });
         }
 
         function choose(value) {
             STATE.color = value;
             VISUAL_EDITS.add("color");
+            refresh();
             clearStatus();
             paint();
         }
-        candidates.forEach(function (candidate) {
+        function addPalette(container, candidate, suggested) {
             var button = el("button", "color-card");
             button.type = "button";
             var name = localized(candidate, "name") || localized(candidate, "label") || t("sec_color");
-            button.appendChild(colorStrip(normPalette(candidate)));
-            button.appendChild(el("span", "color-name", name));
+            var palette = normPalette(candidate);
+            var title = el("span", "color-name", name);
+            if (suggested) suggestionBadge(title);
+            button.appendChild(colorStrip(palette));
+            button.appendChild(title);
+            var note = suggested && localized(candidate, "note");
+            if (note) button.appendChild(el("span", "color-note", note));
             button.addEventListener("click", function () {
-                choose({name: name, palette: normPalette(candidate)});
+                choose({name: name, palette: palette});
             });
-            grid.appendChild(button);
-        });
+            cards.push({button: button, palette: palette});
+            container.appendChild(button);
+        }
+        if (suggestions.length) {
+            var shelf = suggestionShelf(host);
+            suggestions.forEach(function (candidate) { addPalette(shelf, candidate, true); });
+            host.appendChild(el("h3", "palette-heading", t("general_palettes")));
+        }
+        if (!candidates.length || suggestions.length) candidates = candidates.concat(CAT.palettes);
+        candidates.forEach(function (candidate) { addPalette(grid, candidate, false); });
         var custom = el("button", "color-card color-card-custom", t("custom_color"));
         custom.type = "button";
         custom.addEventListener("click", function () {
@@ -1968,13 +2327,70 @@
         });
     }
 
-    function renderTypography(host) {
+    function renderFontSuggestions(host, typography) {
+        var entries = suggestion("typography") || [];
+        if (!entries.length) return;
+        var shelf = suggestionShelf(host);
+        var defaults = editorTypography();
+        var language = recommendationLanguage();
+        var script = fontScriptTokens(language);
+        var samples = MESSAGES[script.includes("hant") ? "zh-TW" : language.split("-")[0]] || MESSAGES[LANG];
+        entries.forEach(function (entry) {
+            var name = localized(entry, "name") || entry.title_font;
+            var size = entry.body_size;
+            var button = el("button", "font-card");
+            button.type = "button";
+            var title = el("span", "font-card-name", name);
+            suggestionBadge(title);
+            button.appendChild(title);
+            function specimen(role, family, text) {
+                var line = el("span", "font-specimen-" + role, text);
+                line.style.fontFamily = family + ", " + derivedFontCss({primary: family});
+                button.appendChild(line);
+            }
+            specimen("heading", entry.title_font, samples.font_specimen_title);
+            specimen("body", entry.body_font, samples.font_specimen_body);
+            var families = entry.title_font + " · " + entry.body_font + (size ? " · " + size + " px" : "");
+            button.appendChild(el("span", "font-families", families));
+            var note = localized(entry, "note");
+            if (note) button.appendChild(el("span", "color-note", note));
+            markSelected(button, !visualFieldFree("typography") && typography.name === name &&
+                typography.heading.primary === entry.title_font && typography.body.primary === entry.body_font &&
+                (!size || Number(typography.body_size) === size));
+            button.addEventListener("click", function () {
+                VISUAL_EDITS.add("typography");
+                typography.name = name;
+                ["heading", "body"].forEach(function (role) {
+                    typography[role] = normalizedFontRole({
+                        primary: role === "heading" ? entry.title_font : entry.body_font,
+                        english: typography[role].english || defaults[role].english
+                    });
+                });
+                if (size) {
+                    typography.body_size = size;
+                    TYPOGRAPHY_SIZE_OVERRIDES.body = true;
+                }
+                SIZE_ROLES.forEach(function (role) {
+                    if (entry.sizes && entry.sizes[role]) {
+                        typography.sizes[role] = entry.sizes[role];
+                        TYPOGRAPHY_SIZE_OVERRIDES[role] = true;
+                    }
+                });
+                syncUnpinnedTypographySizes(false);
+                renderAll();
+            });
+            shelf.appendChild(button);
+        });
+    }
+
+    function renderTypography(host, refresh) {
         if (!STATE.typography) {
             STATE.typography = editorTypography();
             syncUnpinnedTypographySizes(false);
         }
         var typography = normTypography(STATE.typography);
         STATE.typography = typography;
+        renderFontSuggestions(host, typography);
         var candidates = componentCandidates("typography").filter(typographyFamiliesComplete);
         if (candidates.length) {
             var cards = el("div", "color-grid");
@@ -2001,6 +2417,7 @@
         function edited() {
             VISUAL_EDITS.add("typography");
             typography.name = "custom";
+            host.querySelectorAll(".font-card").forEach(function (button) { markSelected(button, false); });
             clearStatus();
         }
         var grid = el("div", "font-picker-fields");
@@ -2036,6 +2453,7 @@
                 slot[key] = input.hidden ? select.value : input.value;
                 slot.css = derivedFontCss(slot);
                 select.style.fontFamily = slot[key] || "";
+                refresh();
             }
             select.addEventListener("change", function () {
                 input.hidden = select.value !== other.value;
@@ -2064,6 +2482,7 @@
             input.addEventListener("input", function () {
                 edited();
                 TYPOGRAPHY_SIZE_OVERRIDES[role] = true;
+                refresh();
                 if (role === "body") {
                     typography.body_size = input.value;
                     syncUnpinnedTypographySizes(false);
@@ -2223,7 +2642,7 @@
             if (!value || value === "unrestricted") return;
             STATE[key] = JSON.parse(JSON.stringify(value));
             VISUAL_EDITS.add(key);
-            EDITORS.add(STYLE_FIELDS.includes(key) ? "style" : key);
+            if (!STYLE_FIELDS.includes(key)) EDITORS.add(key);
             if (key === "mode" || key === "visual_style") {
                 var behavior = recValue(key + "_behavior");
                 if (behavior) STATE[key + "_behavior"] = behavior;
@@ -2275,13 +2694,14 @@
     }
 
     function normalizeCreativePayload(payload) {
-        if (payload.mode !== "custom") delete payload.mode_behavior;
-        if (payload.visual_style !== "custom") delete payload.visual_style_behavior;
+        ["mode", "visual_style"].forEach(function (field) {
+            var behavior = field + "_behavior";
+            if (payload[field] !== "custom") delete payload[behavior];
+            else if (payload[behavior]) payload[behavior] = payload[behavior].trim();
+        });
         var imageStrategy = payload.image_strategy;
         if (imageStrategy && imageStrategy.rendering === "custom") {
-            if (!imageStrategy.behavior && imageStrategy.custom) {
-                imageStrategy.behavior = imageStrategy.custom;
-            }
+            imageStrategy.behavior = (imageStrategy.behavior || imageStrategy.custom || "").trim();
             delete imageStrategy.custom;
         } else if (imageStrategy) {
             delete imageStrategy.behavior;
@@ -2300,22 +2720,20 @@
         if (payload.image_usage.length > 1 && payload.image_usage.some(exclusiveSource)) {
             return "image_usage_none_exclusive";
         }
-        if (EDITORS.has("color") || !visualFieldFree("color")) {
+        if (!visualFieldFree("color")) {
             var color = payload.color || {};
             var palette = normPalette(color);
             if (!String(color.custom || "").trim() &&
                     !PALETTE_ROLES.every(function (role) { return normHex(palette[role]); })) return "color_required";
         }
-        if (EDITORS.has("typography") || !visualFieldFree("typography")) {
+        if (!visualFieldFree("typography")) {
             var typ = payload.typography;
             if (!typ || !typographyFamiliesComplete(typ) || !(Number(typ.body_size) > 0) ||
                 !SIZE_ROLES.every(function (role) { return Number(typ.sizes[role]) > 0; })) return "font_required";
         }
-        if ((EDITORS.has("icons") || !visualFieldFree("icons")) && !payload.icons) return "icons_required";
-        if (EDITORS.has("style") && STYLE_FIELDS.every(visualFieldFree)) return "custom_behavior_required";
+        if (!visualFieldFree("icons") && !payload.icons) return "icons_required";
         if (STYLE_FIELDS.some(function (key) {
-            if (visualFieldFree(key)) return false;
-            if (!payload[key]) return true;
+            if (!payload[key]) return false;
             if (key === "image_strategy") {
                 return payload[key].rendering === "custom" && !String(payload[key].behavior || "").trim();
             }

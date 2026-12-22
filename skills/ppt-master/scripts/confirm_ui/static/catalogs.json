@@ -1000,6 +1000,647 @@
       "availability": "office-safe"
     }
   ],
+  "modes": [
+    {
+      "id": "pyramid",
+      "label": "pyramid",
+      "label_zh": "金字塔",
+      "label_zh_tw": "金字塔",
+      "label_en": "Pyramid",
+      "label_ja": "ピラミッド",
+      "desc_zh": "结论先行；材料支持时采用相互独立、完全穷尽的论证，并为数据配上有依据的对比。适合决策、分析、战略、汇报。",
+      "desc_zh_tw": "結論先行；材料支持時採用相互獨立、完全窮盡的論證，並為數據配上有依據的對比。適合決策、分析、策略、報告。",
+      "desc_en": "Lead with the answer, use MECE reasoning where the source supports it, and give data a supported comparison where useful. Best for decisions, analysis, strategy, and reporting.",
+      "desc_ja": "結論を先に示し、元資料が裏付ける範囲でMECEな論理構成をとり、根拠のある比較で数値の意味を示す。意思決定・分析・戦略・報告に最適。"
+    },
+    {
+      "id": "narrative",
+      "label": "narrative",
+      "label_zh": "叙事",
+      "label_zh_tw": "敘事",
+      "label_en": "Narrative",
+      "label_ja": "ナラティブ",
+      "desc_zh": "从情境到张力再到化解，形成故事弧线，保留悬念与转折。适合路演、案例、品牌故事、融资。",
+      "desc_zh_tw": "情境、張力、解決方案形成故事弧線，保留懸念與轉折。適合路演、案例、品牌、募資。",
+      "desc_en": "Build a story arc from context to tension to resolution, with suspense and turns. Best for roadshows, cases, brand stories, and fundraising.",
+      "desc_ja": "状況設定から緊張、解決へと物語の流れを組み立て、先が気になる展開や転換を残す。ピッチ・事例紹介・ブランドストーリー・資金調達向け。"
+    },
+    {
+      "id": "instructional",
+      "label": "instructional",
+      "label_zh": "教学",
+      "label_zh_tw": "教學",
+      "label_en": "Instructional",
+      "label_ja": "教育・解説",
+      "desc_zh": "概念拆解、分步推进、并列讲解。适合培训、教程、科普、知识分享。",
+      "desc_zh_tw": "概念拆解、分步推進、並列講解。適合培訓、教學、科普、知識分享。",
+      "desc_en": "Break concepts down, advance step by step, and explain parallel ideas clearly. Best for training, tutorials, popular science, and knowledge sharing.",
+      "desc_ja": "概念を分解し、段階的に進め、並列する要素を明確に説明する。研修・チュートリアル・科学解説・知識共有に最適。"
+    },
+    {
+      "id": "showcase",
+      "label": "showcase",
+      "label_zh": "展演",
+      "label_zh_tw": "展演",
+      "label_en": "Showcase",
+      "label_ja": "ショーケース",
+      "desc_zh": "视觉主导，大图、大数字和情绪节奏优先。适合发布会、品牌秀、活动。",
+      "desc_zh_tw": "視覺主導，大圖、大數和情緒節奏優先。適合發表、品牌秀、活動。",
+      "desc_en": "Lead visually with large images, strong numbers, and emotional rhythm. Best for launches, brand showcases, and events.",
+      "desc_ja": "ビジュアル主導で、大きな画像・インパクトのある数字・感情のリズムを優先する。製品発表・ブランド紹介・イベント向け。"
+    },
+    {
+      "id": "briefing",
+      "label": "briefing",
+      "label_zh": "简报",
+      "label_zh_tw": "簡報",
+      "label_en": "Briefing",
+      "label_ja": "ブリーフィング",
+      "desc_zh": "中性完整、便于速览，采用主题式标题和均匀权重。适合周报、参考材料、常见问题、会议资料。",
+      "desc_zh_tw": "中性完整、便於速覽，採用主題式標題和均勻權重。適合週報、參考資料、常見問題、會議簡報。",
+      "desc_en": "Stay neutral, complete, and scannable with topical headings and balanced weight. Best for weekly reports, reference packs, FAQs, and meeting decks.",
+      "desc_ja": "中立的で漏れがなく、ざっと目を通しやすい構成。話題ごとに見出しを立て、各項目を均等な比重で扱う。週次報告・参考資料・FAQ・会議資料に最適。"
+    }
+  ],
+  "visual_styles": [
+    {
+      "group": "Corporate / product",
+      "group_zh": "企业 / 产品",
+      "group_zh_tw": "企業 / 產品",
+      "group_en": "Corporate / product",
+      "group_ja": "企業／プロダクト",
+      "items": [
+        {
+          "id": "swiss-minimal",
+          "label": "swiss-minimal",
+          "label_zh": "瑞士极简",
+          "label_zh_tw": "瑞士極簡",
+          "label_en": "Swiss minimalism",
+          "label_ja": "スイス・ミニマル",
+          "desc_zh": "网格严谨、层级分明、大量留白、装饰极少。",
+          "desc_zh_tw": "網格鎖定、銳利層級、大留白、少裝飾。",
+          "desc_en": "Grid-locked layout, sharp hierarchy, generous whitespace, and minimal decoration.",
+          "desc_ja": "グリッドに沿ったレイアウト、明快な階層、余白を活かした装飾の少ないデザイン。",
+          "preview": "/static/style_previews/swiss-minimal.svg"
+        },
+        {
+          "id": "soft-rounded",
+          "label": "soft-rounded",
+          "label_zh": "柔和圆角",
+          "label_zh_tw": "柔和圓角",
+          "label_en": "Soft rounded",
+          "label_ja": "ソフト・ラウンド",
+          "desc_zh": "圆角卡片、柔和投影、亲和现代。",
+          "desc_zh_tw": "圓角卡片、柔和陰影、親和現代。",
+          "desc_en": "Rounded cards, soft shadows, and a friendly modern tone.",
+          "desc_ja": "角丸のカード、柔らかい影、親しみやすいモダンな雰囲気。",
+          "preview": "/static/style_previews/soft-rounded.svg"
+        },
+        {
+          "id": "glassmorphism",
+          "label": "glassmorphism",
+          "label_zh": "玻璃拟态",
+          "label_zh_tw": "玻璃擬態",
+          "label_en": "Glassmorphism",
+          "label_ja": "グラスモーフィズム",
+          "desc_zh": "半透明玻璃面板、渐变光感、漂浮层次。",
+          "desc_zh_tw": "半透明玻璃面板、漸層光感、漂浮層次。",
+          "desc_en": "Translucent glass panels, gradient light, and floating depth.",
+          "desc_ja": "半透明のガラスパネル、グラデーションの光、浮遊感のある奥行き。",
+          "preview": "/static/style_previews/glassmorphism.svg"
+        },
+        {
+          "id": "dark-tech",
+          "label": "dark-tech",
+          "label_zh": "深色科技",
+          "label_zh_tw": "深色科技",
+          "label_en": "Dark tech",
+          "label_ja": "ダークテック",
+          "desc_zh": "深色背景、发光强调色、几何精确。",
+          "desc_zh_tw": "深色畫布、發光強調、幾何精確。",
+          "desc_en": "Dark canvas, glowing accents, and precise geometry.",
+          "desc_ja": "ダークな背景、光るアクセント、精密な幾何学表現。",
+          "preview": "/static/style_previews/dark-tech.svg"
+        },
+        {
+          "id": "blueprint",
+          "label": "blueprint",
+          "label_zh": "蓝图",
+          "label_zh_tw": "藍圖",
+          "label_en": "Blueprint",
+          "label_ja": "ブループリント",
+          "desc_zh": "深底蓝图线稿、等距结构、工程标注。",
+          "desc_zh_tw": "深底藍圖線稿、等距結構、工程標註。",
+          "desc_en": "Dark blueprint linework, isometric structure, and engineering annotations.",
+          "desc_ja": "濃紺の設計図風の線画、アイソメトリック構造、技術的な注記。",
+          "preview": "/static/style_previews/blueprint.svg"
+        }
+      ]
+    },
+    {
+      "group": "Editorial / publication",
+      "group_zh": "编辑 / 出版",
+      "group_zh_tw": "編輯 / 出版",
+      "group_en": "Editorial / publication",
+      "group_ja": "エディトリアル／出版",
+      "items": [
+        {
+          "id": "editorial",
+          "label": "editorial",
+          "label_zh": "杂志编辑风",
+          "label_zh_tw": "編輯出版",
+          "label_en": "Editorial",
+          "label_ja": "エディトリアル",
+          "desc_zh": "杂志式层级、栏线、衬线与无衬线交织。",
+          "desc_zh_tw": "雜誌式層級、欄線、襯線與無襯線交織。",
+          "desc_en": "Magazine hierarchy, column rules, and a serif/sans-serif mix.",
+          "desc_ja": "雑誌のような階層構造、段組み罫線、セリフ・サンセリフの混在。",
+          "preview": "/static/style_previews/editorial.svg"
+        },
+        {
+          "id": "photo-editorial",
+          "label": "photo-editorial",
+          "label_zh": "摄影编辑风",
+          "label_zh_tw": "攝影編輯",
+          "label_en": "Photo editorial",
+          "label_ja": "フォトエディトリアル",
+          "desc_zh": "满版摄影主导，文字点缀与图注配合。",
+          "desc_zh_tw": "滿版攝影主導，文字點綴與圖說配合。",
+          "desc_en": "Full-bleed photography leads, supported by light text and captions.",
+          "desc_ja": "裁ち落とし写真を主役に、控えめなテキストとキャプションで補う。",
+          "preview": "/static/style_previews/photo-editorial.svg"
+        },
+        {
+          "id": "data-journalism",
+          "label": "data-journalism",
+          "label_zh": "数据新闻",
+          "label_zh_tw": "數據新聞",
+          "label_en": "Data journalism",
+          "label_ja": "データジャーナリズム",
+          "desc_zh": "多栏微图表、侧栏、来源线、信息密度高。",
+          "desc_zh_tw": "多欄微圖表、側欄、來源線、資訊密度高。",
+          "desc_en": "Multi-column microcharts, sidebars, source lines, and dense information.",
+          "desc_ja": "多段組みの小型チャート、サイドバー、出典表記、高い情報密度。",
+          "preview": "/static/style_previews/data-journalism.svg"
+        },
+        {
+          "id": "brutalist",
+          "label": "brutalist",
+          "label_zh": "粗野主义",
+          "label_zh_tw": "粗野主義",
+          "label_en": "Brutalist",
+          "label_ja": "ブルータリズム",
+          "desc_zh": "报纸密度、粗线框、原始结构、扁平表达。",
+          "desc_zh_tw": "報紙密度、粗線框、原始結構、扁平表達。",
+          "desc_en": "Newspaper-like density, heavy rules, raw structure, and flat treatment.",
+          "desc_ja": "新聞のような情報密度、太い罫線、むき出しの構造、フラットな表現。",
+          "preview": "/static/style_previews/brutalist.svg"
+        }
+      ]
+    },
+    {
+      "group": "Expressive / print",
+      "group_zh": "表现 / 印刷",
+      "group_zh_tw": "表現 / 印刷",
+      "group_en": "Expressive / print",
+      "group_ja": "表現重視／印刷物風",
+      "items": [
+        {
+          "id": "memphis",
+          "label": "memphis",
+          "label_zh": "孟菲斯",
+          "label_zh_tw": "孟菲斯",
+          "label_en": "Memphis",
+          "label_ja": "メンフィス",
+          "desc_zh": "撞色块、几何碎片、粗描边。",
+          "desc_zh_tw": "撞色塊、幾何碎片、粗描邊。",
+          "desc_en": "Contrasting color blocks, geometric scraps, and heavy outlines.",
+          "desc_ja": "コントラストの強い色面、幾何学的な断片、太いアウトライン。",
+          "preview": "/static/style_previews/memphis.svg"
+        },
+        {
+          "id": "zine",
+          "label": "zine",
+          "label_zh": "小刊",
+          "label_zh_tw": "小刊",
+          "label_en": "Zine",
+          "label_ja": "ジン（自主制作誌）",
+          "desc_zh": "孔版印刷错位、半色调、有限色、印刷颗粒。",
+          "desc_zh_tw": "孔版印刷錯位、半色調、有限色、印刷顆粒。",
+          "desc_en": "Riso offsets, halftones, limited colors, and print grain.",
+          "desc_ja": "リソグラフ印刷特有の版ズレ、ハーフトーン、限られた色数、印刷の粒感。",
+          "preview": "/static/style_previews/zine.svg"
+        },
+        {
+          "id": "vintage-poster",
+          "label": "vintage-poster",
+          "label_zh": "复古海报",
+          "label_zh_tw": "復古海報",
+          "label_en": "Vintage poster",
+          "label_ja": "ヴィンテージポスター",
+          "desc_zh": "20 世纪中期风格的扁平色块、半色调与暖调复古几何。",
+          "desc_zh_tw": "二十世紀中期的扁平色塊、半色調與暖調復古幾何。",
+          "desc_en": "Mid-century flat color blocks, halftones, and warm vintage geometry.",
+          "desc_ja": "ミッドセンチュリー調のフラットな色面、ハーフトーン、温かみのあるレトロな幾何学模様。",
+          "preview": "/static/style_previews/vintage-poster.svg"
+        },
+        {
+          "id": "paper-cut",
+          "label": "paper-cut",
+          "label_zh": "剪纸",
+          "label_zh_tw": "剪紙",
+          "label_en": "Paper cut",
+          "label_ja": "切り絵",
+          "desc_zh": "层叠剪纸、层间柔影、手作质感。",
+          "desc_zh_tw": "層疊剪紙、層間柔影、手作質感。",
+          "desc_en": "Layered cut paper, soft inter-layer shadows, and a handmade feel.",
+          "desc_ja": "重なり合う切り絵、層間の柔らかな影、手作り感のある質感。",
+          "preview": "/static/style_previews/paper-cut.svg"
+        }
+      ]
+    },
+    {
+      "group": "Hand-drawn / brush",
+      "group_zh": "手绘 / 笔触",
+      "group_zh_tw": "手繪 / 筆觸",
+      "group_en": "Hand-drawn / brush",
+      "group_ja": "手描き／筆致",
+      "items": [
+        {
+          "id": "sketch-notes",
+          "label": "sketch-notes",
+          "label_zh": "手绘笔记",
+          "label_zh_tw": "手繪筆記",
+          "label_en": "Sketch notes",
+          "label_ja": "スケッチノート",
+          "desc_zh": "暖纸底、涂鸦线条、柔和彩块。",
+          "desc_zh_tw": "暖紙底、塗鴉線條、柔和彩塊。",
+          "desc_en": "Warm paper, doodle lines, and soft color blocks.",
+          "desc_ja": "温かみのある紙の質感、落書き風の線、柔らかい色面。",
+          "preview": "/static/style_previews/sketch-notes.svg"
+        },
+        {
+          "id": "ink-notes",
+          "label": "ink-notes",
+          "label_zh": "墨迹笔记",
+          "label_zh_tw": "墨跡筆記",
+          "label_en": "Ink notes",
+          "label_ja": "インクノート",
+          "desc_zh": "浅底、黑色手写墨迹、稀疏语义强调。",
+          "desc_zh_tw": "淺底、黑色手寫墨跡、稀疏語義強調。",
+          "desc_en": "Light background, black handwritten ink, and sparse semantic emphasis.",
+          "desc_ja": "明るい背景に黒の手書きインク、要所を絞った強調表現。",
+          "preview": "/static/style_previews/ink-notes.svg"
+        },
+        {
+          "id": "chalkboard",
+          "label": "chalkboard",
+          "label_zh": "黑板",
+          "label_zh_tw": "黑板",
+          "label_en": "Chalkboard",
+          "label_ja": "黒板",
+          "desc_zh": "深石板底、粉笔笔触、粉彩强调。",
+          "desc_zh_tw": "深板岩底、粉筆筆觸、粉彩強調。",
+          "desc_en": "Dark slate surface, chalk strokes, and pastel emphasis.",
+          "desc_ja": "濃いスレート調の背景に、チョークの筆致とパステルの強調色。",
+          "preview": "/static/style_previews/chalkboard.svg"
+        },
+        {
+          "id": "ink-wash",
+          "label": "ink-wash",
+          "label_zh": "水墨",
+          "label_zh_tw": "水墨",
+          "label_en": "Ink wash",
+          "label_ja": "水墨画",
+          "desc_zh": "宣纸留白、笔触、印章、静气，新中式表达。",
+          "desc_zh_tw": "宣紙留白、筆觸、印章、靜氣，新中式表達。",
+          "desc_en": "Rice-paper whitespace, brushwork, seals, and a quiet contemporary Chinese tone.",
+          "desc_ja": "画仙紙の余白、筆致、落款印、静謐な現代中国風の表現。",
+          "preview": "/static/style_previews/ink-wash.svg"
+        }
+      ]
+    },
+    {
+      "group": "Specialty",
+      "group_zh": "特殊风格",
+      "group_zh_tw": "特殊風格",
+      "group_en": "Specialty",
+      "group_ja": "特殊スタイル",
+      "items": [
+        {
+          "id": "pixel-art",
+          "label": "pixel-art",
+          "label_zh": "像素风",
+          "label_zh_tw": "像素風",
+          "label_en": "Pixel art",
+          "label_ja": "ピクセルアート",
+          "desc_zh": "严格像素网格、块状形体、有限色、扁平表达。",
+          "desc_zh_tw": "嚴格像素網格、塊狀形體、有限色、扁平表達。",
+          "desc_en": "Strict pixel grid, blocky shapes, limited colors, and flat treatment.",
+          "desc_ja": "厳密なピクセルグリッド、ブロック状の形状、限られた色数、フラットな表現。",
+          "preview": "/static/style_previews/pixel-art.svg"
+        }
+      ]
+    }
+  ],
+  "image_renderings": [
+    {
+      "group": "Modern & business",
+      "group_zh": "现代与商业",
+      "group_zh_tw": "現代與商業",
+      "group_en": "Modern & business",
+      "group_ja": "モダン・ビジネス",
+      "items": [
+        {
+          "id": "vector-illustration",
+          "label": "Vector illustration",
+          "label_zh": "矢量插画",
+          "label_zh_tw": "向量插畫",
+          "label_en": "Vector illustration",
+          "label_ja": "ベクターイラスト",
+          "desc_zh": "清晰轮廓、实色色块",
+          "desc_zh_tw": "清晰輪廓、實色色塊",
+          "desc_en": "Crisp outlines and solid blocks of color",
+          "desc_ja": "くっきりした輪郭と鮮やかな色面",
+          "preview": "/static/rendering_previews/vector-illustration.webp"
+        },
+        {
+          "id": "flat",
+          "label": "Flat illustration",
+          "label_zh": "扁平插画",
+          "label_zh_tw": "扁平插畫",
+          "label_en": "Flat illustration",
+          "label_ja": "フラットイラスト",
+          "desc_zh": "几何剪影、简洁色面",
+          "desc_zh_tw": "幾何剪影、簡潔色面",
+          "desc_en": "Geometric silhouettes and simple color fields",
+          "desc_ja": "幾何学的なシルエットとシンプルな色面",
+          "preview": "/static/rendering_previews/flat.webp"
+        },
+        {
+          "id": "minimalist-swiss",
+          "label": "Minimalist Swiss",
+          "label_zh": "瑞士极简",
+          "label_zh_tw": "瑞士極簡",
+          "label_en": "Minimalist Swiss",
+          "label_ja": "スイス・ミニマル",
+          "desc_zh": "克制几何与二维色块",
+          "desc_zh_tw": "簡約幾何與平面色塊",
+          "desc_en": "Restrained geometry and flat color blocks",
+          "desc_ja": "抑えた幾何学模様と平面的な配色",
+          "preview": "/static/rendering_previews/minimalist-swiss.webp"
+        },
+        {
+          "id": "glassmorphism",
+          "label": "Glassmorphism",
+          "label_zh": "玻璃拟态",
+          "label_zh_tw": "玻璃擬態",
+          "label_en": "Glassmorphism",
+          "label_ja": "グラスモーフィズム",
+          "desc_zh": "半透明材质与折射边光",
+          "desc_zh_tw": "半透明材質與折射邊光",
+          "desc_en": "Translucent surfaces with refracted highlights",
+          "desc_ja": "半透明の素材と光が屈折する縁取り",
+          "preview": "/static/rendering_previews/glassmorphism.webp"
+        },
+        {
+          "id": "3d-isometric",
+          "label": "3D isometric",
+          "label_zh": "3D 等距",
+          "label_zh_tw": "3D 等距",
+          "label_en": "3D isometric",
+          "label_ja": "3Dアイソメトリック",
+          "desc_zh": "等距体块与立体光影",
+          "desc_zh_tw": "等距立體與光影",
+          "desc_en": "Isometric forms with dimensional shading",
+          "desc_ja": "等角投影の立体と奥行きのある陰影",
+          "preview": "/static/rendering_previews/3d-isometric.webp"
+        },
+        {
+          "id": "digital-dashboard",
+          "label": "Digital dashboard",
+          "label_zh": "数字仪表盘",
+          "label_zh_tw": "數位儀表板",
+          "label_en": "Digital dashboard",
+          "label_ja": "デジタルダッシュボード",
+          "desc_zh": "数据界面与数字组件",
+          "desc_zh_tw": "資料介面與數位元件",
+          "desc_en": "Data displays and interface widgets",
+          "desc_ja": "データ表示とデジタルパネル",
+          "preview": "/static/rendering_previews/digital-dashboard.webp"
+        },
+        {
+          "id": "corporate-photo",
+          "label": "Corporate photo",
+          "label_zh": "企业摄影",
+          "label_zh_tw": "企業攝影",
+          "label_en": "Corporate photo",
+          "label_ja": "ビジネス写真",
+          "desc_zh": "真实商务场景与统一调色",
+          "desc_zh_tw": "真實商務場景與統一調色",
+          "desc_en": "Realistic business scenes with consistent color grading",
+          "desc_ja": "自然なビジネスシーンと統一感のある色調",
+          "preview": "/static/rendering_previews/corporate-photo.webp"
+        },
+        {
+          "id": "blueprint",
+          "label": "Blueprint",
+          "label_zh": "蓝图线稿",
+          "label_zh_tw": "藍圖線稿",
+          "label_en": "Blueprint",
+          "label_ja": "ブループリント",
+          "desc_zh": "工程线稿与技术示意",
+          "desc_zh_tw": "工程線稿與技術示意",
+          "desc_en": "Technical linework and engineering diagrams",
+          "desc_ja": "設計図のような線画と技術図解",
+          "preview": "/static/rendering_previews/blueprint.webp"
+        },
+        {
+          "id": "editorial",
+          "label": "Editorial",
+          "label_zh": "杂志编辑风",
+          "label_zh_tw": "編輯雜誌",
+          "label_en": "Editorial",
+          "label_ja": "エディトリアル",
+          "desc_zh": "编辑插画与克制笔触",
+          "desc_zh_tw": "編輯插畫與克制筆觸",
+          "desc_en": "Magazine illustrations with understated brushwork",
+          "desc_ja": "雑誌の挿絵と控えめな筆遣い",
+          "preview": "/static/rendering_previews/editorial.webp"
+        }
+      ]
+    },
+    {
+      "group": "Hand-drawn & tactile",
+      "group_zh": "手绘与材质",
+      "group_zh_tw": "手繪與材質",
+      "group_en": "Hand-drawn & tactile",
+      "group_ja": "手描き・素材感",
+      "items": [
+        {
+          "id": "sketch-notes",
+          "label": "Sketch notes",
+          "label_zh": "手绘笔记",
+          "label_zh_tw": "手繪筆記",
+          "label_en": "Sketch notes",
+          "label_ja": "スケッチノート",
+          "desc_zh": "暖纸、手绘线条与淡彩",
+          "desc_zh_tw": "暖色紙張、手繪線條與淡彩",
+          "desc_en": "Hand-drawn lines and soft washes on warm paper",
+          "desc_ja": "温かみのある紙に手描きの線と淡い彩色",
+          "preview": "/static/rendering_previews/sketch-notes.webp"
+        },
+        {
+          "id": "ink-notes",
+          "label": "Ink notes",
+          "label_zh": "墨迹笔记",
+          "label_zh_tw": "墨跡筆記",
+          "label_en": "Ink notes",
+          "label_ja": "インクノート",
+          "desc_zh": "深色墨线与少量强调色",
+          "desc_zh_tw": "深色墨線與少量強調色",
+          "desc_en": "Dark ink lines with a few color accents",
+          "desc_ja": "濃いインクの線とわずかな差し色",
+          "preview": "/static/rendering_previews/ink-notes.webp"
+        },
+        {
+          "id": "chalkboard",
+          "label": "Chalkboard",
+          "label_zh": "粉笔黑板",
+          "label_zh_tw": "粉筆黑板",
+          "label_en": "Chalkboard",
+          "label_ja": "黒板",
+          "desc_zh": "深色黑板与粉笔颗粒",
+          "desc_zh_tw": "深色黑板與粉筆顆粒",
+          "desc_en": "Grainy chalk on a dark board",
+          "desc_ja": "暗い黒板にチョークの粒子感",
+          "preview": "/static/rendering_previews/chalkboard.webp"
+        },
+        {
+          "id": "paper-cut",
+          "label": "Paper cut",
+          "label_zh": "剪纸拼贴",
+          "label_zh_tw": "剪紙拼貼",
+          "label_en": "Paper cut",
+          "label_ja": "切り絵",
+          "desc_zh": "多层纸张与裁切投影",
+          "desc_zh_tw": "多層紙張與剪裁陰影",
+          "desc_en": "Layered paper with shadows along cut edges",
+          "desc_ja": "重なる紙と切り口に落ちる影",
+          "preview": "/static/rendering_previews/paper-cut.webp"
+        }
+      ]
+    },
+    {
+      "group": "Story & atmosphere",
+      "group_zh": "叙事与氛围",
+      "group_zh_tw": "敘事與氛圍",
+      "group_en": "Story & atmosphere",
+      "group_ja": "物語・雰囲気",
+      "items": [
+        {
+          "id": "watercolor",
+          "label": "Watercolor",
+          "label_zh": "水彩",
+          "label_zh_tw": "水彩",
+          "label_en": "Watercolor",
+          "label_ja": "水彩",
+          "desc_zh": "柔和晕染与颜料扩散",
+          "desc_zh_tw": "柔和暈染與顏料擴散",
+          "desc_en": "Soft washes and bleeding pigments",
+          "desc_ja": "柔らかなにじみと絵の具の広がり",
+          "preview": "/static/rendering_previews/watercolor.webp"
+        },
+        {
+          "id": "warm-scene",
+          "label": "Warm scene",
+          "label_zh": "暖调场景",
+          "label_zh_tw": "暖調場景",
+          "label_en": "Warm scene",
+          "label_ja": "暖色シーン",
+          "desc_zh": "暖色环境与定向光线",
+          "desc_zh_tw": "暖色環境與定向光線",
+          "desc_en": "Warm surroundings lit from one direction",
+          "desc_ja": "暖かな色合いと一方向から射す光",
+          "preview": "/static/rendering_previews/warm-scene.webp"
+        },
+        {
+          "id": "screen-print",
+          "label": "Screen print",
+          "label_zh": "丝网印刷",
+          "label_zh_tw": "絲網印刷",
+          "label_en": "Screen print",
+          "label_ja": "スクリーンプリント",
+          "desc_zh": "高对比色块与网点纹理",
+          "desc_zh_tw": "高對比色塊與網點紋理",
+          "desc_en": "High-contrast shapes and halftone dots",
+          "desc_ja": "コントラストの強い色面と網点の質感",
+          "preview": "/static/rendering_previews/screen-print.webp"
+        },
+        {
+          "id": "vintage-poster",
+          "label": "Vintage poster",
+          "label_zh": "复古海报",
+          "label_zh_tw": "復古海報",
+          "label_en": "Vintage poster",
+          "label_ja": "レトロポスター",
+          "desc_zh": "复古印刷与暖色颗粒",
+          "desc_zh_tw": "復古印刷與暖色顆粒",
+          "desc_en": "Vintage print with warm, grainy textures",
+          "desc_ja": "レトロな印刷と暖色の粒子感",
+          "preview": "/static/rendering_previews/vintage-poster.webp"
+        }
+      ]
+    },
+    {
+      "group": "Specialty",
+      "group_zh": "特殊风格",
+      "group_zh_tw": "特殊風格",
+      "group_en": "Specialty",
+      "group_ja": "個性派",
+      "items": [
+        {
+          "id": "fantasy-animation",
+          "label": "Fantasy animation",
+          "label_zh": "幻想动画",
+          "label_zh_tw": "幻想動畫",
+          "label_en": "Fantasy animation",
+          "label_ja": "ファンタジーアニメ",
+          "desc_zh": "手绘故事感与柔和光影",
+          "desc_zh_tw": "手繪故事感與柔和光影",
+          "desc_en": "Hand-drawn storytelling with soft light and shadows",
+          "desc_ja": "手描きの物語と柔らかな光と影",
+          "preview": "/static/rendering_previews/fantasy-animation.webp"
+        },
+        {
+          "id": "pixel-art",
+          "label": "Pixel art",
+          "label_zh": "像素艺术",
+          "label_zh_tw": "像素藝術",
+          "label_en": "Pixel art",
+          "label_ja": "ピクセルアート",
+          "desc_zh": "有限色板与像素网格",
+          "desc_zh_tw": "有限色盤與像素網格",
+          "desc_en": "A limited palette on a pixel grid",
+          "desc_ja": "限られた色数とドットの格子",
+          "preview": "/static/rendering_previews/pixel-art.webp"
+        },
+        {
+          "id": "nature",
+          "label": "Nature",
+          "label_zh": "自然有机",
+          "label_zh_tw": "自然有機",
+          "label_en": "Nature",
+          "label_ja": "自然・オーガニック",
+          "desc_zh": "植物形态与自然材质",
+          "desc_zh_tw": "植物形態與自然材質",
+          "desc_en": "Botanical forms and natural textures",
+          "desc_ja": "植物の形と自然素材の質感",
+          "preview": "/static/rendering_previews/nature.webp"
+        }
+      ]
+    }
+  ],
   "icons": [
     {
       "id": "chunk-filled",

@@ -14,9 +14,10 @@ Master/Layout, page-type, slot, and placeholder contracts belong in
 [`charts_index.json`](./charts_index.json) is the sole chart registry. Its
 `charts` object maps each canonical key to one selection-rule `summary` in the
 form `Pick for ... Skip if ...`. `meta.total` counts canonical keys. Of the 33
-references, 21 resolve to `<key>.svg`, 11 use [`data_visual_svg.py`](../../scripts/docs/data-visual.md)
+references, 10 resolve to `<key>.svg`, 22 use [`data_visual_svg.py`](../../scripts/docs/data-visual.md)
 and `chart/word_cloud` uses [`diagram_fragment_svg.py`](../../scripts/docs/diagram-fragment.md#wordcloud)
-with `kind` set to `wordcloud`. Generator entries carry no SVG path.
+with `kind` set to `wordcloud`. Generator entries carry no SVG path, even
+when a same-named preview remains on disk.
 
 [`chart-vocabulary.md`](./chart-vocabulary.md) is the complete planning
 projection. It lists all 33 exact `chart/<key>` references by information

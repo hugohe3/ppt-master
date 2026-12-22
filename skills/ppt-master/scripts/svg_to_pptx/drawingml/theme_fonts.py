@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import statistics
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,6 +19,7 @@ from .utils import (
     _project_effective_presentation_value,
     font_px_to_hpt,
     parse_font_family,
+    split_project_text_clusters,
 )
 
 
@@ -33,6 +35,8 @@ _BODY_PLACEHOLDER_TYPES = frozenset({
 })
 _DEFAULT_MASTER_TITLE_PX = 40.0
 _DEFAULT_MASTER_BODY_PX = 24.0
+_MIN_BODY_SAMPLE_PX = 14.0
+_MIN_INFERRED_MASTER_BODY_PX = 16.0
 
 
 class ThemeFontError(RuntimeError):
@@ -85,31 +89,70 @@ class MasterTextStyleSpec:
         return tuple(sizes)
 
 
-def iter_theme_text(
+@dataclass
+class _ThemeRun:
+    role: str
+    size: float
+    style: dict[str, str]
+    semantic: bool
+    chars: int
+
+
+def _node_has_word_char(node: ET.Element) -> bool:
+    """Return whether a text node carries alphabetic or CJK characters."""
+    for text in (node.text, *(child.tail for child in node)):
+        if text and any(ch.isalpha() for ch in text):
+            return True
+    return False
+
+
+def _iter_theme_runs(
     root: ET.Element, *, exclude_shifted: bool = False,
-) -> Iterator[tuple[str, float, dict[str, str]]]:
+) -> Iterator[_ThemeRun]:
     """Classify painted text by placeholder or, for flat slides, relative size."""
     sizes, _ = _resolve_font_sizes(root)
     parents = {id(child): node for node in root.iter() for child in node}
     runs = list(iter_visible_text_styles(root))
     if exclude_shifted:
-        # A small subscript in a headline must not become the first body sample.
+        # A small subscript in a headline must not become a body sample.
         runs = [run for run in runs if run[1].get("baseline-shift") not in {"sub", "super"}] or runs
     if not runs:
         return
-    largest = max(sizes[id(node)] for _, node, _ in runs)
+    word_runs = [run for run in runs if _node_has_word_char(run[1])]
+    title_pool = word_runs or runs
+    largest = max(sizes[id(node)] for _, node, _ in title_pool)
     has_smaller = any(sizes[id(node)] < largest for _, node, _ in runs)
     ordinary = []
+    counted = set()
     for frame, node, style in runs:
         size = sizes[id(node)]
         parent = parents.get(id(frame))
         placeholder = parent.get("data-pptx-placeholder") if parent is not None else None
+        # The style iterator repeats a node for each child tail. Count its
+        # own text and tails once, leaving nested spans to their own styles.
+        chars = 0
+        if node not in counted:
+            counted.add(node)
+            for text in (node.text, *(child.tail for child in node)):
+                if text:
+                    chars += sum(not ch.isspace() for ch in split_project_text_clusters(text))
         if placeholder in {"title", "body"}:
-            yield placeholder, size, style
+            yield _ThemeRun(placeholder, size, style, True, chars)
         else:
+            if word_runs and size > largest and not _node_has_word_char(node):
+                # Oversized numeric-only KPI numerals must not hijack majorFont or pollute body counts.
+                continue
             title = size == largest and (has_smaller or size >= _DEFAULT_MASTER_TITLE_PX)
-            ordinary.append(("title" if title else "body", size, style))
+            ordinary.append(_ThemeRun("title" if title else "body", size, style, False, chars))
     yield from ordinary
+
+
+def iter_theme_text(
+    root: ET.Element, *, exclude_shifted: bool = False,
+) -> Iterator[tuple[str, float, dict[str, str]]]:
+    """Yield the role, size and style of each painted text run."""
+    for run in _iter_theme_runs(root, exclude_shifted=exclude_shifted):
+        yield run.role, run.size, run.style
 
 
 def infer_master_text_style_spec(
@@ -160,6 +203,8 @@ def infer_master_text_style_spec(
         if body_sizes
         else _DEFAULT_MASTER_BODY_PX
     )
+    if include_visible_text:
+        body_px = max(body_px, _MIN_INFERRED_MASTER_BODY_PX)
     return (
         MasterTextStyleSpec(
             title_hpt=font_px_to_hpt(title_px),
@@ -217,6 +262,11 @@ def _font_spec_from_rows(
     )
 
 
+def _dominant_family(weights: Counter[str]) -> str | None:
+    """Break equal character counts in paint order."""
+    return max(weights, key=weights.get, default=None)
+
+
 def load_theme_font_spec_from_pages(
     project_path: Path,
     language: str | None = None,
@@ -224,36 +274,52 @@ def load_theme_font_spec_from_pages(
     exclude_shifted: bool = False,
     svg_files: list[Path] | None = None,
 ) -> ThemeFontSpec | None:
-    """Derive major/minor theme fonts from the first usable exported page.
+    """Derive theme families by visible character weight, preferring carriers.
 
-    Prefer semantic title and body carriers. Fall through to later pages
-    for missing roles (e.g. a title-only cover or a full-bleed photograph).
+    Preserve a usable cover pair. If the cover lacks body copy, pool body
+    runs across later pages before considering the first page of small print.
     """
-    families: dict[str, str] = {}
-    root_family = None
+    title_family = body_family = small_family = root_family = None
+    deck_body: Counter[str] = Counter()
+    default_family = parse_font_family("", language)["latin"]
     if svg_files is None:
         svg_files = discover_slide_svgs(project_path / "svg_output")
-    for page in svg_files:
+    for index, page in enumerate(svg_files):
         try:
             root = ET.parse(page).getroot()
         except ET.ParseError:
             continue
         except OSError as exc:
             raise ThemeFontError(f"Cannot infer theme fonts from {page}: {exc}") from exc
-        for role, _size, style in iter_theme_text(root, exclude_shifted=exclude_shifted):
-            if role not in families:
-                families[role] = style.get("font-family") or parse_font_family("", language)["latin"]
+        carriers = {"title": Counter(), "body": Counter()}
+        titles, body, small = Counter(), Counter(), Counter()
+        for run in _iter_theme_runs(root, exclude_shifted=exclude_shifted):
+            family = run.style.get("font-family") or default_family
+            if run.semantic:
+                carriers[run.role][family] += run.chars
+            elif run.role == "title":
+                titles[family] += run.chars
+            elif run.size >= _MIN_BODY_SAMPLE_PX:
+                body[family] += run.chars
+            else:
+                small[family] += run.chars
+
+        title_family = title_family or _dominant_family(carriers["title"] or titles)
+        if index == 0 or carriers["body"]:
+            body_family = body_family or _dominant_family(carriers["body"] or body)
+        deck_body.update(body)
+        small_family = small_family or _dominant_family(small)
         root_family = root_family or _project_effective_presentation_value(root, "font-family", {})
-        if len(families) == 2:
+        if title_family and body_family:
             break
-    if root_family:
-        families.setdefault("body", root_family)
-    if not families:
+    body_family = (
+        body_family or _dominant_family(deck_body) or small_family or root_family or title_family
+    )
+    if not body_family:
         return None
     return _font_spec_from_rows({
-        "font_family": next(iter(families.values())),
-        "title_family": families.get("title", ""),
-        "body_family": families.get("body", ""),
+        "font_family": body_family,
+        "title_family": title_family or body_family,
     }, language)
 
 

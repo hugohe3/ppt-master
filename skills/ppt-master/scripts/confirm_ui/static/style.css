@@ -130,7 +130,9 @@ button.selected {
     align-items: baseline;
     padding: 12px 0;
 }
-.setting + .setting, .visual-editor + .setting, .section > .drawer { border-top: 1px solid var(--rule); }
+.setting + .setting, .visual-panel + .visual-panel, .setting + .visual-panel, .section > .drawer {
+    border-top: 1px solid var(--rule);
+}
 .setting-label, .subfield-label, .hex-cell-label { font-weight: 550; font-size: 13.5px; }
 .setting-content { min-width: 0; }
 .chips, .setting[data-field="deliverables"] .setting-content {
@@ -355,10 +357,118 @@ input[name="page_count"] { max-width: 160px; padding: 5px 10px; }
 }
 
 
-/* Editors only mount for active constraints. */
+/* Opening a picker leaves the selected option visible in its row. */
+.visual-panel .setting-content > .text-input { margin-top: 10px; }
+.visual-choice { font-weight: 600; color: var(--accent); font-size: 13px; overflow-wrap: anywhere; }
+.visual-choice:empty { display: none; }
+.chip[aria-expanded]::after { content: "▾"; display: inline-block; margin-left: 9px; }
+.chip[aria-expanded=true]::after { transform: rotate(180deg); }
+.chip[aria-expanded=true] { border-color: var(--accent); }
 .visual-editor { padding: 4px 0 18px; }
-.visual-editor .chips + .input-field { margin-top: 12px; }
-.visual-editor .input-field + .chips, .direction-reset-button { margin-top: 8px; }
+.suggestion-heading, .palette-heading { margin: 0 0 9px; font-size: 13px; font-weight: 600; }
+.suggestion-heading { color: #176957; }
+.palette-heading { color: var(--muted); }
+.suggestion-shelf {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 18px;
+}
+.suggestion-shelf .color-card, .suggestion-shelf .font-card { justify-content: flex-start; padding: 13px; }
+.suggestion-shelf .preset-thumbnail { max-height: 136px; }
+.suggestion-badge, .suggestion-hint {
+    display: inline-block;
+    border-radius: 16px;
+    background: #e9f7f2;
+    color: #176957;
+    font-weight: 550;
+    line-height: 1.5;
+    font-size: 11px;
+    padding: 1px 7px;
+}
+.suggestion-badge { margin-left: 7px; vertical-align: 1px; white-space: nowrap; }
+.suggestion-hint {
+    align-self: center;
+    max-width: 100%;
+    border-color: transparent;
+    font-size: 12px;
+    padding: 5px 11px;
+    overflow-wrap: anywhere;
+}
+.suggestion-hint:hover:not(:disabled) { border-color: #77b7a5; }
+.font-specimen-heading { font-size: 22px; font-weight: 700; line-height: 1.3; }
+.font-specimen-body { font-size: 15px; font-weight: 400; }
+.font-families { font-size: 12px; }
+.direction-reset-button { margin-top: 8px; }
+.chips.icon-grid, .preset-grid, .mode-list { display: grid; gap: 12px; align-items: stretch; }
+.chips.icon-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.icon-grid .chip { min-height: 76px; }
+.icon-samples {
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+    margin-top: 7px;
+    min-height: 22px;
+    font-size: 17px;
+    line-height: 22px;
+}
+.icon-samples img { width: 22px; height: 22px; }
+.preset-filters { margin-bottom: 14px; }
+.visual-editor .chips + .chips, .chips + .mode-list { margin-top: 12px; }
+.preset-grid { grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr)); }
+.preset-tile { position: relative; min-width: 0; }
+.preset-card {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    border-radius: 10px;
+    text-align: left;
+    padding: 8px;
+    gap: 5px;
+    overflow-wrap: anywhere;
+}
+.preset-card.selected { box-shadow: inset 0 0 0 1px var(--accent); }
+.preset-card.selected .preset-name::before { content: "✓ "; }
+.preset-thumbnail {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: contain;
+    border-radius: 6px;
+    background: var(--bg);
+}
+.preset-name { font-weight: 600; font-size: 13.5px; }
+.preset-desc { font-size: 12px; color: var(--muted); }
+.mode-list { gap: 7px; }
+.mode-list .preset-card { padding: 10px 14px; gap: 2px; }
+.preset-zoom {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    width: 32px;
+    height: 32px;
+    line-height: 1;
+    font-size: 20px;
+    border-radius: 7px;
+    color: white;
+    background: rgba(18, 23, 44, .78);
+    border-color: rgba(255, 255, 255, .65);
+    cursor: zoom-in;
+}
+.preset-zoom:hover { background: var(--accent); }
+#preset-preview {
+    width: min(94vw, 1080px);
+    padding: 14px;
+    border-radius: 14px;
+    border: 0;
+    color: var(--ink);
+    background: var(--card);
+}
+#preset-preview::backdrop { background: rgba(17, 18, 29, .82); }
+#preset-preview form { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#preset-preview button { font-size: 13px; border-radius: 8px; padding: 6px 12px; }
+#preset-image { display: block; width: 100%; max-height: 74vh; margin-top: 14px; object-fit: contain; }
 .color-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(136px, 100%), 1fr)); gap: 10px; }
 .color-card, .design-direction-card, .font-card {
     display: flex;
@@ -481,7 +591,9 @@ input[name="page_count"] { max-width: 160px; padding: 5px 10px; }
     .contract-grid, .template-mode-choices { grid-template-columns: minmax(0, 1fr); }
     .setting { grid-template-columns: 1fr; }
     .hex-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    .color-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .color-grid, .chips.icon-grid, .preset-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .icon-samples { gap: 6px; }
+    .icon-samples img { width: 18px; height: 18px; }
     .toggle-row { width: 100%; padding: 5px 0; }
     .chip { padding: 6px 9px; }
     #actionbar { padding: 12px 0; flex-wrap: wrap; gap: 8px; }
@@ -489,6 +601,14 @@ input[name="page_count"] { max-width: 160px; padding: 5px 10px; }
     #confirm-status:empty { display: none; }
     .text-input { font-size: 16px; }
 }
+@media (max-width: 620px) {
+    .suggestion-shelf { grid-template-columns: minmax(0, 1fr); }
+    .suggestion-shelf .preset-card { display: grid; grid-template-columns: 36% minmax(0, 1fr); }
+    .suggestion-shelf .preset-thumbnail { grid-row: span 2; align-self: center; }
+    .suggestion-shelf .preset-name { align-self: end; }
+    .suggestion-shelf .preset-zoom { left: 10px; right: auto; width: 26px; height: 26px; }
+}
 @media (max-width: 380px) {
     .hex-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .preset-grid { grid-template-columns: minmax(0, 1fr); }
 }

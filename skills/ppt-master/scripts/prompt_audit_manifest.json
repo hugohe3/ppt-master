@@ -2084,6 +2084,12 @@
           "owner_fingerprint": "5b44055e5571",
           "projections": [
             {
+              "path": "skills/ppt-master/references/strategist-image.md",
+              "role": "producer",
+              "fingerprint": "8cfa2a0a4334",
+              "reason": "The image planner carries an explicit preset ID into Design Spec section III without loading the catalog."
+            },
+            {
               "path": "skills/ppt-master/templates/spec_lock_reference.md",
               "role": "reference",
               "fingerprint": "7091aea92900",
@@ -2098,7 +2104,7 @@
             {
               "path": "skills/ppt-master/references/confirm-surface.md",
               "role": "producer",
-              "fingerprint": "b28755b16781",
+              "fingerprint": "7e8f02b221e2",
               "reason": "The confirmation surface produces and validates this field across Stage 1 and Stage 2 payloads."
             },
             {
@@ -2320,7 +2326,7 @@
             {
               "path": "skills/ppt-master/references/confirm-surface.md",
               "role": "producer",
-              "fingerprint": "d86cf739f968",
+              "fingerprint": "992c509be26c",
               "reason": "The confirmation surface produces and validates this field across Stage 1 and Stage 2 payloads."
             },
             {
@@ -2429,7 +2435,7 @@
             {
               "path": "skills/ppt-master/workflows/generate-pptx.md",
               "role": "producer",
-              "fingerprint": "e92838edeb66",
+              "fingerprint": "f7925254dc9a",
               "reason": "Guided Mode orchestrates confirmation persistence and conditional planning branches using this field."
             },
             {
@@ -2493,7 +2499,7 @@
             {
               "path": "skills/ppt-master/references/strategist.md",
               "role": "producer",
-              "fingerprint": "300d17c8979b",
+              "fingerprint": "edec5d08108b",
               "reason": "Strategist maps confirmed restrictions and defaults into design_spec.md."
             },
             {
@@ -2506,12 +2512,12 @@
         },
         {
           "field": "image_usage",
-          "owner_fingerprint": "2fea8bf72c58",
+          "owner_fingerprint": "b1ce00ef2276",
           "projections": [
             {
               "path": "skills/ppt-master/references/strategist.md",
               "role": "producer",
-              "fingerprint": "62ca174d8b64",
+              "fingerprint": "4fb77c8f12b8",
               "reason": "Strategist maps confirmed restrictions and defaults into design_spec.md."
             },
             {
@@ -2655,7 +2661,7 @@
             {
               "path": "skills/ppt-master/references/confirm-surface.md",
               "role": "producer",
-              "fingerprint": "b28755b16781",
+              "fingerprint": "7e8f02b221e2",
               "reason": "The confirmation surface produces and validates this field across Stage 1 and Stage 2 payloads."
             },
             {
@@ -2680,12 +2686,12 @@
         },
         {
           "field": "page_count",
-          "owner_fingerprint": "439ac258b1df",
+          "owner_fingerprint": "60678c3c2697",
           "projections": [
             {
               "path": "skills/ppt-master/references/strategist.md",
               "role": "producer",
-              "fingerprint": "8c8cfe464a2e",
+              "fingerprint": "061f94e37a8c",
               "reason": "Strategist maps confirmed restrictions and defaults into design_spec.md."
             },
             {
@@ -2721,7 +2727,7 @@
             {
               "path": "skills/ppt-master/references/strategist.md",
               "role": "producer",
-              "fingerprint": "3f02e766e030",
+              "fingerprint": "fd4d2bb909a9",
               "reason": "Strategist maps confirmed restrictions and defaults into design_spec.md."
             },
             {

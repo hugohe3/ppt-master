@@ -480,7 +480,7 @@ relationship；带页计划时只在输出目标唯一时重映射内部跳转�
 
 图片池支持跨页复用。详细大纲中显式标记的 `Images (binding)` 仍然具有约束力。规划时可用 33 项图表和 6 项表格参考。设计轮廓或连接关系时，执行器可按需查阅包含 176 个形状和 11 个连接器的 Office 预设词表。
 
-`page_visualizations` 的每一行把一页映射到一个 `chart/<key>` 或 `table/<key>` 参考。Executor 读取 §VII 的用途说明并运行 `visualization_recall.py validate`。39 个规范引用对应 24 份静态 SVG 和 15 个生成器条目。[`data_visual_svg.py`](../../skills/ppt-master/scripts/docs/data-visual.md) 根据同一份输入计算图形，在符合原生条件时同步生成元数据和可见图形指纹。加权词云复用 `diagram_fragment_svg.py`。验证与质检前只原位展开明确声明的对象。最终的编码方式和几何布局仍可调整，交付原生对象仍需显式启用 `--native-charts-and-tables`。
+`page_visualizations` 的每一行把一页映射到一个 `chart/<key>` 或 `table/<key>` 参考。Executor 读取 §VII 的用途说明并运行 `visualization_recall.py validate`。39 个规范引用对应 13 个静态 SVG 路径和 26 个生成器条目。[`data_visual_svg.py`](../../skills/ppt-master/scripts/docs/data-visual.md) 根据同一份输入计算图形，在符合原生条件时同步生成元数据和可见图形指纹。加权词云复用 `diagram_fragment_svg.py`。验证与质检前只原位展开明确声明的对象。最终的编码方式和几何布局仍可调整，交付原生对象仍需显式启用 `--native-charts-and-tables`。
 
 规划详细大纲时，定性结构直接在 §IX 描述并根据这些关系现场生成，没有 §VII 行、`page_visualizations` key 或 catalog SVG。旧 `page_charts` 仍可读取，但新规划不再写入；历史 Structure bare key 只保留为不带 SVG reference 的语义意图。选定 `custom` 方向时，lock 还承载已消解的 `mode_behavior` / `visual_style_behavior`。每个 `custom` 可以使用零个、一个或多个目录基础，参考数量没有固定上限；只要实际使用了目录内容，就用可选的 `mode_references` / `visual_style_references` / `image_rendering_references` 记录全部精确 `id`。单个 `id` 可以原样承担完整 `preset` 行为；多个 `id` 则必须各自承担不同的可执行职责。这些 `id` 保留来源、约束实现并限定唯一允许读取的细节文件；真正全新的 `custom` 省略对应参考字段。`template_reuse_scope: mirror|layout` 项目的 lock 还承载 `page_layouts`（每页继承哪个输入模板 SVG）、唯一的 `pptx_masters` / `pptx_layouts` 定义，以及 `page_pptx_layouts` 页面分配；`template_reuse_scope: style`、自由设计和 brand-only 项目使用 `pptx_structure.mode: flat`，那些段整段省略，而不是写成空值。其余字段的空值本身仍是信号：没有 catalog 参考、没有图片，很多时候是设计选择，而不是漏填。
 

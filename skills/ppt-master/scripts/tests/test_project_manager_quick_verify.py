@@ -36,6 +36,7 @@ import pptx_preview  # noqa: E402
 import project_manager  # noqa: E402
 from project_management.compile_lock import compile_lock  # noqa: E402
 from project_management.image_policy import quick_image_task_errors  # noqa: E402
+from project_management.quick_verify import _compact_typography  # noqa: E402
 
 _DESIGN = """<!-- ppt-master-schema: design-spec/v1 -->
 # Sales - Design Spec
@@ -111,7 +112,7 @@ class QuickVerifyTests(unittest.TestCase):
     def _json(self, *flags: str, expected: int = 0) -> dict:
         output = self._cli(*flags, "--json", expected=expected)
         self.assertEqual(len(output.splitlines()), 1)
-        self.assertLess(len(output), 2400)
+        self.assertLess(len(output.encode("utf-8")), 2400)
         result = json.loads(output)
         self.assertEqual(result["status"], "failed" if expected else "passed")
         return result
@@ -141,7 +142,11 @@ class QuickVerifyTests(unittest.TestCase):
         self.assertEqual(result["checker"]["passed"], 1)
         self.assertEqual(result["checker"]["errors"], 0)
         self.assertEqual(result["checker"]["carriers"]["text_elements"], 1)
-        self.assertGreater(result["checker"]["p50_pt"], 0)
+        self.assertEqual(result["checker"]["p50_pt"], 30.0)
+        self.assertEqual(result["checker"]["typography"], {
+            "p10_pt": 30.0, "p50_pt": 30.0, "p90_pt": 30.0,
+            "pct_below_11pt": 0.0, "pct_below_12pt": 0.0,
+        })
         self.assertEqual(result["notes"], {"status": "split", "pages": 1})
         self.assertEqual(result["animations"], "passed")
         self.assertEqual(result["preview_status"], "skipped_no_libreoffice")
@@ -508,3 +513,144 @@ class QuickVerifyTests(unittest.TestCase):
         self.assertEqual(child.call_count, 3)
         draft_args = child.call_args_list[1].args[0]
         self.assertEqual(draft_args[3:], ["--quick-generate", "--draft", "--no-notes", "--no-animations"])
+
+    def test_container_warning_names_slide_and_group_without_blocking_export(self) -> None:
+        self.slide.write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" lang="en-US" '
+            'data-pptx-page-role="content" font-family="Arial, sans-serif">'
+            '<g id="thesis-outcome-bar" data-pptx-bounds="526 600.4 690 49.15">'
+            '<rect x="526" y="600.4" width="690" height="38" rx="5" fill="#E3EFF4"/>'
+            '<text x="568" y="622.725" font-size="14.5" fill="#09435C">Costs'
+            '<tspan x="568" dy="21.75">and demand</tspan></text></g></svg>',
+            encoding="utf-8",
+        )
+        result = self._json("--skip-preview", "--no-notes", "--no-animations")
+        self.assertTrue(self.draft.is_file())
+        self.assertEqual(result["checker"]["errors"], 0)
+        finding = result["checker"]["warning_summary"][0]
+        self.assertEqual(finding["rule"], "text_container_overflow")
+        self.assertEqual(finding["files"], [self.slide.name])
+        self.assertEqual(finding["count"], 1)
+        for value in (self.slide.name, "thesis-outcome-bar", "11.15px"):
+            self.assertIn(value, finding["sample"])
+
+    def test_panel_spacing_is_advisory_in_draft_and_delivery(self) -> None:
+        self.slide.write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" lang="en-US" '
+            'data-pptx-page-role="content" font-family="Arial, sans-serif">'
+            '<g id="overview" data-pptx-bounds="72 80 600 200">'
+            '<rect x="72" y="80" width="600" height="200" fill="#EEF2FE"/>'
+            '<text x="100" y="125" font-size="24" fill="#182F42">Regional sales</text></g>'
+            '<g id="conclusion" data-pptx-bounds="72 286 600 80">'
+            '<rect x="72" y="286" width="600" height="80" fill="#182F42"/>'
+            '<text x="100" y="330" font-size="24" fill="#FFFFFF">North leads</text></g></svg>',
+            encoding="utf-8",
+        )
+        result = self._json("--skip-preview", "--no-notes", "--no-animations")
+        self.assertTrue(self.draft.is_file())
+        self.assertEqual(result["delivery"]["blockers"], 0)
+        self.assertEqual(result["checker"]["errors"], 0)
+        finding = result["checker"]["warning_summary"][0]
+        self.assertEqual(finding["rule"], "crowded_sibling_panels")
+        self.assertEqual(finding["files"], [self.slide.name])
+        for value in ("6.0px", "overview", "conclusion"):
+            self.assertIn(value, finding["sample"])
+
+    def test_priority_and_byte_budget_with_many_warning_rules(self) -> None:
+        from project_management.quick_verify import _compact_warnings, _json_receipt
+
+        other = [
+            {"rule": f"rule_{i}", "count": 8, "files": ["01.svg"], "sample": "长" * 140}
+            for i in range(7)
+        ]
+        overflow = {
+            "rule": "text_container_overflow", "count": 1, "files": ["02.svg"],
+            "sample": "02.svg [insight] text exceeds rect bottom by 5.04px",
+        }
+        gap = {
+            "rule": "crowded_sibling_panels", "count": 4,
+            "files": [f"0{i}_{'间距' * 30}.svg" for i in range(4)],
+            "sample": "Independent panels separated by 6.0px (matrix -> note). Aim for 16-20px.",
+        }
+        warnings = _compact_warnings({"warning_summary": [*other, gap, overflow]}, {})
+        self.assertEqual(len(warnings), 5)
+        checker = {"warning_summary": warnings, "warnings": 61}
+        receipt = _json_receipt({"checker": checker, "draft_pptx": "a" * 460})
+        self.assertLess(len(receipt.encode("utf-8")) + 1, 2400)
+        compact = json.loads(receipt)["checker"]
+        self.assertEqual(compact["warnings"], 61)
+        self.assertEqual(compact["warning_summary"][0], overflow)
+        second = compact["warning_summary"][1]
+        self.assertEqual(second["rule"], gap["rule"])
+        self.assertEqual(second["count"], 4)
+        self.assertEqual(second["files"], gap["files"][:1])
+        self.assertIn("6.0px (matrix -> note)", second["sample"])
+
+    def test_large_utf8_locations_preserve_both_layout_rules_before_typography_samples(self) -> None:
+        from project_management.quick_verify import _compact_warnings, _json_receipt
+
+        page = f"01_{'长' * 80}.svg"
+        diagnostics = [
+            {"rule": rule, "severity": "warning", "page": page, "message": message}
+            for rule, message in (
+                ("crowded_sibling_panels", "Independent panels separated by 6.0px (grid -> note)."),
+                ("text_container_overflow", f"{page} [note] text exceeds rect bottom by 5.04px"),
+            )
+        ]
+        typography = {"p50_pt": 10.1, "densest_slides": [{"slide": page}], "smallest_slides": [{"slide": page}]}
+        checker = {
+            "typography": typography, "warnings": 2,
+            "warning_summary": _compact_warnings({}, {"diagnostics": diagnostics}),
+        }
+        receipt = _json_receipt({"checker": checker, "draft_pptx": "长" * 410})
+        self.assertLess(len(receipt.encode("utf-8")) + 1, 2400)
+        compact = json.loads(receipt)["checker"]
+        self.assertEqual(compact["typography"]["p50_pt"], 10.1)
+        first, second = compact["warning_summary"]
+        self.assertEqual(first["rule"], "text_container_overflow")
+        self.assertEqual(second["rule"], "crowded_sibling_panels")
+        self.assertEqual(first["files"], [page])
+        self.assertIn("6.0px", second["sample"])
+
+    def test_only_readability_signals_include_page_lists(self) -> None:
+        metrics = {"p50_pt": 11.5, "pct_below_11pt": 35.0, "pct_below_12pt": 45.0}
+        pages = {"smallest_slides": [{"slide": "01.svg"}], "densest_slides": [{"slide": "02.svg"}]}
+        report = {"typography": metrics | pages}
+        unrelated = {"severity": "warning", "rule": "font_family"}
+        self.assertEqual(_compact_typography(dict(report, diagnostics=[unrelated])), metrics)
+        self.assertEqual(_compact_typography({"typography": pages | {"p50_pt": None}}), {})
+        for change in ({"p50_pt": 11.4}, {"pct_below_11pt": 35.1}, {"pct_below_12pt": 45.1}):
+            with self.subTest(change=change):
+                typo = metrics | pages | change
+                self.assertEqual(_compact_typography({"typography": typo}), typo)
+        for rule in ("readability_small_text_ratio", "native_table_small_font"):
+            with self.subTest(rule=rule):
+                report["diagnostics"] = [{"severity": "warning", "rule": rule}]
+                self.assertEqual(_compact_typography(report), metrics | pages)
+
+    def test_readability_warnings_and_typography_surface_in_quick_verify(self) -> None:
+        small_svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" lang="en-US" '
+            'data-pptx-page-role="content" font-family="Arial, sans-serif">'
+            '<g id="body" data-pptx-bounds="80 80 800 200">'
+            '<text x="80" y="120" font-size="11" fill="#182F42">'
+            'Small body paragraph repeated enough times to trigger readability advisory cleanly.'
+            '</text></g></svg>'
+        )
+        self.slide.write_text(small_svg, encoding="utf-8")
+        result = self._json("--skip-preview", "--no-notes", "--no-animations")
+        checker = result["checker"]
+        self.assertEqual(checker["errors"], 0)
+        self.assertGreater(checker["warnings"], 0)
+        typo = checker["typography"]
+        self.assertEqual(checker["p50_pt"], typo["p50_pt"])
+        self.assertLess(typo["p50_pt"], 10.0)
+        self.assertEqual(typo["pct_below_11pt"], 100.0)
+        self.assertEqual(typo["pct_below_12pt"], 100.0)
+        self.assertEqual(typo["smallest_slides"][0]["slide"], self.slide.name)
+        self.assertEqual(typo["densest_slides"][0]["slide"], self.slide.name)
+        rules = {item["rule"]: item for item in checker["warning_summary"]}
+        self.assertIn("readability_small_text_ratio", rules)
+        self.assertEqual(rules["readability_small_text_ratio"]["count"], 1)
+        self.assertEqual(rules["readability_small_text_ratio"]["files"], [self.slide.name])
+        self.assertIn("below 10 pt", rules["readability_small_text_ratio"]["sample"])

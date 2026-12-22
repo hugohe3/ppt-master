@@ -349,7 +349,7 @@ def wrap_text(
 
 
 def _wrap_units(units, max_width, measure):
-    """Yield the start unit, text and measured width for each plain or styled line."""
+    """Yield the start unit, text and measured width, preserving oversized units intact."""
     if not units:
         yield 0, '', 0.0
         return
@@ -388,6 +388,18 @@ def _wrap_units(units, max_width, measure):
             line_end = preferred_end
         yield start, _joined_units(units, start, line_end), fit_widths[line_end]
         start = line_end
+
+
+def _validate_unbreakable_width(line, runs, max_width):
+    """Reject a protected unit only when its unpadded advance clearly exceeds the box."""
+    raw = estimate_single_line_text_frame_width(runs, include_headroom=False)
+    if raw > max_width + max(1.0, 0.05 * max_width):
+        token = line if len(line) <= 60 else line[:57] + '...'
+        raise ValueError(
+            f'Unbreakable token {token!r} requires {raw:.2f}px without headroom, '
+            f'but only {max_width:.2f}px is available (overflow {raw - max_width:.2f}px). '
+            'Widen the text box or reflow the content with an explicit break.'
+        )
 
 
 def _render_wrapped_svg(lines: list[str], *, x: float, dy: float, y: float | None) -> str:

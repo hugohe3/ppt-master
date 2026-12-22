@@ -79,21 +79,11 @@ except ImportError:
 
 TOOLS_DIR = SCRIPTS_DIR
 
-_SELECTOR_CATALOGS = (
-    ("mode", "mode", "mode_references", SKILL_DIR / "references" / "modes"),
-    (
-        "visual_style",
-        "visual_style",
-        "visual_style_references",
-        SKILL_DIR / "references" / "visual-styles",
-    ),
-    (
-        "colors",
-        "image_rendering",
-        "image_rendering_references",
-        SKILL_DIR / "references" / "image-renderings",
-    ),
-)
+_SELECTOR_CATALOGS = {
+    "mode": ("mode", SKILL_DIR / "references" / "modes"),
+    "visual_style": ("visual_style", SKILL_DIR / "references" / "visual-styles"),
+    "image_rendering": ("colors", SKILL_DIR / "references" / "image-renderings"),
+}
 
 # Display names the registry carried before it was aligned with
 # references/canvas-formats.md; locks written against them still validate.
@@ -159,6 +149,16 @@ _SCHEMA_MARKER_RE = re.compile(
     r"^<!--[ \t]+ppt-master-schema:[ \t]*([a-z0-9-]+/v[1-9][0-9]*)[ \t]+-->$",
     re.IGNORECASE,
 )
+
+
+def selector_preset_ids(selector: str) -> set[str]:
+    """Return the leaf IDs shared by Confirm UI and execution lock validation."""
+    _, directory = _SELECTOR_CATALOGS[selector]
+    return {
+        path.stem for path in directory.glob("*.md")
+        if not path.name.startswith("_") and path.is_file()
+    }
+
 
 def _normalize_schema_value(value: str) -> str:
     """Normalize a Markdown scalar before enum, pattern, and catalog checks."""
@@ -1128,15 +1128,13 @@ def _validate_spec_lock_relations(
         assert isinstance(raw_fields, dict)
         return {str(key): str(value) for key, value in raw_fields.items()}
 
-    for section_id, selector_field, references_field, catalog_dir in _SELECTOR_CATALOGS:
+    for selector_field, (section_id, _) in _SELECTOR_CATALOGS.items():
+        references_field = f"{selector_field}_references"
         section_fields = fields(section_id)
         selector = _normalize_schema_value(section_fields.get(selector_field, ""))
         if not selector and references_field not in section_fields:
             continue
-        catalog = {
-            path.stem for path in catalog_dir.glob("*.md")
-            if not path.name.startswith("_") and path.is_file()
-        }
+        catalog = selector_preset_ids(selector_field)
         raw_references = _normalize_schema_value(
             section_fields.get(references_field, "")
         )

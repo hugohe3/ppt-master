@@ -55,6 +55,32 @@ def record(
     ))
 
 
+def text_container_issue(
+    result: dict, text: ET.Element, group_id: str | None, subject: str, metrics: dict,
+) -> None:
+    """Put the location and the strongest overflow first in short receipts."""
+    edge = max(_BOUNDS, key=lambda side: metrics[f"overflow_{side}_px"])
+    amount = metrics[f"overflow_{edge}_px"]
+    dimension = "height" if edge in {"top", "bottom"} else "width"
+    required, available = metrics[f"required_{dimension}"], metrics[f"available_{dimension}"]
+    lines = metrics["line_count"]
+    direction = {"top": "down", "bottom": "up", "left": "right", "right": "left"}[edge]
+    message = (
+        f"{result.get('file', '')} [{group_id or 'anonymous group'}] "
+        f"text exceeds rect {edge} by {amount:.2f}px "
+        f"({lines} {'line' if lines == 1 else 'lines'}, {dimension} {required:.2f}px required, "
+        f"{available:.2f}px available) — {subject}"
+    )
+    record(
+        result, "warning", message, rule="text_container_overflow",
+        repair_kind="layout_decision", element_id=text.get("id"), group_id=group_id,
+        metrics=metrics, fix_hint=(
+            f"Increase the rectangle {dimension}, move the text {direction}, "
+            "or widen the text box and reflow the lines."
+        ),
+    )
+
+
 def _chart_length_metrics(marker: ET.Element) -> dict:
     """Locate a mismatched category series using the native payload reader."""
     from svg_to_pptx.native_objects.marker_common import _load_payload

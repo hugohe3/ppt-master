@@ -246,8 +246,10 @@ The command stops at the first hard failure and leaves publication to the caller
 
 The default output is a short text summary. `--json` emits one compact object
 with the resolved `mode` (`quick` or `guided`), `svg_final` (`generated` or `skipped`),
-`status`, `failed_step`, `expanded`, `slide_count`, `checker` (passed, total,
-errors, warnings, p50_pt and nonzero carrier counts), `notes` (status and pages),
+`status`, `failed_step`, `expanded`, `slide_count`, `checker` (passed, total, errors, warnings, p50_pt, nonzero carrier counts,
+compact `typography` percentiles — with `smallest_slides`/`densest_slides`
+included only when a readability signal is triggered — and optional grouped
+`warning_summary`), `notes` (status and pages),
 `animations`, `draft_pptx`, `postflight`, `preview_status`, `contact_sheet`, `delivery` (status,
 blockers and warnings) and `publish_command`. A failed step returns exit 1 with
 `status: failed`, the step name and a bounded `error` message.

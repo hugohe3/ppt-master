@@ -188,9 +188,10 @@ class BooleanExpansionTests(unittest.TestCase):
         other.write_bytes(original)
         publish = boolean.guarded_svg_batch
 
-        def competing_edit(plans):
+        def competing_edit(plans, *, sync_slide_hashes):
+            self.assertTrue(sync_slide_hashes)
             other.write_bytes(newer)
-            publish(plans)
+            publish(plans, sync_slide_hashes=sync_slide_hashes)
 
         with patch.object(boolean, "guarded_svg_batch", competing_edit):
             self.assertIn("changed on disk", self._cli("expand", self.project, expected=2)["error"])

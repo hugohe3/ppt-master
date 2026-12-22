@@ -152,7 +152,7 @@ def expand(project: Path, pages: Sequence[str | Path] = ()) -> dict:
                 total += len(stubs)
         except (ET.ParseError, ValueError, ArithmeticError) as exc:
             raise ValueError(f"{path.name}: {exc}") from exc
-    guarded_svg_batch(plans)
+    guarded_svg_batch(plans, sync_slide_hashes=True)
     return {"expanded": total, "changed": len(plans), "checked": len(paths)}
 
 

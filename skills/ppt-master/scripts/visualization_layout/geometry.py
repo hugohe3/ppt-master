@@ -17,6 +17,7 @@ Dependencies:
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 from xml.etree import ElementTree as ET
@@ -25,6 +26,7 @@ from compact_svg_coordinates import format_coordinate as fmt
 from diagram_layout.geometry import segment_crosses_box
 from diagram_layout.measure import measure_text, wrap_text
 from diagram_layout.spec import Box
+from text_measure import _normalize_wrap_whitespace
 
 from .spec import LayoutError, Visual
 
@@ -34,6 +36,11 @@ def element(parent: ET.Element, tag: str, **attrs) -> ET.Element:
     return ET.SubElement(parent, tag, {
         k.replace("_", "-"): v if isinstance(v, str) else fmt(v) for k, v in attrs.items()
     })
+
+
+def line_path(xs: Iterable[float], ys: Iterable[float]) -> str:
+    """Build a straight path through coordinate pairs."""
+    return "M " + " L ".join(f"{fmt(x)} {fmt(y)}" for x, y in zip(xs, ys))
 
 
 def plot_comment(key: str, area: dict[str, float]) -> ET.Element:
@@ -68,7 +75,8 @@ class Scale:
         return (value - self.ticks[0]) / (self.ticks[-1] - self.ticks[0])
 
 
-def scale(values: list, unit: str, *, zero: bool, reference: float | None = None) -> Scale:
+def scale(values: list, unit: str, *, zero: bool, reference: float | None = None,
+          bubbles: bool = False) -> Scale:
     """Center an optional quadrant guide on a real native major gridline."""
     lo, hi = Decimal(str(min(values))), Decimal(str(max(values)))
     if not lo.is_finite() or not hi.is_finite():
@@ -79,11 +87,12 @@ def scale(values: list, unit: str, *, zero: bool, reference: float | None = None
         hi += max(1, abs(lo) / 5)
     if reference is not None:
         center = Decimal(str(reference))
-        step = _nice(max(hi - center, center - lo) * Decimal("1.06"))
+        step = _nice(max(hi - center, center - lo) * Decimal("1.28" if bubbles else "1.06"))
         start, count = center - step, 2
     else:
-        pad = (hi - lo) * Decimal("0.06")
-        low, high = lo - (pad if lo != 0 else 0), hi + (pad if hi != 0 else 0)
+        # Bubbles need room for a radius even when an extreme is exactly zero.
+        pad = (hi - lo) * Decimal("0.14" if bubbles else "0.06")
+        low, high = lo - (pad if bubbles or lo != 0 else 0), hi + (pad if bubbles or hi != 0 else 0)
         step = _nice((high - low) / 5)
         first = math.floor(low / step)
         start, count = first * step, math.ceil(high / step) - first
@@ -131,6 +140,50 @@ class Drawing:
             needed = minimum / 0.32 if horizontal else self.v.width + (minimum - width) * len(values)
             raise LayoutError("Widen category labels", needed, self.v.height)
         return rows
+
+    def legend(self, names: list[str], *, paired: bool = False) -> float:
+        """Reserve a measured row for the series key or paired area labels."""
+        v, s = self.v, self.v.size
+        if len(names) < 2:
+            return 0
+        # Paired area/line plots would produce duplicate native legend entries.
+        widths = [self.width(name, paired) + (0 if paired else 1.25 * s) for name in names]
+        width = sum(widths) + (len(names) - 1) * 1.6 * s
+        if width > v.width:
+            raise LayoutError("Extend the legend row", width, v.height)
+        if not paired:
+            self.payload.update(show_legend=True, legend_position="top")
+        group = element(self.root, "g", id=v.key + "-legend")
+        x, y = v.x + (v.width - width) / 2, v.y + 0.75 * s
+        for name, color, w in zip(names, self.colors, widths):
+            if paired:
+                self.label(group, name, x, y, "start", bold=True, color=color, note=True)
+            else:
+                element(group, "rect", x=x, y=y - 0.33 * s, width=0.8 * s, height=0.66 * s, fill=color)
+                self.label(group, name, x + 1.25 * s, y, "start", color=v.theme["text"])
+            x += w + 1.6 * s
+        return 2 * s
+
+    def category_label(self, parent: ET.Element, value: str, lines: list[str], x: float, y: float,
+                       horizontal: bool = False, *, color: str | None = None) -> None:
+        """Keep wrapped categories as a single text record for native attribution."""
+        s = self.v.size
+        anchor = "start" if horizontal else "middle"
+        y -= (len(lines) - 1) * s * 0.67 if horizontal else 0
+        for i, line in enumerate(lines):
+            self.label(parent, line, x, y + i * 1.34 * s, anchor, color=color or self.v.theme["text"])
+        if len(lines) == 1:
+            return
+        label = parent[-len(lines)]
+        for child in list(parent)[1 - len(lines):]:
+            parent.remove(child)
+        label.text = None
+        value = _normalize_wrap_whitespace(value)
+        cursor = 0
+        for i, line in enumerate(lines):
+            end = value.index(line, cursor) + len(line)
+            element(label, "tspan", x=x, dy=1.34 * s if i else 0).text = value[cursor:end]
+            cursor = end
 
     def plot(self, x: float, y: float, width: float, height: float) -> None:
         v = self.v

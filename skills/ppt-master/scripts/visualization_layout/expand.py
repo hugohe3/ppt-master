@@ -29,6 +29,7 @@ from svg_write_guard import guarded_svg_batch
 from svg_xml import is_svg_element, parse_expansion_svg, svg_element_spans
 
 from . import build_group, verify
+from .spec import native_enabled
 
 STUB = "data-pptx-visual-spec"
 
@@ -68,7 +69,7 @@ def _read_stub(elem, root, parents, targets):
         if (parent is not root and not is_svg_element(parent, "g", root=root)
                 or any(attr in parent.attrib for attr in ("transform", "data-pptx-replace-with", STUB))):
             raise ValueError(f"{key}: place absolute visual frames in untransformed slide groups")
-        if data.get("native", True) and get_element_opacity(parent) is not None:
+        if native_enabled(data) and get_element_opacity(parent) is not None:
             raise ValueError(f"{key}: remove ancestor opacity or set native to false")
         parent = parents.get(parent)
     if data.setdefault("key", key) != key:
@@ -142,5 +143,5 @@ def expand(path: Path) -> dict:
         if count:
             total += count
             plans.append((svg, original, result))
-    guarded_svg_batch(plans)
+    guarded_svg_batch(plans, sync_slide_hashes=True)
     return {"expanded": total, "changed": len(plans), "checked": len(paths)}

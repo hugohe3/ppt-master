@@ -411,17 +411,18 @@ Omit SVG implementation, layout parameters and selection decisions.
 **Hard rule** — Count canonical references in each family's `meta.total`.
 Vocabulary membership must match the index exactly. Static entries with no
 `kind` require a sibling `<key>.svg`. Generator entries declare `generator`,
-omit `path` and retain no same-named SVG. Never create another membership list.
+omit `path` and resolve through generator metadata alone. Retained SVG previews
+do not participate in resolution. Never create another membership list.
 
 ---
 
 ## 8. Migration Boundaries
 
 The two families retain 39 canonical references, comprising 33 Charts and
-6 Tables. The 24 static SVGs cover 21 charts and 3 tables. The other 15
-references remain valid after retirement of their same-named previews.
-For 11 charts and 3 tables, [`data_visual_svg.py`](../scripts/docs/data-visual.md)
-computes both visible geometry and the native projection from the same input.
+6 Tables. Static paths cover 10 charts and 3 tables. Of the 26 generator
+references, [`data_visual_svg.py`](../scripts/docs/data-visual.md) measures
+22 charts and 3 tables. It derives native metadata for 17 charts and all
+3 tables from the same input. The remaining 5 charts use editable shapes.
 `chart/word_cloud` uses [`diagram_fragment_svg.py`](../scripts/docs/diagram-fragment.md#wordcloud)
 with kind `wordcloud`. Each index maintains its own membership.
 

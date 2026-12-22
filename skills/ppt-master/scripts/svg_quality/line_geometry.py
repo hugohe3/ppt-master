@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""PPT Master - Line geometry checks
+
+Detect unintended near-axis slanted rules and opaque horizontal rules cutting
+through text lines in root SVG coordinates. See scripts/docs/svg-pipeline.md
+for the advisory contract.
+
+Usage:
+    Import from svg_quality.checker after resolving visible text polygons.
+
+Examples:
+    from svg_quality.line_geometry import RuleSegment, TextSpan, check_lines
+
+Dependencies:
+    Standard library and local SVG diagnostics.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from . import diagnostics
+from .text_containers import Bounds
+
+
+@dataclass
+class RuleSegment:
+    """A visible non-marker <line> resolved in root SVG coordinates."""
+
+    x1: float
+    y1: float
+    x2: float
+    y2: float
+    opacity: float
+    decoration: bool
+    group_id: str | None
+    element_id: str | None
+
+
+@dataclass
+class TextSpan:
+    """One axis-aligned visible text line box in root SVG coordinates."""
+
+    left: float
+    top: float
+    right: float
+    bottom: float
+    font_size: float
+    text: str
+    group_id: str | None
+    element_id: str | None
+
+
+def check_lines(
+    result: dict,
+    lines: list[RuleSegment],
+    text_spans: list[TextSpan],
+    canvas: Bounds,
+) -> None:
+    """Record non-blocking advisories for accidental slanted lines or text-crossing rules."""
+    canvas_w = canvas[2] - canvas[0]
+    scale = min(canvas_w / 1280, (canvas[3] - canvas[1]) / 720)
+    if scale <= 0:
+        return
+
+    slanted: list[tuple[str, float, RuleSegment]] = []
+    horizontal_rules: list[tuple[float, float, float, RuleSegment]] = []
+
+    for seg in lines:
+        dx = abs(seg.x2 - seg.x1)
+        dy = abs(seg.y2 - seg.y1)
+        if (
+            0.5 * scale <= dx <= 10.0 * scale
+            and dy >= 24.0 * scale
+            and dx / dy <= 0.25
+        ):
+            slanted.append(('near-vertical', dx, seg))
+        elif (
+            0.5 * scale <= dy <= 10.0 * scale
+            and dx >= 120.0 * scale
+            and dy / dx <= 0.12
+        ):
+            slanted.append(('near-horizontal', dy, seg))
+        elif (
+            not seg.decoration
+            and seg.opacity >= 0.6
+            and dy < 0.5 * scale
+            and 80.0 * scale <= dx < 0.95 * canvas_w
+        ):
+            horizontal_rules.append((min(seg.x1, seg.x2), max(seg.x1, seg.x2), (seg.y1 + seg.y2) / 2, seg))
+
+    if slanted:
+        orient, offset, first = slanted[0]
+        hint = 'Keep x1==x2 for vertical bars (or use rect) and y1==y2 for horizontal rules.'
+        diagnostics.record(
+            result,
+            'warning',
+            (
+                f'{len(slanted)} {orient} slanted line(s) '
+                f'(first: {first.x1:g},{first.y1:g} -> {first.x2:g},{first.y2:g}, '
+                f'offset={offset:.1f}px). {hint}'
+            ),
+            rule='near_axis_slanted_line',
+            repair_kind='layout_decision',
+            fix_hint=hint,
+            group_id=first.group_id,
+            element_id=first.element_id,
+            metrics={
+                'count': len(slanted),
+                'orientation': orient,
+                'offset_px': round(offset, 2),
+                'sample': [round(first.x1, 1), round(first.y1, 1), round(first.x2, 1), round(first.y2, 1)],
+            },
+        )
+
+    crossings: list[tuple[float, RuleSegment, TextSpan]] = []
+    for lx1, lx2, ly, seg in horizontal_rules:
+        for span in text_spans:
+            span_w = span.right - span.left
+            if span_w <= 0 or span.font_size <= 0:
+                continue
+            overlap_x = min(lx2, span.right) - max(lx1, span.left)
+            if overlap_x < min(20.0 * scale, 0.5 * span_w) or overlap_x <= 0:
+                continue
+            margin_y = 0.18 * span.font_size
+            if span.top + margin_y < ly < span.bottom - margin_y:
+                crossings.append((ly, seg, span))
+
+    if crossings:
+        ly, seg, span = crossings[0]
+        snippet = span.text[:28]
+        hint = 'Move the divider line or text apart so the rule clears the text box.'
+        diagnostics.record(
+            result,
+            'warning',
+            f'{len(crossings)} horizontal rule(s) cross text (first: y={ly:g} cuts {snippet!r}). {hint}',
+            rule='rule_crosses_text',
+            repair_kind='layout_decision',
+            fix_hint=hint,
+            group_id=span.group_id or seg.group_id,
+            element_id=seg.element_id or span.element_id,
+            metrics={
+                'count': len(crossings),
+                'rule_y': round(ly, 1),
+                'text': snippet,
+            },
+        )

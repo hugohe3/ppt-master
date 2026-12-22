@@ -8,7 +8,7 @@
     "filePattern": "{key}.svg",
     "libraryPositioning": "Data-driven visualization templates whose source values determine geometry or visual encoding.",
     "summaryGrammar": "Each chart summary is a selection rule, not a description. Format: 'Pick for <content shape + scale>. Skip if <reason → alternative>'.",
-    "updated": "2026-12-17"
+    "updated": "2026-12-22"
   },
   "aliases": {
     "project_schedule_table": "gantt_chart"
@@ -29,10 +29,20 @@
       "summary": "Pick for distribution shape per group (median, quartiles, outliers). Skip if only the average per group matters (use column_chart)."
     },
     "bubble_chart": {
-      "summary": "Pick for 3-axis data (x position, y position, size). Skip for plain x-y correlation (use scatter_chart)."
+      "summary": "Pick for 3-axis data (x position, y position, size). Skip for plain x-y correlation (use scatter_chart).",
+      "kind": "visualization-generator",
+      "generator": {
+        "tool": "data_visual_svg.py",
+        "type": "bubble_chart"
+      }
     },
     "bullet_chart": {
-      "summary": "Pick for 3-7 KPIs each with explicit target + actual. Skip for single metric (use gauge_chart) or items with only completion % and no target baseline (use progress_bar_chart)."
+      "summary": "Pick for 3-7 KPIs each with explicit target + actual. Skip for single metric (use gauge_chart) or items with only completion % and no target baseline (use progress_bar_chart).",
+      "kind": "visualization-generator",
+      "generator": {
+        "tool": "data_visual_svg.py",
+        "type": "bullet_chart"
+      }
     },
     "butterfly_chart": {
       "summary": "Pick for two mirrored datasets sharing a common axis (age pyramid, A/B, income vs expense). Skip for >2 sides (use grouped_bar_chart)."
@@ -62,13 +72,28 @@
       }
     },
     "dumbbell_chart": {
-      "summary": "Pick for before-vs-after or two-state difference across 5-10 items. Skip for single snapshot (use column_chart) or 3+ states (use grouped_bar_chart)."
+      "summary": "Pick for before-vs-after or two-state difference across 5-10 items. Skip for single snapshot (use column_chart) or 3+ states (use grouped_bar_chart).",
+      "kind": "visualization-generator",
+      "generator": {
+        "tool": "data_visual_svg.py",
+        "type": "dumbbell_chart"
+      }
     },
     "funnel_chart": {
-      "summary": "Pick for 3-5 sequential conversion stages whose values drive a monotonic drop-off. Skip if the stages do not encode loss or qualitative branches and returns carry the message (build a Structure from the page relationships)."
+      "summary": "Pick for 3-5 sequential conversion stages whose values drive a monotonic drop-off. Skip if the stages do not encode loss or qualitative branches and returns carry the message (build a Structure from the page relationships).",
+      "kind": "visualization-generator",
+      "generator": {
+        "tool": "data_visual_svg.py",
+        "type": "funnel_chart"
+      }
     },
     "gantt_chart": {
-      "summary": "Pick for project schedule with 6-12 tasks whose dates or durations determine bar position and length, with optional dependencies. Skip for milestones without duration or qualitative lane-stage handoffs (build a Structure from the page relationships)."
+      "summary": "Pick for project schedule with 6-12 tasks whose dates or durations determine bar position and length, with optional dependencies. Skip for milestones without duration or qualitative lane-stage handoffs (build a Structure from the page relationships).",
+      "kind": "visualization-generator",
+      "generator": {
+        "tool": "data_visual_svg.py",
+        "type": "gantt_chart"
+      }
     },
     "gauge_chart": {
       "summary": "Pick for one bounded metric against an explicit target or threshold on a known domain. Skip for an unbounded hero number (build a KPI-led Structure) or multiple metrics (use bullet_chart for target+actual or progress_bar_chart for completion %)."
@@ -82,7 +107,12 @@
       }
     },
     "heatmap_chart": {
-      "summary": "Pick for 2D matrix where each cell is an intensity value (activity grid, correlation matrix). Skip for ranked categories (use column_chart)."
+      "summary": "Pick for 2D matrix where each cell is an intensity value (activity grid, correlation matrix). Skip for ranked categories (use column_chart).",
+      "kind": "visualization-generator",
+      "generator": {
+        "tool": "data_visual_svg.py",
+        "type": "heatmap_chart"
+      }
     },
     "histogram_chart": {
       "summary": "Pick for numeric distribution across many observations or bins. Skip if comparing named categories (use column_chart) or comparing distributions per group (use box_plot_chart)."
@@ -107,7 +137,12 @@
       "summary": "Pick for 4-10 items whose x and y positions encode two dimensions and whose bubble radius encodes a third magnitude inside a 2×2 quadrant frame. Skip for fixed qualitative regions with text assigned to zones (build a Structure from the page relationships)."
     },
     "pareto_chart": {
-      "summary": "Pick for showing 80/20 contribution with descending bars and a cumulative line. Skip if the cumulative line is not the message (use column_chart)."
+      "summary": "Pick for showing 80/20 contribution with descending bars and a cumulative line. Skip if the cumulative line is not the message (use column_chart).",
+      "kind": "visualization-generator",
+      "generator": {
+        "tool": "data_visual_svg.py",
+        "type": "pareto_chart"
+      }
     },
     "pie_chart": {
       "summary": "Pick for simple 3-6 part proportions of one whole. Skip for >=7 flat parts (use horizontal_bar_chart) or hierarchical composition (use treemap_chart).",
@@ -124,10 +159,20 @@
       "summary": "Pick for 3-8 items each with a completion %. Skip if items have explicit target+actual values (use bullet_chart)."
     },
     "radar_chart": {
-      "summary": "Pick for 4-8 capability dimensions scored across 1-3 entities. Skip for >3 entities (becomes unreadable; use grouped_bar_chart) or <4 dimensions."
+      "summary": "Pick for 4-8 capability dimensions scored across 1-3 entities. Skip for >3 entities (becomes unreadable; use grouped_bar_chart) or <4 dimensions.",
+      "kind": "visualization-generator",
+      "generator": {
+        "tool": "data_visual_svg.py",
+        "type": "radar_chart"
+      }
     },
     "sankey_chart": {
-      "summary": "Pick for 3-stage flow with magnitude (sources -> nodes -> sinks). Skip for simple linear conversion without splits (use funnel_chart)."
+      "summary": "Pick for 3-stage flow with magnitude (sources -> nodes -> sinks). Skip for simple linear conversion without splits (use funnel_chart).",
+      "kind": "visualization-generator",
+      "generator": {
+        "tool": "data_visual_svg.py",
+        "type": "sankey_chart"
+      }
     },
     "scatter_chart": {
       "summary": "Pick for x-y correlation, cluster, or outlier scan. Skip if a size dimension also matters (use bubble_chart).",
@@ -160,10 +205,20 @@
       "summary": "Pick for hierarchical part-to-whole composition across 2-3 levels where each ring should stay visible. Skip if rectangular area comparison is clearer (use treemap_chart) or shares are flat (use donut_chart)."
     },
     "treemap_chart": {
-      "summary": "Pick for hierarchical/grouped area proportion with many parts of varying size. Skip for flat 3-6 parts (use pie_chart or donut_chart)."
+      "summary": "Pick for hierarchical/grouped area proportion with many parts of varying size. Skip for flat 3-6 parts (use pie_chart or donut_chart).",
+      "kind": "visualization-generator",
+      "generator": {
+        "tool": "data_visual_svg.py",
+        "type": "treemap_chart"
+      }
     },
     "waterfall_chart": {
-      "summary": "Pick for stepwise additive/subtractive breakdown bridging a starting value to an ending value. Skip if no running total (use column_chart)."
+      "summary": "Pick for stepwise additive/subtractive breakdown bridging a starting value to an ending value. Skip if no running total (use column_chart).",
+      "kind": "visualization-generator",
+      "generator": {
+        "tool": "data_visual_svg.py",
+        "type": "waterfall_chart"
+      }
     },
     "word_cloud": {
       "summary": "Pick for 20-30 keywords whose font size encodes frequency or weight. Skip if items are equal peers without value-driven sizing (build a Structure from the page relationships).",

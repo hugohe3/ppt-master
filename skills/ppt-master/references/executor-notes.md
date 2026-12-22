@@ -23,6 +23,7 @@ Internally inventory each slide's title/subtitle and every information-bearing d
 - Charts / tables / KPIs: speak the takeaway, decisive numbers/trend, comparison basis, implication, and material uncertainty — not every cell or tick.
 - Quotes / semantic visuals: keep the key clause and attribution; explain visuals only from SVG + plan/sources, never guessed from pixels.
 - Omit static framing (backgrounds, decoration, chrome, page numbers, Master/Layout atoms); mention footers/sources only when attribution or uncertainty changes the argument.
+- Fact-check and avoid verbatim recitation: verify every ranking, comparative/superlative, scope caveat, project status, source ID, and named subject against both the final SVG and `sources/` (never invert rankings or conflate separate scopes), and synthesize/bridge in natural spoken prose rather than reading on-slide text verbatim.
 
 Flow in intended speaking order (claim → evidence/mechanism → implication/bridge), never vocalizing IDs, coordinates, colors, icons, or "this card shows".
 

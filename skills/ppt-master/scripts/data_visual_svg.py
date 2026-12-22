@@ -46,6 +46,7 @@ from visualization_layout.spec import (  # noqa: E402
     LayoutError,
     describe,
     describe_compact,
+    native_enabled,
 )
 
 
@@ -110,7 +111,7 @@ def main(argv: list[str] | None = None) -> int:
             if not args.check_only:
                 print(group)
                 return 0
-            result = {"ok": True, "key": data["key"], "native": data.get("native", True)}
+            result = {"ok": True, "key": data["key"], "native": native_enabled(data)}
         print(json.dumps(result, ensure_ascii=False, separators=(",", ":")))
         return 0
     except (ValueError, RuntimeError, ET.ParseError, OSError, ArithmeticError) as exc:

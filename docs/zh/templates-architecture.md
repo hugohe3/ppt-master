@@ -273,7 +273,7 @@ Template Overview 写明可重复演示类型、目标受众与结果、交付/�
 
 每种类型在 `templates/{brands,styles,layouts,decks}/` 下都有 Git 跟踪的内置索引，并可在 `templates/local/{brands,styles,layouts,decks}/` 下拥有个人索引；两层的 `*_index.json` 文件名和结构相同。每份索引对应其所在目录下的直属工作区 root。发现时按 kind 合并两层，不扫描目录；同 ID 条目保留各自 root 并显示内置/本地标签，不互相覆盖。注册时拒绝跨层 ID 冲突。
 
-工作区索引只保留 Strategist 选择可复用模板所需的字段。规划页内可视化时读取 [33 项图表参考](../../skills/ppt-master/templates/charts/chart-vocabulary.md)和 [6 项表格参考](../../skills/ppt-master/templates/tables/table-vocabulary.md)。机器索引 [`charts_index.json`](../../skills/ppt-master/templates/charts/charts_index.json) 和 [`tables_index.json`](../../skills/ppt-master/templates/tables/tables_index.json) 的 `meta.total` 统计规范引用。校验命令为 24 项返回静态 SVG 路径，为 15 项返回生成器信息。其中 11 种图表和 3 种表格由 [`data_visual_svg.py`](../../skills/ppt-master/scripts/docs/data-visual.md) 生成，`chart/word_cloud` 复用已有的[词云布局模块](../../skills/ppt-master/scripts/docs/diagram-fragment.md#wordcloud)。定性 Structure 没有 index，因为 Executor 会根据当前页关系现场生成。
+工作区索引只保留 Strategist 选择可复用模板所需的字段。规划页内可视化时读取 [33 项图表参考](../../skills/ppt-master/templates/charts/chart-vocabulary.md)和 [6 项表格参考](../../skills/ppt-master/templates/tables/table-vocabulary.md)。机器索引 [`charts_index.json`](../../skills/ppt-master/templates/charts/charts_index.json) 和 [`tables_index.json`](../../skills/ppt-master/templates/tables/tables_index.json) 的 `meta.total` 统计规范引用。校验命令为 13 项返回静态 SVG 路径，为 26 项返回生成器信息。其中 22 种图表和 3 种表格由 [`data_visual_svg.py`](../../skills/ppt-master/scripts/docs/data-visual.md) 生成，`chart/word_cloud` 复用已有的[词云布局模块](../../skills/ppt-master/scripts/docs/diagram-fragment.md#wordcloud)。定性 Structure 没有 index，因为 Executor 会根据当前页关系现场生成。
 
 这些索引只覆盖全局库范围。项目根工作区有意不进入任何一层索引，仍可通过显式 `projects/<name>/` 路径使用。单项在 project 与 library 之间移动时，保留结构定义与素材路由，但改变限定名/裸 spec 落点和索引注册。
 

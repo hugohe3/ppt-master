@@ -20,8 +20,9 @@ import html
 import json
 import math
 import re
-from pathlib import Path
 from collections import Counter, defaultdict
+from functools import cache
+from pathlib import Path
 from typing import Dict, List, Tuple
 from urllib.parse import unquote, urlsplit
 from xml.etree import ElementTree as ET
@@ -68,7 +69,14 @@ from svg_xml import (
 )
 from typography_summary import format_typography, summarize_typography
 
-from . import diagnostics, image_references, svg_contracts
+from . import (
+    diagnostics,
+    image_references,
+    line_geometry,
+    panel_spacing,
+    svg_contracts,
+    text_containers,
+)
 from .image_references import NON_VISUAL_SVG_TAGS as _NON_VISUAL_SVG_TAGS
 from .xml_support import (
     SVG_NS,
@@ -151,6 +159,7 @@ try:
         parse_project_geometry_length as _parse_project_geometry_length,
         parse_project_image_aspect_ratio as _parse_project_image_aspect_ratio,
         parse_project_opacity as _parse_project_opacity,
+        parse_project_paint as _parse_project_paint,
         parse_svg_color as _parse_export_color,
         parse_svg_length as _parse_svg_length,
         parse_transform_matrix as _parse_transform_matrix,
@@ -182,6 +191,7 @@ except ImportError:
     _parse_project_geometry_length = None
     _parse_project_image_aspect_ratio = None
     _parse_project_opacity = None
+    _parse_project_paint = None
     _parse_export_color = None
     _parse_svg_length = None
     _parse_transform_matrix = None
@@ -1556,13 +1566,14 @@ class SVGQualityChecker:
                         result,
                     )
 
-                # 11. Advisory contrast and reading-size checks.
+                # 11. Advisory contrast, reading-size and panel spacing checks.
                 if not self.template_mode:
                     self._check_solid_background_contrast(
                         root,
                         result,
                     )
                     self._check_readability(root, svg_path, result)
+                    self._check_panel_spacing(root, result)
 
             # Determine pass/fail
             if self.template_mode:
@@ -2617,6 +2628,17 @@ class SVGQualityChecker:
                 )
         return overflow
 
+    @staticmethod
+    def _rect_geometry(rect: ET.Element) -> text_containers.Bounds:
+        """Resolve a local rect before applying its ancestor transforms."""
+        x = _parse_project_geometry_length(rect.get('x') or '0', 'x')
+        y = _parse_project_geometry_length(rect.get('y') or '0', 'y')
+        width = _parse_project_geometry_length(rect.get('width'), 'width')
+        height = _parse_project_geometry_length(rect.get('height'), 'height')
+        if not all(math.isfinite(v) for v in (x, y, width, height)) or width <= 0 or height <= 0:
+            raise ValueError('must use finite positive width and height')
+        return x, y, width, height
+
     @classmethod
     def _roundtrip_text_frame(
         cls,
@@ -2687,19 +2709,11 @@ class SVGQualityChecker:
         for _distance, _index, rect in rects:
             label = _element_label(rect)
             try:
-                x = _parse_project_geometry_length(rect.get('x') or '0', 'x')
-                y = _parse_project_geometry_length(rect.get('y') or '0', 'y')
-                width = _parse_project_geometry_length(rect.get('width'), 'width')
-                height = _parse_project_geometry_length(rect.get('height'), 'height')
-                if (
-                    not all(math.isfinite(value) for value in (x, y, width, height))
-                    or width <= 0 or height <= 0
-                ):
-                    raise ValueError('must use finite positive width and height')
+                bounds = cls._rect_geometry(rect)
             except (TypeError, ValueError) as exc:
                 rect_errors.append(f'{label} {exc}')
                 continue
-            transformed = cls._transformed_rect_bounds(rect, (x, y, width, height), parent_by_id)
+            transformed = cls._transformed_rect_bounds(rect, bounds, parent_by_id)
             if transformed is None:
                 rect_errors.append(f'{label} has an unresolved transform')
             elif (
@@ -4066,70 +4080,6 @@ class SVGQualityChecker:
         return lines or None
 
     @classmethod
-    def _estimated_text_line_bounds(
-        cls,
-        line_el: ET.Element,
-        x: float,
-        y: float,
-        runs: List[Dict],
-        font_size: float,
-        parent_by_id: Dict[int, ET.Element],
-        *,
-        include_headroom: bool = True,
-    ) -> Tuple[float, float, float, float] | None:
-        """Estimate one line's transformed visible bounds in SVG coordinates."""
-        if any(helper is None for helper in (
-            _estimate_single_line_text_frame_width,
-            _IDENTITY_MATRIX,
-            _matrix_multiply,
-            _parse_project_text_anchor,
-            _parse_transform_matrix,
-            _transform_point,
-        )):
-            return None
-        try:
-            width = float(_estimate_single_line_text_frame_width(
-                runs,
-                include_headroom=include_headroom,
-            ))
-            raw_anchor = (
-                _effective_presentation_value(
-                    line_el,
-                    'text-anchor',
-                    parent_by_id,
-                )
-                or 'start'
-            ).strip().lower()
-            anchor = _parse_project_text_anchor(raw_anchor).value
-        except (TypeError, ValueError):
-            return None
-        if not all(math.isfinite(value) for value in (x, y, width, font_size)):
-            return None
-        if width <= 0 or font_size <= 0:
-            return None
-
-        if anchor == 'middle':
-            left = x - width / 2
-            right = x + width / 2
-        elif anchor == 'end':
-            left = x - width
-            right = x
-        elif anchor == 'start':
-            left = x
-            right = x + width
-        else:
-            return None
-        ascent, descent = cls._text_line_vertical_extent(runs, font_size)
-        top = y - ascent
-        bottom = y + descent
-
-        return cls._transformed_rect_bounds(
-            line_el,
-            (left, top, right - left, bottom - top),
-            parent_by_id,
-        )
-
-    @classmethod
     def _imported_model_text_lines(
         cls,
         text_el: ET.Element,
@@ -4261,10 +4211,8 @@ class SVGQualityChecker:
     @classmethod
     def _estimated_text_line_polygons(
         cls,
-        text_el: ET.Element,
+        lines: List[Tuple[ET.Element, float, float, List[Dict], float]],
         parent_by_id: Dict[int, ET.Element],
-        font_sizes: Dict[int, float],
-        letter_spacings: Dict[int, float],
         *,
         include_headroom: bool = False,
     ) -> List[Tuple[Tuple[Tuple[float, float], ...], float, bool]] | None:
@@ -4278,15 +4226,6 @@ class SVGQualityChecker:
             _transform_point,
         )):
             return None
-        lines = cls._resolved_text_lines(
-            text_el,
-            parent_by_id,
-            font_sizes,
-            letter_spacings,
-        )
-        if lines is None:
-            return None
-
         polygons: List[Tuple[Tuple[Tuple[float, float], ...], float, bool]] = []
         for line_el, x, y, line_runs, font_size in lines:
             try:
@@ -4433,38 +4372,20 @@ class SVGQualityChecker:
         letter_spacings: Dict[int, float],
         *,
         include_headroom: bool = True,
+        lines: List[Tuple[ET.Element, float, float, List[Dict], float]] | None = None,
+        polygons: list | None = None,
     ) -> Tuple[float, float, float, float] | None:
-        """Estimate one single- or multi-line text carrier's visual bounds."""
-        lines = cls._resolved_text_lines(
-            text_el,
-            parent_by_id,
-            font_sizes,
-            letter_spacings,
-        )
-        if lines is None:
-            return None
-
-        bounds = [
-            cls._estimated_text_line_bounds(
-                line_el,
-                x,
-                y,
-                line_runs,
-                font_size,
-                parent_by_id,
-                include_headroom=include_headroom,
+        """Use the same line geometry for collisions, containers and page or module bounds."""
+        if polygons is None:
+            if lines is None:
+                lines = cls._resolved_text_lines(text_el, parent_by_id, font_sizes, letter_spacings)
+            polygons = cls._estimated_text_line_polygons(
+                lines or [], parent_by_id, include_headroom=include_headroom,
             )
-            for line_el, x, y, line_runs, font_size in lines
-        ]
-        resolved = [item for item in bounds if item is not None]
-        if not resolved:
+        if not polygons:
             return None
-        return (
-            min(item[0] for item in resolved),
-            min(item[1] for item in resolved),
-            max(item[2] for item in resolved),
-            max(item[3] for item in resolved),
-        )
+        xs, ys = zip(*(point for corners, _, _ in polygons for point in corners))
+        return min(xs), min(ys), max(xs), max(ys)
 
     @staticmethod
     def _accumulated_transform_matrix(
@@ -5166,6 +5087,342 @@ class SVGQualityChecker:
                 'layout subcanvas even when it also carries native coordinates'
             )
 
+    @classmethod
+    def _container_exempt(cls, node: ET.Element, *, native_frame: bool = False) -> bool:
+        """Exclude structural or clipped panels and the internals of data visuals."""
+        role = (node.get('data-pptx-role') or node.get('role') or '').strip().lower()
+        if not native_frame and (
+            role in {'chart', 'table'}
+            or node.get(SEMANTIC_OBJECT_ATTRIBUTE) == SEMANTIC_TABLE_KIND
+            or cls._carrier_native_replacement_kind(node) in {'chart', 'table'}
+        ):
+            return True
+        if (
+            role in _STRUCTURAL_ROLES
+            or node.get('data-pptx-placeholder') is not None
+            or node.get('data-pptx-carrier') == 'true'
+            or node.get(_MORPH_STAGING_ATTR) == 'true'
+        ):
+            return True
+        style = _parse_inline_style(node.get('style')) if _parse_inline_style is not None else {}
+        return any(
+            (style.get(name) or node.get(name) or 'none').strip().lower() != 'none'
+            for name in ('clip-path', 'mask')
+        )
+
+    @classmethod
+    def _visible_panel_frame(cls, node, parents) -> bool:
+        """Keep measurable frames without rotation, skew, reflection or suppression."""
+        matrix = cls._accumulated_transform_matrix(node, parents)
+        return (
+            matrix is not None and matrix[0] > 0 and matrix[3] > 0
+            and abs(matrix[1]) + abs(matrix[2]) <= 1e-9
+            and not cls._is_hidden_element(node, parents)
+            and not cls._has_zero_opacity(node, parents)
+        )
+
+    @classmethod
+    def _visible_rect_paint(cls, rect, parents, definitions, channel: str) -> bool:
+        """Resolve solid or gradient fill/stroke, including inherited opacity."""
+        default = '#000000' if channel == 'fill' else 'none'
+        paint = _effective_presentation_value(rect, channel, parents) or default
+        opacity = _effective_presentation_value(rect, f'{channel}-opacity', parents) or '1'
+        kind, value, alpha = _parse_project_paint(paint, channel)
+        if kind == 'none' or _parse_project_opacity(opacity) * alpha <= 0:
+            return False
+        if channel == 'stroke':
+            width = _effective_presentation_value(rect, 'stroke-width', parents) or '1'
+            if _parse_project_geometry_length(width, 'stroke-width') <= 0:
+                return False
+        if kind == 'color':
+            return True
+        gradient = definitions.get(value)
+        return (
+            gradient is not None and _local_name(gradient) in {'linearGradient', 'radialGradient'}
+            and any(
+                cls._resolve_solid_rgb_and_alpha(
+                    _effective_presentation_value(stop, 'stop-color', parents) or '#000000',
+                    _effective_presentation_value(stop, 'stop-opacity', parents), 1.0,
+                )[1] > 0
+                for stop in gradient if _local_name(stop) == 'stop'
+            )
+        )
+
+    @classmethod
+    def _container_rect_bounds(
+        cls, rect, parents, definitions, *, include_stroke: bool = False,
+    ) -> text_containers.Bounds | None:
+        """Only filled rectangles can host text. Outlines also define panel gaps."""
+        if cls._container_exempt(rect) or not cls._visible_panel_frame(rect, parents):
+            return None
+        try:
+            if not cls._visible_rect_paint(rect, parents, definitions, 'fill') and not (
+                include_stroke and cls._visible_rect_paint(rect, parents, definitions, 'stroke')
+            ):
+                return None
+            bounds = cls._rect_geometry(rect)
+        except (TypeError, ValueError):
+            return None
+        return cls._transformed_rect_bounds(rect, bounds, parents)
+
+    @classmethod
+    def _native_panel_bounds(cls, node, kind, parents) -> text_containers.Bounds | None:
+        """Trust root bounds only. Resolve nested markers using the exporter's geometry."""
+        parent = parents.get(id(node))
+        if parent is not None and _local_name(parent) == 'svg':
+            declared = cls._resolved_root_module_bounds(node)
+            if declared is not None:
+                return declared[1]
+        if _native_replacement_kind is None:
+            return None
+        from svg_to_pptx.native_objects.marker_common import (
+            _load_payload,
+            _native_marker_validation_context,
+            _resolved_bounds,
+        )
+
+        ancestors = []
+        while parent is not None:
+            ancestors.append(parent)
+            parent = parents.get(id(parent))
+        try:
+            ctx = _native_marker_validation_context(node, reversed(ancestors))
+            x, y, w, h, _ = _resolved_bounds(node, _load_payload(node, kind), ctx)
+        except (RuntimeError, TypeError, ValueError, OverflowError):
+            return None  # The native marker validator owns malformed payloads.
+        return x, y, x + w, y + h
+
+    @classmethod
+    def _check_panel_spacing(cls, root: ET.Element, result: dict) -> None:
+        """Collect painted panels without expanding native replacements into their marks."""
+        canvas = _parse_viewbox_values(root.get('viewBox', ''))
+        if canvas is None or _parse_project_geometry_length is None:
+            return
+        parents = {id(child): node for node in root.iter() for child in node}
+        definitions, _ = _direct_defs_index(root)
+        panels = []
+        photos = set()
+
+        def visit(node: ET.Element, group_id: str | None = None) -> None:
+            tag = _local_name(node)
+            graphic_id = None
+            if tag == 'rect':
+                bounds = cls._container_rect_bounds(node, parents, definitions, include_stroke=True)
+                parent = parents.get(id(node))
+                if parent is not None and not node.get('id') and parent.get('data-pptx-alt', '').strip():
+                    graphic_id = id(parent)
+            elif tag == 'image':
+                if cls._visible_panel_frame(node, parents):
+                    try:
+                        frame = cls._rect_geometry(node)
+                    except (TypeError, ValueError):
+                        return
+                    photos.add(cls._transformed_rect_bounds(node, frame, parents))
+                return
+            elif node is root or tag in {'g', 'a'}:
+                # SVG-only charts use this scoped plot group without a native marker.
+                if group_id and node.get('id') == f'{group_id}-chartArea':
+                    return
+                kind = cls._carrier_native_replacement_kind(node)
+                native = kind in {'chart', 'table'}
+                if cls._container_exempt(node, native_frame=native) or node.get('data-pptx-prst'):
+                    return
+                if tag == 'g':
+                    group_id = node.get('id') or group_id
+                if not native:
+                    for child in node:
+                        visit(child, group_id)
+                    return
+                if not cls._visible_panel_frame(node, parents):
+                    return
+                bounds = cls._native_panel_bounds(node, kind, parents)
+            else:
+                return
+            if bounds is not None:
+                panels.append(panel_spacing.Panel(bounds, group_id, node.get('id'), graphic_id))
+
+        visit(root)
+        panel_spacing.check_gaps(result, [p for p in panels if p.bounds not in photos], canvas)
+
+    @classmethod
+    def _line_geometry_exempt(cls, node: ET.Element, parents: dict[int, ET.Element]) -> bool:
+        """Exclude charts, tables, diagrams, icons, connectors, presets and non-visual subtrees."""
+        exempt_attrs = (
+            'data-pptx-visual-spec',
+            'data-pptx-mermaid',
+            'data-pptx-diagram',
+            'data-pptx-connector',
+            'data-pptx-component',
+            'data-pptx-icon',
+            'data-pptx-prst',
+            'data-pptx-boolean',
+        )
+        cur: ET.Element | None = node
+        while cur is not None:
+            tag = _local_name(cur)
+            if tag in _NON_VISUAL_SVG_TAGS or cls._container_exempt(cur):
+                return True
+            if any(cur.get(attr) is not None for attr in exempt_attrs):
+                return True
+            if (cur.get('id') or '').endswith('-chartArea'):
+                return True
+            cur = parents.get(id(cur))
+        return False
+
+    @classmethod
+    def _effective_line_opacity(cls, node: ET.Element, parents: dict[int, ET.Element], alpha: float) -> float:
+        """Multiply inherited group opacities with stroke-opacity and stroke alpha."""
+        op = alpha
+        stroke_op = _effective_presentation_value(node, 'stroke-opacity', parents)
+        if stroke_op is not None:
+            op *= _parse_project_opacity(stroke_op)
+        cur: ET.Element | None = node
+        while cur is not None:
+            style = _parse_inline_style(cur.get('style')) if _parse_inline_style is not None else {}
+            raw = style.get('opacity') or cur.get('opacity')
+            if raw is not None:
+                op *= _parse_project_opacity(raw)
+            cur = parents.get(id(cur))
+        return op
+
+    @classmethod
+    def _check_line_geometry(
+        cls,
+        root: ET.Element,
+        result: dict,
+        collision_candidates: list,
+        parents: dict[int, ET.Element],
+        canvas: text_containers.Bounds,
+    ) -> None:
+        """Collect visible standalone <line> rules and axis-aligned text boxes for advisory geometry checks."""
+        if _parse_project_geometry_length is None or _parse_project_paint is None or _transform_point is None:
+            return
+
+        rules: list[line_geometry.RuleSegment] = []
+        for node in root.iter(f'{{{SVG_NS}}}line'):
+            if node.get('marker-start') or node.get('marker-end') or node.get('marker-mid'):
+                continue
+            if (
+                cls._line_geometry_exempt(node, parents)
+                or cls._is_hidden_element(node, parents)
+                or cls._has_zero_opacity(node, parents)
+            ):
+                continue
+            paint = _effective_presentation_value(node, 'stroke', parents) or 'none'
+            kind, _val, alpha = _parse_project_paint(paint, 'stroke')
+            if kind == 'none':
+                continue
+            sw_raw = _effective_presentation_value(node, 'stroke-width', parents) or '1'
+            try:
+                if _parse_project_geometry_length(sw_raw, 'stroke-width') <= 0:
+                    continue
+                x1 = _parse_project_geometry_length(node.get('x1') or '0', 'x1')
+                y1 = _parse_project_geometry_length(node.get('y1') or '0', 'y1')
+                x2 = _parse_project_geometry_length(node.get('x2') or '0', 'x2')
+                y2 = _parse_project_geometry_length(node.get('y2') or '0', 'y2')
+            except (TypeError, ValueError):
+                continue
+            matrix = cls._accumulated_transform_matrix(node, parents)
+            if matrix is None:
+                continue
+            rx1, ry1 = _transform_point(matrix, x1, y1)
+            rx2, ry2 = _transform_point(matrix, x2, y2)
+            opacity = cls._effective_line_opacity(node, parents, alpha)
+            if opacity <= 0:
+                continue
+            group_id = None
+            cur = parents.get(id(node))
+            while cur is not None:
+                if _local_name(cur) == 'g' and cur.get('id'):
+                    group_id = cur.get('id')
+                    break
+                cur = parents.get(id(cur))
+            rules.append(line_geometry.RuleSegment(
+                x1=rx1, y1=ry1, x2=rx2, y2=ry2,
+                opacity=opacity,
+                decoration=(node.get('data-pptx-role') or '').strip().lower() == 'decoration',
+                group_id=group_id,
+                element_id=node.get('id'),
+            ))
+
+        if not rules:
+            return
+
+        text_spans: list[line_geometry.TextSpan] = []
+        for owner, text_el, polys in collision_candidates:
+            if cls._line_geometry_exempt(text_el, parents):
+                continue
+            raw_text = ' '.join(''.join(text_el.itertext()).split())
+            if not raw_text:
+                continue
+            group_id = owner.get('id') if _local_name(owner) == 'g' else None
+            for quad, font_size, axis_aligned in polys:
+                if not axis_aligned:
+                    continue
+                xs = [pt[0] for pt in quad]
+                ys = [pt[1] for pt in quad]
+                text_spans.append(line_geometry.TextSpan(
+                    left=min(xs), top=min(ys), right=max(xs), bottom=max(ys),
+                    font_size=font_size, text=raw_text,
+                    group_id=group_id, element_id=text_el.get('id'),
+                ))
+
+        line_geometry.check_lines(result, rules, text_spans, canvas)
+
+    def _check_text_container(
+        self, result, text, parents, canvas, lines, polygons, text_bounds, rect_bounds,
+    ) -> None:
+        """Use the first positioned line for ownership and all lines for fit."""
+        group = parents.get(id(text))
+        if group is None or _local_name(group) != 'g' or len(lines) != len(polygons):
+            return
+        node = group
+        group_id = None
+        while node is not None:
+            if self._container_exempt(node):
+                return
+            if not group_id and _local_name(node) == 'g':
+                group_id = node.get('id')
+            node = parents.get(id(node))
+        if any(
+            self._container_exempt(node) or (node is not text and node.get('transform'))
+            for node in text.iter()
+        ):
+            return
+        if self._is_invisible_text_paint(text, parents, check_color_alpha=True):
+            return
+        corners, size, aligned = polygons[0]
+        matrix = self._accumulated_transform_matrix(text, parents)
+        if not aligned or matrix is None or matrix[0] <= 0 or matrix[3] <= 0:
+            return
+        rects = []
+        for child in group:
+            if child is text:
+                break
+            if _local_name(child) != 'rect':
+                continue
+            bounds = rect_bounds(child)
+            if bounds is not None:
+                rects.append(bounds)
+        if not rects:
+            return
+        size *= matrix[3]
+        anchor_x, baseline = _transform_point(matrix, lines[0][1], lines[0][2])
+        host = text_containers.infer_host(
+            rects, canvas, anchor_x=anchor_x, baseline=baseline,
+            center_x=(corners[0][0] + corners[1][0]) / 2, font_size=size,
+        )
+        if host is None:
+            return
+        _, last_baseline = _transform_point(matrix, lines[-1][1], lines[-1][2])
+        metrics = text_containers.overflow_metrics(
+            host, text_bounds, font_size=size, line_count=len(lines), last_baseline=last_baseline,
+        )
+        if metrics:
+            diagnostics.text_container_issue(
+                result, text, group_id, self._text_diagnostic_label(text), metrics,
+            )
+
     def _check_text_bounds(
         self,
         root: ET.Element,
@@ -5173,7 +5430,7 @@ class SVGQualityChecker:
         *,
         included_text_ids: set[int] | None = None,
     ) -> None:
-        """Validate visible text against page and root-module bounds."""
+        """Validate visible text against page, root-module and local container bounds."""
         helpers = (
             _estimate_single_line_text_frame_width,
             _parse_project_font_weight,
@@ -5209,10 +5466,12 @@ class SVGQualityChecker:
             int,
             Tuple[float, float, float, float],
         ] = {}
-        line_polygons_by_id: Dict[
-            int,
-            List[Tuple[Tuple[Tuple[float, float], ...], float, bool]],
-        ] = {}
+        definitions, _ = _direct_defs_index(root)
+
+        @cache
+        def rect_bounds(rect: ET.Element) -> text_containers.Bounds | None:
+            return self._container_rect_bounds(rect, parent_by_id, definitions)
+
         collision_candidates: List[
             Tuple[ET.Element, ET.Element, List[Tuple[Tuple[Tuple[float, float], ...], float, bool]]]
         ] = []
@@ -5249,6 +5508,10 @@ class SVGQualityChecker:
                 direct_child = parent
                 parent = parent_by_id.get(id(direct_child))
 
+            lines = self._resolved_text_lines(
+                text_element, parent_by_id, font_sizes, letter_spacings,
+            ) or []
+            line_polys = None
             if (
                 not marker_text
                 and not self._has_zero_opacity(text_element, parent_by_id)
@@ -5265,14 +5528,9 @@ class SVGQualityChecker:
                 )
                 if not exempt_owner:
                     line_polys = self._estimated_text_line_polygons(
-                        text_element,
-                        parent_by_id,
-                        font_sizes,
-                        letter_spacings,
-                        include_headroom=False,
+                        lines, parent_by_id, include_headroom=False,
                     )
                     if line_polys:
-                        line_polygons_by_id[id(text_element)] = line_polys
                         collision_candidates.append(
                             (direct_child, text_element, line_polys)
                         )
@@ -5295,6 +5553,7 @@ class SVGQualityChecker:
                 font_sizes,
                 letter_spacings,
                 include_headroom=True,
+                lines=lines,
             )
             if estimated is not None and marker_text:
                 # A token has no content-width contract, but its carrier still
@@ -5318,6 +5577,8 @@ class SVGQualityChecker:
                 font_sizes,
                 letter_spacings,
                 include_headroom=False,
+                lines=lines,
+                polygons=line_polys,
             )
             if canvas is None:
                 continue
@@ -5333,6 +5594,11 @@ class SVGQualityChecker:
                 )
                 and self._bounds_are_disjoint(page_estimated, canvas)
             )
+            if not morph_staging and line_polys:
+                self._check_text_container(
+                    result, text_element, parent_by_id, canvas,
+                    lines, line_polys, page_estimated, rect_bounds,
+                )
             if (
                 not morph_staging
                 and self._record_canvas_text_overflow(
@@ -5495,6 +5761,9 @@ class SVGQualityChecker:
                     },
                     fix_hint='Separate the two text runs using x/y or reflow their <tspan> lines.',
                 )
+
+        if not self.template_mode and included_text_ids is None and canvas is not None:
+            self._check_line_geometry(root, result, collision_candidates, parent_by_id, canvas)
 
     def _check_unmergeable_leading_text(self, root: ET.Element, result: Dict) -> None:
         """Warn when leading text cannot be normalized into one PPT text frame."""
@@ -7344,7 +7613,7 @@ class SVGQualityChecker:
                     consumption_mode=mode, small_threshold_pt=small_pt, small_char_ratio_pct=ratio,
                     limit_pct=limit_pct, median_pt=self._weighted_median_pt(counts, total), min_pt=min(counts),
                 ),
-                fix_hint='Consider trimming copy or enlarging body text. Ignore for intentional dense reading.',
+                fix_hint='Enlarge body copy, rebalance layout, or tighten wording (1280x720 SVG px = 0.75 pt). Ignore only for intentional dense reference pages.',
             )
         for table, runs in small_runs.items():
             diagnostics.record(
@@ -7354,7 +7623,7 @@ class SVGQualityChecker:
                 rule='native_table_small_font', repair_kind='layout_decision',
                 element_id=table.get('id'), group_id=table.get('id') if _local_name(table) == 'g' else None,
                 metrics=dict(consumption_mode=mode, min_pt=min(runs), threshold_pt=table_pt, small_runs=len(runs)),
-                fix_hint='Consider shortening cell text or enlarging it. Ignore for intentional dense reading.',
+                fix_hint='Enlarge table text, widen columns, or shorten cell copy. Ignore only for intentional dense reference tables.',
             )
 
     def _prototype_drift_allowances(
@@ -7597,7 +7866,9 @@ class SVGQualityChecker:
 
         # Build allow-sets from the lock
         allowed_colors = set()
-        for v in lock.get('colors', {}).values():
+        for key, v in lock.get('colors', {}).items():
+            if key.startswith('image_rendering'):
+                continue
             if _parse_export_color is not None:
                 color, _alpha = _parse_export_color(v)
                 if color:
@@ -9302,6 +9573,17 @@ class SVGQualityChecker:
         # Only a declared derivative or a validated placement can consume a Source.
         derived_parents = {self._row_derived_from(row) for row in rows}
         if current_contract:
+            unregistered: dict[int, set[str]] = {}
+            binding_images = self._extract_binding_outline_images(
+                spec_text, rows, unregistered=unregistered,
+            )
+            for number, filenames in unregistered.items():
+                for filename in sorted(filenames):
+                    self._illustration_issues.append((
+                        'error', 'binding_image_unregistered',
+                        f"§IX Slide {number:02d} names {filename} in Images (binding). "
+                        "Correct the filename or register it in §VIII.",
+                    ))
             derived_parents.update(self._check_planned_image_closure(
                 rows,
                 project_path,
@@ -9310,7 +9592,7 @@ class SVGQualityChecker:
                 svg_references,
                 inline_image_counts,
                 image_placements,
-                binding_images=self._extract_binding_outline_images(spec_text, rows),
+                binding_images=binding_images,
                 sources=sources,
             ))
         for row in rows:
@@ -9380,20 +9662,34 @@ class SVGQualityChecker:
             return candidate
         return candidate.parent
 
+    @staticmethod
+    def _unregistered_binding_filenames(line: str, registered: re.Pattern | None) -> set[str]:
+        """Scan only the text left after removing whole registered names, including spaces."""
+        if registered is not None:
+            line = registered.sub(' ', line)
+        return set(re.findall(
+            r'(?<![\w.-])[\w.@+-]+(?:[ \t]*\(\d+\))?'
+            r'\.(?:png|jpe?g|webp|svg|gif|bmp|emf|wmf)(?![\w-]|\.\w)',
+            line, re.IGNORECASE,
+        ))
+
     @classmethod
     def _extract_binding_outline_images(
         cls, spec_text: str, rows: list[dict[str, str]] | None = None,
+        *, unregistered: dict[int, set[str]] | None = None,
     ) -> dict[int, set[str]]:
-        """Extract the mandatory filenames of each §IX slide independently."""
+        """Extract §IX bindings and optionally collect unregistered names separately."""
         if rows is None:
             rows = cls._extract_image_resource_rows(spec_text)
         names = {cls._row_filename(row) for row in rows} - {''}
+        file_re = None
         if names:
             choices = '|'.join(re.escape(name) for name in sorted(names, key=len, reverse=True))
             file_re = re.compile(rf'(?<![\w.-])(?:images/)?({choices})(?![\w-]|\.\w)')
-        else:
+        elif unregistered is None:
+            # Standalone extraction without a pool accepts all workspace image extensions.
             exts = '|'.join(re.escape(ext.lstrip('.')) for ext in sorted(IMAGE_EXTENSIONS))
-            file_re = re.compile(rf'(?:images/)?([\w.-]+\.(?:{exts}))\b', re.IGNORECASE)
+            file_re = re.compile(rf'([\w.-]+\.(?:{exts}))(?![\w-]|\.\w)', re.IGNORECASE)
         binding_re = re.compile(
             r'^[ \t]*[-*+][ \t]+(?:\*\*|__)?Images?[ \t]*\(binding\)(?:\*\*|__)?[ \t]*[:：](.+)$',
             re.IGNORECASE | re.MULTILINE,
@@ -9404,7 +9700,12 @@ class SVGQualityChecker:
                 continue
             number = int(block.key.split(':')[1].partition('~')[0])
             for match in binding_re.finditer(spec_text, block.start, block.end):
-                bound.setdefault(number, set()).update(file_re.findall(match[1]))
+                if file_re is not None:
+                    bound.setdefault(number, set()).update(file_re.findall(match[1]))
+                if unregistered is not None:
+                    missing = cls._unregistered_binding_filenames(match[1], file_re)
+                    if missing:
+                        unregistered.setdefault(number, set()).update(missing)
         return bound
 
     @staticmethod

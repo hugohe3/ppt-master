@@ -20,7 +20,12 @@ import json
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from .spec import TABLES, LayoutError, parse
+from .spec import (
+    TABLES,
+    LayoutError,
+    native_enabled,
+    parse,
+)
 
 
 def verify(marker: ET.Element, root: ET.Element) -> None:
@@ -49,10 +54,11 @@ def build_group(data: dict, *, canvas: tuple[float, float] | None = None) -> ET.
             if size["width"] > v.available_width or size["height"] > v.available_height:
                 raise ValueError(f"{v.key}: {exc}. Move the chart or free more page space") from exc
             raise
-    if data.get("native", True):
+    if native_enabled(data):
         v.group.set("data-pptx-replace-with", kind)
         metadata = ET.Element("metadata", type="application/json")
-        metadata.text = json.dumps({**payload, **v.data["frame"], "name": v.key},
+        # ChartEx can reserve part of the requested frame for companion labels.
+        metadata.text = json.dumps({**v.data["frame"], **payload, "name": v.key},
                                    ensure_ascii=False, allow_nan=False, separators=(",", ":"))
         v.group.insert(0, metadata)
     wrapper = ET.Element("svg")
@@ -67,7 +73,7 @@ def render(data: dict) -> str:
     """Produce a standalone, preflighted group in absolute slide coordinates."""
     group = build_group(data)
     svg = b"<svg>" + ET.tostring(group, encoding="utf-8") + b"</svg>"
-    if data.get("native", True):
+    if group.get("data-pptx-replace-with"):
         from stamp_native_fallbacks import prepare_native_fallback_baselines
 
         svg, _, _, _ = prepare_native_fallback_baselines(svg, Path(data["key"] + ".svg"))
