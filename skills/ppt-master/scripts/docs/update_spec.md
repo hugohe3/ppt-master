@@ -56,8 +56,7 @@ that page and its original bytes match the recorded hash. Untracked pages,
 external edits and unchanged pages keep their previous protection. A dry run
 leaves all files untouched.
 
-Before rebuilding, synchronize `scripts/build_slides.py`, shared constants and
-any `slides_*.py` modules with the new values. You can rebuild matching pages
+Before rebuilding, synchronize `scripts/build_slides.py`, `deck_common.py` (shared constants), and any `slides_*.py` or `slide_NN.py` modules with the new values. You can rebuild matching pages
 normally. If `svg_slide.py` reports an external edit, review the differences
 and reconcile the authoring source first.
 After hand-editing a native fallback, use

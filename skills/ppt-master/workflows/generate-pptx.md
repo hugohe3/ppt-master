@@ -101,6 +101,8 @@ Read ${SKILL_DIR}/references/canvas-formats.md
 
 **Core confirmation principle**: write ONLY explicitly restricted items (`restricted_fields`, `custom_requirements`, explicit `reference_doc` / template rules) into `design_spec.md`. Never invent fake locks for dimensions the user left unrestricted.
 
+With unrestricted image sources, favor supplied or verified web photos for named subjects. Consider one illustration sheet for recurring figures.
+
 1. Read `${SKILL_DIR}/templates/design_spec_reference.md` (plus [`plan-core.md`](../references/plan-core.md) only if `Outline Mode: planned`, and [`strategist-image.md`](../references/strategist-image.md) only if staging explicit upfront `ai`/`web`/`slice` briefs) and write `design_spec.md` once from retained confirmation and sources ([`strategist.md`](../references/strategist.md) §2). Never reopen `result.json` and **never hand-write `spec_lock.md`**:
    - Always write `§I Project Information` (`Outline Mode: unrestricted | planned`, `Page Count`, `Primary Language`, deliverables, explicit `Image Usage` whenever restricted, `AI Image Acquisition Path` — `none` only when `Image Usage` excludes `ai` and is not `unrestricted`, and 1–3 concise `Required Coverage` obligations) and `§II Canvas Specification`.
    - Write `§VIII Image Resource List` (free 5-column pool) when images exist or are planned, and omit `§VIII` when `Image Usage: none`. Write `§III`–`§VII`, `§IX`, `§X`, and `## Forbidden` **only** for explicitly restricted dimensions — omit every unrestricted section (and omit `§IX` whenever `Outline Mode: unrestricted`). When Stage 2 explicitly selected a built-in `mode`, `visual_style`, or `image_strategy.rendering` preset ID, record that exact ID verbatim in `§III` (`Mode` / `Visual style` / `Image Rendering`, even if §VIII has no upfront `ai` rows yet).
@@ -163,12 +165,12 @@ python3 "${SKILL_DIR}/scripts/svg_slide.py" describe
   - **`Outline Mode: planned`**: preserve `§IX` exact ordered roster and `(binding)` directives; trust latest `analysis/image_analysis.csv`.
 - **Live Preview (when requested or interactive browser review is active)**: start `python3 ${SKILL_DIR}/scripts/svg_editor/server.py <project_path> --live --daemon` without waiting (skip on headless/non-interactive runs unless `live-preview` was requested).
 - **Authoring & Early Sanity Gate**:
-  - **Flat routes (primary)**: author `<project_path>/scripts/build_slides.py` using `svg_slide.py` with one bespoke function per slide (`deck_common.py` + per-section `slides_*.py` + thin `build_slides.py` for `>20` slides per `executor-base.md` §1.1); proactively use the strongest native carrier per slide (`s.chart()`'s 22 generators, `s.diagram()`, `s.mermaid()`, `g.preset()`/`g.connector()`, `g.boolean()`, `geo_map.py`, `image_treat.py`, `svg_draft.py`, and targeted `icon_sync.py`) on demand during authoring rather than defaulting every page to plain rectangle cards.
-  - **Early gate (`≥7` slides, after P05 before P06)**: expand inline markers used so far and run:
+  - **Flat routes (primary)**: author under `<project_path>/scripts/` with `svg_slide.py` per [`executor-base.md`](../references/executor-base.md) §1.1; proactively use the strongest native carrier per slide (`s.chart()`'s 22 generators, `s.diagram()`, `s.mermaid()`, `g.preset()`/`g.connector()`, `g.boolean()`, `geo_map.py`, `image_treat.py`, `svg_draft.py`, and targeted `icon_sync.py`) on demand during authoring rather than defaulting every page to plain rectangle cards.
+  - **Early gate (`≥7` slides, after P05 before P06)**: author `P01–P05` first (in `slides_01_05.py`), expand inline markers used so far, and run:
     ```bash
     python3 "${SKILL_DIR}/scripts/svg_quality_checker.py" "<project_path>" --canonical-authoring --stage early --receipt json
     ```
-    Resolve systematic issues — including repeated `readability_small_text_ratio` warnings or undersized shared body helpers in `build_slides.py` — before P06 (`≤6` slides skip early gate).
+    Resolve systematic issues — including repeated `readability_small_text_ratio` warnings or undersized shared body helpers — before P06 (`≤6` slides skip early gate).
 
 ---
 

@@ -72,16 +72,19 @@ from svg_to_pptx.drawingml.elements import (  # noqa: E402
 from svg_to_pptx.drawingml.hyperlinks import HYPERLINK_RID_KEY  # noqa: E402
 from svg_to_pptx.drawingml.paths import parse_svg_path, transform_path_commands  # noqa: E402
 from svg_to_pptx.drawingml.utils import (  # noqa: E402
+    PROJECT_GRADIENT_TAGS,
     PRST_DASH_TO_ARRAY,
     SVG_NS,
     parse_project_stroke_dasharray,
     parse_transform_matrix,
     project_filter_errors,
+    project_gradient_errors,
     project_paint_reference_errors,
     resolve_url_id,
 )
 from svg_to_pptx.native_objects import INLINE_FORMULA_ATTR, inline_formula_marker_errors  # noqa: E402
 from svg_to_pptx.native_objects.marker_common import _apply_matrix_bbox, _fallback_bbox  # noqa: E402
+from svg_to_pptx.semantic_markers import STRUCTURAL_ROLES  # noqa: E402
 from svg_to_pptx.shape_boolean import boolean_path_data  # noqa: E402
 from svg_write_guard import (  # noqa: E402
     _publish_staged,
@@ -500,11 +503,15 @@ class Slide:
         return value
 
     def group(self, group_id: str, *, bounds: Frame | Rect | None = None,
-              morph_staging: bool = False, href: str | None = None) -> Group:
+              morph_staging: bool = False, href: str | None = None, role: str | None = None) -> Group:
+        if role is not None and (not isinstance(role, str) or role not in STRUCTURAL_ROLES):
+            raise ValueError(f"Use a structural role from {', '.join(sorted(STRUCTURAL_ROLES))}")
         if href is not None:
             parse_hyperlink_target(href)
         group = Group(self, self._id(group_id), Rect(*bounds) if bounds is not None else None,
                       morph_staging, href)
+        if role is not None:
+            group._node.set("data-pptx-role", role)
         self._groups.append(group)
         parent = self._root if href is None else ET.SubElement(self._root, "a", href=href)
         parent.append(group._node)
@@ -521,17 +528,22 @@ class Slide:
         return metrics
 
     def _layout_text(self, content, width, size, font, weight, style, leading, letter_spacing,
-                     spans, *, linked=False, native_preview=False):
+                     spans, *, linked=False, native_preview=False, opacity=None):
         """Share line breaks and the full vertical envelope with Group.text."""
         if leading is None:
             leading = 1.25 if size >= 30 else 1.5
         _positive(size, width, leading)
+        styled = []
         if spans:
             for value, fields in spans:
                 if "href" in fields and (linked or not value.strip()):
                     raise ValueError("Inline href requires visible text outside a linked group")
                 if native_preview and ("href" in fields or "formula" in fields):
                     raise ValueError("Native object previews cannot contain inline links or formulas")
+                run = _inline_style(fields, size, self._defs)
+                if INLINE_FORMULA_ATTR in run and run.get("fill-opacity", opacity) in ("0", 0):
+                    raise ValueError("Use a visible solid fill for inline formulas")
+                styled.append((value, run))
             joined = "".join(value for value, _ in spans)
             if content and content != joined:
                 raise ValueError("Spans must concatenate to content")
@@ -541,7 +553,7 @@ class Slide:
             raise ValueError("Supply nonempty text and font")
         attrs = _inline_style(dict(weight=weight, style=style), size)
         rows, widest, ascent, descent = _wrap(
-            content, spans, width, size, family, weight, style, letter_spacing or 0,
+            content, styled, width, size, family, weight, style, letter_spacing or 0,
         )
         # Blank paragraphs move the next baseline but never extend the last visible line.
         while rows and not rows[-1]:
@@ -1116,7 +1128,19 @@ def _project_contour(shape, frame, crop):
     return ET.Element("path", d=" ".join(f"{cmd.cmd} {_numbers(cmd.args)}".strip() for cmd in commands))
 
 
-def _inline_style(properties, size):
+def _inline_fill(value, defs):
+    if not isinstance(value, str) or not value.startswith("url("):
+        return _color(value)
+    for node in defs:
+        if node.tag in PROJECT_GRADIENT_TAGS and value == f"url(#{node.get('id')})":
+            errors = project_gradient_errors(node)
+            if errors:
+                raise ValueError("\n".join(errors))
+            return value
+    raise ValueError("Use a linear or radial gradient defined on this slide for inline fill")
+
+
+def _inline_style(properties, size, defs=()):
     attrs = {}
     if "dx" in properties and ("href" in properties or "formula" in properties):
         raise ValueError("Place dx outside hyperlink and formula runs")
@@ -1143,8 +1167,14 @@ def _inline_style(properties, size):
                 attrs["font-size"] = _num(value)
             else:
                 attrs["dx"] = _num(value)
+        elif key == "fill" and "formula" not in properties:
+            attrs["fill"] = _inline_fill(value, defs)
         elif key in ("color", "fill"):
             attrs["fill"] = _color(value)
+        elif key in ("font", "font-family"):
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError("Supply a nonempty inline font family")
+            attrs["font-family"] = value.strip()
         elif key in ("weight", "font-weight"):
             if not re.fullmatch(r"bold|normal|[1-9]00", str(value)):
                 raise ValueError("Use normal, bold or an integer hundred for font weight")
@@ -1172,8 +1202,7 @@ def _wrap(content, spans, width, size, family, weight, style, tracking):
     # An em dash is a standalone break unit. Keep each formula's actual preview
     # and style at that position, so no break can duplicate a formula marker.
     source, tags = [], []
-    for value, fields in spans or [(content, {})]:
-        attrs = _inline_style(fields, size)
+    for value, attrs in spans or [(content, {})]:
         if INLINE_FORMULA_ATTR in attrs:
             if not value or value.strip() != value or "\n" in value:
                 raise ValueError("Use one nonempty inline formula preview without surrounding whitespace")
@@ -1199,7 +1228,8 @@ def _wrap(content, spans, width, size, family, weight, style, tracking):
         for value, fields in row:
             if fields.get("dx"):
                 yield {"text": "", "_inline_dx": float(fields["dx"])}
-            run = dict(text=value, font_family=family, font_size=float(fields.get("font-size", size)),
+            run = dict(text=value, font_family=fields.get("font-family", family),
+                       font_size=float(fields.get("font-size", size)),
                        font_weight=fields.get("font-weight", str(weight)),
                        font_style=fields.get("font-style", style),
                        letter_spacing=float(fields.get("letter-spacing", tracking)))
@@ -1242,11 +1272,13 @@ def _wrap(content, spans, width, size, family, weight, style, tracking):
 
 
 class Group:
-    """One root playback unit. Methods use absolute slide coordinates."""
+    """A playback unit or an editable subgroup in absolute slide coordinates."""
 
     def __init__(self, slide: Slide, group_id: str, bounds: Rect | None, morph_staging: bool,
-                 href: str | None = None) -> None:
+                 href: str | None = None, *, root: Group | None = None) -> None:
         self._slide = slide
+        self._root = root if root is not None else self
+        self._subgroups: list[Group] = []
         self._href = href
         self._node = ET.Element("g", id=group_id)
         self._content = self._node
@@ -1261,9 +1293,28 @@ class Group:
         return self
 
     def __exit__(self, exc_type, exc_value, traceback) -> None:
-        return None
+        if exc_type is None and self is not self._root:
+            self._check_subgroup()
+
+    def subgroup(self, group_id: str) -> Group:
+        """Nest an editable group without creating another playback target."""
+        child = Group(self._slide, self._slide._id(group_id), None, False, root=self._root)
+        self._content.append(child._node)
+        self._root._subgroups.append(child)
+        return child
+
+    def _check_subgroup(self):
+        if not len(self._node):
+            raise ValueError(f"Empty group {self._node.get('id')!r}")
 
     def _finish(self):
+        for child in self._subgroups:
+            child._check_subgroup()
+            # The exporter otherwise flattens a single shape into its parent.
+            if len(child._node) == 1:
+                child._node.set("data-pptx-object", "group")
+            else:
+                child._node.attrib.pop("data-pptx-object", None)
         if not self._frames:
             raise ValueError(f"Empty group {self._node.get('id')!r}")
         width, height = self._slide.width, self._slide.height
@@ -1296,7 +1347,7 @@ class Group:
             frame = Rect(x - pad, y - pad, right - x + 2 * pad, bottom - y + 2 * pad)
         if rotate:
             frame = _rotate_frame(node, frame, rotate)
-        self._frames.append(frame)
+        self._root._frames.append(frame)
         self._content.append(node)
         return self
 
@@ -1322,7 +1373,7 @@ class Group:
         align = align_map[align]
         rows, metrics, text_style = self._slide._layout_text(
             content, w, size, font, weight, style, leading, letter_spacing, spans,
-            linked=self._href, native_preview=self._node.get("data-pptx-replace-with"),
+            linked=self._root._href, native_preview=self._root._node.get("data-pptx-replace-with"), opacity=opacity,
         )
         baseline, dy = y + metrics["ascent"], metrics["dy"]
         attrs = _attrs(x=x, y=baseline, font_size=size, font_family=font, text_anchor=align,
@@ -1356,7 +1407,9 @@ class Group:
         frame = _rotate_frame(node, Rect(box["x"], y, metrics["width"], metrics["height"]), rotate)
         if container is not None:
             _check_text_container(frame, Rect(*container), self._node.get("id"), metrics["lines"])
-        limit = self._bounds or (None if self._staging else Rect(0, 0, self._slide.width, self._slide.height))
+        limit = self._root._bounds
+        if limit is None and not self._root._staging:
+            limit = Rect(0, 0, self._slide.width, self._slide.height)
         if limit and _frame_overflow(frame, limit):
             raise ValueError("Text exceeds group or canvas bounds. Reflow or reposition it.")
         self._add(node, frame)
@@ -1456,12 +1509,16 @@ class Group:
 
     def path(self, d: str, *, dash: Dash = None, marker_start: str | None = None,
              marker_end: str | None = None, marker_size: str = "med", cap: str | None = None,
-             **paint: Paint | Dash | float) -> Group:
+             join: str | None = None, **paint: Paint | Dash | float) -> Group:
         node = ET.Element("path", _style(dash=dash, **paint), d=d)
         if cap is not None:
             if cap not in ("round", "butt", "square"):
                 raise ValueError("Use round, butt or square for cap")
             node.set("stroke-linecap", cap)
+        if join is not None:
+            if join not in ("round", "bevel", "miter"):
+                raise ValueError("Use round, bevel or miter for join")
+            node.set("stroke-linejoin", join)
         self._slide._line_ends(node.attrib, marker_start, marker_end, marker_size)
         return self._add(node)
 
@@ -1512,7 +1569,7 @@ class Group:
                          stroke_width=width, cap=cap, dash=dash, marker_end=marker_end, opacity=opacity)
 
 
-_CARD = r"""import sys  # scripts/build_slides.py | px, one Slide per page
+_CARD = r"""import sys  # scripts/{build_slides,deck_common,slides_*}.py | px, one Slide per page
 from pathlib import Path
 SKILL_DIR = Path(__SKILL_PATH__)
 sys.path.insert(0, str(SKILL_DIR / "scripts"))
@@ -1520,58 +1577,58 @@ from svg_slide import Grid, Rect, Slide
 project = Path(__file__).resolve().parents[1]
 FONT = "Arial, Microsoft YaHei"  # pick by tone
 s = Slide(project_path=project, role="cover", lang="zh-CN", bg="#FFFFFF", font=FONT)
-grid = Grid(1280, 720, margin_x=72, margin_y=56, cols=12, gutter=20)  # content/cover/toc/section/closing
+grid = Grid(1280,720,margin_x=72,margin_y=56,cols=12,gutter=20)  # content/cover/toc/section/closing
 area = grid.content  # Rect(x,y,w,h) unpacks, has right/bottom/cx/cy/size
 left, right = grid.col(1,6,top=100,height=500), grid.span(7,12,top=100,bottom=600)  # inclusive, 1-based
 a, b = area.inset(12, 8).split_h([2, 1], gap=20)
-rows, cells = area.split_v(3, gap=20), area.cells(2, 3, gap_x=20, gap_y=20)  # split by count or weights
-s.bg_photo(0,0,1280,720, "lake.jpg")  # photo/bg_photo: project/images or path, opacity=0..1. Match aspect.
+rows, cells = area.split_v(3,gap=20), area.cells(2,3,gap_x=20,gap_y=20)  # count or weights
+s.bg_photo(0,0,1280,720,"lake.jpg")  # project/images or path, opacity=0..1. Match aspect.
 s.scrim(0, 0, 900, 720, side="left", max_opacity=0.8)
-s.rule(72,620,1208,620, width=2, dash="lgDash")  # x1,y1,x2,y2; vertical: x1==x2 or rect
+s.rule(72,620,1208,620, width=2, dash="lgDash")  # x1,y1,x2,y2. Vertical if x1==x2
 grad = s.linear_gradient([(0, "#FFFFFF"), (1, "#99CCFF")], angle=30)
 halo = s.radial_gradient([(0, "#FFFFFF"), (1, "#55AAFF", 0.3)], fx=0.4, fy=0.6)
-shadow = s.drop_shadow(dx=0, dy=4, blur=6, opacity=0.2)
-glow = s.glow(blur=8, color="#FFFFFF", opacity=0.45)
-tile = s.pattern("smGrid", "#FFFFFF", "#22778A", fg_opacity=0.4)  # 54 patterns: native-data-interface.md §1
-s.preset("hexagon",1080,50,80,70,fill="#22778A",rotate=15,filter=shadow)  # s/g: 176 presets, 11 connectors.
+shadow = s.drop_shadow(dx=0,dy=4,blur=6,opacity=0.2)
+glow = s.glow(blur=8,color="#FFFFFF",opacity=0.45)
+tile = s.pattern("smGrid","#FFFFFF","#22778A",fg_opacity=0.4)  # 54 patterns in native-data-interface.md §1
+s.preset("hexagon",1080,50,80,70,fill="#22778A",rotate=15,filter=shadow)  # s/g, 176 presets + 11 connectors
 # g.connector("bentConnector3", x,y,w,h, start_target=("src",3), end_target="dst:1", marker_end="arrow")
-# s.group(id,href="#slide-2") or absolute URI. No nesting or linked trigger_shape.
-# x=anchor (end->right, NOT box.x), y=top-of-box. 1 call/para (\n). Span dx>=0: no bullets.
-with s.group("hero-copy") as g:  # Group: playback unit; bounds=Rect(...), morph_staging off canvas
-    card = Rect(left.x,left.y,left.w,s.measure_text("Lake survey",left.w-32,size=48)["height"]+32)
-    box = card.inset(16)  # leading 1.5 <30 else 1.25
-    g.rect(*card, fill="#123456")
+# s.group(id,role="footer") skips auto animation. href="#slide-2" or URI. No nested links or linked trigger_shape.
+# x=anchor (end->right), y=top-of-box. 1 call/para (\n). Span dx>=0 excludes bullets.
+with s.group("hero-copy") as g:  # Group plays as one. bounds=Rect(...), off-canvas morph_staging
+    h = s.measure_text("Lake survey",left.w,size=48)["height"]  # leading 1.5 <30 else 1.25
+    box = Rect(left.x,left.y,left.w,h)
     bottom_y = g.text(box.x,box.y,box.w,"Lake survey",size=48,color="#FFFFFF",filter=glow,container=box)  # incl descent
-    g.text(72, card.bottom+20, 480, size=32, rotate=-5, stroke="#22778A", stroke_width=1,
-           spans=[("H", {}), ("2", {"sub":True}), ("S ", {"weight":"bold", "italic":True}),
+    g.text(72,bottom_y+20,480,size=32,rotate=-5,stroke="#22778A",stroke_width=1,
+           spans=[("H", {"font":"Cambria","fill":grad}), ("2", {"sub":True}), ("S ", {"weight":"bold","italic":True}),
                   ("ratio ", {"href":"https://example.com", "size":24}), ("a/b", {"formula":r"\frac{a}{b}"})])
     g.photo(*right, "lake.jpg", focal=(0.8, 0.2), clip="snip1Rect", filter=shadow)  # OR unit crop=(u,v,w,h)
-    g.ring(180, 340, 60, 48, sweep_deg=240, fill=grad)
-    g.arc(180,340,72, marker_end="arrow")
+    with g.subgroup("gauge") as dial:  # page coordinates
+        dial.ring(180,340,60,48,sweep_deg=240,fill=grad)
+        dial.arc(180,340,72,marker_end="arrow")
     g.line(280,340,560,340, stroke_width=3, dash="dashDot", marker_end="stealth")
     g.icon("chunk-filled/route",72,450,size=32)
-    g.rect(140, 450, 80, 36, fill=tile, rotate=10, filter=shadow)
+    g.rect(140,450,80,36,fill=tile,rotate=10,filter=shadow)
     g.boolean("subtract", [dict(type="rect",frame=[240,450,80,36]), dict(type="circle",cx=280,cy=468,r=8)], fill=halo)
 # union/subtract/intersect/combine(xor)/fragment/partition. type="text": text,x,y,font_size,font_family.
-# Also g.circle, ellipse, polygon, path, rule, picture_text(x,y,text,image=...,size=...).
+# g.circle, ellipse, polygon, g.path(join="round"), rule, picture_text(x,y,text,image=...,size=...)
 # s/g.line, rule, g.path: dash=(6,3)|preset, marker_start/end, marker_size="sm|med|lg".
 # no-crop: one intact original/page via fit="contain", anchor="top-left" (9, default center). Zoom only as extra.
 s.save(project / "svg_output" / "01.svg")
 s = Slide(project_path=project, font=FONT)
-# s.chart has 22 built-ins like waterfall_chart, funnel_chart, radar_chart, treemap_chart, bubble_chart, pareto_chart.
-# SVG only: bullet_chart, dumbbell_chart, heatmap_chart, gantt_chart, sankey_chart. data_visual_svg.py describe TYPE
+# s.chart has 17 native-ready types. data_visual_svg.py describe TYPE
+# 5 SVG-only types (*_chart) are bullet, dumbbell, heatmap, gantt, sankey.
 s.chart("n",dict(type="column_chart",frame=[60,90,560,360],categories=list("AB"),series=[dict(name="N",values=[3,7])]))
 s.table("totals", {"type":"record_table","frame":[680,120,520,300],"headers":["Team","N"],"rows":[["A",3],["B",7]]})
 # Draw fallback with s.native_object(key,payload,plot_area=(x,y,w,h)) as g: 22 charts or semantic-table.v2 (bounds=).
-# Auto-signed. See native-data-interface.md §2. Activate via --native-charts-and-tables.
+# Auto-signed. native-data-interface.md §2, --native-charts-and-tables
 s.component("map",60,510,width=140,height=140)
 s.mermaid("flow", {"frame":[230,500,420,160],"code":"flowchart LR\nA --> B"})
-s.diagram("steps", dict(kind="sequence",item_style="card",connector="arrow",frame=[680,425,520,140],
+s.diagram("steps", dict(kind="sequence",item_style="underline",connector="arrow",frame=[680,425,520,140],
     nodes=[dict(id=x,title=x) for x in ("plan","build","ship")],  # s.word_cloud too: diagram_fragment_svg.py
     theme=dict(border="#22778A",text="#123456",secondary_text="#445566",accent="#22778A",title_size=24,body_size=18)))
 s.formula("ratio",r"\frac{a}{b}",700,575,360,120,align="center",preview_text="a / b")
-s.save(project / "svg_output" / "02.svg")  # Trusted expand syncs hashes. force=True overwrites outside edits.
-# Sync icons, register svg_components.json, expand svg_components, mermaid_to_svg and data_visual_svg."""
+s.save(project/"svg_output"/"02.svg")  # Expand syncs hashes. force=True overwrites outside edits.
+# Sync icons, register svg_components.json, expand svg_components, mermaid_to_svg, data_visual_svg."""
 
 
 def main(argv: list[str] | None = None) -> int:
