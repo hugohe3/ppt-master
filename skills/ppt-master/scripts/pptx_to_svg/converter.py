@@ -22,7 +22,6 @@ import re
 import shutil
 import tempfile
 import zipfile
-from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from html import unescape
 from pathlib import Path, PurePosixPath
@@ -78,7 +77,7 @@ from .animation_import import (
     AnimationImportError,
     import_slide_animation,
 )
-from .color_resolver import ColorPalette
+from .color_resolver import ColorDiagnosticSink, ColorPalette
 from .emu_units import NS
 from .import_diagnostics import ImportDiagnostic, append_diagnostic
 from .ooxml_loader import (
@@ -307,7 +306,7 @@ def _palette_diagnostic_sink(
     *,
     part_path: str,
     slide_index: int | None = None,
-) -> Callable[[str, str, str], None]:
+) -> ColorDiagnosticSink:
     """Build a package-level diagnostic sink for palette initialization."""
     def _record(code: str, message: str, fallback: str) -> None:
         append_diagnostic(
@@ -464,9 +463,11 @@ def _make_palette(
     *,
     part_path: str,
     slide_index: int | None = None,
+    clr_map_part: PartRef | None = None,
+    clr_map_fallback: PartRef | None = None,
 ) -> ColorPalette:
     """Create one strict or tolerant palette with structured diagnostics."""
-    return ColorPalette(
+    palette = ColorPalette(
         master,
         theme,
         strict=options.strict,
@@ -476,6 +477,17 @@ def _make_palette(
             slide_index=slide_index,
         ),
     )
+    if clr_map_part is not None or clr_map_fallback is not None:
+        palette = palette.with_clr_map_override(
+            clr_map_part,
+            fallback_part=clr_map_fallback,
+            # The layout owns this diagnostic even when rendered through a slide.
+            fallback_diagnostic_sink=(
+                _palette_diagnostic_sink(result, part_path=clr_map_fallback.path)
+                if clr_map_fallback is not None else None
+            ),
+        )
+    return palette
 
 
 # ---------------------------------------------------------------------------
@@ -610,6 +622,8 @@ def convert_pptx_to_svg(
                 result,
                 part_path=slide.part.path,
                 slide_index=slide.index,
+                clr_map_part=slide.part,
+                clr_map_fallback=slide.layout,
             )
             _colors, slide_fonts = (
                 _extract_theme_info(slide_theme, slide_palette)
@@ -643,6 +657,8 @@ def convert_pptx_to_svg(
                     result,
                     part_path=slide.part.path,
                     slide_index=slide.index,
+                    clr_map_part=slide.part,
+                    clr_map_fallback=slide.layout,
                 )
                 _colors, slide_fonts = (
                     _extract_theme_info(slide_theme, slide_palette)
@@ -867,6 +883,7 @@ def _convert_inheritance_parts(
             options,
             result,
             part_path=layout.path,
+            clr_map_part=layout,
         )
         _colors, fonts = _extract_theme_info(theme, palette) if theme is not None else ({}, result.theme_fonts)
         result.layouts.append(_render_part(

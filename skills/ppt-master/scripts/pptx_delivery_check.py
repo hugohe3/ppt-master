@@ -21,7 +21,6 @@ Dependencies:
 from __future__ import annotations
 
 import argparse
-import copy
 import json
 import mimetypes
 import re
@@ -455,21 +454,7 @@ def _slide_palette(
     palette = cache[master_key]
     if palette is None:
         return None
-    override = slide.part.xml.find("p:clrMapOvr/a:overrideClrMapping", NS)
-    if (
-        override is None
-        and slide.part.xml.find("p:clrMapOvr/a:masterClrMapping", NS) is None
-        and slide.layout is not None
-    ):
-        override = slide.layout.xml.find("p:clrMapOvr/a:overrideClrMapping", NS)
-    if override is None:
-        return palette
-    slide_palette = copy.copy(palette)
-    slide_palette.clr_map = {
-        **palette.clr_map,
-        **{k: v for k, v in override.attrib.items() if isinstance(v, str)},
-    }
-    return slide_palette
+    return palette.with_clr_map_override(slide.part, fallback_part=slide.layout)
 
 
 def _slide_summary(
