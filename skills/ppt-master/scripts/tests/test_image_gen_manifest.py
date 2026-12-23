@@ -22,6 +22,17 @@ import image_gen  # noqa: E402
 from image_backends import backend_common  # noqa: E402
 
 
+class ManifestStatusTests(unittest.TestCase):
+    def test_missing_status_offers_an_example_without_modifying_the_input(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "image_prompts.json"
+            original = json.dumps({"items": [{"filename": "lake.jpg", "prompt": "Lake", "aspect_ratio": "3:2"}]})
+            path.write_text(original, encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, r'''missing required field 'status'.*"status": "Pending"'''):
+                image_gen.load_manifest(str(path))
+            self.assertEqual(path.read_text(encoding="utf-8"), original)
+
+
 class ManifestOutputNameTests(unittest.TestCase):
     def test_dotted_filenames_do_not_overwrite_each_other(self) -> None:
         from PIL import Image

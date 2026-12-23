@@ -647,6 +647,20 @@ class PageTests(unittest.TestCase):
             group.text(70, 120, 250, "Label", container=(60, 90, 260, 120))
         self.assertEqual(len(self.check_page()[1]), 1)
 
+    def test_text_box_uses_rectangle_anchors_and_checks_ink(self) -> None:
+        g = self.slide.group("badge")
+        g.text_box((72, 52, 326, 38), "示意场景", size=16)
+        g.text_box(Rect(72, 120, 326, 80), align="right", spans=[("Two", {"weight": "bold"})])
+        g.text_box((72, 220, 326, 90), "Line 1\nLine 2", align="left", valign="top")
+        g.text(235, 350, 326, "Legacy", align="middle")
+        with self.assertRaisesRegex(ValueError, "bottom overflow"):
+            g.text_box((72, 410, 160, 14), "Too\ntall", size=20)
+        with self.assertRaisesRegex(ValueError, r"canvas.*badge.*left overflow.*text_box"):
+            g.text(20, 52, 326, "示意场景", align="center", size=16)
+        items = self.check_page().findall("./{*}g/{*}text")
+        self.assertEqual([(el.get("x"), el.get("text-anchor")) for el in items],
+                         [("235", "middle"), ("398", "end"), ("72", "start"), ("235", "middle")])
+
     def test_container_tolerates_only_roundoff_at_its_edges(self) -> None:
         group = self.slide.group("roundoff")
         card = Rect(20, 100, 250, 24)
@@ -831,6 +845,25 @@ class PageTests(unittest.TestCase):
             self.slide.group("light")
         with self.assertRaises(ValueError):
             self.slide.linear_gradient([(1, "#FFFFFF"), (0, "#AAAAAA")])
+
+    def test_shape_opacity_channels_and_line_width(self) -> None:
+        g = self.slide.group("light")
+        g.rect(40, 50, 150, 80, fill="#112233", fill_opacity=.25, stroke="#FFFFFF", stroke_opacity=.75)
+        g.circle(300, 80, 30, fill=("#336699", .5), fill_opacity=.6, opacity=.5)
+        g.line(40, 200, 420, 200, width=2)
+        self.slide.line(40, 250, 420, 250, width=3)
+        xml = self.check_page()
+        rect = xml.find("./{*}g/{*}rect")
+        self.assertEqual((rect.get("fill-opacity"), rect.get("stroke-opacity")), ("0.25", "0.75"))
+        self.assertEqual(xml.find("./{*}g/{*}circle").get("fill-opacity"), "0.15")
+        self.assertEqual(xml.find("./{*}g/{*}line").get("stroke-width"), "2")
+        self.assertEqual(xml.find("./{*}line").get("stroke-width"), "3")
+        for obj in (self.slide, g):
+            with self.assertRaises(ValueError):
+                obj.line(40, 50, 80, 50, width=1, stroke_width=5)
+        for invalid in ({"fill_opacity": 1.5}, {"stroke_opacity": -1}):
+            with self.assertRaises(ValueError):
+                g.rect(0, 0, 80, 80, fill="#112233", **invalid)
 
     def test_all_pattern_presets_and_transparent_background(self) -> None:
         presets = sorted(SVGQualityChecker._OOXML_PATTERN_PRESETS)

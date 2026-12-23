@@ -25,6 +25,9 @@ from pptx_shapes import (
     validate_ooxml_xfrm,
 )
 from pptx_effects import (
+    PICTURE_CONTROLS,
+    arch_geometry,
+    picture_effects,
     EFFECT_REASON_ATTR,
     EFFECT_STATUS_ATTR,
     NATIVE_EFFECT_ATTR,
@@ -3633,6 +3636,9 @@ def convert_text(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
             'anchor="t" anchorCtr="0">\n<a:spAutoFit/>\n</a:bodyPr>'
         )
 
+    if warp := arch_geometry(elem):
+        body_pr_xml = body_pr_xml.replace(">", ">" + warp, 1)
+
     def _shape_xml(sp_id: int, sp_paragraphs_xml: str) -> str:
         return f'''<p:sp>
 <p:nvSpPr>
@@ -4962,6 +4968,7 @@ def _convert_picture(
         r_id = _register_image_media(ctx, img_format, img_data)
     shape_id = _claim_element_shape_id(elem, ctx)
     effect_xml = _element_effect_xml(elem, ctx)
+    effect_xml = picture_effects(image, effect_xml)
     src_rect_xml = _src_rect_xml(src_rect)
     blip_xml = _build_image_blip_xml(r_id, get_element_opacity(image, ctx), svg_r_id=svg_r_id)
     description = shape_description_attr(image)
@@ -5104,6 +5111,7 @@ _NESTED_CROP_OUTER_ATTRIBUTES = frozenset({
     'height',
 })
 _NESTED_CROP_IMAGE_ATTRIBUTES = frozenset({
+    *PICTURE_CONTROLS.values(),
     'clip-path',
     'data-pptx-alt',
     'href',

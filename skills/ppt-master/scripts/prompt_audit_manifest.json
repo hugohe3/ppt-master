@@ -208,6 +208,7 @@
       ],
       "files": [
         "skills/ppt-master/workflows/generate-pptx.md",
+        "skills/ppt-master/references/visual-intent.md",
         "skills/ppt-master/references/strategist.md",
         "skills/ppt-master/references/confirm-surface.md",
         "skills/ppt-master/references/canvas-formats.md",
@@ -272,7 +273,8 @@
         "stage.generate.executor.flat"
       ],
       "files": [
-        "skills/ppt-master/workflows/profiles/quick-generate.md"
+        "skills/ppt-master/workflows/profiles/quick-generate.md",
+        "skills/ppt-master/references/visual-intent.md"
       ],
       "max_tokens": 70000
     },

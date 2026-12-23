@@ -48,7 +48,7 @@ w = ws × s;  h = hs × s;  x = x0 + ax × (W - w);  y = y0 + ay × (H - h)
 | `curve-spine` | Ordered `u[i]` on `C(u)` (`‖C'(u[i])‖ > 0`); `d[i] = normalize(C'(u[i]))`, `n[i] = (-d[i].y, d[i].x)`, `p[i] = C(u[i]) + e[i] × n[i]` |
 | `panel` | Convex quad `A,B,C,D` (consistent winding): `F(u,v) = (1-u)(1-v)A + u(1-v)B + uvC + (1-u)vD`; split monotone `u`/`v` intervals into 2D quad cells |
 
-**Angle mechanisms**: clip-shape angle (bitmap upright, contour angled), parent-group rotation (rotate carriers/frames/labels together around one pivot), or curve-spine tangent `atan2(d[i].y, d[i].x)`. **Forbidden — unsupported deformation**: no shear, skew, or true perspective; a `panel` is a set of 2D quadrilateral clips/crops, never a warped image plane.
+**Angle mechanisms**: clip-shape angle (bitmap upright, contour angled), parent-group rotation (rotate carriers/frames/labels together around one pivot), or curve-spine tangent `atan2(d[i].y, d[i].x)`. Keep SVG panels flat without shear, skew or projective transforms.
 
 ---
 
@@ -57,4 +57,4 @@ w = ws × s;  h = hs × s;  x = x0 + ax × (W - w);  y = y0 + ay × (H - h)
 - Never stretch an image to fit residual space — recompose regions, adjust gaps, or switch between contain and fill.
 - Never let fill crop out focal or required content — adjust anchor, enlarge region, or switch to contain.
 - Keep peer scale, spacing, and shared direction consistent (or explicitly weighted/bounded) and remove any parent contour with no visible structural role.
-- Replace any shear/skew/perspective intent with 2D quadrilateral carriers and focal-safe crops.
+- For actual Office camera presets see [native picture treatments](./svg-effects.md#native-picture-treatments). Use upright, focal-safe crops in 2D quadrilateral frames for simulated depth.

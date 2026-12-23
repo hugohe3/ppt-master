@@ -201,6 +201,8 @@ Motion implementation is owned by [`animations.md`](./animations.md); these entr
 
 ### 7.1 Combination Procedure
 
+**Reference — adaptable regions.** For jobs from [composition recall](./visual-intent.md) §2, call `from composition_recall import composition_regions` then `boxes = composition_regions(job, items, (x,y,w,h), gap=16)`. For a matching spatial study, use `catalog_regions(read_catalog(path), page, (x,y,w,h))` from the same module. Check clear space for copy before choosing among candidates. Move or omit decorative regions. Compute `catalog_clips(catalog, page, boxes)` **after** moving boxes and pass a matching `clip` to `g.photo` for shaped photos. Feed named rectangles into editable text, photos, plots or grouped evidence. Confirm the lead and grouping from content. Verify each caption fits. When facts conflict with an attractive silhouette, change the regions.
+
 | Pass | Decision |
 |---|---|
 | Skeleton | Select the page relationship (`P` or custom); compatible relationships may share one page |
@@ -211,12 +213,32 @@ Motion implementation is owned by [`animations.md`](./animations.md); these entr
 | Integrate | Reuse contours, baselines, gap rhythm, palette, and required registration |
 | Stop | Drop any optional layer that repeats a job, competes with the message, lacks an asset, or weakens legibility/editability |
 
+**Reference — read the supporting layers.** Follow [visual intent](./visual-intent.md) §2. Use `--technique` to narrow a job search when a treatment is relevant. Check where the effect ends relative to the subject, edge and label.
+
+| Visual question | What to inspect in the reference |
+|---|---|
+| Where can the viewer read? | Local contrast under the entire line, including the unit. Compare an atmospheric field behind the text with opacity on the glyphs themselves. |
+| Which objects belong together? | Shared support, gap rhythm and repeated marks across distant labels. Preserve an independent shape or wording cue when color carries a relationship. |
+| What establishes depth? | Occlusion, contact edge and perspective first. Distinguish a broad shadow under a surface from a short one at an inset. Protect documentary details. |
+| What leads the eye onward? | Check turns in the reading path. A recurring contour can link a sequence without encoding a numerical slope. |
+
 ### 7.2 High-Order Geometry Recipes
+
+**Reference — photo arrays.** Use `g.photos()` ([`executor-base.md`](./executor-base.md) §1.3) with one optional `focals` entry per file or one `focal` for the whole panorama. Use `s.photo_groups(*box, files, ids=names, layout="fan")` for independent entrances. Add each caption to its returned `(group, frame)`. Options include `border`, `border_width`, `filter=shadow` and `source_inset` to trim printed margins. Use `backing="#FFFFFF"` for a paper mount that casts the shadow. Check narrow ends.
+
+| Relationship | Layout options |
+|---|---|
+| Peers or a shared horizon | `strip`, `fan`, `bow`, `wave`, `slant`, `fold` |
+| Two states with a curved division | `seam` with exactly two windows |
+| One lead or a progression | `focus` with the lead first, `steps` for increasing height |
+| Irregular neighbors | `mosaic` with one normalized `centers=[(u,v),...]` site per picture |
+
+Set `gap` in canvas units. Adjust `bend` (0–1 exclusive) for curvature, slant, first step inset or lead width where applicable. Inspect narrow ends, horizon and subject visibility. Use intact `g.photo(..., fit="contain")` for no-crop originals. Keep documentary evidence and text out of seams.
 
 | Page job | Construction recipe |
 |---|---|
 | Mixed-ratio photos in one visual rhythm | `#P3-06` + `#M1-01` + `#M2-01`: repeat equal-size parallelogram carriers on one horizontal `vector` with fixed positive advance and alternating transverse offsets, fill-crop each upright bitmap, overlay a same-contour directional scrim, keep labels native |
-| Ceremonial fan or arc of peer photos | `#P3-22` + `#M1-01`: repeat one equal-width slanted strip contour along an arc with fixed angular advance and constant gutters; clip one upright focal-safe photo per strip |
+| Ceremonial fan or arc of peer photos | `#P3-22` + `#M1-01` — `layout="fan"` shares two continuous arcs, keeping each picture upright. Match arc rise with `bend` and inner-to-outer span with `inner_ratio` |
 | Immersive curved photo wall | `#P3-24` + `#M1-02` + optional `#M2-08`: derive every cell from one cylindrical mapping (curved top/bottom edges on shared row arcs, straight slanted sides, even gutters), keep bitmaps upright with zero shear/skew, and fade/omit central columns for a native title |
 | Folded or louvered photo surface | `#M1-11` + `#M2-03`: cut one source into equal-width registered strips and alternate subtly darker/lighter washes per strip so seams read as folds while each strip stays addressable |
 | Mixed evidence bento field | `#P3-12` + `#P3-14` + `#P2-05`: pack cells sharing one corner radius and gap rhythm, mixing image cells with native KPI/text cells anchored by one oversized cell |

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Shared diagnostic contract for unsupported imported object effects."""
+"""Native picture and text effects plus imported object diagnostics."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import base64
 import binascii
 import hashlib
 import json
+import math
 from xml.etree import ElementTree as ET
 
 
@@ -39,6 +40,81 @@ _RELATIONSHIPS_NAMESPACE = (
 )
 
 
+PICTURE_CONTROLS = {
+    "camera": "data-pptx-camera", "reflection": "data-pptx-reflection",
+    "soft_edge": "data-pptx-soft-edge", "bevel": "data-pptx-bevel",
+    "inner_shadow": "data-pptx-inner-shadow", "yaw": "data-pptx-yaw",
+    "depth": "data-pptx-depth",
+}
+CAMERAS = frozenset({
+    "orthographicFront", "perspectiveLeft", "perspectiveRight", "perspectiveFront",
+    "perspectiveContrastingRightFacing", "perspectiveContrastingLeftFacing",
+    "perspectiveHeroicExtremeRightFacing", "perspectiveHeroicExtremeLeftFacing",
+    "isometricBottomDown", "isometricTopUp",
+})
+TEXT_ARCH = "data-pptx-text-arch"
+
+
+def arch_geometry(elem: ET.Element) -> str:
+    """Return a constrained native text preset for a single editable line."""
+    kind = elem.get(TEXT_ARCH)
+    if kind is None:
+        return ""
+    if elem.tag.rsplit("}", 1)[-1] != "text" or kind not in ("textArchUp", "textArchDown"):
+        raise ValueError("Use textArchUp or textArchDown on a text element")
+    return f'<a:prstTxWarp prst="{kind}"><a:avLst/></a:prstTxWarp>'
+
+
+def picture_effects(elem: ET.Element, existing: str = "") -> str:
+    """Construct Office effects from typed options. Never accept arbitrary effect XML."""
+    if not any(key in elem.attrib for key in PICTURE_CONTROLS.values()):
+        return existing
+    if elem.tag.rsplit("}", 1)[-1] != "image":
+        raise ValueError("Use picture effects only on an image")
+    camera = elem.get(PICTURE_CONTROLS["camera"], "orthographicFront")
+    if camera not in CAMERAS:
+        raise ValueError(f"Choose a supported Office camera from {sorted(CAMERAS)}")
+
+    def unit(name, maximum, multiplier):
+        value = float(elem.get(PICTURE_CONTROLS[name], "0"))
+        if not math.isfinite(value) or not 0 <= value <= maximum:
+            raise ValueError(f"Use {name} between 0 and {maximum}")
+        return round(value * multiplier)
+
+    reflection = unit("reflection", 1, 100000)
+    soft = unit("soft_edge", 2147483647 / 9525, 9525)
+    bevel = unit("bevel", 2147483647 / 9525, 9525)
+    shadow = unit("inner_shadow", 2147483647 / 9525, 9525)
+    parts = []
+    if shadow:
+        parts.append(f'<a:innerShdw blurRad="{shadow}" dist="0"><a:srgbClr val="000000">'
+                     '<a:alpha val="45000"/></a:srgbClr></a:innerShdw>')
+    if reflection:
+        parts.append(f'<a:reflection blurRad="38100" stA="52000" endA="0" endPos="{reflection}" '
+                     'dir="5400000" sy="-100000" algn="bl" rotWithShape="0"/>')
+    if soft:
+        parts.append(f'<a:softEdge rad="{soft}"/>')
+    if parts:
+        if existing or elem.get(NATIVE_EFFECT_ATTR):
+            raise ValueError("Use a separate layer for a filter or imported effect with picture treatments")
+        existing = "<a:effectLst>" + "".join(parts) + "</a:effectLst>"
+    depth = unit("depth", 2147483647 / 9525, 9525)
+    if bevel or depth or PICTURE_CONTROLS["camera"] in elem.attrib or PICTURE_CONTROLS["yaw"] in elem.attrib:
+        angle = float(elem.get(PICTURE_CONTROLS["yaw"], "0"))
+        if not -90 < angle < 90:
+            raise ValueError("Keep the picture facing the viewer with yaw between -90 and 90 degrees")
+        # Office stores rotations in positive 1/60000th degrees.
+        turn = round(angle * 60000) % 21600000
+        rotation = f'<a:rot lat="0" lon="{turn}" rev="0"/>' if turn else ""
+        fov = ' fov="3600000"' if camera.startswith("perspective") else ""
+        existing += (f'<a:scene3d><a:camera prst="{camera}"{fov}>{rotation}</a:camera>'
+                     '<a:lightRig rig="threePt" dir="t"/></a:scene3d>')
+    if bevel or depth:
+        edge = f'<a:bevelT w="{bevel}" h="{bevel}"/>' if bevel else ""
+        existing += f'<a:sp3d extrusionH="{depth}">{edge}</a:sp3d>'
+    return existing
+
+
 def project_effect_status_errors(root: ET.Element) -> list[str]:
     """Return blocking diagnostics for invalid or unsupported effect metadata."""
     errors: set[str] = set()
@@ -48,6 +124,11 @@ def project_effect_status_errors(root: ET.Element) -> list[str]:
         for child in parent
     }
     for elem in root.iter():
+        try:
+            picture_effects(elem)
+            arch_geometry(elem)
+        except ValueError as exc:
+            errors.add(f"{_element_label(elem)}: {exc}")
         raw_status = elem.get(EFFECT_STATUS_ATTR)
         raw_reason = elem.get(EFFECT_REASON_ATTR)
         raw_native = elem.get(NATIVE_EFFECT_ATTR)

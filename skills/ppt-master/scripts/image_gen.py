@@ -672,7 +672,8 @@ def load_manifest(path: str) -> dict:
             raise ValueError(f"{prefix} must be an object")
         for field in REQUIRED_ITEM_FIELDS:
             if field not in item:
-                raise ValueError(f"{prefix} missing required field '{field}'")
+                hint = f'. Start new items with "status": "{STATUS_PENDING}".' if field == "status" else ""
+                raise ValueError(f"{prefix} missing required field '{field}'{hint}")
             if not isinstance(item[field], str) or not item[field].strip():
                 raise ValueError(
                     f"{prefix} field '{field}' must be a non-empty string"
@@ -1541,8 +1542,9 @@ def main() -> None:
     parser.add_argument(
         "--manifest", default=None, metavar="IMAGE_PROMPTS_JSON",
         help=(
-            "Path to image_prompts.json. Runs every Pending/Failed item in "
-            "parallel; writes status back to the manifest as each completes."
+            f"Path to image_prompts.json. Each item needs {', '.join(REQUIRED_ITEM_FIELDS)}. "
+            f'Start new items with "status": "{STATUS_PENDING}". Include page_role and text_policy. '
+            "Runs Pending/Failed items in parallel and records each result."
         ),
     )
     parser.add_argument(

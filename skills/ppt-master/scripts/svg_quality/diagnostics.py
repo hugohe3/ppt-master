@@ -103,7 +103,7 @@ def text_container_issue(
     direction = {"top": "down", "bottom": "up", "left": "right", "right": "left"}[edge]
     message = (
         f"{result.get('file', '')} [{group_id or 'anonymous group'}] "
-        f"text exceeds rect {edge} by {amount:.2f}px "
+        f"text exceeds {metrics['host_kind']} {edge} by {amount:.2f}px "
         f"({lines} {'line' if lines == 1 else 'lines'}, {dimension} {required:.2f}px required, "
         f"{available:.2f}px available) — {subject}"
     )
@@ -111,6 +111,8 @@ def text_container_issue(
         result, "warning", message, rule="text_container_overflow",
         repair_kind="layout_decision", element_id=text.get("id"), group_id=group_id,
         metrics=metrics, fix_hint=(
+            "Center the label with g.text_box((cx-r, cy-r, 2*r, 2*r), label)."
+            if metrics["host_kind"] == "circle" else
             f"Increase the rectangle {dimension}, move the text {direction}, "
             "or widen the text box and reflow the lines."
         ),

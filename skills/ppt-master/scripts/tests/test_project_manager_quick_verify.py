@@ -557,6 +557,22 @@ class QuickVerifyTests(unittest.TestCase):
         for value in ("6.0px", "overview", "conclusion"):
             self.assertIn(value, finding["sample"])
 
+    def test_image_over_text_keeps_the_label_and_file_ahead_of_spacing(self) -> None:
+        from project_management.quick_verify import _compact_warnings
+
+        items = [
+            {"rule": "crowded_sibling_panels", "count": 3},
+            {"rule": "image_over_text", "count": 1, "files": ["02.svg"],
+             "sample": "Foreground image 'shed' may cover '03' (16.6px). Move the label."},
+            {"rule": "text_container_overflow", "count": 2},
+        ]
+        warnings = _compact_warnings({"warning_summary": items}, {})
+        self.assertEqual([w["rule"] for w in warnings], [
+            "text_container_overflow", "image_over_text", "crowded_sibling_panels",
+        ])
+        self.assertEqual(warnings[1]["files"], ["02.svg"])
+        self.assertEqual(warnings[1]["sample"], "Foreground image 'shed' may cover '03' (16.6px)")
+
     def test_priority_and_byte_budget_with_many_warning_rules(self) -> None:
         from project_management.quick_verify import _compact_warnings, _json_receipt
 

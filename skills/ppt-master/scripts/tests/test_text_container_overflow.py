@@ -88,6 +88,19 @@ class TextContainerTests(unittest.TestCase):
                 self.assertAlmostEqual(metrics['overflow_bottom_px'], bottom)
                 self.assertEqual(metrics['overflow_right_px'], 0)
 
+    def test_circular_badge_requires_an_adjacent_centered_straddling_label(self) -> None:
+        plate = '<circle cx="570" cy="342" r="18" fill="#B44732"/>'
+        label = '<text x="570" y="366.375" font-size="17" text-anchor="middle" fill="#FFFDF7">01</text>'
+        hit, = self._check('<circle cx="570" cy="342" r="21" fill="#FFFDF7"/>' + plate + label)
+        self.assertEqual(hit['metrics']['host_kind'], 'circle')
+        self.assertEqual(hit['metrics']['host_bounds'], [552, 324, 36, 36])
+        self.assertIn('text_box', hit['fix_hint'])
+        for y in ('348.375', '390'):
+            self.assertEqual(self._check(plate + label.replace('366.375', y)), [])
+        self.assertEqual(self._check(plate + label.replace('middle', 'start')), [])
+        self.assertEqual(self._check(plate.replace('#B44732', 'none') + label), [])
+        self.assertEqual(self._check(label + plate), [])
+
     def test_borderline_and_exact_threshold_do_not_warn(self) -> None:
         # The measured 0.75 px PDF spill corresponds to 1.66 px in the SVG.
         self.assertEqual(self._check(
@@ -148,6 +161,17 @@ class TextContainerTests(unittest.TestCase):
                 )
                 findings = self._check(defs + rect + text, attributes='fill="url(#shade)"')
                 self.assertEqual(len(findings), count)
+
+    def test_centered_badge_text_uses_center_not_backplate_edge(self) -> None:
+        def label(x, y=125):
+            return f'<text x="{x}" y="{y}" font-size="20" text-anchor="middle">Sat 1</text>'
+
+        issue, = self._check(_RECT + label(100))
+        self.assertGreater(issue["metrics"]["overflow_left_px"], 15)
+        self.assertEqual(self._check(_RECT + label(200)), [])
+        self.assertEqual(self._check(_RECT + label(100, 115)), [])
+        self.assertEqual(self._check(_RECT + _RECT.replace('x="100"', 'x="300"') + label(300)), [])
+        self.assertEqual(self._check(_RECT.replace('height="40"', 'height="160"') + label(100, 186)), [])
 
     def test_unrelated_or_ambiguous_rectangles_are_not_hosts(self) -> None:
         for name, body in {

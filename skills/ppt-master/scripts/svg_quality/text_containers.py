@@ -36,11 +36,16 @@ def infer_host(
             continue
         if top <= canvas[1] + 0.15 * height and w >= 0.70 * width:
             continue
-        if not left + 0.10 * font_size <= anchor_x <= right - 0.10 * font_size:
-            continue
         if not top + 0.65 * font_size <= baseline <= bottom - 0.12 * font_size:
             continue
-        if left <= center_x <= right:
+        # A middle-anchored label using the plate's left edge as its x origin
+        # straddles that edge. Only infer this case for compact, centered labels.
+        on_edge = (h <= 3 * font_size and w <= 14 * font_size
+                   and abs(anchor_x - center_x) <= 0.5
+                   and min(abs(anchor_x - left), abs(anchor_x - right)) <= 0.5
+                   and 0.05 * font_size <= baseline - (top + bottom) / 2 <= 0.55 * font_size)
+        interior = left + 0.10 * font_size <= anchor_x <= right - 0.10 * font_size
+        if on_edge or (interior and left <= center_x <= right):
             candidates.append(rect)
     if not candidates:
         return None
@@ -53,6 +58,19 @@ def infer_host(
         ):
             return None
     return candidates[0]
+
+
+def matches_badge_edge(plate: Bounds, text: Bounds, anchor_x: float, size: float) -> bool:
+    """Identify a short centered label straddling its circular badge's top or bottom."""
+    left, top, right, bottom = plate
+    width, height = right - left, bottom - top
+    if not (1.5 * size <= height <= 3.5 * size and abs(width - height) < 0.5):
+        return False
+    x, y, end_x, end_y = text
+    if x < left or end_x > right or abs(anchor_x - (left + right) / 2) > 0.5:
+        return False
+    # Adjacent captions completely outside the circle are a different layout.
+    return min(end_y, bottom) - max(y, top) >= 0.3 * size and (y < top or end_y > bottom)
 
 
 def overflow_metrics(

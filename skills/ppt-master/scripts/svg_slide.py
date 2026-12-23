@@ -8,6 +8,7 @@ under references.
 
 Usage:
     python3 scripts/svg_slide.py describe
+    python3 scripts/svg_slide.py describe photo
 
 Examples:
     slide = Slide()
@@ -43,6 +44,7 @@ from console_encoding import configure_utf8_stdio  # noqa: E402
 from delivery_artifacts import file_sha256, write_atomic_json  # noqa: E402
 from diagram_layout.colors import _luminance, contrast_text, readable, tint_toward  # noqa: E402
 from hyperlink_contract import parse_hyperlink_target  # noqa: E402
+from pptx_effects import PICTURE_CONTROLS, TEXT_ARCH, arch_geometry, picture_effects  # noqa: E402
 from pptx_shapes import CONNECTOR_PRESET_TYPES  # noqa: E402
 from pptx_to_svg.ln_to_svg import SIZE_BUCKET, _build_arrow_marker  # noqa: E402
 from pptx_to_svg.preset_authoring import (  # noqa: E402
@@ -302,7 +304,7 @@ def _frame(rect):
 
 def _validate_crop(crop, focal):
     if focal is not None:
-        raise ValueError("crop and focal are mutually exclusive")
+        raise ValueError("crop and focal are mutually exclusive. Use crop for an exact window or focal for cover fitting.")
     if (not isinstance(crop, tuple) or len(crop) != 4
             or any(type(n) not in (int, float) or not 0 <= n <= 1 for n in crop)):
         raise ValueError("Use crop=(u, v, w, h) with four source fractions in [0, 1]")
@@ -345,7 +347,7 @@ def _frame_overflow(frame: Rect, limit: Rect) -> dict[str, float]:
     return {side: a - b for side, (a, b) in edges.items() if a > b + 1e-6}
 
 
-def _check_text_container(frame: Rect, container: Rect, group_id: str, lines: int) -> None:
+def _check_text_container(frame: Rect, container: Rect, group_id: str, lines: int, boundary="container") -> None:
     """Check the positioned frame before adding text to the group."""
     overflow = _frame_overflow(frame, container)
     if not overflow:
@@ -369,13 +371,25 @@ def _check_text_container(frame: Rect, container: Rect, group_id: str, lines: in
         fixes.extend(("widen the container", "adjust the horizontal anchor"))
     actions = ", ".join(fixes) + " or reflow the content"
     line_count = "1 line" if lines == 1 else f"{lines} lines"
+    hint = ""
+    if "left" in overflow or "right" in overflow:
+        hint = ' For centered text use x=box.cx, for end use x=box.right, or pass g.text_box((x,y,w,h), content).'
     raise ValueError(
-        f"Text exceeds container in group {group_id!r} ({line_count}), "
-        f"{', '.join(details)}. Try to {actions}."
+        f"Text exceeds {boundary} in group {group_id!r} ({line_count}), "
+        f"{', '.join(details)}. Try to {actions}.{hint}"
     )
 
 
-def _style(fill="none", stroke="none", stroke_width=1, opacity=None, dash=None, filter=None):
+def _text_align(align: str) -> str:
+    anchors = {"start": "start", "middle": "middle", "end": "end",
+               "left": "start", "center": "middle", "right": "end"}
+    if align not in anchors:
+        raise ValueError("Use start, middle, end (or left, center, right)")
+    return anchors[align]
+
+
+def _style(fill="none", stroke="none", stroke_width=1, opacity=None, dash=None, filter=None, *,
+           fill_opacity=None, stroke_opacity=None):
     attrs = _paint("fill", fill) | _paint("stroke", stroke)
     if attrs["stroke"] != "none":
         _positive(stroke_width)
@@ -389,14 +403,27 @@ def _style(fill="none", stroke="none", stroke_width=1, opacity=None, dash=None, 
                 # The native exporter keeps just the first pair of a custom array.
                 preset, values = parsed
                 attrs["stroke-dasharray"] = _numbers(values if preset else values[:2])
-    if opacity is not None:
-        for channel in ("fill", "stroke"):
-            if attrs[channel] != "none":
-                key = channel + "-opacity"
-                attrs[key] = _num(_unit(opacity) * float(attrs.get(key, 1)))
+    for channel, alpha in (("fill", fill_opacity), ("stroke", stroke_opacity)):
+        if alpha is not None:
+            _unit(alpha)
+        if attrs[channel] != "none" and (opacity is not None or alpha is not None):
+            key = channel + "-opacity"
+            multiplier = _unit(opacity) if opacity is not None else 1
+            if alpha is not None:
+                multiplier *= alpha
+            attrs[key] = _num(multiplier * float(attrs.get(key, 1)))
     if filter is not None:
         attrs["filter"] = filter
     return attrs
+
+
+def _line_width(stroke_width, width):
+    """Accept the rule spelling on lines without silently resolving conflicting widths."""
+    if width is None:
+        return 1 if stroke_width is None else stroke_width
+    if stroke_width is not None:
+        raise ValueError("Use only one of stroke_width or width on a line")
+    return width
 
 
 def _stroke_attrs(cap=None, join=None, miterlimit=None):
@@ -574,6 +601,20 @@ class Slide:
         self._groups.append(group)
         return group
 
+    def photo_groups(self, x: float, y: float, w: float, h: float,
+                     sources: Sequence[str | Path] | str | Path, *, ids: Sequence[str],
+                     layout: str, **options) -> tuple[tuple[Group, Rect], ...]:
+        """Compose one playback group per window. Append captions to the returned groups."""
+        if isinstance(ids, str) or any(not isinstance(i, str) or not _ID_RE.fullmatch(i) for i in ids):
+            raise ValueError("Supply a sequence of valid top-level group ids")
+        if isinstance(sources, (str, Path)):
+            options.setdefault("count", len(ids))
+        windows = Group._photo_windows(self, x, y, w, h, sources, layout=layout, **options)
+        if len(ids) != len(windows) or len(set(ids)) != len(ids) or self._ids.intersection(ids):
+            raise ValueError("Supply one unique unused group id per picture window")
+        groups = [self.group(key) for key in ids]
+        return tuple((group, group._add_window(*window)) for group, window in zip(groups, windows))
+
     def background(self, fill: Paint) -> Slide:
         """Replace the full-canvas base paint promoted to the native slide background."""
         attrs = _paint("fill", fill)
@@ -745,9 +786,11 @@ class Slide:
         return ET.Element("line", self._line_ends(attrs, start, end, size))
 
     def line(self, x1: float, y1: float, x2: float, y2: float, *, stroke: Paint = "#333333",
-             stroke_width: float = 1, opacity: float = 1, dash: Dash = None, cap: str | None = None,
+             stroke_width: float | None = None, width: float | None = None,
+             opacity: float = 1, dash: Dash = None, cap: str | None = None,
              marker_start: str | None = None, marker_end: str | None = None,
              marker_size: str = "med", id: str | None = None) -> Slide:
+        stroke_width = _line_width(stroke_width, width)
         return self.rule(x1, y1, x2, y2, stroke=stroke, width=stroke_width, opacity=opacity, dash=dash, cap=cap,
                          marker_start=marker_start, marker_end=marker_end, marker_size=marker_size, id=id)
 
@@ -851,7 +894,7 @@ class Slide:
         return f"url(#{key})"
 
     def _photo(self, frame, src, focal, fit, clip, adjustments, rx, alt, filter, *,
-               crop, opacity, anchor="center", background_id=None):
+               crop, opacity, anchor="center", background_id=None, resolved=None, effects=None):
         if fit not in ("cover", "contain"):
             raise ValueError("Use cover or contain")
         if not isinstance(anchor, str) or anchor not in _IMAGE_ANCHORS:
@@ -865,7 +908,7 @@ class Slide:
         if crop is not None:
             _validate_crop(crop, focal)
         fx, fy = map(_unit, focal) if focal is not None else (0.5, 0.5)
-        href, (iw, ih) = self._image(src)
+        href, (iw, ih) = resolved if resolved is not None else self._image(src)
         attrs = _attrs(href=href, data_pptx_alt=alt.strip() if alt else None, opacity=opacity)
         window = _source_window(*crop) if crop is not None else None
         if fit == "cover" and (fx, fy) != (0.5, 0.5):
@@ -888,6 +931,14 @@ class Slide:
             if crop is not None:
                 mode = "none"
             image = node = ET.Element("image", attrs | _frame(target), preserveAspectRatio=mode)
+        if effects is not None:
+            if not isinstance(effects, Mapping) or effects.keys() - PICTURE_CONTROLS.keys():
+                raise ValueError(f"Choose picture controls from {list(PICTURE_CONTROLS)}")
+            for key, value in effects.items():
+                if key != "camera" and type(value) not in (float, int):
+                    raise ValueError(f"Use a numeric picture effect value for {key}")
+                image.set(PICTURE_CONTROLS[key], str(value))
+            picture_effects(image, filter or "")
         contour = None
         if clip is not None or rx or adjustments or (window is not None and not nested):
             clip_id = self._id(None, "clip")
@@ -1224,6 +1275,15 @@ def _contour(frame, clip_id, clip, adjustments, rx):
     return ET.fromstring(xml)[0]
 
 
+def _picture_outline(frame, contour, border, border_width):
+    """Trace the visible silhouette in slide coordinates, independent of source cropping."""
+    if border is None:
+        return None
+    outline = contour if contour is not None else ET.Element("rect", _frame(frame))
+    outline.attrib.update(_style("none", border, border_width))
+    return outline
+
+
 def _project_contour(shape, frame, crop):
     """Apply the inverse viewport mapping without a transform on the clip child."""
     sx, sy = crop.w / frame.w, crop.h / frame.h
@@ -1531,8 +1591,17 @@ class Group:
         limit = self._root._bounds
         if limit is None and not self._root._staging:
             limit = Rect(0, 0, self._slide.width, self._slide.height)
-        if limit and _frame_overflow(frame, limit):
-            raise ValueError("Text exceeds group or canvas bounds. Reflow or reposition it.")
+        if limit:
+            _check_text_container(frame, limit, group_id, lines, "group or canvas bounds")
+
+    def text_box(self, frame: Frame | Rect, content: str = "", *, align: str = "center",
+                 valign: str = "middle", **style) -> float:
+        """Place a measured label inside a left/top/width/height box. Keep text() anchor semantics."""
+        box = Rect(*frame)
+        anchor = _text_align(align)
+        x = {"start": box.x, "middle": box.cx, "end": box.right}[anchor]
+        return self.text(x, box.y, box.w, content, align=anchor, valign=valign,
+                         box_h=box.h, container=box, **style)
 
     def text(self, x: float, y: float, w: float, content: str = "", *, size: float = 20,
              font: str | None = None, color: str = "#1A1917", weight: str = "normal",
@@ -1542,7 +1611,8 @@ class Group:
              spans: Sequence[tuple[str, dict]] | None = None, preserve_space: bool = False,
              fill: Paint | None = None, fill_opacity: float | None = None,
              stroke: str = "none", stroke_width: float = 1, stroke_opacity: float = 1.0,
-             filter: str | None = None, rotate: float = 0, container: Frame | Rect | None = None) -> float:
+             filter: str | None = None, rotate: float = 0, container: Frame | Rect | None = None,
+             warp: str | None = None) -> float:
         """Place text at top-of-box y and SVG anchor x, wrapping within w.
 
         Leading is a size multiplier. Large runs and math expand the line envelope.
@@ -1554,11 +1624,7 @@ class Group:
         Rotation uses the measured box center.
         An optional container must enclose the rotated frame in slide coordinates.
         """
-        align_map = {"start": "start", "middle": "middle", "end": "end",
-                     "left": "start", "center": "middle", "right": "end"}
-        if align not in align_map:
-            raise ValueError("Use start, middle, end (or left, center, right)")
-        align = align_map[align]
+        align = _text_align(align)
         if valign not in ("top", "middle", "center", "bottom"):
             raise ValueError("Use top, middle (or center), or bottom for valign")
         if box_h is not None:
@@ -1600,6 +1666,13 @@ class Group:
         if filter is not None:
             attrs["filter"] = filter
         node = ET.Element("text", attrs | paint)
+        if warp is not None:
+            if metrics["lines"] != 1 or box_h is None or box_h < metrics["height"] or valign != "top":
+                raise ValueError("Use one line, top alignment and a sufficient box_h for arched text")
+            node.set(TEXT_ARCH, warp)
+            arch_geometry(node)
+            left = x - w * {"start": 0, "middle": .5, "end": 1}[align]
+            node.set("data-pptx-frame", _numbers((left, y, w, box_h)))
         last = 0
         for index, segments in enumerate(rows):
             if not segments or not segments[0][0]:
@@ -1619,30 +1692,119 @@ class Group:
             last = index
         box = text_box(x=x, baseline_y=baseline, size=size, lines=metrics["lines"], dy=dy,
                        width=metrics["width"], anchor=align)
-        frame = _rotate_frame(node, Rect(box["x"], y, metrics["width"], metrics["height"]), rotate)
+        bounds = Rect(left, y, w, box_h) if warp else Rect(box["x"], y, metrics["width"], metrics["height"])
+        frame = _rotate_frame(node, bounds, rotate)
         check = (frame, container, self._node.get("id"), metrics["lines"])
         if self._rotated_text is None:
             self._check_text_frame(*check)
         else:
             self._rotated_text.append(check)
         self._add(node, frame)
-        return y + metrics["height"]
+        return y + bounds.h
+
+    def photos(self, x: float, y: float, w: float, h: float,
+               sources: Sequence[str | Path] | str | Path, *, layout: str,
+               count: int | None = None, gap: float = 8, bend: float | None = None,
+               centers: Sequence[Point] | None = None, focal: Point | None = None,
+               focals: Sequence[Point | None] | None = None,
+               source_inset: float = 0, backing: str | None = None,
+               inner_ratio: float | None = None,
+               alts: Sequence[str] | None = None,
+               border: str | None = None, border_width: float = 1, filter: str | None = None,
+               effects: Sequence[Mapping[str, float | str] | None] | None = None) -> tuple[Rect, ...]:
+        """Cover-fit independent photos or register one panorama across count windows."""
+        windows = self._photo_windows(
+            self._slide, x, y, w, h, sources, layout=layout, count=count, gap=gap, bend=bend,
+            centers=centers, focal=focal, focals=focals, alts=alts, source_inset=source_inset,
+            border=border, border_width=border_width, filter=filter, effects=effects, backing=backing,
+            inner_ratio=inner_ratio,
+        )
+        return tuple(self._add_window(*window) for window in windows)
+
+    def _add_window(self, frame, node, outline, backplate):
+        if backplate is not None:
+            self._add(backplate, frame)
+        picture = node[0] if node.tag == "g" else node
+        picture.set("id", self._slide._id(None, self._node.get("id") + "-photo"))
+        self._add(node, frame)
+        if outline is not None:
+            self._add(outline)
+        return frame
+
+    @staticmethod
+    def _photo_windows(slide, x, y, w, h, sources, *, layout, count=None, gap=8, bend=None,
+                       centers=None, focal=None, focals=None, alts=None, source_inset=0,
+                       border=None, border_width=1, filter=None, effects=None, backing=None, inner_ratio=None):
+        from photo_layout import photo_windows
+
+        parent = Rect(x, y, w, h)
+        panorama = isinstance(sources, (str, Path))
+        if panorama:
+            if count is None or focals is not None:
+                raise ValueError("Supply count and optionally one focal for a panorama")
+            if focal is not None:
+                fx, fy = focal
+                focal = (_unit(fx), _unit(fy))
+        else:
+            if count is not None or focal is not None:
+                raise ValueError("For a photo sequence omit count and use focals per picture")
+            count = len(sources)
+        for items in (focals, alts, effects):
+            if items is not None and (isinstance(items, str) or len(items) != count):
+                raise ValueError("Match focals, alts and effects to the number of windows")
+        if alts is not None and any(not isinstance(alt, str) or not alt.strip() for alt in alts):
+            raise ValueError("Use nonempty descriptions for photo alts")
+        if focals is not None:
+            for point in focals:
+                if point is not None:
+                    fx, fy = point
+                    _unit(fx)
+                    _unit(fy)
+        windows = photo_windows(tuple(parent), count, layout=layout, gap=gap, bend=bend,
+                                centers=centers, inner_ratio=inner_ratio)
+        frames = tuple(Rect(*cell.frame) for cell in windows)
+        paths = (sources,) * count if panorama else tuple(sources)
+        images = {path: slide._image(path) for path in dict.fromkeys(paths)}
+        # Prepare the full set before touching the group. A bad last source must
+        # never strand a partially visible composition.
+        nodes = []
+        for i, (cell, frame, path) in enumerate(zip(windows, frames, paths)):
+            image = images[path]
+            focus = focal if panorama else focals[i] if focals else None
+            crop = None
+            if panorama or source_inset != 0:
+                bounds = tuple(parent) if panorama else cell.frame
+                crop = cell.source_crop(bounds, image[1], focus or (.5, .5), inset=source_inset)
+                focus = None
+            node, contour = slide._photo(
+                frame, path, focus, "cover", cell.clip, None, 0,
+                alts[i] if alts else None, filter if backing is None else None,
+                crop=crop, opacity=None, resolved=image,
+                effects=effects[i] if effects else None,
+            )
+            backplate = None
+            if backing is not None:
+                # A paper mount casts the shadow even in viewers that omit picture effects.
+                backplate = deepcopy(contour) if contour is not None else ET.Element("rect", _frame(frame))
+                backplate.attrib.update(_style(_color(backing), filter=filter))
+            nodes.append((frame, node, _picture_outline(frame, contour, border, border_width), backplate))
+        return nodes
 
     def photo(self, x: float, y: float, w: float, h: float, src: str | Path, *,
               focal: Point | None = None, crop: Frame | None = None, opacity: float | None = None,
               fit: str = "cover", anchor: str = "center", clip: Clip | None = None,
               clip_adjustments: Adjustments | None = None, rx: float = 0,
               border: str | None = None, border_width: float = 1, alt: str | None = None,
-              filter: str | None = None, rotate: float = 0) -> Rect:
+              filter: str | None = None, rotate: float = 0,
+              effects: Mapping[str, float | str] | None = None) -> Rect:
         """Fit an image. Polygon points and path coordinates are in slide space."""
         frame = Rect(x, y, w, h)
         node, contour = self._slide._photo(frame, src, focal, fit, clip, clip_adjustments, rx, alt, filter,
-                                           crop=crop, opacity=opacity, anchor=anchor)
+                                           crop=crop, opacity=opacity, anchor=anchor, effects=effects)
         picture = node[0] if node.tag == "g" else node
         self._add(node, _rotate_frame(picture, frame, rotate))
-        if border is not None:
-            outline = contour if contour is not None else ET.Element("rect", _frame(frame))
-            outline.attrib.update(_style("none", border, border_width))
+        outline = _picture_outline(frame, contour, border, border_width)
+        if outline is not None:
             if rotate:
                 outline.set("transform", picture.get("transform"))
             self._add(outline)
@@ -1762,9 +1924,11 @@ class Group:
         return self._add(ET.Element("path", attrs, d=d), rotate=rotate)
 
     def line(self, x1: float, y1: float, x2: float, y2: float, *, stroke: Paint = "#333333",
-             stroke_width: float = 1, opacity: float = 1, dash: Dash = None, cap: str | None = None,
+             stroke_width: float | None = None, width: float | None = None,
+             opacity: float = 1, dash: Dash = None, cap: str | None = None,
              marker_start: str | None = None, marker_end: str | None = None,
              marker_size: str = "med") -> Group:
+        stroke_width = _line_width(stroke_width, width)
         return self._add(self._slide._line(x1, y1, x2, y2, stroke, stroke_width, opacity, dash, cap,
                                            marker_start, marker_end, marker_size))
 
@@ -1816,7 +1980,7 @@ from svg_slide import Grid, Rect, Slide
 project = Path(__file__).resolve().parents[1]
 grid = Grid(1280,720,margin_x=72,margin_y=56,cols=12,gutter=20)
 x,y,w,_ = grid.col(1,9,top=92)  # 1-based start, span
-FONT = "Arial, Microsoft YaHei"  # fallback, adapt to subject
+FONT = "Arial, Microsoft YaHei"  # adapt
 s = Slide(project_path=project,role="cover",lang="zh-CN",bg="#FFFFFF",font=FONT)  # content/cover/toc/section/closing
 s.bg_photo(0,0,1280,720,"lake.jpg")  # project/images or path, match aspect
 s.scrim(0,0,900,720,side="left",max_opacity=0.8)
@@ -1827,15 +1991,15 @@ grad = s.linear_gradient([(0,"#FFFFFF"),(1,"#99CCFF")],angle=30)  # s.background
 halo = s.radial_gradient([(0,"#FFFFFF"),(1,"#55AAFF",0.3)],fx=0.4,fy=0.6)
 shadow, glow = s.drop_shadow(dx=0,dy=4,blur=6,opacity=0.2), s.glow(blur=8)
 tile = s.pattern("smGrid",fg="#22778A",bg="none",fg_opacity=0.3)  # 54 patterns
-s.preset("hexagon",1080,50,80,70,fill="#22778A",rotate=15,filter=shadow)  # 176 shapes + 11 connectors
+s.preset("hexagon",1080,50,80,70,fill="#22778A",rotate=15,filter=shadow)
 # s.preset_layout(preset,x,y,w,h,adjust=...,rotate=...) -> text_rect, text_corners, sites
-# s.group(id,role="footer") skips auto animation. No nested links or linked trigger_shape.
+# s.group(id,role="footer") skips auto motion. No nested links or linked trigger_shape.
 # grid.content: Rect, right/bottom/cx/cy/size, inset(12,8), split_h([2,1],gap=20), split_v, cells(2,3)
-# x=anchor (middle=center,end=right), y=top-of-box. valign="middle" via box_h= or container=
-with s.group("hero-copy") as g:  # Group playback. bounds=Rect(...), off-canvas morph_staging
+# Group only: g.text x=anchor (middle:cx,end:right), y=top-of-box. valign="middle": box_h= or container=
+with s.group("hero-copy") as g:  # bounds=Rect(...), off-canvas morph_staging
     h = s.measure_text("Lake survey",w,size=48)["height"]  # leading 1.5 <30 else 1.25
     box = Rect(x,y,w,h)  # preserve_space=True, signed dx, fill=s.picture_fill("lake.jpg")
-    bottom_y = g.text(x,y,w,"Lake survey",size=48,color="#FFFFFF",filter=glow,container=box)  # incl descent
+    bottom_y = g.text_box(box,"Lake survey",size=48,color="#FFFFFF",filter=glow)  # center/middle
     g.text(72,bottom_y+20,480,size=32,rotate=-5,stroke="#22778A",stroke_width=1,
            spans=[("H", {"font":"Cambria","fill":grad}), ("2", {"sub":True}), ("S ", {"weight":"bold","italic":True}),
                   ("ratio ", {"href":"https://example.com", "size":24}), ("a/b", {"formula":r"\frac{a}{b}"})])
@@ -1852,7 +2016,7 @@ with s.group("hero-copy") as g:  # Group playback. bounds=Rect(...), off-canvas 
     parts = [dict(type="rect",frame=f) for f in ([240,450,80,36],[275,440,8,60])]
     g.boolean("partition",parts,piece_fills=[grad,halo],exclude_cutters=True)
 # union/subtract/intersect/combine(xor)/fragment/partition. Text operand: text,x,y,font_size,font_family
-# No crop: fit="contain", anchor="top-left" (default center). One intact original/page + optional zoom.
+# fit="contain", anchor="top-left". s.photo_groups(*box,files,ids=names,layout="slant") -> (g,frame) pairs
 s.save(project/"svg_output"/"01.svg")
 s = Slide(project_path=project, font=FONT)
 # data_visual_svg.py describe TYPE | 17 native-ready + SVG-only bullet,dumbbell,heatmap,gantt,sankey
@@ -1873,8 +2037,14 @@ s.save(project/"svg_output"/"02.svg")  # Expand syncs hashes. force=True overwri
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Compose editable SVG slides from Python.")
     commands = parser.add_subparsers(required=True)
-    commands.add_parser("describe", help="Print the Python API card")
-    parser.parse_args(argv)
+    describe = commands.add_parser("describe", help="Print the Python API card")
+    describe.add_argument("topic", nargs="?", choices=("photo",), help="Show picture and multi-image examples")
+    args = parser.parse_args(argv)
+    if args.topic == "photo":
+        import photo_layout
+
+        print(photo_layout.__doc__)
+        return 0
     print(_CARD.replace("__SKILL_PATH__", repr(str(_SCRIPTS_DIR.parent))))
     return 0
 

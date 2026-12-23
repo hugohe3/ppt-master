@@ -23,7 +23,7 @@ from pathlib import Path
 from types import ModuleType
 from xml.etree import ElementTree as ET
 
-from pptx_ooxml.ooxml import NS, _remove_author_hidden_shapes, _text_containers
+from pptx_ooxml.ooxml import NS, _container_geometry, _remove_author_hidden_shapes, _text_containers
 
 from . import issue
 
@@ -78,11 +78,49 @@ def _visual_text(words: list[tuple]) -> str:
     return _normalized_lines(lines)
 
 
-def _missing_text(slide: ET.Element, words: list[tuple]) -> list[str]:
+def _matches_arch_outline(view, shape, paths, glyphs):
+    """Look for a filled glyph path in the expected position and authored ink."""
+    warp = shape.find("p:txBody/a:bodyPr/a:prstTxWarp", NS)
+    if warp is None or warp.get("prst") not in ("textArchUp", "textArchDown"):
+        return False
+    # A compound outline cannot identify individual runs of differing styles.
+    if len(shape.findall(".//a:r", NS)) != 1:
+        return False
+    ink = shape.find(".//a:rPr/a:solidFill/a:srgbClr", NS)
+    if ink is None or len(ink.get("val", "")) != 6:
+        return False
+    try:
+        rgb = bytes.fromhex(ink.get("val"))
+    except ValueError:
+        return False
+    bounds = _container_geometry(shape, view)
+    if None in bounds.values() or len(rgb) != 3:
+        return False
+    x, y, w, h = (bounds[k] * .75 for k in ("x", "y", "width", "height"))
+    for i, path in enumerate(paths):
+        color = path.get("fill")
+        if not color or len(color) != 3 or any(abs(a * 255 - b) > 1 for a, b in zip(color, rgb)):
+            continue
+        box = path["rect"]
+        items = path["items"]
+        # Independent glyphs form distinct subpaths. A nearby divider, solid
+        # polygon or single decorative curve cannot account for a whole label.
+        contours = 1 + sum(a[-1] != b[1] for a, b in zip(items, items[1:]))
+        if (box.width > 0 and box.height > 0 and x - 3 <= box.x0 and box.x1 <= x + w + 3
+                and y - .25*h <= box.y0 and box.y1 <= y + 1.25*h
+                and contours >= glyphs and len(items) >= max(4, 3 * glyphs)
+                and path.get("fill_opacity", 1) > 0):
+            paths.pop(i)
+            return True
+    return False
+
+
+def _missing_text(slide: ET.Element, words: list[tuple], *, pdf_page=None, outlined=None) -> list[str]:
     view = deepcopy(slide)
     _remove_author_hidden_shapes(view)
     expected: Counter[str] = Counter()
     examples: dict[str, str] = {}
+    owners = {}
     for shape in _text_containers(view):
         if shape.find(".//c:chart", NS) is not None:
             continue
@@ -98,6 +136,7 @@ def _missing_text(slide: ET.Element, words: list[tuple]) -> list[str]:
             if key:
                 expected[key] += 1
                 examples[key] = text
+                owners[key] = shape
 
     # Retry only misses. Each reading must supply the full count for a key on its own.
     missing = list(expected)
@@ -106,10 +145,16 @@ def _missing_text(slide: ET.Element, words: list[tuple]) -> list[str]:
             break
         actual = read(words)
         missing = [key for key in missing if actual.count(key) < expected[key]]
+    if missing and pdf_page is not None and outlined is not None and view.find(".//a:prstTxWarp", NS) is not None:
+        paths = list(pdf_page.get_drawings())
+        for key in missing.copy():
+            if expected[key] == 1 and _matches_arch_outline(view, owners[key], paths, len(key)):
+                missing.remove(key)
+                outlined.append(examples[key])
     return [examples[key] for key in missing]
 
 
-def _check_page(index, words, bounds, slide, errors) -> None:
+def _check_page(index, words, bounds, slide, errors, page, advisories) -> None:
     replacements = sum(word[4].count("\ufffd") for word in words)
     if replacements:
         errors.append(issue(
@@ -126,7 +171,14 @@ def _check_page(index, words, bounds, slide, errors) -> None:
                 page=index, text=word, bbox=[x0, y0, x1, y1],
             ))
     if slide is not None:
-        missing = _missing_text(slide, words)
+        outlined = []
+        missing = _missing_text(slide, words, pdf_page=page, outlined=outlined)
+        if outlined:
+            advisories.append(issue(
+                "pdf_outlined_arch",
+                f"PDF page {index} has outlines matching arched text. Check glyphs visually.",
+                page=index, outlined=outlined,
+            ))
         if missing:
             errors.append(issue(
                 "pdf_missing_text",
@@ -180,6 +232,6 @@ def check_pdf(
                 words = page.get_text("words", clip=pymupdf.INFINITE_RECT(), flags=flags)
                 bounds = page.rect * page.derotation_matrix
                 # One omitted page can shift every subsequent correspondence.
-                _check_page(index, words, bounds, slides[index - 1] if aligned else None, errors)
+                _check_page(index, words, bounds, slides[index - 1] if aligned else None, errors, page, advisories)
     except (OSError, RuntimeError, ValueError, engine_error) as exc:
         errors.append(issue("pdf_read_failed", f"Cannot inspect PDF {path}: {exc}"))
