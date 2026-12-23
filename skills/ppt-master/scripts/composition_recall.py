@@ -21,8 +21,18 @@ import argparse
 import json
 import math
 import sys
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING, Sequence
+
+if TYPE_CHECKING:
+    from svg_slide import (
+        Frame,
+        Group,
+        Rect,
+        Slide,
+    )
 
 _SCRIPTS = Path(__file__).resolve().parent
 if str(_SCRIPTS) not in sys.path:
@@ -323,11 +333,14 @@ def _checked_regions(row):
         yield role, u, v, a, b
 
 
+def _windows(row, role):
+    boxes = (box for kind, *box in _checked_regions(row) if kind == role)
+    return [(i, *box) for i, box in enumerate(boxes, 1)]
+
+
 def _principal_pictures(row):
     """Keep catalog slot numbers while ignoring a page background and tiny ornaments."""
-    pictures = (box for role, *box in _checked_regions(row) if role == "picture")
-    windows = [(i, x, y, w, h) for i, (x, y, w, h) in enumerate(pictures, 1)
-               if w*h < 980000]
+    windows = [slot for slot in _windows(row, "picture") if slot[3]*slot[4] < 980000]
     largest = max((w*h for _, _, _, w, h in windows), default=0)
     return [slot for slot in windows if slot[3]*slot[4]*8 >= largest]
 
@@ -336,7 +349,12 @@ def _picture_windows(row):
     return len(_principal_pictures(row)) or None
 
 
-def _reading_order(windows):
+def _same_band(start, size, other, extent):
+    overlap = min(start + size, other + extent) - max(start, other)
+    return overlap >= min(size, extent) / 2
+
+
+def _reading_rows(windows):
     """Read across a staggered row before descending to the next row."""
     pending = sorted(windows, key=lambda s: s[2] + s[4] / 2)
     while pending:
@@ -344,25 +362,79 @@ def _reading_order(windows):
         row, later = [], []
         for slot in pending:
             _, _, y, _, h = slot
-            overlap = min(y + h, top + height) - max(y, top)
-            (row if overlap >= min(height, h) / 2 else later).append(slot)
-        yield from sorted(row, key=lambda s: s[1] + s[3] / 2)
+            (row if _same_band(y, h, top, height) else later).append(slot)
+        yield sorted(row, key=lambda s: s[1] + s[3] / 2)
         pending = later
 
 
-def catalog_picture_fit(row: dict, aspects, *, frame=None, reorder: bool = False) -> dict | None:
-    """Bind sources to principal picture slots. Retention is measured before silhouette clipping."""
-    if not aspects or any(type(a) not in (int, float) or not math.isfinite(a) or a <= 0 for a in aspects):
-        raise ValueError("Provide one finite positive source aspect ratio per picture")
-    windows = list(_reading_order(_principal_pictures(row)))
-    if len(windows) != len(aspects):
-        return None
+def _reading_order(windows):
+    return [slot for band in _reading_rows(windows) for slot in band]
+
+
+def _picture_frame(row, frame):
     w, h = row.get("canvas_px", (1280, 720))
     if frame is not None:
         _, _, fw, fh = frame
         w, h = (w * fw, h * fh) if max(fw, fh) <= 1 else (fw, fh)
     if not all(math.isfinite(v) and v > 0 for v in (w, h)):
         raise ValueError("Use a positive finite frame for picture matching")
+    return w, h
+
+
+def _zone(slot):
+    """Name the nearest edge to a normalized slot center, or the middle third."""
+    _, x, y, w, h = slot
+    dx, dy = x + w/2 - 500, y + h/2 - 500
+    if max(abs(dx), abs(dy)) < 1000/6:
+        return "center"
+    if abs(dx) > abs(dy):
+        return "left" if dx < 0 else "right"
+    return "top" if dy < 0 else "bottom"
+
+
+def _layout_summary(row, frame):
+    """Describe the main windows and the two busiest copy zones without dumping coordinates."""
+    parts = []
+    pictures = _principal_pictures(row)
+    if pictures:
+        w, h = _picture_frame(row, frame)
+        ratios = [w*a / (h*b) for _, _, _, a, b in pictures]
+        shapes = Counter("wide" if r > 1.2 else "tall" if r < 1/1.2 else "square" for r in ratios)
+        shape, count = shapes.most_common(1)[0]
+        if count * 2 <= len(pictures):
+            shape = "mixed"
+        rows = list(_reading_rows(pictures))
+        if len(pictures) == 1:
+            pattern = _zone(pictures[0])
+        elif any(_same_band(a[1], a[3], b[1], b[3]) for band in rows for a, b in zip(band, band[1:])):
+            pattern = "layered"
+        elif len(rows) == 1:
+            pattern = "row"
+        elif len(rows) == len(pictures):
+            first, last = rows[0][0], rows[-1][0]
+            shift = (last[1] + last[3]/2) - (first[1] + first[3]/2)
+            pattern = "stack" + (" down-left" if shift < -100 else " down-right" if shift > 100 else "")
+        else:
+            pattern = f"{len(rows)} rows"
+        parts.append(f"{len(pictures)} {shape} {pattern}")
+    else:
+        parts.extend(dict.fromkeys(role for role, *_ in row.get("regions", ()) if role != "text"))
+    text_rows = list(_reading_rows(_windows(row, "text")))
+    if text_rows:
+        zones = Counter(_zone(slot) for band in text_rows for slot in band)
+        label = "text" if pictures or len(text_rows) == 1 else f"text ({len(text_rows)} rows)"
+        parts.append(label + " " + "/".join(zone for zone, _ in zones.most_common(2)))
+    return ", ".join(parts) or "no regions"
+
+
+def catalog_picture_fit(row: dict, aspects, *, frame=None, reorder: bool = False) -> dict | None:
+    """Bind sources to principal picture slots. Retention is measured before silhouette clipping."""
+    if not aspects or any(type(a) not in (int, float) or not math.isfinite(a) or a <= 0 for a in aspects):
+        raise ValueError("Provide one finite positive source aspect ratio per picture")
+    windows = _reading_order(_principal_pictures(row))
+    if len(windows) != len(aspects):
+        return None
+    w, h = _picture_frame(row, frame)
     targets = [(i, w * a / (h * b)) for i, _, _, a, b in windows]
     def fit(positions):
         kept = [round(min(a, r) / max(a, r), 4) for a, (_, r) in zip(aspects, positions)]
@@ -459,6 +531,7 @@ def reference_candidates(catalog: list[dict], job: str, items: int, images: int 
         matches.append((row, plan))
     return [dict(catalog=row.get("catalog"), page=row["page"], items=row["items"],
                  images=row["images"], picture_windows=_picture_windows(row), charts=row["charts"],
+                 layout=_layout_summary(row, frame),
                  **({"binding": plan} if plan else {}),
                  treatments=list(row.get("design", {}).get("treatments", {})),
                  picture_treatments=_linked_treatments(row),
@@ -518,6 +591,10 @@ def catalog_clips(catalog: list[dict], page: int, boxes: dict) -> dict:
         if path in ("roundRect", "ellipse", "parallelogram", "round2SameRect"):
             clips[key] = path
             continue
+        if isinstance(path, dict):
+            from pptx_ooxml.layout_bank import round_rect_commands
+
+            path = round_rect_commands(path)
         x, y, w, h = boxes[key]
         parts = []
         for op, *points in path:
@@ -561,6 +638,59 @@ def catalog_picture_styles(catalog: list[dict], page: int, *, techniques=None, s
                 raise ValueError(f"Conflicting {name} declarations for {index[obj]}")
             dest[key] = value.copy() if isinstance(value, dict) else value
     return options
+
+
+@dataclass
+class StudySlot:
+    """An editable frame with its original catalog key and optional Group.photo overrides."""
+
+    key: str
+    box: Rect | Frame
+    options: dict = field(default_factory=dict)
+
+
+class CompositionStudy:
+    """Bind a content-free catalog page to a slide. Keep reading order separate from paint order."""
+
+    def __init__(self, slide: Slide, catalog: str | Path, *, page: int, frame: Rect | Frame) -> None:
+        from svg_slide import Rect
+
+        path = Path(catalog)
+        if path.name == str(catalog):
+            path = _STUDIES / path
+        if type(page) is not int or page < 1:
+            raise ValueError("Choose a positive catalog page number")
+        row = _study(read_catalog(path), page)
+        self._slide, self._page, self._catalog = slide, page, [row]
+        boxes = catalog_regions(self._catalog, page, tuple(frame))
+        self.slots = {key: StudySlot(key, Rect(*box)) for key, box in boxes.items()}
+        self.pictures = [self.slots[f"picture-{i}"] for i, *_ in _reading_order(_principal_pictures(row))]
+        self.texts = [self.slots[f"text-{i}"] for i, *_ in _reading_order(_windows(row, "text"))]
+
+    def photos(self, sources: Sequence[str | Path], *, group: str | None = None,
+               ids: Sequence[str] | None = None, slots: Sequence[int] | None = None,
+               techniques: Sequence[str] = (), scale: float = 1, **options) -> tuple[tuple[Group, Rect], ...]:
+        """Place main pictures in reading order or bind explicit slot numbers in input order."""
+        if (group is None) == (ids is None):
+            raise ValueError("Use group='name' for one group or ids=[...] for separate entrances")
+        pictures = self.pictures
+        if slots is not None:
+            if (any(type(i) is not int or f"picture-{i}" not in self.slots for i in slots)
+                    or len(set(slots)) != len(slots)):
+                raise ValueError("Choose distinct picture slot numbers from the study")
+            pictures = [self.slots[f"picture-{i}"] for i in slots]
+        if isinstance(sources, (str, Path)) or not pictures or len(sources) != len(pictures):
+            raise ValueError("Supply one file per main picture or use slots=[...] to select picture numbers")
+        boxes = {slot.key: slot.box for slot in pictures}
+        clips = catalog_clips(self._catalog, self._page, boxes)
+        styles = catalog_picture_styles(self._catalog, self._page, techniques=techniques or (), scale=scale)
+        layers = []
+        for slot, source in zip(pictures, sources):
+            settings = {"clip": clips.get(slot.key), **styles.get(slot.key, {}), **options, **slot.options}
+            layers.append((slot.box, source, settings))
+        indices = {slot.key: i for i, slot in enumerate(pictures)}
+        order = [indices[key] for key in self.slots if key in indices]
+        return self._slide._study_photos(layers, order, group, ids)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -614,6 +744,10 @@ def main(argv: list[str] | None = None) -> int:
         catalog = []
         if args.catalog:
             catalog = read_catalog(args.catalog)
+            # A returned filename always refers to the local library. Preserve explicit paths.
+            source = str(args.catalog.absolute())
+            for row in catalog:
+                row["catalog"] = source
         elif not args.no_local:
             for path in sorted(_STUDIES.glob("*.regions.json")):
                 try:
@@ -627,18 +761,20 @@ def main(argv: list[str] | None = None) -> int:
                     technique=args.technique, aspects=args.aspects, frame=args.frame, reorder=args.reorder,
                 )
                 if args.aspects and option["references"]:
-                    option["binding_note"] = ("Slots in input order. box_retained is a source area fraction "
-                                              "before clipping. Inspect subjects and edges after fitting.")
+                    binding = ("Use slots=ref['binding']['slots'] for reordered pictures."
+                               if args.reorder else "Slots in input order.")
+                    option["binding_note"] = (f"{binding} box_retained is a source area fraction before clipping. "
+                                              "Inspect subjects and edges after fitting.")
             for option in options:
-                if any(row["picture_treatments"] for row in option["references"]):
-                    option["reuse"] = ("Inspect --catalog FILE --page N --frame X Y W H. "
-                                       "Use matching clips and selected picture_options with g.photo, or "
-                                       "catalog_picture_styles(catalog, page, techniques=[...]). Check lighting.")
+                if any(row["picture_windows"] for row in option["references"]):
+                    option["reuse"] = ("study = s.study(catalog, page=N, frame=box). "
+                                       "study.photos(files, group='views') or ids=names. "
+                                       "Optional techniques= from picture_treatments apply to linked slots only.")
                     break
         if args.frame:
             for option in options:
                 option["boxes"] = composition_regions(option["job"], args.items, args.frame, gap=args.gap)
-        print(json.dumps(options, ensure_ascii=False))
+        print(json.dumps(options, ensure_ascii=False, separators=(",", ":")))
         return 0
     except (OSError, ValueError, TypeError, KeyError) as exc:
         print(f"Composition recall failed: {exc}", file=sys.stderr)

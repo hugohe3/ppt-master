@@ -272,6 +272,105 @@ class LayoutTests(unittest.TestCase):
             r["job"] = "channels"
         self.assertEqual(reference_candidates(rows[:2], "channels", 3, 0)[0]["page"], 1)
 
+    def _study_file(self):
+        row = dict(page=21, job="compare", images=4, items=2, charts=0, objects={}, canvas_px=[1000, 500],
+                   regions=[["picture", 0, 0, 1000, 1000], ["text", 600, 810, 300, 60],
+                            ["picture", 550, 200, 400, 400], ["text", 10, 50, 900, 80],
+                            ["picture", 50, 220, 400, 400], ["text", 100, 820, 300, 60],
+                            ["picture", 30, 40, 20, 30]],
+                   clips={"picture-2": "ellipse", "picture-3": [
+                       ["M", [0, 0]], ["L", [1, 0]], ["L", [.5, 1]], ["Z"],
+                   ]},
+                   picture_ids={"picture-2": 50, "picture-3": 40},
+                   design={"treatments": {
+                       "shadow": {"picture": [{"objects": [40], "settings": {"blur_pt": 12}}]},
+                       "reflection": {"picture": [{"objects": [50], "settings": {"end": .25}}]},
+                   }})
+        path = self.root / "sample.regions.json"
+        path.write_text(json.dumps([row]), encoding="utf-8")
+        return path
+
+    def test_job_describes_the_target_frame_and_feeds_a_local_study_directly(self) -> None:
+        path = self._study_file()
+        with patch("composition_recall._STUDIES", self.root), redirect_stdout(StringIO()) as out:
+            self.assertEqual(recall(["--job", "compare", "--items", "2", "--aspects", "2", "2"]), 0)
+            result = json.loads(out.getvalue())[0]
+            ref = result["references"][0]
+            self.assertEqual(ref["layout"], "2 wide row, text bottom/top")
+            self.assertNotIn("regions", ref)
+            self.assertIn("s.study(", result["reuse"])
+            s = Slide(project_path=self.root)
+            study = s.study(ref["catalog"], page=ref["page"], frame=(0, 0, 1000, 500))
+        self.assertEqual([p.key for p in study.pictures], [f"picture-{i}" for i in ref["binding"]["slots"]])
+        self.assertEqual([t.key for t in study.texts], ["text-2", "text-3", "text-1"])
+        self.assertEqual(tuple(study.texts[0].box), (10, 25, 900, 40))
+        self.assertIs(study.slots["picture-3"], study.pictures[0])
+        study.pictures[0].box = (90, 120, 280, 240)
+        study.pictures[1].options.update(clip=None, opacity=.65)
+        targets = study.photos(["wide.png", "portrait.jpg"], ids=["left", "right"],
+                               techniques=["shadow"], scale=.5, opacity=.9)
+        self.assertEqual(tuple(targets[0][1]), (90, 120, 280, 240))
+        targets[0][0].text_box(study.texts[1].box, "West", size=18)
+        root = ET.fromstring(s.render())
+        self.assertEqual([g.get("id") for g in root.findall("{*}g")], ["right", "left"])
+        right, left = root.findall(".//{*}image")
+        self.assertTrue(left.get("href").endswith("wide.png"))
+        self.assertEqual(json.loads(left.get("data-pptx-outer-shadow")), {"blur_pt": 6})
+        self.assertEqual(left.get("opacity"), "0.9")
+        self.assertIsNone(right.get("clip-path"))
+        self.assertIsNone(right.get("data-pptx-reflection"))
+        self.assertEqual(right.get("opacity"), "0.65")
+        self.assertIn("230 360", root.find(".//{*}clipPath/{*}path").get("d"))
+        ref = reference_candidates(read_catalog(path), "compare", 2, 2, frame=(0, 0, 400, 800))[0]
+        self.assertEqual(ref["layout"], "2 tall row, text bottom/top")
+
+    def test_study_single_group_selects_original_slots_without_inheriting_effects(self) -> None:
+        s = Slide(project_path=self.root)
+        study = s.study(self._study_file(), page=21, frame=(0, 0, 1000, 500))
+        targets = study.photos(["wide.png", "portrait.jpg"], group="pair", slots=[4, 2])
+        self.assertIs(targets[0][0], targets[1][0])
+        self.assertEqual(targets[0][1], study.slots["picture-4"].box)
+        root = ET.fromstring(s.render())
+        self.assertEqual(len(root.findall("{*}g")), 1)
+        self.assertIsNotNone(root.find(".//{*}clipPath/{*}ellipse"))
+        right, badge = root.findall(".//{*}image")
+        self.assertTrue(right.get("href").endswith("portrait.jpg"))
+        self.assertIsNone(right.get("data-pptx-reflection"))
+        self.assertIsNone(badge.get("clip-path"))
+
+    def test_explicit_job_match_keeps_its_catalog_and_reordered_slots(self) -> None:
+        path = self._study_file()
+        row = read_catalog(path)[0]
+        row["regions"][4] = ["picture", 50, 200, 100, 400]
+        path.write_text(json.dumps([row]), encoding="utf-8")
+        with redirect_stdout(StringIO()) as out:
+            self.assertEqual(recall(["--catalog", str(path), "--job", "compare", "--items", "2",
+                                     "--aspects", "2", ".5", "--reorder"]), 0)
+        result = json.loads(out.getvalue())[0]
+        ref = result["references"][0]
+        self.assertIn("slots=", result["binding_note"])
+        self.assertEqual(ref["binding"]["slots"], [2, 3])
+        study = Slide(project_path=self.root).study(ref["catalog"], page=ref["page"], frame=(0, 0, 1000, 500))
+        targets = study.photos(["wide.png", "portrait.jpg"], group="pair", slots=ref["binding"]["slots"])
+        self.assertEqual([box.x for _, box in targets], [550, 50])
+        row["regions"][4] = ["picture", 600, 220, 300, 360]
+        self.assertEqual(reference_candidates([row], "compare", 2, 2)[0]["layout"],
+                         "2 wide layered, text bottom/top")
+
+    def test_study_rejects_ambiguous_bindings_without_leaving_partial_targets(self) -> None:
+        s = Slide(project_path=self.root)
+        study = s.study(self._study_file(), page=21, frame=(0, 0, 1000, 500))
+        before = s.render()
+        for options in ({}, {"ids": ["one"]}, {"ids": ["one", "one"]}, {"ids": ["x", "y"], "group": "a"},
+                        {"group": "pair", "slots": [2, 2]}, {"group": "pair", "slots": [1, 5]},
+                        {"group": "pair", "techniques": ["unknown"]}):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                study.photos(["wide.png", "portrait.jpg"], **options)
+        with self.assertRaises(FileNotFoundError):
+            study.photos(["missing.png", "portrait.jpg"], ids=["left", "right"])
+        self.assertEqual(s.render(), before)
+        study.photos(["wide.png", "portrait.jpg"], ids=["left", "right"])
+
     def test_study_binding_uses_spatial_rows_and_ignores_wallpaper_and_badges(self) -> None:
         row = dict(page=5, job="collection", images=6, items=4, charts=0, objects={},
                    regions=[("picture", 0, 0, 1000, 1000), ("picture", 490, 100, 210, 560),
@@ -337,6 +436,46 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual([r["page"] for r in ranked], [2, 1])
         with self.assertRaises(ValueError):
             reference_candidates(rows, "overview", 1, 0, reserve=(.8, .8, .4, .4))
+
+    def test_rounded_picture_contours_compact_only_on_exact_reconstruction(self) -> None:
+        legacy = [
+            ["M", [.1, 0]], ["L", [.9, 0]], ["C", [.96, 0], [1, .09], [1, .2]],
+            ["L", [1, .8]], ["C", [1, .91], [.96, 1], [.9, 1]],
+            ["L", [.1, 1]], ["C", [.04, 1], [0, .91], [0, .8]],
+            ["L", [0, .2]], ["C", [0, .09], [.04, 0], [.1, 0]], ["Z"],
+        ]
+        altered = deepcopy(legacy)
+        altered[2][1][0] = .9  # Same axes and commands, different control point.
+        prs = Presentation()
+        page = prs.slides.add_slide(prs.slide_layouts[6])
+        tags = {"M": "moveTo", "L": "lnTo", "C": "cubicBezTo", "Z": "close"}
+        for contour in (legacy, altered):
+            props = page.shapes.add_picture(str(self.pic), 0, 0, Inches(5), Inches(3.75))._element.spPr
+            parts = []
+            for op, *points in contour:
+                coords = "".join(f'<a:pt x="{x*100:.0f}" y="{y*100:.0f}"/>' for x, y in points)
+                parts.append(f'<a:{tags[op]}>{coords}</a:{tags[op]}>')
+            props.replace(props.prstGeom, parse_xml(
+                f'<a:custGeom {nsdecls("a")}><a:pathLst><a:path w="100" h="100">'
+                f'{"".join(parts)}</a:path></a:pathLst></a:custGeom>'
+            ))
+        prs.save(self.src)
+        capture_layouts(self.src, self.bank)
+        with ZipFile(self.bank) as bank:
+            rows = catalog_pages(bank_pages(bank), {"1": {"job": "overview", "items": 1}})
+            add_catalog_regions(bank, rows)
+        clips = rows[0]["clips"]
+        self.assertIn("roundRectAxes", clips["picture-1"])
+        self.assertEqual(clips["picture-2"], altered)
+        boxes = catalog_regions(rows, 1, (20, 40, 900, 300))
+        actual = catalog_clips(rows, 1, boxes)
+        x, y = clips["picture-1"]["roundRectAxes"]
+        clips["picture-1"] = legacy
+        self.assertEqual(catalog_clips(rows, 1, boxes), actual)
+        for axes in ([x], [x, y[:-1]], [x, [y[1], *y[1:]]], [x, [False, *y[1:]]], [x, [*y[:-1], float("inf")]]):
+            clips["picture-1"] = {"roundRectAxes": axes}
+            with self.assertRaises(ValueError):
+                catalog_clips(rows, 1, boxes)
 
     def test_techniques_keep_the_target_light_and_alpha_separate(self) -> None:
         root = parse_xml(f'''<p:spTree {nsdecls("p", "a")}>

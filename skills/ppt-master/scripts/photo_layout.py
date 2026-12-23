@@ -7,6 +7,12 @@ Usage:
     python3 scripts/svg_slide.py describe photo
 
 Examples:
+    # From a composition_recall.py --job reference. Use its catalog and page.
+    study = s.study(catalog, page=page, frame=(64, 90, 1152, 544))
+    targets = study.photos(files, ids=names, techniques=["shadow"])  # or group="views" instead of ids
+    # Main pictures and texts follow reading order. Each has .key and .box.
+    # Before placement, edit .box or .options on a picture. Use slots=[2, 1] for explicit numbers.
+
     # Overview and independent details from one original. Use fractions by default.
     view = s.group("whole").photo_view((40, 80, 610, 540), "part.jpg")
     zoom = view.detail(s.group("inset"), (800, 120, 300, 300), (.2, .35, .12, .1),

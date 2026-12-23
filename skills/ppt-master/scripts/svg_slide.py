@@ -40,6 +40,7 @@ _SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
+from composition_recall import CompositionStudy  # noqa: E402
 from console_encoding import configure_utf8_stdio  # noqa: E402
 from delivery_artifacts import file_sha256, write_atomic_json  # noqa: E402
 from diagram_layout.colors import _luminance, contrast_text, readable, tint_toward  # noqa: E402
@@ -771,6 +772,29 @@ class Slide:
             raise ValueError("Supply one unique unused group id per picture window")
         groups = [self.group(key, href=hrefs[i] if hrefs is not None else None) for i, key in enumerate(ids)]
         return tuple((group, group._add_window(*window)) for group, window in zip(groups, windows))
+
+    def study(self, catalog: str | Path, *, page: int, frame: Frame | Rect) -> CompositionStudy:
+        """Fit a local composition reference or an explicit catalog path to an editable frame."""
+        return CompositionStudy(self, catalog, page=page, frame=frame)
+
+    def _study_photos(self, layers, order, group, ids):
+        """Paint in original stacking order and return playback targets in source order."""
+        if ids is not None and (isinstance(ids, str) or len(ids) != len(layers)):
+            raise ValueError("Supply one group id per selected picture")
+        # A failed late crop or missing file must not leave partial groups or clip ids.
+        children, defs, groups, used = len(self._root), len(self._defs), len(self._groups), self._ids.copy()
+        try:
+            targets = (dict.fromkeys(order, self.group(group)) if ids is None
+                       else {i: self.group(ids[i]) for i in order})
+            results = [None] * len(layers)
+            for i in order:
+                box, source, settings = layers[i]
+                results[i] = targets[i], targets[i].photo(*box, source, **settings)
+            return tuple(results)
+        except (ValueError, TypeError, OSError, RuntimeError):
+            del self._root[children:], self._defs[defs:], self._groups[groups:]
+            self._ids = used
+            raise
 
     def background(self, fill: Paint) -> Slide:
         """Replace the full-canvas base paint promoted to the native slide background."""

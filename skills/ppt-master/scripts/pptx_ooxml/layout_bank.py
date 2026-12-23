@@ -220,6 +220,39 @@ def _project(points, transforms):
     return points
 
 
+def round_rect_commands(clip: dict) -> list:
+    """Expand the six distinct coordinates per axis of a rounded picture contour."""
+    axes = clip.get("roundRectAxes")
+    if len(clip) != 1 or not isinstance(axes, list) or len(axes) != 2:
+        raise ValueError("Expected two roundRectAxes for the picture contour")
+    for axis in axes:
+        if (not isinstance(axis, list) or len(axis) != 6
+                or any(type(v) not in (int, float) or not math.isfinite(v) for v in axis)
+                or axis != sorted(set(axis), reverse=axis[0] > axis[-1])):
+            raise ValueError("Use six strictly ordered finite coordinates per rounded picture axis")
+    x, y = axes
+    return [
+        ["M", [x[2], y[0]]],
+        ["L", [x[3], y[0]]], ["C", [x[4], y[0]], [x[5], y[1]], [x[5], y[2]]],
+        ["L", [x[5], y[3]]], ["C", [x[5], y[4]], [x[4], y[5]], [x[3], y[5]]],
+        ["L", [x[2], y[5]]], ["C", [x[1], y[5]], [x[0], y[4]], [x[0], y[3]]],
+        ["L", [x[0], y[2]]], ["C", [x[0], y[1]], [x[1], y[0]], [x[2], y[0]]],
+        ["Z"],
+    ]
+
+
+def _compact_picture_clip(commands):
+    """Keep every control point, including the original corner radii and winding."""
+    if "".join(op[0] for op in commands) == "MLCLCLCLCZ":
+        x, y = zip(*(point for _, *points in commands for point in points))
+        xs = sorted(set(x), reverse=x[0] > x[1])
+        ys = sorted(set(y), reverse=y[0] > y[4])
+        clip = {"roundRectAxes": [xs, ys]}
+        if len(xs) == len(ys) == 6 and round_rect_commands(clip) == commands:
+            return clip
+    return commands
+
+
 def _picture_clip(node, transforms, bounds):
     """Reduce a simple photograph boundary to unit-box commands, excluding compound artwork."""
     from pptx_to_svg.custgeom_to_svg import convert_custom_geom
@@ -253,7 +286,7 @@ def _picture_clip(node, transforms, bounds):
         points = _project(list(zip(op.args[::2], op.args[1::2])), transforms)
         pairs = [[round((x-x1)/(x2-x1), 6), round((y-y1)/(y2-y1), 6)] for x, y in points]
         result.append([op.cmd, *pairs])
-    return result
+    return _compact_picture_clip(result)
 
 
 def _anchor_boxes(nodes, width, height, ancestors=()):
