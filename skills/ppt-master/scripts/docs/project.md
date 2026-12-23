@@ -211,7 +211,7 @@ The command stops at the first hard failure and leaves publication to the caller
 
 1. Scan `svg_output/*.svg` once and expand only declared components, Boolean
    shapes, presets, Mermaid and data visuals, in that order. `--skip-expand`
-   bypasses the scan and expansion.
+   skips expander detection and expansion while retaining the native effect scan.
 2. Run `svg_quality_checker.py <project_path> --canonical-authoring --stage final --receipt json`
    and read `validation/svg_quality_report.json`. Guided Mode checks the compiled
    projection, page count and required assets. A missing `Needs-Manual` asset
@@ -254,6 +254,12 @@ blockers and warnings) and `publish_command`. A failed step returns exit 1 with
 `status: failed`, the step name and a bounded `error` message.
 Read `postflight.status`, `quality_gate`, `slides`, `warning_categories` and
 `warnings` for the export checks summarized under `[POSTFLIGHT]` in text mode.
+
+When present, `unpreviewed_effects.pages` lists 1-based slide numbers by authoring
+control (`camera`, `reflection`, `bevel`, `soft_edge`, `warp`). Its `note` explains
+the LibreOffice preview limitation. The field also applies when rendering is
+skipped. If the receipt exceeds its budget, `unpreviewed_effects.truncated`
+flags lists shortened to the first and last four pages per effect.
 
 `checker.typography.by_category` gives `pct_chars` and `p50_pt` for each visible
 category (`body`, `table`, `footer_source`). A readability signal adds

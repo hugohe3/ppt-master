@@ -43,7 +43,9 @@ For flat Generate decks, use `Grid`, `Rect`, `Slide` and **one bespoke compositi
 
 ### 1.3 Native Capabilities
 
-Use `composition_recall.composition_regions(job, items, (x,y,w,h))` for editable regions when the relationship calls for an arc, exhibition, hierarchy, comparison or timeline. See [native picture treatments](./svg-effects.md#native-picture-treatments) for `effects=` (camera, reflection, bevel, soft edge) and curved titles. LibreOffice may omit 3D perspective and reflections. Keep the flat view balanced and verify in PowerPoint before removing effects.
+Use `composition_recall.composition_regions(job, items, (x,y,w,h))` for editable regions when the relationship calls for an arc, exhibition, hierarchy, comparison or timeline.
+
+**Preview fidelity** — Prefer `drop_shadow`, `glow`, `scrim_fill`, `backing`, `clip=` and `photo_view` for consistency across SVG, LibreOffice and PowerPoint. Reserve PowerPoint `effects=` (`camera`, `reflection`, `bevel`, `soft_edge`) and text `warp=` for moments where depth or curvature helps, such as covers and exhibits. Check the flat composition per [`svg-effects.md`](./svg-effects.md#native-picture-treatments) before removing effects.
 
 Choose by content, without quotas or upstream spec edits for local tools. **Never fall back to plain `g.rect()` + unbound `g.line()` + basic `column_chart` across a whole deck when a signature native capability fits the slide's communication job:**
 

@@ -18,7 +18,7 @@ Even with text alone, imagine the opening, the hardest idea to see and the resol
 | Peer views, grouped evidence or relative importance | `collection`, `channels`, `compare`, `team`, `lead`, `partners`, `proof` |
 | A progression, location or decision | `sequence`, `timeline`, `process`, `schedule`, `geography`, `metrics`, `review` |
 
-**Optional local studies** — Only when recall returns nonempty `references`, inspect a useful match with `--catalog "${SKILL_DIR}/templates/local/compositions/<catalog>" --page N --frame X Y W H` in place of job arguments. Check `design.treatments` by target on that page.
+**Optional local studies** — Compare `references[].layout` for subject fit and copy space. Pass a match directly to `s.study` ([`image-layout-patterns.md`](./image-layout-patterns.md) §7.1). Choose picture effects from `picture_treatments`.
 
 **Visual hierarchy** — Check first fixation and reading order with `design_test`. Compare contrast, repetition, negative space and depth. Give equal peers equal weight. For live talks, let the visual carry the claim. Move spoken context to notes, retaining essential caveats. Recompute rates from counts using the specified denominator.
 

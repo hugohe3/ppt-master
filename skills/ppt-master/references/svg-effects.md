@@ -135,9 +135,9 @@ All SVG path commands, `<polygon>`, and `<polyline>` export cleanly (arcs `Appro
 
 ### Native picture treatments
 
-Use `g.photo(..., effects={"camera":"perspectiveLeft", "reflection":.22})` for an editable Office exhibit. On `g.photos`, pass one dictionary or `None` per window. Use opposing `perspectiveLeft` / `perspectiveRight` for side views. Keep verification material flat. Reflection sets the fraction fading to zero. Set `yaw` in degrees between -90 and 90, excluding the endpoints. `soft_edge`, `inner_shadow`, `depth` and `bevel` use canvas units. Keep SVG filters separate.
+**PowerPoint enhancements** — Start with the cross-renderer options in [`executor-base.md`](./executor-base.md) §1.3. LibreOffice may omit picture depth, reflections or soft edges and show curved type as straight. Keep the flat layout balanced and the copy legible without relying on a reflection to fill empty space. Check the native result in PowerPoint before removing an effect based on the preview.
 
-Reserve perspective and reflections for exhibits that benefit from depth. LibreOffice previews can omit both. Keep the flat composition balanced without a large empty reflection area. Check the native `effects=` in PowerPoint before removing them on preview evidence alone.
+Use `g.photo(..., effects={"camera":"perspectiveLeft", "reflection":.22})` for an editable Office exhibit. On `g.photos`, pass one dictionary or `None` per window. Use opposing `perspectiveLeft` / `perspectiveRight` for side views. Keep verification material flat. Reflection sets the fraction fading to zero. Set `yaw` in degrees between -90 and 90, excluding the endpoints. `soft_edge`, `inner_shadow`, `depth` and `bevel` use canvas units. Keep SVG filters separate.
 
 Use `g.text(..., align="middle", box_h=110, warp="textArchUp")` or `textArchDown` with one line, one text run and top alignment. The SVG shows straight text. Check the exported curve for legibility and clearance.
 

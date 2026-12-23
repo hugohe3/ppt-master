@@ -204,7 +204,9 @@ Motion implementation is owned by [`animations.md`](./animations.md); these entr
 
 ### 7.1 Combination Procedure
 
-**Reference — adaptable regions.** For jobs from [composition recall](./visual-intent.md) §2, call `from composition_recall import composition_regions` then `boxes = composition_regions(job, items, (x,y,w,h), gap=16)`. For a matching spatial study, use `catalog_regions(read_catalog(path), page, (x,y,w,h))` from the same module. Check clear space for copy before choosing among candidates. Move or omit decorative regions. Compute `catalog_clips(catalog, page, boxes)` **after** moving boxes and pass a matching `clip` to `g.photo` for shaped photos. Feed named rectangles into editable text, photos, plots or grouped evidence. Confirm the lead and grouping from content. Verify each caption fits. When facts conflict with an attractive silhouette, change the regions.
+**Reference — adaptable regions.** For jobs from [`visual-intent.md`](./visual-intent.md) §2, use `composition_recall.composition_regions(job, items, (x,y,w,h), gap=16)`. Feed named rectangles into editable text, photos, plots or grouped evidence. Confirm the lead and grouping from content. Verify each caption fits. When facts conflict with an attractive silhouette, change the regions.
+
+**Local study** — With `study = s.study(catalog, page=N, frame=box)`, read `study.pictures` and `study.texts` in visual order. Move a slot’s `.box` or skip decoration before `study.photos(files, group="views")`. Clips follow the new frames. See `svg_slide.py describe photo` for separate entrances and optional treatments.
 
 | Pass | Decision |
 |---|---|
