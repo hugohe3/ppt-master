@@ -9,6 +9,7 @@ import hashlib
 import json
 import math
 import re
+from collections.abc import Mapping
 from xml.etree import ElementTree as ET
 
 
@@ -47,12 +48,29 @@ PICTURE_CONTROLS = {
     "inner_shadow": "data-pptx-inner-shadow", "yaw": "data-pptx-yaw",
     "depth": "data-pptx-depth", "shadow": "data-pptx-outer-shadow",
 }
-CAMERAS = frozenset({
-    "orthographicFront", "perspectiveLeft", "perspectiveRight", "perspectiveFront",
-    "perspectiveContrastingRightFacing", "perspectiveContrastingLeftFacing",
-    "perspectiveHeroicExtremeRightFacing", "perspectiveHeroicExtremeLeftFacing",
-    "isometricBottomDown", "isometricTopUp",
-})
+# DrawingML ST_PresetCameraType. Use the same vocabulary for studies and export.
+CAMERAS = frozenset("""
+    legacyObliqueTopLeft legacyObliqueTop legacyObliqueTopRight
+    legacyObliqueLeft legacyObliqueFront legacyObliqueRight
+    legacyObliqueBottomLeft legacyObliqueBottom legacyObliqueBottomRight
+    legacyPerspectiveTopLeft legacyPerspectiveTop legacyPerspectiveTopRight
+    legacyPerspectiveLeft legacyPerspectiveFront legacyPerspectiveRight
+    legacyPerspectiveBottomLeft legacyPerspectiveBottom legacyPerspectiveBottomRight
+    orthographicFront isometricTopUp isometricTopDown isometricBottomUp isometricBottomDown
+    isometricLeftUp isometricLeftDown isometricRightUp isometricRightDown
+    isometricOffAxis1Left isometricOffAxis1Right isometricOffAxis1Top
+    isometricOffAxis2Left isometricOffAxis2Right isometricOffAxis2Top
+    isometricOffAxis3Left isometricOffAxis3Right isometricOffAxis3Bottom
+    isometricOffAxis4Left isometricOffAxis4Right isometricOffAxis4Bottom
+    obliqueTopLeft obliqueTop obliqueTopRight obliqueLeft obliqueRight
+    obliqueBottomLeft obliqueBottom obliqueBottomRight
+    perspectiveFront perspectiveLeft perspectiveRight perspectiveAbove perspectiveBelow
+    perspectiveAboveLeftFacing perspectiveAboveRightFacing
+    perspectiveContrastingLeftFacing perspectiveContrastingRightFacing
+    perspectiveHeroicLeftFacing perspectiveHeroicRightFacing
+    perspectiveHeroicExtremeLeftFacing perspectiveHeroicExtremeRightFacing
+    perspectiveRelaxed perspectiveRelaxedModerately
+""".split())
 TEXT_ARCH = "data-pptx-text-arch"
 
 
@@ -68,7 +86,8 @@ ALIGNMENTS = frozenset({"tl", "t", "tr", "l", "ctr", "r", "bl", "b", "br"})
 BEVELS = frozenset({"circle", "coolSlant"})
 LIGHTS = frozenset({"glow", "contrasting", "flat", "threePt", "brightRoom", "freezing"})
 MATERIALS = frozenset({"matte", "metal", "plastic"})
-_INK_MODIFIERS = ("lumMod", "lumOff", "tint", "shade", "alpha")
+THEME_INK = re.compile(r"accent[1-6]|(?:tx|bg|dk|lt)[12]|hlink|folHlink")
+INK_MODIFIERS = ("lumMod", "lumOff", "tint", "shade", "alpha")
 _STYLE_FIELDS = {
     "shadow": {"blurRad", "dist", "dir", "sx", "sy", "kx", "ky"},
     "inner_shadow": {"blurRad", "dist", "dir"},
@@ -93,14 +112,16 @@ def _ink_element(data):
     ink = data.pop("ink", "#000000")
     if isinstance(ink, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", ink):
         tag, value = "srgbClr", ink[1:]
-    elif isinstance(ink, str) and re.fullmatch(r"accent[1-6]|(?:tx|bg|dk|lt)[12]|hlink|folHlink", ink):
+    elif isinstance(ink, str) and THEME_INK.fullmatch(ink):
         tag, value = "schemeClr", ink
     else:
         raise ValueError("Supply a hex color or a named theme color for a picture shadow")
     node = ET.Element(f"a:{tag}", val=value)
-    for key in _INK_MODIFIERS:
+    for key in INK_MODIFIERS:
         if key in data:
-            ET.SubElement(node, f"a:{key}", val=str(_number(data.pop(key), key, 0, 1, 100000)))
+            # Luminance uses signed ST_Percentage. Tint, shade and alpha are fixed fractions.
+            lo, hi = (-(2**31) / 100000, (2**31 - 1) / 100000) if key in ("lumMod", "lumOff") else (0, 1)
+            ET.SubElement(node, f"a:{key}", val=str(_number(data.pop(key), key, lo, hi, 100000)))
     return node
 
 
@@ -170,7 +191,7 @@ def _picture_settings(elem):
             data = json.loads(raw)
         except (ValueError, RecursionError):
             raise ValueError(f"Invalid {key} settings") from None
-        if not isinstance(data, dict) or not data:
+        if not isinstance(data, dict) or (not data and key not in ("bevel", "reflection")):
             raise ValueError(f"Supply individual {key} settings")
         settings[key] = data
     return settings
@@ -184,6 +205,21 @@ def arch_geometry(elem: ET.Element) -> str:
     if elem.tag.rsplit("}", 1)[-1] != "text" or kind not in ("textArchUp", "textArchDown"):
         raise ValueError("Use textArchUp or textArchDown on a text element")
     return f'<a:prstTxWarp prst="{kind}"><a:avLst/></a:prstTxWarp>'
+
+
+def picture_effect_attributes(effects: Mapping, existing: str = "") -> dict[str, str]:
+    """Validate typed picture controls through the same path used by native export."""
+    if not isinstance(effects, Mapping) or effects.keys() - PICTURE_CONTROLS.keys():
+        raise ValueError(f"Choose picture controls from {list(PICTURE_CONTROLS)}")
+    attrs = {}
+    for key, value in effects.items():
+        if isinstance(value, Mapping):
+            value = json.dumps(dict(value), separators=(",", ":"), allow_nan=False)
+        elif key != "camera" and type(value) not in (float, int):
+            raise ValueError(f"Use a numeric picture effect value for {key}")
+        attrs[PICTURE_CONTROLS[key]] = str(value)
+    picture_effects(ET.Element("image", attrs), existing)
+    return attrs
 
 
 def picture_effects(elem: ET.Element, existing: str = "") -> str:

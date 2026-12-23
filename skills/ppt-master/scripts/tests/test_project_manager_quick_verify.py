@@ -557,16 +557,6 @@ class QuickVerifyTests(unittest.TestCase):
         for value in ("6.0px", "overview", "conclusion"):
             self.assertIn(value, finding["sample"])
 
-    def test_explicit_denominator_disagreement_is_visible_in_compact_feedback(self) -> None:
-        from project_management.quick_verify import _compact_warnings
-
-        items = [{"rule": f"spacing_{i}", "count": 8} for i in range(7)]
-        items.append({"rule": "source_denominator", "count": 1,
-                      "files": ["04.svg"], "sample": "Orders differ from receipts."})
-        rows = _compact_warnings({"warning_summary": items}, {})
-        self.assertEqual(rows[0]["rule"], "source_denominator")
-        self.assertEqual(rows[0]["files"], ["04.svg"])
-
     def test_image_over_text_keeps_the_label_and_file_ahead_of_spacing(self) -> None:
         from project_management.quick_verify import _compact_warnings
 

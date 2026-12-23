@@ -29,31 +29,52 @@ if str(_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS))
 
 from console_encoding import configure_utf8_stdio  # noqa: E402
+from pptx_effects import picture_effect_attributes  # noqa: E402
 
 _STUDIES = _SCRIPTS.parent / "templates/local/compositions"
 
 # Test a perceptual relationship before selecting a treatment. These prompts
 # also work without a study library and when an entirely flat design fits.
 _DESIGN_TESTS = {
-    "overview": "At thumbnail size, do the headline and subject share a focal point? Protect a subject with keep=(u,v,w,h) in source fractions and avoid=title_box in slide units. For text on a shaped photo try overlay=s.scrim_fill(side='bottom', extent=.5).",
-    "inspect": "Use one landmark to match the overview and zoom. Verify the count, position and target of each explanatory mark.",
-    "collection": "Give the pictures a common edge or motif. Use the resulting negative space to carry the shared idea.",
-    "compare": "Hold the basis fixed, including specified denominators. Does the visible difference support the claim at thumbnail size?",
-    "channels": "Make each caption and its pictures read as one group by proximity or a shared ground. Leave more space between groups.",
-    "features": "Keep callouts visually attached to their subject. Reduce the contrast of links before reducing label size.",
-    "product": "Keep a consistent scale, light direction and contact plane across views. Make the defining detail easy to inspect.",
-    "sequence": "Use a recurring visual cue to carry the eye between changes. Check that the order survives removal of numbering.",
-    "device": "Separate the housing from the screen. Keep content crisp and put depth on the housing if it helps.",
-    "proof": "Use overlap or perspective only for an overview. Show the proof itself front-on when it must be read.",
-    "partners": "Balance optical weight across marks of different proportions. Preserve logo colors and clear space.",
+    "overview": ("At thumbnail size, do the headline and subject share a focal point? Protect a "
+                 "subject with keep=(u,v,w,h) in source fractions and avoid=title_box in slide "
+                 "units. For text on a shaped photo try overlay=s.scrim_fill(side='bottom', "
+                 "extent=.5)."),
+    "inspect": ("Use one landmark to match the overview and zoom. Verify the count, position "
+                "and target of each explanatory mark."),
+    "collection": ("Give the pictures a common edge or motif. Use the resulting negative space "
+                   "to carry the shared idea."),
+    "compare": ("Hold the basis fixed, including specified denominators. Does the visible "
+                "difference support the claim at thumbnail size?"),
+    "channels": ("Make each caption and its pictures read as one group by proximity or a shared "
+                 "ground. Leave more space between groups."),
+    "features": ("Keep callouts visually attached to their subject. Reduce the contrast of "
+                 "links before reducing label size."),
+    "product": ("Keep a consistent scale, light direction and contact plane across views. Make "
+                "the defining detail easy to inspect."),
+    "sequence": ("Use a recurring visual cue to carry the eye between changes. Check that the "
+                 "order survives removal of numbering."),
+    "device": ("Separate the housing from the screen. Keep content crisp and put depth on the "
+               "housing if it helps."),
+    "proof": ("Use overlap or perspective only for an overview. Show the proof itself front-on "
+              "when it must be read."),
+    "partners": ("Balance optical weight across marks of different proportions. Preserve logo "
+                 "colors and clear space."),
     "team": "Equalize eye lines, head sizes and lighting. Check that framing does not invent rank.",
-    "lead": "Give the lead a distinct silhouette. Keep supporting identities in a repeated rhythm with consistent caption placement.",
-    "timeline": "Trace the sequence with one continuous contour or repeated marker. Separate event order from measured duration.",
-    "process": "Carry a stage's visual identity from the step to its explanation. Check direction at every turn without relying on color.",
-    "schedule": "Let alignment carry time and contrast carry exceptions. Keep decoration clear of the date scale.",
-    "metrics": "Recompute rates from source counts using the specified denominator. Match series marks, values and units at projection size.",
-    "geography": "Use the place outline for identity or a verified map for location. Keep the base quieter than the observation.",
-    "review": "Give outcomes more weight than supporting detail. Repeat a clear visual link between a claim and its evidence.",
+    "lead": ("Give the lead a distinct silhouette. Keep supporting identities in a repeated "
+             "rhythm with consistent caption placement."),
+    "timeline": ("Trace the sequence with one continuous contour or repeated marker. Separate "
+                 "event order from measured duration."),
+    "process": ("Carry a stage's visual identity from the step to its explanation. Check "
+                "direction at every turn without relying on color."),
+    "schedule": ("Let alignment carry time and contrast carry exceptions. Keep decoration clear "
+                 "of the date scale."),
+    "metrics": ("Recompute rates from source counts using the specified denominator. Match "
+                "series marks, values and units at projection size."),
+    "geography": ("Use the place outline for identity or a verified map for location. Keep the "
+                  "base quieter than the observation."),
+    "review": ("Give outcomes more weight than supporting detail. Repeat a clear visual link "
+               "between a claim and its evidence."),
 }
 
 
@@ -78,12 +99,15 @@ RECIPES = {
     "collection": Recipe("band", "Peer views with compatible scale and focal points clear of cut edges",
                          "For mixed aspects or important edges use g.photos(*box, files, layout='album'). "
                          "For equal display area use layout='gallery'. "
-                         "Supply labels=names in source order for short captions below intact pictures. Only unordered peers can use reorder=True. "
+                         "Supply labels=names in source order for short captions below intact pictures. "
+                         "Only unordered peers can use reorder=True. "
                          "To fill a mixed-format poster try layout='poster', clip='arch'. For curved cuts "
                          "try g.photos(*box, files, layout='fan', gap=14). A shared edge can unite peers. "
                          "Consider border='#FFFFFF', border_width=3, filter=s.drop_shadow(). "
                          "For printed artifacts use layout='gallery' with mount='print' or 'stamp'. "
-                         "For separate entrances use s.photo_groups(*box, files, ids=names, layout='slant', labels=captions). Short names fit inside each silhouette over a fade. For a chooser add hrefs=['#slide-2', ...] in source order. Check the subject stays clear.",
+                         "For separate entrances use s.photo_groups(*box, files, ids=names, layout='slant', "
+                         "labels=captions). Short names fit inside each silhouette over a fade. "
+                         "For a chooser add hrefs=['#slide-2', ...] in source order. Check the subject stays clear.",
                          "Use a single panorama across wave windows only if the source is one scene."),
     "compare": Recipe("columns", "Comparable angles and dimensions",
                       "Use a common baseline. For alternate proposals in one scene, use "
@@ -122,7 +146,8 @@ RECIPES = {
                        "Align milestones with their evidence. Draw a path through the anchors in reading order.",
                        "Use an independent line if the supplied scene doubles back. Distance need not imply duration."),
     "process": Recipe("columns", "A change of state or handoff visible at each step",
-                      "Use s.diagram or a native sequence of labeled views. Bind connectors to the actual dependencies.",
+                      "Use s.diagram or a native sequence of labeled views. "
+                      "Bind connectors to the actual dependencies.",
                       "Use swimlanes where responsibility changes across teams."),
     "schedule": Recipe("field", "Verified dates, task durations and milestones",
                        "Use s.chart with gantt_chart. Keep task labels aligned with the time axis.",
@@ -356,14 +381,41 @@ def catalog_picture_fit(row: dict, aspects, *, frame=None, reorder: bool = False
     return plan
 
 
+_PICTURE_STYLES = frozenset({"shadow", "reflection", "bevel", "camera", "inner-shadow",
+                             "soft-edge", "picture-opacity"})
+
+
+def _picture_layers(row, selected, scale=1):
+    """Keep unsupported study data available for inspection, outside authoring options."""
+    for name, targets in row.get("design", {}).get("treatments", {}).items():
+        if name not in selected:
+            continue
+        for role in ("picture", "picture-fill"):
+            for layer in targets.get(role, []):
+                settings = layer["settings"]
+                if name == "picture-opacity":
+                    opacity = settings.get("opacity")
+                    if type(opacity) in (int, float) and 0 <= opacity <= 1:
+                        yield name, layer["objects"], "opacity", opacity
+                    continue
+                key = name.replace("-", "_")
+                try:
+                    value = {k: v * scale if k.endswith("_pt") else v for k, v in settings.items()}
+                    if name == "soft-edge":
+                        value = value["radius_pt"] / .75
+                    picture_effect_attributes({key: value})
+                except (KeyError, TypeError, ValueError, OverflowError):
+                    # Older studies may contain unresolved theme placeholders or unsupported fields.
+                    continue
+                yield name, layer["objects"], key, value
+
+
 def _linked_treatments(row):
     ids = set(row.get("picture_ids", {}).values())
     if not ids:
         return []
-    return [kind for kind, targets in row.get("design", {}).get("treatments", {}).items()
-            if kind in _PICTURE_STYLES and any(ids.intersection(variant["objects"])
-                                               for role in ("picture", "picture-fill")
-                                               for variant in targets.get(role, []))]
+    return list(dict.fromkeys(name for name, objects, _, _ in _picture_layers(row, _PICTURE_STYLES)
+                              if ids.intersection(objects)))
 
 
 def reference_candidates(catalog: list[dict], job: str, items: int, images: int | None, *,
@@ -480,10 +532,6 @@ def catalog_clips(catalog: list[dict], page: int, boxes: dict) -> dict:
     return clips
 
 
-_PICTURE_STYLES = frozenset({"shadow", "reflection", "bevel", "camera", "inner-shadow",
-                             "soft-edge", "picture-opacity"})
-
-
 def catalog_picture_styles(catalog: list[dict], page: int, *, techniques=None, scale: float = 1) -> dict:
     """Map only treatments on the original picture objects to independent Group.photo options."""
     row = _study(catalog, page)
@@ -503,24 +551,15 @@ def catalog_picture_styles(catalog: list[dict], page: int, *, techniques=None, s
         raise ValueError("Use distinct object numbers for existing picture windows")
     index = {n: key for key, n in links.items()}
     options = {}
-    for name, targets in row.get("design", {}).get("treatments", {}).items():
-        if name not in selected:
-            continue
-        for role in ("picture", "picture-fill"):
-            for layer in targets.get(role, []):
-                params = {k: v * scale if k.endswith("_pt") else v for k, v in layer["settings"].items()}
-                for obj in layer["objects"]:
-                    if type(obj) is not int or obj not in index:
-                        continue
-                    slot = options.setdefault(index[obj], {})
-                    if name == "picture-opacity":
-                        dest, key, value = slot, "opacity", params["opacity"]
-                    else:
-                        dest, key = slot.setdefault("effects", {}), name.replace("-", "_")
-                        value = params["radius_pt"] / .75 if name == "soft-edge" else params.copy()
-                    if key in dest and dest[key] != value:
-                        raise ValueError(f"Conflicting {name} declarations for {index[obj]}")
-                    dest[key] = value
+    for name, objects, key, value in _picture_layers(row, selected, scale):
+        for obj in objects:
+            if type(obj) is not int or obj not in index:
+                continue
+            slot = options.setdefault(index[obj], {})
+            dest = slot if key == "opacity" else slot.setdefault("effects", {})
+            if key in dest and dest[key] != value:
+                raise ValueError(f"Conflicting {name} declarations for {index[obj]}")
+            dest[key] = value.copy() if isinstance(value, dict) else value
     return options
 
 
@@ -535,7 +574,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--items", type=int, help="Semantic units, independent of image count")
     parser.add_argument("--images", type=int, help="Available photos, including zero")
     parser.add_argument("--aspects", type=float, nargs="+", help="Source width/height ratios in reading order")
-    parser.add_argument("--reorder", action="store_true", help="Allow independent pictures to change places to reduce cropping")
+    parser.add_argument("--reorder", action="store_true",
+                        help="Allow independent pictures to change places to reduce cropping")
     parser.add_argument("--technique", choices=sorted({*TREATMENTS.values(), "alpha-gradient"}),
                         help="Restrict reference matches to one observed treatment")
     parser.add_argument("--reserve", type=float, nargs=4, metavar=("X", "Y", "W", "H"),
@@ -582,9 +622,10 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"Skipping {path.name}: {exc}", file=sys.stderr)
         if catalog or args.catalog:
             for option in options:
-                option["references"] = reference_candidates(catalog, option["job"], args.items, args.images,
-                                                            reserve=args.reserve, technique=args.technique,
-                                                            aspects=args.aspects, frame=args.frame, reorder=args.reorder)
+                option["references"] = reference_candidates(
+                    catalog, option["job"], args.items, args.images, reserve=args.reserve,
+                    technique=args.technique, aspects=args.aspects, frame=args.frame, reorder=args.reorder,
+                )
                 if args.aspects and option["references"]:
                     option["binding_note"] = ("Slots in input order. box_retained is a source area fraction "
                                               "before clipping. Inspect subjects and edges after fitting.")

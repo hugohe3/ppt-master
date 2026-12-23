@@ -23,9 +23,12 @@ from lxml import etree as ET
 from pptx_effects import (
     ALIGNMENTS,
     BEVELS,
+    CAMERAS,
     EFFECT_UNITS,
+    INK_MODIFIERS,
     LIGHTS,
     MATERIALS,
+    THEME_INK,
 )
 from .ooxml import NS
 
@@ -54,14 +57,16 @@ def _ink(parent):
     """Preserve palette roles instead of locking the source's resolved theme."""
     value = {}
     for child in parent:
-        if child.tag == f"{{{NS['a']}}}schemeClr" and re.fullmatch(
-                r"accent[1-6]|(?:tx|bg|dk|lt)[12]|phClr|hlink|folHlink", child.get("val", "")):
-            value["ink"] = child.get("val")
+        if child.tag == f"{{{NS['a']}}}schemeClr":
+            ink = child.get("val", "")
+            # Preserve the source placeholder for study. Only resolved inks can be reapplied.
+            if ink == "phClr" or THEME_INK.fullmatch(ink):
+                value["ink"] = ink
         elif child.tag == f"{{{NS['a']}}}srgbClr" and re.fullmatch(r"[\da-fA-F]{6}", child.get("val", "")):
             value["ink"] = "#" + child.get("val")
         elif child.tag == f"{{{NS['a']}}}prstClr" and child.get("val") in ("black", "white"):
             value["ink"] = "#000000" if child.get("val") == "black" else "#FFFFFF"
-        for mod in ("alpha", "lumMod", "lumOff", "tint", "shade"):
+        for mod in INK_MODIFIERS:
             item = child.find("a:" + mod, NS)
             if item is not None:
                 value[mod] = _number(item, "val", 100000)
@@ -90,12 +95,11 @@ def _parameters(node, kind):
     if kind == "camera":
         camera = node.find("a:camera", NS)
         rotation = node.find("a:camera/a:rot", NS)
-        result = {}
-        if camera is not None and re.fullmatch(r"(?:perspective|orthographic|isometric|oblique|legacy)[A-Za-z0-9]{1,36}",
-                                                camera.get("prst", "")):
-            result["preset"] = camera.get("prst")
-            if "fov" in camera.attrib:
-                result["fov"] = _number(camera, "fov", 60000)
+        if camera is None or camera.get("prst") not in CAMERAS:
+            return {}
+        result = {"preset": camera.get("prst")}
+        if "fov" in camera.attrib:
+            result["fov"] = _number(camera, "fov", 60000)
         rig = node.find("a:lightRig", NS)
         if rig is not None and rig.get("rig") in LIGHTS:
             result["light"] = rig.get("rig")

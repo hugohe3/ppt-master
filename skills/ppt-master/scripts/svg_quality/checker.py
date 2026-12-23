@@ -77,7 +77,6 @@ from . import (
     image_references,
     line_geometry,
     panel_spacing,
-    source_ratios,
     svg_contracts,
     text_containers,
     vertical_alignment,
@@ -1619,7 +1618,7 @@ class SVGQualityChecker:
                     self._check_readability(root, svg_path, result, content)
                     self._check_cjk_orphan_wraps(root, result)
                     if self.canonical_authoring:
-                        self._check_production_copy(root, result, svg_path)
+                        self._check_production_copy(root, result)
                     self._check_panel_spacing(root, result)
                     self._record_craft_page(root, svg_path)
 
@@ -3234,31 +3233,40 @@ class SVGQualityChecker:
         return False
 
     @staticmethod
-    def _has_shaped_image_clip(
+    def _resolved_image_clip(
         display_owner: ET.Element,
-        crop,
+        target: ET.Element,
         definitions: Dict[str, ET.Element],
         duplicates: set[str],
         parent_by_id: Dict[int, ET.Element],
-    ) -> bool:
-        """Count only a resolved, effective clip on this placement."""
-        target = crop.image if crop is not None and crop.image.get('clip-path') else display_owner
+    ) -> ET.Element | None:
+        """Resolve a single visible clip using the native picture contract."""
         match = re.fullmatch(r'url\(#([^)]+)\)', target.get('clip-path', '').strip())
         if not match or match[1] in duplicates or _project_clip_path_errors is None:
-            return False
+            return None
         clip = definitions.get(match[1])
         if clip is None or clip.tag != f'{{{SVG_NS}}}clipPath':
-            return False
+            return None
         if _empty_clip_path_reason(target, definitions, parent_by_id):
-            return False
+            return None
 
         # Isolate this reference so an invalid sibling cannot suppress a valid clip.
         instance = ET.Element(f'{{{SVG_NS}}}svg')
         ET.SubElement(instance, f'{{{SVG_NS}}}defs').append(clip)
         instance.append(display_owner)
         try:
-            if _project_clip_path_errors(instance):
-                return False
+            return None if _project_clip_path_errors(instance) else clip
+        except (ValueError, ArithmeticError):
+            return None
+
+    @classmethod
+    def _has_shaped_image_clip(cls, display_owner, crop, definitions, duplicates, parent_by_id) -> bool:
+        """Count only a resolved, effective clip on this placement."""
+        target = crop.image if crop is not None and crop.image.get('clip-path') else display_owner
+        clip = cls._resolved_image_clip(display_owner, target, definitions, duplicates, parent_by_id)
+        if clip is None:
+            return False
+        try:
             if target is not display_owner:
                 # An inner clip uses the visible crop window in source coordinates.
                 frame = (crop.view_box_x, crop.view_box_y, crop.view_box_width, crop.view_box_height)
@@ -5429,26 +5437,44 @@ class SVGQualityChecker:
     def _check_foreground_images(cls, root, result, parents, spans) -> None:
         """Only an image later in SVG paint order can obscure an earlier text line."""
         earlier: list[line_geometry.TextSpan] = []
+        definitions = None
         for node in root.iter():
             if node in spans and not cls._is_invisible_text_paint(node, parents, check_color_alpha=True):
                 earlier.extend(spans[node])
             if not earlier or node.tag != f'{{{SVG_NS}}}image':
                 continue
-            if cls._line_geometry_exempt(node, parents) or cls._is_hidden_element(node, parents):
+            parent = parents.get(id(node))
+            nested = parent is not None and parent is not root and _local_name(parent) == 'svg'
+            owner = parent if nested else node
+            if cls._line_geometry_exempt(owner, parents) or cls._is_hidden_element(node, parents):
                 continue
             if (_effective_presentation_value(node, 'filter', parents) or 'none') != 'none':
                 continue
+            crop = clip = None
             try:
                 opacity = cls._accumulated_opacity(node, parents)
-                frame = cls._rect_geometry(node)
-            except (TypeError, ValueError):
+                if nested:
+                    if _parse_project_nested_svg_crop is None:
+                        continue
+                    crop = _parse_project_nested_svg_crop(owner, parents)
+                    frame = crop.x, crop.y, crop.width, crop.height
+                    if node.get('clip-path'):
+                        if definitions is None:
+                            definitions = _project_definition_index(root)
+                        clip = cls._resolved_image_clip(owner, node, *definitions, parents)
+                        if clip is None:
+                            continue
+                else:
+                    frame = cls._rect_geometry(node)
+            except (TypeError, ValueError, ArithmeticError):
                 continue
             if opacity < 0.9:
                 continue
-            bounds = cls._transformed_rect_bounds(node, frame, parents)
-            matrix = cls._accumulated_transform_matrix(node, parents)
+            bounds = cls._transformed_rect_bounds(owner, frame, parents)
+            matrix = cls._accumulated_transform_matrix(owner, parents)
             if bounds and matrix:
-                image_occlusion.check_picture(result, node, earlier, bounds, matrix, frame, opacity)
+                image_occlusion.check_picture(result, owner, earlier, bounds, matrix, frame, opacity,
+                                              crop=crop, clip=clip)
 
     @classmethod
     def _alignment_shape(cls, node, parents, definitions, tag, preset):
@@ -6436,7 +6462,8 @@ class SVGQualityChecker:
                     'source_width': actual_w, 'source_height': actual_h,
                     'frame_width': display_w, 'frame_height': display_h, 'render_scale': render_scale,
                 }
-                if self.canonical_authoring and not self.template_mode and align == 'none' and min(display_w, display_h) > 0:
+                if (self.canonical_authoring and not self.template_mode
+                        and align == 'none' and min(display_w, display_h) > 0):
                     # An explicit crop selects a fraction of the raster. Compare
                     # that region with the painted frame, never the full original.
                     drift = self._stretch_deviation((display_w, display_h, 1, 1), (visible_w, visible_h))
@@ -7949,7 +7976,7 @@ class SVGQualityChecker:
         lines.append(''.join(current).strip())
         return [line for line in lines if line]
 
-    def _check_production_copy(self, root: ET.Element, result: Dict, svg_path: Path | None = None) -> None:
+    def _check_production_copy(self, root: ET.Element, result: Dict) -> None:
         """Ask about visible editing or fitting directions. Never rewrite source text or disclosures."""
         editing = re.compile(
             r'(?:文字|文本|箭头|图形|标注|标题|图表|图片|形状|元素)[^。！？；]{0,14}'
@@ -7966,8 +7993,6 @@ class SVGQualityChecker:
             r'|\b(?:do not|never)\s+(?:describe|introduce|present)\s+(?:it|this|the image)\s+as\b', re.I,
         )
         blocks = self._visible_svg_text_blocks(root)
-        if svg_path is not None and not self.template_mode and svg_path.parent.name == "svg_output":
-            source_ratios.review_ratios(blocks, self._resolve_project_path(svg_path), result)
         examples = []
         for block in blocks:
             normalized = re.sub(r'(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])', '', block)

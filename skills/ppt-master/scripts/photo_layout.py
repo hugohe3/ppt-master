@@ -73,7 +73,11 @@ puts the shadow on a solid native shape cut to the same contour. Omit
 backing for transparent artwork. On album, gallery, strip, steps and focus
 try mount="print" for a paper margin or mount="stamp" for a perforated
 edge. Both keep labels on the paper. For a single perforated photo use
-clip="stamp". Use a mount only when paper fits the subject. Available layouts:
+clip="stamp". Use a mount only when paper fits the subject.
+For an exhibit, see references/svg-effects.md on native effects= controls.
+LibreOffice may omit perspective and reflections. Keep the flat layout
+balanced and check PowerPoint before removing those effects.
+Available layouts:
 fan, bow, wave, fold, slant, strip, steps, focus, album, gallery, poster, seam (two pictures),
 mosaic (supply normalized centers). Use album for aligned mixed formats
 and gallery for equal picture areas. Both keep every edge and may leave

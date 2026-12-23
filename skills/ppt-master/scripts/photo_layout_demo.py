@@ -40,16 +40,19 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[2])
     parser.add_argument("images", type=Path, nargs="+", help="Local images in reading order")
     parser.add_argument("--layout", required=True,
-                        help="fan, wave, bow, slant, fold, seam, mosaic, album, gallery, poster, strip, steps, focus, inspect or study")
+                        help="fan, wave, bow, slant, fold, seam, mosaic, album, gallery, poster, "
+                             "strip, steps, focus, inspect or study")
     parser.add_argument("--clip", help="Cut a shared outer contour such as arch, ellipse or roundRect across the array")
     parser.add_argument("--catalog", type=Path, help="Content-free JSON catalog for a study")
     parser.add_argument("--page", type=int, help="Original page number in that catalog")
     parser.add_argument("--slot", type=int, action="append", help="Bind a source to picture-N, once per source")
-    parser.add_argument("--auto-slots", action="store_true", help="Bind the main study pictures in left-to-right row order")
+    parser.add_argument("--auto-slots", action="store_true",
+                        help="Bind the main study pictures in left-to-right row order")
     parser.add_argument("--text", nargs=3, action="append", metavar=("N", "SIZE", "COPY"),
                         help="Set text-N to editable copy at the specified size in slide units")
     parser.add_argument("--technique", action="append", help="Apply one named picture treatment from the study")
-    parser.add_argument("--reorder", action="store_true", help="Allow album, gallery, poster or --auto-slots to rearrange independent pictures")
+    parser.add_argument("--reorder", action="store_true",
+                        help="Allow album, gallery, poster or --auto-slots to rearrange independent pictures")
     parser.add_argument("--count", type=int, help="Number of registered windows for one panorama")
     parser.add_argument("--detail", type=float, nargs=4, action="append", metavar=("X", "Y", "W", "H"),
                         help="Repeat for each inspect region, using fractions of one original")
@@ -109,7 +112,9 @@ def _inspect(slide, args, source):
 
 
 def _study_plan(args):
-    from composition_recall import catalog_clips, catalog_picture_fit, catalog_picture_styles, catalog_regions, read_catalog
+    from composition_recall import (
+        catalog_clips, catalog_picture_fit, catalog_picture_styles, catalog_regions, read_catalog,
+    )
 
     if not args.catalog or not args.page:
         raise ValueError("Supply --catalog and --page with --layout study")

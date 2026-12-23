@@ -44,7 +44,7 @@ from console_encoding import configure_utf8_stdio  # noqa: E402
 from delivery_artifacts import file_sha256, write_atomic_json  # noqa: E402
 from diagram_layout.colors import _luminance, contrast_text, readable, tint_toward  # noqa: E402
 from hyperlink_contract import parse_hyperlink_target  # noqa: E402
-from pptx_effects import PICTURE_CONTROLS, TEXT_ARCH, arch_geometry, picture_effects  # noqa: E402
+from pptx_effects import TEXT_ARCH, arch_geometry, picture_effect_attributes  # noqa: E402
 from pptx_shapes import CONNECTOR_PRESET_TYPES  # noqa: E402
 from pptx_to_svg.ln_to_svg import SIZE_BUCKET, _build_arrow_marker  # noqa: E402
 from pptx_to_svg.preset_authoring import (  # noqa: E402
@@ -450,7 +450,9 @@ def _frame(rect):
 
 def _validate_crop(crop, focal):
     if focal is not None:
-        raise ValueError("crop and focal are mutually exclusive. Use crop for an exact window or focal for cover fitting.")
+        raise ValueError(
+            "crop and focal are mutually exclusive. Use crop for an exact window or focal for cover fitting."
+        )
     if (not isinstance(crop, tuple) or len(crop) != 4
             or any(type(n) not in (int, float) or not 0 <= n <= 1 for n in crop)):
         raise ValueError("Use crop=(u, v, w, h) with four source fractions in [0, 1]")
@@ -1111,15 +1113,7 @@ class Slide:
                 mode = "none"
             image = node = ET.Element("image", attrs | _frame(target), preserveAspectRatio=mode)
         if effects is not None:
-            if not isinstance(effects, Mapping) or effects.keys() - PICTURE_CONTROLS.keys():
-                raise ValueError(f"Choose picture controls from {list(PICTURE_CONTROLS)}")
-            for key, value in effects.items():
-                if isinstance(value, Mapping):
-                    value = json.dumps(dict(value), separators=(",", ":"), allow_nan=False)
-                elif key != "camera" and type(value) not in (float, int):
-                    raise ValueError(f"Use a numeric picture effect value for {key}")
-                image.set(PICTURE_CONTROLS[key], str(value))
-            picture_effects(image, filter or "")
+            image.attrib.update(picture_effect_attributes(effects, filter or ""))
         if clip is not None or rx or adjustments or (window is not None and not nested):
             clip_id = self._id(None, "clip")
             if contour is None:
@@ -1837,6 +1831,7 @@ class Group:
         Both use the band from y through y + box_h, or the container's height and origin.
         Return the bottom including descent, ready for stacking the next box.
         Spans supply the same content in styled runs, or replace empty content.
+        Arched text requires one line with one run and a top-aligned box_h.
         Fill overrides color. Legacy opacity scales only the fill channel.
         Rotation uses the measured box center.
         An optional container must enclose the rotated frame in slide coordinates.
@@ -1886,6 +1881,8 @@ class Group:
         if warp is not None:
             if metrics["lines"] != 1 or box_h is None or box_h < metrics["height"] or valign != "top":
                 raise ValueError("Use one line, top alignment and a sufficient box_h for arched text")
+            if len(rows[0]) != 1 or INLINE_FORMULA_ATTR in rows[0][0][1]:
+                raise ValueError("Use one run of ordinary text for warp so the PDF outline can be verified")
             node.set(TEXT_ARCH, warp)
             arch_geometry(node)
             left = x - w * {"start": 0, "middle": .5, "end": 1}[align]
@@ -1897,7 +1894,8 @@ class Group:
             if index == 0 and not spans:
                 node.text = segments[0][0]
             else:
-                row = ET.SubElement(node, "tspan", _attrs(x=x, dy=(index - last) * dy))
+                # Positioned rows are split into text boxes and lose the parent warp.
+                row = node if warp else ET.SubElement(node, "tspan", _attrs(x=x, dy=(index - last) * dy))
                 if spans:
                     for value, fields in segments:
                         run = fields.copy()
@@ -1972,8 +1970,9 @@ class Group:
     @staticmethod
     def _photo_windows(slide, x, y, w, h, sources, *, layout, count=None, gap=8, bend=None, clip=None,
                        centers=None, focal=None, focals=None, keeps=None, alts=None, source_inset=0,
-                       border=None, border_width=1, filter=None, effects=None, backing=None, mount=None, inner_ratio=None,
-                       reorder=False, caption_h=0, overlay=None, labels=None, label_size=24, label_color=None):
+                       border=None, border_width=1, filter=None, effects=None, backing=None, mount=None,
+                       inner_ratio=None, reorder=False, caption_h=0, overlay=None, labels=None,
+                       label_size=24, label_color=None):
         from photo_layout import clip_windows, photo_windows, stamp_outline
 
         parent = Rect(x, y, w, h)
@@ -2304,7 +2303,7 @@ with s.group("hero-copy") as g:  # bounds=Rect(...), off-canvas morph_staging
     parts = [dict(type="rect",frame=f) for f in ([240,450,80,36],[275,440,8,60])]
     g.boolean("partition",parts,piece_fills=[grad,halo],exclude_cutters=True)
 # union/subtract/intersect/combine(xor)/fragment/partition. Text operand: text,x,y,font_size,font_family
-# fit="contain", anchor="top-left" | s.photo_groups(*box,files,ids=ids,layout="fan") | g.photo_view(box,src) -> .detail(), .variant()
+# fit="contain", anchor="top-left" | s.photo_groups(*box,files,ids=ids,layout="fan") | g.photo_view: detail(), variant()
 s.save(project/"svg_output"/"01.svg")
 s = Slide(project_path=project, font=FONT)
 # data_visual_svg.py describe TYPE | 17 native-ready + SVG-only bullet,dumbbell,heatmap,gantt,sankey

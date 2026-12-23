@@ -116,6 +116,36 @@ class ImageOcclusionTests(unittest.TestCase):
             with self.subTest(props=props):
                 self.assertEqual(self._warnings(self.label + f'<g {props}>{self.picture}</g>'), [])
 
+    def test_foreground_crop_samples_the_visible_source_inside_its_viewport(self) -> None:
+        label = self.label.replace('230', '650').replace('205', '350')
+        view = (
+            '<svg id="detail" x="600" y="300" width="400" height="300" viewBox=".5 .1 .4 .6" '
+            'preserveAspectRatio="none" overflow="hidden"><image x="0" y="0" width="1" height="1" '
+            'href="../images/half.png" preserveAspectRatio="none"/></svg>'
+        )
+        hit, = self._warnings(label + view)
+        self.assertEqual((hit['group_id'], hit['element_id']), ('route', 'detail'))
+        self.assertEqual(self._warnings(view + label), [])
+        self.assertEqual(self._warnings(label + view.replace('.5 .1', '.1 .1')), [])
+        self.assertEqual(self._warnings(label + view.replace('.5 .1', '.5 -.3')), [])
+        shifted = f'<g transform="translate(200 0)">{view}</g>'
+        self.assertEqual(self._warnings(label + shifted), [])
+        self.assertEqual(len(self._warnings(label.replace('650', '850') + shifted)), 1)
+
+    def test_clipped_panorama_checks_the_painted_part_of_each_window(self) -> None:
+        from svg_slide import Slide
+
+        slide = Slide(project_path=self.page.parents[1])
+        labels = slide.group("labels")
+        labels.text(650, 340, 100, "Gap", size=16)
+        labels.text(800, 475, 100, "Inside", size=16)
+        slide.group("scene").photos(200, 300, 800, 400, "half.png", count=2, layout="slant", gap=50, bend=.4)
+        slide.save(self.page)
+        result = SVGQualityChecker().check_file(str(self.page))
+        self.assertFalse(result['errors'])
+        hits = [d["metrics"]["text"] for d in result["diagnostics"] if d["rule"] == "image_over_text"]
+        self.assertEqual(hits, ["Inside"])
+
     def test_crop_stretch_compares_the_selected_region_after_scaling(self) -> None:
         def warnings(markup: str, *, canonical: bool = True):
             self.page.write_text(f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{markup}</svg>', encoding="utf-8")
@@ -1905,40 +1935,6 @@ class AggregatedProjectErrorSummaryTests(unittest.TestCase):
                 SVGQualityChecker()._check_production_copy(root, result)
                 self.assertEqual(len(result['warnings']), count, result)
                 self.assertEqual(result['errors'], [])
-
-    def test_denominator_review_needs_a_single_explicit_table_basis_and_formula(self) -> None:
-        table = "| 门店 | 下单人次 | 付款人次 | 取货人次 |\n| --- | ---: | ---: | ---: |\n| 东 | 20 | 15 | 10 |"
-        en = "| Store | Orders | Payments |\n| --- | --- | --- |\n| East | 20 | 15 |"
-        with tempfile.TemporaryDirectory() as folder:
-            project = Path(folder)
-            (project / "sources").mkdir()
-            brief = project / "sources/brief.md"
-            slide = project / "svg_output/01.svg"
-            slide.parent.mkdir()
-            slide.touch()
-            for intro, data, formula, count in (
-                ("按下单人次做分母。", table, "取货率（取货 ÷ 付款）", 1),
-                ("以下单人次为分母。", table, "取货人次 ÷ 付款人次", 1),
-                ("以下单件数为分母。", table.replace("人次", "件数"), "取货 ÷ 付款", 1),
-                ("以下单件数为分母。", table.replace("人次", "件数"), "取货 ÷ 付款件", 1),
-                ("以下单人次为分母。", table.replace("取货人次", "付款人数"), "取货 ÷ 付款", 0),
-                ("Use orders as the denominator.", en, "Pickup divided by payments", 1),
-                ("以下单人次为分母。", table, "取货 ÷ 下单", 0),
-                ("以下单人次为分母。", table, "10 ÷ 15", 0),
-                ("以下单人次为分母。", table, "注意，不要用取货 ÷ 付款。", 0),
-                ("以下单人次为分母。", table, "取货 ÷ 未知列", 0),
-                ("以下单人次为分母。以付款人次为分母。", table, "取货 ÷ 付款", 0),
-                ("", table, "取货 ÷ 付款", 0),
-                ("Use orders as the denominator.", en, "Pickup divided by orders", 0),
-            ):
-                with self.subTest(intro=intro, formula=formula):
-                    brief.write_text(intro + "\n\n" + data, encoding="utf-8")
-                    root = _parse_svg(f'<text>{formula}</text><text opacity="0">取货 ÷ 付款</text>',
-                                      'data-pptx-page-role="content"', '0 0 1280 720')
-                    result = _empty_result()
-                    SVGQualityChecker()._check_production_copy(root, result, slide)
-                    self.assertEqual(len(result['warnings']), count, result)
-                    self.assertFalse(result['errors'])
 
     def test_cjk_orphan_wrap_warning_and_exemptions(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

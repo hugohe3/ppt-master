@@ -176,7 +176,8 @@ def _replace_chart(bank, updates, slide, rels, node, part, value):
     for key, label in (("categories", "categories"), ("names", "series")):
         if key in value:
             items = value[key]
-            if not isinstance(items, list) or len(items) != len(old[label]) or not all(isinstance(x, str) for x in items):
+            if (not isinstance(items, list) or len(items) != len(old[label])
+                    or not all(isinstance(x, str) for x in items)):
                 raise ValueError(f"Keep the original number of {key} and use string labels")
             if key == "names":
                 for row, name in zip(new["series"], items):

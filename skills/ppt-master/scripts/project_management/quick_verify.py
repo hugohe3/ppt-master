@@ -202,7 +202,6 @@ def _compact_warnings(receipt: dict, report: dict) -> list[dict]:
                 bucket["files"].append(page)
         items = sorted(buckets.values(), key=lambda entry: (-int(entry["count"]), str(entry["rule"])))
     priority = {
-        "source_denominator": -1,
         "text_container_overflow": 0,
         "image_over_text": 1,
         "image_stretch": 1,
@@ -222,7 +221,9 @@ def _compact_warnings(receipt: dict, report: dict) -> list[dict]:
         sample = str(entry.get("sample") or "")
         if entry.get("rule") == "text_container_overflow":
             sample = sample.partition(" — ")[0]
-        elif entry.get("rule") in {"image_over_text", "crowded_sibling_panels", "near_axis_slanted_line", "rule_crosses_text"}:
+        elif entry.get("rule") in {
+            "image_over_text", "crowded_sibling_panels", "near_axis_slanted_line", "rule_crosses_text",
+        }:
             sample = sample.partition(". ")[0]
         record = {
             "rule": str(entry.get("rule") or "warning"),

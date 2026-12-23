@@ -157,7 +157,8 @@ class PhotoLayoutTests(unittest.TestCase):
             xml, _, rels, *_ = convert_svg_to_slide_shapes(path, resource_root=self.project, slide_count=4)
             targets = {r["id"]: r["target"] for r in rels}
             root = ET.fromstring(xml)
-            destinations = [targets[click.get("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id")]
+            link_id = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
+            destinations = [targets[click.get(link_id)]
                             for click in root.findall(".//{*}pic/{*}nvPicPr/{*}cNvPr/{*}hlinkClick")]
             if number == 1:
                 self.assertEqual(destinations, ["slide2.xml", "slide3.xml", "slide4.xml"])
@@ -295,7 +296,7 @@ class PhotoLayoutTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             slide.photo_groups(0, 0, 400, 120, "wide.png", ids=["a", "b"],
                                layout="wave", overlay="url(#other)")
-        self.assertFalse(g._content)
+        self.assertEqual(len(g._content), 0)
         slide.group("a")
 
     def test_caption_fit_follows_curves_and_diagonals_without_crossing_gaps(self) -> None:
@@ -720,7 +721,7 @@ class PhotoLayoutTests(unittest.TestCase):
                 g.photo(40, 80, 400, 300, "wide.png", **options)
         with self.assertRaisesRegex(ValueError, "independently"):
             g.photos(0, 0, 800, 300, "wide.png", count=2, layout="fold", keeps=[None, None])
-        self.assertFalse(g._content)
+        self.assertEqual(len(g._content), 0)
 
     def test_printed_margins_trim_before_cover_with_one_or_many_sources(self) -> None:
         for panorama in (True, False):

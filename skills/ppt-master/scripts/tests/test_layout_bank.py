@@ -419,6 +419,47 @@ class LayoutTests(unittest.TestCase):
                          light_dir="t", lat=0, lon=-20, rev=0, depth_pt=6, material="metal"))
         self.assertEqual(settings["bevel"], dict(preset="coolSlant", width_pt=2))
 
+    def test_picture_treatments_round_trip_native_defaults_and_signed_luminance(self) -> None:
+        source = parse_xml(f'''<p:pic {nsdecls("p", "a")}>
+          <p:nvPicPr><p:cNvPr id="35" name="ignored"/></p:nvPicPr>
+          <p:spPr><a:effectLst>
+            <a:outerShdw><a:schemeClr val="accent2"><a:lumMod val="140000"/>
+              <a:lumOff val="-15000"/><a:alpha val="35000"/></a:schemeClr></a:outerShdw>
+            <a:innerShdw><a:schemeClr val="phClr"/></a:innerShdw>
+            <a:reflection/>
+          </a:effectLst>
+          <a:scene3d><a:camera prst="isometricOffAxis3Bottom"/><a:lightRig rig="flat" dir="l"/></a:scene3d>
+          <a:sp3d><a:bevelT/></a:sp3d></p:spPr></p:pic>''')
+        row = dict(page=1, regions=[["picture", 0, 0, 1000, 1000]],
+                   picture_ids={"picture-1": 35}, design=treatment_study(source))
+        settings = catalog_picture_styles([row], 1)["picture-1"]
+        self.assertNotIn("inner_shadow", settings["effects"])
+        slide = Slide(project_path=self.root)
+        slide.group("gallery").photo(40, 40, 420, 280, "wide.png", **settings)
+        page = self.root / "svg_output/01.svg"
+        slide.save(page)
+        xml, *_ = convert_svg_to_slide_shapes(page, resource_root=self.root, native_objects=True)
+        pic = ET.fromstring(xml).find(".//{*}pic")
+        self.assertEqual(pic.find(".//{*}camera").get("prst"), "isometricOffAxis3Bottom")
+        self.assertIsNone(pic.find(".//{*}innerShdw"))
+        self.assertEqual(pic.find(".//{*}bevelT").attrib, {})
+        self.assertEqual(pic.find(".//{*}reflection").attrib, {})
+        self.assertEqual(pic.find(".//{*}lumMod").get("val"), "140000")
+        self.assertEqual(pic.find(".//{*}lumOff").get("val"), "-15000")
+        self.assertEqual(pic.find(".//{*}alpha").get("val"), "35000")
+
+    def test_legacy_catalog_skips_unusable_controls_individually(self) -> None:
+        def layer(**settings):
+            return {"picture": [{"objects": [1], "settings": settings}]}
+
+        row = dict(page=1, regions=[["picture", 0, 0, 1000, 1000]], picture_ids={"picture-1": 1},
+                   design={"treatments": {
+                       "camera": layer(preset="perspectiveUnknown"), "inner-shadow": layer(ink="phClr"),
+                       "shadow": layer(ink="accent1", alpha=1.1), "soft-edge": layer(),
+                       "reflection": layer(end=.3),
+                   }})
+        self.assertEqual(catalog_picture_styles([row], 1), {"picture-1": {"effects": {"reflection": {"end": .3}}}})
+
     def test_photos_prefer_applicable_effects_only_after_matching_relationships(self) -> None:
         def row(page, items, role):
             return dict(job="compare", page=page, items=items, charts=0, images=2, objects={},
@@ -440,6 +481,20 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(reference_candidates(choices, "lead", 2, 0, technique="shadow"), [])
         self.assertEqual(reference_candidates(choices, "team", 2, 0, technique="glow"), [])
         self.assertIn("eye lines", recommend("team", 2, 0)["design_test"])
+
+    def test_arch_requires_one_run_before_delivery(self) -> None:
+        slide = Slide(project_path=self.root)
+        group = slide.group("caption")
+        with self.assertRaisesRegex(ValueError, "one run"):
+            group.text(120, 30, 320, warp="textArchUp", box_h=100,
+                       spans=[("Two", {}), (" colors", {"fill": "#AA0000"})])
+        group.text(120, 30, 320, warp="textArchDown", box_h=100, spans=[("One", {"fill": "#AA0000"})])
+        page = self.root / "svg_output/01.svg"
+        slide.save(page)
+        xml, *_ = convert_svg_to_slide_shapes(page, resource_root=self.root, native_objects=True)
+        root = ET.fromstring(xml)
+        self.assertEqual(len(root.findall(".//{*}r")), 1)
+        self.assertEqual(root.find(".//{*}prstTxWarp").get("prst"), "textArchDown")
 
     def test_pdf_outline_requires_specific_warp_ink_and_location(self) -> None:
         engine = load_pymupdf()

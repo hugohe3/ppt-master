@@ -41,7 +41,8 @@ def build_parser() -> argparse.ArgumentParser:
         else:
             tool.add_argument("-o", "--output", required=True, type=Path)
         if name == "catalog":
-            tool.add_argument("--labels", type=Path, required=True, help="Page numbers mapped to job and optional items")
+            tool.add_argument("--labels", type=Path, required=True,
+                              help="Page numbers mapped to job and optional items")
         if name == "build":
             tool.add_argument("--pages", nargs="+", type=int, help="One-based source pages in output order")
             tool.add_argument("--bindings", type=Path, help="Per-source-page changes to individual slots")
