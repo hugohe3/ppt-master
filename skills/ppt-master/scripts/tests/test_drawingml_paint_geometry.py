@@ -18,6 +18,7 @@ from pptx_to_svg.emu_units import EMU_PER_PX, NS, Xfrm  # noqa: E402
 from pptx_to_svg.ln_to_svg import resolve_stroke  # noqa: E402
 from pptx_to_svg.preset_authoring import render_preset_shape_fragment  # noqa: E402
 from svg_quality.checker import SVGQualityChecker  # noqa: E402
+from svg_slide import Slide  # noqa: E402
 from svg_to_pptx.drawingml.converter import (  # noqa: E402
     SvgNativeConversionError,
     convert_svg_to_slide_shapes,
@@ -180,6 +181,35 @@ class DrawingMLPaintGeometryTests(unittest.TestCase):
         self.assertEqual(native.get("dir"), "1800000")
         self.assertEqual(native.get("dist"), "95250")
         self.assertEqual(native.get("blurRad"), "57150")
+
+    def test_shadow_alpha_is_calibrated_only_on_initial_export(self) -> None:
+        slide = Slide()
+        slide.group("caption").text(60, 50, 400, "Shadow", size=40, filter=slide.drop_shadow(opacity=0.2))
+        self.source.write_text(slide.render(), encoding="utf-8")
+        props = self._export().find(".//p:spPr[a:effectLst]", NS)
+        alpha_path = "a:effectLst/a:outerShdw/a:srgbClr/a:alpha"
+        self.assertEqual(props.find(alpha_path, NS).get("val"), "15000")
+
+        for expected in ("15000", "40000", "12345", "100000", "0"):
+            with self.subTest(alpha=expected):
+                props.find(alpha_path, NS).set("val", expected)
+                for _ in range(2):
+                    imported = convert_effects(props, None)
+                    self._write(
+                        f'<rect width="180" height="90" filter="url(#{imported.filter_id})"/>',
+                        "".join(imported.defs),
+                    )
+                    props = self._export().find(".//p:spPr[a:effectLst]", NS)
+                    self.assertEqual(props.find(alpha_path, NS).get("val"), expected)
+
+        # The SVG paint remains authoritative when edited, including parent alpha.
+        primitive = ET.fromstring(imported.defs[0])
+        primitive[0].set("flood-opacity", "0.6")
+        self._write(
+            f'<rect width="180" height="90" opacity="0.5" filter="url(#{imported.filter_id})"/>',
+            ET.tostring(primitive, encoding="unicode"),
+        )
+        self.assertEqual(self._export().find(f".//{alpha_path}", NS).get("val"), "30000")
 
     def test_zero_area_primitives_warn_without_rejecting_source(self) -> None:
         self._write(

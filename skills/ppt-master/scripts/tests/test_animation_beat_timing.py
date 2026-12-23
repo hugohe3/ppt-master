@@ -27,15 +27,18 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 from narration_sync import rebuild_animations  # noqa: E402
 from pptx_animations import (  # noqa: E402
+    NATIVE_ANIMATIONS,
     create_sequence_timing_xml,
     read_slide_animation_sequence,
     validate_generated_animation_xml,
 )
-from pptx_to_svg.animation_import import read_animation_config  # noqa: E402
+from pptx_to_svg.animation_import import AnimationImportError, read_animation_config  # noqa: E402
 from svg_to_pptx.pptx_package.builder import _build_sequence_targets  # noqa: E402
 
 PML_NS = "http://schemas.openxmlformats.org/presentationml/2006/main"
 NS = {"p": PML_NS}
+_SVG = ('<svg xmlns="http://www.w3.org/2000/svg"><g id="content" '
+        'data-pptx-shape-scope="slide" data-pptx-shape-id="2"/></svg>')
 
 
 def _target(duration: float, trigger: str = "after-previous", delay_ms: int = 0,
@@ -64,6 +67,39 @@ def _slide(targets: list[dict]) -> str:
 
 
 class AnimationBeatTimingTests(unittest.TestCase):
+    def test_all_native_presets_roundtrip_effect_and_duration(self) -> None:
+        self.assertEqual(len(NATIVE_ANIMATIONS), 203)
+        for effect, spec in NATIVE_ANIMATIONS.items():
+            with self.subTest(effect=effect):
+                # The four fixed 1 ms presets keep their native span.
+                duration_ms = 417 if spec["durationScalable"] else spec["defaultDurationMs"] or 417
+                target = _target(duration_ms / 1000, effect=effect, delay_ms=17)
+                if effect == "emphasis_change_font":
+                    target["effect_options"] = {"font_name": "Arial"}
+                source = _slide([target])
+                imported = read_animation_config(source, _SVG).groups["content"]
+                self.assertEqual(imported["effect"], effect)
+                self.assertEqual(imported["duration"], target["duration"])
+                self.assertEqual(imported["delay"], 0.017)
+                if "effect_options" in target:
+                    self.assertEqual(imported["effect_options"], target["effect_options"])
+
+    def test_indefinite_behaviors_retain_style_and_have_a_finite_parent(self) -> None:
+        targets = [_target(0.725, effect="emphasis_transparency"), _target(0.25)]
+        root = ET.fromstring(self._assert_offsets(targets, [0, 725]))
+        parent = root.find('.//p:cTn[@presetClass="emph"]', NS)
+        self.assertEqual(parent.get("dur"), "725")
+        self.assertEqual(parent.get("fill"), "hold")
+        self.assertEqual([node.get("dur") for node in parent.findall(".//p:cTn", NS)],
+                         ["indefinite", "indefinite"])
+        parent.set("dur", "700")
+        with self.assertRaisesRegex(ValueError, "duration"):
+            validate_generated_animation_xml(ET.tostring(root), targets)
+        parent.attrib.pop("dur")
+        parent.attrib.pop("fill")
+        with self.assertRaisesRegex(AnimationImportError, "no exact playback duration"):
+            read_animation_config(ET.tostring(root), _SVG)
+
     def _assert_offsets(self, targets: list[dict], expected: list[int]) -> str:
         slide = _slide(targets)
         summary = read_slide_animation_sequence(slide, require_supported_effects=True)
@@ -135,9 +171,7 @@ class AnimationBeatTimingTests(unittest.TestCase):
             _target(0.12, "with-previous", 200),
             _target(0.05, "with-previous", 50), _target(0.09),
         ]
-        svg = ('<svg xmlns="http://www.w3.org/2000/svg"><g id="content" '
-               'data-pptx-shape-scope="slide" data-pptx-shape-id="2"/></svg>')
-        imported = read_animation_config(_slide(targets), svg)
+        imported = read_animation_config(_slide(targets), _SVG)
         effects = imported.groups["content"]["effects"]
         self.assertEqual([row["delay"] for row in effects], [0, 0.1, 0.2, 0.05, 0])
         rebuilt = [

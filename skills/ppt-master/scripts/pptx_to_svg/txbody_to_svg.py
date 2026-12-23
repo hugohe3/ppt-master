@@ -29,7 +29,7 @@ from xml.etree import ElementTree as ET
 
 from hyperlink_contract import SOURCE_HREF_ATTR
 from svg_to_pptx.drawingml.text_baseline import drawingml_text_baseline_offset
-from svg_to_pptx.drawingml.utils import detect_text_lang, is_cjk_char
+from svg_to_pptx.drawingml.utils import PROJECT_TEXT_IMAGE_FILL_ATTR, detect_text_lang, is_cjk_char
 
 from .color_resolver import ColorPalette, find_color_elem, resolve_color
 from .emu_units import (
@@ -915,6 +915,11 @@ def _build_run(
     for src in style_chain:
         if src is None:
             continue
+        picture = src.find("a:blipFill", NS)
+        if picture is not None and picture.get(PROJECT_TEXT_IMAGE_FILL_ATTR):
+            fill = picture.attrib[PROJECT_TEXT_IMAGE_FILL_ATTR]
+            fill_opacity = float(picture.get("fill-opacity", "1"))
+            break
         grad = src.find("a:gradFill", NS)
         if grad is not None:
             grad_fill = resolve_fill(

@@ -163,8 +163,9 @@ attributes, and no separate source-payload opt-in marker exists.
 | `data-pptx-geometry-kind="custom"` + `data-pptx-custgeom` or `data-pptx-custgeom-ref` | Custom-geometry carrier | Preserve the validated original `a:custGeom` subtree. If the visible path hash is unchanged, export writes formulas, handles, connection sites, text rectangle, and path list exactly; edited paths compile from current SVG geometry. |
 | `data-pptx-start/end-shape-id/site` | Connector logical `<g>` and carrier | Restore `a:stCxn` / `a:endCxn` after scoped shape-id allocation. A connector may retain one zero frame axis; it must not be expanded from visible stroke or marker bounds. |
 | `data-pptx-shape-style` or `data-pptx-shape-style-ref` | Native carrier | Preserve a relationship-free `p:style` independently of text, including shapes with no visible text. |
-| `data-pptx-effect-status="unsupported"` + `data-pptx-effect-reason` | Imported `p:sp` / `p:cxnSp` logical object and native carrier; imported `p:pic` carrier and logical object; imported `p:grpSp` logical group; imported table `p:graphicFrame` logical group | Record why an encountered source object or text-run `effectLst` / `effectDag` cannot enter the registered target-specific effect mapping without changing semantics. Checker and export stop with the recorded reason; these attributes are diagnostics, not a preserved effect payload or authoring syntax. |
-| `metadata[data-pptx-part="txbody"]` with inline Base64 or `data-pptx-ref` | Logical shape `<g>` | Preserve unchanged `p:txBody`, including an empty text body. Content, whitespace, positioning, visible typography, or incompatible child-topology edits invalidate the payload. A source payload with run-level effects then blocks checker/export instead of losing those effects; an effect-free payload uses the normal SVG text fallback. |
+| `data-pptx-effect-status="unsupported"` + `data-pptx-effect-reason` | Imported logical object and native carrier | Record effects outside the SVG preview vocabulary. Checker and export require a valid `data-pptx-effect-ooxml` fallback for the native `effectLst` or `effectDag`. |
+| `data-pptx-scene3d-ooxml`, `data-pptx-sp3d-ooxml` | Picture `<image>`, including the child of a crop viewport | Like `data-pptx-effect-ooxml`, each carries one Base64 DrawingML subtree without relationships and a matching `-sha256` attribute. The lightweight view keeps supported picture controls. Materialization restores the payloads on the unique picture carrier. Explicit 3D edits take precedence. |
+| `metadata[data-pptx-part="txbody"]` with inline Base64 or `data-pptx-ref` | Logical shape `<g>` | Preserve unchanged `p:txBody`, including an empty text body. In the lightweight view, verified literal-only edits retain native run effects. Ambiguous edits warn before rebuilding. Stale full-SVG metadata with run effects blocks export. |
 
 **Compact native metadata transport**: Type A mirror materialization moves
 `p:txBody`, relationship-free `p:style`, and `a:custGeom` payloads into the
@@ -566,10 +567,10 @@ disappears); checker and exporter reject the degenerate form.
 | Alpha | Text `fill-opacity` multiplies the native picture-fill alpha |
 | Forbidden | Preset-pattern attributes; `patternTransform`; additional pattern children; image style/alpha/clip/filter/mask/transform; use outside text; unannotated custom image patterns; multi-image/layer knockout composites |
 
-`stretch` is `Native-normalized`; `tile` may normalize tile scale or phase and
-needs visual review. Forward SVG→PPTX export is native; PPTX→SVG does not
-reconstruct run-level picture fills yet. Preset patterns are a separate
-interface in `native-data-interface.md`.
+Import maps embedded run pictures to the same visible patterns. Export binds
+each image to a new slide-local relationship. The SVG preview can normalize
+tile scale or phase. Preset patterns use the separate interface in
+`native-data-interface.md`.
 
 ## §6.4 Shadows and glow
 
@@ -584,6 +585,7 @@ Filters are native-effect metadata, not a general pixel-filter surface.
 | Required parameters | Explicit `stdDeviation` on either effect primitive; explicit `dx`, `dy`, and `flood-opacity` on `feDropShadow`; explicit `flood-opacity` on `feFlood`; explicit `slope` on linear `feFuncA` |
 | Accepted helpers | `feOffset`, `feFlood`, `feComposite`, `feMerge`, `feMergeNode`, `feComponentTransfer`, linear `feFuncA` |
 | Alpha transfer | Linear `feFuncA` maps multiplicative `slope` only; `intercept` is unsupported |
+| Outer shadow alpha | Authored SVG export applies a 0.75 visual correction. Imported filters use `data-pptx-shadow-alpha="native"` so the editable `flood-opacity` retains native precision without repeated correction. Picture opacity (`a:alphaModFix`) remains independent. |
 | Blur sampling | `feGaussianBlur edgeMode` is unsupported |
 | Primitive coordinates | Omit `primitiveUnits` or use `userSpaceOnUse`; `objectBoundingBox` coordinates are unsupported |
 | Numeric values | Finite unitless values; non-negative `stdDeviation`; finite `dx` / `dy`; `feFuncA slope` within `0..1`; mapped glow `rad = stdDeviation × 9525`, shadow `blurRad = stdDeviation × 2 × 9525`, and shadow `dist = hypot(dx,dy) × 9525` must round into DrawingML `0..27273042316900` |
@@ -676,8 +678,7 @@ malformed or unrepresentable crops; and general nested viewports fail.
 | Solid stroke/width/alpha | `Native-stable` editable line |
 | Preset dashes (commas or spaces) | `none` → `solid`, `1,3` → `dot`, `4,4` or `6,3` → `dash`, `8,4` → `lgDash`, `4,4,1,4` → `dashDot`, `8,4,2,4` → `lgDashDot`, `8,4,2,4,2,4` → `lgDashDotDot` |
 | System dashes | `2,2` → `sysDot`, `3,3` → `sysDash`, `3,3,1,3` → `sysDashDot`, `3,3,1,3,1,3` → `sysDashDotDot` |
-| Canonical custom dash | Exactly two positive finite unitless ordinary decimals (`dash gap`); export scales/quantizes against stroke width; `Native-normalized` |
-| Compatible custom dash | Three or more positive finite unitless values reduce to the first pair with a checker recommendation; compatible numeric spellings also warn |
+| Custom dash | Export repeats odd-length lists once and quantizes every `dash gap` pair against stroke width into `a:custDash/a:ds` (`Native-normalized`). In `svg_slide.py` pass a string for multiple custom pairs. The numeric shorthand retains the first custom pair. |
 | `stroke-linecap` | `butt`, `round`, `square`; `Native-stable` |
 | `stroke-linejoin` | `miter`, `round`, `bevel`; `Native-stable` |
 | `stroke-miterlimit` | Unitless ASCII decimal in `[1, 21474.83647]` before rounding. A miter join maps to `<a:miter lim="…"/>` at `100000` per unit, rounded once to the nearest integer (ties up). Import retains explicit `800000` as `8`. SVG defaults to `4`, so specify `4` to export `400000`. A miter join without a limit exports `800000`. |
@@ -688,7 +689,7 @@ malformed or unrepresentable crops; and general nested viewports fail.
 
 The dash grammar is closed: exact lowercase `none`, or at least two finite
 unitless numbers separated by whitespace or one comma. A leading plus sign,
-exponent, trailing decimal point, surrounding whitespace, or longer custom list
+exponent, trailing decimal point, or surrounding whitespace
 is compatible input with a non-blocking normalization recommendation. Unknown
 units, one-value arrays, empty or repeated comma fields, non-finite values,
 and negative or zero entries are errors (the only zero exception is a gap on

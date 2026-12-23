@@ -42,6 +42,7 @@ from pptx_effects import (
     EFFECT_STATUS_ATTR,
     NATIVE_EFFECT_ATTR,
     NATIVE_EFFECT_SHA256_ATTR,
+    native_picture_3d_metadata,
     txbody_has_run_effects,
     unsupported_effect_metadata,
 )
@@ -54,6 +55,7 @@ from svg_to_pptx.drawingml.paths import (
     svg_path_to_absolute,
     transform_path_commands,
 )
+from svg_to_pptx.drawingml.utils import PROJECT_TEXT_IMAGE_FILL_ATTR, text_image_fill_pattern
 
 from .color_resolver import ColorPalette, find_color_elem, resolve_color
 from .chart_to_svg import CHART_URI, CHARTEX_URI, extract_native_chart_payload
@@ -149,6 +151,7 @@ class AssemblyContext:
     # Accumulated outputs
     defs: list[str] = field(default_factory=list)
     media: dict[str, bytes] = field(default_factory=dict)
+    text_image_patterns: dict[tuple[str, str], str] = field(default_factory=dict)
     group_fills: list[FillResult | None] = field(default_factory=list)
     group_transforms: list[Xfrm] = field(default_factory=list)
 
@@ -538,6 +541,60 @@ def _fallback_node_svg(
 # Shape (<p:sp>)
 # ---------------------------------------------------------------------------
 
+def _prepare_text_image_fills(body: ET.Element | None, ctx: AssemblyContext) -> ET.Element | None:
+    """Replace slide-local image IDs with the visible SVG pattern references."""
+    if body is None or body.find(".//a:blipFill", NS) is None:
+        return body
+    body = copy.deepcopy(body)
+    property_tags = {f"{{{NS['a']}}}{name}" for name in ("rPr", "defRPr", "endParaRPr")}
+    for props in body.iter():
+        if props.tag not in property_tags:
+            continue
+        fill = props.find("a:blipFill", NS)
+        if fill is None:
+            continue
+        fill.attrib.pop(PROJECT_TEXT_IMAGE_FILL_ATTR, None)
+        blip = fill.find("a:blip", NS)
+        # A unit-box texture has no picture frame. Keep crop/tile settings in
+        # the native body rather than treating a large tile as a cropped photo.
+        texture = ET.Element(fill.tag)
+        if blip is not None:
+            texture.append(blip)
+        try:
+            result = convert_blip_fill(
+                texture, Xfrm(w=1, h=1), ctx.slide_part, ctx.pkg,
+                media_subdir=ctx.media_subdir, embed_inline=ctx.embed_images,
+                asset_name_map=ctx.asset_name_map, strict=ctx.strict,
+            )
+            if not result.svg or blip is None:
+                raise MediaResolutionError("Text picture fill has no embedded image")
+            image = ET.fromstring(result.svg)
+        except (ValueError, MediaResolutionError, ET.ParseError) as exc:
+            if ctx.strict:
+                raise
+            ctx.diagnose("text-image-fill-omitted", str(exc), "retain the text with its fallback fill")
+            continue
+        _diagnose_picture_result(ctx, result)
+        ctx.media.update(result.media)
+        mode = "tile" if fill.find("a:tile", NS) is not None else "stretch"
+        key = (mode, image.attrib["href"])
+        if key not in ctx.text_image_patterns:
+            # The two projections can visit different inherited shapes.
+            # Keep the same texture ID through definition compaction in both.
+            digest = hashlib.sha256("|".join(key).encode("utf-8")).hexdigest()
+            pattern_id = f"texture-{digest[:16]}"
+            pattern = text_image_fill_pattern(pattern_id, *key)
+            ctx.defs.append(ET.tostring(pattern, encoding="unicode"))
+            ctx.text_image_patterns[key] = f"url(#{pattern_id})"
+        fill.set(PROJECT_TEXT_IMAGE_FILL_ATTR, ctx.text_image_patterns[key])
+        fill.set("fill-opacity", image.get("opacity", "1"))
+        # Luminance is already baked into the preview media. Rebuild those
+        # fills through SVG to avoid applying the same adjustment twice.
+        if blip.find("a:lum", NS) is None:
+            blip.attrib.pop(f"{{{NS['r']}}}embed", None)
+    return body
+
+
 def _convert_shape(node: ShapeNode, ctx: AssemblyContext, *, top_level: bool) -> str:
     sp_pr = node.xml.find("p:spPr", NS)
 
@@ -597,7 +654,7 @@ def _convert_shape(node: ShapeNode, ctx: AssemblyContext, *, top_level: bool) ->
                 ctx.media.update(blip_result.media)
 
     # Text body (a:txBody)
-    source_tx_body = node.xml.find("p:txBody", NS)
+    source_tx_body = _prepare_text_image_fills(node.xml.find("p:txBody", NS), ctx)
     tx_body = _effective_placeholder_tx_body(
         source_tx_body,
         node.inherited_body_properties,
@@ -757,6 +814,13 @@ def _convert_shape(node: ShapeNode, ctx: AssemblyContext, *, top_level: bool) ->
     can_restore_body = (
         export_tx_body is not None and geom is not None and bool(geom_xml)
         and not text_result.contains_inline_formula and not has_relationship_attributes(export_tx_body)
+        # Empty/overridden runs need not have a visible reference. Do not
+        # promise to restore a relationship after its unused pattern is pruned.
+        and all(
+            f'fill="{ref}"' in visible_text_svg
+            for node in export_tx_body.iter(f"{{{NS['a']}}}blipFill")
+            if (ref := node.get(PROJECT_TEXT_IMAGE_FILL_ATTR))
+        )
     )
     if warped and not can_restore_body:
         ctx.diagnose(
@@ -1806,6 +1870,11 @@ def _convert_picture(node: ShapeNode, ctx: AssemblyContext, *, top_level: bool) 
     effect_metadata = dict(effect.metadata)
     _diagnose_unsupported_effect(ctx, effect_metadata)
     clipped_svg = _clip_blip_image(result.svg, geom, ctx)
+    native_3d, issues = native_picture_3d_metadata(sp_pr)
+    for reason in issues:
+        if ctx.strict:
+            raise ValueError(f"Cannot preserve picture 3D: {reason}")
+        ctx.diagnose("picture-3d-omitted", reason, "keep the image and its other supported treatments")
     picture_attrs = {**_object_metadata(node, ctx), **effect_metadata}
     group_attrs = _metadata_group_attrs(effect_metadata)
     if result.external_linked:
@@ -1826,6 +1895,9 @@ def _convert_picture(node: ShapeNode, ctx: AssemblyContext, *, top_level: bool) 
             group_attrs.append(f'filter="{filter_attr}"')
         else:
             picture_attrs["filter"] = filter_attr
+    if native_3d:
+        # Picture controls belong to the image, even inside a srcRect viewport.
+        clipped_svg = clipped_svg.replace("<image", "<image" + _attrs_to_xml(native_3d), 1)
     picture_svg = _inject_root_svg_attrs(
         clipped_svg,
         picture_attrs,
@@ -2745,14 +2817,16 @@ def _diagnose_unsupported_effect(
     ctx: AssemblyContext,
     metadata: dict[str, str],
 ) -> None:
-    """Copy an import-only blocking effect marker into the conversion report."""
+    """Distinguish a missing SVG preview from a missing native fallback."""
     reason = metadata.get(EFFECT_REASON_ATTR)
     if reason is None:
         return
     ctx.diagnose(
         "effect-unsupported",
         reason,
-        "retain the base object and record blocking effect metadata",
+        "omit the SVG effect preview and retain native effect XML for export"
+        if metadata.get(NATIVE_EFFECT_ATTR)
+        else "retain the base object and record blocking effect metadata",
     )
 
 

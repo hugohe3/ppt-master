@@ -12,9 +12,12 @@ import re
 from collections.abc import Mapping
 from xml.etree import ElementTree as ET
 
+from pptx_shapes import DRAWINGML_NS, has_relationship_attributes
+
 
 EFFECT_STATUS_ATTR = "data-pptx-effect-status"
 EFFECT_REASON_ATTR = "data-pptx-effect-reason"
+SHADOW_ALPHA_ATTR = "data-pptx-shadow-alpha"
 NATIVE_EFFECT_ATTR = "data-pptx-effect-ooxml"
 NATIVE_EFFECT_SHA256_ATTR = "data-pptx-effect-ooxml-sha256"
 UNSUPPORTED_EFFECT_STATUS = "unsupported"
@@ -23,23 +26,21 @@ _EFFECT_OBJECT_IDENTITY_ATTRS = (
     "data-pptx-shape-id",
     "data-pptx-shape-scope",
 )
-_DML_NAMESPACE = "http://schemas.openxmlformats.org/drawingml/2006/main"
-_TEXT_PROPERTY_TAGS = frozenset({
-    f"{{{_DML_NAMESPACE}}}defRPr",
-    f"{{{_DML_NAMESPACE}}}endParaRPr",
-    f"{{{_DML_NAMESPACE}}}rPr",
-})
-_RUN_EFFECT_CONTAINER_TAGS = frozenset({
-    f"{{{_DML_NAMESPACE}}}effectLst",
-    f"{{{_DML_NAMESPACE}}}effectDag",
-})
-_NATIVE_EFFECT_CONTAINER_TAGS = frozenset({
-    f"{{{_DML_NAMESPACE}}}effectLst",
-    f"{{{_DML_NAMESPACE}}}effectDag",
-})
-_RELATIONSHIPS_NAMESPACE = (
-    "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+_DML = f"{{{DRAWINGML_NS}}}"
+_TEXT_PROPERTY_TAGS = frozenset(_DML + name for name in ("defRPr", "endParaRPr", "rPr"))
+_EFFECT_ROOTS = ("effectLst", "effectDag")
+_RUN_EFFECT_CONTAINER_TAGS = frozenset(_DML + name for name in _EFFECT_ROOTS)
+_PICTURE_3D_ATTRS = {
+    "scene3d": "data-pptx-scene3d-ooxml",
+    "sp3d": "data-pptx-sp3d-ooxml",
+}
+NATIVE_PICTURE_3D_ATTRIBUTES = frozenset(
+    key for attr in _PICTURE_3D_ATTRS.values() for key in (attr, attr + "-sha256")
 )
+PRESERVED_EFFECT_ATTRIBUTES = frozenset({
+    EFFECT_REASON_ATTR, EFFECT_STATUS_ATTR, NATIVE_EFFECT_ATTR, NATIVE_EFFECT_SHA256_ATTR,
+    *NATIVE_PICTURE_3D_ATTRIBUTES,
+})
 
 
 PICTURE_CONTROLS = {
@@ -125,7 +126,7 @@ def _ink_element(data):
     return node
 
 
-def _style_xml(kind, data):
+def _style_node(kind, data):
     """Encode only supported typed fields. Never insert XML fragments from an input file."""
     node = ET.Element({"shadow": "a:outerShdw", "inner_shadow": "a:innerShdw",
                        "reflection": "a:reflection", "bevel": "a:bevelT"}[kind])
@@ -155,7 +156,11 @@ def _style_xml(kind, data):
         node.append(_ink_element(data))
     if data:
         raise ValueError(f"Unknown {kind} fields: {sorted(data)}")
-    return ET.tostring(node, encoding="unicode")
+    return node
+
+
+def _style_xml(kind, data):
+    return ET.tostring(_style_node(kind, data), encoding="unicode")
 
 
 def _camera_xml(data):
@@ -177,6 +182,96 @@ def _camera_xml(data):
     if data:
         raise ValueError(f"Unknown camera fields: {sorted(data)}")
     return ET.tostring(scene, encoding="unicode"), depth, material
+
+
+def _native_int(node: ET.Element, key: str, maximum: int = 2147483647) -> int | None:
+    raw = node.get(key, "")
+    if re.fullmatch(r"[+]?\d{1,15}", raw) and int(raw) <= maximum:
+        return int(raw)
+    return None
+
+
+def picture_camera_settings(scene: ET.Element, body: ET.Element | None) -> dict:
+    """Project supported Office fields to degrees and points for import and layout studies."""
+    camera = scene.find(_DML + "camera")
+    if camera is None or camera.get("prst") not in CAMERAS:
+        return {}
+    result = {"preset": camera.get("prst")}
+    if (fov := _native_int(camera, "fov", 10800000)) is not None:
+        result["fov"] = round(fov / 60000, 5)
+    rotation = camera.find(_DML + "rot")
+    if rotation is not None:
+        for key in ("lat", "lon", "rev"):
+            turn = _native_int(rotation, key, 21599999) or 0
+            result[key] = round(((turn + 10800000) % 21600000 - 10800000) / 60000, 5)
+    rig = scene.find(_DML + "lightRig")
+    if rig is not None and rig.get("rig") in LIGHTS:
+        result["light"] = rig.get("rig")
+        if rig.get("dir") in ALIGNMENTS - {"ctr"}:
+            result["light_dir"] = rig.get("dir")
+    if body is not None:
+        if (depth := _native_int(body, "extrusionH")) is not None:
+            result["depth_pt"] = depth / 12700
+        if body.get("prstMaterial") in MATERIALS:
+            result["material"] = body.get("prstMaterial")
+    return result
+
+
+def _picture_3d_controls(scene: ET.Element | None, body: ET.Element | None) -> dict:
+    """Prefer scalar controls when they express the camera's native defaults."""
+    controls = {}
+    camera = picture_camera_settings(scene, body) if scene is not None else {}
+    if camera:
+        preset = camera["preset"]
+        if (camera.get("light", "threePt") == "threePt" and camera.get("light_dir", "t") == "t"
+                and camera.get("fov") == (60 if preset.startswith("perspective") else None)
+                and not camera.get("lat") and not camera.get("rev") and "material" not in camera
+                and -90 < camera.get("lon", 0) < 90):
+            controls["camera"] = preset
+            if camera.get("lon"):
+                controls["yaw"] = camera["lon"]
+        else:
+            controls["camera"] = camera
+    if body is not None:
+        depth = _native_int(body, "extrusionH")
+        if depth is not None and not isinstance(controls.get("camera"), dict):
+            controls["depth"] = depth / 9525
+        bevel = body.find(_DML + "bevelT")
+        if bevel is not None:
+            edge = {}
+            for key in ("w", "h"):
+                field, factor = EFFECT_UNITS[key]
+                if (value := _native_int(bevel, key)) is not None:
+                    edge[field] = value / factor
+            if bevel.get("prst") in BEVELS:
+                edge["preset"] = bevel.get("prst")
+            controls["bevel"] = edge
+    return controls
+
+
+def native_picture_3d_metadata(sp_pr: ET.Element | None) -> tuple[dict[str, str], list[str]]:
+    """Keep each safe 3D sibling independently, including unprojected native details."""
+    attrs = {}
+    issues = []
+    if sp_pr is None:
+        return attrs, issues
+    nodes = {}
+    for name, attr in _PICTURE_3D_ATTRS.items():
+        matches = sp_pr.findall("{*}" + name)
+        if not matches:
+            continue
+        if len(matches) != 1:
+            issues.append(f"ambiguous picture 3D: multiple {name} nodes")
+            continue
+        try:
+            attrs.update(_native_metadata(matches[0], attr, (name,)))
+        except ValueError as exc:
+            issues.append(f"{name}: {exc}")
+            continue
+        nodes[name] = matches[0]
+    if nodes:
+        attrs.update(_control_attributes(_picture_3d_controls(nodes.get("scene3d"), nodes.get("sp3d"))))
+    return attrs, issues
 
 
 def _picture_settings(elem):
@@ -209,6 +304,12 @@ def arch_geometry(elem: ET.Element) -> str:
 
 def picture_effect_attributes(effects: Mapping, existing: str = "") -> dict[str, str]:
     """Validate typed picture controls through the same path used by native export."""
+    attrs = _control_attributes(effects)
+    picture_effects(ET.Element("image", attrs), existing)
+    return attrs
+
+
+def _control_attributes(effects: Mapping) -> dict[str, str]:
     if not isinstance(effects, Mapping) or effects.keys() - PICTURE_CONTROLS.keys():
         raise ValueError(f"Choose picture controls from {list(PICTURE_CONTROLS)}")
     attrs = {}
@@ -218,13 +319,13 @@ def picture_effect_attributes(effects: Mapping, existing: str = "") -> dict[str,
         elif key != "camera" and type(value) not in (float, int):
             raise ValueError(f"Use a numeric picture effect value for {key}")
         attrs[PICTURE_CONTROLS[key]] = str(value)
-    picture_effects(ET.Element("image", attrs), existing)
     return attrs
 
 
 def picture_effects(elem: ET.Element, existing: str = "") -> str:
     """Construct Office effects from typed options. Never accept arbitrary effect XML."""
-    if not any(key in elem.attrib for key in PICTURE_CONTROLS.values()):
+    native_3d = not NATIVE_PICTURE_3D_ATTRIBUTES.isdisjoint(elem.attrib)
+    if not native_3d and not any(key in elem.attrib for key in PICTURE_CONTROLS.values()):
         return existing
     if elem.tag.rsplit("}", 1)[-1] != "image":
         raise ValueError("Use picture effects only on an image")
@@ -265,30 +366,102 @@ def picture_effects(elem: ET.Element, existing: str = "") -> str:
             raise ValueError("Use a separate layer for a filter or imported effect with picture treatments")
         existing = "<a:effectLst>" + "".join(parts) + "</a:effectLst>"
     depth = unit("depth", 2147483647 / 9525, 9525)
+    return existing + _picture_3d_xml(elem, settings, camera, depth, bevel, native_3d)
+
+
+def _picture_yaw(elem: ET.Element) -> float:
+    angle = float(elem.get(PICTURE_CONTROLS["yaw"], "0"))
+    if not -90 < angle < 90:
+        raise ValueError("Keep the picture facing the viewer with yaw between -90 and 90 degrees")
+    return angle
+
+
+def _changed_3d_controls(elem, settings, projected):
+    """Compare typed values. Camera depth and material belong to sp3d alone."""
+    changed = set()
+    for key in ("camera", "yaw", "depth", "bevel"):
+        raw = elem.get(PICTURE_CONTROLS[key])
+        if raw is None:
+            continue
+        value = settings.get(key, raw)
+        if isinstance(value, str) and key != "camera":
+            value = float(value)
+        previous = projected.get(key)
+        if value == previous:
+            continue
+        if key == "camera" and isinstance(value, dict):
+            before = previous if isinstance(previous, dict) else {}
+            fields = {k for k in value.keys() | before.keys() if value.get(k) != before.get(k)}
+            changed.update(fields & {"depth_pt", "material"})
+            if isinstance(previous, dict) and not fields - {"depth_pt", "material"}:
+                continue
+        changed.add(key)
+    return changed
+
+
+def _picture_3d_xml(elem, settings, camera, depth, bevel, native_3d):
+    """Replay original 3D unless the image declares a different typed setting."""
+    original_scene = original_body = None
+    changed = set()
+    if native_3d:
+        original_scene, original_body = (
+            _preserved_container(elem, attr, (name,)) for name, attr in _PICTURE_3D_ATTRS.items()
+        )
+        projected = _picture_3d_controls(original_scene, original_body)
+        changed = _changed_3d_controls(elem, settings, projected)
+        if not changed:
+            return "".join(
+                ET.tostring(node, encoding="unicode")
+                for node in (original_scene, original_body) if node is not None
+            )
+
+    scene = ""
     material = None
     if "camera" in settings:
-        if PICTURE_CONTROLS["yaw"] in elem.attrib or PICTURE_CONTROLS["depth"] in elem.attrib:
+        if native_3d:
+            # Switching from a scalar to a structured camera supersedes projected
+            # yaw/depth. Conversely a new scalar can update a projected camera.
+            if "yaw" in changed:
+                settings["camera"]["lon"] = _picture_yaw(elem)
+            if "depth" in changed:
+                settings["camera"]["depth_pt"] = depth / 12700
+        elif PICTURE_CONTROLS["yaw"] in elem.attrib or PICTURE_CONTROLS["depth"] in elem.attrib:
             raise ValueError("Use lon and depth_pt inside the camera settings instead of separate yaw or depth")
         scene, depth, material = _camera_xml(settings["camera"])
-        existing += scene
     elif (bevel or "bevel" in settings or depth or PICTURE_CONTROLS["camera"] in elem.attrib
           or PICTURE_CONTROLS["yaw"] in elem.attrib):
-        angle = float(elem.get(PICTURE_CONTROLS["yaw"], "0"))
-        if not -90 < angle < 90:
-            raise ValueError("Keep the picture facing the viewer with yaw between -90 and 90 degrees")
         # Office stores rotations in positive 1/60000th degrees.
-        turn = round(angle * 60000) % 21600000
+        turn = round(_picture_yaw(elem) * 60000) % 21600000
         rotation = f'<a:rot lat="0" lon="{turn}" rev="0"/>' if turn else ""
         fov = ' fov="3600000"' if camera.startswith("perspective") else ""
-        existing += (f'<a:scene3d><a:camera prst="{camera}"{fov}>{rotation}</a:camera>'
-                     '<a:lightRig rig="threePt" dir="t"/></a:scene3d>')
-    if bevel or "bevel" in settings or depth or material:
-        edge = f'<a:bevelT w="{bevel}" h="{bevel}"/>' if bevel else ""
-        if "bevel" in settings:
-            edge = _style_xml("bevel", settings["bevel"])
+        scene = (f'<a:scene3d><a:camera prst="{camera}"{fov}>{rotation}</a:camera>'
+                 '<a:lightRig rig="threePt" dir="t"/></a:scene3d>')
+    if original_scene is not None and not changed.intersection({"camera", "yaw"}):
+        scene = ET.tostring(original_scene, encoding="unicode")
+    edge = ET.Element("a:bevelT", w=str(bevel), h=str(bevel)) if bevel else None
+    if "bevel" in settings:
+        edge = _style_node("bevel", settings["bevel"])
+    if original_body is not None:
+        if changed.intersection({"depth", "depth_pt"}):
+            original_body.set("extrusionH", str(depth))
+        if "material" in changed:
+            if material:
+                original_body.set("prstMaterial", material)
+            else:
+                original_body.attrib.pop("prstMaterial", None)
+        if "bevel" in changed:
+            old = original_body.find(_DML + "bevelT")
+            if old is not None:
+                original_body.remove(old)
+            if edge is not None:
+                edge.tag = _DML + "bevelT"
+                original_body.insert(0, edge)
+        return scene + ET.tostring(original_body, encoding="unicode")
+    if edge is not None or depth or material:
         surface = f' prstMaterial="{material}"' if material else ""
-        existing += f'<a:sp3d extrusionH="{depth}"{surface}>{edge}</a:sp3d>'
-    return existing
+        edge_xml = ET.tostring(edge, encoding="unicode") if edge is not None else ""
+        scene += f'<a:sp3d extrusionH="{depth}"{surface}>{edge_xml}</a:sp3d>'
+    return scene
 
 
 def project_effect_status_errors(root: ET.Element) -> list[str]:
@@ -355,58 +528,55 @@ def project_effect_status_errors(root: ET.Element) -> list[str]:
 
 def native_effect_metadata(effect_container: ET.Element) -> dict[str, str]:
     """Encode one relationship-free DrawingML effect container for round-trip."""
-    _validate_native_effect_container(effect_container)
-    raw = ET.tostring(effect_container, encoding="utf-8")
+    return _native_metadata(effect_container, NATIVE_EFFECT_ATTR, _EFFECT_ROOTS)
+
+
+def _native_metadata(container: ET.Element, attr: str, roots: tuple[str, ...]) -> dict[str, str]:
+    _validate_native_effect_container(container, roots)
+    raw = ET.tostring(container, encoding="utf-8")
     return {
-        NATIVE_EFFECT_ATTR: base64.b64encode(raw).decode("ascii"),
-        NATIVE_EFFECT_SHA256_ATTR: hashlib.sha256(raw).hexdigest(),
+        attr: base64.b64encode(raw).decode("ascii"),
+        attr + "-sha256": hashlib.sha256(raw).hexdigest(),
     }
 
 
 def preserved_native_effect_xml(elem: ET.Element) -> str | None:
     """Decode and validate one preserved DrawingML effect container."""
-    encoded = elem.get(NATIVE_EFFECT_ATTR)
-    expected_sha256 = elem.get(NATIVE_EFFECT_SHA256_ATTR)
+    node = _preserved_container(elem, NATIVE_EFFECT_ATTR, _EFFECT_ROOTS)
+    return ET.tostring(node, encoding="unicode") if node is not None else None
+
+
+def _preserved_container(elem: ET.Element, attr: str, roots: tuple[str, ...]) -> ET.Element | None:
+    encoded = elem.get(attr)
+    expected_sha256 = elem.get(attr + "-sha256")
     if encoded is None and expected_sha256 is None:
         return None
     if not encoded or not expected_sha256:
-        raise ValueError(
-            f"{NATIVE_EFFECT_ATTR} and {NATIVE_EFFECT_SHA256_ATTR} must appear together"
-        )
+        raise ValueError(f"{attr} and {attr}-sha256 must appear together")
     try:
         raw = base64.b64decode(encoded, validate=True)
     except (binascii.Error, ValueError) as exc:
-        raise ValueError(f"{NATIVE_EFFECT_ATTR} must be canonical base64") from exc
+        raise ValueError(f"{attr} must be canonical base64") from exc
     actual_sha256 = hashlib.sha256(raw).hexdigest()
     if actual_sha256 != expected_sha256.strip().lower():
-        raise ValueError(
-            f"{NATIVE_EFFECT_SHA256_ATTR} does not match the preserved payload"
-        )
+        raise ValueError(f"{attr}-sha256 does not match the preserved payload")
     try:
         effect_container = ET.fromstring(raw)
     except ET.ParseError as exc:
         raise ValueError(f"preserved effect OOXML is malformed: {exc}") from exc
-    _validate_native_effect_container(effect_container)
-    return raw.decode("utf-8")
+    _validate_native_effect_container(effect_container, roots)
+    return effect_container
 
 
-def _validate_native_effect_container(effect_container: ET.Element) -> None:
+def _validate_native_effect_container(effect_container: ET.Element, roots: tuple[str, ...]) -> None:
     """Require a standalone, relationship-free DrawingML effect container."""
-    if effect_container.tag not in _NATIVE_EFFECT_CONTAINER_TAGS:
-        raise ValueError(
-            "preserved effect root must be a DrawingML effectLst or effectDag"
-        )
+    if effect_container.tag not in {_DML + name for name in roots}:
+        raise ValueError(f"preserved effect root must be a DrawingML {' or '.join(roots)}")
     for node in effect_container.iter():
-        if not isinstance(node.tag, str) or not node.tag.startswith(
-            f"{{{_DML_NAMESPACE}}}"
-        ):
+        if not isinstance(node.tag, str) or not node.tag.startswith(_DML):
             raise ValueError("preserved effect payload must contain only DrawingML")
-        if any(
-            isinstance(name, str)
-            and name.startswith(f"{{{_RELATIONSHIPS_NAMESPACE}}}")
-            for name in node.attrib
-        ):
-            raise ValueError("preserved effect payload cannot contain relationships")
+    if has_relationship_attributes(effect_container):
+        raise ValueError("preserved effect payload cannot contain relationships")
 
 
 def unsupported_effect_metadata(*reasons: str) -> dict[str, str]:

@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass
 from xml.etree import ElementTree as ET
 
-from pptx_effects import native_effect_metadata, unsupported_effect_metadata
+from pptx_effects import SHADOW_ALPHA_ATTR, native_effect_metadata, unsupported_effect_metadata
 from pptx_shapes.formula import OOXML_COORDINATE_MAX
 
 from .color_resolver import COLOR_TAGS, ColorPalette, resolve_color
@@ -204,9 +204,11 @@ def convert_effects(
     filter_w = "150%"
     filter_h = "150%"
 
+    # Imported flood-opacity already uses DrawingML alpha units normalized to 0..1.
+    alpha_source = f' {SHADOW_ALPHA_ATTR}="native"' if effect_name == "outerShdw" else ""
     defs_xml = (
         f'<filter id="{filter_id}" x="{filter_x}" y="{filter_y}" '
-        f'width="{filter_w}" height="{filter_h}">'
+        f'width="{filter_w}" height="{filter_h}"{alpha_source}>'
         + primitives
         + "</filter>"
     )

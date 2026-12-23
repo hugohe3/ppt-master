@@ -50,7 +50,7 @@ Use `data-pptx-frame` for `<g>`. A `<rect>` or `<clipPath>` may instead use `x`/
 
 **Connectors** — Use `--object-kind connector --fill none` and a visible stroke. To attach either end, align it with a same-slide shape site (`describe --frame`) and pass `--start-target ID:IDX` or `--end-target ID:IDX`. Unattached diagram elbows use fixed routes.
 
-**Line syntax** — `--stroke-dasharray` accepts preset sequences or a custom pair of positive unitless decimals separated by spaces or a single comma. Set an explicit miter limit with `--stroke-linejoin miter --stroke-miterlimit <limit>`.
+**Line syntax** — `--stroke-dasharray` accepts preset or custom sequences of positive unitless decimals separated by spaces or a single comma. Set an explicit miter limit with `--stroke-linejoin miter --stroke-miterlimit <limit>`.
 
 **Image clips** — `--as-clip-path` or `"as_clip_path": true` emits a geometry-only `<clipPath id="…"><path d="…"/></clipPath>` for `<defs>`. Each result needs one simple closed contour without holes or disconnected parts. For presets omit `name`, paint, and filters. Connectors and multi-layer presets are ineligible. Rotation bakes into the path before the in-frame bounds check.
 

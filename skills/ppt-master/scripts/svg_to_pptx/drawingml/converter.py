@@ -71,6 +71,7 @@ from .text_properties import (
 from .utils import (
     ANGLE_UNIT,
     EMU_PER_PX,
+    PROJECT_TEXT_IMAGE_FILL_ATTR,
     SVG_NS,
     _extract_inheritable_styles,
     _get_attr,
@@ -117,6 +118,7 @@ from .elements import (
     project_clip_path_errors,
     project_image_errors,
     project_nested_svg_crop_errors,
+    register_text_image_fill,
 )
 from ..animation_config import (
     anchor_wrapped_group,
@@ -684,6 +686,38 @@ def _require_unchanged_preset_preview(group: ET.Element) -> None:
     )
 
 
+def _bind_text_images(group: ET.Element, xml: str, ctx: ConvertContext) -> str:
+    """Rebind only image patterns referenced by the fingerprinted visible runs."""
+    if PROJECT_TEXT_IMAGE_FILL_ATTR not in xml:
+        return xml
+    body = ET.fromstring(xml)
+    visible = {
+        node.get('fill') for node in group.iter()
+        if node.tag in {f'{{{SVG_NS}}}text', f'{{{SVG_NS}}}tspan'}
+    }
+    for fill in body.iter(f'{{{DRAWINGML_NS}}}blipFill'):
+        ref = fill.attrib.pop(PROJECT_TEXT_IMAGE_FILL_ATTR, None)
+        if ref is None:
+            continue
+        fill.attrib.pop('fill-opacity', None)
+        blip = fill.find('a:blip', NS)
+        pattern = ctx.defs.get(resolve_url_id(ref))
+        if ref not in visible or pattern is None or blip is None:
+            raise SvgNativeConversionError(
+                f'Cannot restore run picture fill {ref!r}. Restore its visible text pattern and image.'
+            )
+        mode, rid = register_text_image_fill(pattern, ctx)
+        blip.set(f'{{{NS["r"]}}}embed', rid)
+        if fill.find(f'a:{mode}', NS) is None:
+            for child in list(fill):
+                if child.tag in {f'{{{DRAWINGML_NS}}}tile', f'{{{DRAWINGML_NS}}}stretch'}:
+                    fill.remove(child)
+            fit = ET.SubElement(fill, f'{{{DRAWINGML_NS}}}{mode}')
+            if mode == 'stretch':
+                ET.SubElement(fit, f'{{{DRAWINGML_NS}}}fillRect')
+    return ET.tostring(body, encoding='unicode')
+
+
 def _decode_unchanged_txbody(
     group: ET.Element,
     metadata: ET.Element,
@@ -832,7 +866,7 @@ def _semantic_shape_text_body(
     if metadata is not None:
         preserved = _decode_unchanged_txbody(shape, metadata)
         if preserved is not None:
-            return preserved[0]
+            return _bind_text_images(shape, preserved[0], ctx)
     try:
         component = semantic_shape_text_component(shape)
     except ValueError as exc:
@@ -1451,7 +1485,7 @@ def convert_g(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
             )
         restored = _append_shape_text(
             geometry_result,
-            native_text,
+            _bind_text_images(elem, native_text, ctx),
         )
         restored = _restore_placeholder_sp_pr(restored, elem)
         if _txbody_has_office_math(native_text):

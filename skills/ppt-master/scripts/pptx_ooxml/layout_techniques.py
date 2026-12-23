@@ -23,12 +23,10 @@ from lxml import etree as ET
 from pptx_effects import (
     ALIGNMENTS,
     BEVELS,
-    CAMERAS,
     EFFECT_UNITS,
     INK_MODIFIERS,
-    LIGHTS,
-    MATERIALS,
     THEME_INK,
+    picture_camera_settings,
 )
 from .ooxml import NS
 
@@ -93,26 +91,10 @@ def _parameters(node, kind):
     if kind == "picture-opacity":
         return {"opacity": _number(node, "amt", 100000, 1)}
     if kind == "camera":
-        camera = node.find("a:camera", NS)
-        rotation = node.find("a:camera/a:rot", NS)
-        if camera is None or camera.get("prst") not in CAMERAS:
-            return {}
-        result = {"preset": camera.get("prst")}
-        if "fov" in camera.attrib:
-            result["fov"] = _number(camera, "fov", 60000)
-        rig = node.find("a:lightRig", NS)
-        if rig is not None and rig.get("rig") in LIGHTS:
-            result["light"] = rig.get("rig")
-            if rig.get("dir") in ALIGNMENTS - {"ctr"}:
-                result["light_dir"] = rig.get("dir")
         body = node.getparent().find("a:sp3d", NS) if node.getparent() is not None else None
-        if body is not None:
-            if "extrusionH" in body.attrib:
-                result["depth_pt"] = _number(body, "extrusionH", 12700)
-            if body.get("prstMaterial") in MATERIALS:
-                result["material"] = body.get("prstMaterial")
-        if rotation is not None:
-            result.update({k: round((_number(rotation, k, 60000) + 180) % 360 - 180, 5) for k in ("lat", "lon", "rev")})
+        result = picture_camera_settings(node, body)
+        if "depth_pt" in result:
+            result["depth_pt"] = round(result["depth_pt"], 5)
         return result
     if kind == "warped-type" and node.get("prst") in ("textArchUp", "textArchDown"):
         return {"preset": node.get("prst")}

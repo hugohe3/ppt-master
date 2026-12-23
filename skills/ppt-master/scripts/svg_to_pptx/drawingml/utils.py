@@ -2518,6 +2518,20 @@ def project_marker_errors(root: ET.Element) -> list[str]:
     return sorted(errors)
 
 
+def text_image_fill_pattern(pattern_id: str, mode: str, href: str) -> ET.Element:
+    """Build the unit-box preview shared by authored and imported text fills."""
+    pattern = ET.Element('pattern', {
+        'id': pattern_id, PROJECT_TEXT_IMAGE_FILL_ATTR: mode,
+        'patternUnits': 'objectBoundingBox', 'patternContentUnits': 'objectBoundingBox',
+        'width': '1', 'height': '1',
+    })
+    ET.SubElement(pattern, 'image', {
+        'x': '0', 'y': '0', 'width': '1', 'height': '1',
+        'href': href, 'preserveAspectRatio': 'none',
+    })
+    return pattern
+
+
 def resolve_project_text_image_fill(pattern: ET.Element) -> tuple[str, ET.Element]:
     """Resolve the controlled one-image pattern used for native text picture fills."""
     if _svg_element_tag(pattern) != 'pattern':

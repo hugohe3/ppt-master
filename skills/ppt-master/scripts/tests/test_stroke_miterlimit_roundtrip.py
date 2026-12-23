@@ -17,6 +17,7 @@ from pptx_to_svg.emu_units import NS
 from pptx_to_svg.ln_to_svg import resolve_stroke
 from pptx_to_svg.preset_authoring import render_preset_shape_fragment
 from svg_quality.checker import SVGQualityChecker
+from svg_slide import Slide
 from svg_to_pptx.drawingml.context import ConvertContext
 from svg_to_pptx.drawingml.converter import SvgNativeConversionError, convert_svg_to_slide_shapes
 from svg_to_pptx.drawingml.styles import build_stroke_xml
@@ -124,6 +125,25 @@ class StrokeMiterLimitTests(unittest.TestCase):
         )
         for end in ("headEnd", "tailEnd"):
             self.assertEqual(ET.fromstring(xml).find(f".//a:{end}", NS).get("type"), "oval")
+
+    def test_custom_dashes_keep_every_pair_and_repeat_odd_lists(self) -> None:
+        for dash, expected in (
+            ("10.2 4 4 1", [(510000, 200000), (200000, 50000)]),
+            ("5,2,1,2,3,4", [(250000, 100000), (50000, 100000), (150000, 200000)]),
+            ("9 3 2", [(450000, 150000), (100000, 450000), (150000, 100000)]),
+        ):
+            with self.subTest(dash=dash):
+                slide = Slide()
+                slide.rule(60, 100, 900, 100, width=2, dash=dash)
+                line = ET.fromstring(slide.render()).find("./{*}line")
+                for _ in range(2):
+                    body = ET.tostring(line, encoding="unicode")
+                    warnings = SVGQualityChecker().check_file(str(self._slide(body)))["warnings"]
+                    self.assertFalse(any("stroke-dasharray" in warning for warning in warnings))
+                    props = ET.fromstring(self._export(body)).find(".//p:spPr[a:ln]", NS)
+                    stops = props.findall("a:ln/a:custDash/a:ds", NS)
+                    self.assertEqual([(int(ds.get("d")), int(ds.get("sp"))) for ds in stops], expected)
+                    line = ET.Element("line", {"x2": "840", **resolve_stroke(props, None).attrs})
 
     def test_ln_to_svg_rejects_invalid_or_sub_unit_miter_limits(self) -> None:
         for bad in ("0", "50000", "99999", "-400000", "400000%", "abc", "999999999999"):

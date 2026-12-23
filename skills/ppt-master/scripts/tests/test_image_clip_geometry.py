@@ -204,6 +204,23 @@ class ImageClipTests(unittest.TestCase):
         )
         self._check_picture(slide, (30, 50, 210, 100), (-5000, 25000, 0, 45000))
 
+    def test_picture_alpha_and_native_shadow_alpha_roundtrip_independently(self) -> None:
+        self._export(
+            '<rect width="200" height="100"/>',
+            '<image href="a.png" width="200" height="100" opacity="0.5" '
+            """data-pptx-outer-shadow='{"distance_pt":3,"alpha":0.4}'/>""",
+        )
+        deck = self.root / "shadow.pptx"
+        self.assertTrue(create_pptx_with_native_svg(
+            [self.source], deck, resource_root=self.root, pptx_structure="flat", verbose=False,
+        ))
+        imported = convert_pptx_to_svg(deck, self.root / "import", ConvertOptions(embed_images=True))
+        self.source.write_text(imported.slides[0].svg, encoding="utf-8")
+        xml, *_ = convert_svg_to_slide_shapes(self.source, resource_root=self.root)
+        pic = ET.fromstring(xml).find(".//p:pic", NS)
+        self.assertEqual(pic.find(".//a:alphaModFix", NS).get("amt"), "50000")
+        self.assertEqual(pic.find(".//a:outerShdw/a:srgbClr/a:alpha", NS).get("val"), "40000")
+
     def test_reimport_and_reexport_do_not_apply_the_clip_twice(self) -> None:
         self._export(
             '<path d="M 60 80 C 60 0 180 0 180 80 L 180 90 L 60 90 Z"/>',

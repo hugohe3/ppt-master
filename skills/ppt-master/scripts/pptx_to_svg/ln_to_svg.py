@@ -120,13 +120,13 @@ def resolve_stroke(
             raise ValueError(f"Unsupported DrawingML line cap: {cap!r}")
         attrs["stroke-linecap"] = CAP_MAP[cap]
 
-    # Fill: noFill / solidFill / gradFill
+    # Fill: noFill / solidFill / gradFill / pattFill
     paints = [child for child in ln if child.tag in _LINE_PAINT_TAGS]
     if len(paints) > 1:
         raise ValueError("DrawingML line must contain at most one paint")
     paint = paints[0] if paints else None
     paint_name = _LINE_PAINT_TAGS.get(paint.tag) if paint is not None else None
-    if paint_name not in {None, "noFill", "solidFill", "gradFill"}:
+    if paint_name not in {None, "noFill", "solidFill", "gradFill", "pattFill"}:
         raise ValueError(f"Unsupported DrawingML line paint: {paint_name}")
     if paint_name == "noFill":
         validate_no_fill(paint)
@@ -136,32 +136,31 @@ def resolve_stroke(
         attrs["stroke"] = hex_
         if alpha < 1.0:
             attrs["stroke-opacity"] = format_ooxml_alpha(alpha)
-    elif paint_name == "gradFill":
-        first_stop = paint.find("a:gsLst/a:gs", NS)
-        if first_stop is None:
-            raise ValueError("DrawingML gradient line requires a color stop")
-        marker_color, _marker_alpha = resolve_color(
-            find_color_elem(first_stop),
-            palette,
-        )
-        marker_color_override = marker_color
-        gradient = resolve_fill(
+    elif paint_name in {"gradFill", "pattFill"}:
+        if paint_name == "gradFill":
+            marker_paint = paint.find("a:gsLst/a:gs", NS)
+            if marker_paint is None:
+                raise ValueError("DrawingML gradient line requires a color stop")
+        else:
+            marker_paint = paint.find("a:fgClr", NS)
+        marker_color_override, _ = resolve_color(find_color_elem(marker_paint), palette)
+        resolved = resolve_fill(
             paint,
             palette,
             id_prefix=f"{id_prefix}stroke",
             id_seq=id_seq,
             gradient_size=gradient_frame[2:] if gradient_frame is not None else None,
         )
-        attrs["stroke"] = gradient.attrs["fill"]
-        if "fill-opacity" in gradient.attrs:
-            attrs["stroke-opacity"] = gradient.attrs["fill-opacity"]
-        defs.extend(
-            _project_degenerate_stroke_gradients(
-                gradient.defs,
-                gradient_frame,
-                float(attrs.get("stroke-width", "1") or "1"),
-            )
-        )
+        if "fill" in resolved.attrs:
+            attrs["stroke"] = resolved.attrs["fill"]
+        if "fill-opacity" in resolved.attrs:
+            attrs["stroke-opacity"] = resolved.attrs["fill-opacity"]
+        if paint_name == "gradFill":
+            defs.extend(_project_degenerate_stroke_gradients(
+                resolved.defs, gradient_frame, float(attrs.get("stroke-width", "1") or "1"),
+            ))
+        else:
+            defs.extend(resolved.defs)
 
     # Dash pattern
     preset_tag = f"{{{NS['a']}}}prstDash"

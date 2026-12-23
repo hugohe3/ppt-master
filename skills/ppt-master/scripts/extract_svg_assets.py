@@ -46,6 +46,7 @@ from urllib.parse import urlsplit, urlunsplit
 from xml.etree import ElementTree as ET
 
 from console_encoding import configure_utf8_stdio
+from pptx_effects import PICTURE_CONTROLS
 from pptx_shapes import (
     NATIVE_FALLBACK_SHA256_ATTR,
     svg_native_fallback_fingerprint,
@@ -64,6 +65,7 @@ XLINK_NS = "http://www.w3.org/1999/xlink"
 DRAWABLE = {"path", "polygon", "polyline", "rect", "circle", "ellipse", "line"}
 SEMANTIC_CONTENT = {"text", "tspan", "foreignObject"}
 SEMANTIC_MARKER_ATTRIBUTES = {
+    *PICTURE_CONTROLS.values(),
     "data-pptx-carrier",
     "data-pptx-inline-formula",
     "data-pptx-layer",

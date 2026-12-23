@@ -394,10 +394,10 @@ _NODE_TYPE_TRIGGERS = {
 }
 
 
-def _behavior_span_ms(effect: str | None, requested_ms: int) -> int | None:
-    """Keep authored non-scalable spans, including indefinite behaviors."""
+def _behavior_span_ms(effect: str | None, requested_ms: int) -> int:
+    """Use a fixed native span when present, otherwise the requested row duration."""
     spec = NATIVE_ANIMATIONS.get(effect)
-    if spec and not spec['durationScalable']:
+    if spec and not spec['durationScalable'] and spec['defaultDurationMs'] is not None:
         return spec['defaultDurationMs']
     return requested_ms
 
@@ -414,8 +414,7 @@ def animation_playback_duration_ms(
     if repeat_duration_ms is not None:
         return repeat_duration_ms
     span = _behavior_span_ms(effect, duration_ms)
-    # Indefinite emphasis has no finite behavior span to use for scheduling.
-    one_play = (duration_ms if span is None else span) * (2 if auto_reverse else 1)
+    one_play = span * (2 if auto_reverse else 1)
     if repeat_count is None:
         return one_play
     return max(1, round(one_play * (round(repeat_count * 1000) / 1000)))
@@ -1197,6 +1196,9 @@ def _ctn_numeric_delay(ctn: ET.Element) -> int:
 
 def _row_effective_duration_ms(row: ET.Element) -> int | None:
     """Return the finite end time PowerPoint exposes for one preset row."""
+    row_duration = row.get('dur', '')
+    if row_duration.isdigit():
+        return int(row_duration)
     ends: list[int] = []
     for ctn in row.iter(_qn(PML_NS, 'cTn')):
         if ctn is row:
@@ -1540,6 +1542,11 @@ def animation_effect_supports_bounce_end(
 
 
 def _apply_timing_options(row: ET.Element, target: AnimationTarget) -> None:
+    if NATIVE_ANIMATIONS[target.effect]['defaultDurationMs'] is None:
+        # The preset's indefinite child behaviors apply a persistent style.
+        # Give their parent a finite timeline span and retain the final state.
+        row.set('dur', str(target.duration_ms))
+        row.set('fill', 'hold')
     if target.repeat_count is not None:
         row.set('repeatCount', str(round(target.repeat_count * 1000)))
         row.attrib.pop('repeatDur', None)

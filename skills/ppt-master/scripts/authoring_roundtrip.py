@@ -41,6 +41,7 @@ from extract_svg_assets import (
     extract_file,
 )
 from hyperlink_contract import ADOPTED_SOURCE_LINK_ATTR, SHAPE_HYPERLINK_ATTR, SOURCE_HREF_ATTR
+from pptx_effects import NATIVE_PICTURE_3D_ATTRIBUTES, PRESERVED_EFFECT_ATTRIBUTES, txbody_has_run_effects
 from pptx_shapes import svg_text_fingerprint
 from pptx_to_svg.emu_units import NS
 from pptx_workspace import (
@@ -65,7 +66,7 @@ from svg_authoring_view import (
 )
 from svg_compatibility import normalize_single_child_group_filters
 from svg_to_pptx.drawingml.paths import parse_svg_points
-from svg_to_pptx.drawingml.utils import INHERITABLE_ATTRS, parse_transform_matrix
+from svg_to_pptx.drawingml.utils import INHERITABLE_ATTRS, PROJECT_TEXT_IMAGE_FILL_ATTR, parse_transform_matrix
 from svg_to_pptx.native_objects.chart_patch import chart_edit_is_data_only, patch_chart_package
 from svg_to_pptx.native_objects.marker_common import _load_payload
 
@@ -75,12 +76,6 @@ XLINK_NS = "http://www.w3.org/1999/xlink"
 IMPORTED_ICON_NAMESPACE = "imported"
 ROUNDTRIP_PAGE_PLAN_SCHEMA = "ppt-master.roundtrip-page-plan.v1"
 _URL_ID_RE = re.compile(r"url\(\s*(['\"]?)#([^)'\"\s]+)\1\s*\)")
-_PRESERVED_EFFECT_ATTRIBUTES = frozenset({
-    "data-pptx-effect-ooxml",
-    "data-pptx-effect-ooxml-sha256",
-    "data-pptx-effect-reason",
-    "data-pptx-effect-status",
-})
 _ROOT_AUTHORING_ATTRIBUTES = (
     "width",
     "height",
@@ -1533,8 +1528,26 @@ def _rebase_resource_references(
 def _restore_preserved_effect_metadata(
     target: ET.Element,
     source: ET.Element,
-) -> None:
+) -> str | None:
     """Keep source-native effects when an author edits other object semantics."""
+    if source.get("data-pptx-object") == "picture":
+        # The source reference identifies the enclosing group. An ordinary
+        # image and the unit image in a cropped viewport have no SVG id.
+        fields = {
+            name: value for item in source.iter() for name, value in item.items()
+            if name in PRESERVED_EFFECT_ATTRIBUTES
+        }
+        if not fields:
+            return None
+        images = list(target.iter(f"{{{SVG_NS}}}image"))
+        if len(images) != 1:
+            return "Cannot match the source picture effects to exactly one edited image"
+        image = images[0]
+        viewport = next((node for node in target.iter(f"{{{SVG_NS}}}svg") if image in node), image)
+        for name, value in fields.items():
+            carrier = image if name in NATIVE_PICTURE_3D_ATTRIBUTES else viewport
+            carrier.attrib.setdefault(name, value)
+        return None
     source_by_id = {
         item_id: item
         for item in source.iter()
@@ -1548,10 +1561,11 @@ def _restore_preserved_effect_metadata(
         )
         if source_item is None:
             continue
-        for name in _PRESERVED_EFFECT_ATTRIBUTES:
+        for name in PRESERVED_EFFECT_ATTRIBUTES:
             value = source_item.get(name)
             if value is not None and item.get(name) is None:
                 item.set(name, value)
+    return None
 
 
 def _text_body_frame(element: ET.Element) -> tuple[float, ...] | None:
@@ -1638,7 +1652,7 @@ def _literal_run_projection(occurrence: RefOccurrence) -> tuple[str, list[str]] 
     return semantic_subtree_sha256(shape), pieces
 
 
-def _patch_warped_text(
+def _patch_literal_text(
     body: ET.Element,
     current: RefOccurrence,
     baseline: RefOccurrence,
@@ -1667,7 +1681,7 @@ def _patch_warped_text(
     return index == len(original) and original != edited
 
 
-def _restore_warp_carrier(target: ET.Element, source: ET.Element) -> bool:
+def _restore_text_carrier(target: ET.Element, source: ET.Element) -> bool:
     """Recover the original preset layers omitted by nonsemantic projections."""
     if target.get("data-pptx-semantic-object") == "shape":
         return True
@@ -1729,18 +1743,28 @@ def _restore_text_body(
             ))
         warp = body.find("a:bodyPr/a:prstTxWarp", NS)
         preset = warp.get("prst") if warp is not None else None
-        if not preset or preset == "textNoShape":
+        warped = preset and preset != "textNoShape"
+        run_effects = txbody_has_run_effects(body)
+        image_fills = body.find(f".//a:blipFill[@{PROJECT_TEXT_IMAGE_FILL_ATTR}]", NS) is not None
+        if not warped and not run_effects and not image_fills:
             return warnings
         if (
             reason != "text-edited" or math_count
-            or not _patch_warped_text(body, current, baseline)
-            or not _restore_warp_carrier(target, source)
+            or not _patch_literal_text(body, current, baseline)
+            or not _restore_text_carrier(target, source)
         ):
-            warnings.append((
-                "native-text-warp-lost",
-                f"Text will be rebuilt without prstTxWarp {preset} (reason={reason}). "
-                "Keep the original frame and run structure and change only the text to retain the warp.",
-            ))
+            if warped:
+                warnings.append((
+                    "native-text-warp-lost",
+                    f"Text will be rebuilt without prstTxWarp {preset} (reason={reason}). "
+                    "Keep the original frame and run structure and change only the text to retain the warp.",
+                ))
+            if run_effects:
+                warnings.append((
+                    "native-run-effects-lost",
+                    f"Cannot safely match the original runs (reason={reason}). "
+                    "Keep the frame, styles and run structure and edit only the text to retain native run effects.",
+                ))
             return warnings
         restored.text = base64.b64encode(ET.tostring(body, encoding="utf-8")).decode("ascii")
     # Projection compacts text runs and paragraphs. Validate that projection
@@ -2120,7 +2144,7 @@ def _materialize_document(
                     ):
                         if clone.get(name) is None and source.get(name) is not None:
                             clone.set(name, str(source.get(name)))
-                _restore_preserved_effect_metadata(clone, source)
+                effect_warning = _restore_preserved_effect_metadata(clone, source)
                 package, reason = prepare_imported_chart_edit(
                     element, baseline_occurrences[source_ref][0].element, source,
                     current_root=current_occurrences[source_ref][0].root,
@@ -2168,14 +2192,16 @@ def _materialize_document(
                     })
                     print(f"[ROUNDTRIP][WARNING] page={output_index} object={object_id} "
                           f"source_ref={source_ref}: {message}", file=sys.stderr)
-                text_warnings = _restore_text_body(
+                object_warnings = _restore_text_body(
                     clone, source, current_occurrences[source_ref][0], baseline_occurrences[source_ref][0],
                 )
+                if effect_warning:
+                    object_warnings.append(("native-picture-effects-lost", effect_warning))
                 if unavailable_warps and (document.source_slide, source_ref) in unavailable_warps:
-                    text_warnings.append((
+                    object_warnings.append((
                         "native-text-warp-lost", unavailable_warps[document.source_slide, source_ref],
                     ))
-                for code, warning in text_warnings:
+                for code, warning in object_warnings:
                     object_id = element.get("id") or source_ref
                     output_index = page.output_index if page else document.source_slide
                     warnings.append({

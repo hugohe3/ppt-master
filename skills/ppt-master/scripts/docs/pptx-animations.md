@@ -198,8 +198,9 @@ the requested duration is 0.4 s. An explicit `repeat_duration` sets the
 total playback span.
 
 Scalable presets proportionally scale finite behavior durations and delays.
-Instantaneous emphasis with an `indefinite` behavior has no finite preset
-span and keeps the requested duration for scheduling.
+For emphasis presets with only `indefinite` behaviors, the parent `p:cTn`
+stores the requested duration for scheduling and read-back. Child behaviors
+retain their native timing.
 
 ---
 

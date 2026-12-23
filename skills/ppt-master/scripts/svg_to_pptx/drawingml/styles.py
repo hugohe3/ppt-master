@@ -5,8 +5,10 @@ from __future__ import annotations
 import math
 from xml.etree import ElementTree as ET
 
-from pptx_shapes import validate_ooxml_line_width
+from pptx_effects import SHADOW_ALPHA_ATTR
 from pptx_gradients import preserved_native_gradient_xml
+from pptx_patterns import OOXML_PATTERN_PRESETS
+from pptx_shapes import validate_ooxml_line_width
 
 from .context import AffineMatrix, ConvertContext, IDENTITY_MATRIX
 from .theme_colors import ThemeColorSpec, color_node_xml
@@ -245,23 +247,6 @@ def build_fill_xml(
         )
 
     return '<a:noFill/>'
-
-
-# OOXML ST_PresetPatternVal enum — anything outside this set produces a
-# PPTX schema violation ("PowerPoint found a problem with the content").
-OOXML_PATTERN_PRESETS = frozenset({
-    'pct5', 'pct10', 'pct20', 'pct25', 'pct30', 'pct40', 'pct50', 'pct60',
-    'pct70', 'pct75', 'pct80', 'pct90',
-    'horz', 'vert', 'ltHorz', 'ltVert', 'dkHorz', 'dkVert',
-    'narHorz', 'narVert', 'dashHorz', 'dashVert',
-    'cross', 'dnDiag', 'upDiag', 'ltDnDiag', 'ltUpDiag', 'dkDnDiag',
-    'dkUpDiag', 'wdDnDiag', 'wdUpDiag',
-    'dashDnDiag', 'dashUpDiag', 'diagCross',
-    'smCheck', 'lgCheck', 'smGrid', 'lgGrid', 'dotGrid', 'smConfetti',
-    'lgConfetti', 'horzBrick', 'diagBrick', 'solidDmnd', 'openDmnd',
-    'dotDmnd', 'plaid', 'sphere', 'weave', 'wave', 'trellis', 'zigZag',
-    'divot', 'shingle',
-})
 
 
 def parse_pattern_preset(pattern: ET.Element) -> str:
@@ -538,17 +523,16 @@ def build_stroke_xml(
             if preset:
                 dash_xml = f'<a:prstDash val="{preset}"/>'
             else:
-                # The project contract normalizes compatible longer arrays to
-                # their first dash/gap pair before DrawingML quantization.
-                d_raw, sp_raw = values[:2]
+                # SVG repeats an odd list before alternating dashes and gaps.
+                if len(values) % 2:
+                    values = values * 2
                 sw = max(source_width, 0.001)
-                d_pct = max(1, round(d_raw / sw * 100000))
-                sp_pct = max(1, round(sp_raw / sw * 100000))
-                dash_xml = (
-                    '<a:custDash>'
-                    f'<a:ds d="{d_pct}" sp="{sp_pct}"/>'
-                    '</a:custDash>'
+                units = [max(1, round(value / sw * 100000)) for value in values]
+                stops = ''.join(
+                    f'<a:ds d="{dash}" sp="{gap}"/>'
+                    for dash, gap in zip(units[::2], units[1::2])
                 )
+                dash_xml = f'<a:custDash>{stops}</a:custDash>'
 
     # Line cap
     cap_map = {'round': 'rnd', 'square': 'sq', 'butt': 'flat'}
@@ -673,13 +657,11 @@ def build_shadow_xml(
     blur_rad = coordinates['blurRad']
     dist = coordinates['dist']
     dir_angle = _shadow_dir_angle(dx, dy)
-    # PowerPoint renders outerShdw alpha slightly heavier than SVG's filter
-    # composite (different blending path). Scale by 0.75 to match the SVG
-    # preview after blur has been corrected to 2.0× σ.
+    # Only authored SVG shadows need visual compensation. Imported shadows
+    # expose their native alpha directly through the editable flood-opacity.
+    compensation = 1.0 if filter_elem.get(SHADOW_ALPHA_ATTR) == 'native' else 0.75
     opacity_multiplier = 1.0 if opacity is None else opacity
-    alpha_val = quantize_ooxml_alpha(
-        p['opacity'] * opacity_multiplier * 0.75
-    )
+    alpha_val = quantize_ooxml_alpha(p['opacity'] * opacity_multiplier * compensation)
     algn = _infer_shadow_alignment(dx, dy)
 
     return f'''<a:effectLst>
