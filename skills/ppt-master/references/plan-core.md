@@ -99,7 +99,7 @@ Sources: `none` (no meaningful image job), `provided` (user/extracted authoritat
   | Foreground subject crossing native content or layered base + subject | Clean full-canvas base + registered `no-crop` RGBA layers | Matching-frame base + RGBA rows |
   | Real or AI animated loop | Supplied or supported-backend `.gif` (`no-crop`) | Placed `.gif` row |
 
-  **Image-led pages** — Before sourcing or generating, consult [`image-layout-patterns.md`](./image-layout-patterns.md) as needed (90 patterns, §2 situations, §7.1 combinations, §7.2 seven recipes). Choose the job first. P1 single, P2 native overlays (P2-03 mark in place vs P2-04 overview + independent same-source zoom), P3 peers (shaped tiling, arc/fan, curved wall, spanning type, image/text mosaic).
+  **Image-led pages** — Before sourcing or generating, consult [`image-layout-patterns.md`](./image-layout-patterns.md) as needed (90 patterns, §2 situations, §7.1 combinations, §7.2 shared contours, continuous scenes and depth). Choose the job first. P1 single, P2 native overlays (P2-03 mark in place vs P2-04 overview + independent same-source zoom), P3 peers (shaped tiling, arc/fan, curved wall, spanning type, image/text mosaic).
 
   Layer as useful, without quotas. M1 shaped clips/glyph subtraction/same-source `crop=` windows, M2 soft native scrims/gradients/tone, M3 print frames/contour echoes and C1–C3 continuity reuse assets. Prepare A1 composites, A2-02 transparent breakouts, A2-03 full-canvas registered plates and A3 registered derivatives (including frosted panels) **upfront**.
 
@@ -127,12 +127,7 @@ Precedence: user/brand → active template → project-specific proposal (60-30-
 
 ### 6.2 Typography
 
-- **Target & portability** (owner: [`shared-standards-core.md`](./shared-standards-core.md) §4.1): user/template first, else Windows PowerPoint — never the authoring host's fonts; max 4 families; concrete named faces (max one Latin + one CJK face per stack, Latin first, no alternative fallback lists because export takes the first face per script). Avoid near-equivalent splits (`YaHei`↔`PingFang`, `SimSun`↔`Songti`, `Arial`↔`Helvetica`↔`Segoe UI`); let the style pick the title character rather than defaulting automatically to neutral sans.
-- **PPT-safe face recall (not a whitelist)**:
-  - Simplified Chinese: default modern stacks `Arial, Microsoft YaHei` or `Calibri, DengXian` / `Calibri, Microsoft YaHei` (`SimHei` for heavy display titles; pair `Cambria` / `Arial` / `Calibri` / `Consolas` for lining numerals — never `Georgia` for numerals/data due to old-style bouncing figures, and avoid thin legacy `SimSun` for modern display titles); serif/calligraphic `SimSun` / `FangSong` / `KaiTi` reserved for heritage, literary, classical, or pull-quote duties (`Cambria, SimSun`). Traditional: `Microsoft JhengHei`, `PMingLiU` / `DFKai-SB`. Japanese: `Yu Gothic` / `Meiryo`, `Yu Mincho`. Korean: `Malgun Gothic`, `Batang`.
-  - Latin / Cyrillic / Greek: sans `Arial` / `Calibri` / `Segoe UI` / `Verdana` / `Trebuchet MS`; serif `Times New Roman` / `Georgia` (old-style figures — use `Cambria`/`Times New Roman`/sans/mono for hero numbers & data) / `Cambria` / `Palatino` / `Garamond`; mono `Consolas` / `Courier New`; math `Cambria Math`; display `Impact` / `Arial Black`.
-  - Arabic: `Segoe UI` / `Tahoma` / `Times New Roman`. Hebrew: `Segoe UI` / `Arial` / `David`. Indic: `Nirmala UI` / `Mangal`. Thai: `Leelawadee UI` / `Tahoma`.
-  - Non-pre-installed/brand fonts need user-confirmed installation on target or stay Design Spec upgrade references.
+- **Font selection** — Apply [`shared-standards-core.md`](./shared-standards-core.md) §4.1. Lock only requested or confirmed families. Leave open roles to the Executor. For script and tone pairings, use [`executor-base.md`](./executor-base.md) §2. Avoid near-equivalent splits across roles. Keep nonstandard or brand faces as upgrade references until the user confirms installation on the delivery target.
 - **Role extensions & size anchors (px only)**: add recurring snake_case family roles (`display`, `annotation`, `data`, `quote`, `code`, `footer`, `footnote`, `emphasis`) only when justified (`display` falls back to `body_family` unless `display_family` is declared). Start body size from [`canvas-formats.md`](canvas-formats.md) § Typography Scale Start, then snap recurring roles to clean even px (Executor's ±2 px band and display freedom: [`executor-base.md`](./executor-base.md) §2, Typography & colors):
 
 | Recurring role | Ratio to body |

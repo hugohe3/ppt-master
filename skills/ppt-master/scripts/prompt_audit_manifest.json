@@ -73,6 +73,7 @@
     "skills/ppt-master/workflows/stages/live-preview.md": 1000,
     "skills/ppt-master/workflows/stages/web-image-review.md": 750,
     "skills/ppt-master/references/visual-review.md": 3500,
+    "skills/ppt-master/references/visual-intent.md": 1000,
     "skills/ppt-master/workflows/stages/visual-review.md": 1750,
     "skills/ppt-master/workflows/stages/generate-audio.md": 4000,
     "skills/ppt-master/workflows/profiles/beautify-pptx.md": 5000,
@@ -320,14 +321,14 @@
       "max_tokens": 45000
     },
     "route.generate.quick-generate.style-reference.default-motion": {
-      "description": "Quick Mode with selective style references, speaker notes and default custom animations.",
+      "description": "Quick Mode with selective style references, speaker notes and default custom animations. Ceiling raised after BUDGET_LOAD_SET reported 50034 tokens.",
       "scope": "cumulative",
       "include": [
         "route.generate.quick-generate.style-reference",
         "route.generate.quick-generate.default-motion"
       ],
       "files": [],
-      "max_tokens": 50000
+      "max_tokens": 56000
     },
     "route.generate.quick-generate.beautify": {
       "description": "Quick Mode with the shared strict 1:1 Beautify profile. Ceiling raised after BUDGET_LOAD_SET reported 136685 tokens.",

@@ -50,6 +50,15 @@ w = ws × s;  h = hs × s;  x = x0 + ax × (W - w);  y = y0 + ay × (H - h)
 
 **Angle mechanisms**: clip-shape angle (bitmap upright, contour angled), parent-group rotation (rotate carriers/frames/labels together around one pivot), or curve-spine tangent `atan2(d[i].y, d[i].x)`. Keep SVG panels flat without shear, skew or projective transforms.
 
+**Continuous scene across separate windows** (`#M1-11`) — Apply the uniform fill scale in §2 once to the bounding box of all windows, including gaps. Let `(x, y, w, h)` be the resulting full scaled image on the slide. For each window box `(xi, yi, wi, hi)` inside that image, reuse the same source and calculate its crop.
+
+```python
+crop = ((xi - x) / w, (yi - y) / h, wi / w, hi / h)
+g.photo(xi, yi, wi, hi, source, crop=crop, clip=outline)
+```
+
+Keep `outline` in slide coordinates. Omit `clip` for a rectangular window. A landmark crossing a gap should resume at the same scale and position on the far side. See [`executor-image.md`](./executor-image.md) §1 for registration and [`svg-effects.md`](./svg-effects.md) §6.5 for raw SVG.
+
 ---
 
 ## 5. Invariants

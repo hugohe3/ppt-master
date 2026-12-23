@@ -135,9 +135,11 @@ All SVG path commands, `<polygon>`, and `<polyline>` export cleanly (arcs `Appro
 
 ### Native picture treatments
 
-Use `g.photo(..., effects={"camera":"perspectiveLeft", "reflection":.22})` for an editable Office exhibit. On `g.photos`, pass one dictionary or `None` per window. Use opposing `perspectiveLeft` / `perspectiveRight` for side views. Keep verification material flat. Reflection sets the fraction fading to zero. Set `yaw` in degrees between -90 and 90, excluding the endpoints. `soft_edge`, `inner_shadow`, `depth` and `bevel` use canvas units. Leave room beyond the frame and keep SVG filters separate.
+Use `g.photo(..., effects={"camera":"perspectiveLeft", "reflection":.22})` for an editable Office exhibit. On `g.photos`, pass one dictionary or `None` per window. Use opposing `perspectiveLeft` / `perspectiveRight` for side views. Keep verification material flat. Reflection sets the fraction fading to zero. Set `yaw` in degrees between -90 and 90, excluding the endpoints. `soft_edge`, `inner_shadow`, `depth` and `bevel` use canvas units. Keep SVG filters separate.
 
-Use `g.text(..., align="middle", box_h=110, warp="textArchUp")` or `textArchDown` for a single-line curved label. These effects are native PowerPoint properties. The flat SVG keeps the unprojected picture and straight text. Check the exported page for legibility, especially around other labels.
+Reserve perspective and reflections for exhibits that benefit from depth. LibreOffice previews can omit both. Keep the flat composition balanced without a large empty reflection area. Check the native `effects=` in PowerPoint before removing them on preview evidence alone.
+
+Use `g.text(..., align="middle", box_h=110, warp="textArchUp")` or `textArchDown` with one line, one text run and top alignment. The SVG shows straight text. Check the exported curve for legibility and clearance.
 
 ### 6.12 Unsupported Effects and Native-Safe Alternatives
 
