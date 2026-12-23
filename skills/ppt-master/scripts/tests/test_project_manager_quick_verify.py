@@ -130,6 +130,38 @@ class QuickVerifyTests(unittest.TestCase):
         self.assertEqual(published.read_bytes(), verified)
         return published
 
+    def test_native_effects_by_page_survive_skip_expand_and_no_preview(self) -> None:
+        from PIL import Image
+
+        from svg_slide import Slide
+
+        images = self.project / "images"
+        images.mkdir()
+        Image.new("RGB", (320, 240), "#284654").save(images / "view.png")
+        cover = Slide(project_path=self.project, role="cover")
+        group = cover.group("show")
+        group.text(140, 30, 1000, "Regional sales", warp="textArchUp", box_h=120, size=34)
+        group.photo(80, 200, 480, 360, "view.png", effects={"camera": "perspectiveLeft", "reflection": .25})
+        group.photo(720, 200, 480, 360, "view.png", effects={"camera": "perspectiveRight", "bevel": 2})
+        cover.save(self.slide, force=True)
+        detail = Slide(project_path=self.project)
+        detail.group("detail").photo(80, 80, 720, 540, "view.png", effects={
+            "reflection": {"start_alpha": .35}, "soft_edge": 2, "inner_shadow": 5, "bevel": 0,
+        })
+        detail.save(self.slide.with_name("02_detail.svg"))
+        result = self._json("--skip-expand", "--skip-preview", "--no-notes", "--no-animations")
+        effects = result["unpreviewed_effects"]
+        self.assertEqual(effects["pages"], {
+            "camera": [1], "reflection": [1, 2], "bevel": [1], "soft_edge": [2], "warp": [1],
+        })
+        self.assertIn("LibreOffice", effects["note"])
+        self.assertIn("PowerPoint", effects["note"])
+        with zipfile.ZipFile(self.draft) as archive:
+            first = archive.read("ppt/slides/slide1.xml")
+            for tag in (b"<a:camera", b"<a:reflection", b"<a:bevelT", b"<a:prstTxWarp"):
+                self.assertIn(tag, first)
+            self.assertIn(b"<a:softEdge", archive.read("ppt/slides/slide2.xml"))
+
     def test_real_check_notes_motion_and_publish_without_libreoffice(self) -> None:
         for name in ("draft.pdf", "draft.odp", "contact_sheet.png"):
             (self.preview / name).write_bytes(b"stale")
@@ -391,6 +423,7 @@ class QuickVerifyTests(unittest.TestCase):
         self.failure = None
         self.slide.write_text(
             '<svg><g data-pptx-visual-spec="1" data-pptx-boolean="x" data-pptx-component="x"/>'
+            '<image data-pptx-camera="perspectiveLeft"/>'
             '<g data-pptx-mermaid="1" data-pptx-preset="x" data-pptx-component="y"/></svg>', encoding="utf-8",
         )
         with patch.object(pptx_preview, "_find_soffice", return_value="soffice"), \
@@ -419,6 +452,7 @@ class QuickVerifyTests(unittest.TestCase):
         self.assertEqual(result["postflight"]["warning_categories"],
                          ["quality_introduced_warnings", "generic_only_font_stacks"])
         self.assertEqual(result["contact_sheet"], str(self.preview / "contact_sheet.png"))
+        self.assertEqual(result["unpreviewed_effects"]["pages"], {"camera": [1]})
         self.assertEqual(result["delivery"], {"status": "passed-with-advisories", "blockers": 0, "warnings": 1})
 
     def test_each_hard_failure_stops_the_sequence_and_bounds_errors(self) -> None:
@@ -502,7 +536,8 @@ class QuickVerifyTests(unittest.TestCase):
         second = self.slide.with_name("02_extra.svg")
         second.write_text(
             '<svg><g data-pptx-component-source="badge" data-pptx-preset-expanded="rect"/>'
-            '<text>data-pptx-boolean="union"</text></svg>', encoding="utf-8",
+            '<!-- <image data-pptx-reflection=".2"/> --><image data-pptx-inner-shadow="1"/>'
+            '<text>data-pptx-boolean="union" data-pptx-camera</text></svg>', encoding="utf-8",
         )
         read_bytes = Path.read_bytes
         with patch.object(Path, "read_bytes", autospec=True, side_effect=read_bytes) as read, \
@@ -511,6 +546,7 @@ class QuickVerifyTests(unittest.TestCase):
         reads = [call.args[0] for call in read.call_args_list if call.args[0].suffix == ".svg"]
         self.assertEqual(reads, [self.slide, second])
         self.assertEqual(result["expanded"], [])
+        self.assertNotIn("unpreviewed_effects", result)
         self.assertEqual(child.call_count, 3)
         draft_args = child.call_args_list[1].args[0]
         self.assertEqual(draft_args[3:], ["--quick-generate", "--draft", "--no-notes", "--no-animations"])
@@ -603,6 +639,20 @@ class QuickVerifyTests(unittest.TestCase):
         receipt = _json_receipt(summary)
         self.assertLess(len(receipt.encode("utf-8")) + 1, 2400)
         self.assertEqual(json.loads(receipt)["delivery"]["wraps"], wraps[:1])
+
+    def test_long_native_effect_lists_preserve_the_note_and_publish_command(self) -> None:
+        from project_management.quick_verify import _json_receipt
+
+        pages = {"camera": list(range(1, 1001)), "warp": [9]}
+        summary = {"unpreviewed_effects": {"pages": pages, "note": "PowerPoint"}, "publish_command": "publish"}
+        receipt = _json_receipt(summary)
+        self.assertLess(len(receipt.encode("utf-8")) + 1, 2400)
+        compact = json.loads(receipt)
+        self.assertEqual(compact["publish_command"], "publish")
+        self.assertEqual(compact["unpreviewed_effects"], {
+            "pages": {"camera": [1, 2, 3, 4, 997, 998, 999, 1000], "warp": [9]},
+            "note": "PowerPoint", "truncated": True,
+        })
 
     def test_priority_and_byte_budget_with_many_warning_rules(self) -> None:
         from project_management.quick_verify import _compact_warnings, _json_receipt
