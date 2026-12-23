@@ -35,8 +35,8 @@ bundled icons, formulas, hyperlinks, scrims, and Morph endpoints) plus
 (`executor-structured.md`, `pptx-structure-interface.md`), `executor-notes.md`,
 confirmed catalog leaves (`modes/<id>.md`, `visual-styles/<id>.md`, resolved
 Chart/Table files), deep raw-SVG specialist manuals, and independent pre/post
-stages load conditionally. Non-Generate SVG routes (`Create Template`, `Edit
-Native PPTX`) keep deeper modules behind their route triggers. The owning rule
+stages load conditionally. Non-Generate SVG runtimes (`Create Template`,
+`edit-native-pptx`) keep deeper modules behind their triggers. The owning rule
 is [`prompt-layers.md`](prompt-layers.md) §2.
 
 **Hard rule — resident bundle ceiling**: the resident authoring bundle stays

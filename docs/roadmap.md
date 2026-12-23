@@ -12,7 +12,7 @@
 
 The defining axis is **native depth**: author or preserve more of PowerPoint's own object model, behavior, and reusable structure, release after release — converging with PowerPoint itself. The [positioning charter](./project-positioning.md) states the full thesis; the [PowerPoint ↔ SVG Mapping Guide](./powerpoint-svg-mapping.md) records the current boundary honestly, feature by feature.
 
-Today that axis is expressed through three explicit artifact routes: **Generate PPTX** authors newly designed slides through constrained SVG → DrawingML; **Create Template** produces reusable Brand / Style / Layout / Deck workspaces; **Edit Native PPTX** imports an existing deck into a source-preserving round-trip workspace and edits only planned pages or overlays.
+Today that axis is expressed through two top-level artifact routes plus a narrow source-preserving profile: **Generate PPTX** authors newly designed slides through constrained SVG → DrawingML (with specialized profiles such as `beautify-pptx`, `image-to-pptx`, and the isolated `--roundtrip` **`edit-native-pptx`** profile for keeping an existing deck shell intact or adding `rebuilt=0` overlays); **Create Template** produces reusable Brand / Style / Layout / Deck workspaces.
 
 ---
 

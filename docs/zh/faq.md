@@ -382,9 +382,9 @@ python3 skills/ppt-master/scripts/svg_to_pptx.py <project> -a auto --animation-t
 
 ## Q: 我已经有一份做好的 `.pptx`，能不能复用它的设计、只填新内容？
 
-可以——这就是 **Edit Native PPTX** 路线，独立于 Generate。把现成的 `.pptx` 连同素材（或一个主题）给 AI，说「套模板 / 把这些填回去」。它会把 deck 导入 `projects/` 下保留来源的 round-trip 工作区，把来源页面当作原生页面库，并在编辑选中内容前选择、重排、重复或省略页面。
+可以——明确要求死保原 PPT 外壳时，走保留来源的 **Edit Native PPTX**（`edit-native-pptx`）模式。把现成的 `.pptx` 连同具体新素材（若只有一个裸主题、没有事实内容，更适合走 Generate + `inspect-reference` 重画）给 AI，说「保留原模板外壳、把新内容填进去」。它会把 deck 导入 `projects/` 下隔离的 `--roundtrip` 工作区，把来源页面当作原生页面库，按需选页、重排、重复或省略并只编辑目标内容。
 
-未改的输出页面会被引用并逐字节恢复；在编辑过的页面上，未改对象恢复为原生形态，只有改过的对象会重建。`page_plan.json` 中有序的 `pages` 清单使用 `source_slide` 和可选的复制 `svg` 文件名选择、重排、重复或省略来源页面。讲稿、旁白、计时和转场都作为保留页面上的叠加内容。一份 deck 的页面结构本身承载着逻辑（总分、对比、递进），所以应挑选结构本就契合内容的页面，而不是硬塞进去。若源页面库缺少所需的新结构，请走普通 Generate，或先 Create Template、再从产出的工作区 Generate。完整步骤：[Edit Native PPTX 工作流](../../skills/ppt-master/workflows/edit-native-pptx.md)。
+未改的输出页面会被引用并逐字节恢复；在编辑过的页面上，未改对象恢复为原生形态，只有改过的对象会重建。`page_plan.json` 中有序的 `pages` 清单使用 `source_slide` 和可选的复制 `svg` 文件名选择、重排、重复或省略来源页面。讲稿、旁白、计时和转场都作为保留页面上的叠加内容。一份 deck 的页面结构本身承载着逻辑（总分、对比、递进），所以应挑选结构本就契合内容的页面，而不是硬塞进去。若源页面库缺少所需的新结构，请走普通 Generate，或先 Create Template、再从产出的工作区 Generate。完整步骤：[Edit Native PPTX 模式](../../skills/ppt-master/workflows/profiles/edit-native-pptx.md)。
 
 ---
 

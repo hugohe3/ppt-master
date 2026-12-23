@@ -88,9 +88,9 @@ Choose one of two clean single-directory layouts:
 | **Borrow style/layout from 1–N reference decks for a one-off new deck** | Generate PPTX + isolated reference inspection | Pass the reference `.pptx` file(s) alongside your new material; visual cues, SVGs, colors, fonts, and contact sheets are isolated under `analysis/reference_decks/` (never mixed into `sources/`), and a fresh deck is authored directly without building a reusable template workspace. |
 | **Build a recurring reusable design system, then generate future decks** | Create Template → Generate PPTX | Creates a validated Brand, Style, Layout, or Deck workspace from the reference, then authors a fresh deck. The new story, structure, and page count can differ from the source. |
 
-For the first, give the AI your `.pptx` plus your material (or a topic) and ask it to "fill this deck with the new content" — see the [Edit Native PPTX workflow](../skills/ppt-master/workflows/edit-native-pptx.md). The rest of this section covers create-template.
+For the first, give the AI your `.pptx` plus your concrete replacement material and ask it to "keep this deck's native template shell and fill in the new content" — see the [Edit Native PPTX profile](../skills/ppt-master/workflows/profiles/edit-native-pptx.md). The rest of this section covers create-template.
 
-**To build a reusable workspace from an existing PowerPoint, explicitly request the Create Template route.** A raw `.pptx` plus new material otherwise belongs to Edit Native PPTX; it is not a Generate template workspace. Create the workspace first:
+**To build a reusable workspace from an existing PowerPoint, explicitly request the Create Template route.** A raw `.pptx` cannot be used directly as a Generate template workspace: pass it alongside new material to Generate (`inspect-reference`) for a fresh redesign inspired by its style, or explicitly request `edit-native-pptx` when its original slide shell must stay intact. Create the reusable workspace first:
 
 ```
 You: Create a reusable Deck template from projects/brand/our_deck.pptx via /create-template
@@ -197,7 +197,7 @@ You: Generate narration for this deck and re-export with audio embedded.
 You: Generate narration audio for this deck
 ```
 
-Narration defaults to `edge-tts` (about 90 locales). Cloud providers offer additional voices. Quick Mode applies your choices and fills in missing settings automatically. Guided Mode and Edit Native PPTX confirm the settings once.
+Narration defaults to `edge-tts` (about 90 locales). Cloud providers offer additional voices. Quick Mode and direct Edit Native PPTX apply your choices and fill in missing settings automatically; Guided Mode (or Edit Native PPTX when confirmation is requested) confirms the settings once.
 
 Full guide → [Audio Narration & Video Export](./audio-narration.md)
 

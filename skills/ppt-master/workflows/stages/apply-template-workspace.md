@@ -26,7 +26,7 @@ Discovery follows [`routing.md`](../routing.md) §7; labels affect provenance on
 
 **Selection cardinality**: at most one root per kind; all four kinds may coexist. A multi-kind explicit root contributes all its specs atomically and combines only with non-overlapping kinds; reject duplicate kinds before validation.
 
-**Hard rule — raw source boundary**: a raw PPTX is not a template workspace. Follow [`routing.md`](../routing.md) §4's three-way boundary: keep one raw PPTX shell with targeted edits → [`edit-native-pptx`](../edit-native-pptx.md); build a recurring reusable template → [`create-template`](../create-template.md) first; reference 1–N raw PPTXs for one-off style/layout inspiration with new content → Generate PPTX + `project_manager.py inspect-reference` (out of `sources/`). Never add Master/Layout/placeholder structure directly to an existing PPTX or SVG project.
+**Hard rule — raw source boundary**: a raw PPTX is not a template workspace. Follow [`routing.md`](../routing.md) §4's three-way boundary: reference 1–N raw PPTXs for one-off style/layout inspiration with new content → Generate PPTX + `project_manager.py inspect-reference` (out of `sources/`); explicitly keep one raw PPTX shell intact with targeted edits → [`edit-native-pptx`](../profiles/edit-native-pptx.md); build a recurring reusable template → [`create-template`](../create-template.md) first. Never add Master/Layout/placeholder structure directly to an existing PPTX or SVG project.
 
 **Current-contract gate**: reject a flat-root, semantic-legacy, or incomplete structured package under [`pptx-structure-interface.md`](../../references/pptx-structure-interface.md) §3; a new workspace comes from Create Template.
 

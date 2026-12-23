@@ -88,9 +88,9 @@ python3 -m pip install -r "<installed-skill-dir>/requirements.txt"
 | **一次性借鉴 1～N 份参考 PPT 的风格与版式，按新资料重做** | Generate PPTX + 隔离参考分析 | 把参考 `.pptx` 与新资料一起交给 AI；系统在 `analysis/reference_decks/` 下隔离提取 SVG、色值、字体与缩略图（绝不混入 `sources/`），直接按新内容创作，无需先建模板工作区。 |
 | **沉淀长期可复用的设计系统，供未来反复调用** | Create Template → Generate PPTX | 从参考材料创建经过验证的 Brand、Style、Layout 或 Deck 工作区，再创作一份新 deck。新故事、结构与页数都可以不同于来源。 |
 
-前者：把 `.pptx` 连同素材（或一个主题）给 AI，说「套模板」——见 [Edit Native PPTX 工作流](../../skills/ppt-master/workflows/edit-native-pptx.md)。本节其余部分讲 create-template。
+前者：把 `.pptx` 连同具体替换素材给 AI，明确要求「保留原模板外壳并填入新内容」——见 [Edit Native PPTX 模式](../../skills/ppt-master/workflows/profiles/edit-native-pptx.md)。本节其余部分讲 create-template。
 
-**想把某份现成 PowerPoint 做成可复用工作区，必须显式请求 Create Template 路线。** 未经处理的 `.pptx` 加新材料则属于 Edit Native PPTX，它不是 Generate 可直接消费的模板工作区。先创建工作区：
+**想把某份现成 PowerPoint 做成可复用工作区，必须显式请求 Create Template 路线。** 未经处理的 `.pptx` 不能直接当作 Generate 模板工作区：搭配新材料借鉴风格重画默认走 Generate（`inspect-reference`），明确要死保原幻灯片外壳时走 `edit-native-pptx`。先创建可复用工作区：
 
 ```
 你：用 /create-template 从 projects/brand/our_deck.pptx 创建一个可复用 Deck 模板
@@ -197,7 +197,7 @@ PPT Master 最初是纯对话设计;可视化编辑是在很多用户提出后�
 你：给这个 PPT 生成音频
 ```
 
-旁白默认使用 `edge-tts`（约 90 种语区），也可配置云端服务商使用其他音色。快速模式遵循你的要求，自动补齐未指定的设置。常规模式和原生 PPTX 编辑流程一次确认全部设置。
+旁白默认使用 `edge-tts`（约 90 种语区），也可配置云端服务商使用其他音色。快速模式与直接执行的 Edit Native PPTX 会遵循你的要求并自动补齐未指定的设置；常规模式（或要求提前确认的 Edit Native PPTX）会一次确认全部设置。
 
 完整说明 → [音频旁白与视频导出](./audio-narration.md)
 

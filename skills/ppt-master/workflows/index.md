@@ -12,12 +12,12 @@ Maintainer-only inventory for adding, moving, or removing workflow documents. Ru
 |---|---|---|
 | `generate-pptx` | Top-level route | Quick Mode (default) [`profiles/quick-generate.md`](./profiles/quick-generate.md) or Guided Mode (opt-in) [`generate-pptx.md`](./generate-pptx.md) |
 | `create-template` | Top-level route | [`create-template.md`](./create-template.md) |
-| `edit-native-pptx` | Top-level route | [`edit-native-pptx.md`](./edit-native-pptx.md) |
 
 ## 2. Supporting Documents
 
 | ID | Class | Path | Parent / lifecycle slot |
 |---|---|---|---|
+| `edit-native-pptx` | Source-preserving profile | [`profiles/edit-native-pptx.md`](./profiles/edit-native-pptx.md) | Existing-PPTX `--roundtrip` edits & `rebuilt=0` delivery overlays (isolated workspace, never `svg_output/`) |
 | `image-to-pptx` | Generation profile | [`profiles/image-to-pptx.md`](./profiles/image-to-pptx.md) | Quick Mode only, page-frame normalization plus text-removed base, native text, and checked registered layers |
 | `beautify-pptx` | Generation profile | [`profiles/beautify-pptx.md`](./profiles/beautify-pptx.md) | Generate PPTX |
 | `quick-generate` | Generation profile | [`profiles/quick-generate.md`](./profiles/quick-generate.md) | Quick Mode direct authoring and verified export |

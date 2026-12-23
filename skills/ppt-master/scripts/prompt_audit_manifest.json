@@ -78,7 +78,7 @@
     "skills/ppt-master/workflows/stages/generate-audio.md": 4000,
     "skills/ppt-master/workflows/profiles/beautify-pptx.md": 5000,
     "skills/ppt-master/workflows/profiles/image-to-pptx.md": 4250,
-    "skills/ppt-master/workflows/edit-native-pptx.md": 4500,
+    "skills/ppt-master/workflows/profiles/edit-native-pptx.md": 3250,
     "skills/ppt-master/workflows/create-template.md": 10000,
     "skills/ppt-master/references/template-designer.md": 7000,
     "skills/ppt-master/workflows/create-template/create-brand.md": 1500,
@@ -191,13 +191,13 @@
       "max_tokens": 77000
     },
     "route.edit-native-pptx": {
-      "description": "Edit Native PPTX route: fill, edit, restructure, or enhance an existing deck through the source-preserving round-trip workspace.",
+      "description": "Edit Native PPTX profile: targeted source-preserving edits or rebuilt=0 delivery add-ons on an existing deck via the round-trip workspace.",
       "scope": "cumulative",
       "include": [
         "bootstrap.routing"
       ],
       "files": [
-        "skills/ppt-master/workflows/edit-native-pptx.md"
+        "skills/ppt-master/workflows/profiles/edit-native-pptx.md"
       ],
       "max_tokens": 14000
     },
@@ -1820,7 +1820,7 @@
     {
       "concern": "edit-native-pptx-workflow",
       "from": "skills/ppt-master/workflows/routing.md",
-      "to": "skills/ppt-master/workflows/edit-native-pptx.md"
+      "to": "skills/ppt-master/workflows/profiles/edit-native-pptx.md"
     },
     {
       "concern": "image-to-pptx-profile",

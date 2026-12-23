@@ -63,9 +63,10 @@ whole-slide screenshot skin remains forbidden. Quick Mode bypasses separate
 planning/confirmation and preview finalization; source understanding and
 resource preparation still run as needed, and the early gate on long rosters
 plus one lockless final quality gate remain. Exactly one runtime procedure is loaded.
-Create Template has its own workspace lifecycle, while Edit Native PPTX imports
-an existing deck into a source-preserving round-trip workspace; the route table
-later in this document covers all three top-level routes.
+Create Template has its own workspace lifecycle, while the lightweight source-preserving
+`edit-native-pptx` profile imports an existing deck into an isolated round-trip workspace
+when its native shell must stay intact or for `rebuilt=0` delivery add-ons; the route table
+later in this document covers both top-level routes and their profiles.
 
 ```
 User Input (PDF/DOCX/XLSX/PPTX/URL/Markdown/topic text)
@@ -180,12 +181,12 @@ Use this table before reasoning about implementation details. Most failed runs s
 | Ordinary generation, including a new narrated or self-running deck or video | Generate PPTX in Quick Mode (default) | The agent honors supplied constraints, prepares sources and resources in context, authors each slide, checks the full roster without a lock, and verifies the draft before publication |
 | PPTX as source material, user allows a new story/page structure | Generate PPTX via `ppt_to_md` + `pptx_intake` | PPTX identity/geometry are facts and candidates, not replica constraints |
 | One or more reference PPTX files for one-off style/layout inspiration paired with new content/topic | Generate PPTX + `project_manager.py inspect-reference` | extracts preview contact sheets, compact SVGs, and assets under `analysis/reference_decks/<slug>/` without importing reference PPTX files into `sources/` or creating a reusable template workspace; Generate then authors new slides from the user's content |
-| Raw PPTX slide shell whose existing native pages should be kept and filled/edited with new material/topic | Edit Native PPTX (`edit-native-pptx`) | import a round-trip workspace; select, reorder, repeat, or omit pages with `page_plan.json`; edit only planned pages |
+| Raw PPTX slide shell whose existing native pages are explicitly kept and filled/edited with concrete new material | Edit Native PPTX profile (`edit-native-pptx`) | import an isolated `--roundtrip` workspace; select, reorder, repeat, or omit pages with `page_plan.json` when needed; edit only targeted pages |
 | Existing PPTX, preserve page count/order/wording 1:1, improve layout | Generate PPTX + `beautify-pptx` profile | content and pagination stay locked. Quick Mode runs by default. Explicit planning, confirmation or review selects Guided Mode |
-| Finished PPTX, keep content/layout stable, add notes/audio/timings/transitions | Edit Native PPTX (`edit-native-pptx`) | overlay enhancements on source-preserved slides; visible authoring is not rebuilt |
+| Finished PPTX, keep content/layout stable, add notes/audio/timings/transitions/object animations | Edit Native PPTX profile (`edit-native-pptx`) | overlay enhancements on source-preserved slides; visible authoring is not rebuilt (`rebuilt=0`) |
 | User wants a reusable template workspace from one or more PPTX/SVG files, images/PDFs, documents/websites, brand assets, direct text, or a mixed reference bundle | Create Template (`create-template`) | the fixed entry reads every applicable evidence channel, dispatches one Create Brand, Create Style, Create Layout, or Create Deck child workflow, then returns a workspace root for direct use in Quick Mode or selection in Guided Mode; structured children may export a review PPTX |
 | Guided Mode reaches planning; an exact current-contract workspace root or current Create Template handoff may already be present | Generate PPTX Stage 1 | Step 3 prepares candidates without interaction; Stage 1 confirms communication plus free design/template use together; ordinary requests default to free design, explicit template intent or any root defaults to template mode, and only one root is preselected; selected workspaces are validated and installed before Stage 2 |
-| User asks to tune object-level animation order/effect/timing | Generate PPTX + `customize-animations` stage | optional export policy via `animations.json` |
+| User asks to tune object-level animation order/effect/timing on a Generate project | Generate PPTX + `customize-animations` stage | optional export policy via `animations.json` (existing-PPTX shell-preserving object animations use `edit-native-pptx` §4) |
 | User asks to preview, select, annotate, or re-export browser edits | Guided Mode + `live-preview` stage | annotations apply only at defined handoff points |
 
 The agent selects the route and mode silently. Only an ambiguous existing-deck request needs one clarification about the intended outcome. Edit Native PPTX preserves the native design, `beautify-pptx` keeps the wording, count and order while redesigning each slide, and ordinary Generate PPTX can rebuild the story. Both Generate paths default to Quick Mode. Explicit planning or review takes priority over speed. [Routing](../skills/ppt-master/workflows/routing.md) defines the Guided Mode triggers.
@@ -937,17 +938,17 @@ The tempting simplifications below have explicit costs. Treat them as negative c
 
 ## Routes and Supporting Runbooks
 
-[`workflows/index.md`](../skills/ppt-master/workflows/index.md) is a maintainer-only inventory and does not enter the task-loading chain. Runtime route selection is authoritative in [`workflows/routing.md`](../skills/ppt-master/workflows/routing.md). PPT Master has exactly three top-level artifact routes: Generate PPTX, Create Template, and Edit Native PPTX. A user request enters one of those routes; no supporting runbook competes with them.
+[`workflows/index.md`](../skills/ppt-master/workflows/index.md) is a maintainer-only inventory and does not enter the task-loading chain. Runtime route selection is authoritative in [`workflows/routing.md`](../skills/ppt-master/workflows/routing.md). PPT Master has two top-level artifact routes: Generate PPTX (including `quick-generate`, `beautify-pptx`, `image-to-pptx`, and the isolated source-preserving `edit-native-pptx` profile) and Create Template. A user request enters one of those routes; no supporting runbook competes with them.
 
 Supporting files stay separate only to keep route contracts focused and load optional context on demand:
 
 | Class | Runbooks | Owning route |
 |---|---|---|
-| Generation profiles | `image-to-pptx`, `beautify-pptx`, `quick-generate` | Image to PPTX needs a vision host, runs only in Quick Mode, normalizes page frames, restores ordinary text natively over a text-removed base, reconstructs low-resolution identity/decorative graphics under strict visual locks when needed, keeps charts/tables/data graphics native and verifiable, exact-source, or `manual_required`, and rebuilds scenes as at least clean-base plus subject/foreground layers; Beautify preserves wording/pages while redesigning layout and defaults to Quick Mode. Guided Mode is available on request for guided planning |
+| Profiles | `quick-generate`, `beautify-pptx`, `image-to-pptx`, `edit-native-pptx` | `quick-generate` is the default one-pass authoring runtime; `beautify-pptx` preserves wording/pages while redesigning layout; `image-to-pptx` reconstructs raster page frames natively in Quick Mode; `edit-native-pptx` runs an isolated `--roundtrip` workspace when an existing PPTX shell must stay intact or for `rebuilt=0` notes/narration/motion add-ons |
 | Template child workflows | `create-brand`, `create-style`, `create-layout`, `create-deck` | Create Template dispatches exactly one for identity-only, roster-free direction/method, brand-neutral/application-neutral structure, or a recurring application with integrated identity/structure |
 | Template-input stage | `apply-template-workspace` | Runs after Guided Mode Stage 1 confirms at least one workspace and before Stage 2; free design skips installation, while Quick Mode may provide direct exact-root input |
 | Generation stages | `topic-research`, `resume-execute`, `refine-spec`, `verify-charts`, `visual-review`, `live-preview`, `customize-animations` | Generate PPTX at their defined intake, planning, editing, quality, or post-processing points |
 | Shared stage | `generate-audio` | Generate PPTX post-processing or Edit Native PPTX narration integration |
-| Governance | `failure-recovery` | Global stop/continue policy for all three routes; concrete recovery matrix and resume pointers for Generate PPTX |
+| Governance | `failure-recovery` | Cross-route global stop/continue policy; concrete recovery matrix and resume pointers for Generate PPTX |
 
 This classification is a responsibility boundary, not a filename preference. A new top-level route is justified only by a distinct artifact lifecycle and mutation model; kind-specific execution inside Create Template remains a child workflow, optional route behavior remains a profile or stage, and cross-route policy remains governance.

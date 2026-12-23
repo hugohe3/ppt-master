@@ -244,7 +244,8 @@ The canonical exemplars to model new or rewritten files after:
 | A catalog entry (one style, mode, rendering, type) | [`visual-styles/swiss-minimal.md`](../../skills/ppt-master/references/visual-styles/swiss-minimal.md), [`modes/pyramid.md`](../../skills/ppt-master/references/modes/pyramid.md) |
 | A construction module loaded on a trigger | [`executor-structure.md`](../../skills/ppt-master/references/executor-structure.md), [`native-formula.md`](../../skills/ppt-master/references/native-formula.md) |
 | A technical / format spec | [`canvas-formats.md`](../../skills/ppt-master/references/canvas-formats.md), [`semantic-svg.md`](../../skills/ppt-master/references/semantic-svg.md) |
-| A route authority | [`workflows/edit-native-pptx.md`](../../skills/ppt-master/workflows/edit-native-pptx.md) |
+| A route authority | [`workflows/create-template.md`](../../skills/ppt-master/workflows/create-template.md) |
+| A profile runbook | [`workflows/profiles/edit-native-pptx.md`](../../skills/ppt-master/workflows/profiles/edit-native-pptx.md) |
 | Stage runbook | [`workflows/stages/verify-charts.md`](../../skills/ppt-master/workflows/stages/verify-charts.md), [`workflows/stages/web-image-review.md`](../../skills/ppt-master/workflows/stages/web-image-review.md) |
 
 ---

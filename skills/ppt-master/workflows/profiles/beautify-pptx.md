@@ -4,7 +4,7 @@ description: Generate profile for 1:1, content-faithful re-layout in Quick Mode 
 
 # Beautify PPTX (Re-layout) Profile
 
-> Generate profile for 1:1 content-faithful re-layout (not a patch over the original, and not [`edit-native-pptx.md`](../edit-native-pptx.md)): text stays verbatim, source palette/fonts seed the preselected recommendation, and layout, hierarchy, whitespace, and visual treatment rebuild cleanly through the SVG pipeline.
+> Generate profile for 1:1 content-faithful re-layout (not a patch over the original, and not [`edit-native-pptx.md`](./edit-native-pptx.md)): text stays verbatim, source palette/fonts seed the preselected recommendation, and layout, hierarchy, whitespace, and visual treatment rebuild cleanly through the SVG pipeline.
 
 **Trigger**: explicit beautify / re-layout / paste-back request with a supplied `.pptx` (never inferred).
 

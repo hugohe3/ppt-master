@@ -6,9 +6,9 @@ description: Shared post-processing stage for narration audio, PPTX embedding, P
 
 > Shared narration stage, run after the owning route's notes step. Edge, ElevenLabs, MiniMax, and timestamp-capable CosyVoice produce per-slide audio/SRT pairs; Qwen and OpenAI are audio-only. The caller owns final PPTX integration. Context-independent: it reads `notes/*.md` and the selected voice catalog, chooses no route, and patches no slide design. Tool behavior, prerequisites, keys, and every flag are documented in [`narration.md`](../../scripts/docs/narration.md).
 
-**Trigger** — Quick Mode selects narration by request or active context. Guided Mode requires `Narration Audio` enabled in `design_spec.md` §I (update the outcome and provenance for a later request). Edit Native PPTX follows the confirmed plan.
+**Trigger** — Quick Mode and Edit Native PPTX select narration by request or active context. Guided Mode requires `Narration Audio` enabled in `design_spec.md` §I (update the outcome and provenance for a later request).
 
-**Hard dependency — speaker notes**: complete per-slide notes (`notes/*.md` — split from `notes/total.md` during Quick Mode §4 or Guided Mode Step 7 `quick-verify`, or `notes/<svg-stem>.md` keyed by output page in Edit Native via `page_plan.json` where copies inherit source notes) must exist before entry. Missing notes return to the owning route (Generate: notes branch + `total_md_split.py`; Edit Native: [`edit-native-pptx`](../edit-native-pptx.md) §6 — never run `total_md_split.py` on a round-trip workspace).
+**Hard dependency — speaker notes**: complete per-slide notes (`notes/*.md` — split from `notes/total.md` during Quick Mode §4 or Guided Mode Step 7 `quick-verify`, or `notes/<svg-stem>.md` keyed by output page in Edit Native via `page_plan.json` where copies inherit source notes) must exist before entry. Missing notes return to the owning runtime (Generate: notes branch + `total_md_split.py`; Edit Native: [`edit-native-pptx`](../profiles/edit-native-pptx.md) §4 — never run `total_md_split.py` on a round-trip workspace).
 
 ## When to Run
 
@@ -19,7 +19,7 @@ description: Shared post-processing stage for narration audio, PPTX embedding, P
 
 ## Step 1: Determine the deck's language
 
-Infer `zh` / `en` / `ja` / `ko` / … from the notes without a detection script. For Chinese choose `zh-CN` (default), `zh-TW`, or `zh-HK` from context. If unclear, Quick Mode uses the best supported default. Guided Mode may ask in Step 3.
+Infer `zh` / `en` / `ja` / `ko` / … from the notes without a detection script. For Chinese choose `zh-CN` (default), `zh-TW`, or `zh-HK` from context. If unclear, Quick Mode and direct Edit Native PPTX use the best supported default; Guided Mode (or confirmed Edit Native PPTX) may ask in Step 3.
 
 ---
 
@@ -38,9 +38,9 @@ From the catalog, pick **3–6 candidates** covering both genders when available
 
 ## Step 3: Resolve generation settings
 
-**Quick Mode — no settings prompt**. Apply explicit values and resolve the rest from the recommendations below. Keep video off unless requested. For direct video, embed narration, run native export only if `powerpoint_video.py --check` succeeds and mix resolved sound cues automatically. Explicit slideshow capture stops at the capture-ready PPTX until the user supplies the recording. Require timestamp support only for cue sync or subtitle delivery.
+**Quick Mode & direct Edit Native PPTX — no settings prompt**. Apply explicit values and resolve the rest from the recommendations below (keep video off unless requested). When embedding is wanted (default unless the user asks for audio files only): Generate embeds via Step 4 `2B` and mixes resolved sound cues on direct video if `powerpoint_video.py --check` succeeds; Edit Native PPTX stops after Step 4 `# 1` audio synthesis, returns to [`edit-native-pptx`](../profiles/edit-native-pptx.md) §5 for `--roundtrip --recorded-narration audio --use-narration-timings`, and runs native video (`2D`) only if requested and `--check` succeeds (human-audited slideshow capture whenever transition/object sound cues must survive in MP4). Explicit slideshow capture stops at the capture-ready PPTX until the user supplies the recording. Require timestamp support only for cue sync or subtitle delivery.
 
-**Guided Mode / Edit Native PPTX only — one mandatory interaction**. Resolve all five decisions in a single message with one recommendation each. Run `powerpoint_video.py --check` before offering automatic video export (an explicit slideshow-capture choice skips the check and uses the manual handoff). **Cloned-voice fast path**: when the user mentioned a cloned voice or "my own voice", in any language, with a `voice_id`, skip the recommendation list, pin the named provider and `voice_id`, and confirm only rate + embed + video. "Embed" means SVG re-export for Generate or `svg_to_pptx.py --roundtrip --recorded-narration audio` for Edit Native.
+**Guided Mode (or when Edit Native confirmation was requested) — one mandatory interaction**. Resolve all five decisions in a single message with one recommendation each. Run `powerpoint_video.py --check` before offering automatic video export (an explicit slideshow-capture choice skips the check and uses the manual handoff). **Cloned-voice fast path**: when the user mentioned a cloned voice or "my own voice", in any language, with a `voice_id`, skip the recommendation list, pin the named provider and `voice_id`, and confirm only rate + embed + video. "Embed" means SVG re-export for Generate or `svg_to_pptx.py --roundtrip --recorded-narration audio` for Edit Native.
 
 **One-shot prompt contents** (in the user's chat language, one recommended value per item, allowing a single "OK" or targeted overrides): (1) dominant language & locale + recommended **Provider** with reason; (2) numbered **Voice** candidates (`[1]..[N]`, marking one recommended, plus free entry); (3) **Rate / style** default; (4) **Embed audio in PPTX** (default Yes with recorded slide timings); (5) **Video export** (native Windows PowerPoint 2016+ if `--check` succeeded, or explicit live slideshow capture to preserve actual playback audio).
 
@@ -53,7 +53,10 @@ From the catalog, pick **3–6 candidates** covering both genders when available
 `notes_to_audio.py` runs a blocking notes preflight (every expected note exists, is readable, and contains spoken text); on exit `2`, inspect the error — missing/empty notes return the caller to notes generation (never continue with partial audio), while invalid CLI arguments fix the invocation. Run sequentially, never bundled; fix missing dependencies or API keys and re-run without swallowing errors.
 
 ```bash
-# 1. Generate audio (one provider form; flags in narration.md)
+# 1. Generate audio (one provider form; flags in narration.md).
+#    Edit Native PPTX runs # 1 only here (stop here if user requested audio-only),
+#    then returns to profiles/edit-native-pptx.md §5 for --roundtrip embedding
+#    before optional 2C/2D/2F (never 2A, 2B, or 2E).
 python3 "${SKILL_DIR}/scripts/notes_to_audio.py" <project_path> --voice <ShortName> --rate=<rate>
 python3 "${SKILL_DIR}/scripts/notes_to_audio.py" <project_path> --provider <elevenlabs|minimax|qwen|cosyvoice|openai> --voice-id <id> [provider model flag]
 
@@ -108,7 +111,7 @@ Pacing defaults are `narration_start_floor=0.8` s and `narration_padding=0.5` s 
 | Caller | After audio generation |
 |---|---|
 | Generate PPTX | Run 2A–2F as triggered. Use the published narrated PPTX for subtitles, native video with cue mixing, or explicit slideshow capture |
-| Edit Native PPTX | Return to [`edit-native-pptx`](../edit-native-pptx.md) §7 and export with `--roundtrip --recorded-narration audio --use-narration-timings`; per-object cue sync and trace-based sound mixing are Generate-only (raw `powerpoint_video.py` MP4 may omit transition/object sound cues — report cue sound unverified if kept, and use human-audited slideshow capture whenever transition/object sound cues must survive in video) |
+| Edit Native PPTX | Return to [`edit-native-pptx`](../profiles/edit-native-pptx.md) §5 and export with `--roundtrip --recorded-narration audio --use-narration-timings`; per-object cue sync and trace-based sound mixing are Generate-only (raw `powerpoint_video.py` MP4 may omit transition/object sound cues — report cue sound unverified if kept, and use human-audited slideshow capture whenever transition/object sound cues must survive in video) |
 
 ---
 

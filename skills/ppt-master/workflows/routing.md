@@ -1,28 +1,27 @@
 ---
-description: Deterministic selection among PPT Master's three top-level artifact routes.
+description: Deterministic selection between PPT Master's two top-level artifact routes and specialized deck profiles.
 ---
 
 # Routing Rules
 
-Sole route-selection authority for PPT Master. Pick exactly one top-level route, then load only its owned runtime authority and triggered supporting files. On conflict with any route summary elsewhere, this file wins for selection; once selected, the runtime authority owns execution.
+Sole route-selection authority for PPT Master. Pick one route (and at most one profile), then load only its owned runtime authority and triggered supporting files. On conflict with any route summary elsewhere, this file wins for selection; once selected, the runtime authority owns execution.
 
 ## 1. Routing Discipline
 
-- **Three routes only**: Generate PPTX, Create Template, or Edit Native PPTX. Profiles, child workflows, stages, and governance files refine one selected route and never compete as routes.
-- **No route menus** — Dispatch silently. Never ask the user to pick a mode. Ask one question only if intent for an existing PPTX is unclear. Distinguish native edits (Edit Native PPTX), strict 1:1 re-layout (Beautify), and a fresh redesign (ordinary Generate).
+- **Two top-level routes**: **Generate PPTX** (default deck creation, redesign, visual reconstruction, plus the narrow source-preserving [`edit-native-pptx`](./profiles/edit-native-pptx.md) profile) and **Create Template**. Profiles, child workflows, stages, and governance files refine execution and never compete as extra routes.
+- **No route menus** — Dispatch silently. Never ask the user to pick a mode. Ask one question only if intent for an existing PPTX is genuinely ambiguous. Default existing-PPTX + new-content redesigns to Generate via `inspect-reference`; select `beautify-pptx` only for explicit 1:1 text/count/order-faithful re-layout; select `edit-native-pptx` only when the user explicitly wants to keep the existing PPTX shell intact or add notes, narration, timings, transitions, or object animations with visible slides untouched (`rebuilt=0`).
 - **Preconditions**: honor explicit route overrides only when preconditions hold; if a prerequisite is missing, state it and stop that route.
 
 ## 2. Top-Level Route Matrix
 
 | Route | Request shape | Authority | Preconditions | Mutation & Output |
 |---|---|---|---|---|
-| **Generate PPTX** | Create, reconstruct, or visually regenerate a deck or video from sources or a topic, optionally with templates | §3 selects [Quick Mode](./profiles/quick-generate.md) by default or [Guided Mode](./generate-pptx.md) on request | Facts available or researchable. Image to PPTX requires a vision host and ordered page frames | Author SVG pages → new native PPTX, optionally narrated or exported to MP4 |
+| **Generate PPTX** | Create, redesign, reconstruct, or deliver a deck or video from sources, a topic, or an existing PPTX (including narrow source-preserving edits via [`edit-native-pptx`](./profiles/edit-native-pptx.md)) | §3 selects [Quick Mode](./profiles/quick-generate.md) by default, [Guided Mode](./generate-pptx.md) on request, or a specialized profile | Facts available or researchable (or source PPTX for `beautify-pptx` / `edit-native-pptx`; vision host for `image-to-pptx`) | Author SVG pages → new native PPTX (or `--roundtrip` patch for `edit-native-pptx`), optionally narrated or exported to MP4 |
 | **Create Template** | Build a reusable `brand` / `style` / `layout` / `deck` workspace from PPTX/SVG, images/PDFs, text, docs/URLs, brand assets, or mixed bundle | [`create-template`](./create-template.md) | Reusable-template request (references optional; project scope needs an initialized project) | New portable workspace (`templates/`, optional `images/`/`icons/`/`exports/`); never edits references in place |
-| **Edit Native PPTX** | Keep an existing PPTX's native design: fill with new content, edit/restructure slides, or add notes/narration/timings/transitions with slides untouched | [`edit-native-pptx`](./edit-native-pptx.md) | Source PPTX exists (new material only when content changes) | `pptx_to_svg.py --roundtrip`: unchanged slides byte-for-byte, edited slides rebuild only edited objects → new PPTX in `exports/` |
 
 ## 3. Generate PPTX Profiles and Stages
 
-**Select one runtime silently** — Image to PPTX always uses Quick Mode. Otherwise explicit planning, confirmation or review overrides a request for Quick Mode or speed, even for “generate quickly, but let me review the outline first”. Load only the selected runtime.
+**Select one runtime silently** — Check native-shell preservation first: when the request explicitly keeps an existing PPTX's native shell intact or adds notes, narration, timings, transitions, or object animations with visible slides untouched, select [`edit-native-pptx`](./profiles/edit-native-pptx.md) (any requested confirmation stays inside that profile, never Guided Mode; `edit-native-pptx` never loads Generate-only stages such as `topic-research`, `apply-template-workspace`, `refine-spec`, `verify-charts`, `visual-review`, `live-preview`, `customize-animations`, `resume-execute`, `quick-verify`, or `update_spec.py`, even when `--roundtrip` writes `animations.json`). Otherwise Image to PPTX always uses Quick Mode, and explicit planning, confirmation, or review overrides Quick Mode or speed even for “generate quickly, but let me review the outline first”. Load only the selected runtime.
 
 | Condition | Behavior |
 |---|---|
@@ -31,19 +30,20 @@ Sole route-selection authority for PPT Master. Pick exactly one top-level route,
 | Explicit “Guided Mode” or “常规模式” (also accept “Advanced Mode” and “高级模式”) | Keep Guided Mode even when the user delegates choices. Follow [`confirm-surface.md`](../references/confirm-surface.md) §1 for delegated confirmation |
 | Raster page frames → layered editable PPTX | [`image-to-pptx`](./profiles/image-to-pptx.md) (Quick Mode only, mutually exclusive with Beautify) |
 | Explicit re-layout preserving wording, count and order 1:1 | [`beautify-pptx`](./profiles/beautify-pptx.md) (Quick Mode by default, Guided Mode on the triggers above) |
-| Recorded, self-running, or video-directed delivery | Load [`video-design`](../references/video-design.md) inside the selected runtime before planning |
+| Explicit request to keep an existing PPTX's native design/template shell intact (targeted copy/image/chart-data edits, slide subset/reorder) or add notes, narration, timings, transitions, or object animations with visible slides untouched (`rebuilt=0`) | [`edit-native-pptx`](./profiles/edit-native-pptx.md) — isolated `pptx_to_svg.py --roundtrip` workspace (never `project_manager.py init`, `svg_output/`, or Generate-only stages); mutually exclusive with `quick-generate`, `generate-pptx`, `beautify-pptx`, and `image-to-pptx` |
+| Recorded, self-running, or video-directed delivery | Load [`video-design`](../references/video-design.md) inside the selected runtime before planning (under `edit-native-pptx`, reuse only script, pacing, and delivery guidance — never `notes/total.md`, `total_md_split.py`, `quick-verify`, or `video_sound_mix.py`) |
 | Topic-only, or sources leave planning-critical factual gaps | [`topic-research`](./stages/topic-research.md) inside source intake (gaps only) |
-| Existing PPTX redesigned (split/merged/re-outlined) | Use the selected Generate runtime’s source intake. Dropping/reordering/repeating without redesign → Edit Native PPTX |
+| Existing PPTX redesigned (split/merged/re-outlined) | Use the selected Generate runtime’s source intake. Dropping/reordering/repeating while preserving the native shell → [`edit-native-pptx`](./profiles/edit-native-pptx.md) |
 | Explicit template workspace root (outside Image to PPTX) | Quick Mode validates and installs directly. Guided Mode keeps it as a Stage-1 candidate. `library` only on exact registered-index match, else `explicit`; consume workspace root, never inner `templates/` |
 | Split-mode resume in fresh chat | [`resume-execute`](./stages/resume-execute.md) in Guided Mode |
 | Deck-wide `colors.*` or universal `typography.font_family` substitution on a Guided Mode project | Load [`update_spec.py`](../scripts/docs/update_spec.md), honor its supported-key boundary, rerun final gate + Step 7 export |
-| Post-delivery revision | `quick-generate.md` §4 (Quick Mode), `generate-pptx.md` Revision Round (Guided Mode), or `edit-native-pptx.md` §7 |
+| Post-delivery revision | `quick-generate.md` §4 (Quick Mode), `generate-pptx.md` Revision Round (Guided Mode), or `profiles/edit-native-pptx.md` §5 |
 | Outline or spec review (`spec_review`, `refine_spec: true`) | Guided Mode + [`refine-spec`](./stages/refine-spec.md) after Design Spec Gate 1, before `compile-lock` Gate 2 |
 | Data charts authored | [`verify-charts`](./stages/verify-charts.md) before export |
 | Explicit visual-review request (outside Image to PPTX) | Guided Mode + [`visual-review`](./stages/visual-review.md) before post-processing (Image to PPTX keeps its own recomposition check) |
 | Preview/annotation request (outside Image to PPTX) | Guided Mode + [`live-preview`](./stages/live-preview.md) |
 | Deck-wide transitions / auto-advance / entrance without per-object motion | Load [`animations`](../references/animations.md) for export flags |
-| `animations.json` exists, explicit per-slide/object motion, `design_spec.md §I` Custom Animations enabled, or Quick Mode active-context Custom Animations enabled | [`customize-animations`](./stages/customize-animations.md) after all SVG pages & notes exist, before `quick-verify` (§IX `Motion suggestion` never triggers it) |
+| Generate PPTX only: `animations.json` exists, explicit per-slide/object motion, `design_spec.md §I` Custom Animations enabled, or Quick Mode active-context Custom Animations enabled | [`customize-animations`](./stages/customize-animations.md) after all SVG pages & notes exist, before `quick-verify` (§IX `Motion suggestion` never triggers it; never triggered by an imported `edit-native-pptx` `animations.json` — Edit Native overlays motion via `profiles/edit-native-pptx.md` §4 + `animations.md`) |
 | Explicit narration or `§I` Narration Audio enabled (or confirmed in Edit Native plan) | [`generate-audio`](./stages/generate-audio.md) after notes readiness (audio requires notes on every output slide) |
 
 ## 4. Template and Master/Layout Boundary
@@ -51,9 +51,9 @@ Sole route-selection authority for PPT Master. Pick exactly one top-level route,
 **Hard rule — no direct structure grafting or in-place legacy upgrade**: never add Master/Layout/placeholder structure directly to an existing PPTX/SVG or migrate legacy contracts in place ([`pptx-structure-interface.md`](../references/pptx-structure-interface.md) §3). Run [`create-template`](./create-template.md) to build a new workspace, then author structured pages from it. Free-design, brand-only, and style-only runs stay `pptx_structure.mode: flat`.
 
 - **Raw PPTX + new content (three-way boundary)**:
-  - Keep one raw PPTX's native slide shell (fill/replace text, select/reorder slides) → **Edit Native PPTX**.
+  - Reference 1–N raw PPTX decks for one-off visual style, layout rhythm, or presentation form while authoring a fresh deck from new content (default for redesigns) → **Generate PPTX** (Quick Mode by default, or Guided Mode when upfront confirmation is requested) via `project_manager.py inspect-reference` (keep reference PPTXs out of `sources/`).
+  - Explicitly keep one raw PPTX's native slide shell intact (targeted fill/edits, select/reorder slides, or `rebuilt=0` delivery add-ons) → [`edit-native-pptx`](./profiles/edit-native-pptx.md).
   - Build a long-term recurring reusable Master/Layout/Brand/Style workspace → **Create Template**.
-  - Reference 1–N raw PPTX decks for visual style, layout rhythm, or presentation form while authoring a fresh one-off deck from new content → **Generate PPTX** (default Quick Mode, or Guided Mode when upfront confirmation is requested) via `project_manager.py inspect-reference` (keep reference PPTXs out of `sources/`).
 
 ## 5. Create Template Child Workflows
 

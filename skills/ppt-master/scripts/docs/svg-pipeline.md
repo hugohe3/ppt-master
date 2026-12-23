@@ -503,15 +503,21 @@ omit source slides:
 }
 ```
 
-`source_slide` is the one-based source presentation index. `svg` defaults to
-that source slide's canonical imported filename, normally `slide_03.svg`, and
-must name one file directly inside `authoring-svg-flat/`. Each output entry
-must use a different SVG filename. To author independent edits from one source
-page, copy its SVG to a new filename and list that filename on the repeated
-entry. The exporter always compares the copy with the baseline regenerated
-from its declared `source_slide`, so source-ref restoration, proxy checks, and
-edit detection remain source-correct. Every extra authoring SVG must appear in
-the plan; an unknown, duplicate, or cross-owned canonical filename fails.
+`source_slide` is the one-based source presentation index (within the source
+slide count); `pages` must be non-empty, and only `source_slide` and optional
+`svg` fields are accepted. `svg` defaults to that source slide's canonical
+imported filename, normally `slide_03.svg`, and must name one file directly
+inside `authoring-svg-flat/`. Each output entry must use a different SVG
+filename. To author independent edits from one source page, copy its SVG to a
+new filename and list that filename on the repeated entry. To build a new page
+on an empty canvas, copy the closest source page under a new filename, list it
+with that `source_slide`, and delete its Slide-local elements except any
+externally linked picture proxies (inherited Master/Layout proxies stay, and
+the page exports as `rebuilt`). The exporter always compares the copy with the
+baseline regenerated from its declared `source_slide`, so source-ref
+restoration, proxy checks, and edit detection remain source-correct. Every
+extra authoring SVG must appear in the plan; an unknown, duplicate, or
+cross-owned canonical filename fails.
 
 Move an object between pages before export with the authoring helper:
 
@@ -520,12 +526,15 @@ python3 scripts/svg_authoring_view.py <authoring-dir> \
   --adopt-object <from.svg>:<element-id> --into <target.svg>
 ```
 
-The helper appends a copy to the target page, removes its source/native restore
-transport, gives colliding ids fresh local names, inlines any source-owned
-`icons/imported/` vector reference, and refreshes the page-plan-aware summary.
-It refuses a source proxy because that atomic object cannot leave its source
-page. Raw cross-page source refs remain invalid and export reports that the page
-contains unknown source refs.
+The helper appends a copy to the target page, materializes its effective
+inherited presentation attributes and ancestor transforms, removes its
+source/native restore transport, gives colliding ids fresh local names,
+inlines any source-owned `icons/imported/` vector reference, and refreshes the
+page-plan-aware summary. It refuses a source proxy because that atomic object
+cannot leave its source page (and on its own page, externally linked picture
+proxies and inherited Master/Layout proxies cannot be deleted). Raw cross-page
+source refs remain invalid and export reports that the page contains unknown
+source refs.
 
 An unchanged planned page keeps the source slide XML and receives its own
 relationship graph. Repeated pages clone notes slides, charts, diagrams,
@@ -560,11 +569,14 @@ inherits its source row from `animations.json` unless that output stem has its
 own row. Canonical pages keep identity notes semantics: a manifest `notes.file`
 must equal `notes/<svg-stem>.md`; deleting that file removes the source notes,
 different bytes override them, and matching bytes remain unchanged. A canonical
-page without source notes treats a present stem-keyed file as an addition. For
-a copied SVG, a present `notes/<svg-stem>.md` overrides its inherited source
-notes and an absent file keeps them. Deleting inherited source notes only on a
-copy is not supported in v1. The same output-stem rule applies to narration
-audio.
+page without source notes treats a present stem-keyed file as an addition. For a copied SVG, a present `notes/<svg-stem>.md` overrides its inherited
+source notes (an empty file strips notes on that copy, though empty notes fail
+TTS preflight), while deleting or omitting the copy's file reverts to
+inheriting source notes. Note that if the canonical source slide's Markdown
+note was edited, `notes_to_audio.py` falls back to that edited workspace note
+for copies without their own file while PPTX export keeps the source package
+note unless overridden — give copies their own note files whenever canonical
+notes change. The same output-stem rule applies to narration audio.
 
 Imported notes Markdown excludes text in author-hidden notes shapes or groups
 and records a `hidden-notes-content` diagnostic. Unchanged round-trip notes

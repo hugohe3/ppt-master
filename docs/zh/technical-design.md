@@ -42,7 +42,7 @@ PPT Master 不以“任意 SVG 都能转成 PPTX”为目标。`svg_output/` 使
 
 普通生成和 `beautify-pptx` 美化默认使用快速模式，明确要求规划、确认或审阅时才启用常规模式。下文第一张图展示常规模式，第二张图展示快速模式。
 
-图片还原为 PPTX 是 Generate 内另一个 fidelity profile：它需要能看图的 host，需要生成的图层使用 host 的参考图编辑能力或 `image_gen.py --reference-image`（OpenAI、Gemini），且只使用快速模式。图片还原为 PPTX 把每个规范化页面画面映射为一张幻灯片，以可见像素为表面真值，并原生还原普通文字（有 OCR 时以复核后的 OCR 结果为准）。其余像素保留在合成的去字底图里，需要独立的对象拆成经过对齐检查的图层；低清 Logo、图标、徽标或其他身份图形可根据参考图重建，但必须锁定身份、轮廓、比例、颜色和字标，禁止换成仅仅相似的替代物。Chart、table 和 data graphic 禁止生成式重建：必须使用可核对数值的原生对象、精确源资产，或标记 `manual_required`。照片和插画场景至少拆成干净背景层与人物 / 前景层。多个带 padding 包围盒且互不重叠的对象可共用一次生成 plate，再通过 grid slice 或 SVG bbox crop 拆成独立对象。整页截图 skin 始终禁止。快速模式跳过独立规划 / 确认与预览终稿化；来源理解和资源准备仍按需运行，长 roster 上的 early gate 与一次无锁最终质量门始终保留。每次只加载一份运行时流程。Create Template 有独立的工作区生命周期；Edit Native PPTX 则把既有 deck 导入保留来源的 round-trip 工作区。本文后续路线表会覆盖全部三条顶层路线。
+图片还原为 PPTX 是 Generate 内另一个 fidelity profile：它需要能看图的 host，需要生成的图层使用 host 的参考图编辑能力或 `image_gen.py --reference-image`（OpenAI、Gemini），且只使用快速模式。图片还原为 PPTX 把每个规范化页面画面映射为一张幻灯片，以可见像素为表面真值，并原生还原普通文字（有 OCR 时以复核后的 OCR 结果为准）。其余像素保留在合成的去字底图里，需要独立的对象拆成经过对齐检查的图层；低清 Logo、图标、徽标或其他身份图形可根据参考图重建，但必须锁定身份、轮廓、比例、颜色和字标，禁止换成仅仅相似的替代物。Chart、table 和 data graphic 禁止生成式重建：必须使用可核对数值的原生对象、精确源资产，或标记 `manual_required`。照片和插画场景至少拆成干净背景层与人物 / 前景层。多个带 padding 包围盒且互不重叠的对象可共用一次生成 plate，再通过 grid slice 或 SVG bbox crop 拆成独立对象。整页截图 skin 始终禁止。快速模式跳过独立规划 / 确认与预览终稿化；来源理解和资源准备仍按需运行，长 roster 上的 early gate 与一次无锁最终质量门始终保留。每次只加载一份运行时流程。Create Template 有独立的工作区生命周期；而需要死保原 PPT 外壳或零损叠加备注/旁白/动效时，则由轻量保留型 profile `edit-native-pptx` 把既有 deck 导入隔离的 round-trip 工作区。本文后续路线表会覆盖这两条顶层路线及各专门 profile。
 
 ```
 用户输入 (PDF/DOCX/XLSX/PPTX/URL/Markdown/主题文本)
@@ -156,12 +156,12 @@ SVG 规范还负责兜底视觉质量与数值行距默认值。显式用户要�
 | 普通生成，包括新建旁白演示、自动播放演示或视频 | 生成 PPTX，默认使用快速模式 | 遵循明确要求，在上下文中准备来源和资源，逐页创作，执行无锁最终检查并验证草稿后发布 |
 | PPTX 作为源材料，用户允许重构故事和页结构 | Generate PPTX，经 `ppt_to_md` + `pptx_intake` | PPTX 身份和几何是事实与候选，不是复刻约束 |
 | 用一份或多份参考 PPTX 一次性借鉴视觉风格 / 版式，结合新内容或新主题生成演示 | Generate PPTX + `project_manager.py inspect-reference` | 在 `analysis/reference_decks/<slug>/` 下生成缩略图拼图、紧凑 SVG 与提取素材，不把参考 PPTX 导入 `sources/`，也不创建长期模板工作区；随后由 Generate 围绕新内容创作 |
-| 原生 PPTX 壳 + 新材料 / 新主题（保留既有原生幻灯片骨架并套壳填充/修改） | Edit Native PPTX（`edit-native-pptx`） | 导入 round-trip 工作区；用 `page_plan.json` 选页、重排、重复或省略，只编辑计划中的页面 |
+| 原生 PPTX 壳 + 具体新材料（明确要求保留既有原生幻灯片骨架并套壳填充/修改） | Edit Native PPTX profile（`edit-native-pptx`） | 导入隔离的 `--roundtrip` 工作区；按需用 `page_plan.json` 选页、重排、重复或省略，只编辑目标页面 |
 | 现有 PPTX，页数 / 页序 / 措辞 1:1 保留，只改善排版 | Generate PPTX + `beautify-pptx` profile | 内容和分页锁定。默认使用快速模式，明确要求规划、确认或审阅时使用常规模式 |
-| 已完成 PPTX，保持内容 / 布局稳定，只加讲稿、音频、计时、转场 | Edit Native PPTX（`edit-native-pptx`） | 在保留来源的页面上叠加增强，不重建可见作者内容 |
+| 已完成 PPTX，保持内容 / 布局稳定，只加讲稿、音频、计时、转场或对象动画 | Edit Native PPTX profile（`edit-native-pptx`） | 在保留来源的页面上叠加增强，不重建可见作者内容（`rebuilt=0`） |
 | 用户想从一个或多个 PPTX/SVG、图片/PDF、文档/网站、品牌资产、直接文字或混合参考材料包构建可复用模板工作区 | Create Template（`create-template`） | 固定入口读取每个适用证据通道，只分派一个 Create Brand、Create Style、Create Layout 或 Create Deck 子工作流，再返回工作区根目录，供快速模式直接应用或常规模式选择；结构型子工作流可导出审阅 PPTX |
 | 常规模式进入规划；本次运行可能已带精确工作区 root 或 Create Template handoff | Generate PPTX Stage 1 | Step 3 只准备候选；Stage 1 同时确认沟通与自由设计/模板使用；普通请求默认自由设计，明确模板意图或任意 root 默认模板模式，且只有单 root 会预选；随后校验并安装所选工作区，再进入 Stage 2 |
-| 用户要求调整对象级动画顺序 / 效果 / 计时 | Generate PPTX + `customize-animations` 阶段 | 通过 `animations.json` 控制可选导出策略 |
+| 用户要求在 Generate 项目中调整对象级动画顺序 / 效果 / 计时 | Generate PPTX + `customize-animations` 阶段 | 通过 `animations.json` 控制可选导出策略（既有 PPTX 保原壳加对象动画走 `edit-native-pptx` §4） |
 | 用户要求预览、选择、标注或重导出浏览器编辑 | 常规模式 + `live-preview` 阶段 | 标注只在规定交接点应用 |
 
 AI 根据请求直接确定路线和模式，不展示菜单。仅当现有 PPTX 的处理意图不清时，才询问一次预期结果。原生编辑保留原设计，`beautify-pptx` 保留措辞、页数和页序并重新排版，全新重做则可以重构叙事。后两种都默认使用快速模式。明确的规划或审阅需求优先于速度要求。常规模式的触发条件详见[路由规则](../../skills/ppt-master/workflows/routing.md)。
@@ -778,17 +778,17 @@ ChartEx 导入被有意限制为 7 个已验证数据模型：`treemap`、`sunbu
 
 ## 顶层路线与支撑文档
 
-[`workflows/index.md`](../../skills/ppt-master/workflows/index.md) 是仅供维护者使用的目录，不进入任务加载链。运行时路线选择以 [`workflows/routing.md`](../../skills/ppt-master/workflows/routing.md) 为权威。PPT Master 只有三条顶层产物路线：Generate PPTX、Create Template、Edit Native PPTX。用户请求只能进入其中一条；任何支撑文档都不与它们竞争。
+[`workflows/index.md`](../../skills/ppt-master/workflows/index.md) 是仅供维护者使用的目录，不进入任务加载链。运行时路线选择以 [`workflows/routing.md`](../../skills/ppt-master/workflows/routing.md) 为权威。PPT Master 只有两条顶层产物路线：Generate PPTX（含 `quick-generate`、`beautify-pptx`、`image-to-pptx` 以及隔离的保留来源型 `edit-native-pptx` profile）和 Create Template。用户请求只能进入其中一条；任何支撑文档都不与它们竞争。
 
 支撑文件保持拆分，只是为了收紧路线合同，并在需要时加载可选上下文：
 
 | 分类 | 文档 | 归属路线 |
 |---|---|---|
-| 生成 profile | `image-to-pptx`、`beautify-pptx`、`quick-generate` | 图片还原为 PPTX 需要能看图的 host、只使用快速模式，规范化页面画面、在去字底图上原生还原普通文字，必要时在严格视觉锁下重建低清身份 / 装饰图形，但 chart / table / data graphic 只能使用可核对数值的原生对象、精确源资产或 `manual_required`，并把场景至少拆成干净背景层与人物 / 前景层；Beautify 保留措辞 / 页数 / 页序并重做布局，默认使用快速模式，可按需启用常规模式进行规划 |
+| profile 模式 | `quick-generate`、`beautify-pptx`、`image-to-pptx`、`edit-native-pptx` | `quick-generate` 是默认一步直出运行时；`beautify-pptx` 保留措辞 / 页数 / 页序并重做布局；`image-to-pptx` 在快速模式下将页面画面原生还原为分层 PPTX；`edit-native-pptx` 在需要死保原 PPT 外壳或零损叠加备注 / 旁白 / 动效（`rebuilt=0`）时运行隔离的 `--roundtrip` 工作区 |
 | 模板子工作流 | `create-brand`、`create-style`、`create-layout`、`create-deck` | Create Template 在“仅身份 / 无 roster 的方向与方法 / 品牌中立且应用中立的结构 / 应用语境与身份结构一体化”中只分派一个 |
 | 模板输入阶段 | `apply-template-workspace` | 常规模式第一阶段确认至少一个工作区后、Stage 2 前运行；自由设计跳过安装，快速模式可直接提供精确 root |
 | 生成阶段 | `topic-research`、`resume-execute`、`refine-spec`、`verify-charts`、`visual-review`、`live-preview`、`customize-animations` | Generate PPTX 中各自定义的 intake、planning、editing、quality 或 post-processing 节点 |
 | 共享阶段 | `generate-audio` | Generate PPTX 后处理，或 Edit Native PPTX 的旁白集成 |
-| 治理文档 | `failure-recovery` | 三条顶层路线的全局停止 / 继续规则；Generate PPTX 的具体故障矩阵与续跑入口 |
+| 治理文档 | `failure-recovery` | 跨路线的全局停止 / 继续规则；Generate PPTX 的具体故障矩阵与续跑入口 |
 
 这种分类是职责边界，不是文件命名偏好。只有出现不同的产物生命周期和修改模型时，才新增顶层路线；Create Template 内按模板类型区分的执行归入子工作流，路线内的可选行为归入 profile 或 stage，跨路线政策归入 governance。
