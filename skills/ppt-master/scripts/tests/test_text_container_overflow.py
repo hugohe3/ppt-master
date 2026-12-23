@@ -173,6 +173,16 @@ class TextContainerTests(unittest.TestCase):
         self.assertEqual(self._check(_RECT + _RECT.replace('x="100"', 'x="300"') + label(300)), [])
         self.assertEqual(self._check(_RECT.replace('height="40"', 'height="160"') + label(100, 186)), [])
 
+    def test_disc_anchored_on_a_ribbon_owns_the_number_in_front(self) -> None:
+        disc = '<circle cx="100" cy="120" r="20" fill="#FFFFFF"/>'
+        number = '<text x="100" y="126" font-size="20" text-anchor="middle">02</text>'
+        self.assertEqual(self._check(_RECT + disc + number), [])
+        for other in (disc.replace('cx="100"', 'cx="150"'), disc.replace('cy="120"', 'cy="200"'),
+                      disc.replace('fill="#FFFFFF"', 'fill="none"')):
+            with self.subTest(other=other):
+                issue, = self._check(_RECT + other + number)
+                self.assertGreater(issue["metrics"]["overflow_left_px"], 5)
+
     def test_unrelated_or_ambiguous_rectangles_are_not_hosts(self) -> None:
         for name, body in {
             'canvas': '<rect width="1280" height="720"/>' + _TEXT.replace('dy="30"', 'dy="620"'),

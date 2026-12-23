@@ -403,6 +403,46 @@ class DataVisualTests(unittest.TestCase):
             self.assertIn("missing path", rows[1]["error"])
             self.assertIn("isolated point 3", rows[2]["error"])
 
+    def test_bounded_percentage_bars_keep_labels_and_a_natural_top_tick(self):
+        for direction in ("horizontal", "vertical"):
+            for maximum in (95, 100):
+                with self.subTest(direction=direction, maximum=maximum):
+                    spec = dict(_spec("grouped_bar_chart"), categories=["A", "B", "C"], labels="all",
+                                frame=[64, 90, 613, 358], font_size=19, orientation=direction, unit="%",
+                                series=[dict(name="Arrival", values=[maximum, 90, 80]),
+                                        dict(name="Finish", values=[82.5, 78, 70])])
+                    fragment = render(spec)
+                    group = ET.fromstring(fragment)
+                    _, chart = _native(fragment)
+                    axis = chart.find(".//c:valAx", NS)
+                    self.assertEqual(axis.find("c:scaling/c:max", NS).get("val"), "100")
+                    self.assertEqual(axis.find("c:majorUnit", NS).get("val"), "20")
+                    self.assertEqual(_payload(group)["axes"]["value"]["maximum"], 100)
+                    self.assertIn("100%", [t.text for t in group.findall(".//text")])
+                    self.assertIn("82.5%", [t.text for t in group.findall(".//text")])
+
+    def test_growth_and_absolute_values_keep_their_full_domain(self):
+        for unit, values in (("%", [103, 120]), ("%", [-20, 100]), ("k", [95, 100])):
+            with self.subTest(unit=unit, values=values):
+                spec = dict(_spec(), unit=unit, categories=["A", "B"],
+                            series=[dict(name="Index", values=values)])
+                axis = _payload(ET.fromstring(render(spec)))["axes"]["value"]
+                self.assertGreater(axis["maximum"], 100)
+                self.assertLessEqual(axis["minimum"], min(values))
+
+    def test_narrow_groups_make_room_for_adjacent_labels_in_both_projections(self):
+        spec = dict(_spec("grouped_bar_chart"), frame=[64, 48, 580, 307], unit="%", font_size=18,
+                    categories=["North", "East", "West"], labels="all", orientation="vertical",
+                    series=[dict(name="One", values=[123.4, 113.5, 87.6]),
+                            dict(name="Two", values=[37, 98.7, 61.7])])
+        fragment = render(spec)
+        group = ET.fromstring(fragment)
+        gap = _payload(group)["gap_width"]
+        self.assertLess(gap, 100)
+        _, chart = _native(fragment)
+        self.assertEqual(int(chart.find(".//c:gapWidth", NS).get("val")), gap)
+        self.assertEqual(len(group.findall(".//*[@id='net-sales-bars']/text")), 6)
+
     def test_small_axis_has_uniform_native_and_svg_ticks(self):
         spec = dict(key="test", type="column_chart", frame=dict(x=40, y=30, width=1050, height=560),
                     categories=["A", "B"], series=[dict(name="Data", values=[0, 1e-9])])

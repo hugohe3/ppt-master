@@ -188,7 +188,7 @@ def render_tiers(group: ET.Element, spec: Spec, layout: Layout) -> None:
             medallion.paint(parent, node, spec.theme, index, box.x + box.w / 2, box.y + box.h / 2,
                             tier.diameter, face, readable(node.accent, face))
         else:
-            paint_content(parent, tier.label, spec.theme)
+            paint_content(parent, tier.label, spec.theme, ensure_contrast=True)
         if spec.label_mode == "side":
             title = readable(node.accent, spec.theme.surface) if spec.theme.palette else None
             paint_content(parent, layout.nodes[node.id], spec.theme, title_color=title)

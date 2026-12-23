@@ -45,6 +45,8 @@ from composition_recall import (  # noqa: E402
     RECIPES,
     catalog_clips,
     catalog_pages,
+    catalog_picture_fit,
+    catalog_picture_styles,
     catalog_regions,
     composition_regions,
     main as recall,
@@ -208,6 +210,26 @@ class LayoutTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             catalog_pages(pages, {"0": {"job": "metrics"}})
 
+    def test_study_maps_only_unambiguous_native_picture_ids(self) -> None:
+        prs = Presentation()
+        page = prs.slides.add_slide(prs.slide_layouts[6])
+        visible = page.shapes.add_picture(str(self.pic), 0, 0, Inches(3), Inches(2))
+        other = page.shapes.add_picture(str(self.pic), Inches(4), 0, Inches(3), Inches(2))
+        hidden = page.shapes.add_picture(str(self.pic), 0, Inches(3), Inches(3), Inches(2))
+        attrs = hidden._element.nvPicPr.cNvPr
+        attrs.set("hidden", "1")
+        attrs.set("id", str(other.shape_id))
+        attrs.set("name", "Do not retain this name")
+        prs.save(self.src)
+        capture_layouts(self.src, self.bank)
+        with ZipFile(self.bank) as bank:
+            rows = catalog_pages(bank_pages(bank), {"1": {"job": "collection", "items": 2}})
+            add_catalog_regions(bank, rows)
+        self.assertEqual(len(rows[0]["regions"]), 2)
+        self.assertEqual(rows[0]["picture_ids"], {"picture-1": visible.shape_id})
+        self.assertEqual(rows[0]["canvas_px"], [960, 720])
+        self.assertNotIn("Do not retain", json.dumps(rows))
+
     def test_local_study_fits_new_area_without_opening_the_bank(self) -> None:
         self._source()
         with ZipFile(self.bank) as bank:
@@ -249,6 +271,46 @@ class LayoutTests(unittest.TestCase):
         for r in rows:
             r["job"] = "channels"
         self.assertEqual(reference_candidates(rows[:2], "channels", 3, 0)[0]["page"], 1)
+
+    def test_study_binding_uses_spatial_rows_and_ignores_wallpaper_and_badges(self) -> None:
+        row = dict(page=5, job="collection", images=6, items=4, charts=0, objects={},
+                   regions=[("picture", 0, 0, 1000, 1000), ("picture", 490, 100, 210, 560),
+                            ("picture", 30, 350, 280, 560), ("picture", 300, 100, 210, 560),
+                            ("picture", 750, 350, 220, 560), ("picture", 30, 50, 45, 35)])
+        plan = catalog_picture_fit(row, [1, 2, 1, 2])
+        self.assertEqual(plan["slots"], [3, 4, 2, 5])
+        self.assertIsNone(catalog_picture_fit(row, [1, 1]))
+        for bad in ([1, float("nan")], [True, 1], [0, 1], []):
+            with self.assertRaises(ValueError):
+                catalog_picture_fit(row, bad)
+        file = self.root / "spatial.regions.json"
+        file.write_text(json.dumps([row]), encoding="utf-8")
+        for query in (["--job", "collection", "--items", "4"],
+                      ["--page", "5", "--frame", "0", "0", "1280", "720"]):
+            with redirect_stdout(StringIO()) as out:
+                self.assertEqual(recall(["--catalog", str(file), *query, "--aspects", "1", "2", "1", "2"]), 0)
+            data = json.loads(out.getvalue())
+            found = data[0]["references"][0] if isinstance(data, list) else data
+            self.assertEqual(found["binding"], plan)
+
+    def test_aspects_choose_fitting_studies_and_only_reorder_with_permission(self) -> None:
+        def study(page, first, second):
+            return dict(page=page, job="collection", items=2, images=2, charts=0, objects={},
+                        canvas_px=(1200, 600), regions=[("picture", 50, 200, first, 400),
+                                                        ("picture", 530, 200, second, 400)])
+
+        rows = [study(1, 100, 400), study(2, 400, 100), study(3, 200, 200)]
+        fixed = reference_candidates(rows, "collection", 2, 2, aspects=[2, .5])
+        self.assertEqual([r["page"] for r in fixed], [2, 3, 1])
+        self.assertEqual(fixed[-1]["binding"], {"slots": [1, 2], "box_retained": [.25, .25]})
+        swapped = reference_candidates(rows, "collection", 2, 2, aspects=[2, .5], reorder=True)
+        self.assertEqual(swapped[0]["binding"], {"slots": [2, 1], "box_retained": [1, 1]})
+        self.assertEqual(swapped[2]["binding"]["slots"], [1, 2])
+        self.assertEqual(catalog_picture_fit(rows[0], [2, .5], frame=(0, 0, 1, 1)), fixed[-1]["binding"])
+        self.assertEqual(catalog_picture_fit(rows[0], [.25, 1], frame=(0, 0, 400, 400))["box_retained"], [1, 1])
+        self.assertEqual(reference_candidates(rows, "collection", 2, 1, aspects=[1]), [])
+        with self.assertRaises(ValueError):
+            reference_candidates(rows, "collection", 2, 3, aspects=[2, .5])
 
     def test_content_free_mask_scales_and_preserves_clearance(self) -> None:
         prs = Presentation()
@@ -302,6 +364,72 @@ class LayoutTests(unittest.TestCase):
         fade = layers["alpha-gradient"]["shape"][0]["settings"]
         self.assertEqual(fade["angle"], 90)
         self.assertEqual(fade["stops"][0], {"at": 0, "ink": "bg1", "alpha": 0})
+
+    def test_study_picture_options_bind_shadows_by_identity_and_ignore_shape_decoration(self) -> None:
+        regions = [("picture", 40, 40, 420, 320), ("picture", 530, 40, 420, 320)]
+        treatments = {
+            "shadow": {"picture": [
+                {"objects": [37], "settings": {"distance_pt": 6, "blur_pt": 15}},
+                {"objects": [35], "settings": {"distance_pt": 6, "blur_pt": 15, "angle": 180}},
+            ], "shape": [{"objects": [12, 4], "settings": {"angle": 270}}]},
+            "soft-edge": {"picture-fill": [{"objects": [35], "settings": {"radius_pt": 3}}]},
+            "picture-opacity": {"picture": [{"objects": [37], "settings": {"opacity": .7}}]},
+        }
+        row = dict(page=1, regions=regions, design={"treatments": treatments})
+        self.assertEqual(catalog_picture_styles([row], 1), {})
+        row["picture_ids"] = {"picture-1": 35, "picture-2": 37}
+        study = catalog_picture_styles([row], 1)
+        self.assertEqual(study["picture-1"]["effects"]["shadow"]["angle"], 180)
+        self.assertEqual(study["picture-1"]["effects"]["soft_edge"], 4)
+        self.assertNotIn("angle", study["picture-2"]["effects"]["shadow"])
+        self.assertEqual(study["picture-2"]["opacity"], .7)
+        scaled = catalog_picture_styles([row], 1, techniques="shadow", scale=.5)
+        self.assertEqual(scaled["picture-2"], {"effects": {"shadow": {"distance_pt": 3, "blur_pt": 7.5}}})
+        study["picture-1"]["effects"]["shadow"]["angle"] = 45
+        self.assertEqual(treatments["shadow"]["picture"][1]["settings"]["angle"], 180)
+        for bad in ({"picture-1": 35, "picture-2": 35}, {"picture-3": 35}, {"picture-1": "35"}):
+            with self.assertRaises(ValueError):
+                catalog_picture_styles([dict(row, picture_ids=bad)], 1)
+        with self.assertRaises(ValueError):
+            catalog_picture_styles([row], 1, techniques="gradient")
+        treatments["shadow"]["picture"].append({"objects": [35], "settings": {"angle": 30}})
+        with self.assertRaisesRegex(ValueError, "Conflicting"):
+            catalog_picture_styles([row], 1)
+
+    def test_treatments_distinguish_alignment_scale_lighting_and_reflection_fade(self) -> None:
+        root = parse_xml(f'''<p:pic {nsdecls("p", "a")}><p:nvPicPr><p:cNvPr id="35" name="ignored"/></p:nvPicPr>
+            <p:spPr><a:effectLst>
+            <a:outerShdw blurRad="190500" dist="76200" dir="10800000" sx="90000" sy="92000"
+                         kx="1200000" algn="bl" rotWithShape="0">
+              <a:prstClr val="black"><a:alpha val="20000"/></a:prstClr>
+            </a:outerShdw>
+            <a:reflection stA="34000" endA="300" endPos="12000" sy="-100000" algn="bl"/>
+            </a:effectLst>
+            <a:scene3d><a:camera prst="perspectiveLeft" fov="4200000"><a:rot lon="20400000"/></a:camera>
+             <a:lightRig rig="flat" dir="t"/></a:scene3d>
+            <a:sp3d extrusionH="76200" prstMaterial="metal"><a:bevelT prst="coolSlant" w="25400"/></a:sp3d>
+            </p:spPr></p:pic>''')
+        study = treatment_study(root)["treatments"]
+        settings = {k: v["picture"][0]["settings"] for k, v in study.items()}
+        self.assertEqual(settings["shadow"], dict(blur_pt=15, distance_pt=6, angle=180,
+                         scale_x=.9, scale_y=.92, skew_x=20, align="bl", rotate=False, ink="#000000", alpha=.2))
+        self.assertEqual(settings["reflection"]["end_alpha"], .003)
+        self.assertEqual(settings["reflection"]["end"], .12)
+        self.assertEqual(settings["camera"], dict(preset="perspectiveLeft", fov=70, light="flat",
+                         light_dir="t", lat=0, lon=-20, rev=0, depth_pt=6, material="metal"))
+        self.assertEqual(settings["bevel"], dict(preset="coolSlant", width_pt=2))
+
+    def test_photos_prefer_applicable_effects_only_after_matching_relationships(self) -> None:
+        def row(page, items, role):
+            return dict(job="compare", page=page, items=items, charts=0, images=2, objects={},
+                        picture_ids={"picture-1": 35}, design={"treatments": {
+                            "shadow": {role: [{"objects": [35], "settings": {"angle": 180}}]}}})
+
+        rows = [row(1, 2, "shape"), row(2, 2, "picture"), row(3, 3, "picture-fill")]
+        ref = reference_candidates(rows, "compare", 2, 2, technique="shadow")
+        self.assertEqual([r["page"] for r in ref], [2, 1, 3])
+        self.assertEqual([r["picture_treatments"] for r in ref], [["shadow"], [], ["shadow"]])
+        self.assertEqual(reference_candidates(rows, "compare", 2, 0)[0]["page"], 1)
 
     def test_filter_by_technique_keeps_semantic_job_and_does_not_assume_warp(self) -> None:
         common = dict(job="team", items=2, images=2, charts=0, objects={"prstTxWarp": 1})
@@ -360,6 +488,9 @@ class LayoutTests(unittest.TestCase):
             peers = recommend("collection", 4, available)["compose"]
             self.assertIn("files", peers)
             self.assertIn("border_width", peers)
+            self.assertIn("album", peers)
+            self.assertIn("gallery", peers)
+            self.assertIn("reorder", peers)
             self.assertNotIn("count=", peers)
 
     def test_recall_keeps_normalized_frame_and_reservation_units_separate(self) -> None:
@@ -375,6 +506,21 @@ class LayoutTests(unittest.TestCase):
         self.assertAlmostEqual(composition_regions("inspect", 1, (0, 0, 1, 1), gap=.1)["field"][2], .63)
         with self.assertRaises(ValueError):
             composition_regions("inspect", 1, (0, 0, 1, 1), gap=16)
+
+    def test_inspect_offers_multiple_detail_caption_pairs_inside_the_comment_region(self) -> None:
+        for count in (2, 3, 4):
+            boxes = composition_regions("inspect", count, (64, 90, 1152, 544))
+            self.assertIn("photo_view", recommend("inspect", count, 0)["compose"])
+            x, y, width, height = boxes["comment"]
+            cells = [boxes[f"{kind}-{i}"] for i in range(1, count + 1) for kind in ("detail", "caption")]
+            for j, (a, b, w, h) in enumerate(cells):
+                self.assertTrue(x <= a and a + w <= x + width + .001)
+                self.assertTrue(y <= b and b + h <= y + height + .001)
+                for c, d, cw, ch in cells[:j]:
+                    self.assertTrue(a + w <= c or c + cw <= a or b + h <= d or d + ch <= b)
+        single = composition_regions("inspect", 1, (64, 90, 1152, 544))
+        self.assertEqual(set(single), {"field", "comment"})
+        self.assertEqual(set(composition_regions("metrics", 3, (64, 90, 1152, 544))), set(single))
 
     def test_recall_preserves_relationships(self) -> None:
         self.assertEqual(len({recommend(job, n, 6)["regions"]

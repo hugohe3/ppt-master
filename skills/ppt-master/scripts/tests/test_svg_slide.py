@@ -865,6 +865,20 @@ class PageTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 g.rect(0, 0, 80, 80, fill="#112233", **invalid)
 
+    def test_leader_lines_share_stroke_opacity_with_shape_outlines(self) -> None:
+        group = self.slide.group("guides")
+        for index, draw in enumerate((group.line, group.rule, self.slide.line, self.slide.rule)):
+            y = 80 + index * 50
+            draw(100, y, 700, y, stroke=("#397C7B", .8), opacity=.5, stroke_opacity=.55,
+                 width=2, cap="round", dash=(4, 6))
+            with self.assertRaises(ValueError):
+                draw(100, y, 700, y, stroke_opacity=-.1)
+        self.slide.save(self.page)
+        lines = self.check_written_page().findall(".//{*}ln[@cap='rnd']")
+        self.assertEqual(len(lines), 4)
+        for line in lines:
+            self.assertEqual(line.find(".//{*}alpha").get("val"), "22000")
+
     def test_all_pattern_presets_and_transparent_background(self) -> None:
         presets = sorted(SVGQualityChecker._OOXML_PATTERN_PRESETS)
         self.assertEqual(len(presets), 54)

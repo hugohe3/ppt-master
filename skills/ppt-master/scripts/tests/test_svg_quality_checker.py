@@ -116,6 +116,30 @@ class ImageOcclusionTests(unittest.TestCase):
             with self.subTest(props=props):
                 self.assertEqual(self._warnings(self.label + f'<g {props}>{self.picture}</g>'), [])
 
+    def test_crop_stretch_compares_the_selected_region_after_scaling(self) -> None:
+        def warnings(markup: str, *, canonical: bool = True):
+            self.page.write_text(f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{markup}</svg>', encoding="utf-8")
+            result = SVGQualityChecker(canonical_authoring=canonical).check_file(str(self.page))
+            return [d for d in result.get("diagnostics", []) if d["rule"] == "image_stretch"]
+
+        plain = self.picture.replace("xMidYMid meet", "none")
+        self.assertEqual(warnings(self.picture), [])
+        self.assertEqual(warnings(self.picture.replace("meet", "slice")), [])
+        self.assertEqual(warnings(plain, canonical=False), [])
+        self.assertEqual(warnings(f'<g opacity="0">{plain}</g>'), [])
+        hit, = warnings(plain)
+        self.assertAlmostEqual(hit["metrics"]["aspect_deviation"], .5)
+        view = ('<svg id="detail" x="100" y="100" width="100" height="100" viewBox=".2 0 .5 1" '
+                'preserveAspectRatio="none" overflow="hidden"><image x="0" y="0" width="1" height="1" '
+                'href="../images/half.png" preserveAspectRatio="none"/></svg>')
+        self.assertEqual(warnings(view), [])
+        self.assertEqual(warnings(view.replace('width="100"', 'width="102"')), [])
+        self.assertEqual(warnings(f'<g transform="rotate(20 150 150)">{view}</g>'), [])
+        hit, = warnings(view.replace('width="100"', 'width="130"'))
+        self.assertEqual(hit["element_id"], "detail")
+        self.assertEqual(hit["metrics"]["visible_width"], 100)
+        self.assertAlmostEqual(hit["metrics"]["aspect_deviation"], .3)
+
     def test_inverse_transform_and_slice_use_the_displayed_region(self) -> None:
         rotated = f'<g transform="rotate(180 200 200)">{self.picture}</g>'
         self.assertEqual(self._warnings(self.label + rotated), [])
@@ -1857,6 +1881,64 @@ class AggregatedProjectErrorSummaryTests(unittest.TestCase):
                 result = _empty_result()
                 SVGQualityChecker()._check_cjk_orphan_wraps(root, result)
                 self.assertEqual(len(result['warnings']), count, result)
+
+    def test_production_copy_advisory_is_specific_and_ignores_invisible_text(self) -> None:
+        for content, count in (
+            ('<text>方案示意 · 路牌文字和箭头均可编辑</text>', 1),
+            ('<text>牌上文字<tspan>与箭头以后可改</tspan></text>', 1),
+            ('<text>顺序不限，横竖保持原样。</text>', 1),
+            ('<text>Leave the arrows and labels editable.</text>', 1),
+            ('<text>不要把云雾讲成湖面。</text>', 1),
+            ('<text>Do not describe this as a photograph.</text>', 1),
+            ('<text>Show in any order, do not crop.</text>', 1),
+            ('<text>先看三张图。创作示意，未经实地验证。</text>', 0),
+            ('<text>座位顺序不限</text><text>请保留原图比例</text>', 0),
+            ('<text>别急着说答案，先看十秒。</text>', 0),
+            ('<text>售出的纸质车票可改签。</text>', 0),
+            ('<defs><text>文字和箭头可编辑</text></defs>', 0),
+            ('<g opacity="0"><text>Keep text editable</text></g>', 0),
+            ('<text display="none">文字可修改</text>', 0),
+        ):
+            with self.subTest(content=content):
+                root = _parse_svg(content, 'data-pptx-page-role="content"', '0 0 1280 720')
+                result = _empty_result()
+                SVGQualityChecker()._check_production_copy(root, result)
+                self.assertEqual(len(result['warnings']), count, result)
+                self.assertEqual(result['errors'], [])
+
+    def test_denominator_review_needs_a_single_explicit_table_basis_and_formula(self) -> None:
+        table = "| 门店 | 下单人次 | 付款人次 | 取货人次 |\n| --- | ---: | ---: | ---: |\n| 东 | 20 | 15 | 10 |"
+        en = "| Store | Orders | Payments |\n| --- | --- | --- |\n| East | 20 | 15 |"
+        with tempfile.TemporaryDirectory() as folder:
+            project = Path(folder)
+            (project / "sources").mkdir()
+            brief = project / "sources/brief.md"
+            slide = project / "svg_output/01.svg"
+            slide.parent.mkdir()
+            slide.touch()
+            for intro, data, formula, count in (
+                ("按下单人次做分母。", table, "取货率（取货 ÷ 付款）", 1),
+                ("以下单人次为分母。", table, "取货人次 ÷ 付款人次", 1),
+                ("以下单件数为分母。", table.replace("人次", "件数"), "取货 ÷ 付款", 1),
+                ("以下单件数为分母。", table.replace("人次", "件数"), "取货 ÷ 付款件", 1),
+                ("以下单人次为分母。", table.replace("取货人次", "付款人数"), "取货 ÷ 付款", 0),
+                ("Use orders as the denominator.", en, "Pickup divided by payments", 1),
+                ("以下单人次为分母。", table, "取货 ÷ 下单", 0),
+                ("以下单人次为分母。", table, "10 ÷ 15", 0),
+                ("以下单人次为分母。", table, "注意，不要用取货 ÷ 付款。", 0),
+                ("以下单人次为分母。", table, "取货 ÷ 未知列", 0),
+                ("以下单人次为分母。以付款人次为分母。", table, "取货 ÷ 付款", 0),
+                ("", table, "取货 ÷ 付款", 0),
+                ("Use orders as the denominator.", en, "Pickup divided by orders", 0),
+            ):
+                with self.subTest(intro=intro, formula=formula):
+                    brief.write_text(intro + "\n\n" + data, encoding="utf-8")
+                    root = _parse_svg(f'<text>{formula}</text><text opacity="0">取货 ÷ 付款</text>',
+                                      'data-pptx-page-role="content"', '0 0 1280 720')
+                    result = _empty_result()
+                    SVGQualityChecker()._check_production_copy(root, result, slide)
+                    self.assertEqual(len(result['warnings']), count, result)
+                    self.assertFalse(result['errors'])
 
     def test_cjk_orphan_wrap_warning_and_exemptions(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -45,7 +45,7 @@ from .spec import (
 )
 
 
-def _axes(d, left, other, horizontal):
+def _axes(d, left, other, horizontal, *, end_label=None):
     v, s, data = d.v, d.v.size, d.v.data
     categories = data.get("categories", [])
     scatter = v.kind in (XY, BUBBLE)
@@ -83,7 +83,11 @@ def _axes(d, left, other, horizontal):
         if data.get("labels", "all") != "none" or data.get("show_totals"):
             right += s
         margin += right + s
+        if end_label:
+            right = max(right, d.width(end_label, bold=True) + .75 * s)
     else:
+        if end_label:
+            top += s
         # Native Y titles rotate outside the ticks, even with a manual plot.
         margin = max(map(d.width, left.labels)) + (3 * s if primary else s)
         right = 3 * s if secondary else s
@@ -170,6 +174,15 @@ def _bar_plot(d, series, axis, horizontal, stacked=False):
     sums = [sum(Decimal(str(a)) for a in row) for row in rows] if totals else []
     values = [a for row in rows for a in row]
     digits, code = number_format(sums or values, unit)
+    if show and n > 1 and not horizontal:
+        # Preserve the 12% separation within each cluster. Borrow space from
+        # the category gutter before allowing adjacent labels to touch.
+        widest = max(d.width(f"{Decimal(str(value)):.{digits}f}{unit}", bold=True) for value in values)
+        if widest > thickness * 1.12:
+            available = slot * 1.12 / (widest + .12 * s) - n - .12 * (n - 1)
+            gap = max(36, min(gap, math.floor(100 * available)))
+            thickness = slot / (n + .12 * (n - 1) + gap / 100)
+            plot["gap_width"] = gap
     segments = v.data.get("segment_labels", False)
     if segments:
         segment_digits, segment_code = number_format(values, unit) if totals else (digits, code)
@@ -394,9 +407,16 @@ def chart(v: Visual) -> dict:
             values += [sum(min(a, 0) for a in row) for row in zip(*rows)]
         else:
             values = [a for row in rows for a in row if a is not None]
-    axis = scale(values, data.get("unit", ""), zero=kind not in (XY, BUBBLE, "line_chart"),
-                 reference=data.get("reference_y"), bubbles=kind == BUBBLE)
-    _axes(d, axis, secondary, horizontal)
+    unit = data.get("unit", "")
+    axis = scale(values, unit, zero=kind not in (XY, BUBBLE, "line_chart"),
+                 reference=data.get("reference_y"), bubbles=kind == BUBBLE, bars=kind in BARS)
+    end_label = None
+    if (kind in BARS and unit in ("%", "％") and axis.ticks[0] == 0 and axis.ticks[-1] == 100
+            and (data.get("labels", "all" if kind in BARS[:2] else "none") == "all" or data.get("show_totals"))):
+        # Keep labels outside the marks without adding another interval to the scale.
+        digits, _ = number_format(values, unit)
+        end_label = ("Σ " if data.get("show_totals") else "") + f"{max(values):.{digits}f}{unit}"
+    _axes(d, axis, secondary, horizontal, end_label=end_label)
     if kind in BARS:
         marks = _bar_plot(d, series, axis, horizontal, kind == "stacked_bar_chart")
     elif kind in AREAS:

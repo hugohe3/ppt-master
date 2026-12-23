@@ -877,6 +877,60 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual(report["issues"][0]["code"], "pdf_missing_text")
         self.assertEqual(report["issues"][0]["missing"], ["Σ 14.6min"])
 
+    def test_rendered_orphan_only_warns_for_adjacent_lines_of_one_native_run(self) -> None:
+        phrase = "我带您去3排12座。"
+        self._change(_SLIDE, "Revenue", phrase)
+        self._render("", (10, 35, "我带您去3排12", "china-s"), (45, 50, "座。", "china-s"))
+        report = self._cli("--pdf", str(self.pdf), "--json")
+        self.assertEqual(report["checks"]["pdf"]["status"], "passed-with-advisories")
+        warning, = [row for row in report["issues"] if row["code"] == "pdf_cjk_orphan_wrap"]
+        self.assertEqual(warning["samples"], [phrase])
+
+        # Deliberate separate labels and other columns can read identically in PDF order.
+        self._change(_SLIDE, "Revenue", "我带您去3排12</a:t></a:r><a:r><a:t>座。")
+        report = self._cli("--pdf", str(self.pdf), "--json")
+        self.assertEqual(report["checks"]["pdf"]["status"], "passed")
+        self._change(_SLIDE, "Revenue", phrase)
+        self._render("", (10, 35, "我带您去3排12", "china-s"), (160, 50, "座。", "china-s"))
+        report = self._cli("--pdf", str(self.pdf), "--json")
+        self.assertEqual(report["checks"]["pdf"]["status"], "passed")
+
+    def test_pdf_split_figure_preserves_percent_digits_and_runs(self) -> None:
+        before = '<a:bodyPr/><a:p><a:r><a:t>Revenue'
+        at = '<a:bodyPr wrap="none"/><a:p><a:r><a:t>'
+        for label, head, tail, sample in (
+            ("95%", "95", "%", "95%"),
+            ("24", "2", "4", "24"),
+            ("42</a:t></a:r><a:r><a:t> 人次", "42人", "次", "42 人次"),
+        ):
+            with self.subTest(sample=sample):
+                self._change(_SLIDE, before, at + label)
+                font = "china-s" if "人" in sample else "helv"
+                self._render("", (10, 35, head, font), (10, 49, tail, font))
+                report = self._cli("--pdf", str(self.pdf), "--json")
+                self.assertEqual(report["checks"]["pdf"]["status"], "passed-with-advisories")
+                warning, = [row for row in report["issues"] if row["code"] == "pdf_figure_wrap"]
+                self.assertEqual(warning["samples"], [sample])
+
+    def test_pdf_split_figure_ignores_breaks_columns_and_wrappable_text(self) -> None:
+        before = '<a:bodyPr/><a:p><a:r><a:t>Revenue'
+        at = '<a:bodyPr wrap="none"/><a:p><a:r><a:t>'
+        for label, rendered in (
+            (at + '95</a:t></a:r><a:br/><a:r><a:t>%', '95\n%'),
+            (at + '95</a:t></a:r></a:p><a:p><a:r><a:t>%', '95\n%'),
+            (at.replace('wrap="none"', 'wrap="square"') + "95%", '95\n%'),
+            (at + "95%", "95%"),
+        ):
+            with self.subTest(label=label):
+                self._change(_SLIDE, before, label)
+                self._render(rendered)
+                report = self._cli("--pdf", str(self.pdf), "--json")
+                self.assertEqual(report["checks"]["pdf"]["status"], "passed")
+        self._change(_SLIDE, before, at + "24")
+        self._render("2", (120, 49, "4", "helv"))
+        report = self._cli("--pdf", str(self.pdf), "--json")
+        self.assertEqual(report["checks"]["pdf"]["status"], "passed")
+
     def test_pdf_wrapped_run(self) -> None:
         self._render("Reve\nnue")
         report = self._cli("--pdf", str(self.pdf), "--json")

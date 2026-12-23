@@ -20,6 +20,13 @@ import re
 
 from lxml import etree as ET
 
+from pptx_effects import (
+    ALIGNMENTS,
+    BEVELS,
+    EFFECT_UNITS,
+    LIGHTS,
+    MATERIALS,
+)
 from .ooxml import NS
 
 # These names describe observable properties, not inferred creative intent.
@@ -52,6 +59,8 @@ def _ink(parent):
             value["ink"] = child.get("val")
         elif child.tag == f"{{{NS['a']}}}srgbClr" and re.fullmatch(r"[\da-fA-F]{6}", child.get("val", "")):
             value["ink"] = "#" + child.get("val")
+        elif child.tag == f"{{{NS['a']}}}prstClr" and child.get("val") in ("black", "white"):
+            value["ink"] = "#000000" if child.get("val") == "black" else "#FFFFFF"
         for mod in ("alpha", "lumMod", "lumOff", "tint", "shade"):
             item = child.find("a:" + mod, NS)
             if item is not None:
@@ -61,12 +70,15 @@ def _ink(parent):
 
 def _parameters(node, kind):
     if kind in ("shadow", "inner-shadow", "glow", "soft-edge", "reflection", "bevel"):
-        attrs = {"blurRad": ("blur_pt", 12700), "dist": ("distance_pt", 12700), "dir": ("angle", 60000),
-                 "rad": ("radius_pt", 12700), "stA": ("start_alpha", 100000), "endPos": ("end", 100000),
-                 "sx": ("scale_x", 100000), "sy": ("scale_y", 100000),
-                 "w": ("width_pt", 12700), "h": ("height_pt", 12700)}
-        return {field: _number(node, key, unit) for key, (field, unit) in attrs.items()
-                if key in node.attrib} | _ink(node)
+        result = {field: _number(node, key, unit) for key, (field, unit) in EFFECT_UNITS.items()
+                  if key in node.attrib} | _ink(node)
+        if node.get("algn") in ALIGNMENTS:
+            result["align"] = node.get("algn")
+        if "rotWithShape" in node.attrib:
+            result["rotate"] = node.get("rotWithShape") in ("1", "true", "on")
+        if kind == "bevel" and node.get("prst") in BEVELS:
+            result["preset"] = node.get("prst")
+        return result
     if kind == "gradient":
         linear = node.find("a:lin", NS)
         info = {"angle": _number(linear, "ang", 60000)} if linear is not None else {}
@@ -82,6 +94,19 @@ def _parameters(node, kind):
         if camera is not None and re.fullmatch(r"(?:perspective|orthographic|isometric|oblique|legacy)[A-Za-z0-9]{1,36}",
                                                 camera.get("prst", "")):
             result["preset"] = camera.get("prst")
+            if "fov" in camera.attrib:
+                result["fov"] = _number(camera, "fov", 60000)
+        rig = node.find("a:lightRig", NS)
+        if rig is not None and rig.get("rig") in LIGHTS:
+            result["light"] = rig.get("rig")
+            if rig.get("dir") in ALIGNMENTS - {"ctr"}:
+                result["light_dir"] = rig.get("dir")
+        body = node.getparent().find("a:sp3d", NS) if node.getparent() is not None else None
+        if body is not None:
+            if "extrusionH" in body.attrib:
+                result["depth_pt"] = _number(body, "extrusionH", 12700)
+            if body.get("prstMaterial") in MATERIALS:
+                result["material"] = body.get("prstMaterial")
         if rotation is not None:
             result.update({k: round((_number(rotation, k, 60000) + 180) % 360 - 180, 5) for k in ("lat", "lon", "rev")})
         return result

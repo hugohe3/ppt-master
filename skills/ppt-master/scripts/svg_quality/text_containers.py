@@ -60,8 +60,8 @@ def infer_host(
     return candidates[0]
 
 
-def matches_badge_edge(plate: Bounds, text: Bounds, anchor_x: float, size: float) -> bool:
-    """Identify a short centered label straddling its circular badge's top or bottom."""
+def matches_badge(plate: Bounds, text: Bounds, anchor_x: float, size: float) -> bool:
+    """Prefer the centered label's own disc over a rectangular ribbon behind it."""
     left, top, right, bottom = plate
     width, height = right - left, bottom - top
     if not (1.5 * size <= height <= 3.5 * size and abs(width - height) < 0.5):
@@ -70,7 +70,7 @@ def matches_badge_edge(plate: Bounds, text: Bounds, anchor_x: float, size: float
     if x < left or end_x > right or abs(anchor_x - (left + right) / 2) > 0.5:
         return False
     # Adjacent captions completely outside the circle are a different layout.
-    return min(end_y, bottom) - max(y, top) >= 0.3 * size and (y < top or end_y > bottom)
+    return min(end_y, bottom) - max(y, top) >= 0.3 * size
 
 
 def overflow_metrics(

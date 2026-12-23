@@ -77,6 +77,7 @@ from . import (
     image_references,
     line_geometry,
     panel_spacing,
+    source_ratios,
     svg_contracts,
     text_containers,
     vertical_alignment,
@@ -1617,6 +1618,8 @@ class SVGQualityChecker:
                     self._check_opaque_pattern_overlay(root, result)
                     self._check_readability(root, svg_path, result, content)
                     self._check_cjk_orphan_wraps(root, result)
+                    if self.canonical_authoring:
+                        self._check_production_copy(root, result, svg_path)
                     self._check_panel_spacing(root, result)
                     self._record_craft_page(root, svg_path)
 
@@ -5607,7 +5610,7 @@ class SVGQualityChecker:
         if (previous is not None and _local_name(previous) == 'circle' and len(lines) == 1
                 and _effective_presentation_value(text, 'text-anchor', parents) == 'middle'):
             plate = rect_bounds(previous)
-            if plate and text_containers.matches_badge_edge(plate, text_bounds, anchor_x, size):
+            if plate and text_containers.matches_badge(plate, text_bounds, anchor_x, size):
                 circle = plate
         host = circle or text_containers.infer_host(
             rects, canvas, anchor_x=anchor_x, baseline=baseline,
@@ -6433,6 +6436,22 @@ class SVGQualityChecker:
                     'source_width': actual_w, 'source_height': actual_h,
                     'frame_width': display_w, 'frame_height': display_h, 'render_scale': render_scale,
                 }
+                if self.canonical_authoring and not self.template_mode and align == 'none' and min(display_w, display_h) > 0:
+                    # An explicit crop selects a fraction of the raster. Compare
+                    # that region with the painted frame, never the full original.
+                    drift = self._stretch_deviation((display_w, display_h, 1, 1), (visible_w, visible_h))
+                    if drift is not None and drift > .02 + 1e-9:
+                        diagnostics.record(
+                            result, 'warning',
+                            f"Image {href} changes the selected aspect by {drift:.1%} "
+                            f"({visible_w:.1f}x{visible_h:.1f} into {display_w:.1f}x{display_h:.1f}). "
+                            "Use cover, contain or a crop matching the frame.",
+                            rule='image_stretch', repair_kind='layout_decision',
+                            element_id=display_owner.get('id') or image.get('id'),
+                            metrics=dict(image_metrics, visible_width=visible_w, visible_height=visible_h,
+                                         aspect_deviation=drift),
+                            fix_hint='Fit the selected region with photo_view or keep a subject visible with keep.',
+                        )
                 if render_scale > IMAGE_UPSCALE_WARN_RATIO:
                     diagnostics.record(
                         result, 'warning',
@@ -7929,6 +7948,41 @@ class SVGQualityChecker:
                 current.append(child.tail)
         lines.append(''.join(current).strip())
         return [line for line in lines if line]
+
+    def _check_production_copy(self, root: ET.Element, result: Dict, svg_path: Path | None = None) -> None:
+        """Ask about visible editing or fitting directions. Never rewrite source text or disclosures."""
+        editing = re.compile(
+            r'(?:文字|文本|箭头|图形|标注|标题|图表|图片|形状|元素)[^。！？；]{0,14}'
+            r'(?:可(?:单独|独立|直接)?(?:编辑|修改|改动)|可改(?=$|[，。；）]))'
+            r'|\b(?:keep|leave|make)\b[^.!?;]{0,36}\b(?:text|labels?|arrows?|shapes?|charts?)\b'
+            r'[^.!?;]{0,24}\beditable\b', re.I,
+        )
+        # Require both a layout cue and a fitting direction, not a caption about the subject.
+        placement = re.compile(r'顺序不限|排列顺序|横竖|排版要求|\bin any order\b|\blayout instructions?\b', re.I)
+        fitting = re.compile(r'保持原样|完整展示|不(?:要|得)?裁[切剪]|不拉伸|保留原[始图]比例'
+                             r'|\b(?:do not crop|uncropped|keep (?:the )?aspect ratio)\b', re.I)
+        delivery = re.compile(
+            r'(?:不要|请勿|别)(?:把[^。！？；，]{1,12})?(?:讲|解说|描述)成'
+            r'|\b(?:do not|never)\s+(?:describe|introduce|present)\s+(?:it|this|the image)\s+as\b', re.I,
+        )
+        blocks = self._visible_svg_text_blocks(root)
+        if svg_path is not None and not self.template_mode and svg_path.parent.name == "svg_output":
+            source_ratios.review_ratios(blocks, self._resolve_project_path(svg_path), result)
+        examples = []
+        for block in blocks:
+            normalized = re.sub(r'(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])', '', block)
+            cue = editing.search(normalized) or delivery.search(normalized)
+            cue = cue or (placement.search(normalized) and fitting.search(normalized))
+            if cue:
+                examples.append(normalized[max(0, cue.start()-24):cue.end()+24])
+        if examples:
+            diagnostics.record(
+                result, 'warning',
+                f'Possible production note in audience copy: "{examples[0]}". '
+                'Review the wording. Keep audience requirements, caveats and required quotes.',
+                rule='production_copy', metrics=dict(count=len(examples), samples=examples[:3]),
+                fix_hint='Apply production instructions in the layout. Keep the visible line if readers need it.',
+            )
 
     def _check_cjk_orphan_wraps(self, root: ET.Element, result: Dict) -> None:
         """Flag CJK wrapped prose/title blocks that strand 1-2 hanzi alone on the final line."""

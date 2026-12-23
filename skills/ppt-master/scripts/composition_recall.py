@@ -35,10 +35,10 @@ _STUDIES = _SCRIPTS.parent / "templates/local/compositions"
 # Test a perceptual relationship before selecting a treatment. These prompts
 # also work without a study library and when an entirely flat design fits.
 _DESIGN_TESTS = {
-    "overview": "At thumbnail size, do the headline and subject share a focal point? Check the actual light behind the letters.",
+    "overview": "At thumbnail size, do the headline and subject share a focal point? Protect a subject with keep=(u,v,w,h) in source fractions and avoid=title_box in slide units. For text on a shaped photo try overlay=s.scrim_fill(side='bottom', extent=.5).",
     "inspect": "Use one landmark to match the overview and zoom. Verify the count, position and target of each explanatory mark.",
     "collection": "Give the pictures a common edge or motif. Use the resulting negative space to carry the shared idea.",
-    "compare": "Keep the comparison basis fixed. Check that the visible difference matches the claim, including at thumbnail size.",
+    "compare": "Hold the basis fixed, including specified denominators. Does the visible difference support the claim at thumbnail size?",
     "channels": "Make each caption and its pictures read as one group by proximity or a shared ground. Leave more space between groups.",
     "features": "Keep callouts visually attached to their subject. Reduce the contrast of links before reducing label size.",
     "product": "Keep a consistent scale, light direction and contact plane across views. Make the defining detail easy to inspect.",
@@ -51,7 +51,7 @@ _DESIGN_TESTS = {
     "timeline": "Trace the sequence with one continuous contour or repeated marker. Separate event order from measured duration.",
     "process": "Carry a stage's visual identity from the step to its explanation. Check direction at every turn without relying on color.",
     "schedule": "Let alignment carry time and contrast carry exceptions. Keep decoration clear of the date scale.",
-    "metrics": "Match series marks with the matching callouts. Check value, unit and comparison at projection size.",
+    "metrics": "Recompute rates from source counts using the specified denominator. Match series marks, values and units at projection size.",
     "geography": "Use the place outline for identity or a verified map for location. Keep the base quieter than the observation.",
     "review": "Give outcomes more weight than supporting detail. Repeat a clear visual link between a claim and its evidence.",
 }
@@ -70,16 +70,26 @@ RECIPES = {
     "overview": Recipe("field", "One scene with a recognizable subject and a quiet edge",
                        "Reserve the quiet side for the thesis. Follow a real edge or a sight line.",
                        "Use a single visual analogy or bespoke diagram if a literal scene is weak."),
-    "inspect": Recipe("field", "One verified detail in its original context",
-                      "Pair the overview with a same-source crop. Add a native locator at the actual detail.",
+    "inspect": Recipe("field", "One clear overview with enough resolution for the details",
+                      "Keep the original visible. Use view = g.photo_view(box, file, marks=...) and "
+                      "view.detail(other_group, inset, region) for each crop. Define optional marks once. "
+                      "See svg_slide.py describe photo for source coordinates and editable overlays.",
                       "Keep the complete original and transcribe critical text when detail is too small."),
     "collection": Recipe("band", "Peer views with compatible scale and focal points clear of cut edges",
-                         "Try g.photos(*box, files, layout='fan', gap=14). A shared edge can unite peers. "
+                         "For mixed aspects or important edges use g.photos(*box, files, layout='album'). "
+                         "For equal display area use layout='gallery'. "
+                         "Supply labels=names in source order for short captions below intact pictures. Only unordered peers can use reorder=True. "
+                         "To fill a mixed-format poster try layout='poster', clip='arch'. For curved cuts "
+                         "try g.photos(*box, files, layout='fan', gap=14). A shared edge can unite peers. "
                          "Consider border='#FFFFFF', border_width=3, filter=s.drop_shadow(). "
-                         "For separate entrances use s.photo_groups(*box, files, ids=names, layout='slant'). Each (group, frame) can carry its caption.",
+                         "For printed artifacts use layout='gallery' with mount='print' or 'stamp'. "
+                         "For separate entrances use s.photo_groups(*box, files, ids=names, layout='slant', labels=captions). Short names fit inside each silhouette over a fade. For a chooser add hrefs=['#slide-2', ...] in source order. Check the subject stays clear.",
                          "Use a single panorama across wave windows only if the source is one scene."),
     "compare": Recipe("columns", "Comparable angles and dimensions",
-                      "Keep a common baseline. Align native metrics below their picture in the same column.",
+                      "Use a common baseline. For alternate proposals in one scene, use "
+                      "v = g.photo_view(box, file) then v.variant(other_group, box2, marks=[(region, painter)]). "
+                      "Keep the viewpoint fixed. See svg_slide.py describe photo. For distinct photos, "
+                      "align native metrics under the matching pictures.",
                       "Use seam for two aligned views or an intact comparison matrix for fine print."),
     "channels": Recipe("rows", "Several pictures per group, with a common comparison question",
                        "Keep a shared caption and a strip of evidence per row. Preserve group boundaries.",
@@ -98,7 +108,7 @@ RECIPES = {
                      "Isolate one screen and magnify the decisive interaction."),
     "proof": Recipe("exhibit", "Uncropped certificates, documents or awards",
                     "Balance around the center. Allow perspective or a short reflection only for an exhibition.",
-                    "Align intact documents flat when readers need to verify them."),
+                    "Keep full page edges visible with g.photos(*box, files, layout='album') for inspection."),
     "partners": Recipe("matrix", "Exact marks grouped by the supplied relationship",
                        "Use fit='contain' with equal optical weight. Separate categories before balancing rows.",
                        "Give each line of business its own field with a real product as anchor."),
@@ -162,6 +172,13 @@ def composition_regions(job: str, items: int, frame: tuple[float, float, float, 
         main, side = box.split_h([7, 3], gap=gap)
         place("field", main)
         place("comment", side)
+        if job == "inspect" and items > 1:
+            # Preserve the two original regions. Offer individual insets inside the side region.
+            for i, slot in enumerate(side.split_v(items, gap=gap), 1):
+                image, text = (slot.split_h([1, 1], gap=gap) if slot.w >= 1.8 * slot.h
+                               else slot.split_v([3, 1], gap=gap))
+                place(f"detail-{i}", image)
+                place(f"caption-{i}", text)
     elif mode == "band":
         field, text = box.split_v([4, 1], gap=gap)
         place("pictures", field)
@@ -222,10 +239,12 @@ def recommend(job: str, items: int, images: int | None = None) -> dict:
         raise ValueError("Use the available picture count or omit it")
     recipe = RECIPES[job]
     action = recipe.compose
+    if job == "inspect" and items > 1:
+        action += f" For {items} details, use detail-N and caption-N inside comment, or spread across slides."
     if job == "collection" and items == 1 and images in (None, 0, 1):
         action = "Use g.photo(*box, source) for one view. Keep the subject and headline together."
     elif job == "collection" and images == 1:
-        action = ("For one continuous scene try g.photos(*box, source, layout='wave', count=4). "
+        action = (f"For one continuous scene try g.photos(*box, source, layout='wave', count={items}). "
                   "Check the horizon across seams. Source distinct views for independent subjects.")
     if job == "channels" and images and images % items == 0:
         action += f" Try {images // items} pictures per group only if that matches the evidence."
@@ -270,26 +289,99 @@ def _clearance(row, reserve):
     return 0
 
 
+def _checked_regions(row):
+    for role, u, v, a, b in row.get("regions", ()):
+        if (role not in ("text", "picture", "chart", "table", "graphic")
+                or any(type(k) is not int for k in (u, v, a, b))
+                or min(u, v) < 0 or min(a, b) <= 0 or max(u + a, v + b) > 1000):
+            raise ValueError("Invalid normalized region")
+        yield role, u, v, a, b
+
+
+def _principal_pictures(row):
+    """Keep catalog slot numbers while ignoring a page background and tiny ornaments."""
+    pictures = (box for role, *box in _checked_regions(row) if role == "picture")
+    windows = [(i, x, y, w, h) for i, (x, y, w, h) in enumerate(pictures, 1)
+               if w*h < 980000]
+    largest = max((w*h for _, _, _, w, h in windows), default=0)
+    return [slot for slot in windows if slot[3]*slot[4]*8 >= largest]
+
+
 def _picture_windows(row):
-    """Estimate photo capacity, excluding a page background and much smaller ornaments."""
-    areas = [w*h for role, _, _, w, h in row.get("regions", ())
-             if role == "picture" and 0 < w*h < 980000]
-    if not areas:
+    return len(_principal_pictures(row)) or None
+
+
+def _reading_order(windows):
+    """Read across a staggered row before descending to the next row."""
+    pending = sorted(windows, key=lambda s: s[2] + s[4] / 2)
+    while pending:
+        _, _, top, _, height = pending[0]
+        row, later = [], []
+        for slot in pending:
+            _, _, y, _, h = slot
+            overlap = min(y + h, top + height) - max(y, top)
+            (row if overlap >= min(height, h) / 2 else later).append(slot)
+        yield from sorted(row, key=lambda s: s[1] + s[3] / 2)
+        pending = later
+
+
+def catalog_picture_fit(row: dict, aspects, *, frame=None, reorder: bool = False) -> dict | None:
+    """Bind sources to principal picture slots. Retention is measured before silhouette clipping."""
+    if not aspects or any(type(a) not in (int, float) or not math.isfinite(a) or a <= 0 for a in aspects):
+        raise ValueError("Provide one finite positive source aspect ratio per picture")
+    windows = list(_reading_order(_principal_pictures(row)))
+    if len(windows) != len(aspects):
         return None
-    largest = max(areas)
-    return sum(area * 8 >= largest for area in areas)
+    w, h = row.get("canvas_px", (1280, 720))
+    if frame is not None:
+        _, _, fw, fh = frame
+        w, h = (w * fw, h * fh) if max(fw, fh) <= 1 else (fw, fh)
+    if not all(math.isfinite(v) and v > 0 for v in (w, h)):
+        raise ValueError("Use a positive finite frame for picture matching")
+    targets = [(i, w * a / (h * b)) for i, _, _, a, b in windows]
+    def fit(positions):
+        kept = [round(min(a, r) / max(a, r), 4) for a, (_, r) in zip(aspects, positions)]
+        return (min(kept), sum(kept)), {"slots": [i for i, _ in positions], "box_retained": kept}
+
+    score, plan = fit(targets)
+    if reorder:
+        # Matching sorted aspect ratios minimizes the worst absolute log-ratio
+        # error. Keep reading order on ties, including equal-size windows.
+        indices = sorted(range(len(aspects)), key=aspects.__getitem__)
+        sorted_targets = sorted(targets, key=lambda target: target[1])
+        matched = [target for _, target in sorted(zip(indices, sorted_targets))]
+        alternative, proposed = fit(matched)
+        if alternative > score:
+            return proposed
+    return plan
+
+
+def _linked_treatments(row):
+    ids = set(row.get("picture_ids", {}).values())
+    if not ids:
+        return []
+    return [kind for kind, targets in row.get("design", {}).get("treatments", {}).items()
+            if kind in _PICTURE_STYLES and any(ids.intersection(variant["objects"])
+                                               for role in ("picture", "picture-fill")
+                                               for variant in targets.get(role, []))]
 
 
 def reference_candidates(catalog: list[dict], job: str, items: int, images: int | None, *,
                          reserve: tuple[float, float, float, float] | None = None,
-                         technique: str | None = None) -> list[dict]:
+                         technique: str | None = None, aspects=None, frame=None, reorder=False) -> list[dict]:
     """Prefer a known relationship and item count. Zero available photos does not veto sourcing."""
     if reserve is not None:
         x, y, w, h = reserve
         if not (0 <= x < x+w <= 1 and 0 <= y < y+h <= 1):
             raise ValueError("Use fractional X Y W H entirely inside the working area for --reserve")
 
-    def rank(row):
+    if reorder and aspects is None:
+        raise ValueError("Supply picture aspects to allow reordering")
+    if aspects is not None and images not in (None, len(aspects)):
+        raise ValueError("Match the number of picture aspects to the image count")
+
+    def rank(match):
+        row, plan = match
         n = row["items"]
         # One view per item is a useful hint for peer/sequence studies. Grouped
         # evidence, charts and processes can have many views per semantic unit.
@@ -297,18 +389,31 @@ def reference_candidates(catalog: list[dict], job: str, items: int, images: int 
         fit = 0
         if n is None and job in {"sequence", "collection", "team", "proof", "partners"}:
             fit = abs(windows - items) if windows else math.inf
+        direct = technique in _linked_treatments(row) if technique and images else False
+        kept = plan["box_retained"] if plan else [0]
         return (0 if n == items else 1 if n is None else 2, _clearance(row, reserve),
-                abs((n or items) - items), fit, abs(row["images"] - images) if images else 0, row["page"])
+                abs((n or items) - items), fit, not direct, -min(kept), -sum(kept),
+                abs(row["images"] - images) if images else 0, row["page"])
 
-    matches = sorted((row for row in catalog if row["job"] == job and
-                      (not technique or technique in row.get("design", {}).get("treatments", {}))), key=rank)
+    matches = []
+    for row in catalog:
+        if row["job"] != job or (technique and technique not in row.get("design", {}).get("treatments", {})):
+            continue
+        plan = None
+        if aspects is not None:
+            plan = catalog_picture_fit(row, aspects, frame=frame, reorder=reorder)
+            if plan is None:
+                continue
+        matches.append((row, plan))
     return [dict(catalog=row.get("catalog"), page=row["page"], items=row["items"],
                  images=row["images"], picture_windows=_picture_windows(row), charts=row["charts"],
+                 **({"binding": plan} if plan else {}),
                  treatments=list(row.get("design", {}).get("treatments", {})),
+                 picture_treatments=_linked_treatments(row),
                  effects=[name for name in ("scene3d", "reflection", "softEdge", "prstTxWarp", "custGeom")
                           if name in row["objects"] and (name != "prstTxWarp" or "design" not in row or
                                                         "warped-type" in row["design"].get("treatments", {}))])
-            for row in matches[:3]]
+            for row, plan in sorted(matches, key=rank)[:3]]
 
 
 def read_catalog(path: Path) -> list[dict]:
@@ -345,11 +450,7 @@ def catalog_regions(catalog: list[dict], page: int, frame: tuple[float, float, f
         raise ValueError("Use a finite frame with positive dimensions")
     boxes = {}
     counts = {}
-    for role, u, v, a, b in row["regions"]:
-        if (role not in ("text", "picture", "chart", "table", "graphic")
-                or any(type(k) is not int for k in (u, v, a, b))
-                or min(u, v) < 0 or min(a, b) <= 0 or max(u + a, v + b) > 1000):
-            raise ValueError("Invalid normalized region")
+    for role, u, v, a, b in _checked_regions(row):
         counts[role] = counts.get(role, 0) + 1
         rect = (x + w*u/1000, y + h*v/1000, w*a/1000, h*b/1000)
         boxes[f"{role}-{counts[role]}"] = tuple(round(k, 4) for k in rect)
@@ -379,6 +480,50 @@ def catalog_clips(catalog: list[dict], page: int, boxes: dict) -> dict:
     return clips
 
 
+_PICTURE_STYLES = frozenset({"shadow", "reflection", "bevel", "camera", "inner-shadow",
+                             "soft-edge", "picture-opacity"})
+
+
+def catalog_picture_styles(catalog: list[dict], page: int, *, techniques=None, scale: float = 1) -> dict:
+    """Map only treatments on the original picture objects to independent Group.photo options."""
+    row = _study(catalog, page)
+    if isinstance(techniques, str):
+        techniques = [techniques]
+    selected = _PICTURE_STYLES if techniques is None else set(techniques)
+    if selected - _PICTURE_STYLES:
+        raise ValueError(f"Choose picture treatments from {sorted(_PICTURE_STYLES)}")
+    if type(scale) not in (int, float) or not math.isfinite(scale) or scale <= 0:
+        raise ValueError("Use a positive finite size multiplier")
+    links = row.get("picture_ids", {})
+    count = sum(r[0] == "picture" for r in row["regions"])
+    keys = {f"picture-{i + 1}" for i in range(count)}
+    if (not isinstance(links, dict) or links.keys() - keys
+            or any(type(n) is not int or n < 0 for n in links.values())
+            or len(links) != len(set(links.values()))):
+        raise ValueError("Use distinct object numbers for existing picture windows")
+    index = {n: key for key, n in links.items()}
+    options = {}
+    for name, targets in row.get("design", {}).get("treatments", {}).items():
+        if name not in selected:
+            continue
+        for role in ("picture", "picture-fill"):
+            for layer in targets.get(role, []):
+                params = {k: v * scale if k.endswith("_pt") else v for k, v in layer["settings"].items()}
+                for obj in layer["objects"]:
+                    if type(obj) is not int or obj not in index:
+                        continue
+                    slot = options.setdefault(index[obj], {})
+                    if name == "picture-opacity":
+                        dest, key, value = slot, "opacity", params["opacity"]
+                    else:
+                        dest, key = slot.setdefault("effects", {}), name.replace("-", "_")
+                        value = params["radius_pt"] / .75 if name == "soft-edge" else params.copy()
+                    if key in dest and dest[key] != value:
+                        raise ValueError(f"Conflicting {name} declarations for {index[obj]}")
+                    dest[key] = value
+    return options
+
+
 def main(argv: list[str] | None = None) -> int:
     from pptx_ooxml.layout_techniques import TREATMENTS
 
@@ -389,6 +534,8 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--page", type=int, help="Scale one catalog study to --frame")
     parser.add_argument("--items", type=int, help="Semantic units, independent of image count")
     parser.add_argument("--images", type=int, help="Available photos, including zero")
+    parser.add_argument("--aspects", type=float, nargs="+", help="Source width/height ratios in reading order")
+    parser.add_argument("--reorder", action="store_true", help="Allow independent pictures to change places to reduce cropping")
     parser.add_argument("--technique", choices=sorted({*TREATMENTS.values(), "alpha-gradient"}),
                         help="Restrict reference matches to one observed treatment")
     parser.add_argument("--reserve", type=float, nargs=4, metavar=("X", "Y", "W", "H"),
@@ -402,13 +549,24 @@ def main(argv: list[str] | None = None) -> int:
                         help="Job layout gutter in frame units (default 16, or 0 inside the unit square)")
     args = parser.parse_args(argv)
     try:
+        if args.reorder and not args.aspects:
+            raise ValueError("Use --reorder with --aspects for unordered pictures")
+        if args.aspects:
+            if args.images not in (None, len(args.aspects)) or not all(
+                    math.isfinite(v) and v > 0 for v in args.aspects):
+                raise ValueError("Supply one finite positive --aspects value per picture")
+            args.images = len(args.aspects)
         if args.page is not None:
             if not args.catalog or not args.frame:
                 raise ValueError("Provide --catalog and --frame with --page")
             catalog = read_catalog(args.catalog)
             boxes = catalog_regions(catalog, args.page, args.frame)
-            print(json.dumps({"page": args.page, "boxes": boxes, "clips": catalog_clips(catalog, args.page, boxes),
-                              "design": _study(catalog, args.page).get("design", {})}))
+            row = _study(catalog, args.page)
+            result = {"page": args.page, "boxes": boxes, "clips": catalog_clips(catalog, args.page, boxes),
+                      "picture_options": catalog_picture_styles(catalog, args.page), "design": row.get("design", {})}
+            if args.aspects:
+                result["binding"] = catalog_picture_fit(row, args.aspects, frame=args.frame, reorder=args.reorder)
+            print(json.dumps(result))
             return 0
         if args.items is None:
             raise ValueError("Provide --items with --job")
@@ -425,7 +583,17 @@ def main(argv: list[str] | None = None) -> int:
         if catalog or args.catalog:
             for option in options:
                 option["references"] = reference_candidates(catalog, option["job"], args.items, args.images,
-                                                            reserve=args.reserve, technique=args.technique)
+                                                            reserve=args.reserve, technique=args.technique,
+                                                            aspects=args.aspects, frame=args.frame, reorder=args.reorder)
+                if args.aspects and option["references"]:
+                    option["binding_note"] = ("Slots in input order. box_retained is a source area fraction "
+                                              "before clipping. Inspect subjects and edges after fitting.")
+            for option in options:
+                if any(row["picture_treatments"] for row in option["references"]):
+                    option["reuse"] = ("Inspect --catalog FILE --page N --frame X Y W H. "
+                                       "Use matching clips and selected picture_options with g.photo, or "
+                                       "catalog_picture_styles(catalog, page, techniques=[...]). Check lighting.")
+                    break
         if args.frame:
             for option in options:
                 option["boxes"] = composition_regions(option["job"], args.items, args.frame, gap=args.gap)

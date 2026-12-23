@@ -2,15 +2,15 @@
 
 ## 1. Infer the brief
 
-Before choosing a style, sourcing assets or fixing an open outline, apply the user's constraints. For open choices, infer from the request first, then the material. Distinguish the intended audience from the source author’s readers. Keep uncertain judgments revisable in context. Never promote guesses to facts, permissions, confirmed fields or extra coverage. Preserve fixed wording, order, identity and image restrictions.
+Apply user constraints before outlining, styling or sourcing. For open choices infer from the request first, then the material. Identify who will actually watch. Keep guesses revisable. Never promote them to facts, permissions, confirmed fields or extra coverage. Preserve fixed wording, order, identity and image restrictions.
 
-What should the audience remember, feel, decide or do? What will convince them? Let occasion and later use decide what must stand alone. Turn directions into design choices (equal peers get equal visual weight). Keep production instructions out of audience copy unless requested. With weak signals, explain the strongest supported point without inventing a stakeholder or decision.
+What should the audience remember, feel, decide or do? What will convince them? Let occasion and later use decide what must stand alone. Apply production directions silently unless requested. Put presenter cues in notes. For weak signals, explain the strongest supported point without inventing stakeholders or decisions.
 
 ## 2. Design the moments
 
-Think beyond the supplied pictures, even with a text-only source. Imagine the opening, the hardest idea to see and the resolution. For each, ask what the audience could **notice for themselves**. Let one scene connect several passages or unfold a single idea across pages where the brief permits.
+Even with text alone, imagine the opening, the hardest idea to see and the resolution. What could viewers **notice for themselves**? When they must find, trace, compare or choose, keep the evidence visible. One scene can unfold across pages.
 
-**Composition recall** — For open relationship pages, proactively run `python3 "${SKILL_DIR}/scripts/composition_recall.py" --job JOB --items N` before sourcing. Include `--project "<project_path>"` when initialized. Repeat `--job` for alternatives. Count semantic units separately from `--images` (two channels, six pictures). Use `--reserve X Y W H` for copy space in frame fractions. Inspect a useful study via `--catalog "${SKILL_DIR}/templates/local/compositions/<catalog>" --page N --frame X Y W H` instead of job arguments.
+**Composition recall** — Before sourcing or drawing an open relationship page (including vector illustrations), run `python3 "${SKILL_DIR}/scripts/composition_recall.py" --job JOB --items N`. Add `--project "<project_path>"` when initialized. Repeat `--job` for alternatives. Separate items from `--images` (two channels, six photos). Match known width/height ratios via `--aspects`. Reserve copy space in fractions via `--reserve X Y W H`. Inspect studies via `--catalog "${SKILL_DIR}/templates/local/compositions/<catalog>" --page N --frame X Y W H` instead of job arguments.
 
 | What has to become visible? | Jobs |
 |---|---|
@@ -18,12 +18,12 @@ Think beyond the supplied pictures, even with a text-only source. Imagine the op
 | Peer views, grouped evidence or relative importance | `collection`, `channels`, `compare`, `team`, `lead`, `partners`, `proof` |
 | A progression, location or decision | `sequence`, `timeline`, `process`, `schedule`, `geography`, `metrics`, `review` |
 
-**Visual hierarchy** — Test first fixation and reading order with `design_test`. Inspect `design.treatments` by target. Compare contrast, repetition, negative space and depth. For live talks, let the visual carry the claim. Remove duplicate labels and put spoken context in notes while keeping essential qualifications visible. A fade behind a caption can clarify it. The same fade on a number may hide it.
+**Visual hierarchy** — Check first fixation and reading order with `design_test`. Inspect `design.treatments` by target. Compare contrast, repetition, negative space and depth. Give equal peers equal weight. For live talks, let the visual carry the claim. Move spoken context to notes, retaining essential caveats. Recompute rates from counts using the specified denominator.
 
-Adapt to the current style. Keep layers that clarify subject, grouping, order or mood at projection size. Use studies as references only. Never activate templates, read private decks or reuse source content through recall.
+Keep effects that clarify subject, grouping, order or mood at projection size. Check fades against actual lettering and subjects. Use studies as references only. Never activate templates, read private decks or reuse source content through recall.
 
 **Reference — choose by job.** Can a real detail establish identity, an illustration reveal a hidden process, a map locate actors, a chart expose a difference, or a typographic pause make the point land? Combine media with distinct jobs. Keep exact labels and comparisons editable. Use motion to reveal change that still reads when static.
 
-Plan viewpoint, visible details and copy space before sourcing. When count or position matters, consider editable marks over an illustration. Verify them against the source and across views. For before/after proposals, keep the viewpoint fixed and vary only the proposed change. Label illustrative proposals. Never invent evidence.
+Plan viewpoint, landmarks and copy space before sourcing. Define exact counts or positions once with editable marks. Use `g.photo_view(..., marks=...)`, `view.detail(...)` for close-ups and `view.variant(...)` to change only the proposed feature. Verify landmarks across views. Label illustrative proposals. Never invent evidence.
 
-If the material disappoints, change the framing, medium or open page sequence to preserve the intended insight. Reconsider an interchangeable image whose removal would cost neither understanding nor atmosphere. Apply these choices directly, without a new form, quota or approval step.
+If an image adds neither meaning nor atmosphere, reconsider framing, medium or open page order. Apply these choices directly without a new form, quota or approval step.

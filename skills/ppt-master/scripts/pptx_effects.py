@@ -8,6 +8,7 @@ import binascii
 import hashlib
 import json
 import math
+import re
 from xml.etree import ElementTree as ET
 
 
@@ -44,7 +45,7 @@ PICTURE_CONTROLS = {
     "camera": "data-pptx-camera", "reflection": "data-pptx-reflection",
     "soft_edge": "data-pptx-soft-edge", "bevel": "data-pptx-bevel",
     "inner_shadow": "data-pptx-inner-shadow", "yaw": "data-pptx-yaw",
-    "depth": "data-pptx-depth",
+    "depth": "data-pptx-depth", "shadow": "data-pptx-outer-shadow",
 }
 CAMERAS = frozenset({
     "orthographicFront", "perspectiveLeft", "perspectiveRight", "perspectiveFront",
@@ -53,6 +54,126 @@ CAMERAS = frozenset({
     "isometricBottomDown", "isometricTopUp",
 })
 TEXT_ARCH = "data-pptx-text-arch"
+
+
+# Field names and units shared by anonymous studies and native authoring.
+EFFECT_UNITS = {
+    "blurRad": ("blur_pt", 12700), "dist": ("distance_pt", 12700), "dir": ("angle", 60000),
+    "rad": ("radius_pt", 12700), "stA": ("start_alpha", 100000), "endPos": ("end", 100000),
+    "endA": ("end_alpha", 100000), "stPos": ("start", 100000), "kx": ("skew_x", 60000),
+    "ky": ("skew_y", 60000), "sx": ("scale_x", 100000), "sy": ("scale_y", 100000),
+    "w": ("width_pt", 12700), "h": ("height_pt", 12700),
+}
+ALIGNMENTS = frozenset({"tl", "t", "tr", "l", "ctr", "r", "bl", "b", "br"})
+BEVELS = frozenset({"circle", "coolSlant"})
+LIGHTS = frozenset({"glow", "contrasting", "flat", "threePt", "brightRoom", "freezing"})
+MATERIALS = frozenset({"matte", "metal", "plastic"})
+_INK_MODIFIERS = ("lumMod", "lumOff", "tint", "shade", "alpha")
+_STYLE_FIELDS = {
+    "shadow": {"blurRad", "dist", "dir", "sx", "sy", "kx", "ky"},
+    "inner_shadow": {"blurRad", "dist", "dir"},
+    "reflection": {"blurRad", "dist", "dir", "sx", "sy", "kx", "ky", "stA", "stPos", "endA", "endPos"},
+    "bevel": {"w", "h"},
+}
+
+
+def _number(value, key, lo, hi, factor):
+    if type(value) not in (int, float) or not lo <= value <= hi:
+        raise ValueError(f"Use {key} between {lo} and {hi}")
+    return round(value * factor)
+
+
+def _choice(value, choices):
+    if not isinstance(value, str) or value not in choices:
+        raise ValueError(f"Choose from {sorted(choices)}")
+    return value
+
+
+def _ink_element(data):
+    ink = data.pop("ink", "#000000")
+    if isinstance(ink, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", ink):
+        tag, value = "srgbClr", ink[1:]
+    elif isinstance(ink, str) and re.fullmatch(r"accent[1-6]|(?:tx|bg|dk|lt)[12]|hlink|folHlink", ink):
+        tag, value = "schemeClr", ink
+    else:
+        raise ValueError("Supply a hex color or a named theme color for a picture shadow")
+    node = ET.Element(f"a:{tag}", val=value)
+    for key in _INK_MODIFIERS:
+        if key in data:
+            ET.SubElement(node, f"a:{key}", val=str(_number(data.pop(key), key, 0, 1, 100000)))
+    return node
+
+
+def _style_xml(kind, data):
+    """Encode only supported typed fields. Never insert XML fragments from an input file."""
+    node = ET.Element({"shadow": "a:outerShdw", "inner_shadow": "a:innerShdw",
+                       "reflection": "a:reflection", "bevel": "a:bevelT"}[kind])
+    for attr, (key, factor) in EFFECT_UNITS.items():
+        if attr not in _STYLE_FIELDS[kind] or key not in data:
+            continue
+        lo, hi = 0, 1
+        if factor == 12700:
+            hi = 2147483647 / factor
+        elif attr in ("sx", "sy"):
+            lo, hi = -1000, 1000
+        elif attr in ("kx", "ky"):
+            lo, hi = -89.99998, 89.99998
+        elif attr == "dir":
+            hi = 359.99998
+        node.set(attr, str(_number(data.pop(key), key, lo, hi, factor)))
+    if kind in ("reflection", "shadow"):
+        if "align" in data:
+            node.set("algn", _choice(data.pop("align"), ALIGNMENTS))
+        if "rotate" in data:
+            if type(data["rotate"]) is not bool:
+                raise ValueError("Use a Boolean for rotate")
+            node.set("rotWithShape", "1" if data.pop("rotate") else "0")
+    if kind == "bevel" and "preset" in data:
+        node.set("prst", _choice(data.pop("preset"), BEVELS))
+    if kind in ("shadow", "inner_shadow"):
+        node.append(_ink_element(data))
+    if data:
+        raise ValueError(f"Unknown {kind} fields: {sorted(data)}")
+    return ET.tostring(node, encoding="unicode")
+
+
+def _camera_xml(data):
+    preset = _choice(data.pop("preset", "orthographicFront"), CAMERAS)
+    scene = ET.Element("a:scene3d")
+    camera = ET.SubElement(scene, "a:camera", prst=preset)
+    if "fov" in data:
+        camera.set("fov", str(_number(data.pop("fov"), "fov", 0, 180, 60000)))
+    if data.keys() & {"lat", "lon", "rev"}:
+        rot = ET.SubElement(camera, "a:rot")
+        for key in ("lat", "lon", "rev"):
+            angle = _number(data.pop(key, 0), key, -180, 180, 60000)
+            rot.set(key, str(angle % 21600000))
+    rig = _choice(data.pop("light", "threePt"), LIGHTS)
+    direction = _choice(data.pop("light_dir", "t"), ALIGNMENTS - {"ctr"})
+    ET.SubElement(scene, "a:lightRig", rig=rig, dir=direction)
+    depth = _number(data.pop("depth_pt", 0), "depth_pt", 0, 2147483647 / 12700, 12700)
+    material = _choice(data.pop("material"), MATERIALS) if "material" in data else None
+    if data:
+        raise ValueError(f"Unknown camera fields: {sorted(data)}")
+    return ET.tostring(scene, encoding="unicode"), depth, material
+
+
+def _picture_settings(elem):
+    settings = {}
+    for key in (*_STYLE_FIELDS, "camera"):
+        raw = elem.get(PICTURE_CONTROLS[key])
+        if raw is None:
+            continue
+        if not raw.startswith("{") and key != "shadow":
+            continue
+        try:
+            data = json.loads(raw)
+        except (ValueError, RecursionError):
+            raise ValueError(f"Invalid {key} settings") from None
+        if not isinstance(data, dict) or not data:
+            raise ValueError(f"Supply individual {key} settings")
+        settings[key] = data
+    return settings
 
 
 def arch_geometry(elem: ET.Element) -> str:
@@ -71,11 +192,14 @@ def picture_effects(elem: ET.Element, existing: str = "") -> str:
         return existing
     if elem.tag.rsplit("}", 1)[-1] != "image":
         raise ValueError("Use picture effects only on an image")
-    camera = elem.get(PICTURE_CONTROLS["camera"], "orthographicFront")
+    settings = _picture_settings(elem)
+    camera = "orthographicFront" if "camera" in settings else elem.get(PICTURE_CONTROLS["camera"], "orthographicFront")
     if camera not in CAMERAS:
         raise ValueError(f"Choose a supported Office camera from {sorted(CAMERAS)}")
 
     def unit(name, maximum, multiplier):
+        if name in settings:
+            return 0
         value = float(elem.get(PICTURE_CONTROLS[name], "0"))
         if not math.isfinite(value) or not 0 <= value <= maximum:
             raise ValueError(f"Use {name} between 0 and {maximum}")
@@ -86,10 +210,16 @@ def picture_effects(elem: ET.Element, existing: str = "") -> str:
     bevel = unit("bevel", 2147483647 / 9525, 9525)
     shadow = unit("inner_shadow", 2147483647 / 9525, 9525)
     parts = []
-    if shadow:
+    if "inner_shadow" in settings:
+        parts.append(_style_xml("inner_shadow", settings["inner_shadow"]))
+    elif shadow:
         parts.append(f'<a:innerShdw blurRad="{shadow}" dist="0"><a:srgbClr val="000000">'
                      '<a:alpha val="45000"/></a:srgbClr></a:innerShdw>')
-    if reflection:
+    if "shadow" in settings:
+        parts.append(_style_xml("shadow", settings["shadow"]))
+    if "reflection" in settings:
+        parts.append(_style_xml("reflection", settings["reflection"]))
+    elif reflection:
         parts.append(f'<a:reflection blurRad="38100" stA="52000" endA="0" endPos="{reflection}" '
                      'dir="5400000" sy="-100000" algn="bl" rotWithShape="0"/>')
     if soft:
@@ -99,7 +229,14 @@ def picture_effects(elem: ET.Element, existing: str = "") -> str:
             raise ValueError("Use a separate layer for a filter or imported effect with picture treatments")
         existing = "<a:effectLst>" + "".join(parts) + "</a:effectLst>"
     depth = unit("depth", 2147483647 / 9525, 9525)
-    if bevel or depth or PICTURE_CONTROLS["camera"] in elem.attrib or PICTURE_CONTROLS["yaw"] in elem.attrib:
+    material = None
+    if "camera" in settings:
+        if PICTURE_CONTROLS["yaw"] in elem.attrib or PICTURE_CONTROLS["depth"] in elem.attrib:
+            raise ValueError("Use lon and depth_pt inside the camera settings instead of separate yaw or depth")
+        scene, depth, material = _camera_xml(settings["camera"])
+        existing += scene
+    elif (bevel or "bevel" in settings or depth or PICTURE_CONTROLS["camera"] in elem.attrib
+          or PICTURE_CONTROLS["yaw"] in elem.attrib):
         angle = float(elem.get(PICTURE_CONTROLS["yaw"], "0"))
         if not -90 < angle < 90:
             raise ValueError("Keep the picture facing the viewer with yaw between -90 and 90 degrees")
@@ -109,9 +246,12 @@ def picture_effects(elem: ET.Element, existing: str = "") -> str:
         fov = ' fov="3600000"' if camera.startswith("perspective") else ""
         existing += (f'<a:scene3d><a:camera prst="{camera}"{fov}>{rotation}</a:camera>'
                      '<a:lightRig rig="threePt" dir="t"/></a:scene3d>')
-    if bevel or depth:
+    if bevel or "bevel" in settings or depth or material:
         edge = f'<a:bevelT w="{bevel}" h="{bevel}"/>' if bevel else ""
-        existing += f'<a:sp3d extrusionH="{depth}">{edge}</a:sp3d>'
+        if "bevel" in settings:
+            edge = _style_xml("bevel", settings["bevel"])
+        surface = f' prstMaterial="{material}"' if material else ""
+        existing += f'<a:sp3d extrusionH="{depth}"{surface}>{edge}</a:sp3d>'
     return existing
 
 

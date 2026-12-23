@@ -76,7 +76,7 @@ class Scale:
 
 
 def scale(values: list, unit: str, *, zero: bool, reference: float | None = None,
-          bubbles: bool = False) -> Scale:
+          bubbles: bool = False, bars: bool = False) -> Scale:
     """Center an optional quadrant guide on a real native major gridline."""
     lo, hi = Decimal(str(min(values))), Decimal(str(max(values)))
     if not lo.is_finite() or not hi.is_finite():
@@ -93,6 +93,10 @@ def scale(values: list, unit: str, *, zero: bool, reference: float | None = None
         # Bubbles need room for a radius even when an extreme is exactly zero.
         pad = (hi - lo) * Decimal("0.14" if bubbles else "0.06")
         low, high = lo - (pad if bubbles or lo != 0 else 0), hi + (pad if bubbles or hi != 0 else 0)
+        # A small margin above a 95% bar would otherwise force a 125% top tick.
+        # Signed growth and values above 100 retain the full data-driven scale.
+        if bars and unit in ("%", "％") and lo == 0 and hi <= 100:
+            high = min(high, Decimal(100))
         step = _nice((high - low) / 5)
         first = math.floor(low / step)
         start, count = first * step, math.ceil(high / step) - first

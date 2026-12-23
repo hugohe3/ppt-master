@@ -557,6 +557,16 @@ class QuickVerifyTests(unittest.TestCase):
         for value in ("6.0px", "overview", "conclusion"):
             self.assertIn(value, finding["sample"])
 
+    def test_explicit_denominator_disagreement_is_visible_in_compact_feedback(self) -> None:
+        from project_management.quick_verify import _compact_warnings
+
+        items = [{"rule": f"spacing_{i}", "count": 8} for i in range(7)]
+        items.append({"rule": "source_denominator", "count": 1,
+                      "files": ["04.svg"], "sample": "Orders differ from receipts."})
+        rows = _compact_warnings({"warning_summary": items}, {})
+        self.assertEqual(rows[0]["rule"], "source_denominator")
+        self.assertEqual(rows[0]["files"], ["04.svg"])
+
     def test_image_over_text_keeps_the_label_and_file_ahead_of_spacing(self) -> None:
         from project_management.quick_verify import _compact_warnings
 
@@ -572,6 +582,37 @@ class QuickVerifyTests(unittest.TestCase):
         ])
         self.assertEqual(warnings[1]["files"], ["02.svg"])
         self.assertEqual(warnings[1]["sample"], "Foreground image 'shed' may cover '03' (16.6px)")
+
+    def test_crop_distortion_stays_visible_before_file_size_suggestions(self) -> None:
+        from project_management.quick_verify import _compact_warnings
+
+        items = [{"rule": "image_downsize", "count": 24},
+                 {"rule": "image_stretch", "count": 1, "files": ["03.svg"]}]
+        finding = _compact_warnings({"warning_summary": items}, {})[0]
+        self.assertEqual((finding["rule"], finding["files"]), ("image_stretch", ["03.svg"]))
+
+    def test_rendered_wraps_surface_with_pages_in_bounded_receipts(self) -> None:
+        from project_management.quick_verify import _delivery, _json_receipt
+
+        self.preview.mkdir(parents=True, exist_ok=True)
+        self.receipt.touch()
+        rows = [{"code": "pdf_figure_wrap", "page": 3, "samples": ["95%", "42 人次"]}]
+        rows += [{"code": "pdf_cjk_orphan_wrap", "page": i, "samples": ["末" * 60]}
+                 for i in range(5, 12)]
+        rows.append({"code": "pdf_outlined_arch", "page": 8})
+        result = {"status": "passed-with-advisories", "blocking_count": 0,
+                  "warning_count": len(rows), "issues": rows}
+        summary = {}
+        with patch("project_management.quick_verify._run", return_value=result):
+            _delivery(self.draft, [], summary)
+        wraps = summary["delivery"]["wraps"]
+        self.assertEqual(len(wraps), 3)
+        self.assertEqual(wraps[0], {"page": 3, "sample": "95% / 42 人次", "rule": "pdf_figure_wrap"})
+        self.assertLessEqual(len(wraps[1]["sample"]), 48)
+        summary["draft_pptx"] = "a" * 2100
+        receipt = _json_receipt(summary)
+        self.assertLess(len(receipt.encode("utf-8")) + 1, 2400)
+        self.assertEqual(json.loads(receipt)["delivery"]["wraps"], wraps[:1])
 
     def test_priority_and_byte_budget_with_many_warning_rules(self) -> None:
         from project_management.quick_verify import _compact_warnings, _json_receipt

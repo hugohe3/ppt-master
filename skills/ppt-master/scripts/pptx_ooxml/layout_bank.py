@@ -285,7 +285,13 @@ def _anchor_boxes(nodes, width, height, ancestors=()):
                 clip = None
                 if role == "picture":
                     clip = _picture_clip(node, transforms, (min(xs), min(ys), max(xs), max(ys)))
-                yield (role, x1, y1, x2-x1, y2-y1), clip
+                yield (role, x1, y1, x2-x1, y2-y1), clip, node.spid
+
+
+def _catalog_id(raw):
+    if raw and len(raw) <= 10 and raw.isascii() and raw.isdecimal():
+        return int(raw)
+    return None
 
 
 def add_catalog_regions(bank: ZipFile, catalog: list[dict]) -> None:
@@ -303,13 +309,20 @@ def add_catalog_regions(bank: ZipFile, catalog: list[dict]) -> None:
         frame = parse_xml(bank.read(f"frames/{page}.xml"))
         _restore(frame, json.loads(bank.read(f"slots/{page}.json")), {})
         entry["design"] = treatment_study(frame)
-        entry["regions"], entry["clips"] = [], {}
+        entry["regions"], entry["clips"], entry["picture_ids"] = [], {}, {}
+        entry["canvas_px"] = [width, height]
+        ids = Counter(_catalog_id(n.get("id")) for n in frame.iterfind(".//p:cNvPr", NS))
         pictures = 0
-        for rect, clip in _anchor_boxes(walk_sp_tree(frame), width, height):
+        for rect, clip, raw in _anchor_boxes(walk_sp_tree(frame), width, height):
             if rect[0] == "picture":
                 pictures += 1
+                key = f"picture-{pictures}"
+                # Hidden siblings and alternate representations can make a number ambiguous.
+                shape_id = _catalog_id(raw)
+                if shape_id is not None and ids[shape_id] == 1:
+                    entry["picture_ids"][key] = shape_id
                 if clip:
-                    entry["clips"][f"picture-{pictures}"] = clip
+                    entry["clips"][key] = clip
             elif rect in entry["regions"]:
                 continue
             entry["regions"].append(rect)

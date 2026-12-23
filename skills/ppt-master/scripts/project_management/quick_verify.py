@@ -202,12 +202,15 @@ def _compact_warnings(receipt: dict, report: dict) -> list[dict]:
                 bucket["files"].append(page)
         items = sorted(buckets.values(), key=lambda entry: (-int(entry["count"]), str(entry["rule"])))
     priority = {
+        "source_denominator": -1,
         "text_container_overflow": 0,
         "image_over_text": 1,
+        "image_stretch": 1,
         "crowded_sibling_panels": 2,
         "near_axis_slanted_line": 3,
         "rule_crosses_text": 4,
         "readability_body_small_text": 5,
+        "production_copy": 6,
     }
     ordered = sorted(
         (item for item in items if isinstance(item, dict)),
@@ -255,6 +258,7 @@ def _json_receipt(summary: dict) -> str:
 
     for entry in reversed(warnings):
         trim(entry.get("files") or [], 1)
+    trim((summary.get("delivery") or {}).get("wraps") or [], 1)
     trim(warnings, 2)
     trim(checker.get("font_notes") or [], 1)
     page_lists = ("densest_slides", "smallest_slides")
@@ -373,6 +377,13 @@ def _delivery(draft: Path, renders: list[str], summary: dict) -> None:
     summary["delivery"] = {
         "status": result["status"], "blockers": result["blocking_count"], "warnings": result["warning_count"],
     }
+    wraps = [
+        {"rule": item["code"], "page": item["page"], "sample": " / ".join(item["samples"])[:48]}
+        for item in result.get("issues", [])
+        if item.get("code") in {"pdf_cjk_orphan_wrap", "pdf_figure_wrap"}
+    ]
+    if wraps:
+        summary["delivery"]["wraps"] = wraps[:3]
     if result["status"] not in ("passed", "passed-with-advisories") or result["blocking_count"]:
         errors = [item for item in result.get("issues", []) if item["severity"] == "error"]
         detail = " | ".join(f"[{item['code']}] {item['message']}"[:220] for item in errors[:3])
