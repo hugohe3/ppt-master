@@ -19,6 +19,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections import Counter
+from collections.abc import Sequence
 from copy import deepcopy
 from itertools import groupby
 from pathlib import Path
@@ -26,6 +27,7 @@ from types import ModuleType
 from xml.etree import ElementTree as ET
 
 from pptx_ooxml.ooxml import NS, _container_geometry, _remove_author_hidden_shapes, _text_containers
+from pptx_to_svg.color_resolver import ColorPalette, resolve_color
 
 from . import issue
 
@@ -80,7 +82,7 @@ def _visual_text(words: list[tuple]) -> str:
     return _normalized_lines(lines)
 
 
-def _matches_arch_outline(view, shape, paths, glyphs):
+def _matches_arch_outline(view, shape, paths, glyphs, palette: ColorPalette | None = None):
     """Look for a filled glyph path in the expected position and authored ink."""
     warp = shape.find("p:txBody/a:bodyPr/a:prstTxWarp", NS)
     if warp is None or warp.get("prst") not in ("textArchUp", "textArchDown"):
@@ -88,11 +90,14 @@ def _matches_arch_outline(view, shape, paths, glyphs):
     # A compound outline cannot identify individual runs of differing styles.
     if len(shape.findall(".//a:r", NS)) != 1:
         return False
-    ink = shape.find(".//a:rPr/a:solidFill/a:srgbClr", NS)
-    if ink is None or len(ink.get("val", "")) != 6:
+    fill = shape.find(".//a:r/a:rPr/a:solidFill", NS)
+    if fill is None or len(fill) != 1:
+        return False
+    hex_color, alpha = resolve_color(fill[0], palette, strict=False)
+    if hex_color is None or alpha <= 0:
         return False
     try:
-        rgb = bytes.fromhex(ink.get("val"))
+        rgb = bytes.fromhex(hex_color[1:])
     except ValueError:
         return False
     bounds = _container_geometry(shape, view)
@@ -178,8 +183,16 @@ def _split_figures(words: list[tuple], labels: dict[str, str]) -> list[str]:
     return [labels[key] for key in split if key not in whole]
 
 
-def _missing_text(slide: ET.Element, words: list[tuple], *, pdf_page=None, outlined=None,
-                  orphans=None, figures=None) -> list[str]:
+def _missing_text(
+    slide: ET.Element,
+    words: list[tuple],
+    *,
+    pdf_page=None,
+    outlined=None,
+    orphans=None,
+    figures=None,
+    palette: ColorPalette | None = None,
+) -> list[str]:
     view = deepcopy(slide)
     _remove_author_hidden_shapes(view)
     expected: Counter[str] = Counter()
@@ -223,13 +236,24 @@ def _missing_text(slide: ET.Element, words: list[tuple], *, pdf_page=None, outli
     if missing and pdf_page is not None and outlined is not None and view.find(".//a:prstTxWarp", NS) is not None:
         paths = list(pdf_page.get_drawings())
         for key in missing.copy():
-            if expected[key] == 1 and _matches_arch_outline(view, owners[key], paths, len(key)):
+            if expected[key] == 1 and _matches_arch_outline(
+                view, owners[key], paths, len(key), palette=palette,
+            ):
                 missing.remove(key)
                 outlined.append(examples[key])
     return [examples[key] for key in missing]
 
 
-def _check_page(index, words, bounds, slide, errors, page, advisories) -> None:
+def _check_page(
+    index,
+    words,
+    bounds,
+    slide,
+    errors,
+    page,
+    advisories,
+    palette: ColorPalette | None = None,
+) -> None:
     replacements = sum(word[4].count("\ufffd") for word in words)
     if replacements:
         errors.append(issue(
@@ -250,7 +274,7 @@ def _check_page(index, words, bounds, slide, errors, page, advisories) -> None:
         orphans = []
         figures = []
         missing = _missing_text(slide, words, pdf_page=page, outlined=outlined,
-                                orphans=orphans, figures=figures)
+                                orphans=orphans, figures=figures, palette=palette)
         if figures:
             advisories.append(issue(
                 "pdf_figure_wrap",
@@ -294,6 +318,8 @@ def check_pdf(
     slides: list[ET.Element],
     errors: list[dict[str, object]],
     advisories: list[dict[str, object]],
+    *,
+    palettes: Sequence[ColorPalette | None] | None = None,
 ) -> None:
     """Check page count, replacement characters, word bounds and static slide text."""
     pymupdf = load_pymupdf()
@@ -322,6 +348,14 @@ def check_pdf(
                 words = page.get_text("words", clip=pymupdf.INFINITE_RECT(), flags=flags)
                 bounds = page.rect * page.derotation_matrix
                 # One omitted page can shift every subsequent correspondence.
-                _check_page(index, words, bounds, slides[index - 1] if aligned else None, errors, page, advisories)
+                palette = (
+                    palettes[index - 1]
+                    if aligned and palettes is not None and index - 1 < len(palettes)
+                    else None
+                )
+                _check_page(
+                    index, words, bounds, slides[index - 1] if aligned else None,
+                    errors, page, advisories, palette=palette,
+                )
     except (OSError, RuntimeError, ValueError, engine_error) as exc:
         errors.append(issue("pdf_read_failed", f"Cannot inspect PDF {path}: {exc}"))

@@ -968,3 +968,146 @@ class DeliveryTests(unittest.TestCase):
         report = self._cli("--pdf", str(self.pdf), status=1)
         self._blocked(report, "pdf_page_count_mismatch")
         self._blocked(report, "pdf_replacement_character")
+
+    def _themed_arch_deck(self, color_xml: str, *, clr_map_ovr: str = "") -> None:
+        theme = "ppt/theme/theme1.xml"
+        master = "ppt/slideMasters/slideMaster1.xml"
+        layout = "ppt/slideLayouts/slideLayout1.xml"
+        parts = {
+            _TYPES: _types({
+                _PRES: "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml",
+                _SLIDE: SLIDE_CONTENT_TYPE,
+                layout: "application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml",
+                master: "application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml",
+                theme: "application/vnd.openxmlformats-officedocument.theme+xml",
+            }),
+            "_rels/.rels": _rels(("root", "officeDocument", _PRES)),
+            _PRES: f'''<p:presentation {_XMLNS}>
+              <p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="master1"/></p:sldMasterIdLst>
+              <p:sldIdLst><p:sldId id="256" r:id="page"/></p:sldIdLst>
+              <p:sldSz cx="12192000" cy="6858000" type="screen16x9"/>
+            </p:presentation>''',
+            "ppt/_rels/presentation.xml.rels": _rels(
+                ("master1", "slideMaster", "slideMasters/slideMaster1.xml"),
+                ("page", "slide", "slides/slide1.xml"),
+            ),
+            theme: f'''<a:theme {_XMLNS} name="TestTheme"><a:themeElements>
+              <a:clrScheme name="Test">
+                <a:dk1><a:srgbClr val="1A1A1A"/></a:dk1><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1>
+                <a:dk2><a:srgbClr val="333333"/></a:dk2><a:lt2><a:srgbClr val="F2F2F2"/></a:lt2>
+                <a:accent1><a:srgbClr val="B4492C"/></a:accent1><a:accent2><a:srgbClr val="1F5E7A"/></a:accent2>
+                <a:accent3><a:srgbClr val="4A7C59"/></a:accent3><a:accent4><a:srgbClr val="D9822B"/></a:accent4>
+                <a:accent5><a:srgbClr val="6C4F77"/></a:accent5><a:accent6><a:srgbClr val="2E86AB"/></a:accent6>
+                <a:hlink><a:srgbClr val="0563C1"/></a:hlink><a:folHlink><a:srgbClr val="954F72"/></a:folHlink>
+              </a:clrScheme>
+              <a:fontScheme name="Test">
+                <a:majorFont><a:latin typeface="Calibri"/><a:ea typeface=""/><a:cs typeface=""/></a:majorFont>
+                <a:minorFont><a:latin typeface="Calibri"/><a:ea typeface=""/><a:cs typeface=""/></a:minorFont>
+              </a:fontScheme>
+              <a:fmtScheme name="Test">
+                <a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst>
+                <a:lnStyleLst><a:ln w="9525"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst>
+                <a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst>
+                <a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:bgFillStyleLst>
+              </a:fmtScheme>
+            </a:themeElements></a:theme>''',
+            master: f'''<p:sldMaster {_XMLNS}>
+              <p:cSld><p:spTree>
+                <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>
+              </p:spTree></p:cSld>
+              <p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2"
+                accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6"
+                hlink="hlink" folHlink="folHlink"/>
+              <p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="layout1"/></p:sldLayoutIdLst>
+            </p:sldMaster>''',
+            "ppt/slideMasters/_rels/slideMaster1.xml.rels": _rels(
+                ("layout1", "slideLayout", "../slideLayouts/slideLayout1.xml"),
+                ("theme1", "theme", "../theme/theme1.xml"),
+            ),
+            layout: f'''<p:sldLayout {_XMLNS} type="blank">
+              <p:cSld><p:spTree>
+                <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>
+              </p:spTree></p:cSld>
+            </p:sldLayout>''',
+            "ppt/slideLayouts/_rels/slideLayout1.xml.rels": _rels(
+                ("master1", "slideMaster", "../slideMasters/slideMaster1.xml"),
+            ),
+            _SLIDE: f'''<p:sld {_XMLNS}><p:cSld><p:spTree>
+              <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>
+              <p:sp>
+                <p:nvSpPr><p:cNvPr id="2" name="ArchedTitle"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>
+                <p:spPr>
+                  <a:xfrm><a:off x="1524000" y="381000"/><a:ext cx="4064000" cy="1270000"/></a:xfrm>
+                  <a:prstGeom prst="rect"><a:avLst/></a:prstGeom>
+                </p:spPr>
+                <p:txBody>
+                  <a:bodyPr><a:prstTxWarp prst="textArchUp"><a:avLst/></a:prstTxWarp></a:bodyPr>
+                  <a:p><a:r>
+                    <a:rPr lang="en-US" sz="3200"><a:solidFill>{color_xml}</a:solidFill></a:rPr>
+                    <a:t>ARC</a:t>
+                  </a:r></a:p>
+                </p:txBody>
+              </p:sp>
+            </p:spTree></p:cSld>{clr_map_ovr}</p:sld>''',
+            _SLIDE_RELS: _rels(("layout1", "slideLayout", "../slideLayouts/slideLayout1.xml")),
+        }
+        self.deck.write_bytes(_archive(parts))
+
+    def _render_arch_outline(self, color: tuple[float, float, float]) -> None:
+        try:
+            import pymupdf
+        except ImportError:
+            try:
+                import fitz as pymupdf
+            except ImportError:
+                self.skipTest("PyMuPDF is optional")
+        with pymupdf.open() as doc:
+            page = doc.new_page(width=960, height=540)
+            drawing = page.new_shape()
+            for index in range(3):
+                drawing.draw_polyline([(140 + index * 60 + step * 3, 55 + (step % 2) * 10) for step in range(15)])
+            drawing.finish(fill=color)
+            drawing.commit()
+            doc.save(str(self.pdf))
+
+    def test_pdf_outlined_arch_resolves_scheme_color_modifiers_and_overrides(self) -> None:
+        accent1 = (0xB4 / 255, 0x49 / 255, 0x2C / 255)
+        accent2 = (0x1F / 255, 0x5E / 255, 0x7A / 255)
+        # DrawingML linear-RGB 50% tint of #B4492C -> #E39F8C; 75% lumMod -> #873721.
+        accent1_tint50 = (0xE3 / 255, 0x9F / 255, 0x8C / 255)
+        accent1_lum75 = (0x87 / 255, 0x37 / 255, 0x21 / 255)
+        ovr = (
+            '<p:clrMapOvr><a:overrideClrMapping bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" '
+            'accent1="accent2" accent2="accent1" accent3="accent3" accent4="accent4" '
+            'accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/></p:clrMapOvr>'
+        )
+        for label, color_xml, clr_map_ovr, good_rgb, bad_rgb in (
+            ("scheme", '<a:schemeClr val="accent1"/>', "", accent1, accent2),
+            (
+                "scheme-tint",
+                '<a:schemeClr val="accent1"><a:tint val="50000"/></a:schemeClr>',
+                "",
+                accent1_tint50,
+                accent1,
+            ),
+            (
+                "scheme-lummod",
+                '<a:schemeClr val="accent1"><a:lumMod val="75000"/></a:schemeClr>',
+                "",
+                accent1_lum75,
+                accent1,
+            ),
+            ("clr-map-override", '<a:schemeClr val="accent1"/>', ovr, accent2, accent1),
+        ):
+            with self.subTest(case=label):
+                self._themed_arch_deck(color_xml, clr_map_ovr=clr_map_ovr)
+                self._render_arch_outline(good_rgb)
+                report = self._cli("--pdf", str(self.pdf), "--json")
+                self.assertEqual(report["checks"]["pdf"]["status"], "passed-with-advisories")
+                self.assertEqual([i["code"] for i in report["issues"]], ["pdf_outlined_arch"])
+                self.assertEqual(report["issues"][0]["outlined"], ["ARC"])
+
+                self._render_arch_outline(bad_rgb)
+                failed = self._cli("--pdf", str(self.pdf), "--json", status=1)
+                self.assertEqual([i["code"] for i in failed["issues"]], ["pdf_missing_text"])
+                self.assertEqual(failed["issues"][0]["missing"], ["ARC"])

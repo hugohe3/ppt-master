@@ -21,6 +21,7 @@ Dependencies:
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import mimetypes
 import re
@@ -61,8 +62,10 @@ from pptx_animations import (  # noqa: E402
     read_slide_animation_sequence,
     validate_pptx_animation_package,
 )
+from pptx_to_svg.color_resolver import ColorPalette  # noqa: E402
 from pptx_to_svg.ooxml_loader import (  # noqa: E402
     OoxmlPackage,
+    SlideRef,
     parse_ooxml_boolean,
 )
 from pptx_transitions import (  # noqa: E402
@@ -437,10 +440,43 @@ def _animation_advisories(motion: dict, slide_count: int, advisories: list[dict[
         ))
 
 
+def _slide_palette(
+    package: OoxmlPackage,
+    slide: SlideRef,
+    cache: dict[str | None, ColorPalette | None],
+) -> ColorPalette | None:
+    master_key = slide.master.path if slide.master is not None else None
+    if master_key not in cache:
+        try:
+            theme = package.resolve_theme(slide.master) if slide.master is not None else None
+            cache[master_key] = ColorPalette(slide.master, theme, strict=False)
+        except (ValueError, LookupError, RuntimeError, ET.ParseError):
+            cache[master_key] = None
+    palette = cache[master_key]
+    if palette is None:
+        return None
+    override = slide.part.xml.find("p:clrMapOvr/a:overrideClrMapping", NS)
+    if (
+        override is None
+        and slide.part.xml.find("p:clrMapOvr/a:masterClrMapping", NS) is None
+        and slide.layout is not None
+    ):
+        override = slide.layout.xml.find("p:clrMapOvr/a:overrideClrMapping", NS)
+    if override is None:
+        return palette
+    slide_palette = copy.copy(palette)
+    slide_palette.clr_map = {
+        **palette.clr_map,
+        **{k: v for k, v in override.attrib.items() if isinstance(v, str)},
+    }
+    return slide_palette
+
+
 def _slide_summary(
     path: Path,
     errors: list[dict[str, object]],
     pdf_slides: list[ET.Element] | None = None,
+    pdf_palettes: list[ColorPalette | None] | None = None,
 ) -> tuple[int, list[dict[str, object]], dict, dict]:
     hidden: list[dict[str, object]] = []
     typography = {}
@@ -489,10 +525,13 @@ def _slide_summary(
             loaded_count = package.slide_count
             inspected_count = 0
             slide_count = roster_count
+            master_palettes: dict[str | None, ColorPalette | None] = {}
             for slide in package.iter_slides():
                 inspected_count += 1
                 if pdf_slides is not None:
                     pdf_slides.append(slide.part.xml)
+                if pdf_palettes is not None:
+                    pdf_palettes.append(_slide_palette(package, slide, master_palettes))
                 try:
                     visible = parse_ooxml_boolean(
                         slide.part.xml.attrib.get("show"),
@@ -1054,14 +1093,17 @@ def audit_pptx_delivery(
             )
 
     pdf_slides = [] if pdf is not None else None
-    slide_count, hidden_slides, motion, typography = _slide_summary(pptx_path, errors, pdf_slides)
+    pdf_palettes: list[ColorPalette | None] | None = [] if pdf is not None else None
+    slide_count, hidden_slides, motion, typography = _slide_summary(
+        pptx_path, errors, pdf_slides, pdf_palettes,
+    )
     report["typography"] = typography
     _animation_advisories(motion, slide_count, advisories)
     if odp is not None:
         report["odp"] = check_odp(Path(odp).expanduser(), slide_count, motion, errors, advisories)
     if pdf is not None and pdf_slides is not None:
         if len(pdf_slides) == slide_count:
-            check_pdf(Path(pdf).expanduser(), pdf_slides, errors, advisories)
+            check_pdf(Path(pdf).expanduser(), pdf_slides, errors, advisories, palettes=pdf_palettes)
         else:
             errors.append(_issue("pdf_slide_inventory_failed", "Cannot align PDF pages with unresolved slides."))
     slides = report["slides"]
