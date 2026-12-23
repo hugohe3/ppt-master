@@ -50,7 +50,19 @@ still a `.pptx` file containing native shapes.
 
 ## Q: What AI tools work with PPT Master?
 
-PPT Master works inside any agent-capable AI tool that can read files and run shell commands — **Claude Code** (CLI / VS Code / JetBrains / Web), **VS Code Copilot**, **Codex**, and others. Installation and authentication are handled by the selected host; the [Getting Started guide](./getting-started.md) defines the working-folder model used after installation.
+PPT Master works inside any agent-capable AI tool that can read files and run shell commands — **Claude Code** (CLI / VS Code / JetBrains / Web), **VS Code Copilot**, **Codex**, **DeepSeek Harness (DSH)**, and others. Installation and authentication are handled by the selected host; the [Getting Started guide](./getting-started.md) defines the working-folder model used after installation.
+
+## Q: How do I use PPT Master in desktop / web agents such as DeepSeek Harness (DSH)?
+
+As long as the session preset can **read/write local files** and **run shell commands** (included in DSH's standard preset), **no third-party wrapper plugin is required** — use the upstream repository or official skill zip directly:
+
+| Setup | Steps |
+|---|---|
+| **Option 1: Use your existing full repo directly (easiest)** | Add and open the repository root folder containing `AGENTS.md` and `skills/` (e.g. `D:\ppt-master`) as a workspace in DSH, start a new chat, and ask the agent to read `AGENTS.md` and `skills/ppt-master/SKILL.md` before running the workflow. |
+| **Option 2: Keep the full repo and auto-discover the skill from any workspace** | Add `<repo-root>/skills` (the `skills` folder itself, not the repo root or inner `skills/ppt-master`) to DSH's `customSkillDirs`, or create a directory junction / symlink at `~/.dsh/skills/ppt-master` pointing to `<repo-root>/skills/ppt-master`. |
+| **Option 3: Use the official skill-only Release zip** | Download `ppt-master-skill-*.zip` from [Releases](https://github.com/hugohe3/ppt-master/releases), copy the full inner `ppt-master/skills/ppt-master/` folder into `~/.dsh/skills/ppt-master/` (or `~/.agents/skills/ppt-master/`), and install its `requirements.txt`. |
+
+> **Python interpreter note**: Desktop hosts such as DSH Desktop may bundle their own Python. If verification passes in your terminal but the agent reports missing packages, run `python -c "import sys; print(sys.executable)"` (`python3` on macOS/Linux) in the terminal where you installed dependencies and give the agent that full path — no reinstall needed.
 
 ## Q: I downloaded an old version. How do I update to the latest?
 

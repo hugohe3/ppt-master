@@ -19,6 +19,7 @@ from __future__ import annotations
 import math
 
 from compact_svg_coordinates import format_coordinate as fmt
+from diagram_layout.colors import readable
 
 from .geometry import Drawing, element
 from .spec import LayoutError, Visual
@@ -39,6 +40,12 @@ def _sector(cx, cy, r, hole, start, end):
     return f"{outer} L {inner} Z"
 
 
+def _percent(share: float) -> str:
+    percent = share * 100
+    digits = max(1, -math.floor(math.log10(percent)))
+    return f"{percent:.{digits}f}".removesuffix(".0") + "%"
+
+
 def pie(v: Visual) -> dict:
     data, s = v.data, v.size
     names = data["categories"]
@@ -50,14 +57,14 @@ def pie(v: Visual) -> dict:
     shares = [weight / total for weight in weights]
     if not all(0 < share <= 1 for share in shares):
         raise ValueError("Rescale the data to keep every sector representable")
-    percents = []
-    for share in shares:
-        percent = share * 100
-        digits = max(1, -math.floor(math.log10(percent)))
-        percents.append(f"{percent:.{digits}f}".removesuffix(".0") + "%")
-    label_width = max(d.width(n, True) for n in names) + max(d.width(n, True) for n in percents) + s
-    pitch = min(2.6 * s, v.height / len(names))
-    side = min(v.width - label_width - 1.8 * s, v.height)
+    show_legend = data.get("show_legend", True)
+    reserved = legend_height = 0
+    if show_legend:
+        percents = [_percent(share) for share in shares]
+        label_width = max(d.width(n, True) for n in names) + max(d.width(n, True) for n in percents) + s
+        reserved = label_width + 1.8 * s
+        legend_height = len(names) * 1.55 * s
+    side = min(v.width - reserved, v.height)
     ratio = data.get("hole_size", 66) / 100 if v.kind == "donut_chart" else 0
     center = [t for t in (data.get("center"), data.get("center_title")) if t]
     sizes = [s * (1.75 if t == data.get("center") else 0.92) for t in center]
@@ -66,12 +73,13 @@ def pie(v: Visual) -> dict:
     if center:
         widest = max(d.width(t, True, size) for t, size in zip(center, sizes))
         min_side = max(min_side, math.hypot(widest, height) / ratio)
-    if pitch < 1.55 * s or side < min_side:
-        raise LayoutError("Enlarge the pie, its label column or the doughnut hole",
-                          min_side + label_width + 1.8 * s, max(min_side, len(names) * 1.55 * s))
+    if v.height < legend_height or side < min_side:
+        raise LayoutError("Enlarge the chart frame or the doughnut hole",
+                          min_side + reserved, max(min_side, legend_height))
     r = side / 2
-    cx, cy = v.x + r, v.y + v.height / 2
-    d.plot(v.x, cy - r, side, side)
+    cx = v.x + (r if show_legend else v.width / 2)
+    cy = v.y + v.height / 2
+    d.plot(cx - r, cy - r, side, side)
     angle = -math.pi / 2
     for share, color in zip(shares, d.colors):
         next_angle = angle + math.tau * share
@@ -85,11 +93,16 @@ def pie(v: Visual) -> dict:
         d.label(d.root, text, cx, top + size * 0.65, note=True, size=size, bold=emph,
                 color=v.theme["text" if emph else "secondary_text"])
         top += size * 1.3
-    legend = element(d.root, "g", id=v.key + "-legend")
-    for i, (name, text, color) in enumerate(zip(names, percents, d.colors)):
-        y = cy + (i - (len(names) - 1) / 2) * pitch
-        d.label(legend, name, v.x + v.width - label_width, y, "start", color=color, bold=True, note=True)
-        d.label(legend, text, v.x + v.width, y, "end", color=v.theme["text"], bold=True, note=True)
+    if show_legend:
+        # Each measured pair becomes editable companion text. A native legend would duplicate it.
+        legend = element(d.root, "g", id=v.key + "-legend")
+        pitch = min(2.6 * s, v.height / len(names))
+        ink = readable(v.theme["text"], v.theme["bg"])
+        for i, (name, text, color) in enumerate(zip(names, percents, d.colors)):
+            y = cy + (i - (len(names) - 1) / 2) * pitch
+            d.label(legend, name, v.x + v.width - label_width, y, "start",
+                    color=readable(color, v.theme["bg"]), bold=True, note=True)
+            d.label(legend, text, v.x + v.width, y, "end", color=ink, bold=True, note=True)
     d.payload.update(type="pie" if not ratio else "doughnut", categories=names, series=data["series"])
     if ratio:
         d.payload["hole_size"] = round(ratio * 100)

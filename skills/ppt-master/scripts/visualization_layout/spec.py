@@ -163,7 +163,9 @@ def _chart_fields(kind):
         if kind == "radar_chart":
             series["maxItems"] = 3
     fields["series"] = series
-    if kind not in ROUND:
+    if kind in ROUND:
+        fields["show_legend"] = {**_BOOL, "default": True}
+    else:
         fields["unit"] = _STRING
         if kind not in ("dumbbell_chart", "radar_chart"):
             fields["value_title"] = _STRING

@@ -27,6 +27,7 @@ if str(_SCRIPTS_DIR) not in sys.path:
 
 from svg_quality.checker import SVGQualityChecker  # noqa: E402
 from svg_slide import Rect, Slide  # noqa: E402
+from svg_to_pptx.drawingml.connectors import _endpoint  # noqa: E402
 from svg_to_pptx.drawingml.converter import convert_svg_to_slide_shapes  # noqa: E402
 
 
@@ -61,6 +62,101 @@ class GeometryTests(unittest.TestCase):
         for wire, (src, a, dst, b) in zip(wires, endpoints, strict=True):
             self.assertEqual(wire.find(".//{*}stCxn").attrib, {"id": ids[src], "idx": str(a)})
             self.assertEqual(wire.find(".//{*}endCxn").attrib, {"id": ids[dst], "idx": str(b)})
+
+    def test_named_sides_snap_across_preset_orders_and_export_native_indices(self) -> None:
+        s = Slide()
+        g = s.group("network")
+        g.rect(60, 100, 120, 80, fill="#224488", id="a")
+        g.preset("snip1Rect", 260, 100, 180, 80, fill="#224488", id="b")
+        g.preset("roundRect", 540, 100, 100, 80, fill="#224488", id="c")
+        g.preset("diamond", 730, 100, 120, 80, fill="#224488", id="d")
+        g.ellipse(1000, 140, 80, 30, fill="#224488", id="e")
+        g.preset("hexagon", 920, 300, 160, 60, fill="#224488", id="f")
+        links = [
+            ("a:right", "b:left", 3, 2, (180, 140), (260, 140)),
+            ("b:right", "c:left", 0, 1, (440, 140), (540, 140)),
+            ("c:right", "d:left", 3, 1, (640, 140), (730, 140)),
+            ("d:right", "e:left", 3, 2, (850, 140), (920, 140)),
+            ("e:bottom", "f:top", 4, 4, (1000, 170), (935, 300)),
+        ]
+        for start, end, *_ in links:
+            g.connector("straightConnector1", 7, 8, 9, 10, start_target=start, end_target=end, marker_end="arrow")
+        svg, xml = self._export(s)
+        wires = svg.findall(".//*[@data-pptx-object='connector']")
+        native = xml.findall(".//{*}cxnSp")
+        for wire, obj, (start, end, a, b, p, q) in zip(wires, native, links, strict=True):
+            with self.subTest(start=start, end=end):
+                for side, point, index, tag in (("start", p, a, "stCxn"), ("end", q, b, "endCxn")):
+                    x, y = _endpoint(wire, side, {})
+                    self.assertAlmostEqual(x, point[0], delta=.01)
+                    self.assertAlmostEqual(y, point[1], delta=.01)
+                    self.assertEqual(wire.get(f"data-pptx-{side}-site"), str(index))
+                    self.assertEqual(obj.find(f".//{{*}}{tag}").get("idx"), str(index))
+
+    def test_rotated_sides_and_reverse_connector_keep_directed_endpoints(self) -> None:
+        s = Slide()
+        s.preset("snip1Rect", 500, 330, 160, 60, rotate=90, id="turn", fill="#445566")
+        s.preset("triangle", 100, 80, 160, 60, id="peak", fill="#445566")
+        s.connector("bentConnector3", 0, 0, 0, 0, start_target=("turn", "left"), end_target="peak:bottom",
+                    adjust={"adj1": "40%"}, marker_end="arrow")
+        svg, xml = self._export(s)
+        wire = svg.find(".//*[@data-pptx-object='connector']")
+        self.assertEqual(_endpoint(wire, "start", {}), (550, 360))
+        # Three sites share the triangle's bottom edge. Choose the middle one.
+        self.assertEqual(_endpoint(wire, "end", {}), (180, 140))
+        self.assertEqual(xml.find(".//{*}stCxn").get("idx"), "1")
+        self.assertEqual(xml.find(".//{*}endCxn").get("idx"), "3")
+        self.assertEqual(xml.find(".//{*}cxnSp//{*}gd").get("fmla"), "val 40000")
+
+    def test_single_side_keeps_free_endpoint_and_numeric_only_keeps_authored_frame(self) -> None:
+        s = Slide()
+        g = s.group("turn")
+        g.ellipse(220, 180, 80, 30, rotate=30, id="oval", fill="#224488")
+        g.connector("lineInv", 16, 60, 484, 80, start_target="oval:right")
+        svg, xml = self._export(s)
+        wire = svg.find(".//*[@data-pptx-object='connector']")
+        self.assertAlmostEqual(_endpoint(wire, "start", {})[0], 289.28203, places=4)
+        self.assertAlmostEqual(_endpoint(wire, "start", {})[1], 220, places=4)
+        x, y = _endpoint(wire, "end", {})
+        self.assertAlmostEqual(x, 500, places=5)
+        self.assertAlmostEqual(y, 60, places=5)
+        self.assertEqual(xml.find(".//{*}stCxn").get("idx"), "6")
+        self.assertIsNone(xml.find(".//{*}endCxn"))
+        s.connector("line", 10, 20, 50, 0, start_target="oval:6", end_target=("later", 1))
+        numeric = ET.fromstring(s.render()).find(".//*[@data-pptx-prst='line']")
+        self.assertEqual(numeric.get("data-pptx-frame"), "10 20 50 0")
+
+    def test_forward_references_use_final_subgroup_rotations_and_bounds(self) -> None:
+        s = Slide()
+        g = s.group("flow")
+        with g.subgroup("turn", rotate=90) as turn:
+            turn.connector("straightConnector1", start_target="a:right", end_target="b:left")
+            turn.preset("snip1Rect", 120, 120, 180, 60, id="a", fill="#224488")
+        g.subgroup("other", rotate=90).rect(480, 120, 180, 60, id="b", fill="#224488")
+        before = s.render()
+        svg, xml = self._export(s)
+        self.assertEqual(before, s.render())
+        wire = svg.find(".//*[@data-pptx-object='connector']")
+        parents = {id(child): parent for parent in svg.iter() for child in parent}
+        for end, expected in (("start", (240, 150)), ("end", (540, 150))):
+            x, y = _endpoint(wire, end, parents)
+            self.assertAlmostEqual(x, expected[0])
+            self.assertAlmostEqual(y, expected[1])
+        self.assertEqual(xml.find(".//{*}stCxn").get("idx"), "3")
+        self.assertEqual(xml.find(".//{*}endCxn").get("idx"), "2")
+
+    def test_bad_direction_and_target_without_sites_explain_the_fix(self) -> None:
+        for target, message in (("box:east", "top, right, bottom, left"),
+                                ("flow:left", "no native connection sites"),
+                                ("funnel:top", "no native connection sites"),
+                                ("missing:top", "missing")):
+            s = Slide()
+            g = s.group("flow")
+            g.rect(100, 120, 120, 80, id="box", fill="#224488")
+            g.preset("funnel", 300, 120, 80, 80, id="funnel", fill="#224488")
+            with self.subTest(target=target), self.assertRaisesRegex(ValueError, message):
+                g.connector("straightConnector1", 10, 10, 50, 0, end_target=target)
+                s.render()
 
     def test_adjusted_layout_is_read_only_and_drives_native_attachment(self) -> None:
         s = Slide()

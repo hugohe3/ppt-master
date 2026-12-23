@@ -44,6 +44,7 @@ from svg_position_calculator import (  # noqa: E402
     parse_xy_data_string,
 )
 from svg_to_pptx.drawingml.converter import convert_svg_to_slide_shapes  # noqa: E402
+from svg_to_pptx.drawingml.theme_colors import _contrast_ratio  # noqa: E402
 from svg_to_pptx.drawingml.utils import px_to_emu  # noqa: E402
 from svg_to_pptx.native_objects import validate_native_object_marker_with_warnings  # noqa: E402
 from visualization_layout import render  # noqa: E402
@@ -728,6 +729,38 @@ class DataVisualTests(unittest.TestCase):
         r = area["width"] / 2
         self.assertAlmostEqual(float(end[0]), area["x"] + r * (1 + math.sin(math.tau / 10)), delta=0.02)
         self.assertAlmostEqual(float(end[1]), area["y"] + r * (1 - math.cos(math.tau / 10)), delta=0.02)
+
+    def test_round_chart_legend_text_keeps_contrast_in_svg_and_native_notes(self):
+        for kind, bg, palette in (
+            ("donut_chart", "#FAF7EE", ["#E3DCC8", "#FFFF00", "#212B33", "#874927"]),
+            ("pie_chart", "#101820", ["#151922", "#333632", "#FFFFFF", "#FFC044"]),
+        ):
+            with self.subTest(kind=kind):
+                spec = dict(_spec(kind), theme=dict(bg=bg, palette=palette, text=bg))
+                fragment = render(spec)
+                self.assertEqual(fragment, render(dict(spec, show_legend=True)))
+                group = ET.fromstring(fragment)
+                self.assertEqual([p.get("fill") for p in group.findall(".//path")], palette)
+                labels = group.findall(".//g[@id='net-sales-legend']/text")
+                self.assertEqual(len(labels), 8)
+                self.assertEqual(labels[4].get("fill"), palette[2])
+                for label in labels:
+                    self.assertGreaterEqual(_contrast_ratio(label.get("fill"), bg), 4.5)
+                slide, chart = _native(fragment)
+                self.assertIsNone(chart.find(".//c:legend", NS))
+                runs = slide.findall(".//a:r", NS)
+                self.assertEqual([(r.findtext("a:t", namespaces=NS), r.find(".//a:srgbClr", NS).get("val"))
+                                  for r in runs], [(label.text, label.get("fill")[1:]) for label in labels])
+
+    def test_hidden_legend_ignores_long_categories_and_row_count(self):
+        spec = dict(_spec("pie_chart"), frame=[10, 20, 120, 180], show_legend=False,
+                    categories=["Long category " + str(i) for i in range(10)],
+                    series=[dict(name="Share", values=[1] * 10)])
+        group = ET.fromstring(render(spec))
+        self.assertEqual(_payload(group)["plot_area"], dict(x=10, y=50, width=120, height=120))
+        self.assertFalse(ET.fromstring(render(dict(spec, native=False))).findall(".//text"))
+        with self.assertRaisesRegex(ValueError, "show_legend must be boolean"):
+            render(dict(spec, show_legend="false"))
 
     def test_large_pie_and_donut_use_finite_shares_in_both_modes(self):
         for kind in ("pie_chart", "donut_chart"):

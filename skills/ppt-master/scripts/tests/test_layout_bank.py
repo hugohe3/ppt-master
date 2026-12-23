@@ -399,6 +399,31 @@ class LayoutTests(unittest.TestCase):
             found = data[0]["references"][0] if isinstance(data, list) else data
             self.assertEqual(found["binding"], plan)
 
+    def test_aspect_cli_preserves_order_across_formats_and_repeated_flags(self) -> None:
+        path = self._study_file()
+        query = ["--catalog", str(path), "--job", "compare", "--items", "2", "--images", "2"]
+        for args, expected in (
+            (["16:9", "4:3"], [16 / 9, 4 / 3]),
+            (["16:9,1.33"], [16 / 9, 1.33]),
+            ([" 16 / 9 ", "--aspects", " 3 : 2 "], [16 / 9, 1.5]),
+            (["1.78,", "0.75"], [1.78, .75]),
+        ):
+            with self.subTest(args=args), redirect_stdout(StringIO()) as out:
+                self.assertEqual(recall([*query, "--aspects", *args]), 0)
+                ref = json.loads(out.getvalue())[0]["references"][0]
+                self.assertEqual(ref["binding"], catalog_picture_fit(read_catalog(path)[0], expected))
+
+    def test_aspect_cli_rejects_invalid_values_and_wrong_image_count(self) -> None:
+        query = ["--job", "compare", "--items", "2", "--no-local"]
+        for bad in ("0", "-1", "0:2", "3/0", "3:-1", "inf", "nan", "1:2:3", "16:", "bad", "1,,2"):
+            with self.subTest(bad=bad), redirect_stderr(StringIO()) as err:
+                self.assertEqual(recall([*query, "--aspects", bad]), 1)
+                self.assertIn("Invalid --aspects", err.getvalue())
+                self.assertIn("16:9", err.getvalue())
+        with redirect_stderr(StringIO()) as err:
+            self.assertEqual(recall([*query, "--images", "1", "--aspects", "16:9,4:3"]), 1)
+            self.assertIn("--images", err.getvalue())
+
     def test_aspects_choose_fitting_studies_and_only_reorder_with_permission(self) -> None:
         def study(page, first, second):
             return dict(page=page, job="collection", items=2, images=2, charts=0, objects={},

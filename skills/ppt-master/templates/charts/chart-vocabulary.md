@@ -56,6 +56,8 @@ Chart selections remains valid.
 
 ## 5. Part-to-whole and hierarchy
 
+If the page already labels pie or donut slices, see [`show_legend: false`](../../scripts/docs/data-visual.md#category-charts).
+
 | Canonical reference | Encoded relationship |
 |---|---|
 | `chart/pie_chart` | Flat parts of one whole encoded by sector angle and area. |

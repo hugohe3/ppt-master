@@ -145,6 +145,41 @@ class DataVisualExportTests(unittest.TestCase):
         self.assertTrue(8 <= right < 100)
         self.assertIn("%", axes["r"].find("c:numFmt", NS).get("formatCode"))
 
+    def test_hidden_round_legends_expand_verify_and_export_centered(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "share_ppt169_20261223"
+            (project / "images").mkdir(parents=True)
+            for i, kind in enumerate(("pie_chart", "donut_chart"), 1):
+                slide = Slide(project_path=project)
+                slide.chart("share", dict(type=kind, frame=FRAME, show_legend=False, **_cases()[kind]))
+                slide.save(project / "svg_output" / f"{i:02}.svg")
+            receipt = json.loads(_run_cli("data_visual_svg.py", "expand", project))
+            self.assertEqual(receipt["expanded"], 2)
+            report = json.loads(_run_cli("data_visual_svg.py", "verify", project, "--json"))
+            self.assertEqual((report["checked"], report["failed"]), (2, 0))
+            quality = json.loads(_run_cli("svg_quality_checker.py", project, "--quick-generate",
+                                          "--canonical-authoring", "--stage", "final", "--receipt", "json"))
+            self.assertEqual((quality["blocking_count"], quality["warning_count"]), (0, 0), quality)
+            _run_cli("svg_to_pptx.py", project, "--quick-generate", "--draft", "--native-charts-and-tables")
+            with ZipFile(project / "validation" / "preview" / "draft.pptx") as deck:
+                refs = _parse_slide_refs(deck)
+                self.assertEqual(len(refs), 2)
+                for i, ref in enumerate(refs, 1):
+                    center = [] if i == 1 else ["81", "Orders"]
+                    svg = ET.parse(project / "svg_output" / f"{i:02}.svg")
+                    self.assertIsNone(svg.find(".//*[@id='share-legend']"))
+                    self.assertEqual([n.text for n in svg.findall(".//{*}text")], center)
+                    slide = ET.fromstring(deck.read(ref.part_name))
+                    self.assertEqual([n.text for n in slide.findall(".//a:t", NS)], center)
+                    node, = slide.findall(".//c:chart", NS)
+                    chart = ET.fromstring(deck.read(self._target(deck, ref.part_name, node, CHART_REL_TYPE)))
+                    self.assertIsNone(chart.find(".//c:legend", NS))
+                    layout = chart.find(".//c:plotArea/c:layout/c:manualLayout", NS)
+                    x, y, w, h = (float(layout.find(f"c:{key}", NS).get("val")) for key in "xywh")
+                    self.assertAlmostEqual(x + w / 2, .5)
+                    self.assertEqual((y, h), (0, 1))
+                    self.assertAlmostEqual(w * FRAME["width"], FRAME["height"])
+
     def test_advanced_slides_expand_check_and_export(self):
         cases = _advanced_cases()
         with tempfile.TemporaryDirectory() as tmp:

@@ -184,7 +184,7 @@ python3 skills/ppt-master/scripts/composition_recall.py --job compare --items 2 
   working-directory files over library names. Pass the returned `catalog` unchanged to `s.study`.
 - Reserve copy space with `--reserve X Y W H` in frame fractions, e.g. `--reserve .34 .70 .32 .22`.
   Matching item counts come first. Overlapping media lower the rank. Check backgrounds, masks and contrast.
-- Add `--aspects 1.778 .75 1.333 .8` to match a known set of image width/height ratios. The query keeps studies whose estimated main picture count matches, ignoring full backgrounds and small ornaments. Within comparable matches it prefers the highest minimum `box_retained`. Each value is the fraction of an original that would fit its rectangle before silhouette clipping. A fractional `--frame` scales the study canvas. Check subjects and reading order visually. `binding.slots` lists picture numbers in input order. For interchangeable peers only, `--reorder` may swap slots to improve the worst crop.
+- Pass positive width/height ratios in reading order, e.g. `--aspects 16:9,.75 4/3 --aspects .8`. Spaces, commas and repeated flags can be mixed. The query keeps studies whose estimated main picture count matches, ignoring full backgrounds and small ornaments. Within comparable matches it prefers the highest minimum `box_retained`. Each value is the fraction of an original that would fit its rectangle before silhouette clipping. A fractional `--frame` scales the study canvas. Check subjects and reading order visually. `binding.slots` lists picture numbers in input order. For interchangeable peers only, `--reorder` may swap slots to improve the worst crop.
 - Each `references[].layout` summarizes principal picture count, proportions, arrangement and the busiest text zones. Use a match directly below. For object-order diagnostics, `composition_recall.py --catalog "catalog.json" --page 4 --frame 0 0 1280 720` returns boxes, projected clips and picture options. New catalogs store a rounded custom contour as `roundRectAxes` only when expanding its coordinates reproduces every original command. `catalog_clips` also reads the original command lists and presets.
 - `--frame` sets the coordinate system for the result. For job suggestions the default `--gap` is 16 in slide units and zero for a frame within the unit square (`--frame 0 0 1 1`). Explicit gaps use the frame units. `--reserve` always uses fractions.
 
@@ -653,6 +653,13 @@ For new SVGs and templates see [`shared-standards-core.md`](../../references/sha
 §1.5 and the [registry checks](./svg-contract.md#15-authored-native-powerpoint-presets--machine-contract).
 
 ## Native connector bindings
+
+In `svg_slide.py`, give each target an `id` and draw shapes and connectors in either order.
+Use `g.connector("straightConnector1", start_target="a:right", end_target="b:left")`
+or the same call on `Slide`. A named side (`top`, `right`, `bottom`, `left`) snaps bound
+ends to actual sites after rotation. Ties favor the center, then the lowest Office index.
+Supply `x, y, w, h` for a free endpoint or numeric-only bindings, which retain the
+authored frame. The SVG stores numeric indices in either case.
 
 Attach either end to a unique same-slide SVG shape ID and a zero-based Office site.
 For a horizontal link from (200, 140) to (400, 140) between rectangles, run

@@ -49,7 +49,19 @@ DOCX 转换会把内嵌图片素材抽取到配套素材目录，并写入图片
 
 ## Q: PPT Master 支持哪些 AI 工具？
 
-PPT Master 可以在任何能读取文件和执行命令、支持 Agent 的 AI 工具中运行——**Claude Code**（CLI / VS Code / JetBrains / Web）、**VS Code Copilot**、**Codex** 等均可使用。所选 host 负责自身的安装与鉴权；安装后的工作目录模型见[快速入门](./getting-started.md)。
+PPT Master 可以在任何能读取文件和执行命令、支持 Agent 的 AI 工具中运行——**Claude Code**（CLI / VS Code / JetBrains / Web）、**VS Code Copilot**、**Codex**、**DeepSeek Harness（DSH）** 等均可使用。所选 host 负责自身的安装与鉴权；安装后的工作目录模型见[快速入门](./getting-started.md)。
+
+## Q: 怎么在 DeepSeek Harness（DSH）这类桌面 / Web Agent 工具里使用 PPT Master？
+
+只要所使用的会话预设具备**本地文件读写**和**命令执行**能力（DSH 标准预设已内置），**无需安装第三方封装插件**，直接用原版仓库或官方技能包即可运行：
+
+| 使用方式 | 操作步骤 |
+|---|---|
+| **方式 1：直接使用已下载的完整仓库（最省心）** | 在 DSH 中「添加/打开工作区」，选中包含 `AGENTS.md` 与 `skills/` 的仓库根目录（如 `D:\ppt-master`），新建会话后让 AI 先读取 `AGENTS.md` 和 `skills/ppt-master/SKILL.md` 再按工作流生成。 |
+| **方式 2：保留完整仓库，并在任意工作区自动发现 Skill** | 在 DSH 的 Skill 文件系统设置中将 `<仓库根目录>/skills`（注意是 `skills` 目录本身，而不是仓库根或内层 `skills/ppt-master`）加入 `customSkillDirs`；或在 `~/.dsh/skills/ppt-master` 建立指向 `<仓库根目录>/skills/ppt-master` 的目录联接 / 软链接。 |
+| **方式 3：只使用官方 Release 纯技能包** | 从 [Releases](https://github.com/hugohe3/ppt-master/releases) 下载 `ppt-master-skill-*.zip`，将解压后内层完整的 `ppt-master/skills/ppt-master/` 目录复制到 `~/.dsh/skills/ppt-master/`（或 `~/.agents/skills/ppt-master/`），并在该目录下安装 `requirements.txt`。 |
+
+> **Python 解释器提示**：DSH Desktop 等桌面应用可能自带独立 Python。如果命令行验证通过但对话里报缺包，先在装好依赖的终端运行 `python -c "import sys; print(sys.executable)"`（macOS/Linux 用 `python3`），把输出的解释器完整路径直接告诉 AI 即可，无需重装环境。
 
 ## Q: 我下载过旧版本，怎么更新到最新版？
 

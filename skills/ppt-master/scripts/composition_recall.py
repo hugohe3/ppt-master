@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import sys
 from collections import Counter
 from dataclasses import dataclass, field
@@ -749,6 +750,26 @@ class CompositionStudy:
         return self._slide._study_photos(layers, order, group, ids)
 
 
+def _parse_aspects(groups: list[list[str]]) -> list[float]:
+    """Keep picture order across repeated flags, comma lists and space-separated values."""
+    aspects = []
+    for group in groups:
+        text = re.sub(r"\s*([,:/])\s*", r"\1", " ".join(group).strip())
+        for item in re.split(r",|\s+", text):
+            width, sep, height = item.replace("/", ":").partition(":")
+            try:
+                w, h = float(width), float(height) if sep else 1.0
+                ratio = w / h
+                if h <= 0 or not 0 < ratio < math.inf:
+                    raise ValueError
+            except (ValueError, ZeroDivisionError) as exc:
+                raise ValueError(
+                    f"Invalid --aspects value {item!r}. Use finite positive values like 1.78, 16:9 or 16/9"
+                ) from exc
+            aspects.append(ratio)
+    return aspects
+
+
 def main(argv: list[str] | None = None) -> int:
     from pptx_ooxml.layout_techniques import TREATMENTS
 
@@ -759,7 +780,9 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--page", type=int, help="Scale one catalog study to --frame")
     parser.add_argument("--items", type=int, help="Semantic units, independent of image count")
     parser.add_argument("--images", type=int, help="Available photos, including zero")
-    parser.add_argument("--aspects", type=float, nargs="+", help="Source width/height ratios in reading order")
+    parser.add_argument("--aspects", action="append", nargs="+", metavar="RATIO",
+                        help="Positive picture ratios in reading order (1.78, 16:9 or 16/9). "
+                             "Separate with spaces or commas, or repeat --aspects")
     parser.add_argument("--reorder", action="store_true",
                         help="Allow independent pictures to change places to reduce cropping")
     parser.add_argument("--technique", choices=sorted({*TREATMENTS.values(), "alpha-gradient"}),
@@ -779,9 +802,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.reorder and not args.aspects:
             raise ValueError("Use --reorder with --aspects for unordered pictures")
         if args.aspects:
-            if args.images not in (None, len(args.aspects)) or not all(
-                    math.isfinite(v) and v > 0 for v in args.aspects):
-                raise ValueError("Supply one finite positive --aspects value per picture")
+            args.aspects = _parse_aspects(args.aspects)
+            if args.images not in (None, len(args.aspects)):
+                raise ValueError("Supply one --aspects value per picture (--images)")
             args.images = len(args.aspects)
         if args.page is not None:
             if not args.catalog or not args.frame:

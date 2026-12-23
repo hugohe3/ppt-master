@@ -70,6 +70,7 @@ from svg_draft import (  # noqa: E402
     _paint,
     polar,
 )
+from svg_to_pptx.drawingml.connectors import connection_sites  # noqa: E402
 from svg_to_pptx.drawingml.elements import (  # noqa: E402
     _INLINE_FORMULA_KEY,
     _read_image_size,
@@ -79,13 +80,17 @@ from svg_to_pptx.drawingml.elements import (  # noqa: E402
 from svg_to_pptx.drawingml.hyperlinks import HYPERLINK_RID_KEY  # noqa: E402
 from svg_to_pptx.drawingml.paths import parse_svg_path, transform_path_commands  # noqa: E402
 from svg_to_pptx.drawingml.utils import (  # noqa: E402
+    EMU_PER_PX,
     PROJECT_GRADIENT_TAGS,
     PROJECT_STROKE_ENUM_VALUES,
     PROJECT_TEXT_IMAGE_FILL_ATTR,
     PROJECT_TEXT_IMAGE_FILL_MODES,
     PRST_DASH_TO_ARRAY,
     SVG_NS,
+    _rotate_matrix,
+    accumulated_transform_matrix,
     format_project_stroke_miterlimit,
+    matrix_multiply,
     parse_project_stroke_dasharray,
     parse_project_stroke_miterlimit,
     parse_transform_matrix,
@@ -94,6 +99,7 @@ from svg_to_pptx.drawingml.utils import (  # noqa: E402
     project_paint_reference_errors,
     project_transform_errors,
     resolve_url_id,
+    transform_point,
 )
 from svg_to_pptx.native_objects import INLINE_FORMULA_ATTR, inline_formula_marker_errors  # noqa: E402
 from svg_to_pptx.native_objects.marker_common import _apply_matrix_bbox, _fallback_bbox  # noqa: E402
@@ -119,10 +125,11 @@ from text_measure import (  # noqa: E402
 
 Frame = tuple[float, float, float, float]
 Adjustments = Mapping[str, str | int | float]
-Target = tuple[str, int] | str | None
+Target = tuple[str, int | str] | str | None
 Clip = str | Sequence[Point]
 Stops = Iterable[tuple[float, Paint] | tuple[float, str, float]]
 _ID_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_.:-]*")
+_SIDES = {"top": (1, -1), "right": (0, 1), "bottom": (1, 1), "left": (0, -1)}
 _IMAGE_ANCHORS = {
     "top-left": "xMinYMin", "top": "xMidYMin", "top-right": "xMaxYMin",
     "left": "xMinYMid", "center": "xMidYMid", "right": "xMaxYMid",
@@ -175,13 +182,76 @@ def _target(value):
     if value is None:
         return None
     if isinstance(value, str):
-        from preset_shape_svg import _parse_target
+        name, _, site = value.rpartition(":")
+        if site.isascii() and site.isdecimal():
+            site = int(site)
+    elif isinstance(value, tuple) and len(value) == 2:
+        name, site = value
+    else:
+        raise ValueError("Use 'ID:side' or (shape_id, site_index) for a connector target")
+    if not isinstance(name, str) or not _ID_RE.fullmatch(name):
+        raise ValueError(f"Invalid connector target {value!r}. Use 'ID:right' or 'ID:IDX'")
+    if type(site) is int or (isinstance(site, str) and site in _SIDES):
+        return name, site
+    raise ValueError(f"Invalid connector site {site!r}. Use top, right, bottom, left or a numeric site index")
 
-        return _parse_target(value)
-    if (not isinstance(value, tuple) or len(value) != 2
-            or not isinstance(value[0], str) or type(value[1]) is not int):
-        raise ValueError("Use (shape_id, site_index) or 'ID:IDX' for a connector target")
-    return value
+
+def _side_index(sites: list[Point], side: str) -> int:
+    """Rank page-space sites by outward projection, then centrality, then Office order."""
+    axis, sign = _SIDES[side]
+    transverse = [point[1 - axis] for point in sites]
+    middle = (min(transverse) + max(transverse)) / 2
+    # Ignore floating-point noise at symmetric sites after rotation.
+    return min(range(len(sites)), key=lambda i: (
+        round(-sign * sites[i][axis], 6), round(abs(transverse[i] - middle), 6),
+    ))
+
+
+def _snap_connector(node, parents, by_id, preset, frame, options):
+    """Bind named sides to the same projected sites the checker and exporter use."""
+    x, y, w, h = frame
+    rotate = _rotation_degrees(options["rotate"])
+    rotation = _rotate_matrix(rotate, x + w / 2, y + h / 2)
+    # Slide groups support rotation only. Its transpose maps page deltas back to local axes.
+    a, b, c, d, tx, ty = accumulated_transform_matrix(parents[id(node)], parents)
+
+    def resolve(target, point):
+        if target is None:
+            return None, transform_point(rotation, *point)
+        name, site = target
+        if name not in by_id:
+            raise ValueError(f"Missing connector target {name!r}. Give a shape on this slide that id")
+        sites = connection_sites(by_id[name], parents)
+        if not sites:
+            raise ValueError(f"Target {name!r} has no native connection sites. Bind a preset, rect or ellipse")
+        index = _side_index(sites, site) if isinstance(site, str) else site
+        if not 0 <= index < len(sites):
+            raise ValueError(f"Target {name!r} has invalid site {index}, use 0..{len(sites) - 1}")
+        px, py = sites[index]
+        local = transform_point((a, c, b, d, 0, 0), px - tx, py - ty)
+        return (name, index), local
+
+    inverse = preset == "lineInv"
+    start, (x1, y1) = resolve(options["start_target"], (x, y + h if inverse else y))
+    end, (x2, y2) = resolve(options["end_target"], (x + w, y if inverse else y + h))
+    # Rebuild the preset in its local axes. Reflections preserve directed line ends.
+    dx, dy = transform_point(_rotate_matrix(-rotate), x2 - x1, y2 - y1)
+    dx, dy = (v if round(v * EMU_PER_PX) else 0 for v in (dx, dy))
+    if dx == dy == 0:
+        raise ValueError("Connector endpoints coincide. Choose distinct sites")
+    cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
+    frame = (cx - abs(dx) / 2, cy - abs(dy) / 2, abs(dx), abs(dy))
+    flip_x = dx < 0
+    flip_y = dy > 0 if inverse else dy < 0
+    bound = dict(options, start_target=start, end_target=end)
+    rendered = ET.fromstring(render_preset_shape_fragment(preset, frame, **bound))
+    if flip_x or flip_y:
+        sx, sy = -1 if flip_x else 1, -1 if flip_y else 1
+        flip = (sx, 0, 0, sy, cx * (1 - sx), cy * (1 - sy))
+        matrix = matrix_multiply(_rotate_matrix(rotate, cx, cy), flip)
+        rendered.set("transform", "matrix(" + _numbers(matrix) + ")")
+    node.attrib = rendered.attrib
+    node[:] = rendered
 
 
 @dataclass(frozen=True)
@@ -711,6 +781,7 @@ class Slide:
         self.project_path = Path(project_path).absolute() if project_path is not None else None
         self._ids: set[str] = set()
         self._groups: list[Group] = []
+        self._side_connectors: dict[ET.Element, tuple[str, Frame, dict]] = {}
         self._defs = ET.Element("defs")
         self._markers: dict[tuple, str] = {}
         self._root = ET.Element("svg", _attrs(
@@ -1021,14 +1092,19 @@ class Slide:
         filter_id = resolve_url_id(filter)
         if filter is not None and (not filter_id or filter != f"url(#{filter_id})"):
             raise ValueError("Pass the filter reference from drop_shadow() or glow()")
+        start, end = _target(start), _target(end)
         style = _style(fill, stroke, stroke_width, opacity, dash) | _stroke_attrs(cap, join, miterlimit)
         self._line_ends(style, *markers)
         kind = "connector" if connector else "shape"
-        return ET.fromstring(render_preset_shape_fragment(
-            preset, frame, name=name, element_id=self._id(id, "connector" if connector else "preset"),
-            object_kind=kind, adjustments=adjustments, rotate=rotate, style=style, filter_id=filter_id,
-            start_target=_target(start), end_target=_target(end),
-        ))
+        options = dict(name=name, element_id=self._id(id, "connector" if connector else "preset"),
+                       object_kind=kind, adjustments=adjustments, rotate=rotate, style=style, filter_id=filter_id,
+                       start_target=start, end_target=end)
+        if any(target and isinstance(target[1], str) for target in (start, end)):
+            # Keep z-order while waiting for later targets and automatic subgroup pivots.
+            node = ET.Element("g", id=options["element_id"])
+            self._side_connectors[node] = (preset, frame, options)
+            return node
+        return ET.fromstring(render_preset_shape_fragment(preset, frame, **options))
 
     def preset(self, preset: str, x: float, y: float, w: float, h: float, *,
                fill: Paint = "none", stroke: Paint = "none", stroke_width: float = 1,
@@ -1044,7 +1120,7 @@ class Slide:
         ))
         return self
 
-    def connector(self, preset: str, x: float, y: float, w: float, h: float, *,
+    def connector(self, preset: str, x: float = 0, y: float = 0, w: float = 0, h: float = 0, *,
                   start_target: Target = None, end_target: Target = None, stroke: Paint = "#333333",
                   stroke_width: float = 1, dash: Dash = None, marker_start: str | None = None,
                   marker_end: str | None = None, marker_size: str = "med", adjust: Adjustments | None = None,
@@ -1362,8 +1438,15 @@ class Slide:
 
     def _render(self, directory):
         omitted = set()
+        if self._side_connectors:
+            for group in self._groups:
+                group._extent(anchors_only=True)
+            parents = {id(child): node for node in self._root.iter() for child in node}
+            by_id = {node.get("id"): node for node in self._root.iter() if node.get("id")}
+            for node, args in self._side_connectors.items():
+                _snap_connector(node, parents, by_id, *args)
         for group in self._groups:
-            if group._omitted_arc and not group._frames and not group._subgroups:
+            if group._omitted_arc and not group._frames and not group._wires and not group._subgroups:
                 # A separately animated gauge value may legitimately be zero.
                 omitted.add(group._node.get("id"))
             else:
@@ -1724,6 +1807,7 @@ class Group:
         self._content = self._node
         self._bounds = bounds
         self._frames: list[Rect] = []
+        self._wires: list[ET.Element] = []
         self._omitted_arc = False
         self._staging = morph_staging
         if morph_staging:
@@ -1734,7 +1818,7 @@ class Group:
 
     def __exit__(self, exc_type, exc_value, traceback) -> None:
         if exc_type is None and self is not self._root:
-            self._extent()
+            self._extent(anchors_only=bool(self._slide._side_connectors))
 
     def subgroup(self, group_id: str, *, rotate: float = 0, pivot: Point | None = None,
                  href: str | None = None, alt: str | None = None) -> Group:
@@ -1764,10 +1848,17 @@ class Group:
         self._content = area
         return self
 
-    def _extent(self) -> Rect:
+    def _extent(self, *, anchors_only: bool = False) -> Rect | None:
         """Recompute bottom-up so chained edits and repeated renders use the same geometry."""
-        frames = self._frames + [child._extent() for child in self._subgroups]
+        children = (child._extent(anchors_only=anchors_only) for child in self._subgroups)
+        frames = self._frames + [frame for frame in children if frame is not None]
+        if not anchors_only:
+            frames.extend(self._node_frame(node) for node in self._wires)
         if not frames:
+            if anchors_only and (self._wires or self._subgroups or self._omitted_arc):
+                if self._rotate:
+                    self._node.set("transform", _preset_rotation(*(self._pivot or (0, 0)), 0, 0, self._rotate))
+                return None
             raise ValueError(f"Empty group {self._node.get('id')!r}")
         if self is not self._root:
             # The exporter otherwise flattens a single shape into its parent.
@@ -1779,8 +1870,12 @@ class Group:
         right, bottom = max(r.right for r in frames), max(r.bottom for r in frames)
         frame = Rect(x, y, right - x, bottom - y)
         if self._rotate:
-            frame = _rotate_frame(self._node, frame, self._rotate, self._pivot)
+            # Snapped connectors contribute to the bounds, never to their own rotation pivot.
+            if anchors_only or not self._slide._side_connectors:
+                pivot = self._pivot or (frame.cx, frame.cy)
+                self._node.set("transform", _preset_rotation(*pivot, 0, 0, self._rotate))
             matrix = parse_transform_matrix(self._node.get("transform"))
+            frame = _transformed_frame(frame, matrix)
             for text_frame, container, group_id, lines in self._rotated_text:
                 self._check_text_frame(_transformed_frame(text_frame, matrix), container, group_id, lines)
         return frame
@@ -1806,14 +1901,22 @@ class Group:
             raise ValueError("Group bounds must fit the canvas")
         self._node.set("data-pptx-bounds", _numbers(frame))
 
+    @staticmethod
+    def _node_frame(node) -> Rect:
+        bounds = _fallback_bbox(node)
+        if bounds is None:
+            raise ValueError(f"Empty {node.tag} geometry")
+        x, y, right, bottom = bounds
+        pad = float(node.get("stroke-width", 0)) / 2
+        return Rect(x - pad, y - pad, right - x + 2 * pad, bottom - y + 2 * pad)
+
     def _add(self, node, frame=None, *, rotate=0):
+        if node in self._slide._side_connectors:
+            self._wires.append(node)
+            self._content.append(node)
+            return self
         if frame is None:
-            bounds = _fallback_bbox(node)
-            if bounds is None:
-                raise ValueError(f"Empty {node.tag} geometry")
-            x, y, right, bottom = bounds
-            pad = float(node.get("stroke-width", 0)) / 2
-            frame = Rect(x - pad, y - pad, right - x + 2 * pad, bottom - y + 2 * pad)
+            frame = self._node_frame(node)
         if rotate:
             frame = _rotate_frame(node, frame, rotate)
         self._frames.append(frame)
@@ -2142,7 +2245,7 @@ class Group:
             name=name,
         ))
 
-    def connector(self, preset: str, x: float, y: float, w: float, h: float, *,
+    def connector(self, preset: str, x: float = 0, y: float = 0, w: float = 0, h: float = 0, *,
                   start_target: Target = None, end_target: Target = None, stroke: Paint = "#333333",
                   stroke_width: float = 1, dash: Dash = None, marker_start: str | None = None,
                   marker_end: str | None = None, marker_size: str = "med", adjust: Adjustments | None = None,
@@ -2303,7 +2406,7 @@ halo = s.radial_gradient([(0,"#FFFFFF"),(1,"#55AAFF",0.3)],fx=0.4,fy=0.6)
 shadow, glow = s.drop_shadow(dx=0,dy=4,blur=6,opacity=0.2), s.glow(blur=8)
 tile = s.pattern("smGrid",fg="#22778A",bg="none",fg_opacity=0.3)  # 54 patterns
 s.preset("hexagon",1080,50,80,70,fill="#22778A",rotate=15,filter=shadow)
-# s.preset_layout(preset,x,y,w,h,adjust=...,rotate=...) -> text_rect, text_corners, sites
+# s.preset_layout(prst,x,y,w,h,adjust=...,rotate=...) -> text_rect,text_corners,sites. Prefer :top/:right/:bottom/:left
 # s.group(id,role="footer") skips auto motion. No nested links or linked trigger_shape.
 # grid.content: Rect, right/bottom/cx/cy/size, inset(12,8), split_h([2,1],gap=20), split_v, cells(2,3)
 # Group only: g.text x=anchor (middle:cx,end:right), y=top-of-box. valign="middle": box_h= or container=
@@ -2323,7 +2426,7 @@ with s.group("hero-copy") as g:  # bounds=Rect(...), off-canvas morph_staging
     g.icon("chunk-filled/route",72,450,size=32)
     g.rect(340,420,80,40,rx=8,id="src",fill=(tile,0.8),filter=shadow)
     g.preset("snip2DiagRect",520,440,40,80,rotate=90,id="dst",fill=grad)
-    g.connector("bentConnector3",420,440,80,40,start_target=("src",3),end_target="dst:1",marker_end="arrow")
+    g.connector("bentConnector3",start_target="src:right",end_target="dst:left",marker_end="arrow")
     parts = [dict(type="rect",frame=f) for f in ([240,450,80,36],[275,440,8,60])]
     g.boolean("partition",parts,piece_fills=[grad,halo],exclude_cutters=True)
 # union/subtract/intersect/combine(xor)/fragment/partition. Text operand: text,x,y,font_size,font_family
