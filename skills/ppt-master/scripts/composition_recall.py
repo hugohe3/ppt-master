@@ -41,7 +41,44 @@ if str(_SCRIPTS) not in sys.path:
 from console_encoding import configure_utf8_stdio  # noqa: E402
 from pptx_effects import picture_effect_attributes  # noqa: E402
 
+_BUILTIN_STUDIES = _SCRIPTS.parent / "templates/compositions"
 _STUDIES = _SCRIPTS.parent / "templates/local/compositions"
+_CATALOG_ERRORS = (OSError, ValueError, TypeError, KeyError, RuntimeError, ArithmeticError, SyntaxError)
+
+
+def _library_catalog(name: str) -> list[dict]:
+    """Resolve a library name once for discovery, CLI queries and Slide.study()."""
+    local, builtin = _STUDIES / name, _BUILTIN_STUDIES / name
+    path = local if local.is_file() else builtin
+    try:
+        # Only return a bare name if the CLI cannot mistake it for a working-directory file.
+        return read_catalog(path, absolute=Path(name).is_file())
+    except _CATALOG_ERRORS as exc:
+        if path != local or not builtin.is_file():
+            raise
+        print(f"Skipping {name}: {exc}", file=sys.stderr)
+        return read_catalog(builtin, absolute=True)
+
+
+def _load_study(catalog: str | Path, *, cli: bool = False) -> list[dict]:
+    """Honor explicit paths and preserve CLI lookup of existing working-directory files."""
+    path = Path(catalog)
+    if path.name == str(catalog) and not (cli and path.is_file()):
+        if (_STUDIES / path).is_file() or (_BUILTIN_STUDIES / path).is_file():
+            return _library_catalog(path.name)
+    return read_catalog(path, absolute=True)
+
+
+def _load_discovered_catalogs() -> list[dict]:
+    names = {path.name for root in (_STUDIES, _BUILTIN_STUDIES) for path in root.glob("*.regions.json")}
+    rows = []
+    for name in sorted(names):
+        try:
+            rows.extend(_library_catalog(name))
+        except _CATALOG_ERRORS as exc:
+            print(f"Skipping {name}: {exc}", file=sys.stderr)
+    return rows
+
 
 # Test a perceptual relationship before selecting a treatment. These prompts
 # also work without a study library and when an entirely flat design fits.
@@ -465,10 +502,14 @@ def _picture_layers(row, selected, scale=1):
         for role in ("picture", "picture-fill"):
             for layer in targets.get(role, []):
                 settings = layer["settings"]
+                objects = layer["objects"]
+                if (not isinstance(settings, dict) or not isinstance(objects, list)
+                        or any(n is not None and type(n) is not int for n in objects)):
+                    raise ValueError("Invalid picture treatment layer")
                 if name == "picture-opacity":
                     opacity = settings.get("opacity")
                     if type(opacity) in (int, float) and 0 <= opacity <= 1:
-                        yield name, layer["objects"], "opacity", opacity
+                        yield name, objects, "opacity", opacity
                     continue
                 key = name.replace("-", "_")
                 try:
@@ -479,7 +520,7 @@ def _picture_layers(row, selected, scale=1):
                 except (KeyError, TypeError, ValueError, OverflowError):
                     # Older studies may contain unresolved theme placeholders or unsupported fields.
                     continue
-                yield name, layer["objects"], key, value
+                yield name, objects, key, value
 
 
 def _linked_treatments(row):
@@ -541,22 +582,40 @@ def reference_candidates(catalog: list[dict], job: str, items: int, images: int 
             for row, plan in sorted(matches, key=rank)[:3]]
 
 
-def read_catalog(path: Path) -> list[dict]:
+def read_catalog(path: Path, *, absolute: bool = False) -> list[dict]:
     """Keep numeric study data separate from the private bank and all slide content."""
-    rows = json.loads(path.read_text(encoding="utf-8-sig"))
-    if not isinstance(rows, list):
-        raise ValueError("Use the list produced by layout_bank.py catalog")
+    resolved = path.resolve()
+    if path.suffix.lower() != ".json" or resolved.suffix.lower() != ".json":
+        raise ValueError("Supply a JSON study catalog, not a presentation or bank")
+    rows = json.loads(resolved.read_text(encoding="utf-8-sig"))
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("Use a nonempty list produced by layout_bank.py learn or catalog")
+    pages = set()
     for row in rows:
         if (not isinstance(row, dict) or row.get("job") not in RECIPES or not isinstance(row.get("objects"), dict)
                 or any(type(row.get(k)) is not int or row[k] < 0 for k in ("page", "images", "charts"))
-                or row["page"] < 1 or (row.get("items") is not None and
-                                      (type(row["items"]) is not int or row["items"] < 1))):
+                or row["page"] < 1 or row["page"] in pages
+                or (row.get("items") is not None and (type(row["items"]) is not int or row["items"] < 1))):
             raise ValueError(f"Invalid composition study in {path.name}")
+        page = row["page"]
+        pages.add(page)
         design = row.get("design", {})
         if not isinstance(design, dict) or not isinstance(design.get("treatments", {}), dict):
             raise ValueError(f"Invalid treatment study in {path.name}")
+        if not isinstance(row.get("regions"), list) or not row["regions"]:
+            raise ValueError(f"Invalid regions list in {path.name}")
+        # Reject unusable geometry and links before a local file can shadow a working study.
+        try:
+            _picture_frame(row, None)
+            boxes = catalog_regions([row], page, (0, 0, 1000, 1000))
+            clips = catalog_clips([row], page, boxes)
+            if clips.keys() != row.get("clips", {}).keys() or not all(clips.values()):
+                raise ValueError("Use contours for existing picture windows")
+            catalog_picture_styles([row], page)
+        except (AttributeError, TypeError, KeyError, ValueError, ArithmeticError) as exc:
+            raise ValueError(f"Invalid composition study on page {page} in {path.name}") from exc
         row.setdefault("items", None)
-        row["catalog"] = path.name
+        row["catalog"] = str(resolved) if absolute else path.name
     return rows
 
 
@@ -655,12 +714,9 @@ class CompositionStudy:
     def __init__(self, slide: Slide, catalog: str | Path, *, page: int, frame: Rect | Frame) -> None:
         from svg_slide import Rect
 
-        path = Path(catalog)
-        if path.name == str(catalog):
-            path = _STUDIES / path
         if type(page) is not int or page < 1:
             raise ValueError("Choose a positive catalog page number")
-        row = _study(read_catalog(path), page)
+        row = _study(_load_study(catalog), page)
         self._slide, self._page, self._catalog = slide, page, [row]
         boxes = catalog_regions(self._catalog, page, tuple(frame))
         self.slots = {key: StudySlot(key, Rect(*box)) for key, box in boxes.items()}
@@ -697,7 +753,7 @@ def main(argv: list[str] | None = None) -> int:
     from pptx_ooxml.layout_techniques import TREATMENTS
 
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[2])
-    parser.add_argument("--project", type=Path, help="Associate the query with an existing project workflow log")
+    parser.add_argument("--project", type=Path, help=argparse.SUPPRESS)  # Accepted by older authoring scripts.
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--job", choices=tuple(RECIPES), action="append")
     mode.add_argument("--page", type=int, help="Scale one catalog study to --frame")
@@ -711,8 +767,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--reserve", type=float, nargs=4, metavar=("X", "Y", "W", "H"),
                         help="Prefer studies with this area clear of pictures and charts, in fractions of the frame")
     sources = parser.add_mutually_exclusive_group()
-    sources.add_argument("--catalog", type=Path, help="Use only the supplied content-free catalog")
-    sources.add_argument("--no-local", action="store_true", help="Propose new regions without local studies")
+    sources.add_argument("--catalog", type=str, help="Use only the supplied content-free catalog")
+    sources.add_argument("--no-local", action="store_true",
+                         help="Propose new regions without built-in or local studies")
     parser.add_argument("--frame", type=float, nargs=4, metavar=("X", "Y", "W", "H"),
                         help="Output coordinates, e.g. 64 80 1152 520 in slide units or 0 0 1 1 for fractions")
     parser.add_argument("--gap", type=float,
@@ -729,7 +786,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.page is not None:
             if not args.catalog or not args.frame:
                 raise ValueError("Provide --catalog and --frame with --page")
-            catalog = read_catalog(args.catalog)
+            catalog = _load_study(args.catalog, cli=True)
             boxes = catalog_regions(catalog, args.page, args.frame)
             row = _study(catalog, args.page)
             result = {"page": args.page, "boxes": boxes, "clips": catalog_clips(catalog, args.page, boxes),
@@ -743,17 +800,9 @@ def main(argv: list[str] | None = None) -> int:
         options = [recommend(job, args.items, args.images) for job in args.job]
         catalog = []
         if args.catalog:
-            catalog = read_catalog(args.catalog)
-            # A returned filename always refers to the local library. Preserve explicit paths.
-            source = str(args.catalog.absolute())
-            for row in catalog:
-                row["catalog"] = source
+            catalog = _load_study(args.catalog, cli=True)
         elif not args.no_local:
-            for path in sorted(_STUDIES.glob("*.regions.json")):
-                try:
-                    catalog.extend(read_catalog(path))
-                except (OSError, ValueError, TypeError) as exc:
-                    print(f"Skipping {path.name}: {exc}", file=sys.stderr)
+            catalog = _load_discovered_catalogs()
         if catalog or args.catalog:
             for option in options:
                 option["references"] = reference_candidates(
@@ -776,7 +825,7 @@ def main(argv: list[str] | None = None) -> int:
                 option["boxes"] = composition_regions(option["job"], args.items, args.frame, gap=args.gap)
         print(json.dumps(options, ensure_ascii=False, separators=(",", ":")))
         return 0
-    except (OSError, ValueError, TypeError, KeyError) as exc:
+    except _CATALOG_ERRORS as exc:
         print(f"Composition recall failed: {exc}", file=sys.stderr)
         return 1
 

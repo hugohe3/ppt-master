@@ -27,7 +27,7 @@ from typing import TextIO
 WORKFLOW_LOG_RELATIVE_PATH = Path("validation/workflow.log")
 PROJECT_PATH_ENV = "PPT_MASTER_PROJECT_PATH"
 DISABLE_TRANSCRIPT_ENV = "PPT_MASTER_DISABLE_WORKFLOW_TRANSCRIPT"
-_EXCLUDED_ENTRYPOINTS = {"workflow_log.py"}
+_EXCLUDED_ENTRYPOINTS = {"workflow_log.py", "composition_recall.py"}
 _CRITICAL_MARKERS = ("[ERROR]", "[FAIL]")
 _ALWAYS_RETAIN_MARKERS = (
     "[POSTFLIGHT]",

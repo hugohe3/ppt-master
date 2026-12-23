@@ -63,3 +63,9 @@ See [`VISUALIZATION_TEMPLATE_AUTHORING.md`](./VISUALIZATION_TEMPLATE_AUTHORING.m
 ## Sound Library
 
 [`sounds/`](./sounds/) is selected only through the post-motion pass in [`animations.md`](../references/animations.md) §2.2 ([usage](./sounds/README.md)); it is never a template or planning resource.
+
+## Composition Studies
+
+[`compositions/`](./compositions/) holds built-in geometry and treatment studies (`*.regions.json`) queried by
+`composition_recall.py` and bound via `Slide.study()`. Personal catalogs live under Git-ignored
+`templates/local/compositions/`. See [`svg-pipeline.md`](../scripts/docs/svg-pipeline.md) for `layout_bank.py learn`.

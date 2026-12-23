@@ -206,7 +206,9 @@ Motion implementation is owned by [`animations.md`](./animations.md); these entr
 
 **Reference — adaptable regions.** For jobs from [`visual-intent.md`](./visual-intent.md) §2, use `composition_recall.composition_regions(job, items, (x,y,w,h), gap=16)`. Feed named rectangles into editable text, photos, plots or grouped evidence. Confirm the lead and grouping from content. Verify each caption fits. When facts conflict with an attractive silhouette, change the regions.
 
-**Local study** — With `study = s.study(catalog, page=N, frame=box)`, read `study.pictures` and `study.texts` in visual order. Move a slot’s `.box` or skip decoration before `study.photos(files, group="views")`. Clips follow the new frames. See `svg_slide.py describe photo` for separate entrances and optional treatments.
+**Composition study** — With `study = s.study(catalog, page=N, frame=box)`, read `study.pictures` and `study.texts`
+in visual order. Move a slot’s `.box` or skip decoration before `study.photos(files, group="views")`.
+Clips follow the new frames. See `svg_slide.py describe photo` for separate entrances and optional treatments.
 
 | Pass | Decision |
 |---|---|

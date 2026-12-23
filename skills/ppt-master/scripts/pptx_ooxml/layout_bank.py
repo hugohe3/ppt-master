@@ -18,10 +18,13 @@ from __future__ import annotations
 
 import json
 import math
+import os
+import re
 import shutil
 import tempfile
 from collections import Counter
 from contextlib import contextmanager
+from itertools import islice
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -306,11 +309,15 @@ def _anchor_boxes(nodes, width, height, ancestors=()):
         if node.kind == "graphicFrame":
             roles.append("chart" if xml.find(".//c:chart", NS) is not None else
                          "table" if xml.find(".//a:tbl", NS) is not None else "graphic")
-        if not roles or min(frame.w, frame.h) <= 0:
+        if (not roles
+                or not all(math.isfinite(v) for v in (frame.x, frame.y, frame.w, frame.h))
+                or min(frame.w, frame.h) <= 0):
             continue
         transforms = (frame, *ancestors)
         corners = [(x, y) for x in (frame.x, frame.x + frame.w) for y in (frame.y, frame.y + frame.h)]
         xs, ys = zip(*_project(corners, transforms))
+        if not all(math.isfinite(v) for v in (*xs, *ys)):
+            continue
         x1, x2 = max(0, round(1000*min(xs)/width)), min(1000, round(1000*max(xs)/width))
         y1, y2 = max(0, round(1000*min(ys)/height)), min(1000, round(1000*max(ys)/height))
         if x2 > x1 and y2 > y1:
@@ -327,38 +334,443 @@ def _catalog_id(raw):
     return None
 
 
-def add_catalog_regions(bank: ZipFile, catalog: list[dict]) -> None:
-    """Attach spatial cues and explicit treatments without original copy or artwork."""
+def _same_file(first: Path, second: Path) -> bool:
+    try:
+        if first.exists() and second.exists():
+            return os.path.samefile(first, second)
+    except OSError:
+        pass
+    return first.resolve(strict=False) == second.resolve(strict=False)
+
+
+def _xml_part_cached(archive: ZipFile, path: str, cache: dict[str, ET._Element | None]) -> ET._Element | None:
+    if path not in cache:
+        try:
+            cache[path] = parse_xml(archive.read(path))
+        except (KeyError, ValueError, SyntaxError, ET.XMLSyntaxError):
+            cache[path] = None
+    return cache[path]
+
+
+def _resolve_slide_parents(
+    archive: ZipFile,
+    part_name: str,
+    cache: dict[str, ET._Element | None],
+    *,
+    prefix: str = "",
+) -> tuple[ET._Element | None, ET._Element | None]:
+    """Return optional (layout_xml, master_xml) for placeholder geometry inheritance."""
+    try:
+        rels = _slide_relationships(archive, prefix + _rels_name_for_part(part_name))
+    except (KeyError, ValueError, RuntimeError, SyntaxError, ET.XMLSyntaxError):
+        return None, None
+    layout_part = next(
+        (_normalize_part(info["target"], part_name) for info in rels.values()
+         if str(info.get("type", "")).endswith("/slideLayout") and info.get("target")),
+        None,
+    )
+    if not layout_part:
+        return None, None
+    layout_xml = _xml_part_cached(archive, prefix + layout_part, cache)
+    try:
+        layout_rels = _slide_relationships(archive, prefix + _rels_name_for_part(layout_part))
+    except (KeyError, ValueError, RuntimeError, SyntaxError, ET.XMLSyntaxError):
+        return layout_xml, None
+    master_part = next(
+        (_normalize_part(info["target"], layout_part) for info in layout_rels.values()
+         if str(info.get("type", "")).endswith("/slideMaster") and info.get("target")),
+        None,
+    )
+    master_xml = _xml_part_cached(archive, prefix + master_part, cache) if master_part else None
+    return layout_xml, master_xml
+
+
+def _populate_slide_study(
+    entry: dict,
+    frame: ET._Element,
+    width: float,
+    height: float,
+    *,
+    layout_xml: ET._Element | None = None,
+    master_xml: ET._Element | None = None,
+) -> None:
+    """Attach content-free spatial cues, picture clips, and visual treatments for one slide."""
     from .layout_techniques import treatment_study
-    from pptx_to_svg.emu_units import emu_attr_to_px
     from pptx_to_svg.shape_walker import walk_sp_tree
 
+    entry["design"] = treatment_study(frame)
+    entry["regions"], entry["clips"], entry["picture_ids"] = [], {}, {}
+    entry["canvas_px"] = [width, height]
+    ids = Counter(_catalog_id(n.get("id")) for n in frame.iterfind(".//p:cNvPr", NS))
+    pictures = 0
+    nodes = walk_sp_tree(frame, layout_xml=layout_xml, master_xml=master_xml)
+    for rect, clip, raw in _anchor_boxes(nodes, width, height):
+        if rect[0] == "picture":
+            pictures += 1
+            key = f"picture-{pictures}"
+            # Hidden siblings and alternate representations can make a number ambiguous.
+            shape_id = _catalog_id(raw)
+            if shape_id is not None and ids[shape_id] == 1:
+                entry["picture_ids"][key] = shape_id
+            if clip:
+                entry["clips"][key] = clip
+        elif rect in entry["regions"]:
+            continue
+        entry["regions"].append(rect)
+
+
+def _column_count(boxes: list[tuple[str, int, int, int, int]]) -> int:
+    body = [r for r in boxes if r[2] >= 160 and r[3] <= 560]
+    if len(body) < 2:
+        return 0
+    centers = sorted(r[1] + r[3] / 2 for r in body)
+    clusters = [[centers[0]]]
+    for cx in centers[1:]:
+        if cx - clusters[-1][-1] <= 95:
+            clusters[-1].append(cx)
+        else:
+            clusters.append([cx])
+    return len(clusters)
+
+
+def _is_stepped_sequence(pics: list[tuple[int, int, int, int, int]]) -> bool:
+    if not 3 <= len(pics) <= 6:
+        return False
+    ordered = sorted(pics, key=lambda r: r[1])
+    if any(ordered[i][1] + ordered[i][3] > ordered[i + 1][1] + 40 for i in range(len(ordered) - 1)):
+        return False
+    ys = [r[2] for r in ordered]
+    hs = [r[4] for r in ordered]
+    mono_y = all(b - a >= 25 for a, b in zip(ys, ys[1:])) or all(a - b >= 25 for a, b in zip(ys, ys[1:]))
+    mono_h = all(b - a >= 25 for a, b in zip(hs, hs[1:])) or all(a - b >= 25 for a, b in zip(hs, hs[1:]))
+    return mono_y or mono_h
+
+
+_BOILERPLATE_RE = re.compile(
+    r"^(?:(?:thank\s+you|thanks|q\s*&\s*a|the\s+end|agenda|table\s+of\s+contents|"
+    r"disclaimer|copyright|all\s+rights\s+reserved|colophon|(?:image\s+|photo\s+)?credits|"
+    r"references|scan\s+(?:me|to|the\s+qr)|qr\s+code)\b|(?:questions|contents|appendix)\s*\??$|"
+    r"谢谢|感谢聆听|感谢观看|敬请指正|欢迎提问|答疑|目录|免责声明|版权声明|扫码|扫描二维码|图源与参考|参考文献|参考资料|致谢)",
+    re.IGNORECASE,
+)
+_CHAPTER_RE = re.compile(
+    r"^(?:(?:chapter|section|part)\s+\w+|\d{1,2}\s*/\s*\d{1,2}\b|epilogue\b|第.{1,4}[章节部]|结语|尾声)",
+    re.IGNORECASE,
+)
+
+
+def _study_texts(regions: list) -> list:
+    """Ignore footers and small labels when assessing the main composition."""
+    return [r for r in regions if r[0] == "text" and r[2] < 890 and not (r[4] <= 35 and r[3] <= 120)]
+
+
+def _title_stack(texts: list) -> bool:
+    """Look for a shared left, center or right edge across lines of different widths."""
+    for align in (0, .5, 1):
+        anchors = Counter(round((x + w * align) / 40) for _, x, _, w, _ in texts)
+        if max(anchors.values(), default=0) >= .6 * len(texts):
+            return True
+    return False
+
+
+def _layout_signature(entry: dict) -> tuple:
+    """Compare normalized geometry and its clips independently of copy, job and drawing order."""
+    boxes = []
+    picture = 0
+    for region in entry["regions"]:
+        if region[0] == "text" and region[2] >= 900 and region[4] <= 50:
+            continue
+        clip = ""
+        if region[0] == "picture":
+            picture += 1
+            clip = json.dumps(entry.get("clips", {}).get(f"picture-{picture}"), sort_keys=True)
+        boxes.append((*region, clip))
+    return tuple(sorted(boxes))
+
+
+def _low_value_reason(
+    frame: ET._Element,
+    entry: dict,
+    *,
+    page_index: int,
+    total_pages: int,
+) -> str | None:
+    """Filter out obvious filler, cover/closing, screenshot dumps, text walls, and fragments."""
+    from composition_recall import _principal_pictures
+
+    regions = entry.get("regions") or []
+    if not regions:
+        return "no-regions"
+    pics = [r for r in regions if r[0] == "picture"]
+    principal = _principal_pictures(entry)
+    texts = _study_texts(regions)
+    has_data = any(r[0] in ("chart", "table", "graphic") for r in regions)
+    connectors = entry.get("objects", {}).get("cxnSp", 0)
+    largest = max((w * h for _, _, _, w, h in principal), default=0)
+    has_bg = any(r[3] * r[4] >= 980_000 for r in pics)
+
+    # Join formatting runs within each heading. Never attach slide copy to a study.
+    lines = ("".join(t.text or "" for t in runs).strip() for runs in _paragraphs(frame))
+    headings = list(islice(filter(None, lines), 3))
+    if not has_data and len(principal) <= 1 and any(_BOILERPLATE_RE.match(line) for line in headings):
+        return "boilerplate-or-filler"
+
+    # Dense maps, schedules and galleries can have more regions than an exploded PDF.
+    if len(regions) >= 24 and not has_data and not connectors and largest < 50_000:
+        tiny = sum(r[0] == "text" and r[3] <= 120 and r[4] <= 80 for r in regions)
+        if tiny >= len(regions) * (0.55 if len(regions) > 60 else 0.8):
+            return "fragmented-layout"
+
+    # Recall excludes full-canvas pictures from its principal windows.
+    if (not has_data and len(pics) == 1 and (has_bg or largest >= 650_000) and len(texts) <= 1
+            and not entry.get("clips") and not entry.get("design", {}).get("treatments")):
+        return "single-screenshot-dump"
+
+    area = sum(w * h for role, _, _, w, h in regions if role != "picture" or w * h < 980_000)
+    if area < 20_000 or (area < 100_000 and len(regions) <= 3 and not has_bg):
+        return "too-sparse"
+    if has_data or len(principal) >= 2 or connectors >= 2:
+        return None
+
+    # A chapter can pair a full-height photograph with a narrow stack of headings.
+    chapter = any(_CHAPTER_RE.match(line) for line in headings)
+    if not principal or largest < 25_000:
+        body = [r for r in texts if r[2] >= 160]
+        wall = (len(texts) <= 2 or len(body) == 1) and any(r[3] >= 650 and r[4] >= 350 for r in texts)
+        if not has_bg and (wall or (len(body) >= 4 and all(r[3] >= 600 for r in body))):
+            return "unstructured-text-wall"
+        minimal = len(texts) <= 3 and _column_count(texts) < 2
+        # A title sharing one edge with the first of two columns is not a title stack.
+        stacked = 4 <= len(texts) <= 9 and _title_stack(texts)
+        if total_pages >= 2 and page_index in (1, total_pages) and (
+            minimal or (stacked and len(texts) <= 5) or (has_bg and len(texts) <= 12)
+        ):
+            return "cover-or-closing"
+        if (chapter or has_bg) and (minimal or stacked):
+            return "section-divider"
+        if minimal:
+            return "unstructured-or-minimal"
+    elif chapter and len(texts) <= 9 and principal[0][4] >= 950:
+        return "section-divider"
+    return None
+
+
+def _infer_page_job(entry: dict) -> str | None:
+    """Infer a content-free communication job using recall's own principal-picture contract."""
+    from composition_recall import _principal_pictures
+
+    regions = entry.get("regions") or []
+    if not regions:
+        return None
+    pics = [r for r in regions if r[0] == "picture"]
+    principal = _principal_pictures(entry)
+    charts = [r for r in regions if r[0] == "chart"]
+    tables = [r for r in regions if r[0] == "table"]
+    texts = _study_texts(regions)
+
+    if tables and not principal and not charts:
+        return "review"
+    if charts:
+        return "metrics"
+    if len(principal) == 2:
+        areas = sorted((r[3] * r[4] for r in principal), reverse=True)
+        if areas[0] >= 2.2 * areas[1]:
+            return "inspect" if areas[1] <= 160_000 else "lead"
+        return "compare"
+    if len(principal) >= 3:
+        areas = sorted((r[3] * r[4] for r in principal), reverse=True)
+        if areas[0] >= 2.2 * areas[1]:
+            return "lead"
+        if _is_stepped_sequence(principal):
+            return "sequence"
+        return "collection"
+    if len(principal) == 1:
+        area = principal[0][3] * principal[0][4]
+        if len(texts) >= 4 and area < 550_000:
+            return "features"
+        if area >= 260_000 and len(texts) <= 3:
+            return "overview"
+        return "inspect"
+
+    has_bg = any(r[3] * r[4] >= 980_000 for r in pics)
+    if has_bg:
+        return "overview" if len(texts) <= 3 else "features"
+    if len(texts) < 2:
+        return None
+    cols = _column_count(texts)
+    if entry.get("objects", {}).get("cxnSp", 0) >= 2:
+        if 3 <= cols <= 8:
+            body_h = [r[4] for r in texts if r[2] >= 160]
+            return "timeline" if body_h and max(body_h) <= 260 else "process"
+        return "process"
+    if 3 <= cols <= 4:
+        return "channels"
+    if 5 <= cols <= 6:
+        return "timeline"
+    if cols == 2:
+        return "compare"
+    if len(texts) >= 4:
+        return "review"
+    return None
+
+
+def learn_deck_studies(
+    source: Path,
+    *,
+    labels: dict | None = None,
+    include_hidden: bool = False,
+    skipped: list[dict] | None = None,
+) -> list[dict]:
+    """Learn content-free layout studies directly from a PPTX without copying media or text."""
+    from composition_recall import RECIPES
+    from pptx_to_svg.emu_units import emu_attr_to_px, ooxml_bool
+
+    def _skip(page: int, reason: str) -> None:
+        if skipped is not None:
+            skipped.append({"page": page, "reason": reason})
+
+    with ZipFile(source) as archive:
+        _validate_names(archive)
+        refs = _parse_slide_refs(archive)
+        if not refs:
+            raise ValueError("Use a nonempty presentation with slide parts")
+        valid_pages = {str(ref.index) for ref in refs}
+        if labels is not None:
+            if not isinstance(labels, dict) or labels.keys() - valid_pages:
+                raise ValueError("Label only existing pages by number")
+        size = parse_xml(archive.read("ppt/presentation.xml")).find("p:sldSz", NS)
+        if size is None:
+            raise ValueError("Missing slide size in presentation.xml")
+        width, height = emu_attr_to_px(size, "cx"), emu_attr_to_px(size, "cy")
+        if not (math.isfinite(width) and math.isfinite(height)) or min(width, height) <= 0:
+            raise ValueError("Expected a positive finite native canvas size for layout studies")
+
+        xml_cache: dict[str, ET._Element | None] = {}
+        seen_layouts: set[tuple] = set()
+        catalog: list[dict] = []
+        total_pages = len(refs)
+        for ref in refs:
+            key = str(ref.index)
+            explicit = labels.get(key) if labels is not None and key in labels else ...
+            if explicit is None:
+                _skip(ref.index, "excluded-by-label")
+                continue
+            try:
+                frame = parse_xml(archive.read(ref.part_name))
+            except (KeyError, ValueError, SyntaxError, ET.XMLSyntaxError):
+                if explicit is not ...:
+                    raise
+                _skip(ref.index, "unreadable-slide-xml")
+                continue
+            hidden = not ooxml_bool(frame.get("show"), default=True)
+            if hidden and not include_hidden and explicit is ...:
+                _skip(ref.index, "hidden")
+                continue
+            layout_xml, master_xml = _resolve_slide_parents(archive, ref.part_name, xml_cache)
+            entry: dict = dict(
+                page=ref.index,
+                job="overview",
+                items=None,
+                images=sum(1 for node in _pictures(frame) if node.get(_EMBED)),
+                paragraphs=sum(1 for _ in _paragraphs(frame)),
+                charts=sum(1 for node in _charts(frame) if node.get(_RID)),
+                objects=_counts(frame),
+            )
+            try:
+                _populate_slide_study(entry, frame, width, height, layout_xml=layout_xml, master_xml=master_xml)
+            except (ValueError, TypeError, KeyError, ArithmeticError, RuntimeError, SyntaxError):
+                if explicit is not ...:
+                    raise
+                _skip(ref.index, "extraction-failed")
+                continue
+            if not entry["regions"]:
+                if explicit is not ...:
+                    raise ValueError(f"Page {ref.index} has no extractable layout regions")
+                _skip(ref.index, "no-regions")
+                continue
+            if explicit is not ...:
+                if not isinstance(explicit, dict) or explicit.get("job") not in RECIPES:
+                    raise ValueError(f"Choose a known job for page {ref.index}")
+                items = explicit.get("items")
+                if items is not None and (type(items) is not int or items < 1):
+                    raise ValueError(f"Supply a positive semantic item count for page {ref.index} or omit it")
+                entry["job"], entry["items"] = explicit["job"], items
+            else:
+                low_value = _low_value_reason(frame, entry, page_index=ref.index, total_pages=total_pages)
+                if low_value is not None:
+                    _skip(ref.index, low_value)
+                    continue
+                inferred = _infer_page_job(entry)
+                if inferred is None:
+                    _skip(ref.index, "not-classifiable")
+                    continue
+                entry["job"], entry["items"] = inferred, None
+            sig = _layout_signature(entry)
+            if explicit is ... and sig in seen_layouts:
+                _skip(ref.index, "duplicate-layout")
+                continue
+            seen_layouts.add(sig)
+            catalog.append(entry)
+    return catalog
+
+
+def write_learned_catalog(
+    source: Path,
+    output: Path,
+    *,
+    labels: dict | None = None,
+    labels_path: Path | None = None,
+    include_hidden: bool = False,
+    overwrite: bool = False,
+    skipped: list[dict] | None = None,
+) -> list[dict]:
+    """Learn a scrubbed study catalog from a PPTX and write it safely."""
+    if _same_file(source, output):
+        raise ValueError("Output path must differ from source presentation")
+    if labels_path is not None and _same_file(labels_path, output):
+        raise ValueError("Output path must differ from labels file")
+    if output.suffix.lower() != ".json":
+        raise ValueError(f"Study catalog output must end with .json: {output}")
+    if output.exists() and not overwrite:
+        raise FileExistsError(f"Select a new output path or pass --overwrite: {output}")
+    catalog = learn_deck_studies(source, labels=labels, include_hidden=include_hidden, skipped=skipped)
+    if not catalog:
+        raise ValueError(f"No learnable slide layouts found in {source.name}")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    # Publish only a complete file. A competing writer must win without --overwrite.
+    with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
+        staged = Path(tmp) / "study.json"
+        staged.write_bytes(_encode(catalog))
+        if overwrite:
+            os.replace(staged, output)
+        else:
+            os.link(staged, output)
+    return catalog
+
+
+def add_catalog_regions(bank: ZipFile, catalog: list[dict]) -> None:
+    """Attach spatial cues and explicit treatments without original copy or artwork."""
+    from pptx_to_svg.emu_units import emu_attr_to_px
+
     size = parse_xml(bank.read("base/ppt/presentation.xml")).find("p:sldSz", NS)
+    if size is None:
+        raise ValueError("Missing slide size in presentation.xml")
     width, height = emu_attr_to_px(size, "cx"), emu_attr_to_px(size, "cy")
-    if min(width, height) <= 0:
-        raise ValueError("Expected a positive native canvas size for layout studies")
+    if not (math.isfinite(width) and math.isfinite(height)) or min(width, height) <= 0:
+        raise ValueError("Expected a positive finite native canvas size for layout studies")
+    parts_by_page = {row["page"]: row["part"] for row in bank_pages(bank)}
+    xml_cache: dict[str, ET._Element | None] = {}
     for entry in catalog:
         page = entry["page"]
         frame = parse_xml(bank.read(f"frames/{page}.xml"))
         _restore(frame, json.loads(bank.read(f"slots/{page}.json")), {})
-        entry["design"] = treatment_study(frame)
-        entry["regions"], entry["clips"], entry["picture_ids"] = [], {}, {}
-        entry["canvas_px"] = [width, height]
-        ids = Counter(_catalog_id(n.get("id")) for n in frame.iterfind(".//p:cNvPr", NS))
-        pictures = 0
-        for rect, clip, raw in _anchor_boxes(walk_sp_tree(frame), width, height):
-            if rect[0] == "picture":
-                pictures += 1
-                key = f"picture-{pictures}"
-                # Hidden siblings and alternate representations can make a number ambiguous.
-                shape_id = _catalog_id(raw)
-                if shape_id is not None and ids[shape_id] == 1:
-                    entry["picture_ids"][key] = shape_id
-                if clip:
-                    entry["clips"][key] = clip
-            elif rect in entry["regions"]:
-                continue
-            entry["regions"].append(rect)
+        part_name = parts_by_page.get(page)
+        layout_xml, master_xml = (
+            _resolve_slide_parents(bank, part_name, xml_cache, prefix="base/") if part_name else (None, None)
+        )
+        _populate_slide_study(entry, frame, width, height, layout_xml=layout_xml, master_xml=master_xml)
+        if not entry["regions"]:
+            raise ValueError(f"Page {page} has no extractable layout regions")
 
 
 def _assemble(bank, pages, target, overrides):

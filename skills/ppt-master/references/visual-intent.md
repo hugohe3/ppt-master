@@ -10,7 +10,11 @@ What should the audience remember, feel, decide or do? What will convince them? 
 
 Even with text alone, imagine the opening, the hardest idea to see and the resolution. What could viewers **notice for themselves**? When they must find, trace, compare or choose, keep the evidence visible. One scene can unfold across pages.
 
-**Composition recall** — Before sourcing or drawing an open relationship page (including vector illustrations), run `python3 "${SKILL_DIR}/scripts/composition_recall.py" --job JOB --items N`. Add `--project "<project_path>"` when initialized. Repeat `--job` for alternatives. Separate items from `--images` (two channels, six photos). Match known width/height ratios via `--aspects`. Reserve copy space in fractions via `--reserve X Y W H`. Use the returned guidance directly. No local catalog is required.
+**Composition recall** — Before sourcing or drawing an open relationship page (including vector illustrations),
+run `python3 "${SKILL_DIR}/scripts/composition_recall.py" --job JOB --items N`. Repeat `--job` for alternatives.
+Separate items from `--images` (two channels, six photos). Match known width/height ratios via `--aspects`.
+Reserve copy space in fractions via `--reserve X Y W H`. Use the returned guidance directly.
+Built-in and optional local studies load automatically.
 
 | What has to become visible? | Jobs |
 |---|---|
@@ -18,7 +22,9 @@ Even with text alone, imagine the opening, the hardest idea to see and the resol
 | Peer views, grouped evidence or relative importance | `collection`, `channels`, `compare`, `team`, `lead`, `partners`, `proof` |
 | A progression, location or decision | `sequence`, `timeline`, `process`, `schedule`, `geography`, `metrics`, `review` |
 
-**Optional local studies** — Compare `references[].layout` for subject fit and copy space. Pass a match directly to `s.study` ([`image-layout-patterns.md`](./image-layout-patterns.md) §7.1). Choose picture effects from `picture_treatments`.
+**Composition studies** — Compare `references[].layout` for subject fit and copy space. Pass a match directly to
+`s.study` ([`image-layout-patterns.md`](./image-layout-patterns.md) §7.1). Choose picture effects from
+`picture_treatments`.
 
 **Visual hierarchy** — Check first fixation and reading order with `design_test`. Compare contrast, repetition, negative space and depth. Give equal peers equal weight. For live talks, let the visual carry the claim. Move spoken context to notes, retaining essential caveats. Recompute rates from counts using the specified denominator.
 

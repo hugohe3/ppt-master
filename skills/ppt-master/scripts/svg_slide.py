@@ -774,7 +774,7 @@ class Slide:
         return tuple((group, group._add_window(*window)) for group, window in zip(groups, windows))
 
     def study(self, catalog: str | Path, *, page: int, frame: Frame | Rect) -> CompositionStudy:
-        """Fit a local composition reference or an explicit catalog path to an editable frame."""
+        """Fit a composition study reference or an explicit catalog path to an editable frame."""
         return CompositionStudy(self, catalog, page=page, frame=frame)
 
     def _study_photos(self, layers, order, group, ids):

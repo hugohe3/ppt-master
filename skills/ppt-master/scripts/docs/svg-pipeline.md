@@ -144,6 +144,8 @@ Native treatments on `g.photo` accept `effects={"camera":"perspectiveRight","yaw
 For local reconstruction and explicit reuse of an existing native page, work from an authorized PPTX. The following invocations use paths relative to the repository root.
 
 ```bash
+python3 skills/ppt-master/scripts/layout_bank.py learn "reference.pptx" --name "editorial"
+python3 skills/ppt-master/scripts/layout_bank.py learn "decks_dir/" --overwrite
 python3 skills/ppt-master/scripts/layout_bank.py capture "source.pptx" -o "study.pptbank"
 python3 skills/ppt-master/scripts/layout_bank.py inspect "study.pptbank" --page 4
 python3 skills/ppt-master/scripts/layout_bank.py build "study.pptbank" -o "all.pptx"
@@ -156,18 +158,39 @@ python3 skills/ppt-master/scripts/composition_recall.py --job compare --items 2 
 - All pages rebuild in presentation order by default. Select source page numbers to reuse a subset. Source indexes start at 1 and include hidden pages. Selected rosters inherit the existing native clone engine's dependency and hyperlink checks. Output must be a new path. Verify results with `pptx_delivery_check.py` and inspect renders. Faithful assembly preserves source defects.
 - Bind by original page and inspected slot, e.g. `{"4":{"t1":"New title","p2":"view.jpg"},"7":{"c1":{"series":[[7,12,8]]}}}`. A text string inherits the first run's style. Use a same-length run list for mixed formatting. Text also covers table paragraphs. Check wrapping. Image paths resolve beside the JSON. Local JPEG or PNG replacements use a centered crop within an untiled picture, shape or group with explicit dimensions. The mask stays editable. For native charts use same-length `names` or `series` in the original plot order, including combination charts. Scatter series replace Y values while preserving X. Use `categories` only for aligned category series. Validate chart labels and the workbook. Use Edit Native for more complex changes.
 - Omitted slots keep the original data, including any literal KPI callouts. All occurrences of a source page receive its overrides. For a reference-only redesign take structural cues from the catalog and author from the new facts. Never use partial rebinding to generate a clean deck from an unrelated reference.
-- Curate the optional, content-free catalog with a page-keyed job map, e.g. `{"4":{"job":"compare","items":2}}`. Omit front matter, filler and advertising. Use the returned references to inspect visual options. Names, photos, chart values and page text stay out of the catalog.
-- `composition_recall.py --job compare --items 2 --technique shadow` filters reference candidates by an observed treatment. The general proposal and its `design_test` remain available independently of the library. `--page` and `layout_bank.py inspect --page` return `design.treatments` grouped by target, settings and slide-local object IDs. Repeated IDs can represent multiple text runs. `explicit_pt` lists explicit run sizes only. Pass `--project <project_path>` to associate the query with its existing workflow log. In photo sequences and peer studies, `picture_windows` estimates capacity from relative picture areas, excluding likely backgrounds and small accents. This breaks ties between unlabelled studies only. Authored `items` always remains a separate semantic count.
+- `catalog` keeps only pages listed in a job map such as `{"4":{"job":"compare","items":2}}`.
+  `learn` infers jobs for unlabelled pages. Both omit slide text, media, paths and chart values.
+- `learn` accepts one PPTX or a directory of PPTX files. Each writes a Git-ignored
+  `templates/local/compositions/<stem>.regions.json`. Use `--overwrite` to replace it. For one deck, choose
+  `--name` or `-o <file.json>` and optionally supply a partial `--labels` map. A job forces inclusion of any page
+  with extractable regions, even a hidden page. A `null` entry excludes that page.
+- Check `skipped_pages` for hidden slides (unless `--include-hidden`), empty or sparse pages, fragment dumps,
+  bare covers, closings, dividers, credits and other filler, screenshots, text walls and repeated layouts.
+  Filtering inspects headings in memory. Dense maps and directories can qualify regardless of region count.
+- `composition_recall.py --job compare --items 2 --technique shadow` filters studies by an observed treatment.
+  The proposal and its `design_test` remain available independently. `--page` and `layout_bank.py inspect --page`
+  return `design.treatments` grouped by target, settings and slide-local object IDs. Repeated IDs can represent
+  multiple text runs. `explicit_pt` lists explicit run sizes only. In photo sequences and peer studies,
+  `picture_windows` estimates capacity from relative picture areas, excluding likely backgrounds and small
+  accents. This breaks ties between unlabelled studies only. Authored `items` remains a separate semantic count.
 - The study reads slide-local declarations. Theme references, hidden objects, baked pixels and alternate branches can differ from the visible result. Gradient stops and opacity use fractions, angles use degrees, and distances use points. Palette slots are relative to the original theme. Inspect the visual role before mapping an effect onto a new layer. Native blur radius and SVG standard deviation differ. See [the effect reference](../../references/svg-effects.md) for supported exports.
-- Catalog generation also captures approximate, visible content bounds in thousandths of the original canvas. Each tuple holds a role and four numbers (left, top, width, height). Bounds can overlap, include background pictures and omit inherited placeholders. Simple picture boundaries are stored separately as normalized contours or preset names. No source text, image bytes, file paths or chart data are needed. Review the studies before sharing. Compound and complex outlines may be absent. Inspect them before composing and keep pictures proportional.
-- To offer spatial suggestions automatically, save a reviewed catalog as `templates/local/compositions/<id>.regions.json` inside the skill. This optional local directory holds content-free geometry and treatment studies. Recall considers those files when present. `--no-local` bypasses them and `--catalog <file>` searches only that file. No private bank or template is opened. When copy must fit a particular area, add `--reserve X Y W H` in fractions of the frame, e.g. `--reserve .34 .70 .32 .22`. Matching item counts come first. Overlapping media bounds reduce the rank. Manually check backgrounds, masks and text contrast.
+- Regions approximate visible content bounds in thousandths of the canvas (role, left, top, width, height).
+  They can overlap and include background pictures. Placeholders inherit available layout and master geometry.
+  Picture contours use normalized coordinates or preset names. Complex outlines may be absent.
+  Check proportions before reuse and review studies before sharing.
+- Recall reads only JSON studies and never opens presentations. Valid local `*.regions.json` files override
+  matching names in `templates/compositions/`. A broken override falls back to the built-in file by absolute path.
+  `--no-local` bypasses both libraries. `--catalog` selects one catalog, preferring explicit paths and existing
+  working-directory files over library names. Pass the returned `catalog` unchanged to `s.study`.
+- Reserve copy space with `--reserve X Y W H` in frame fractions, e.g. `--reserve .34 .70 .32 .22`.
+  Matching item counts come first. Overlapping media lower the rank. Check backgrounds, masks and contrast.
 - Add `--aspects 1.778 .75 1.333 .8` to match a known set of image width/height ratios. The query keeps studies whose estimated main picture count matches, ignoring full backgrounds and small ornaments. Within comparable matches it prefers the highest minimum `box_retained`. Each value is the fraction of an original that would fit its rectangle before silhouette clipping. A fractional `--frame` scales the study canvas. Check subjects and reading order visually. `binding.slots` lists picture numbers in input order. For interchangeable peers only, `--reorder` may swap slots to improve the worst crop.
 - Each `references[].layout` summarizes principal picture count, proportions, arrangement and the busiest text zones. Use a match directly below. For object-order diagnostics, `composition_recall.py --catalog "catalog.json" --page 4 --frame 0 0 1280 720` returns boxes, projected clips and picture options. New catalogs store a rounded custom contour as `roundRectAxes` only when expanding its coordinates reproduces every original command. `catalog_clips` also reads the original command lists and presets.
 - `--frame` sets the coordinate system for the result. For job suggestions the default `--gap` is 16 in slide units and zero for a frame within the unit square (`--frame 0 0 1 1`). Explicit gaps use the frame units. `--reserve` always uses fractions.
 
-### Picture treatments from a local study
+### Picture treatments from a composition study
 
-Pass a filename from `templates/local/compositions/` or an explicit path. For example, given a two-picture match with a shadow in `picture_treatments`, use your own images in reading order.
+For a two-picture match with a shadow in `picture_treatments`, supply your own images in reading order.
 
 ```python
 study = s.study(ref["catalog"], page=ref["page"], frame=(64, 90, 1152, 544))
