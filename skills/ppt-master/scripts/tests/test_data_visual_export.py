@@ -43,6 +43,8 @@ from pptx_ooxml.ooxml import (  # noqa: E402
     _rels_name_for_part,
 )
 from svg_slide import Slide  # noqa: E402
+from svg_to_pptx.drawingml.utils import px_to_emu  # noqa: E402
+from svg_to_pptx.native_objects import validate_native_object_marker_with_warnings  # noqa: E402
 from svg_to_pptx.native_objects.marker_common import CHARTEX_REL_TYPE  # noqa: E402
 from svg_to_pptx.pptx_package.cli import main as export_main  # noqa: E402
 from tests.test_svg_slide import _run_cli  # noqa: E402
@@ -362,6 +364,82 @@ class DataVisualExportTests(unittest.TestCase):
                             self._check_hierarchy(tables[0])
             self.assertEqual(len(books), 11 if native else 0)
             self.assertEqual(books, {name for name in deck.namelist() if name.endswith(".xlsx")})
+
+    def test_stack_totals_and_equal_segments_keep_distinct_positions(self) -> None:
+        cross = [(2, 3), (5, 4)]
+        cases = [
+            (orientation, labels, rows)
+            for orientation in ("vertical", "horizontal")
+            for labels, rows in ((False, cross), (True, cross), (True, [(5, 0)]), (True, [(5, 0), (2, 3)]))
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            source = project / "input"
+            source.mkdir()
+            groups = []
+            for page, (orientation, labels, rows) in enumerate(cases, 1):
+                series = [dict(name=name, values=list(values))
+                          for name, values in zip(("X", "Y"), zip(*rows))]
+                svg = render(dict(key="stack", type="stacked_bar_chart", orientation=orientation,
+                                  frame=FRAME, segment_labels=labels, show_totals=True,
+                                  categories=["A", "B"][:len(rows)], series=series))
+                group = ET.fromstring(svg)
+                self.assertEqual(validate_native_object_marker_with_warnings(group), [])
+                groups.append(group)
+                (source / f"{page:02}_stack.svg").write_text(
+                    f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">{svg}</svg>', encoding="utf-8")
+            output = project / "stack.pptx"
+            _run_cli("svg_to_pptx.py", project, "--source", "input", "--quiet", "--primary-language", "en-US",
+                     "--native-charts-and-tables", "-o", output)
+            with ZipFile(output) as deck:
+                refs = _parse_slide_refs(deck)
+                self.assertEqual(len(refs), len(cases))
+                for ref, group, (orientation, labels, rows) in zip(refs, groups, cases):
+                    with self.subTest(orientation=orientation, labels=labels, rows=rows):
+                        slide = ET.fromstring(deck.read(ref.part_name))
+                        node, = slide.findall(".//c:chart", NS)
+                        chart = ET.fromstring(deck.read(self._target(deck, ref.part_name, node, CHART_REL_TYPE)))
+                        self._check_stack_labels(group, slide, chart, orientation, labels, rows)
+
+    def _check_stack_labels(self, group, slide, chart, orientation, labels, rows):
+        bars = group.find(".//*[@id='stack-bars']")
+        outside = bars.findall("text")
+        rects = bars.findall("rect")
+        totals = [str(sum(row)) for row in rows]
+        segments = [str(value) for row in rows for value in row if value]
+        self.assertEqual(len(rects), len(segments))
+        for value, rect in zip(segments, rects):
+            x, y, w, h = (float(rect.get(k)) for k in ("x", "y", "width", "height"))
+            inside = [t for t in outside if x < float(t.get("x")) < x + w and y < float(t.get("y")) < y + h]
+            self.assertEqual([t.text for t in inside], [value] if labels else [])
+            if inside:
+                outside.remove(inside[0])
+        self.assertEqual([t.text for t in outside], totals)
+        self.assertEqual([n["text"] for n in json.loads(group.findtext("metadata"))["notes"]], totals)
+
+        series = chart.findall(".//c:barChart/c:ser", NS)
+        self.assertEqual(len(series), 2)
+        for item, values in zip(series, zip(*rows)):
+            cached = item.findall("c:val/c:numRef/c:numCache/c:pt/c:v", NS)
+            self.assertEqual(tuple(float(v.text) for v in cached), values)
+            points = item.findall("c:dLbls/c:dLbl[c:showVal]", NS)
+            self.assertEqual([p.find("c:idx", NS).get("val") for p in points],
+                             [str(i) for i, v in enumerate(values) if labels and v])
+            for point in points:
+                self.assertEqual(point.find("c:showVal", NS).get("val"), "1")
+                self.assertEqual(point.find("c:dLblPos", NS).get("val"), "ctr")
+
+        notes = slide.findall(".//p:sp", NS)
+        self.assertEqual([n.findtext(".//a:t", namespaces=NS) for n in notes], totals)
+        for label, note in zip(outside, notes):
+            off = note.find("p:spPr/a:xfrm/a:off", NS)
+            ext = note.find("p:spPr/a:xfrm/a:ext", NS)
+            align = note.find("p:txBody/a:p/a:pPr", NS).get("algn")
+            self.assertEqual(align, "ctr" if orientation == "vertical" else "l")
+            x = int(off.get("x")) + (int(ext.get("cx")) / 2 if orientation == "vertical" else 0)
+            self.assertAlmostEqual(x, px_to_emu(float(label.get("x"))), delta=1)
+            bottom = float(label.get("y")) + float(group.get("font-size")) * 0.25
+            self.assertAlmostEqual(int(off.get("y")) + int(ext.get("cy")), px_to_emu(bottom), delta=1)
 
     def test_native_segment_labels_follow_visible_svg_points(self):
         with tempfile.TemporaryDirectory() as tmp:

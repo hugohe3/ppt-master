@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import re
 from collections import defaultdict, deque
+from dataclasses import replace
 from decimal import Decimal
 from itertools import combinations
 from typing import Any
@@ -15,6 +16,7 @@ from .marker_attributes import native_import_source, native_json_is_authoritativ
 from ..drawingml.context import ConvertContext, ShapeResult
 from ..drawingml.theme_fonts import ThemeFontSpec, theme_font_tokens
 from ..drawingml.utils import (
+    EMU_PER_PX,
     _xml_escape,
     ctx_x,
     ctx_y,
@@ -37,6 +39,7 @@ from .chart_data import (
 from .marker_common import (
     _FALLBACK_ANCESTOR_MATRIX,
     _FallbackShapeRecord,
+    _FallbackTextRecord,
     _bool_attr,
     _bounds,
     _chart_bool,
@@ -1360,6 +1363,8 @@ def _axis_ticks(config):
 def _chart_projected_texts(
     payload: dict[str, Any],
     chart_data: dict[str, Any],
+    *,
+    include_companions: bool = True,
 ) -> set[str]:
     projected: set[str] = set()
 
@@ -1441,12 +1446,9 @@ def _chart_projected_texts(
         text = _metadata_text(value)
         if text:
             projected.add(text)
-    for item in _chart_companion_entries(
-        payload,
-        include_title=True,
-        include_subtitle=True,
-    ):
-        projected.update(_chart_projection_text_variants(item.get("text")))
+    if include_companions:
+        for item in _chart_companion_entries(payload, include_title=True, include_subtitle=True):
+            projected.update(_chart_projection_text_variants(item.get("text")))
 
     for role, config in axes.items():
         if not isinstance(config, dict) or not visible_axis(role):
@@ -1684,6 +1686,8 @@ def _native_chart_data_attribution_warnings(
     elem: ET.Element,
     payload: dict[str, Any],
     chart_data: dict[str, Any],
+    *,
+    fallback: tuple[list[_FallbackTextRecord], set[int]] | None = None,
 ) -> list[str]:
     """Verify fallback category order, value labels, and bar geometry match payload attribution."""
     kind = chart_data.get("kind")
@@ -1702,9 +1706,15 @@ def _native_chart_data_attribution_warnings(
     if len(categories) < 2 and not is_clustered_multi_bar:
         return []
 
+    if fallback is None:
+        text_records = _fallback_text_records(elem)
+        entries = _chart_companion_entries(payload, include_title=False, include_subtitle=False)
+        _, companion_record_ids = _chart_companion_matches(payload, entries, text_records)
+    else:
+        text_records, companion_record_ids = fallback
     all_text_records = [
         record
-        for record in _fallback_text_records(elem)
+        for record in text_records
         if record.x is not None and record.y is not None
     ]
     records = [
@@ -1964,7 +1974,7 @@ def _native_chart_data_attribution_warnings(
     if sorted_centers or slot_bars:
         lane_buckets: dict[int, list[Any]] = {}
         for rec in records:
-            if id(rec) in cat_record_ids or rec.text in chrome_texts:
+            if id(rec) in cat_record_ids or id(rec) in companion_record_ids or rec.text in chrome_texts:
                 continue
             cross = float(rec.y if is_bar else rec.x)
             if low <= cross <= high and (
@@ -1990,6 +2000,7 @@ def _native_chart_data_attribution_warnings(
     def _is_candidate_data_label(rec: Any) -> bool:
         if (
             id(rec) in cat_record_ids
+            or id(rec) in companion_record_ids
             or id(rec) in axis_tick_record_ids
             or rec.text in chrome_texts
             or rec.text not in all_value_texts
@@ -2129,7 +2140,8 @@ def _native_chart_data_attribution_warnings(
 
 
 def _native_chart_chrome_warnings(elem: ET.Element, payload: dict[str, Any]) -> list[str]:
-    fallback_texts = set(_visible_fallback_texts(elem))
+    records = _fallback_text_records(elem)
+    fallback_texts = {rec.text for rec in records}
     warnings: list[str] = []
     style = payload.get("style") if isinstance(payload.get("style"), dict) else {}
     show_legend = payload.get("show_legend", style.get("show_legend", False))
@@ -2149,10 +2161,11 @@ def _native_chart_chrome_warnings(elem: ET.Element, payload: dict[str, Any]) -> 
         include_title=False,
         include_subtitle=False,
     )
+    matches, companion_record_ids = _chart_companion_matches(payload, companion_entries, records)
     missing_companion: list[str] = []
-    for item in companion_entries:
-        text = _normalized_fallback_text(item.get("text"))
-        if text and text not in fallback_texts:
+    for index, item in enumerate(companion_entries):
+        text = _normalized_fallback_text(item["text"])
+        if text and index not in matches and (text not in fallback_texts or _chart_companion_box(item)):
             missing_companion.append(text)
     if missing_companion:
         sample = ", ".join(repr(text) for text in missing_companion[:5])
@@ -2171,8 +2184,21 @@ def _native_chart_chrome_warnings(elem: ET.Element, payload: dict[str, Any]) -> 
     warnings.extend(_native_chart_reverse_text_warnings(elem, payload, chart_data))
     warnings.extend(_native_chart_line_marker_warnings(elem, payload, chart_data))
     warnings.extend(_native_chart_area_warnings(elem, payload, chart_data))
-    warnings.extend(_native_chart_data_attribution_warnings(elem, payload, chart_data))
+    warnings.extend(_native_chart_data_attribution_warnings(
+        elem, payload, chart_data, fallback=(records, companion_record_ids),
+    ))
     return warnings
+
+
+def _chart_text_alignment(align: str) -> str:
+    return {
+        "center": "ctr",
+        "centre": "ctr",
+        "ctr": "ctr",
+        "middle": "ctr",
+        "right": "r",
+        "r": "r",
+    }.get(_compact_key(align), "l")
 
 
 def _text_box_xml(
@@ -2193,17 +2219,7 @@ def _text_box_xml(
     anchor: str = "t",
 ) -> str:
     shape_id = ctx.next_id()
-    align_key = _compact_key(align)
-    algn = {
-        "center": "ctr",
-        "centre": "ctr",
-        "ctr": "ctr",
-        "middle": "ctr",
-        "right": "r",
-        "r": "r",
-        "left": "l",
-        "l": "l",
-    }.get(align_key, "l")
+    algn = _chart_text_alignment(align)
     fill_xml = (
         f'<a:solidFill><a:srgbClr val="{color}"/></a:solidFill>'
         if color else ""
@@ -2302,6 +2318,79 @@ def _chart_companion_box(item: dict[str, Any]) -> tuple[int, int, int, int] | No
     )
 
 
+def _possible_chart_labels(payload: dict[str, Any]) -> set[str]:
+    """Include potential data labels even when the chart hides segment values."""
+    data = _chart_data(payload)
+    texts = _chart_projected_texts(payload, data, include_companions=False)
+    formats = _chart_number_formats(data)
+    for plot in data.get("plots") or [data]:
+        for series in plot.get("series") or []:
+            for value in series.get("values") or []:
+                texts.update(_chart_value_variants(value, formats))
+    return texts
+
+
+def _chart_companion_matches(
+    payload: dict[str, Any],
+    entries: list[dict[str, Any]],
+    records: list[_FallbackTextRecord],
+) -> tuple[dict[int, _FallbackTextRecord], set[int]]:
+    """Match in slide pixels. Only positioned matches can exempt a data label."""
+    if not entries or not records:
+        return {}, set()
+    candidates = defaultdict(deque)
+    for record in records:
+        if record.x is not None and record.y is not None:
+            candidates[record.text].append(record)
+    matches = {}
+    texts = [_normalized_fallback_text(item["text"]) for item in entries]
+    for index, item in enumerate(entries):
+        box = _chart_companion_box(item)
+        pool = candidates[texts[index]]
+        if box is None or not pool:
+            continue
+        x, y, width, height = (v / EMU_PER_PX for v in box)
+        # Measured labels use a 1.2 em box with the baseline 0.25 em below center.
+        font_px = _chart_text_entry_font_size(item, round(height * 75 / 1.2)) / 75
+        baseline = y + height / 2 + font_px * 0.25
+        align = _chart_text_alignment(str(item["align"])) if item.get("align") else None
+        nearest = None
+        distance = math.inf
+        for i, rec in enumerate(pool):
+            anchor = {"middle": "ctr", "end": "r"}.get(rec.anchor, "l")
+            if align and align != anchor:
+                continue
+            dx = rec.x - x - {"ctr": width / 2, "r": width}.get(anchor, 0)
+            # Allow rounded coordinates and hand-authored boxes starting at the baseline.
+            if abs(dx) > 1 or not y - 1 <= rec.y <= y + height + 1:
+                continue
+            d = math.hypot(dx, rec.y - baseline)
+            if d < distance:
+                nearest, distance = i, d
+        if nearest is not None:
+            matches[index] = pool[nearest]
+            del pool[nearest]
+
+    positioned = {id(record) for record in matches.values()}
+    # Reserve explicit boxes before taking unpositioned notes in document order.
+    # A unique handwritten annotation can follow a transformed baseline outside
+    # its original box only if no chart label could account for that text.
+    chart_texts = None
+    for index, text in enumerate(texts):
+        pool = candidates[text]
+        if index in matches or not pool:
+            continue
+        if _chart_companion_box(entries[index]) is not None:
+            if len(pool) != 1 or texts.count(text) != 1:
+                continue
+            if chart_texts is None:
+                chart_texts = _possible_chart_labels(payload)
+            if text in chart_texts:
+                continue
+        matches[index] = pool.popleft()
+    return matches, positioned
+
+
 def _chart_companion_shapes(
     ctx: ConvertContext,
     elem: ET.Element,
@@ -2335,17 +2424,18 @@ def _chart_companion_shapes(
     if not entries:
         return []
     # The context includes the marker and its ancestors. Resolve descendants only.
-    fallback_texts = defaultdict(deque)
+    records = []
     if not native_json_is_authoritative(elem):
         for record in _fallback_text_records(elem, marker_local=True):
             if record.x is not None and record.y is not None:
-                fallback_texts[record.text].append(record)
+                records.append(replace(record, x=ctx_x(record.x, ctx), y=ctx_y(record.y, ctx)))
+    matches, _ = _chart_companion_matches(payload, entries, records)
     check_viewport = check_viewport and native_import_source(elem) != "pptx"
 
     chart_off_x, chart_off_y, chart_ext_cx, chart_ext_cy = chart_bounds
     shapes: list[ShapeResult] = []
     below_index = 0
-    for item in entries:
+    for index, item in enumerate(entries):
         role = str(item.get("role") or "note")
         text = str(item.get("text") or "").strip()
         if not text:
@@ -2374,26 +2464,12 @@ def _chart_companion_shapes(
         if width_only is not None:
             ext_cx = width_only
         anchor = "t"
-        matches = fallback_texts[_normalized_fallback_text(text)]
-        if matches:
+        record = matches.get(index)
+        if record is not None:
             font_px = font_size / 100 / 0.75
-            width_px = ext_cx / px_to_emu(1)
-
-            def left_edge(candidate):
-                shift = {"middle": width_px / 2, "end": width_px}.get(candidate.anchor, 0)
-                return ctx_x(candidate.x, ctx) - shift
-
-            if explicit_box is not None and len(matches) > 1:
-                # A numeric point label can share its text with both axis ticks.
-                x = off_x / px_to_emu(1)
-                y = (off_y + ext_cy / 2) / px_to_emu(1) + font_px * 0.25
-                record = min(matches, key=lambda r: math.hypot(left_edge(r) - x, ctx_y(r.y, ctx) - y))
-                matches.remove(record)
-            else:
-                record = matches.popleft()
-            left_px = left_edge(record)
-            baseline_y = ctx_y(record.y, ctx)
-            bottom_px = baseline_y + font_px * 0.25
+            width_px = ext_cx / EMU_PER_PX
+            left_px = record.x - {"middle": width_px / 2, "end": width_px}.get(record.anchor, 0)
+            bottom_px = record.y + font_px * 0.25
             off_x = _powerpoint_emu_value(px_to_emu(left_px), "companion text x")
             off_y = _powerpoint_emu_value(px_to_emu(bottom_px - font_px * 1.6), "companion text y")
             ext_cy = px_to_emu(font_px * 1.6)

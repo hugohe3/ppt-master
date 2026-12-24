@@ -63,11 +63,11 @@ def _bar_data(v, rows):
         neg = sum(n for n in amounts if n < 0)
         limits.extend((pos, neg))
         if v.data.get("show_totals"):
-            # The net total sits beyond the matching stack, including zero on the positive side.
+            # Position the net total beyond its stack, with zero on the positive side.
             total = pos + neg
             totals.append((float(pos if total >= 0 else neg), total))
     digits, _ = number_format([total for _, total in totals], unit)
-    return limits, [(end, f"Σ {total:.{digits}f}{unit}") for end, total in totals], None
+    return limits, [(end, f"{total:.{digits}f}{unit}") for end, total in totals], None
 
 
 def _horizontal_plot(d, axis, category_width, labels):
