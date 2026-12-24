@@ -289,6 +289,25 @@ class TextBaselineTests(unittest.TestCase):
                 self.assertEqual(int(frame.find('a:ext', NS).get('cx')), 400 * EMU_PER_PX)
                 self.assertEqual(shape.find('.//a:pPr', NS).get('algn'), align)
 
+    def test_positioned_break_markers_keep_legacy_precedence(self) -> None:
+        for markers, preserve, reflow in (
+            ('', 'line', 'Alpha Beta'),
+            ('data-paragraph-line-break="1"', 'line', 'Alpha Beta'),
+            ('data-paragraph-soft-break="1"', 'Alpha Beta', 'Alpha Beta'),
+            ('data-paragraph-join-space="0"', 'line', 'AlphaBeta'),
+            ('data-paragraph-soft-break="0"', 'paragraph', 'paragraph'),
+            ('data-paragraph-soft-break="0" data-paragraph-line-break="1"', 'line', 'paragraph'),
+        ):
+            for flow, expected in (('preserve', preserve), ('reflow', reflow)):
+                with self.subTest(markers=markers, flow=flow):
+                    body = (f'<text x="100" y="150" font-size="20">Alpha'
+                            f'<tspan x="100" dy="24" {markers}>Beta</tspan></text>')
+                    shape = self._single_shape(self._export(body, text_flow=flow))
+                    self.assertEqual(len(shape.findall('.//a:br', NS)), int(expected == 'line'))
+                    self.assertEqual(len(shape.findall('.//a:p', NS)), 2 if expected == 'paragraph' else 1)
+                    text = ''.join(t.text for t in shape.findall('.//a:t', NS))
+                    self.assertEqual(text, 'AlphaBeta' if expected in ('line', 'paragraph') else expected)
+
     def test_split_lines_each_use_their_own_default_spacing_baseline(self) -> None:
         slide = self._export(
             '<text x="100" y="200" font-size="40" font-family="Microsoft YaHei">'
@@ -300,6 +319,36 @@ class TextBaselineTests(unittest.TestCase):
         for shape, expected_top in zip(shapes, (161.3333333333, 209.3333333333)):
             self._assert_top(shape, expected_top)
             self.assertIsNone(shape.find('.//a:lnSpc', NS))
+
+    def test_split_retains_unpositioned_imported_rows_in_one_frame(self) -> None:
+        for model, boundary in (
+            ('lines', 'data-paragraph-line-break="1"'),
+            ('paragraphs', 'data-paragraph-space-before="6"'),
+        ):
+            for attrs in ('', 'data-pptx-carrier="true"', 'data-pptx-frame="80 100 500 200"'):
+                with self.subTest(model=model, attrs=attrs):
+                    body = (
+                        f'<text x="100" y="150" font-size="20" data-pptx-text-model="{model}" '
+                        f'data-paragraph-line-height="24" {attrs}><tspan>ABC</tspan>'
+                        f'<tspan {boundary}>DEF</tspan></text>'
+                    )
+                    shape = self._single_shape(self._export(body, text_flow='split'))
+                    self.assertEqual([t.text for t in shape.findall('.//a:t', NS)], ['ABC', 'DEF'])
+                    self.assertEqual(len(shape.findall('.//a:br', NS)), int(model == 'lines'))
+                    self.assertEqual(len(shape.findall('.//a:p', NS)), 1 if model == 'lines' else 2)
+                    if model == 'paragraphs':
+                        self.assertEqual(shape.find('.//a:spcBef/a:spcPts', NS).get('val'), '450')
+                    if attrs:
+                        self.assertIsNotNone(shape.find('.//a:bodyPr/a:noAutofit', NS))
+
+    def test_split_does_not_treat_mixed_inline_content_as_imported_rows(self) -> None:
+        body = (
+            '<text x="100" y="150" font-size="20" data-paragraph-line-height="24">'
+            'Alpha<tspan font-weight="bold">Beta</tspan>Gamma<tspan>Delta</tspan></text>'
+        )
+        shape = self._single_shape(self._export(body, text_flow='split'))
+        self.assertEqual(''.join(t.text for t in shape.findall('.//a:t', NS)), 'AlphaBetaGammaDelta')
+        self.assertEqual(len(shape.findall('.//a:p', NS)), 1)
 
     def test_larger_later_line_does_not_move_first_visual_line(self) -> None:
         slide = self._export(
@@ -448,6 +497,20 @@ class TextBaselineTests(unittest.TestCase):
             {'cx': '4762500', 'cy': '1905000'},
         )
         self.assertEqual(shape.find('p:txBody/a:bodyPr', NS).get('tIns'), '628650')
+
+    def test_second_line_fraction_does_not_raise_or_enlarge_first_line(self) -> None:
+        start = '<text x="100" y="100" font-size="24">'
+        fraction = r'<tspan data-pptx-inline-formula="\frac{1}{2}">½</tspan>'
+        body = f'{start}alpha<tspan x="100" dy="30">{fraction}</tspan></text>'
+        single = self._export(f'{start}{fraction}</text>').find('.//mc:Choice/p:sp', NS)
+        expected_height = int(single.find('.//a:ext', NS).get('cy')) + 30 * EMU_PER_PX
+        for flow in ('preserve', 'reflow'):
+            with self.subTest(flow=flow):
+                shape = self._export(body, text_flow=flow).find('.//mc:Choice/p:sp', NS)
+                self.assertEqual(len(shape.findall('.//m:oMath/m:f', NS)), 1)
+                self.assertEqual(len(shape.findall('.//a:br', NS)), int(flow == 'preserve'))
+                self._assert_top(shape, 100 - 24 * 0.85)
+                self.assertAlmostEqual(int(shape.find('.//a:ext', NS).get('cy')), expected_height, delta=1)
 
     def test_inline_formula_retains_native_math_positioning(self) -> None:
         slide = self._export(

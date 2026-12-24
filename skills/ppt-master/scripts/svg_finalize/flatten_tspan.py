@@ -201,6 +201,9 @@ PARAGRAPH_JOIN_SPACE_ATTR = "data-paragraph-join-space"
 # Marks an authored visual line boundary that remains a hard DrawingML break
 # in the default single-frame preserve mode.
 PARAGRAPH_LINE_BREAK_ATTR = "data-paragraph-line-break"
+# Normalized rows use exactly one break kind. A legacy row with both
+# attributes still gives the hard break priority.
+_BREAK_ATTRS = {"line": PARAGRAPH_LINE_BREAK_ATTR, "soft": PARAGRAPH_SOFT_BREAK_ATTR}
 INLINE_FORMULA_ATTR = "data-pptx-inline-formula"
 
 # Tolerance for detecting "base line-height" vs "paragraph gap": dy values
@@ -257,10 +260,7 @@ def nested_positional_tspan_errors(root: ET.Element) -> list[str]:
     return errors
 
 
-def _build_paragraph_child_view(
-    text_el: ET.Element,
-    is_svg_tag,
-) -> tuple[list[ET.Element], ET.Element | None] | None:
+def _build_paragraph_child_view(text_el: ET.Element) -> tuple[list[ET.Element], ET.Element | None] | None:
     """Return direct tspan children plus an optional synthetic leading line.
 
     The synthetic line lets paragraph classification accept common SVG
@@ -268,9 +268,8 @@ def _build_paragraph_child_view(
     helper does not mutate the tree; _emit_mergeable_paragraph commits the
     synthetic line only after all paragraph checks pass.
     """
-    direct_children = list(text_el)
-    direct_tspans = [c for c in direct_children if is_svg_tag(c, "tspan")]
-    if len(direct_tspans) != len(direct_children):
+    direct_tspans = list(text_el)
+    if any(not _is_svg_tag(child, "tspan") for child in direct_tspans):
         return None
 
     raw_lead = text_el.text or ""
@@ -285,9 +284,8 @@ def _build_paragraph_child_view(
         synthetic_first = ET.Element(f"{{{SVG_NS}}}tspan")
         synthetic_first.set("x", base_x_raw)
         synthetic_first.text = raw_lead.lstrip()
-
-    view = ([synthetic_first] if synthetic_first is not None else []) + direct_tspans
-    return view, synthetic_first
+        direct_tspans.insert(0, synthetic_first)
+    return direct_tspans, synthetic_first
 
 
 def _is_svg_tag(el: ET.Element, name: str) -> bool:
@@ -329,11 +327,31 @@ def _effective_line_font_size_px(
     return parent_size if parent_size is not None else 16.0
 
 
-def _classify_paragraph_block(
+def normalized_break_kind(line: ET.Element) -> str:
+    """Decode an imported or already normalized row without inferring from geometry."""
+    for kind, attr in _BREAK_ATTRS.items():
+        if line.get(attr) == "1":
+            return kind
+    return "paragraph"
+
+
+def _positioned_break_kind(line: ET.Element, candidate: bool, preserve: bool) -> str:
+    """Resolve positioned source hints before writing normalized rows."""
+    soft = line.get(PARAGRAPH_SOFT_BREAK_ATTR)
+    if soft == "0":
+        # Only the paired markers request a hard line in positioned input.
+        keep_line = preserve and candidate and line.get(PARAGRAPH_LINE_BREAK_ATTR) == "1"
+        return "line" if keep_line else "paragraph"
+    if soft == "1" or (not preserve and line.get(PARAGRAPH_JOIN_SPACE_ATTR) in ("0", "1")):
+        return "soft"
+    if candidate:
+        return "line" if preserve else "soft"
+    return "paragraph"
+
+
+def classify_paragraph_block(
     text_el: ET.Element,
-    is_svg_tag,
-    is_new_line_tspan,
-    preserve_line_breaks: bool,
+    preserve_line_breaks: bool = False,
 ) -> tuple[float, list[float], list[str], list[list[ET.Element]], ET.Element | None] | None:
     """Detect a mergeable paragraph block.
 
@@ -369,17 +387,14 @@ def _classify_paragraph_block(
       - Adjacent lines with different effective font sizes start new paragraphs.
     """
     base_x = parse_first_number(get_attr(text_el, "x"))
-    child_view = _build_paragraph_child_view(text_el, is_svg_tag)
+    child_view = _build_paragraph_child_view(text_el)
     if child_view is None:
         return None
     direct_tspans, synthetic_first = child_view
 
-    if len(direct_tspans) < 2:
-        return None
-
     line_groups: list[list[ET.Element]] = []
     for tspan in direct_tspans:
-        if is_new_line_tspan(tspan):
+        if _is_new_line_tspan(tspan):
             line_groups.append([tspan])
         else:
             if not line_groups:
@@ -393,14 +408,11 @@ def _classify_paragraph_block(
     # survives when the line is wrapped into a container with its sibling
     # runs; a line made of one positioned tspan has no container, so its
     # tail would dangle outside every line and the block is not mergeable.
-    for group in line_groups:
-        if len(group) == 1 and (group[0].tail or "").strip():
-            return None
-
-    # First pass: validate per-line structural rules and collect dy values.
-    dy_values: list[float] = []  # one per line (0 for first)
+    dy_values: list[float] = []
     for idx, group in enumerate(line_groups):
         tspan = group[0]
+        if len(group) == 1 and (tspan.tail or "").strip():
+            return None
 
         t_y = get_attr(tspan, "y")
         if t_y is not None:
@@ -422,7 +434,6 @@ def _classify_paragraph_block(
         if idx == 0:
             if t_dy is not None and abs(t_dy) > 1e-6:
                 return None
-            dy_values.append(0.0)
         else:
             if t_dy is None or t_dy <= 0:
                 return None
@@ -430,10 +441,7 @@ def _classify_paragraph_block(
 
     # Second pass: pick the base line-height as the minimum positive dy and
     # express each line's dy as base + extra space-before.
-    positive_dys = [d for d in dy_values[1:] if d > 0]
-    if not positive_dys:
-        return None
-    base = min(positive_dys)
+    base = min(dy_values)
     font_size = _get_font_size_px(text_el)
     if font_size is not None and base > font_size * MAX_DY_MULTIPLIER + DY_TOLERANCE_PX:
         return None
@@ -444,58 +452,24 @@ def _classify_paragraph_block(
         _effective_line_font_size_px(text_el, group)
         for group in line_groups
     ]
-    for idx, d in enumerate(dy_values[1:], start=1):
-        if d + DY_TOLERANCE_PX < base:
-            return None  # below base — line overlap, not a paragraph
+    for idx, d in enumerate(dy_values, start=1):
         if d > base * MAX_DY_MULTIPLIER + DY_TOLERANCE_PX:
             return None  # gap too large — treat as section break
         extra = d - base
-        if extra < 0:
-            extra = 0.0
         # dy at the base line-height = soft break (SVG was simulating wrap);
         # dy strictly greater than base = hard paragraph break. List markers
         # and font-size changes also start a fresh paragraph so semantically
         # distinct visual lines do not merge into one PowerPoint line.
         reflow_candidate = (
-            abs(extra) <= DY_TOLERANCE_PX
+            extra <= DY_TOLERANCE_PX
             and not _starts_with_list_marker(line_groups[idx])
             and abs(line_font_sizes[idx] - line_font_sizes[idx - 1]) <= 1e-6
         )
-        explicit_soft_break = line_groups[idx][0].get(
-            PARAGRAPH_SOFT_BREAK_ATTR
-        )
-        if explicit_soft_break == "0":
-            # Authors can also mark a visual line so Preserve retains the same
-            # breaks. Imported paragraph markers have no such override.
-            keep_line = preserve_line_breaks and reflow_candidate and (
-                line_groups[idx][0].get(PARAGRAPH_LINE_BREAK_ATTR) == "1"
-            )
-            break_kind = "line" if keep_line else "paragraph"
-        elif explicit_soft_break == "1" or (
-            not preserve_line_breaks and line_groups[idx][0].get(PARAGRAPH_JOIN_SPACE_ATTR) in ("0", "1")
-        ):
-            break_kind = "soft"
-        elif reflow_candidate:
-            break_kind = "line" if preserve_line_breaks else "soft"
-        else:
-            break_kind = "paragraph"
+        break_kind = _positioned_break_kind(line_groups[idx][0], reflow_candidate, preserve_line_breaks)
         extras.append(0.0 if break_kind != "paragraph" else extra)
         break_kinds.append(break_kind)
 
     return base, extras, break_kinds, line_groups, synthetic_first
-
-
-def classify_paragraph_block(
-    text_el: ET.Element,
-    preserve_line_breaks: bool = False,
-) -> tuple[float, list[float], list[str], list[list[ET.Element]], ET.Element | None] | None:
-    """Classify one paragraph block with the shared synthetic-first logic."""
-    return _classify_paragraph_block(
-        text_el,
-        _is_svg_tag,
-        _is_new_line_tspan,
-        preserve_line_breaks,
-    )
 
 
 def _emit_mergeable_paragraph(
@@ -521,7 +495,6 @@ def _emit_mergeable_paragraph(
     text_el.set(PARAGRAPH_MARK_ATTR, format_number(base_dy))
     if synthetic_first is not None:
         text_el.text = None
-        text_el.insert(0, synthetic_first)
 
     # Normalize authoring variants before the downstream converter reads the
     # paragraph: a line-break tspan may be followed by direct-child inline
@@ -531,50 +504,25 @@ def _emit_mergeable_paragraph(
     # under the positioned first run would incorrectly inherit its typography,
     # and moving them independently would lose the first run's tail whitespace.
     normalized_lines: list[ET.Element] = []
-    for group in line_groups:
+    for group, extra, break_kind in zip(line_groups, extras, break_kinds, strict=True):
         line = group[0]
-        if len(group) == 1:
-            normalized_lines.append(line)
-            continue
-
-        container = ET.Element(f"{{{SVG_NS}}}tspan")
-        if PARAGRAPH_JOIN_SPACE_ATTR in line.attrib:
-            container.set(PARAGRAPH_JOIN_SPACE_ATTR, line.attrib.pop(PARAGRAPH_JOIN_SPACE_ATTR))
         for k in ("x", "y", "dx", "dy"):
             line.attrib.pop(k, None)
-        for run in group:
-            container.append(run)
-        normalized_lines.append(container)
+        if len(group) > 1:
+            container = ET.Element(f"{{{SVG_NS}}}tspan")
+            if PARAGRAPH_JOIN_SPACE_ATTR in line.attrib:
+                container.set(PARAGRAPH_JOIN_SPACE_ATTR, line.attrib.pop(PARAGRAPH_JOIN_SPACE_ATTR))
+            container.extend(group)
+            line = container
 
-    for child in list(text_el):
-        text_el.remove(child)
-    for line in normalized_lines:
-        text_el.append(line)
-
-    extras_iter = iter(extras)
-    break_iter = iter(break_kinds)
-    for tspan in normalized_lines:
-        for k in ("x", "y", "dx", "dy"):
-            if k in tspan.attrib:
-                del tspan.attrib[k]
-        for k in (
-            PARAGRAPH_SOFT_BREAK_ATTR,
-            PARAGRAPH_LINE_BREAK_ATTR,
-            PARAGRAPH_SPACE_BEFORE_ATTR,
-        ):
-            tspan.attrib.pop(k, None)
-        try:
-            extra = next(extras_iter)
-            break_kind = next(break_iter)
-        except StopIteration:
-            extra = 0.0
-            break_kind = "paragraph"
-        if break_kind == "soft":
-            tspan.set(PARAGRAPH_SOFT_BREAK_ATTR, "1")
-        elif break_kind == "line":
-            tspan.set(PARAGRAPH_LINE_BREAK_ATTR, "1")
+        for attr in (*_BREAK_ATTRS.values(), PARAGRAPH_SPACE_BEFORE_ATTR):
+            line.attrib.pop(attr, None)
+        if break_kind != "paragraph":
+            line.set(_BREAK_ATTRS[break_kind], "1")
         elif extra > 1e-6:
-            tspan.set(PARAGRAPH_SPACE_BEFORE_ATTR, format_number(extra))
+            line.set(PARAGRAPH_SPACE_BEFORE_ATTR, format_number(extra))
+        normalized_lines.append(line)
+    text_el[:] = normalized_lines
 
 
 def flatten_text_with_tspans(
@@ -600,36 +548,18 @@ def flatten_text_with_tspans(
             else f"; +{len(positional_errors) - 3} more"
         )
         raise ValueError(f"Unsupported nested positional <tspan>: {preview}{suffix}")
-    parent_map = {c: p for p in root.iter() for c in p}
     used_ids = {el.get("id") for el in root.iter() if el.get("id")}
     changed = False
 
-    # Collect candidates first to avoid modifying while iterating
-    candidates = []
-    for el in root.iter():
-        if _is_svg_tag(el, "text"):
-            has_tspan_child = any(_is_svg_tag(c, "tspan") for c in list(el))
-            if has_tspan_child:
-                candidates.append(el)
-
-    for text_el in candidates:
-        parent = parent_map.get(text_el)
-        if parent is None:
-            continue
-
-        # First check whether any tspan needs flattening (dy != 0 or has its own y attribute)
-        needs_flatten = False
-        for child in list(text_el):
-            if not _is_svg_tag(child, "tspan"):
-                continue
-            if _is_new_line_tspan(child):
-                needs_flatten = True
-                break
-        
-        # If no tspan needs a line break, skip the entire text element
-        if not needs_flatten:
-            continue
-
+    # Snapshot positioned rows and their owners before replacing any siblings.
+    candidates = [
+        (parent, text_el)
+        for parent in root.iter()
+        for text_el in parent
+        if _is_svg_tag(text_el, "text")
+        and any(_is_svg_tag(child, "tspan") and _is_new_line_tspan(child) for child in text_el)
+    ]
+    for parent, text_el in candidates:
         # Single-frame fast path: conservative same-x/dy blocks stay in one
         # <text>. The downstream converter either preserves visual breaks or
         # reflows them. Split mode promotes each positioned line to <text>.
@@ -639,15 +569,7 @@ def flatten_text_with_tspans(
                 preserve_line_breaks=preserve_line_breaks,
             )
             if paragraph is not None:
-                base_dy, extras, break_kinds, line_groups, synthetic_first = paragraph
-                _emit_mergeable_paragraph(
-                    text_el,
-                    base_dy,
-                    extras,
-                    break_kinds,
-                    line_groups,
-                    synthetic_first=synthetic_first,
-                )
+                _emit_mergeable_paragraph(text_el, *paragraph)
                 changed = True
                 continue
 
@@ -661,7 +583,7 @@ def flatten_text_with_tspans(
         current_line_tspans = []
         current_line_lead_text = text_el.text or None
         
-        for idx, child in enumerate(list(text_el)):
+        for child in text_el:
             if not (_is_svg_tag(child, "tspan") or _is_svg_tag(child, "a")):
                 continue
 
@@ -710,21 +632,8 @@ def flatten_text_with_tspans(
                         candidate += "-line"
                     ne.set("id", candidate)
                     used_ids.add(candidate)
-            # Replace original <text> with the list of new <text> nodes
-            try:
-                idx = list(parent).index(text_el)
-            except ValueError:
-                idx = None
-
-            # Insert in place to preserve drawing order
-            for i, ne in enumerate(new_texts):
-                if idx is not None:
-                    parent.insert(idx + i, ne)
-                else:
-                    parent.append(ne)
-
-            # Remove the original <text>
-            parent.remove(text_el)
+            index = list(parent).index(text_el)
+            parent[index:index + 1] = new_texts
             changed = True
 
     return changed
@@ -755,6 +664,7 @@ def _copy_inline_element(src: ET.Element, strip_line_attrs: bool) -> ET.Element:
     if local not in {"a", "tspan"}:
         raise ValueError(f"Unsupported inline text child <{local}>")
     new = ET.Element(f"{{{SVG_NS}}}{local}")
+    # Only the positioned starter's dx was consumed by compute_line_positions.
     consumed_dx = (
         local == "tspan"
         and strip_line_attrs
@@ -777,18 +687,6 @@ def _copy_inline_element(src: ET.Element, strip_line_attrs: bool) -> ET.Element:
             new.append(_copy_inline_element(child, strip_line_attrs=False))
     new.tail = src.tail
     return new
-
-
-def _copy_inline_tspan(src: ET.Element, strip_line_attrs: bool) -> ET.Element:
-    """Deep-copy a tspan as an inline run, preserving nested tspan structure, head text, and tail text.
-
-    When strip_line_attrs is True, x/y/dy are dropped because the enclosing
-    <text> owns the resolved line position. Drop dx only from a positioned
-    line starter, where compute_line_positions already consumed it; preserve
-    dx on later inline runs.
-    Nested tspans are copied recursively without stripping (they are already inline-only).
-    """
-    return _copy_inline_element(src, strip_line_attrs)
 
 
 def _create_text_element_from_line(
@@ -863,7 +761,7 @@ def _create_text_element_from_line(
             ne.text = lead_text
 
         for tspan in tspans:
-            ne.append(_copy_inline_tspan(tspan, strip_line_attrs=True))
+            ne.append(_copy_inline_element(tspan, strip_line_attrs=True))
 
     return ne
 

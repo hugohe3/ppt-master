@@ -707,6 +707,19 @@ class DiagramFragmentTests(unittest.TestCase):
                           for body in bodies], [hard.splitlines(), [soft]])
         self.assertFalse(any(body.findall(".//a:br", NS) for body in bodies))
 
+    def test_reflow_restores_only_consumed_label_spaces(self) -> None:
+        labels = ["系统集成方案页面主标题 Wi-Fi", "系统集成方案页面主标题Wi-Fi"]
+        spec = _spec(sizing="equal", direction="vertical", frame=[40, 40, 270, 450],
+                     nodes=[dict(id=key, body=value) for key, value in zip("ab", labels)])
+        root, _ = self._render(spec)
+        spans = root.findall(".//text/tspan")
+        self.assertEqual([s.get("data-paragraph-join-space") for s in spans], ["1", "0"])
+        self._export(root)
+        slide = self.project / "svg_output/01_flow.svg"
+        xml, *_ = convert_svg_to_slide_shapes(slide, resource_root=self.project, text_flow="reflow")
+        bodies = ET.fromstring(xml).findall(".//p:txBody", NS)
+        self.assertEqual(["".join(t.text for t in b.findall(".//a:t", NS)) for b in bodies], labels)
+
     def test_vertical_measures_each_height(self) -> None:
         root, summary = self._render(_spec(direction="vertical", connector="line"))
         boxes = _boxes(summary)

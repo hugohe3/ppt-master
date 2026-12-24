@@ -22,9 +22,11 @@ import re
 import subprocess
 import sys
 import unicodedata
+from collections.abc import Sequence
 from datetime import datetime, timezone
 from functools import cache, partial
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 
 _SCRIPTS_DIR = Path(__file__).resolve().parent
@@ -342,22 +344,21 @@ def wrap_text(
     include_headroom: bool = True,
 ) -> tuple[list[str], list[float], list[tuple[str, float]]]:
     """Greedily wrap text and return lines, widths, and oversized units."""
-    style = dict(
-        size=size,
-        family=family,
-        weight=weight,
-        letter_spacing=letter_spacing,
-        include_headroom=include_headroom,
-    )
-    lines, widths, oversized, _ = _wrap_plain_text(text, max_width, style)
-    return lines, widths, oversized
+    return wrap_text_with_joins(
+        text, size=size, max_width=max_width, family=family, weight=weight,
+        letter_spacing=letter_spacing, include_headroom=include_headroom,
+    )[:3]
 
 
-def _wrap_plain_text(text, max_width, style):
-    """Keep the original separators for SVG output without changing the public line lists."""
+def wrap_text_with_joins(
+    text: str, *, size: float, max_width: float, **style: str | float,
+) -> tuple[list[str], list[float], list[tuple[str, float]], list[bool]]:
+    """Also report whether each soft wrap consumed a space before the next line."""
     lines, widths, oversized, joins = [], [], [], []
     units = _protected_units(text)
-    wrapped = _wrap_units(units, max_width, lambda _, s: measure_text(s, **style), uniform_style=True)
+    wrapped = _wrap_units(
+        units, max_width, lambda _, s: measure_text(s, size=size, **style), uniform_style=True,
+    )
     for start, line, width in wrapped:
         lines.append(line)
         widths.append(width)
@@ -366,6 +367,21 @@ def _wrap_plain_text(text, max_width, style):
         if line and width > max_width:
             oversized.append((line, width))
     return lines, widths, oversized, joins
+
+
+def write_wrapped_text(
+    text: ET.Element, lines: list[str], joins: Sequence[bool | None], dy: str,
+) -> None:
+    """Write positioned rows. None marks an authored break between paragraphs."""
+    text.text = lines[0]
+    for line, join in zip(lines[1:], joins, strict=True):
+        span = ET.SubElement(text, "tspan", x=text.attrib["x"], dy=dy)
+        if join is None:
+            span.set("data-paragraph-soft-break", "0")
+            span.set("data-paragraph-line-break", "1")
+        else:
+            span.set("data-paragraph-join-space", str(int(join)))
+        span.text = line
 
 
 def _wrap_units(units, max_width, measure, *, uniform_style=False):
@@ -1177,7 +1193,7 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
         else:
             text = args.text
-        lines, widths, oversized, joins = _wrap_plain_text(text, args.max_width, style)
+        lines, widths, oversized, joins = wrap_text_with_joins(text, max_width=args.max_width, **style)
         for token, width in oversized:
             warning = f'Warning: token exceeds max width ({width:.1f} > {args.max_width:.1f}): {token}'
             print(warning, file=sys.stderr)

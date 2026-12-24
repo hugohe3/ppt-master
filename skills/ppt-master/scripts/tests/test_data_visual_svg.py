@@ -971,6 +971,20 @@ class DataVisualTests(unittest.TestCase):
         self.assertTrue(all(len(text) >= 2 for text in labels))
         self.assertIn("万元", _payload(group)["axes"]["value"]["number_format"])
 
+    def test_reflow_preserves_mixed_spacing_in_wrapped_chart_categories(self) -> None:
+        categories = ["系统集成方案页面主标题 Wi-Fi", "系统集成方案页面主标题Wi-Fi", "C", "D"]
+        fragment = render(dict(_spec(), categories=categories, frame=dict(FRAME, width=855)))
+        labels = ET.fromstring(fragment).findall(".//*[@id='net-sales-categories']/text")
+        self.assertEqual(["".join(text.itertext()) for text in labels], categories)
+        self.assertEqual([text[1].get("data-paragraph-join-space") for text in labels[:2]], ["1", "0"])
+        with tempfile.TemporaryDirectory() as tmp:
+            page = Path(tmp) / "01.svg"
+            page.write_text(PAPER + fragment + "</svg>", encoding="utf-8")
+            xml, *_ = convert_svg_to_slide_shapes(page, resource_root=Path(tmp), text_flow="reflow")
+        bodies = ET.fromstring(xml).findall(".//p:txBody", NS)
+        texts = ["".join(t.text for t in b.findall(".//a:t", NS)) for b in bodies]
+        self.assertEqual([text for text in texts if "Wi-Fi" in text], categories[:2])
+
     def test_minimum_width_accounts_for_all_category_slots(self):
         spec = dict(_spec(), frame=dict(FRAME, width=500),
                     categories=["Acquisition", "Support", "Infrastructure", "Platform", "Management", "Retention"],

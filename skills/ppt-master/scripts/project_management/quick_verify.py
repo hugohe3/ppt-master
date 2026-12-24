@@ -47,8 +47,7 @@ _UNPREVIEWED = {
     **{PICTURE_CONTROLS[key]: key for key in ("camera", "reflection", "bevel", "soft_edge")},
     TEXT_ARCH: "warp",
 }
-_SWITCHES = {
-    "--native-charts-and-tables": "Export declared native charts and tables",
+_TEXT_FLOW_SWITCHES = {
     "--reflow-text": "Enable text reflow in the draft",
     "--no-merge": "Keep separate text lines in the draft",
 }
@@ -61,8 +60,11 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         "--mode", choices=("auto", "quick", "guided"), default="auto",
         help="Auto selects Guided Mode for a versioned design or an existing lock",
     )
-    for flag, help_text in _SWITCHES.items():
-        parser.add_argument(flag, action="store_true", help=help_text)
+    parser.add_argument("--native-charts-and-tables", action="store_true",
+                        help="Export declared native charts and tables")
+    text_flow = parser.add_mutually_exclusive_group()
+    for flag, help_text in _TEXT_FLOW_SWITCHES.items():
+        text_flow.add_argument(flag, action="store_true", help=help_text)
     add_playback_arguments(parser, draft=True)
     parser.add_argument("--image-sizing", choices=("cap", "display"), help="Draft image sizing mode")
     parser.add_argument("--skip-preview", action="store_true", help="Skip LibreOffice rendering")
@@ -71,7 +73,8 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def _export_options(args: argparse.Namespace) -> list[str]:
-    switches = (*_SWITCHES, "--no-notes", "--no-animations", "--with-notes", "--kiosk", "--use-narration-timings")
+    switches = ("--native-charts-and-tables", *_TEXT_FLOW_SWITCHES, "--no-notes", "--no-animations",
+                "--with-notes", "--kiosk", "--use-narration-timings")
     flags = [flag for flag in switches if getattr(args, flag[2:].replace("-", "_"))]
     values = {
         "-a": args.animation, "-t": args.transition, "--image-sizing": args.image_sizing,

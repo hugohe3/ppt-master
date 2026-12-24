@@ -24,9 +24,8 @@ from xml.etree import ElementTree as ET
 
 from compact_svg_coordinates import format_coordinate as fmt
 from diagram_layout.geometry import segment_crosses_box
-from diagram_layout.measure import measure_text, wrap_text
 from diagram_layout.spec import Box
-from text_measure import _normalize_wrap_whitespace
+from text_measure import _normalize_wrap_whitespace, measure_text, wrap_text
 
 from .spec import LayoutError, Visual
 
@@ -186,7 +185,10 @@ class Drawing:
         cursor = 0
         for i, line in enumerate(lines):
             end = value.index(line, cursor) + len(line)
-            element(label, "tspan", x=x, dy=1.34 * s if i else 0).text = value[cursor:end]
+            span = element(label, "tspan", x=x, dy=1.34 * s if i else 0)
+            span.text = value[cursor:end]
+            if i:
+                span.set("data-paragraph-join-space", "1" if span.text.startswith(" ") else "0")
             cursor = end
 
     def plot(self, x: float, y: float, width: float, height: float) -> None:

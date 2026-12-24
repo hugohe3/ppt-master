@@ -24,6 +24,7 @@ from pptx_to_svg.preset_authoring import render_preset_shape_fragment
 from svg_authoring_contract import normalize_compact_authoring_tree
 from svg_to_pptx.drawingml.connectors import connection_sites, connection_tolerance
 from svg_to_pptx.drawingml.utils import transform_point
+from text_measure import write_wrapped_text
 
 from . import medallion
 from .colors import contrast_text, readable, tint_toward
@@ -189,13 +190,7 @@ def paint_content(group: ET.Element, placed: Placement, theme: Theme, *, title_c
                 left, right = block.x - item.safe.x, item.safe.right - block.x
                 width = {"start": right, "end": left, "middle": 2 * min(left, right)}[block.anchor]
             text.set("data-pptx-reflow-width", fmt(width))
-        text.text = block.lines[0]
-        for index, line in enumerate(block.lines[1:], 1):
-            span = ET.SubElement(text, "tspan", x=tx, dy=fmt(block.dy))
-            if index in block.paragraph_starts:
-                span.set("data-paragraph-soft-break", "0")
-                span.set("data-paragraph-line-break", "1")
-            span.text = line
+        write_wrapped_text(text, block.lines, block.joins, fmt(block.dy))
 
 
 def _node_sites(group, spec, layout):

@@ -158,6 +158,16 @@ class MermaidTests(unittest.TestCase):
                 self.assertEqual(span.get("data-paragraph-soft-break"), "0")
                 self.assertEqual(span.get("data-paragraph-line-break"), "1")
 
+    def test_reflow_restores_only_consumed_caption_spaces(self) -> None:
+        labels = ["系统集成方案页面主标题 Wi-Fi", "系统集成方案页面主标题Wi-Fi"]
+        self.page.write_bytes(_page(_stub(f'flowchart LR; A["{labels[0]}<br/>{labels[1]}"]')))
+        cli.expand(self.project)
+        spans = ET.parse(self.page).findall(".//{*}text/{*}tspan")
+        self.assertEqual([s.get("data-paragraph-join-space") for s in spans], ["1", None, "0"])
+        xml, *_ = convert_svg_to_slide_shapes(self.page, resource_root=self.project, text_flow="reflow")
+        paragraphs = ET.fromstring(xml).findall(".//p:txBody/a:p", NS)
+        self.assertEqual(["".join(t.text for t in p.findall(".//a:t", NS)) for p in paragraphs], labels)
+
     def test_authored_and_wrapped_caption_lines_only_diverge_on_reflow(self) -> None:
         first = "核对每个字段的来源并保留完整的检查记录"
         second = "复核所有异常结果并记录具体的处理方式"

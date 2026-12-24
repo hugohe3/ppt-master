@@ -2375,27 +2375,6 @@ def _strip_leading_chars_from_runs(
     return stripped
 
 
-def _take_leading_chars_from_runs(
-    runs: list[dict[str, Any]],
-    char_count: int,
-) -> list[dict[str, Any]]:
-    taken: list[dict[str, Any]] = []
-    remaining = char_count
-    for run in runs:
-        if remaining <= 0:
-            break
-        text = str(run.get('text', ''))
-        if remaining >= len(text):
-            prefix = text
-            remaining -= len(text)
-        else:
-            prefix = text[:remaining]
-            remaining = 0
-        if prefix:
-            taken.append({**run, 'text': prefix})
-    return taken
-
-
 def _extract_text_bullet(
     runs: list[dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
@@ -2421,7 +2400,6 @@ def _extract_text_bullet(
 
     marker = match.group('marker')
     marker_run = first_nonspace or {}
-    prefix_runs = _take_leading_chars_from_runs(runs, match.end())
     replacement_prefix = _TEXT_BULLET_MARKERS.get(marker, marker) + (match.group('space') or ' ')
     replacement_runs = [{**marker_run, 'text': replacement_prefix}] if marker_run else []
     bullet = {
@@ -2429,7 +2407,6 @@ def _extract_text_bullet(
         'fill': marker_run.get('fill'),
         'fill_raw': marker_run.get('fill_raw'),
         'opacity': marker_run.get('opacity'),
-        'source_prefix_width_px': _estimate_text_runs_width(prefix_runs, include_headroom=False),
         'margin_px': max(
             _estimate_text_runs_width(replacement_runs, include_headroom=False),
             8.0,
@@ -3155,15 +3132,20 @@ def convert_text(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
         'stroke_opacity': stroke_opacity,
     }
 
-    # Single-frame modes annotate conservative dy-stacked text with one base
-    # line height. Semantic paragraphs become <a:p>; authored visual rows
-    # either become <a:br/> (preserve) or join for wrapping (reflow).
-    line_height_attr = (
-        elem.get('data-paragraph-line-height')
-        if ctx.text_flow != TEXT_FLOW_SPLIT
-        else None
+    # Split already lowered positioned rows. Imported semantic lines have no
+    # coordinates to split and still need their breaks inside the owning frame.
+    line_height_px = _f(elem.get('data-paragraph-line-height'))
+    if ctx.text_flow == TEXT_FLOW_SPLIT and line_height_px > 0:
+        # A row model has no direct content outside its tspan children.
+        if len(elem) < 2 or (elem.text or '').strip() or any(
+            child.tag != f'{{{SVG_NS}}}tspan' or (child.tail or '').strip() for child in elem
+        ):
+            line_height_px = 0.0
+    preserve_lines = ctx.text_flow == TEXT_FLOW_PRESERVE or (
+        ctx.text_flow == TEXT_FLOW_SPLIT and line_height_px > 0
     )
-    line_height_px = _f(line_height_attr) if line_height_attr is not None else None
+    is_placeholder_carrier = (elem.get('data-pptx-carrier') or '').strip().lower() == 'true'
+    has_exact_frame = elem.get('data-pptx-frame') is not None
     paragraph_runs: list[list[dict[str, Any]]] | None = None
     paragraph_space_before: list[float] = []
     paragraph_bullets: list[dict[str, Any] | None] = []
@@ -3172,15 +3154,12 @@ def convert_text(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
     # has room to wrap text to the SVG's original line widths.
     visual_line_widths: list[float] = []
     visual_line_runs: list[list[dict[str, Any]]] = []
-    if line_height_px is not None and line_height_px > 0:
+    if line_height_px > 0:
+        from svg_finalize.flatten_tspan import normalized_break_kind
+
         xml_space = resolve_project_xml_space(elem)
-        is_placeholder_carrier = (
-            (elem.get('data-pptx-carrier') or '').strip().lower() == 'true'
-        )
         preserve_paragraph_headroom = (
-            ctx.text_flow == TEXT_FLOW_PRESERVE
-            and elem.get('data-pptx-frame') is None
-            and not is_placeholder_carrier
+            preserve_lines and not has_exact_frame and not is_placeholder_carrier
         )
         paragraph_runs = []
         for child in elem:
@@ -3204,12 +3183,11 @@ def convert_text(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
                     include_headroom=preserve_paragraph_headroom,
                 )
             )
-            soft_break = child.get('data-paragraph-soft-break') == '1'
-            line_break = child.get('data-paragraph-line-break') == '1'
-            if line_break and paragraph_runs:
+            break_kind = normalized_break_kind(child)
+            if break_kind == 'line' and paragraph_runs:
                 paragraph_runs[-1].append({'_line_break': True})
                 paragraph_runs[-1].extend(line_runs)
-            elif soft_break and paragraph_runs:
+            elif break_kind == 'soft' and paragraph_runs:
                 # The composer knows whether wrapping consumed a separator.
                 # Keep the script heuristic for unmarked, hand-authored SVG.
                 prev = paragraph_runs[-1]
@@ -3235,7 +3213,8 @@ def convert_text(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
                     prev.append(joining_space)
                 prev.extend(line_runs)
             else:
-                paragraph_runs.append(line_runs)
+                # Continuations extend the paragraph, never the measured visual row.
+                paragraph_runs.append(line_runs.copy())
                 sb_attr = child.get('data-paragraph-space-before')
                 paragraph_space_before.append(_f(sb_attr) if sb_attr else 0.0)
         if not paragraph_runs:
@@ -3260,9 +3239,6 @@ def convert_text(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
         runs, single_bullet = _extract_text_bullet(runs)
         runs = _coalesce_text_runs(runs, fonts, ctx)
 
-    is_placeholder_carrier = (
-        (elem.get('data-pptx-carrier') or '').strip().lower() == 'true'
-    )
     full_text = ''.join(str(r.get('text', '')) for r in runs) if runs else ''
     if not full_text.strip():
         if not is_placeholder_carrier:
@@ -3334,7 +3310,7 @@ def convert_text(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
     # Ordinary text instead needs PowerPoint's first-line baseline, which is
     # distinct from the glyph bounds used above and by SVG quality checks.
     metrics_baseline = (
-        elem.get('data-pptx-frame') is None
+        not has_exact_frame
         or elem.get('data-pptx-text-baseline') == 'metrics-v1'
     )
     if metrics_baseline and not any(
@@ -3397,7 +3373,7 @@ def convert_text(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
         ctx.text_flow == TEXT_FLOW_REFLOW
         and paragraph_runs is not None
         and len(visual_line_widths) > 1
-        and elem.get('data-pptx-frame') is None
+        and not has_exact_frame
         and not is_placeholder_carrier
     ):
         scale = ctx.transform_matrix[0] if use_axis_transform else ctx.scale_x
@@ -3417,11 +3393,8 @@ def convert_text(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
             box_w = reflow_width
             box_x = x - box_w * {'start': 0, 'middle': 0.5, 'end': 1}[text_anchor]
 
-    visual_box_x = box_x
-    visual_box_y = box_y
-    exact_text_frame = None
-    exact_text_insets: tuple[float, float, float] | None = None
-    if elem.get('data-pptx-frame') is not None:
+    left_inset = top_inset = right_inset = 0.0
+    if has_exact_frame:
         _preset, _guides, exact_text_frame = _parse_preset_geometry_metadata(elem)
         if exact_text_frame is None:
             raise ValueError('data-pptx-frame did not resolve to a text frame')
@@ -3443,21 +3416,19 @@ def convert_text(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
             frame_y_1 = ctx_y(raw_frame_y, ctx)
             frame_y_2 = ctx_y(raw_frame_y + raw_frame_h, ctx)
         box_x = min(frame_x_1, frame_x_2)
+        visual_box_y = box_y
         box_y = min(frame_y_1, frame_y_2)
+        top_inset = visual_box_y - box_y
         box_w = abs(frame_x_2 - frame_x_1)
         box_h = abs(frame_y_2 - frame_y_1)
-        top_inset = visual_box_y - box_y
         if text_anchor == 'start':
             left_inset = x - box_x
-            right_inset = 0.0
         elif text_anchor == 'end':
-            left_inset = 0.0
             right_inset = box_x + box_w - x
         else:
             center_delta = x - (box_x + box_w / 2)
             left_inset = max(0.0, center_delta * 2)
             right_inset = max(0.0, -center_delta * 2)
-        exact_text_insets = (left_inset, top_inset, right_inset)
 
     text_transform = elem.get('transform', '')
     text_operations = (
@@ -3616,51 +3587,17 @@ def convert_text(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
     validate_ooxml_xfrm(off_x, off_y, ext_cx, ext_cy)
     validate_text_run_advances(runs)
 
-    # Imported text carriers with data-pptx-frame retain the source shape frame
-    # instead of shrinking to glyph bounds. Reconstruct insets from the SVG
-    # anchor/baseline so the visible text stays at its imported position while
-    # remaining ordinary editable DrawingML text.
-    if exact_text_frame is not None:
-        if exact_text_insets is None:
-            raise ValueError('data-pptx-frame text insets were not resolved')
-        left_inset, top_inset, right_inset = exact_text_insets
-        exact_frame_wrap = (
-            'none' if ctx.text_flow == TEXT_FLOW_PRESERVE else 'square'
-        )
-        body_pr_xml = (
-            f'<a:bodyPr wrap="{exact_frame_wrap}" '
-            f'lIns="{px_to_emu(left_inset)}" '
-            f'tIns="{px_to_emu(top_inset)}" '
-            f'rIns="{px_to_emu(right_inset)}" bIns="0" '
-            'anchor="t" anchorCtr="0">\n<a:noAutofit/>\n</a:bodyPr>'
-        )
-    # Preserve mode keeps authored <a:br/> boundaries and lets an ordinary
-    # generated text box follow later manual edits, such as deleting a break.
-    # Reflow mode keeps the source width fixed as its wrapping constraint.
-    # Exact imported frames above and structured placeholder carriers remain
-    # fixed regardless of text-flow mode.
-    elif paragraph_runs is not None:
-        paragraph_wrap = (
-            'none' if ctx.text_flow == TEXT_FLOW_PRESERVE else 'square'
-        )
-        paragraph_autofit = (
-            '<a:spAutoFit/>'
-            if (
-                ctx.text_flow == TEXT_FLOW_PRESERVE
-                and not is_placeholder_carrier
-            )
-            else '<a:noAutofit/>'
-        )
-        body_pr_xml = (
-            f'<a:bodyPr wrap="{paragraph_wrap}" '
-            'lIns="0" tIns="0" rIns="0" bIns="0" '
-            f'anchor="t" anchorCtr="0">\n{paragraph_autofit}\n</a:bodyPr>'
-        )
-    else:
-        body_pr_xml = (
-            '<a:bodyPr wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" '
-            'anchor="t" anchorCtr="0">\n<a:spAutoFit/>\n</a:bodyPr>'
-        )
+    # Ordinary single lines and preserved paragraphs can grow on edit.
+    # Keep exact imported frames and multiline placeholder carriers fixed.
+    multiline = paragraph_runs is not None
+    wrap = 'square' if not preserve_lines and (has_exact_frame or multiline) else 'none'
+    fixed = has_exact_frame or (multiline and (is_placeholder_carrier or not preserve_lines))
+    autofit = '<a:noAutofit/>' if fixed else '<a:spAutoFit/>'
+    body_pr_xml = (
+        f'<a:bodyPr wrap="{wrap}" lIns="{px_to_emu(left_inset)}" '
+        f'tIns="{px_to_emu(top_inset)}" rIns="{px_to_emu(right_inset)}" bIns="0" '
+        f'anchor="t" anchorCtr="0">\n{autofit}\n</a:bodyPr>'
+    )
 
     if warp := arch_geometry(elem):
         body_pr_xml = body_pr_xml.replace(">", ">" + warp, 1)

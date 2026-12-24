@@ -21,12 +21,13 @@ from xml.etree import ElementTree as ET
 from compact_svg_coordinates import format_coordinate as fmt
 from pptx_to_svg.preset_authoring import render_preset_shape_fragment
 from svg_to_pptx.drawingml.connectors import connection_sites, resolve_connector_targets
-from text_measure import wrap_text
+from text_measure import write_wrapped_text
 from visualization_layout.spec import LayoutError
 
 from .colors import tint_toward
 from .dagre_flow import ordered_layers
 from .geometry import centered, connector_geometry, segment_crosses_box
+from .measure import wrap_label
 from .mermaid_parser import MESSAGES, color, parse
 from .spec import Box
 
@@ -46,21 +47,13 @@ class Caption:
     h: float
     size: float
     bold: bool
-    paragraph_starts: frozenset[int] = frozenset()
+    joins: tuple[bool | None, ...]
 
 
 def _caption(raw, family, size=1, bold=True, limit=12):
-    lines, widths = [], []
-    starts = set()
-    for paragraph in raw.splitlines():
-        if lines:
-            starts.add(len(lines))
-        parts, lengths, _ = wrap_text(paragraph, size=size * 20, max_width=limit * 20,
-                                      family=family, weight="bold" if bold else "normal")
-        lines.extend(parts)
-        widths.extend(lengths)
-    return Caption(lines, max(widths, default=0) / 20, len(lines) * size * 1.23, size, bold,
-                   paragraph_starts=frozenset(starts))
+    lines, width, joins = wrap_label(raw, limit * 20, size=size * 20, family=family,
+                                     weight="bold" if bold else "normal")
+    return Caption(lines, width / 20, len(lines) * size * 1.23, size, bold, joins)
 
 
 def _center(box):
@@ -102,16 +95,10 @@ class _Canvas:
             text.set("font-weight", "bold")
         if not left:
             text.set("text-anchor", "middle")
-        if caption.paragraph_starts:
+        if None in caption.joins:
             # The measured caption includes headroom and excludes the node's sloping sides.
             text.set("data-pptx-reflow-width", fmt(caption.w * self.scale))
-        text.text = caption.lines[0]
-        for index, line in enumerate(caption.lines[1:], 1):
-            span = ET.SubElement(text, "tspan", x=fmt(x), dy=fmt(1.23 * caption.size * self.scale))
-            if index in caption.paragraph_starts:
-                span.set("data-paragraph-soft-break", "0")
-                span.set("data-paragraph-line-break", "1")
-            span.text = line
+        write_wrapped_text(text, caption.lines, caption.joins, fmt(1.23 * caption.size * self.scale))
 
     def shape(self, preset, box, fill, stroke="none", *, name=None, alpha=None):
         self.count += 1

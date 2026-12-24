@@ -29,6 +29,7 @@ from text_measure import (  # noqa: E402
     measure_text,
     text_box,
     wrap_text,
+    wrap_text_with_joins,
 )
 from svg_quality.checker import SVGQualityChecker  # noqa: E402
 
@@ -135,6 +136,16 @@ class WrapUnitTests(unittest.TestCase):
             'xxxx yyyy 71% of the cohort', size=26, max_width=175, family='Arial',
         )
         self.assertEqual(lines, ['xxxx yyyy', '71% of the', 'cohort'])
+
+    def test_wrap_joins_extend_the_existing_three_results(self) -> None:
+        for space in ('', ' '):
+            with self.subTest(space=space):
+                text = f'系统集成方案页面主标题{space}Wi-Fi'
+                options = dict(size=20, max_width=240, weight='bold', family='Arial, Microsoft YaHei')
+                result = wrap_text_with_joins(text, **options)
+                self.assertEqual(wrap_text(text, **options), result[:3])
+                self.assertEqual(result[0], ['系统集成方案页面主标题', 'Wi-Fi'])
+                self.assertEqual(result[3], [bool(space)])
 
     def test_explicit_nbsp_does_not_break_and_preserves_code_point(self) -> None:
         text = 'p.\u00a016'

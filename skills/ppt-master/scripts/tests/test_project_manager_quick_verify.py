@@ -419,6 +419,15 @@ class QuickVerifyTests(unittest.TestCase):
         stderr = "progress\n" * 500 + "Error: deliberate failure" if failed else ""
         return subprocess.CompletedProcess(argv, int(failed), json.dumps(data), stderr)
 
+    def test_conflicting_text_modes_fail_before_verification(self) -> None:
+        err = io.StringIO()
+        with redirect_stderr(err), patch("subprocess.run") as child, self.assertRaises(SystemExit) as error:
+            project_manager.main(["quick-verify", str(self.project), "--reflow-text", "--no-merge"])
+        self.assertEqual(error.exception.code, 2)
+        self.assertIn("--no-merge", err.getvalue())
+        self.assertIn("--reflow-text", err.getvalue())
+        child.assert_not_called()
+
     def test_order_forwarding_and_preview_delivery(self) -> None:
         self.failure = None
         self.slide.write_text(
@@ -428,7 +437,7 @@ class QuickVerifyTests(unittest.TestCase):
         )
         with patch.object(pptx_preview, "_find_soffice", return_value="soffice"), \
                 patch("subprocess.run", side_effect=self._simulate) as child:
-            result = self._json("-a", "auto", "--transition", "push", "--reflow-text", "--no-merge",
+            result = self._json("-a", "auto", "--transition", "push", "--reflow-text",
                                 "--image-sizing", "display", "--native-charts-and-tables")
         calls = [call.args[0] for call in child.call_args_list]
         self.assertEqual([Path(c[1]).stem for c in calls], _EXPANDERS + list(_STEPS.values())[1:])
@@ -441,7 +450,7 @@ class QuickVerifyTests(unittest.TestCase):
         self.assertEqual(calls[6][2:], [project])
         self.assertEqual(calls[7][2:], ["validate", project])
         self.assertEqual(calls[8][2:], [project, "--quick-generate", "--draft", "--native-charts-and-tables",
-                                        "--reflow-text", "--no-merge", "-a", "auto", "-t", "push",
+                                        "--reflow-text", "-a", "auto", "-t", "push",
                                         "--image-sizing", "display"])
         self.assertEqual(calls[9][2:], [str(self.draft), "--odp", "--json"])
         self.assertEqual(calls[10][2:], [str(self.draft), "--receipt-out", str(self.receipt), "--json",

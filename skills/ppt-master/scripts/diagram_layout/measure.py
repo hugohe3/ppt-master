@@ -20,7 +20,7 @@ import math
 from dataclasses import dataclass, replace
 
 from compact_svg_coordinates import format_coordinate
-from text_measure import measure_text, text_box, wrap_text
+from text_measure import measure_text, text_box, wrap_text_with_joins
 
 from . import medallion
 from .spec import (
@@ -46,7 +46,12 @@ class Block:
     x: float = 0
     baseline: float = 0
     anchor: str = "start"
-    paragraph_starts: frozenset[int] = frozenset()
+    joins: tuple[bool | None, ...] = ()
+
+    @property
+    def paragraph_starts(self) -> frozenset[int]:
+        """Return the continuation rows that begin authored paragraphs."""
+        return frozenset(i for i, join in enumerate(self.joins, 1) if join is None)
 
     def envelope(self) -> Box:
         """Use the checker's line ascent, descent and full measured width."""
@@ -121,21 +126,31 @@ def measure_word(metrics: Metrics, theme: Theme, size: float, bold: bool) -> Ite
     return Item(metrics, box.w, box.h, box, [block], None)
 
 
+def wrap_label(
+    value: str, max_width: float, *, size: float, family: str, weight: str,
+) -> tuple[list[str], float, tuple[bool | None, ...]]:
+    """Wrap each authored paragraph and keep its boundary distinct from soft wraps."""
+    lines, widths, joins = [], [], []
+    for paragraph in value.splitlines():
+        if lines:
+            joins.append(None)
+        wrapped, sizes, _, spaces = wrap_text_with_joins(
+            paragraph, max_width=max_width, size=size, family=family, weight=weight,
+        )
+        lines.extend(wrapped)
+        widths.extend(sizes)
+        joins.extend(spaces)
+    return lines, max(widths, default=0), tuple(joins)
+
+
 def _block(role, value, theme, width, *, size=None):
     style = _style(role, theme)
     if size is not None:
         style["size"] = size
-    lines, widths = [], []
-    starts = set()
-    for paragraph in value.splitlines():
-        if lines:
-            starts.add(len(lines))
-        wrapped, sizes, _ = wrap_text(paragraph, max_width=width / 1.05, **style)
-        lines.extend(wrapped)
-        widths.extend(sizes)
+    lines, measured, joins = wrap_label(value, width / 1.05, **style)
     size = style["size"]
-    return Block(role=role, lines=lines, width=max(widths), size=size, dy=round(size * 1.4, 2),
-                 paragraph_starts=frozenset(starts))
+    return Block(role=role, lines=lines, width=measured, size=size,
+                 dy=round(size * 1.4, 2), joins=joins)
 
 
 def _header(node, theme):
