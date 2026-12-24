@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" data-pptx-master="grant" data-pptx-master-name="基金答辩" data-pptx-layout="evidence" data-pptx-layout-name="自由正文" font-family="Microsoft YaHei, Arial, sans-serif">
+<rect id="paper" data-pptx-layer="master" data-pptx-editable="false" x="0" y="0" width="1280" height="720" fill="#FFFFFF"/>
+<line id="headline-rule" data-pptx-layer="master" data-pptx-editable="false" x1="42" y1="76" x2="1238" y2="76" stroke="#A6BDCD" stroke-width="1.4"/>
+<rect id="statement-band" data-pptx-layer="master" data-pptx-editable="false" x="42" y="628" width="1196" height="52" fill="#00578D"/>
+<rect id="number-tile" data-pptx-layer="layout" data-pptx-editable="false" x="28" y="0" width="92" height="75" fill="#00578D"/>
+<rect id="number-edge" data-pptx-layer="layout" data-pptx-editable="false" x="28" y="75" width="92" height="4" fill="#88B6CF"/>
+<rect id="claim-panel" data-pptx-layer="layout" data-pptx-editable="false" x="42" y="93" width="1196" height="56" fill="#F7FBFF" stroke="#A6BDCD" stroke-width="1.2"/>
+<g id="claim-tail" data-pptx-authoring="preset" data-pptx-object="shape" data-pptx-prst="chevron" data-pptx-frame="57 109 18 24" fill="#88B6CF" stroke="none" data-pptx-layer="layout" data-pptx-editable="false">
+<path d="M 57 109 L 66 109 L 75 121 L 66 133 L 57 133 L 66 121 Z"/>
+</g>
+<g id="claim-tip" data-pptx-authoring="preset" data-pptx-object="shape" data-pptx-prst="chevron" data-pptx-frame="69 109 18 24" fill="#00578D" stroke="none" data-pptx-layer="layout" data-pptx-editable="false">
+<path d="M 69 109 L 78 109 L 87 121 L 78 133 L 69 133 L 78 121 Z"/>
+</g>
+<g id="chapter" data-pptx-placeholder="body" data-pptx-idx="1" data-pptx-bounds="28 12 92 54">
+  <text id="chapter-text" data-pptx-carrier="true" x="74" y="53" text-anchor="middle" font-size="36" font-weight="bold" fill="#FFFFFF">{{CHAPTER_NUM}}</text>
+</g>
+<g id="heading" data-pptx-placeholder="title" data-pptx-bounds="146 11 914 59">
+  <text id="heading-text" data-pptx-carrier="true" x="146" y="55" font-size="39" font-weight="bold" fill="#00578D">{{PAGE_TITLE}}</text>
+</g>
+<g id="section" data-pptx-placeholder="body" data-pptx-idx="2" data-pptx-bounds="1070 22 168 41">
+  <text id="section-text" data-pptx-carrier="true" x="1238" y="51" text-anchor="end" font-size="21" font-weight="bold" fill="#00578D">{{SECTION_NAME}}</text>
+</g>
+<g id="claim" data-pptx-placeholder="body" data-pptx-idx="3" data-pptx-bounds="101 103 1119 38">
+  <text id="claim-text" data-pptx-carrier="true" x="101" y="130" font-size="24" font-weight="bold" fill="#152536">{{KEY_MESSAGE}}</text>
+</g>
+<g id="finding" data-pptx-placeholder="body" data-pptx-idx="4" data-pptx-bounds="58 636 1164 38">
+  <text id="finding-text" data-pptx-carrier="true" x="640" y="663" text-anchor="middle" font-size="24" font-weight="bold" fill="#FFFFFF">{{CLOSING_MESSAGE}}</text>
+</g>
+<g id="source" data-pptx-placeholder="footer" data-pptx-idx="5" data-pptx-bounds="43 687 1097 26">
+  <text id="source-text" data-pptx-carrier="true" x="43" y="706" font-size="15" fill="#405F76">{{SOURCE}}</text>
+</g>
+<g id="folio" data-pptx-placeholder="slide-number" data-pptx-idx="6" data-pptx-bounds="1150 685 88 29">
+  <text id="folio-text" data-pptx-carrier="true" x="1237" y="706" font-size="16" font-weight="bold" text-anchor="end" fill="#405F76">{{PAGE_NUM}}</text>
+</g>
+<g id="interaction-ring" data-pptx-bounds="402 165 476 448">
+<g id="preset-blockArc-1" data-pptx-authoring="preset" data-pptx-object="shape" data-pptx-prst="blockArc" data-pptx-frame="426 175 428 428" data-pptx-av-adj1="val 10860000" data-pptx-av-adj2="val 16140000" data-pptx-av-adj3="val 3500" fill="#D49422" stroke="none">
+<path d="M 426.03 385.27 A 214 214 0 0 1 636.27 175.03 L 636.53 190.01 A 199.02 199.02 0 0 0 441.01 385.53 Z"/>
+</g>
+<g id="preset-blockArc-2" data-pptx-authoring="preset" data-pptx-object="shape" data-pptx-prst="blockArc" data-pptx-frame="426 175 428 428" data-pptx-av-adj1="val 16260000" data-pptx-av-adj2="val 21540000" data-pptx-av-adj3="val 3500" fill="#007A92" stroke="none">
+<path d="M 643.73 175.03 A 214 214 0 0 1 853.97 385.27 L 838.99 385.53 A 199.02 199.02 0 0 0 643.47 190.01 Z"/>
+</g>
+<g id="preset-blockArc-3" data-pptx-authoring="preset" data-pptx-object="shape" data-pptx-prst="blockArc" data-pptx-frame="426 175 428 428" data-pptx-av-adj1="val 60000" data-pptx-av-adj2="val 5340000" data-pptx-av-adj3="val 3500" fill="#00578D" stroke="none">
+<path d="M 853.97 392.73 A 214 214 0 0 1 643.73 602.97 L 643.47 587.99 A 199.02 199.02 0 0 0 838.99 392.47 Z"/>
+</g>
+<g id="preset-blockArc-4" data-pptx-authoring="preset" data-pptx-object="shape" data-pptx-prst="blockArc" data-pptx-frame="426 175 428 428" data-pptx-av-adj1="val 5460000" data-pptx-av-adj2="val 10740000" data-pptx-av-adj3="val 3500" fill="#B5121B" stroke="none">
+<path d="M 636.27 602.97 A 214 214 0 0 1 426.03 392.73 L 441.01 392.47 A 199.02 199.02 0 0 0 636.53 587.99 Z"/>
+</g>
+<path d="M441 389 H839 M640 190 V588" fill="none" stroke="#A6BDCD" stroke-width="1.5"/>
+<g id="preset-blockArc-5" data-pptx-authoring="preset" data-pptx-object="shape" data-pptx-prst="blockArc" data-pptx-frame="542 291 196 196" data-pptx-av-adj1="val 10800000" data-pptx-av-adj2="val 16200000" data-pptx-av-adj3="val 11000" fill="#D49422" stroke="none">
+<path d="M 542 389 A 98 98 0 0 1 640 291 L 640 312.56 A 76.44 76.44 0 0 0 563.56 389 Z"/>
+</g>
+<g id="preset-blockArc-6" data-pptx-authoring="preset" data-pptx-object="shape" data-pptx-prst="blockArc" data-pptx-frame="542 291 196 196" data-pptx-av-adj1="val 16200000" data-pptx-av-adj2="val 0" data-pptx-av-adj3="val 11000" fill="#007A92" stroke="none">
+<path d="M 640 291 A 98 98 0 0 1 738 389 L 716.44 389 A 76.44 76.44 0 0 0 640 312.56 Z"/>
+</g>
+<g id="preset-blockArc-7" data-pptx-authoring="preset" data-pptx-object="shape" data-pptx-prst="blockArc" data-pptx-frame="542 291 196 196" data-pptx-av-adj1="val 0" data-pptx-av-adj2="val 5400000" data-pptx-av-adj3="val 11000" fill="#00578D" stroke="none">
+<path d="M 738 389 A 98 98 0 0 1 640 487 L 640 465.44 A 76.44 76.44 0 0 0 716.44 389 Z"/>
+</g>
+<g id="preset-blockArc-8" data-pptx-authoring="preset" data-pptx-object="shape" data-pptx-prst="blockArc" data-pptx-frame="542 291 196 196" data-pptx-av-adj1="val 5400000" data-pptx-av-adj2="val 10800000" data-pptx-av-adj3="val 11000" fill="#B5121B" stroke="none">
+<path d="M 640 487 A 98 98 0 0 1 542 389 L 563.56 389 A 76.44 76.44 0 0 0 640 465.44 Z"/>
+</g>
+<circle cx="640" cy="389" r="77" fill="#FFFFFF"/>
+<circle cx="431" cy="389" r="21" fill="#00578D" stroke="#FFFFFF" stroke-width="3"/><circle cx="849" cy="389" r="21" fill="#00578D" stroke="#FFFFFF" stroke-width="3"/>
+<g id="preset-chevron-1" data-pptx-authoring="preset" data-pptx-object="shape" data-pptx-prst="chevron" data-pptx-frame="424 380 14 18" fill="#FFFFFF" stroke="none">
+<path d="M 424 380 L 431 380 L 438 389 L 431 398 L 424 398 L 431 389 Z"/>
+</g><g id="preset-chevron-2" data-pptx-authoring="preset" data-pptx-object="shape" data-pptx-prst="chevron" data-pptx-frame="842 380 14 18" fill="#FFFFFF" stroke="none" transform="rotate(180 849 389)">
+<path d="M 842 380 L 849 380 L 856 389 L 849 398 L 842 398 L 849 389 Z"/>
+</g>
+</g>
+<g id="four-measures" data-pptx-bounds="476 211 329 361" text-anchor="middle" font-size="17" fill="#00578D" font-weight="bold">
+<text x="571" y="249">外部载荷</text>
+<rect x="497" y="312" width="65" height="12" fill="#CDE5F4" stroke="#00578D" stroke-width="1.5"/>
+<g id="preset-downArrow-1" data-pptx-authoring="preset" data-pptx-object="shape" data-pptx-prst="downArrow" data-pptx-frame="517 266 24 42" fill="#D49422" stroke="none">
+<path d="M 517 296 L 523 296 L 523 266 L 535 266 L 535 296 L 541 296 L 529 308 Z"/>
+</g>
+<text x="710" y="249">界面形变</text>
+<path d="M703 286 C729 281 732 303 757 303 C777 303 786 276 797 286 L797 310 H703 Z" fill="#DDF3F2" stroke="#007A92" stroke-width="2"/>
+<text x="571" y="541">模型修正</text>
+<path d="M497 446 V499 H575 M506 490 L564 456" fill="none" stroke="#405F76" stroke-width="2"/>
+<g fill="#B5121B"><circle cx="512" cy="482" r="4"/><circle cx="527" cy="482" r="4"/><circle cx="544" cy="462" r="4"/><circle cx="556" cy="466" r="4"/></g>
+<text x="710" y="541">信号读取</text>
+<path d="M711 484 H729 L735 472 L744 498 L751 448 L759 491 L767 473 L771 484 H791" stroke="#00578D" stroke-width="3" fill="none" stroke-linejoin="round"/></g>
+<g id="core" data-pptx-bounds="560 335 160 111" text-anchor="middle" font-size="23" font-weight="bold" fill="#00578D"><text x="640" y="381">力与信号<tspan x="640" dy="34">如何对应</tspan></text></g>
+<g id="load-effects" data-pptx-bounds="42 172 351 435" fill="#152536">
+<rect x="42" y="176" width="350" height="48" fill="#00578D"/><text x="217" y="208" text-anchor="middle" fill="#FFFFFF" font-weight="bold" font-size="23">输入条件</text>
+<g font-size="21"><text x="54" y="269" fill="#00578D" font-weight="bold">施力方向</text><text x="54" y="306">保持载荷大小相同，比较<tspan x="54" dy="32">法向受压和切向滑动。</tspan></text>
+<line x1="52" y1="368" x2="380" y2="368" stroke="#A6BDCD"/>
+<text x="54" y="411" fill="#00578D" font-weight="bold">接触位置</text><text x="54" y="448">从中心向边缘逐步移动，<tspan x="54" dy="32">检查各测点响应是否对称。</tspan></text></g>
+<rect x="42" y="523" width="350" height="77" fill="#EAF4FC"/><text x="217" y="571" text-anchor="middle" font-size="21" font-weight="bold" fill="#00578D">控制载荷，改变接触状态</text></g>
+<g id="signal-effects" data-pptx-bounds="888 172 350 435" fill="#152536">
+<rect x="888" y="176" width="350" height="48" fill="#007A92"/><text x="1063" y="208" text-anchor="middle" fill="#FFFFFF" font-weight="bold" font-size="23">输出响应</text>
+<g font-size="21"><text x="901" y="269" fill="#007A92" font-weight="bold">测点差异</text><text x="901" y="306">把局部形变与各路信号对齐，<tspan x="901" dy="32">分析偏差出现的时刻。</tspan></text>
+<line x1="900" y1="368" x2="1226" y2="368" stroke="#A6BDCD"/>
+<text x="901" y="411" fill="#007A92" font-weight="bold">模型检验</text><text x="901" y="448">更换样本重新加载，判断<tspan x="901" dy="32">校正后误差是否仍然降低。</tspan></text></g>
+<rect x="888" y="523" width="350" height="77" fill="#DDF3F2"/><text x="1063" y="571" text-anchor="middle" font-size="21" font-weight="bold" fill="#007A92">同步记录，独立验证</text></g>
+</svg>

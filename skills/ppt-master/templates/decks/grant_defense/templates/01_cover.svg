@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" data-pptx-master="grant" data-pptx-master-name="基金答辩" data-pptx-layout="opening" data-pptx-layout-name="申请封面" font-family="Microsoft YaHei, Arial, sans-serif">
+<rect id="paper" data-pptx-layer="master" data-pptx-editable="false" x="0" y="0" width="1280" height="720" fill="#FFFFFF"/>
+<line id="headline-rule" data-pptx-layer="master" data-pptx-editable="false" x1="42" y1="76" x2="1238" y2="76" stroke="#A6BDCD" stroke-width="1.4"/>
+<rect id="statement-band" data-pptx-layer="master" data-pptx-editable="false" x="42" y="628" width="1196" height="52" fill="#00578D"/>
+<rect id="session-strip" data-pptx-layer="layout" data-pptx-editable="false" x="42" y="0" width="1196" height="68" fill="#00578D"/>
+<rect id="session-rule" data-pptx-layer="layout" data-pptx-editable="false" x="42" y="68" width="1196" height="4" fill="#88B6CF"/>
+<line id="project-rule" data-pptx-layer="layout" data-pptx-editable="false" x1="82" y1="231" x2="1198" y2="231" stroke="#A6BDCD" stroke-width="1.3"/>
+<rect id="project-underline" data-pptx-layer="layout" data-pptx-editable="false" x="584" y="228" width="112" height="6" fill="#B5121B"/>
+<line id="presenter-rule" data-pptx-layer="layout" data-pptx-editable="false" x1="65" y1="553" x2="1215" y2="553" stroke="#A6BDCD" stroke-width="1.2"/>
+<g id="session" data-pptx-placeholder="body" data-pptx-idx="2" data-pptx-bounds="66 12 580 46">
+  <text id="session-text" data-pptx-carrier="true" x="66" y="44" font-size="26" font-weight="bold" fill="#FFFFFF">{{SECTION_NAME}}</text>
+</g>
+<g id="institution" data-pptx-placeholder="body" data-pptx-idx="3" data-pptx-bounds="660 16 554 38">
+  <text id="institution-text" data-pptx-carrier="true" x="1214" y="42" font-size="21" font-weight="bold" text-anchor="end" fill="#FFFFFF">{{ORGANIZATION}}</text>
+</g>
+<g id="project" data-pptx-placeholder="title" data-pptx-bounds="58 90 1164 78">
+  <text id="project-text" data-pptx-carrier="true" x="640" y="147" font-size="52" text-anchor="middle" font-weight="bold" fill="#00578D">{{TITLE}}</text>
+</g>
+<g id="focus" data-pptx-placeholder="subtitle" data-pptx-idx="1" data-pptx-bounds="66 171 1148 45">
+  <text id="focus-text" data-pptx-carrier="true" x="640" y="203" font-size="28" text-anchor="middle" font-weight="bold" fill="#152536">{{SUBTITLE}}</text>
+</g>
+<g id="applicant" data-pptx-placeholder="body" data-pptx-idx="4" data-pptx-bounds="66 568 815 44">
+  <text id="applicant-text" data-pptx-carrier="true" x="66" y="598" font-size="23" font-weight="bold" fill="#00578D">{{AUTHOR}}</text>
+</g>
+<g id="occasion" data-pptx-placeholder="date" data-pptx-idx="5" data-pptx-bounds="910 568 304 44">
+  <text id="occasion-text" data-pptx-carrier="true" x="1214" y="598" font-size="21" text-anchor="end" fill="#405F76">{{DATE}}</text>
+</g>
+<g id="question" data-pptx-placeholder="body" data-pptx-idx="6" data-pptx-bounds="58 636 1164 38">
+  <text id="question-text" data-pptx-carrier="true" x="640" y="663" font-size="24" font-weight="bold" text-anchor="middle" fill="#FFFFFF">{{KEY_MESSAGE}}</text>
+</g>
+<g id="credit" data-pptx-placeholder="footer" data-pptx-idx="7" data-pptx-bounds="43 687 1194 26">
+  <text id="credit-text" data-pptx-carrier="true" x="43" y="706" font-size="15" fill="#405F76">{{SOURCE}}</text>
+</g>
+</svg>

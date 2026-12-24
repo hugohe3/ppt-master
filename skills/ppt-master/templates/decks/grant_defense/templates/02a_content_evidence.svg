@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" data-pptx-master="grant" data-pptx-master-name="基金答辩" data-pptx-layout="evidence" data-pptx-layout-name="自由正文" font-family="Microsoft YaHei, Arial, sans-serif">
+<rect id="paper" data-pptx-layer="master" data-pptx-editable="false" x="0" y="0" width="1280" height="720" fill="#FFFFFF"/>
+<line id="headline-rule" data-pptx-layer="master" data-pptx-editable="false" x1="42" y1="76" x2="1238" y2="76" stroke="#A6BDCD" stroke-width="1.4"/>
+<rect id="statement-band" data-pptx-layer="master" data-pptx-editable="false" x="42" y="628" width="1196" height="52" fill="#00578D"/>
+<rect id="number-tile" data-pptx-layer="layout" data-pptx-editable="false" x="28" y="0" width="92" height="75" fill="#00578D"/>
+<rect id="number-edge" data-pptx-layer="layout" data-pptx-editable="false" x="28" y="75" width="92" height="4" fill="#88B6CF"/>
+<rect id="claim-panel" data-pptx-layer="layout" data-pptx-editable="false" x="42" y="93" width="1196" height="56" fill="#F7FBFF" stroke="#A6BDCD" stroke-width="1.2"/>
+<g id="claim-tail" data-pptx-authoring="preset" data-pptx-object="shape" data-pptx-prst="chevron" data-pptx-frame="57 109 18 24" fill="#88B6CF" stroke="none" data-pptx-layer="layout" data-pptx-editable="false">
+<path d="M 57 109 L 66 109 L 75 121 L 66 133 L 57 133 L 66 121 Z"/>
+</g>
+<g id="claim-tip" data-pptx-authoring="preset" data-pptx-object="shape" data-pptx-prst="chevron" data-pptx-frame="69 109 18 24" fill="#00578D" stroke="none" data-pptx-layer="layout" data-pptx-editable="false">
+<path d="M 69 109 L 78 109 L 87 121 L 78 133 L 69 133 L 78 121 Z"/>
+</g>
+<g id="chapter" data-pptx-placeholder="body" data-pptx-idx="1" data-pptx-bounds="28 12 92 54">
+  <text id="chapter-text" data-pptx-carrier="true" x="74" y="53" text-anchor="middle" font-size="36" font-weight="bold" fill="#FFFFFF">{{CHAPTER_NUM}}</text>
+</g>
+<g id="heading" data-pptx-placeholder="title" data-pptx-bounds="146 11 914 59">
+  <text id="heading-text" data-pptx-carrier="true" x="146" y="55" font-size="39" font-weight="bold" fill="#00578D">{{PAGE_TITLE}}</text>
+</g>
+<g id="section" data-pptx-placeholder="body" data-pptx-idx="2" data-pptx-bounds="1070 22 168 41">
+  <text id="section-text" data-pptx-carrier="true" x="1238" y="51" text-anchor="end" font-size="21" font-weight="bold" fill="#00578D">{{SECTION_NAME}}</text>
+</g>
+<g id="claim" data-pptx-placeholder="body" data-pptx-idx="3" data-pptx-bounds="101 103 1119 38">
+  <text id="claim-text" data-pptx-carrier="true" x="101" y="130" font-size="24" font-weight="bold" fill="#152536">{{KEY_MESSAGE}}</text>
+</g>
+<g id="finding" data-pptx-placeholder="body" data-pptx-idx="4" data-pptx-bounds="58 636 1164 38">
+  <text id="finding-text" data-pptx-carrier="true" x="640" y="663" text-anchor="middle" font-size="24" font-weight="bold" fill="#FFFFFF">{{CLOSING_MESSAGE}}</text>
+</g>
+<g id="source" data-pptx-placeholder="footer" data-pptx-idx="5" data-pptx-bounds="43 687 1097 26">
+  <text id="source-text" data-pptx-carrier="true" x="43" y="706" font-size="15" fill="#405F76">{{SOURCE}}</text>
+</g>
+<g id="folio" data-pptx-placeholder="slide-number" data-pptx-idx="6" data-pptx-bounds="1150 685 88 29">
+  <text id="folio-text" data-pptx-carrier="true" x="1237" y="706" font-size="16" font-weight="bold" text-anchor="end" fill="#405F76">{{PAGE_NUM}}</text>
+</g>
+<g id="structure" data-pptx-bounds="42 165 482 448">
+<rect x="42" y="187" width="482" height="425" fill="none" stroke="#A6BDCD" stroke-width="1.5"/>
+<rect x="59" y="166" width="336" height="42" rx="21" fill="#B5121B"/><circle cx="81" cy="187" r="17" fill="#FFFFFF"/><text x="81" y="195" font-size="22" font-weight="bold" fill="#B5121B" text-anchor="middle">1</text>
+<text x="111" y="195" fill="#FFFFFF" font-size="23" font-weight="bold">敏感层与支撑层的分工</text>
+<text x="65" y="246" fill="#152536" font-size="21">外部载荷先作用于上层，随后传至基底。</text>
+<path d="M81 425 L266 425 L361 383 L361 408 L266 450 L81 450 Z" fill="#003C6C"/>
+<path d="M81 425 L172 383 H361 L266 425 Z" stroke="#00578D" stroke-width="2" fill="#88B6CF"/>
+<path d="M81 425 H266 V450 H81 Z" fill="#00578D"/>
+<path d="M81 344 H266 L361 302 V322 L266 364 H81 Z" fill="#007A92"/>
+<path d="M81 344 L172 302 H361 L266 344 Z" stroke="#007A92" stroke-width="2" fill="#DDF3F2"/>
+<path d="M115 336 L181 308 H202 L139 336 H163 L229 308 H251 L189 336 H212 L276 308 H299 L235 336 H260 L322 308" stroke="#007A92" stroke-width="4" fill="none" stroke-linejoin="round"/>
+<path d="M81 364 V425 M266 364 V425 M361 322 V383" fill="none" stroke="#88B6CF" stroke-width="2" stroke-dasharray="4 4"/>
+<path d="M291 320 L374 295 H479 M292 414 L375 394 H479" stroke="#405F76" stroke-width="1.4" fill="none"/>
+<g fill="#00578D" font-size="19" font-weight="bold"><text x="383" y="285">敏感层</text><text x="383" y="383">支撑层</text></g>
+<rect x="60" y="493" width="446" height="46" fill="#EAF4FC"/><rect x="60" y="548" width="446" height="46" fill="#EAF4FC"/>
+<g font-size="20" fill="#152536"><text x="78" y="524"><tspan fill="#00578D" font-weight="bold">上层</tspan>　记录局部信号随时间的变化</text><text x="78" y="579"><tspan fill="#00578D" font-weight="bold">下层</tspan>　维持接触并传递载荷</text></g></g>
+<g id="deformation" data-pptx-bounds="542 165 696 208">
+<rect x="542" y="187" width="696" height="184" fill="none" stroke="#A6BDCD" stroke-width="1.5"/>
+<rect x="560" y="166" width="352" height="42" rx="21" fill="#00578D"/><circle cx="582" cy="187" r="17" fill="#FFFFFF"/><text x="582" y="195" font-size="22" font-weight="bold" fill="#00578D" text-anchor="middle">2</text>
+<text x="612" y="195" font-size="23" fill="#FFFFFF" font-weight="bold">两种方向的加载示意</text>
+<rect x="586" y="295" width="252" height="20" fill="#88B6CF"/><rect x="943" y="295" width="252" height="20" fill="#88B6CF"/>
+<path d="M586 293 V259 C650 253 660 284 712 284 C765 284 778 253 838 259 V293 Z" fill="#DDF3F2" stroke="#007A92" stroke-width="2"/>
+<path d="M943 293 L957 270 C1033 275 1114 248 1210 259 L1195 293 Z" fill="#DDF3F2" stroke="#007A92" stroke-width="2"/>
+<g id="preset-downArrow-1" data-pptx-authoring="preset" data-pptx-object="shape" data-pptx-prst="downArrow" data-pptx-frame="697 216 30 61" fill="#00578D" stroke="none">
+<path d="M 697 262 L 704.5 262 L 704.5 216 L 719.5 216 L 719.5 262 L 727 262 L 712 277 Z"/>
+</g>
+<g id="preset-rightArrow-1" data-pptx-authoring="preset" data-pptx-object="shape" data-pptx-prst="rightArrow" data-pptx-frame="1014 221 107 33" fill="#B5121B" stroke="none">
+<path d="M 1014 229.25 L 1104.5 229.25 L 1104.5 221 L 1121 237.5 L 1104.5 254 L 1104.5 245.75 L 1014 245.75 Z"/>
+</g>
+<g fill="#00578D" font-size="20" text-anchor="middle" font-weight="bold"><text x="712" y="352">沿法向压入</text><text x="1069" y="352">沿切向移动</text></g></g>
+<g id="channels" data-pptx-bounds="542 385 696 228">
+<rect x="542" y="407" width="696" height="205" fill="none" stroke="#A6BDCD" stroke-width="1.5"/>
+<rect x="560" y="386" width="352" height="42" rx="21" fill="#00578D"/><circle cx="582" cy="407" r="17" fill="#FFFFFF"/><text x="582" y="415" font-size="22" font-weight="bold" fill="#00578D" text-anchor="middle">3</text>
+<text x="612" y="415" font-size="23" fill="#FFFFFF" font-weight="bold">多通道信号的对照</text>
+<rect x="563" y="449" width="370" height="143" fill="#F7FBFF"/>
+<path d="M578 493 H916 M578 555 H916 M666 457 V582 M768 457 V582" fill="none" stroke="#A6BDCD" stroke-dasharray="4 4"/>
+<path d="M582 497 H650 Q664 497 666 468 Q674 449 689 491 L702 500 L711 491 H767 L780 509 L793 494 H916" fill="none" stroke="#00578D" stroke-width="3"/>
+<path d="M582 555 H650 Q664 555 666 528 H765 Q774 528 782 555 H916" stroke="#007A92" fill="none" stroke-width="3"/>
+<g font-size="20" fill="#152536"><text x="956" y="480" font-weight="bold" fill="#00578D">瞬态响应</text><text x="956" y="509">定位接触和释放时刻</text><text x="956" y="550" font-weight="bold" fill="#007A92">稳态响应</text><text x="956" y="579">跟踪持续受力的变化</text></g></g>
+</svg>

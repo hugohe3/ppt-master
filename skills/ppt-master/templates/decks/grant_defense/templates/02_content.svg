@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" data-pptx-master="grant" data-pptx-master-name="基金答辩" data-pptx-layout="evidence" data-pptx-layout-name="自由正文" font-family="Microsoft YaHei, Arial, sans-serif">
+<rect id="paper" data-pptx-layer="master" data-pptx-editable="false" x="0" y="0" width="1280" height="720" fill="#FFFFFF"/>
+<line id="headline-rule" data-pptx-layer="master" data-pptx-editable="false" x1="42" y1="76" x2="1238" y2="76" stroke="#A6BDCD" stroke-width="1.4"/>
+<rect id="statement-band" data-pptx-layer="master" data-pptx-editable="false" x="42" y="628" width="1196" height="52" fill="#00578D"/>
+<rect id="number-tile" data-pptx-layer="layout" data-pptx-editable="false" x="28" y="0" width="92" height="75" fill="#00578D"/>
+<rect id="number-edge" data-pptx-layer="layout" data-pptx-editable="false" x="28" y="75" width="92" height="4" fill="#88B6CF"/>
+<rect id="claim-panel" data-pptx-layer="layout" data-pptx-editable="false" x="42" y="93" width="1196" height="56" fill="#F7FBFF" stroke="#A6BDCD" stroke-width="1.2"/>
+<g id="claim-tail" data-pptx-authoring="preset" data-pptx-object="shape" data-pptx-prst="chevron" data-pptx-frame="57 109 18 24" fill="#88B6CF" stroke="none" data-pptx-layer="layout" data-pptx-editable="false">
+<path d="M 57 109 L 66 109 L 75 121 L 66 133 L 57 133 L 66 121 Z"/>
+</g>
+<g id="claim-tip" data-pptx-authoring="preset" data-pptx-object="shape" data-pptx-prst="chevron" data-pptx-frame="69 109 18 24" fill="#00578D" stroke="none" data-pptx-layer="layout" data-pptx-editable="false">
+<path d="M 69 109 L 78 109 L 87 121 L 78 133 L 69 133 L 78 121 Z"/>
+</g>
+<g id="chapter" data-pptx-placeholder="body" data-pptx-idx="1" data-pptx-bounds="28 12 92 54">
+  <text id="chapter-text" data-pptx-carrier="true" x="74" y="53" text-anchor="middle" font-size="36" font-weight="bold" fill="#FFFFFF">{{CHAPTER_NUM}}</text>
+</g>
+<g id="heading" data-pptx-placeholder="title" data-pptx-bounds="146 11 914 59">
+  <text id="heading-text" data-pptx-carrier="true" x="146" y="55" font-size="39" font-weight="bold" fill="#00578D">{{PAGE_TITLE}}</text>
+</g>
+<g id="section" data-pptx-placeholder="body" data-pptx-idx="2" data-pptx-bounds="1070 22 168 41">
+  <text id="section-text" data-pptx-carrier="true" x="1238" y="51" text-anchor="end" font-size="21" font-weight="bold" fill="#00578D">{{SECTION_NAME}}</text>
+</g>
+<g id="claim" data-pptx-placeholder="body" data-pptx-idx="3" data-pptx-bounds="101 103 1119 38">
+  <text id="claim-text" data-pptx-carrier="true" x="101" y="130" font-size="24" font-weight="bold" fill="#152536">{{KEY_MESSAGE}}</text>
+</g>
+<g id="finding" data-pptx-placeholder="body" data-pptx-idx="4" data-pptx-bounds="58 636 1164 38">
+  <text id="finding-text" data-pptx-carrier="true" x="640" y="663" text-anchor="middle" font-size="24" font-weight="bold" fill="#FFFFFF">{{CLOSING_MESSAGE}}</text>
+</g>
+<g id="source" data-pptx-placeholder="footer" data-pptx-idx="5" data-pptx-bounds="43 687 1097 26">
+  <text id="source-text" data-pptx-carrier="true" x="43" y="706" font-size="15" fill="#405F76">{{SOURCE}}</text>
+</g>
+<g id="folio" data-pptx-placeholder="slide-number" data-pptx-idx="6" data-pptx-bounds="1150 685 88 29">
+  <text id="folio-text" data-pptx-carrier="true" x="1237" y="706" font-size="16" font-weight="bold" text-anchor="end" fill="#405F76">{{PAGE_NUM}}</text>
+</g>
+</svg>
