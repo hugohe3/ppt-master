@@ -11,6 +11,7 @@ a:clrScheme.
 from __future__ import annotations
 
 import colorsys
+import copy
 import re
 from collections.abc import Callable
 from xml.etree import ElementTree as ET
@@ -217,6 +218,9 @@ _SYSTEM_COLOR_VALUES = {
 # ColorPalette
 # ---------------------------------------------------------------------------
 
+ColorDiagnosticSink = Callable[[str, str, str], None]
+
+
 class ColorPalette:
     """Resolves scheme colors via the master's a:clrMap + theme1's a:clrScheme.
 
@@ -230,7 +234,7 @@ class ColorPalette:
         theme: PartRef | None,
         *,
         strict: bool = True,
-        diagnostic_sink: Callable[[str, str, str], None] | None = None,
+        diagnostic_sink: ColorDiagnosticSink | None = None,
     ) -> None:
         self.scheme: dict[str, str] = {}
         self.clr_map: dict[str, str] = {}
@@ -393,6 +397,132 @@ class ColorPalette:
         # canonical alias (bg1 -> lt1)
         mapped = SCHEME_ALIASES.get(mapped, mapped)
         return self.scheme.get(mapped)
+
+    def with_clr_map_override(
+        self,
+        part: PartRef | None,
+        *,
+        fallback_part: PartRef | None = None,
+        fallback_diagnostic_sink: ColorDiagnosticSink | None = None,
+    ) -> ColorPalette:
+        """Return a palette honoring ECMA-376 p:clrMapOvr on part / fallback_part.
+
+        Precedence (ECMA-376 §19.3.1.7):
+        1. ``part``'s ``p:clrMapOvr/a:overrideClrMapping``
+        2. ``part``'s ``p:clrMapOvr/a:masterClrMapping`` (resets to master)
+        3. ``fallback_part``'s ``p:clrMapOvr/a:overrideClrMapping``
+        4. Master ``p:clrMap`` already loaded on ``self``.
+        """
+        for candidate, diagnose in (
+            (part, self._diagnose),
+            (fallback_part, fallback_diagnostic_sink or self._diagnose),
+        ):
+            if candidate is None:
+                continue
+            handled, override = self._extract_clr_map_override(candidate, diagnose)
+            if not handled:
+                continue
+            if not override:
+                return self
+            derived = copy.copy(self)
+            derived.clr_map = {**self.clr_map, **override}
+            return derived
+        return self
+
+    def _extract_clr_map_override(
+        self,
+        part: PartRef,
+        diagnose: ColorDiagnosticSink,
+    ) -> tuple[bool, dict[str, str] | None]:
+        """Parse p:clrMapOvr on one slide/layout part; return (handled, mapping)."""
+        if part.xml.find("p:clrMapOvr", NS) is None:
+            return False, None
+        try:
+            return self._parse_clr_map_override_strict(part)
+        except ValueError as exc:
+            if self.strict:
+                raise
+            diagnose(
+                "theme-color-map-normalized",
+                str(exc),
+                "read recognized color-map entries",
+            )
+            return self._parse_clr_map_override_compatible(part)
+
+    def _parse_clr_map_override_strict(
+        self,
+        part: PartRef,
+    ) -> tuple[bool, dict[str, str] | None]:
+        overrides = part.xml.findall("p:clrMapOvr", NS)
+        if len(overrides) != 1:
+            raise ValueError(
+                f"{part.path}: expected at most one direct p:clrMapOvr"
+            )
+        ovr = overrides[0]
+        children = list(ovr)
+        if ovr.attrib or (ovr.text or "").strip() or len(children) != 1:
+            raise ValueError(
+                f"{part.path}: invalid DrawingML color-map override structure"
+            )
+        choice = children[0]
+        if (choice.tail or "").strip():
+            raise ValueError(
+                f"{part.path}: invalid DrawingML color-map override structure"
+            )
+        master_tag = f"{{{NS['a']}}}masterClrMapping"
+        override_tag = f"{{{NS['a']}}}overrideClrMapping"
+        if choice.tag == master_tag:
+            if choice.attrib or list(choice) or (choice.text or "").strip():
+                raise ValueError(
+                    f"{part.path}: invalid DrawingML masterClrMapping structure"
+                )
+            return True, None
+        if choice.tag != override_tag:
+            raise ValueError(
+                f"{part.path}: unexpected child in p:clrMapOvr: {choice.tag!r}"
+            )
+        choice_children = list(choice)
+        ext_lst_tag = f"{{{NS['a']}}}extLst"
+        invalid_children = (
+            len(choice_children) > 1
+            or (len(choice_children) == 1 and choice_children[0].tag != ext_lst_tag)
+            or any((c.tail or "").strip() for c in choice_children)
+        )
+        if (
+            set(choice.attrib) != set(_COLOR_MAP_SOURCES)
+            or invalid_children
+            or (choice.text or "").strip()
+        ):
+            raise ValueError(
+                f"{part.path}: invalid DrawingML overrideClrMapping structure"
+            )
+        mapping: dict[str, str] = {}
+        for source in _COLOR_MAP_SOURCES:
+            target = choice.attrib[source]
+            if target not in _THEME_SCHEME_SLOTS:
+                raise ValueError(
+                    f"{part.path}: invalid DrawingML color-map override target "
+                    f"{source}={target!r}"
+                )
+            mapping[source] = target
+        return True, mapping
+
+    def _parse_clr_map_override_compatible(
+        self,
+        part: PartRef,
+    ) -> tuple[bool, dict[str, str] | None]:
+        override = part.xml.find("p:clrMapOvr/a:overrideClrMapping", NS)
+        if override is not None:
+            mapping = {}
+            for source in _COLOR_MAP_SOURCES:
+                target = override.get(source, "")
+                target = SCHEME_ALIASES.get(target, target)
+                if target in _THEME_SCHEME_SLOTS:
+                    mapping[source] = target
+            return True, mapping
+        if part.xml.find("p:clrMapOvr/a:masterClrMapping", NS) is not None:
+            return True, None
+        return False, None
 
 
 # ---------------------------------------------------------------------------

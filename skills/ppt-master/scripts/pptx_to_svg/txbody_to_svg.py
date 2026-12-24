@@ -16,8 +16,7 @@ Strategy (v1):
 - Bullet points (a:buChar / a:buAutoNum) are rendered as literal prefixes
   so the visual lands without relying on PowerPoint list semantics.
 
-Color / font / size attributes propagate from a:rPr; missing attributes fall
-back to paragraph/list defaults, endParaRPr, or spec-default values.
+Missing run attributes fall back to paragraph, list, shape and document defaults.
 """
 
 from __future__ import annotations
@@ -136,6 +135,7 @@ def convert_txbody(
     default_font_size_px: float = DEFAULT_FONT_SIZE_PX,
     fallback_lst_styles: tuple[ET.Element, ...] = (),
     fallback_run_props: tuple[ET.Element, ...] = (),
+    default_text_styles: tuple[ET.Element, ...] = (),
     id_prefix: str = "txt",
     id_seq: list[int] | None = None,
     hyperlink_resolver: HyperlinkResolver | None = None,
@@ -153,6 +153,7 @@ def convert_txbody(
         default_font_size_px=default_font_size_px,
         fallback_lst_styles=fallback_lst_styles,
         fallback_run_props=fallback_run_props,
+        default_text_styles=default_text_styles,
         slide_number=slide_number, id_prefix=id_prefix, id_seq=id_seq,
         hyperlink_resolver=hyperlink_resolver,
         inline_formula_resolver=inline_formula_resolver,
@@ -283,6 +284,7 @@ def convert_vertical_txbody(
     default_font_size_px: float = DEFAULT_FONT_SIZE_PX,
     fallback_lst_styles: tuple[ET.Element, ...] = (),
     fallback_run_props: tuple[ET.Element, ...] = (),
+    default_text_styles: tuple[ET.Element, ...] = (),
     id_prefix: str = "txt",
     id_seq: list[int] | None = None,
     hyperlink_resolver: HyperlinkResolver | None = None,
@@ -306,6 +308,7 @@ def convert_vertical_txbody(
         default_font_size_px=default_font_size_px,
         fallback_lst_styles=fallback_lst_styles,
         fallback_run_props=fallback_run_props,
+        default_text_styles=default_text_styles,
         slide_number=slide_number, id_prefix=id_prefix, id_seq=id_seq,
         hyperlink_resolver=hyperlink_resolver,
         inline_formula_resolver=inline_formula_resolver,
@@ -643,6 +646,7 @@ def _parse_paragraphs(
     default_font_size_px: float = DEFAULT_FONT_SIZE_PX,
     fallback_lst_styles: tuple[ET.Element, ...] = (),
     fallback_run_props: tuple[ET.Element, ...] = (),
+    default_text_styles: tuple[ET.Element, ...] = (),
     slide_number: int | None = None,
     id_prefix: str = "txt",
     id_seq: list[int] | None = None,
@@ -665,6 +669,7 @@ def _parse_paragraphs(
             p_elem, palette, theme_fonts, autonum_state,
             lst_styles=lst_styles,
             fallback_run_props=fallback_run_props,
+            default_text_styles=default_text_styles,
             default_fill=default_fill,
             default_font_size_px=default_font_size_px,
             slide_number=slide_number,
@@ -687,6 +692,7 @@ def _parse_paragraph(
     *,
     lst_styles: tuple[ET.Element, ...] = (),
     fallback_run_props: tuple[ET.Element, ...] = (),
+    default_text_styles: tuple[ET.Element, ...] = (),
     default_fill: str = DEFAULT_FILL_HEX,
     default_font_size_px: float = DEFAULT_FONT_SIZE_PX,
     slide_number: int | None = None,
@@ -706,7 +712,9 @@ def _parse_paragraph(
         except ValueError:
             para.level = 0
 
-    para_style_chain = (p_pr,) + _lst_style_level_prs(lst_styles, para.level)
+    local_prs = (p_pr,) + _lst_style_level_prs(lst_styles, para.level)
+    document_prs = _lst_style_level_prs(default_text_styles, para.level)
+    para_style_chain = local_prs + document_prs
     para.align = _attr_chain(para_style_chain, "algn") or "l"
     para.margin_left_px = _emu_px_attr_chain(para_style_chain, "marL", 0.0)
     para.indent_px = _emu_px_attr_chain(para_style_chain, "indent", 0.0)
@@ -723,22 +731,22 @@ def _parse_paragraph(
         para_style_chain, palette,
     )
 
-    # Default endParaRPr style (applies if a run has no rPr)
+    # Inherit each property independently. A local size alone cannot mask
+    # a color from the shape's fontRef, master or presentation.
+    run_defaults = (
+        _default_run_props(local_prs) + fallback_run_props + _default_run_props(document_prs)
+    )
+    # endParaRPr describes the insertion point, not the existing runs (§21.1.2.2.3).
     end_rpr = p_elem.find("a:endParaRPr", NS)
-    # defRPr from pPr and txBody/lstStyle, both optional.
-    def_rpr = p_pr.find("a:defRPr", NS) if p_pr is not None else None
-    list_def_rpr = _child_chain(para_style_chain[1:], "a:defRPr")
     para.empty_line_font_size_px = _font_size_px(
-        (end_rpr, def_rpr, list_def_rpr) + fallback_run_props,
+        (end_rpr, *run_defaults),
         default_font_size_px,
     )
 
     def resolved_run(text: str, rpr: ET.Element | None) -> TextRun:
         return _build_run(
-            text, rpr, end_rpr, palette, theme_fonts,
-            def_rpr=def_rpr,
-            list_def_rpr=list_def_rpr,
-            fallback_run_props=fallback_run_props,
+            text, rpr, palette, theme_fonts,
+            run_defaults=run_defaults,
             default_fill=default_fill,
             default_font_size_px=default_font_size_px,
             id_prefix=id_prefix, id_seq=id_seq,
@@ -773,8 +781,7 @@ def _parse_paragraph(
             para.runs.append(TextRun(
                 text="",
                 font_size_px=_font_size_px(
-                    (break_rpr, def_rpr, list_def_rpr, end_rpr)
-                    + fallback_run_props,
+                    (break_rpr, *run_defaults),
                     default_font_size_px,
                 ),
                 font_family="sans-serif",
@@ -857,13 +864,10 @@ def _font_size_px(
 def _build_run(
     text: str,
     rpr: ET.Element | None,
-    end_rpr: ET.Element | None,
     palette: ColorPalette | None,
     theme_fonts: dict[str, str],
     *,
-    def_rpr: ET.Element | None = None,
-    list_def_rpr: ET.Element | None = None,
-    fallback_run_props: tuple[ET.Element, ...] = (),
+    run_defaults: tuple[ET.Element, ...],
     default_fill: str = DEFAULT_FILL_HEX,
     default_font_size_px: float = DEFAULT_FONT_SIZE_PX,
     id_prefix: str = "txt",
@@ -873,10 +877,7 @@ def _build_run(
     diagnostic_sink: TextDiagnosticSink | None = None,
 ) -> TextRun:
     """Resolve a single <a:r> run from its rPr and fallback run properties."""
-    style_chain = (
-        rpr, def_rpr, list_def_rpr, end_rpr,
-    ) + fallback_run_props
-    # font-size: rPr > pPr/defRPr > lstStyle/lvlNpPr/defRPr > endParaRPr > default
+    style_chain = (rpr, *run_defaults)
     font_size_px = _font_size_px(style_chain, default_font_size_px)
     # Bold / italic
     bold = ooxml_bool(_attr_chain(style_chain, "b"))
@@ -1012,26 +1013,38 @@ def _lst_style_level_prs(
     lst_styles: tuple[ET.Element, ...],
     level: int,
 ) -> tuple[ET.Element, ...]:
-    """Return txBody/lstStyle paragraph properties for a paragraph level."""
+    """Read the matching level before the general defaults of each list style."""
     level_idx = min(max(level, 0), 8) + 1
     level_prs: list[ET.Element] = []
     for lst_style in lst_styles:
-        lvl_pr = lst_style.find(f"a:lvl{level_idx}pPr", NS)
-        if lvl_pr is not None:
-            level_prs.append(lvl_pr)
+        for path in (f"a:lvl{level_idx}pPr", "a:defPPr"):
+            props = lst_style.find(path, NS)
+            if props is not None:
+                level_prs.append(props)
     return tuple(level_prs)
+
+
+def _default_run_props(
+    sources: tuple[ET.Element | None, ...],
+) -> tuple[ET.Element, ...]:
+    return tuple(
+        props for source in sources
+        if source is not None and (props := source.find("a:defRPr", NS)) is not None
+    )
 
 
 def _child_chain(
     sources: tuple[ET.Element | None, ...],
-    path: str,
+    *paths: str,
 ) -> ET.Element | None:
+    """Choose the nearest declaration across mutually exclusive properties."""
     for src in sources:
         if src is None:
             continue
-        child = src.find(path, NS)
-        if child is not None:
-            return child
+        for path in paths:
+            child = src.find(path, NS)
+            if child is not None:
+                return child
     return None
 
 
@@ -1178,24 +1191,12 @@ def _resolve_theme_typeface(
             theme_fonts.get(f"{prefix}Script{script}")
             if script is not None else None
         )
-        return (
-            theme_fonts.get(f"{prefix}EastAsia")
-            or script_face
-            or theme_fonts.get(f"{prefix}Latin")
-            or face
-        )
-    if code == "mj-cs":
-        return (
-            theme_fonts.get("majorComplexScript")
-            or theme_fonts.get("majorLatin")
-            or face
-        )
-    if code == "mn-cs":
-        return (
-            theme_fonts.get("minorComplexScript")
-            or theme_fonts.get("minorLatin")
-            or face
-        )
+        # An empty script slot leaves the run's resolved Latin face in effect.
+        # Adding the theme Latin face here would override an explicit font stack.
+        return theme_fonts.get(f"{prefix}EastAsia") or script_face
+    if code in {"mj-cs", "mn-cs"}:
+        prefix = "major" if code.startswith("mj") else "minor"
+        return theme_fonts.get(f"{prefix}ComplexScript")
     return face
 
 
@@ -1230,21 +1231,21 @@ def _resolve_bullet_prefix(
     autonum_state: dict[int, int],
 ) -> str:
     """Render bullet glyphs / numbering as a literal text prefix."""
-    bu_none = _child_chain(sources, "a:buNone")
-    if bu_none is not None:
+    bullet = _child_chain(sources, "a:buNone", "a:buChar", "a:buAutoNum", "a:buBlip")
+    if bullet is None:
+        return ""
+    if bullet.tag == f"{{{NS['a']}}}buNone":
         autonum_state.pop(level, None)
         return ""
-    bu_char = _child_chain(sources, "a:buChar")
-    if bu_char is not None:
-        ch = bu_char.attrib.get("char", "•")
-        bu_font = _child_chain(sources, "a:buFont")
+    if bullet.tag == f"{{{NS['a']}}}buChar":
+        ch = bullet.attrib.get("char", "•")
+        bu_font = _child_chain(sources, "a:buFont", "a:buFontTx")
         typeface = bu_font.attrib.get("typeface", "") if bu_font is not None else ""
         if typeface.casefold() == "wingdings" and ch == "l":
             ch = "●"
         return f"{ch} "
-    bu_auto = _child_chain(sources, "a:buAutoNum")
-    if bu_auto is not None:
-        start_at = bu_auto.attrib.get("startAt")
+    if bullet.tag == f"{{{NS['a']}}}buAutoNum":
+        start_at = bullet.attrib.get("startAt")
         if start_at is not None:
             try:
                 autonum_state[level] = int(start_at)
@@ -1254,7 +1255,7 @@ def _resolve_bullet_prefix(
             autonum_state[level] = autonum_state.get(level, 0) + 1
         return _format_auto_number(
             autonum_state[level],
-            bu_auto.attrib.get("type", "arabicPeriod"),
+            bullet.attrib.get("type", "arabicPeriod"),
         )
     return ""
 
@@ -1264,7 +1265,7 @@ def _resolve_bullet_fill(
     palette: ColorPalette | None,
 ) -> tuple[str | None, float]:
     """Resolve an explicit DrawingML bullet color independently of text."""
-    bu_clr = _child_chain(sources, "a:buClr")
+    bu_clr = _child_chain(sources, "a:buClr", "a:buClrTx")
     if bu_clr is None:
         return None, 1.0
     color_elem = find_color_elem(bu_clr)

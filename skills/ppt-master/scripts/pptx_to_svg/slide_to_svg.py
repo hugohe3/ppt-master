@@ -105,7 +105,6 @@ from .txbody_to_svg import (
     convert_txbody,
     convert_vertical_txbody,
     is_vertical_txbody,
-    DEFAULT_FONT_SIZE_PX,
 )
 
 
@@ -127,6 +126,7 @@ class AssemblyContext:
     pkg: OoxmlPackage
     slide_part: PartRef
     theme: PartRef | None = None
+    other_text_styles: tuple[ET.Element, ...] = ()
     slide_number: int | None = None
     theme_fonts: dict[str, str] = field(default_factory=dict)
     media_subdir: str = "images"
@@ -231,6 +231,21 @@ def _resolve_svg_hyperlink(
 # Public entry
 # ---------------------------------------------------------------------------
 
+def _other_text_styles(
+    pkg: OoxmlPackage,
+    master: PartRef | None,
+) -> tuple[ET.Element, ...]:
+    """Keep ordinary shape defaults unresolved until each paragraph is rendered."""
+    return tuple(
+        style
+        for part, path in (
+            (master, "p:txStyles/p:otherStyle"),
+            (pkg.presentation, "p:defaultTextStyle"),
+        )
+        if part is not None and (style := part.xml.find(path, NS)) is not None
+    )
+
+
 def assemble_slide(
     pkg: OoxmlPackage,
     slide: SlideRef,
@@ -263,6 +278,7 @@ def assemble_slide(
         pkg=pkg,
         slide_part=slide.part,
         theme=pkg.resolve_theme(slide.master),
+        other_text_styles=_other_text_styles(pkg, slide.master),
         slide_number=pkg.first_slide_number + slide.index - 1,
         theme_fonts=theme_fonts or {},
         media_subdir=media_subdir,
@@ -377,11 +393,13 @@ def assemble_part_solo(
     if role not in {"master", "layout"}:
         raise ValueError(f"role must be 'master' or 'layout', got {role!r}")
 
+    master_for_theme = part if role == "master" else parent_master
     ctx = AssemblyContext(
         palette=palette,
         pkg=pkg,
         slide_part=part,
-        theme=pkg.resolve_theme(part if role == "master" else parent_master),
+        theme=pkg.resolve_theme(master_for_theme),
+        other_text_styles=_other_text_styles(pkg, master_for_theme),
         theme_fonts=theme_fonts or {},
         media_subdir=media_subdir,
         embed_images=embed_images,
@@ -408,10 +426,6 @@ def assemble_part_solo(
     # this part alone — never inherited from above. Theme-style fills
     # (<p:bgRef idx=...>) still need the parent master's <a:fmtScheme> to
     # resolve, hence the SlideRef.master plumbing below.
-    if role == "master":
-        master_for_theme: PartRef | None = part
-    else:
-        master_for_theme = parent_master
     fake_slide = SlideRef(
         index=0,
         part=part,
@@ -751,15 +765,17 @@ def _convert_shape(node: ShapeNode, ctx: AssemblyContext, *, top_level: bool) ->
     geom_xml = _build_geometry_xml(node, sp_pr, ctx, geom=geom)
 
     try:
-        text_default_fill = _resolve_text_style_default(node, ctx)
-        if tx_body is not None and is_vertical:
-            text_result = convert_vertical_txbody(
+        text_result = TextResult()
+        if tx_body is not None:
+            # Keep document defaults out of the source txBody used for round trips.
+            render_text = convert_vertical_txbody if is_vertical else convert_txbody
+            text_result = render_text(
                 tx_body, node.xfrm, ctx.palette,
                 theme_fonts=ctx.theme_fonts,
                 slide_number=ctx.slide_number,
-                default_fill=text_default_fill,
-                default_font_size_px=DEFAULT_FONT_SIZE_PX,
                 fallback_lst_styles=node.inherited_lst_styles,
+                fallback_run_props=_font_ref_run_props(node, ctx),
+                default_text_styles=ctx.other_text_styles if node.placeholder is None else (),
                 id_prefix=f"{ctx.group_id_prefix}txt",
                 id_seq=ctx.grad_seq,
                 hyperlink_resolver=lambda rid, action: _resolve_svg_hyperlink(
@@ -771,25 +787,6 @@ def _convert_shape(node: ShapeNode, ctx: AssemblyContext, *, top_level: bool) ->
                 strict=ctx.strict,
                 diagnostic_sink=ctx.diagnose,
             )
-        else:
-            text_result = convert_txbody(
-                tx_body, node.xfrm, ctx.palette,
-                theme_fonts=ctx.theme_fonts,
-                slide_number=ctx.slide_number,
-                default_fill=text_default_fill,
-                default_font_size_px=DEFAULT_FONT_SIZE_PX,
-                fallback_lst_styles=node.inherited_lst_styles,
-                id_prefix=f"{ctx.group_id_prefix}txt",
-                id_seq=ctx.grad_seq,
-                hyperlink_resolver=lambda rid, action: _resolve_svg_hyperlink(
-                    ctx,
-                    rid,
-                    action,
-                ),
-                inline_formula_resolver=inline_formula_resolver,
-                strict=ctx.strict,
-                diagnostic_sink=ctx.diagnose,
-            ) if tx_body is not None else TextResult()
     except ValueError as exc:
         if ctx.strict:
             raise
@@ -1600,14 +1597,21 @@ def _effective_shape_stroke_properties(
     return properties
 
 
-def _resolve_text_style_default(node: ShapeNode, ctx: AssemblyContext) -> str:
-    """Resolve p:style fontRef color used by runs without explicit fill."""
-    style = node.xml.find("p:style", NS)
-    if style is None:
-        return "#000000"
-    font_ref = style.find("a:fontRef", NS)
-    font_color = _resolve_ref_color(font_ref, ctx)
-    return font_color or "#000000"
+def _font_ref_run_props(node: ShapeNode, ctx: AssemblyContext) -> tuple[ET.Element, ...]:
+    """Apply the shape's font reference between local and document defaults."""
+    font_ref = node.xml.find("p:style/a:fontRef", NS)
+    if font_ref is None:
+        return ()
+    props = ET.Element(f"{{{NS['a']}}}rPr")
+    color = find_color_elem(font_ref)
+    if color is not None:
+        ET.SubElement(props, f"{{{NS['a']}}}solidFill").append(color)
+    role = font_ref.get("idx")
+    if role in {"major", "minor"} and ctx.theme_fonts.get(f"{role}Latin"):
+        prefix = "mj" if role == "major" else "mn"
+        for tag, suffix in (("latin", "lt"), ("ea", "ea"), ("cs", "cs")):
+            ET.SubElement(props, f"{{{NS['a']}}}{tag}", typeface=f"+{prefix}-{suffix}")
+    return (props,)
 
 
 def _resolve_ref_color(ref_elem: ET.Element | None, ctx: AssemblyContext) -> str | None:

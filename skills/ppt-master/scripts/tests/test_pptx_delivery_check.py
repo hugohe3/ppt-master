@@ -969,7 +969,9 @@ class DeliveryTests(unittest.TestCase):
         self._blocked(report, "pdf_page_count_mismatch")
         self._blocked(report, "pdf_replacement_character")
 
-    def _themed_arch_deck(self, color_xml: str, *, clr_map_ovr: str = "") -> None:
+    def _themed_arch_deck(
+        self, color_xml: str, *, clr_map_ovr: str = "", layout_override: str = "",
+    ) -> None:
         theme = "ppt/theme/theme1.xml"
         master = "ppt/slideMasters/slideMaster1.xml"
         layout = "ppt/slideLayouts/slideLayout1.xml"
@@ -1028,6 +1030,7 @@ class DeliveryTests(unittest.TestCase):
               <p:cSld><p:spTree>
                 <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>
               </p:spTree></p:cSld>
+              {layout_override}
             </p:sldLayout>''',
             "ppt/slideLayouts/_rels/slideLayout1.xml.rels": _rels(
                 ("master1", "slideMaster", "../slideMasters/slideMaster1.xml"),
@@ -1073,19 +1076,30 @@ class DeliveryTests(unittest.TestCase):
     def test_pdf_outlined_arch_resolves_scheme_color_modifiers_and_overrides(self) -> None:
         accent1 = (0xB4 / 255, 0x49 / 255, 0x2C / 255)
         accent2 = (0x1F / 255, 0x5E / 255, 0x7A / 255)
+        accent3 = (0x4A / 255, 0x7C / 255, 0x59 / 255)
+        dk1 = (0x1A / 255,) * 3
         # DrawingML linear-RGB 50% tint of #B4492C -> #E39F8C; 75% lumMod -> #873721.
         accent1_tint50 = (0xE3 / 255, 0x9F / 255, 0x8C / 255)
         accent1_lum75 = (0x87 / 255, 0x37 / 255, 0x21 / 255)
-        ovr = (
-            '<p:clrMapOvr><a:overrideClrMapping bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" '
-            'accent1="accent2" accent2="accent1" accent3="accent3" accent4="accent4" '
-            'accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/></p:clrMapOvr>'
-        )
-        for label, color_xml, clr_map_ovr, good_rgb, bad_rgb in (
-            ("scheme", '<a:schemeClr val="accent1"/>', "", accent1, accent2),
+
+        def override(target: str) -> str:
+            return (
+                '<p:clrMapOvr><a:overrideClrMapping bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" '
+                f'accent1="{target}" accent2="accent1" accent3="accent3" accent4="accent4" '
+                'accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>'
+                '</p:clrMapOvr>'
+            )
+
+        scheme = '<a:schemeClr val="accent1"/>'
+        ovr = override("accent2")
+        reset = '<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>'
+        partial = '<p:clrMapOvr><a:overrideClrMapping accent1="accent3"/></p:clrMapOvr>'
+        for label, color_xml, slide_override, layout_override, good_rgb, bad_rgb in (
+            ("scheme", scheme, "", "", accent1, accent2),
             (
                 "scheme-tint",
                 '<a:schemeClr val="accent1"><a:tint val="50000"/></a:schemeClr>',
+                "",
                 "",
                 accent1_tint50,
                 accent1,
@@ -1094,13 +1108,22 @@ class DeliveryTests(unittest.TestCase):
                 "scheme-lummod",
                 '<a:schemeClr val="accent1"><a:lumMod val="75000"/></a:schemeClr>',
                 "",
+                "",
                 accent1_lum75,
                 accent1,
             ),
-            ("clr-map-override", '<a:schemeClr val="accent1"/>', ovr, accent2, accent1),
+            ("clr-map-override", scheme, ovr, "", accent2, accent1),
+            ("layout-fallback", scheme, "", ovr, accent2, accent1),
+            ("slide-over-layout", scheme, override("accent3"), ovr, accent3, accent2),
+            ("slide-master-reset", scheme, reset, ovr, accent1, accent2),
+            ("partial-slide-override", scheme, partial, ovr, accent3, accent2),
+            ("invalid-target-use-master", scheme, override("bogus"), ovr, accent1, accent2),
+            ("recoverable-alias", scheme, override("tx1"), ovr, dk1, accent1),
         ):
             with self.subTest(case=label):
-                self._themed_arch_deck(color_xml, clr_map_ovr=clr_map_ovr)
+                self._themed_arch_deck(
+                    color_xml, clr_map_ovr=slide_override, layout_override=layout_override,
+                )
                 self._render_arch_outline(good_rgb)
                 report = self._cli("--pdf", str(self.pdf), "--json")
                 self.assertEqual(report["checks"]["pdf"]["status"], "passed-with-advisories")
