@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import importlib.util
 import re
+from collections.abc import Iterable
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -37,6 +38,8 @@ except ImportError:
     STANDARD_FUNCTIONS = _FUNCTIONS_MODULE.STANDARD_FUNCTIONS
 
 MATH_NS = "http://schemas.openxmlformats.org/officeDocument/2006/math"
+STRICT_MATH_NS = "http://purl.oclc.org/ooxml/officeDocument/math"
+_VAL_ATTRIBUTES = (f"{{{MATH_NS}}}val", f"{{{STRICT_MATH_NS}}}val", "val")
 
 # OMML n-ary operator chars (m:nary/m:naryPr/m:chr) → LaTeX command.
 NARY_OPS = {
@@ -47,9 +50,8 @@ NARY_OPS = {
 # Function names with a LaTeX command (m:func/m:fName → \name): the native
 # formula compiler's vocabulary plus `mod` (emitted by `\bmod`).
 LATEX_FUNCTIONS = STANDARD_FUNCTIONS | LIMIT_FUNCTIONS | frozenset({"mod"})
-# Scripted names Word stores inside m:fName (log_2, lim_{x→0}): the
-# element's script parts and the LaTeX mark each one takes.
-FUNCTION_NAME_SCRIPTS = {
+# Script parts and their marks, also used inside m:fName (log_2, lim_{x→0}).
+_SCRIPT_PARTS = {
     "sSub": (("sub", "_"),),
     "sSup": (("sup", "^"),),
     "sSubSup": (("sub", "_"), ("sup", "^")),
@@ -65,6 +67,21 @@ ACCENT_CMDS = {
     "̂": r"\hat", "̃": r"\tilde", "̄": r"\bar", "→": r"\vec", "⃗": r"\vec",
     "̇": r"\dot", "̈": r"\ddot", "̌": r"\check", "́": r"\acute", "̀": r"\grave",
 }
+# OMML delimiter chars (m:d/m:dPr/{begChr,endChr,sepChr}) → LaTeX delimiter.
+_DELIMITER_CMDS = {
+    "{": r"\{",
+    "}": r"\}",
+    "⟨": r"\langle",
+    "⟩": r"\rangle",
+    "〈": r"\langle",
+    "〉": r"\rangle",
+    "⌊": r"\lfloor",
+    "⌋": r"\rfloor",
+    "⌈": r"\lceil",
+    "⌉": r"\rceil",
+    "‖": r"\Vert",
+}
+_MIDDLE_DELIMITERS = frozenset(_DELIMITER_CMDS) | {"", "|", "(", ")", "[", "]", "⟦", "⟧"}
 
 
 def _local_name(elem: ET.Element) -> str:
@@ -81,15 +98,63 @@ def _m_child(elem: ET.Element, name: str) -> ET.Element | None:
     return None
 
 
-def _m_pr_val(elem: ET.Element, prop: str) -> str | None:
-    """Return m:val of a property inside the element's *Pr block (e.g. chr)."""
+def _m_pr_val(elem: ET.Element, prop: str, *, bare: str | None = None) -> str | None:
+    """Read a *Pr value, using bare only for a present property without val."""
     for child in elem:
         if not _local_name(child).endswith("Pr"):
             continue
-        for sub in child:
-            if _local_name(sub) == prop:
-                return sub.get(f"{{{MATH_NS}}}val")
+        sub = _m_child(child, prop)
+        if sub is not None:
+            for key in _VAL_ATTRIBUTES:
+                value = sub.get(key)
+                if value is not None:
+                    return value
+            return bare
     return None
+
+
+def _m_pr_on(elem: ET.Element, prop: str) -> bool:
+    """Return True when an OMML ST_OnOff property inside *Pr is enabled."""
+    val = _m_pr_val(elem, prop, bare="on")
+    return val is not None and val.strip().lower() in {"1", "on", "true"}
+
+
+def _ends_with_command_word(latex: str) -> bool:
+    """True when latex ends with an ASCII LaTeX control word like \\int or \\langle."""
+    idx = len(latex) - 1
+    if idx < 1 or not (latex[idx].isascii() and latex[idx].isalpha()):
+        return False
+    while idx >= 0 and latex[idx].isascii() and latex[idx].isalpha():
+        idx -= 1
+    if idx < 0 or latex[idx] != "\\":
+        return False
+    backslashes = 0
+    while idx >= 0 and latex[idx] == "\\":
+        backslashes += 1
+        idx -= 1
+    return backslashes % 2 == 1
+
+
+def _join_command_token(prefix: str, suffix: str) -> str:
+    """Join prefix and suffix, inserting a space if a control word would fuse."""
+    if (
+        prefix
+        and suffix
+        and suffix[0].isascii()
+        and suffix[0].isalpha()
+        and _ends_with_command_word(prefix)
+    ):
+        return f"{prefix} {suffix}"
+    return prefix + suffix
+
+
+def _join_command_tokens(parts: Iterable[str]) -> str:
+    """Keep control words distinct across adjacent OMML nodes."""
+    result = ""
+    for part in parts:
+        if part:
+            result = _join_command_token(result, part)
+    return result
 
 
 def _brace(latex: str) -> str:
@@ -112,11 +177,29 @@ def _omml_run(elem: ET.Element) -> str:
 
 def _omml_children(elem: ET.Element, *, _display: bool = False) -> str:
     """Convert all non-property children in order (default/passthrough rule)."""
-    return "".join(
+    return _join_command_tokens(
         _omml_to_latex(c, _display=_display)
         for c in elem
         if not _local_name(c).endswith("Pr")
     )
+
+
+def _script_marks(elem: ET.Element, *, _display: bool, function_name: bool = False) -> str:
+    """Emit only populated scripts, keeping function primes next to the name."""
+    kind = _local_name(elem)
+    parts = _SCRIPT_PARTS["sSubSup" if kind in ("sPre", "nary") else kind]
+    marks = ""
+    for part, mark in parts:
+        if kind == "nary" and _m_pr_on(elem, part + "Hide"):
+            continue
+        value = _omml_part(elem, part, _display=_display)
+        if not value.strip():
+            continue
+        if function_name and mark == "^" and all(ch in _PRIME_CHARS for ch in value):
+            marks += value
+        else:
+            marks += mark + _brace(value)
+    return marks
 
 
 def _format_function_text(raw: str) -> tuple[str, str]:
@@ -149,25 +232,22 @@ def _function_head(
     parts = [c for c in container if not _local_name(c).endswith("Pr")]
     if not parts:
         return "", "other", False
-    if len(parts) == 1 and _local_name(parts[0]) in FUNCTION_NAME_SCRIPTS:
+    if len(parts) == 1 and _local_name(parts[0]) in _SCRIPT_PARTS:
         scripted = parts[0]
         kind = _local_name(scripted)
         head, op_kind, has_script = _function_head(
             _m_child(scripted, "e"),
             _display=_display,
         )
+        marks = _script_marks(scripted, _display=_display, function_name=True)
+        if not marks:
+            return head, op_kind, has_script
         if _display and not has_script and head:
             if op_kind == "limit" and kind in _SIDE_SCRIPT_NODES:
                 head += r"\nolimits"
             elif op_kind == "operator" and kind in _LIMIT_SCRIPT_NODES:
                 head += r"\limits"
-        for part, mark in FUNCTION_NAME_SCRIPTS[kind]:
-            part_latex = _omml_part(scripted, part, _display=_display)
-            if mark == "^" and part_latex and all(ch in _PRIME_CHARS for ch in part_latex):
-                head += part_latex
-            else:
-                head += mark + _brace(part_latex)
-        return head, op_kind, True
+        return (head or "{}") + marks, op_kind, True
     if all(_local_name(c) in ("r", "t") for c in parts):
         raw = "".join(
             _omml_run(c) if _local_name(c) == "r" else (c.text or "")
@@ -184,7 +264,7 @@ def _function_head(
             chunks.append(_latex_literal(child.text or ""))
         else:
             chunks.append(_omml_to_latex(child, _display=_display))
-    return "".join(chunks).strip(), "other", False
+    return _join_command_tokens(chunks).strip(), "other", False
 
 
 def _function_argument(
@@ -219,12 +299,10 @@ def _function_argument(
             idx += 1
             break
         idx += 1
-    if prime_chunks:
-        rest = [remainder] if remainder else []
-        rest.extend(_omml_to_latex(c, _display=_display) for c in parts[idx:])
-        return "".join(prime_chunks), _brace("".join(rest))
-    body = "".join(_omml_to_latex(c, _display=_display) for c in parts)
-    return "", _brace(body)
+    body = remainder
+    for child in parts[idx:]:
+        body = _join_command_token(body, _omml_to_latex(child, _display=_display))
+    return "".join(prime_chunks), _brace(body)
 
 
 def _omml_matrix(
@@ -268,34 +346,16 @@ def _omml_to_latex(elem: ET.Element, *, _display: bool = False) -> str:
     if local in ("oMath", "e", "num", "den", "sup", "sub",
                  "deg", "fName", "lim", "box", "borderBox"):
         return _omml_children(elem, _display=_display)
-    if local == "sSup":
-        return (
-            _brace(_omml_part(elem, "e", _display=_display))
-            + "^"
-            + _brace(_omml_part(elem, "sup", _display=_display))
-        )
-    if local == "sSub":
-        return (
-            _brace(_omml_part(elem, "e", _display=_display))
-            + "_"
-            + _brace(_omml_part(elem, "sub", _display=_display))
-        )
-    if local == "sSubSup":
-        return (
-            _brace(_omml_part(elem, "e", _display=_display))
-            + "_"
-            + _brace(_omml_part(elem, "sub", _display=_display))
-            + "^"
-            + _brace(_omml_part(elem, "sup", _display=_display))
-        )
-    if local == "sPre":
-        return (
-            "{}_"
-            + _brace(_omml_part(elem, "sub", _display=_display))
-            + "^"
-            + _brace(_omml_part(elem, "sup", _display=_display))
-            + _brace(_omml_part(elem, "e", _display=_display))
-        )
+    if local in _SCRIPT_PARTS or local == "sPre":
+        base = _omml_part(elem, "e", _display=_display)
+        marks = _script_marks(elem, _display=_display)
+        if not marks:
+            return base
+        base = _brace(base) if base.strip() else "{}"
+        if local == "sPre":
+            # A leading script in its own group binds forward even after another atom.
+            return "{" + marks + base + "}"
+        return base + marks
     if local == "f":
         # m:type noBar is a stacked pair without a line (Word's binomial).
         cmd = r"\genfrac{}{}{0pt}{}" if _m_pr_val(elem, "type") == "noBar" else r"\frac"
@@ -312,65 +372,58 @@ def _omml_to_latex(elem: ET.Element, *, _display: bool = False) -> str:
         body = _omml_part(elem, "e", _display=_display)
         deg_latex = (
             _omml_to_latex(deg, _display=_display)
-            if deg is not None and len(deg)
+            if not _m_pr_on(elem, "degHide") and deg is not None and len(deg)
             else ""
         )
         return rf"\sqrt[{deg_latex}]{{{body}}}" if deg_latex else rf"\sqrt{{{body}}}"
     if local == "d":
         beg = _m_pr_val(elem, "begChr")
         end = _m_pr_val(elem, "endChr")
-        beg = "(" if beg is None else (beg or ".")
-        end = ")" if end is None else (end or ".")
-        separator = _m_pr_val(elem, "sepChr")
-        separator = "|" if separator is None else separator
-        separator = _latex_literal(separator)
-        beg = {"{": r"\{", "}": r"\}"}.get(beg, beg)
-        end = {"{": r"\{", "}": r"\}"}.get(end, end)
-        inner = separator.join(
+        segments = [
             _omml_to_latex(c, _display=_display)
             for c in elem
             if _local_name(c) == "e"
-        )
-        return rf"\left{beg}{inner}\right{end}"
+        ]
+        separator = _m_pr_val(elem, "sepChr")
+        separator = "|" if separator is None else separator
+        # Keep Word's implicit (x|y) compact. Explicit fences and repeated bars
+        # need \middle to distinguish separators from paired delimiters.
+        compact = beg is None and end is None and len(segments) == 2 and separator == "|"
+        if not compact and separator in _MIDDLE_DELIMITERS:
+            separator = r"\middle" + _DELIMITER_CMDS.get(separator, separator or ".")
+        else:
+            # Punctuation such as commas and semicolons cannot follow \middle.
+            separator = _latex_literal(separator)
+        beg = "(" if beg is None else (beg or ".")
+        end = ")" if end is None else (end or ".")
+        out = r"\left" + _DELIMITER_CMDS.get(beg, beg)
+        for idx, segment in enumerate(segments):
+            if idx:
+                out = _join_command_token(out, separator)
+            out = _join_command_token(out, segment)
+        return out + r"\right" + _DELIMITER_CMDS.get(end, end)
     if local == "nary":
         chr_ = _m_pr_val(elem, "chr") or "∫"
-        op = NARY_OPS.get(chr_, chr_)
-        sub, sup = _m_child(elem, "sub"), _m_child(elem, "sup")
-        out = op
-        if sub is not None and len(sub):
-            out += "_" + _brace(_omml_to_latex(sub, _display=_display))
-        if sup is not None and len(sup):
-            out += "^" + _brace(_omml_to_latex(sup, _display=_display))
-        return out + _brace(_omml_part(elem, "e", _display=_display))
+        out = NARY_OPS.get(chr_, chr_) + _script_marks(elem, _display=_display)
+        body = _brace(_omml_part(elem, "e", _display=_display))
+        return _join_command_token(out, body)
     if local == "func":
-        head, _, _ = _function_head(_m_child(elem, "fName"), _display=_display)
+        head, _, has_script = _function_head(_m_child(elem, "fName"), _display=_display)
         leading_primes, argument = _function_argument(
             _m_child(elem, "e"),
             _display=_display,
         )
         head += leading_primes
-        separator = (
-            " "
-            if head[-1:].isascii()
+        if (
+            has_script
+            and head[-1:].isascii()
             and head[-1:].isalnum()
             and len(argument) == 1
             and argument.isascii()
             and argument.isalpha()
-            else ""
-        )
-        return head + separator + argument
-    if local == "limLow":
-        return (
-            _brace(_omml_part(elem, "e", _display=_display))
-            + "_"
-            + _brace(_omml_part(elem, "lim", _display=_display))
-        )
-    if local == "limUpp":
-        return (
-            _brace(_omml_part(elem, "e", _display=_display))
-            + "^"
-            + _brace(_omml_part(elem, "lim", _display=_display))
-        )
+        ):
+            return head + " " + argument
+        return _join_command_token(head, argument)
     if local == "bar":
         # m:pos defaults to "bot": Word writes its underbar without it.
         cmd = r"\overline" if _m_pr_val(elem, "pos") == "top" else r"\underline"
