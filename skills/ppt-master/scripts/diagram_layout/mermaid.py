@@ -46,16 +46,21 @@ class Caption:
     h: float
     size: float
     bold: bool
+    paragraph_starts: frozenset[int] = frozenset()
 
 
 def _caption(raw, family, size=1, bold=True, limit=12):
     lines, widths = [], []
+    starts = set()
     for paragraph in raw.splitlines():
+        if lines:
+            starts.add(len(lines))
         parts, lengths, _ = wrap_text(paragraph, size=size * 20, max_width=limit * 20,
                                       family=family, weight="bold" if bold else "normal")
         lines.extend(parts)
         widths.extend(lengths)
-    return Caption(lines, max(widths, default=0) / 20, len(lines) * size * 1.23, size, bold)
+    return Caption(lines, max(widths, default=0) / 20, len(lines) * size * 1.23, size, bold,
+                   paragraph_starts=frozenset(starts))
 
 
 def _center(box):
@@ -97,9 +102,16 @@ class _Canvas:
             text.set("font-weight", "bold")
         if not left:
             text.set("text-anchor", "middle")
+        if caption.paragraph_starts:
+            # The measured caption includes headroom and excludes the node's sloping sides.
+            text.set("data-pptx-reflow-width", fmt(caption.w * self.scale))
         text.text = caption.lines[0]
-        for line in caption.lines[1:]:
-            ET.SubElement(text, "tspan", x=fmt(x), dy=fmt(1.23 * caption.size * self.scale)).text = line
+        for index, line in enumerate(caption.lines[1:], 1):
+            span = ET.SubElement(text, "tspan", x=fmt(x), dy=fmt(1.23 * caption.size * self.scale))
+            if index in caption.paragraph_starts:
+                span.set("data-paragraph-soft-break", "0")
+                span.set("data-paragraph-line-break", "1")
+            span.text = line
 
     def shape(self, preset, box, fill, stroke="none", *, name=None, alpha=None):
         self.count += 1

@@ -26,7 +26,7 @@ Pick the `page_role` and `text_policy` that best serve the page:
 
 **On-demand loading (always ground in curated renderings)**:
 - When `spec_lock.md` names a rendering preset ID (`image_rendering` or `image_rendering_references`), read `references/image-renderings/<id>.md` directly and skip `image-renderings/_index.md`.
-- When rendering is unrestricted (Quick Mode or unrestricted Guided Mode), **still ground your art direction in the curated `image-renderings/` catalog** instead of winging generic AI clichés: read the paired `references/image-renderings/<paired>.md` leaf named by your chosen `visual-styles/_index.md` style (or read [`image-renderings/_index.md`](./image-renderings/_index.md) once to select 1 fitting rendering leaf; read at most 1–2 leaves, never glob unselected siblings).
+- When rendering is unrestricted (Quick Mode or unrestricted Guided Mode), first read or reuse [`image-renderings/_index.md`](./image-renderings/_index.md). Use its §§2–3 to compare the full catalog, treating any visual-style pairing as one candidate. Then read only the 1–2 selected rendering leaves.
 - Read [`image-type-templates/_index.md`](./image-type-templates/_index.md) only when a structured local infographic type template helps, then load only the actually used type file(s).
 
 ## 3. Workflow

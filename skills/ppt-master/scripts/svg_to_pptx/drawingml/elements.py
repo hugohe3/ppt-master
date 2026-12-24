@@ -2297,9 +2297,8 @@ def _estimate_text_runs_width(
     headroom scales independently with each script segment's typeface and,
     for Latin segments, its uppercase fraction. This keeps mixed-font and
     mixed-script lines from inheriting the most conservative segment's
-    multiplier. Paragraph boxes use this value as a wrapping constraint, so
-    adding headroom there stretches the merged text frame beyond the author's
-    source line width.
+    multiplier. When inferring a wrap boundary from soft-wrapped lines,
+    use raw advances to keep the author's original width constraint.
     """
     if any('_inline_dx' in run for run in runs):
         # A negative dx moves the cursor back; it must not subtract space
@@ -3403,9 +3402,18 @@ def convert_text(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
     ):
         scale = ctx.transform_matrix[0] if use_axis_transform else ctx.scale_x
         reflow_width = _f(elem.get('data-pptx-reflow-width')) * abs(scale)
+        if not math.isfinite(reflow_width):
+            reflow_width = 0.0
+        # With one paragraph per visual line there is no soft wrap to infer
+        # a width from. Use the measured line envelope without extra padding.
+        if reflow_width < box_w and len(paragraph_runs) == len(visual_line_runs):
+            reflow_width = max(
+                _estimate_bullet_line_width(line, fonts, ctx, include_headroom=True)
+                for line in visual_line_runs
+            )
         # If even the padded glyphs do not fit, keep their original position.
         # Snapping a wider box to the anchor could push it past the clipped edge.
-        if math.isfinite(reflow_width) and reflow_width > 0 and reflow_width >= box_w:
+        if reflow_width >= box_w:
             box_w = reflow_width
             box_x = x - box_w * {'start': 0, 'middle': 0.5, 'end': 1}[text_anchor]
 

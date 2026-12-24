@@ -1183,6 +1183,42 @@ class DiagramFragmentTests(unittest.TestCase):
                 xml = self._export(root)
                 self.assertEqual(len(xml.findall(f".//a:prstGeom[@prst='{style}']", NS)), 6)
 
+    def test_swimlane_reflow_uses_inner_width_and_reserves_pill_caps(self) -> None:
+        spec = _swimlane(item_style="left-accent", edges=[["w", "x"], ["y", "z"]])
+        spec["nodes"][-1]["lane"] = "b"
+        spec["nodes"][0]["body"] = "中微：射频/匹配器/RPS/高压\n拓荆：RPS · 华创：CVD/PVD"
+        spec["nodes"][2].update(item_style="pill", body="2025-09 大连厂切换后继续服务\nSK 海力士大连厂，沉淀工况")
+        root, summary = self._render(spec)
+        preserve = self._export(root)
+        slide = self.project / "svg_output/01_flow.svg"
+        xml, *_ = convert_svg_to_slide_shapes(slide, resource_root=self.project, text_flow="reflow")
+        reflow = ET.fromstring(xml)
+        for index in (0, 2):
+            node = spec["nodes"][index]
+            x, _, w, h = _boxes(summary)[node["id"]]
+            title, body = root.findall(f".//g[@id='flow--node-{index + 1}']/text")
+            self.assertIsNone(title.get("data-pptx-reflow-width"))
+            width = float(body.attrib["data-pptx-reflow-width"])
+            if index == 0:
+                self.assertAlmostEqual(width, w - 2 * spec["theme"]["body_size"], delta=0.01)
+            else:
+                self.assertLessEqual(width, w - h)
+            for page in (preserve, reflow):
+                shape, = [sp for sp in page.findall(".//p:sp", NS) if sp.findtext(".//a:t", namespaces=NS) == body.text]
+                self.assertEqual([t.text for t in shape.findall(".//a:t", NS)], node["body"].splitlines())
+                frame = shape.find("p:spPr/a:xfrm", NS)
+                cx = int(frame.find("a:ext", NS).get("cx")) / EMU_PER_PX
+                if page is preserve:
+                    self.assertLess(cx, width)
+                    self.assertIsNotNone(shape.find(".//a:bodyPr[@wrap='none']/a:spAutoFit", NS))
+                    self.assertIsNotNone(shape.find(".//a:br", NS))
+                else:
+                    self.assertAlmostEqual(cx, width, delta=0.001)
+                    left = int(frame.find("a:off", NS).get("x")) / EMU_PER_PX
+                    self.assertAlmostEqual(left, x + (w - width) / 2, delta=0.01)
+                    self.assertIsNotNone(shape.find(".//a:bodyPr[@wrap='square']/a:noAutofit", NS))
+                    self.assertEqual(len(shape.findall(".//a:p", NS)), 2)
+
     def test_swimlane_native_handoffs_follow_longest_path_in_both_directions(self) -> None:
         for direction in ("horizontal", "vertical"):
             with self.subTest(direction=direction):

@@ -181,6 +181,14 @@ def paint_content(group: ET.Element, placed: Placement, theme: Theme, *, title_c
             text.set("font-weight", "bold")
         if block.anchor != "start":
             text.set("text-anchor", block.anchor)
+        if block.paragraph_starts:
+            # Headers can share a row with icons or values. Only body text
+            # has the full safe span, clipped symmetrically for a middle anchor.
+            width = block.width
+            if block.role == "body":
+                left, right = block.x - item.safe.x, item.safe.right - block.x
+                width = {"start": right, "end": left, "middle": 2 * min(left, right)}[block.anchor]
+            text.set("data-pptx-reflow-width", fmt(width))
         text.text = block.lines[0]
         for index, line in enumerate(block.lines[1:], 1):
             span = ET.SubElement(text, "tspan", x=tx, dy=fmt(block.dy))

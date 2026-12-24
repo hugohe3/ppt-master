@@ -31,10 +31,12 @@ if str(SCRIPTS) not in sys.path:
 import mermaid_to_svg as cli  # noqa: E402
 import pptx_delivery_check  # noqa: E402
 from finalize_svg import finalize_project  # noqa: E402
+from pptx_to_svg.emu_units import EMU_PER_PX  # noqa: E402
 from svg_quality.checker import SVGQualityChecker  # noqa: E402
 from svg_to_pptx import create_pptx_with_native_svg  # noqa: E402
 from svg_to_pptx.drawingml.converter import convert_svg_to_slide_shapes  # noqa: E402
 from svg_xml import SVG_NS, reject_fragment_stubs  # noqa: E402
+from text_measure import measure_text  # noqa: E402
 
 FLOW = r'''flowchart LR
 %% Cluster and quoted labels
@@ -145,6 +147,78 @@ class MermaidTests(unittest.TestCase):
                         boxes.append((x, y, x + w, y + h))
                 for (x, y, r, b), (u, v, s, t) in combinations(boxes, 2):
                     self.assertTrue(r <= u or b <= v or s <= x or t <= y)
+
+    def test_explicit_caption_breaks_across_diagram_kinds(self) -> None:
+        for code in ('flowchart LR; A["第一段<br/>第二段"]',
+                     'stateDiagram-v2; state "第一段<br>第二段" as A',
+                     r"sequenceDiagram; A->>B: 第一段\n第二段"):
+            with self.subTest(code=code):
+                span, = self._render(code).findall(".//text/tspan")
+                self.assertEqual(span.text, "第二段")
+                self.assertEqual(span.get("data-paragraph-soft-break"), "0")
+                self.assertEqual(span.get("data-paragraph-line-break"), "1")
+
+    def test_authored_and_wrapped_caption_lines_only_diverge_on_reflow(self) -> None:
+        first = "核对每个字段的来源并保留完整的检查记录"
+        second = "复核所有异常结果并记录具体的处理方式"
+        code = f'flowchart LR; A["{first}"] --> B["{first}<br/>{second}"]'
+        self.page.write_bytes(_page(_stub(code)))
+        cli.expand(self.project)
+        wrapped, mixed = ET.parse(self.page).findall(".//{*}text")
+        wrapped_lines = list(wrapped.itertext())
+        mixed_lines = list(mixed.itertext())
+        start = len(wrapped_lines)
+        self.assertGreater(start, 1)
+        self.assertEqual(mixed_lines[:start], wrapped_lines)
+        self.assertGreater(len(mixed_lines) - start, 1)
+        for text, paragraph_start in ((wrapped, None), (mixed, start)):
+            for index, span in enumerate(text.findall("{*}tspan"), 1):
+                markers = (span.get("data-paragraph-soft-break"), span.get("data-paragraph-line-break"))
+                self.assertEqual(markers, ("0", "1") if index == paragraph_start else (None, None))
+
+        xml, *_ = convert_svg_to_slide_shapes(self.page, resource_root=self.project)
+        bodies = ET.fromstring(xml).findall(".//p:txBody", NS)
+        self.assertEqual(len(bodies), 2)
+        for body, visual in zip(bodies, (wrapped_lines, mixed_lines)):
+            self.assertEqual(body.find("a:bodyPr", NS).get("wrap"), "none")
+            self.assertEqual(len(body.findall("a:p", NS)), 1)
+            self.assertEqual(len(body.findall("a:p/a:br", NS)), len(visual) - 1)
+            self.assertEqual([t.text for t in body.findall(".//a:t", NS)], visual)
+
+        xml, *_ = convert_svg_to_slide_shapes(self.page, resource_root=self.project, text_flow="reflow")
+        bodies = ET.fromstring(xml).findall(".//p:txBody", NS)
+        self.assertEqual(len(bodies), 2)
+        for body, expected in zip(bodies, ([first], [first, second])):
+            self.assertEqual(body.find("a:bodyPr", NS).get("wrap"), "square")
+            self.assertIsNone(body.find(".//a:br", NS))
+            self.assertEqual(["".join(t.text for t in p.findall(".//a:t", NS))
+                              for p in body.findall("a:p", NS)], expected)
+
+    def test_explicit_reflow_width_keeps_labels_centered_inside_node_shapes(self) -> None:
+        code = ('flowchart LR; A("01 BOM 排查<br/>锁定单点") --> B{"04 客户 ECN<br/>放行?"}'
+                ' --> C(("过保后能否<br/>持续续修?")) --> D(["05 规程固化<br/>下轮更快"])')
+        self.page.write_bytes(_page(_stub(code)))
+        cli.expand(self.project)
+        root = ET.parse(self.page)
+        nodes = root.findall(".//{*}g[@data-pptx-object='shape']")
+        labels = root.findall(".//{*}text")
+        xml, *_ = convert_svg_to_slide_shapes(self.page, resource_root=self.project, text_flow="reflow")
+        shapes = ET.fromstring(xml).findall(".//p:sp[p:txBody]", NS)
+        self.assertEqual((len(nodes), len(labels), len(shapes)), (4, 4, 4))
+        for node, label, shape in zip(nodes, labels, shapes):
+            x, _, w, _ = map(float, node.get("data-pptx-frame").split())
+            width = float(label.attrib["data-pptx-reflow-width"])
+            measured = max(measure_text(line, size=20, family="Arial, Microsoft YaHei", weight="bold")
+                           for line in label.itertext())
+            self.assertAlmostEqual(width, measured, delta=0.01)
+            self.assertLess(width, w / 2 if node.get("data-pptx-prst") == "diamond" else w)
+            frame = shape.find("p:spPr/a:xfrm", NS)
+            self.assertAlmostEqual(int(frame.find("a:ext", NS).get("cx")), width * EMU_PER_PX, delta=1)
+            left = int(frame.find("a:off", NS).get("x")) / EMU_PER_PX
+            self.assertAlmostEqual(left + width / 2, x + w / 2, delta=0.01)
+            self.assertIsNotNone(shape.find(".//a:bodyPr[@wrap='square']/a:noAutofit", NS))
+            self.assertEqual([p.findtext(".//a:t", namespaces=NS) for p in shape.findall(".//a:p", NS)],
+                             list(label.itertext()))
 
     def test_fan_chain_and_cycle(self) -> None:
         g = self._render("graph TD; A --> B & C --> D; D -->|retry| A")

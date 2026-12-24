@@ -31,6 +31,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 from svg_to_pptx.drawingml.context import ConvertContext  # noqa: E402
 from svg_to_pptx.drawingml.converter import convert_svg_to_slide_shapes  # noqa: E402
 from svg_to_pptx.drawingml.elements import convert_text  # noqa: E402
+from text_measure import measure_text  # noqa: E402
 
 
 NS = {
@@ -226,6 +227,30 @@ class TextBaselineTests(unittest.TestCase):
                     frame.find('a:off', NS).set('x', str(100 * EMU_PER_PX))
                     frame.find('a:ext', NS).set('cx', str(400 * EMU_PER_PX))
                     self.assertEqual(ET.tostring(marked), ET.tostring(base))
+
+    def test_explicit_reflow_paragraphs_use_headroom_only_without_a_usable_width(self) -> None:
+        family = 'Calibri, Microsoft YaHei'
+        last = '2025-09 大连厂切换后继续服务'
+        safe = measure_text(last, size=16, family=family)
+        raw = measure_text(last, size=16, family=family, include_headroom=False)
+        limit = (raw + safe) / 2
+        for anchor, offset in (('start', 0), ('middle', 0.5), ('end', 1)):
+            for hint, width in (('', safe), ('1', safe), ('inf', safe), (str(limit), limit), ('400', 400)):
+                with self.subTest(anchor=anchor, hint=hint):
+                    attrs = f'data-pptx-reflow-width="{hint}"' if hint else ''
+                    body = (
+                        f'<text x="600" y="100" font-size="16" font-family="{family}" '
+                        f'text-anchor="{anchor}" {attrs}>首行<tspan x="600" dy="22.4" '
+                        f'data-paragraph-soft-break="0" data-paragraph-line-break="1">{last}</tspan></text>'
+                    )
+                    shape = self._single_shape(self._export(body, text_flow='reflow'))
+                    frame = shape.find('p:spPr/a:xfrm', NS)
+                    self.assertAlmostEqual(int(frame.find('a:ext', NS).get('cx')), width * EMU_PER_PX, delta=1)
+                    self.assertAlmostEqual(int(frame.find('a:off', NS).get('x')),
+                                           (600 - width * offset) * EMU_PER_PX, delta=1)
+                    self.assertEqual([p.findtext('.//a:t', namespaces=NS) for p in shape.findall('.//a:p', NS)],
+                                     ['首行', last])
+                    self.assertIsNotNone(shape.find('.//a:bodyPr[@wrap="square"]/a:noAutofit', NS))
 
     def test_invalid_or_undersized_reflow_width_cannot_shrink_a_frame(self) -> None:
         body = '<text x="100" y="100" {attrs}>One<tspan x="100" dy="24">two</tspan></text>'
