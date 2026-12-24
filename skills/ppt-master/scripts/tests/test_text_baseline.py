@@ -28,7 +28,9 @@ SCRIPTS_DIR = Path(__file__).resolve().parents[1]
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+from svg_to_pptx.drawingml.context import ConvertContext  # noqa: E402
 from svg_to_pptx.drawingml.converter import convert_svg_to_slide_shapes  # noqa: E402
+from svg_to_pptx.drawingml.elements import convert_text  # noqa: E402
 
 
 NS = {
@@ -200,6 +202,67 @@ class TextBaselineTests(unittest.TestCase):
                 self.assertEqual(
                     break_properties.find('a:ea', NS).get('typeface'), 'Microsoft YaHei',
                 )
+
+    def test_reflow_width_only_changes_horizontal_geometry_of_ordinary_paragraphs(self) -> None:
+        body = (
+            '<text x="100" y="200" font-size="40" font-family="Microsoft YaHei" {attrs}>'
+            'First<tspan x="100" dy="48">second</tspan></text>'
+        )
+        for flow in ('reflow', 'preserve', 'split'):
+            for attrs in ('', 'data-pptx-frame="80 100 500 200"', 'data-pptx-carrier="true"'):
+                with self.subTest(flow=flow, attrs=attrs):
+                    base = self._export(body.format(attrs=attrs), text_flow=flow)
+                    marked = self._export(
+                        body.format(attrs=attrs + ' data-pptx-reflow-width="400"'), text_flow=flow,
+                    )
+                    if flow != 'reflow' or attrs:
+                        self.assertEqual(ET.tostring(marked), ET.tostring(base))
+                        continue
+                    shape = self._single_shape(marked)
+                    self._assert_top(shape, 161.3333333333)
+                    self.assertEqual(shape.findtext('.//a:t', namespaces=NS), 'First second')
+                    self.assertIsNotNone(shape.find('.//a:bodyPr[@wrap="square"]/a:noAutofit', NS))
+                    frame = self._single_shape(base).find('p:spPr/a:xfrm', NS)
+                    frame.find('a:off', NS).set('x', str(100 * EMU_PER_PX))
+                    frame.find('a:ext', NS).set('cx', str(400 * EMU_PER_PX))
+                    self.assertEqual(ET.tostring(marked), ET.tostring(base))
+
+    def test_invalid_or_undersized_reflow_width_cannot_shrink_a_frame(self) -> None:
+        body = '<text x="100" y="100" {attrs}>One<tspan x="100" dy="24">two</tspan></text>'
+        base = self._single_shape(self._export(body.format(attrs=''), text_flow='reflow'))
+        for value in ('0', '-10', 'NaN', 'inf', 'invalid', '1'):
+            with self.subTest(value=value):
+                xml = body.format(attrs=f'data-pptx-reflow-width="{value}"')
+                shape = self._single_shape(self._export(xml, text_flow='reflow'))
+                self.assertEqual(shape.find('.//a:ext', NS).attrib, base.find('.//a:ext', NS).attrib)
+                self.assertEqual(ET.tostring(shape), ET.tostring(base))
+        single = '<text x="100" y="100" {attrs}>One</text>'
+        self.assertEqual(
+            ET.tostring(self._export(single.format(attrs='data-pptx-reflow-width="400"'), text_flow='reflow')),
+            ET.tostring(self._export(single.format(attrs=''), text_flow='reflow')),
+        )
+
+    def test_reflow_width_scales_once_before_local_translation_or_rotation(self) -> None:
+        # Text-bearing group scale is restricted at authoring time. Exercise
+        # the converter context directly, including an X-reflected axis matrix.
+        for attrs, transform, expected_x, align in (
+            (dict(scale_x=2, translate_x=30), 'translate(5 0)', 240, 'l'),
+            (dict(use_transform_matrix=True, transform_matrix=(-2, 0, 0, 1, 800, 0)),
+             'translate(5 0)', 190, 'r'),
+            (dict(scale_x=2, translate_x=30), 'rotate(180 100 100)', -170, 'l'),
+        ):
+            with self.subTest(transform=transform, attrs=attrs):
+                elem = ET.fromstring(
+                    '<text xmlns="http://www.w3.org/2000/svg" x="100" y="100" '
+                    f'transform="{transform}" data-pptx-reflow-width="200" data-paragraph-line-height="24">'
+                    '<tspan>One</tspan><tspan data-paragraph-soft-break="1">two</tspan></text>'
+                )
+                result = convert_text(elem, ConvertContext(text_flow='reflow', **attrs))
+                shape = ET.fromstring(f'<root xmlns:p="{NS["p"]}" xmlns:a="{NS["a"]}">{result.xml}</root>')
+                frame = shape.find('.//a:xfrm', NS)
+                self.assertAlmostEqual(int(frame.find('a:off', NS).get('x')), expected_x * EMU_PER_PX, delta=1)
+                self.assertEqual(int(frame.find('a:ext', NS).get('cx')), 400 * EMU_PER_PX)
+                self.assertEqual(shape.find('.//a:pPr', NS).get('algn'), align)
 
     def test_split_lines_each_use_their_own_default_spacing_baseline(self) -> None:
         slide = self._export(

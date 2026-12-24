@@ -699,12 +699,48 @@ class TextMeasureTests(unittest.TestCase):
         self.assertGreaterEqual(widths[0], 340 * 0.75)
 
         # A clause break that keeps most of the greedy line is still preferred,
-        # including one that lands exactly on the three-quarter mark.
-        for clause in ('丙' * 12 + '，', '甲' * 11 + '，'):
-            lines, widths, oversized = wrap_text(clause + '丁' * 20, size=20, max_width=340)
+        # including the three-quarter mark, when both layouts need three lines.
+        for clause, tail in (('丙' * 12 + '，', 20), ('甲' * 11 + '，', 21)):
+            lines, widths, oversized = wrap_text(clause + '丁' * tail, size=20, max_width=340)
 
             self.assertEqual(oversized, [])
+            self.assertEqual(len(lines), 3)
             self.assertEqual(lines[0], clause)
+
+    def test_cjk_wrap_skips_a_clause_break_that_would_add_a_line(self) -> None:
+        # At exactly 75% fill, 12 + 16 + 4 would replace two full lines.
+        clause = '甲' * 11 + '，'
+        lines, _, oversized = wrap_text(clause + '丁' * 20, size=20, max_width=340)
+        self.assertEqual(oversized, [])
+        self.assertEqual(lines, [clause + '丁' * 4, '丁' * 16])
+
+    def test_mixed_card_keeps_the_first_clause_without_stranding_the_last_word(self) -> None:
+        text = (
+            '系统支持 1–60 Hz 自适应刷新与局部更新：静止 3 秒后自动切换低功耗模式（0.05 W）；'
+            '内置压缩缓存与按需传输，在 Wi-Fi 与 BLE 链路间平滑降级。'
+        )
+        style = dict(size=17.5, family='Arial, Microsoft YaHei')
+        lines, widths, oversized = wrap_text(text, max_width=490, **style)
+        self.assertEqual(oversized, [])
+        self.assertEqual(len(lines), 3)
+        self.assertTrue(lines[0].endswith('更新：'))
+        self.assertTrue(lines[-1].endswith('平滑降级。'))
+        self.assertEqual(''.join(lines), text)
+        for line, width in zip(lines, widths):
+            self.assertAlmostEqual(width, measure_text(line, include_headroom=True, **style))
+            self.assertLessEqual(width, 490)
+
+    def test_long_cjk_clause_lookahead_reuses_full_width_advances(self) -> None:
+        # Count expensive estimator calls rather than depending on host speed.
+        text = ''.join('，' if i % 20 == 19 else chr(0x4E00 + i) for i in range(500))
+        style = dict(size=17.5, family='Arial, Microsoft YaHei')
+        with patch('text_measure.measure_text', wraps=measure_text) as measure:
+            lines, widths, oversized = wrap_text(text, max_width=490, **style)
+        self.assertEqual(oversized, [])
+        self.assertEqual(len(lines), 20)
+        self.assertEqual(''.join(lines), text)
+        self.assertLessEqual(measure.call_count, 28)
+        self.assertEqual(widths, [measure_text(line, **style) for line in lines])
 
     def test_cjk_wrap_keeps_closing_punctuation_with_previous_cluster(self) -> None:
         lines, widths, oversized = wrap_text('甲乙，丙丁', size=20, max_width=45)
@@ -782,6 +818,20 @@ class TextMeasureTests(unittest.TestCase):
             result.stdout,
             'data-pptx-bounds="60 33 80 48"\ttop=33\tbottom=81\n',
         )
+
+    def test_wrap_cli_marks_consumed_spaces_only_in_svg(self) -> None:
+        args = ('wrap', 'Wi-Fi 与网络的最新版本', '--size', '17.5', '--family', 'Arial, Microsoft YaHei',
+                '--max-width', '54', '--x', '14', '--y', '100', '--dy', '26.25')
+        result = _run_cli(*args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        root = ET.fromstring(result.stdout)
+        self.assertEqual(root.text, 'Wi-Fi')
+        self.assertEqual([row.get('data-paragraph-join-space') for row in root], ['1', '0', '0', '0'])
+        raw = _run_cli(*args, '--json')
+        self.assertEqual(raw.returncode, 0, raw.stderr)
+        payload = json.loads(raw.stdout)
+        self.assertEqual(set(payload), {'lines', 'widths', 'max_width', 'height'})
+        self.assertEqual(payload['lines'], [root.text] + [row.text for row in root])
 
     def test_wrapped_svg_escapes_xml_text(self) -> None:
         rendered = _render_wrapped_svg(

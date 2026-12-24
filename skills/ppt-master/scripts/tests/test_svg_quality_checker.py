@@ -25,6 +25,7 @@ from pptx_to_svg.preset_authoring import render_preset_shape_fragment  # noqa: E
 from svg_quality import checker as checker_module  # noqa: E402
 from svg_quality.checker import SVGQualityChecker  # noqa: E402
 from svg_quality.cli import main as check_main  # noqa: E402
+from svg_slide import Slide  # noqa: E402
 from svg_to_pptx.pptx_package.cli import main as export_main  # noqa: E402
 
 
@@ -194,6 +195,23 @@ class ReleaseQualityReceiptTests(unittest.TestCase):
         self.assertIn('[REPORT]', log)
         report = project / 'validation' / 'svg_quality_report.json'
         return json.loads(report.read_text(encoding='utf-8'))
+
+    def test_reflow_hints_pass_canonical_final_without_expanding_measured_bounds(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            page = project / 'svg_output' / '01.svg'
+            slide = Slide(project_path=project)
+            slide.group('copy').text(100, 100, 60, 'Wi-Fi 与网络的最新版本\n第二段', size=18)
+            root = ET.parse(slide.save(page))
+            text = root.find('.//{*}text')
+            self.assertEqual(text.get('data-pptx-reflow-width'), '60')
+            self.assertLess(float(root.find('{*}g').get('data-pptx-bounds').split()[2]), 60)
+            self.assertIsNotNone(text.find("{*}tspan[@data-paragraph-join-space='1']"))
+            self.assertIsNotNone(text.find("{*}tspan[@data-paragraph-soft-break='0']"))
+            receipt = json.loads(self._run_checker(
+                project, '--quick-generate', '--canonical-authoring', '--stage', 'final', '--receipt', 'json',
+            ))
+            self.assertEqual((receipt['blocking_count'], receipt['warning_count']), (0, 0), receipt)
 
     def test_typography_weighs_visible_characters_and_ranks_pages_with_warnings(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

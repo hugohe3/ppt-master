@@ -196,6 +196,8 @@ PARAGRAPH_SPACE_BEFORE_ATTR = "data-paragraph-space-before"
 # (SVG used dy to simulate text wrapping; the downstream converter should
 # merge its runs into the previous <a:p> rather than start a new one).
 PARAGRAPH_SOFT_BREAK_ATTR = "data-paragraph-soft-break"
+# The composer records whether a soft break consumed a space in the source.
+PARAGRAPH_JOIN_SPACE_ATTR = "data-paragraph-join-space"
 # Marks an authored visual line boundary that remains a hard DrawingML break
 # in the default single-frame preserve mode.
 PARAGRAPH_LINE_BREAK_ATTR = "data-paragraph-line-break"
@@ -463,13 +465,15 @@ def _classify_paragraph_block(
             PARAGRAPH_SOFT_BREAK_ATTR
         )
         if explicit_soft_break == "0":
-            # Diagrams also mark a visual line so Preserve retains the same
+            # Authors can also mark a visual line so Preserve retains the same
             # breaks. Imported paragraph markers have no such override.
             keep_line = preserve_line_breaks and reflow_candidate and (
                 line_groups[idx][0].get(PARAGRAPH_LINE_BREAK_ATTR) == "1"
             )
             break_kind = "line" if keep_line else "paragraph"
-        elif explicit_soft_break == "1":
+        elif explicit_soft_break == "1" or (
+            not preserve_line_breaks and line_groups[idx][0].get(PARAGRAPH_JOIN_SPACE_ATTR) in ("0", "1")
+        ):
             break_kind = "soft"
         elif reflow_candidate:
             break_kind = "line" if preserve_line_breaks else "soft"
@@ -534,6 +538,8 @@ def _emit_mergeable_paragraph(
             continue
 
         container = ET.Element(f"{{{SVG_NS}}}tspan")
+        if PARAGRAPH_JOIN_SPACE_ATTR in line.attrib:
+            container.set(PARAGRAPH_JOIN_SPACE_ATTR, line.attrib.pop(PARAGRAPH_JOIN_SPACE_ATTR))
         for k in ("x", "y", "dx", "dy"):
             line.attrib.pop(k, None)
         for run in group:
@@ -755,7 +761,9 @@ def _copy_inline_element(src: ET.Element, strip_line_attrs: bool) -> ET.Element:
         and _positional_tspan_attribute(src) is not None
     )
     for k, v in src.attrib.items():
-        if strip_line_attrs and k in ("x", "y", "dy"):
+        if strip_line_attrs and k in (
+            "x", "y", "dy", PARAGRAPH_JOIN_SPACE_ATTR, PARAGRAPH_SOFT_BREAK_ATTR, PARAGRAPH_LINE_BREAK_ATTR,
+        ):
             continue
         if k == "dx" and consumed_dx:
             continue

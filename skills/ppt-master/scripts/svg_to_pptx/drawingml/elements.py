@@ -51,6 +51,7 @@ from resource_paths import (
 from .connectors import STRAIGHT_PRESETS
 from .context import (
     TEXT_FLOW_PRESERVE,
+    TEXT_FLOW_REFLOW,
     TEXT_FLOW_SPLIT,
     ConvertContext,
     ShapeResult,
@@ -3210,20 +3211,20 @@ def convert_text(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
                 paragraph_runs[-1].append({'_line_break': True})
                 paragraph_runs[-1].extend(line_runs)
             elif soft_break and paragraph_runs:
-                # Append to the previous paragraph. A Latin line-wrap needs a
-                # space to keep two words apart (SVG used a dy break, not
-                # punctuation); CJK wraps mid-sentence with no inter-character
-                # space, so a joining space there is a spurious artifact.
+                # The composer knows whether wrapping consumed a separator.
+                # Keep the script heuristic for unmarked, hand-authored SVG.
                 prev = paragraph_runs[-1]
                 prev_text = prev[-1]['text'] if prev else ''
                 next_text = line_runs[0]['text']
-                boundary_is_cjk = (
-                    (prev_text and is_cjk_char(prev_text[-1]))
-                    or (next_text and is_cjk_char(next_text[0]))
-                )
-                if prev and not prev_text.endswith(' ') \
-                        and not next_text.startswith(' ') \
-                        and not boundary_is_cjk:
+                join_space = child.get('data-paragraph-join-space')
+                if join_space in ('0', '1'):
+                    needs_space = join_space == '1'
+                else:
+                    needs_space = not (
+                        (prev_text and is_cjk_char(prev_text[-1]))
+                        or (next_text and is_cjk_char(next_text[0]))
+                    )
+                if prev and needs_space and not prev_text.endswith(' ') and not next_text.startswith(' '):
                     joining_space = {
                         **prev[-1],
                         'text': ' ',
@@ -3390,6 +3391,23 @@ def convert_text(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
     box_h = text_height + padding
     if reflect_y:
         box_y = 2 * y - box_y - box_h
+
+    # Only reflow can use the full authored span. The anchor already includes
+    # the context translation and reflection. Local transforms apply below.
+    if (
+        ctx.text_flow == TEXT_FLOW_REFLOW
+        and paragraph_runs is not None
+        and len(visual_line_widths) > 1
+        and elem.get('data-pptx-frame') is None
+        and not is_placeholder_carrier
+    ):
+        scale = ctx.transform_matrix[0] if use_axis_transform else ctx.scale_x
+        reflow_width = _f(elem.get('data-pptx-reflow-width')) * abs(scale)
+        # If even the padded glyphs do not fit, keep their original position.
+        # Snapping a wider box to the anchor could push it past the clipped edge.
+        if math.isfinite(reflow_width) and reflow_width > 0 and reflow_width >= box_w:
+            box_w = reflow_width
+            box_x = x - box_w * {'start': 0, 'middle': 0.5, 'end': 1}[text_anchor]
 
     visual_box_x = box_x
     visual_box_y = box_y
@@ -3580,11 +3598,7 @@ def convert_text(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
 
     off_x = px_to_emu(box_x)
     off_y = px_to_emu(box_y)
-    ext_cx = (
-        px_to_emu(box_w)
-        if exact_text_frame is not None
-        else drawingml_text_frame_width_emu(text_width, font_size)
-    )
+    ext_cx = px_to_emu(box_w)
     ext_cy = px_to_emu(box_h)
     if ext_cx < 1 or ext_cy < 1:
         raise ValueError(

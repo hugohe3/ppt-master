@@ -42,6 +42,8 @@ from svg_slide import Grid, Rect, Slide  # noqa: E402
 from svg_to_pptx.animation_config import build_scaffold  # noqa: E402
 from svg_to_pptx.drawingml.connectors import resolve_connector_targets  # noqa: E402
 from svg_to_pptx.drawingml.converter import convert_svg_to_slide_shapes  # noqa: E402
+from svg_to_pptx.drawingml.elements import drawingml_text_frame_width_emu  # noqa: E402
+from svg_to_pptx.drawingml.utils import px_to_emu  # noqa: E402
 from svg_to_pptx.semantic_markers import STRUCTURAL_ROLES  # noqa: E402
 from svg_write_guard import SvgWriteConflict, guarded_svg_batch, guarded_svg_replace  # noqa: E402
 from text_measure import measure_text, wrap_text  # noqa: E402
@@ -494,7 +496,11 @@ class PageTests(unittest.TestCase):
         text = root[1][0]
         self.assertEqual(text.get("y"), "89")
         self.assertEqual([text.text] + [row.text for row in text], lines)
-        self.assertTrue(all(t.attrib == {"x": "80", "dy": "30"} for t in text))
+        self.assertEqual([t.attrib for t in text], [
+            {"x": "80", "dy": "30", "data-paragraph-join-space": "1"},
+            {"x": "80", "dy": "30", "data-paragraph-join-space": "0"},
+            {"x": "80", "dy": "30", "data-paragraph-soft-break": "0", "data-paragraph-line-break": "1"},
+        ])
         left, top, width, height = map(float, root[1].get("data-pptx-bounds").split())
         self.assertEqual((left, top, height), (80, 72, bottom - 72))
         expected = max(measure_text(line, size=20, family=self.slide.font) for line in lines)
@@ -503,6 +509,108 @@ class PageTests(unittest.TestCase):
         self.assertAlmostEqual(float(root[2][0].get("y")), bottom + 0.85 * 32)
         self.assertEqual(root[2][0][0].get("dy"), "40")
         self.assertIn("—", self.slide.render())
+
+    def test_reflow_card_preserves_mixed_text_and_uses_the_full_inner_width(self) -> None:
+        content = (
+            "系统支持 1–60 Hz 自适应刷新与局部更新：静止 3 秒后自动切换低功耗模式（0.05 W）；"
+            "内置压缩缓存与按需传输，在 Wi-Fi 与 BLE 链路间平滑降级。"
+        )
+        for align, x, y in (("start", 14, 80), ("middle", 259, 240), ("end", 504, 400)):
+            group = self.slide.group(align, bounds=(0, y - 14, 518, 112))
+            group.rect(0, y - 14, 518, 112, fill="#EAF4FA")
+            group.text(x, y, 490, content, align=align, size=17.5, container=(14, y, 490, 84))
+        root = ET.parse(self.slide.save(self.page))
+        texts = root.findall(".//{*}text")
+        self.assertEqual(len(texts), 3)
+        lines = [texts[0].text] + [row.text for row in texts[0]]
+        self.assertEqual(len(lines), 3)
+        self.assertNotIn("级。", lines)
+        for text in texts:
+            self.assertIsNone(text.get("data-pptx-frame"))
+            self.assertEqual(text.get("data-pptx-reflow-width"), "490")
+            self.assertEqual([text.text] + [row.text for row in text], lines)
+
+        def export(flow):
+            xml, *_ = convert_svg_to_slide_shapes(self.page, resource_root=self.project, text_flow=flow)
+            return [sp for sp in ET.fromstring(xml).iterfind(".//{*}sp") if sp.find("{*}txBody") is not None]
+
+        reflow, preserve, split = export("reflow"), export("preserve"), export("split")
+        self.assertEqual((len(reflow), len(preserve), len(split)), (3, 3, 9))
+        self.assertEqual([sp.findtext(".//{*}t") for sp in split], lines * 3)
+        for sp, align, text in zip(reflow, ("l", "ctr", "r"), texts):
+            frame = sp.find("{*}spPr/{*}xfrm")
+            self.assertEqual(int(frame.find("{*}off").get("x")), px_to_emu(14))
+            self.assertEqual(int(frame.find("{*}ext").get("cx")), px_to_emu(490))
+            # The mixed first line has a 20px metrics-v1 baseline offset at 26.25px leading.
+            self.assertEqual(int(frame.find("{*}off").get("y")), px_to_emu(float(text.get("y")) - 20))
+            self.assertEqual(int(frame.find("{*}ext").get("cy")), px_to_emu(79.45))
+            self.assertEqual(sp.find(".//{*}pPr").get("algn"), align)
+            self.assertEqual(len(sp.findall(".//{*}p")), 1)
+            self.assertIsNone(sp.find(".//{*}br"))
+            self.assertEqual("".join(t.text for t in sp.findall(".//{*}t")), content)
+            self.assertIsNotNone(sp.find(".//{*}bodyPr[@wrap='square']/{*}noAutofit"))
+        for sp in preserve + split:
+            self.assertIsNotNone(sp.find(".//{*}bodyPr[@wrap='none']/{*}spAutoFit"))
+        widest = max(measure_text(line, size=17.5, family=self.slide.font) for line in lines)
+        self.assertLessEqual(widest, 490)
+        for sp in preserve:
+            width = int(sp.find("{*}spPr/{*}xfrm/{*}ext").get("cx"))
+            self.assertEqual(width, drawingml_text_frame_width_emu(widest, 17.5))
+            self.assertEqual(len(sp.findall(".//{*}br")), 2)
+            self.assertEqual([t.text for t in sp.findall(".//{*}t")], lines)
+
+    def test_reflow_span_clips_to_explicit_limits_without_expanding_group_bounds(self) -> None:
+        content = "conservative conservative"
+        self.slide.group("edge").text(1120, 60, 200, content)
+        root = self.slide.group("card", bounds=(80, 160, 220, 240))
+        child = root.subgroup("copy")
+        child.text(150, 170, 200, content)
+        child.text(180, 240, 200, content, align="middle", container=(100, 240, 200, 60))
+        child.text(260, 310, 200, content, align="end")
+        self.slide.group("next", morph_staging=True).text(1350, 120, 200, content)
+        svg = self.check_page()
+        self.assertEqual([t.get("data-pptx-reflow-width") for t in svg.findall(".//{*}text")],
+                         ["160", "150", "160", "180", "200"])
+        self.assertLess(float(svg.find("{*}g").get("data-pptx-bounds").split()[2]), 160)
+
+    def test_reflow_omits_width_for_unwrapped_and_rotated_text(self) -> None:
+        group = self.slide.group("body")
+        group.text(1120, 60, 490, "第一行\n第二行")
+        group.text(100, 160, 490, "Single line")
+        group.text(100, 260, 100, "连续多行自动换行", rotate=30)
+        group.subgroup("turn", rotate=15).subgroup("nested").text(100, 410, 100, "连续多行自动换行")
+        root = self.check_page()
+        self.assertIsNone(root.find(".//{*}text[@data-pptx-reflow-width]"))
+        xml, *_ = convert_svg_to_slide_shapes(self.page, resource_root=self.project, text_flow="reflow")
+        edge = ET.fromstring(xml).find(".//{*}sp[{*}txBody]")
+        frame = edge.find("{*}spPr/{*}xfrm")
+        right = int(frame.find("{*}off").get("x")) + int(frame.find("{*}ext").get("cx"))
+        self.assertLessEqual(right, px_to_emu(1280))
+        self.assertEqual([p.findtext(".//{*}t") for p in edge.findall(".//{*}p")], ["第一行", "第二行"])
+
+    def test_reflow_padding_does_not_push_narrow_text_past_the_canvas(self) -> None:
+        self.slide.group("edge").text(1258.75, 100, 21.25, "甲乙")
+        self.check_page()
+        xml, *_ = convert_svg_to_slide_shapes(self.page, resource_root=self.project, text_flow="reflow")
+        frame = ET.fromstring(xml).find(".//{*}sp[{*}txBody]/{*}spPr/{*}xfrm")
+        right = int(frame.find("{*}off").get("x")) + int(frame.find("{*}ext").get("cx"))
+        self.assertLessEqual(right, px_to_emu(1280))
+
+    def test_reflow_restores_only_consumed_spaces_across_plain_and_styled_rows(self) -> None:
+        group = self.slide.group("body")
+        group.text(100, 60, 54, "Wi-Fi 与网络的最新版本", size=18)
+        group.text(300, 60, 60, "平滑降级。\n系统100", size=18)
+        group.text(500, 60, 60, size=18, spans=[
+            ("Wi-Fi", {"weight": "bold"}), (" 与网络\nfirst\nsecond", {}),
+        ])
+        group.text(700, 60, 70, "first—second\nAlpha — beta", size=18)
+        self.check_page()
+        xml, *_ = convert_svg_to_slide_shapes(self.page, resource_root=self.project, text_flow="reflow")
+        self.assertEqual([
+            "".join(t.text for t in p.findall(".//{*}t"))
+            for p in ET.fromstring(xml).findall(".//{*}txBody/{*}p")
+        ], ["Wi-Fi 与网络的最新版本", "平滑降级。", "系统100", "Wi-Fi 与网络", "first", "second",
+            "first—second", "Alpha — beta"])
 
     def test_measure_text_matches_wrapped_lines_and_bottom_without_drawing(self) -> None:
         cases = [

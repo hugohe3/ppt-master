@@ -868,7 +868,7 @@ class Slide:
             content, styled, width, size, family, weight, style, letter_spacing or 0, preserve_space,
         )
         # Blank paragraphs move the next baseline but never extend the last visible line.
-        while rows and not rows[-1]:
+        while rows and not rows[-1].segments:
             rows.pop()
         dy = size * leading
         if ascent > 0.85 * size or descent > 0.35 * size:
@@ -1644,6 +1644,13 @@ def _inline_style(properties, size, defs=()):
     return attrs
 
 
+@dataclass
+class _TextRow:
+    segments: list[tuple[str, dict[str, str]]]
+    # None starts a paragraph. A soft wrap consumes either a space or no separator.
+    join_space: bool | None
+
+
 def _wrap(content, spans, width, size, family, weight, style, tracking, preserve_space):
     """Measure candidate lines with the same run sizes, spacing and bullets as export."""
     # An em dash is a standalone break unit. Keep each formula's actual preview
@@ -1707,9 +1714,10 @@ def _wrap(content, spans, width, size, family, weight, style, tracking, preserve
                     cursor = source.index(char, cursor)
                 positions.append(cursor)
                 cursor += 1
-        for start, line, measured in _wrap_units(units, width, measure):
+        for start, line, measured in _wrap_units(units, width, measure, uniform_style=not spans):
             row = list(segments(start, line)) if line else []
-            rows.append(row)
+            # _joined_units drops leading spaces only at an automatic break.
+            rows.append(_TextRow(segments=row, join_space=units[start].startswith(" ") if start else None))
             if not row:
                 continue
             line_runs = list(runs(row))
@@ -1873,6 +1881,17 @@ class Group:
         if limit:
             _check_text_container(frame, limit, group_id, lines, "group or canvas bounds")
 
+    def _reflow_width(self, x, width, align, container):
+        """Clip the wrapping width to explicit limits without expanding measured group bounds."""
+        left, right = (-math.inf, math.inf) if self._root._staging else (0, self._slide.width)
+        for limit in (container, self._root._bounds):
+            if limit is not None:
+                left = max(left, limit.x)
+                right = min(right, limit.right)
+        if align == "middle":
+            return 2 * min(width / 2, x - left, right - x)
+        return min(width, x - left if align == "end" else right - x)
+
     def text_box(self, frame: Frame | Rect, content: str = "", *, align: str = "center",
                  valign: str = "middle", **style) -> float:
         """Place a measured label inside a left/top/width/height box. Keep text() anchor semantics."""
@@ -1949,14 +1968,21 @@ class Group:
         if warp is not None:
             if metrics["lines"] != 1 or box_h is None or box_h < metrics["height"] or valign != "top":
                 raise ValueError("Use one line, top alignment and a sufficient box_h for arched text")
-            if len(rows[0]) != 1 or INLINE_FORMULA_ATTR in rows[0][0][1]:
+            if len(rows[0].segments) != 1 or INLINE_FORMULA_ATTR in rows[0].segments[0][1]:
                 raise ValueError("Use one run of ordinary text for warp so the PDF outline can be verified")
             node.set(TEXT_ARCH, warp)
             arch_geometry(node)
             left = x - w * {"start": 0, "middle": .5, "end": 1}[align]
             node.set("data-pptx-frame", _numbers((left, y, w, box_h)))
+        # Rotations use the measured center as their pivot. Horizontal limits
+        # in slide coordinates cannot safely expand a rotated local frame.
+        elif not rotate and self._rotated_text is None and any(r.join_space is not None for r in rows):
+            available = self._reflow_width(x, w, align, container)
+            if math.isfinite(available) and available > 0 and available >= metrics["width"]:
+                node.set("data-pptx-reflow-width", _num(available))
         last = 0
-        for index, segments in enumerate(rows):
+        for index, line in enumerate(rows):
+            segments = line.segments
             if not segments or not segments[0][0]:
                 continue
             if index == 0 and not spans:
@@ -1964,6 +1990,11 @@ class Group:
             else:
                 # Positioned rows are split into text boxes and lose the parent warp.
                 row = node if warp else ET.SubElement(node, "tspan", _attrs(x=x, dy=(index - last) * dy))
+                if line.join_space is not None:
+                    row.set("data-paragraph-join-space", "1" if line.join_space else "0")
+                elif index:
+                    row.set("data-paragraph-soft-break", "0")
+                    row.set("data-paragraph-line-break", "1")
                 if spans:
                     for value, fields in segments:
                         run = fields.copy()
