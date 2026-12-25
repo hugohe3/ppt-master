@@ -131,6 +131,7 @@ Compose flat editable SVG slides from project-local Python scripts under `<proje
 - Use `g.text_box((x, y, w, h), content, size=...)` for a label inside a rectangle. It centers both axes by default, supports `align` and `valign`, and checks the measured text against the box. With `g.text`, x is the anchor (left, center or right) and y is the top.
 - Size a backplate with `s.measure_text(...)`, or pass `container=Rect(x, y, w, h)` to `g.text(...)` to enforce all four edges before drawing. Both calls reject unbreakable tokens whose unpadded width exceeds the line by more than `max(1px, 5% of width)`.
 - `g.text` defaults to `valign="top"` at `y`. Use `valign="middle"` (alias `"center"`) to center visible ink or `"bottom"` to align the full frame. Both use `box_h` starting at `y`, falling back to the container's vertical span. The returned bottom includes descent.
+- Wrap one or more direct `g.text` or `g.text_box` calls in `with g.accent_bar(x, fill=color, width=3):` to fit a vertical stripe to the estimated visible extent of the placed text. The scope rejects empty or nested bars and rotated or warped text. Run `svg_slide.py describe text` for placement signatures.
 - `s.save(...)` publishes each page atomically and records its SHA-256 digest in `validation/svg_slide_hashes.json` under the project directory write lock; subsequent reruns refuse to overwrite an SVG modified outside `svg_slide.py` unless `force=True` is passed.
 
 ### Intent-led regions and native treatments
@@ -1426,7 +1427,7 @@ Behavior:
 - Native mode is strict about unsupported visual SVG elements: if a visual element cannot be represented or safely preserved, export fails with the SVG file, element tag, and position instead of silently dropping content. Dangerous compatibility export first applies the registry in `svg_compatibility.py`; it currently lowers a filter on an otherwise attribute-free one-child group whose child is a supported native filter target. The complete strict preflight then runs normally; every remaining contract, resource, conversion, relationship, or package error still blocks export.
 - In Guided Mode, omitting `--pptx-structure` selects the structure from `spec_lock.md`. Free-design, brand-only, and `template_reuse_scope: style` releases declare `mode: flat`, omit Master/Layout mappings and SVG structure metadata, and materialize one clean project-owned Master plus one Blank Layout from the current lock. Deck/layout templates use `mode: structured` only for `template_reuse_scope: mirror|layout`, with explicit registered `pptx_masters` / `pptx_layouts` sets and one `page_pptx_layouts` assignment per page. Only Layouts listed in `pptx_layouts` register; this may be a subset of installed prototypes. Every page assignment must reference that set. An unused prototype registers only when explicitly listed. Quick Mode registers only Layouts used by its pages. The checker uses the same dependency set for typed chart/table export hints.
 - On structured template routes, every page root repeats Master/Layout keys and picker names. Master/Layout fixed visuals are direct semantic atoms. The only allowed layer `<g>` is a validated compact preset atom ([`pptx-structure-interface.md`](../../references/pptx-structure-interface.md) §2).
-- Every visible direct root `<g>` except a compact helper-authored preset atom requires root-coordinate `data-pptx-bounds`; nested bounds are ignored. The text-free preset atom remains top-level when standalone, uses `data-pptx-frame`, and never carries bounds. Frame/native metadata never replaces bounds on any other group; placeholder bounds also define the slot frame. Overlapping root-module bounding boxes are allowed for layered graphics (recorded as informational `overlapping_root_bounds`); the checker instead blocks per-line visible text collisions exceeding `1px` across non-exempt root modules and severe same-module collisions (structured slots, registered structural-role groups, wholly off-canvas Morph staging groups, and unchanged mirror source geometry are excluded). Checker compares root bounds with `viewBox`, estimable descendant text—including the canonical direct first line plus later positioned tspan form—with its module using DrawingML wrapping headroom, and every estimable visible text carrier directly with the root `viewBox` before that headroom. Images, shapes, paths, `<use>`, effects, and object frames are excluded from module containment. Per side, ≤`1px` is ignored; module overflow ≤`5%` warns and >`5%` fails, while larger page text overflow always fails. Bounds never clip/reflow; unestimable visible text warns. A wholly off-canvas direct-root Morph endpoint may opt out of page containment with `data-pptx-morph-staging="true"`; it still needs valid module bounds, retained Morph uses an explicit pair, and partial overflow remains blocking.
+- Every visible direct root `<g>` except a compact helper-authored preset atom requires root-coordinate `data-pptx-bounds`; nested bounds are ignored. The text-free preset atom remains top-level when standalone, uses `data-pptx-frame`, and never carries bounds. Frame/native metadata never replaces bounds on any other group; placeholder bounds also define the slot frame. Overlapping root-module bounding boxes are allowed for layered graphics (recorded as informational `overlapping_root_bounds`); the checker instead blocks per-line visible text collisions exceeding `1px` across non-exempt root modules and severe same-module collisions including header, footer and page-number text. See [svg-contract.md](./svg-contract.md) §4 for exemptions. Checker compares root bounds with `viewBox`, estimable descendant text—including the canonical direct first line plus later positioned tspan form—with its module using DrawingML wrapping headroom, and every estimable visible text carrier directly with the root `viewBox` before that headroom. Images, shapes, paths, `<use>`, effects, and object frames are excluded from module containment. Per side, ≤`1px` is ignored; module overflow ≤`5%` warns and >`5%` fails, while larger page text overflow always fails. Bounds never clip/reflow; unestimable visible text warns. A wholly off-canvas direct-root Morph endpoint may opt out of page containment with `data-pptx-morph-staging="true"`; it still needs valid module bounds, retained Morph uses an explicit pair, and partial overflow remains blocking.
 - Missing required root bounds fails on final pages/templates and under `--template-mode`; references warn until adapted.
 - On structured template routes, each normal slot is a direct root `<g id>` with semantic type, positive design-zone bounds, and exactly one compatible carrier. Composite `object` slots use explicit proxy binding; zero-slot Layouts are valid. Flat pages keep all SVG objects Slide-local.
 - Flat export maps locked or inferred typography and colors into a clean project-owned theme/Master, removes stock content placeholders and unused built-in Layouts, retains only the standard date/footer/slide-number capability hooks, and keeps one Blank Layout without promoting Slide content. Structured export additionally creates one reusable Layout per declared key and reopens the package to verify the full Presentation → Master → Layout → Slide graph, fixed-object order, placeholder identities/bounds, carrier bindings, hidden proxies, and zero-slot Layouts.
@@ -1578,7 +1579,9 @@ the audit or if the target collides with an input or symlink).
   Adjacent lines splitting one no-wrap figure or its short unit can trigger
   `pdf_figure_wrap`. Inspect the pages and samples in `quick-verify`'s
   `delivery.wraps` against the render. Intentional breaks are excluded.
-  Missing PyMuPDF skips PDF checks with a warning.
+  Missing text remains blocking. For translucent text with positive letter
+  spacing, inspect the rendered line for clipping even if the full text is
+  present in the slide XML. Missing PyMuPDF skips PDF checks with a warning.
 - Optional `--odp` inspects an Impress round-trip `.odp` (`content.xml`, stdlib
   only) for page count alignment, dropped per-slide transitions or animations
   (`odp_transition_dropped` / `odp_animation_dropped`), and severe effect-count
@@ -1817,29 +1820,49 @@ The contrast advisory includes opaque decorative plates under text. For filled p
 
 `production_copy` is a non-blocking review of visible copy during canonical authoring. It samples possible editing, speaker and image placement directions in Chinese or English. Confirm that the audience needs the line. Preserve mandated wording, qualifications, source credits and meaningful explanations of editing features.
 
-`cjk_orphan_wrap` also checks a two-line cover title set at 48 px or larger on a 720 px high canvas, scaled by canvas height. Inspect a lone final Han character after four or more characters. Intentional line breaks remain editable.
+The composer and `text_measure.py` try to avoid leaving one or two Han characters on a final line. They can move whole characters across the last automatic break if both lines still fit and the first retains at least 75% of its width. Explicit breaks stay in place. `cjk_orphan_wrap` also checks a two-line cover title set at 48 px or larger on a 720 px high canvas, scaled by canvas height. Inspect a lone final Han character after four or more characters.
+
+`map_callout` reviews opaque circular markers over registered `geo_map.py` images. It flags a pin over earlier text, a pin centered inside another marker and a standalone leader ending more than one local em from all text. Concentric fills and pin-to-pin routes are allowed. Verify the intended location visually.
+
+`shared_slide_jump` flags multiple numbered labels inside a single linked group during canonical authoring. Check the intended destination of each label. A common destination can be intentional.
 
 `image_stretch` flags a measured aspect change above 2% on visible local raster images with explicit stretching during canonical authoring. For a crop it compares the selected source area with the displayed frame. Use cover for a filled window, contain for a whole original, or `photo_view` for an intact detail. This warning is independent of file-size advice and existing no-crop checks.
 
 `image_over_text` flags a visible line where a later raster picture appears to obscure a continuous part of the text. The check samples the transformed raster, including letterboxing, slice crops and nested viewports with a single source contour. It skips masks, other clips, filters and rotated text. Inspect the preview and move the label or place it above the picture.
 
 `dangling_accent_bar` reports a vertical accent extending at least 32 px
-and 22% of its height below adjacent content. `top_heavy_box_content`
-compares visible top and bottom padding in simple text panels. Both are
-advisory and estimate the ink bottom at 0.10 em below the baseline.
-Use `g.text(..., valign="middle", container=box)` for a label or measure the
-stack with `s.measure_text(...)` before sizing the plate or accent.
+and 22% of its height below adjacent content. `misaligned_accent_bar`
+compares the centers of a local stripe and an adjacent text stack of comparable
+height in the same group. It flags offsets of at least 0.35 em and skips
+panel edges and ambiguous dividers. `top_heavy_box_content` compares top and
+bottom padding in simple panels. These advisories estimate ink down to 0.10 em
+below the baseline. Use `g.accent_bar` for a variable stripe or center text
+with `valign="middle"` in a fixed band.
+
+`crowded_text_blocks` checks matching left edges within one group when at least
+one block has multiple lines. It reports gaps within the reserved descent or paragraph
+breaks adding at most that much space over the tighter internal line spacing
+of two same-size multiline blocks. Inspect the measured gap and start the next
+paragraph from the previous block's returned bottom plus a deliberate gap.
+
+`table_column_alignment` advises on mixed alignment within a native table
+body column during canonical authoring. It resolves cell and paragraph
+styles, skipping header rows, empty cells and multi-column spans. Rebuild
+the affected table from its source. A fresh export alone preserves the
+existing explicit alignment.
 
 `crowded_sibling_panels` reports the tightest gap and both panel IDs once per
 slide. On a 1280 × 720 canvas, one gap up to 8 px or two distinct gaps below
 12 px trigger the advisory. Thresholds scale with the canvas. Gaps of 1 px or
-less count as joined edges. Panels must overlap by at least 40% of the shorter
+less between painted panels count as joined edges. Panels must overlap by at least 40% of the shorter
 edge on the other axis. The check measures independent visible rectangles
-and native chart/table frames. It skips nested details, counts shared seams
+and native chart/table frames. For unframed top-level groups with at least
+two lines, it measures the closest facing text blocks and horizontal rules.
+It skips nested details, counts shared seams
 once and ignores gaps between anonymous marks in a single group with alt text.
 Review outer spacing before reducing type or padding. In `quick-verify`,
-`text_container_overflow` has first priority, followed by `image_over_text`,
-`crowded_sibling_panels`, `near_axis_slanted_line`, and `rule_crosses_text`.
+`text_container_overflow` has first priority, followed by image occlusion
+and stretching, spacing and alignment, then line geometry.
 These warnings allow export.
 
 `near_axis_slanted_line` warns once per slide when a standalone non-marker

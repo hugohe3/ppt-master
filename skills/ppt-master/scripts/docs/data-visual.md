@@ -197,7 +197,10 @@ comment. Setting `native: true` raises an input error.
 
 `record_table`, `comparison_matrix` and `hierarchical_table` take string
 `headers` and equal-width `rows` of strings or numbers. Use strings to preserve
-display precision. The layout wraps text and aligns numbers to the right.
+display precision. Alignment is uniform within each column. Columns with only
+numeric nonblank body values align right. Mixed, empty and indented label
+columns align left. Header rows do not affect inference. A header spanning
+multiple columns is centered.
 
 - `header_rows` counts all header bands including `headers` (default 1).
   Put additional bands at the start of `rows`. Leave at least one body row.

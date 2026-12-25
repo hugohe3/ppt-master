@@ -452,10 +452,11 @@ except a compact helper-authored preset atom declares root-coordinate
 graphics may overlap bounding boxes freely (recorded as informational
 `overlapping_root_bounds`); the checker instead validates per-line visible text
 polygons (including rotated quads via 2D SAT), failing cross-module text
-collisions exceeding `1px` and severe same-module text collisions (structured
-slots, structural-role groups, off-canvas Morph staging groups, and unchanged
-mirror source geometry are exempt; roundtrip reports collisions involving at
-least one edited text). It compares each subcanvas with the root `viewBox`, and
+collisions exceeding `1px` and severe same-module text collisions. This includes
+visible header, footer and page-number text even when structural frames overlap.
+Other structural roles, structured slots, off-canvas Morph staging groups and
+unchanged mirror geometry remain exempt. Roundtrip reports collisions involving
+at least one edited text. It compares each subcanvas with the root `viewBox`, and
 estimable descendant text — including both multiline `<tspan>` forms — with the
 subcanvas using the shared per-run width estimate, inline-formula height
 envelope, and DrawingML wrapping headroom; it separately compares estimable

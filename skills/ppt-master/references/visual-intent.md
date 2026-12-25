@@ -10,6 +10,8 @@ What should the audience remember, feel, decide or do? What will convince them? 
 
 Even with text alone, imagine the opening, the hardest idea to see and the resolution. What could viewers **notice for themselves**? When they must find, trace, compare or choose, keep the evidence visible. One scene can unfold across pages.
 
+For related cases, pick a question they answer differently. Bring the relevant details together so viewers can compare the evidence directly. If the deck doubles as a reference, decide how readers will find a specific case and check its key facts without the speaker.
+
 **Composition recall** — Before sourcing or drawing an open relationship page (including vector illustrations),
 run `python3 "${SKILL_DIR}/scripts/composition_recall.py" --job JOB --items N`. Repeat `--job` for alternatives.
 Separate items from `--images` (two channels, six photos). Match known width/height ratios via `--aspects`.
