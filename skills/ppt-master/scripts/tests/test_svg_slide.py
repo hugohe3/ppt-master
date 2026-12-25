@@ -1857,3 +1857,14 @@ class SlideHashSyncTests(unittest.TestCase):
         first_direct = [el for el in root_after if not el.tag.endswith("}defs")][0]
         self.assertTrue(first_direct.tag.endswith("}rect"))
         self.assertEqual(first_direct.get("fill"), "#F5F2EB")
+
+    def test_preset_accepts_adjust_alias_on_slide_and_group(self) -> None:
+        slide = Slide(1280, 720, project_path=self.project)
+        slide.preset("roundRect", 72, 72, 200, 80, fill="#1F3A6B", adjust={"adj": 25000})
+        with slide.group("card") as g:
+            g.preset("roundRect", 72, 180, 200, 80, fill="#C94A29", adjust={"adj": 30000})
+            with self.assertRaisesRegex(ValueError, "adjust or adjustments"):
+                g.preset("roundRect", 300, 180, 200, 80, fill="#1F3A6B", adjust={"adj": 20000}, adjustments={"adj": 25000})
+        root = ET.parse(slide.save(self.page)).getroot()
+        presets = [el for el in root.iter() if el.get("data-pptx-prst") == "roundRect"]
+        self.assertEqual(len(presets), 2)

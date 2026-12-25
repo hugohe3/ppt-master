@@ -870,20 +870,29 @@ class ProjectManager:
                 first_input.setdefault(resolved[item], i)
         overlaps = {}
         for index, markdown in markdowns.items():
+            profile = markdown.with_name(f"{markdown.stem}.conversion_profile.json")
+            first_companion = index
+            has_companion = False
+            if profile.is_file() and profile.resolve() in first_input:
+                first_companion = min(first_companion, first_input[profile.resolve()])
+                has_companion = True
             directory = self._companion_asset_dir(markdown)
-            if directory is None:
-                continue
-            root = directory.resolve()
-            members = {path.relative_to(root): path for path in first_input if path.is_relative_to(root)}
-            # A direct companion symlink may resolve outside the archived tree.
-            for link in directory.iterdir():
-                if link.is_symlink() and link.is_file() and link.resolve() in first_input:
-                    members[Path(link.name)] = link.resolve()
-            if members:
-                overlaps[markdown] = members
-                first_member = min(first_input[path] for path in members.values())
-                # At a shared position, outer bundles must move before nested Markdown and loose members.
-                order_keys[index] = (min(index, first_member), False, len(root.parts))
+            if directory is not None:
+                root = directory.resolve()
+                members = {path.relative_to(root): path for path in first_input if path.is_relative_to(root)}
+                # A direct companion symlink may resolve outside the archived tree.
+                for link in directory.iterdir():
+                    if link.is_symlink() and link.is_file() and link.resolve() in first_input:
+                        members[Path(link.name)] = link.resolve()
+                if members:
+                    overlaps[markdown] = members
+                    first_companion = min(first_companion, min(first_input[path] for path in members.values()))
+                    has_companion = True
+                    # At a shared position, outer bundles must move before nested Markdown and loose members.
+                    order_keys[index] = (first_companion, False, len(root.parts))
+                    continue
+            if has_companion:
+                order_keys[index] = (first_companion, False, len(markdown.resolve().parts))
 
         order = sorted(range(len(items)), key=order_keys.__getitem__)
         return [items[i] for i in order], overlaps
@@ -1015,6 +1024,7 @@ class ProjectManager:
         ordered, overlaps = self._plan_companion_imports(expanded_items, markdowns, resolved)
         archived_members: dict[Path, Path] = {}
         propagated_images: set[Path] = set()
+        propagated_profiles: set[Path] = set()
         imported_images: set[Path] = set()
         staged: dict[str, Path] = {}
         images_dir = project_dir / "images"
@@ -1125,6 +1135,10 @@ class ProjectManager:
                     file=sys.stderr,
                 )
 
+            if original in propagated_profiles:
+                # Already archived as a companion .conversion_profile.json beside its Markdown.
+                continue
+
             if suffix in BITMAP_IMAGE_SUFFIXES and original in propagated_images:
                 # An equivalent archive leaves its input in place. An outside symlink
                 # may resolve to that same bitmap, but its directory entry is copy-only.
@@ -1150,11 +1164,15 @@ class ProjectManager:
                     continue
 
                 web_sources = source_path.with_name(f"{source_path.stem}_web_sources")
+                profile_src = source_path.with_name(f"{source_path.stem}.conversion_profile.json")
+                profile_resolved = profile_src.resolve() if profile_src.is_file() else None
                 archived_markdown, asset_dir, note = self._import_markdown_with_assets(
                     source_path,
                     sources_dir,
                     move=effective_move,
                 )
+                if profile_resolved is not None:
+                    propagated_profiles.add(profile_resolved)
                 summary["archived"].append(str(archived_markdown))
                 summary["markdown"].append(str(archived_markdown))
                 if (

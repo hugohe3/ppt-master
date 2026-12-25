@@ -1069,12 +1069,16 @@ class Slide:
                fill: Paint = "none", stroke: Paint = "none", stroke_width: float = 1,
                opacity: float | None = None, fill_opacity: float | None = None,
                stroke_opacity: float | None = None, adjustments: Adjustments | None = None,
+               adjust: Adjustments | None = None,
                rotate: float = 0, filter: str | None = None, id: str | None = None,
                dash: Dash = None, cap: str | None = None, join: str | None = None,
                miterlimit: float | None = None, marker_start: str | None = None,
                marker_end: str | None = None, marker_size: str = "med", name: str | None = None) -> Slide:
+        if adjustments is not None and adjust is not None:
+            raise ValueError("Use only one of adjust or adjustments on a preset")
+        resolved_adj = adjust if adjust is not None else adjustments
         self._root.append(self._preset(
-            preset, (x, y, w, h), fill, stroke, stroke_width, opacity, adjustments, rotate, id, filter,
+            preset, (x, y, w, h), fill, stroke, stroke_width, opacity, resolved_adj, rotate, id, filter,
             dash=dash, cap=cap, join=join, miterlimit=miterlimit, markers=(marker_start, marker_end, marker_size),
             name=name, fill_opacity=fill_opacity, stroke_opacity=stroke_opacity,
         ))
@@ -2251,12 +2255,16 @@ class Group:
                fill: Paint = "none", stroke: Paint = "none", stroke_width: float = 1,
                opacity: float | None = None, fill_opacity: float | None = None,
                stroke_opacity: float | None = None, adjustments: Adjustments | None = None,
+               adjust: Adjustments | None = None,
                rotate: float = 0, filter: str | None = None, id: str | None = None,
                dash: Dash = None, cap: str | None = None, join: str | None = None,
                miterlimit: float | None = None, marker_start: str | None = None,
                marker_end: str | None = None, marker_size: str = "med", name: str | None = None) -> Group:
+        if adjustments is not None and adjust is not None:
+            raise ValueError("Use only one of adjust or adjustments on a preset")
+        resolved_adj = adjust if adjust is not None else adjustments
         return self._add(self._slide._preset(
-            preset, (x, y, w, h), fill, stroke, stroke_width, opacity, adjustments, rotate, id, filter,
+            preset, (x, y, w, h), fill, stroke, stroke_width, opacity, resolved_adj, rotate, id, filter,
             dash=dash, cap=cap, join=join, miterlimit=miterlimit, markers=(marker_start, marker_end, marker_size),
             name=name, fill_opacity=fill_opacity, stroke_opacity=stroke_opacity,
         ))

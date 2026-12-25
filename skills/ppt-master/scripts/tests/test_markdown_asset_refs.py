@@ -265,3 +265,21 @@ class MarkdownAssetReferenceTests(unittest.TestCase):
     def test_unchanged_directory_is_a_no_op(self):
         source = '[x](report_files/a.png)\n'
         self.assertEqual(self._rewrite(source, imported="report_files"), source)
+
+    def test_import_sources_deduplicates_explicit_conversion_profile_sidecar(self):
+        for order in (('md_first',), ('profile_first',)):
+            with self.subTest(order=order[0]), tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
+                root = Path(tmp)
+                manager = ProjectManager(base_dir=root / 'projects')
+                project = Path(manager.init_project('import-profile', quick_generate=True))
+                incoming = root / 'incoming'
+                incoming.mkdir()
+                md = incoming / 'standard.md'
+                profile = incoming / 'standard.conversion_profile.json'
+                md.write_text('# Standard\n', encoding='utf-8')
+                profile.write_text('{"source_url": "https://example.com/a.pdf"}\n', encoding='utf-8')
+                items = [str(md), str(profile)] if order[0] == 'md_first' else [str(profile), str(md)]
+                result = manager.import_sources(str(project), items, copy=True)
+                sources_files = sorted(p.name for p in (project / 'sources').iterdir())
+                self.assertEqual(sources_files, ['standard.conversion_profile.json', 'standard.md'])
+                self.assertFalse(any('_2' in note for note in result['notes']), result['notes'])
