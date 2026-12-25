@@ -723,7 +723,7 @@ class Slide:
     """Compose a flat SVG page. Expand declarative objects before final validation."""
 
     def __init__(self, width: float = 1280, height: float = 720, *, lang: str = "zh-CN",
-                 role: str = "content", bg: str = "#FFFFFF",
+                 role: str = "content", bg: str | None = "#FFFFFF",
                  font: str = "Arial, Microsoft YaHei",
                  project_path: str | Path | None = None) -> None:
         if role not in ("cover", "toc", "section", "content", "closing"):
@@ -741,7 +741,10 @@ class Slide:
             xmlns=SVG_NS, viewBox=_numbers(Rect(0, 0, width, height)), lang=lang.strip(),
             data_pptx_page_role="ending" if role == "closing" else role, font_family=self.font,
         ))
-        ET.SubElement(self._root, "rect", _attrs(width=width, height=height, fill=_color(bg)))
+        self._bg_rect = (
+            ET.SubElement(self._root, "rect", _attrs(width=width, height=height, fill=_color(bg)))
+            if bg is not None else None
+        )
 
     def _id(self, value, prefix=None):
         if value is None and prefix:
@@ -825,7 +828,10 @@ class Slide:
         attrs = _paint("fill", fill)
         value = attrs["fill"]
         _local_fill(value, self._defs, text=False)
-        base = self._root[0]
+        if self._bg_rect is None:
+            self._bg_rect = ET.Element("rect", _attrs(width=self.width, height=self.height))
+            self._root.insert(0, self._bg_rect)
+        base = self._bg_rect
         base.attrib.pop("fill-opacity", None)
         base.attrib.update(attrs)
         return self
@@ -1224,7 +1230,7 @@ class Slide:
             )
         native_enabled(spec)
         theme = self._theme_with_font(spec)
-        bg = theme.get("bg") or self._root[0].get("fill", "")
+        bg = theme.get("bg") or (self._bg_rect.get("fill", "") if self._bg_rect is not None else "")
         if isinstance(bg, str) and _HEX_RE.fullmatch(bg):
             theme["bg"] = bg
             # Chart labels sit directly on the canvas, table cells use the surface.
@@ -1311,7 +1317,8 @@ class Slide:
         payload["id"] = obj_id
         theme = dict(payload.get("theme") or {})
         theme.setdefault("font_family", self.font)
-        theme.setdefault("bg", self._root[0].get("fill"))
+        bg_fill = self._bg_rect.get("fill") if self._bg_rect is not None else None
+        theme.setdefault("bg", bg_fill or "#FFFFFF")
         payload["theme"] = theme
         diagnostic: dict = {}
         parsed, _, fragment, issues = _preflight(payload, diagnostic)
@@ -2419,7 +2426,7 @@ tile = s.pattern("smGrid",fg="#22778A",bg="none",fg_opacity=0.3)
 s.preset("hexagon",1080,50,80,70,fill="#22778A",rotate=15,filter=shadow)
 # s.preset_layout(prst,x,y,w,h,adjust=...,rotate=...) -> text_rect,text_corners,sites. Prefer :top/:right/:bottom/:left
 # grid.content: Rect, right/bottom/cx/cy/size, inset(12,8), split_h([2,1],gap=20), split_v, cells(2,3)
-# Group: g.text(x,y,w,"text"|spans=)->bottom_y; y=top-of-box, valign="middle" w/ box_h= or container=
+# Group: g.text(x,y,w,"text"|spans=)->bottom_y; x=anchor(cx/r), y=top-of-box, valign="middle" box_h=/container=
 with s.group("hero-copy") as g:  # bounds=Rect(...), off-canvas morph_staging. role="footer" skips auto motion.
     h = s.measure_text("Lake survey",w,size=48)["height"]  # leading 1.5 <30 else 1.25
     box = Rect(x,y,w,h+32)  # preserve_space=True, signed dx, fill=s.picture_fill("lake.jpg")

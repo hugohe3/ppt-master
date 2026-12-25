@@ -1827,3 +1827,33 @@ class SlideHashSyncTests(unittest.TestCase):
         self.assertEqual(self.manifest.read_bytes(), before)
         self.assertEqual(self.page.read_bytes(), original)
         self.assertEqual(second.read_bytes(), original)
+
+    def test_slide_bg_none_omits_flat_rect_and_supports_visuals_and_background(self) -> None:
+        slide = Slide(1280, 720, bg=None, project_path=self.project)
+        with slide.group("body") as g:
+            g.text(72, 100, 400, "Structured content", size=20)
+        slide.chart("sales", {
+            "type": "column_chart",
+            "frame": [72, 160, 480, 260],
+            "categories": ["A", "B"],
+            "series": [{"name": "N", "values": [3, 7]}],
+        })
+        slide.diagram("steps", {
+            "kind": "sequence",
+            "item_style": "underline",
+            "frame": [600, 160, 520, 140],
+            "nodes": [{"id": "a", "title": "A"}, {"id": "b", "title": "B"}],
+            "theme": {
+                "border": "#22778A", "text": "#123456", "secondary_text": "#445566",
+                "accent": "#22778A", "title_size": 24, "body_size": 18,
+            },
+        })
+        root = ET.parse(slide.save(self.page)).getroot()
+        direct_rects = [el for el in root if el.tag.endswith("}rect")]
+        self.assertEqual(direct_rects, [])
+
+        slide.background("#F5F2EB")
+        root_after = ET.parse(slide.save(self.page.with_name("02.svg"))).getroot()
+        first_direct = [el for el in root_after if not el.tag.endswith("}defs")][0]
+        self.assertTrue(first_direct.tag.endswith("}rect"))
+        self.assertEqual(first_direct.get("fill"), "#F5F2EB")
