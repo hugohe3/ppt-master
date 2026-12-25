@@ -657,6 +657,7 @@ class QuickVerifyTests(unittest.TestCase):
         self.assertEqual(len(wraps), 3)
         self.assertEqual(wraps[0], {"page": 3, "sample": "95% / 42 人次", "rule": "pdf_figure_wrap"})
         self.assertLessEqual(len(wraps[1]["sample"]), 48)
+        self.assertTrue(summary["truncated"])
         summary["draft_pptx"] = "a" * 2100
         receipt = _json_receipt(summary)
         self.assertLess(len(receipt.encode("utf-8")) + 1, 2400)
@@ -891,6 +892,34 @@ class QuickVerifyTests(unittest.TestCase):
         self.assertTrue(compact[0]["sample"].endswith("…"))
         self.assertNotIn("15.", compact[0]["sample"])
 
+    def test_shortening_warning_at_sentence_or_dash_sets_truncated(self) -> None:
+        from project_management.quick_verify import _compact_warnings_detail
+
+        for rule, separator in (("chamfered_top_rect_band", ". "), ("text_container_overflow", " — ")):
+            with self.subTest(rule=rule):
+                warning = {"rule": rule, "sample": "Conflict" + separator + "Move the bar."}
+                compact, truncated = _compact_warnings_detail({"warning_summary": [warning]}, {})
+                self.assertEqual(compact[0]["sample"], "Conflict")
+                self.assertTrue(truncated)
+
+    def test_real_template_warning_keeps_the_visual_only_exception_and_priority(self) -> None:
+        from project_management.quick_verify import _compact_warnings_detail
+
+        (self.project / "template_install.json").write_text(json.dumps({
+            "schema_version": 1, "active_roster": {"kind": "layout", "files": ["templates/cover.svg"]},
+        }), encoding="utf-8")
+        result = self._json("--skip-preview", "--no-notes", "--no-animations")
+        warning = next(w for w in result["checker"]["warning_summary"] if w["rule"] == "pptx_structure")
+        self.assertIn("visual-only", warning["sample"])
+        self.assertIn("structured layout", warning["sample"])
+        self.assertLessEqual(len(warning["sample"]), 140)
+        other = [{"rule": rule, "count": 8} for rule in (
+            "text_container_overflow", "image_over_text", "image_stretch", "crowded_text_blocks", "map_callout",
+        )]
+        rows, truncated = _compact_warnings_detail({"warning_summary": other + [warning]}, {})
+        self.assertEqual(rows[0], warning)
+        self.assertTrue(truncated)
+
     def test_checker_summary_uses_file_counts_and_propagates_pre_budget_truncation(self) -> None:
         from project_management.quick_verify import _check
 
@@ -940,3 +969,24 @@ class QuickVerifyTests(unittest.TestCase):
         self.assertIn("[pdf_missing_text]", str(ctx.exception))
         self.assertIn("Ⅶ-47", str(ctx.exception))
         self.assertIn("序号 346", str(ctx.exception))
+        self.assertNotIn("truncated", summary)
+
+    def test_delivery_truncation_reaches_json_for_tokens_and_error_count(self) -> None:
+        self.failure = None
+        for missing, count in ((["1" * 240], 1), (list("abcde"), 1), (["abc"], 4)):
+            with self.subTest(count=count, missing=missing):
+                def simulate(argv, **kwargs):
+                    if Path(argv[1]).stem != "pptx_delivery_check":
+                        return self._simulate(argv, **kwargs)
+                    issue = {"severity": "error", "code": "pdf_missing_text", "message": "Absent", "missing": missing}
+                    receipt = {"status": "failed", "blocking_count": count, "warning_count": 0,
+                               "issues": [issue] * count}
+                    return subprocess.CompletedProcess(argv, 1, json.dumps(receipt), "")
+
+                with patch("subprocess.run", side_effect=simulate):
+                    result = self._json("--skip-preview", expected=1)
+                self.assertEqual(result["failed_step"], "delivery")
+                self.assertEqual(result["error"].count("[pdf_missing_text]"), min(count, 3))
+                self.assertTrue(result["truncated"])
+                if len(missing[0]) > 220:
+                    self.assertTrue(result["error"].endswith("…"))

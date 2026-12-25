@@ -1245,6 +1245,30 @@ def _parse_placeholders_fallback(block: str) -> Dict[str, Tuple[str, ...]]:
 
 
 @dataclass(frozen=True)
+class _MapRegion:
+    """A painted image rectangle intersected with an optional rounded clip in slide coordinates."""
+
+    bounds: text_containers.Bounds
+    clip: text_containers.Bounds | None = None
+    rx: float = 0
+    ry: float = 0
+
+    def contains(self, box: text_containers.Bounds) -> bool:
+        x0, y0, x1, y1 = box
+        left, top, right, bottom = self.bounds
+        if not (left <= x0 <= x1 <= right and top <= y0 <= y1 <= bottom):
+            return False
+        if not self.clip or not self.rx or not self.ry:
+            return True
+        # The furthest box corner must be inside the rounded corner's ellipse.
+        # A full ellipse is a rounded rectangle with both radii at their maxima.
+        left, top, right, bottom = self.clip
+        dx = max(0, left + self.rx - x0, x1 - right + self.rx)
+        dy = max(0, top + self.ry - y0, y1 - bottom + self.ry)
+        return (dx / self.rx) ** 2 + (dy / self.ry) ** 2 <= 1
+
+
+@dataclass(frozen=True)
 class _ReadingLimits:
     small_pt: float
     limit_pct: int
@@ -3502,8 +3526,10 @@ class SVGQualityChecker:
                     for item in payload['facts']:
                         if not isinstance(item, dict):
                             continue
-                        raw_id = str(item.get('fact_id') or item.get('id') or '').strip()
-                        if re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]*\d{2,}', raw_id):
+                        raw_id = str(item.get('fact_id') or '').strip()
+                        # Topic research assigns sequential F001-style IDs. Other alphanumeric
+                        # labels are ambiguous with public model names and document references.
+                        if re.fullmatch(r'F[0-9]{3,}', raw_id):
                             fact_ids.add(raw_id)
         entry = (frozenset(fact_ids), frozenset(filenames))
         self._project_facts_cache[project_dir] = entry
@@ -3519,30 +3545,15 @@ class SVGQualityChecker:
         fact_ids, filenames = self._load_project_fact_leaks(svg_path)
         if not fact_ids and not filenames:
             return
-        defs_nodes = {
-            node
-            for defs in root.iter()
-            if _local_name(defs) == 'defs'
-            for node in defs.iter()
-        }
-        visible_chunks: list[str] = []
-        for elem in root.iter():
-            if _local_name(elem) == 'text' and elem not in defs_nodes:
-                text = ' '.join(''.join(elem.itertext()).split())
-                if text:
-                    visible_chunks.append(text)
-        if not visible_chunks:
+        combined = '\n'.join(self._visible_svg_text_blocks(root, preserve_lines=True))
+        if not combined:
             return
-        combined = '\n'.join(visible_chunks)
-        leaked_ids: list[str] = []
-        if fact_ids:
-            id_pat = re.compile(
-                r'(?<![A-Za-z0-9_-])(?:'
-                + '|'.join(re.escape(fid) for fid in sorted(fact_ids, key=len, reverse=True))
-                + r')(?![A-Za-z0-9_-])'
-            )
-            leaked_ids = sorted(set(id_pat.findall(combined)))
-        leaked_files = sorted(fn for fn in filenames if fn in combined)
+        ranges = re.findall(r'(?<![A-Za-z0-9_-])F[0-9]{3,}(?:-F[0-9]{3,})*(?![A-Za-z0-9_-])', combined)
+        leaked_ids = sorted(fact_ids.intersection(fid for token in ranges for fid in token.split('-')))
+        leaked_files = sorted(
+            fn for fn in filenames
+            if re.search(r'(?<![\w.-])' + re.escape(fn) + r'(?![\w-]|\.\w)', combined)
+        )
         if not leaked_ids and not leaked_files:
             return
         parts = []
@@ -5297,31 +5308,28 @@ class SVGQualityChecker:
         )
 
     @classmethod
-    def _visible_rect_paint(cls, rect, parents, definitions, channel: str) -> bool:
-        """Resolve solid or gradient fill/stroke, including inherited opacity."""
+    def _rect_paint(cls, rect, parents, definitions, channel: str) -> tuple[bool, bool]:
+        """Return paint visibility and whether its gradient includes transparency."""
+        from svg_to_pptx.drawingml.styles import extract_gradient_stop_paints
+
         default = '#000000' if channel == 'fill' else 'none'
         paint = _effective_presentation_value(rect, channel, parents) or default
         opacity = _effective_presentation_value(rect, f'{channel}-opacity', parents) or '1'
         kind, value, alpha = _parse_project_paint(paint, channel)
-        if kind == 'none' or _parse_project_opacity(opacity) * alpha <= 0:
-            return False
+        alpha *= _parse_project_opacity(opacity)
+        if kind == 'none' or alpha <= 0:
+            return False, False
         if channel == 'stroke':
             width = _effective_presentation_value(rect, 'stroke-width', parents) or '1'
             if _parse_project_geometry_length(width, 'stroke-width') <= 0:
-                return False
+                return False, False
         if kind == 'color':
-            return True
+            return True, False
         gradient = definitions.get(value)
-        return (
-            gradient is not None and _local_name(gradient) in {'linearGradient', 'radialGradient'}
-            and any(
-                cls._resolve_solid_rgb_and_alpha(
-                    _effective_presentation_value(stop, 'stop-color', parents) or '#000000',
-                    _effective_presentation_value(stop, 'stop-opacity', parents), 1.0,
-                )[1] > 0
-                for stop in gradient if _local_name(stop) == 'stop'
-            )
-        )
+        if gradient is None or _local_name(gradient) not in {'linearGradient', 'radialGradient'}:
+            return False, False
+        stops = extract_gradient_stop_paints(gradient, alpha * cls._accumulated_opacity(rect, parents))
+        return any(a > 0 for _, a in stops), any(a < 100000 for _, a in stops)
 
     @classmethod
     def _container_shape_bounds(
@@ -5331,8 +5339,8 @@ class SVGQualityChecker:
         if cls._container_exempt(rect) or not cls._visible_panel_frame(rect, parents):
             return None
         try:
-            if not cls._visible_rect_paint(rect, parents, definitions, 'fill') and not (
-                include_stroke and cls._visible_rect_paint(rect, parents, definitions, 'stroke')
+            if not cls._rect_paint(rect, parents, definitions, 'fill')[0] and not (
+                include_stroke and cls._rect_paint(rect, parents, definitions, 'stroke')[0]
             ):
                 return None
             if _local_name(rect) == 'circle':
@@ -5597,30 +5605,46 @@ class SVGQualityChecker:
         return False
 
     @classmethod
-    def _clip_children_bbox(cls, clip: ET.Element) -> tuple[float, float, float, float] | None:
-        from svg_to_pptx.native_objects.marker_common import _apply_matrix_bbox, _element_local_bbox
+    def _clipped_map_region(cls, owner, parents, frame, clip, inner_crop) -> _MapRegion | None:
+        """Project one supported convex clip through the same axis-aligned placement as its map."""
+        from svg_to_pptx.drawingml.elements import _effective_clip_geometry_length, _rect_corner_radii
 
-        boxes: list[tuple[float, float, float, float]] = []
-        for child in clip:
-            local = _element_local_bbox(child)
-            if local is None:
-                continue
-            transform = child.get('transform')
-            if transform and _parse_project_transform_matrix is not None:
-                try:
-                    matrix = _parse_project_transform_matrix(transform)
-                    local = _apply_matrix_bbox(local, matrix)
-                except (TypeError, ValueError):
-                    continue
-            boxes.append(local)
-        if not boxes:
+        if clip is None or len(clip) != 1:
             return None
-        return (
-            min(b[0] for b in boxes),
-            min(b[1] for b in boxes),
-            max(b[2] for b in boxes),
-            max(b[3] for b in boxes),
-        )
+        shape = clip[0]
+        tag = _local_name(shape)
+
+        def length(key):
+            return _effective_clip_geometry_length(shape, key, default=0.0)
+
+        if tag == 'rect':
+            x, y, w, h = (length(key) for key in ('x', 'y', 'width', 'height'))
+            rx, ry = _rect_corner_radii(shape, w, h)
+        elif tag in {'circle', 'ellipse'}:
+            rx, ry = (length('r'),) * 2 if tag == 'circle' else (length('rx'), length('ry'))
+            x, y, w, h = length('cx') - rx, length('cy') - ry, 2 * rx, 2 * ry
+        else:
+            return None  # A complex contour's bounding box cannot prove containment.
+        if w <= 0 or h <= 0:
+            return None
+        if inner_crop is not None:
+            crop = inner_crop
+            sx, sy = crop.width / crop.view_box_width, crop.height / crop.view_box_height
+            x = crop.x + (x - crop.view_box_x) * sx
+            y = crop.y + (y - crop.view_box_y) * sy
+        elif clip.get('clipPathUnits') == 'objectBoundingBox':
+            left, top, sx, sy = cls._rect_geometry(owner)
+            x, y = left + x * sx, top + y * sy
+        else:
+            sx = sy = 1
+        outline = cls._transformed_rect_bounds(owner, (x, y, w * sx, h * sy), parents)
+        if not outline:
+            return None
+        left, top, right, bottom = outline
+        visible = (max(frame[0], left), max(frame[1], top), min(frame[2], right), min(frame[3], bottom))
+        if visible[2] <= visible[0] or visible[3] <= visible[1]:
+            return None
+        return _MapRegion(visible, outline, rx * (right - left) / w, ry * (bottom - top) / h)
 
     @classmethod
     def _geo_map_placements(
@@ -5629,11 +5653,11 @@ class SVGQualityChecker:
         parents: dict[int, ET.Element],
         names: frozenset[str] | set[str],
         svg_path: Path | None = None,
-    ) -> tuple[list[tuple[float, float, float, float]], set[int], set[str]]:
+    ) -> tuple[list[_MapRegion], set[int], set[str]]:
         """Resolve rendered basemap bounds, owning map containers, and linked legend IDs."""
         if not names:
             return [], set(), set()
-        frames: list[tuple[float, float, float, float]] = []
+        frames: list[_MapRegion] = []
         map_containers: set[int] = set()
         map_legend_ids: set[str] = set()
         definitions = None
@@ -5652,6 +5676,7 @@ class SVGQualityChecker:
             ):
                 continue
             try:
+                crop = None
                 if nested:
                     crop = (
                         _parse_project_nested_svg_crop(owner, parents)
@@ -5676,21 +5701,6 @@ class SVGQualityChecker:
                         ry0 = crop.y + v0 * crop.height
                         rx1 = crop.x + u1 * crop.width
                         ry1 = crop.y + v1 * crop.height
-                        clip_attr = (image.get('clip-path') or '').strip()
-                        if clip_attr and clip_attr.lower() != 'none':
-                            if definitions is None:
-                                definitions = _project_definition_index(root)
-                            clip = cls._resolved_image_clip(owner, image, *definitions, parents)
-                            if clip is None:
-                                continue
-                            cbox = cls._clip_children_bbox(clip)
-                            if cbox is not None:
-                                px0 = crop.x + ((cbox[0] - l) / span_x) * crop.width
-                                py0 = crop.y + ((cbox[1] - t) / span_y) * crop.height
-                                px1 = crop.x + ((cbox[2] - l) / span_x) * crop.width
-                                py1 = crop.y + ((cbox[3] - t) / span_y) * crop.height
-                                rx0, ry0 = max(rx0, px0), max(ry0, py0)
-                                rx1, ry1 = min(rx1, px1), min(ry1, py1)
                         local_rect = (rx0, ry0, rx1 - rx0, ry1 - ry0)
                     else:
                         local_rect = cls._rect_geometry(owner)
@@ -5711,27 +5721,25 @@ class SVGQualityChecker:
                                     rx, ry, rw, rh = x + dx, y + dy, fw, fh
                         except (OSError, ValueError, SyntaxError, ImportError):
                             pass
-                    rx0, ry0, rx1, ry1 = rx, ry, rx + rw, ry + rh
-                    clip_attr = (image.get('clip-path') or '').strip()
-                    if clip_attr and clip_attr.lower() != 'none':
-                        if definitions is None:
-                            definitions = _project_definition_index(root)
-                        clip = cls._resolved_image_clip(image, image, *definitions, parents)
-                        if clip is None:
-                            continue
-                        cbox = cls._clip_children_bbox(clip)
-                        if cbox is not None:
-                            rx0, ry0 = max(rx0, cbox[0]), max(ry0, cbox[1])
-                            rx1, ry1 = min(rx1, cbox[2]), min(ry1, cbox[3])
-                    local_rect = (rx0, ry0, rx1 - rx0, ry1 - ry0)
+                    local_rect = (rx, ry, rw, rh)
                 if local_rect[2] <= 0 or local_rect[3] <= 0:
                     continue
                 frame = cls._transformed_rect_bounds(owner, local_rect, parents)
+                if not frame:
+                    continue
+                target = image if image.get('clip-path') else owner
+                if (target.get('clip-path') or 'none').strip().lower() != 'none':
+                    if definitions is None:
+                        definitions = _project_definition_index(root)
+                    clip = cls._resolved_image_clip(owner, target, *definitions, parents)
+                    region = cls._clipped_map_region(owner, parents, frame, clip, crop if target is image else None)
+                    if region is None:
+                        continue
+                else:
+                    region = _MapRegion(frame)
             except (TypeError, ValueError, ArithmeticError):
                 continue
-            if not frame:
-                continue
-            frames.append(frame)
+            frames.append(region)
             container_g = None
             cur = parents.get(id(owner))
             while cur is not None and cur is not root:
@@ -5753,22 +5761,11 @@ class SVGQualityChecker:
                     map_legend_ids.add(f'{cid}_legend')
         return frames, map_containers, map_legend_ids
 
-    @classmethod
-    def _geo_map_frames_from_names(
-        cls,
-        root: ET.Element,
-        parents: dict[int, ET.Element],
-        names: frozenset[str] | set[str],
-        svg_path: Path | None = None,
-    ) -> list[tuple[float, float, float, float]]:
-        frames, _, _ = cls._geo_map_placements(root, parents, names, svg_path)
-        return frames
-
     def _check_map_callouts(self, root, result, parents, rules, spans) -> None:
         """Limit overlay checks to the footprint of a registered local basemap."""
         svg_path = Path(result['path'])
         names = self._registered_geo_map_names(svg_path)
-        frames = self._geo_map_frames_from_names(root, parents, names, svg_path)
+        frames, _, _ = self._geo_map_placements(root, parents, names, svg_path)
         if not frames:
             return
 
@@ -5791,7 +5788,7 @@ class SVGQualityChecker:
                 continue
             left, top, right, bottom = bounds
             x, y = (left + right) / 2, (top + bottom) / 2
-            if any(l <= x <= r and t <= y <= b for l, t, r, b in frames):
+            if any(region.contains((x, y, x, y)) for region in frames):
                 pins.append(line_geometry.MapPin(x, y, min(right - left, bottom - top) / 2, len(labels)))
         if pins and labels:
             line_geometry.check_map_callouts(result, pins, labels, rules)
@@ -5840,14 +5837,13 @@ class SVGQualityChecker:
                                               crop=crop, clip=clip)
 
     @classmethod
-    def _alignment_shape(cls, node, parents, definitions, tag, preset):
+    def _alignment_shape(cls, node, parents, definitions, tag, preset, filled):
         """Resolve one painted shape, folding a preset's fallback into its frame."""
         from svg_to_pptx.native_objects.marker_common import _apply_matrix_bbox, _element_local_bbox
 
         if tag in {'image', 'svg'}:
             return cls._transformed_rect_bounds(node, cls._rect_geometry(node), parents), 'graphic'
-        filled = tag != 'line' and cls._visible_rect_paint(node, parents, definitions, 'fill')
-        if not filled and not cls._visible_rect_paint(node, parents, definitions, 'stroke'):
+        if not filled and not cls._rect_paint(node, parents, definitions, 'stroke')[0]:
             return None, None
         if tag == 'use' and node.get('size'):
             size = _parse_project_geometry_length(node.get('size'), 'size')
@@ -5866,7 +5862,7 @@ class SVGQualityChecker:
         x, y, right, bottom = bounds
         w, h = right - x, bottom - y
         if tag == 'line' or (tag in {'path', 'polyline'} and min(w, h) == 0):
-            if filled and not cls._visible_rect_paint(node, parents, definitions, 'stroke'):
+            if filled and not cls._rect_paint(node, parents, definitions, 'stroke')[0]:
                 return None, None
             raw = _effective_presentation_value(node, 'stroke-width', parents) or '1'
             stroke = _parse_project_geometry_length(raw, 'stroke-width')
@@ -5920,7 +5916,7 @@ class SVGQualityChecker:
                 or any(key in node.attrib for key in ('data-pptx-visual-spec', 'data-pptx-diagram',
                                                       'data-pptx-mermaid', 'data-pptx-component'))
             )
-            decoration = role == 'decoration' and tag in {'rect', 'line', 'path', 'polyline'}
+            decoration = role == 'decoration' and (tag in {'rect', 'line', 'path', 'polyline'} or bool(preset))
             if not graphic and not decoration and tag != 'image' and cls._container_exempt(node):
                 return
             if not graphic and tag in {'g', 'a'} and not preset:
@@ -5929,6 +5925,8 @@ class SVGQualityChecker:
                 return
             lines = 0
             text_size = 0.0
+            top_cuts = (0.0, 0.0)
+            is_rect = is_scrim = False
             try:
                 if graphic:
                     kind = 'graphic'
@@ -5949,21 +5947,23 @@ class SVGQualityChecker:
                         text_size = max(text_size, abs(matrix[3]) * size)
                     bounds, lines = (*frame[:3], ink_bottom), len(rows)
                 else:
-                    bounds, kind = cls._alignment_shape(node, parents, definitions, tag, preset)
+                    filled = translucent = False
+                    if tag not in {'line', 'image', 'svg'}:
+                        filled, translucent = cls._rect_paint(node, parents, definitions, 'fill')
+                    bounds, kind = cls._alignment_shape(node, parents, definitions, tag, preset, filled)
+                    if bounds and (preset or tag in {'path', 'polygon'}):
+                        top_cuts = vertical_alignment.top_cuts(
+                            node, tag, preset, bounds, cls._accumulated_transform_matrix(node, parents),
+                        )
+                    if bounds and (preset == 'rect' or (tag == 'rect' and not preset)):
+                        is_rect = filled and not all(_resolve_project_radii(node))
+                        is_scrim = filled and decoration and translucent
             except (RuntimeError, TypeError, ValueError, OverflowError):
                 return  # Geometry and paint validators own malformed inputs.
             if bounds and bounds[2] > bounds[0] and bounds[3] > bounds[1]:
-                is_scrim = (
-                    role == 'decoration'
-                    and tag == 'rect'
-                    and not preset
-                    and (node.get('fill') or '').strip().lower().startswith('url(#')
-                )
                 items.append(vertical_alignment.Item(
                     bounds, kind, group_id, node.get('id'), lines, text_size,
-                    preset=preset,
-                    is_rect=(tag == 'rect' and not preset),
-                    is_scrim=is_scrim,
+                    preset=preset, is_rect=is_rect, is_scrim=is_scrim, top_cuts=top_cuts,
                 ))
 
         panels = []
@@ -8196,6 +8196,12 @@ class SVGQualityChecker:
         map_frames, map_containers, map_legend_ids = cls._geo_map_placements(
             root, parents, geo_map_names, svg_path
         )
+        spacings = None
+        try:
+            if map_frames and _resolve_project_letter_spacings is not None:
+                spacings = _resolve_project_letter_spacings(root, sizes)
+        except ValueError:
+            pass  # Unmeasurable labels cannot claim a map exemption.
 
         def line_position(node, x=0.0, y=0.0):
             """Accumulate line offsets in local coordinates before applying group transforms."""
@@ -8212,6 +8218,19 @@ class SVGQualityChecker:
                 return 0.0, 0.0  # Geometry checks report unsupported coordinates.
             return x, y
 
+        def inside_map(node, position):
+            lines = cls._resolved_text_lines(node, parents, sizes, spacings) or []
+            if 'dx' in node.attrib or 'dy' in node.attrib:
+                # The single-line estimator starts at x/y without the root offsets.
+                if len(lines) != 1 or lines[0][0] is not node:
+                    return False
+                lines = [(node, *position, *lines[0][3:])]
+            polygons = cls._estimated_text_line_polygons(lines, parents) or []
+            if not polygons or len(polygons) != len(lines):
+                return False
+            box = cls._estimated_text_bounds(node, parents, sizes, spacings, polygons=polygons)
+            return box is not None and any(region.contains(box) for region in map_frames)
+
         def painted_run(node, raw, table, category, position):
             if (
                 not raw or not raw.strip()
@@ -8221,12 +8240,10 @@ class SVGQualityChecker:
             ):
                 return
             size = sizes[id(node)]
-            if category == 'body' and (map_frames or size <= strip_size):
+            if category == 'body' and size <= strip_size:
                 matrix = cls._accumulated_transform_matrix(node, parents)
-                x, y = _transform_point(matrix, *position) if matrix is not None else position
-                if map_frames and any(l <= x <= r and t <= y <= b for l, t, r, b in map_frames):
-                    category = 'chart'
-                elif size <= strip_size and y >= strip_y:
+                _, y = _transform_point(matrix, *position) if matrix is not None else position
+                if y >= strip_y:
                     category = 'footer_source'
             yield size, raw, table, category, cls._resolved_font_family(node, parents)
 
@@ -8270,6 +8287,8 @@ class SVGQualityChecker:
                     category = 'decoration'
             if tag == 'text':
                 position = line_position(node)
+                if category == 'body' and spacings is not None and inside_map(node, position):
+                    category = 'chart'
             if position is not None:
                 yield from painted_run(node, node.text, table, category, position)
             for child in node:
@@ -8684,13 +8703,11 @@ class SVGQualityChecker:
             dominant_tables = sum(1 for p in self._craft_pages if p['dominant_table'])
             dominant_limit = max(2, (total - 1) // 5)
             if dominant_tables > dominant_limit or (table_pages >= 5 and table_pages * 5 >= total * 2):
-                limit_hint = '1-2 slides' if dominant_limit == 2 else f'at most {dominant_limit} slides'
                 self._visual_craft_issues.append((
                     'warning',
                     'deck_table_overuse',
-                    f'{table_pages}/{total} slides contain tables ({dominant_tables} full-width table slide(s)); '
-                    f'limit full-page tables to {limit_hint} and convert multi-region, process, or quantitative slides into '
-                    'geo_map.py maps, diagrams, or charts.',
+                    f'{table_pages}/{total} slides contain tables ({dominant_tables} full-width table slide(s)). '
+                    f'Limit full-page tables to at most {dominant_limit} slides.',
                 ))
 
     def _prototype_drift_allowances(
@@ -9663,23 +9680,33 @@ class SVGQualityChecker:
                 )
 
     @classmethod
-    def _visible_svg_text_blocks(cls, root: ET.Element) -> List[str]:
+    def _visible_svg_text_blocks(cls, root: ET.Element, *, preserve_lines: bool = False) -> List[str]:
         """Return rendered text blocks, excluding hidden/non-visual content."""
         working_root, parent_by_id = cls._expanded_svg_tree(root)
 
+        def fragments(node: ET.Element):
+            if cls._is_hidden_element(node, parent_by_id) or cls._has_zero_opacity(node, parent_by_id):
+                return
+            painted = not cls._is_invisible_text_paint(node, parent_by_id, check_color_alpha=True)
+            if painted and node.text:
+                yield node.text
+            rows = node.get('data-pptx-text-model') in {'lines', 'paragraphs'}
+            for child in node:
+                if _local_name(child) in {'tspan', 'a'}:
+                    if rows or cls._is_line_tspan(child):
+                        yield '\n'
+                    yield from fragments(child)
+                if painted and child.tail:
+                    yield child.tail
+
         blocks: List[str] = []
         for element in working_root.iter(f'{{{SVG_NS}}}text'):
-            if (
-                cls._is_hidden_element(element, parent_by_id)
-                or cls._has_non_visual_ancestor(
-                    element,
-                    working_root,
-                    parent_by_id,
-                )
-                or cls._has_zero_opacity(element, parent_by_id)
-            ):
+            if cls._has_non_visual_ancestor(element, working_root, parent_by_id):
                 continue
-            text = re.sub(r'\s+', ' ', ' '.join(element.itertext())).strip()
+            if preserve_lines:
+                text = ''.join(fragments(element)).strip()
+            else:
+                text = re.sub(r'\s+', ' ', ' '.join(fragments(element))).strip()
             if text:
                 blocks.append(text)
         return blocks
@@ -10156,19 +10183,21 @@ class SVGQualityChecker:
                 if install_path.is_file():
                     try:
                         install_data = json.loads(install_path.read_text(encoding='utf-8'))
-                    except (OSError, json.JSONDecodeError):
+                    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
                         install_data = None
                     roster = install_data.get('active_roster') if isinstance(install_data, dict) else None
                     if (
                         isinstance(roster, dict)
+                        and isinstance(roster.get('kind'), str)
                         and roster.get('kind') in {'layout', 'deck'}
+                        and isinstance(roster.get('files'), list)
                         and roster.get('files')
                     ):
                         self._pptx_structure_issues.append((
                             'warning',
-                            f"template_install.json installs a structured {roster['kind']} template roster, "
-                            "but all Quick Mode SVGs omit Master/Layout metadata and will export flat "
-                            "(1 layout); emit structured Slide SVGs unless visual-only reuse was explicitly requested.",
+                            f"Unless visual-only reuse was explicitly requested, use the structured {roster['kind']} "
+                            "template roster from template_install.json. All Quick Mode SVGs omit Master/Layout "
+                            "metadata and will export flat (1 layout).",
                         ))
                 return
             self._structured_native_slots = sorted({

@@ -2184,7 +2184,7 @@ def _mce_prefixes(element: Any) -> list[str]:
 
 
 def parse_xml_with_mce_bindings(
-    path: Path,
+    path: Path | io.BytesIO,
 ) -> tuple[ET.Element, dict[ET.Element, dict[str, str | None]]]:
     """Parse generated XML and retain each MCE reference's in-scope binding."""
     scopes: list[dict[str, str]] = [{}]
@@ -3082,161 +3082,83 @@ def validate_slide_transition_structure(slide_root: Any) -> list[str]:
     return errors
 
 
-_STANDARD_PML_TRANSITION_EFFECTS = frozenset({
-    "blinds",
-    "checker",
-    "circle",
-    "comb",
-    "cover",
-    "cut",
-    "diamond",
-    "dissolve",
-    "fade",
-    "newsflash",
-    "plus",
-    "pull",
-    "push",
-    "random",
-    "randomBar",
-    "split",
-    "strips",
-    "wedge",
-    "wheel",
-    "wipe",
-    "zoom",
-})
-_EXTENSION_TRANSITION_EFFECTS_BY_NS: dict[str, frozenset[str]] = {
-    P14_NS: frozenset({
-        "conveyor",
-        "doors",
-        "ferris",
-        "flash",
-        "flip",
-        "flythrough",
-        "gallery",
-        "glitter",
-        "honeycomb",
-        "pan",
-        "prism",
-        "reveal",
-        "ripple",
-        "shred",
-        "switch",
-        "vortex",
-        "warp",
-        "wheelReverse",
-        "window",
-    }),
-    P15_NS: frozenset({"prstTrans"}),
-    P159_NS: frozenset({"morph"}),
-}
-_VALID_P15_PRESET_TRANSITIONS = frozenset({
-    "airplane",
-    "crush",
-    "curtains",
-    "drape",
-    "fallOver",
-    "fracture",
-    "origami",
-    "pageCurlDouble",
-    "pageCurlSingle",
-    "peelOff",
-    "prestige",
-    "wind",
-})
-_VALID_P159_MORPH_OPTIONS = frozenset({"byObject", "byWord", "byChar"})
+def _single_valid_transition_effect(transition: Any) -> Any | None:
+    """Recognize a single gallery effect, followed only by sound and extensions."""
+    if transition.tag != _qn(PML_NS, "transition"):
+        return None
+    if (transition.get("spd") not in {None, "slow", "med", "fast"}
+            or transition.get("advClick") not in {None, "0", "1", "false", "true"}):
+        return None
+    children = [node for node in transition if isinstance(node.tag, str)]
+    if not children:
+        return None
+    effect, *tail = children
+    sound, extensions = _qn(PML_NS, "sndAc"), _qn(PML_NS, "extLst")
+    if [node.tag for node in tail] not in ([], [sound], [extensions], [sound, extensions]):
+        return None
+    if len(effect) or (effect.text or "").strip():
+        return None
+
+    attrs = dict(effect.attrib)
+    # The registry omits explicit false and emits true as 1 for thruBlk.
+    if effect.tag in {_qn(PML_NS, "cut"), _qn(PML_NS, "fade"), _qn(P14_NS, "reveal")}:
+        if attrs.get("thruBlk") in {"0", "false"}:
+            del attrs["thruBlk"]
+        elif attrs.get("thruBlk") == "true":
+            attrs["thruBlk"] = "1"
+    key, _ = _identify_native_transition(_local_name(effect.tag), _namespace_name(effect.tag), attrs)
+    return effect if key is not None else None
 
 
-def _single_valid_transition_effect(
-    transition: Any,
-    allowed_by_ns: Mapping[str, frozenset[str]],
-) -> tuple[str, str] | None:
-    """Return ``(namespace, local_name)`` only when ``p:transition`` holds one valid effect."""
-    effect_nodes: list[Any] = []
-    stage = 0  # 0: before effect, 1: sndAc, 2: extLst
-    snd_count = 0
-    ext_count = 0
-    for child in list(transition):
-        if not isinstance(child.tag, str):
-            continue
-        if child.tag == _qn(PML_NS, "sndAc"):
-            if stage > 1:
-                return None
-            snd_count += 1
-            stage = 1
-            continue
-        if child.tag == _qn(PML_NS, "extLst"):
-            ext_count += 1
-            stage = 2
-            continue
-        if stage > 0:
-            return None
-        effect_nodes.append(child)
-    if len(effect_nodes) != 1 or snd_count > 1 or ext_count > 1:
-        return None
-    effect = effect_nodes[0]
-    namespace = _namespace_name(effect.tag)
-    local_name = _local_name(effect.tag)
-    if namespace is None or local_name not in allowed_by_ns.get(namespace, frozenset()):
-        return None
-    if namespace == P15_NS and local_name == "prstTrans":
-        if (effect.get("prst") or "").strip() not in _VALID_P15_PRESET_TRANSITIONS:
-            return None
-    if namespace == P159_NS and local_name == "morph":
-        option = effect.get("option")
-        if option is not None and option not in _VALID_P159_MORPH_OPTIONS:
-            return None
-    return namespace, local_name
+def is_instant_cut_transition(slide_root: Any) -> bool:
+    """Allow ODP to omit only one direct, non-black presentation cut."""
+    carriers = transition_carriers(slide_root)
+    if len(carriers) != 1:
+        return False
+    effect = _single_valid_transition_effect(carriers[0])
+    return (
+        effect is not None
+        and effect.tag == _qn(PML_NS, "cut")
+        and effect.get("thruBlk") in {None, "0", "false"}
+    )
 
 
 def is_valid_extension_transition_xml(slide_xml: str | bytes) -> bool:
-    """Return True only when the slide holds one valid Office 2010+ MCE extension transition."""
+    """Require recognized extension choices followed by a standard fallback."""
     data = slide_xml.encode("utf-8") if isinstance(slide_xml, str) else slide_xml
-    if validate_slide_transition_xml(data):
-        return False
     try:
-        root = LET.fromstring(data) if LET is not None else parse_source_xml(data)
-    except Exception:
+        root, bindings = parse_xml_with_mce_bindings(io.BytesIO(data))
+    except (ET.ParseError, LookupError, ValueError):
+        return False
+    if validate_slide_transition_structure(root) or any(None in scope.values() for scope in bindings.values()):
         return False
     carriers = transition_carriers(root)
     if len(carriers) != 1 or carriers[0].tag != _qn(MC_NS, "AlternateContent"):
         return False
-    carrier = carriers[0]
-    choices: list[Any] = []
-    fallbacks: list[Any] = []
-    for child in list(carrier):
-        if not isinstance(child.tag, str):
-            continue
-        if child.tag == _qn(MC_NS, "Choice"):
-            choices.append(child)
-        elif child.tag == _qn(MC_NS, "Fallback"):
-            fallbacks.append(child)
-        else:
+    branches = list(carriers[0])
+    if len(branches) < 2:
+        return False
+    *choices, fallback = branches
+    if fallback.tag != _qn(MC_NS, "Fallback") or len(fallback) != 1 or fallback.attrib:
+        return False
+    effect = _single_valid_transition_effect(fallback[0])
+    if effect is None or _namespace_name(effect.tag) != PML_NS:
+        return False
+
+    seen = set()
+    for choice in choices:
+        if choice.tag != _qn(MC_NS, "Choice") or len(choice) != 1 or set(choice.attrib) != {"Requires"}:
             return False
-    if not choices or len(fallbacks) != 1:
-        return False
-    choice = choices[0]
-    fallback_branch = fallbacks[0]
-    primary_list = _transition_elements(choice)
-    fallback_list = _transition_elements(fallback_branch)
-    if len(primary_list) != 1 or len(fallback_list) != 1:
-        return False
-    primary_effect = _single_valid_transition_effect(
-        primary_list[0], _EXTENSION_TRANSITION_EFFECTS_BY_NS
-    )
-    if primary_effect is None:
-        return False
-    primary_ns, _ = primary_effect
-    requires_tokens = str(choice.get("Requires") or "").split()
-    if not requires_tokens:
-        return False
-    if hasattr(choice, "nsmap"):
-        if not any(choice.nsmap.get(prefix) == primary_ns for prefix in requires_tokens):
+        effect = _single_valid_transition_effect(choice[0])
+        if effect is None:
             return False
-    fallback_effect = _single_valid_transition_effect(
-        fallback_list[0], {PML_NS: _STANDARD_PML_TRANSITION_EFFECTS}
-    )
-    return fallback_effect is not None
+        namespace = _namespace_name(effect.tag)
+        requires = choice.get("Requires").split()
+        if (namespace == PML_NS or namespace in seen or len(requires) != 1
+                or bindings.get(choice, {}).get(requires[0]) != namespace):
+            return False
+        seen.add(namespace)
+    return True
 
 
 def validate_slide_transition_xml(slide_xml: str | bytes) -> list[str]:

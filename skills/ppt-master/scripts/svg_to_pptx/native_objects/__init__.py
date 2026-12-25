@@ -663,9 +663,10 @@ def validate_native_object_marker(
     elem: ET.Element,
     *,
     ancestors: tuple[ET.Element, ...] = (),
+    document_root: ET.Element | None = None,
 ) -> None:
     """Validate a native replacement marker without mutating the package."""
-    _validate_native_object_marker_payload(elem, ancestors=ancestors)
+    _validated_marker_projection(elem, ancestors, document_root, project=False)
 
 
 def _projection_warnings_for_validated_marker(
@@ -692,27 +693,42 @@ def _projection_warnings_for_validated_marker(
     return []
 
 
-def _resolve_marker_ancestors(
-    elem: ET.Element,
-    ancestors: tuple[ET.Element, ...],
-    document_root: ET.Element | None,
-) -> tuple[ET.Element, ...]:
-    if document_root is None or document_root is elem:
-        return ancestors
-    parent_by_id = {
-        id(child): parent
-        for parent in document_root.iter()
-        for child in parent
-    }
-    if id(elem) not in parent_by_id:
-        return ancestors
+def _marker_ancestors(elem: ET.Element, parent_by_id: dict[int, ET.Element]) -> tuple[ET.Element, ...]:
     chain: list[ET.Element] = []
     current = parent_by_id.get(id(elem))
-    while current is not None and current is not document_root:
+    while current is not None:
         if _local_tag(current) in {"g", "a", "svg"}:
             chain.append(current)
         current = parent_by_id.get(id(current))
     return tuple(reversed(chain))
+
+
+def _validated_marker_projection(
+    elem: ET.Element,
+    ancestors: tuple[ET.Element, ...],
+    document_root: ET.Element | None,
+    *,
+    project: bool = True,
+) -> tuple[str, list[str]]:
+    """Resolve chrome, companion text and style from the same document context."""
+    if document_root is not None and document_root is not elem:
+        parents = {id(child): parent for parent in document_root.iter() for child in parent}
+        ancestors = _marker_ancestors(elem, parents) or ancestors
+        if ancestors and ancestors[0] is document_root:
+            ancestors = ancestors[1:]
+    chain = (document_root, *ancestors) if document_root is not None else ancestors
+    with fallback_text_inheritance(
+        inherited_text_attrs(chain),
+        ancestor_matrix=inherited_transform_matrix(ancestors),
+        ancestor_opacity=inherited_opacity(chain),
+        ancestor_chain=chain,
+    ):
+        kind, payload, validated_data = _validate_native_object_marker_payload(
+            elem, ancestors=ancestors, document_root=document_root,
+        )
+        if not project:
+            return kind, []
+        return kind, _projection_warnings_for_validated_marker(elem, kind, payload, validated_data)
 
 
 def native_object_projection_warnings(
@@ -722,30 +738,8 @@ def native_object_projection_warnings(
     document_root: ET.Element | None = None,
 ) -> list[str]:
     """Return SVG-first fallback details that marker metadata does not project."""
-    resolved_ancestors = _resolve_marker_ancestors(elem, ancestors, document_root)
-    kind, payload, validated_data = _validate_native_object_marker_payload(
-        elem,
-        ancestors=resolved_ancestors,
-        document_root=document_root,
-    )
-    chain = (
-        (document_root, *resolved_ancestors)
-        if document_root is not None
-        and (not resolved_ancestors or resolved_ancestors[0] is not document_root)
-        else resolved_ancestors
-    )
-    with fallback_text_inheritance(
-        inherited_text_attrs(chain),
-        ancestor_matrix=inherited_transform_matrix(resolved_ancestors),
-        ancestor_opacity=inherited_opacity(chain),
-        ancestor_chain=chain,
-    ):
-        return _projection_warnings_for_validated_marker(
-            elem,
-            kind,
-            payload,
-            validated_data,
-        )
+    _, warnings = _validated_marker_projection(elem, ancestors, document_root)
+    return warnings
 
 
 def validate_native_object_marker_with_warnings(
@@ -755,12 +749,7 @@ def validate_native_object_marker_with_warnings(
     document_root: ET.Element | None = None,
 ) -> list[str]:
     """Validate a native replacement marker and return non-fatal warnings."""
-    resolved_ancestors = _resolve_marker_ancestors(elem, ancestors, document_root)
-    kind, payload, validated_data = _validate_native_object_marker_payload(
-        elem,
-        ancestors=resolved_ancestors,
-        document_root=document_root,
-    )
+    kind, projection = _validated_marker_projection(elem, ancestors, document_root)
     warnings = (
         native_fallback_contract_warnings(
             elem,
@@ -771,24 +760,6 @@ def validate_native_object_marker_with_warnings(
     # The final checker reports these as warnings because activation is an
     # export-time choice; ``--native-charts-and-tables`` refuses the same
     # findings as errors, so say so where the author reads them.
-    chain = (
-        (document_root, *resolved_ancestors)
-        if document_root is not None
-        and (not resolved_ancestors or resolved_ancestors[0] is not document_root)
-        else resolved_ancestors
-    )
-    with fallback_text_inheritance(
-        inherited_text_attrs(chain),
-        ancestor_matrix=inherited_transform_matrix(resolved_ancestors),
-        ancestor_opacity=inherited_opacity(chain),
-        ancestor_chain=chain,
-    ):
-        projection = _projection_warnings_for_validated_marker(
-            elem,
-            kind,
-            payload,
-            validated_data,
-        )
     warnings.extend(
         f"{warning} (blocks --native-charts-and-tables export)"
         for warning in projection
@@ -840,11 +811,13 @@ def convert_native_object(elem: ET.Element, ctx: ConvertContext) -> ShapeResult 
             f"  Warning: data-pptx-replace-with marker {marker_id}: {warning}",
             file=sys.stderr,
         )
-    # Fallback text read below starts from what the marker inherits (for
-    # example a root-level text-anchor on a right-to-left page).
+    # The original ancestor chain also supplies visibility and root paint servers.
+    chain = _marker_ancestors(elem, ctx.parent_by_id)
     with fallback_text_inheritance(
-        ctx.inherited_styles,
+        {**inherited_text_attrs(chain), **ctx.inherited_styles},
         ancestor_opacity=ctx.opacity_multiplier,
+        ancestor_chain=chain,
+        definitions=ctx.defs,
     ):
         if kind == "table":
             return _build_native_table(elem, ctx, payload)

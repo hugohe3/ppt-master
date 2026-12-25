@@ -1218,6 +1218,18 @@ class AdvancedChartTests(unittest.TestCase):
                         note["y"] - y, y - note["y"] - note["height"])
         self.assertGreaterEqual(clearance, radius)
 
+    def test_native_bubble_reserves_the_preview_radius_at_axis_labels(self):
+        for spec in (
+            dict(key="near-axis", type="bubble_chart", frame=FRAME, font_size=14,
+                 series=[dict(name="A", x=[2, 100], y=[12, 100], size=[100, 10])]),
+            dict(key="near-guide", type="bubble_chart", frame=[40, 110, 320, 360],
+                 reference_x=30, series=[dict(name="A", x=[5, 80], y=[4, 8], size=[12, 6])]),
+        ):
+            with self.subTest(key=spec["key"]):
+                self.assertEqual(len(ET.fromstring(render(dict(spec, native=False))).findall(".//circle")), 2)
+                with self.assertRaisesRegex(LayoutError, "overlaps axis labels"):
+                    render(spec)
+
     def test_positive_bubble_and_reference_scales_stay_nonnegative_and_inside_axes(self):
         # Strictly positive bubble data should not expand to negative ticks.
         positive = dict(
@@ -1390,9 +1402,10 @@ class AdvancedChartTests(unittest.TestCase):
                 '<stop offset="1" stop-color="#006F75" stop-opacity="0.32"/>'
                 '</linearGradient></defs>'
             )
+            gradient_rad = single_rad.replace('fill="#006F75"', 'fill="url(#g)"', 1)
             p.write_text(
                 f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">'
-                f'{defs_comment}{single_rad.replace("fill=\"#006F75\"", "fill=\"url(#g)\"", 1)}</svg>',
+                f'{defs_comment}{gradient_rad}</svg>',
                 encoding="utf-8",
             )
             self.assertEqual(verify_charts(p, 0.5)["failed"], 0)
@@ -1425,10 +1438,12 @@ class AdvancedChartTests(unittest.TestCase):
             dict(key="s", type="scatter_chart", frame=[40, 110, 210, 360],
                  reference_x=6100, series=[dict(name="A", x=[6000, 12000], y=[4, 8])]),
             dict(key="b", type="bubble_chart", frame=[40, 110, 320, 360],
-                 reference_x=30, series=[dict(name="A", x=[5, 80], y=[4, 8], size=[12, 6])]),
+                 reference_x=30, series=[dict(name="A", x=[5, 80], y=[4, 8], size=[5, 11])]),
         ):
             with self.subTest(key=ref_spec["key"]):
                 frag = render(ref_spec)
+                if ref_spec["type"] == "bubble_chart":
+                    self.assertEqual(_payload(ET.fromstring(frag))["axes"]["x"]["major_unit"], 15)
                 with tempfile.TemporaryDirectory() as tmp:
                     p = Path(tmp) / "ref.svg"
                     p.write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">{frag}</svg>', encoding="utf-8")
@@ -1538,12 +1553,26 @@ class ExpansionTests(unittest.TestCase):
                 self.assertEqual(second.read_text(), invalid)
                 self.assertEqual(self.first.read_text(), valid)
 
-    def test_waterfall_header_avoids_duplicate_unit_and_newline_category_message_is_clear(self):
-        wf = dict(_spec("waterfall_chart"), unit="k", value_title="Per Branch (£k / Year)")
-        rendered = render(wf)
-        self.assertIn("Per Branch (£k / Year)", rendered)
-        self.assertNotIn("(£k / Year) (k)", rendered)
+    def test_chartex_caption_keeps_exact_unit_once_in_svg_and_native_note(self):
+        for kind in ("waterfall_chart", "funnel_chart", "pareto_chart"):
+            for title, unit, expected in (
+                ("Revenue (forecast)", "USD", "Revenue (forecast) (USD)"),
+                ("Revenue (USDC)", "USD", "Revenue (USDC) (USD)"),
+                ("营收（万元）", "万元", "营收（万元）"),
+                ("Per Branch (£k / Year)", "k", "Per Branch (£k / Year)"),
+                (None, "USD", "Receipts (USD)"),
+            ):
+                with self.subTest(kind=kind, title=title):
+                    spec = dict(_spec(kind), unit=unit)
+                    if title:
+                        spec["value_title"] = title
+                    else:
+                        spec["series"] = [dict(spec["series"][0], name="Receipts (USD)")]
+                    group = ET.fromstring(render(spec))
+                    self.assertEqual(group.find(".//text").text, expected)
+                    self.assertEqual(_payload(group)["notes"][0]["text"], expected)
 
+    def test_newline_category_message_is_clear(self):
         bad_cat = dict(_spec(), categories=["Line 1\nLine 2", "B", "C", "D"])
         with self.assertRaisesRegex(ValueError, "single-line string"):
             render(bad_cat)

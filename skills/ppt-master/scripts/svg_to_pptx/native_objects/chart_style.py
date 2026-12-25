@@ -46,10 +46,10 @@ from .marker_common import (
     _chart_bool,
     _clean_hex,
     _compact_key,
+    _dominant_fallback_text_color,
     _fallback_bbox,
     _fallback_concentric_circle_radii,
     _fallback_shape_records,
-    _fallback_text_colors,
     _fallback_text_records,
     _fallback_visible_text_attr_values,
     _first_present,
@@ -65,7 +65,10 @@ from .marker_common import (
     _powerpoint_line_width_emu,
     _style_attr,
     _visible_fallback_texts,
+    radar_color_mismatches,
+    radar_contour_drift,
     radar_layers_color_compatible,
+    radar_series_vertices,
 )
 
 
@@ -168,9 +171,7 @@ def _fallback_chart_colors(
     inherited_styles: dict[str, str] | None = None,
 ) -> dict[str, str | None]:
     inherited_styles = inherited_styles or {}
-    text_color = _most_common_color(
-        _fallback_text_colors(elem, inherited_styles.get("fill"))
-    )
+    text_color = _dominant_fallback_text_color(elem, inherited_styles.get("fill"))
     shape_records = _fallback_shape_records(
         elem,
         inherited_stroke=(
@@ -1313,22 +1314,17 @@ def _merged_radar_contours(
     return contours
 
 
-def _radar_contour_color(contour: dict[str, Any], palette_set: set[str]) -> str | None:
-    colors = contour["fill_colors"] | contour["stroke_colors"]
-    if not colors:
-        return None
-    in_palette = colors & palette_set
-    if len(in_palette) == 1:
-        return next(iter(in_palette))
-    for single in (contour["fill_color"], contour["stroke_color"]):
-        if single and single in palette_set:
-            return single
-    if in_palette:
-        return sorted(in_palette)[0]
-    for single in (contour["fill_color"], contour["stroke_color"]):
-        if single:
-            return single
-    return sorted(colors)[0]
+def _radar_expected_rings(chart_data: dict[str, Any]) -> list[list[tuple[float, float]]]:
+    """Return the same series projections used by the independent geometry check."""
+    area = chart_data.get("plot_area")
+    axis = chart_data.get("axes", {}).get("value", {})
+    if not area or "minimum" not in axis or "maximum" not in axis:
+        return []
+    low, high = axis["minimum"], axis["maximum"]
+    center = area["x"] + area["width"] / 2, area["y"] + area["height"] / 2
+    radius = min(area["width"], area["height"]) / 2
+    limits = (high, low) if axis.get("reverse") else (low, high)
+    return [radar_series_vertices(item["values"], center, radius, limits) for item in chart_data["series"]]
 
 
 def _radar_fill_layer_warnings(
@@ -1433,27 +1429,11 @@ def _radar_stroke_layer_warnings(
     return warnings
 
 
-def _radar_series_style_warnings(
-    idx: int,
-    contour: dict[str, Any],
-    item: dict[str, Any],
-    *,
-    is_filled: bool,
-) -> list[str]:
-    warnings: list[str] = []
-    if is_filled:
-        pl_op = 1.0 if item.get("fill_opacity") is None else float(item["fill_opacity"])
-        warnings.extend(_radar_fill_layer_warnings(idx, contour, pl_op))
-    warnings.extend(
-        _radar_stroke_layer_warnings(idx, contour, item.get("line_width"), is_filled=is_filled)
-    )
-    return warnings
-
-
 def _radar_multi_layer_warnings(
     idx: int,
     layers: list[dict[str, Any]],
     item: dict[str, Any],
+    color: str,
     *,
     is_filled: bool,
 ) -> list[str]:
@@ -1467,6 +1447,11 @@ def _radar_multi_layer_warnings(
                 seen.add(msg)
                 warnings.append(msg)
 
+    for layer in layers:
+        add([
+            f"Native PPTX radar series {idx} {message}"
+            for message in radar_color_mismatches(color, layer["fill_colors"], layer["stroke_colors"])
+        ])
     fill_layers = [c for c in layers if c["has_fill"]]
     stroke_layers = [c for c in layers if c["has_stroke"]]
     if is_filled:
@@ -1506,19 +1491,6 @@ def _native_chart_radar_style_warnings(
         _fallback_data_shapes(elem, include_invisible=True),
         expected_count=len(series),
     )
-    if len(contours) > len(series):
-        # Drop unlabeled chrome rings (polygons whose visible colors are all outside the series palette).
-        series_colored = [
-            c for c in contours
-            if (
-                not (c["has_fill"] or c["has_stroke"])
-                or bool((c["fill_colors"] | c["stroke_colors"]) & palette_set)
-                or (c["fill_is_paint_server"] and not c["fill_colors"])
-                or (c["stroke_is_paint_server"] and not c["stroke_colors"])
-            )
-        ]
-        if 0 < len(series_colored) <= len(series):
-            contours = series_colored
     if not contours:
         if not is_filled:
             return [
@@ -1536,167 +1508,34 @@ def _native_chart_radar_style_warnings(
             ]
         return []
 
-    # Always prefer unambiguous series-color pairing so paint order cannot swap series styles.
-    matched: dict[int, dict[str, Any]] = {}
-    matched_multi: dict[int, list[dict[str, Any]]] = {}
-    used_contour_ids: set[int] = set()
-    color_to_series: dict[str, list[int]] = defaultdict(list)
-    for s_idx, color in enumerate(palette):
-        color_to_series[color].append(s_idx)
-    color_to_contours: dict[str, list[tuple[int, dict[str, Any]]]] = defaultdict(list)
-    for c_idx, contour in enumerate(contours):
-        color = _radar_contour_color(contour, palette_set)
-        if color:
-            color_to_contours[color].append((c_idx, contour))
-    for color, s_indices in color_to_series.items():
-        c_list = color_to_contours.get(color, [])
-        if len(s_indices) == len(c_list):
-            for s_idx, (c_idx, contour) in zip(s_indices, c_list):
-                matched[s_idx] = contour
-                used_contour_ids.add(c_idx)
-        elif len(s_indices) == 1 and len(c_list) > 1:
-            s_idx = s_indices[0]
-            matched_multi[s_idx] = [contour for _, contour in c_list]
-            used_contour_ids.update(c_idx for c_idx, _ in c_list)
+    rings = _radar_expected_rings(chart_data)
+    layers: list[list[dict[str, Any]]] = [[] for _ in series]
+    distances = [[radar_contour_drift(c["geometry_key"], ring) for ring in rings] for c in contours]
+    best = [min(column) for column in zip(*distances)]
+    for contour, drift in zip(contours, distances):
+        # Unlabeled grid rings can be off-palette. Never discard the closest
+        # contour for a series based on color, even when an extra grid exists.
+        colors = contour["fill_colors"] | contour["stroke_colors"]
+        if (len(contours) > len(series) and colors and not colors & palette_set
+                and all(d > minimum for d, minimum in zip(drift, best))):
+            continue
 
-    unmatched_series = [
-        s_idx for s_idx in range(len(series))
-        if s_idx not in matched and s_idx not in matched_multi
-    ]
-    unmatched_contours = [
-        contour for c_idx, contour in enumerate(contours) if c_idx not in used_contour_ids
-    ]
-    # If surplus unmatched contours are hidden duplicates, collapse excess hidden entries
-    # while preserving relative order so every remaining series is checked individually.
-    if unmatched_series and len(unmatched_contours) > len(unmatched_series):
-        visible_count = sum(1 for c in unmatched_contours if c["has_fill"] or c["has_stroke"])
-        if visible_count <= len(unmatched_series):
-            hidden_budget = len(unmatched_series) - visible_count
-            reduced: list[dict[str, Any]] = []
-            for contour in unmatched_contours:
-                if contour["has_fill"] or contour["has_stroke"]:
-                    reduced.append(contour)
-                elif hidden_budget > 0:
-                    reduced.append(contour)
-                    hidden_budget -= 1
-            unmatched_contours = reduced
-    if unmatched_series and len(unmatched_contours) == len(unmatched_series):
-        for s_idx, contour in zip(unmatched_series, unmatched_contours):
-            matched[s_idx] = contour
-        unmatched_series = []
-        unmatched_contours = []
+        # Only coincident data contours can use paint as a tie-breaker. Without
+        # a declared projection, preserve the verifier's series drawing order.
+        def priority(index: int) -> tuple[float, bool, int]:
+            distance = drift[index] if drift else math.inf
+            mismatches = len(radar_color_mismatches(
+                palette[index], contour["fill_colors"], contour["stroke_colors"]
+            )) if math.isfinite(distance) else 0
+            return distance, bool(layers[index]), mismatches
+
+        layers[min(range(len(series)), key=priority)].append(contour)
 
     warnings: list[str] = []
-    for s_idx in range(len(series)):
-        if s_idx in matched:
-            warnings.extend(
-                _radar_series_style_warnings(
-                    s_idx + 1, matched[s_idx], series[s_idx], is_filled=is_filled
-                )
-            )
-            continue
-        if s_idx in matched_multi:
-            warnings.extend(
-                _radar_multi_layer_warnings(
-                    s_idx + 1, matched_multi[s_idx], series[s_idx], is_filled=is_filled
-                )
-            )
-            continue
-
-    if unmatched_series:
-        visible_unmatched = [
-            c for c in unmatched_contours if c["has_fill"] or c["has_stroke"]
-        ]
-        required_visible = [
-            s_idx for s_idx in unmatched_series
-            if (not is_filled)
-            or quantize_ooxml_alpha(
-                1.0 if series[s_idx].get("fill_opacity") is None else float(series[s_idx]["fill_opacity"])
-            ) > 0
-            or series[s_idx].get("line_width") is not None
-        ]
-        seen_unmatched: set[str] = set()
-
-        def add_unmatched(items: list[str]) -> None:
-            for msg in items:
-                if msg not in seen_unmatched:
-                    seen_unmatched.add(msg)
-                    warnings.append(msg)
-
-        if len(visible_unmatched) < len(required_visible):
-            chart_label = "radarFilled" if is_filled else "radar"
-            add_unmatched([
-                f"Native PPTX {chart_label} fallback has only {len(visible_unmatched)} visible contour(s) "
-                f"for {len(required_visible)} series exporting visible fill or outline"
-            ])
-
-        def candidate_series_for(contour: dict[str, Any]) -> list[int]:
-            color = _radar_contour_color(contour, palette_set)
-            if color:
-                same_color = [s_idx for s_idx in unmatched_series if palette[s_idx] == color]
-                if same_color:
-                    return same_color
-            return unmatched_series
-
-        # Every visible unmatched contour must match the style of at least one candidate series.
-        for contour in visible_unmatched:
-            candidates = candidate_series_for(contour)
-            per_candidate = [
-                _radar_series_style_warnings(
-                    s_idx + 1, contour, series[s_idx], is_filled=is_filled
-                )
-                for s_idx in candidates
-            ]
-            if all(per_candidate):
-                add_unmatched(per_candidate[0])
-
-        # Every unmatched series must also have a distinct style-compatible contour.
-        if unmatched_contours:
-            compat: dict[int, list[int]] = {}
-            for s_idx in unmatched_series:
-                edges: list[int] = []
-                for c_idx, contour in enumerate(unmatched_contours):
-                    if (
-                        s_idx in candidate_series_for(contour)
-                        and not _radar_series_style_warnings(
-                            s_idx + 1, contour, series[s_idx], is_filled=is_filled
-                        )
-                    ):
-                        edges.append(c_idx)
-                compat[s_idx] = edges
-
-            match_contour_to_series: dict[int, int] = {}
-
-            def augment(s_idx: int, visited: set[int]) -> bool:
-                for c_idx in compat.get(s_idx, ()):
-                    if c_idx in visited:
-                        continue
-                    visited.add(c_idx)
-                    owner = match_contour_to_series.get(c_idx)
-                    if owner is None or augment(owner, visited):
-                        match_contour_to_series[c_idx] = s_idx
-                        return True
-                return False
-
-            matched_unmatched_series: set[int] = set()
-            for s_idx in unmatched_series:
-                if augment(s_idx, set()):
-                    matched_unmatched_series.add(s_idx)
-
-            for s_idx in unmatched_series:
-                if s_idx in matched_unmatched_series:
-                    continue
-                same_color_contours = [
-                    c for c in unmatched_contours if s_idx in candidate_series_for(c)
-                ]
-                pool = same_color_contours or unmatched_contours
-                for contour in pool:
-                    msgs = _radar_series_style_warnings(
-                        s_idx + 1, contour, series[s_idx], is_filled=is_filled
-                    )
-                    if msgs:
-                        add_unmatched(msgs)
-                        break
+    for index, group in enumerate(layers):
+        warnings.extend(_radar_multi_layer_warnings(
+            index + 1, group, series[index], palette[index], is_filled=is_filled,
+        ))
     return warnings
 
 

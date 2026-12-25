@@ -999,3 +999,26 @@ class TableRowHeightTests(unittest.TestCase):
             '</g>'
         )
         self.assertEqual(_visible_fallback_texts(marker), ["الوسطى والشرقية والغربية", "HelloWorld"])
+
+    def test_nested_wrapped_line_preserves_table_cell_text(self) -> None:
+        from svg_to_pptx.native_objects.marker_common import _visible_fallback_texts
+
+        for content in (
+            '<tspan fill="#1F2937">Wor</tspan><tspan>ld</tspan>',
+            '<a href="https://example.com"><tspan>Wor</tspan>ld</a>',
+            '<tspan opacity="0">Hidden</tspan><tspan><tspan>World</tspan></tspan>',
+        ):
+            with self.subTest(content=content):
+                marker = ET.fromstring(
+                    '<g data-pptx-replace-with="table" data-pptx-bounds="0 0 180 100">'
+                    '<metadata type="application/json">'
+                    '{"schema":"ppt-master.semantic-table.v2","x":0,"y":0,"width":180,"height":100,'
+                    '"columns":[{"text":"Region","align":"l","color":"#000000"}],'
+                    '"column_widths":[180],"row_heights":[40,60],"rows":[["Hello World"]]}'
+                    '</metadata><text x="12" y="22">Region</text>'
+                    '<text x="12" y="60" fill="#1F2937">Hello'
+                    f'<tspan x="12" dy="22" data-paragraph-join-space="1">{content}</tspan>'
+                    '</text></g>'
+                )
+                self.assertEqual(_visible_fallback_texts(marker), ["Region", "Hello World"])
+                self.assertEqual(native_object_projection_warnings(marker), [])

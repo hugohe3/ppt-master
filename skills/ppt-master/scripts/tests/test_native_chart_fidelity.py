@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 import unittest
@@ -203,6 +204,114 @@ class ChartExPayloadGuardTests(unittest.TestCase):
 
 
 class ClassicSeriesStyleTests(unittest.TestCase):
+    def test_radar_colors_follow_data_geometry_before_paint_order(self) -> None:
+        from svg_to_pptx.native_objects import (
+            native_object_projection_warnings,
+            validate_native_object_marker_with_warnings,
+        )
+        from svg_to_pptx.pptx_package.cli import _native_object_preflight_findings
+        from visualization_layout import render
+        from visualization_layout.verify_charts import verify_charts
+
+        radar = render({
+            "key": "rad", "type": "radar_chart", "frame": [60, 165, 560, 460], "style": "filled",
+            "categories": ["A", "B", "C", "D"],
+            "series": [{"name": "S1", "values": [4, 7, 6, 5]}, {"name": "S2", "values": [2, 5, 3, 8]}],
+        })
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "01.svg"
+            for edit in ("palette", "fill", "stroke", "winding", "zero-ends"):
+                with self.subTest(edit=edit):
+                    root = ET.fromstring(f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{radar}</svg>')
+                    marker = root[0]
+                    area = marker.find("{*}g")
+                    first, second = area.findall("{*}polygon")
+                    if edit == "palette":
+                        metadata = marker.find("{*}metadata")
+                        payload = json.loads(metadata.text)
+                        payload["style"]["colors"].reverse()
+                        metadata.text = json.dumps(payload)
+                    elif edit == "zero-ends":
+                        metadata = marker.find("{*}metadata")
+                        payload = json.loads(metadata.text)
+                        payload["series"][0]["values"] = [0, 7, 6, 0]
+                        metadata.text = json.dumps(payload)
+                        ring = first.get("points").split()
+                        area_box = payload["plot_area"]
+                        cx = area_box["x"] + area_box["width"] / 2
+                        cy = area_box["y"] + area_box["height"] / 2
+                        ring[0] = ring[-1] = f"{cx},{cy}"
+                        first.set("points", " ".join(ring))
+                    elif edit == "winding":
+                        ring = first.get("points").split()
+                        first.set("points", " ".join(reversed(ring[1:] + ring[:1])))
+                        area.remove(first)
+                        area.append(first)
+                    else:
+                        first.set(edit, second.get(edit))
+                    path.write_bytes(ET.tostring(root))
+                    warnings = native_object_projection_warnings(marker, document_root=root)
+                    verification = verify_charts(path, .5)
+                    if edit in ("winding", "zero-ends"):
+                        self.assertEqual(warnings, [])
+                        self.assertEqual(verification["failed"], 0, verification)
+                        continue
+                    self.assertTrue(any("series 1" in w and "series color" in w for w in warnings), warnings)
+                    self.assertEqual(verification["failed"], 1, verification)
+                    self.assertIn("series color", verification["results"][0]["error"])
+                    if edit == "palette":
+                        reported = validate_native_object_marker_with_warnings(marker, document_root=root)
+                        self.assertTrue(all("blocks --native-charts-and-tables" in w for w in reported), reported)
+                        _, findings = _native_object_preflight_findings([path])
+                        self.assertTrue(any("series 2" in w for _, _, w in findings), findings)
+
+    def test_dominant_text_color_counts_visible_characters_across_tspans(self) -> None:
+        from svg_to_pptx.native_objects.chart_style import _fallback_chart_colors
+
+        for label in (
+            '123456789',
+            '1<tspan font-weight="bold">2</tspan>3<tspan>4</tspan>5<tspan>6</tspan>7<tspan>8</tspan>9',
+        ):
+            with self.subTest(label=label):
+                marker = _marker(
+                    '<text fill="#112233">Volume</text><text fill="#112233">Units</text>'
+                    f'<text fill="#CC0000">      {label}     <tspan opacity="0">Hidden</tspan></text>'
+                )
+                self.assertEqual(_fallback_chart_colors(marker)["text_color"], "112233")
+                warnings = _native_chart_chrome_warnings(marker, _bar_payload(style={"text_color": "#112233"}))
+                self.assertFalse(any("style.text_color" in warning for warning in warnings))
+
+    def test_projected_gradient_paints_match_export_beyond_visible_axis(self) -> None:
+        from svg_to_pptx.drawingml.styles import build_gradient_fill, extract_gradient_stop_paints
+        from svg_to_pptx.native_objects import native_object_projection_warnings
+        from visualization_layout import render
+
+        gradient = (
+            '<linearGradient id="off" x1="101%" x2="110%" y1="0" y2="0">'
+            '<stop offset="0" stop-color="#006F75" stop-opacity="0"/>'
+            '<stop offset="1" stop-color="#006F75" stop-opacity="1"/></linearGradient>'
+        )
+        grad = ET.fromstring(gradient)
+        self.assertEqual(extract_gradient_stop_paints(grad, .32), [("006F75", 0)] * 2)
+        self.assertEqual(build_gradient_fill(grad, .32).count('<a:alpha val="0"/>'), 2)
+        radar = render({
+            "key": "rad", "type": "radar_chart", "frame": [60, 165, 560, 460], "style": "filled",
+            "categories": ["A", "B", "C", "D"], "series": [{"name": "S1", "values": [4, 7, 6, 5]}],
+        })
+        root = ET.fromstring(f'<svg xmlns="{SVG_NS}"><defs>{gradient}</defs>{radar}</svg>')
+        root[1].find("./{*}g/{*}polygon").set("fill", "url(#off)")
+        warnings = native_object_projection_warnings(root[1], document_root=root)
+        self.assertTrue(any("fill-opacity (0)" in msg for msg in warnings), warnings)
+        # Gradients may shade the series color, which must be a visible stop.
+        projected = root[0][0]
+        projected.attrib.update(x1="0%", x2="100%")
+        projected[0].set("stop-opacity", "1")
+        projected[1].set("stop-color", "#045052")
+        self.assertEqual(native_object_projection_warnings(root[1], document_root=root), [])
+        projected[0].set("stop-color", "#CC3333")
+        warnings = native_object_projection_warnings(root[1], document_root=root)
+        self.assertTrue(any("fallback fill" in msg and "series color" in msg for msg in warnings), warnings)
+
     def test_bubble_fill_preserves_the_outline_and_other_series(self) -> None:
         points = {"x": [110, 108], "y": [100, 80], "size": [95, 95]}
         payload = {"type": "bubble", "series": [dict(points, fill_opacity=0.52), points]}
@@ -273,7 +382,6 @@ class ClassicSeriesStyleTests(unittest.TestCase):
             "categories": ["A", "B", "C", "D"],
             "series": [{"name": "S1", "values": [4, 7, 6, 5]}, {"name": "S2", "values": [2, 5, 3, 8]}],
         })
-        import json
         for field, value in (("fill_opacity", 1), ("fill_opacity", 0.28), ("line_width", 1.5), ("line_width", None)):
             doc = ET.fromstring(f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{rf_svg}</svg>')
             marker = doc[0]
@@ -352,7 +460,7 @@ class ClassicSeriesStyleTests(unittest.TestCase):
         doc_hex8 = ET.fromstring(f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{rf_svg}</svg>')
         for p in doc_hex8[0].findall(f".//{{{SVG_NS}}}polygon"):
             if p.get("fill") not in (None, "none"):
-                p.set("stroke", "#006F75FF")
+                p.set("stroke", p.get("stroke") + "FF")
         self.assertEqual(native_object_projection_warnings(doc_hex8[0], document_root=doc_hex8), [])
 
         for mutate in ("parent-opacity", "rgba-zero"):
@@ -1064,8 +1172,52 @@ class SpacingTests(unittest.TestCase):
 
 
 class CompanionPlacementTests(unittest.TestCase):
+    def test_chart_chrome_uses_ancestor_stroke_and_document_gradient_in_export(self) -> None:
+        from svg_to_pptx.drawingml.converter import convert_svg_to_slide_shapes
+        from svg_to_pptx.native_objects import (
+            native_object_projection_warnings,
+            stamp_native_fallback_baseline,
+            validate_native_object_marker_with_warnings,
+        )
+
+        payload = _bar_payload(x=100, y=100, width=600, height=300, title="Sales",
+                               axis_titles={"value": "USD"})
+        for visible in (True, False):
+            with self.subTest(visible=visible), tempfile.TemporaryDirectory() as tmp:
+                paint = 'stroke="#006F75" fill="none"' if visible else 'fill="url(#hidden)"'
+                root = ET.fromstring(
+                    f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">'
+                    '<defs><linearGradient id="hidden">'
+                    '<stop offset="0" stop-color="#123456" stop-opacity="0"/>'
+                    '<stop offset="1" stop-color="#123456" stop-opacity="0"/>'
+                    '</linearGradient></defs>'
+                    f'<g {paint}><g id="sales" data-pptx-replace-with="chart">'
+                    f'<metadata type="application/json">{json.dumps(payload)}</metadata>'
+                    '<text x="120" y="120">Sales</text><text x="120" y="210">USD</text>'
+                    '</g></g></svg>'
+                )
+                marker = root[1][0]
+                stamp_native_fallback_baseline(marker, document_root=root)
+                for check in (native_object_projection_warnings, validate_native_object_marker_with_warnings):
+                    if visible:
+                        self.assertEqual(check(marker, document_root=root), [])
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, "title='Sales'.*axis_titles.value='USD'"):
+                            check(marker, document_root=root)
+                path = Path(tmp) / "01.svg"
+                path.write_bytes(ET.tostring(root))
+                _, _, _, _, parts, _ = convert_svg_to_slide_shapes(path, resource_root=path.parent, native_objects=True)
+                chart = next(data for name, data in parts.items() if name.startswith("ppt/charts/chart"))
+                for text in (b"Sales", b"USD"):
+                    self.assertEqual(text in chart, visible)
+
+                marker.find("{*}metadata").text = json.dumps(
+                    _bar_payload(x=100, y=100, width=600, height=300, notes=["Sales", "USD"])
+                )
+                warnings = native_object_projection_warnings(marker, document_root=root)
+                self.assertEqual(any("companion text is not visible" in w for w in warnings), not visible)
+
     def test_svg_first_companion_may_carry_only_its_width(self) -> None:
-        import json
         import re
         import tempfile
 
@@ -1113,7 +1265,6 @@ class CompanionPlacementTests(unittest.TestCase):
         self.assertEqual(off_y + ext_cy, px_to_emu(120 + 18 * 0.25))
 
     def test_svg_first_companion_sits_on_the_fallback_baseline(self) -> None:
-        import json
         import re
         import tempfile
 

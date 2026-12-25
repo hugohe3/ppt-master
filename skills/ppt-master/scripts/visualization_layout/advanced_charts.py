@@ -17,6 +17,7 @@ Dependencies:
 from __future__ import annotations
 
 import math
+import re
 from decimal import Decimal
 
 from compact_svg_coordinates import format_coordinate as fmt
@@ -35,9 +36,9 @@ def _header(d):
     v, s = d.v, d.v.size
     caption = v.data.get("value_title", "")
     if unit := v.data.get("unit"):
-        if not caption:
-            caption = f"{v.data['series'][0]['name']} ({unit})"
-        elif "(" not in caption and f"({unit})" not in caption:
+        caption = caption or v.data["series"][0]["name"]
+        # Punctuation (including currency signs and full-width brackets) delimits units.
+        if not re.search(rf"(?<!\w){re.escape(unit)}(?!\w)", caption):
             caption = f"{caption} ({unit})"
     if not caption:
         return 0

@@ -1073,6 +1073,9 @@ class ProjectManager:
             input_path = Path(item)
             suffix = input_path.suffix.lower()
             original = resolved[item]
+            # Its Markdown may have already moved this sidecar out of the input directory.
+            if original in propagated_profiles:
+                continue
             if suffix in IMAGE_ASSET_SUFFIXES and original in imported_images:
                 continue
             archived_member = archived_members.get(original)
@@ -1134,10 +1137,6 @@ class ProjectManager:
                     f"project. Pass --copy to preserve it.",
                     file=sys.stderr,
                 )
-
-            if original in propagated_profiles:
-                # Already archived as a companion .conversion_profile.json beside its Markdown.
-                continue
 
             if suffix in BITMAP_IMAGE_SUFFIXES and original in propagated_images:
                 # An equivalent archive leaves its input in place. An outside symlink

@@ -49,9 +49,9 @@ _ACCENT_COMMAND_BY_CHARACTER = {
 _GROUP_COMMANDS = {
     ("⏞", "top", "bot"): "overbrace",
     ("⏟", "bot", "top"): "underbrace",
-    ("→", "bot", "top"): "underrightarrow",
-    ("←", "bot", "top"): "underleftarrow",
-    ("↔", "bot", "top"): "underleftrightarrow",
+    ("→", "bot", "top"): "xrightarrow",
+    ("←", "bot", "top"): "xleftarrow",
+    ("↔", "bot", "top"): "xleftrightarrow",
     ("→", "top", "bot"): "overrightarrow",
     ("←", "top", "bot"): "overleftarrow",
     ("↔", "top", "bot"): "overleftrightarrow",
@@ -261,6 +261,18 @@ def _serialize_node(element: ET.Element, *, alignment: bool = False) -> str:
     return f"\\textcolor{{#{color}}}{{{source}}}" if color is not None else source
 
 
+def _group_command(element: ET.Element) -> str:
+    key = (
+        _property_value(element, "groupChrPr", "chr", ""),
+        _property_value(element, "groupChrPr", "pos", "top"),
+        _property_value(element, "groupChrPr", "vertJc", "bot"),
+    )
+    command = _GROUP_COMMANDS.get(key)
+    if command is None:
+        raise FormulaImportError(f"unsupported reversible group character: {key!r}")
+    return command
+
+
 def _serialize_node_content(element: ET.Element, *, alignment: bool = False) -> str:
     name = _local_name(element)
     if name == "r":
@@ -352,18 +364,21 @@ def _serialize_node_content(element: ET.Element, *, alignment: bool = False) -> 
         command = "overline" if position == "top" else "underline"
         return f"\\{command}{{{_serialize_argument(element, 'e')}}}"
     if name == "groupChr":
-        key = (
-            _property_value(element, "groupChrPr", "chr", ""),
-            _property_value(element, "groupChrPr", "pos", "top"),
-            _property_value(element, "groupChrPr", "vertJc", "bot"),
-        )
-        command = _GROUP_COMMANDS.get(key)
-        if command is None:
-            raise FormulaImportError(f"unsupported reversible group character: {key!r}")
-        return f"\\{command}{{{_serialize_argument(element, 'e')}}}"
+        return f"\\{_group_command(element)}{{{_serialize_argument(element, 'e')}}}"
     if name == "limLow":
-        base = _serialize_argument(element, "e")
         lower = _serialize_argument(element, "lim")
+        body = element.find(f"{_M}e")
+        if body is not None and len(body) == 1 and body[0].tag == f"{_M}groupChr":
+            arrow = body[0]
+            command = _group_command(arrow)
+            if command.startswith("x"):
+                if not lower:
+                    return _serialize_node(arrow)
+                # A separately colored base needs its own scope outside the lower label.
+                control = arrow.find(f"{_M}groupChrPr/{_M}ctrlPr/{_A}rPr")
+                if _drawing_color(control) is None and "]" not in lower:
+                    return f"\\{command}[{lower}]{{{_serialize_argument(arrow, 'e')}}}"
+        base = _serialize_argument(element, "e")
         return f"\\underset{{{lower}}}{{{base}}}"
     if name == "limUpp":
         base = _serialize_argument(element, "e")

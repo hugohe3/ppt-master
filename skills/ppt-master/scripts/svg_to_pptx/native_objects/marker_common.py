@@ -677,19 +677,18 @@ def _canonical_contour_geometry(
         min_x = min(p[0] for p in all_float_pts)
         min_y = min(p[1] for p in all_float_pts)
         origin = (px_to_emu(min_x), px_to_emu(min_y))
-        if (
-            commands[0].cmd == "M"
-            and commands[-1].cmd == "Z"
-            and all(cmd.cmd == "L" for cmd in commands[1:-1])
-        ):
+        closed_path = commands[-1].cmd == "Z"
+        segments = transformed_cmds[:-1] if closed_path else transformed_cmds
+        if commands[0].cmd == "M" and all(cmd == "L" for cmd, _ in segments[1:]):
             rel_pts = [
                 (px_to_emu(x - min_x), px_to_emu(y - min_y))
-                for _, cmd_pts in transformed_cmds[:-1]
+                for _, cmd_pts in segments
                 for x, y in cmd_pts
             ]
-            ring = _canonical_closed_ring(rel_pts)
-            if ring is not None:
-                return (origin, ring)
+            if closed_path or rel_pts[0] == rel_pts[-1]:
+                ring = _canonical_closed_ring(rel_pts)
+                if ring is not None:
+                    return (origin, ring)
         canonical_cmds: list[tuple[Any, ...]] = []
         for cmd_name, cmd_pts in transformed_cmds:
             coords: list[int] = []
@@ -746,6 +745,78 @@ def radar_layers_color_compatible(
 ) -> bool:
     """Require known overlapping RGB paint colors before merging complementary layers."""
     return bool(first_colors and second_colors and (first_colors & second_colors))
+
+
+def radar_series_vertices(
+    values: list[float],
+    center: tuple[float, float],
+    radius: float,
+    limits: tuple[float, float],
+) -> list[tuple[float, float]]:
+    """Project a workbook series clockwise from the top spoke."""
+    cx, cy = center
+    low, high = limits
+    vertices = []
+    for index, value in enumerate(values):
+        angle = math.tau * index / len(values)
+        distance = radius * ((value - low) / (high - low))
+        vertices.append((cx + distance * math.sin(angle), cy - distance * math.cos(angle)))
+    return vertices
+
+
+def radar_ring_alignment(
+    ring: list[tuple[float, float]],
+    vertices: list[tuple[float, float]],
+    closing: tuple[float, float] | None = None,
+) -> tuple[float, int, int]:
+    """Return minimum coordinate drift, start index and winding for one closed contour."""
+    best = math.inf, 0, 1
+    for shift in range(len(ring)):
+        for step in (1, -1):
+            drift = 0.0
+            for index, (x, y) in enumerate(vertices):
+                ax, ay = ring[(shift + step * index) % len(ring)]
+                drift = max(drift, abs(ax - x), abs(ay - y))
+                if drift >= best[0]:
+                    break
+            if closing is not None:
+                x, y = vertices[(-shift * step) % len(ring)]
+                drift = max(drift, abs(closing[0] - x), abs(closing[1] - y))
+            if drift < best[0]:
+                best = drift, shift, step
+    return best
+
+
+def radar_contour_drift(
+    geometry: tuple[Any, ...] | None,
+    vertices: list[tuple[float, float]],
+) -> float:
+    """Match a quantized DrawingML contour to the projected workbook vertices."""
+    if not geometry:
+        return math.inf
+    (ox, oy), (kind, points) = geometry
+    # Canonical rings omit a repeated closing vertex. Both end spokes
+    # may also represent genuine zero values at the chart center.
+    while len(vertices) > len(points) and vertices[0] == vertices[-1]:
+        vertices = vertices[:-1]
+    if kind != "closed" or len(points) != len(vertices):
+        return math.inf
+    ring = [((ox + x) / EMU_PER_PX, (oy + y) / EMU_PER_PX) for x, y in points]
+    return radar_ring_alignment(ring, vertices)[0]
+
+
+def radar_color_mismatches(
+    expected: str,
+    fill_colors: frozenset[str],
+    stroke_colors: frozenset[str],
+) -> list[str]:
+    """Check each visible paint independently against its series color."""
+    return [
+        f"fallback {channel} {'/'.join('#' + rgb for rgb in sorted(colors))} "
+        f"differs from series color #{expected}"
+        for channel, colors in (("fill", fill_colors), ("stroke", stroke_colors))
+        if colors and expected not in colors
+    ]
 
 
 def _build_fallback_parent_map(
@@ -916,10 +987,8 @@ def _fallback_shape_records(
             (child.get("id") or "").strip().lower() == f"{_root_id}-chartarea"
             for child in elem
         )
-        ancestors = _FALLBACK_ANCESTOR_CHAIN.get()
+        ancestors, _defs_by_id = _FALLBACK_DOCUMENT.get()
         _parent_by_id = _build_fallback_parent_map(elem, ancestors)
-        doc_root = ancestors[0] if ancestors and _local_tag(ancestors[0]) == "svg" else None
-        _defs_by_id = _collect_document_defs(doc_root) if doc_root is not None else None
     tag = _local_tag(elem)
     if tag == "metadata" or tag in {"defs", "clipPath", "mask", "filter", "style"}:
         return []
@@ -1124,9 +1193,9 @@ _FALLBACK_ANCESTOR_MATRIX: contextvars.ContextVar[
 _FALLBACK_ANCESTOR_OPACITY: contextvars.ContextVar[float] = (
     contextvars.ContextVar("_FALLBACK_ANCESTOR_OPACITY", default=1.0)
 )
-_FALLBACK_ANCESTOR_CHAIN: contextvars.ContextVar[tuple[ET.Element, ...]] = (
-    contextvars.ContextVar("_FALLBACK_ANCESTOR_CHAIN", default=())
-)
+_FALLBACK_DOCUMENT: contextvars.ContextVar[
+    tuple[tuple[ET.Element, ...], dict[str, ET.Element] | None]
+] = contextvars.ContextVar("_FALLBACK_DOCUMENT", default=((), None))
 
 
 def inherited_text_attrs(chain: Iterable[ET.Element]) -> dict[str, str]:
@@ -1167,18 +1236,21 @@ def fallback_text_inheritance(
     ancestor_matrix: tuple[float, float, float, float, float, float] = IDENTITY_MATRIX,
     ancestor_opacity: float = 1.0,
     ancestor_chain: tuple[ET.Element, ...] = (),
+    definitions: dict[str, ET.Element] | None = None,
 ) -> Iterator[None]:
     """Let fallback text/shape records start from inherited attributes and transforms."""
+    if definitions is None and ancestor_chain and _local_tag(ancestor_chain[0]) == "svg":
+        definitions = _collect_document_defs(ancestor_chain[0])
     token = _FALLBACK_TEXT_INHERITANCE.set(
         {name: value for name, value in values.items() if name in _INHERITED_FALLBACK_ATTRS}
     )
     matrix_token = _FALLBACK_ANCESTOR_MATRIX.set(ancestor_matrix)
     opacity_token = _FALLBACK_ANCESTOR_OPACITY.set(ancestor_opacity)
-    chain_token = _FALLBACK_ANCESTOR_CHAIN.set(ancestor_chain)
+    document_token = _FALLBACK_DOCUMENT.set((ancestor_chain, definitions))
     try:
         yield
     finally:
-        _FALLBACK_ANCESTOR_CHAIN.reset(chain_token)
+        _FALLBACK_DOCUMENT.reset(document_token)
         _FALLBACK_ANCESTOR_OPACITY.reset(opacity_token)
         _FALLBACK_ANCESTOR_MATRIX.reset(matrix_token)
         _FALLBACK_TEXT_INHERITANCE.reset(token)
@@ -1200,6 +1272,10 @@ class _VisibleTextSegment:
     fill_visible: bool
     weight: str | None
     attr_value: str | None
+
+    @property
+    def character_count(self) -> int:
+        return len("".join(self.text.split()))
 
 
 def _text_paint_visibility(
@@ -1260,6 +1336,7 @@ def _collect_visible_text_segments(
 ) -> list[_VisibleTextSegment]:
     """Collect painted text segments inside one ``<text>`` subtree."""
     segments: list[_VisibleTextSegment] = []
+    pending_join_space = False
 
     def visit(
         node: ET.Element,
@@ -1274,6 +1351,7 @@ def _collect_visible_text_segments(
         cur_attr: str | None,
         is_root: bool,
     ) -> None:
+        nonlocal pending_join_space
         if not is_root:
             tag = _local_tag(node)
             if tag in {"defs", "clipPath", "mask", "filter", "style", "metadata"}:
@@ -1322,7 +1400,11 @@ def _collect_visible_text_segments(
         else:
             any_visible, solid_fill_visible = False, False
 
-        pending_join_space = not is_root and node.get("data-paragraph-join-space") == "1"
+        # A wrapped line may start with nested spans, a link or hidden ink.
+        # Only the first painted run consumes the separator, within this line.
+        starts_join = not pending_join_space and node.get("data-paragraph-join-space") == "1"
+        if starts_join:
+            pending_join_space = True
 
         def emit(chunk: str | None) -> None:
             nonlocal pending_join_space
@@ -1371,6 +1453,8 @@ def _collect_visible_text_segments(
                 False,
             )
             emit(child.tail)
+        if starts_join:
+            pending_join_space = False
 
     visit(
         text_elem,
@@ -1418,10 +1502,8 @@ def _iter_visible_fallback_text_nodes(
         except ValueError:
             outer_stroke_w = 1.0
     outer_op = _FALLBACK_ANCESTOR_OPACITY.get()
-    ancestors = _FALLBACK_ANCESTOR_CHAIN.get()
+    ancestors, defs_by_id = _FALLBACK_DOCUMENT.get()
     parent_by_id = _build_fallback_parent_map(elem, ancestors)
-    doc_root = ancestors[0] if ancestors and _local_tag(ancestors[0]) == "svg" else None
-    defs_by_id = _collect_document_defs(doc_root) if doc_root is not None else None
     results: list[tuple[ET.Element, list[_VisibleTextSegment], tuple[str, ...]]] = []
 
     def walk(
@@ -1553,7 +1635,7 @@ def _dominant_text_style(
     counts: dict[tuple[str | None, str | None], int] = {}
     for seg in segments:
         key = (seg.fill, seg.weight)
-        counts[key] = counts.get(key, 0) + len("".join(seg.text.split()))
+        counts[key] = counts.get(key, 0) + seg.character_count
         if seg.text and runs is not None:
             runs.append(
                 _FallbackTextRun(
@@ -1620,12 +1702,11 @@ def _fallback_text_records(
     if inherited_anchor is _UNSET:
         inherited_anchor = outer.get("text-anchor")
     if _is_root:
-        ancestors = _FALLBACK_ANCESTOR_CHAIN.get()
+        ancestors, definitions = _FALLBACK_DOCUMENT.get()
         if _parent_by_id is None:
             _parent_by_id = _build_fallback_parent_map(elem, ancestors)
         if _defs_by_id is None:
-            doc_root = ancestors[0] if ancestors and _local_tag(ancestors[0]) == "svg" else None
-            _defs_by_id = _collect_document_defs(doc_root) if doc_root is not None else None
+            _defs_by_id = definitions
         if _fill_opacity is _UNSET:
             _fill_opacity = _parse_inherited_opacity(outer.get("fill-opacity"), 1.0)
         if _stroke is _UNSET:
@@ -1768,22 +1849,22 @@ def _fallback_concentric_circle_radii(elem: ET.Element) -> list[float]:
     return sorted({round(radius, 3) for radius in radii})
 
 
-def _fallback_text_colors(
+def _dominant_fallback_text_color(
     elem: ET.Element,
     inherited_fill: str | None = None,
-) -> list[str]:
-    colors: list[str] = []
+) -> str | None:
+    counts: dict[str, int] = {}
     for _node, segments, _labels in _iter_visible_fallback_text_nodes(
         elem,
         inherited_fill=inherited_fill if inherited_fill is not None else _UNSET,
-        inherited_explicit_fill=inherited_fill,
+        inherited_explicit_fill=inherited_fill if inherited_fill is not None else _UNSET,
     ):
         for seg in segments:
-            if seg.text.strip() and seg.fill_visible and seg.explicit_fill:
+            if seg.fill_visible and seg.explicit_fill:
                 color = _hex_or_none(seg.explicit_fill)
-                if color:
-                    colors.append(color)
-    return colors
+                if color and (weight := seg.character_count):
+                    counts[color] = counts.get(color, 0) + weight
+    return max(counts, key=counts.get, default=None)
 
 
 def _fallback_stroke_colors(

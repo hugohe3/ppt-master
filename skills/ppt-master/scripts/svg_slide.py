@@ -1029,11 +1029,11 @@ class Slide:
         if adjust is not None and not isinstance(adjust, Mapping):
             from preset_shape_svg import _parse_adjustments
 
-            if (not isinstance(adjust, Sequence) or isinstance(adjust, (str, bytes))
+            if (not isinstance(adjust, Sequence) or not adjust or isinstance(adjust, (str, bytes))
                     or not all(isinstance(v, str) for v in adjust)):
                 raise ValueError("Supply an adjustment mapping or a sequence of NAME=FORMULA strings")
             adjust = _parse_adjustments(adjust)
-        values = normalize_preset_adjustments(adjust or {})
+        values = normalize_preset_adjustments(adjust)
         _validate_adjustments(preset, values)
         layout = authored_preset_layout(preset, (x, y, w, h), adjustments=values, rotate=rotate)
         return {
@@ -1968,6 +1968,8 @@ class Group:
         Rotation uses the measured box center.
         An optional container must enclose the rotated frame in slide coordinates.
         """
+        if not isinstance(italic, bool):
+            raise ValueError("italic must be a boolean")
         if italic:
             if style not in ("normal", "italic"):
                 raise ValueError("Pass either italic=True or style=..., not conflicting values")

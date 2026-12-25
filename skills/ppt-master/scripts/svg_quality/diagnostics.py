@@ -306,7 +306,8 @@ _PROJECT_HINTS = {
     "pptx_structure": "Check the reported Master/Layout and slot declarations against the selected prototype.",
     "visual_craft": "Upgrade visual variety, surface depth, and native visual carriers before publishing.",
     "deck_table_overuse": (
-        "Limit full-page text tables to 1-2 slides; convert multi-region, process, or numeric slides into geo_map.py maps, diagrams, or charts."
+        "Keep full-page tables within the reported limit. Use maps for regions, diagrams for processes, "
+        "and charts for quantitative comparisons."
     ),
 }
 

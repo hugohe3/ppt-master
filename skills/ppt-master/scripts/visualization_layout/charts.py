@@ -44,6 +44,7 @@ from .spec import (
     XY,
     LayoutError,
     Visual,
+    native_enabled,
 )
 
 
@@ -378,9 +379,10 @@ def _scatter(d, series, x_scale, y_scale):
         largest = max(max(row["size"]) for row in series)
         max_radius = min(d.w, d.h) * 0.08
         # At bubbleScale=100 the LibreOffice preview draws the largest bubble
-        # about a quarter of the short plot dimension across. Reserve space
-        # for that footprint in both projections so their labels match.
+        # about a quarter of the short plot dimension across. Use that
+        # footprint for native axis clearance as well as point labels.
         label_radius = min(d.w, d.h) / 8
+        native = native_enabled(d.v.data)
     for row, color in zip(series, d.colors):
         for i, (a, b) in enumerate(zip(row["x"], row["y"])):
             x, y = d.x + d.w * x_scale.fraction(a), d.y + d.h * (1 - y_scale.fraction(b))
@@ -390,7 +392,8 @@ def _scatter(d, series, x_scale, y_scale):
                 radius = max_radius * factor
                 if fmt(radius) == "0":
                     raise LayoutError("Bubble below SVG precision", d.v.width * 2, d.v.height * 2)
-                outer = radius + 0.75  # Include half of the 1.5px bubble stroke.
+                edge = label_radius * factor + 1
+                outer = edge if native else radius + 0.75  # Half of the SVG stroke.
                 if (x - outer < d.v.x - 0.01 or x + outer > d.v.x + d.v.width + 0.01
                         or y - outer < d.v.y - 0.01 or y + outer > d.v.y + d.v.height + 0.01
                         or any(circle_hits_box(x, y, outer, b) for b in d.bounds)):
@@ -402,7 +405,7 @@ def _scatter(d, series, x_scale, y_scale):
                         stroke=color, stroke_width=1.5)
             else:
                 element(group, "circle", cx=x, cy=y, r=radius, fill=color)
-            edge = (label_radius * factor if bubbles else radius) + 1
+                edge = radius + 1
             d.circles.append((x, y, edge))
             if "labels" in row:
                 labels.append((row["labels"][i], x, y, edge))

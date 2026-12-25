@@ -1034,6 +1034,73 @@ class VerticalAlignmentTests(unittest.TestCase):
     label = '<text x="128" y="119" font-size="20">Label</text>'
     card = '<rect x="100" y="100" width="250" height="118" fill="#FFFFFF"/>'
 
+    def _chamfer_warning(self, svg: str) -> bool:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / '01_card.svg'
+            path.write_text(svg, encoding='utf-8')
+            result = SVGQualityChecker(quick_generate=True).check_file(str(path))
+        self.assertEqual(result['errors'], [])
+        return any(d['rule'] == 'chamfered_top_rect_band' for d in result['diagnostics'])
+
+    def test_top_band_uses_preset_guides_independently_of_box_classification(self) -> None:
+        for preset in (
+            'snip1Rect', 'snip2SameRect', 'snip2DiagRect', 'snipRoundRect', 'plaque', 'bevel', 'octagon',
+        ):
+            with self.subTest(preset=preset):
+                slide = Slide()
+                slide.group('card').preset(preset, 80, 120, 400, 220, fill='#FFAABB')
+                slide.group('band').rect(80, 120, 400, 8, fill='#123456')
+                self.assertTrue(self._chamfer_warning(slide.render()))
+
+        for preset, adjust, x, expected in (
+            ('snip2DiagRect', None, 280, True),
+            ('snip2DiagRect', None, 80, False),
+            ('snip2DiagRect', {'adj1': 20000, 'adj2': 0}, 280, False),
+            ('snip2DiagRect', {'adj1': 20000, 'adj2': 0}, 80, True),
+            ('snip1Rect', {'adj': 0}, 280, False),
+            ('snipRoundRect', {'adj2': 0}, 280, False),
+            ('snip2SameRect', {'adj1': 0, 'adj2': 18000}, 80, False),
+        ):
+            with self.subTest(preset=preset, adjust=adjust, x=x):
+                slide = Slide()
+                g = slide.group('card')
+                g.preset(preset, 80, 120, 400, 220, fill='#FFAABB', adjust=adjust)
+                g.rect(x, 120, 200, 8, fill='#123456')
+                self.assertEqual(self._chamfer_warning(slide.render()), expected)
+
+    def test_top_band_requires_visible_sharp_fill_over_a_cut(self) -> None:
+        for paint in (
+            {'rx': 18, 'fill': '#123456'}, {'fill': 'none', 'stroke': '#123456'},
+            {'rx': 18, 'fill': 'none', 'stroke': '#123456'}, {'fill': '#123456', 'fill_opacity': 0},
+        ):
+            with self.subTest(paint=paint):
+                slide = Slide()
+                g = slide.group('card')
+                g.preset('snip1Rect', 80, 120, 400, 220, fill='#FFAABB')
+                g.rect(150, 126, 260, 36, **paint)
+                g.rect(80, 120, 400, 8, **paint)
+                self.assertFalse(self._chamfer_warning(slide.render()))
+        slide = Slide()
+        g = slide.group('card')
+        g.path('M80,120 H456 L480,144 V340 H80 Z', fill='#FFAABB')
+        g.preset('rect', 80, 120, 400, 8, fill='#123456')
+        self.assertTrue(self._chamfer_warning(slide.render()))
+
+    def test_top_band_gradient_requires_transparency_for_scrim_exemption(self) -> None:
+        for opacity in (0, 1):
+            with self.subTest(opacity=opacity):
+                svg = (
+                    f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720" lang="en-US" '
+                    'data-pptx-page-role="content" font-family="Arial">'
+                    '<defs><linearGradient id="fade"><stop offset="0" stop-color="#12161D"/>'
+                    f'<stop offset="1" stop-color="#345678" stop-opacity="{opacity}"/></linearGradient></defs>'
+                    '<g id="card" data-pptx-bounds="80 120 400 220">'
+                    '<path d="M80,120 H456 L480,144 V340 H80 Z" fill="#FFAABB"/>'
+                    '<rect id="overlay" data-pptx-role="decoration" x="80" y="120" width="400" height="8" '
+                    'fill="url(#fade)"/></g></svg>'
+                )
+                self.assertEqual(self._chamfer_warning(svg), opacity == 1)
+
     def _check(self, body: str, attrs: str = '', *, valid: bool = True, rule: str = '') -> list[dict]:
         with tempfile.TemporaryDirectory() as tmp:
             page = Path(tmp) / '01.svg'
@@ -2139,7 +2206,7 @@ class AggregatedProjectErrorSummaryTests(unittest.TestCase):
             )
 
     def test_deck_visual_craft_scales_dominant_table_budget_for_long_decks(self) -> None:
-        def _run_case(total_slides: int, table_slides: int) -> list[tuple[str, str]]:
+        def _run_case(total_slides: int, table_slides: int) -> list[dict]:
             with tempfile.TemporaryDirectory() as tmp:
                 svg_dir = Path(tmp) / 'svg_output'
                 svg_dir.mkdir()
@@ -2163,10 +2230,14 @@ class AggregatedProjectErrorSummaryTests(unittest.TestCase):
                     )
                 checker = SVGQualityChecker(quick_generate=True)
                 checker.check_directory(str(svg_dir))
-                return [(severity, kind) for severity, kind, _ in checker._visual_craft_issues]
+                return [d for d in checker._project_diagnostics() if d['rule'] == 'deck_table_overuse']
 
         self.assertEqual(_run_case(28, 5), [])
-        self.assertEqual(_run_case(28, 6), [('warning', 'deck_table_overuse')])
+        issue, = _run_case(28, 6)
+        self.assertEqual(issue['severity'], 'warning')
+        self.assertIn('at most 5 slides', issue['message'])
+        self.assertIn('reported limit', issue['fix_hint'])
+        self.assertNotIn('1-2 slides', issue['fix_hint'])
 
     def test_effective_text_size_counts_exempts_native_formula_blocks(self) -> None:
         svg = (
@@ -2328,6 +2399,93 @@ class AggregatedProjectErrorSummaryTests(unittest.TestCase):
                 res_clean['diagnostics'],
             )
 
+    def test_only_labels_fully_inside_a_visible_map_escape_the_body_floor(self) -> None:
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            images = project / 'images'
+            images.mkdir()
+            (project / 'svg_output').mkdir()
+            Image.new('RGB', (400, 400), '#DBEAF0').save(images / 'map.png')
+            (images / 'image_sources.json').write_text(
+                '{"items":[{"filename":"map.png","provider":"geo_map","generated_by":"geo_map.py"}]}',
+                encoding='utf-8',
+            )
+            page = project / 'svg_output' / '01_map.svg'
+            circle = '<circle cx="600" cy="300" r="200"/>'
+            ellipse = '<ellipse cx="600" cy="300" rx="200" ry="155"/>'
+            rounded = '<rect x="400" y="100" width="400" height="400" rx="150"/>'
+            square = '<rect x="400" y="100" width="400" height="400"/>'
+            for shape, x, y, anchor, blocked in (
+                (circle, 405, 125, 'end', True),
+                (circle, 405, 125, 'start', True),
+                (circle, 600, 125, 'middle', True),  # Anchor inside, line extends past the curve.
+                (ellipse, 405, 175, 'start', True),
+                (rounded, 405, 125, 'start', True),
+                (square, 405, 125, 'end', True),
+                (square, 405, 125, 'start', False),
+                (circle, 600, 300, 'middle', False),
+                (ellipse, 600, 300, 'middle', False),
+                (rounded, 600, 300, 'middle', False),
+                ('<path d="M400 100 H800 V500 L600 350 L400 500 Z"/>', 600, 300, 'middle', True),
+            ):
+                with self.subTest(shape=shape, x=x, y=y, anchor=anchor):
+                    page.write_text(
+                        f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720" lang="en-US" '
+                        'data-pptx-page-role="content" font-family="Arial">'
+                        f'<defs><clipPath id="region">{shape}</clipPath></defs>'
+                        '<g id="map" data-pptx-bounds="400 100 400 400">'
+                        '<image href="../images/map.png" x="400" y="100" width="400" height="400" '
+                        'clip-path="url(#region)"/></g>'
+                        '<g id="copy" data-pptx-bounds="20 100 840 400">'
+                        f'<text x="{x}" y="{y}" font-size="14" text-anchor="{anchor}">'
+                        'Brief text for this office in this city is still small.</text></g></svg>',
+                        encoding='utf-8',
+                    )
+                    result = SVGQualityChecker(quick_generate=True).check_file(str(page))
+                    self.assertFalse(any('Failed to read file' in e for e in result['errors']))
+                    hits = [d for d in result['diagnostics'] if d['rule'] == 'readability_body_too_small']
+                    self.assertEqual([d['severity'] for d in hits], ['error'] if blocked else [], result['errors'])
+
+    def test_source_leaks_use_visible_instances_and_complete_tokens(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            sources = project / 'sources'
+            sources.mkdir()
+            (sources / 'search.md').write_text('# Research\n', encoding='utf-8')
+            (sources / 'search.facts.json').write_text(json.dumps({
+                'schema': 'ppt-master.fact-provenance.v1',
+                'facts': [{'fact_id': fid} for fid in ('F001', 'F002', 'H100')],
+            }), encoding='utf-8')
+            page = project / '01_copy.svg'
+            for body, ids, names in (
+                ('<text>F001-F002</text>', ['F001', 'F002'], []),
+                ('<text>F<tspan>001</tspan></text>', ['F001'], []),
+                ('<defs><g id="label"><text>F002</text></g></defs><use href="#label"/>', ['F002'], []),
+                ('<text>sources/search.md</text>', [], ['search.md']),
+                ('<text>See search.facts.json.</text>', [], ['search.facts.json']),
+                ('<defs><g id="label"><text>F001</text></g></defs>', [], []),
+                ('<text opacity="0">F001</text><g opacity="0"><text>search.md</text></g>', [], []),
+                ('<text>Valid <tspan fill="none">F001</tspan><tspan opacity="0">F002</tspan></text>', [], []),
+                ('<text x="72" y="80">F<tspan x="72" dy="24">001</tspan></text>', [], []),
+                ('<text>NVIDIA H100</text>', [], []),
+                ('<text>research.md new-search.md search.md.bak</text>', [], []),
+            ):
+                with self.subTest(body=body):
+                    page.write_text(
+                        f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720" lang="en-US" '
+                        f'data-pptx-page-role="content" font-family="Arial">{body}</svg>',
+                        encoding='utf-8',
+                    )
+                    result = SVGQualityChecker(quick_generate=True).check_file(str(page))
+                    self.assertFalse(any('Failed to read file' in e for e in result['errors']))
+                    leaks = [d for d in result['diagnostics'] if d['rule'] == 'internal_fact_id_leak']
+                    self.assertEqual(len(leaks), int(bool(ids or names)), result['diagnostics'])
+                    if leaks:
+                        self.assertEqual(leaks[0]['severity'], 'error')
+                        self.assertEqual(leaks[0]['metrics'], {'fact_ids': ids, 'filenames': names})
+
     def test_quick_mode_warns_when_installed_layout_roster_exports_flat(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp) / 'demo_moments'
@@ -2354,7 +2512,18 @@ class AggregatedProjectErrorSummaryTests(unittest.TestCase):
             checker = SVGQualityChecker(quick_generate=True)
             checker.check_directory(str(project / 'svg_output'))
             self.assertTrue(
-                any(sev == 'warning' and 'structured layout template roster' in msg
+                any(sev == 'warning' and 'structured layout template roster' in msg and 'visual-only' in msg[:140]
                     for sev, msg in checker._pptx_structure_issues),
                 checker._pptx_structure_issues,
             )
+            for receipt in (
+                b'\xff\xfe',
+                b'{"active_roster": {"kind": [], "files": ["layout.svg"]}}',
+                b'{"active_roster": {"kind": "deck", "files": "deck.svg"}}',
+                b'{"active_roster": {"kind": "layout", "files": []}}',
+            ):
+                with self.subTest(receipt=receipt):
+                    (project / 'template_install.json').write_bytes(receipt)
+                    checker = SVGQualityChecker(quick_generate=True)
+                    checker.check_directory(str(project / 'svg_output'))
+                    self.assertEqual(checker._pptx_structure_issues, [])

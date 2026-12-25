@@ -226,7 +226,7 @@ def render_preset_shape_fragment(
 
     frame = _validate_frame(frame, object_kind, canonicalize=True)
     x, y, width, height = frame
-    adjustment_values = _normalize_adjustments(adjustments or {})
+    adjustment_values = _normalize_adjustments(adjustments)
     _validate_adjustments(preset, adjustment_values)
     rendered = render_preset_geometry(
         preset,
@@ -454,7 +454,7 @@ def render_preset_clip_path_fragment(
             f"Connector preset {preset!r} cannot be emitted with --as-clip-path"
         )
     x, y, width, height = _validate_frame(frame, "shape", canonicalize=True)
-    adjustment_values = _normalize_adjustments(adjustments or {})
+    adjustment_values = _normalize_adjustments(adjustments)
     _validate_adjustments(preset, adjustment_values)
     rendered = render_preset_geometry(
         preset,
@@ -1176,9 +1176,11 @@ def _parse_human_unit_formula(name: str, token: str) -> str | None:
 
 
 def normalize_preset_adjustments(
-    adjustments: Mapping[str, str | int | float],
+    adjustments: Mapping[str, str | int | float] | None,
 ) -> dict[str, str]:
     """Normalize raw/human-unit preset adjustments into DrawingML formulas."""
+    if adjustments is None:
+        return {}
     if not isinstance(adjustments, Mapping):
         raise ValueError(
             "Preset adjustments must be a mapping of guide names to values (e.g. {'adj': 13000})"

@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from itertools import combinations
 from xml.etree import ElementTree as ET
 
+from pptx_shapes.registry import get_preset_registry
 from text_measure import FRAME_ASCENT_EM, FRAME_DESCENT_EM, VISUAL_DESCENT_EM
 from svg_to_pptx.drawingml.paths import (
     normalize_path_commands,
@@ -46,12 +47,74 @@ class Item:
     preset: str | None = None
     is_rect: bool = False
     is_scrim: bool = False
+    top_cuts: tuple[float, float] = (0.0, 0.0)
 
 
-_TOP_CHAMFERED_PRESETS = frozenset({
-    'snip1Rect', 'snip2SameRect', 'snip2DiagRect', 'snipRoundRect',
-    'plaque', 'bevel', 'octagon',
-})
+# Horizontal insets of the left and right cuts in presetShapeDefinitions.xml.
+# The rounded corner of snipRoundRect is not a cut.
+_TOP_CHAMFERED_PRESETS = {
+    'snip1Rect': (None, 'dx1'),
+    'snip2SameRect': ('tx1', 'tx1'),
+    'snip2DiagRect': ('lx1', 'rx1'),
+    'snipRoundRect': (None, 'dx2'),
+    'plaque': ('x1', 'x1'),
+    'bevel': ('x1', 'x1'),
+    'octagon': ('x1', 'x1'),
+}
+
+
+def top_cuts(
+    node: ET.Element, tag: str, preset: str | None, bounds: Bounds, matrix: tuple,
+) -> tuple[float, float]:
+    """Measure top cuts in slide coordinates, independently of the text-panel classifier."""
+    width, height = bounds[2] - bounds[0], bounds[3] - bounds[1]
+    if width < 80 or height < 36:
+        return 0, 0
+    if preset in _TOP_CHAMFERED_PRESETS:
+        adjustments = {k.removeprefix('data-pptx-av-'): v for k, v in node.attrib.items()
+                       if k.startswith('data-pptx-av-')}
+        guides = get_preset_registry().evaluate(
+            preset, width / matrix[0], height / matrix[3], adjustments=adjustments,
+        ).guides
+        left, right = _TOP_CHAMFERED_PRESETS[preset]
+        return guides.get(left, 0) * matrix[0], guides[right] * matrix[0]
+    if preset or tag not in {'path', 'polygon'}:
+        return 0, 0
+
+    # Only infer cuts on a closed plate with four axis-aligned outer edges.
+    points = _plate_points(node, tag, linear_only=True)
+    if not 5 <= len(points) <= 9:
+        return 0, 0
+    xs, ys = zip(*points)
+    l, t, r, b = min(xs), min(ys), max(xs), max(ys)
+    horizontal, vertical = set(), set()
+    for (x, y), (u, v) in zip(points, points[1:] + points[:1]):
+        if x == u and y == v:
+            continue
+        if y == v and y in {t, b} and abs(u - x) >= (r - l) / 2:
+            horizontal.add(y)
+        elif x == u and x in {l, r}:
+            vertical.add(x)
+        elif not (((x in {l, r} and v in {t, b}) or (u in {l, r} and y in {t, b}))
+                  and abs(abs(u - x) - abs(v - y)) <= 0.1):
+            return 0, 0
+    if len(horizontal) != 2 or len(vertical) != 2:
+        return 0, 0
+    top = [x for x, y in points if y == t]
+    return (min(top) - l) * matrix[0], (r - max(top)) * matrix[0]
+
+
+def _plate_points(node: ET.Element, tag: str, *, linear_only=False) -> list:
+    if tag == 'polygon':
+        return parse_svg_points(node.get('points', ''), min_points=3)
+    if tag == 'path':
+        commands = normalize_path_commands(svg_path_to_absolute(parse_svg_path(node.get('d', ''))))
+        if not commands or commands[-1].cmd != 'Z' or sum(c.cmd == 'M' for c in commands) != 1:
+            return []
+        if linear_only and any(c.cmd == 'C' for c in commands):
+            return []
+        return [c.args[-2:] for c in commands if c.cmd != 'Z']
+    return []
 
 
 def box_like(node: ET.Element, tag: str, preset: str | None) -> bool:
@@ -60,15 +123,7 @@ def box_like(node: ET.Element, tag: str, preset: str | None) -> bool:
         return preset.endswith('Rect') or preset in {'rect', 'homePlate', 'chevron'}
     if tag == 'rect':
         return True
-    if tag == 'polygon':
-        points = parse_svg_points(node.get('points', ''), min_points=3)
-    elif tag == 'path':
-        commands = normalize_path_commands(svg_path_to_absolute(parse_svg_path(node.get('d', ''))))
-        if not commands or commands[-1].cmd != 'Z' or sum(c.cmd == 'M' for c in commands) != 1:
-            return False
-        points = [c.args[-2:] for c in commands if c.cmd != 'Z']
-    else:
-        return False
+    points = _plate_points(node, tag)
     if not 4 <= len(points) <= 12:
         return False
     xs, ys = zip(*points)
@@ -231,12 +286,10 @@ def _check_box(result: dict, box: Item, items: list[Item]) -> None:
 
 
 def _check_chamfered_top_band(result: dict, box: Item, items: list[Item]) -> None:
-    """Warn when a rectangular strip/header band sits flush along a top-chamfered preset."""
-    if box.preset not in _TOP_CHAMFERED_PRESETS:
-        return
+    """Warn when a rectangular strip/header band sits flush along a top-chamfered frame."""
     left, top, right, bottom = box.bounds
     bw, bh = right - left, bottom - top
-    corner = 0.35 * min(bw, bh)
+    left_cut, right_cut = box.top_cuts
     for item in items:
         if item is box or not item.is_rect or item.is_scrim:
             continue
@@ -246,13 +299,8 @@ def _check_chamfered_top_band(result: dict, box: Item, items: list[Item]) -> Non
             continue
         if not (x >= left - 4 and end_x <= right + 4 and w >= 0.45 * bw):
             continue
-        if box.preset == 'snip1Rect':
-            hits_chamfer = end_x >= right - corner or w >= 0.65 * bw
-        elif box.preset == 'snip2DiagRect':
-            hits_chamfer = x <= left + corner or w >= 0.65 * bw
-        else:
-            hits_chamfer = x <= left + corner or end_x >= right - corner or w >= 0.65 * bw
-        if not hits_chamfer:
+        if not ((left_cut > 0 and x <= left + left_cut + 1)
+                or (right_cut > 0 and end_x >= right - right_cut - 1)):
             continue
         hint = (
             'Avoid rectangular top strips or header bands on top-chamfered frames; '
@@ -261,8 +309,8 @@ def _check_chamfered_top_band(result: dict, box: Item, items: list[Item]) -> Non
         )
         diagnostics.record(
             result, 'warning',
-            f'Rectangular top band ({w:g} × {h:g}px) sits on top-chamfered preset '
-            f"'{box.preset}' at ({left:g}, {top:g}). {hint}",
+            f'Rectangular top band ({w:g} × {h:g}px) sits on top-chamfered '
+            f"{box.preset or 'path'} at ({left:g}, {top:g}). {hint}",
             rule='chamfered_top_rect_band', repair_kind='layout_decision', fix_hint=hint,
             group_id=item.group_id or box.group_id, element_id=item.element_id or box.element_id,
             metrics=dict(
@@ -279,7 +327,7 @@ def check_alignment(result: dict, items: list[Item], canvas: Bounds) -> None:
     width, height = canvas[2] - canvas[0], canvas[3] - canvas[1]
     _check_prose_spacing(result, items)
     seen = set()
-    for item in items:
+    for index, item in enumerate(items):
         x, y, right, bottom = item.bounds
         w, h = right - x, bottom - y
         if item.kind in {'bar', 'thin_bar'} and 6 * w <= h < 0.65 * height:
@@ -288,5 +336,5 @@ def check_alignment(result: dict, items: list[Item], canvas: Bounds) -> None:
               and 36 <= h <= min(360, 0.52 * height) and item.bounds not in seen):
             seen.add(item.bounds)
             _check_box(result, item, items)
-        if item.kind == 'box' and item.preset in _TOP_CHAMFERED_PRESETS and w >= 80 and h >= 36:
-            _check_chamfered_top_band(result, item, items)
+        if any(item.top_cuts):
+            _check_chamfered_top_band(result, item, items[index + 1:])

@@ -918,8 +918,13 @@ def _unrestricted_conflicts(fields: dict[str, str], text: str) -> list[str]:
 
 
 _ABBREV_DOT_RE = re.compile(
-    r"(?i)\b(?:figs?|tabs?|tables?|eqs?|secs?|chs?|nos?|vols?|pp?|vs|"
-    r"et\s+al|e\.g|i\.e|etc|dr|prof|mr|mrs|ms|inc|ltd|corp|approx|est|min|max)\.(?=\s)"
+    # References need a following identifier, e.g. Fig. S1, Eq. (2), Tab. IV.
+    r"\b(?i:figs?|tabs?|eqs?|secs?|chs?|nos?|vols?|pp?)\."
+    r"(?=\s+[(\[]?(?:[A-Z]?\d|[IVXLCDM]+\b|[A-Z](?=[.,;:)\]\-]|$)))"
+    r"|\b(?i:vs|e\.g|i\.e|dr|prof|mr|mrs)\.(?=\s+\S)"
+    r"|\bMs\.(?=\s+[A-Z])"
+    # Units and suffixes can end sentences. Require evidence of continuation.
+    r"|\b(?i:et\s+al|etc|inc|ltd|corp|approx|est|ms|min|max)\.(?=\s+[a-z0-9])"
 )
 
 

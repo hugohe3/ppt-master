@@ -119,14 +119,12 @@ def check_odp(
         ))
         return summary
 
+    # Exempt only effects confirmed by the source XML checks, never a name alone.
+    missing_transitions = set(transitions["visual_effect_slides"]) - set(transition_slides)
+    missing_transitions.difference_update(transitions.get("instant_cut_slides", ()))
     extension_slides = set(transitions.get("extension_effect_slides", ()))
-    instant_cut_slides = set(transitions.get("instant_cut_slides", ()))
-    missing_transitions = sorted(set(transitions["visual_effect_slides"]) - set(transition_slides))
-    hard_missing_transitions = [
-        slide for slide in missing_transitions
-        if slide not in extension_slides and slide not in instant_cut_slides
-    ]
-    extension_missing_transitions = [slide for slide in missing_transitions if slide in extension_slides]
+    hard_missing_transitions = sorted(missing_transitions - extension_slides)
+    extension_missing_transitions = sorted(missing_transitions & extension_slides)
     if hard_missing_transitions:
         errors.append(issue(
             "odp_transition_dropped",
@@ -138,7 +136,7 @@ def check_odp(
             "odp_extension_transition_unpreviewed",
             (
                 "LibreOffice ODP round trip dropped PowerPoint extension transition(s) "
-                f"on slides {extension_missing_transitions}; PPTX transition XML is valid."
+                f"on slides {extension_missing_transitions}. The PPTX effects and fallbacks are recognized."
             ),
             slides=extension_missing_transitions,
         ))

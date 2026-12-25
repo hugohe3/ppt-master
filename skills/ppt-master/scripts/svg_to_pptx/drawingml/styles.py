@@ -111,6 +111,31 @@ def parse_gradient_stop_paint(
     return color, (1.0 if alpha is None else alpha)
 
 
+def _projected_gradient_stops(
+    grad_elem: ET.Element,
+    opacity: float | None,
+) -> tuple[list[_GradientStop], tuple[float, float] | None]:
+    """Resolve the stops visible in DrawingML and the optional linear axis."""
+    stops = []
+    for child in grad_elem:
+        if not isinstance(child.tag, str) or child.tag.replace(f'{{{SVG_NS}}}', '') != 'stop':
+            continue
+        offset_str = child.get('offset')
+        if offset_str is None:
+            raise ValueError('Gradient stop requires an explicit offset')
+        offset = parse_project_gradient_ratio(offset_str)
+        color, alpha = parse_gradient_stop_paint(child, opacity)
+        stops.append((offset, color, alpha))
+    if not stops or grad_elem.tag.replace(f'{{{SVG_NS}}}', '') != 'linearGradient':
+        return stops, None
+    x1, y1, x2, y2 = (
+        parse_project_linear_gradient_coordinate(grad_elem.get(key, default))
+        for key, default in (('x1', '0'), ('y1', '0'), ('x2', '1'), ('y2', '0'))
+    )
+    dx, dy = x2 - x1, y2 - y1
+    return _project_linear_stops(stops, x1, y1, dx, dy), (dx, dy)
+
+
 def extract_gradient_stop_paints(
     grad_elem: ET.Element,
     opacity: float | None = None,
@@ -136,16 +161,12 @@ def extract_gradient_stop_paints(
                 break
         return result
 
-    paints: list[tuple[str | None, int]] = []
-    for child in grad_elem:
-        if not isinstance(child.tag, str) or child.tag.replace(f'{{{SVG_NS}}}', '') != 'stop':
-            continue
-        try:
-            color, eff_alpha = parse_gradient_stop_paint(child, opacity)
-        except ValueError:
-            continue
-        paints.append((color, quantize_ooxml_alpha(eff_alpha)))
-    return paints
+    try:
+        stops, _ = _projected_gradient_stops(grad_elem, opacity)
+    except ValueError:
+        # Invalid gradient syntax is reported by the SVG validator.
+        return []
+    return [(color, quantize_ooxml_alpha(alpha)) for _, color, alpha in stops]
 
 
 def build_gradient_fill(
@@ -172,33 +193,9 @@ def build_gradient_fill(
                     alpha = ET.SubElement(color, f'{namespace}alpha')
                 alpha.set('val', str(quantize_ooxml_alpha(existing * opacity)))
         return ET.tostring(gradient, encoding='unicode')
-    tag = grad_elem.tag.replace(f'{{{SVG_NS}}}', '')
-
-    stops = []
-    for child in grad_elem:
-        if not isinstance(child.tag, str):
-            continue
-        child_tag = child.tag.replace(f'{{{SVG_NS}}}', '')
-        if child_tag != 'stop':
-            continue
-
-        offset_str = child.get('offset')
-        if offset_str is None:
-            raise ValueError('Gradient stop requires an explicit offset')
-        offset = parse_project_gradient_ratio(offset_str)
-
-        color, alpha = parse_gradient_stop_paint(child, opacity)
-        stops.append((offset, color, alpha))
-
+    stops, axis = _projected_gradient_stops(grad_elem, opacity)
     if not stops:
         return ''
-    if tag == 'linearGradient':
-        x1, y1, x2, y2 = (
-            parse_project_linear_gradient_coordinate(grad_elem.get(key, default))
-            for key, default in (('x1', '0'), ('y1', '0'), ('x2', '1'), ('y2', '0'))
-        )
-        dx, dy = x2 - x1, y2 - y1
-        stops = _project_linear_stops(stops, x1, y1, dx, dy)
 
     stops_xml = []
     for offset, color, alpha in stops:
@@ -212,7 +209,8 @@ def build_gradient_fill(
         )
     gs_list = '\n'.join(stops_xml)
 
-    if tag == 'linearGradient':
+    if axis is not None:
+        dx, dy = axis
         scaled = 1
         if dx and dy and gradient_size is not None:
             width, height = gradient_size
@@ -229,7 +227,7 @@ def build_gradient_fill(
 <a:lin ang="{dml_angle}" scaled="{scaled}"/>
 </a:gradFill>'''
 
-    elif tag == 'radialGradient':
+    elif grad_elem.tag.replace(f'{{{SVG_NS}}}', '') == 'radialGradient':
         focus_x = parse_project_gradient_ratio(
             grad_elem.get('fx', grad_elem.get('cx', '0.5'))
         )

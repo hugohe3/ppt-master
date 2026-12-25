@@ -1905,12 +1905,23 @@ class SlideHashSyncTests(unittest.TestCase):
             g.text(72, 72, 400, "Illustrative cohort", size=18, italic=True)
             with self.assertRaisesRegex(ValueError, "italic"):
                 g.text(72, 120, 400, "Conflict", size=18, italic=True, style="oblique")
+            for value in ("false", 0, 1, None):
+                with self.subTest(italic=value), self.assertRaisesRegex(ValueError, "italic must be a boolean"):
+                    g.text(72, 120, 400, "Invalid", italic=value)
         root = ET.parse(slide.save(self.page)).getroot()
         texts = [el for el in root.iter() if el.tag.endswith("}text")]
         self.assertEqual(len(texts), 1)
         self.assertEqual(texts[0].get("font-style"), "italic")
 
     def test_preset_non_mapping_adjust_raises_clear_value_error(self) -> None:
+        from pptx_to_svg.preset_authoring import render_preset_clip_path_fragment
+
         slide = Slide(1280, 720, project_path=self.project)
-        with self.assertRaisesRegex(ValueError, "mapping"):
-            slide.preset("snip1Rect", 72, 72, 200, 80, fill="#1F3A6B", adjust=[9000])  # type: ignore[arg-type]
+        group = slide.group("card")
+        frame = (72, 72, 200, 80)
+        for value in ([9000], [], 0, False, ""):
+            for draw in (slide.preset, group.preset, slide.preset_layout):
+                with self.subTest(adjust=value, draw=draw), self.assertRaisesRegex(ValueError, "mapping"):
+                    draw("snip1Rect", *frame, adjust=value)
+            with self.subTest(clip=value), self.assertRaisesRegex(ValueError, "mapping"):
+                render_preset_clip_path_fragment("snip1Rect", frame, adjustments=value, element_id="clip")
