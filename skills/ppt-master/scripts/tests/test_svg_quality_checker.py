@@ -2220,6 +2220,30 @@ class AggregatedProjectErrorSummaryTests(unittest.TestCase):
                 scrim_res['diagnostics'],
             )
 
+    def test_multiline_native_table_cells_do_not_trigger_split_paragraph_warning(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            svg_path = Path(tmp) / '01_table_multiline.svg'
+            svg_path.write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" lang="zh-CN" '
+                'data-pptx-page-role="content" font-family="Arial, Microsoft YaHei">'
+                '<rect width="1280" height="720" fill="#081120"/>'
+                '<g id="worlds" data-pptx-replace-with="table" data-pptx-semantic-object="table" '
+                'data-pptx-bounds="72 160 1136 240">'
+                '<metadata type="application/json">{"schema":"ppt-master.semantic-table.v2",'
+                '"x":72,"y":160,"width":1136,"height":240,"columns":["名称","说明"],'
+                '"rows":[["木卫二\\nEuropa","冰下全球咸海与岩石海底直接接触"]]}</metadata>'
+                '<rect x="72" y="160" width="1136" height="240" fill="#0F1D34"/>'
+                '<text x="90" y="210" font-size="18" fill="#F2F8FC">木卫二冰下海洋概况</text>'
+                '<text x="90" y="236" font-size="18" fill="#F2F8FC">Europa Subsurface Ocean</text>'
+                '</g></svg>',
+                encoding='utf-8',
+            )
+            res = SVGQualityChecker(quick_generate=True).check_file(str(svg_path))
+            self.assertFalse(
+                any('paragraph-like line run' in w for w in res['warnings']),
+                res['warnings'],
+            )
+
     def test_opaque_pattern_overlay_blocks_occluded_gradient_background(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             bad = Path(tmp) / '01_cover_bad.svg'

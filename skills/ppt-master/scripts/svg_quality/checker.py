@@ -6515,6 +6515,8 @@ class SVGQualityChecker:
             if (
                 _local_name(group) != 'g'
                 or self._is_hidden_element(group, parent_by_id)
+                or self._carrier_native_replacement_kind(group) == 'table'
+                or group.get(SEMANTIC_OBJECT_ATTRIBUTE) == SEMANTIC_TABLE_KIND
             ):
                 continue
             current_run: List[Dict] = []
