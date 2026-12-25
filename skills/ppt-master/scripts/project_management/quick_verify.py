@@ -482,7 +482,16 @@ def _delivery(draft: Path, renders: list[str], summary: dict) -> None:
         summary["delivery"]["wraps"] = wraps[:3]
     if result["status"] not in ("passed", "passed-with-advisories") or result["blocking_count"]:
         errors = [item for item in result.get("issues", []) if item["severity"] == "error"]
-        detail = " | ".join(f"[{item['code']}] {item['message']}"[:220] for item in errors[:3])
+        parts = []
+        for item in errors[:3]:
+            msg = f"[{item['code']}] {item['message']}"
+            missing = item.get("missing")
+            if isinstance(missing, list) and missing:
+                sample = ", ".join(repr(str(tok)) for tok in missing[:4])
+                suffix = f", +{len(missing) - 4} more" if len(missing) > 4 else ""
+                msg = f"{msg} missing=[{sample}{suffix}]"
+            parts.append(msg[:220])
+        detail = " | ".join(parts)
         raise RuntimeError(detail or "Delivery check failed")
     if not path.is_file():
         raise RuntimeError(f"Missing delivery receipt {path}")

@@ -1868,3 +1868,21 @@ class SlideHashSyncTests(unittest.TestCase):
         root = ET.parse(slide.save(self.page)).getroot()
         presets = [el for el in root.iter() if el.get("data-pptx-prst") == "roundRect"]
         self.assertEqual(len(presets), 2)
+
+    def test_boolean_accepts_filter_argument(self) -> None:
+        slide = Slide(1280, 720, project_path=self.project)
+        shadow = slide.drop_shadow("cut-shadow", dx=2, dy=4, blur=6, opacity=0.35)
+        with slide.group("aperture") as g:
+            g.boolean(
+                "subtract",
+                [
+                    {"type": "rect", "x": 100, "y": 100, "width": 300, "height": 300},
+                    {"type": "circle", "cx": 250, "cy": 250, "r": 80},
+                ],
+                fill="#1E2748",
+                filter=shadow,
+            )
+        root = ET.parse(slide.save(self.page)).getroot()
+        paths = [el for el in root.iter() if el.tag.endswith("}path")]
+        self.assertEqual(len(paths), 1)
+        self.assertEqual(paths[0].get("filter"), "url(#cut-shadow)")

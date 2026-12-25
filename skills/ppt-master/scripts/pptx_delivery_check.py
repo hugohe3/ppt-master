@@ -148,6 +148,7 @@ def _empty_report(path: Path) -> dict[str, object]:
                 "carrier_slides": [],
                 "visual_effect_slides": [],
                 "extension_effect_slides": [],
+                "instant_cut_slides": [],
                 "timed_advance_slides": [],
                 "effects": {},
             },
@@ -470,6 +471,7 @@ def _slide_summary(
     transition_carriers: list[int] = []
     visual_transitions: list[int] = []
     extension_transitions: list[int] = []
+    instant_cut_transitions: list[int] = []
     timed_advances: list[int] = []
     transition_effects: Counter[str] = Counter()
     timing_slides: list[int] = []
@@ -587,6 +589,13 @@ def _slide_summary(
                         visual_transitions.append(slide.index)
                         if not transition_problems and is_valid_extension_transition_xml(slide_xml):
                             extension_transitions.append(slide.index)
+                        if (
+                            not transition_problems
+                            and transition.effect == "cut"
+                            and not transition.effect_options.get("through_black")
+                            and transition.effect_attributes.get("thruBlk") not in {"1", "true"}
+                        ):
+                            instant_cut_transitions.append(slide.index)
                     if transition.advance_after_ms is not None:
                         timed_advances.append(slide.index)
 
@@ -670,6 +679,7 @@ def _slide_summary(
             "carrier_slides": transition_carriers,
             "visual_effect_slides": visual_transitions,
             "extension_effect_slides": extension_transitions,
+            "instant_cut_slides": instant_cut_transitions,
             "timed_advance_slides": timed_advances,
             "effects": dict(sorted(transition_effects.items())),
         },

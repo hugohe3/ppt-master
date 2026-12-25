@@ -4065,6 +4065,12 @@ _UNDECOMPOSED_BASE_LETTERS = str.maketrans('đĐłŁøØħĦ', 'dDlLoOhH')
 _CYRILLIC_WIDE_UPPER = frozenset('ЖМФШЩЪЫЮ')
 _CYRILLIC_NARROW = frozenset('ІЇії')
 _CYRILLIC_WIDE_LOWER = frozenset('жмфшщыю')
+# Precomposed Unicode Roman numerals (U+2160-U+217F) render at >=1.0em in CJK
+# fallback fonts and up to ~1.7em for multi-glyph numerals (Ⅶ/Ⅷ/Ⅻ) in Times/Georgia.
+_ROMAN_NUMERAL_EMS: dict[str, float] = {
+    'Ⅲ': 1.05, 'Ⅳ': 1.10, 'Ⅵ': 1.10, 'Ⅶ': 1.42, 'Ⅷ': 1.74, 'Ⅸ': 1.10,
+    'Ⅺ': 1.10, 'Ⅻ': 1.42, 'ⅶ': 1.05, 'ⅷ': 1.30, 'ⅻ': 1.05,
+}
 
 
 def _base_letter(ch: str) -> str:
@@ -4090,6 +4096,8 @@ def _estimate_character_width(ch: str, font_size: float) -> float:
     if ch in _FIXED_SPACE_EMS:
         return font_size * _FIXED_SPACE_EMS[ch]
     code = ord(ch)
+    if 0x2160 <= code <= 0x217F:
+        return font_size * _ROMAN_NUMERAL_EMS.get(ch, 1.0)
     if 0x0400 <= code <= 0x052F:
         # Cyrillic glyphs sit outside the Latin advance table and run wider than
         # 0.55em in Arial/Times (especially uppercase and wide letters like Ш/Ж/Ы/Ю).

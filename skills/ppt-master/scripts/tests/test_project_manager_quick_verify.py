@@ -917,3 +917,26 @@ class QuickVerifyTests(unittest.TestCase):
         self.assertEqual(summary["checker"]["warning_diagnostics"], 1)
         self.assertTrue(summary.get("truncated"))
         self.assertTrue(summary["checker"]["warning_summary"][0]["sample"].endswith("…"))
+
+    def test_delivery_error_surfaces_pdf_missing_text_tokens(self) -> None:
+        from project_management.quick_verify import _delivery
+
+        receipt = {
+            "status": "failed",
+            "blocking_count": 1,
+            "warning_count": 0,
+            "issues": [{
+                "severity": "error",
+                "code": "pdf_missing_text",
+                "page": 14,
+                "message": "PDF page 14 lacks extractable slide text.",
+                "missing": ["Ⅶ-47", "序号 346"],
+            }],
+        }
+        summary: dict = {}
+        with patch("project_management.quick_verify._run", return_value=receipt):
+            with self.assertRaises(RuntimeError) as ctx:
+                _delivery(self.draft, [], summary)
+        self.assertIn("[pdf_missing_text]", str(ctx.exception))
+        self.assertIn("Ⅶ-47", str(ctx.exception))
+        self.assertIn("序号 346", str(ctx.exception))

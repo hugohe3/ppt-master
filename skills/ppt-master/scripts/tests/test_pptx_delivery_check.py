@@ -1241,3 +1241,28 @@ class DeliveryTests(unittest.TestCase):
             bad_pdf.write_bytes(b"not a pdf")
             with self.assertRaises(Exception):
                 engine.open(str(bad_pdf))
+
+    def test_odp_allows_instant_cut_transition_while_blocking_cut_through_black(self) -> None:
+        self._motion_deck(effects=1)
+        with zipfile.ZipFile(self.deck) as archive:
+            parts = {name: archive.read(name) for name in archive.namelist()}
+        original = parts[_SLIDE].decode("utf-8")
+        cut_instant = '<p:transition spd="fast"><p:cut/></p:transition>'
+        cut_black = '<p:transition spd="fast"><p:cut thruBlk="1"/></p:transition>'
+
+        # Plain instant cut has no ODP transition filter when round-tripped by Impress.
+        instant_slide = original.replace('<p:transition><p:fade/></p:transition>', cut_instant)
+        self.assertIn(cut_instant, instant_slide)
+        self.deck.write_bytes(_archive({**parts, _SLIDE: instant_slide}))
+        self.odp.write_bytes(_odp(f"<draw:page>{_PRESET}</draw:page>"))
+        ok_report = audit_pptx_delivery(self.deck, odp=str(self.odp))
+        self.assertEqual(ok_report["status"], "passed", ok_report["errors"])
+        self.assertEqual(ok_report["motion"]["transitions"]["instant_cut_slides"], [1])
+
+        # Cut through black still produces a visible transition and must survive ODP.
+        black_slide = original.replace('<p:transition><p:fade/></p:transition>', cut_black)
+        self.deck.write_bytes(_archive({**parts, _SLIDE: black_slide}))
+        fail_report = audit_pptx_delivery(self.deck, odp=str(self.odp))
+        self.assertEqual(fail_report["status"], "failed")
+        self.assertEqual([item["code"] for item in fail_report["errors"]], ["odp_transition_dropped"])
+        self.assertEqual(fail_report["motion"]["transitions"]["instant_cut_slides"], [])

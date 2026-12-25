@@ -120,8 +120,12 @@ def check_odp(
         return summary
 
     extension_slides = set(transitions.get("extension_effect_slides", ()))
+    instant_cut_slides = set(transitions.get("instant_cut_slides", ()))
     missing_transitions = sorted(set(transitions["visual_effect_slides"]) - set(transition_slides))
-    hard_missing_transitions = [slide for slide in missing_transitions if slide not in extension_slides]
+    hard_missing_transitions = [
+        slide for slide in missing_transitions
+        if slide not in extension_slides and slide not in instant_cut_slides
+    ]
     extension_missing_transitions = [slide for slide in missing_transitions if slide in extension_slides]
     if hard_missing_transitions:
         errors.append(issue(

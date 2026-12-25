@@ -1170,6 +1170,17 @@ class CjkMixedWrapRegressionTests(unittest.TestCase):
             estimate_text_width('І', 18.0),
         )
 
+    def test_unicode_roman_numerals_do_not_underestimate_multi_glyph_width(self):
+        from svg_to_pptx.drawingml.utils import estimate_text_width
+
+        # Real Times/Georgia at 34px: "Ⅶ" ≈ 46.2px (1.36em), "Ⅷ" ≈ 56.8px (1.67em).
+        vii = estimate_text_width('Ⅶ', 34.0)
+        viii = estimate_text_width('Ⅷ', 34.0)
+        code = estimate_text_width('Ⅶ-47', 34.0)
+        self.assertGreaterEqual(vii, 46.0)
+        self.assertGreater(viii, vii)
+        self.assertGreaterEqual(code, 95.0)
+
 
 if __name__ == '__main__':
     unittest.main()

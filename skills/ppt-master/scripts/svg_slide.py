@@ -2284,6 +2284,7 @@ class Group:
 
     def boolean(self, operation: str, operands: Sequence[dict], *, fill: Paint = "none",
                 stroke: Paint = "none", stroke_width: float = 1, opacity: float | None = None,
+                filter: str | None = None,
                 piece_fills: Sequence[Paint] | None = None, exclude_cutters: bool = False) -> Group:
         """Cycle fills over sorted pieces, optionally cutting gaps out of a partition."""
         if piece_fills is not None:
@@ -2292,7 +2293,7 @@ class Group:
             if not isinstance(operation, str) or operation.strip().lower() not in ("partition", "fragment"):
                 raise ValueError("Use piece_fills with fragment or partition")
         # Resolve the entire palette before adding paths, including each piece's own alpha.
-        styles = [_style(p, stroke, stroke_width, opacity) for p in (piece_fills or (fill,))]
+        styles = [_style(p, stroke, stroke_width, opacity, filter=filter) for p in (piece_fills or (fill,))]
         if piece_fills is not None:
             for style in styles:
                 if style["fill"] != "none":
