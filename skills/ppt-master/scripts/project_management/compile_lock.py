@@ -369,11 +369,16 @@ def compile_lock(project: Path) -> dict[str, object]:
         os.replace(tmp.name, target)
     finally:
         Path(tmp.name).unlink(missing_ok=True)
+    info = project_information(design)
     locked = re.findall(r"^## (\w+)$", text, re.M)
+    images_excluded = design_image_sources(info) == ["none"]
     return {
         "path": str(target),
         "outline_mode": outline_mode(design),
-        "page_count": project_information(design)["Page Count"],
+        "page_count": info["Page Count"],
         "locked": locked,
-        "unrestricted": [name for name in _OPTIONAL if name not in locked],
+        "unrestricted": [
+            name for name in _OPTIONAL
+            if name not in locked and not (name == "images" and images_excluded)
+        ],
     }

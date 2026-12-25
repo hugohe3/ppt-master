@@ -647,12 +647,12 @@ def _style(fill="none", stroke="none", stroke_width=1, opacity=None, dash=None, 
     return attrs
 
 
-def _line_width(stroke_width, width):
-    """Accept the rule spelling on lines without silently resolving conflicting widths."""
+def _line_width(stroke_width, width, *, default: float = 1):
+    """Accept the rule spelling on strokes without silently resolving conflicting widths."""
     if width is None:
-        return 1 if stroke_width is None else stroke_width
+        return default if stroke_width is None else stroke_width
     if stroke_width is not None:
-        raise ValueError("Use only one of stroke_width or width on a line")
+        raise ValueError("Use only one of stroke_width or width")
     return width
 
 
@@ -1011,10 +1011,12 @@ class Slide:
                          stroke_opacity=stroke_opacity)
 
     def rule(self, x1: float, y1: float, x2: float, y2: float, *, stroke: Paint = "#D5CEC1",
-             width: float = 1, opacity: float = 1, dash: Dash = None, cap: str | None = None,
-             marker_start: str | None = None, marker_end: str | None = None,
-             marker_size: str = "med", id: str | None = None, stroke_opacity: float | None = None) -> Slide:
-        line = self._line(x1, y1, x2, y2, stroke, width, opacity, dash, cap, marker_start, marker_end,
+             width: float | None = None, stroke_width: float | None = None, opacity: float = 1,
+             dash: Dash = None, cap: str | None = None, marker_start: str | None = None,
+             marker_end: str | None = None, marker_size: str = "med", id: str | None = None,
+             stroke_opacity: float | None = None) -> Slide:
+        resolved = _line_width(stroke_width, width, default=1)
+        line = self._line(x1, y1, x2, y2, stroke, resolved, opacity, dash, cap, marker_start, marker_end,
                           marker_size, stroke_opacity)
         line.attrib.update(_attrs(id=self._id(id, "rule"), data_pptx_role="decoration"))
         self._root.append(line)
@@ -2375,10 +2377,12 @@ class Group:
                                            marker_start, marker_end, marker_size, stroke_opacity))
 
     def rule(self, x1: float, y1: float, x2: float, y2: float, *, stroke: Paint = "#D5CEC1",
-             width: float = 1, opacity: float = 1, dash: Dash = None, cap: str | None = None,
-             marker_start: str | None = None, marker_end: str | None = None,
-             marker_size: str = "med", stroke_opacity: float | None = None) -> Group:
-        return self.line(x1, y1, x2, y2, stroke=stroke, stroke_width=width, opacity=opacity, dash=dash, cap=cap,
+             width: float | None = None, stroke_width: float | None = None, opacity: float = 1,
+             dash: Dash = None, cap: str | None = None, marker_start: str | None = None,
+             marker_end: str | None = None, marker_size: str = "med",
+             stroke_opacity: float | None = None) -> Group:
+        resolved = _line_width(stroke_width, width, default=1)
+        return self.line(x1, y1, x2, y2, stroke=stroke, stroke_width=resolved, opacity=opacity, dash=dash, cap=cap,
                          marker_start=marker_start, marker_end=marker_end, marker_size=marker_size,
                          stroke_opacity=stroke_opacity)
 
@@ -2404,17 +2408,19 @@ class Group:
         return self.path(d, fill=fill, stroke=stroke, stroke_width=stroke_width, opacity=opacity, filter=filter)
 
     def arc(self, cx: float, cy: float, r: float, start_deg: float = -90, sweep_deg: float = 180, *,
-            stroke: Paint = "#1E2A38", width: float = 4, cap: str = "round", dash: Dash = None,
-            marker_end: str | None = None, opacity: float = 1.0) -> Group | None:
+            stroke: Paint = "#1E2A38", width: float | None = None, stroke_width: float | None = None,
+            cap: str = "round", dash: Dash = None, marker_end: str | None = None,
+            opacity: float = 1.0) -> Group | None:
         """Draw an open circular arc (positive = clockwise, negative = counter-clockwise)."""
         _num(start_deg)
         _num(sweep_deg)
+        resolved = _line_width(stroke_width, width, default=4)
         if sweep_deg == 0:
             self._omitted_arc = True
             return None
         _positive(r)
         return self.path(_arc_path(cx, cy, r, start_deg, sweep_deg), fill="none", stroke=stroke,
-                         stroke_width=width, cap=cap, dash=dash, marker_end=marker_end, opacity=opacity)
+                         stroke_width=resolved, cap=cap, dash=dash, marker_end=marker_end, opacity=opacity)
 
 
 _CARD = r"""import sys  # scripts/{build_slides,deck_common,slide_NN}.py | px, one Slide/page

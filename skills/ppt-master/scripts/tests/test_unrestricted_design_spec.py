@@ -790,7 +790,11 @@ class UnrestrictedConsumerTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "AI Image Acquisition Path"):
                             compile_lock(self.project)
                         continue
-                    compile_lock(self.project)
+                    receipt = compile_lock(self.project)
+                    if usage == "none":
+                        self.assertNotIn("images", receipt["unrestricted"])
+                    else:
+                        self.assertIn("images", receipt["unrestricted"])
                     self.spec.write_text(text + pool, encoding="utf-8")
                     if allows_ai:
                         compile_lock(self.project)

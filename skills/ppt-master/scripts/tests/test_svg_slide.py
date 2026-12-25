@@ -1118,8 +1118,20 @@ class PageTests(unittest.TestCase):
         self.assertIs(g.ring(200, 200, 90, 70, sweep_deg=420, stroke="#123456", stroke_width=1), g)
         g.ring(200, 200, 90, 70, sweep_deg=240)
         g.arc(200, 200, 100, start_deg=0, sweep_deg=90, marker_end="open_arrow")
-        g.arc(200, 200, 100, start_deg=0, sweep_deg=-90)
-        whole, segment, arc, ccw_arc = self.check_page().findall("./{*}g/{*}path")
+        g.arc(200, 200, 100, start_deg=0, sweep_deg=-90, stroke_width=6)
+        g.rule(20, 320, 120, 320, stroke_width=3)
+        self.slide.rule(20, 340, 120, 340, stroke_width=2.5)
+        root = self.check_page()
+        whole, segment, arc, ccw_arc = root.findall("./{*}g/{*}path")
+        self.assertEqual(arc.get("stroke-width"), "4")
+        self.assertEqual(ccw_arc.get("stroke-width"), "6")
+        self.assertEqual(root.find("./{*}g/{*}line").get("stroke-width"), "3")
+        self.assertEqual(root.find("./{*}line").get("stroke-width"), "2.5")
+        with self.assertRaises(ValueError):
+            g.arc(200, 200, 90, width=2, stroke_width=4)
+        for obj in (self.slide, g):
+            with self.assertRaises(ValueError):
+                obj.rule(20, 360, 120, 360, width=1, stroke_width=2)
         self.assertNotIn("fill-rule", whole.attrib)
         self.assertEqual(whole.get("d").count("A"), 4)
         self.assertEqual(whole.get("d").count("Z"), 2)
