@@ -2180,6 +2180,46 @@ class AggregatedProjectErrorSummaryTests(unittest.TestCase):
         counts = SVGQualityChecker()._effective_text_size_counts(root)
         self.assertEqual(dict(counts), {'18': 1})
 
+    def test_chamfered_top_rect_band_warns_and_scrim_is_exempt_from_top_heavy(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / '01_chamfer_band.svg'
+            bad.write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" lang="en-US" '
+                'data-pptx-page-role="content" font-family="Arial, sans-serif">'
+                '<rect width="1280" height="720" fill="#F7F9FC"/>'
+                '<g id="card" data-pptx-bounds="80 120 400 220">'
+                '<path data-pptx-prst="snip1Rect" d="M80,120 L456,120 L480,144 L480,340 L80,340 Z" '
+                'fill="#FFFFFF" stroke="#102845"/>'
+                '<rect x="80" y="120" width="400" height="8" fill="#D9622B"/>'
+                '<text x="104" y="176" font-size="22" fill="#102845">Card Heading</text>'
+                '</g></svg>',
+                encoding='utf-8',
+            )
+            bad_res = SVGQualityChecker(quick_generate=True).check_file(str(bad))
+            self.assertTrue(
+                any(d['rule'] == 'chamfered_top_rect_band' for d in bad_res['diagnostics']),
+                bad_res['diagnostics'],
+            )
+
+            scrim_ok = Path(tmp) / '02_scrim_ok.svg'
+            scrim_ok.write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" lang="en-US" '
+                'data-pptx-page-role="content" font-family="Arial, sans-serif">'
+                '<defs><linearGradient id="g_scrim"><stop offset="0%" stop-color="#12161D" stop-opacity="0.7"/>'
+                '<stop offset="100%" stop-color="#12161D" stop-opacity="0"/></linearGradient></defs>'
+                '<rect width="1280" height="720" fill="#12161D"/>'
+                '<rect id="scrim" data-pptx-role="decoration" x="0" y="0" width="740" height="336" fill="url(#g_scrim)"/>'
+                '<g id="copy" data-pptx-bounds="64 40 500 100">'
+                '<text x="64" y="80" font-size="32" fill="#F4EFE4">Closing Reflection</text>'
+                '</g></svg>',
+                encoding='utf-8',
+            )
+            scrim_res = SVGQualityChecker(quick_generate=True).check_file(str(scrim_ok))
+            self.assertFalse(
+                any(d['rule'] == 'top_heavy_box_content' for d in scrim_res['diagnostics']),
+                scrim_res['diagnostics'],
+            )
+
     def test_opaque_pattern_overlay_blocks_occluded_gradient_background(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             bad = Path(tmp) / '01_cover_bad.svg'

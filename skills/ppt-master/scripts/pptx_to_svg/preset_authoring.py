@@ -1179,6 +1179,10 @@ def normalize_preset_adjustments(
     adjustments: Mapping[str, str | int | float],
 ) -> dict[str, str]:
     """Normalize raw/human-unit preset adjustments into DrawingML formulas."""
+    if not isinstance(adjustments, Mapping):
+        raise ValueError(
+            "Preset adjustments must be a mapping of guide names to values (e.g. {'adj': 13000})"
+        )
     normalized: dict[str, str] = {}
     for name, value in adjustments.items():
         if isinstance(value, bool):

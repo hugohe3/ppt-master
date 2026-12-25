@@ -250,8 +250,8 @@ def _compact_warnings_detail(receipt: dict, report: dict) -> tuple[list[dict], b
     items = _raw_warning_items(receipt, report)
     layout_rules = (
         "crowded_sibling_panels", "crowded_text_blocks", "misaligned_accent_bar",
-        "dangling_accent_bar", "top_heavy_box_content", "table_column_alignment",
-        "map_callout", "shared_slide_jump", "cjk_orphan_wrap",
+        "dangling_accent_bar", "top_heavy_box_content", "chamfered_top_rect_band",
+        "table_column_alignment", "map_callout", "shared_slide_jump", "cjk_orphan_wrap",
     )
     priority = {
         "text_container_overflow": 0,

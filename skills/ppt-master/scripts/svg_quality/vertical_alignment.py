@@ -43,6 +43,15 @@ class Item:
     element_id: str | None
     lines: int = 0
     text_size: float = 0.0
+    preset: str | None = None
+    is_rect: bool = False
+    is_scrim: bool = False
+
+
+_TOP_CHAMFERED_PRESETS = frozenset({
+    'snip1Rect', 'snip2SameRect', 'snip2DiagRect', 'snipRoundRect',
+    'plaque', 'bevel', 'octagon',
+})
 
 
 def box_like(node: ET.Element, tag: str, preset: str | None) -> bool:
@@ -193,6 +202,8 @@ def _check_box(result: dict, box: Item, items: list[Item]) -> None:
         x, y, end_x, end_y = item.bounds
         w, h = end_x - x, end_y - y
         if not item.lines:
+            if item.is_scrim:
+                continue
             if item.kind == 'graphic':
                 return
             if all(abs(a - b) <= 2 for a, b in zip(box.bounds, item.bounds)):
@@ -219,6 +230,50 @@ def _check_box(result: dict, box: Item, items: list[Item]) -> None:
         )
 
 
+def _check_chamfered_top_band(result: dict, box: Item, items: list[Item]) -> None:
+    """Warn when a rectangular strip/header band sits flush along a top-chamfered preset."""
+    if box.preset not in _TOP_CHAMFERED_PRESETS:
+        return
+    left, top, right, bottom = box.bounds
+    bw, bh = right - left, bottom - top
+    corner = 0.35 * min(bw, bh)
+    for item in items:
+        if item is box or not item.is_rect or item.is_scrim:
+            continue
+        x, y, end_x, end_y = item.bounds
+        w, h = end_x - x, end_y - y
+        if not (-2 <= y - top <= 6 and 1 <= h <= min(72.0, 0.42 * bh)):
+            continue
+        if not (x >= left - 4 and end_x <= right + 4 and w >= 0.45 * bw):
+            continue
+        if box.preset == 'snip1Rect':
+            hits_chamfer = end_x >= right - corner or w >= 0.65 * bw
+        elif box.preset == 'snip2DiagRect':
+            hits_chamfer = x <= left + corner or w >= 0.65 * bw
+        else:
+            hits_chamfer = x <= left + corner or end_x >= right - corner or w >= 0.65 * bw
+        if not hits_chamfer:
+            continue
+        hint = (
+            'Avoid rectangular top strips or header bands on top-chamfered frames; '
+            'use a plain rectangle for top bands, or style chamfered frames with borders, '
+            'inset badges, or a non-chamfered side accent.'
+        )
+        diagnostics.record(
+            result, 'warning',
+            f'Rectangular top band ({w:g} × {h:g}px) sits on top-chamfered preset '
+            f"'{box.preset}' at ({left:g}, {top:g}). {hint}",
+            rule='chamfered_top_rect_band', repair_kind='layout_decision', fix_hint=hint,
+            group_id=item.group_id or box.group_id, element_id=item.element_id or box.element_id,
+            metrics=dict(
+                preset=box.preset,
+                box_bounds=[left, top, bw, bh],
+                band_bounds=[x, y, w, h],
+            ),
+        )
+        return
+
+
 def check_alignment(result: dict, items: list[Item], canvas: Bounds) -> None:
     """Review prose and local accents, skipping backgrounds and full-height stripes."""
     width, height = canvas[2] - canvas[0], canvas[3] - canvas[1]
@@ -229,7 +284,9 @@ def check_alignment(result: dict, items: list[Item], canvas: Bounds) -> None:
         w, h = right - x, bottom - y
         if item.kind in {'bar', 'thin_bar'} and 6 * w <= h < 0.65 * height:
             _check_bar(result, item, items)
-        elif (item.kind == 'box' and 80 <= w <= 0.92 * width and 36 <= h <= min(360, 0.52 * height)
-              and item.bounds not in seen):
+        elif (item.kind == 'box' and not item.is_scrim and 80 <= w <= 0.92 * width
+              and 36 <= h <= min(360, 0.52 * height) and item.bounds not in seen):
             seen.add(item.bounds)
             _check_box(result, item, items)
+        if item.kind == 'box' and item.preset in _TOP_CHAMFERED_PRESETS and w >= 80 and h >= 36:
+            _check_chamfered_top_band(result, item, items)

@@ -5953,7 +5953,18 @@ class SVGQualityChecker:
             except (RuntimeError, TypeError, ValueError, OverflowError):
                 return  # Geometry and paint validators own malformed inputs.
             if bounds and bounds[2] > bounds[0] and bounds[3] > bounds[1]:
-                items.append(vertical_alignment.Item(bounds, kind, group_id, node.get('id'), lines, text_size))
+                is_scrim = (
+                    role == 'decoration'
+                    and tag == 'rect'
+                    and not preset
+                    and (node.get('fill') or '').strip().lower().startswith('url(#')
+                )
+                items.append(vertical_alignment.Item(
+                    bounds, kind, group_id, node.get('id'), lines, text_size,
+                    preset=preset,
+                    is_rect=(tag == 'rect' and not preset),
+                    is_scrim=is_scrim,
+                ))
 
         panels = []
         for child in root:

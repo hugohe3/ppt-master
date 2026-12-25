@@ -1897,3 +1897,8 @@ class SlideHashSyncTests(unittest.TestCase):
         texts = [el for el in root.iter() if el.tag.endswith("}text")]
         self.assertEqual(len(texts), 1)
         self.assertEqual(texts[0].get("font-style"), "italic")
+
+    def test_preset_non_mapping_adjust_raises_clear_value_error(self) -> None:
+        slide = Slide(1280, 720, project_path=self.project)
+        with self.assertRaisesRegex(ValueError, "mapping"):
+            slide.preset("snip1Rect", 72, 72, 200, 80, fill="#1F3A6B", adjust=[9000])  # type: ignore[arg-type]
