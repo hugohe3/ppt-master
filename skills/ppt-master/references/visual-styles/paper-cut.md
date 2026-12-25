@@ -19,7 +19,7 @@ Layered paper-craft — scissor-cut shapes stacked in tactile layers, soft shado
 
 ## 3. Using the deck's colors
 
-- Each color reads as one sheet of paper — match the backing field's polarity to the subject and supplied scenes (warm paper for daytime folk stories; **deep night indigo or dark slate across content slides** for nocturnal/moonlit/lantern festivals so golden cut-paper motifs glow consistently without light/dark whiplash).
+- Each color reads as one sheet of paper — when ground polarity is unrestricted, match the backing field to the subject and supplied scenes (light paper for daytime folk stories; a unified dark ground across content slides for nocturnal/moonlit/lantern festivals so luminous cut-paper motifs glow consistently without light/dark whiplash).
 - Layering and overlap drive emphasis more than proportion: even a small primary sheet in front of a large secondary reads as primary-led.
 
 > HEX values come from confirmation `e`; this style only governs the each-color-is-a-sheet, layering discipline — it names no colors.
