@@ -1434,6 +1434,18 @@ class AdvancedChartTests(unittest.TestCase):
                     p.write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">{frag}</svg>', encoding="utf-8")
                     self.assertEqual(verify_charts(p, 0.5)["failed"], 0)
 
+        # Highlighted solid-accent matrix header uses crisp dark/white contrast_text, not muddy gray.
+        dark_matrix = ET.fromstring(render(dict(
+            key="cmp", type="comparison_matrix", frame=[40, 100, 720, 320],
+            headers=["Metric", "Before", "After"],
+            rows=[["Pace", "2:00:25", "1:59:40"], ["Pacers", "32", "41"]],
+            highlight_column=2,
+            theme={"bg": "#0E1216", "surface": "#151C24", "text": "#F1F5F9", "accent": "#7CFF4F"},
+        )))
+        header_cell = _payload(dark_matrix)["columns"][2]
+        self.assertEqual(header_cell["fill"], "#7CFF4F")
+        self.assertEqual(header_cell["color"], "#080D12")
+
     def test_wrapped_treemap_names_keep_native_attribution(self):
         spec = dict(_spec("treemap_chart"), frame=[10, 10, 460, 300],
                     categories=["First  Second  Third Fourth Fifth", "B", "C", "D"])

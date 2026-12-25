@@ -90,6 +90,25 @@ class DecorativeBackdropTests(unittest.TestCase):
         self.assertIn('Dark on dark', result['warnings'][0])
         self.assertIn('In hole', result['warnings'][1])
 
+    def test_contrast_ignores_unused_parent_fill_when_all_tspans_override_fill(self) -> None:
+        root = _parse_svg(
+            '<rect width="1000" height="1000" fill="#131A22"/>'
+            '<text x="80" y="160" font-size="68" fill="#1A1917">'
+            '<tspan fill="#7CFF4F">1:59:40</tspan><tspan fill="#94A3B8">.2</tspan></text>'
+        )
+        result = _empty_result()
+        SVGQualityChecker()._check_solid_background_contrast(root, result)
+        self.assertEqual(result['warnings'], [])
+        # Direct text still uses the parent fill and must still be flagged.
+        mixed = _parse_svg(
+            '<rect width="1000" height="1000" fill="#131A22"/>'
+            '<text x="80" y="160" font-size="68" fill="#1A1917">'
+            'Time <tspan fill="#7CFF4F">1:59:40</tspan></text>'
+        )
+        mixed_res = _empty_result()
+        SVGQualityChecker()._check_solid_background_contrast(mixed, mixed_res)
+        self.assertEqual(len(mixed_res['warnings']), 1)
+
     def test_uncertain_path_paint_does_not_assume_a_solid_fill(self) -> None:
         for props in ('fill-opacity=".4"', 'clip-path="url(#cut)"', 'mask="url(#cut)"', 'filter="url(#fx)"'):
             with self.subTest(props=props):

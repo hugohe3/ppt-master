@@ -22,7 +22,7 @@ from itertools import accumulate, groupby
 from xml.etree import ElementTree as ET
 
 from compact_svg_coordinates import format_coordinate as fmt
-from diagram_layout.colors import readable, tint_toward
+from diagram_layout.colors import contrast_text, readable, tint_toward
 from semantic_table import compact_semantic_table_payload
 from svg_to_pptx.native_objects.table import _resolve_table_merge_layout
 from text_measure import (
@@ -139,8 +139,12 @@ def _style(v, grid, indents, header_rows, pad):
                 if header and highlight:
                     fill = accent
                 align = "ctr" if header and cell.get("col_span", 1) > 1 else alignment[c]
-                color = accent if highlight and not header else ink
-                cell.update(fill=fill, color=readable(color, fill), align=align,
+                color = (
+                    contrast_text(fill)
+                    if header and highlight
+                    else readable(accent if highlight and not header else ink, fill)
+                )
+                cell.update(fill=fill, color=color, align=align,
                             bold=header or highlight or parent or criterion)
                 if c == 0 and level:
                     cell["padding_left"] = pad + v.size * level

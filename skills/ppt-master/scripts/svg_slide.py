@@ -1035,14 +1035,18 @@ class Slide:
         }
 
     def _preset(self, preset, frame, fill, stroke, stroke_width, opacity, adjustments, rotate, id, filter,
-                *, dash, cap, join, miterlimit, markers, name, connector=False, start=None, end=None):
+                *, dash, cap, join, miterlimit, markers, name, connector=False, start=None, end=None,
+                fill_opacity=None, stroke_opacity=None):
         if not connector and preset in CONNECTOR_PRESET_TYPES:
             raise ValueError(f"Use connector() for connector preset {preset!r}")
         filter_id = resolve_url_id(filter)
         if filter is not None and (not filter_id or filter != f"url(#{filter_id})"):
             raise ValueError("Pass the filter reference from drop_shadow() or glow()")
         start, end = _target(start), _target(end)
-        style = _style(fill, stroke, stroke_width, opacity, dash) | _stroke_attrs(cap, join, miterlimit)
+        style = (
+            _style(fill, stroke, stroke_width, opacity, dash, fill_opacity=fill_opacity, stroke_opacity=stroke_opacity)
+            | _stroke_attrs(cap, join, miterlimit)
+        )
         self._line_ends(style, *markers)
         kind = "connector" if connector else "shape"
         options = dict(name=name, element_id=self._id(id, "connector" if connector else "preset"),
@@ -1057,7 +1061,8 @@ class Slide:
 
     def preset(self, preset: str, x: float, y: float, w: float, h: float, *,
                fill: Paint = "none", stroke: Paint = "none", stroke_width: float = 1,
-               opacity: float | None = None, adjustments: Adjustments | None = None,
+               opacity: float | None = None, fill_opacity: float | None = None,
+               stroke_opacity: float | None = None, adjustments: Adjustments | None = None,
                rotate: float = 0, filter: str | None = None, id: str | None = None,
                dash: Dash = None, cap: str | None = None, join: str | None = None,
                miterlimit: float | None = None, marker_start: str | None = None,
@@ -1065,7 +1070,7 @@ class Slide:
         self._root.append(self._preset(
             preset, (x, y, w, h), fill, stroke, stroke_width, opacity, adjustments, rotate, id, filter,
             dash=dash, cap=cap, join=join, miterlimit=miterlimit, markers=(marker_start, marker_end, marker_size),
-            name=name,
+            name=name, fill_opacity=fill_opacity, stroke_opacity=stroke_opacity,
         ))
         return self
 
@@ -2237,7 +2242,8 @@ class Group:
 
     def preset(self, preset: str, x: float, y: float, w: float, h: float, *,
                fill: Paint = "none", stroke: Paint = "none", stroke_width: float = 1,
-               opacity: float | None = None, adjustments: Adjustments | None = None,
+               opacity: float | None = None, fill_opacity: float | None = None,
+               stroke_opacity: float | None = None, adjustments: Adjustments | None = None,
                rotate: float = 0, filter: str | None = None, id: str | None = None,
                dash: Dash = None, cap: str | None = None, join: str | None = None,
                miterlimit: float | None = None, marker_start: str | None = None,
@@ -2245,7 +2251,7 @@ class Group:
         return self._add(self._slide._preset(
             preset, (x, y, w, h), fill, stroke, stroke_width, opacity, adjustments, rotate, id, filter,
             dash=dash, cap=cap, join=join, miterlimit=miterlimit, markers=(marker_start, marker_end, marker_size),
-            name=name,
+            name=name, fill_opacity=fill_opacity, stroke_opacity=stroke_opacity,
         ))
 
     def connector(self, preset: str, x: float = 0, y: float = 0, w: float = 0, h: float = 0, *,

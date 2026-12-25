@@ -9400,23 +9400,43 @@ class SVGQualityChecker:
                 fw_raw = (_effective_presentation_value(elem, 'font-weight', parent_by_id) or 'normal').strip().lower()
                 is_bold = fw_raw == 'bold' or (fw_raw.isdigit() and int(fw_raw) >= 600)
                 min_ratio = 3.0 if (fs >= 24.0 or (is_bold and fs >= 18.66)) else 4.5
-                fill_raw = _effective_presentation_value(elem, 'fill', parent_by_id) or '#000000'
-                fill_op_raw = _effective_presentation_value(elem, 'fill-opacity', parent_by_id)
-                fg, alpha = self._resolve_solid_rgb_and_alpha(fill_raw, fill_op_raw, eff_op)
-                if fg is not None and alpha >= 0.35:
-                    eff_fg = _blend(fg, bg, alpha) if alpha < 0.99 else fg
-                    ratio = self._wcag_contrast_ratio(eff_fg, bg)
-                    if round(ratio, 2) < min_ratio:
-                        key = ('text', _rgb_hex(eff_fg), _rgb_hex(bg))
-                        if key not in reported_pairs:
-                            reported_pairs.add(key)
-                            warnings_added += 1
-                            snippet = text_content[:24] + ('…' if len(text_content) > 24 else '')
-                            result['warnings'].append(
-                                f"Low contrast on solid background for text \"{snippet}\" "
-                                f"({fs:g}px): fg {_rgb_hex(eff_fg)} on bg {_rgb_hex(bg)} "
-                                f"({ratio:.2f}:1 < {min_ratio:.1f}:1)"
-                            )
+
+                def _uses_parent_fill(node: ET.Element, *, is_root: bool = True) -> bool:
+                    if not is_root:
+                        node_inline = (
+                            _parse_inline_style(node.get('style'))
+                            if _parse_inline_style is not None
+                            else {}
+                        )
+                        if 'fill' in node_inline or node.get('fill') is not None:
+                            return False
+                    if (node.text or '').strip():
+                        return True
+                    for sub in node:
+                        if _uses_parent_fill(sub, is_root=False):
+                            return True
+                        if (sub.tail or '').strip():
+                            return True
+                    return False
+
+                if _uses_parent_fill(elem):
+                    fill_raw = _effective_presentation_value(elem, 'fill', parent_by_id) or '#000000'
+                    fill_op_raw = _effective_presentation_value(elem, 'fill-opacity', parent_by_id)
+                    fg, alpha = self._resolve_solid_rgb_and_alpha(fill_raw, fill_op_raw, eff_op)
+                    if fg is not None and alpha >= 0.35:
+                        eff_fg = _blend(fg, bg, alpha) if alpha < 0.99 else fg
+                        ratio = self._wcag_contrast_ratio(eff_fg, bg)
+                        if round(ratio, 2) < min_ratio:
+                            key = ('text', _rgb_hex(eff_fg), _rgb_hex(bg))
+                            if key not in reported_pairs:
+                                reported_pairs.add(key)
+                                warnings_added += 1
+                                snippet = text_content[:24] + ('…' if len(text_content) > 24 else '')
+                                result['warnings'].append(
+                                    f"Low contrast on solid background for text \"{snippet}\" "
+                                    f"({fs:g}px): fg {_rgb_hex(eff_fg)} on bg {_rgb_hex(bg)} "
+                                    f"({ratio:.2f}:1 < {min_ratio:.1f}:1)"
+                                )
                 for child in elem.iter():
                     if child is elem or _local_name(child) != 'tspan' or warnings_added >= 5:
                         continue

@@ -917,6 +917,18 @@ def _unrestricted_conflicts(fields: dict[str, str], text: str) -> list[str]:
     return conflicts
 
 
+_ABBREV_DOT_RE = re.compile(
+    r"(?i)\b(?:figs?|tabs?|tables?|eqs?|secs?|chs?|nos?|vols?|pp?|vs|"
+    r"et\s+al|e\.g|i\.e|etc|dr|prof|mr|mrs|ms|inc|ltd|corp|approx|est|min|max)\.(?=\s)"
+)
+
+
+def _count_sentences(text: str) -> int:
+    """Count sentences while ignoring standard English abbreviations like Fig. or vs."""
+    cleaned = _ABBREV_DOT_RE.sub(lambda match: match.group(0)[:-1], text)
+    return len(re.findall(r"[。！？!?]+|\.(?=\s|$)|[^。！？!?.\s]$", cleaned))
+
+
 def _validate_slides(
     *,
     markdown_name: str,
@@ -937,7 +949,7 @@ def _validate_slides(
         except ValueError as exc:
             errors.append(f"{prefix}§I {exc}")
     coverage = info.get("Required Coverage", "")
-    if len(re.findall(r"[。！？!?]+|\.(?=\s|$)|[^。！？!?.\s]$", coverage)) > 3:
+    if _count_sentences(coverage) > 3:
         errors.append(f"{prefix}Required Coverage must contain at most three sentences")
 
     outline = matched.get(str(slide_contract["section"]))

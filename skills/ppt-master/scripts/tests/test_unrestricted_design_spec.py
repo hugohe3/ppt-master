@@ -329,6 +329,20 @@ class CompilationTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, name):
                             compile_lock(self.project)
                         self.assertIn(name, " ".join(validate_project_artifacts(self.project)[0]))
+        # Common academic/business abbreviations inside Required Coverage do not count as sentence ends.
+        abbreviated = MINIMAL.replace(
+            "| Required Coverage | Report the survey results. |",
+            "| Required Coverage | Cover Fig. 2, Figs. 3-4, Tab. 1 vs. baselines (e.g. GPT-5.5, et al.). Note limits. |",
+        )
+        self.design.write_text(abbreviated, encoding="utf-8")
+        compile_lock(self.project)
+        too_many = MINIMAL.replace(
+            "| Required Coverage | Report the survey results. |",
+            "| Required Coverage | First sentence. Second sentence. Third sentence. Fourth sentence. |",
+        )
+        self.design.write_text(too_many, encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "at most three sentences"):
+            compile_lock(self.project)
 
     def test_forbidden_rejects_every_malformed_nonblank_row(self) -> None:
         compile_lock(self.project)

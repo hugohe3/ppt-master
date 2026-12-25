@@ -1138,6 +1138,11 @@ class PageTests(unittest.TestCase):
         for bad_angle in (True, False):
             with self.subTest(bad_angle=bad_angle), self.assertRaises(ValueError):
                 g.arc(200, 200, 90, start_deg=0, sweep_deg=bad_angle)
+        g.preset("roundRect", 20, 40, 120, 40, fill="#1E293B", fill_opacity=0.84, stroke="#7CFF4F", stroke_opacity=0.5)
+        rendered = self.check_page()
+        preset_node = rendered.find(".//{*}g[@data-pptx-prst='roundRect']")
+        self.assertEqual(preset_node.get("fill-opacity"), "0.84")
+        self.assertEqual(preset_node.get("stroke-opacity"), "0.5")
         for bad_key in ("subsea_capex", "UpperCase", "bad--key", "-leading"):
             with self.subTest(bad_key=bad_key):
                 with self.assertRaisesRegex(ValueError, "kebab-case"):
