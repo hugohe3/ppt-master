@@ -26,10 +26,12 @@ from diagram_layout.colors import contrast_text, tint_toward
 
 from .geometry import (
     Drawing,
+    circle_hits_box,
     element,
     line_path,
     number_format,
     scale,
+    scale_candidates,
 )
 from .spec import (
     AREAS,
@@ -197,6 +199,15 @@ def _axes(d, left, other, horizontal, *, bar_labels):
                     d.style["grid_color"] = pale
                 element(grid, "line", **ends, stroke=pale, stroke_width=1,
                         stroke_opacity=1 if "grid" in v.theme else 0.14)
+        # Protect scatter/bubble labels from crossing native autoZero axes even when 0 is not a major tick.
+        if scatter and sc.ticks[0] < 0 < sc.ticks[-1]:
+            f0 = sc.fraction(0)
+            if along_x:
+                px0 = x + f0 * w
+                d.segments.append(((px0, y), (px0, y + h)))
+            else:
+                py0 = y + (1 - f0) * h
+                d.segments.append(((x, py0), (x + w, py0)))
     d.payload["axes"] = axes
 
 
@@ -379,25 +390,45 @@ def _scatter(d, series, x_scale, y_scale):
                 radius = max_radius * factor
                 if fmt(radius) == "0":
                     raise LayoutError("Bubble below SVG precision", d.v.width * 2, d.v.height * 2)
+                outer = radius + 0.75  # Include half of the 1.5px bubble stroke.
+                if (x - outer < d.v.x - 0.01 or x + outer > d.v.x + d.v.width + 0.01
+                        or y - outer < d.v.y - 0.01 or y + outer > d.v.y + d.v.height + 0.01
+                        or any(circle_hits_box(x, y, outer, b) for b in d.bounds)):
+                    raise LayoutError(
+                        "Bubble overlaps axis labels or exceeds chart bounds; enlarge the chart or adjust the scale",
+                        d.v.width * 1.3, d.v.height * 1.3,
+                    )
                 element(group, "circle", cx=x, cy=y, r=radius, fill=color, fill_opacity=opacity,
                         stroke=color, stroke_width=1.5)
             else:
                 element(group, "circle", cx=x, cy=y, r=radius, fill=color)
             edge = (label_radius * factor if bubbles else radius) + 1
-            d.markers.append((x - edge, y - edge, 2 * edge, 2 * edge))
+            d.circles.append((x, y, edge))
             if "labels" in row:
                 labels.append((row["labels"][i], x, y, edge))
+    label_area = (d.x + 2, d.y + 2, d.w - 4, d.h - 4)
+    nudge = 0.75 * d.v.size
     for name, x, y, edge in labels:
         offset = 0.8 * d.v.size + edge
         gap = edge + 4
-        sides = [(gap, 0, "start"), (-gap, 0, "end")]
-        if x + gap + d.width(name) > d.x + d.w:
-            sides.reverse()
-        for dx, dy, anchor in [*sides, (0, -offset, "middle"), (0, offset, "middle")]:
-            if d.label(group, name, x + dx, y + dy, anchor, note=True, optional=True, color=d.v.theme["text"]):
+        right_first = x + gap + d.width(name) <= d.x + d.w
+        order = ((gap, "start"), (-gap, "end")) if right_first else ((-gap, "end"), (gap, "start"))
+        candidates = [
+            *((dx, 0, anchor) for dx, anchor in order),
+            (0, -offset, "middle"),
+            (0, offset, "middle"),
+            *((dx, dy, anchor) for dx, anchor in order for dy in (-nudge, nudge)),
+            *((dx, dy, anchor) for dx, anchor in order for dy in (-offset, offset)),
+        ]
+        for dx, dy, anchor in candidates:
+            if d.label(group, name, x + dx, y + dy, anchor, note=True, optional=True,
+                       color=d.v.theme["text"], area=label_area):
                 break
         else:
-            raise LayoutError(f"No free label position for {name}", d.v.width * 1.3, d.v.height * 1.3)
+            raise LayoutError(
+                f"No free label position for {name}; shorten labels, reduce nearby points, or enlarge the chart",
+                d.v.width * 1.3, d.v.height * 1.3,
+            )
     if bubbles:
         return dict(type="bubble", series=[
             dict(name=r["name"], x=r["x"], y=r["y"], size=r["size"], fill_opacity=opacity) for r in series
@@ -437,9 +468,9 @@ def chart(v: Visual) -> dict:
     secondary = None
     bar_labels, code = (), None
     if kind in (XY, BUBBLE):
+        xs = [n for r in series for n in r["x"]]
         values = [n for r in series for n in r["y"]]
-        secondary = scale([n for r in series for n in r["x"]], data.get("x_unit", ""),
-                          zero=False, reference=data.get("reference_x"), bubbles=kind == BUBBLE)
+        x_unit = data.get("x_unit", "")
     else:
         d.payload["categories"] = data["categories"]
         rows = [r["values"] for r in series]
@@ -453,6 +484,38 @@ def chart(v: Visual) -> dict:
         else:
             values = [a for row in rows for a in row if a is not None]
     unit = data.get("unit", "")
+    if kind in (XY, BUBBLE):
+        y_scales = scale_candidates(
+            values, unit, zero=False, reference=data.get("reference_y"),
+            bubbles=kind == BUBBLE, bars=False,
+        )
+        x_scales = scale_candidates(
+            xs, x_unit, zero=False, reference=data.get("reference_x"),
+            bubbles=kind == BUBBLE, bars=False,
+        )
+        # Prefer the top-ranked grids, then progressively sparser candidates across
+        # either reference-anchored axis if tight ticks or bubbles collide.
+        pairs = sorted(
+            ((yi, xi) for yi in range(len(y_scales)) for xi in range(len(x_scales))),
+            key=lambda pair: (pair[0] + pair[1], max(pair), pair[0], pair[1]),
+        )
+        first_error: LayoutError | None = None
+        marks = None
+        for yi, xi in pairs:
+            axis, secondary = y_scales[yi], x_scales[xi]
+            try:
+                _axes(d, axis, secondary, horizontal, bar_labels=bar_labels)
+                marks = _scatter(d, series, secondary, axis)
+                break
+            except LayoutError as exc:
+                if first_error is None:
+                    first_error = exc
+                v.group.remove(d.root)
+                d = Drawing(v, len(series))
+        if marks is None:
+            assert first_error is not None
+            raise first_error
+        return {**d.payload, **marks}
     axis = scale(values, unit, zero=kind not in (XY, BUBBLE, "line_chart"),
                  reference=data.get("reference_y"), bubbles=kind == BUBBLE, bars=kind in BARS)
     _axes(d, axis, secondary, horizontal, bar_labels=bar_labels)
@@ -465,8 +528,6 @@ def chart(v: Visual) -> dict:
                    else _bar_plot(d, series[:1], axis, False))
         other = _line_plot(d, series[1:], secondary, 1)
         marks = dict(type="combo", plots=[dict(primary, axis="primary"), dict(other, axis="secondary")])
-    elif kind in (XY, BUBBLE):
-        marks = _scatter(d, series, secondary, axis)
     else:
         marks = _line_plot(d, series, axis)
     return {**d.payload, **marks}

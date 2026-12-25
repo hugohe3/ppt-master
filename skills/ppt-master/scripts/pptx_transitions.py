@@ -1570,7 +1570,10 @@ def _effect_identity(
     if transition is None:
         return None, None, {}
     for child in list(transition):
-        if child.tag == _qn(PML_NS, "sndAc"):
+        if not isinstance(child.tag, str) or child.tag in {
+            _qn(PML_NS, "sndAc"),
+            _qn(PML_NS, "extLst"),
+        }:
             continue
         return (
             _local_name(child.tag),
@@ -3077,6 +3080,163 @@ def validate_slide_transition_structure(slide_root: Any) -> list[str]:
                         f"found {count}"
                     )
     return errors
+
+
+_STANDARD_PML_TRANSITION_EFFECTS = frozenset({
+    "blinds",
+    "checker",
+    "circle",
+    "comb",
+    "cover",
+    "cut",
+    "diamond",
+    "dissolve",
+    "fade",
+    "newsflash",
+    "plus",
+    "pull",
+    "push",
+    "random",
+    "randomBar",
+    "split",
+    "strips",
+    "wedge",
+    "wheel",
+    "wipe",
+    "zoom",
+})
+_EXTENSION_TRANSITION_EFFECTS_BY_NS: dict[str, frozenset[str]] = {
+    P14_NS: frozenset({
+        "conveyor",
+        "doors",
+        "ferris",
+        "flash",
+        "flip",
+        "flythrough",
+        "gallery",
+        "glitter",
+        "honeycomb",
+        "pan",
+        "prism",
+        "reveal",
+        "ripple",
+        "shred",
+        "switch",
+        "vortex",
+        "warp",
+        "wheelReverse",
+        "window",
+    }),
+    P15_NS: frozenset({"prstTrans"}),
+    P159_NS: frozenset({"morph"}),
+}
+_VALID_P15_PRESET_TRANSITIONS = frozenset({
+    "airplane",
+    "crush",
+    "curtains",
+    "drape",
+    "fallOver",
+    "fracture",
+    "origami",
+    "pageCurlDouble",
+    "pageCurlSingle",
+    "peelOff",
+    "prestige",
+    "wind",
+})
+_VALID_P159_MORPH_OPTIONS = frozenset({"byObject", "byWord", "byChar"})
+
+
+def _single_valid_transition_effect(
+    transition: Any,
+    allowed_by_ns: Mapping[str, frozenset[str]],
+) -> tuple[str, str] | None:
+    """Return ``(namespace, local_name)`` only when ``p:transition`` holds one valid effect."""
+    effect_nodes: list[Any] = []
+    stage = 0  # 0: before effect, 1: sndAc, 2: extLst
+    snd_count = 0
+    ext_count = 0
+    for child in list(transition):
+        if not isinstance(child.tag, str):
+            continue
+        if child.tag == _qn(PML_NS, "sndAc"):
+            if stage > 1:
+                return None
+            snd_count += 1
+            stage = 1
+            continue
+        if child.tag == _qn(PML_NS, "extLst"):
+            ext_count += 1
+            stage = 2
+            continue
+        if stage > 0:
+            return None
+        effect_nodes.append(child)
+    if len(effect_nodes) != 1 or snd_count > 1 or ext_count > 1:
+        return None
+    effect = effect_nodes[0]
+    namespace = _namespace_name(effect.tag)
+    local_name = _local_name(effect.tag)
+    if namespace is None or local_name not in allowed_by_ns.get(namespace, frozenset()):
+        return None
+    if namespace == P15_NS and local_name == "prstTrans":
+        if (effect.get("prst") or "").strip() not in _VALID_P15_PRESET_TRANSITIONS:
+            return None
+    if namespace == P159_NS and local_name == "morph":
+        option = effect.get("option")
+        if option is not None and option not in _VALID_P159_MORPH_OPTIONS:
+            return None
+    return namespace, local_name
+
+
+def is_valid_extension_transition_xml(slide_xml: str | bytes) -> bool:
+    """Return True only when the slide holds one valid Office 2010+ MCE extension transition."""
+    data = slide_xml.encode("utf-8") if isinstance(slide_xml, str) else slide_xml
+    if validate_slide_transition_xml(data):
+        return False
+    try:
+        root = LET.fromstring(data) if LET is not None else parse_source_xml(data)
+    except Exception:
+        return False
+    carriers = transition_carriers(root)
+    if len(carriers) != 1 or carriers[0].tag != _qn(MC_NS, "AlternateContent"):
+        return False
+    carrier = carriers[0]
+    choices: list[Any] = []
+    fallbacks: list[Any] = []
+    for child in list(carrier):
+        if not isinstance(child.tag, str):
+            continue
+        if child.tag == _qn(MC_NS, "Choice"):
+            choices.append(child)
+        elif child.tag == _qn(MC_NS, "Fallback"):
+            fallbacks.append(child)
+        else:
+            return False
+    if not choices or len(fallbacks) != 1:
+        return False
+    choice = choices[0]
+    fallback_branch = fallbacks[0]
+    primary_list = _transition_elements(choice)
+    fallback_list = _transition_elements(fallback_branch)
+    if len(primary_list) != 1 or len(fallback_list) != 1:
+        return False
+    primary_effect = _single_valid_transition_effect(
+        primary_list[0], _EXTENSION_TRANSITION_EFFECTS_BY_NS
+    )
+    if primary_effect is None:
+        return False
+    primary_ns, _ = primary_effect
+    requires_tokens = str(choice.get("Requires") or "").split()
+    if not requires_tokens:
+        return False
+    if hasattr(choice, "nsmap"):
+        if not any(choice.nsmap.get(prefix) == primary_ns for prefix in requires_tokens):
+            return False
+    fallback_effect = _single_valid_transition_effect(
+        fallback_list[0], {PML_NS: _STANDARD_PML_TRANSITION_EFFECTS}
+    )
+    return fallback_effect is not None
 
 
 def validate_slide_transition_xml(slide_xml: str | bytes) -> list[str]:

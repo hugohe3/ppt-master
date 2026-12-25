@@ -717,6 +717,49 @@ class DeliveryTests(unittest.TestCase):
         for item in summary["issues"]:
             self.assertEqual(item["slides"], [1])
 
+    def test_odp_extension_transition_dropped_is_advisory_not_blocking(self) -> None:
+        from pptx_transitions import create_transition_xml
+
+        original = self.parts[_SLIDE]
+        reveal_xml = create_transition_xml("reveal")
+        slide = (
+            original.partition("<p:timing>")[0]
+            + reveal_xml
+            + "<p:timing>"
+            + original.partition("<p:timing>")[2]
+        )
+        self.deck.write_bytes(_archive({**self.parts, _SLIDE: slide}))
+        # LibreOffice claims Requires="p14" and may drop p14:reveal in ODP while keeping animations.
+        self.odp.write_bytes(_odp(f"<draw:page>{_PRESET}</draw:page>"))
+        report = self._cli("--odp", str(self.odp))
+        self.assertEqual(report["status"], "passed-with-advisories")
+        self.assertEqual(report["errors"], [])
+        self.assertEqual([item["code"] for item in report["advisories"]], ["odp_extension_transition_unpreviewed"])
+        self.assertEqual(report["advisories"][0]["slides"], [1])
+        self.assertEqual(report["motion"]["transitions"]["extension_effect_slides"], [1])
+
+        # Invalid extension transitions (unknown effect, duplicate effects, or extLst-only fallback)
+        # must remain blocking odp_transition_dropped errors rather than being downgraded.
+        for label, bad_xml in (
+            ("bogus-fallback", reveal_xml.replace("<p:fade/>", "<p:bogus/>")),
+            ("double-fallback", reveal_xml.replace("<p:fade/>", "<p:fade/><p:wipe/>")),
+            ("bogus-primary", reveal_xml.replace("<p14:reveal", "<p14:bogus")),
+            ("extlst-only-fallback", reveal_xml.replace("<p:fade/>", "<p:extLst/>")),
+            ("empty-fallback", reveal_xml.replace("<p:fade/>", "")),
+        ):
+            with self.subTest(label=label):
+                bad_slide = (
+                    original.partition("<p:timing>")[0]
+                    + bad_xml
+                    + "<p:timing>"
+                    + original.partition("<p:timing>")[2]
+                )
+                self.deck.write_bytes(_archive({**self.parts, _SLIDE: bad_slide}))
+                bad_report = audit_pptx_delivery(self.deck, odp=str(self.odp))
+                self.assertEqual(bad_report["status"], "failed")
+                self.assertIn("odp_transition_dropped", {item["code"] for item in bad_report["errors"]})
+                self.assertEqual(bad_report["motion"]["transitions"]["extension_effect_slides"], [])
+
     def test_odp_page_and_shape_filters_are_distinct(self) -> None:
         self._motion_deck()
         for child, code in (

@@ -44,8 +44,9 @@ def _radius(d, directions, top):
         else:
             radius = min(radius, (v.width / 2 - extent) / abs(dx) - 0.85 * s)
             width = max(width, 2 * (extent + 3.85 * s * abs(dx)))
-    if radius < 3 * s or width > v.width:
-        raise LayoutError("Enlarge the radar or shorten dimension labels", width, top + 10.4 * s)
+    if radius < 3 * s - 1e-6 or width > v.width + 1e-6:
+        raise LayoutError("Enlarge the radar or shorten dimension labels",
+                          math.ceil(width), math.ceil(top + 10.4 * s))
     return radius
 
 
@@ -56,7 +57,11 @@ def _web(d, directions, axis):
     top = d.legend([row["name"] for row in v.data["series"]])
     caption = f"{axis.labels[0]} – {axis.labels[-1]}"
     d.label(d.root, caption, v.x, v.y + top + 0.8 * s, "start", note=True)
-    if d.width(caption) + s > (v.width - d.width(names[0])) / 2:
+    if top:
+        # Native top legends include box padding and render the 12 o'clock
+        # category label outside the inner plot box; reserve clear headroom.
+        top += 1.6 * s
+    elif d.width(caption) + s > (v.width - d.width(names[0])) / 2:
         top += 1.6 * s
     radius = _radius(d, directions, top)
     cx, cy = v.x + v.width / 2, v.y + (v.height + top) / 2
@@ -96,18 +101,23 @@ def radar(v: Visual) -> dict:
         axis.labels.pop()
         axis.config["maximum"] = axis.ticks[-1]
     cx, cy, radius = _web(d, directions, axis)
+    opacity = 0.32
     for row, color in zip(series, d.colors):
         vertices = []
         for n, (dx, dy) in zip(row["values"], directions):
             r = radius * axis.fraction(n)
             vertices.append((cx + dx * r, cy + dy * r))
-        paint = dict(fill=color, fill_opacity=0.32) if style == "filled" else dict(fill="none")
+        paint = dict(fill=color, fill_opacity=opacity) if style == "filled" else dict(fill="none")
         element(d.root, "polygon", points=_points(vertices), stroke=color, stroke_width=2.5,
                 stroke_linejoin="round", **paint)
         if style == "markers":
             for x, y in vertices:
                 element(d.root, "circle", cx=x, cy=y, r=4, fill=color)
-    d.payload.update(type=_TYPES[style], categories=names, series=series,
+    payload_series = [
+        dict(row, fill_opacity=opacity, line_width=2.5) if style == "filled" else dict(row, line_width=2.5)
+        for row in series
+    ]
+    d.payload.update(type=_TYPES[style], categories=names, series=payload_series,
                      show_value_axis_labels=False, axes={
                          "category": dict(major_gridlines=True),
                          "value": dict(axis.config, major_gridlines=True, label_position="none"),

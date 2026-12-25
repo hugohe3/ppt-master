@@ -68,6 +68,7 @@ from pptx_to_svg.ooxml_loader import (  # noqa: E402
     parse_ooxml_boolean,
 )
 from pptx_transitions import (  # noqa: E402
+    is_valid_extension_transition_xml,
     read_slide_transition_xml,
     validate_slide_transition_xml,
 )
@@ -146,6 +147,7 @@ def _empty_report(path: Path) -> dict[str, object]:
                 "timed_advance_slide_count": 0,
                 "carrier_slides": [],
                 "visual_effect_slides": [],
+                "extension_effect_slides": [],
                 "timed_advance_slides": [],
                 "effects": {},
             },
@@ -467,6 +469,7 @@ def _slide_summary(
     typography = {}
     transition_carriers: list[int] = []
     visual_transitions: list[int] = []
+    extension_transitions: list[int] = []
     timed_advances: list[int] = []
     transition_effects: Counter[str] = Counter()
     timing_slides: list[int] = []
@@ -582,6 +585,8 @@ def _slide_summary(
                         transition_effects[effect] += 1
                     if transition.effect is not None:
                         visual_transitions.append(slide.index)
+                        if not transition_problems and is_valid_extension_transition_xml(slide_xml):
+                            extension_transitions.append(slide.index)
                     if transition.advance_after_ms is not None:
                         timed_advances.append(slide.index)
 
@@ -664,6 +669,7 @@ def _slide_summary(
             "timed_advance_slide_count": len(timed_advances),
             "carrier_slides": transition_carriers,
             "visual_effect_slides": visual_transitions,
+            "extension_effect_slides": extension_transitions,
             "timed_advance_slides": timed_advances,
             "effects": dict(sorted(transition_effects.items())),
         },

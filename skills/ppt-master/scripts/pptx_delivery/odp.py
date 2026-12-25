@@ -119,16 +119,33 @@ def check_odp(
         ))
         return summary
 
-    for kind, expected, actual in (
-        ("transition", transitions["visual_effect_slides"], transition_slides),
-        ("animation", animations["object_animation_slides"], animation_slides),
-    ):
-        missing = sorted(set(expected) - set(actual))
-        if missing:
-            errors.append(issue(
-                f"odp_{kind}_dropped", f"No {kind} survived the ODP round trip on slides {missing}.",
-                slides=missing,
-            ))
+    extension_slides = set(transitions.get("extension_effect_slides", ()))
+    missing_transitions = sorted(set(transitions["visual_effect_slides"]) - set(transition_slides))
+    hard_missing_transitions = [slide for slide in missing_transitions if slide not in extension_slides]
+    extension_missing_transitions = [slide for slide in missing_transitions if slide in extension_slides]
+    if hard_missing_transitions:
+        errors.append(issue(
+            "odp_transition_dropped",
+            f"No transition survived the ODP round trip on slides {hard_missing_transitions}.",
+            slides=hard_missing_transitions,
+        ))
+    if extension_missing_transitions:
+        advisories.append(issue(
+            "odp_extension_transition_unpreviewed",
+            (
+                "LibreOffice ODP round trip dropped PowerPoint extension transition(s) "
+                f"on slides {extension_missing_transitions}; PPTX transition XML is valid."
+            ),
+            slides=extension_missing_transitions,
+        ))
+
+    missing_animations = sorted(set(animations["object_animation_slides"]) - set(animation_slides))
+    if missing_animations:
+        errors.append(issue(
+            "odp_animation_dropped",
+            f"No animation survived the ODP round trip on slides {missing_animations}.",
+            slides=missing_animations,
+        ))
     reduced = [
         row["slide"] for row in animations["per_slide"]
         if 0 < 2 * pages[row["slide"] - 1][1] < row["effects"]

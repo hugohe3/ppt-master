@@ -206,25 +206,48 @@ def _font_notes(report: dict) -> list[str]:
     return list(dict.fromkeys(notes))[:3]
 
 
-def _compact_warnings(receipt: dict, report: dict) -> list[dict]:
-    """Keep local overflow and panel spacing visible ahead of frequent deck-wide rules."""
+def _truncate_text(text: str, limit: int) -> str:
+    """Trim text to at most ``limit`` characters without splitting mid-token."""
+    if len(text) <= limit:
+        return text
+    if limit <= 1:
+        return text[:limit]
+    cut = limit - 1
+    if (
+        cut > 0
+        and (text[cut - 1].isalnum() or text[cut - 1] == ".")
+        and (text[cut].isalnum() or text[cut] == ".")
+    ):
+        boundary = cut
+        while boundary > limit // 2 and (text[boundary - 1].isalnum() or text[boundary - 1] == "."):
+            boundary -= 1
+        if boundary > limit // 2:
+            cut = boundary
+    return text[:cut].rstrip() + "…"
+
+
+def _raw_warning_items(receipt: dict, report: dict) -> list[dict]:
     raw = receipt.get("warning_summary")
     if isinstance(raw, list) and raw:
-        items = raw
-    else:
-        buckets: dict[str, dict] = {}
-        for diag in report.get("diagnostics") or []:
-            if not isinstance(diag, dict) or diag.get("severity") != "warning":
-                continue
-            rule = str(diag.get("rule") or "warning")
-            bucket = buckets.setdefault(
-                rule, {"rule": rule, "count": 0, "files": [], "sample": str(diag.get("message") or "")},
-            )
-            bucket["count"] += 1
-            page = diag.get("page")
-            if page and page not in bucket["files"]:
-                bucket["files"].append(page)
-        items = sorted(buckets.values(), key=lambda entry: (-int(entry["count"]), str(entry["rule"])))
+        return [item for item in raw if isinstance(item, dict)]
+    buckets: dict[str, dict] = {}
+    for diag in report.get("diagnostics") or []:
+        if not isinstance(diag, dict) or diag.get("severity") != "warning":
+            continue
+        rule = str(diag.get("rule") or "warning")
+        bucket = buckets.setdefault(
+            rule, {"rule": rule, "count": 0, "files": [], "sample": str(diag.get("message") or "")},
+        )
+        bucket["count"] += 1
+        page = diag.get("page")
+        if page and page not in bucket["files"]:
+            bucket["files"].append(page)
+    return sorted(buckets.values(), key=lambda entry: (-int(entry["count"]), str(entry["rule"])))
+
+
+def _compact_warnings_detail(receipt: dict, report: dict) -> tuple[list[dict], bool]:
+    """Keep local overflow and panel spacing visible ahead of frequent deck-wide rules."""
+    items = _raw_warning_items(receipt, report)
     layout_rules = (
         "crowded_sibling_panels", "crowded_text_blocks", "misaligned_accent_bar",
         "dangling_accent_bar", "top_heavy_box_content", "table_column_alignment",
@@ -241,25 +264,37 @@ def _compact_warnings(receipt: dict, report: dict) -> list[dict]:
         "production_copy": 6,
     }
     ordered = sorted(
-        (item for item in items if isinstance(item, dict)),
+        items,
         key=lambda item: priority.get(item.get("rule"), len(priority)),
     )
+    truncated = len(ordered) > 5
     compact = []
     for entry in ordered[:5]:
-        files = [str(f) for f in (entry.get("files") or [])[:4]]
+        raw_files = entry.get("files") or []
+        if len(raw_files) > 4:
+            truncated = True
+        files = [str(f) for f in raw_files[:4]]
         sample = str(entry.get("sample") or "")
         if entry.get("rule") == "text_container_overflow":
             sample = sample.partition(" — ")[0]
         elif entry.get("rule") in (*layout_rules, "image_over_text", "near_axis_slanted_line", "rule_crosses_text"):
             sample = sample.partition(". ")[0]
+        trimmed_sample = _truncate_text(sample, 140)
+        if trimmed_sample != sample:
+            truncated = True
         record = {
             "rule": str(entry.get("rule") or "warning"),
             "count": int(entry.get("count") or 0),
             "files": files,
-            "sample": sample[:140],
+            "sample": trimmed_sample,
         }
         compact.append(record)
-    return compact
+    return compact, truncated
+
+
+def _compact_warnings(receipt: dict, report: dict) -> list[dict]:
+    """Keep local overflow and panel spacing visible ahead of frequent deck-wide rules."""
+    return _compact_warnings_detail(receipt, report)[0]
 
 
 def _json_receipt(summary: dict) -> str:
@@ -278,11 +313,16 @@ def _json_receipt(summary: dict) -> str:
     def over_budget() -> bool:
         return len(output.encode("utf-8")) + 1 >= 2400
 
-    def trim(rows: list, keep: int) -> None:
+    def mark_truncated() -> None:
         nonlocal output
+        if not summary.get("truncated"):
+            summary["truncated"] = True
+        output = encode()
+
+    def trim(rows: list, keep: int) -> None:
         while len(rows) > keep and over_budget():
             rows.pop()
-            output = encode()
+            mark_truncated()
 
     for entry in reversed(warnings):
         trim(entry.get("files") or [], 1)
@@ -295,22 +335,27 @@ def _json_receipt(summary: dict) -> str:
     for key in page_lists:
         if key in typography and over_budget():
             del typography[key]
-            output = encode()
+            mark_truncated()
     if over_budget() and (effects := summary.get("unpreviewed_effects")):
+        effects_trimmed = False
         for name, ids in effects["pages"].items():
             if len(ids) > 8:
                 effects["pages"][name] = ids[:4] + ids[-4:]
                 effects["truncated"] = True
-        output = encode()
+                effects_trimmed = True
+        if effects_trimmed:
+            mark_truncated()
+        else:
+            output = encode()
     trim(warnings, 1)
     if not over_budget():
         return output
 
     # Long translated errors and project paths can exhaust the budget even
     # without samples. Preserve the result and never print a partial command.
-    summary["truncated"] = True
+    mark_truncated()
     if summary.get("error"):
-        summary["error"] = summary["error"][:180]
+        summary["error"] = _truncate_text(summary["error"], 180)
         output = encode()
     if over_budget() and warnings:
         checker.pop("warning_summary")
@@ -323,7 +368,7 @@ def _json_receipt(summary: dict) -> str:
     if over_budget():
         checker.pop("carriers", None)
         if summary.get("error"):
-            summary["error"] = summary["error"][:64]
+            summary["error"] = _truncate_text(summary["error"], 64)
         output = encode()
     return output
 
@@ -343,7 +388,10 @@ def _check(project: Path, summary: dict, mode_flags: tuple[str, ...]) -> None:
     typo = report.get("typography") or {}
     summary["slide_count"] = counts["total"]
     checker_summary: dict = {
-        **{key: counts[key] for key in ("passed", "total", "errors", "warnings")},
+        "passed": counts["passed"],
+        "total": counts["total"],
+        "errors": counts.get("file_errors", counts["errors"]),
+        "warnings": counts.get("file_warnings", counts["warnings"]),
         "p50_pt": typo.get("p50_pt"),
         "carriers": {name: count for name, count in totals.items() if count},
     }
@@ -352,9 +400,15 @@ def _check(project: Path, summary: dict, mode_flags: tuple[str, ...]) -> None:
         checker_summary["typography"] = compact_typo
     if notes := _font_notes(report):
         checker_summary["font_notes"] = notes
-    compact_warnings = _compact_warnings(receipt, report)
+    raw_warnings = _raw_warning_items(receipt, report)
+    compact_warnings, warnings_truncated = _compact_warnings_detail(receipt, report)
+    warning_diagnostics = sum(int(item.get("count") or 0) for item in raw_warnings)
+    if warning_diagnostics:
+        checker_summary["warning_diagnostics"] = warning_diagnostics
     if compact_warnings:
         checker_summary["warning_summary"] = compact_warnings
+    if warnings_truncated:
+        summary["truncated"] = True
     summary["checker"] = checker_summary
     tasks = [
         issue["message"] for issue in report.get("project_issues", {}).get("illustration", [])
@@ -362,12 +416,20 @@ def _check(project: Path, summary: dict, mode_flags: tuple[str, ...]) -> None:
     ]
     if tasks:
         summary["checker"]["unfinished_image_tasks"] = len(tasks)
+        if len(tasks) > 3:
+            summary["truncated"] = True
         raise RuntimeError(" | ".join(tasks[:3]))
     if receipt["status"] != "passed" or counts["errors"]:
-        errors = [
-            f"{item['file'] or 'project'} [{item['rule']}] {item['message']}"[:220]
-            for item in receipt.get("blocking", [])[:3]
-        ]
+        blocking = receipt.get("blocking", [])
+        if len(blocking) > 3:
+            summary["truncated"] = True
+        errors = []
+        for item in blocking[:3]:
+            raw_item = f"{item['file'] or 'project'} [{item['rule']}] {item['message']}"
+            trimmed_item = _truncate_text(raw_item, 220)
+            if trimmed_item != raw_item:
+                summary["truncated"] = True
+            errors.append(trimmed_item)
         raise RuntimeError(" | ".join(errors) or f"Check failed. See {path}")
 
 
@@ -537,7 +599,11 @@ def _verify(args: argparse.Namespace) -> dict:
         _delivery(draft, renders, summary)
     except (OSError, RuntimeError, ValueError, KeyError, TypeError, ImportError) as exc:
         summary["failed_step"] = step
-        summary["error"] = " ".join(str(exc).split())[:700]
+        raw_error = " ".join(str(exc).split())
+        trimmed_error = _truncate_text(raw_error, 700)
+        if trimmed_error != raw_error:
+            summary["truncated"] = True
+        summary["error"] = trimmed_error
         if step == "notes":
             summary["notes"]["status"] = "failed"
         elif step == "animations":

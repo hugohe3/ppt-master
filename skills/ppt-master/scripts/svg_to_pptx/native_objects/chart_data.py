@@ -1182,6 +1182,7 @@ def _category_series(
     chart_type: str,
     grouping: str | None,
     typed_combo: bool = False,
+    radar_style: str | None = None,
 ) -> list[dict[str, Any]]:
     raw_series = payload.get("series", [])
     if not categories or not isinstance(raw_series, list) or not raw_series:
@@ -1247,10 +1248,10 @@ def _category_series(
             series_item["marker_size"] = marker_size
         fill_opacity = _series_fill_opacity(item)
         if fill_opacity is not None:
-            if chart_type != "area":
+            if chart_type != "area" and not (chart_type == "radar" and radar_style == "filled"):
                 raise RuntimeError(
-                    f"Native PPTX {chart_type} chart series[].fill_opacity requires an area series "
-                    "(for a combo line plot, set area_fill: true)"
+                    f"Native PPTX {chart_type} chart series[].fill_opacity requires an area or "
+                    "radarFilled series (for a combo line plot, set area_fill: true)"
                 )
             series_item["fill_opacity"] = fill_opacity
         line_width = _first_present(
@@ -1307,6 +1308,11 @@ def _category_chart_data(
     )
     style = payload.get("style") if isinstance(payload.get("style"), dict) else {}
 
+    radar_style = None
+    radar_marker_style = None
+    if chart_type == "radar":
+        radar_style, radar_marker_style = _radar_style(payload, alias_style)
+
     grouping = (
         _chart_grouping(chart_type, payload, alias_grouping)
         if chart_type in {"bar", "column", "line", "area"}
@@ -1317,6 +1323,7 @@ def _category_chart_data(
         categories,
         chart_type=chart_type,
         grouping=grouping,
+        radar_style=radar_style,
     )
     if chart_type in {"doughnut", "of_pie", "pie"}:
         if len(series) != 1:
@@ -1342,10 +1349,6 @@ def _category_chart_data(
             raise RuntimeError("Native PPTX of_pie_type must be one of: bar, pie")
 
     line_style = _line_style(payload, alias_style) if chart_type == "line" else None
-    radar_style = None
-    radar_marker_style = None
-    if chart_type == "radar":
-        radar_style, radar_marker_style = _radar_style(payload, alias_style)
 
     if alias_style == "exploded" or payload.get("exploded"):
         raise RuntimeError("Native PPTX exploded pie/doughnut is outside current basic chart support")

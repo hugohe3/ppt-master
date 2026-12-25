@@ -42,7 +42,7 @@ _HEX_RE = re.compile(r"#[0-9a-fA-F]{6}")
 
 
 def _num(value):
-    if not math.isfinite(value):
+    if isinstance(value, bool) or not math.isfinite(value):
         raise ValueError("Use finite SVG coordinates")
     text = f"{value:.8f}".rstrip("0").rstrip(".")
     return "0" if text == "-0" else text

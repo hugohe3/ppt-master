@@ -42,6 +42,7 @@ THEME = {
     "palette": ["#006F75", "#DD683B", "#35669B", "#E6AC46", "#7559A5", "#69AEA0"],
 }
 _COLOR = {"type": "string", "pattern": "^#[0-9A-F]{6}$"}
+VISUAL_KEY_PATTERN = r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
 _STRING = {"type": "string", "pattern": r"^\S(?:.*\S)?$"}
 _NUMBER = {"type": "number"}
 _POSITIVE = {**_NUMBER, "exclusiveMinimum": 0}
@@ -107,7 +108,7 @@ def _common():
     theme = dict.fromkeys(THEME, _COLOR)
     theme.update(palette=_array(_COLOR), font_family=_STRING, grid=_COLOR, border=_COLOR)
     return {
-        "key": {"type": "string", "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"},
+        "key": {"type": "string", "pattern": VISUAL_KEY_PATTERN},
         "frame": _object(frame, frame),
         "native": {**_BOOL, "default": True}, "theme": _object(theme),
         "font_size": {"type": "number", "minimum": 8, "default": 16},

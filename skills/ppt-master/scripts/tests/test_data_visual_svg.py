@@ -1218,6 +1218,222 @@ class AdvancedChartTests(unittest.TestCase):
                         note["y"] - y, y - note["y"] - note["height"])
         self.assertGreaterEqual(clearance, radius)
 
+    def test_positive_bubble_and_reference_scales_stay_nonnegative_and_inside_axes(self):
+        # Strictly positive bubble data should not expand to negative ticks.
+        positive = dict(
+            key="cables", type="bubble_chart", frame=[72, 188, 760, 424], font_size=14,
+            x_unit="km", unit="Tbps",
+            series=[
+                dict(name="Atlantic", x=[4800, 6605, 6783], y=[320, 224, 400], size=[16, 8, 16],
+                     labels=["Fastnet", "MAREA", "Amitié"]),
+                dict(name="Pacific", x=[14800, 17184, 20000], y=[30, 260, 260], size=[2, 12, 12],
+                     labels=["Humboldt", "Echo", "Bifrost"]),
+                dict(name="Eurasia", x=[15000, 21700, 45000], y=[144, 132, 180], size=[12, 10, 16],
+                     labels=["Equiano", "SMW-6", "2Africa"]),
+            ],
+        )
+        pos_data = _payload(ET.fromstring(render(positive)))
+        self.assertGreaterEqual(pos_data["axes"]["x"]["minimum"], 0)
+        self.assertGreaterEqual(pos_data["axes"]["y"]["minimum"], 0)
+
+        # Positive reference guides stay nonnegative, land on a major gridline,
+        # and keep point labels strictly right of the Y-axis and above the X-axis.
+        guided = dict(
+            key="corridors", type="bubble_chart", frame=[72, 165, 710, 440],
+            x_unit="k", unit="Tbps", reference_x=22, reference_y=350,
+            series=[
+                dict(name="Short", x=[7.0, 9.5], y=[750, 260], size=[22, 37], labels=["Atlantic", "亚洲区域内"]),
+                dict(name="Long", x=[19.5, 45.0], y=[300, 180], size=[31, 24], labels=["Pacific", "2Africa"]),
+                dict(name="Choke", x=[20.5, 50.0], y=[140, 480], size=[19, 28], labels=["RedSea", "Waterworth"]),
+            ],
+        )
+        group = ET.fromstring(render(guided))
+        data = _payload(group)
+        for axis_key, ref in (("x", 22), ("y", 350)):
+            ax = data["axes"][axis_key]
+            self.assertGreaterEqual(ax["minimum"], 0)
+            self.assertLessEqual(ax["minimum"], ref)
+            self.assertGreaterEqual(ax["maximum"], ref)
+            offset = (Decimal(str(ref)) - Decimal(str(ax["minimum"]))) / Decimal(str(ax["major_unit"]))
+            self.assertEqual(offset, int(offset))
+        plot = data["plot_area"]
+        for note in data["notes"]:
+            self.assertGreaterEqual(note["x"], plot["x"])
+            self.assertLessEqual(note["x"] + note["width"], plot["x"] + plot["width"] + 0.01)
+            self.assertLessEqual(note["y"] + note["height"], plot["y"] + plot["height"])
+
+        # Positive reference values across reachable ranges never emit negative ticks and land on a real tick;
+        # extreme near-zero references fail fast without unbounded tick allocation.
+        from visualization_layout.geometry import scale as build_scale
+        for bubbles in (True, False):
+            for ref in (1, 15, 33, 50, 99, 100):
+                sc = build_scale([1, 100], "", zero=False, reference=ref, bubbles=bubbles)
+                self.assertGreaterEqual(sc.ticks[0], 0)
+                self.assertIn(ref, sc.ticks)
+        for vals, ref in (([1, 100], 2), ([1, 1_000_000_000], 2)):
+            with self.assertRaisesRegex(ValueError, "nonnegative scale"):
+                build_scale(vals, "", zero=False, reference=ref, bubbles=False)
+
+        # Bubble colliding with ticks/bounds (including half of its 1.5px stroke) fails explicitly.
+        for height, y_vals in ((720, [1, 100]), (614, [50, 100])):
+            with self.subTest(height=height), self.assertRaisesRegex(LayoutError, "exceeds chart bounds|overlaps axis"):
+                render(dict(key="edge-bubble", type="bubble_chart", frame=[0, 0, 920, height], font_size=14,
+                            series=[dict(name="A", x=[1, 100], y=y_vals, size=[100, 10], labels=["Left", "Right"])]))
+
+        # Out-of-range reference preserves bubble headroom above the top point;
+        # positive reference equal to minimum y keeps zero-origin bubble padding.
+        ref_out = _payload(ET.fromstring(render(dict(
+            key="ref-out", type="bubble_chart", frame=[40, 110, 680, 360], reference_y=0,
+            series=[dict(name="A", x=[20, 80], y=[98, 99], size=[100, 10], labels=["L", "R"])],
+        ))))
+        self.assertGreater(ref_out["axes"]["y"]["maximum"], 100)
+        ref_edge = _payload(ET.fromstring(render(dict(
+            key="ref-edge", type="bubble_chart", frame=[40, 110, 680, 360], font_size=14,
+            reference_y=19, series=[dict(name="A", x=[20, 80], y=[19, 100], size=[100, 10])],
+        ))))
+        self.assertEqual((ref_edge["axes"]["y"]["minimum"], ref_edge["axes"]["y"]["major_unit"]), (0.0, 19.0))
+        # When the padded grid's ticks collide in a compact frame, fall back to a sparser feasible grid.
+        ref_compact_y = _payload(ET.fromstring(render(dict(
+            key="ref-compact-y", type="bubble_chart", frame=[40, 110, 680, 240], font_size=14,
+            reference_y=10, series=[dict(name="A", x=[20, 80], y=[15, 100], size=[1, 100])],
+        ))))
+        self.assertEqual(ref_compact_y["axes"]["y"]["minimum"], 10.0)
+        ref_compact_x = _payload(ET.fromstring(render(dict(
+            key="ref-compact-x", type="bubble_chart", frame=[40, 110, 480, 360], font_size=14,
+            reference_x=10000, series=[dict(name="A", x=[15000, 100000], y=[20, 80], size=[1, 100])],
+        ))))
+        self.assertEqual(ref_compact_x["axes"]["x"]["minimum"], 10000.0)
+
+        # Unrepresentable Decimal reference precision fails closed instead of dropping the guide.
+        with self.assertRaisesRegex(ValueError, "representable"):
+            render(dict(key="tiny-ref", type="scatter_chart", frame=[40, 110, 680, 360],
+                        series=[dict(name="A", x=[-9, 9], y=[1, 5])], reference_x=1e-27))
+
+        # Interior zero axes (both on and between major ticks) are avoided by labels,
+        # and labels stay inside the right plot border.
+        for spec_case, check_label in (
+            (dict(key="zero-clear", type="bubble_chart", frame=[40, 110, 460, 360], reference_x=1,
+                  series=[dict(name="A", x=[1, 3, 4], y=[-4, -0.3, 0], size=[10, 10, 10],
+                               labels=["South", "East", "North"])]), "North"),
+            (dict(key="zero-between", type="scatter_chart", frame=[40, 110, 680, 360], reference_y=1,
+                  series=[dict(name="A", x=[1, 5, 9], y=[-10, 0, 10], labels=["A", "Mid", "C"])]), "Mid"),
+        ):
+            zero_data = _payload(ET.fromstring(render(spec_case)))
+            zplot, zax = zero_data["plot_area"], zero_data["axes"]["y"]
+            zero_y = zplot["y"] + zplot["height"] * (1 - (0 - zax["minimum"]) / (zax["maximum"] - zax["minimum"]))
+            for note in zero_data["notes"]:
+                self.assertLessEqual(note["x"] + note["width"], zplot["x"] + zplot["width"] + 0.01)
+                if note["text"] == check_label:
+                    self.assertTrue(note["y"] + note["height"] <= zero_y + 0.01 or note["y"] >= zero_y - 0.01)
+
+        # Narrow frames adapt X tick count using actual plot width and always terminate cleanly.
+        for narrow_spec in (
+            dict(key="narrow-ref", type="scatter_chart", frame=[40, 110, 300, 240],
+                 series=[dict(name="A", x=[10600, 24000], y=[1, 8])], reference_x=22000),
+            dict(key="narrow-ytitle", type="scatter_chart", frame=[40, 110, 380, 360],
+                 value_title="Sales", unit="USD", reference_x=4000,
+                 series=[dict(name="A", x=[1000, 8000], y=[100000, 150000])]),
+        ):
+            narrow = _payload(ET.fromstring(render(narrow_spec)))
+            self.assertGreaterEqual(narrow["axes"]["x"]["minimum"], 0)
+        with self.assertRaisesRegex(LayoutError, "needs more space"):
+            render(dict(key="narrow-stop", type="scatter_chart", frame=[40, 110, 300, 240],
+                        reference_x=2000, series=[dict(name="A", x=[1000, 10000], y=[1, 8])]))
+
+        # Dense impossible cluster produces an actionable hint instead of only "move chart".
+        crowded = dict(
+            key="crowded", type="bubble_chart", frame=[40, 110, 320, 240],
+            series=[dict(name="A", x=[10, 10.1, 10.2, 10.3, 10.4], y=[10, 10.1, 10.2, 10.3, 10.4],
+                         size=[10, 10, 10, 10, 10], labels=["LongLabelOne", "LongLabelTwo",
+                         "LongLabelThree", "LongLabelFour", "LongLabelFive"])],
+        )
+        with self.assertRaisesRegex(LayoutError, "shorten labels"):
+            render(crowded)
+
+    def test_filled_radar_exports_translucent_series_and_top_legend_headroom(self):
+        for st in ("standard", "markers", "filled"):
+            g = ET.fromstring(render(dict(_spec("radar_chart"), style=st, frame=[60, 165, 560, 460], font_size=16)))
+            self.assertTrue(all(item["line_width"] == 2.5 for item in _payload(g)["series"]))
+        # Exact minimum radar height handles binary floating-point rounding cleanly.
+        for fs, h in ((18, 252), (14, 196)):
+            render(dict(_spec("radar_chart"), style="markers", frame=[60, 165, 262, h], font_size=fs))
+        spec = dict(_spec("radar_chart"), style="filled", frame=[60, 165, 560, 460], font_size=16)
+        group = ET.fromstring(render(spec))
+        data = _payload(group)
+        self.assertEqual(data["type"], "radarFilled")
+        for item in data["series"]:
+            self.assertEqual(item["fill_opacity"], 0.32)
+            self.assertEqual(item["line_width"], 2.5)
+        # Native top legend + 12 o'clock label outside inner plot require clear headroom.
+        self.assertGreaterEqual(data["plot_area"]["y"] - spec["frame"][1], 5.0 * spec["font_size"])
+        _, chart = _native(ET.tostring(group, encoding="unicode"))
+        alphas = [el.get("val") for el in chart.findall(".//{*}radarChart/{*}ser/{*}spPr/{*}solidFill//{*}alpha")]
+        self.assertEqual(alphas, ["32000", "32000"])
+        self.assertEqual(len(chart.findall(".//{*}radarChart/{*}ser/{*}spPr/{*}ln/{*}solidFill")), 2)
+
+        # Verify radar_contour handles comments in gradients, rotated start vertices,
+        # closed-loop stroked polylines, and hidden fill layers paired with visible strokes.
+        from visualization_layout.verify_charts import verify_charts
+        import copy
+
+        single_rad = render(dict(
+            key="rad", type="radar_chart", style="filled",
+            frame=[60, 165, 560, 460], categories=["A", "B", "C", "D"],
+            series=[dict(name="S1", values=[4, 7, 6, 5])],
+        ))
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "radar.svg"
+            defs_comment = (
+                '<defs><linearGradient id="g">'
+                '<stop offset="0" stop-color="#006F75" stop-opacity="0.32"/>'
+                '<!-- transition -->'
+                '<stop offset="1" stop-color="#006F75" stop-opacity="0.32"/>'
+                '</linearGradient></defs>'
+            )
+            p.write_text(
+                f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">'
+                f'{defs_comment}{single_rad.replace("fill=\"#006F75\"", "fill=\"url(#g)\"", 1)}</svg>',
+                encoding="utf-8",
+            )
+            self.assertEqual(verify_charts(p, 0.5)["failed"], 0)
+
+            for variant in ("rotated-primary", "closed-polyline-stroke", "hidden-fill-layer"):
+                with self.subTest(variant=variant):
+                    doc = ET.fromstring(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">{single_rad}</svg>')
+                    ca = doc.find(".//{*}g[@id='rad-chartArea']")
+                    orig = ca.find("{*}polygon")
+                    fl = copy.deepcopy(orig)
+                    fl.set("stroke", "none")
+                    sl = copy.deepcopy(orig)
+                    sl.set("fill", "none")
+                    if variant == "rotated-primary":
+                        pts = fl.get("points").split()
+                        fl.set("points", " ".join(pts[1:] + pts[:1]))
+                    elif variant == "closed-polyline-stroke":
+                        sl.tag = "{http://www.w3.org/2000/svg}polyline"
+                        pts = sl.get("points").split()
+                        sl.set("points", " ".join(pts + [pts[0]]))
+                    elif variant == "hidden-fill-layer":
+                        fl.set("fill-opacity", "0")
+                    ca.remove(orig)
+                    ca.extend([fl, sl])
+                    p.write_text(ET.tostring(doc, encoding="unicode"), encoding="utf-8")
+                    self.assertEqual(verify_charts(p, 0.5)["failed"], 0)
+
+        # Reference-anchored scatter/bubble fallback tries same-count and denser ranked grids.
+        for ref_spec in (
+            dict(key="s", type="scatter_chart", frame=[40, 110, 210, 360],
+                 reference_x=6100, series=[dict(name="A", x=[6000, 12000], y=[4, 8])]),
+            dict(key="b", type="bubble_chart", frame=[40, 110, 320, 360],
+                 reference_x=30, series=[dict(name="A", x=[5, 80], y=[4, 8], size=[12, 6])]),
+        ):
+            with self.subTest(key=ref_spec["key"]):
+                frag = render(ref_spec)
+                with tempfile.TemporaryDirectory() as tmp:
+                    p = Path(tmp) / "ref.svg"
+                    p.write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">{frag}</svg>', encoding="utf-8")
+                    self.assertEqual(verify_charts(p, 0.5)["failed"], 0)
+
     def test_wrapped_treemap_names_keep_native_attribution(self):
         spec = dict(_spec("treemap_chart"), frame=[10, 10, 460, 300],
                     categories=["First  Second  Third Fourth Fifth", "B", "C", "D"])

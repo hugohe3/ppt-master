@@ -40,6 +40,7 @@ from .marker_common import (
     _FALLBACK_ANCESTOR_MATRIX,
     _FallbackShapeRecord,
     _FallbackTextRecord,
+    _UNSET,
     _bool_attr,
     _bounds,
     _chart_bool,
@@ -48,9 +49,9 @@ from .marker_common import (
     _fallback_bbox,
     _fallback_concentric_circle_radii,
     _fallback_shape_records,
-    _fallback_stroke_colors,
     _fallback_text_colors,
     _fallback_text_records,
+    _fallback_visible_text_attr_values,
     _first_present,
     _font_size_hpt,
     _hex_or_none,
@@ -61,8 +62,10 @@ from .marker_common import (
     _normalized_fallback_text,
     _powerpoint_emu,
     _powerpoint_emu_value,
+    _powerpoint_line_width_emu,
     _style_attr,
     _visible_fallback_texts,
+    radar_layers_color_compatible,
 )
 
 
@@ -93,20 +96,7 @@ def _fallback_text_attr_values(
     attr: str,
     inherited_value: str | None = None,
 ) -> list[str]:
-    tag = _local_tag(elem)
-    if tag == "metadata" or tag in {"defs", "clipPath", "mask", "filter", "style"}:
-        return []
-    if elem.get("display") == "none" or elem.get("visibility") == "hidden":
-        return []
-
-    own_value = _style_attr(elem, attr)
-    next_value = own_value if own_value is not None else inherited_value
-    values: list[str] = []
-    if tag in {"text", "tspan"} and next_value:
-        values.append(str(next_value).strip())
-    for child in elem:
-        values.extend(_fallback_text_attr_values(child, attr, next_value))
-    return values
+    return _fallback_visible_text_attr_values(elem, attr, inherited_value)
 
 
 def _most_common_value(values: list[str]) -> str | None:
@@ -181,14 +171,13 @@ def _fallback_chart_colors(
     text_color = _most_common_color(
         _fallback_text_colors(elem, inherited_styles.get("fill"))
     )
-    stroke_colors = _fallback_stroke_colors(
-        elem,
-        inherited_styles.get("stroke"),
-    )
     shape_records = _fallback_shape_records(
         elem,
-        inherited_stroke=inherited_styles.get("stroke"),
+        inherited_stroke=(
+            inherited_styles["stroke"] if "stroke" in inherited_styles else _UNSET
+        ),
     )
+    stroke_colors = [record.stroke for record in shape_records if record.stroke]
     axis_colors = [
         record.stroke
         for record in shape_records
@@ -884,11 +873,15 @@ def _native_chart_point_color_warnings(
     ]
 
 
-def _fallback_data_shapes(elem: ET.Element) -> list[Any]:
+def _fallback_data_shapes(
+    elem: ET.Element,
+    *,
+    include_invisible: bool = False,
+) -> list[Any]:
     """Painted fallback geometry that is not axis, grid, or legend chrome."""
     return [
         record
-        for record in _fallback_shape_records(elem)
+        for record in _fallback_shape_records(elem, include_invisible=include_invisible)
         if not _record_has_label(record, "axis", "grid", "legend")
     ]
 
@@ -1206,6 +1199,507 @@ def _inferred_cross_between(
     return "midCat" if abs(start - px) < abs(start - (px + slot / 2)) else "between"
 
 
+def _merged_radar_contours(
+    shapes: list[Any],
+    *,
+    expected_count: int = 0,
+) -> list[dict[str, Any]]:
+    """Combine color-compatible complementary fill/stroke layers and duplicate hidden layers."""
+    raw_entries: list[dict[str, Any]] = []
+    for record in shapes:
+        if record.tag not in {"path", "polygon", "polyline"}:
+            continue
+        visible_fill = record.fill is not None or record.fill_is_paint_server
+        visible_stroke = (
+            (record.stroke is not None or record.stroke_is_paint_server)
+            and record.stroke_width_emu > 0
+        )
+        raw_entries.append({
+            "fill_color": record.fill if record.fill is not None else None,
+            "fill_colors": record.fill_colors if visible_fill else frozenset(),
+            "fill_is_paint_server": record.fill_is_paint_server if visible_fill else False,
+            "fill_alpha_range": record.fill_alpha_range if visible_fill else None,
+            "fill_opacity": (
+                float(record.fill_opacity)
+                if visible_fill and record.fill_opacity is not None
+                else (1.0 if visible_fill else 0.0)
+            ),
+            "has_fill": visible_fill,
+            "stroke_color": record.stroke if (visible_stroke and record.stroke is not None) else None,
+            "stroke_colors": record.stroke_colors if visible_stroke else frozenset(),
+            "stroke_is_paint_server": record.stroke_is_paint_server if visible_stroke else False,
+            "stroke_alpha_range": record.stroke_alpha_range if visible_stroke else None,
+            "stroke_width": record.stroke_width_px if visible_stroke else 0.0,
+            "stroke_width_emu": record.stroke_width_emu if visible_stroke else 0,
+            "stroke_opacity": (
+                float(record.stroke_opacity)
+                if visible_stroke and record.stroke_opacity is not None
+                else (1.0 if visible_stroke else 0.0)
+            ),
+            "has_stroke": visible_stroke,
+            "stroke_width_explicit": record.stroke_width_explicit if visible_stroke else False,
+            "geometry_key": record.geometry_key,
+        })
+    if expected_count > 0 and len(raw_entries) <= expected_count:
+        return raw_entries
+
+    contours: list[dict[str, Any]] = []
+    by_geom: dict[Any, list[dict[str, Any]]] = defaultdict(list)
+    remaining_excess = (
+        len(raw_entries) - expected_count if expected_count > 0 else len(raw_entries)
+    )
+    for entry in raw_entries:
+        geom_key = entry["geometry_key"]
+        fill_only = entry["has_fill"] and not entry["has_stroke"]
+        stroke_only = entry["has_stroke"] and not entry["has_fill"]
+        invisible = not entry["has_fill"] and not entry["has_stroke"]
+        if remaining_excess > 0 and geom_key is not None:
+            peers = by_geom[geom_key]
+            if invisible and peers:
+                # Fold redundant hidden duplicate over an existing identical contour.
+                remaining_excess -= 1
+                continue
+            if fill_only:
+                match = next(
+                    (
+                        peer for peer in peers
+                        if peer["has_stroke"] and not peer["has_fill"]
+                        and radar_layers_color_compatible(entry["fill_colors"], peer["stroke_colors"])
+                    ),
+                    None,
+                )
+                if match is not None:
+                    match["has_fill"] = True
+                    match["fill_color"] = entry["fill_color"]
+                    match["fill_colors"] = entry["fill_colors"]
+                    match["fill_is_paint_server"] = entry["fill_is_paint_server"]
+                    match["fill_alpha_range"] = entry["fill_alpha_range"]
+                    match["fill_opacity"] = entry["fill_opacity"]
+                    remaining_excess -= 1
+                    continue
+            if stroke_only:
+                match = next(
+                    (
+                        peer for peer in peers
+                        if peer["has_fill"] and not peer["has_stroke"]
+                        and radar_layers_color_compatible(peer["fill_colors"], entry["stroke_colors"])
+                    ),
+                    None,
+                )
+                if match is not None:
+                    match["has_stroke"] = True
+                    match["stroke_color"] = entry["stroke_color"]
+                    match["stroke_colors"] = entry["stroke_colors"]
+                    match["stroke_is_paint_server"] = entry["stroke_is_paint_server"]
+                    match["stroke_alpha_range"] = entry["stroke_alpha_range"]
+                    match["stroke_width"] = entry["stroke_width"]
+                    match["stroke_width_emu"] = entry["stroke_width_emu"]
+                    match["stroke_opacity"] = entry["stroke_opacity"]
+                    match["stroke_width_explicit"] = entry["stroke_width_explicit"]
+                    remaining_excess -= 1
+                    continue
+            if not invisible:
+                hidden_peer = next(
+                    (c for c in peers if not c["has_fill"] and not c["has_stroke"]),
+                    None,
+                )
+                if hidden_peer is not None:
+                    hidden_peer.update(entry)
+                    remaining_excess -= 1
+                    continue
+        contours.append(entry)
+        if geom_key is not None:
+            by_geom[geom_key].append(entry)
+    return contours
+
+
+def _radar_contour_color(contour: dict[str, Any], palette_set: set[str]) -> str | None:
+    colors = contour["fill_colors"] | contour["stroke_colors"]
+    if not colors:
+        return None
+    in_palette = colors & palette_set
+    if len(in_palette) == 1:
+        return next(iter(in_palette))
+    for single in (contour["fill_color"], contour["stroke_color"]):
+        if single and single in palette_set:
+            return single
+    if in_palette:
+        return sorted(in_palette)[0]
+    for single in (contour["fill_color"], contour["stroke_color"]):
+        if single:
+            return single
+    return sorted(colors)[0]
+
+
+def _radar_fill_layer_warnings(
+    idx: int,
+    contour: dict[str, Any],
+    pl_op: float,
+) -> list[str]:
+    pl_alpha = quantize_ooxml_alpha(pl_op)
+    if contour["has_fill"] and contour["fill_alpha_range"] is not None:
+        lo_a, hi_a = contour["fill_alpha_range"]
+        if lo_a == hi_a:
+            fb_label = f"{lo_a / 100000:g}"
+        else:
+            fb_label = f"{lo_a / 100000:g}..{hi_a / 100000:g}"
+        if pl_alpha == 0:
+            return [
+                f"Native PPTX radarFilled series {idx} fallback has visible fill "
+                f"(fill-opacity {fb_label}), but payload fill_opacity (0) exports no visible fill"
+            ]
+        if lo_a <= pl_alpha <= hi_a:
+            return []
+        return [
+            f"Native PPTX radarFilled series {idx} fallback fill-opacity ({fb_label}) "
+            f"differs from payload fill_opacity ({pl_op:g})"
+        ]
+    if not contour["has_fill"]:
+        if pl_alpha != 0:
+            return [
+                f"Native PPTX radarFilled series {idx} fallback fill-opacity (0) "
+                f"differs from payload fill_opacity ({pl_op:g})"
+            ]
+        return []
+    fb_op = contour["fill_opacity"]
+    if quantize_ooxml_alpha(fb_op) != pl_alpha:
+        return [
+            f"Native PPTX radarFilled series {idx} fallback fill-opacity ({fb_op:g}) "
+            f"differs from payload fill_opacity ({pl_op:g})"
+        ]
+    return []
+
+
+def _radar_stroke_layer_warnings(
+    idx: int,
+    contour: dict[str, Any],
+    pl_w: Any,
+    *,
+    is_filled: bool,
+) -> list[str]:
+    warnings: list[str] = []
+    chart_label = "radarFilled" if is_filled else "radar"
+    stroke_min_alpha = (
+        contour["stroke_alpha_range"][0]
+        if contour.get("stroke_alpha_range") is not None
+        else quantize_ooxml_alpha(contour["stroke_opacity"])
+    )
+    if is_filled:
+        if contour["has_stroke"]:
+            if pl_w is None:
+                warnings.append(
+                    f"Native PPTX radarFilled series {idx} fallback draws an outline, "
+                    "but payload omits line_width and exports without an outline"
+                )
+            else:
+                if contour["stroke_width_emu"] != _powerpoint_line_width_emu(float(pl_w), "line_width"):
+                    warnings.append(
+                        f"Native PPTX radarFilled series {idx} fallback stroke-width ({contour['stroke_width']:g}) "
+                        f"differs from payload line_width ({float(pl_w):g})"
+                    )
+                if stroke_min_alpha < 100000:
+                    warnings.append(
+                        f"Native PPTX {chart_label} series {idx} fallback stroke is translucent "
+                        f"(stroke-opacity {stroke_min_alpha / 100000:g}), which native radar exports opaque"
+                    )
+        elif pl_w is not None:
+            warnings.append(
+                f"Native PPTX radarFilled series {idx} payload sets line_width "
+                "but fallback polygon has no visible outline"
+            )
+    else:
+        if not contour["has_stroke"]:
+            warnings.append(
+                f"Native PPTX radar series {idx} fallback has no visible outline, "
+                "but native radar exports a stroked series line"
+            )
+        else:
+            if pl_w is None:
+                if contour["stroke_width_explicit"]:
+                    warnings.append(
+                        f"Native PPTX radar series {idx} fallback stroke-width ({contour['stroke_width']:g}) "
+                        "is not projected because payload omits line_width"
+                    )
+            elif contour["stroke_width_emu"] != _powerpoint_line_width_emu(float(pl_w), "line_width"):
+                warnings.append(
+                    f"Native PPTX radar series {idx} fallback stroke-width ({contour['stroke_width']:g}) "
+                    f"differs from payload line_width ({float(pl_w):g})"
+                )
+            if stroke_min_alpha < 100000:
+                warnings.append(
+                    f"Native PPTX {chart_label} series {idx} fallback stroke is translucent "
+                    f"(stroke-opacity {stroke_min_alpha / 100000:g}), which native radar exports opaque"
+                )
+    return warnings
+
+
+def _radar_series_style_warnings(
+    idx: int,
+    contour: dict[str, Any],
+    item: dict[str, Any],
+    *,
+    is_filled: bool,
+) -> list[str]:
+    warnings: list[str] = []
+    if is_filled:
+        pl_op = 1.0 if item.get("fill_opacity") is None else float(item["fill_opacity"])
+        warnings.extend(_radar_fill_layer_warnings(idx, contour, pl_op))
+    warnings.extend(
+        _radar_stroke_layer_warnings(idx, contour, item.get("line_width"), is_filled=is_filled)
+    )
+    return warnings
+
+
+def _radar_multi_layer_warnings(
+    idx: int,
+    layers: list[dict[str, Any]],
+    item: dict[str, Any],
+    *,
+    is_filled: bool,
+) -> list[str]:
+    """Validate every visible fill and stroke layer belonging to one series."""
+    warnings: list[str] = []
+    seen: set[str] = set()
+
+    def add(items: list[str]) -> None:
+        for msg in items:
+            if msg not in seen:
+                seen.add(msg)
+                warnings.append(msg)
+
+    fill_layers = [c for c in layers if c["has_fill"]]
+    stroke_layers = [c for c in layers if c["has_stroke"]]
+    if is_filled:
+        pl_op = 1.0 if item.get("fill_opacity") is None else float(item["fill_opacity"])
+        if not fill_layers:
+            add(_radar_fill_layer_warnings(idx, {"has_fill": False, "fill_alpha_range": None}, pl_op))
+        else:
+            for layer in fill_layers:
+                add(_radar_fill_layer_warnings(idx, layer, pl_op))
+    pl_w = item.get("line_width")
+    if not stroke_layers:
+        add(_radar_stroke_layer_warnings(
+            idx,
+            {"has_stroke": False, "stroke_opacity": 0.0, "stroke_alpha_range": None},
+            pl_w,
+            is_filled=is_filled,
+        ))
+    else:
+        for layer in stroke_layers:
+            add(_radar_stroke_layer_warnings(idx, layer, pl_w, is_filled=is_filled))
+    return warnings
+
+
+def _native_chart_radar_style_warnings(
+    elem: ET.Element,
+    payload: dict[str, Any],
+    chart_data: dict[str, Any],
+) -> list[str]:
+    """Keep filled radar opacity and radar stroke widths aligned with the SVG fallback."""
+    series = chart_data.get("series") if isinstance(chart_data.get("series"), list) else []
+    if not series:
+        return []
+    is_filled = chart_data.get("radar_style") == "filled"
+    palette = _series_palette(payload, len(series))
+    palette_set = set(palette)
+    contours = _merged_radar_contours(
+        _fallback_data_shapes(elem, include_invisible=True),
+        expected_count=len(series),
+    )
+    if len(contours) > len(series):
+        # Drop unlabeled chrome rings (polygons whose visible colors are all outside the series palette).
+        series_colored = [
+            c for c in contours
+            if (
+                not (c["has_fill"] or c["has_stroke"])
+                or bool((c["fill_colors"] | c["stroke_colors"]) & palette_set)
+                or (c["fill_is_paint_server"] and not c["fill_colors"])
+                or (c["stroke_is_paint_server"] and not c["stroke_colors"])
+            )
+        ]
+        if 0 < len(series_colored) <= len(series):
+            contours = series_colored
+    if not contours:
+        if not is_filled:
+            return [
+                "Native PPTX radar fallback draws no series outline, "
+                "but native radar exports stroked series line(s)"
+            ]
+        if any(
+            quantize_ooxml_alpha(1.0 if item.get("fill_opacity") is None else float(item["fill_opacity"])) > 0
+            or item.get("line_width") is not None
+            for item in series
+        ):
+            return [
+                "Native PPTX radarFilled fallback draws no series contour, "
+                "but payload exports visible series fill or outline"
+            ]
+        return []
+
+    # Always prefer unambiguous series-color pairing so paint order cannot swap series styles.
+    matched: dict[int, dict[str, Any]] = {}
+    matched_multi: dict[int, list[dict[str, Any]]] = {}
+    used_contour_ids: set[int] = set()
+    color_to_series: dict[str, list[int]] = defaultdict(list)
+    for s_idx, color in enumerate(palette):
+        color_to_series[color].append(s_idx)
+    color_to_contours: dict[str, list[tuple[int, dict[str, Any]]]] = defaultdict(list)
+    for c_idx, contour in enumerate(contours):
+        color = _radar_contour_color(contour, palette_set)
+        if color:
+            color_to_contours[color].append((c_idx, contour))
+    for color, s_indices in color_to_series.items():
+        c_list = color_to_contours.get(color, [])
+        if len(s_indices) == len(c_list):
+            for s_idx, (c_idx, contour) in zip(s_indices, c_list):
+                matched[s_idx] = contour
+                used_contour_ids.add(c_idx)
+        elif len(s_indices) == 1 and len(c_list) > 1:
+            s_idx = s_indices[0]
+            matched_multi[s_idx] = [contour for _, contour in c_list]
+            used_contour_ids.update(c_idx for c_idx, _ in c_list)
+
+    unmatched_series = [
+        s_idx for s_idx in range(len(series))
+        if s_idx not in matched and s_idx not in matched_multi
+    ]
+    unmatched_contours = [
+        contour for c_idx, contour in enumerate(contours) if c_idx not in used_contour_ids
+    ]
+    # If surplus unmatched contours are hidden duplicates, collapse excess hidden entries
+    # while preserving relative order so every remaining series is checked individually.
+    if unmatched_series and len(unmatched_contours) > len(unmatched_series):
+        visible_count = sum(1 for c in unmatched_contours if c["has_fill"] or c["has_stroke"])
+        if visible_count <= len(unmatched_series):
+            hidden_budget = len(unmatched_series) - visible_count
+            reduced: list[dict[str, Any]] = []
+            for contour in unmatched_contours:
+                if contour["has_fill"] or contour["has_stroke"]:
+                    reduced.append(contour)
+                elif hidden_budget > 0:
+                    reduced.append(contour)
+                    hidden_budget -= 1
+            unmatched_contours = reduced
+    if unmatched_series and len(unmatched_contours) == len(unmatched_series):
+        for s_idx, contour in zip(unmatched_series, unmatched_contours):
+            matched[s_idx] = contour
+        unmatched_series = []
+        unmatched_contours = []
+
+    warnings: list[str] = []
+    for s_idx in range(len(series)):
+        if s_idx in matched:
+            warnings.extend(
+                _radar_series_style_warnings(
+                    s_idx + 1, matched[s_idx], series[s_idx], is_filled=is_filled
+                )
+            )
+            continue
+        if s_idx in matched_multi:
+            warnings.extend(
+                _radar_multi_layer_warnings(
+                    s_idx + 1, matched_multi[s_idx], series[s_idx], is_filled=is_filled
+                )
+            )
+            continue
+
+    if unmatched_series:
+        visible_unmatched = [
+            c for c in unmatched_contours if c["has_fill"] or c["has_stroke"]
+        ]
+        required_visible = [
+            s_idx for s_idx in unmatched_series
+            if (not is_filled)
+            or quantize_ooxml_alpha(
+                1.0 if series[s_idx].get("fill_opacity") is None else float(series[s_idx]["fill_opacity"])
+            ) > 0
+            or series[s_idx].get("line_width") is not None
+        ]
+        seen_unmatched: set[str] = set()
+
+        def add_unmatched(items: list[str]) -> None:
+            for msg in items:
+                if msg not in seen_unmatched:
+                    seen_unmatched.add(msg)
+                    warnings.append(msg)
+
+        if len(visible_unmatched) < len(required_visible):
+            chart_label = "radarFilled" if is_filled else "radar"
+            add_unmatched([
+                f"Native PPTX {chart_label} fallback has only {len(visible_unmatched)} visible contour(s) "
+                f"for {len(required_visible)} series exporting visible fill or outline"
+            ])
+
+        def candidate_series_for(contour: dict[str, Any]) -> list[int]:
+            color = _radar_contour_color(contour, palette_set)
+            if color:
+                same_color = [s_idx for s_idx in unmatched_series if palette[s_idx] == color]
+                if same_color:
+                    return same_color
+            return unmatched_series
+
+        # Every visible unmatched contour must match the style of at least one candidate series.
+        for contour in visible_unmatched:
+            candidates = candidate_series_for(contour)
+            per_candidate = [
+                _radar_series_style_warnings(
+                    s_idx + 1, contour, series[s_idx], is_filled=is_filled
+                )
+                for s_idx in candidates
+            ]
+            if all(per_candidate):
+                add_unmatched(per_candidate[0])
+
+        # Every unmatched series must also have a distinct style-compatible contour.
+        if unmatched_contours:
+            compat: dict[int, list[int]] = {}
+            for s_idx in unmatched_series:
+                edges: list[int] = []
+                for c_idx, contour in enumerate(unmatched_contours):
+                    if (
+                        s_idx in candidate_series_for(contour)
+                        and not _radar_series_style_warnings(
+                            s_idx + 1, contour, series[s_idx], is_filled=is_filled
+                        )
+                    ):
+                        edges.append(c_idx)
+                compat[s_idx] = edges
+
+            match_contour_to_series: dict[int, int] = {}
+
+            def augment(s_idx: int, visited: set[int]) -> bool:
+                for c_idx in compat.get(s_idx, ()):
+                    if c_idx in visited:
+                        continue
+                    visited.add(c_idx)
+                    owner = match_contour_to_series.get(c_idx)
+                    if owner is None or augment(owner, visited):
+                        match_contour_to_series[c_idx] = s_idx
+                        return True
+                return False
+
+            matched_unmatched_series: set[int] = set()
+            for s_idx in unmatched_series:
+                if augment(s_idx, set()):
+                    matched_unmatched_series.add(s_idx)
+
+            for s_idx in unmatched_series:
+                if s_idx in matched_unmatched_series:
+                    continue
+                same_color_contours = [
+                    c for c in unmatched_contours if s_idx in candidate_series_for(c)
+                ]
+                pool = same_color_contours or unmatched_contours
+                for contour in pool:
+                    msgs = _radar_series_style_warnings(
+                        s_idx + 1, contour, series[s_idx], is_filled=is_filled
+                    )
+                    if msgs:
+                        add_unmatched(msgs)
+                        break
+    return warnings
+
+
 def _native_chart_radial_warnings(
     elem: ET.Element,
     payload: dict[str, Any],
@@ -1213,10 +1707,10 @@ def _native_chart_radial_warnings(
 ) -> list[str]:
     if chart_data.get("kind") != "category" or chart_data.get("type") != "radar":
         return []
+    warnings = _native_chart_radar_style_warnings(elem, payload, chart_data)
     radii = _fallback_concentric_circle_radii(elem)
     if len(radii) < 2:
-        return []
-    warnings: list[str] = []
+        return warnings
     if payload.get("plot_area") is None:
         warnings.append(
             "Native PPTX radial chart plot area is visible in the fallback, but "

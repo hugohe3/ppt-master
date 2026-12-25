@@ -74,34 +74,120 @@ class Scale:
         return (value - self.ticks[0]) / (self.ticks[-1] - self.ticks[0])
 
 
-def scale(values: list, unit: str, *, zero: bool, reference: float | None = None,
-          bubbles: bool = False, bars: bool = False) -> Scale:
-    """Center an optional quadrant guide on a real native major gridline."""
-    lo, hi = Decimal(str(min(values))), Decimal(str(max(values)))
-    if not lo.is_finite() or not hi.is_finite():
-        raise ValueError("Rescale the data to keep axis limits finite")
-    if zero:
-        lo, hi = min(lo, Decimal(0)), max(hi, Decimal(0))
-    if hi == lo:
-        hi += max(1, abs(lo) / 5)
-    if reference is not None:
-        center = Decimal(str(reference))
-        step = _nice(max(hi - center, center - lo) * Decimal("1.28" if bubbles else "1.06"))
-        start, count = center - step, 2
-    else:
-        # Bubbles need room for a radius even when an extreme is exactly zero.
-        pad = (hi - lo) * Decimal("0.14" if bubbles else "0.06")
-        low, high = lo - (pad if bubbles or lo != 0 else 0), hi + (pad if bubbles or hi != 0 else 0)
-        # A small margin above a 95% bar would otherwise force a 125% top tick.
-        # Signed growth and values above 100 retain the full data-driven scale.
-        if bars and unit in ("%", "％") and lo == 0 and hi <= 100:
-            high = min(high, Decimal(100))
-        step = _nice((high - low) / 5)
-        first = math.floor(low / step)
-        start, count = first * step, math.ceil(high / step) - first
+def _nice_steps(lo: Decimal, hi: Decimal) -> list[Decimal]:
+    """Generate ascending nice tick steps covering [lo, hi]."""
+    hi = max(hi, lo)
+    steps: list[Decimal] = []
+    exp = lo.adjusted() - 1
+    while True:
+        power = Decimal(1).scaleb(exp)
+        for factor in (1, 2, Decimal("2.5"), 3, 4, 5):
+            step = factor * power
+            if step >= lo:
+                steps.append(step)
+            if step >= hi and steps:
+                return steps
+        exp += 1
+
+
+_MAX_REFERENCE_INTERVALS = 20
+
+
+def _reference_grid_candidates(
+    center: Decimal,
+    lo: Decimal,
+    hi: Decimal,
+    low: Decimal,
+    high: Decimal,
+    *,
+    nonnegative: bool,
+    bubbles: bool = False,
+    max_count: int = 6,
+) -> list[tuple[Decimal, Decimal, int]]:
+    """Rank compact major grids placing the reference value on a real tick."""
+    span = high - low
+    if span <= 0:
+        span = max(Decimal(1), abs(center) / 5)
+    max_step = max(hi - center, center - lo, span) * 2
+    candidates: dict[Decimal, bool] = {step: True for step in _nice_steps(span / 8, max_step)}
+    if nonnegative and center > 0:
+        # Exact terminating divisors of a positive reference guarantee a zero-origin nonnegative grid.
+        min_exp = center.normalize().as_tuple().exponent - 3
+        for k in range(1, max(7, max_count + 1)):
+            step = (center / k).normalize()
+            if (step > 0 and step.as_tuple().exponent >= min_exp
+                    and step * k == center and Decimal(str(float(step))) == step):
+                candidates.setdefault(step, False)
+    target_count = min(4, max(2, max_count))
+    ranked: list[tuple[tuple, tuple[Decimal, Decimal, int]]] = []
+    for step, is_nice in candidates.items():
+        below = max(0, math.ceil((center - low) / step))
+        above = max(0, math.ceil((high - center) / step))
+        if below == 0 and above == 0:
+            below = above = 1
+        options = [(below, True)]
+        if nonnegative and center - below * step < 0:
+            tight = max(0, math.ceil((center - lo) / step))
+            if tight < below and center - tight * step >= 0:
+                options.append((tight, False))
+        decimals = max(0, -step.normalize().as_tuple().exponent)
+        for b, padded in options:
+            start = center - b * step
+            if nonnegative and start < 0:
+                continue
+            count = b + above
+            if count < 1 or count > _MAX_REFERENCE_INTERVALS:
+                continue
+            count_penalty = 0 if 2 <= count <= max_count else (1 if count < 2 else count - max_count)
+            nice_penalty = 0 if is_nice else 1
+            pad_penalty = 0 if padded else 1
+            waste = float(count * step / span)
+            priority = (pad_penalty, count_penalty) if bubbles else (count_penalty, pad_penalty)
+            key = (*priority, nice_penalty, round(waste, 2),
+                   0 if start == 0 else 1, decimals, abs(count - target_count), step)
+            ranked.append((key, (start, step, count)))
+    if not ranked:
+        raise ValueError("Reference guide cannot fit a readable nonnegative scale; adjust the reference value or rescale the data")
+    ranked.sort(key=lambda item: item[0])
+    # Always try the highest-ranked grid first, then sparser grids (for tight
+    # tick label collisions), followed by remaining ranked alternatives (same-count
+    # or tighter-fit grids that resolve bubble or reference collisions).
+    ordered: list[tuple[Decimal, Decimal, int]] = []
+    seen: set[tuple[Decimal, Decimal, int]] = set()
+
+    def add(grid: tuple[Decimal, Decimal, int]) -> None:
+        if grid not in seen:
+            seen.add(grid)
+            ordered.append(grid)
+
+    first = ranked[0][1]
+    add(first)
+    best_by_count: dict[int, tuple[Decimal, Decimal, int]] = {}
+    for _, grid in ranked:
+        best_by_count.setdefault(grid[2], grid)
+    for count in sorted((c for c in best_by_count if c < first[2]), reverse=True):
+        add(best_by_count[count])
+    for _, grid in ranked:
+        add(grid)
+    return ordered
+
+
+def _finalize_scale(
+    start: Decimal,
+    step: Decimal,
+    count: int,
+    lo: Decimal,
+    hi: Decimal,
+    unit: str,
+    center: Decimal | None,
+    reference: float | None,
+) -> Scale:
     exact = [start + i * step for i in range(count + 1)]
     ticks = [float(n) for n in exact]
     if (not math.isfinite(ticks[-1] - ticks[0]) or float(step) <= 0
+            or exact[0] > lo or hi > exact[-1]
+            or ticks[0] > float(lo) or float(hi) > ticks[-1]
+            or (center is not None and (center not in exact or float(reference) not in ticks))
             or any(not math.isclose(b - a, float(step)) for a, b in zip(ticks, ticks[1:]))
             or any(Decimal(str(n)) != target for n, target in zip(ticks, exact))):
         raise ValueError("Rescale the data to keep axis ticks representable")
@@ -109,6 +195,80 @@ def scale(values: list, unit: str, *, zero: bool, reference: float | None = None
     labels = [f"{n:.{digits}f}{unit}" for n in exact]
     return Scale(ticks, labels, dict(minimum=ticks[0], maximum=ticks[-1], major_unit=float(step),
                                      number_format=code, label_position="low"))
+
+
+def scale_candidates(
+    values: list,
+    unit: str,
+    *,
+    zero: bool,
+    reference: float | None = None,
+    bubbles: bool = False,
+    bars: bool = False,
+    max_count: int = 6,
+) -> list[Scale]:
+    """Return preferred scale followed by sparser reference-anchored fallbacks."""
+    lo, hi = Decimal(str(min(values))), Decimal(str(max(values)))
+    if not lo.is_finite() or not hi.is_finite():
+        raise ValueError("Rescale the data to keep axis limits finite")
+    if zero:
+        lo, hi = min(lo, Decimal(0)), max(hi, Decimal(0))
+    if hi == lo:
+        hi += max(1, abs(lo) / 5)
+    center = Decimal(str(reference)) if reference is not None else None
+    span = (max(hi, center) - min(lo, center)) if center is not None else (hi - lo)
+    if span == 0:
+        span = max(Decimal(1), abs(lo) / 5)
+    # Bubbles need room for a radius when an extreme sits at zero, but strictly
+    # positive bubble or reference scales should not expand into negative ticks.
+    pad = span * Decimal("0.14" if bubbles else "0.06")
+    low = lo - (pad if bubbles or lo != 0 else 0)
+    high = hi + (pad if bubbles or hi != 0 else 0)
+    if lo > 0 and (bubbles or center is not None):
+        low = max(Decimal(0), low)
+    if center is not None:
+        low = min(low, center)
+        high = max(high, center)
+        grids = _reference_grid_candidates(
+            center, lo, hi, low, high,
+            nonnegative=lo > 0 and center >= 0, bubbles=bubbles, max_count=max_count,
+        )
+        scales: list[Scale] = []
+        last_err: ValueError | None = None
+        for start, step, count in grids:
+            try:
+                scales.append(_finalize_scale(start, step, count, lo, hi, unit, center, reference))
+            except ValueError as exc:
+                last_err = exc
+        if scales:
+            return scales
+        assert last_err is not None
+        raise last_err
+    # A small margin above a 95% bar would otherwise force a 125% top tick.
+    # Signed growth and values above 100 retain the full data-driven scale.
+    if bars and unit in ("%", "％") and lo == 0 and hi <= 100:
+        high = min(high, Decimal(100))
+    step = _nice((high - low) / 5)
+    first = math.floor(low / step)
+    start, count = first * step, math.ceil(high / step) - first
+    return [_finalize_scale(start, step, count, lo, hi, unit, center, reference)]
+
+
+def scale(values: list, unit: str, *, zero: bool, reference: float | None = None,
+          bubbles: bool = False, bars: bool = False, max_count: int = 6) -> Scale:
+    """Anchor an optional quadrant guide on a real native major gridline."""
+    return scale_candidates(
+        values, unit, zero=zero, reference=reference,
+        bubbles=bubbles, bars=bars, max_count=max_count,
+    )[0]
+
+
+def circle_hits_box(cx: float, cy: float, r: float, box: tuple[float, float, float, float]) -> bool:
+    """Return whether a circle of radius r intersects an axis-aligned box."""
+    x, y, w, h = box
+    nx = min(max(cx, x), x + w)
+    ny = min(max(cy, y), y + h)
+    return (cx - nx) ** 2 + (cy - ny) ** 2 < r * r
 
 
 class Drawing:
@@ -124,6 +284,7 @@ class Drawing:
         self.root = element(v.group, "g", id=v.key + "-chartArea")
         self.bounds = []
         self.markers = []
+        self.circles = []
         self.segments = []
 
     def width(self, text: str, bold: bool = False, size: float | None = None) -> float:
@@ -201,10 +362,13 @@ class Drawing:
         self.payload["plot_area"] = {k: float(fmt(n)) for k, n in area.items()}
         self.root.insert(0, plot_comment(v.key, area))
 
-    def fits(self, box: tuple) -> bool:
+    def fits(self, box: tuple, *, area: tuple[float, float, float, float] | None = None) -> bool:
         x, y, w, h = box
         v = self.v
-        if x < v.x - 0.01 or y < v.y - 0.01 or x + w > v.x + v.width + 0.01 or y + h > v.y + v.height + 0.01:
+        ax, ay, aw, ah = area if area is not None else (v.x, v.y, v.width, v.height)
+        if x < ax - 0.01 or y < ay - 0.01 or x + w > ax + aw + 0.01 or y + h > ay + ah + 0.01:
+            return False
+        if any(circle_hits_box(cx, cy, r, box) for cx, cy, r in self.circles):
             return False
         return (all(x + w <= a or x >= a + c or y + h <= b or y >= b + d
                     for a, b, c, d in self.bounds + self.markers)
@@ -212,7 +376,8 @@ class Drawing:
 
     def label(self, parent: ET.Element, text: str, x: float, y: float, anchor: str = "middle",
               *, color: str | None = None, bold: bool = False, size: float | None = None,
-              note: bool = False, optional: bool = False) -> bool:
+              note: bool = False, optional: bool = False,
+              area: tuple[float, float, float, float] | None = None) -> bool:
         """Use centerline coordinates. Try alternate point positions before failing."""
         v = self.v
         size = size or v.size
@@ -220,7 +385,7 @@ class Drawing:
         width = self.width(text, bold, size)
         left = x - {"start": 0, "middle": width / 2, "end": width}[anchor]
         box = (left, y - 0.6 * size, width, 1.2 * size)
-        if not self.fits(box):
+        if not self.fits(box, area=area):
             if optional:
                 return False
             raise LayoutError(f"Label {text!r} needs more space in {v.key}",

@@ -46,6 +46,7 @@ from .inline_formula import (
 from .marker_common import (
     _bounds,
     fallback_text_inheritance,
+    inherited_opacity,
     inherited_text_attrs,
     inherited_transform_matrix,
     CHART_COLOR_STYLE_CONTENT_TYPE,
@@ -696,13 +697,15 @@ def _resolve_marker_ancestors(
     ancestors: tuple[ET.Element, ...],
     document_root: ET.Element | None,
 ) -> tuple[ET.Element, ...]:
-    if ancestors or document_root is None or document_root is elem:
+    if document_root is None or document_root is elem:
         return ancestors
     parent_by_id = {
         id(child): parent
         for parent in document_root.iter()
         for child in parent
     }
+    if id(elem) not in parent_by_id:
+        return ancestors
     chain: list[ET.Element] = []
     current = parent_by_id.get(id(elem))
     while current is not None and current is not document_root:
@@ -728,11 +731,14 @@ def native_object_projection_warnings(
     chain = (
         (document_root, *resolved_ancestors)
         if document_root is not None
+        and (not resolved_ancestors or resolved_ancestors[0] is not document_root)
         else resolved_ancestors
     )
     with fallback_text_inheritance(
         inherited_text_attrs(chain),
         ancestor_matrix=inherited_transform_matrix(resolved_ancestors),
+        ancestor_opacity=inherited_opacity(chain),
+        ancestor_chain=chain,
     ):
         return _projection_warnings_for_validated_marker(
             elem,
@@ -768,11 +774,14 @@ def validate_native_object_marker_with_warnings(
     chain = (
         (document_root, *resolved_ancestors)
         if document_root is not None
+        and (not resolved_ancestors or resolved_ancestors[0] is not document_root)
         else resolved_ancestors
     )
     with fallback_text_inheritance(
         inherited_text_attrs(chain),
         ancestor_matrix=inherited_transform_matrix(resolved_ancestors),
+        ancestor_opacity=inherited_opacity(chain),
+        ancestor_chain=chain,
     ):
         projection = _projection_warnings_for_validated_marker(
             elem,
@@ -833,7 +842,10 @@ def convert_native_object(elem: ET.Element, ctx: ConvertContext) -> ShapeResult 
         )
     # Fallback text read below starts from what the marker inherits (for
     # example a root-level text-anchor on a right-to-left page).
-    with fallback_text_inheritance(ctx.inherited_styles):
+    with fallback_text_inheritance(
+        ctx.inherited_styles,
+        ancestor_opacity=ctx.opacity_multiplier,
+    ):
         if kind == "table":
             return _build_native_table(elem, ctx, payload)
         if payload.get("source_package") is None:

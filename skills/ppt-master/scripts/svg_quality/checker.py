@@ -5452,28 +5452,224 @@ class SVGQualityChecker:
             if root.find(f'.//{{{SVG_NS}}}circle') is not None:
                 self._check_map_callouts(root, result, parents, rules, spans)
 
-    def _check_map_callouts(self, root, result, parents, rules, spans) -> None:
-        """Limit overlay checks to the footprint of a registered local basemap."""
-        manifest, _, _ = self._load_image_sources_manifest(Path(result['path']))
-        names = {
+    def _registered_geo_map_names(self, svg_path: Path | None) -> frozenset[str]:
+        if svg_path is None:
+            return frozenset()
+        manifest, _, _ = self._load_image_sources_manifest(svg_path)
+        return frozenset(
             item['filename'] for item in manifest.get('items', [])
             if item.get('provider') == 'geo_map' and item.get('generated_by') == 'geo_map.py'
-        }
+        )
+
+    @classmethod
+    def _map_owner_exempt(cls, node: ET.Element, parents: dict[int, ET.Element]) -> bool:
+        """Exclude structural, non-visual, and chart/table containers without rejecting image clips."""
+        exempt_attrs = (
+            'data-pptx-visual-spec',
+            'data-pptx-mermaid',
+            'data-pptx-diagram',
+            'data-pptx-connector',
+            'data-pptx-component',
+            'data-pptx-icon',
+            'data-pptx-prst',
+            'data-pptx-boolean',
+        )
+        cur: ET.Element | None = node
+        while cur is not None:
+            tag = _local_name(cur)
+            if tag in _NON_VISUAL_SVG_TAGS or tag in {'clipPath', 'mask', 'filter', 'pattern', 'symbol', 'marker'}:
+                return True
+            role = (cur.get('data-pptx-role') or cur.get('role') or '').strip().lower()
+            if (
+                role in _STRUCTURAL_ROLES
+                or role in {'chart', 'table'}
+                or cur.get(SEMANTIC_OBJECT_ATTRIBUTE) == SEMANTIC_TABLE_KIND
+                or cls._carrier_native_replacement_kind(cur) in {'chart', 'table'}
+                or cur.get('data-pptx-placeholder') is not None
+                or cur.get('data-pptx-carrier') == 'true'
+                or cur.get(_MORPH_STAGING_ATTR) == 'true'
+            ):
+                return True
+            if any(cur.get(attr) is not None for attr in exempt_attrs):
+                return True
+            if (cur.get('id') or '').endswith('-chartArea'):
+                return True
+            cur = parents.get(id(cur))
+        return False
+
+    @classmethod
+    def _clip_children_bbox(cls, clip: ET.Element) -> tuple[float, float, float, float] | None:
+        from svg_to_pptx.native_objects.marker_common import _apply_matrix_bbox, _element_local_bbox
+
+        boxes: list[tuple[float, float, float, float]] = []
+        for child in clip:
+            local = _element_local_bbox(child)
+            if local is None:
+                continue
+            transform = child.get('transform')
+            if transform and _parse_project_transform_matrix is not None:
+                try:
+                    matrix = _parse_project_transform_matrix(transform)
+                    local = _apply_matrix_bbox(local, matrix)
+                except (TypeError, ValueError):
+                    continue
+            boxes.append(local)
+        if not boxes:
+            return None
+        return (
+            min(b[0] for b in boxes),
+            min(b[1] for b in boxes),
+            max(b[2] for b in boxes),
+            max(b[3] for b in boxes),
+        )
+
+    @classmethod
+    def _geo_map_placements(
+        cls,
+        root: ET.Element,
+        parents: dict[int, ET.Element],
+        names: frozenset[str] | set[str],
+        svg_path: Path | None = None,
+    ) -> tuple[list[tuple[float, float, float, float]], set[int], set[str]]:
+        """Resolve rendered basemap bounds, owning map containers, and linked legend IDs."""
         if not names:
-            return
-        frames = []
+            return [], set(), set()
+        frames: list[tuple[float, float, float, float]] = []
+        map_containers: set[int] = set()
+        map_legend_ids: set[str] = set()
+        definitions = None
         for image in root.iter(f'{{{SVG_NS}}}image'):
             href = image.get('href') or image.get('{http://www.w3.org/1999/xlink}href')
             if image_references.external_image_reference_basename(href) not in names:
                 continue
-            if self._line_geometry_exempt(image, parents) or not self._visible_panel_frame(image, parents):
+            parent = parents.get(id(image))
+            nested = parent is not None and parent is not root and _local_name(parent) == 'svg'
+            owner = parent if nested else image
+            if (
+                cls._map_owner_exempt(owner, parents)
+                or cls._is_hidden_element(image, parents)
+                or cls._has_zero_opacity(image, parents)
+                or not cls._visible_panel_frame(owner, parents)
+            ):
                 continue
             try:
-                frame = self._transformed_rect_bounds(image, self._rect_geometry(image), parents)
-            except (TypeError, ValueError):
+                if nested:
+                    crop = (
+                        _parse_project_nested_svg_crop(owner, parents)
+                        if _parse_project_nested_svg_crop is not None
+                        else None
+                    )
+                    if crop is not None:
+                        l, t, r, b = (
+                            v / 100000.0
+                            for v in (crop.src_l, crop.src_t, crop.src_r, crop.src_b)
+                        )
+                        span_x, span_y = 1.0 - l - r, 1.0 - t - b
+                        if span_x <= 0 or span_y <= 0:
+                            continue
+                        u0 = max(0.0, -l / span_x)
+                        u1 = min(1.0, (1.0 - l) / span_x)
+                        v0 = max(0.0, -t / span_y)
+                        v1 = min(1.0, (1.0 - t) / span_y)
+                        if u1 <= u0 or v1 <= v0:
+                            continue
+                        rx0 = crop.x + u0 * crop.width
+                        ry0 = crop.y + v0 * crop.height
+                        rx1 = crop.x + u1 * crop.width
+                        ry1 = crop.y + v1 * crop.height
+                        clip_attr = (image.get('clip-path') or '').strip()
+                        if clip_attr and clip_attr.lower() != 'none':
+                            if definitions is None:
+                                definitions = _project_definition_index(root)
+                            clip = cls._resolved_image_clip(owner, image, *definitions, parents)
+                            if clip is None:
+                                continue
+                            cbox = cls._clip_children_bbox(clip)
+                            if cbox is not None:
+                                px0 = crop.x + ((cbox[0] - l) / span_x) * crop.width
+                                py0 = crop.y + ((cbox[1] - t) / span_y) * crop.height
+                                px1 = crop.x + ((cbox[2] - l) / span_x) * crop.width
+                                py1 = crop.y + ((cbox[3] - t) / span_y) * crop.height
+                                rx0, ry0 = max(rx0, px0), max(ry0, py0)
+                                rx1, ry1 = min(rx1, px1), min(ry1, py1)
+                        local_rect = (rx0, ry0, rx1 - rx0, ry1 - ry0)
+                    else:
+                        local_rect = cls._rect_geometry(owner)
+                else:
+                    x, y, w, h = cls._rect_geometry(image)
+                    rx, ry, rw, rh = x, y, w, h
+                    if svg_path is not None:
+                        try:
+                            from svg_to_pptx.drawingml.elements import (
+                                _resolve_image_meet_fit,
+                                load_project_image_source,
+                            )
+                            source = load_project_image_source(image, svg_path.parent)
+                            if source.is_raster:
+                                meet = _resolve_image_meet_fit(image, source.img_data, w, h)
+                                if meet is not None:
+                                    dx, dy, fw, fh = meet
+                                    rx, ry, rw, rh = x + dx, y + dy, fw, fh
+                        except (OSError, ValueError, SyntaxError, ImportError):
+                            pass
+                    rx0, ry0, rx1, ry1 = rx, ry, rx + rw, ry + rh
+                    clip_attr = (image.get('clip-path') or '').strip()
+                    if clip_attr and clip_attr.lower() != 'none':
+                        if definitions is None:
+                            definitions = _project_definition_index(root)
+                        clip = cls._resolved_image_clip(image, image, *definitions, parents)
+                        if clip is None:
+                            continue
+                        cbox = cls._clip_children_bbox(clip)
+                        if cbox is not None:
+                            rx0, ry0 = max(rx0, cbox[0]), max(ry0, cbox[1])
+                            rx1, ry1 = min(rx1, cbox[2]), min(ry1, cbox[3])
+                    local_rect = (rx0, ry0, rx1 - rx0, ry1 - ry0)
+                if local_rect[2] <= 0 or local_rect[3] <= 0:
+                    continue
+                frame = cls._transformed_rect_bounds(owner, local_rect, parents)
+            except (TypeError, ValueError, ArithmeticError):
                 continue
-            if frame:
-                frames.append(frame)
+            if not frame:
+                continue
+            frames.append(frame)
+            container_g = None
+            cur = parents.get(id(owner))
+            while cur is not None and cur is not root:
+                if _local_name(cur) == 'g':
+                    if container_g is None:
+                        container_g = cur
+                    if cur.get('id'):
+                        container_g = cur
+                        break
+                cur = parents.get(id(cur))
+            if container_g is not None:
+                map_containers.add(id(container_g))
+            for candidate in (image, owner, container_g):
+                if candidate is None:
+                    continue
+                cid = (candidate.get('id') or '').strip().lower()
+                if cid:
+                    map_legend_ids.add(f'{cid}-legend')
+                    map_legend_ids.add(f'{cid}_legend')
+        return frames, map_containers, map_legend_ids
+
+    @classmethod
+    def _geo_map_frames_from_names(
+        cls,
+        root: ET.Element,
+        parents: dict[int, ET.Element],
+        names: frozenset[str] | set[str],
+        svg_path: Path | None = None,
+    ) -> list[tuple[float, float, float, float]]:
+        frames, _, _ = cls._geo_map_placements(root, parents, names, svg_path)
+        return frames
+
+    def _check_map_callouts(self, root, result, parents, rules, spans) -> None:
+        """Limit overlay checks to the footprint of a registered local basemap."""
+        svg_path = Path(result['path'])
+        names = self._registered_geo_map_names(svg_path)
+        frames = self._geo_map_frames_from_names(root, parents, names, svg_path)
         if not frames:
             return
 
@@ -7503,7 +7699,7 @@ class SVGQualityChecker:
             ancestors = []
             parent = parent_map.get(marker)
             while parent is not None and parent is not root:
-                if parent.tag.rsplit('}', 1)[-1] == 'g':
+                if parent.tag.rsplit('}', 1)[-1] in {'g', 'a', 'svg'}:
                     ancestors.append(parent)
                 parent = parent_map.get(parent)
             ancestors_tuple = tuple(reversed(ancestors))
@@ -7862,7 +8058,14 @@ class SVGQualityChecker:
         return 'text' if canvas and canvas[3] > canvas[2] else 'balanced'
 
     @classmethod
-    def _readability_runs(cls, root: ET.Element, content: str = ''):
+    def _readability_runs(
+        cls,
+        root: ET.Element,
+        content: str = '',
+        *,
+        geo_map_names: frozenset[str] = frozenset(),
+        svg_path: Path | None = None,
+    ):
         """Classify painted runs while retaining the table owner for advisory checks."""
         if not (_resolve_project_font_sizes and _font_px_to_hpt and _split_project_text_clusters):
             return
@@ -7878,6 +8081,9 @@ class SVGQualityChecker:
         strip_size = 16 * vh / 720
         # ElementTree drops plot comments. Match only the chart object named by each marker.
         chart_ids = set(re.findall(r'<!--\s*chart-plot-area:\s*object=([^\s|]+)', content))
+        map_frames, map_containers, map_legend_ids = cls._geo_map_placements(
+            root, parents, geo_map_names, svg_path
+        )
 
         def line_position(node, x=0.0, y=0.0):
             """Accumulate line offsets in local coordinates before applying group transforms."""
@@ -7886,6 +8092,8 @@ class SVGQualityChecker:
                     x = _parse_project_geometry_length(node.get('x'), 'x')
                 if 'y' in node.attrib:
                     y = _parse_project_geometry_length(node.get('y'), 'y')
+                if 'dx' in node.attrib:
+                    x += _parse_project_geometry_length(node.get('dx'), 'dx')
                 if 'dy' in node.attrib:
                     y += _parse_project_geometry_length(node.get('dy'), 'dy')
             except ValueError:
@@ -7901,14 +8109,16 @@ class SVGQualityChecker:
             ):
                 return
             size = sizes[id(node)]
-            if category == 'body' and size <= strip_size:
+            if category == 'body' and (map_frames or size <= strip_size):
                 matrix = cls._accumulated_transform_matrix(node, parents)
-                _, y = _transform_point(matrix, *position) if matrix is not None else position
-                if y >= strip_y:
+                x, y = _transform_point(matrix, *position) if matrix is not None else position
+                if map_frames and any(l <= x <= r and t <= y <= b for l, t, r, b in map_frames):
+                    category = 'chart'
+                elif size <= strip_size and y >= strip_y:
                     category = 'footer_source'
             yield size, raw, table, category, cls._resolved_font_family(node, parents)
 
-        def visit(node, table=None, category='body', position=None):
+        def visit(node, table=None, category='body', position=None, in_map_container=False):
             tag = _local_name(node)
             if tag in _NON_VISUAL_SVG_TAGS or tag in {'clipPath', 'mask', 'filter', 'pattern', 'symbol', 'marker'}:
                 return
@@ -7917,6 +8127,7 @@ class SVGQualityChecker:
             kind = cls._carrier_native_replacement_kind(node)
             role = node.get('data-pptx-role', '').lower()
             name = node.get('id', '').lower()
+            is_map_container = in_map_container or (id(node) in map_containers)
             if (
                 kind == 'table'
                 or node.get(SEMANTIC_OBJECT_ATTRIBUTE) == SEMANTIC_TABLE_KIND
@@ -7939,6 +8150,8 @@ class SVGQualityChecker:
                     kind == 'chart' or 'data-pptx-visual-spec' in node.attrib
                     or name.endswith('-chartarea') or name == 'chartarea'
                     or 'chart-plot-area' in name or node.get('id') in chart_ids
+                    or (name and name in map_legend_ids)
+                    or (in_map_container and re.search(r'(?:^|[-_.])legend(?:$|[-_.])', name))
                 ):
                     category = 'chart'
                 elif role == 'decoration':
@@ -7948,9 +8161,12 @@ class SVGQualityChecker:
             if position is not None:
                 yield from painted_run(node, node.text, table, category, position)
             for child in node:
-                if position is not None and cls._is_line_tspan(child):
+                if position is not None and (
+                    cls._is_line_tspan(child)
+                    or (cls._is_tspan(child) and 'dx' in child.attrib)
+                ):
                     position = line_position(child, *position)
-                yield from visit(child, table, category, position)
+                yield from visit(child, table, category, position, is_map_container)
                 if position is not None and child.tail:
                     # A tail stays on the current line with its parent's formatting.
                     yield from painted_run(node, child.tail, table, category, position)
@@ -7974,7 +8190,10 @@ class SVGQualityChecker:
         groups = defaultdict(Counter)
         authored_body = Counter()
         small_runs = defaultdict(list)
-        for size_px, raw, table, category, family in self._readability_runs(root, content):
+        geo_map_names = self._registered_geo_map_names(svg_path)
+        for size_px, raw, table, category, family in self._readability_runs(
+            root, content, geo_map_names=geo_map_names, svg_path=svg_path,
+        ):
             pt = _font_px_to_hpt(size_px) / 100
             chars = sum(not ch.isspace() for ch in _split_project_text_clusters(raw))
             groups[category][pt] += chars

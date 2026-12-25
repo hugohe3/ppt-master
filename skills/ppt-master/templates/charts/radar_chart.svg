@@ -18,7 +18,7 @@
 <metadata type="application/json">
 {"name":"radar_chart","x":200,"y":124,"width":590,"height":515,"type":"radarFilled",
 "categories":["Performance","Security","Usability","Pricing","Support","Innovation"],
-"series":[{"name":"Product A","values":[90,85,75,70,80,88]},{"name":"Product B","values":[75,90,85,80,70,65]}],
+"series":[{"name":"Product A","values":[90,85,75,70,80,88],"fill_opacity":0.45,"line_width":3},{"name":"Product B","values":[75,90,85,80,70,65],"fill_opacity":0.45,"line_width":3}],
 "style":{"colors":["#4F46E5","#F43F5E"]},
 "plot_area":{"x":280,"y":160,"width":440,"height":440},
 "axes":{"value":{"minimum":0,"maximum":100,"major_unit":20,"color":"#94A3B8","font_size":12},"category":{"color":"#0F172A","font_size":16}}}

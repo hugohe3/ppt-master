@@ -1118,7 +1118,8 @@ class PageTests(unittest.TestCase):
         self.assertIs(g.ring(200, 200, 90, 70, sweep_deg=420, stroke="#123456", stroke_width=1), g)
         g.ring(200, 200, 90, 70, sweep_deg=240)
         g.arc(200, 200, 100, start_deg=0, sweep_deg=90, marker_end="open_arrow")
-        whole, segment, arc = self.check_page().findall("./{*}g/{*}path")
+        g.arc(200, 200, 100, start_deg=0, sweep_deg=-90)
+        whole, segment, arc, ccw_arc = self.check_page().findall("./{*}g/{*}path")
         self.assertNotIn("fill-rule", whole.attrib)
         self.assertEqual(whole.get("d").count("A"), 4)
         self.assertEqual(whole.get("d").count("Z"), 2)
@@ -1127,12 +1128,22 @@ class PageTests(unittest.TestCase):
         self.assertTrue(segment.get("d").endswith(" A 70 70 0 1 0 200 130 Z"))
         self.assertEqual(segment.get("d").count("M"), 1)
         self.assertEqual(arc.get("d"), "M 300 200 A 100 100 0 0 1 200 300")
+        self.assertEqual(ccw_arc.get("d"), "M 300 200 A 100 100 0 0 0 200 100")
         self.assertEqual((arc.get("fill"), arc.get("stroke-linecap")), ("none", "round"))
         for r in (0, 90, 100):
             with self.assertRaises(ValueError):
                 g.ring(200, 200, 90, r)
         with self.assertRaises(ValueError):
             g.arc(200, 200, 90, cap="flat")
+        for bad_angle in (True, False):
+            with self.subTest(bad_angle=bad_angle), self.assertRaises(ValueError):
+                g.arc(200, 200, 90, start_deg=0, sweep_deg=bad_angle)
+        for bad_key in ("subsea_capex", "UpperCase", "bad--key", "-leading"):
+            with self.subTest(bad_key=bad_key):
+                with self.assertRaisesRegex(ValueError, "kebab-case"):
+                    self.slide.chart(bad_key, {"type": "column_chart"})
+                with self.assertRaisesRegex(ValueError, "kebab-case"):
+                    self.slide.table(bad_key, {"type": "record_table"})
 
     def test_zero_value_in_its_own_group_can_be_drawn_later(self) -> None:
         self.slide.group("track").ring(200, 200, 90, 70, fill="#DDDDDD")

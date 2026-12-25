@@ -1210,8 +1210,13 @@ class Slide:
         return theme
 
     def _visual_stub(self, obj_id, spec, href):
-        from visualization_layout.spec import THEME, native_enabled
+        from visualization_layout.spec import THEME, VISUAL_KEY_PATTERN, native_enabled
 
+        if not isinstance(obj_id, str) or not re.fullmatch(VISUAL_KEY_PATTERN, obj_id):
+            raise ValueError(
+                f"Visual object id {obj_id!r} must be kebab-case matching {VISUAL_KEY_PATTERN} "
+                "(lowercase letters, digits, single hyphens)"
+            )
         native_enabled(spec)
         theme = self._theme_with_font(spec)
         bg = theme.get("bg") or self._root[0].get("fill", "")
@@ -2375,11 +2380,13 @@ class Group:
     def arc(self, cx: float, cy: float, r: float, start_deg: float = -90, sweep_deg: float = 180, *,
             stroke: Paint = "#1E2A38", width: float = 4, cap: str = "round", dash: Dash = None,
             marker_end: str | None = None, opacity: float = 1.0) -> Group | None:
-        """Draw an open circular arc in clockwise screen degrees."""
-        if sweep_deg <= 0:
+        """Draw an open circular arc (positive = clockwise, negative = counter-clockwise)."""
+        _num(start_deg)
+        _num(sweep_deg)
+        if sweep_deg == 0:
             self._omitted_arc = True
             return None
-        _positive(r, sweep_deg)
+        _positive(r)
         return self.path(_arc_path(cx, cy, r, start_deg, sweep_deg), fill="none", stroke=stroke,
                          stroke_width=width, cap=cap, dash=dash, marker_end=marker_end, opacity=opacity)
 
@@ -2421,7 +2428,7 @@ with s.group("hero-copy") as g:  # bounds=Rect(...), off-canvas morph_staging. r
         dial.ring(180,340,60,48,sweep_deg=240,fill=grad)
         dial.arc(180,340,72,marker_end="arrow")
     g.line(280,340,560,340,stroke_width=3,dash=(6,3),marker_end="stealth")  # marker_start, marker_size="sm|med|lg"
-    g.icon("chunk-filled/route",72,450,size=32)
+    g.icon("chunk-filled/route",72,450,size=32,fill="#22778A")
     g.rect(340,420,80,40,rx=8,id="src",fill=(tile,0.8),filter=shadow)
     g.preset("snip2DiagRect",520,440,40,80,rotate=90,id="dst",fill=grad)
     g.connector("bentConnector3",start_target="src:right",end_target="dst:left",marker_end="arrow")
@@ -2441,7 +2448,7 @@ s.mermaid("flow", {"frame":[230,500,420,160],"code":"flowchart LR\nA --> B"})
 s.diagram("steps",dict(kind="sequence",  # sequence|cycle|hierarchy|swimlane|quadrant|pyramid ... or s.word_cloud
     item_style="underline",connector="arrow",frame=[680,425,520,140],nodes=[dict(id=x,title=x) for x in "ABC"],
     theme=dict(border="#22778A",text="#123456",secondary_text="#445566",accent="#22778A",title_size=24,body_size=18)))
-s.formula("ratio",r"\frac{a}{b}",700,575,360,120,align="center",preview_text="a / b")
+s.formula("ratio",r"\frac{a}{b}",700,575,360,120,size=28,align="center",preview_text="a / b")
 s.save(project/"svg_output"/"02.svg")  # Expand syncs hashes. force=True overwrites outside edits.
 # Sync icons, register svg_components.json, expand svg_components, mermaid_to_svg, data_visual_svg."""
 

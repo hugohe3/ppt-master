@@ -2019,13 +2019,25 @@ def _apply_series_formatting(
 ) -> None:
     """Project the series paint and marker options the classic writer supports."""
     chart_type = payload["type"]
-    if chart_type not in {"area", "bar", "column", "line"}:
+    if chart_type not in {"area", "bar", "column", "line", "radar"}:
         return
+    radar_filled = chart_type == "radar" and payload.get("radar_style") == "filled"
     for series, item, visual in zip(plot.findall("c:ser", C_NS), payload["series"], visual_styles):
         if chart_type == "area":
             item["fill_opacity"] = visual.fill_opacity
+        elif radar_filled:
+            shape = _normalized_shape_paint(series.find("c:spPr", C_NS), palette)
+            item["fill_opacity"] = 0.0 if (shape.fill_explicit and shape.fill is None) else shape.fill_opacity
         if chart_type in {"area", "line"} and visual.stroke and visual.stroke_width > 0:
             item["line_width"] = visual.stroke_width
+        elif chart_type == "radar":
+            sp_pr = series.find("c:spPr", C_NS)
+            ln = sp_pr.find("a:ln", C_NS) if sp_pr is not None else None
+            shape = _normalized_shape_paint(sp_pr, palette)
+            line = shape.line
+            visible_line = line is not None and line.visible and line.opacity > 0 and line.width > 0
+            if visible_line and (radar_filled or (ln is not None and ln.get("w") is not None)):
+                item["line_width"] = line.width
         if chart_type == "line" and series.find("c:marker/c:size", C_NS) is not None:
             item["marker_size"] = _round_payload_number(visual.marker_size / 0.75)
 
@@ -2035,7 +2047,7 @@ def _apply_series_formatting(
             if payload.get("line_style") == "lineMarker" and base_color != visual.stroke:
                 item["point_colors"] = [base_color] * len(item["values"])
         points = series.findall("c:dPt", C_NS)
-        if not points or chart_type == "area":
+        if not points or chart_type in {"area", "radar"}:
             continue
         colors = [base_color] * len(item["values"])
         sizes = [visual.marker_size] * len(colors)

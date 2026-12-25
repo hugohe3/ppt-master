@@ -1584,7 +1584,9 @@ the audit or if the target collides with an input or symlink).
   present in the slide XML. Missing PyMuPDF skips PDF checks with a warning.
 - Optional `--odp` inspects an Impress round-trip `.odp` (`content.xml`, stdlib
   only) for page count alignment, dropped per-slide transitions or animations
-  (`odp_transition_dropped` / `odp_animation_dropped`), and severe effect-count
+  (`odp_transition_dropped` / `odp_animation_dropped`), valid Office 2010+
+  `mc:AlternateContent` extension transitions dropped by LibreOffice
+  (`odp_extension_transition_unpreviewed` advisory), and severe effect-count
   reduction (`odp_animation_count_reduced` advisory).
 
 ## `pptx_preview.py`

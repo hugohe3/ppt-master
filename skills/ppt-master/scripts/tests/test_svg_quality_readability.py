@@ -337,3 +337,84 @@ class ReadabilityTests(unittest.TestCase):
     def test_warning_only_final_report_allows_release_export(self):
         found = self._check(_table('10'), quick=True, export=True)
         self.assertEqual(set(found), {_RATIO, _TABLE})
+
+    def test_geo_map_overlay_labels_are_chart_not_body(self):
+        from PIL import Image
+        from svg_slide import Slide
+
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            images = project / 'images'
+            svg_dir = project / 'svg_output'
+            images.mkdir()
+            svg_dir.mkdir()
+            Image.new('RGB', (1200, 600), '#E6EEF5').save(images / 'world_map.png')
+            (images / 'image_sources.json').write_text(
+                '{"items":[{"filename":"world_map.png","provider":"geo_map","generated_by":"geo_map.py"}]}',
+                encoding='utf-8',
+            )
+            page = svg_dir / '03_map.svg'
+            page.write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" lang="en-US">'
+                '<g id="world-map" data-pptx-bounds="60 150 760 400">'
+                '<image href="../images/world_map.png" x="60" y="150" width="760" height="400"/>'
+                f'<text x="200" y="300" font-size="14">{"MapCityLabel" * 5}</text>'
+                '</g>'
+                '<g id="world-map-legend" data-pptx-bounds="60 560 760 40">'
+                f'<text x="80" y="585" font-size="14">{"LegendItem" * 4}</text>'
+                '</g>'
+                '<g id="prose" data-pptx-bounds="860 150 360 200">'
+                f'<text x="860" y="200" font-size="18">{"Readable prose body copy " * 3}</text>'
+                '</g></svg>',
+                encoding='utf-8',
+            )
+            result = SVGQualityChecker().check_file(str(page))
+            rules = {d['rule'] for d in result['diagnostics']}
+            self.assertNotIn(_ADVISORY, rules)
+            self.assertNotIn(_FLOOR, rules)
+            self.assertIn(_RATIO, rules)
+
+            # Unregistered roles and unrelated legend groups cannot bypass the body floor.
+            for name, snippet in (
+                ('role_map', '<g id="body" data-pptx-role="map" data-pptx-bounds="60 160 800 80">'
+                             '<text x="80" y="200" font-size="14">' + 'Body text ' * 8 + '</text></g>'),
+                ('role_chart', '<g id="body" data-pptx-role="chart" data-pptx-bounds="60 160 800 80">'
+                               '<text x="80" y="200" font-size="14">' + 'Body text ' * 8 + '</text></g>'),
+                ('unrelated_legend',
+                 '<g id="world-map" data-pptx-bounds="60 150 600 300">'
+                 '<image href="../images/world_map.png" x="60" y="150" width="600" height="300"/></g>'
+                 '<g id="legend-of-lake" data-pptx-bounds="700 150 500 80">'
+                 '<text x="700" y="200" font-size="14">' + 'Body text ' * 8 + '</text></g>'),
+                ('dx_outside',
+                 '<g id="world-map" data-pptx-bounds="60 150 600 300">'
+                 '<image href="../images/world_map.png" x="60" y="150" width="600" height="300"/></g>'
+                 '<g id="copy" data-pptx-bounds="655 150 500 80">'
+                 '<text x="655" dx="20" y="200" font-size="14">' + 'Body text ' * 8 + '</text></g>'),
+            ):
+                with self.subTest(case=name):
+                    p = svg_dir / f'{name}.svg'
+                    p.write_text(
+                        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" lang="en-US" '
+                        f'data-pptx-page-role="content">{snippet}</svg>',
+                        encoding='utf-8',
+                    )
+                    res = SVGQualityChecker().check_file(str(p))
+                    self.assertIn(_FLOOR, {d['rule'] for d in res['diagnostics']})
+
+            # Painted map bounds honor fit="contain" letterboxing, nested crop viewports, and rx clips.
+            s_contain = Slide(project_path=project, lang='en-US')
+            s_contain.group('m').photo(60, 150, 600, 500, 'world_map.png', fit='contain')
+            s_contain.group('p').text(80, 180, 500, 'Body text ' * 8, size=14)
+            p_contain = svg_dir / 'contain.svg'
+            s_contain.save(p_contain, force=True)
+            self.assertIn(_FLOOR, {d['rule'] for d in SVGQualityChecker().check_file(str(p_contain))['diagnostics']})
+
+            for mode, kwargs in (('crop', {'crop': (0.25, 0.25, 0.5, 0.5)}), ('rx', {'rx': 8})):
+                with self.subTest(mode=mode):
+                    s = Slide(project_path=project, lang='en-US')
+                    with s.group('m') as g:
+                        g.photo(60, 150, 600, 300, 'world_map.png', **kwargs)
+                        g.text(100, 260, 400, 'MapLabel ' * 8, size=14)
+                    p = svg_dir / f'{mode}.svg'
+                    s.save(p, force=True)
+                    self.assertNotIn(_FLOOR, {d['rule'] for d in SVGQualityChecker().check_file(str(p))['diagnostics']})

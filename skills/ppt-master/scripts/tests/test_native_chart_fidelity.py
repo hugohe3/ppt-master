@@ -223,6 +223,505 @@ class ClassicSeriesStyleTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "fill_opacity"):
             _chart_data({"type": "scatter", "series": [{"x": [1], "y": [2], "fill_opacity": 0.52}]})
 
+    def test_radar_filled_preserves_fill_opacity_and_optional_outline(self) -> None:
+        from pptx_to_svg.chart_to_svg import _payload_from_chart_xml
+        from svg_to_pptx.native_objects import validate_native_object_marker_with_warnings
+        from visualization_layout import render as render_visual
+
+        payload = {
+            "type": "radarFilled",
+            "categories": ["A", "B", "C", "D"],
+            "series": [
+                {"name": "S1", "values": [4, 7, 6, 5], "fill_opacity": 0.32, "line_width": 2.5},
+                {"name": "S2", "values": [2, 5, 3, 8], "fillOpacity": 0.4},
+            ],
+        }
+        chart = ET.fromstring(_render(payload))
+        first, second = chart.findall(".//{*}radarChart/{*}ser")
+        self.assertEqual(first.find("{*}spPr/{*}solidFill/{*}srgbClr/{*}alpha").get("val"), "32000")
+        self.assertIsNotNone(first.find("{*}spPr/{*}ln/{*}solidFill"))
+        self.assertEqual(second.find("{*}spPr/{*}solidFill/{*}srgbClr/{*}alpha").get("val"), "40000")
+        self.assertIsNotNone(second.find("{*}spPr/{*}ln/{*}noFill"))
+
+        # Roundtrip import preserves fill_opacity, explicit outline width, transparent/auto strokes, and noFill.
+        imported, _ = _payload_from_chart_xml(chart, Xfrm(0, 0, 500, 400), palette=None)
+        self.assertAlmostEqual(imported["series"][0]["fill_opacity"], 0.32, places=2)
+        self.assertAlmostEqual(imported["series"][0]["line_width"], 2.5, places=1)
+        self.assertAlmostEqual(imported["series"][1]["fill_opacity"], 0.4, places=2)
+        self.assertNotIn("line_width", imported["series"][1])
+        import re as _re
+        xml_str = _render(payload)
+        xml_alpha0 = _re.sub(
+            r'(<a:ln w="[^"]+"><a:solidFill><a:srgbClr val="[^"]+")/>',
+            r'\1><a:alpha val="0"/></a:srgbClr>',
+            xml_str, count=1,
+        )
+        imp_alpha0, _ = _payload_from_chart_xml(ET.fromstring(xml_alpha0), Xfrm(0, 0, 500, 400), palette=None)
+        self.assertNotIn("line_width", imp_alpha0["series"][0])
+        xml_auto = _re.sub(r'<a:ln w="23812">.*?</a:ln>', '<a:ln w="23812"/>', xml_str, count=1)
+        imp_auto, _ = _payload_from_chart_xml(ET.fromstring(xml_auto), Xfrm(0, 0, 500, 400), palette=None)
+        self.assertAlmostEqual(imp_auto["series"][0]["line_width"], 2.5, places=1)
+        xml_nofill = _re.sub(r'<a:solidFill>.*?</a:solidFill>(?=<a:ln)', '<a:noFill/>', xml_str, count=1)
+        imp_nf, _ = _payload_from_chart_xml(ET.fromstring(xml_nofill), Xfrm(0, 0, 500, 400), palette=None)
+        self.assertEqual(imp_nf["series"][0]["fill_opacity"], 0.0)
+
+        # SVG-first parity handles key="power-grid", exact DrawingML quantization, split strokes,
+        # zero-width strokes, and zero fill-opacity without false positives or false negatives.
+        from svg_to_pptx.native_objects import native_object_projection_warnings
+        rf_svg = render_visual({
+            "key": "power-grid", "type": "radar_chart", "frame": [60, 165, 560, 460], "style": "filled",
+            "categories": ["A", "B", "C", "D"],
+            "series": [{"name": "S1", "values": [4, 7, 6, 5]}, {"name": "S2", "values": [2, 5, 3, 8]}],
+        })
+        import json
+        for field, value in (("fill_opacity", 1), ("fill_opacity", 0.28), ("line_width", 1.5), ("line_width", None)):
+            doc = ET.fromstring(f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{rf_svg}</svg>')
+            marker = doc[0]
+            meta = json.loads(marker.findtext(f"{{{SVG_NS}}}metadata"))
+            if value is None:
+                meta["series"][0].pop(field)
+            else:
+                meta["series"][0][field] = value
+            marker.find(f"{{{SVG_NS}}}metadata").text = json.dumps(meta)
+            self.assertTrue(native_object_projection_warnings(marker, document_root=doc), (field, value))
+
+        # stroke-width="0" with omitted line_width and split fill/stroke polygons produce zero warnings.
+        doc_w0 = ET.fromstring(f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{rf_svg}</svg>')
+        m_w0 = doc_w0[0]
+        meta_w0 = json.loads(m_w0.findtext(f"{{{SVG_NS}}}metadata"))
+        for s in meta_w0["series"]:
+            s.pop("line_width", None)
+        m_w0.find(f"{{{SVG_NS}}}metadata").text = json.dumps(meta_w0)
+        for poly in m_w0.findall(f".//{{{SVG_NS}}}polygon"):
+            if poly.get("fill") not in (None, "none"):
+                poly.set("stroke-width", "0")
+        self.assertEqual(native_object_projection_warnings(m_w0, document_root=doc_w0), [])
+
+        doc_split = ET.fromstring(f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{rf_svg}</svg>')
+        m_split = doc_split[0]
+        area_split = m_split.find(f"{{{SVG_NS}}}g")
+        for poly in list(area_split.findall(f"{{{SVG_NS}}}polygon")):
+            if poly.get("fill") not in (None, "none"):
+                outline = ET.Element(f"{{{SVG_NS}}}polygon", {
+                    "points": poly.get("points"), "fill": "none",
+                    "stroke": poly.get("stroke"), "stroke-width": poly.get("stroke-width"),
+                })
+                poly.set("stroke", "none")
+                area_split.append(outline)
+        self.assertEqual(native_object_projection_warnings(m_split, document_root=doc_split), [])
+
+        # fill-opacity="0" in SVG caught against 0.32 payload.
+        doc_f0 = ET.fromstring(f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{rf_svg}</svg>')
+        for poly in doc_f0[0].findall(f".//{{{SVG_NS}}}polygon"):
+            if poly.get("fill") not in (None, "none"):
+                poly.set("fill-opacity", "0")
+                break
+        self.assertTrue(native_object_projection_warnings(doc_f0[0], document_root=doc_f0))
+
+        # Standard radar missing line_width against explicit fallback stroke-width (including 1.5px) is caught.
+        for stroke_w in ("2.5", "1.5"):
+            rs_svg = render_visual({
+                "key": "power-grid", "type": "radar_chart", "frame": [60, 165, 560, 460], "style": "standard",
+                "categories": ["A", "B", "C", "D"], "series": [{"name": "S1", "values": [4, 7, 6, 5]}],
+            })
+            doc_rs = ET.fromstring(f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{rs_svg}</svg>')
+            meta_rs = json.loads(doc_rs[0].findtext(f"{{{SVG_NS}}}metadata"))
+            meta_rs["series"][0].pop("line_width")
+            doc_rs[0].find(f"{{{SVG_NS}}}metadata").text = json.dumps(meta_rs)
+            for p in doc_rs[0].findall(f".//{{{SVG_NS}}}polygon"):
+                if p.get("stroke-width") == "2.5":
+                    p.set("stroke-width", stroke_w)
+            self.assertTrue(native_object_projection_warnings(doc_rs[0], document_root=doc_rs), stroke_w)
+
+        # Distinct radar contours sharing an outer bounding box stay separate for parity checks.
+        star_svg = render_visual({
+            "key": "star", "type": "radar_chart", "frame": [60, 165, 560, 460], "style": "filled",
+            "categories": [f"D{i}" for i in range(8)],
+            "series": [{"name": "S1", "values": [6, 1, 6, 1, 6, 1, 6, 1]},
+                       {"name": "S2", "values": [6, 3, 6, 3, 6, 3, 6, 3]}],
+        })
+        doc_star = ET.fromstring(f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{star_svg}</svg>')
+        meta_star = json.loads(doc_star[0].findtext(f"{{{SVG_NS}}}metadata"))
+        meta_star["series"][1]["line_width"] = 15
+        meta_star["series"][1]["fill_opacity"] = 1
+        doc_star[0].find(f"{{{SVG_NS}}}metadata").text = json.dumps(meta_star)
+        self.assertEqual(len(native_object_projection_warnings(doc_star[0], document_root=doc_star)), 2)
+
+        # Compatible stroke color formats (#RRGGBBFF, inherited stroke-opacity=0, rgba alpha 0)
+        # and quantize_ooxml_alpha rounding match the exporter verbatim.
+        doc_hex8 = ET.fromstring(f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{rf_svg}</svg>')
+        for p in doc_hex8[0].findall(f".//{{{SVG_NS}}}polygon"):
+            if p.get("fill") not in (None, "none"):
+                p.set("stroke", "#006F75FF")
+        self.assertEqual(native_object_projection_warnings(doc_hex8[0], document_root=doc_hex8), [])
+
+        for mutate in ("parent-opacity", "rgba-zero"):
+            doc_inv = ET.fromstring(f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{rf_svg}</svg>')
+            meta_inv = json.loads(doc_inv[0].findtext(f"{{{SVG_NS}}}metadata"))
+            for s in meta_inv["series"]:
+                s.pop("line_width", None)
+            doc_inv[0].find(f"{{{SVG_NS}}}metadata").text = json.dumps(meta_inv)
+            if mutate == "parent-opacity":
+                doc_inv[0].find(f"{{{SVG_NS}}}g").set("stroke-opacity", "0")
+            else:
+                for p in doc_inv[0].findall(f".//{{{SVG_NS}}}polygon"):
+                    if p.get("fill") not in (None, "none"):
+                        p.set("stroke", "rgba(0,111,117,0)")
+            self.assertEqual(native_object_projection_warnings(doc_inv[0], document_root=doc_inv), [], mutate)
+
+        for svg_op, pl_op, expect_warn in (("0.32", 0.320005, True), ("0.32001", 0.320005, False)):
+            doc_q = ET.fromstring(f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{rf_svg}</svg>')
+            meta_q = json.loads(doc_q[0].findtext(f"{{{SVG_NS}}}metadata"))
+            meta_q["series"][0]["fill_opacity"] = pl_op
+            doc_q[0].find(f"{{{SVG_NS}}}metadata").text = json.dumps(meta_q)
+            for p in doc_q[0].findall(f".//{{{SVG_NS}}}polygon"):
+                if p.get("fill") not in (None, "none"):
+                    p.set("fill-opacity", svg_op)
+                    break
+            self.assertEqual(bool(native_object_projection_warnings(doc_q[0], document_root=doc_q)), expect_warn)
+
+        # R4 parity regressions: non-radar id="bar-1" preserved, invisible radar contours caught,
+        # space-separated split points merged, distinct same-geometry series kept separate,
+        # ancestor stroke-opacity inherited, non-scaling-stroke honored, marker-root stroke-width
+        # caught, DrawingML alpha-zero threshold and exact EMU line-width comparison matched,
+        # and #RRGGBBAA dominant stroke colors recognized.
+        col_svg = render_visual({
+            "key": "bar", "type": "column_chart", "frame": [40, 110, 680, 360],
+            "categories": ["A", "B", "C"], "series": [{"name": "S", "values": [2, 3, 4]}],
+        })
+        doc_col = ET.fromstring(f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{col_svg}</svg>')
+        bars_g = doc_col.find(f".//{{{SVG_NS}}}g[@id='bar-bars']")
+        bars_g.set("id", "bar-1")
+        bars_g.find(f"{{{SVG_NS}}}rect").set("fill", "#C90A4F")
+        self.assertTrue(any("#C90A4F" in w for w in native_object_projection_warnings(doc_col[0], document_root=doc_col)))
+
+        rm_svg = render_visual({
+            "key": "rm", "type": "radar_chart", "frame": [60, 165, 560, 460], "style": "markers",
+            "categories": ["A", "B", "C", "D"], "series": [{"name": "S1", "values": [4, 7, 6, 5]}],
+        })
+        doc_rm = ET.fromstring(f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{rm_svg}</svg>')
+        for p in doc_rm[0].findall(f"./{{{SVG_NS}}}g/{{{SVG_NS}}}polygon"):
+            p.set("stroke-opacity", "0")
+        self.assertTrue(native_object_projection_warnings(doc_rm[0], document_root=doc_rm))
+
+        doc_hid2 = ET.fromstring(f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{rf_svg}</svg>')
+        polys_h2 = doc_hid2[0].findall(f"./{{{SVG_NS}}}g/{{{SVG_NS}}}polygon")
+        polys_h2[0].set("fill-opacity", "0")
+        polys_h2[0].set("stroke-opacity", "0")
+        meta_h2 = json.loads(doc_hid2[0].findtext(f"{{{SVG_NS}}}metadata"))
+        meta_h2["series"][1]["fill_opacity"] = 0.8
+        meta_h2["series"][1]["line_width"] = 15
+        doc_hid2[0].find(f"{{{SVG_NS}}}metadata").text = json.dumps(meta_h2)
+        w_h2 = native_object_projection_warnings(doc_hid2[0], document_root=doc_hid2)
+        self.assertTrue(any("series 2" in w and "fill-opacity" in w for w in w_h2)
+                        and any("series 2" in w and "line_width" in w for w in w_h2))
+
+        doc_sp = ET.fromstring(f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{rf_svg}</svg>')
+        meta_sp = json.loads(doc_sp[0].findtext(f"{{{SVG_NS}}}metadata"))
+        meta_sp["series"][0]["fill_opacity"] = 0.6
+        meta_sp["series"][0]["line_width"] = 15
+        doc_sp[0].find(f"{{{SVG_NS}}}metadata").text = json.dumps(meta_sp)
+        area_sp = doc_sp[0].find(f"{{{SVG_NS}}}g")
+        p0_sp = area_sp.find(f"{{{SVG_NS}}}polygon")
+        area_sp.append(ET.Element(f"{{{SVG_NS}}}polygon", {
+            "points": p0_sp.get("points").replace(",", " "), "fill": "none",
+            "stroke": p0_sp.get("stroke"), "stroke-width": p0_sp.get("stroke-width"),
+        }))
+        p0_sp.set("stroke", "none")
+        self.assertEqual(len(native_object_projection_warnings(doc_sp[0], document_root=doc_sp)), 2)
+
+        same_svg = render_visual({
+            "key": "same", "type": "radar_chart", "frame": [60, 165, 560, 460], "style": "filled",
+            "categories": ["A", "B", "C", "D"],
+            "series": [{"name": "S1", "values": [4, 7, 6, 5]}, {"name": "S2", "values": [4, 7, 6, 5]}],
+        })
+        doc_same = ET.fromstring(f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{same_svg}</svg>')
+        ps_same = doc_same[0].findall(f"./{{{SVG_NS}}}g/{{{SVG_NS}}}polygon")
+        ps_same[0].set("stroke", "none")
+        ps_same[1].set("fill", "none")
+        meta_same = json.loads(doc_same[0].findtext(f"{{{SVG_NS}}}metadata"))
+        meta_same["series"][0].pop("line_width", None)
+        meta_same["series"][1]["fill_opacity"] = 0.8
+        meta_same["series"][1]["line_width"] = 15
+        doc_same[0].find(f"{{{SVG_NS}}}metadata").text = json.dumps(meta_same)
+        self.assertGreaterEqual(len(native_object_projection_warnings(doc_same[0], document_root=doc_same)), 2)
+
+        doc_ext = ET.fromstring(
+            f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720"><g stroke-opacity="0">{rf_svg}</g></svg>'
+        )
+        m_ext = doc_ext[0][0]
+        m_ext.attrib.pop("stroke-opacity", None)
+        m_ext.find(f".//{{{SVG_NS}}}g[@id='power-grid-grid']").set("stroke-opacity", "1")
+        meta_ext = json.loads(m_ext.findtext(f"{{{SVG_NS}}}metadata"))
+        for s in meta_ext["series"]:
+            s.pop("line_width", None)
+        m_ext.find(f"{{{SVG_NS}}}metadata").text = json.dumps(meta_ext)
+        self.assertEqual(native_object_projection_warnings(m_ext, document_root=doc_ext), [])
+
+        doc_ve = ET.fromstring(f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{rf_svg}</svg>')
+        p_ve = doc_ve[0].find(f"./{{{SVG_NS}}}g/{{{SVG_NS}}}polygon")
+        pts_ve = [tuple(float(v) for v in pair.split(",")) for pair in p_ve.get("points").split()]
+        p_ve.set("points", " ".join(f"{x * 2:g},{y * 2:g}" for x, y in pts_ve))
+        p_ve.set("transform", "scale(0.5)")
+        p_ve.set("vector-effect", "non-scaling-stroke")
+        self.assertEqual(native_object_projection_warnings(doc_ve[0], document_root=doc_ve), [])
+
+        doc_rw = ET.fromstring(f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{rm_svg}</svg>')
+        doc_rw[0].set("stroke-width", "1.5")
+        doc_rw[0].find(f"./{{{SVG_NS}}}g/{{{SVG_NS}}}polygon").attrib.pop("stroke-width", None)
+        meta_rw = json.loads(doc_rw[0].findtext(f"{{{SVG_NS}}}metadata"))
+        meta_rw["series"][0].pop("line_width", None)
+        doc_rw[0].find(f"{{{SVG_NS}}}metadata").text = json.dumps(meta_rw)
+        self.assertTrue(native_object_projection_warnings(doc_rw[0], document_root=doc_rw))
+
+        for op_s, expect_w in (("0.000004", False), ("0.000005", True)):
+            doc_op = ET.fromstring(f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{rf_svg}</svg>')
+            meta_op = json.loads(doc_op[0].findtext(f"{{{SVG_NS}}}metadata"))
+            for s in meta_op["series"]:
+                s.pop("line_width", None)
+            doc_op[0].find(f"{{{SVG_NS}}}metadata").text = json.dumps(meta_op)
+            for p in doc_op[0].findall(f"./{{{SVG_NS}}}g/{{{SVG_NS}}}polygon"):
+                p.set("stroke-opacity", op_s)
+            self.assertEqual(bool(native_object_projection_warnings(doc_op[0], document_root=doc_op)), expect_w)
+
+        for fb_w, pl_w in (("1.5", 1.51), ("2.5", 2.51)):
+            doc_dw = ET.fromstring(f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{rm_svg}</svg>')
+            doc_dw[0].find(f"./{{{SVG_NS}}}g/{{{SVG_NS}}}polygon").set("stroke-width", fb_w)
+            meta_dw = json.loads(doc_dw[0].findtext(f"{{{SVG_NS}}}metadata"))
+            meta_dw["series"][0]["line_width"] = pl_w
+            doc_dw[0].find(f"{{{SVG_NS}}}metadata").text = json.dumps(meta_dw)
+            self.assertEqual(len(native_object_projection_warnings(doc_dw[0], document_root=doc_dw)), 1)
+
+        doc_ax8 = ET.fromstring(f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{rf_svg}</svg>')
+        doc_ax8[0].find(f".//{{{SVG_NS}}}g[@id='power-grid-grid']").set("stroke", "#CAD1D6FF")
+        meta_ax8 = json.loads(doc_ax8[0].findtext(f"{{{SVG_NS}}}metadata"))
+        meta_ax8.setdefault("style", {}).update({"axis_color": "#CAD1D6", "grid_color": "#CAD1D6"})
+        doc_ax8[0].find(f"{{{SVG_NS}}}metadata").text = json.dumps(meta_ax8)
+        self.assertEqual(native_object_projection_warnings(doc_ax8[0], document_root=doc_ax8), [])
+
+        # R5 parity regressions: bar-cells + power-grid line_chart roles, split hidden layers,
+        # filled polyline + stroked polygon merge, color-matched paint order, <a> ancestor
+        # inheritance via checker/CLI, visibility="collapse"/case-insensitive, EMU contour
+        # equivalence, translucent stroke warning, and verify_charts split radar parity.
+        demo_col = render_visual({
+            "key": "demo", "type": "column_chart", "frame": [40, 110, 680, 360],
+            "categories": ["A", "B", "C"], "series": [{"name": "S", "values": [2, 3, 4]}],
+        })
+        doc_dc = ET.fromstring(f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{demo_col}</svg>')
+        bc = doc_dc.find(f".//{{{SVG_NS}}}g[@id='demo-bars']")
+        bc.set("id", "bar-cells")
+        bc.find(f"{{{SVG_NS}}}rect").set("fill", "#C90A4F")
+        self.assertTrue(any("#C90A4F" in w for w in native_object_projection_warnings(doc_dc[0], document_root=doc_dc)))
+
+        pg_line = render_visual({
+            "key": "power-grid", "type": "line_chart", "frame": [40, 110, 680, 360],
+            "categories": ["A", "B", "C"], "series": [{"name": "S", "values": [2, 3, 4]}],
+        })
+        doc_pgl = ET.fromstring(f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{pg_line}</svg>')
+        doc_pgl.find(f".//{{{SVG_NS}}}circle").set("fill", "#C90A4F")
+        self.assertTrue(any("#C90A4F" in w for w in native_object_projection_warnings(doc_pgl[0], document_root=doc_pgl)))
+
+        doc_sh = ET.fromstring(f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{rf_svg}</svg>')
+        p0_sh = doc_sh[0].findall(f"./{{{SVG_NS}}}g/{{{SVG_NS}}}polygon")[0]
+        doc_sh[0].append(ET.Element(f"{{{SVG_NS}}}polygon", {
+            "points": p0_sh.get("points"), "fill": "none",
+            "stroke": p0_sh.get("stroke"), "stroke-width": p0_sh.get("stroke-width"),
+            "stroke-opacity": "0",
+        }))
+        p0_sh.set("stroke", "none")
+        p0_sh.set("fill-opacity", "0")
+        w_sh = native_object_projection_warnings(doc_sh[0], document_root=doc_sh)
+        self.assertTrue(any("series 1" in w and "fill-opacity" in w for w in w_sh)
+                        and any("series 1" in w and "line_width" in w for w in w_sh))
+
+        doc_pl = ET.fromstring(f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{rf_svg}</svg>')
+        area_pl = doc_pl[0].find(f"{{{SVG_NS}}}g")
+        p0_pl = area_pl.find(f"{{{SVG_NS}}}polygon")
+        area_pl.insert(0, ET.Element(f"{{{SVG_NS}}}polyline", {
+            "points": p0_pl.get("points"), "fill": p0_pl.get("fill"),
+            "fill-opacity": p0_pl.get("fill-opacity"), "stroke": "none",
+        }))
+        p0_pl.set("fill", "none")
+        meta_pl = json.loads(doc_pl[0].findtext(f"{{{SVG_NS}}}metadata"))
+        meta_pl["series"][0]["fill_opacity"] = 0.6
+        meta_pl["series"][0]["line_width"] = 15
+        doc_pl[0].find(f"{{{SVG_NS}}}metadata").text = json.dumps(meta_pl)
+        self.assertEqual(len(native_object_projection_warnings(doc_pl[0], document_root=doc_pl)), 2)
+
+        doc_sw = ET.fromstring(f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{same_svg}</svg>')
+        area_sw = doc_sw[0].find(f"{{{SVG_NS}}}g")
+        ps_sw = area_sw.findall(f"{{{SVG_NS}}}polygon")
+        ps_sw[0].set("fill-opacity", "0.7")
+        ps_sw[0].set("stroke-width", "10")
+        area_sw.remove(ps_sw[0])
+        area_sw.append(ps_sw[0])
+        meta_sw = json.loads(doc_sw[0].findtext(f"{{{SVG_NS}}}metadata"))
+        meta_sw["series"][1]["fill_opacity"] = 0.7
+        meta_sw["series"][1]["line_width"] = 10
+        doc_sw[0].find(f"{{{SVG_NS}}}metadata").text = json.dumps(meta_sw)
+        self.assertEqual(len(native_object_projection_warnings(doc_sw[0], document_root=doc_sw)), 4)
+
+        doc_a = ET.fromstring(
+            f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">'
+            f'<g id="outer"><a href="https://example.com" stroke-opacity="0">{rf_svg}</a></g></svg>'
+        )
+        m_a = doc_a[0][0][0]
+        m_a.attrib.pop("stroke-opacity", None)
+        m_a.find(f".//{{{SVG_NS}}}g[@id='power-grid-grid']").set("stroke-opacity", "1")
+        self.assertTrue(any("no visible outline" in w for w in native_object_projection_warnings(
+            m_a, ancestors=(doc_a[0],), document_root=doc_a
+        )))
+
+        for vis_val in ("collapse", "HIDDEN", " hidden "):
+            doc_v = ET.fromstring(f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{rm_svg}</svg>')
+            doc_v[0].find(f"./{{{SVG_NS}}}g/{{{SVG_NS}}}polygon").set("visibility", vis_val)
+            self.assertTrue(native_object_projection_warnings(doc_v[0], document_root=doc_v), vis_val)
+
+        for sop_val in ("0.000005", "0.25"):
+            doc_so = ET.fromstring(f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{rm_svg}</svg>')
+            doc_so[0].find(f"./{{{SVG_NS}}}g/{{{SVG_NS}}}polygon").set("stroke-opacity", sop_val)
+            self.assertTrue(any("translucent" in w for w in native_object_projection_warnings(
+                doc_so[0], document_root=doc_so
+            )), sop_val)
+
+        from svg_to_pptx.native_objects.chart_style import _fallback_data_shapes, _merged_radar_contours
+        rf1_svg = render_visual({
+            "key": "emu-merge", "type": "radar_chart", "frame": [100, 165, 560, 460], "style": "filled",
+            "categories": ["A", "B", "C", "D"], "series": [{"name": "S1", "values": [4, 7, 6, 5]}],
+        })
+        for dx_a, dx_b, expect_merged in ((0.00004, 0.00006, True), (0.0, 0.0004, False), (0.00049, 0.00051, False)):
+            doc_em = ET.fromstring(f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{rf1_svg}</svg>')
+            area_em = doc_em[0].find(f"{{{SVG_NS}}}g")
+            p0_em = area_em.find(f"{{{SVG_NS}}}polygon")
+            pts_em = [tuple(float(v) for v in pair.split(",")) for pair in p0_em.get("points").split()]
+            p0_em.set("points", " ".join(
+                f"{x:.6f},{y:.6f}" for x, y in [(pts_em[0][0] + dx_a, pts_em[0][1])] + pts_em[1:]
+            ))
+            area_em.append(ET.Element(f"{{{SVG_NS}}}polygon", {
+                "points": " ".join(
+                    f"{x:.6f},{y:.6f}" for x, y in [(pts_em[0][0] + dx_b, pts_em[0][1])] + pts_em[1:]
+                ),
+                "fill": "none", "stroke": p0_em.get("stroke"), "stroke-width": p0_em.get("stroke-width"),
+            }))
+            p0_em.set("stroke", "none")
+            meta_em = json.loads(doc_em[0].findtext(f"{{{SVG_NS}}}metadata"))
+            meta_em["series"][0]["fill_opacity"] = 0.6
+            meta_em["series"][0]["line_width"] = 15
+            doc_em[0].find(f"{{{SVG_NS}}}metadata").text = json.dumps(meta_em)
+            merged_em = _merged_radar_contours(_fallback_data_shapes(doc_em[0], include_invisible=True), expected_count=1)
+            self.assertEqual(len(merged_em) == 1, expect_merged)
+            self.assertEqual(len(native_object_projection_warnings(doc_em[0], document_root=doc_em)), 2)
+
+        # Verify split complementary radar passes verify_charts while extra polygon fails.
+        import tempfile
+        from pathlib import Path
+        from visualization_layout.verify_charts import verify_charts
+        with tempfile.TemporaryDirectory() as tmpdir:
+            svg_file = Path(tmpdir) / "01.svg"
+            svg_file.write_text(ET.tostring(doc_split, encoding="unicode"), encoding="utf-8")
+            self.assertEqual(verify_charts(svg_file, 0.5)["failed"], 0)
+            area_split.append(ET.Element(f"{{{SVG_NS}}}polygon", {
+                "points": area_split.find(f"{{{SVG_NS}}}polygon").get("points"),
+                "fill": "#FF0000", "stroke": "none",
+            }))
+            svg_file.write_text(ET.tostring(doc_split, encoding="unicode"), encoding="utf-8")
+            self.assertEqual(verify_charts(svg_file, 0.5)["failed"], 1)
+
+        # Visible gradient fill with a zero-opacity stop cannot match payload fill_opacity=0,
+        # and a zero-opacity stop cannot forge a color match across split layers.
+        defs_zero = (
+            f'<defs><linearGradient id="ink">'
+            f'<stop offset="0" stop-color="#006F75" stop-opacity="1"/>'
+            f'<stop offset="1" stop-color="#006F75" stop-opacity="0"/>'
+            f'</linearGradient></defs>'
+        )
+        doc_gf = ET.fromstring(f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{defs_zero}{rf1_svg}</svg>')
+        poly_gf = doc_gf[1].find(f"./{{{SVG_NS}}}g/{{{SVG_NS}}}polygon")
+        poly_gf.set("fill", "url(#ink)")
+        poly_gf.set("fill-opacity", "1")
+        poly_gf.set("stroke", "none")
+        meta_gf = json.loads(doc_gf[1].findtext(f"{{{SVG_NS}}}metadata"))
+        meta_gf["series"][0]["fill_opacity"] = 0
+        meta_gf["series"][0].pop("line_width", None)
+        doc_gf[1].find(f"{{{SVG_NS}}}metadata").text = json.dumps(meta_gf)
+        self.assertTrue(any(
+            "visible fill" in w and "fill_opacity (0)" in w
+            for w in native_object_projection_warnings(doc_gf[1], document_root=doc_gf)
+        ))
+
+        defs_trans = (
+            f'<defs><linearGradient id="redfade">'
+            f'<stop offset="0" stop-color="#FF0000" stop-opacity=".32"/>'
+            f'<stop offset="1" stop-color="#FF0000" stop-opacity=".32"/>'
+            f'<stop offset="1" stop-color="#006F75" stop-opacity="0"/>'
+            f'</linearGradient></defs>'
+        )
+        doc_tr = ET.fromstring(f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{defs_trans}{rf1_svg}</svg>')
+        area_tr = doc_tr[1].find(f"{{{SVG_NS}}}g")
+        orig_tr = area_tr.find(f"{{{SVG_NS}}}polygon")
+        fl_tr = ET.Element(f"{{{SVG_NS}}}polygon", {
+            "points": orig_tr.get("points"), "fill": "url(#redfade)", "fill-opacity": "1", "stroke": "none",
+        })
+        sl_tr = ET.Element(f"{{{SVG_NS}}}polygon", {
+            "points": orig_tr.get("points"), "fill": "none",
+            "stroke": orig_tr.get("stroke"), "stroke-width": orig_tr.get("stroke-width"),
+        })
+        area_tr.remove(orig_tr)
+        area_tr.extend([fl_tr, sl_tr])
+        self.assertTrue(native_object_projection_warnings(doc_tr[1], document_root=doc_tr))
+
+        # Same-color multi-series with an extra contour still validates per-layer stroke widths.
+        rf_same = render_visual({
+            "key": "same", "type": "radar_chart", "frame": [60, 165, 560, 460], "style": "filled",
+            "categories": ["A", "B", "C", "D"], "theme": {"palette": ["#003344"]},
+            "series": [{"name": "S1", "values": [4, 7, 6, 5]}, {"name": "S2", "values": [2, 5, 3, 8]}],
+        })
+        doc_same = ET.fromstring(f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{rf_same}</svg>')
+        polys_same = doc_same[0].findall(f"./{{{SVG_NS}}}g/{{{SVG_NS}}}polygon")
+        doc_same[0].append(ET.fromstring(ET.tostring(polys_same[0])))
+        polys_same[0].set("stroke-width", "10")
+        self.assertTrue(any(
+            "stroke-width (10)" in w
+            for w in native_object_projection_warnings(doc_same[0], document_root=doc_same)
+        ))
+
+        # Unified text visibility: visibility="collapse" cannot pollute font inference and
+        # fill-opacity="0" tspans cannot satisfy payload title visibility.
+        from svg_to_pptx.native_objects.chart_style import _chart_text_sizes, _classic_chart_style
+        from svg_to_pptx.native_objects.marker_common import fallback_text_inheritance, inherited_text_attrs
+
+        doc_col_txt = ET.fromstring(f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{rf1_svg}</svg>')
+        meta_ct = json.loads(doc_col_txt[0].findtext(f"{{{SVG_NS}}}metadata"))
+        for k in ("font_family", "font_size", "style"):
+            meta_ct.pop(k, None)
+        g_col = ET.SubElement(doc_col_txt[0], f"{{{SVG_NS}}}g", visibility="collapse")
+        for _ in range(7):
+            t = ET.SubElement(g_col, f"{{{SVG_NS}}}text", x="10", y="10", **{"font-size": "64", "font-family": "Impact"})
+            t.text = "Hidden"
+        with fallback_text_inheritance(inherited_text_attrs((doc_col_txt,)), ancestor_chain=(doc_col_txt,)):
+            self.assertNotEqual(_classic_chart_style(meta_ct, doc_col_txt[0])["font_face"], "Impact")
+            self.assertLess(_chart_text_sizes(meta_ct, doc_col_txt[0])["axis"], 3000)
+
+        doc_sec = ET.fromstring(f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720">{rf1_svg}</svg>')
+        meta_sec = json.loads(doc_sec[0].findtext(f"{{{SVG_NS}}}metadata"))
+        meta_sec["title"] = "Secret"
+        doc_sec[0].find(f"{{{SVG_NS}}}metadata").text = json.dumps(meta_sec)
+        t_sec = ET.SubElement(doc_sec[0], f"{{{SVG_NS}}}text", x="130", y="185")
+        ET.SubElement(t_sec, f"{{{SVG_NS}}}tspan", **{"fill-opacity": "0"}).text = "Secret"
+        with self.assertRaisesRegex(RuntimeError, "title='Secret'"):
+            native_object_projection_warnings(doc_sec[0], document_root=doc_sec)
+
+        # Standard and marker radars keep rejecting fill_opacity while accepting and roundtripping line_width.
+        for kind in ("radar", "radarMarkers"):
+            with self.subTest(kind=kind):
+                with self.assertRaisesRegex(RuntimeError, "fill_opacity"):
+                    _chart_data(_bar_payload(type=kind, series=[{"values": [1, 2, 3], "fill_opacity": 0.5}]))
+                xml = ET.fromstring(_render(_bar_payload(type=kind, series=[{"values": [1, 2, 3], "line_width": 3}])))
+                ln = xml.find(".//{*}radarChart/{*}ser/{*}spPr/{*}ln")
+                self.assertIsNotNone(ln.get("w"))
+                rt, _ = _payload_from_chart_xml(xml, Xfrm(0, 0, 500, 400), palette=None)
+                self.assertAlmostEqual(rt["series"][0]["line_width"], 3.0, places=1)
+
     def test_rejects_series_style_fields_the_chart_does_not_render(self) -> None:
         for key, value, kinds in (
             ("point_colors", ["#abcdef"] * 3, ("area", "radar", "radarMarkers", "radarFilled")),

@@ -2004,7 +2004,7 @@ def _native_object_preflight_findings(
             ancestors: list[ET.Element] = []
             parent = parent_map.get(elem)
             while parent is not None and parent is not root:
-                if parent.tag.rsplit('}', 1)[-1] == 'g':
+                if parent.tag.rsplit('}', 1)[-1] in {'g', 'a', 'svg'}:
                     ancestors.append(parent)
                 parent = parent_map.get(parent)
             try:
