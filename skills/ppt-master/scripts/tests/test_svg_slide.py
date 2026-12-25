@@ -490,8 +490,10 @@ class PageTests(unittest.TestCase):
             lines.extend(wrap_text(paragraph, size=20, max_width=214, family=self.slide.font)[0])
         self.assertGreater(len(lines), 2)
         self.assertEqual(bottom, 72 + 24 + (len(lines) - 1) * 30)
-        self.assertEqual(self.slide.group("next").text(80, bottom, 400, "Heading\n标题", size=32),
-                         bottom + 40 + 38.4)
+        # Reserve a gutter between the two independent playback groups.
+        next_y = bottom + 16
+        self.assertEqual(self.slide.group("next").text(80, next_y, 400, "Heading\n标题", size=32),
+                         next_y + 40 + 38.4)
         root = self.check_page()
         text = root[1][0]
         self.assertEqual(text.get("y"), "89")
@@ -506,7 +508,7 @@ class PageTests(unittest.TestCase):
         expected = max(measure_text(line, size=20, family=self.slide.font) for line in lines)
         self.assertGreaterEqual(width, expected - 1e-8)
         self.assertAlmostEqual(width, expected, delta=0.01)
-        self.assertAlmostEqual(float(root[2][0].get("y")), bottom + 0.85 * 32)
+        self.assertAlmostEqual(float(root[2][0].get("y")), next_y + 0.85 * 32)
         self.assertEqual(root[2][0][0].get("dy"), "40")
         self.assertIn("—", self.slide.render())
 
@@ -656,6 +658,47 @@ class PageTests(unittest.TestCase):
         self.assertEqual(metrics["dy"], metrics["ascent"] + metrics["descent"])
         bottom = self.slide.group("formula").text(50, 31.7, 240, leading=1.0, spans=spans)
         self.assertEqual(31.7 + metrics["height"], bottom)
+
+    def test_accent_bar_fits_only_enclosed_text_including_wrapped_lines(self) -> None:
+        g = self.slide.group("copy")
+        g.text(64, 40, 460, "Outside the bar", size=25)
+        for index, copy in enumerate(("Short", "Two lines\nincluding the final row")):
+            top = 120 + index * 180
+            with g.accent_bar(64, width=3, fill="#225588"):
+                bottom = g.text(88, top, 360, "Title", size=24, weight="bold")
+                g.text(88, bottom + 14, 360, copy, size=18, leading=1.5)
+        page = self.check_page()
+        bars = page.findall(".//{*}g/{*}rect")
+        self.assertEqual(len(bars), 2)
+        for index, bar in enumerate(bars):
+            self.assertEqual(float(bar.get("y")), 120 + index * 180)
+            self.assertAlmostEqual(float(bar.get("height")), 24 * 1.2 + 14 + 18 * 0.95 + index * 27)
+
+    def test_accent_bar_uses_placed_ink_and_recovers_from_empty_scope(self) -> None:
+        g = self.slide.group("copy")
+        with self.assertRaisesRegex(ValueError, "text"):
+            with g.accent_bar(64, fill="#225588"):
+                pass
+        with g.accent_bar(64, fill="#225588"):
+            g.text_box((88, 160, 400, 100), "Measured", size=20)
+        bar = self.check_page().find(".//{*}g/{*}rect")
+        self.assertAlmostEqual(float(bar.get("y")), 200.5)
+        self.assertAlmostEqual(float(bar.get("height")), 19)
+
+    def test_accent_bar_remeasures_automatic_wrap_and_rejects_ambiguous_scopes(self) -> None:
+        g = self.slide.group("summary")
+        copy = "Measured lines can wrap when the column narrows."
+        with g.accent_bar(64, fill="#225588"):
+            with self.assertRaisesRegex(ValueError, "current accent bar"):
+                with g.accent_bar(80, fill="#225588"):
+                    pass
+            with self.assertRaisesRegex(ValueError, "unrotated"):
+                g.text(90, 140, 190, copy, size=20, rotate=10)
+            bottom = g.text(90, 140, 190, copy, size=20)
+        page = self.check_page()
+        self.assertGreater(len(page.findall(".//{*}tspan")), 0)
+        bar = page.find(".//{*}g/{*}rect")
+        self.assertAlmostEqual(float(bar.get("height")), bottom - 140 - 5)
 
     def test_valign_centers_ink_and_returns_the_full_placed_bottom(self) -> None:
         cases = [
@@ -1635,6 +1678,13 @@ class PageTests(unittest.TestCase):
             p.relative_to(self.project).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths
         })
 
+    def test_describe_text_lists_live_placement_api(self) -> None:
+        text = _run_cli("svg_slide.py", "describe", "text")
+        for term in ("Slide.measure_text(", "Group.text(", "Group.accent_bar(", "Group.text_box(", "box_h"):
+            self.assertIn(term, text)
+        with self.assertRaisesRegex(AssertionError, "data_visual_svg.py describe TYPE"):
+            _run_cli("svg_slide.py", "describe", "table")
+
     def test_describe_cli(self) -> None:
         card = _run_cli("svg_slide.py", "describe")
         self.assertLess(len(card), 5000)
@@ -1647,7 +1697,7 @@ class PageTests(unittest.TestCase):
         self.assertIn("scripts/{build_slides,deck_common,slide_NN}.py", card.splitlines()[0])
         for word in ('role="footer"', "g.subgroup(", '"font":', '"fill":grad', "g.path(", "Rect", "Grid", "Slide",
                      "Group", "top-of-box", 'valign="middle"', "box_h=", "bottom_y", "text(", "spans=",
-                     "bg_photo(", "g.photo(", "rule(",
+                     "bg_photo(", "g.photo(", "rule(", "g.accent_bar(",
                      "linear_gradient(", "radial_gradient(", "drop_shadow(", "glow(", "pattern(", 'bg="none"',
                      "ring(", "arc(", "g.line(", "marker_end=", "dash=", "rotate=", "filter=shadow", "rx=",
                      "connector(", "native_object(", "diagram(", "word_cloud",

@@ -244,6 +244,27 @@ def _missing_text(
     return [examples[key] for key in missing]
 
 
+def _has_tracked_translucent_text(slide: ET.Element, missing: list[str], palette: ColorPalette | None) -> bool:
+    """Identify a possible render clip without changing the missing-text verdict."""
+    samples = set(missing)
+    for run in slide.iterfind(".//a:r", NS):
+        if run.findtext("a:t", namespaces=NS) not in samples:
+            continue
+        props = run.find("a:rPr", NS)
+        if props is None:
+            continue
+        color = props.find("a:solidFill/*", NS)
+        if color is None:
+            continue
+        try:
+            _, alpha = resolve_color(color, palette, strict=False)
+            if int(props.get("spc", "0")) > 0 and 0 < alpha < 1:
+                return True
+        except ValueError:
+            continue
+    return False
+
+
 def _check_page(
     index,
     words,
@@ -294,9 +315,12 @@ def _check_page(
                 page=index, outlined=outlined,
             ))
         if missing:
+            message = f"PDF page {index} lacks extractable slide text."
+            if _has_tracked_translucent_text(slide, missing, palette):
+                message += " Check for clipping of translucent text with letter spacing. Try opaque fill or zero tracking."
             errors.append(issue(
                 "pdf_missing_text",
-                f"PDF page {index} lacks extractable slide text.",
+                message,
                 page=index, missing=missing,
             ))
 

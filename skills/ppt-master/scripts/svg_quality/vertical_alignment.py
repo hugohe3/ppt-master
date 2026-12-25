@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """PPT Master - Vertical alignment advisories
 
-Compare accent bars and simple backplates with visible ink in slide coordinates.
+Compare text stacks, accent bars and simple backplates using visible ink in slide coordinates.
 See scripts/docs/svg-pipeline.md for the warning contract.
 
 Usage:
@@ -16,9 +16,12 @@ Dependencies:
 
 from __future__ import annotations
 
+from collections import defaultdict
 from dataclasses import dataclass
+from itertools import combinations
 from xml.etree import ElementTree as ET
 
+from text_measure import FRAME_ASCENT_EM, FRAME_DESCENT_EM, VISUAL_DESCENT_EM
 from svg_to_pptx.drawingml.paths import (
     normalize_path_commands,
     parse_svg_path,
@@ -39,6 +42,7 @@ class Item:
     group_id: str | None
     element_id: str | None
     lines: int = 0
+    text_size: float = 0.0
 
 
 def box_like(node: ET.Element, tag: str, preset: str | None) -> bool:
@@ -81,7 +85,12 @@ def _check_bar(result: dict, bar: Item, items: list[Item]) -> None:
     nearby = [item for item in items if item.bounds[1] < bottom and item.bounds[3] > top]
     before = [item for item in nearby if 4 <= left - item.bounds[2] <= 56]
     after = [item for item in nearby if 4 <= item.bounds[0] - right <= 56]
-    sides = [side for side in (before, after) if any(-12 <= i.bounds[1] - top <= 28 for i in side)]
+    # A photo in the neighboring column can share the copy's top edge.
+    sides = [
+        side for side in (before, after)
+        if any(-12 <= i.bounds[1] - top <= 28 and (i.kind != 'graphic' or i.group_id == bar.group_id)
+               for i in side)
+    ]
     if len(sides) != 1:
         return  # A divider between two columns has no unambiguous owner.
     # Include indented lines and lower illustrations under the adjacent copy.
@@ -94,8 +103,75 @@ def _check_bar(result: dict, bar: Item, items: list[Item]) -> None:
     if any(not item.lines and item.bounds[3] > top + height / 2 and item.bounds[1] > top + 28 for item in stack):
         return
     content_bottom = max(item.bounds[3] for item in stack)
-    if bottom - content_bottom >= max(32.0, 0.22 * height):
+    if bar.kind == 'bar' and height >= 60 and bottom - content_bottom >= max(32.0, 0.22 * height):
         diagnostics.dangling_accent_bar(result, bar.bounds, bar.group_id, bar.element_id, content_bottom)
+        return
+
+    # Only infer a common center for a local text stack, never a border or a column rule.
+    copy = [i for i in stack if i.lines]
+    if (not copy or any(i.group_id != bar.group_id for i in copy)
+            or (any(i.lines for i in before) and any(i.lines for i in after))):
+        return
+    content_top = min(i.bounds[1] for i in copy)
+    content_bottom = max(i.bounds[3] for i in copy)
+    span = content_bottom - content_top
+    offset = (top + bottom - content_top - content_bottom) / 2
+    if not height / 2 <= span <= height * 2 or abs(offset) < FRAME_DESCENT_EM * max(i.text_size for i in copy):
+        return
+    hint = 'Fit the stripe with g.accent_bar() or center text with valign="middle" and box_h.'
+    diagnostics.record(
+        result, 'warning',
+        f'Accent at ({left:g}, {top:g}) is centered {abs(offset):.1f}px '
+        f'{"below" if offset > 0 else "above"} adjacent text. {hint}',
+        rule='misaligned_accent_bar', repair_kind='layout_decision', fix_hint=hint,
+        group_id=bar.group_id, element_id=bar.element_id,
+        metrics=dict(bar_bounds=[left, top, right - left, height], content_top=content_top,
+                     content_bottom=content_bottom, offset_px=offset),
+    )
+
+
+def _check_prose_spacing(result: dict, items: list[Item]) -> None:
+    """Compare aligned prose with its own line rhythm, excluding compact label pairs."""
+    groups = defaultdict(list)
+    for item in items:
+        if item.lines and item.group_id:
+            groups[item.group_id].append(item)
+    for a, b in (pair for group in groups.values() for pair in combinations(group, 2)):
+        if max(a.lines, b.lines) < 2 or abs(a.bounds[0] - b.bounds[0]) > 1:
+            continue
+        first, second = sorted((a, b), key=lambda item: item.bounds[1])
+        gap = second.bounds[1] - first.bounds[3]
+        # g.text returns the full frame. Starting inside the reserved descent
+        # consumes the gap even when the overlap is below collision tolerance.
+        reserve = (FRAME_DESCENT_EM - VISUAL_DESCENT_EM) * min(first.text_size, second.text_size)
+        if gap < -reserve:
+            continue  # Substantial collisions belong to text_overlap.
+        metrics = dict(gap_px=gap, next_top=second.bounds[1])
+        if gap > reserve:
+            if min(first.lines, second.lines) < 2 or abs(first.text_size - second.text_size) > 0.01:
+                continue
+            line_ink = (FRAME_ASCENT_EM + VISUAL_DESCENT_EM) * first.text_size
+            inner = min((i.bounds[3] - i.bounds[1] - i.lines * line_ink) / (i.lines - 1)
+                        for i in (first, second))
+            if inner <= 0 or gap - inner > reserve:
+                continue
+            metrics.update(extra_leading_px=gap - inner)
+        if any(i.kind == 'rule' and i.bounds[0] <= first.bounds[0] < i.bounds[2]
+               and first.bounds[3] <= i.bounds[1] <= i.bounds[3] <= second.bounds[1] for i in items):
+            continue  # A horizontal rule distinguishes separate rows.
+        hint = 'Stack from the last row bottom and separate paragraphs more than wrapped lines.'
+        if 'extra_leading_px' in metrics:
+            message = f'Paragraph break adds {metrics["extra_leading_px"]:.1f}px over line spacing'
+        elif gap < 0:
+            message = f'Prose overlaps by {-gap:.1f}px'
+        else:
+            message = f'Only {gap:.1f}px before prose'
+        diagnostics.record(
+            result, 'warning',
+            f'[{first.group_id}] {message} at y={second.bounds[1]:g}. {hint}',
+            rule='crowded_text_blocks', repair_kind='layout_decision', fix_hint=hint,
+            group_id=first.group_id, element_id=second.element_id, metrics=metrics,
+        )
 
 
 def _inside(frame: Bounds, bounds: Bounds) -> bool:
@@ -121,7 +197,8 @@ def _check_box(result: dict, box: Item, items: list[Item]) -> None:
                 return
             if all(abs(a - b) <= 2 for a, b in zip(box.bounds, item.bounds)):
                 continue  # A separate outline on the same frame.
-            if (h <= 8 and abs(y - top) <= 1) or (item.kind == 'bar' and _side_border(item.bounds, box.bounds)):
+            if ((h <= 8 and abs(y - top) <= 1)
+                    or (item.kind in {'bar', 'thin_bar'} and _side_border(item.bounds, box.bounds))):
                 continue
             if item.kind == 'box' or (min(w, h) > 8 and max(w, h) > 80):
                 return  # Nested panel or standalone illustration.
@@ -143,13 +220,14 @@ def _check_box(result: dict, box: Item, items: list[Item]) -> None:
 
 
 def check_alignment(result: dict, items: list[Item], canvas: Bounds) -> None:
-    """Review only local bars and cards, never page backgrounds or full-height stripes."""
+    """Review prose and local accents, skipping backgrounds and full-height stripes."""
     width, height = canvas[2] - canvas[0], canvas[3] - canvas[1]
+    _check_prose_spacing(result, items)
     seen = set()
     for item in items:
         x, y, right, bottom = item.bounds
         w, h = right - x, bottom - y
-        if item.kind == 'bar' and 60 <= h < 0.65 * height and h >= 6 * w:
+        if item.kind in {'bar', 'thin_bar'} and 6 * w <= h < 0.65 * height:
             _check_bar(result, item, items)
         elif (item.kind == 'box' and 80 <= w <= 0.92 * width and 36 <= h <= min(360, 0.52 * height)
               and item.bounds not in seen):

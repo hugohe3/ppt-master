@@ -7,6 +7,7 @@ Usage:
 
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -29,6 +30,46 @@ class LineGeometryTests(unittest.TestCase):
 
     def _rules(self, result: dict, rule: str) -> list[dict]:
         return [d for d in result.get("diagnostics", []) if d.get("rule") == rule]
+
+    def test_map_review_uses_registered_images_and_paint_order(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            images = Path(tmp) / 'images'
+            images.mkdir()
+            (images / 'map.svg').write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 300">'
+                '<rect width="600" height="300" fill="#EEEEEE"/></svg>', encoding='utf-8',
+            )
+            output = Path(tmp) / 'svg_output'
+            output.mkdir()
+            path = output / '01_test.svg'
+            def check(markup):
+                path.write_text(
+                    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" '
+                    'lang="en" data-pptx-page-role="content">'
+                    '<g id="map" data-pptx-bounds="60 60 600 300">'
+                    '<image x="60" y="60" width="600" height="300" href="../images/map.svg"/>'
+                    f'{markup}</g></svg>', encoding='utf-8',
+                )
+                result = SVGQualityChecker(quick_generate=True, canonical_authoring=True).check_file(str(path))
+                self.assertTrue(result['passed'], result['errors'])
+                return self._rules(result, 'map_callout')
+
+            pin = '<circle cx="200" cy="150" r="5" fill="#335577"/>'
+            text = '<text x="186" y="156" font-size="18">Port</text>'
+            leader = '<line x1="200" y1="150" x2="420" y2="225" stroke="#335577"/>'
+            self.assertEqual(check(text + pin + leader), [])
+            (images / 'image_sources.json').write_text(json.dumps({'items': [
+                {'filename': 'map.svg', 'provider': 'geo_map', 'generated_by': 'geo_map.py'},
+            ]}), encoding='utf-8')
+            problem, = check(text + pin + leader)
+            self.assertIn('over "Port"', problem['message'])
+            self.assertIn('away from text', problem['message'])
+            overlap, = check(pin + pin.replace('200', '203') + text)
+            self.assertIn('overlaid pins', overlap['message'])
+            self.assertEqual(check(pin + pin.replace('r="5"', 'r="3"') + text), [])
+            self.assertEqual(check(pin + leader + text.replace('186', '427').replace('156', '230')), [])
+            self.assertEqual(check(pin + leader + pin.replace('200', '420').replace('150', '225') + text), [])
+            self.assertEqual(check(text + pin.replace('r="5"', 'r="5" opacity="0.2"')), [])
 
     def test_catches_near_vertical_slanted_accent_bar(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

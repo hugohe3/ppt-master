@@ -125,6 +125,18 @@ class SlideTextTests(unittest.TestCase):
         unshifted = s.measure_text(width=500, spans=[("Dark", {}), ("blue", {})])
         self.assertAlmostEqual(tight["width"], unshifted["width"] - 2)
 
+    def test_rebalanced_han_ending_keeps_inline_style_and_explicit_break(self) -> None:
+        spans = [('自然通风，摆脱对传统空调的', {}), ('依赖。', {'fill': '#224466'})]
+        self.group.text(80, 50, 296, size=18, spans=spans)
+        self.group.text(80, 140, 296, '自然通风，摆脱对传统空调的依\n赖。', size=18)
+        first, second = ET.fromstring(self.slide.render()).findall('.//{*}text')
+        self.assertEqual(''.join(first.itertext()), ''.join(text for text, _ in spans))
+        self.assertEqual(first[-1].get('data-paragraph-join-space'), '0')
+        self.assertEqual(first[-1][-1].text, '依赖。')
+        self.assertEqual(first[-1][-1].get('fill'), '#224466')
+        self.assertEqual(second[-1].text, '赖。')
+        self.assertEqual(second[-1].get('data-paragraph-line-break'), '1')
+
     def test_text_paint_and_spacing_guards(self) -> None:
         s, g = self.slide, self.group
         with self.assertRaises(ValueError):

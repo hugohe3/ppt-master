@@ -17,6 +17,8 @@ Dependencies:
 
 from __future__ import annotations
 
+import math
+from collections import Counter
 from dataclasses import dataclass
 
 from . import diagnostics
@@ -49,6 +51,56 @@ class TextSpan:
     text: str
     group_id: str | None
     element_id: str | None
+
+
+@dataclass
+class MapPin:
+    """Opaque map marker and the number of text spans painted before it."""
+
+    x: float
+    y: float
+    radius: float
+    prior_spans: int
+
+    def contains(self, x: float, y: float) -> bool:
+        return math.hypot(self.x - x, self.y - y) <= self.radius
+
+
+def check_map_callouts(
+    result: dict, pins: list[MapPin], labels: list[TextSpan], lines: list[RuleSegment],
+) -> None:
+    """Review occluded text, coincident pins and isolated leader endpoints."""
+    issues = []
+    # Concentric circles often form a single pin and its outline.
+    pins = list({(pin.x, pin.y): pin for pin in pins}.values())
+    for i, pin in enumerate(pins):
+        for label in labels[:pin.prior_spans]:
+            if label.left < pin.x < label.right and label.top < pin.y < label.bottom:
+                issues.append(f'pin at ({pin.x:.0f}, {pin.y:.0f}) over "{label.text[:32]}"')
+                break
+        if any(other.contains(pin.x, pin.y) or pin.contains(other.x, other.y) for other in pins[:i]):
+            issues.append(f'overlaid pins at ({pin.x:.0f}, {pin.y:.0f})')
+
+    # Skip routes between pins and joints of multi-segment leaders.
+    segments = [((s.x1, s.y1), (s.x2, s.y2)) for s in lines if not s.decoration]
+    ends = Counter(point for pair in segments for point in pair)
+    anchored = {point for point in ends if any(pin.contains(*point) for pin in pins)}
+    for start, end in segments:
+        if (start in anchored) == (end in anchored):
+            continue
+        x, y = point = end if start in anchored else start
+        if ends[point] == 1 and all(
+            math.hypot(max(t.left - x, 0, x - t.right), max(t.top - y, 0, y - t.bottom)) > t.font_size
+            for t in labels
+        ):
+            issues.append(f'leader ends away from text at ({x:.0f}, {y:.0f})')
+    if issues:
+        diagnostics.record(
+            result, 'warning', 'Check map callouts: ' + ', '.join(issues[:4]) + '.',
+            rule='map_callout', repair_kind='layout_decision',
+            metrics={'count': len(issues), 'samples': issues[:4]},
+            fix_hint='Trace labels to pins, paint text last and group adjacent locations or use an inset.',
+        )
 
 
 def check_lines(

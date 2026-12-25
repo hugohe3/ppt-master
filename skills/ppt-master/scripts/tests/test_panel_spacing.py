@@ -91,6 +91,63 @@ class PanelSpacingTests(unittest.TestCase):
         self.assertEqual(finding['group_id'], 'cards')
         self.assertEqual(finding['element_id'], 'center')
 
+    def test_unframed_groups_use_painted_extents_instead_of_declared_slack(self) -> None:
+        def group(name, x, y):
+            return (f'<g id="{name}" data-pptx-bounds="{x} {y-18} 320 66">'
+                    f'<text x="{x}" y="{y}" font-size="20">First row of copy'
+                    f'<tspan x="{x}" dy="28">Second row of copy</tspan></text></g>')
+
+        upper = group("intro", 100, 118)
+        close = group("summary", 100, 171)
+        hit, = self._check(upper + close, wrap=False)
+        self.assertEqual(hit["metrics"]["panels"], ["intro", "summary"])
+        self.assertAlmostEqual(hit["metrics"]["gap_px"], 6)
+        self.assertEqual(self._check(upper + group("summary", 100, 197), wrap=False), [])
+        self.assertEqual(self._check(upper + group("summary", 430, 171), wrap=False), [])
+        footer = close.replace('<g ', '<g data-pptx-role="footer" ')
+        self.assertEqual(self._check(upper + footer, wrap=False), [])
+
+    def test_unframed_group_next_to_filled_panel_but_not_its_own_details(self) -> None:
+        label = ('<g id="aside" data-pptx-bounds="306 60 300 128">'
+                 '<text x="306" y="112" font-size="20">Important detail</text>'
+                 '<text x="306" y="144" font-size="20">Second line</text></g>')
+        panel = '<g id="card" data-pptx-bounds="100 60 200 128">' + _rect(100, 60) + '</g>'
+        hit, = self._check(label + panel, wrap=False)
+        self.assertEqual(hit["metrics"], {"gap_px": 6, "axis": "x", "panels": ["card", "aside"]})
+        touching, = self._check(label.replace('306', '300') + panel, wrap=False)
+        self.assertEqual(touching['metrics']['gap_px'], 0)
+        self.assertEqual(self._check(label + panel), [])
+
+    def test_unframed_text_cannot_hide_enclosed_plates(self) -> None:
+        text = ('<g id="copy" data-pptx-bounds="80 30 540 360">'
+                '<text x="80" y="60" font-size="20">A heading spanning both painted panels below</text>'
+                '<text x="80" y="330" font-size="20">End of section</text></g>')
+        pair = _rect(100, 100, attrs='id="west"') + _rect(306, 100, attrs='id="east"')
+        finding, = self._check(text + pair, wrap=False)
+        self.assertEqual(finding['metrics']['panels'], ['west', 'east'])
+
+    def test_text_edges_must_face_the_nearby_panel(self) -> None:
+        header = ('<g id="header" data-pptx-bounds="40 60 720 120">'
+                  '<text x="40" y="90" font-size="20">Left title</text>'
+                  '<text x="500" y="166" font-size="20">Right subtitle</text></g>')
+        left = '<g id="left" data-pptx-bounds="40 174 200 100">' + _rect(40, 174) + '</g>'
+        right = '<g id="right" data-pptx-bounds="500 174 200 100">' + _rect(500, 174) + '</g>'
+        self.assertEqual(self._check(header + left, wrap=False), [])
+        hit, = self._check(header + left + right, wrap=False)
+        self.assertEqual(hit['metrics']['panels'], ['header', 'right'])
+
+    def test_number_beside_step_does_not_hide_rule_to_title_gap(self) -> None:
+        def step(name, y):
+            return (f'<g id="{name}" data-pptx-bounds="100 {y-22} 400 106">'
+                    f'<text x="100" y="{y+18}" font-size="24">03</text>'
+                    f'<text x="160" y="{y+17}" font-size="20">Review the evidence</text>'
+                    f'<text x="160" y="{y+45}" font-size="18">Read the full text</text>'
+                    f'<line x1="160" x2="500" y1="{y+80}" y2="{y+80}" stroke="#999999"/></g>')
+
+        hit, = self._check(step('one', 100) + step('two', 184), wrap=False)
+        self.assertAlmostEqual(hit['metrics']['gap_px'], 3.5)
+        self.assertEqual(self._check(step('one', 100) + step('two', 204), wrap=False), [])
+
     def test_repeated_gutters_and_boundary_deduplication(self) -> None:
         for gap, count in ((10, 1), (11.9, 1), (12, 0), (20, 0)):
             with self.subTest(gap=gap):

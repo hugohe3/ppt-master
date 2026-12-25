@@ -957,6 +957,20 @@ class DeliveryTests(unittest.TestCase):
         self._render("Revenue")
         self._blocked(self._cli("--pdf", str(self.pdf), status=1), "pdf_missing_text", "Revenue")
 
+    def test_missing_translucent_tracked_run_still_blocks_and_names_clip_risk(self) -> None:
+        self._render("Reven")
+        for spc, alpha, value, hint in ((165, "alpha", 92000, True), (165, "alphaMod", 92000, True),
+                                        (0, "alpha", 92000, False), (165, "alpha", 100000, False)):
+            with self.subTest(spc=spc, alpha=alpha, value=value):
+                self._change(_SLIDE, '<a:r><a:t>Revenue', f'<a:r><a:rPr spc="{spc}"><a:solidFill>'
+                             f'<a:srgbClr val="FFFFEE"><a:{alpha} val="{value}"/></a:srgbClr>'
+                             '</a:solidFill></a:rPr><a:t>Revenue')
+                report = self._cli("--pdf", str(self.pdf), "--json", status=1)
+                error, = report["issues"]
+                self.assertEqual(error["code"], "pdf_missing_text")
+                self.assertEqual(error["missing"], ["Revenue"])
+                self.assertEqual("letter spacing" in error["message"], hint)
+
     def test_pdf_missing_and_overflowing_text(self) -> None:
         self._render("Different", x=196)
         report = self._cli("--pdf", str(self.pdf), "--json", status=1)

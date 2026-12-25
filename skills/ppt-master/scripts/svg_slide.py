@@ -8,6 +8,7 @@ under references.
 
 Usage:
     python3 scripts/svg_slide.py describe
+    python3 scripts/svg_slide.py describe text
     python3 scripts/svg_slide.py describe photo
 
 Examples:
@@ -28,6 +29,7 @@ import math
 import os
 import re
 import sys
+from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from itertools import accumulate, groupby
@@ -117,6 +119,8 @@ from svg_write_guard import (  # noqa: E402
     slide_write_lock,
 )
 from text_measure import (  # noqa: E402
+    FRAME_ASCENT_EM,
+    FRAME_DESCENT_EM,
     VISUAL_DESCENT_EM,
     _protected_units,
     _validate_unbreakable_width,
@@ -871,7 +875,7 @@ class Slide:
         while rows and not rows[-1].segments:
             rows.pop()
         dy = size * leading
-        if ascent > 0.85 * size or descent > 0.35 * size:
+        if ascent > FRAME_ASCENT_EM * size or descent > FRAME_DESCENT_EM * size:
             dy = max(dy, ascent + descent)
         metrics = {
             "width": widest, "height": ascent + (len(rows) - 1) * dy + descent,
@@ -1699,7 +1703,7 @@ def _wrap(content, spans, width, size, family, weight, style, tracking, preserve
 
     rows = []
     widest = 0
-    ascent, descent = 0.85 * size, 0.35 * size
+    ascent, descent = FRAME_ASCENT_EM * size, FRAME_DESCENT_EM * size
     cursor = 0
     for paragraph in source.split("\n"):
         units = _protected_units(paragraph, preserve_space=preserve_space)
@@ -1756,6 +1760,7 @@ class Group:
         self._content = self._node
         self._bounds = bounds
         self._frames: list[Rect] = []
+        self._accent_spans: list[tuple[float, float]] | None = None
         self._wires: list[ET.Element] = []
         self._omitted_arc = False
         self._staging = morph_staging
@@ -1892,6 +1897,23 @@ class Group:
             return 2 * min(width / 2, x - left, right - x)
         return min(width, x - left if align == "end" else right - x)
 
+    @contextmanager
+    def accent_bar(self, x: float, *, fill: Paint, width: float = 3) -> Iterator[None]:
+        """Fit a vertical stripe to the visible span of this group's enclosed text calls."""
+        if self._accent_spans is not None:
+            raise ValueError("Finish the current accent bar before starting another")
+        _positive(width)
+        self._accent_spans = []
+        try:
+            yield
+            if not self._accent_spans:
+                raise ValueError("Place text directly in this group inside the accent bar scope")
+            tops, bottoms = zip(*self._accent_spans)
+            top = min(tops)
+            self.rect(x, top, width, max(bottoms) - top, fill=fill)
+        finally:
+            self._accent_spans = None
+
     def text_box(self, frame: Frame | Rect, content: str = "", *, align: str = "center",
                  valign: str = "middle", **style) -> float:
         """Place a measured label inside a left/top/width/height box. Keep text() anchor semantics."""
@@ -1923,6 +1945,8 @@ class Group:
         Rotation uses the measured box center.
         An optional container must enclose the rotated frame in slide coordinates.
         """
+        if self._accent_spans is not None and (warp or rotate):
+            raise ValueError("Use unrotated, unwarped text inside an accent bar")
         align = _text_align(align)
         if valign not in ("top", "middle", "center", "bottom"):
             raise ValueError("Use top, middle (or center), or bottom for valign")
@@ -1942,6 +1966,7 @@ class Group:
             opacity=paint.get("fill-opacity"),
         )
         container = Rect(*container) if container is not None else None
+        ink_h = metrics["height"] - metrics["descent"] + VISUAL_DESCENT_EM * size
         if valign != "top":
             if box_h is None:
                 if container is None:
@@ -1950,7 +1975,6 @@ class Group:
             # Keep the full descent inside a tight band, even when centering visible ink.
             offset = max(0, box_h - metrics["height"])
             if valign != "bottom":
-                ink_h = metrics["height"] - metrics["descent"] + VISUAL_DESCENT_EM * size
                 offset = min(offset, max(0, (box_h - ink_h) / 2))
             y += offset
         baseline, dy = y + metrics["ascent"], metrics["dy"]
@@ -2014,6 +2038,8 @@ class Group:
         else:
             self._rotated_text.append(check)
         self._add(node, frame)
+        if self._accent_spans is not None:
+            self._accent_spans.append((y, y + ink_h))
         return y + bounds.h
 
     def photo_view(self, frame: Frame | Rect, src: str | Path, *, pixels: bool = False, crop: Frame | None = None,
@@ -2365,10 +2391,10 @@ sys.path.insert(0, str(SKILL_DIR / "scripts"))
 from svg_slide import Grid, Rect, Slide
 project = Path(__file__).resolve().parents[1]
 grid = Grid(1280,720,margin_x=72,margin_y=56,cols=12,gutter=20)
-x,y,w,_ = grid.col(1,9,top=92)  # 1-based start, span
-FONT = "Arial, Microsoft YaHei"  # adapt
+x,y,w,_ = grid.col(1,9,top=92)  # 1-based, span
+FONT = "Arial, Microsoft YaHei"
 s = Slide(project_path=project,role="cover",lang="zh-CN",bg="#FFFFFF",font=FONT)  # content/cover/toc/section/closing
-s.bg_photo(0,0,1280,720,"lake.jpg")  # project/images or path, match aspect
+s.bg_photo(0,0,1280,720,"lake.jpg")  # project/images
 s.scrim(0,0,900,720,side="left",max_opacity=0.8)
 with s.group("shore") as g:  # g.circle, ellipse, polygon, rule, picture_text(x,y,text,image=...,w=...)
     g.path("M72 580 Q200 480 320 560 L560 520",stroke="#FFFFFF",stroke_width=6,join="round")
@@ -2376,16 +2402,16 @@ s.rule(72,620,1208,620,width=2,dash="lgDash",cap="round")  # x1,y1,x2,y2
 grad = s.linear_gradient([(0,"#FFFFFF"),(1,"#99CCFF")],angle=30)  # s.background(grad)
 halo = s.radial_gradient([(0,"#FFFFFF"),(1,"#55AAFF",0.3)],fx=0.4,fy=0.6)
 shadow, glow = s.drop_shadow(dx=0,dy=4,blur=6,opacity=0.2), s.glow(blur=8)
-tile = s.pattern("smGrid",fg="#22778A",bg="none",fg_opacity=0.3)  # 54 patterns
+tile = s.pattern("smGrid",fg="#22778A",bg="none",fg_opacity=0.3)
 s.preset("hexagon",1080,50,80,70,fill="#22778A",rotate=15,filter=shadow)
 # s.preset_layout(prst,x,y,w,h,adjust=...,rotate=...) -> text_rect,text_corners,sites. Prefer :top/:right/:bottom/:left
-# s.group(id,role="footer") skips auto motion. No nested links or linked trigger_shape.
 # grid.content: Rect, right/bottom/cx/cy/size, inset(12,8), split_h([2,1],gap=20), split_v, cells(2,3)
-# Group only: g.text x=anchor (middle:cx,end:right), y=top-of-box. valign="middle": box_h= or container=
-with s.group("hero-copy") as g:  # bounds=Rect(...), off-canvas morph_staging
+# Group only: g.text x=anchor (middle:cx,end:right), y=top-of-box. valign="middle" with box_h= or container=
+with s.group("hero-copy") as g:  # bounds=Rect(...), off-canvas morph_staging. role="footer" skips auto motion.
     h = s.measure_text("Lake survey",w,size=48)["height"]  # leading 1.5 <30 else 1.25
-    box = Rect(x,y,w,h)  # preserve_space=True, signed dx, fill=s.picture_fill("lake.jpg")
-    bottom_y = g.text_box(box,"Lake survey",size=48,color="#FFFFFF",filter=glow)  # center/middle
+    box = Rect(x,y,w,h+32)  # preserve_space=True, signed dx, fill=s.picture_fill("lake.jpg")
+    with g.accent_bar(x-12,fill="#FFFFFF"):
+        bottom_y = g.text_box(box,"Lake survey",align="left",size=48,color="#FFFFFF",filter=glow)
     g.text(72,bottom_y+20,480,size=32,rotate=-5,stroke="#22778A",stroke_width=1,
            spans=[("H", {"font":"Cambria","fill":grad}), ("2", {"sub":True}), ("S ", {"weight":"bold","italic":True}),
                   ("ratio ", {"href":"https://example.com", "size":24}), ("a/b", {"formula":r"\frac{a}{b}"})])
@@ -2404,7 +2430,7 @@ with s.group("hero-copy") as g:  # bounds=Rect(...), off-canvas morph_staging
 # union/subtract/intersect/combine(xor)/fragment/partition. Text operand: text,x,y,font_size,font_family
 # fit="contain", anchor="top-left" | s.photo_groups(*box,files,ids=ids,layout="fan") | g.photo_view: detail(), variant()
 s.save(project/"svg_output"/"01.svg")
-s = Slide(project_path=project, font=FONT)
+s = Slide(project_path=project, font=FONT)  # No nested links or linked trigger_shape.
 # data_visual_svg.py describe TYPE | 17 native-ready + SVG-only bullet,dumbbell,heatmap,gantt,sankey
 s.chart("n",dict(type="column_chart",frame=[60,90,560,360],categories=list("AB"),series=[dict(name="N",values=[3,7])]))
 s.table("totals", {"type":"record_table","frame":[680,120,520,300],"headers":["Team","N"],"rows":[["A",3],["B",7]]})
@@ -2424,13 +2450,24 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Compose editable SVG slides from Python.")
     commands = parser.add_subparsers(required=True)
     describe = commands.add_parser("describe", help="Print the Python API card")
-    describe.add_argument("topic", nargs="?", choices=("photo",), help="Show picture and multi-image examples")
+    describe.add_argument("topic", nargs="?", metavar="{text,photo}", help="Show text or picture placement")
     args = parser.parse_args(argv)
+    if args.topic == "text":
+        from inspect import signature
+
+        for method in (Slide.measure_text, Group.text, Group.text_box, Group.accent_bar, Group.rule):
+            print(f"{method.__qualname__}{signature(method)}")
+            if method.__doc__:
+                print(method.__doc__.strip())
+        return 0
     if args.topic == "photo":
         import photo_layout
 
         print(photo_layout.__doc__)
         return 0
+    if args.topic is not None:
+        describe.error("Use 'describe text' or 'describe photo'. For chart/table schemas, "
+                       "run data_visual_svg.py describe TYPE.")
     print(_CARD.replace("__SKILL_PATH__", repr(str(_SCRIPTS_DIR.parent))))
     return 0
 

@@ -25,12 +25,13 @@ from .text_containers import Bounds
 
 @dataclass
 class Panel:
-    """A painted rectangle or a complete native chart/table frame."""
+    """A painted rectangle, a native chart/table frame or an unframed text group."""
 
     bounds: Bounds
     group_id: str | None
     element_id: str | None
     graphic_id: int | None = None
+    parts: tuple[Bounds, ...] = ()
 
 
 def _outer_panels(panels: list[Panel], canvas: Bounds, scale: float) -> list[Panel]:
@@ -53,7 +54,8 @@ def _outer_panels(panels: list[Panel], canvas: Bounds, scale: float) -> list[Pan
         return (right - left) * (bottom - top)
 
     outer = []
-    for panel in sorted(candidates, key=area, reverse=True):
+    # A loose text group must never suppress a painted panel inside its bounds.
+    for panel in sorted(candidates, key=lambda p: (bool(p.parts), -area(p))):
         left, top, right, bottom = panel.bounds
         if not any(
             other.bounds[0] <= left and other.bounds[1] <= top
@@ -69,6 +71,17 @@ def _outer_panels(panels: list[Panel], canvas: Bounds, scale: float) -> list[Pan
     ]
 
 
+def _facing_edges(first: Panel, last: Panel, axis: int, cross: int) -> tuple[float, float] | None:
+    """Measure the closest facing parts, ignoring a subtitle over a different column."""
+    edges = (
+        (a[axis + 2], b[axis])
+        for a in first.parts or (first.bounds,)
+        for b in last.parts or (last.bounds,)
+        if max(a[cross], b[cross]) < min(a[cross + 2], b[cross + 2])
+    )
+    return min(edges, key=lambda pair: pair[1] - pair[0], default=None)
+
+
 def check_gaps(result: dict, panels: list[Panel], canvas: Bounds) -> None:
     """Report the tightest gap once for a severe gap or repeated narrow gutters."""
     scale = min((canvas[2] - canvas[0]) / 1280, (canvas[3] - canvas[1]) / 720)
@@ -82,13 +95,23 @@ def check_gaps(result: dict, panels: list[Panel], canvas: Bounds) -> None:
             first, last = (a, b) if a.bounds[axis] < b.bounds[axis] else (b, a)
             start, end = first.bounds[axis + 2], last.bounds[axis]
             gap = round(end - start, 6)
-            if not 1.0 < gap < 12 * scale:
+            if not 0 <= gap < 12 * scale:
                 continue
             lo, hi = cross, cross + 2
             overlap = min(a.bounds[hi], b.bounds[hi]) - max(a.bounds[lo], b.bounds[lo])
             shorter = min(a.bounds[hi] - a.bounds[lo], b.bounds[hi] - b.bounds[lo])
             if overlap < 0.40 * shorter:
                 continue
+            if a.parts or b.parts:
+                edges = _facing_edges(first, last, axis, cross)
+                if edges is None:
+                    continue
+                start, end = edges
+                gap = round(end - start, 6)
+                if gap >= 12 * scale:
+                    continue
+            elif gap <= 1:
+                continue  # Touching plates can form a joined structure.
             # A banner bordering multiple cards shares one edge even when the
             # opposite edges are staggered. Require distinct lines on both sides.
             starts.add((axis, round(start, 6)))

@@ -27,8 +27,9 @@ SCRIPTS_DIR = Path(__file__).resolve().parents[1]
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from semantic_table import SEMANTIC_TABLE_SCHEMA, expand_semantic_table_payload
+from semantic_table import SEMANTIC_TABLE_SCHEMA, compact_semantic_table_payload, expand_semantic_table_payload
 from stamp_native_fallbacks import prepare_native_fallback_baselines
+from svg_quality_checker import SVGQualityChecker
 from svg_to_pptx.drawingml.converter import convert_svg_to_slide_shapes
 from svg_to_pptx.native_objects import validate_native_object_marker_with_warnings
 from visualization_layout import render
@@ -77,6 +78,54 @@ class DataVisualTableTests(unittest.TestCase):
         self.assertEqual(prepare_native_fallback_baselines(source.read_bytes(), source)[1:], (1, 0, 0))
         self.assertEqual(validate_native_object_marker_with_warnings(root, document_root=svg), [])
         return source
+
+    def test_alignment_is_shared_by_body_column_in_svg_and_powerpoint(self) -> None:
+        for kind in ("record_table", "comparison_matrix", "hierarchical_table"):
+            with self.subTest(kind=kind):
+                root, payload = self._render(
+                    type=kind, headers=["Opened", "Sales", "Notes"],
+                    rows=[["Date", "USD", "Detail"], ["2026.04", "¥120", ""],
+                          ["预计 2026 开幕", "", ""], ["2026.05.12", -7, ""]],
+                    header_rows=2, highlight_row=0,
+                )
+                for row in payload["rows"][1:]:
+                    self.assertEqual([cell["align"] for cell in row], ["l", "r", "l"])
+                texts = {node.text: node.get("text-anchor", "start") for node in root.findall("text")}
+                self.assertEqual(texts["2026.04"], "start")
+                self.assertEqual(texts["¥120"], "end")
+                native = self._native_table(root)
+                for row in native.findall("{*}tr")[2:]:
+                    for cell, expected in zip(row.findall("{*}tc"), ("l", "r", "l")):
+                        for para in cell.findall("{*}txBody/{*}p"):
+                            if para.find(".//{*}t") is not None:
+                                self.assertEqual(para.find("{*}pPr").get("algn", "l"), expected)
+
+    def test_checker_flags_existing_mixed_cells_but_skips_header_rows_and_blanks(self) -> None:
+        root, data = self._render(
+            headers=["Opened", "Sales"], header_rows=2,
+            rows=[["Date", "USD"], ["2026.04", 12], ["Next year", ""], ["Spring", 32]],
+        )
+        data["rows"][0][0]["align"] = "ctr"
+        data["rows"][2][1]["align"] = "l"
+
+        def check():
+            root.find("metadata").text = json.dumps(compact_semantic_table_payload(data))
+            with tempfile.TemporaryDirectory() as temp:
+                path = Path(temp) / "01.svg"
+                svg = ET.Element("svg", xmlns="http://www.w3.org/2000/svg", viewBox="0 0 1280 720",
+                                 lang="en-US", **{"data-pptx-page-role": "content", "font-family": "Arial"})
+                svg.append(root)
+                path.write_bytes(ET.tostring(svg, encoding="utf-8"))
+                result = SVGQualityChecker(canonical_authoring=True).check_file(str(path))
+            self.assertEqual(result["errors"], [])
+            return [d for d in result["diagnostics"] if d["rule"] == "table_column_alignment"]
+
+        self.assertEqual(check(), [])
+        data["rows"][1][0]["align"] = "r"
+        hit, = check()
+        self.assertEqual(hit["severity"], "warning")
+        self.assertEqual(hit["metrics"]["column"], 1)
+        self.assertEqual(hit["group_id"], "sales")
 
     def _native_table(self, root):
         source = self._table_source(root)

@@ -225,11 +225,16 @@ def _compact_warnings(receipt: dict, report: dict) -> list[dict]:
             if page and page not in bucket["files"]:
                 bucket["files"].append(page)
         items = sorted(buckets.values(), key=lambda entry: (-int(entry["count"]), str(entry["rule"])))
+    layout_rules = (
+        "crowded_sibling_panels", "crowded_text_blocks", "misaligned_accent_bar",
+        "dangling_accent_bar", "top_heavy_box_content", "table_column_alignment",
+        "map_callout", "shared_slide_jump", "cjk_orphan_wrap",
+    )
     priority = {
         "text_container_overflow": 0,
         "image_over_text": 1,
         "image_stretch": 1,
-        "crowded_sibling_panels": 2,
+        **dict.fromkeys(layout_rules, 2),
         "near_axis_slanted_line": 3,
         "rule_crosses_text": 4,
         "readability_body_small_text": 5,
@@ -245,9 +250,7 @@ def _compact_warnings(receipt: dict, report: dict) -> list[dict]:
         sample = str(entry.get("sample") or "")
         if entry.get("rule") == "text_container_overflow":
             sample = sample.partition(" — ")[0]
-        elif entry.get("rule") in {
-            "image_over_text", "crowded_sibling_panels", "near_axis_slanted_line", "rule_crosses_text",
-        }:
+        elif entry.get("rule") in (*layout_rules, "image_over_text", "near_axis_slanted_line", "rule_crosses_text"):
             sample = sample.partition(". ")[0]
         record = {
             "rule": str(entry.get("rule") or "warning"),

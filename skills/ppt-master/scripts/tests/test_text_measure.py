@@ -753,6 +753,24 @@ class TextMeasureTests(unittest.TestCase):
         self.assertLessEqual(measure.call_count, 28)
         self.assertEqual(widths, [measure_text(line, **style) for line in lines])
 
+    def test_automatic_wrap_keeps_han_endings_with_their_context(self) -> None:
+        for text in ('自然通风，摆脱对传统空调的依赖。', '文化交流、教育与艺术展演服务社区。',
+                     '让整座城市都可以参与的艺术交流活动。'):
+            with self.subTest(text=text):
+                lines, widths, oversized, joins = wrap_text_with_joins(text, size=18, max_width=296)
+                self.assertEqual(''.join(lines), text)
+                self.assertEqual(joins, [False])
+                self.assertGreaterEqual(len(lines[-1].rstrip('。')), 3)
+                self.assertEqual(widths, [measure_text(s, size=18) for s in lines])
+                self.assertEqual(oversized, [])
+
+    def test_han_ending_does_not_move_a_sentence_or_protected_unit(self) -> None:
+        for line, tail in [('一二三四五六七八九。', '好。'), ('一二三四五六七八', 'YES'),
+                           ('一二三四五六七八九\u00a0十', '好。')]:
+            with self.subTest(line=line):
+                lines, _, _ = wrap_text(line + tail, size=18, max_width=measure_text(line, size=18))
+                self.assertEqual(lines, [line, tail])
+
     def test_cjk_wrap_keeps_closing_punctuation_with_previous_cluster(self) -> None:
         lines, widths, oversized = wrap_text('甲乙，丙丁', size=20, max_width=45)
 

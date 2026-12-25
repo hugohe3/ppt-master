@@ -47,6 +47,30 @@ def _empty_result() -> dict:
     return {'errors': [], 'warnings': []}
 
 
+class SlideJumpReviewTests(unittest.TestCase):
+    def test_only_a_shared_numbered_group_needs_destination_review(self) -> None:
+        def check(href, labels):
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / '01_links.svg'
+                rows = ''.join(f'<text x="72" y="{130 + 48 * n}" font-size="20">{s}</text>'
+                               for n, s in enumerate(labels))
+                path.write_text(
+                    f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720" lang="en" data-pptx-page-role="content">'
+                    f'<a href="{href}"><g id="items" data-pptx-bounds="64 96 600 180">{rows}</g></a></svg>',
+                    encoding='utf-8',
+                )
+                result = SVGQualityChecker(quick_generate=True, canonical_authoring=True).check_file(str(path))
+                self.assertTrue(result['passed'], result['errors'])
+                return [row for row in result['diagnostics'] if row['rule'] == 'shared_slide_jump']
+
+        labels = ['01 North', '02 South']
+        warning, = check('#slide-2', labels)
+        self.assertEqual(warning['metrics']['samples'], labels)
+        self.assertEqual(warning['metrics']['target'], '#slide-2')
+        self.assertEqual(check('https://example.org', labels), [])
+        self.assertEqual(check('#slide-2', ['01 South', '02.15', '2026 Annual Report']), [])
+
+
 class DecorativeBackdropTests(unittest.TestCase):
     def test_contrast_uses_paint_and_holes_in_a_translated_ticket(self) -> None:
         root = _parse_svg(
@@ -991,7 +1015,7 @@ class VerticalAlignmentTests(unittest.TestCase):
     label = '<text x="128" y="119" font-size="20">Label</text>'
     card = '<rect x="100" y="100" width="250" height="118" fill="#FFFFFF"/>'
 
-    def _check(self, body: str, attrs: str = '', *, valid: bool = True) -> list[dict]:
+    def _check(self, body: str, attrs: str = '', *, valid: bool = True, rule: str = '') -> list[dict]:
         with tempfile.TemporaryDirectory() as tmp:
             page = Path(tmp) / '01.svg'
             page.write_text(
@@ -1006,12 +1030,70 @@ class VerticalAlignmentTests(unittest.TestCase):
             self.assertTrue(result['passed'])
         else:
             self.assertFalse(any('Failed to read file' in e for e in result['errors']))
-        hits = [d for d in result['diagnostics'] if d['rule'] in {'dangling_accent_bar', 'top_heavy_box_content'}]
+        rules = {rule} if rule else {'dangling_accent_bar', 'top_heavy_box_content'}
+        hits = [d for d in result['diagnostics'] if d['rule'] in rules]
         for hit in hits:
             self.assertEqual(hit['severity'], 'warning')
             self.assertEqual(hit['repair_kind'], 'layout_decision')
             self.assertIn(hit['fix_hint'], hit['message'])
         return hits
+
+    def test_accent_center_tracks_ink_in_short_rect_and_thin_line(self) -> None:
+        rule = 'misaligned_accent_bar'
+        bar = '<rect x="72" y="606" width="3" height="30" fill="#31D5D0"/>'
+        text = '<text x="88" y="617.725" font-size="18.5">Training and inference</text>'
+        hit, = self._check(bar + text, rule=rule)
+        self.assertAlmostEqual(hit['metrics']['offset_px'], 10.2125)
+        self.assertEqual(self._check(bar + text.replace('617.725', '627.94'), rule=rule), [])
+        line = '<line x1="64" x2="64" y1="602" y2="664" stroke="#B84224" stroke-width="3"/>'
+        copy = ('<text x="86" y="606.875" font-size="17.5">First line'
+                '<tspan x="86" dy="26.25">Second line</tspan></text>')
+        hit, = self._check(line + copy, rule=rule)
+        self.assertAlmostEqual(hit['metrics']['offset_px'], 19.5625)
+        self.assertEqual(self._check(line + copy.replace('606.875', '626.4375'), rule=rule), [])
+
+    def test_accent_distinguishes_shorter_copy_from_dividers_and_panel_borders(self) -> None:
+        rule = 'misaligned_accent_bar'
+        bar = '<rect x="828" y="493" width="5" height="78" fill="#806136"/>'
+        pair = ('<text x="846" y="508.7" font-size="22">White</text>'
+                '<text x="846" y="539.3" font-size="18">Pigment</text>')
+        self.assertEqual(len(self._check(bar + pair, rule=rule)), 1)
+        for extra in (
+            '<text x="810" text-anchor="end" y="513" font-size="18">Left</text>',
+            '<rect x="828" y="493" width="300" height="78" fill="#eeeeee"/>',
+            '<text x="846" y="565.4" font-size="18">Another line</text>',
+        ):
+            with self.subTest(extra=extra):
+                self.assertEqual(self._check(bar + pair + extra, rule=rule), [])
+
+    def test_picture_in_another_group_does_not_hide_an_accent(self) -> None:
+        body = (
+            '<g id="photo"><image x="404" y="178" width="500" height="334" href="missing.jpg"/></g>'
+            '<g id="copy"><line x1="936" x2="936" y1="180" y2="256" stroke="#945229" stroke-width="2"/>'
+            '<text x="956" y="197" font-size="20">Materials</text>'
+            '<text x="956" y="227.3" font-size="18">Earth blocks</text></g>'
+        )
+        hit, = self._check(body, rule='misaligned_accent_bar', valid=False)
+        self.assertEqual(hit['group_id'], 'copy')
+        self.assertAlmostEqual(hit['metrics']['offset_px'], 13.45)
+
+    def test_tight_prose_after_fact_row_and_between_paragraphs(self) -> None:
+        rule = 'crowded_text_blocks'
+        fact = '<text x="72" y="224" font-size="16">347,600 sq ft</text>'
+        prose = ('<text x="72" y="241.7" font-size="18">Introduction to the design'
+                 '<tspan x="72" dy="28.8">and the public space.</tspan></text>')
+        hit, = self._check(fact + prose, rule=rule)
+        self.assertAlmostEqual(hit['metrics']['gap_px'], 0.8)
+        self.assertEqual(self._check(fact + prose.replace('241.7', '258.9'), rule=rule), [])
+        self.assertEqual(self._check(prose + prose.replace('241.7', '312.1'), rule=rule), [])
+        hit, = self._check(prose + prose.replace('241.7', '302.1'), rule=rule)
+        self.assertAlmostEqual(hit['metrics']['extra_leading_px'], 2.8)
+        self.assertEqual(self._check(prose + prose.replace('x="72"', 'x="500"'), rule=rule), [])
+        self.assertEqual(self._check(fact + fact.replace('224', '241'), rule=rule), [])
+        rule_line = '<line x1="65" x2="310" y1="281" y2="281" stroke="#777777"/>'
+        self.assertEqual(self._check(prose + rule_line + prose.replace('241.7', '302.1'), rule=rule), [])
+        hit, = self._check(fact + prose.replace('241.7', '240.7'), rule=rule)
+        self.assertAlmostEqual(hit['metrics']['gap_px'], -0.2)
 
     def test_bar_follows_last_ink_and_ignores_the_opposite_column(self) -> None:
         hit, = self._check(
@@ -1573,6 +1655,18 @@ class SVGQualityCheckerBoundsTests(unittest.TestCase):
                 )
 
         text_collision_cases = (
+            (
+                'footer_page_number_overlaps_caption',
+                _parse_svg(
+                    '<g id="material" data-pptx-bounds="828 646 152 74">'
+                    '<text x="904" y="689.75" text-anchor="middle" font-size="18">夯土</text>'
+                    '</g>'
+                    '<g id="folio" data-pptx-role="footer" data-pptx-bounds="708 668 202 32">'
+                    '<text x="908" y="691.05" text-anchor="end" font-size="13">21 / 21</text>'
+                    '</g>'
+                ),
+                True,
+            ),
             (
                 'ordinary_modules_text_collision',
                 _parse_svg(

@@ -626,6 +626,19 @@ class QuickVerifyTests(unittest.TestCase):
         finding = _compact_warnings({"warning_summary": items}, {})[0]
         self.assertEqual((finding["rule"], finding["files"]), ("image_stretch", ["03.svg"]))
 
+    def test_spacing_and_alignment_survive_frequent_advisories(self) -> None:
+        from project_management.quick_verify import _compact_warnings
+
+        other = [{"rule": f"other_{i}", "count": 10} for i in range(5)]
+        rules = [
+            "misaligned_accent_bar", "crowded_text_blocks", "dangling_accent_bar",
+            "top_heavy_box_content", "table_column_alignment",
+        ]
+        local = [{"rule": rule, "count": 1, "sample": "Gap 2.5px. Inspect."} for rule in rules]
+        rows = _compact_warnings({"warning_summary": other + local}, {})
+        self.assertEqual([row["rule"] for row in rows], rules)
+        self.assertEqual(rows[1]["sample"], "Gap 2.5px")
+
     def test_rendered_wraps_surface_with_pages_in_bounded_receipts(self) -> None:
         from project_management.quick_verify import _delivery, _json_receipt
 
