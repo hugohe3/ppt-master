@@ -42,7 +42,7 @@
 - *Stable anchors* — within one explanation preserve recognizable roles, relationships, or spatial cues; position, scale, and style may change while identity and orientation stay legible; reset for a new map.
 - *One semantic focus change per beat* — change several elements together only for one inseparable communication unit; never alter unrelated regions for busyness.
 - *Scene chrome earns its place* — newly authored scenes do not carry a report-style header, footer, or page number by convention; let the semantic title join the composition and drop running chrome on cover, ending, and breathing scenes. Keep chrome the active profile's fidelity boundary requires, or that genuinely orients, identifies, or attributes.
-- *Screen for orientation, notes for speech* — keywords, structure, evidence, and relationships on the slide; full explanation in notes; never duplicate the narration as body copy, except literal on-screen copy.
+- *Screen for orientation, notes for speech* — keep slides in `presentation` density (~30–80 CJK chars / ~25–60 words, open canvas, never multi-card handouts); put full spoken explanation in notes without duplicating narration except literal on-screen copy.
 
 **Recorded duration** — budget each slide as audio + max(transition, narration start floor) + padding. With [audio-stage defaults](../workflows/stages/generate-audio.md#step-4-execute-no-further-interaction), allow 1.3 s beyond speech even without transitions (0.8 s floor, 0.5 s padding). Recheck against measured audio after synthesis.
 
