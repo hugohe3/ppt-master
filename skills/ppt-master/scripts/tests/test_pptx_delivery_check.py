@@ -1191,3 +1191,38 @@ class DeliveryTests(unittest.TestCase):
                 failed = self._cli("--pdf", str(self.pdf), "--json", status=1)
                 self.assertEqual([i["code"] for i in failed["issues"]], ["pdf_missing_text"])
                 self.assertEqual(failed["issues"][0]["missing"], ["ARC"])
+
+    def test_arabic_rtl_pdf_extraction_quirks_pass_and_missing_box_still_fails(self) -> None:
+        from xml.etree import ElementTree as ET
+        from pptx_delivery.pdf import _missing_text
+
+        slide_xml = (
+            '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"'
+            ' xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+            '<p:cSld><p:spTree>'
+            '<p:sp><p:nvSpPr><p:cNvPr id="2" name="s1"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>'
+            '<p:spPr><a:xfrm><a:off x="914400" y="914400"/><a:ext cx="3657600" cy="457200"/></a:xfrm></p:spPr>'
+            '<p:txBody><a:bodyPr/><a:p><a:r><a:t>عرض ثقافي موثّق والدلال الثلاث</a:t></a:r></a:p></p:txBody></p:sp>'
+            '<p:sp><p:nvSpPr><p:cNvPr id="3" name="s2"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>'
+            '<p:spPr><a:xfrm><a:off x="914400" y="1828800"/><a:ext cx="1828800" cy="457200"/></a:xfrm></p:spPr>'
+            '<p:txBody><a:bodyPr/><a:p><a:r><a:t>870 طناً سنوياً</a:t></a:r></a:p></p:txBody></p:sp>'
+            '</p:spTree></p:cSld></p:sld>'
+        )
+        slide = ET.fromstring(slide_xml)
+        # Simulated LibreOffice Cairo PDF words: duplicated consonant around shadda,
+        # reversed lam-alef (الدالل الثالث), and tanwin-reordered alef inside s2's bbox.
+        words_ok = [
+            (80, 75, 110, 95, "عرض", 0, 0, 0),
+            (115, 75, 155, 95, "ثقافي", 0, 0, 1),
+            (160, 75, 200, 95, "موّثّثق", 0, 0, 2),
+            (205, 75, 250, 95, "والدالل", 0, 0, 3),
+            (255, 75, 300, 95, "الثالث", 0, 0, 4),
+            (80, 150, 110, 170, "870", 1, 0, 0),
+            (115, 150, 145, 170, "اطنً", 1, 0, 1),
+            (150, 150, 190, 170, "اسنويً", 1, 0, 2),
+        ]
+        self.assertEqual(_missing_text(slide, words_ok), [])
+
+        # Dropping s2's rendered words must still fail pdf_missing_text.
+        words_dropped = words_ok[:5]
+        self.assertEqual(_missing_text(slide, words_dropped), ["870 طناً سنوياً"])

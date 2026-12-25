@@ -39,6 +39,81 @@ def _normalized(text: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFKC", text).casefold() if c.isalnum())
 
 
+def _has_rtl(text: str) -> bool:
+    return any(
+        "\u0590" <= c <= "\u08ff"
+        or "\ufb50" <= c <= "\ufdff"
+        or "\ufe70" <= c <= "\ufeff"
+        for c in text
+    )
+
+
+def _rtl_normalized(text: str) -> str:
+    """Normalize Arabic/Hebrew PDF extraction quirks (harakat, lam-alef, CMap dupes)."""
+    folded = unicodedata.normalize("NFKC", text).casefold()
+    base = "".join(
+        c for c in folded
+        if c.isalnum() and unicodedata.category(c) != "Mn" and c != "\u0640"
+    )
+    # LibreOffice Cairo PDF ToUnicode maps Arabic lam-alef ligatures in visual
+    # order (ال/أل/إل/آل) and occasionally duplicates consonants around marks.
+    base = re.sub(r"ل[اأإآ]|[اأإآ]ل", "لا", base)
+    return re.sub(r"(.)\1+", r"\1", base)
+
+
+def _rtl_base_bag(text: str) -> Counter[str]:
+    folded = unicodedata.normalize("NFKC", text).casefold()
+    base = "".join(
+        c for c in folded
+        if c.isalnum() and unicodedata.category(c) != "Mn" and c != "\u0640"
+    )
+    return Counter(re.sub(r"[أإآ]", "ا", base))
+
+
+def _rtl_run_present(
+    key: str,
+    text: str,
+    owners: list[ET.Element],
+    view: ET.Element,
+    words: list[tuple],
+    rtl_page_text: str,
+) -> bool:
+    """Verify RTL text when PDF extraction reorders diacritics or ligatures."""
+    if not _has_rtl(text):
+        return False
+    rtl_key = _rtl_normalized(text)
+    if rtl_key and rtl_page_text.count(rtl_key) >= len(owners):
+        return True
+    expected_bag = _rtl_base_bag(text)
+    total = sum(expected_bag.values())
+    if not total:
+        return True
+    # Group duplicate occurrences per owning shape so multiplicity is preserved.
+    by_shape: dict[int, tuple[ET.Element, int]] = {}
+    for shape in owners:
+        sid = id(shape)
+        by_shape[sid] = (shape, by_shape[sid][1] + 1 if sid in by_shape else 1)
+    for shape, count in by_shape.values():
+        bounds = _container_geometry(shape, view)
+        if None not in bounds.values():
+            sx0 = bounds["x"] * 0.75 - 20.0
+            sy0 = bounds["y"] * 0.75 - 20.0
+            sx1 = (bounds["x"] + bounds["width"]) * 0.75 + 20.0
+            sy1 = (bounds["y"] + bounds["height"]) * 0.75 + 20.0
+            box_words = [
+                w[4] for w in words
+                if w[2] >= sx0 and w[0] <= sx1 and w[3] >= sy0 and w[1] <= sy1
+            ]
+        else:
+            box_words = [w[4] for w in words]
+        box_bag = _rtl_base_bag("".join(box_words))
+        scaled = Counter({ch: n * count for ch, n in expected_bag.items()})
+        matched = sum((scaled & box_bag).values())
+        if matched / (total * count) < 0.90:
+            return False
+    return True
+
+
 def _page_text(words: list[tuple]) -> str:
     """Keep PDF output order for runs that wrap across text blocks."""
     return _normalized("".join(word[4] for word in words))
@@ -198,7 +273,7 @@ def _missing_text(
     expected: Counter[str] = Counter()
     examples: dict[str, str] = {}
     labels: dict[str, str] = {}
-    owners = {}
+    owners: dict[str, list[ET.Element]] = {}
     for shape in _text_containers(view):
         if shape.find(".//c:chart", NS) is not None:
             continue
@@ -216,7 +291,7 @@ def _missing_text(
             if key:
                 expected[key] += 1
                 examples[key] = text
-                owners[key] = shape
+                owners.setdefault(key, []).append(shape)
         if figures is not None:
             label = "".join(visible)
             if value := _single_line_figure(shape, label):
@@ -233,11 +308,17 @@ def _missing_text(
             break
         actual = read(words)
         missing = [key for key in missing if actual.count(key) < expected[key]]
+    if missing:
+        rtl_page = _rtl_normalized("".join(word[4] for word in words))
+        missing = [
+            key for key in missing
+            if not _rtl_run_present(key, examples[key], owners[key], view, words, rtl_page)
+        ]
     if missing and pdf_page is not None and outlined is not None and view.find(".//a:prstTxWarp", NS) is not None:
         paths = list(pdf_page.get_drawings())
         for key in missing.copy():
             if expected[key] == 1 and _matches_arch_outline(
-                view, owners[key], paths, len(key), palette=palette,
+                view, owners[key][0], paths, len(key), palette=palette,
             ):
                 missing.remove(key)
                 outlined.append(examples[key])

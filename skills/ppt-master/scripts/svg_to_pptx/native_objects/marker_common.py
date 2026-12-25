@@ -1322,8 +1322,28 @@ def _collect_visible_text_segments(
         else:
             any_visible, solid_fill_visible = False, False
 
+        pending_join_space = not is_root and node.get("data-paragraph-join-space") == "1"
+
         def emit(chunk: str | None) -> None:
+            nonlocal pending_join_space
             if chunk and any_visible:
+                if (
+                    pending_join_space
+                    and segments
+                    and not segments[-1].text[-1:].isspace()
+                    and not chunk[:1].isspace()
+                ):
+                    segments.append(
+                        _VisibleTextSegment(
+                            text=" ",
+                            fill=cur_fill,
+                            explicit_fill=cur_explicit_fill,
+                            fill_visible=solid_fill_visible,
+                            weight=cur_weight,
+                            attr_value=cur_attr,
+                        )
+                    )
+                pending_join_space = False
                 segments.append(
                     _VisibleTextSegment(
                         text=chunk,

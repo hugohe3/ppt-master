@@ -984,3 +984,18 @@ class TableRowHeightTests(unittest.TestCase):
         self.assertLess(top, 152400)
         self.assertGreater(top, 0)
         self.assertIn('marL="152400" marR="152400"', tight)
+
+    def test_wrapped_tspan_join_space_preserves_table_fallback_attribution(self) -> None:
+        from svg_to_pptx.native_objects.marker_common import _visible_fallback_texts
+
+        marker = ET.fromstring(
+            '<g xmlns="http://www.w3.org/2000/svg">'
+            '<text x="100" y="60" fill="#1F2937">الوسطى والشرقية'
+            '<tspan x="100" dy="22" data-paragraph-join-space="1">والغربية</tspan>'
+            '</text>'
+            '<text x="100" y="110" fill="#1F2937">Hello'
+            '<tspan x="100" dy="22" data-paragraph-join-space="0">World</tspan>'
+            '</text>'
+            '</g>'
+        )
+        self.assertEqual(_visible_fallback_texts(marker), ["الوسطى والشرقية والغربية", "HelloWorld"])
