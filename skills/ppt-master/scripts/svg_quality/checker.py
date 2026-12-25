@@ -10151,6 +10151,25 @@ class SVGQualityChecker:
                 self._pptx_structure_issues.append(('error', str(exc)))
                 return
             if specs is None:
+                project_path = self._resolve_project_path(target_path)
+                install_path = project_path / 'template_install.json'
+                if install_path.is_file():
+                    try:
+                        install_data = json.loads(install_path.read_text(encoding='utf-8'))
+                    except (OSError, json.JSONDecodeError):
+                        install_data = None
+                    roster = install_data.get('active_roster') if isinstance(install_data, dict) else None
+                    if (
+                        isinstance(roster, dict)
+                        and roster.get('kind') in {'layout', 'deck'}
+                        and roster.get('files')
+                    ):
+                        self._pptx_structure_issues.append((
+                            'warning',
+                            f"template_install.json installs a structured {roster['kind']} template roster, "
+                            "but all Quick Mode SVGs omit Master/Layout metadata and will export flat "
+                            "(1 layout); emit structured Slide SVGs unless visual-only reuse was explicitly requested.",
+                        ))
                 return
             self._structured_native_slots = sorted({
                 str(item.placeholder) for spec in specs for item in spec.placeholders

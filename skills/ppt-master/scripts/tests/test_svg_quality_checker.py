@@ -2327,3 +2327,34 @@ class AggregatedProjectErrorSummaryTests(unittest.TestCase):
                 any(d['rule'] == 'internal_fact_id_leak' for d in res_clean['diagnostics']),
                 res_clean['diagnostics'],
             )
+
+    def test_quick_mode_warns_when_installed_layout_roster_exports_flat(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / 'demo_moments'
+            (project / 'svg_output').mkdir(parents=True)
+            (project / 'template_install.json').write_text(
+                json.dumps({
+                    'schema_version': 1,
+                    'active_roster': {
+                        'kind': 'layout',
+                        'files': ['templates/01_cover.svg'],
+                    },
+                }),
+                encoding='utf-8',
+            )
+            page = project / 'svg_output' / '01_cover.svg'
+            page.write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" lang="zh-CN" width="1080" height="1080" '
+                'viewBox="0 0 1080 1080" data-pptx-page-role="cover" font-family="Arial">'
+                '<rect width="1080" height="1080" fill="#0B1026"/>'
+                '<g id="title" data-pptx-bounds="80 200 600 80">'
+                '<text x="80" y="250" font-size="48" fill="#FFFFFF">十五的月亮</text></g></svg>',
+                encoding='utf-8',
+            )
+            checker = SVGQualityChecker(quick_generate=True)
+            checker.check_directory(str(project / 'svg_output'))
+            self.assertTrue(
+                any(sev == 'warning' and 'structured layout template roster' in msg
+                    for sev, msg in checker._pptx_structure_issues),
+                checker._pptx_structure_issues,
+            )
