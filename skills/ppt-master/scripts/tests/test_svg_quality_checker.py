@@ -2175,3 +2175,49 @@ class AggregatedProjectErrorSummaryTests(unittest.TestCase):
                 any(d['rule'] == 'opaque_pattern_occludes_background' for d in good_res['diagnostics']),
                 good_res['diagnostics'],
             )
+
+    def test_leaked_facts_json_ids_and_filenames_are_blocked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / 'sources').mkdir()
+            (project / 'svg_output').mkdir()
+            (project / 'sources' / 'topic_research.md').write_text('# Notes\n', encoding='utf-8')
+            (project / 'sources' / 'topic_research.facts.json').write_text(
+                json.dumps({
+                    'schema': 'ppt-master.fact-provenance.v1',
+                    'facts': [{'fact_id': 'F001'}, {'fact_id': 'F039'}],
+                }),
+                encoding='utf-8',
+            )
+            template = (
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" lang="zh-CN" '
+                'data-pptx-page-role="content" font-family="Arial, Microsoft YaHei">'
+                '<rect width="1280" height="720" fill="#FFFFFF"/>'
+                '<g id="copy" data-pptx-bounds="72 100 900 80">'
+                '<text x="72" y="140" font-size="20" fill="#111827">{body}</text></g></svg>'
+            )
+            bad_id = project / 'svg_output' / '01_bad_id.svg'
+            bad_id.write_text(template.format(body='赛报明确不认证为世界纪录（F039）。'), encoding='utf-8')
+            res_id = SVGQualityChecker(quick_generate=True).check_file(str(bad_id))
+            self.assertTrue(
+                any(d['rule'] == 'internal_fact_id_leak' and d['severity'] == 'error'
+                    for d in res_id['diagnostics']),
+                res_id['diagnostics'],
+            )
+
+            bad_file = project / 'svg_output' / '02_bad_file.svg'
+            bad_file.write_text(template.format(body='来源：topic_research.md'), encoding='utf-8')
+            res_file = SVGQualityChecker(quick_generate=True).check_file(str(bad_file))
+            self.assertTrue(
+                any(d['rule'] == 'internal_fact_id_leak' and d['severity'] == 'error'
+                    for d in res_file['diagnostics']),
+                res_file['diagnostics'],
+            )
+
+            clean = project / 'svg_output' / '03_clean.svg'
+            clean.write_text(template.format(body='来源：World Athletics 官方赛报（2019）'), encoding='utf-8')
+            res_clean = SVGQualityChecker(quick_generate=True).check_file(str(clean))
+            self.assertFalse(
+                any(d['rule'] == 'internal_fact_id_leak' for d in res_clean['diagnostics']),
+                res_clean['diagnostics'],
+            )

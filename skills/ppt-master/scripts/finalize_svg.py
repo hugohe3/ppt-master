@@ -429,7 +429,8 @@ def finalize_project(
         safe_print("[OK] Done!")
         print()
         print("Next steps:")
-        print(f"  python3 scripts/svg_to_pptx.py \"{project_dir}\"")
+        svg_to_pptx_script = Path(__file__).resolve().parent / "svg_to_pptx.py"
+        print(f"  python3 \"{svg_to_pptx_script}\" \"{project_dir}\"")
 
     return True
 

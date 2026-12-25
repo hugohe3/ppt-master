@@ -173,7 +173,8 @@ def _chart_fields(kind):
     if kind == "waterfall_chart":
         fields["subtotals"] = {
             **_array(_INDEX, 0), "uniqueItems": True, "default": [0],
-            "description": "Zero-based total bars. After the first bar, supply the running balance at each total.",
+            "description": "Zero-based total bars. After the first bar, supply the running balance at each total. "
+                           "theme.palette[0..2] maps to [positive, negative, total].",
         }
     if kind == "treemap_chart":
         fields["categories"]["description"] = "Leaf names in series order."

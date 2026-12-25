@@ -1343,6 +1343,10 @@ class SVGQualityChecker:
             Path,
             Tuple[Dict, str | None],
         ] = {}
+        self._project_facts_cache: Dict[
+            Path,
+            Tuple[frozenset[str], frozenset[str]],
+        ] = {}
         self._source_manifest_errors_reported: set[Path] = set()
         # Template-mode aggregation (populated by check_directory when
         # template_mode=True). Each entry is (severity, kind, message) where
@@ -1549,6 +1553,8 @@ class SVGQualityChecker:
                 # 5. Check text wrapping methods
                 self._check_text_elements(content, root, result)
                 self._check_semantic_shape_text(root, result)
+                if not self.template_mode:
+                    self._check_internal_source_leaks(root, svg_path, result)
 
                 # 5b. Validate native hyperlink targets and carrier structure.
                 self._check_hyperlinks(root, result)
@@ -3464,6 +3470,99 @@ class SVGQualityChecker:
         self._check_fragmented_paragraph_text(root, result)
         self._check_unmergeable_leading_text(root, result)
         self._check_nested_positional_tspans(root, result)
+
+    def _load_project_fact_leaks(
+        self,
+        svg_path: Path,
+    ) -> Tuple[frozenset[str], frozenset[str]]:
+        """Collect project-local .facts.json fact IDs and internal research filenames."""
+        project_dir = (
+            svg_path.parent.parent
+            if svg_path.parent.name in ('svg_output', 'svg_final')
+            else svg_path.parent
+        ).resolve()
+        cached = self._project_facts_cache.get(project_dir)
+        if cached is not None:
+            return cached
+        sources_dir = project_dir / 'sources'
+        fact_ids: set[str] = set()
+        filenames: set[str] = set()
+        if sources_dir.is_dir():
+            for facts_path in sorted(sources_dir.glob('*.facts.json')):
+                filenames.add(facts_path.name)
+                stem = facts_path.name[:-len('.facts.json')]
+                sibling_md = sources_dir / f'{stem}.md'
+                if sibling_md.is_file():
+                    filenames.add(sibling_md.name)
+                try:
+                    payload = json.loads(facts_path.read_text(encoding='utf-8'))
+                except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+                    continue
+                if isinstance(payload, dict) and isinstance(payload.get('facts'), list):
+                    for item in payload['facts']:
+                        if not isinstance(item, dict):
+                            continue
+                        raw_id = str(item.get('fact_id') or item.get('id') or '').strip()
+                        if re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]*\d{2,}', raw_id):
+                            fact_ids.add(raw_id)
+        entry = (frozenset(fact_ids), frozenset(filenames))
+        self._project_facts_cache[project_dir] = entry
+        return entry
+
+    def _check_internal_source_leaks(
+        self,
+        root: ET.Element,
+        svg_path: Path,
+        result: Dict,
+    ) -> None:
+        """Reject visible slide text that prints internal .facts.json IDs or filenames."""
+        fact_ids, filenames = self._load_project_fact_leaks(svg_path)
+        if not fact_ids and not filenames:
+            return
+        defs_nodes = {
+            node
+            for defs in root.iter()
+            if _local_name(defs) == 'defs'
+            for node in defs.iter()
+        }
+        visible_chunks: list[str] = []
+        for elem in root.iter():
+            if _local_name(elem) == 'text' and elem not in defs_nodes:
+                text = ' '.join(''.join(elem.itertext()).split())
+                if text:
+                    visible_chunks.append(text)
+        if not visible_chunks:
+            return
+        combined = '\n'.join(visible_chunks)
+        leaked_ids: list[str] = []
+        if fact_ids:
+            id_pat = re.compile(
+                r'(?<![A-Za-z0-9_-])(?:'
+                + '|'.join(re.escape(fid) for fid in sorted(fact_ids, key=len, reverse=True))
+                + r')(?![A-Za-z0-9_-])'
+            )
+            leaked_ids = sorted(set(id_pat.findall(combined)))
+        leaked_files = sorted(fn for fn in filenames if fn in combined)
+        if not leaked_ids and not leaked_files:
+            return
+        parts = []
+        if leaked_ids:
+            sample = ', '.join(leaked_ids[:6])
+            extra = f' (+{len(leaked_ids) - 6} more)' if len(leaked_ids) > 6 else ''
+            parts.append(f'fact ID(s) {sample}{extra}')
+        if leaked_files:
+            parts.append(f'workspace filename(s) {", ".join(leaked_files[:4])}')
+        diagnostics.record(
+            result,
+            'error',
+            'Visible slide text leaks internal provenance '
+            + ' and '.join(parts)
+            + ' from sources/*.facts.json; cite human-readable source names on slides '
+              'and keep Fact IDs internal.',
+            rule='internal_fact_id_leak',
+            metrics={'fact_ids': leaked_ids, 'filenames': leaked_files},
+            fix_hint='Remove internal Fact IDs (e.g. F001) and workspace research filenames from visible <text>.',
+        )
 
     def _check_hyperlinks(self, root: ET.Element, result: Dict) -> None:
         """Validate the standard SVG anchor surface shared with export."""

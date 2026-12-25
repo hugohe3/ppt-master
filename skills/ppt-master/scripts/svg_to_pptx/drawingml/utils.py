@@ -4062,6 +4062,9 @@ _FIXED_SPACE_EMS = {
 
 
 _UNDECOMPOSED_BASE_LETTERS = str.maketrans('đĐłŁøØħĦ', 'dDlLoOhH')
+_CYRILLIC_WIDE_UPPER = frozenset('ЖМФШЩЪЫЮ')
+_CYRILLIC_NARROW = frozenset('ІЇії')
+_CYRILLIC_WIDE_LOWER = frozenset('жмфшщыю')
 
 
 def _base_letter(ch: str) -> str:
@@ -4086,6 +4089,19 @@ def _estimate_character_width(ch: str, font_size: float) -> float:
         return font_size * 0.3
     if ch in _FIXED_SPACE_EMS:
         return font_size * _FIXED_SPACE_EMS[ch]
+    code = ord(ch)
+    if 0x0400 <= code <= 0x052F:
+        # Cyrillic glyphs sit outside the Latin advance table and run wider than
+        # 0.55em in Arial/Times (especially uppercase and wide letters like Ш/Ж/Ы/Ю).
+        if ch in _CYRILLIC_NARROW:
+            return font_size * 0.34
+        if ch in _CYRILLIC_WIDE_UPPER:
+            return font_size * 0.94
+        if ch.isupper():
+            return font_size * 0.72
+        if ch in _CYRILLIC_WIDE_LOWER:
+            return font_size * 0.76
+        return font_size * 0.58
     ch = _base_letter(ch)
     if ch in 'mMwWOQ%':
         return font_size * 0.75

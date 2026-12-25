@@ -2406,7 +2406,7 @@ project = Path(__file__).resolve().parents[1]
 grid = Grid(1280,720,margin_x=72,margin_y=56,cols=12,gutter=20)
 x,y,w,_ = grid.col(1,9,top=92)  # 1-based, span
 FONT = "Arial, Microsoft YaHei"
-s = Slide(project_path=project,role="cover",lang="zh-CN",bg="#FFFFFF",font=FONT)  # content/cover/toc/section/closing
+s = Slide(1280,720,project_path=project,role="cover",lang="zh-CN",bg="#FFFFFF",font=FONT)  # cover/toc/section/closing
 s.bg_photo(0,0,1280,720,"lake.jpg")  # project/images
 s.scrim(0,0,900,720,side="left",max_opacity=0.8)
 with s.group("shore") as g:  # g.circle, ellipse, polygon, rule, picture_text(x,y,text,image=...,w=...)
@@ -2419,7 +2419,7 @@ tile = s.pattern("smGrid",fg="#22778A",bg="none",fg_opacity=0.3)
 s.preset("hexagon",1080,50,80,70,fill="#22778A",rotate=15,filter=shadow)
 # s.preset_layout(prst,x,y,w,h,adjust=...,rotate=...) -> text_rect,text_corners,sites. Prefer :top/:right/:bottom/:left
 # grid.content: Rect, right/bottom/cx/cy/size, inset(12,8), split_h([2,1],gap=20), split_v, cells(2,3)
-# Group only: g.text x=anchor (middle:cx,end:right), y=top-of-box. valign="middle" with box_h= or container=
+# Group: g.text(x,y,w,"text"|spans=)->bottom_y; y=top-of-box, valign="middle" w/ box_h= or container=
 with s.group("hero-copy") as g:  # bounds=Rect(...), off-canvas morph_staging. role="footer" skips auto motion.
     h = s.measure_text("Lake survey",w,size=48)["height"]  # leading 1.5 <30 else 1.25
     box = Rect(x,y,w,h+32)  # preserve_space=True, signed dx, fill=s.picture_fill("lake.jpg")

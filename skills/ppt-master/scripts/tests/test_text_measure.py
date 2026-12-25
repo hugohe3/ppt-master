@@ -1155,6 +1155,21 @@ class CjkMixedWrapRegressionTests(unittest.TestCase):
             self.assertEqual(rows['display'], 'Microsoft YaHei, Arial')
             self.assertEqual(rows['annotation'], 'Microsoft YaHei, Arial')
 
+    def test_cyrillic_uppercase_and_wide_glyphs_do_not_underestimate_width(self):
+        from svg_to_pptx.drawingml.utils import estimate_text_width
+
+        # Real Arial/Liberation Sans at 18px: "США" ≈ 42.0px, "Женщины" ≈ 83.5px.
+        usa_w = estimate_text_width('США', 18.0)
+        women_w = estimate_text_width('Женщины', 18.0)
+        self.assertGreaterEqual(usa_w, 41.5)
+        self.assertLessEqual(usa_w, 46.0)
+        self.assertGreaterEqual(women_w, 82.0)
+        self.assertLessEqual(women_w, 92.0)
+        self.assertGreater(
+            estimate_text_width('Ш', 18.0),
+            estimate_text_width('І', 18.0),
+        )
+
 
 if __name__ == '__main__':
     unittest.main()
