@@ -242,7 +242,7 @@ _PLOT_ALIASES = (
 
 _XY_SERIES_KEYS = frozenset({"name", "points", "values", "x", "xs", "y", "ys"})
 _XY_POINT_KEYS = frozenset({"x", "y"})
-_BUBBLE_SERIES_KEYS = _XY_SERIES_KEYS | {"bubble_size", "size", "sizes"}
+_BUBBLE_SERIES_KEYS = _XY_SERIES_KEYS | {"bubble_size", "size", "sizes", "fill_opacity", "fillOpacity"}
 _BUBBLE_POINT_KEYS = _XY_POINT_KEYS | {"bubble_size", "size"}
 
 _ALLOWED_BOX_WHISKER_SERIES_KEYS = frozenset({"categories", "name", "values"})
@@ -1165,6 +1165,16 @@ def _overlap(source: dict[str, Any], chart_type: str) -> int | None:
     return int(round(raw))
 
 
+def _series_fill_opacity(item: dict[str, Any]) -> float | None:
+    value = _first_present(item.get("fill_opacity"), item.get("fillOpacity"))
+    if value is None:
+        return None
+    opacity = _number(value, "series fill_opacity")
+    if not 0 <= opacity <= 1:
+        raise RuntimeError("Native PPTX chart series fill_opacity must be between 0 and 1")
+    return opacity
+
+
 def _category_series(
     payload: dict[str, Any],
     categories: list[Any],
@@ -1235,20 +1245,12 @@ def _category_series(
         marker_size = _marker_size(item, chart_type)
         if marker_size is not None:
             series_item["marker_size"] = marker_size
-        fill_opacity = _first_present(
-            item.get("fill_opacity"),
-            item.get("fillOpacity"),
-        )
+        fill_opacity = _series_fill_opacity(item)
         if fill_opacity is not None:
             if chart_type != "area":
                 raise RuntimeError(
                     f"Native PPTX {chart_type} chart series[].fill_opacity requires an area series "
                     "(for a combo line plot, set area_fill: true)"
-                )
-            fill_opacity = _number(fill_opacity, "series fill_opacity")
-            if not 0 <= fill_opacity <= 1:
-                raise RuntimeError(
-                    "Native PPTX chart series fill_opacity must be between 0 and 1"
                 )
             series_item["fill_opacity"] = fill_opacity
         line_width = _first_present(
@@ -1963,6 +1965,7 @@ def _xy_chart_data(
                 ("x", "xs"),
                 ("y", "ys", "values"),
                 ("size", "sizes", "bubble_size"),
+                ("fill_opacity", "fillOpacity"),
             ),
             "XY series[]",
         )
@@ -2012,6 +2015,9 @@ def _xy_chart_data(
         }
         if chart_type == "bubble":
             series_item["sizes"] = size_values
+            opacity = _series_fill_opacity(item)
+            if opacity is not None:
+                series_item["fill_opacity"] = opacity
         series.append(series_item)
 
     scatter_style = _compact_key(payload.get("scatter_style") or alias_style or "marker")

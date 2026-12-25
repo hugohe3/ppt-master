@@ -203,6 +203,26 @@ class ChartExPayloadGuardTests(unittest.TestCase):
 
 
 class ClassicSeriesStyleTests(unittest.TestCase):
+    def test_bubble_fill_preserves_the_outline_and_other_series(self) -> None:
+        points = {"x": [110, 108], "y": [100, 80], "size": [95, 95]}
+        payload = {"type": "bubble", "series": [dict(points, fill_opacity=0.52), points]}
+        chart = ET.fromstring(_render(payload))
+        first, second = chart.findall(".//{*}bubbleChart/{*}ser")
+        alpha = first.find("{*}spPr/{*}solidFill/{*}srgbClr/{*}alpha")
+        self.assertEqual(alpha.get("val"), "52000")
+        self.assertIsNone(first.find("{*}spPr/{*}ln//{*}alpha"))
+        self.assertIsNone(second.find("{*}spPr//{*}alpha"))
+        alias = {"type": "bubble", "series": [{"points": [[1, 2, 3]], "fillOpacity": 0}]}
+        self.assertEqual(_chart_data(alias)["series"][0]["fill_opacity"], 0)
+        alias["series"][0]["fill_opacity"] = 1
+        with self.assertRaisesRegex(RuntimeError, "fillOpacity"):
+            _chart_data(alias)
+        for bad in (-0.01, 1.01, True):
+            with self.subTest(bad=bad), self.assertRaisesRegex(RuntimeError, "fill_opacity"):
+                _chart_data({"type": "bubble", "series": [dict(points, fill_opacity=bad)]})
+        with self.assertRaisesRegex(RuntimeError, "fill_opacity"):
+            _chart_data({"type": "scatter", "series": [{"x": [1], "y": [2], "fill_opacity": 0.52}]})
+
     def test_rejects_series_style_fields_the_chart_does_not_render(self) -> None:
         for key, value, kinds in (
             ("point_colors", ["#abcdef"] * 3, ("area", "radar", "radarMarkers", "radarFilled")),

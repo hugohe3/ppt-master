@@ -363,21 +363,27 @@ def _scatter(d, series, x_scale, y_scale):
     labels = []
     bubbles = d.v.kind == BUBBLE
     if bubbles:
+        opacity = 0.52
         largest = max(max(row["size"]) for row in series)
         max_radius = min(d.w, d.h) * 0.08
+        # At bubbleScale=100 the LibreOffice preview draws the largest bubble
+        # about a quarter of the short plot dimension across. Reserve space
+        # for that footprint in both projections so their labels match.
+        label_radius = min(d.w, d.h) / 8
     for row, color in zip(series, d.colors):
         for i, (a, b) in enumerate(zip(row["x"], row["y"])):
             x, y = d.x + d.w * x_scale.fraction(a), d.y + d.h * (1 - y_scale.fraction(b))
             radius = 5
             if bubbles:
-                radius = max_radius * math.sqrt(row["size"][i] / largest)
+                factor = math.sqrt(row["size"][i] / largest)
+                radius = max_radius * factor
                 if fmt(radius) == "0":
                     raise LayoutError("Bubble below SVG precision", d.v.width * 2, d.v.height * 2)
-                element(group, "circle", cx=x, cy=y, r=radius, fill=color, fill_opacity=0.52,
+                element(group, "circle", cx=x, cy=y, r=radius, fill=color, fill_opacity=opacity,
                         stroke=color, stroke_width=1.5)
             else:
                 element(group, "circle", cx=x, cy=y, r=radius, fill=color)
-            edge = radius + 1
+            edge = (label_radius * factor if bubbles else radius) + 1
             d.markers.append((x - edge, y - edge, 2 * edge, 2 * edge))
             if "labels" in row:
                 labels.append((row["labels"][i], x, y, edge))
@@ -393,7 +399,9 @@ def _scatter(d, series, x_scale, y_scale):
         else:
             raise LayoutError(f"No free label position for {name}", d.v.width * 1.3, d.v.height * 1.3)
     if bubbles:
-        return dict(type="bubble", series=[{k: r[k] for k in ("name", "x", "y", "size")} for r in series])
+        return dict(type="bubble", series=[
+            dict(name=r["name"], x=r["x"], y=r["y"], size=r["size"], fill_opacity=opacity) for r in series
+        ])
     return dict(type="scatter", scatter_style="marker",
                 series=[dict(name=r["name"], x=r["x"], y=r["y"]) for r in series])
 

@@ -750,7 +750,7 @@ def _xy_series_xml(
         first_row = 2
         last_row = len(item["x"]) + 1
         color = _chart_color(colors, index)
-        color_xml = _series_color_xml(color)
+        color_xml = _series_color_xml(color, fill_opacity=item.get("fill_opacity"))
         marker_xml = ""
         smooth_xml = ""
         if chart_type == "scatter":

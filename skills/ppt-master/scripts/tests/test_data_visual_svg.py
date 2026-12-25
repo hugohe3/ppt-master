@@ -1198,9 +1198,25 @@ class AdvancedChartTests(unittest.TestCase):
             self.assertTrue(_payload(group)["show_legend"])
         group = ET.fromstring(render(_spec("bubble_chart")))
         small, large = group.findall(".//circle")
+        self.assertEqual(_payload(group)["series"][0]["fill_opacity"], float(small.get("fill-opacity")))
         self.assertAlmostEqual(float(large.get("r")) / float(small.get("r")), 2, delta=0.002)
         self.assertEqual([n["text"] for n in _payload(group)["notes"]], ["A", "B"])
         self.assertEqual(len(group.findall(".//line[@stroke-dasharray]")), 2)
+
+    def test_bubble_labels_clear_the_native_marker_without_resizing_the_svg(self):
+        spec = dict(_spec("bubble_chart"), frame=[10, 10, 640, 400],
+                    series=[dict(name="Peers", x=[48, 80], y=[200, 300], size=[98, 97], labels=["A", "B"])])
+        group = ET.fromstring(render(spec))
+        vector = ET.fromstring(render(dict(spec, native=False)))
+        circles = group.findall(".//circle")
+        self.assertEqual([c.attrib for c in circles], [c.attrib for c in vector.findall(".//circle")])
+        plot = _payload(group)["plot_area"]
+        radius = min(plot["width"], plot["height"]) / 8
+        note = _payload(group)["notes"][0]
+        x, y = float(circles[0].get("cx")), float(circles[0].get("cy"))
+        clearance = max(note["x"] - x, x - note["x"] - note["width"],
+                        note["y"] - y, y - note["y"] - note["height"])
+        self.assertGreaterEqual(clearance, radius)
 
     def test_wrapped_treemap_names_keep_native_attribution(self):
         spec = dict(_spec("treemap_chart"), frame=[10, 10, 460, 300],
