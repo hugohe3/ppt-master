@@ -235,6 +235,7 @@ class FormulaFallbackTests(unittest.TestCase):
             (r'\binom{n}{k}', 'C(n, k)'), (r'\dbinom{n}{k}', 'C(n, k)'),
             (r'\tbinom{n}{k}', 'C(n, k)'), (r'\left(\frac{n}{k}\right)', '((n)/(k))'),
             (r'a\phantom{X}b', 'ab'), (r'a\hphantom{X}b', 'ab'), (r'a\vphantom{X}b', 'ab'),
+            (r'f \xleftrightarrow{\mathcal{F}} F', 'f↔(F)F'),
         ):
             with self.subTest(latex=latex):
                 page = Slide().formula('eq', latex, 50, 50, 400, 80)

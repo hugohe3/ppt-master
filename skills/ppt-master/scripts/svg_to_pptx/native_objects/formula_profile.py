@@ -642,7 +642,6 @@ UNSUPPORTED_COMMANDS = frozenset({
     "shoveleft",
     "shoveright",
     "hdotsfor",
-    "xleftrightarrow",
     "xhookleftarrow",
     "xhookrightarrow",
     "xmapsto",

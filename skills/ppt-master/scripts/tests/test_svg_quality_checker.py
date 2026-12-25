@@ -2168,6 +2168,18 @@ class AggregatedProjectErrorSummaryTests(unittest.TestCase):
         self.assertEqual(_run_case(28, 5), [])
         self.assertEqual(_run_case(28, 6), [('warning', 'deck_table_overuse')])
 
+    def test_effective_text_size_counts_exempts_native_formula_blocks(self) -> None:
+        svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 768" lang="zh-CN">'
+            '<g id="body"><text x="64" y="120" font-size="18" fill="#1B2027">正文</text></g>'
+            '<g id="eq1" data-pptx-replace-with="formula">'
+            '<text x="64" y="220" font-size="24" fill="#123B63">F(ω) = ∫ f(t) dt</text>'
+            '</g></svg>'
+        )
+        root = ET.fromstring(svg)
+        counts = SVGQualityChecker()._effective_text_size_counts(root)
+        self.assertEqual(dict(counts), {'18': 1})
+
     def test_opaque_pattern_overlay_blocks_occluded_gradient_background(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             bad = Path(tmp) / '01_cover_bad.svg'

@@ -4096,6 +4096,10 @@ def _estimate_character_width(ch: str, font_size: float) -> float:
     if ch in _FIXED_SPACE_EMS:
         return font_size * _FIXED_SPACE_EMS[ch]
     code = ord(ch)
+    if 0x2100 <= code <= 0x214F:
+        # Letterlike math & technical symbols (ℱ, ℒ, ℝ, ℂ, ℃, ™) advance ~0.7-1.0em
+        # across serif and CJK fallback fonts.
+        return font_size
     if 0x2160 <= code <= 0x217F:
         return font_size * _ROMAN_NUMERAL_EMS.get(ch, 1.0)
     if 0x0400 <= code <= 0x052F:

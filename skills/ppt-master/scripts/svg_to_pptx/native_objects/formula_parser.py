@@ -754,11 +754,16 @@ class _LatexParser:
         if command in _OVER_ARROW_COMMANDS:
             body = self._parse_required_argument(f"\\{command} body")
             return GroupChar(_OVER_ARROW_COMMANDS[command], "top", "bot", body)
-        if command in {"xrightarrow", "xleftarrow"}:
+        if command in {"xrightarrow", "xleftarrow", "xleftrightarrow"}:
             lower = self._parse_optional_argument("arrow lower label", allow_empty=True)
             upper = self._parse_required_argument("arrow upper label", allow_empty=True)
+            arrow_char = {
+                "xrightarrow": "→",
+                "xleftarrow": "←",
+                "xleftrightarrow": "↔",
+            }[command]
             arrow = GroupChar(
-                "→" if command == "xrightarrow" else "←",
+                arrow_char,
                 "bot",
                 "top",
                 upper,

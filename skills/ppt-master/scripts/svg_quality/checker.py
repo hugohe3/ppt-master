@@ -8829,6 +8829,8 @@ class SVGQualityChecker:
             local_name = _local_name(element).casefold()
             if local_name in definition_containers:
                 return
+            if (element.get('data-pptx-replace-with') or '').strip().casefold() == 'formula':
+                return
             if local_name == 'text':
                 if element.get('data-pptx-layer') in {'master', 'layout'}:
                     return

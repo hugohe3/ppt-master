@@ -1181,6 +1181,13 @@ class CjkMixedWrapRegressionTests(unittest.TestCase):
         self.assertGreater(viii, vii)
         self.assertGreaterEqual(code, 95.0)
 
+    def test_letterlike_math_symbols_do_not_underestimate_width(self):
+        from svg_to_pptx.drawingml.utils import estimate_text_width
+
+        # ℱ (U+2131) and ℝ (U+211D) render up to 1.0em in sans/CJK fallback fonts.
+        self.assertGreaterEqual(estimate_text_width('ℱ', 24.0), 23.5)
+        self.assertGreaterEqual(estimate_text_width('ℝ', 24.0), 23.5)
+
 
 if __name__ == '__main__':
     unittest.main()
