@@ -74,7 +74,7 @@ Thanks to [Kimi](https://www.kimi.com/code/?aff=ppt-master) for sponsoring this 
   <tr>
     <td align="center" width="33%">
       <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_01_dunhuang_art&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_01_dunhuang_art.webp" alt="Museum editorial — Dunhuang Murals (DeepSeek-Flash)" /></a><br/>
-      <sub><b>Dunhuang Murals</b> — Museum editorial: 12 archival mural details, native Excel charts &amp; tables</sub>
+      <sub><b>Dunhuang Murals</b> — Cave details, four Excel charts and a conservation table</sub>
     </td>
     <td align="center" width="33%">
       <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_06_bauhaus_design&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_06_bauhaus_design.webp" alt="Constructivist design — Bauhaus Centennial (DeepSeek-Flash)" /></a><br/>
@@ -88,7 +88,7 @@ Thanks to [Kimi](https://www.kimi.com/code/?aff=ppt-master) for sponsoring this 
   <tr>
     <td align="center" width="33%">
       <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_08_indie_game_launch&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_08_indie_game_launch.webp" alt="Retro-zine pitch deck — Starport Chronicles (DeepSeek-Flash)" /></a><br/>
-      <sub><b>Indie Game Launch</b> — Retro-zine pitch deck: AI pixel art, 4 native Excel charts &amp; tables</sub>
+      <sub><b>Indie Game Launch</b> — Editable pixel art, five Excel charts and two native tables</sub>
     </td>
     <td align="center" width="33%">
       <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_02_glp1_biotech&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_02_glp1_biotech.webp" alt="Institutional biotech report — GLP-1 Wave (DeepSeek-Flash)" /></a><br/>
@@ -96,14 +96,14 @@ Thanks to [Kimi](https://www.kimi.com/code/?aff=ppt-master) for sponsoring this 
     </td>
     <td align="center" width="33%">
       <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_10_garden_ink&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_10_garden_ink.webp" alt="Ink-wash aesthetics — Jiangnan Gardens &amp; Song Painting (DeepSeek-Flash)" /></a><br/>
-      <sub><b>Jiangnan Gardens</b> — Ink-wash aesthetics: Suzhou garden photography &amp; Song painting</sub>
+      <sub><b>Jiangnan Gardens</b> — Garden photographs and diagrams of three perspectives in painting</sub>
     </td>
   </tr>
 </table>
 
 <p align="center">
-  <strong>All 6 previews above were generated in a single unedited pass by DeepSeek-Flash (Qoder CLI)</strong> — if a fast, affordable model already delivers decks of this caliber, stronger frontier models will only look even more impressive.<br/>
-  <sub>Downloading any .pptx and opening it in PowerPoint is the fastest way to feel real native editability.<br/><a href="https://hugohe3.github.io/ppt-master-examples/?filter=deepseek-flash"><strong>Explore all 10 DeepSeek-Flash showcase decks (with prompts &amp; credit costs) →</strong></a> · <a href="https://hugohe3.github.io/ppt-master-examples/">All 77 live examples</a> · <a href="https://github.com/hugohe3/ppt-master-examples">Source repository</a> · <a href="./docs/why-ppt-master.md">Why PPT Master?</a></sub>
+  <strong>DeepSeek-Flash generated these six decks in Qoder CLI.</strong> The selection includes first runs and independent retests. Each gallery entry records its prompt, source brief and credits.<br/>
+  <sub>Downloading any .pptx and opening it in PowerPoint is the fastest way to feel real native editability.<br/><a href="https://hugohe3.github.io/ppt-master-examples/?filter=deepseek-flash"><strong>Explore all 10 DeepSeek-Flash showcase decks (with prompts &amp; credit costs) →</strong></a> · <a href="https://hugohe3.github.io/ppt-master-examples/">Browse all examples</a> · <a href="https://github.com/hugohe3/ppt-master-examples">Source repository</a> · <a href="./docs/why-ppt-master.md">Why PPT Master?</a></sub>
 </p>
 
 ---
@@ -130,7 +130,7 @@ Why you'd choose it, and where it isn't the right fit → [Why PPT Master](./doc
 > ### This is a tool, not a wishing well
 > **Mainstream models handle the workflow comfortably — and `v8.0` makes them both more consistent and far lighter on tokens.** The local Python slide engine handles grid layout, exact CJK and Latin text measurement, 39 data-chart/infographic and map generators, keeps Excel-backed charts and native tables synchronized with previews, and runs draft render verification before publishing to `exports/`.
 >
-> PPT Master is open source and handles the layout and packaging work so you can focus on the message and fine-tune every shape, chart, and table in PowerPoint. The [10-deck DeepSeek-Flash Showcase](https://hugohe3.github.io/ppt-master-examples/?filter=deepseek-flash) above (averaging about 24 Qoder credits off-peak and 60 at peak on the prior architecture) already demonstrates what a fast model can produce; `v8.x` trims context overhead and removes unnecessary style locks, while frontier models — such as Kimi K3.1, Gemini, GPT, or Claude — push the ceiling even higher on long documents and demanding presentations. Optional web search and AI imagery add visual assets where needed.
+> PPT Master is open source and handles the layout and packaging work so you can focus on the message and fine-tune every shape, chart, and table in PowerPoint. The [10-deck DeepSeek-Flash Showcase](https://hugohe3.github.io/ppt-master-examples/?filter=deepseek-flash) above pairs each prompt with its brief, output and recorded Qoder cost. PPT Master `v8.x` trims context overhead and removes unnecessary style locks, while frontier models — such as Kimi K3.1, Gemini, GPT, or Claude — push the ceiling even higher on long documents and demanding presentations. Optional web search and AI imagery add visual assets where needed.
 
 ---
 

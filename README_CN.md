@@ -74,7 +74,7 @@
   <tr>
     <td align="center" width="33%">
       <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_01_dunhuang_art&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_01_dunhuang_art.webp" alt="敦煌壁画艺术 — 敦煌色谱（DeepSeek-Flash 实测）" /></a><br/>
-      <sub><b>敦煌壁画艺术</b> — 博物馆策展美学：12 处真实壁画摄影、原生 Excel 图表与表格</sub>
+      <sub><b>敦煌壁画艺术</b> — 按洞窟编号看壁画，配有 4 张 Excel 图表和 1 张保护数据表</sub>
     </td>
     <td align="center" width="33%">
       <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_06_bauhaus_design&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_06_bauhaus_design.webp" alt="包豪斯百年设计史 — BAUHAUS 100（DeepSeek-Flash 实测）" /></a><br/>
@@ -88,7 +88,7 @@
   <tr>
     <td align="center" width="33%">
       <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_08_indie_game_launch&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_08_indie_game_launch.webp" alt="独立游戏像素发布会 — 星港纪事（DeepSeek-Flash 实测）" /></a><br/>
-      <sub><b>独立游戏像素发布会</b> — 复古波普刊物风：AI 像素插画、4 张原生 Excel 图表与表格</sub>
+      <sub><b>独立游戏像素发布会</b> — 可编辑像素场景、5 张 Excel 图表和 2 张原生表格</sub>
     </td>
     <td align="center" width="33%">
       <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_02_glp1_biotech&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_02_glp1_biotech.webp" alt="GLP-1 医药投研报告（DeepSeek-Flash 实测）" /></a><br/>
@@ -96,14 +96,14 @@
     </td>
     <td align="center" width="33%">
       <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_10_garden_ink&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_10_garden_ink.webp" alt="江南园林与宋代山水 — 咫尺千里（DeepSeek-Flash 实测）" /></a><br/>
-      <sub><b>江南园林与宋代山水</b> — 东方宣纸留白美学：实拍园林、古画与原生结构图</sub>
+      <sub><b>江南园林与宋代山水</b> — 用实景摄影和示意图讲解山水画的三远法</sub>
     </td>
   </tr>
 </table>
 
 <p align="center">
-  <strong>以上 6 套示例全部由平价快模型 DeepSeek-Flash（Qoder CLI）单次盲跑直出、未经任何人工精修</strong>——连 DeepSeek 都有这样的生成素质，换上更强的旗舰模型只会更惊艳。<br/>
-  <sub>下载任意一份 .pptx 在 PowerPoint 里打开，是感受真实原生编辑深度最快的方式。<br/><a href="https://hugohe3.github.io/ppt-master-examples/?filter=deepseek-flash"><strong>查看全部 10 套 DeepSeek-Flash 专项实测（含提示词与积分消耗）→</strong></a> · <a href="https://hugohe3.github.io/ppt-master-examples/">全部 77 套在线示例</a> · <a href="https://github.com/hugohe3/ppt-master-examples">示例仓库</a> · <a href="./docs/zh/why-ppt-master.md">为什么选 PPT Master？</a></sub>
+  <strong>以上 6 套均由 DeepSeek-Flash 在 Qoder CLI 中生成，含首次生成与独立复测选稿。</strong>画廊提供每套的提示词、原始材料及积分记录。<br/>
+  <sub>下载任意一份 .pptx 在 PowerPoint 里打开，是感受真实原生编辑深度最快的方式。<br/><a href="https://hugohe3.github.io/ppt-master-examples/?filter=deepseek-flash"><strong>查看全部 10 套 DeepSeek-Flash 专项实测（含提示词与积分消耗）→</strong></a> · <a href="https://hugohe3.github.io/ppt-master-examples/">全部在线示例</a> · <a href="https://github.com/hugohe3/ppt-master-examples">示例仓库</a> · <a href="./docs/zh/why-ppt-master.md">为什么选 PPT Master？</a></sub>
 </p>
 
 ---
@@ -130,7 +130,7 @@
 > ### 这是一个工具，不是一个许愿池
 > **主流模型都能胜任，而且 `v8.0` 让它们发挥得更稳、更省 Token。** 新一代本地 Python 幻灯片引擎承担了网格排版、中日韩与西文字宽精准测算、39 种数据图/信息图与地图绘制，让内嵌 Excel 数据的图表和原生表格与预览保持同步，并在正式发布前自动先出草稿、渲染检查再落盘。
 >
-> PPT Master 免费开源，帮你做完繁琐的排版与工程封装；你可以专心核对内容，在 PowerPoint 里逐个调整形状、图表和表格。上方 [DeepSeek-Flash 生成的 10 套示例](https://hugohe3.github.io/ppt-master-examples/?filter=deepseek-flash)（旧版架构下 Qoder 实测错峰约 24 积分、高峰约 60 积分）已经验证了平价快模型的下限，升级到 `v8.x` 后上下文更精简、发挥更自由，换上 Kimi K3.1、Gemini、GPT、Claude 等旗舰模型在处理超长文档或高要求汇报时上限更高。以照片为主的演示文稿还可按需结合联网搜图或 AI 生图补足视觉素材。
+> PPT Master 免费开源，帮你做完繁琐的排版与工程封装；你可以专心核对内容，在 PowerPoint 里逐个调整形状、图表和表格。上方 [DeepSeek-Flash 生成的 10 套示例](https://hugohe3.github.io/ppt-master-examples/?filter=deepseek-flash)附有逐套提示词、任务书和 Qoder 积分记录。升级到 `v8.x` 后上下文更精简、发挥更自由，换上 Kimi K3.1、Gemini、GPT、Claude 等旗舰模型在处理超长文档或高要求汇报时上限更高。以照片为主的演示文稿还可按需结合联网搜图或 AI 生图补足视觉素材。
 
 ---
 
