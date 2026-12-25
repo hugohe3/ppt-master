@@ -1226,3 +1226,18 @@ class DeliveryTests(unittest.TestCase):
         # Dropping s2's rendered words must still fail pdf_missing_text.
         words_dropped = words_ok[:5]
         self.assertEqual(_missing_text(slide, words_dropped), ["870 طناً سنوياً"])
+
+    def test_load_pymupdf_disables_stderr_noise_without_swallowing_errors(self) -> None:
+        from pptx_delivery.pdf import load_pymupdf
+
+        engine = load_pymupdf()
+        if engine is None:
+            self.skipTest("PyMuPDF not installed")
+        tools = getattr(engine, "TOOLS", None)
+        if tools is not None and hasattr(tools, "mupdf_display_errors"):
+            self.assertFalse(tools.mupdf_display_errors())
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_pdf = Path(tmp) / "corrupt.pdf"
+            bad_pdf.write_bytes(b"not a pdf")
+            with self.assertRaises(Exception):
+                engine.open(str(bad_pdf))

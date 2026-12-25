@@ -2138,6 +2138,36 @@ class AggregatedProjectErrorSummaryTests(unittest.TestCase):
                 [('warning', 'deck_table_overuse')],
             )
 
+    def test_deck_visual_craft_scales_dominant_table_budget_for_long_decks(self) -> None:
+        def _run_case(total_slides: int, table_slides: int) -> list[tuple[str, str]]:
+            with tempfile.TemporaryDirectory() as tmp:
+                svg_dir = Path(tmp) / 'svg_output'
+                svg_dir.mkdir()
+                for idx in range(1, total_slides + 1):
+                    table_block = (
+                        '<g id="tbl" data-pptx-replace-with="table" data-pptx-bounds="72 150 1136 420">'
+                        '<metadata type="application/json">{"schema":"ppt-master.semantic-table.v2",'
+                        '"x":72,"y":150,"width":1136,"height":420,"columns":["A","B"],"rows":[["1","2"]]}</metadata>'
+                        '<rect x="72" y="150" width="1136" height="420" fill="#FFFFFF" stroke="#CCCCCC"/>'
+                        '<text x="90" y="190" font-size="18" fill="#111111">A</text></g>'
+                    ) if idx <= table_slides else (
+                        '<g id="body" data-pptx-bounds="72 150 600 100">'
+                        '<text x="72" y="190" font-size="24" fill="#111111">内容摘要</text></g>'
+                    )
+                    (svg_dir / f'{idx:02d}_slide.svg').write_text(
+                        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" lang="zh-CN" '
+                        f'data-pptx-page-role="{"cover" if idx == 1 else "content"}" '
+                        f'font-family="Arial, Microsoft YaHei">'
+                        f'<rect width="1280" height="720" fill="#FFFFFF"/>{table_block}</svg>',
+                        encoding='utf-8',
+                    )
+                checker = SVGQualityChecker(quick_generate=True)
+                checker.check_directory(str(svg_dir))
+                return [(severity, kind) for severity, kind, _ in checker._visual_craft_issues]
+
+        self.assertEqual(_run_case(28, 5), [])
+        self.assertEqual(_run_case(28, 6), [('warning', 'deck_table_overuse')])
+
     def test_opaque_pattern_overlay_blocks_occluded_gradient_background(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             bad = Path(tmp) / '01_cover_bad.svg'

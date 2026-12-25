@@ -415,6 +415,9 @@ def load_pymupdf() -> ModuleType | None:
             import fitz as pymupdf  # PyMuPDF 1.23
     except (ImportError, OSError):
         return None
+    tools = getattr(pymupdf, "TOOLS", None)
+    if tools is not None and hasattr(tools, "mupdf_display_errors"):
+        tools.mupdf_display_errors(False)
     return pymupdf
 
 

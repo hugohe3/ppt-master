@@ -8669,12 +8669,14 @@ class SVGQualityChecker:
         if non_handout * 2 >= total:
             table_pages = sum(1 for p in self._craft_pages if p['has_table'])
             dominant_tables = sum(1 for p in self._craft_pages if p['dominant_table'])
-            if dominant_tables >= 3 or (table_pages >= 5 and table_pages * 5 >= total * 2):
+            dominant_limit = max(2, (total - 1) // 5)
+            if dominant_tables > dominant_limit or (table_pages >= 5 and table_pages * 5 >= total * 2):
+                limit_hint = '1-2 slides' if dominant_limit == 2 else f'at most {dominant_limit} slides'
                 self._visual_craft_issues.append((
                     'warning',
                     'deck_table_overuse',
                     f'{table_pages}/{total} slides contain tables ({dominant_tables} full-width table slide(s)); '
-                    'limit full-page tables to 1-2 slides and convert multi-region, process, or quantitative slides into '
+                    f'limit full-page tables to {limit_hint} and convert multi-region, process, or quantitative slides into '
                     'geo_map.py maps, diagrams, or charts.',
                 ))
 
