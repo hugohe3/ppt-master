@@ -35,7 +35,10 @@ def _header(d):
     v, s = d.v, d.v.size
     caption = v.data.get("value_title", "")
     if unit := v.data.get("unit"):
-        caption = f"{caption or v.data['series'][0]['name']} ({unit})"
+        if not caption:
+            caption = f"{v.data['series'][0]['name']} ({unit})"
+        elif "(" not in caption and f"({unit})" not in caption:
+            caption = f"{caption} ({unit})"
     if not caption:
         return 0
     d.label(d.root, caption, v.x, v.y + 0.75 * s, "start", bold=True, note=True)

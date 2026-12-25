@@ -320,6 +320,10 @@ def _validate(value, rule, path):
         if path in ("input.unit", "input.x_unit", "input.secondary_unit") and isinstance(value, str):
             if value != value.strip():
                 raise ValueError(f'{path}: omit leading/trailing spaces. Use a literal suffix like "km", "t" or "%".')
+        if isinstance(value, str) and rule.get("pattern") == _STRING["pattern"] and "\n" in value:
+            raise ValueError(
+                f"{path} must be a single-line string (newlines are not allowed; long labels wrap automatically)"
+            )
         if not isinstance(value, str) or ("pattern" in rule and not re.fullmatch(rule["pattern"], value)):
             raise ValueError(f"{path} must be a string matching {rule.get('pattern', 'text')}")
         if value and rule.get("pattern") in (None, _STRING["pattern"]):

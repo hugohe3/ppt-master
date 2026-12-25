@@ -1946,7 +1946,7 @@ class Group:
 
     def text(self, x: float, y: float, w: float, content: str = "", *, size: float = 20,
              font: str | None = None, color: str = "#1A1917", weight: str = "normal",
-             style: str = "normal", leading: float | None = None, align: str = "start",
+             style: str = "normal", italic: bool = False, leading: float | None = None, align: str = "start",
              valign: str = "top", box_h: float | None = None,
              letter_spacing: float | None = None, opacity: float | None = None,
              spans: Sequence[tuple[str, dict]] | None = None, preserve_space: bool = False,
@@ -1966,6 +1966,10 @@ class Group:
         Rotation uses the measured box center.
         An optional container must enclose the rotated frame in slide coordinates.
         """
+        if italic:
+            if style not in ("normal", "italic"):
+                raise ValueError("Pass either italic=True or style=..., not conflicting values")
+            style = "italic"
         if self._accent_spans is not None and (warp or rotate):
             raise ValueError("Use unrotated, unwarped text inside an accent bar")
         align = _text_align(align)

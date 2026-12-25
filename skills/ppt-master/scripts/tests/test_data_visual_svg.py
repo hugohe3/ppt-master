@@ -1537,3 +1537,13 @@ class ExpansionTests(unittest.TestCase):
                 self.assertIn("02.svg", json.loads(error)["error"])
                 self.assertEqual(second.read_text(), invalid)
                 self.assertEqual(self.first.read_text(), valid)
+
+    def test_waterfall_header_avoids_duplicate_unit_and_newline_category_message_is_clear(self):
+        wf = dict(_spec("waterfall_chart"), unit="k", value_title="Per Branch (£k / Year)")
+        rendered = render(wf)
+        self.assertIn("Per Branch (£k / Year)", rendered)
+        self.assertNotIn("(£k / Year) (k)", rendered)
+
+        bad_cat = dict(_spec(), categories=["Line 1\nLine 2", "B", "C", "D"])
+        with self.assertRaisesRegex(ValueError, "single-line string"):
+            render(bad_cat)

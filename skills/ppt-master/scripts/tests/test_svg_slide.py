@@ -1886,3 +1886,14 @@ class SlideHashSyncTests(unittest.TestCase):
         paths = [el for el in root.iter() if el.tag.endswith("}path")]
         self.assertEqual(len(paths), 1)
         self.assertEqual(paths[0].get("filter"), "url(#cut-shadow)")
+
+    def test_text_accepts_italic_boolean_shorthand(self) -> None:
+        slide = Slide(1280, 720, project_path=self.project)
+        with slide.group("note") as g:
+            g.text(72, 72, 400, "Illustrative cohort", size=18, italic=True)
+            with self.assertRaisesRegex(ValueError, "italic"):
+                g.text(72, 120, 400, "Conflict", size=18, italic=True, style="oblique")
+        root = ET.parse(slide.save(self.page)).getroot()
+        texts = [el for el in root.iter() if el.tag.endswith("}text")]
+        self.assertEqual(len(texts), 1)
+        self.assertEqual(texts[0].get("font-style"), "italic")
