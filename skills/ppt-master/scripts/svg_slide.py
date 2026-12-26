@@ -1454,7 +1454,9 @@ class Slide:
             from stamp_native_fallbacks import NativeFallbackStampError, prepare_native_fallback_baselines
 
             try:
-                stamped, *_ = prepare_native_fallback_baselines(xml.encode("utf-8"), Path("slide.svg"))
+                stamped, *_ = prepare_native_fallback_baselines(
+                    xml.encode("utf-8"), Path("slide.svg"), allow_pending_visuals=True,
+                )
             except NativeFallbackStampError as exc:
                 raise ValueError(str(exc)) from exc
             return stamped.decode("utf-8")

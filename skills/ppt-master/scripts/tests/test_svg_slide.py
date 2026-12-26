@@ -36,6 +36,11 @@ if str(_SCRIPTS_DIR) not in sys.path:
 
 from diagram_layout.colors import _luminance  # noqa: E402
 from pptx_to_svg.preset_authoring import connector_target, validate_authored_preset_tree  # noqa: E402
+from stamp_native_fallbacks import (  # noqa: E402
+    NativeFallbackStampError,
+    prepare_native_fallback_baselines,
+    stamp_file,
+)
 from svg_draft import Draft  # noqa: E402
 from svg_quality.checker import SVGQualityChecker  # noqa: E402
 from svg_slide import Grid, Rect, Slide  # noqa: E402
@@ -469,6 +474,91 @@ class PageTests(unittest.TestCase):
         for fields in ({"formula": "v"}, {"href": "https://example.com"}):
             with self.subTest(fields=fields), self.assertRaisesRegex(ValueError, "Native object"):
                 preview.text(30, 30, 200, spans=[("Value", fields)])
+
+    def test_native_object_shares_a_page_with_declared_visuals(self) -> None:
+        custom_payload = {
+            "schema": "ppt-master.semantic-table.v2",
+            "rows": [["Value"]],
+            "style": {"body_text": "#1A1917"},
+        }
+        chart_spec = {
+            "type": "column_chart", "frame": [40, 160, 560, 320],
+            "categories": ["A", "B"], "series": [{"name": "Data", "values": [5, 7]}],
+        }
+        table_spec = {
+            "type": "record_table", "frame": [660, 160, 474, 280],
+            "headers": ["Region", "Net"], "rows": [["East", 20], ["North", 10]],
+        }
+
+        # Page 1: native_object before declared chart (linked) and table.
+        with self.slide.native_object("custom", custom_payload, bounds=(40, 60, 240, 60)) as g:
+            g.text(50, 80, 200, "Value", size=18)
+        self.slide.chart("sales", chart_spec, href="https://example.com")
+        self.slide.table("totals", table_spec)
+        self.slide.save(self.page)
+
+        # Page 2: declared chart and table before native_object.
+        page2 = self.output / "02.svg"
+        slide2 = Slide(project_path=self.project)
+        slide2.chart("sales", chart_spec)
+        slide2.table("totals", table_spec)
+        with slide2.native_object("custom", custom_payload, bounds=(40, 60, 240, 60)) as g:
+            g.text(50, 80, 200, "Value", size=18)
+        slide2.save(page2)
+
+        signed_by_page = {}
+        for path in (self.page, page2):
+            root = ET.parse(path).getroot()
+            custom = root.find("./{*}g[@id='custom']")
+            self.assertIsNotNone(custom)
+            signed = custom.get("data-pptx-fallback-sha256")
+            self.assertTrue(signed)
+            signed_by_page[path] = signed
+            for stub_id in ("sales", "totals"):
+                stub = root.find(f".//{{*}}g[@id='{stub_id}']")
+                self.assertIsNotNone(stub)
+                self.assertEqual(set(stub.attrib), {"id", "data-pptx-visual-spec"})
+            # Tools that edit saved pages must still ask for expansion first.
+            with self.assertRaisesRegex(NativeFallbackStampError, "data_visual_svg.py expand"):
+                stamp_file(path, write=True)
+
+        self.assertEqual(json.loads(_run_cli("data_visual_svg.py", "expand", self.project))["expanded"], 4)
+        for path, signed in signed_by_page.items():
+            self.assertEqual(stamp_file(path, write=False), (3, 0, False))
+            self.assertEqual(ET.parse(path).getroot().find("./{*}g[@id='custom']")
+                             .get("data-pptx-fallback-sha256"), signed)
+            xml, *_ = convert_svg_to_slide_shapes(path, resource_root=self.project, native_objects=True)
+            self.assertEqual(xml.count("<p:graphicFrame>"), 3)
+
+        # Verify canonical checker (0 errors / 0 warnings) and full CLI native export preflight.
+        quality = json.loads(_run_cli(
+            "svg_quality_checker.py", self.project, "--quick-generate", "--canonical-authoring",
+            "--stage", "final", "--receipt", "json",
+        ))
+        self.assertEqual((quality["status"], quality["blocking_count"], quality["warning_count"]), ("passed", 0, 0))
+        _run_cli("svg_to_pptx.py", self.project, "--quick-generate", "--draft", "--native-charts-and-tables")
+        draft = self.project / "validation" / "preview" / "draft.pptx"
+        delivery = json.loads(_run_cli("pptx_delivery_check.py", draft, "--json"))
+        self.assertEqual((delivery["status"], delivery["blocking_count"], delivery["warning_count"]), ("passed", 0, 0))
+        report = json.loads(draft.with_suffix(".report.json").read_text(encoding="utf-8"))
+        self.assertEqual(report["status"], "passed", report["checks"])
+        package = report["package"]
+        self.assertEqual((package["slides"], package["charts"], package["tables"], package["workbooks"]), (2, 2, 4, 2))
+
+        # Composition-time allow_pending_visuals must still reject malformed, conflicting, or nested stubs.
+        stub = '<g id="sales" data-pptx-visual-spec="1"><metadata type="application/json">{}</metadata></g>'
+        invalid_cases = [
+            '<g id="sales" data-pptx-visual-spec=""><metadata type="application/json">{}</metadata></g>',
+            '<g id="sales" data-pptx-visual-spec="1" data-pptx-native="formula"><metadata type="application/json">{}</metadata></g>',
+            '<g id="sales" data-pptx-visual-spec="1" data-pptx-fallback-sha256="bad"><metadata type="application/json">{}</metadata></g>',
+            '<g id="sales" data-pptx-visual-spec="1"><metadata type="application/json">{}</metadata><rect width="10" height="10"/></g>',
+            f'<g id="outer" data-pptx-replace-with="table">{stub}</g>',
+            f'<g id="outer" data-pptx-native="table">{stub}</g>',
+        ]
+        for body in invalid_cases:
+            svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">{body}</svg>'.encode("utf-8")
+            with self.subTest(body=body), self.assertRaises(NativeFallbackStampError):
+                prepare_native_fallback_baselines(svg, Path("slide.svg"), allow_pending_visuals=True)
 
     def test_morph_and_clamped_visual_bounds(self) -> None:
         self.slide.group("edge").rect(-10, -10, 1300, 100, fill="#11AABB")

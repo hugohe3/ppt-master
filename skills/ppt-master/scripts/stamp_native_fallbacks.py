@@ -28,6 +28,7 @@ from xml.etree import ElementTree as ET
 from xml.parsers import expat
 
 from console_encoding import configure_utf8_stdio
+from hyperlink_contract import anchor_wrapped_group
 from pptx_shapes import NATIVE_FALLBACK_SHA256_ATTR
 from pptx_to_svg.preset_shorthand import reject_preset_shorthands
 from svg_to_pptx.native_objects import (
@@ -36,9 +37,13 @@ from svg_to_pptx.native_objects import (
     stamp_native_fallback_baseline,
     validate_native_object_marker,
 )
+from svg_to_pptx.native_objects.marker_attributes import (
+    LEGACY_REPLACE_WITH_ATTR,
+    REPLACE_WITH_ATTR,
+)
 from svg_to_pptx.native_objects.marker_status import native_marker_status_errors
 from svg_write_guard import SvgWriteConflict, guarded_svg_replace, reject_svg_symlinks
-from svg_xml import reject_boolean_stubs
+from svg_xml import is_svg_element, reject_boolean_stubs
 
 
 _FALLBACK_ATTR_BYTES = NATIVE_FALLBACK_SHA256_ATTR.encode("ascii")
@@ -175,9 +180,53 @@ def _patch_document(
     return patched, len(patches)
 
 
+_VISUAL_SPEC_ATTR = "data-pptx-visual-spec"
+_FORBIDDEN_VISUAL_STUB_ANCESTOR_ATTRS = (
+    "transform",
+    REPLACE_WITH_ATTR,
+    LEGACY_REPLACE_WITH_ATTR,
+    _VISUAL_SPEC_ATTR,
+)
+
+
+def _is_pending_visual_stub(
+    elem: ET.Element,
+    root: ET.Element,
+    parent_map: dict[ET.Element, ET.Element],
+) -> bool:
+    """Return True only for a standalone declarative chart/table stub shell."""
+    key = elem.get("id")
+    if (
+        not is_svg_element(elem, "g", root=root)
+        or elem.get(_VISUAL_SPEC_ATTR) != "1"
+        or not key
+        or set(elem.attrib) != {"id", _VISUAL_SPEC_ATTR}
+        or len(elem) != 1
+        or not is_svg_element(elem[0], "metadata", root=root)
+        or elem[0].attrib != {"type": "application/json"}
+        or len(elem[0])
+        or (elem.text or "").strip()
+        or (elem[0].tail or "").strip()
+    ):
+        return False
+    parent = parent_map.get(elem)
+    if parent is not None and anchor_wrapped_group(parent) is elem:
+        parent = parent_map.get(parent)
+    while parent is not None:
+        if (
+            parent is not root
+            and not is_svg_element(parent, "g", root=root)
+        ) or any(attr in parent.attrib for attr in _FORBIDDEN_VISUAL_STUB_ANCESTOR_ATTRS):
+            return False
+        parent = parent_map.get(parent)
+    return True
+
+
 def _validated_svg_first_digests(
     root: ET.Element,
     path: Path,
+    *,
+    allow_pending_visuals: bool = False,
 ) -> tuple[dict[ET.Element, str], int]:
     # A fallback may depend on geometry in document-level definitions.
     try:
@@ -195,6 +244,8 @@ def _validated_svg_first_digests(
     status_errors: list[str] = []
     for element in root.iter():
         if _local_name(element.tag) == "metadata":
+            continue
+        if allow_pending_visuals and _is_pending_visual_stub(element, root, parent_map):
             continue
         marker_id = element.get("id") or element.get("data-name") or "<unnamed>"
         status_errors.extend(
@@ -236,13 +287,22 @@ def _validated_svg_first_digests(
 def prepare_native_fallback_baselines(
     source: bytes,
     path: Path,
+    *,
+    allow_pending_visuals: bool = False,
 ) -> tuple[bytes, int, int, int]:
-    """Validate and plan fallback baselines for one in-memory SVG document."""
+    """Validate and plan fallback baselines for one in-memory SVG document.
+
+    ``allow_pending_visuals`` is for pages still being composed: valid
+    declarative chart/table stubs are left alone because
+    ``data_visual_svg.py expand`` signs expanded native markers.
+    """
     try:
         root = ET.fromstring(source)
     except ET.ParseError as exc:
         raise NativeFallbackStampError(f"{path.name}: invalid SVG XML: {exc}") from exc
-    digests, json_authoritative = _validated_svg_first_digests(root, path)
+    digests, json_authoritative = _validated_svg_first_digests(
+        root, path, allow_pending_visuals=allow_pending_visuals,
+    )
     patched, restamped = _patch_document(source, root, digests)
     return patched, len(digests), json_authoritative, restamped
 
