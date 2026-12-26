@@ -68,3 +68,8 @@ def classify_paragraph_block(
 def nested_positional_tspan_errors(root: ET.Element) -> list[str]:
     """Return shared diagnostics for unsupported nested baseline jumps."""
     return _flatten_module().nested_positional_tspan_errors(root)
+
+
+def has_mergeable_leading_text(text_el: ET.Element) -> bool:
+    """Return whether direct text under <text> opens a mergeable first visual line."""
+    return _flatten_module().has_mergeable_leading_text(text_el)

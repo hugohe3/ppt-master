@@ -308,6 +308,78 @@ class TextBaselineTests(unittest.TestCase):
                     text = ''.join(t.text for t in shape.findall('.//a:t', NS))
                     self.assertEqual(text, 'AlphaBeta' if expected in ('line', 'paragraph') else expected)
 
+    def test_first_line_leading_space_survives_multiline_text(self) -> None:
+        for space, lead, expected in (
+            ('xml:space="preserve"', '   ', '   '),
+            ('xml:space="preserve"', '\u3000\u3000', '\u3000\u3000'),
+            ('', '   ', ''),
+            ('', '\u00a0\u00a0', '\u00a0\u00a0'),
+        ):
+            for kind, markers in (
+                ('soft', 'data-paragraph-join-space="1"'),
+                ('hard', 'data-paragraph-soft-break="0" data-paragraph-line-break="1"'),
+            ):
+                for flow in ('split', 'preserve', 'reflow'):
+                    with self.subTest(space=space, lead=lead, kind=kind, flow=flow):
+                        body = (f'<text x="100" y="150" font-size="20" {space}>{lead}Alpha'
+                                f'<tspan x="100" dy="24" {markers}>Beta</tspan></text>')
+                        slide = self._export(body, text_flow=flow)
+                        shapes = slide.findall('.//p:sp', NS)
+                        if flow == 'split':
+                            self.assertEqual(len(shapes), 2)
+                            self.assertEqual(
+                                [''.join(t.text for t in sp.findall('.//a:t', NS)) for sp in shapes],
+                                [f'{expected}Alpha', 'Beta'],
+                            )
+                            continue
+                        self.assertEqual(len(shapes), 1)
+                        paragraphs = [
+                            ''.join(t.text for t in p.findall('.//a:t', NS))
+                            for p in shapes[0].findall('.//a:p', NS)
+                        ]
+                        breaks = shapes[0].findall('.//a:br', NS)
+                        if flow == 'preserve':
+                            self.assertEqual(len(breaks), 1)
+                            self.assertEqual(paragraphs, [f'{expected}AlphaBeta'])
+                        elif kind == 'soft':
+                            self.assertEqual(breaks, [])
+                            self.assertEqual(paragraphs, [f'{expected}Alpha Beta'])
+                        else:
+                            self.assertEqual(breaks, [])
+                            self.assertEqual(paragraphs, [f'{expected}Alpha', 'Beta'])
+
+        # Pure non-XML whitespace first line survives when followed by positive dy.
+        for lead in ('\u3000\u3000', '\u00a0\u00a0'):
+            for flow in ('preserve', 'reflow'):
+                with self.subTest(pure_lead=lead, flow=flow):
+                    body = (
+                        f'<text x="100" y="150" font-size="20" xml:space="preserve">{lead}'
+                        '<tspan x="100" dy="24" data-paragraph-soft-break="0" '
+                        'data-paragraph-line-break="1">Second</tspan></text>'
+                    )
+                    shape = self._single_shape(self._export(body, text_flow=flow))
+                    paragraphs = [
+                        ''.join(t.text for t in p.findall('.//a:t', NS))
+                        for p in shape.findall('.//a:p', NS)
+                    ]
+                    if flow == 'preserve':
+                        self.assertEqual(len(shape.findall('.//a:br', NS)), 1)
+                        self.assertEqual(paragraphs, [f'{lead}Second'])
+                    else:
+                        self.assertEqual(paragraphs, [lead, 'Second'])
+
+        # Non-XML whitespace ahead of a dy="0" first tspan must not break paragraph merging.
+        dy_zero = (
+            '<text x="100" y="150" font-size="20" xml:space="preserve">\u3000'
+            '<tspan x="100" dy="0">First</tspan>'
+            '<tspan x="100" dy="24">Second</tspan></text>'
+        )
+        for flow in ('preserve', 'reflow'):
+            with self.subTest(dy_zero=True, flow=flow):
+                shape = self._single_shape(self._export(dy_zero, text_flow=flow))
+                text = ''.join(t.text for t in shape.findall('.//a:t', NS))
+                self.assertEqual(text, 'FirstSecond' if flow == 'preserve' else 'First Second')
+
     def test_split_lines_each_use_their_own_default_spacing_baseline(self) -> None:
         slide = self._export(
             '<text x="100" y="200" font-size="40" font-family="Microsoft YaHei">'

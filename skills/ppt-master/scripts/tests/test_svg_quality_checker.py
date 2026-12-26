@@ -1572,6 +1572,49 @@ class SVGQualityCheckerBoundsTests(unittest.TestCase):
             any('Cannot verify' in warning for warning in result['warnings'])
         )
 
+    def test_preserved_and_unicode_leading_whitespace_match_exporter_lines(self) -> None:
+        def resolve_lines(svg_fragment: str):
+            root = _parse_svg(svg_fragment)
+            text_el = root.find(f'.//{{{SVG_NS}}}text')
+            self.assertIsNotNone(text_el)
+            parent_by_id = {id(child): parent for parent in root.iter() for child in list(parent)}
+            font_sizes = checker_module._resolve_project_font_sizes(root)
+            letter_spacings = checker_module._resolve_project_letter_spacings(root, font_sizes)
+            return root, SVGQualityChecker._positioned_text_lines(
+                text_el, parent_by_id, font_sizes, letter_spacings,
+            )
+
+        # Preserved first-line indent is counted in checker line text & overflow bounds.
+        root_overflow, lines_indent = resolve_lines(
+            '<g id="module" data-pptx-bounds="0 0 1280 720">'
+            '<text x="1190" y="30" font-size="20" xml:space="preserve">'
+            '\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000'
+            '<tspan x="1190" dy="28">Second</tspan>'
+            '</text></g>'
+        )
+        self.assertIsNotNone(lines_indent)
+        self.assertEqual(
+            [''.join(run['text'] for run in line[3]) for line in lines_indent],
+            ['\u3000' * 8, 'Second'],
+        )
+        res = _empty_result()
+        SVGQualityChecker()._check_text_bounds(root_overflow, res)
+        self.assertTrue(any('canvas' in err or 'overflow' in err or 'exceeds' in err for err in res['errors']), res)
+
+        # Unicode whitespace before an explicit dy="0" row must keep normal two-line resolution.
+        _, lines_dy0 = resolve_lines(
+            '<g id="module" data-pptx-bounds="0 0 1000 1000">'
+            '<text x="10" y="30" font-size="20" xml:space="preserve">'
+            '\u3000<tspan x="10" dy="0">First</tspan>'
+            '<tspan x="10" dy="28">Second</tspan>'
+            '</text></g>'
+        )
+        self.assertIsNotNone(lines_dy0)
+        self.assertEqual(
+            [''.join(run['text'] for run in line[3]) for line in lines_dy0],
+            ['First', 'Second'],
+        )
+
     def test_existing_all_tspan_and_inline_single_line_forms_still_resolve(self) -> None:
         cases = {
             'all_tspan': (
