@@ -121,34 +121,11 @@ OpenAI backend notes:
 - Generation and edit responses print `Request ID` (from `x-request-id`) and token `Usage` (`text_in`/`image_in` from `input_tokens_details`, falling back to aggregate `in` when neither detail is present, plus `out` from `output_tokens`, and `total` from `total_tokens` when no input count is reported), and HTTP, invalid-JSON, and empty-data errors include `[request_id=...]` when the header is returned. Compatible endpoints that omit these fields still save images normally.
 
 Gemini backend notes:
-- `gemini-nano-banana-3` is the default Gemini model. In Gemini Developer API mode (the default), requests pin `api_version="v1beta"` so routing stays consistent across `google-genai` 2.x and 3.x (and `/v1beta`-only proxies); set `GEMINI_API_VERSION` (or `GOOGLE_GENAI_API_VERSION`) to override the API version. Requests send `thinking_level="MINIMAL"` for `gemini-nano-banana-3`, `gemini-nano-banana-2.1`, and `gemini-3.1-flash-image`.
-- **Vertex AI mode**: set `GEMINI_USE_VERTEXAI=true` (or `GOOGLE_GENAI_USE_VERTEXAI=true`; also enabled automatically when any `GEMINI_VERTEX_*` key is set; set `GEMINI_USE_VERTEXAI=false` to force Developer API mode even if `GOOGLE_CLOUD_*` or `GOOGLE_GENAI_USE_VERTEXAI` are in the shell).
-  - **Authentication**: supports standard Google Cloud Application Default Credentials (`GEMINI_VERTEX_PROJECT` / `GOOGLE_CLOUD_PROJECT` + `GOOGLE_APPLICATION_CREDENTIALS` or `gcloud auth application-default login`) and Vertex AI Express Mode (`GEMINI_VERTEX_API_KEY` / `VERTEX_API_KEY`, or `GEMINI_API_KEY` / `GOOGLE_API_KEY` when no project or ADC file is set).
-  - **Regional endpoint**: configure `GEMINI_VERTEX_LOCATION` (or `GOOGLE_CLOUD_LOCATION`) with any Vertex AI location — regional (`us-central1`, `europe-west4`, `asia-northeast1`, etc. → `https://{location}-aiplatform.googleapis.com`), multi-regional (`us` / `eu` → `https://aiplatform.{location}.rep.googleapis.com`), or `global` (default → `https://aiplatform.googleapis.com`). To target a specific regional host, Private Service Connect address, or proxy explicitly, set `GEMINI_VERTEX_ENDPOINT` (or `GEMINI_BASE_URL` as fallback) to the `http://` or `https://` root URL before `/{api_version}`; when `GEMINI_VERTEX_LOCATION` is omitted, an official Vertex AI host infers its matching location automatically.
-  - **API version**: defaults to `v1beta1` in Vertex AI mode and can be overridden with `GEMINI_API_VERSION` (or `GOOGLE_GENAI_API_VERSION`), e.g. `v1` or `v1beta1`.
-  - **Model**: `--model` / manifest item `"model"` overrides `GEMINI_VERTEX_MODEL`, then `GEMINI_MODEL`, then `gemini-nano-banana-3`. Accepts both bare model IDs (e.g. `gemini-2.5-flash-image`, `gemini-nano-banana-3`) and Vertex AI resource paths (`publishers/google/models/...`, `projects/.../locations/.../publishers/google/models/...`).
+- `gemini-nano-banana-3` is the default model in both modes. Override it with `GEMINI_MODEL`, CLI `--model`, or manifest item `"model"`. The Developer API defaults to `v1beta` for compatibility with `/v1beta`-only proxies. Requests send `thinking_level="MINIMAL"` for `gemini-nano-banana-3`, `gemini-nano-banana-2.1`, and `gemini-3.1-flash-image`.
 - `GEMINI_BACKGROUND` (`auto` / `opaque` / `transparent`, overridden by `--background` or per-item `"background"`) is supported on `gemini-nano-banana-3` and requires Python 3.11+ and `google-genai>=3.8.0` (plain generation without `background` still runs on older Python 3.10-compatible `google-genai` releases). In single-image mode, explicit `opaque` and `transparent` require Pillow to verify the returned image alpha before saving, and any `.webp` output requires Pillow with WebP support; `--manifest` mode always requires Pillow to validate both new outputs and existing `Generated` files. Single-image calls without a recognized output extension (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.bmp`, `.tif`, `.tiff`) default to `.png`; when a recognized output extension is supplied, `transparent` accepts only `.png` or `.webp`. Inherited `GEMINI_BACKGROUND=auto` is ignored on older Gemini models.
 - Streaming skips `thought` parts, fails immediately without retries when a chunk reports an active `prompt_feedback.block_reason` (ignoring empty, `NONE`, `BLOCKED_REASON_UNSPECIFIED`, and `BLOCK_REASON_UNSPECIFIED` placeholders) or a policy/safety/recitation candidate `finish_reason` (`SAFETY`, `IMAGE_SAFETY`, `PROHIBITED_CONTENT`, `IMAGE_PROHIBITED_CONTENT`, `BLOCKLIST`, `SPII`, `RECITATION`, `IMAGE_RECITATION`, `MODEL_ARMOR`, or `JAILBREAK`) or when multiple final images are returned in one single-image call, and keeps empty, text-only (`finish_reason=STOP`), and `NO_IMAGE` outcomes retryable.
-
-Example `.env` for Gemini on Vertex AI:
-
-```env
-IMAGE_BACKEND=gemini
-GEMINI_USE_VERTEXAI=true
-GEMINI_VERTEX_PROJECT=your-gcp-project-id
-# Regional (us-central1, europe-west4, asia-northeast1, ...), multi-regional (us, eu), or global
-GEMINI_VERTEX_LOCATION=us-central1
-# Optional explicit regional/custom endpoint override (root URL before /{api_version})
-# GEMINI_VERTEX_ENDPOINT=https://us-central1-aiplatform.googleapis.com
-# Optional API version (default in Vertex AI mode: v1beta1; e.g. v1 / v1beta1)
-GEMINI_API_VERSION=v1
-# Optional model override (GEMINI_VERTEX_MODEL overrides GEMINI_MODEL in Vertex AI mode)
-# GEMINI_MODEL=gemini-2.5-flash-image
-# ADC credentials path (optional if gcloud application-default login is configured)
-# GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json
-# Or Vertex AI Express Mode with an API key instead of project/ADC:
-# GEMINI_VERTEX_API_KEY=your-vertex-api-key
-```
+- Set `GEMINI_USE_VERTEXAI=true` to use Vertex AI with `IMAGE_BACKEND=gemini`. For standard Vertex AI, configure `GEMINI_VERTEX_PROJECT` and Application Default Credentials through `GOOGLE_APPLICATION_CREDENTIALS` or `gcloud auth application-default login`. Set `GEMINI_VERTEX_LOCATION` for a regional or multi-regional endpoint. The default location is `global`.
+- Set `GEMINI_VERTEX_API_KEY` for Vertex AI Express Mode. To override the SDK's Vertex AI endpoint, set `GEMINI_VERTEX_ENDPOINT` to the base URL before the API version path. Vertex AI defaults to `v1beta1`. Use `GEMINI_API_VERSION` to override the API version in either mode.
 
 Example `.env` for Agnes AI through the OpenAI-compatible backend:
 

@@ -33,8 +33,7 @@ Supported keys:
   IMAGE_BACKEND    (required) backend name
 
   Provider-specific keys are used for credentials and overrides, for example:
-    GEMINI_API_KEY / GEMINI_MODEL / GEMINI_BASE_URL / GEMINI_API_VERSION
-    GEMINI_USE_VERTEXAI / GEMINI_VERTEX_PROJECT / GEMINI_VERTEX_LOCATION / GEMINI_VERTEX_ENDPOINT
+    GEMINI_API_KEY / GEMINI_MODEL / GEMINI_BASE_URL
     OPENAI_API_KEY / OPENAI_MODEL / OPENAI_BASE_URL
     QWEN_API_KEY / QWEN_MODEL / QWEN_BASE_URL
     ZHIPU_API_KEY / ZHIPU_MODEL / ZHIPU_BASE_URL
@@ -69,11 +68,7 @@ ENV_PATH = resolve_env_path()
 IMAGE_ENV_PREFIXES = (
     "IMAGE_",
     "GEMINI_",
-    "GOOGLE_GENAI_",
-    "GOOGLE_CLOUD_",
     "GOOGLE_APPLICATION_CREDENTIALS",
-    "GOOGLE_API_KEY",
-    "VERTEX_",
     "OPENAI_",
     "MINIMAX_",
     "STABILITY_",
@@ -106,10 +101,10 @@ BACKEND_REGISTRY = {
     "gemini": {
         "module": "backend_gemini",
         "tier": "core",
-        "label": "Google Gemini / Vertex AI",
+        "label": "Google Gemini",
         "default_model": "gemini-nano-banana-3",
         "default_image_size": "1K",
-        "key_hint": "GEMINI_API_KEY or Vertex AI (GEMINI_USE_VERTEXAI=true)",
+        "key_hint": "GEMINI_API_KEY or GEMINI_USE_VERTEXAI=true",
         "aliases": ["google"],
     },
     "openai": {
