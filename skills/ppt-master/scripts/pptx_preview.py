@@ -330,6 +330,34 @@ def _chartex_preview(pptx: Path, out: Path, png_dir: Path, targets: list[Path], 
     }
 
 
+def _office_diff(pptx: Path, out: Path, pngs: list[Path], targets: list[Path], reference: Path | bool) -> dict:
+    """Prefer project screenshots, falling back to only this run's LibreOffice PNGs."""
+    try:
+        from powerpoint_diff import compare_with_powerpoint, slide_pngs
+
+        selected = None
+        if reference is True:
+            project = pptx.parent
+            if pptx.match("validation/preview/draft.pptx"):
+                project = pptx.parents[2]
+            elif project.name == "exports":
+                project = project.parent
+            reference = project / ".preview"
+            selected = slide_pngs(reference) if reference.is_dir() else []
+            if not selected:
+                reference, selected = pngs[0].parent, pngs
+        result = compare_with_powerpoint(
+            pptx, reference, out_dir=out / "office_diff", reference_pngs=selected, protected_paths=targets,
+        )
+        return {
+            **{key: value for key, value in result.items() if key != "slides"},
+            "reference_dir": str(reference),
+            "review_slides": [page["slide"] for page in result.get("slides", []) if page["needs_review"]],
+        }
+    except Exception as exc:  # noqa: BLE001 — optional comparison cannot invalidate a saved preview
+        return {"status": "render_failed", "reason": str(exc) or type(exc).__name__}
+
+
 def _preview(args: argparse.Namespace, engine: ModuleType | None) -> dict:
     source = args.pptx.absolute()
     draft = source.match("validation/preview/draft.pptx")
@@ -403,6 +431,8 @@ def _preview(args: argparse.Namespace, engine: ModuleType | None) -> dict:
     if odp is not None:
         summary["odp"] = str(odp)
     summary.update(_chartex_preview(pptx, out, png_dir, targets, draft=draft))
+    if args.office_diff is not None:
+        summary["office_diff"] = _office_diff(pptx, out, pngs, targets, args.office_diff)
     return summary
 
 
@@ -430,6 +460,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--dpi", type=int, default=150, help="PNG resolution (default: 150).")
     parser.add_argument("--no-pdf-toc", action="store_true", help="Skip adding slide bookmarks with PyMuPDF.")
+    parser.add_argument(
+        "--office-diff", type=Path, nargs="?", const=True, metavar="REF_DIR",
+        help="Compare PowerPoint with REF_DIR, project .preview or the current LibreOffice PNGs.",
+    )
     parser.add_argument("--json", action="store_true", help="Print a compact JSON summary.")
     return parser
 
@@ -459,6 +493,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Slides {summary['chartex_slides']}: {summary['chartex_preview_note']}")
         if "odp" in summary:
             print(f"ODP: {summary['odp']}")
+        if "office_diff" in summary:
+            diff = summary["office_diff"]
+            print(f"PowerPoint: {diff['status']}", diff.get("reason") or diff.get("out_dir", ""))
     return 0
 
 

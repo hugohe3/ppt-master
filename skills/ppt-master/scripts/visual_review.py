@@ -196,7 +196,9 @@ def parse_slide_canvas(svg_content: str, page_name: str) -> dict:
     }
 
 
-def render_pages(server_url: str, pages: list[str], preview_dir: Path) -> list[dict]:
+def render_pages(
+    server_url: str, pages: list[str], preview_dir: Path, *, diagnostics: bool = False,
+) -> list[dict]:
     """Render all requested pages in a single browser session.
 
     Each render: page.goto(server_url) anchors the base URL so the SVG's
@@ -270,6 +272,13 @@ def render_pages(server_url: str, pages: list[str], preview_dir: Path) -> list[d
                     except Exception as exc:  # noqa: BLE001 — optional analysis cannot fail a saved render
                         rec['all_background'] = False
                         warnings = [f'pixel check skipped ({exc})']
+                    if diagnostics:
+                        try:
+                            from visual_diagnostics import diagnose_page
+
+                            rec['visual_diagnostics'] = diagnose_page(pg, preview_dir.parent, canvas, warnings)
+                        except Exception as exc:  # noqa: BLE001 — keep the original screenshot and warnings
+                            warnings.append(f'visual diagnostics skipped ({exc})')
                     if warnings:
                         rec['pixel_warnings'] = warnings
                 finally:
@@ -375,6 +384,10 @@ def build_parser() -> argparse.ArgumentParser:
         '--contact-sheet', nargs='?', type=Path, const=True, metavar='PATH',
         help='Write a labeled PNG grid (default path: <project>/.preview/contact_sheet.png).',
     )
+    parser.add_argument(
+        '--diagnostics', action='store_true',
+        help='Report advisory local text contrast, canvas overflow and image density findings.',
+    )
     return parser
 
 
@@ -421,7 +434,7 @@ def main(argv: list[str] | None = None) -> int:
 
     with file_lock(lock_path, timeout=args.lock_timeout):
         try:
-            records = render_pages(server_url, pages, preview_dir)
+            records = render_pages(server_url, pages, preview_dir, diagnostics=args.diagnostics)
         except Exception as e:  # noqa: BLE001 — browser launch failure
             _safe_print(f'browser session failed: {type(e).__name__}: {e}')
             _safe_print(
