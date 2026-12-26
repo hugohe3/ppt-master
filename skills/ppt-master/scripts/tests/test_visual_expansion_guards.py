@@ -19,8 +19,10 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 from data_visual_svg import main
+from finalize_svg import finalize_project
 from svg_quality.checker import SVGQualityChecker
 from svg_to_pptx.drawingml.converter import SvgNativeConversionError, convert_svg_to_slide_shapes
+from svg_xml import reject_fragment_stubs
 from visualization_layout import render
 
 PAPER = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">'
@@ -169,9 +171,37 @@ class VisualExpansionTests(unittest.TestCase):
         self.slide.write_text(page, encoding="utf-8")
         message = "Unexpanded data-pptx-visual-spec"
         self.assertIn(message, "\n".join(SVGQualityChecker().check_file(str(self.slide))["errors"]))
+        with self.assertRaisesRegex(ValueError, message):
+            reject_fragment_stubs(ET.parse(self.slide).getroot(), source="01.svg")
         for native in (False, True):
             with self.assertRaisesRegex(SvgNativeConversionError, message):
                 self._convert(native)
+
+    def test_finalize_project_rejects_unexpanded_visual_spec_until_expanded(self):
+        svg_output = self.project / "svg_output"
+        svg_output.mkdir()
+        page = svg_output / "01.svg"
+        page.write_bytes(_host(CHART))
+        options = {
+            "embed_icons": True,
+            "align_images": True,
+            "flatten_text": True,
+            "materialize_geometry": True,
+        }
+        err = io.StringIO()
+        with redirect_stderr(err):
+            ok = finalize_project(self.project, options, quiet=True)
+        self.assertFalse(ok)
+        self.assertIn("Unexpanded data-pptx-visual-spec", err.getvalue())
+        self.assertFalse((self.project / "svg_final").exists())
+
+        self.assertEqual(_cli("expand", str(page))[0], 0)
+        err = io.StringIO()
+        with redirect_stderr(err):
+            ok = finalize_project(self.project, options, quiet=True)
+        self.assertTrue(ok, err.getvalue())
+        finalized = (self.project / "svg_final" / "01.svg").read_bytes()
+        self.assertNotIn(b"data-pptx-visual-spec", finalized)
 
     def test_mid_batch_failure_restores_only_unchanged_outputs(self):
         replace = os.replace

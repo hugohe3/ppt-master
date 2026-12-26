@@ -30,6 +30,8 @@ MERMAID_ATTR = "data-pptx-mermaid"
 MERMAID_FIX = "Run mermaid_to_svg.py expand <project> before processing the slide."
 BOOLEAN_ATTR = "data-pptx-boolean"
 BOOLEAN_FIX = "Run shape_boolean_svg.py expand <project> before processing the slide."
+VISUAL_SPEC_ATTR = "data-pptx-visual-spec"
+VISUAL_SPEC_FIX = "Run data_visual_svg.py expand <project> before processing the slide."
 _OPEN_RE = re.compile(rb"""<([^\s/>]+)(?:[^<>"']|"[^"]*"|'[^']*')*>""")
 _XML_ENCODING_RE = re.compile(r"""<\?xml\s+[^?]*?encoding\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
 
@@ -100,11 +102,23 @@ def reject_mermaid_stubs(root: ET.Element, *, source: str) -> None:
         raise ValueError(f"{source}: Unexpanded {MERMAID_ATTR}. {MERMAID_FIX}")
 
 
+def visual_spec_stubs(root: ET.Element) -> list[ET.Element]:
+    """Include misplaced declarations while ignoring expanded groups."""
+    return [elem for elem in root.iter() if VISUAL_SPEC_ATTR in elem.attrib]
+
+
+def reject_visual_spec_stubs(root: ET.Element, *, source: str) -> None:
+    """Keep consumers independent of declarative chart/table specs."""
+    if visual_spec_stubs(root):
+        raise ValueError(f"{source}: Unexpanded {VISUAL_SPEC_ATTR}. {VISUAL_SPEC_FIX}")
+
+
 def reject_fragment_stubs(root: ET.Element, *, source: str) -> None:
     """Require materialized fragments before preview, finalization or export."""
     reject_component_stubs(root, source=source)
     reject_boolean_stubs(root, source=source)
     reject_mermaid_stubs(root, source=source)
+    reject_visual_spec_stubs(root, source=source)
 
 
 @dataclass
