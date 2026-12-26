@@ -90,7 +90,8 @@ from svg_xml import reject_fragment_stubs, svg_element_spans  # noqa: E402
 
 configure_utf8_stdio()
 
-from annotations import (  # noqa: E402
+from svg_editor import scope  # noqa: E402
+from svg_editor.annotations import (  # noqa: E402
     SVG_NS,
     TEMP_ID_VERSION,
     XLINK_NS,
@@ -1218,6 +1219,7 @@ def create_app(
         modified = []
         failures = []
         conflict = False
+        refresh_snapshot = False
 
         filenames = sorted(set(annotations.keys()) | set(pending_edits.keys()))
         for filename in filenames:
@@ -1340,11 +1342,17 @@ def create_app(
                         'old': chg.get('old'), 'new': chg.get('new'),
                     })
             modified.append(filename)
+            refresh_snapshot |= bool(anns)
             annotations.pop(filename, None)
             pending_edits.pop(filename, None)
             app.config['DRAFT_BASES'].pop(filename, None)
 
         draft_saved = _persist_draft()
+        if refresh_snapshot:
+            try:
+                scope.capture_scope_snapshot(project_path)
+            except (OSError, ValueError, ET.ParseError, RecursionError) as exc:
+                logger.warning('Scope snapshot refresh failed after save: %s', exc)
         if failures:
             return jsonify({
                 'error': 'Failed to save: ' + '; '.join(failures),
@@ -1353,6 +1361,64 @@ def create_app(
             }), 409 if conflict else 500
 
         return jsonify({'status': 'ok', 'files_modified': modified, 'draft_saved': draft_saved})
+
+    def _scope_request(operation) -> dict:
+        data = request.args.to_dict()
+        if request.method == 'POST' and request.get_data():
+            body = request.get_json(silent=True)
+            if not isinstance(body, dict) or body.keys() & data.keys():
+                _abort_json(400, 'Expected a JSON object without duplicate query options')
+            data.update(body)
+        allowed = {'slide'}
+        if operation is scope.verify_project_scope:
+            allowed.add('allow_additions')
+        if data.keys() - allowed or len(request.args.getlist('slide')) > 1:
+            _abort_json(400, 'Expected an object with valid scope options')
+        if 'slide' in data:
+            name = data['slide']
+            if not isinstance(name, str) or not name.endswith('.svg') or _safe_svg_path(name) is None:
+                _abort_json(400, 'Invalid slide name or symlink')
+        if not isinstance(data.get('allow_additions', False), bool):
+            _abort_json(400, 'allow_additions must be a boolean')
+        try:
+            return operation(project_path, **data)
+        except FileNotFoundError as exc:
+            _abort_json(404, str(exc))
+        except SvgWriteConflict as exc:
+            _abort_json(409, str(exc))
+        except (ValueError, ET.ParseError, RecursionError) as exc:
+            _abort_json(400, str(exc))
+        except OSError as exc:
+            _abort_json(500, str(exc))
+
+    @app.route('/api/scope/context')
+    @_with_state_lock
+    def scope_context():
+        _register_svg_namespaces()
+        return jsonify(_scope_request(scope.extract_project_scope_context))
+
+    @app.route('/api/scope/verify', methods=['POST'])
+    @_with_state_lock
+    def scope_verify():
+        return jsonify(_scope_request(scope.verify_project_scope))
+
+    @app.route('/api/scope/rollback', methods=['POST'])
+    @_with_state_lock
+    def scope_rollback():
+        report = _scope_request(scope.rollback_project_scope)
+        for page in report['slides']:
+            name = page['slide']
+            for key in ('ANNOTATIONS', 'PENDING_EDITS', 'DRAFT_BASES'):
+                app.config[key].pop(name, None)
+            if app.config.get('DRAFT_STARTUP'):
+                app.config['DRAFT_STARTUP']['restored'].pop(name, None)
+            path = str(svg_dir / name)
+            with _SLIDE_CACHE_LOCK:
+                _SLIDE_CACHE.pop(path, None)
+            with _LIST_CACHE_LOCK:
+                _LIST_CACHE.pop(path, None)
+        report['draft_saved'] = _persist_draft()
+        return jsonify(report)
 
     # Route helpers above (_safe_svg_path) must exist before the restore runs.
     app.config['DRAFT_STARTUP'] = _restore_draft()
