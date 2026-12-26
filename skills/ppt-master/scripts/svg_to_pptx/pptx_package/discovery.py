@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import re
 import sys
 from pathlib import Path
 
-from slide_roster import discover_slide_svgs
+from slide_roster import discover_slide_svgs, legacy_slide_index_from_stem
 
 
 class NotesFileReadError(RuntimeError):
@@ -96,12 +95,16 @@ def find_notes_files(
     for notes_file in notes_dir.glob('*.md'):
         stem = notes_file.stem
 
-        # Try index-based matching (backward compat with slide01.md format).
+        # Try index-based matching (backward compat with exact slide01.md / slide_01.md stems).
         filename_match = stem in svg_stems_mapping
-        match = None if roundtrip or filename_match else re.search(r'slide[_]?(\d+)', stem)
+        legacy_index = (
+            None
+            if roundtrip or filename_match
+            else legacy_slide_index_from_stem(stem)
+        )
         mapped_stem = (
-            svg_index_mapping.get(int(match.group(1)))
-            if match
+            svg_index_mapping.get(legacy_index)
+            if legacy_index is not None
             else None
         )
         if mapped_stem is None and not filename_match:

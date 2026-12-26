@@ -1027,3 +1027,35 @@ class QuickVerifyTests(unittest.TestCase):
                 self.assertTrue(result["truncated"])
                 if len(missing[0]) > 220:
                     self.assertTrue(result["error"].endswith("…"))
+
+    def test_notes_receipt_matches_draft_and_ignores_backup_filenames(self) -> None:
+        self.notes.unlink()
+        notes_dir = self.project / "notes"
+        (notes_dir / "archive_slide01_backup.md").write_text("STALE-BACKUP-NOTE", encoding="utf-8")
+
+        result = self._json("--skip-preview", "--no-animations")
+        self.assertEqual(result["notes"], {"status": "absent", "pages": 0})
+        with zipfile.ZipFile(self.draft) as archive:
+            self.assertEqual(
+                [n for n in archive.namelist() if n.startswith("ppt/notesSlides/notesSlide") and n.endswith(".xml")],
+                [],
+            )
+
+        # A heading-only markdown note strips to empty and produces no notesSlide.
+        per_slide = notes_dir / "01_sales.md"
+        per_slide.write_text("#\n", encoding="utf-8")
+        result = self._json("--skip-preview", "--no-animations")
+        self.assertEqual(result["notes"], {"status": "absent", "pages": 0})
+
+        # Valid per-slide notes without total.md report embedded with actual page count.
+        per_slide.write_text("Standalone per-slide note.", encoding="utf-8")
+        result = self._json("--skip-preview", "--no-animations")
+        self.assertEqual(result["notes"], {"status": "embedded", "pages": 1})
+        with zipfile.ZipFile(self.draft) as archive:
+            self.assertIn(b"Standalone per-slide note.", archive.read("ppt/notesSlides/notesSlide1.xml"))
+
+        # Explicit --no-notes suppresses embedding and reports disabled.
+        result = self._json("--skip-preview", "--no-animations", "--no-notes")
+        self.assertEqual(result["notes"], {"status": "disabled", "pages": 0})
+        with zipfile.ZipFile(self.draft) as archive:
+            self.assertNotIn("ppt/notesSlides/notesSlide1.xml", archive.namelist())

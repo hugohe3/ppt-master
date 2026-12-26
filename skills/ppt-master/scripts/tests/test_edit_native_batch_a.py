@@ -360,6 +360,7 @@ class EditNativeBatchATests(unittest.TestCase):
         roster = notes_to_audio._expected_note_roster(self.root)
         self.assertEqual([entry.note_path.name for entry in roster], ['slide_02.md', 'slide_03.md'])
 
+        (self.root / 'notes/archive_slide01_backup.md').write_text('Stale backup', encoding='utf-8')
         (self.root / 'notes/slide02.md').write_text('Closing', encoding='utf-8')
         self.assertEqual(find_notes_files(self.root, pages), {'slide_02': 'Opening', 'slide_03': 'Closing'})
         roster = notes_to_audio._expected_note_roster(self.root)

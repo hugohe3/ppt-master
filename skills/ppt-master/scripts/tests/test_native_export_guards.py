@@ -992,6 +992,22 @@ class NotesDiscoveryTests(unittest.TestCase):
         self.assertEqual(notes, {'slide01': 'SLIDE NOTE'})
         self.assertEqual(stderr.getvalue(), '')
 
+    def test_legacy_index_matching_requires_exact_slide_stem(self) -> None:
+        for ignored in ('archive_slide01_backup.md', 'slide01_backup.md', '01_slide01.md', 'slide00.md'):
+            (self.notes_dir / ignored).write_text(f'STALE {ignored}\n', encoding='utf-8')
+        self.assertEqual(find_notes_files(self.root, [self.root / '01_intro.svg']), {})
+        # Exact stem match still works even when the filename contains extra tokens.
+        self.assertEqual(
+            find_notes_files(self.root, [self.root / 'slide01_backup.svg']),
+            {'slide01_backup': 'STALE slide01_backup.md'},
+        )
+        # Underscored legacy slide_01.md still matches by index.
+        (self.notes_dir / 'slide_01.md').write_text('LEGACY UNDERSCORE NOTE\n', encoding='utf-8')
+        self.assertEqual(
+            find_notes_files(self.root, [self.root / '01_intro.svg']),
+            {'01_intro': 'LEGACY UNDERSCORE NOTE'},
+        )
+
 
 if __name__ == '__main__':
     unittest.main()

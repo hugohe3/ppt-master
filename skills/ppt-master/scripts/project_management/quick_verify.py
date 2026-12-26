@@ -447,16 +447,23 @@ def _check(project: Path, summary: dict, mode_flags: tuple[str, ...]) -> None:
         raise RuntimeError(" | ".join(errors) or f"Check failed. See {path}")
 
 
-def _postflight(project: Path) -> dict:
-    """Retain the exporter's compact warnings without copying the full audit."""
+def _postflight(project: Path) -> tuple[dict, int | None]:
+    """Retain the exporter's compact warnings and actual embedded notes count."""
     report = json.loads((project / REPORT).read_text(encoding="utf-8"))
     warnings = report["warning_summaries"]
+    package = report["package"]
+    embedded_notes = package.get("notes")
+    notes_count = (
+        embedded_notes
+        if isinstance(embedded_notes, int) and not isinstance(embedded_notes, bool)
+        else None
+    )
     return {
         "status": report["status"], "quality_gate": report["checks"]["quality_gate"],
-        "slides": report["package"]["slides"],
+        "slides": package["slides"],
         "warning_categories": [warning.partition("=")[0] for warning in warnings],
         "warnings": warnings,
-    }
+    }, notes_count
 
 
 def _preview(draft: Path, skip: bool, summary: dict) -> list[str]:
@@ -619,7 +626,12 @@ def _verify(args: argparse.Namespace) -> dict:
         if not draft.is_file():
             raise RuntimeError(f"Missing draft {draft}")
         summary["draft_pptx"] = str(draft)
-        summary["postflight"] = _postflight(project)
+        summary["postflight"], embedded_notes = _postflight(project)
+        if embedded_notes is not None:
+            if summary["notes"]["status"] == "split":
+                summary["notes"]["pages"] = embedded_notes
+            elif summary["notes"]["status"] == "absent" and embedded_notes > 0:
+                summary["notes"] = {"status": "embedded", "pages": embedded_notes}
 
         step = "preview"
         renders = _preview(draft, args.skip_preview, summary)

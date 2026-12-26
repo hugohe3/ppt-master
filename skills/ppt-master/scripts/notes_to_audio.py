@@ -47,7 +47,7 @@ from pptx_workspace import (
     AUTHORING_SVG_FLAT_DIR,
     ROUNDTRIP_MANIFEST_PATH,
 )
-from slide_roster import discover_slide_svgs, sort_slide_paths
+from slide_roster import discover_slide_svgs, legacy_slide_index_from_stem, sort_slide_paths
 from tts_backends import (
     backend_cosyvoice,
     backend_edge,
@@ -163,9 +163,9 @@ def _expected_note_roster(project: Path) -> list[NoteRosterEntry]:
         for path in sort_slide_paths(notes_dir.glob("*.md")):
             if path.stem in svg_stems:
                 continue
-            match = re.search(r"slide[_]?(\d+)", path.stem)
-            if match:
-                aliases.setdefault(int(match.group(1)), []).append(path)
+            legacy_index = legacy_slide_index_from_stem(path.stem)
+            if legacy_index is not None:
+                aliases.setdefault(legacy_index, []).append(path)
         note_roster: list[NoteRosterEntry] = []
         for index, svg_path in enumerate(svg_files, 1):
             exact = notes_dir / f"{svg_path.stem}.md"

@@ -22,6 +22,7 @@ from pathlib import Path
 
 
 _NUMBER_RE = re.compile(r"(\d+)")
+_LEGACY_SLIDE_INDEX_RE = re.compile(r"slide_?(\d+)")
 
 
 def _slide_filename_sort_key(
@@ -45,3 +46,12 @@ def sort_slide_paths(paths: Iterable[Path]) -> list[Path]:
 def discover_slide_svgs(directory: Path) -> list[Path]:
     """Return direct child SVG files in numeric filename order."""
     return sort_slide_paths(directory.glob("*.svg"))
+
+
+def legacy_slide_index_from_stem(stem: str) -> int | None:
+    """Return the 1-based slide index for an exact legacy ``slide01`` / ``slide_01`` stem."""
+    match = _LEGACY_SLIDE_INDEX_RE.fullmatch(stem)
+    if match is None:
+        return None
+    index = int(match.group(1))
+    return index if index > 0 else None
