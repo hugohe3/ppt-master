@@ -430,11 +430,13 @@ try:
     from svg_to_pptx.tspan_flattener import (
         classify_paragraph_block as _classify_paragraph_block,
         flatten_positional_tspans as _flatten_positional_tspans,
+        has_mergeable_leading_text as _has_mergeable_leading_text,
         nested_positional_tspan_errors as _nested_positional_tspan_errors,
     )
 except ImportError:
     _classify_paragraph_block = None
     _flatten_positional_tspans = None
+    _has_mergeable_leading_text = None
     _nested_positional_tspan_errors = None
 
 try:
@@ -4106,7 +4108,12 @@ class SVGQualityChecker:
         leads_with_inline_run = (
             cls._is_tspan(children[0]) and not cls._is_line_tspan(children[0])
         )
-        if (text_el.text or '').strip() or leads_with_inline_run:
+        has_leading = (
+            _has_mergeable_leading_text(text_el)
+            if _has_mergeable_leading_text is not None
+            else bool((text_el.text or '').strip() or leads_with_inline_run)
+        )
+        if has_leading:
             if _classify_paragraph_block is None:
                 return None
             paragraph = _classify_paragraph_block(

@@ -260,6 +260,33 @@ def nested_positional_tspan_errors(root: ET.Element) -> list[str]:
     return errors
 
 
+def _first_positioned_tspan_advances_line(direct_tspans: list[ET.Element]) -> bool:
+    """Return whether the first positioned child advances vertically to a new line."""
+    if not direct_tspans or not _is_new_line_tspan(direct_tspans[0]):
+        return False
+    first = direct_tspans[0]
+    if get_attr(first, "y") is not None:
+        return False
+    t_dy_attr = get_attr(first, "dy")
+    dy_val = parse_first_number(t_dy_attr) if t_dy_attr is not None else None
+    return dy_val is not None and dy_val > 0
+
+
+def has_mergeable_leading_text(text_el: ET.Element) -> bool:
+    """Return whether direct text under <text> opens the first mergeable visual line."""
+    raw_lead = text_el.text or ""
+    if raw_lead.strip():
+        return True
+    direct_tspans = list(text_el)
+    if not direct_tspans or any(not _is_svg_tag(child, "tspan") for child in direct_tspans):
+        return False
+    if not _is_new_line_tspan(direct_tspans[0]):
+        return True
+    # Pure non-XML whitespace (e.g. NBSP or U+3000) opens a real first visual
+    # line only when the first positioned <tspan> advances with positive dy.
+    return _has_non_xml_whitespace(raw_lead) and _first_positioned_tspan_advances_line(direct_tspans)
+
+
 def _build_paragraph_child_view(text_el: ET.Element) -> tuple[list[ET.Element], ET.Element | None] | None:
     """Return direct tspan children plus an optional synthetic leading line.
 
@@ -274,16 +301,13 @@ def _build_paragraph_child_view(text_el: ET.Element) -> tuple[list[ET.Element], 
 
     raw_lead = text_el.text or ""
     synthetic_first: ET.Element | None = None
-    # A first visual line may also open with an inline run (a bold lead word)
-    # and no direct text; it is the same leading line with an empty prefix.
-    leads_with_inline_run = bool(direct_tspans) and not _is_new_line_tspan(direct_tspans[0])
-    if raw_lead.strip() or leads_with_inline_run:
+    if has_mergeable_leading_text(text_el):
         base_x_raw = get_attr(text_el, "x")
         if base_x_raw is None:
             return None
         synthetic_first = ET.Element(f"{{{SVG_NS}}}tspan")
         synthetic_first.set("x", base_x_raw)
-        synthetic_first.text = raw_lead.lstrip()
+        synthetic_first.text = raw_lead
         direct_tspans.insert(0, synthetic_first)
     return direct_tspans, synthetic_first
 
