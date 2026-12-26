@@ -143,7 +143,7 @@ GEMINI_VERTEX_LOCATION=us-central1
 # Optional API version (default in Vertex AI mode: v1beta1; e.g. v1 / v1beta1)
 GEMINI_API_VERSION=v1
 # Optional model override (GEMINI_VERTEX_MODEL overrides GEMINI_MODEL in Vertex AI mode)
-GEMINI_MODEL=gemini-2.5-flash-image
+# GEMINI_MODEL=gemini-2.5-flash-image
 # ADC credentials path (optional if gcloud application-default login is configured)
 # GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json
 # Or Vertex AI Express Mode with an API key instead of project/ADC:
