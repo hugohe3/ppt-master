@@ -78,6 +78,7 @@ class SliceImagesDiagnosticsTests(unittest.TestCase):
                 ],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
                 check=False,
             )
             self.assertNotEqual(proc.returncode, 0)

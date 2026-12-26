@@ -166,7 +166,7 @@ class SourceLiteralTextTests(unittest.TestCase):
         output.parent.mkdir()
         result = subprocess.run(
             [sys.executable, str(SCRIPTS_DIR / "source_to_md.py"), str(source), "-o", str(output)],
-            capture_output=True, text=True, check=False,
+            capture_output=True, encoding="utf-8", check=False,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         return output.read_text(encoding="utf-8")
@@ -247,7 +247,7 @@ class SourceLiteralTextTests(unittest.TestCase):
         self.assertIn(READABLE_TEXT, markdown)
         rendered = subprocess.run(
             ["pandoc", "-f", "commonmark+pipe_tables", "-t", "html"],
-            input=markdown, capture_output=True, text=True, check=False,
+            input=markdown, capture_output=True, encoding="utf-8", check=False,
         )
         self.assertEqual(rendered.returncode, 0, rendered.stderr)
         content = RenderedContent()
@@ -263,7 +263,7 @@ class SourceLiteralTextTests(unittest.TestCase):
                 markdown = self._convert(suffix)
                 rendered = subprocess.run(
                     ["pandoc", "-f", "commonmark+pipe_tables", "-t", "html"],
-                    input=markdown, capture_output=True, text=True, check=False,
+                    input=markdown, capture_output=True, encoding="utf-8", check=False,
                 )
                 self.assertEqual(rendered.returncode, 0, rendered.stderr)
                 content = RenderedContent()
