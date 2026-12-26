@@ -2,15 +2,37 @@
 """
 Gemini Image Generation Backend
 
-Generates or edits images via the Google GenAI API (Gemini).
+Generates or edits images via the Google GenAI SDK (Gemini Developer API or
+Google Cloud Vertex AI).
 Used by image_gen.py as a backend module.
 
-Configuration keys:
-  GEMINI_API_KEY    (required)
-  GEMINI_BASE_URL   (optional) Custom API endpoint for proxy services
-  GEMINI_MODEL      (optional) Override default model (default: gemini-nano-banana-3)
-  GEMINI_BACKGROUND (optional) auto / opaque / transparent (Nano Banana 3+;
-                    requires google-genai>=3.8.0)
+Configuration keys (Gemini Developer API — default):
+  GEMINI_API_KEY       (required in Developer API mode)
+  GEMINI_BASE_URL      (optional) Custom API endpoint for proxy services
+  GEMINI_API_VERSION   (optional) API version override (default: v1beta;
+                       fallback: GOOGLE_GENAI_API_VERSION)
+  GEMINI_MODEL         (optional) Override default model (default: gemini-nano-banana-3)
+  GEMINI_BACKGROUND    (optional) auto / opaque / transparent (Nano Banana 3+;
+                       requires google-genai>=3.8.0)
+
+Configuration keys (Vertex AI mode):
+  GEMINI_USE_VERTEXAI  (optional) true/false to enable Vertex AI
+                       (fallback: GOOGLE_GENAI_USE_VERTEXAI; also enabled
+                       automatically when any GEMINI_VERTEX_* key is set)
+  GEMINI_VERTEX_PROJECT  (optional) GCP project ID (fallback: GOOGLE_CLOUD_PROJECT
+                         or Application Default Credentials)
+  GEMINI_VERTEX_LOCATION (optional) Vertex AI region/location, e.g. global,
+                         us-central1, europe-west4, asia-northeast1, us, eu
+                         (fallback: GOOGLE_CLOUD_LOCATION; default: global)
+  GEMINI_VERTEX_ENDPOINT (optional) Explicit regional or custom Vertex AI
+                         endpoint URL (fallback: GEMINI_BASE_URL)
+  GEMINI_VERTEX_API_KEY  (optional) Vertex AI API key / Express Mode key
+                         (fallback: VERTEX_API_KEY, or GEMINI_API_KEY /
+                         GOOGLE_API_KEY when project & ADC are unset)
+  GEMINI_VERTEX_MODEL    (optional) Vertex AI model override (fallback:
+                         GEMINI_MODEL, then gemini-nano-banana-3)
+  GEMINI_API_VERSION     (optional) Vertex AI API version (default: v1beta1,
+                         e.g. v1 or v1beta1; fallback: GOOGLE_GENAI_API_VERSION)
 
 Dependencies:
   pip install "google-genai>=3.8.0" Pillow
@@ -34,8 +56,11 @@ if __name__ == "__main__":
 
 import io
 import os
+import re
 import time
 import threading
+from dataclasses import dataclass
+from urllib.parse import urlsplit
 from google import genai
 from google.genai import types
 from image_backends import backend_common
@@ -67,6 +92,28 @@ VALID_ASPECT_RATIOS = [
 VALID_IMAGE_SIZES = ["512px", "1K", "2K", "4K"]
 
 DEFAULT_MODEL = "gemini-nano-banana-3"
+DEFAULT_API_VERSION = "v1beta"
+DEFAULT_VERTEX_API_VERSION = "v1beta1"
+DEFAULT_VERTEX_LOCATION = "global"
+DEFAULT_DEVELOPER_ENDPOINT = "https://generativelanguage.googleapis.com"
+VERTEX_GLOBAL_ENDPOINT = "https://aiplatform.googleapis.com"
+_VERTEX_MULTI_REGIONAL_LOCATIONS = {"us", "eu"}
+
+_TRUTHY_VALUES = {"1", "true", "yes", "on"}
+_FALSY_VALUES = {"0", "false", "no", "off"}
+_LOCATION_RE = re.compile(r"^[a-z][a-z0-9-]*$")
+_API_VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+_PROJECT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.:_-]*$")
+_VERTEX_REGIONAL_HOST_RE = re.compile(r"^([a-z][a-z0-9-]*)-aiplatform\.googleapis\.com$")
+_VERTEX_MULTI_REGIONAL_HOST_RE = re.compile(r"^aiplatform\.([a-z][a-z0-9-]*)\.rep\.googleapis\.com$")
+_VERTEX_TRIGGER_ENV_KEYS = (
+    "GEMINI_VERTEX_PROJECT",
+    "GEMINI_VERTEX_LOCATION",
+    "GEMINI_VERTEX_ENDPOINT",
+    "GEMINI_VERTEX_API_KEY",
+    "GEMINI_VERTEX_MODEL",
+    "VERTEX_API_KEY",
+)
 
 NO_512PX_MODELS = {
     "gemini-nano-banana-3",
@@ -128,9 +175,343 @@ SUPPORTS_REFERENCE_IMAGE = True
 SUPPORTS_BACKGROUND = True
 
 
+@dataclass(frozen=True)
+class _GeminiClientConfig:
+    vertexai: bool
+    api_key: str | None
+    project: str | None
+    location: str | None
+    endpoint: str | None
+    api_version: str
+    effective_endpoint: str
+
+
 def _model_id(model: str) -> str:
     """Return the final model path component for official capability checks."""
     return (model or "").strip().lower().rsplit("/", 1)[-1]
+
+
+def _parse_bool_env(name: str, raw: str) -> bool:
+    """Parse a strict boolean environment flag."""
+    normalized = raw.strip().lower()
+    if normalized in _TRUTHY_VALUES:
+        return True
+    if normalized in _FALSY_VALUES:
+        return False
+    raise ValueError(
+        f"Invalid boolean value '{raw}' for {name}. "
+        "Use true/false (or 1/0, yes/no, on/off)."
+    )
+
+
+def _normalize_location(raw: str) -> str:
+    """Validate and normalize a Vertex AI location/region identifier."""
+    value = raw.strip().lower()
+    if not value or not _LOCATION_RE.fullmatch(value):
+        raise ValueError(
+            f"Invalid Vertex AI location '{raw}'. "
+            "Use a region or location name such as 'global', 'us-central1', "
+            "'europe-west4', 'asia-northeast1', 'us', or 'eu' "
+            "(use GEMINI_VERTEX_ENDPOINT for full URLs)."
+        )
+    return value
+
+
+def _normalize_project(raw: str) -> str:
+    """Validate and normalize a Google Cloud project identifier."""
+    value = raw.strip()
+    if not value or ".." in value or not _PROJECT_RE.fullmatch(value):
+        raise ValueError(
+            f"Invalid Vertex AI project '{raw}'. "
+            "Provide a valid Google Cloud project ID or number."
+        )
+    return value
+
+
+def _normalize_api_version(raw: str, *, vertexai: bool) -> str:
+    """Validate and normalize a Gemini / Vertex AI API version token."""
+    value = raw.strip()
+    if value.lower() == "beta":
+        return DEFAULT_VERTEX_API_VERSION if vertexai else DEFAULT_API_VERSION
+    if not value or value in {".", ".."} or ".." in value or not _API_VERSION_RE.fullmatch(value):
+        raise ValueError(
+            f"Invalid Gemini API version '{raw}'. "
+            "Use a version token such as 'v1', 'v1beta1', 'v1beta', or 'v1alpha'."
+        )
+    return value
+
+
+def _normalize_endpoint_url(raw: str, *, field_name: str) -> str:
+    """Validate an explicit HTTP(S) base/endpoint URL and strip trailing slashes."""
+    value = raw.strip()
+    parsed = urlsplit(value)
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+        raise ValueError(
+            f"Invalid {field_name} '{raw}'. "
+            "Provide a full http:// or https:// URL "
+            "(for example: https://us-central1-aiplatform.googleapis.com)."
+        )
+    return value.rstrip("/")
+
+
+def _vertex_regional_endpoint(location: str) -> str:
+    """Build the official Vertex AI endpoint URL for a validated location."""
+    if location == "global":
+        return VERTEX_GLOBAL_ENDPOINT
+    if location in _VERTEX_MULTI_REGIONAL_LOCATIONS:
+        return f"https://aiplatform.{location}.rep.googleapis.com"
+    return f"https://{location}-aiplatform.googleapis.com"
+
+
+def _infer_vertex_location_from_endpoint(endpoint: str | None) -> str | None:
+    """Infer a Vertex AI location when an official regional/global host is given."""
+    if not endpoint:
+        return None
+    host = (urlsplit(endpoint).hostname or "").lower()
+    if host == "aiplatform.googleapis.com":
+        return "global"
+    regional_match = _VERTEX_REGIONAL_HOST_RE.fullmatch(host)
+    if regional_match:
+        return regional_match.group(1)
+    multi_match = _VERTEX_MULTI_REGIONAL_HOST_RE.fullmatch(host)
+    if multi_match:
+        return multi_match.group(1)
+    return None
+
+
+def _resolve_use_vertexai(
+    vertexai: bool | None,
+    *,
+    project: str | None,
+    location: str | None,
+) -> bool:
+    """Determine whether Vertex AI mode is active."""
+    if vertexai is not None:
+        return bool(vertexai)
+    for env_name in ("GEMINI_USE_VERTEXAI", "GOOGLE_GENAI_USE_VERTEXAI"):
+        raw = os.environ.get(env_name, "").strip()
+        if raw:
+            return _parse_bool_env(env_name, raw)
+    if (project and project.strip()) or (location and location.strip()):
+        return True
+    return any(os.environ.get(key, "").strip() for key in _VERTEX_TRIGGER_ENV_KEYS)
+
+
+def _resolve_model(model: str | None, *, vertexai: bool) -> str:
+    """Resolve model name from argument, Vertex-specific env, shared env, or default."""
+    if model is not None:
+        resolved = model.strip()
+        if not resolved:
+            raise ValueError("Model name must be a non-empty string.")
+        return resolved
+    if vertexai:
+        vertex_model = os.environ.get("GEMINI_VERTEX_MODEL", "").strip()
+        if vertex_model:
+            return vertex_model
+    env_model = os.environ.get("GEMINI_MODEL", "").strip()
+    if env_model:
+        return env_model
+    return DEFAULT_MODEL
+
+
+def _resolve_client_config(
+    *,
+    vertexai: bool | None = None,
+    project: str | None = None,
+    location: str | None = None,
+    endpoint: str | None = None,
+    api_version: str | None = None,
+) -> _GeminiClientConfig:
+    """Resolve and validate Gemini Developer API or Vertex AI client configuration."""
+    use_vertexai = _resolve_use_vertexai(
+        vertexai,
+        project=project,
+        location=location,
+    )
+
+    raw_api_version = (
+        api_version
+        if api_version is not None
+        else (
+            os.environ.get("GEMINI_API_VERSION", "").strip()
+            or os.environ.get("GOOGLE_GENAI_API_VERSION", "").strip()
+        )
+    )
+    if raw_api_version:
+        resolved_api_version = _normalize_api_version(
+            raw_api_version,
+            vertexai=use_vertexai,
+        )
+    else:
+        resolved_api_version = (
+            DEFAULT_VERTEX_API_VERSION if use_vertexai else DEFAULT_API_VERSION
+        )
+
+    if not use_vertexai:
+        if (project and project.strip()) or (location and location.strip()):
+            raise ValueError(
+                "Vertex AI project/location cannot be used when Vertex AI is disabled."
+            )
+        api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+        if not api_key:
+            raise ValueError(
+                "No API key found. Set GEMINI_API_KEY in the current environment "
+                "or a .env file, or enable Vertex AI with GEMINI_USE_VERTEXAI=true."
+            )
+        raw_endpoint = (
+            endpoint
+            if endpoint is not None
+            else os.environ.get("GEMINI_BASE_URL", "").strip()
+        )
+        resolved_endpoint = (
+            _normalize_endpoint_url(raw_endpoint, field_name="GEMINI_BASE_URL")
+            if raw_endpoint
+            else None
+        )
+        return _GeminiClientConfig(
+            vertexai=False,
+            api_key=api_key,
+            project=None,
+            location=None,
+            endpoint=resolved_endpoint,
+            api_version=resolved_api_version,
+            effective_endpoint=resolved_endpoint or DEFAULT_DEVELOPER_ENDPOINT,
+        )
+
+    # Vertex AI mode
+    explicit_vertex_key = (
+        os.environ.get("GEMINI_VERTEX_API_KEY", "").strip()
+        or os.environ.get("VERTEX_API_KEY", "").strip()
+        or None
+    )
+
+    if project is not None and project.strip():
+        resolved_project = _normalize_project(project)
+    elif os.environ.get("GEMINI_VERTEX_PROJECT", "").strip():
+        resolved_project = _normalize_project(os.environ["GEMINI_VERTEX_PROJECT"])
+    elif not explicit_vertex_key and os.environ.get("GOOGLE_CLOUD_PROJECT", "").strip():
+        resolved_project = _normalize_project(os.environ["GOOGLE_CLOUD_PROJECT"])
+    else:
+        resolved_project = None
+
+    if endpoint is not None and endpoint.strip():
+        resolved_endpoint = _normalize_endpoint_url(endpoint, field_name="endpoint")
+    elif os.environ.get("GEMINI_VERTEX_ENDPOINT", "").strip():
+        resolved_endpoint = _normalize_endpoint_url(
+            os.environ["GEMINI_VERTEX_ENDPOINT"],
+            field_name="GEMINI_VERTEX_ENDPOINT",
+        )
+    elif os.environ.get("GEMINI_BASE_URL", "").strip():
+        resolved_endpoint = _normalize_endpoint_url(
+            os.environ["GEMINI_BASE_URL"],
+            field_name="GEMINI_BASE_URL",
+        )
+    else:
+        resolved_endpoint = None
+
+    inferred_location = _infer_vertex_location_from_endpoint(resolved_endpoint)
+    if location is not None and location.strip():
+        resolved_location = _normalize_location(location)
+    elif os.environ.get("GEMINI_VERTEX_LOCATION", "").strip():
+        resolved_location = _normalize_location(os.environ["GEMINI_VERTEX_LOCATION"])
+    elif os.environ.get("GOOGLE_CLOUD_LOCATION", "").strip():
+        resolved_location = _normalize_location(os.environ["GOOGLE_CLOUD_LOCATION"])
+    else:
+        resolved_location = inferred_location
+
+    has_adc_file = bool(os.environ.get("GOOGLE_APPLICATION_CREDENTIALS", "").strip())
+    if explicit_vertex_key:
+        resolved_api_key = explicit_vertex_key
+    elif not resolved_project and not has_adc_file:
+        resolved_api_key = (
+            os.environ.get("GEMINI_API_KEY", "").strip()
+            or os.environ.get("GOOGLE_API_KEY", "").strip()
+            or None
+        )
+    else:
+        resolved_api_key = None
+
+    # In standard Vertex AI (ADC or project-scoped), default location to global
+    # unless a custom non-Google endpoint is used without a project.
+    if resolved_project is not None or (
+        resolved_api_key is None
+        and (resolved_endpoint is None or inferred_location is not None)
+    ):
+        if resolved_location is None:
+            resolved_location = DEFAULT_VERTEX_LOCATION
+
+    effective_endpoint = (
+        resolved_endpoint
+        or (
+            _vertex_regional_endpoint(resolved_location)
+            if resolved_location is not None
+            else VERTEX_GLOBAL_ENDPOINT
+        )
+    )
+
+    return _GeminiClientConfig(
+        vertexai=True,
+        api_key=resolved_api_key,
+        project=resolved_project,
+        location=resolved_location,
+        endpoint=resolved_endpoint,
+        api_version=resolved_api_version,
+        effective_endpoint=effective_endpoint,
+    )
+
+
+def _build_client(client_config: _GeminiClientConfig):
+    """Instantiate a google-genai Client for Developer API or Vertex AI."""
+    http_options: dict[str, str] = {"api_version": client_config.api_version}
+
+    if not client_config.vertexai:
+        if client_config.endpoint:
+            http_options["base_url"] = client_config.endpoint
+        return genai.Client(
+            vertexai=False,
+            api_key=client_config.api_key,
+            http_options=http_options,
+        )
+
+    client_kwargs: dict[str, object] = {"vertexai": True}
+    if client_config.api_key:
+        client_kwargs["api_key"] = client_config.api_key
+
+    # In Vertex AI Express Mode (api_key without project), passing location to
+    # google-genai causes it to prepend 'projects/None/locations/{location}/'.
+    # Route regional Express Mode calls through http_options['base_url'] instead.
+    if client_config.api_key and not client_config.project:
+        if client_config.endpoint:
+            http_options["base_url"] = client_config.endpoint
+        elif client_config.location:
+            http_options["base_url"] = _vertex_regional_endpoint(client_config.location)
+    else:
+        if client_config.project:
+            client_kwargs["project"] = client_config.project
+        if client_config.location:
+            client_kwargs["location"] = client_config.location
+        if client_config.endpoint:
+            http_options["base_url"] = client_config.endpoint
+
+    client_kwargs["http_options"] = http_options
+    try:
+        return genai.Client(**client_kwargs)
+    except Exception as exc:
+        err_name = type(exc).__name__.lower()
+        err_msg = str(exc).lower()
+        if (
+            "credential" in err_name
+            or "credential" in err_msg
+            or "project or api key" in err_msg
+        ):
+            raise ValueError(
+                f"Authentication failed for Vertex AI: {exc}. "
+                "Configure Application Default Credentials "
+                "(GOOGLE_APPLICATION_CREDENTIALS or 'gcloud auth application-default login') "
+                "with GEMINI_VERTEX_PROJECT / GOOGLE_CLOUD_PROJECT, or set "
+                "GEMINI_VERTEX_API_KEY / GEMINI_API_KEY for Vertex AI Express Mode."
+            ) from exc
+        raise
 
 
 def _request_image_size(image_size: str) -> str:
@@ -384,14 +765,14 @@ def _reference_image_part(reference_image: str) -> types.Part:
 # ║  Image Generation and Editing                                   ║
 # ╚══════════════════════════════════════════════════════════════════╝
 
-def _generate_image(api_key: str, prompt: str,
+def _generate_image(client_config: _GeminiClientConfig, prompt: str,
                     aspect_ratio: str = "1:1", image_size: str = "1K",
                     output_dir: str = None, filename: str = None,
-                    model: str = DEFAULT_MODEL, base_url: str = None,
+                    model: str = DEFAULT_MODEL,
                     reference_image: str = None,
                     background: str = None) -> str:
     """
-    Image generation or editing via Gemini API (streaming).
+    Image generation or editing via Gemini Developer API or Vertex AI (streaming).
 
     Returns:
         Path of the saved image file
@@ -399,12 +780,7 @@ def _generate_image(api_key: str, prompt: str,
     Raises:
         RuntimeError: When generation fails
     """
-    # Pin v1beta explicitly: google-genai 3.x switched its default api_version
-    # from v1beta to v1, which breaks v1beta-only proxies and image features.
-    http_options = {"api_version": "v1beta"}
-    if base_url:
-        http_options["base_url"] = base_url
-    client = genai.Client(api_key=api_key, http_options=http_options)
+    client = _build_client(client_config)
 
     image_config_kwargs = {
         "aspect_ratio": aspect_ratio,
@@ -427,10 +803,20 @@ def _generate_image(api_key: str, prompt: str,
     if reference_image is not None:
         contents.append(_reference_image_part(reference_image))
 
-    mode_label = "Proxy Mode" if base_url else "Official Mode"
-    print(f"[Gemini - {mode_label}]")
-    if base_url:
-        print(f"  Base URL:     {base_url}")
+    if client_config.vertexai:
+        print("[Gemini - Vertex AI Mode]")
+        if client_config.project:
+            print(f"  Project:      {client_config.project}")
+        if client_config.location:
+            print(f"  Location:     {client_config.location}")
+        print(f"  Endpoint:     {client_config.effective_endpoint}")
+        print(f"  API Version:  {client_config.api_version}")
+    else:
+        mode_label = "Proxy Mode" if client_config.endpoint else "Official Mode"
+        print(f"[Gemini - {mode_label}]")
+        if client_config.endpoint:
+            print(f"  Base URL:     {client_config.endpoint}")
+        print(f"  API Version:  {client_config.api_version}")
     print(f"  Model:        {model}")
     print(f"  Prompt:       {prompt[:120]}{'...' if len(prompt) > 120 else ''}")
     if reference_image is not None:
@@ -524,15 +910,28 @@ def generate(prompt: str,
              output_dir: str = None, filename: str = None,
              model: str = None, max_retries: int = MAX_RETRIES,
              reference_image: str = None,
-             background: str = None) -> str:
+             background: str = None,
+             *,
+             vertexai: bool | None = None,
+             project: str | None = None,
+             location: str | None = None,
+             endpoint: str | None = None,
+             api_version: str | None = None) -> str:
     """
     Gemini image generation or image-to-image editing with automatic retry.
 
-    Reads credentials from the current process environment or a `.env` file:
+    Supports both the Gemini Developer API and Google Cloud Vertex AI.
+    Reads configuration from the current process environment or a `.env` file:
       GEMINI_API_KEY
       GEMINI_BASE_URL
-      GEMINI_MODEL (optional override)
+      GEMINI_API_VERSION / GOOGLE_GENAI_API_VERSION
+      GEMINI_MODEL / GEMINI_VERTEX_MODEL (optional override)
       GEMINI_BACKGROUND (optional override: auto / opaque / transparent)
+      GEMINI_USE_VERTEXAI / GOOGLE_GENAI_USE_VERTEXAI
+      GEMINI_VERTEX_PROJECT / GOOGLE_CLOUD_PROJECT
+      GEMINI_VERTEX_LOCATION / GOOGLE_CLOUD_LOCATION
+      GEMINI_VERTEX_ENDPOINT
+      GEMINI_VERTEX_API_KEY / VERTEX_API_KEY
 
     Args:
         prompt: Prompt text (edit instruction when reference_image is set)
@@ -546,28 +945,32 @@ def generate(prompt: str,
             edit instruction are sent together as multimodal input.
         background: Optional background setting ("auto", "opaque", "transparent")
             for Nano Banana 3+ models; overrides GEMINI_BACKGROUND.
+        vertexai: Optional override to force Vertex AI mode on or off.
+        project: Optional GCP project ID override for Vertex AI.
+        location: Optional Vertex AI region/location override (e.g. "us-central1",
+            "europe-west4", "global", "us", "eu").
+        endpoint: Optional regional or custom endpoint URL override.
+        api_version: Optional API version override (e.g. "v1", "v1beta1", "v1beta").
 
     Returns:
         Path of the saved image file
     """
-    api_key = os.environ.get("GEMINI_API_KEY")
-    base_url = os.environ.get("GEMINI_BASE_URL")
-
-    if not api_key:
-        raise ValueError(
-            "No API key found. Set GEMINI_API_KEY in the current environment or a .env file."
-        )
-
-    if model is None:
-        model = os.environ.get("GEMINI_MODEL") or DEFAULT_MODEL
+    client_config = _resolve_client_config(
+        vertexai=vertexai,
+        project=project,
+        location=location,
+        endpoint=endpoint,
+        api_version=api_version,
+    )
+    resolved_model = _resolve_model(model, vertexai=client_config.vertexai)
 
     image_size = normalize_image_size(image_size)
-    resolved_background = _resolve_background(background, model)
+    resolved_background = _resolve_background(background, resolved_model)
 
     requested_ratio = aspect_ratio
     ratios = (
         GEMINI_2_5_VALID_ASPECT_RATIOS
-        if _model_id(model) in GEMINI_2_5_FLASH_IMAGE_MODELS
+        if _model_id(resolved_model) in GEMINI_2_5_FLASH_IMAGE_MODELS
         else VALID_ASPECT_RATIOS
     )
     aspect_ratio = nearest_aspect_ratio(aspect_ratio, ratios)
@@ -577,7 +980,7 @@ def generate(prompt: str,
         raise ValueError(f"Invalid image size '{image_size}'. Valid: {VALID_IMAGE_SIZES}")
 
     _validate_model_options(
-        model,
+        resolved_model,
         aspect_ratio,
         image_size,
         background=resolved_background,
@@ -593,9 +996,9 @@ def generate(prompt: str,
     last_error = None
     for attempt in range(max_retries + 1):
         try:
-            return _generate_image(api_key, prompt,
+            return _generate_image(client_config, prompt,
                                    aspect_ratio, image_size, output_dir,
-                                   filename, model, base_url, reference_image,
+                                   filename, resolved_model, reference_image,
                                    background=resolved_background)
         except Exception as e:
             last_error = e
