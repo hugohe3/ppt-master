@@ -1540,7 +1540,9 @@ The import-only normalization and transparency boundary are owned by
 
 ```bash
 python3 scripts/pptx_delivery_check.py deck.pptx
-python3 scripts/pptx_delivery_check.py deck.pptx --json --pdf deck.pdf --odp deck.odp \
+python3 scripts/pptx_delivery_check.py deck.pptx --json \
+  --source-report validation/preview/draft.report.json \
+  --pdf deck.pdf --odp deck.odp \
   --receipt-out validation/preview/delivery_receipt.json
 ```
 
@@ -1571,6 +1573,15 @@ the audit or if the target collides with an input or symlink).
   Embedded XLSX links must resolve. Classic string and number caches must match
   stored worksheet values in single-cell, row or column A1 ranges (absolute
   numeric tolerance `1e-6`). The checker does not recalculate formulas.
+- Optional `--source-report <export.report.json>` (automatically passed by
+  `project_manager.py quick-verify` and `svg_to_pptx.py --publish-draft` when
+  `validation/preview/draft.report.json` is present) reconciles emitted native
+  Classic charts, ChartEx charts, and native tables in the finished `.pptx`
+  against the exporter's recorded `native_expectations` — independently
+  comparing source data against both chart XML caches and embedded XLSX
+  workbooks (`rel_tol=1e-6`, `abs_tol=1e-6`), plus table dimensions, merge
+  topology, and normalized cell text. Records `source_report_sha256` in
+  `--receipt-out` when provided.
 - Optional `--pdf` checks an existing render for page count, U+FFFD, words
   more than 3 pt outside a page and missing extractable slide text. It compares
   static runs in slide order after Unicode normalization, ignoring whitespace,
