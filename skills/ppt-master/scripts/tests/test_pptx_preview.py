@@ -76,6 +76,25 @@ def _write_deck(path: Path, *, hide_first: bool = False) -> None:
             )
 
 
+def _add_chart_links(pptx: Path) -> None:
+    # Slide parts 2, 1, 3 appear in that order in the presentation.
+    chart = "http://schemas.microsoft.com/office/2014/relationships/chartEx"
+    links = {
+        2: f'<Relationship Id="x" Type="{chart}" Target="../charts/chartEx8.xml"/>'
+           f'<Relationship Id="y" Type="{chart}" Target="/ppt/charts/chartEx3.xml"/>',
+        1: f'<Relationship Id="x" Type="{chart}" Target="../charts/chartEx9.xml" TargetMode="External"/>'
+           f'<Relationship Id="y" Type="{chart}" Target="../charts/chartEx404.xml"/>'
+           f'<Relationship Id="z" Type="{NS["r"]}/chart" Target="../charts/chart1.xml"/>',
+        3: f'<Relationship Id="x" Type="{chart}" Target="/ppt/charts/chartEx3.xml"/>',
+    }
+    with zipfile.ZipFile(pptx, "a") as archive:
+        for name in ("chartEx8", "chartEx3", "chartEx9", "chartEx7", "chart1"):
+            archive.writestr(f"ppt/charts/{name}.xml", "<chartSpace/>")
+        for index, body in links.items():
+            archive.writestr(f"ppt/slides/_rels/slide{index}.xml.rels",
+                             f'<Relationships xmlns="{REL_NS}">{body}</Relationships>')
+
+
 class PreviewTests(unittest.TestCase):
     def setUp(self) -> None:
         folder = tempfile.TemporaryDirectory()
@@ -309,6 +328,110 @@ class PreviewTests(unittest.TestCase):
         preview.mkdir(parents=True)
         self.pptx = self.pptx.rename(preview / "draft.pptx")
         return preview
+
+    def _chart_draft(self) -> Path:
+        preview = self._stage_draft()
+        _add_chart_links(self.pptx)
+        folder = self.root / "svg_output"
+        folder.mkdir()
+        for n in (10, 1, 2):
+            (folder / f"{n}_chart.svg").write_text(
+                f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 60"><text>{n}</text></svg>',
+                encoding="utf-8",
+            )
+        return preview
+
+    def test_chartex_uses_presentation_and_svg_roster_order_without_replacing_office_renders(self) -> None:
+        preview = self._chart_draft()
+        references = preview / "chartex_svg"
+        seen = []
+
+        def render(source, output, *args):
+            seen.append(source)
+            Image.new("RGB", (80, 60), "blue").save(output)
+            return "test"
+
+        with patch("svg_draft._render_png", side_effect=render):
+            code, out, err = self._run("--json", "--no-pdf-toc")
+        self.assertEqual((code, err), (0, ""))
+        summary = json.loads(out)
+        self.assertEqual(summary["chartex_slides"], [1, 3])
+        self.assertEqual(len(seen), 2)
+        self.assertIn(b">1<", seen[0])
+        self.assertIn(b">10<", seen[1])
+        self.assertIn("LibreOffice Impress", summary["chartex_preview_note"])
+        self.assertIn("validation/preview/chartex_svg/slide-NN.png", summary["chartex_preview_note"])
+        self.assertEqual(summary["chartex_svg_previews"], [str(references / f"slide-{i:02d}.png") for i in (1, 3)])
+        self.assertFalse((references / "slide-02.png").exists())
+        for path in summary["chartex_svg_previews"]:
+            with Image.open(path) as image:
+                self.assertEqual(image.getpixel((0, 0)), (0, 0, 255))
+        for i, path in enumerate(summary["pngs"], 1):
+            with Image.open(path) as image:
+                self.assertEqual(image.getpixel((0, 0)), (i, 0, 0))
+        with Image.open(summary["contact_sheet"]) as image:
+            colors = image.convert("RGB").getcolors(maxcolors=image.width * image.height)
+            self.assertNotIn((0, 0, 255), {color for _, color in colors})
+
+        _write_deck(self.pptx)
+        code, out, err = self._run("--json")
+        self.assertEqual((code, err), (0, ""))
+        self.assertNotIn("chartex_slides", json.loads(out))
+        self.assertFalse(list(references.glob("slide-*.png")))
+
+    def test_chartex_without_rasterizer_or_matching_sources_still_reports_limitation(self) -> None:
+        self._chart_draft()
+        with patch("svg_draft._render_png", side_effect=RuntimeError("No rasterizer")):
+            code, out, err = self._run("--json")
+        self.assertEqual(code, 0)
+        self.assertIn("No rasterizer", err)
+        receipt = json.loads(out)
+        self.assertEqual(receipt["chartex_slides"], [1, 3])
+        self.assertEqual(receipt["chartex_svg_previews"], [])
+        self.assertIn("PowerPoint", receipt["chartex_preview_note"])
+        (self.root / "svg_output/extra.svg").touch()
+        with patch.object(pptx_preview, "_render_reference") as render:
+            code, out, _ = self._run()
+        render.assert_not_called()
+        self.assertEqual(code, 0)
+        self.assertIn("Slides [1, 3]", out)
+        self.assertIn("Office 2016+ ChartEx (cx:chart)", out)
+
+    def test_chartex_cannot_alias_the_genuine_png_directory(self) -> None:
+        preview = self._chart_draft()
+        with patch.object(pptx_preview, "_render_reference") as render:
+            code, out, err = self._run("--png-dir", preview / "chartex_svg", "--json")
+        self.assertEqual((code, err), (0, ""))
+        render.assert_not_called()
+        self.assertEqual(json.loads(out)["chartex_svg_previews"], [])
+        self.assertTrue((preview / "chartex_svg/slide-01.png").is_file())
+
+    def test_chartex_stale_draft_metadata_omits_references_and_prunes_old_pages(self) -> None:
+        from delivery_artifacts import file_sha256
+
+        preview = self._chart_draft()
+        metadata = {"draft_sha256": file_sha256(self.pptx), "svg_dir": "svg_output", "svg_fingerprint": "old"}
+        (preview / "draft_meta.json").write_text(json.dumps(metadata), encoding="utf-8")
+        stale = preview / "chartex_svg/slide-01.png"
+        stale.parent.mkdir()
+        stale.write_bytes(b"old")
+        with patch.object(pptx_preview, "_render_reference") as render:
+            code, out, err = self._run("--json")
+        self.assertEqual(code, 0)
+        render.assert_not_called()
+        self.assertIn("stale", err)
+        self.assertFalse(stale.exists())
+        self.assertEqual(json.loads(out)["chartex_svg_previews"], [])
+
+    def test_chartex_outside_a_project_warns_without_guessing_the_source(self) -> None:
+        _add_chart_links(self.pptx)
+        code, out, err = self._run("--json")
+        self.assertEqual((code, err), (0, ""))
+        receipt = json.loads(out)
+        self.assertEqual(receipt["chartex_slides"], [1, 3])
+        self.assertEqual(receipt["chartex_svg_previews"], [])
+        self.assertIn("PowerPoint", receipt["chartex_preview_note"])
+        self.assertFalse((self.out / "chartex_svg").exists())
 
     def test_draft_preview_is_replaced_in_place_after_slide_count_decreases(self) -> None:
         preview = self._stage_draft()

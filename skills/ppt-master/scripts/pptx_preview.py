@@ -28,6 +28,7 @@ import sys
 import tempfile
 import time
 import zipfile
+from contextlib import redirect_stdout
 from pathlib import Path
 from types import ModuleType
 from xml.etree import ElementTree as ET
@@ -49,7 +50,8 @@ from pptx_ooxml.ooxml import (  # noqa: E402
     _remove_author_hidden_shapes,
     _text_containers,
 )
-from slide_roster import sort_slide_paths  # noqa: E402
+from pptx_to_svg.ooxml_loader import _parse_rels  # noqa: E402
+from slide_roster import discover_slide_svgs, sort_slide_paths  # noqa: E402
 
 
 def _slide_title(slide: ET.Element) -> str:
@@ -226,6 +228,108 @@ def _prune_stale_pngs(png_dir: Path, keep: set[Path], *, draft: bool) -> None:
         path.unlink()
 
 
+def _chartex_slides(pptx: Path) -> tuple[list[int], int]:
+    """Find linked ChartEx parts in presentation order, independent of part numbers."""
+    with zipfile.ZipFile(pptx) as archive:
+        parts = {
+            name for name in archive.namelist() if name.startswith("ppt/charts/chartEx") and name.endswith(".xml")
+        }
+        if not parts:
+            return [], 0
+        slides = _parse_slide_refs(archive)
+        pages = [
+            slide.index for slide in slides
+            if any(
+                not rel.get("external") and rel["type"].endswith("/chartEx") and rel["target"] in parts
+                for rel in _parse_rels(archive, slide.rels_name).values()
+            )
+        ]
+        return pages, len(slides)
+
+
+def _draft_svgs(pptx: Path, count: int, pages: list[int]) -> dict[int, Path]:
+    """Match the draft to its authoring roster. Never borrow a previous svg_final."""
+    from delivery_artifacts import file_sha256
+    from svg_to_pptx.pptx_package.export_artifacts import _check_fingerprint, _read_json
+    from svg_write_guard import reject_svg_symlinks
+
+    project = pptx.parents[2]
+    source = project / "svg_output"
+    reject_svg_symlinks(source)
+    slides = discover_slide_svgs(source)
+    if len(slides) != count or pages[-1] > count:
+        return {}
+    meta_path = pptx.with_name("draft_meta.json")
+    if meta_path.exists():
+        meta = _read_json(meta_path)
+        if meta.get("svg_dir") != source.name or meta.get("draft_sha256") != file_sha256(pptx):
+            return {}
+        _check_fingerprint(project, meta)
+    return {page: slides[page - 1] for page in pages}
+
+
+def _render_reference(svg: Path, png: Path) -> None:
+    """Inline local assets on a temporary copy, then publish only a valid SVG raster."""
+    from finalize_svg import _process_candidate_directory
+    from resource_paths import SVG_FINAL_CANDIDATE_PREFIX, icon_dir_for_svg
+    from svg_draft import _preview as render_svg
+    from svg_write_guard import reject_svg_symlinks
+
+    reject_svg_symlinks(svg)
+    # A sibling of svg_output keeps relative image links inside the same project.
+    with tempfile.TemporaryDirectory(dir=svg.parent.parent, prefix=SVG_FINAL_CANDIDATE_PREFIX) as tmp:
+        candidate = Path(tmp) / svg.name
+        shutil.copyfile(svg, candidate)
+        with redirect_stdout(sys.stderr):
+            ready = _process_candidate_directory(
+                candidate.parent, options={"embed_icons": True, "align_images": True}, quiet=True,
+                compress=False, max_dimension=None, image_scale=1.0, icons_dir=icon_dir_for_svg(svg),
+            )
+        if not ready:
+            raise ValueError("Could not prepare SVG assets")
+        render_svg(candidate, png, "#FFFFFF", 1.0)
+
+
+def _chartex_preview(pptx: Path, out: Path, png_dir: Path, targets: list[Path], *, draft: bool) -> dict:
+    """Keep SVG references separate from every LibreOffice output and delivery check."""
+    pages, count = _chartex_slides(pptx)
+    directory = out / "chartex_svg"
+    references = []
+    # An explicit output path or a linked directory must never alias a reference.
+    if draft and directory not in (png_dir, *targets) and not directory.is_symlink():
+        try:
+            slides = _draft_svgs(pptx, count, pages) if pages else {}
+        except (ImportError, OSError, RuntimeError, ValueError) as exc:
+            print(f"ChartEx SVG references unavailable: {exc}", file=sys.stderr)
+            slides = {}
+        for page, svg in slides.items():
+            path = directory / f"slide-{page:02d}.png"
+            if path in targets:
+                continue
+            try:
+                _render_reference(svg, path)
+            except (ImportError, OSError, RuntimeError, ValueError, ET.ParseError) as exc:
+                print(f"SVG reference unavailable for slide {page}: {exc}", file=sys.stderr)
+            else:
+                references.append(path)
+        try:
+            _prune_stale_pngs(directory, {*references, *targets}, draft=out == pptx.parent)
+        except OSError as exc:
+            print(f"Could not prune stale SVG references: {exc}", file=sys.stderr)
+    if not pages:
+        return {}
+    note = "LibreOffice Impress cannot render Office 2016+ ChartEx (cx:chart)."
+    if references:
+        folder = "validation/preview/chartex_svg" if out == pptx.parent else str(directory)
+        note += f" Review available SVG references at {folder}/slide-NN.png."
+    if len(references) < len(pages):
+        note += " Review slides without SVG references in PowerPoint."
+    return {
+        "chartex_slides": pages, "chartex_svg_previews": [str(path) for path in references],
+        "chartex_preview_note": note,
+    }
+
+
 def _preview(args: argparse.Namespace, engine: ModuleType | None) -> dict:
     source = args.pptx.absolute()
     draft = source.match("validation/preview/draft.pptx")
@@ -298,6 +402,7 @@ def _preview(args: argparse.Namespace, engine: ModuleType | None) -> dict:
     }
     if odp is not None:
         summary["odp"] = str(odp)
+    summary.update(_chartex_preview(pptx, out, png_dir, targets, draft=draft))
     return summary
 
 
@@ -350,6 +455,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"PDF ({summary['pdf_toc_entries']} bookmarks): {summary['pdf']}")
         print(f"PNGs ({summary['png_count']}): {summary['png_dir']}")
         print(f"Contact sheet: {summary['contact_sheet']}")
+        if "chartex_slides" in summary:
+            print(f"Slides {summary['chartex_slides']}: {summary['chartex_preview_note']}")
         if "odp" in summary:
             print(f"ODP: {summary['odp']}")
     return 0

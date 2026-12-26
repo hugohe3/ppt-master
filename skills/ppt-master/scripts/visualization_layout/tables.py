@@ -37,6 +37,7 @@ from .spec import LayoutError, Visual
 
 _NUMBER_RE = re.compile(r"[+−-]?[$€£¥￥]?(?:\d+(?:,\d{3})*(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?[%％]?")
 _ANCHORS = {"l": "start", "r": "end", "ctr": "middle"}
+_CELL_WIDTH_FACTOR = 1.05
 
 
 def schema() -> dict:
@@ -171,6 +172,48 @@ def _font(v, cell):
     return {"size": v.size, "family": v.theme["font_family"], "weight": "bold" if cell["bold"] else "normal"}
 
 
+def _wrap_cell_line(source, width, font):
+    return wrap_text_with_joins(source, max_width=width / _CELL_WIDTH_FACTOR, balance_short_cjk=True, **font)
+
+
+def _fit_cjk_columns(v, grid, pad, widths, minimum, targets):
+    """Use spare space between word breaks to finish near-fitting Han labels."""
+    occupied = minimum.copy()
+    for _, c, cell in _anchors(grid):
+        span = cell.get("col_span", 1)
+        if span > 1:
+            # The space under a shared heading cannot be donated independently.
+            occupied[c:c + span] = widths[c:c + span]
+            continue
+        if occupied[c] >= widths[c]:
+            continue
+        margin = pad + cell.get("padding_left", pad)
+        width = widths[c] - margin
+        font = _font(v, cell)
+        for source in cell["text"].split("\n"):
+            _, advances, _, _ = _wrap_cell_line(source, width, font)
+            used = math.ceil(margin + _CELL_WIDTH_FACTOR * max(advances))
+            if len(advances) > 1:
+                # A native table may already fit this text without the SVG safety margin.
+                raw = measure_text(source, include_headroom=False, **font)
+                if raw <= width:
+                    used = max(used, math.ceil(margin + raw))
+            occupied[c] = max(occupied[c], min(widths[c], used))
+
+    # Fund the smallest deficits first. A recipient cannot also be a donor.
+    spare = sum(w - used for w, used in zip(widths, occupied))
+    for extra, c in sorted(targets):
+        need = widths[c] + extra - occupied[c]
+        if 0 < need <= spare:
+            occupied[c] += need
+            spare -= need
+    unused = [max(0, w - used) for w, used in zip(widths, occupied)]
+    total = sum(unused)
+    if not total or spare >= total:
+        return widths
+    return [used + slack * spare / total for used, slack in zip(occupied, unused)]
+
+
 def _columns(v, grid, pad, width):
     """Interpolate between unbreakable and single-line widths, or honor exact weights."""
     cols = len(grid[0])
@@ -185,6 +228,7 @@ def _columns(v, grid, pad, width):
         raise ValueError("Reduce the range of column_widths weights")
     total = sum(weights)
     required = 0
+    labels = []
     for _, c, cell in sorted(_anchors(grid), key=lambda a: a[2].get("col_span", 1)):
         span = cell.get("col_span", 1)
         font = _font(v, cell)
@@ -192,9 +236,12 @@ def _columns(v, grid, pad, width):
         for line in cell["text"].split("\n"):
             full = measure_text(line, **font)
             unit = max(wrap_text(line, max_width=0, **font)[1])
-            need = math.ceil(margin + 1.05 * unit)
+            need = math.ceil(margin + _CELL_WIDTH_FACTOR * unit)
             _grow(minimum, c, span, need)
-            _grow(preferred, c, span, math.ceil(margin + 1.05 * full))
+            target = math.ceil(margin + _CELL_WIDTH_FACTOR * full)
+            _grow(preferred, c, span, target)
+            if "column_widths" not in v.data and span == 1 and re.search(r"[\u4e00-\u9fff]$", line):
+                labels.append((c, target, margin, line, font))
             required = max(required, need * total / sum(weights[c:c + span]))
     if "column_widths" in v.data:
         required = max(required, 2 * pad * total / min(weights))
@@ -205,7 +252,18 @@ def _columns(v, grid, pad, width):
     gaps = [max(0, p - m) for p, m in zip(preferred, minimum)]
     spare = max(0, space - sum(gaps)) / cols
     ratio = min(1, space / sum(gaps)) if sum(gaps) else 0
-    return [m + ratio * gap + spare for m, gap in zip(minimum, gaps)]
+    widths = [m + ratio * gap + spare for m, gap in zip(minimum, gaps)]
+    if not 0 < ratio < 1:
+        return widths
+    # Native cells reflow from the full source. Check the unpadded advance
+    # for a possible one-glyph tail, but retain normal headroom when fitting.
+    targets = [
+        (target - widths[c], c) for c, target, margin, line, font in labels
+        if widths[c] < target and measure_text(line[:-1], include_headroom=False, **font) <= widths[c] - margin
+    ]
+    if targets:
+        return _fit_cjk_columns(v, grid, pad, widths, minimum, targets)
+    return widths
 
 
 def _measure(v, grid, pad, frame_width):
@@ -217,7 +275,7 @@ def _measure(v, grid, pad, frame_width):
         width = sum(widths[c:c + cell.get("col_span", 1)]) - pad - cell.get("padding_left", pad)
         paragraphs = []
         for source in cell["text"].split("\n"):
-            lines, _, _, joins = wrap_text_with_joins(source, max_width=width / 1.05, **_font(v, cell))
+            lines, _, _, joins = _wrap_cell_line(source, width, _font(v, cell))
             paragraphs.append((lines, joins))
         wrapped[r, c] = paragraphs
         line_count = sum(len(lines) for lines, _ in paragraphs)

@@ -335,6 +335,11 @@ def _json_receipt(summary: dict) -> str:
             rows.pop()
             mark_truncated()
 
+    # Reference filenames are predictable from the page list and preview note.
+    references = summary.get("chartex_svg_previews") or []
+    if len(references) > 1 and over_budget():
+        del references[1:]
+        mark_truncated()
     for entry in reversed(warnings):
         trim(entry.get("files") or [], 1)
     trim((summary.get("delivery") or {}).get("wraps") or [], 1)
@@ -359,6 +364,11 @@ def _json_receipt(summary: dict) -> str:
         else:
             output = encode()
     trim(warnings, 1)
+    pages = summary.get("chartex_slides") or []
+    if over_budget() and len(pages) > 8:
+        summary["chartex_slides"] = pages[:4] + pages[-4:]
+        mark_truncated()
+    trim(references, 0)
     if not over_budget():
         return output
 
@@ -466,6 +476,9 @@ def _preview(draft: Path, skip: bool, summary: dict) -> list[str]:
             raise RuntimeError(f"Missing preview output {preview[key]}")
     summary["preview_status"] = "passed"
     summary["contact_sheet"] = preview["contact_sheet"]
+    if preview.get("chartex_slides"):
+        for key in ("chartex_slides", "chartex_svg_previews", "chartex_preview_note"):
+            summary[key] = preview[key]
     return ["--pdf", preview["pdf"], "--odp", preview["odp"]]
 
 
@@ -636,6 +649,11 @@ def run(args: argparse.Namespace) -> int:
     else:
         for key, value in summary.items():
             if value is not None:
+                if key == "chartex_slides":
+                    print(f"Slides {value}: {summary['chartex_preview_note']}")
+                    continue
+                if key in {"chartex_svg_previews", "chartex_preview_note"}:
+                    continue
                 if key == "postflight":
                     print(f"[POSTFLIGHT] status={value['status']} quality_gate={value['quality_gate']} "
                           f"slides={value['slides']} warning_categories={len(value['warning_categories'])}")

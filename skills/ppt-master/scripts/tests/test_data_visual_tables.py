@@ -31,7 +31,9 @@ from semantic_table import SEMANTIC_TABLE_SCHEMA, compact_semantic_table_payload
 from stamp_native_fallbacks import prepare_native_fallback_baselines
 from svg_quality_checker import SVGQualityChecker
 from svg_to_pptx.drawingml.converter import convert_svg_to_slide_shapes
+from svg_to_pptx.drawingml.utils import px_to_emu
 from svg_to_pptx.native_objects import validate_native_object_marker_with_warnings
+from text_measure import measure_text, wrap_text
 from visualization_layout import render
 from visualization_layout.spec import LayoutError
 
@@ -157,6 +159,80 @@ class DataVisualTableTests(unittest.TestCase):
         self.assertEqual([[p.findtext(".//{*}t") for p in cell.findall(".//{*}p")] for cell in cells],
                          [header, [prose[0]], [prose[1]]])
         self.assertIsNone(table.find(".//{*}br"))
+
+    def test_auto_widths_finish_han_labels_using_only_spare_word_space(self) -> None:
+        latin = "February data collected"
+        for kind in ("record_table", "comparison_matrix"):
+            for label, width in (("倾转旋翼有人", 310), ("低空文旅 · 城内短途", 350), ("低空文旅线路推荐", 330)):
+                with self.subTest(kind=kind, label=label):
+                    root, payload = self._render(
+                        type=kind, headers=["方向", "备注"], rows=[[label, latin]], frame=[40, 100, width, 190],
+                    )
+                    left, right = payload["column_widths"]
+                    self.assertAlmostEqual(left + right, width)
+                    self.assertAlmostEqual(sum(payload["row_heights"]), 190)
+                    padding = 2 * payload["style"]["padding"]["left"]
+                    font = dict(size=16, family=root.get("font-family"))
+                    self.assertGreaterEqual(left - padding, 1.05 * measure_text(
+                        label, weight="bold" if kind == "comparison_matrix" else "normal", **font,
+                    ))
+                    label_node, note = root.findall("text")[-2:]
+                    self.assertEqual(list(label_node.itertext()), [label])
+                    self.assertEqual(list(note.itertext()), ["February data ", "collected"])
+                    for line in note.itertext():
+                        self.assertLessEqual(1.05 * measure_text(line.strip(), **font), right - padding)
+                    native = self._native_table(root)
+                    columns = native.findall("{*}tblGrid/{*}gridCol")
+                    self.assertEqual([int(col.get("w")) for col in columns], [px_to_emu(left), px_to_emu(right)])
+                    self.assertEqual([t.text for t in native.findall("{*}tr")[-1].findall(".//{*}t")],
+                                     [label, latin])
+
+    def test_short_han_tails_balance_without_changing_cell_or_paragraph_geometry(self) -> None:
+        for width, source, expected in (
+            (120, "倾转旋翼有人", ["倾转旋翼", "有人"]),
+            (80, "甲乙丙丁", ["甲乙", "丙丁"]),
+            (90, "甲乙 丙丁", ["甲乙 ", "丙丁"]),
+            (98, "甲乙丙丁戊己庚辛壬", ["甲乙丙丁", "戊己庚", "辛壬"]),
+            (66, "甲乙丙", ["甲乙", "丙"]),  # Moving one merely strands the first character.
+            (118, "甲乙丙（丁）戊", ["甲乙丙", "（丁）戊"]),
+            (115, "甲乙丙\u00a0丁戊", ["甲乙丙\u00a0丁", "戊"]),
+        ):
+            with self.subTest(source=source):
+                root, payload = self._render(
+                    headers=["方向", "备注"], rows=[[source + "\n人", "A"]],
+                    frame=[40, 100, 3 * width, 220], column_widths=[1, 2],
+                )
+                self.assertEqual(payload["column_widths"], [width, 2 * width])
+                first, second = root.findall("text")[2:4]
+                self.assertEqual(list(first.itertext()), expected)
+                self.assertEqual(first.find("tspan").get("data-paragraph-join-space"),
+                                 str(int(expected[0].endswith(" "))))
+                self.assertEqual(second.text, "人")
+                font = dict(size=16, family=root.get("font-family"))
+                limit = (width - 2 * payload["style"]["padding"]["left"]) / 1.05
+                prose, _, _ = wrap_text(source, max_width=limit, **font)
+                self.assertEqual(len(expected), len(prose))
+                if source == "倾转旋翼有人":
+                    self.assertEqual(prose, ["倾转旋翼有", "人"])
+                self.assertTrue(all(measure_text(line, **font) <= limit for line in expected))
+                native = self._native_table(root)
+                cell = native.findall("{*}tr")[-1].find("{*}tc")
+                self.assertEqual([p.findtext(".//{*}t") for p in cell.findall(".//{*}p")], [source, "人"])
+                self.assertIsNone(cell.find(".//{*}br"))
+
+    def test_auto_widths_keep_wrapped_lines_when_both_columns_need_the_space(self) -> None:
+        labels = ["倾转旋翼有人", "低空文旅 · 城内短途"]
+        root, payload = self._render(headers=["方向", "备注"], rows=[labels], frame=[40, 100, 280, 180])
+        self.assertAlmostEqual(sum(payload["column_widths"]), 280)
+        for label, node, width in zip(labels, root.findall("text")[-2:], payload["column_widths"]):
+            lines = list(node.itertext())
+            self.assertEqual("".join(lines), label)
+            self.assertEqual(len(lines), 2)
+            self.assertGreaterEqual(len(lines[-1]), 2)
+            limit = (width - 2 * payload["style"]["padding"]["left"]) / 1.05
+            self.assertTrue(all(measure_text(line, size=16, family=root.get("font-family")) <= limit
+                                for line in lines))
+        self._native_table(root)
 
     def test_wrapped_headers_preserve_mixed_spacing_in_both_exports(self) -> None:
         labels = ["系统集成方案页面主标题 Wi-Fi", "系统集成方案页面主标题Wi-Fi"]

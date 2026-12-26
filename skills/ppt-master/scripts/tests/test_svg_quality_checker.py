@@ -223,6 +223,65 @@ class ImageOcclusionTests(unittest.TestCase):
             self.assertEqual(len(self._warnings(self.label + picture)), expected)
 
 
+class MissingGlyphRiskTests(unittest.TestCase):
+    def _check(self, body: str, family: str = 'Arial') -> dict:
+        with tempfile.TemporaryDirectory() as tmp:
+            page = Path(tmp) / '01.svg'
+            page.write_text(
+                f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720" lang="zh-CN" data-pptx-page-role="content" '
+                f'font-family="{family}" font-size="20"><g id="copy" data-pptx-bounds="20 30 1100 200">'
+                f'{body}</g></svg>', encoding='utf-8',
+            )
+            result = SVGQualityChecker(quick_generate=True).check_file(str(page))
+            self.assertTrue(result['passed'], result['errors'])
+            return result
+
+    def test_risky_symbols_warn_once_per_page_for_common_fonts(self) -> None:
+        symbols = '↗↘↖↙➔➜➝➞➡➢➣➤▸▹◂◃▪▫'
+        for face in ('Microsoft YaHei', 'Calibri', 'Arial', 'Consolas'):
+            with self.subTest(face=face):
+                result = self._check(
+                    f'<text x="50" y="100">{symbols}</text><text x="50" y="150">↗↗</text>', face,
+                )
+                warning, = result['diagnostics']
+                self.assertEqual((warning['severity'], warning['rule']), ('warning', 'missing_glyph_risk'))
+                self.assertEqual(warning['metrics']['symbols_by_font'], {face: sorted(symbols)})
+                self.assertEqual(warning['message'].count('U+2197'), 1)
+                self.assertIn('→ ← ↑ ↓', warning['fix_hint'])
+                self.assertIn('g.icon(...)', warning['fix_hint'])
+
+    def test_inherited_stack_inline_override_and_tail_use_exported_face(self) -> None:
+        result = self._check(
+            '<text x="50" y="100" font-family="微软雅黑">&#x2197;'
+            '<tspan style="font-family:Consolas">↖</tspan>↘</text>'
+            '<text x="50" y="150">▸</text>', 'Calibri, Microsoft YaHei',
+        )
+        warning, = result['diagnostics']
+        self.assertEqual(warning['metrics']['symbols_by_font'], {
+            'Microsoft YaHei': ['↗', '↘'], 'Consolas': ['↖'], 'Calibri': ['▸'],
+        })
+
+    def test_covered_style_and_unmeasured_specialist_face_are_exempt(self) -> None:
+        from svg_to_pptx.drawingml.utils import get_font_advances
+
+        with patch.dict(get_font_advances('Calibri', '700', 'italic'), {'↗': 1.0}):
+            result = self._check(
+                '<text x="50" y="100" font-weight="700">'
+                '<tspan font-style="italic">↗</tspan><tspan font-family="Cambria Math">↖</tspan></text>',
+                'Calibri',
+            )
+            self.assertEqual(result['warnings'], [])
+
+    def test_common_copy_and_unpainted_symbols_are_quiet(self) -> None:
+        result = self._check(
+            '<metadata>↗</metadata><title>↘</title><desc>➢</desc>'
+            '<defs><g id="unused"><text x="50" y="100">➔</text></g></defs>'
+            '<text x="50" y="100">ABC 123 +-*/[] 中文，。、「日本語」한국어 · • … → ← ↑ ↓'
+            '<tspan fill-opacity="0">↗</tspan><tspan fill="none">➤</tspan><tspan opacity="0">↘</tspan></text>',
+        )
+        self.assertEqual(result['warnings'], [])
+
+
 class ReleaseQualityReceiptTests(unittest.TestCase):
     def _run_checker(self, project: Path | str, *flags: str, expected_exit: int = 0) -> str:
         argv = ['svg_quality_checker.py', str(project), *flags]

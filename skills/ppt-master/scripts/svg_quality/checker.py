@@ -578,6 +578,9 @@ _MORPH_STAGING_ATTR = 'data-pptx-morph-staging'
 _BOUNDS_OVERFLOW_TOLERANCE = 1.0
 _BOUNDS_OVERFLOW_ERROR_RATIO = 0.05
 _ROUNDTRIP_TEXT_CALIBRATION_CAP = 0.10
+# A missing advance alone says nothing about glyph coverage. Limit this
+# cross-platform advisory to symbols known to depend on font fallback.
+_HIGH_RISK_SYMBOLS = frozenset('↗↘↖↙➔➜➝➞➡➢➣➤▸▹◂◃▪▫')
 _PARAGRAPH_LINE_GAP_MIN_RATIO = 0.9
 _PARAGRAPH_LINE_GAP_MAX_RATIO = 2.05
 _PARAGRAPH_LINE_X_TOLERANCE = 0.5
@@ -8177,6 +8180,7 @@ class SVGQualityChecker:
         *,
         geo_map_names: frozenset[str] = frozenset(),
         svg_path: Path | None = None,
+        glyph_risks: dict[str, set[str]] | None = None,
     ):
         """Classify painted runs while retaining the table owner for advisory checks."""
         if not (_resolve_project_font_sizes and _font_px_to_hpt and _split_project_text_clusters):
@@ -8231,6 +8235,27 @@ class SVGQualityChecker:
             box = cls._estimated_text_bounds(node, parents, sizes, spacings, polygons=polygons)
             return box is not None and any(region.contains(box) for region in map_frames)
 
+        def record_glyph_risk(node, raw, family):
+            if glyph_risks is None or _HIGH_RISK_SYMBOLS.isdisjoint(raw):
+                return
+            from svg_to_pptx.drawingml.utils import get_font_advances, parse_font_family
+
+            face = parse_font_family(family or '', root.get('lang'))['latin']
+            weight = _effective_presentation_value(node, 'font-weight', parents) or 'normal'
+            style = _effective_presentation_value(node, 'font-style', parents) or 'normal'
+            try:
+                weight = _parse_project_font_weight(weight.strip().lower()).canonical
+            except ValueError:
+                return  # Invalid weights belong to the text property checks.
+            advances = get_font_advances(face, weight, style.strip().lower())
+            # Leave unmeasured custom and symbol faces alone. Consolas and
+            # some YaHei / Segoe UI styles have no bundled advance table.
+            if advances is None and face.casefold() not in {'consolas', 'microsoft yahei', 'segoe ui'}:
+                return
+            uncovered = _HIGH_RISK_SYMBOLS.intersection(raw).difference(advances or ())
+            if uncovered:
+                glyph_risks.setdefault(face, set()).update(uncovered)
+
         def painted_run(node, raw, table, category, position):
             if (
                 not raw or not raw.strip()
@@ -8245,7 +8270,9 @@ class SVGQualityChecker:
                 _, y = _transform_point(matrix, *position) if matrix is not None else position
                 if y >= strip_y:
                     category = 'footer_source'
-            yield size, raw, table, category, cls._resolved_font_family(node, parents)
+            family = cls._resolved_font_family(node, parents)
+            record_glyph_risk(node, raw, family)
+            yield size, raw, table, category, family
 
         def visit(node, table=None, category='body', position=None, in_map_container=False):
             tag = _local_name(node)
@@ -8316,14 +8343,17 @@ class SVGQualityChecker:
             if cumulative * 2 > total:
                 return (lower + size) / 2
 
-    def _record_typography(self, root: ET.Element, svg_path: Path, table_pt: float = 0.0, content: str = ''):
+    def _record_typography(
+        self, root: ET.Element, svg_path: Path, table_pt: float = 0.0, content: str = '',
+        *, glyph_risks: dict[str, set[str]] | None = None,
+    ):
         """Share the visible-run scan with readability checks where they apply."""
         groups = defaultdict(Counter)
         authored_body = Counter()
         small_runs = defaultdict(list)
         geo_map_names = self._registered_geo_map_names(svg_path)
         for size_px, raw, table, category, family in self._readability_runs(
-            root, content, geo_map_names=geo_map_names, svg_path=svg_path,
+            root, content, geo_map_names=geo_map_names, svg_path=svg_path, glyph_risks=glyph_risks,
         ):
             pt = _font_px_to_hpt(size_px) / 100
             chars = sum(not ch.isspace() for ch in _split_project_text_clusters(raw))
@@ -8386,7 +8416,19 @@ class SVGQualityChecker:
         reading = mode in {'text', 'handout'}
         limits = _READING_LIMITS['text' if reading else mode]
         small_pt, limit_pct, table_pt = limits.small_pt, limits.limit_pct, limits.table_pt
-        counts, body_counts, authored_body, small_runs = self._record_typography(root, svg_path, table_pt, content)
+        glyph_risks = {}
+        counts, body_counts, authored_body, small_runs = self._record_typography(
+            root, svg_path, table_pt, content, glyph_risks=glyph_risks,
+        )
+        if glyph_risks:
+            symbols = sorted(set().union(*glyph_risks.values()))
+            detail = ', '.join(f'{ch} (U+{ord(ch):04X})' for ch in symbols)
+            hint = 'Use ASCII, standard arrows (→ ← ↑ ↓) or bundled SVG icons via g.icon(...).'
+            diagnostics.record(
+                result, 'warning', f'Missing glyph risk with {", ".join(glyph_risks)}: {detail}. {hint}',
+                rule='missing_glyph_risk', repair_kind='layout_decision', fix_hint=hint,
+                metrics={'symbols_by_font': {face: sorted(chars) for face, chars in glyph_risks.items()}},
+            )
         self._check_body_readability(body_counts, authored_body, svg_path, result, mode, limits)
         total = sum(counts.values())
         small = sum(count for pt, count in counts.items() if pt < small_pt)

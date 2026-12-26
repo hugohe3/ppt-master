@@ -464,6 +464,43 @@ class QuickVerifyTests(unittest.TestCase):
         self.assertEqual(result["unpreviewed_effects"]["pages"], {"camera": [1]})
         self.assertEqual(result["delivery"], {"status": "passed-with-advisories", "blockers": 0, "warnings": 1})
 
+    def test_chartex_references_pass_through_without_changing_delivery_inputs(self) -> None:
+        self.failure = None
+        reference = self.preview / "chartex_svg/slide-01.png"
+        note = "LibreOffice Impress cannot render Office 2016+ ChartEx (cx:chart). See chartex_svg/slide-NN.png."
+        fields = {"chartex_slides": [1], "chartex_svg_previews": [str(reference)], "chartex_preview_note": note}
+
+        def simulate(argv, **kwargs):
+            result = self._simulate(argv, **kwargs)
+            if Path(argv[1]).stem == "pptx_preview":
+                result.stdout = json.dumps({**json.loads(result.stdout), **fields})
+            if Path(argv[1]).stem == "pptx_delivery_check":
+                self.assertEqual(argv[-4:], ["--pdf", str(self.preview / "draft.pdf"),
+                                             "--odp", str(self.preview / "draft.odp")])
+            return result
+
+        with patch.object(pptx_preview, "_find_soffice", return_value="soffice"), \
+                patch("subprocess.run", side_effect=simulate):
+            result = self._json()
+            self.assertEqual({key: result[key] for key in fields}, fields)
+            self.assertIn(f"Slides [1]: {note}", self._cli())
+
+    def test_long_chartex_receipt_preserves_review_note_and_publish_command(self) -> None:
+        from project_management.quick_verify import _json_receipt
+
+        pages = list(range(1, 801))
+        receipt = _json_receipt({
+            "chartex_slides": pages,
+            "chartex_svg_previews": [str(self.preview / f"chartex_svg/slide-{i:02d}.png") for i in pages],
+            "chartex_preview_note": "Check chartex_svg/slide-NN.png.", "publish_command": "publish",
+        })
+        self.assertLess(len(receipt.encode("utf-8")) + 1, 2400)
+        compact = json.loads(receipt)
+        self.assertTrue(compact["truncated"])
+        self.assertEqual(compact["chartex_slides"], pages[:4] + pages[-4:])
+        self.assertIn("chartex_svg", compact["chartex_preview_note"])
+        self.assertEqual(compact["publish_command"], "publish")
+
     def test_each_hard_failure_stops_the_sequence_and_bounds_errors(self) -> None:
         self.slide.write_text('<svg><g data-pptx-preset="x"/></svg>', encoding="utf-8")
         for index, (step, script) in enumerate(_STEPS.items(), 1):

@@ -240,6 +240,10 @@ The command stops at the first hard failure and leaves publication to the caller
 6. Render the PDF, ODP and contact sheet when LibreOffice is available.
    `preview_status` is `passed`, `skipped` for `--skip-preview`, or
    `skipped_no_libreoffice` when unavailable. A rendering failure stops the run.
+   LibreOffice Impress cannot render Office 2016+ ChartEx (`cx:chart`). For
+   `chartex_slides`, review the separate SVG references listed in
+   `chartex_svg_previews` (`validation/preview/chartex_svg/slide-NN.png`) when
+   available, or check the charts in PowerPoint.
 7. Check the draft with this run's PDF and ODP if rendered. Write
    `validation/preview/delivery_receipt.json`. Zero blockers allow publication
    even with advisories.
