@@ -3155,7 +3155,10 @@ def convert_text(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
     visual_line_widths: list[float] = []
     visual_line_runs: list[list[dict[str, Any]]] = []
     if line_height_px > 0:
-        from svg_finalize.flatten_tspan import normalized_break_kind
+        from svg_finalize.flatten_tspan import (
+            normalized_break_kind,
+            parse_paragraph_join_space_count,
+        )
 
         xml_space = resolve_project_xml_space(elem)
         preserve_paragraph_headroom = (
@@ -3193,18 +3196,21 @@ def convert_text(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
                 prev = paragraph_runs[-1]
                 prev_text = prev[-1]['text'] if prev else ''
                 next_text = line_runs[0]['text']
-                join_space = child.get('data-paragraph-join-space')
-                if join_space in ('0', '1'):
-                    needs_space = join_space == '1'
+                join_count = parse_paragraph_join_space_count(
+                    child.get('data-paragraph-join-space')
+                )
+                if join_count is not None:
+                    space_count = join_count
                 else:
                     needs_space = not (
                         (prev_text and is_cjk_char(prev_text[-1]))
                         or (next_text and is_cjk_char(next_text[0]))
                     )
-                if prev and needs_space and not prev_text.endswith(' ') and not next_text.startswith(' '):
+                    space_count = 1 if needs_space else 0
+                if prev and space_count > 0 and not prev_text.endswith(' ') and not next_text.startswith(' '):
                     joining_space = {
                         **prev[-1],
-                        'text': ' ',
+                        'text': ' ' * space_count,
                         'letter_spacing': 0.0,
                     }
                     joining_space.pop(_INLINE_FORMULA_KEY, None)

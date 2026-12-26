@@ -163,6 +163,14 @@ def _has_non_xml_whitespace(text: str | None) -> bool:
     return bool(text and text.strip(" \t\r\n"))
 
 
+def parse_paragraph_join_space_count(raw: str | None) -> int | None:
+    """Return the non-negative space count for an explicit soft-wrap marker, or None."""
+    if raw is None or not raw.isascii() or not raw.isdigit():
+        return None
+    count = int(raw)
+    return count if count <= _MAX_PARAGRAPH_JOIN_SPACES else None
+
+
 def copy_text_attrs(
     src_el: ET.Element,
     dst_el: ET.Element,
@@ -196,8 +204,9 @@ PARAGRAPH_SPACE_BEFORE_ATTR = "data-paragraph-space-before"
 # (SVG used dy to simulate text wrapping; the downstream converter should
 # merge its runs into the previous <a:p> rather than start a new one).
 PARAGRAPH_SOFT_BREAK_ATTR = "data-paragraph-soft-break"
-# The composer records whether a soft break consumed a space in the source.
+# The composer records how many ordinary spaces a soft break consumed in the source.
 PARAGRAPH_JOIN_SPACE_ATTR = "data-paragraph-join-space"
+_MAX_PARAGRAPH_JOIN_SPACES = 1024
 # Marks an authored visual line boundary that remains a hard DrawingML break
 # in the default single-frame preserve mode.
 PARAGRAPH_LINE_BREAK_ATTR = "data-paragraph-line-break"
@@ -366,7 +375,10 @@ def _positioned_break_kind(line: ET.Element, candidate: bool, preserve: bool) ->
         # Only the paired markers request a hard line in positioned input.
         keep_line = preserve and candidate and line.get(PARAGRAPH_LINE_BREAK_ATTR) == "1"
         return "line" if keep_line else "paragraph"
-    if soft == "1" or (not preserve and line.get(PARAGRAPH_JOIN_SPACE_ATTR) in ("0", "1")):
+    if soft == "1" or (
+        not preserve
+        and parse_paragraph_join_space_count(line.get(PARAGRAPH_JOIN_SPACE_ATTR)) is not None
+    ):
         return "soft"
     if candidate:
         return "line" if preserve else "soft"

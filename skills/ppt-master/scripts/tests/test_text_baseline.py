@@ -380,6 +380,27 @@ class TextBaselineTests(unittest.TestCase):
                 text = ''.join(t.text for t in shape.findall('.//a:t', NS))
                 self.assertEqual(text, 'FirstSecond' if flow == 'preserve' else 'First Second')
 
+    def test_multi_space_join_count_restores_exact_spaces_and_bounds_invalid_values(self) -> None:
+        body = (
+            '<text x="100" y="150" font-size="20" xml:space="preserve">Dark'
+            '<tspan x="100" dy="24" data-paragraph-join-space="4">blue</tspan></text>'
+        )
+        reflow = self._single_shape(self._export(body, text_flow='reflow'))
+        self.assertEqual(''.join(t.text for t in reflow.findall('.//a:t', NS)), 'Dark    blue')
+        preserve = self._single_shape(self._export(body, text_flow='preserve'))
+        self.assertEqual(len(preserve.findall('.//a:br', NS)), 1)
+        self.assertEqual(''.join(t.text for t in preserve.findall('.//a:t', NS)), 'Darkblue')
+
+        # Out-of-range or non-ASCII counts fall back safely without unbounded expansion.
+        for bad in ('999999', '-1', 'abc', '\u00b2'):
+            with self.subTest(bad=bad):
+                malformed = (
+                    '<text x="100" y="150" font-size="20">Dark'
+                    f'<tspan x="100" dy="24" data-paragraph-join-space="{bad}">blue</tspan></text>'
+                )
+                shape = self._single_shape(self._export(malformed, text_flow='reflow'))
+                self.assertEqual(''.join(t.text for t in shape.findall('.//a:t', NS)), 'Dark blue')
+
     def test_split_lines_each_use_their_own_default_spacing_baseline(self) -> None:
         slide = self._export(
             '<text x="100" y="200" font-size="40" font-family="Microsoft YaHei">'

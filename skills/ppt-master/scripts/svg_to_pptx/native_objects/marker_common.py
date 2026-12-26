@@ -1402,7 +1402,12 @@ def _collect_visible_text_segments(
 
         # A wrapped line may start with nested spans, a link or hidden ink.
         # Only the first painted run consumes the separator, within this line.
-        starts_join = not pending_join_space and node.get("data-paragraph-join-space") == "1"
+        from svg_finalize.flatten_tspan import parse_paragraph_join_space_count
+
+        join_count = parse_paragraph_join_space_count(
+            node.get("data-paragraph-join-space")
+        )
+        starts_join = not pending_join_space and bool(join_count)
         if starts_join:
             pending_join_space = True
 

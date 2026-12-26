@@ -1676,8 +1676,8 @@ def _inline_style(properties, size, defs=()):
 @dataclass
 class _TextRow:
     segments: list[tuple[str, dict[str, str]]]
-    # None starts a paragraph. A soft wrap consumes either a space or no separator.
-    join_space: bool | None
+    # None starts a paragraph. A soft wrap records the count of consumed ordinary spaces.
+    join_space: int | None
 
 
 def _wrap(content, spans, width, size, family, weight, style, tracking, preserve_space):
@@ -1746,7 +1746,8 @@ def _wrap(content, spans, width, size, family, weight, style, tracking, preserve
         for start, line, measured in _wrap_units(units, width, measure, uniform_style=not spans):
             row = list(segments(start, line)) if line else []
             # _joined_units drops leading spaces only at an automatic break.
-            rows.append(_TextRow(segments=row, join_space=units[start].startswith(" ") if start else None))
+            consumed = len(units[start]) - len(units[start].lstrip(" ")) if start else None
+            rows.append(_TextRow(segments=row, join_space=consumed))
             if not row:
                 continue
             line_runs = list(runs(row))
@@ -2046,7 +2047,7 @@ class Group:
                 # Positioned rows are split into text boxes and lose the parent warp.
                 row = node if warp else ET.SubElement(node, "tspan", _attrs(x=x, dy=(index - last) * dy))
                 if line.join_space is not None:
-                    row.set("data-paragraph-join-space", "1" if line.join_space else "0")
+                    row.set("data-paragraph-join-space", str(line.join_space))
                 elif index:
                     row.set("data-paragraph-soft-break", "0")
                     row.set("data-paragraph-line-break", "1")

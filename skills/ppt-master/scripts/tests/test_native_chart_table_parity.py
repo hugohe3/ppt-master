@@ -996,9 +996,12 @@ class TableRowHeightTests(unittest.TestCase):
             '<text x="100" y="110" fill="#1F2937">Hello'
             '<tspan x="100" dy="22" data-paragraph-join-space="0">World</tspan>'
             '</text>'
+            '<text x="100" y="160" fill="#1F2937" xml:space="preserve">Dark'
+            '<tspan x="100" dy="22" data-paragraph-join-space="4">blue</tspan>'
+            '</text>'
             '</g>'
         )
-        self.assertEqual(_visible_fallback_texts(marker), ["الوسطى والشرقية والغربية", "HelloWorld"])
+        self.assertEqual(_visible_fallback_texts(marker), ["الوسطى والشرقية والغربية", "HelloWorld", "Dark blue"])
 
     def test_nested_wrapped_line_preserves_table_cell_text(self) -> None:
         from svg_to_pptx.native_objects.marker_common import _visible_fallback_texts
