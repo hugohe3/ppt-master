@@ -122,7 +122,7 @@ class QuickVerifyTests(unittest.TestCase):
         self.assertEqual(Path(summary["draft_pptx"]), self.draft)
         self.assertFalse((self.project / "exports").exists())
         command = shlex.split(summary["publish_command"])
-        self.assertEqual(command[1:], [str(_SCRIPTS / "svg_to_pptx.py"), str(self.project), "--publish-draft"])
+        self.assertEqual(command[1:], [(_SCRIPTS / "svg_to_pptx.py").as_posix(), self.project.as_posix(), "--publish-draft"])
         verified = self.draft.read_bytes()
         result = subprocess.run([sys.executable, *command[1:]], capture_output=True, encoding="utf-8")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
