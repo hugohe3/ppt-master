@@ -1595,6 +1595,7 @@ def _write_postflight_report(
     dangerous_nonconforming_export: bool,
     authoring_roundtrip: dict[str, object] | None,
     native_objects_requested: bool = False,
+    native_expectations: list[dict] | None = None,
     require_canonical: bool = False,
     draft: bool = False,
 ) -> _PostflightReceipt:
@@ -1674,6 +1675,7 @@ def _write_postflight_report(
             'authoring_roundtrip': authoring_roundtrip,
         },
         'package': package,
+        'native_expectations': native_expectations or [],
         'checks': {
             'zip_integrity': 'passed',
             'slide_count': 'passed',
@@ -3900,6 +3902,7 @@ Recorded narration:
         if isinstance(metadata_title, str) and metadata_title.strip():
             structure_name = metadata_title
 
+    native_expectations: list[dict] = []
     shared_kwargs = dict(
         canvas_format=canvas_format,
         expected_viewbox=expected_viewbox,
@@ -3932,6 +3935,7 @@ Recorded narration:
         image_scale=args.image_scale,
         image_quality=args.image_quality,
         native_objects=use_native_objects,
+        native_expectations=native_expectations,
         pptx_structure=pptx_structure,
         structured_baseline=structured_baseline,
         baseline_layout_specs=baseline_layout_specs,
@@ -4011,6 +4015,7 @@ Recorded narration:
                 ),
                 authoring_roundtrip=authoring_roundtrip_report,
                 native_objects_requested=use_native_objects,
+                native_expectations=native_expectations,
                 require_canonical=release_quality_gate,
                 draft=args.draft,
             )

@@ -2159,6 +2159,7 @@ def convert_svg_to_slide_shapes(
     image_scale: float = 2.0,
     image_quality: int = 85,
     native_objects: bool = False,
+    native_expectations: list[dict] | None = None,
     animation_group_overrides: frozenset[str] | None = None,
     group_shape_ids: dict[str, list[int]] | None = None,
     theme_font_spec: ThemeFontSpec | None = None,
@@ -2198,6 +2199,7 @@ def convert_svg_to_slide_shapes(
         native_objects: Convert opt-in ``data-pptx-replace-with`` chart/table
             markers to native PowerPoint Chart/Table objects. Formula markers
             remain intrinsically native; Chart/Table markers stay off otherwise.
+        native_expectations: Optional output list for the slide's native source data.
         animation_group_overrides: Explicit animation targets that override chrome exclusions.
         group_shape_ids: Append the slide-local shape IDs of requested groups to
             their lists, independently of eligibility for automatic animation.
@@ -2580,6 +2582,7 @@ def convert_svg_to_slide_shapes(
         image_scale=image_scale,
         image_quality=image_quality,
         native_objects_enabled=native_objects,
+        native_expectations=native_expectations,
         animation_group_overrides=animation_group_overrides or frozenset(),
         identity_group_ids=frozenset(group_shape_ids or ()),
         trace_events=trace_events,

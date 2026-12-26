@@ -2127,7 +2127,10 @@ def _build_native_table(elem: ET.Element, ctx: ConvertContext, payload: dict[str
 
     grid_xml = "".join(f'<a:gridCol w="{width}"/>' for width in grid_widths)
     rows_xml: list[str] = []
+    source_rows: list[list[str]] = []
     for row_idx, row in enumerate(table_rows):
+        if ctx.native_expectations is not None:
+            source_rows.append([""] * col_count)
         is_header = row_idx < header_rows
         cells_xml: list[str] = []
         for col_idx, cell in enumerate(row):
@@ -2295,6 +2298,9 @@ def _build_native_table(elem: ET.Element, ctx: ConvertContext, payload: dict[str
                         f"<a:p>{paragraph_props}{text_run_xml}</a:p>"
                     )
                 paragraphs_xml = "".join(paragraph_parts)
+            if ctx.native_expectations is not None:
+                content = text if paragraphs is None else " ".join(p.text for p in paragraphs)
+                source_rows[row_idx][col_idx] = _normalized_fallback_text(content)
             available_height = row_heights[row_idx]
             if merge_region and not preserve_source_style:
                 available_height = sum(row_heights[row_idx:row_idx + merge_region.row_span])
@@ -2346,4 +2352,14 @@ def _build_native_table(elem: ET.Element, ctx: ConvertContext, payload: dict[str
 </a:graphicData>
 </a:graphic>
 </p:graphicFrame>'''
+    if ctx.native_expectations is not None:
+        ctx.native_expectations.append({
+            "kind": "table", "element_id": elem.get("id", ""), "shape_id": shape_id,
+            "rows": source_rows, "row_count": len(source_rows), "col_count": col_count,
+            "merges": [
+                {"row": region.row + 1, "col": region.col + 1,
+                 "row_span": region.row_span, "col_span": region.col_span}
+                for position, region in merge_layout.items() if position == (region.row, region.col)
+            ],
+        })
     return ShapeResult(xml=xml, bounds_emu=(off_x, off_y, off_x + ext_cx, off_y + ext_cy))

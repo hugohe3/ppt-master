@@ -8,7 +8,7 @@ Optionally compare rendered PDF text and ODP motion. See scripts/docs/svg-pipeli
 
 Usage:
     python3 scripts/pptx_delivery_check.py <presentation.pptx> [--json] [--pdf render.pdf] [--odp render.odp]
-        [--receipt-out receipt.json]
+        [--source-report export.report.json] [--receipt-out receipt.json]
 
 Examples:
     python3 scripts/pptx_delivery_check.py projects/demo/exports/demo.pptx
@@ -713,10 +713,15 @@ def _deduplicate_issues(
 
 def audit_pptx_delivery(
     path: str | Path, *, pdf: str | Path | None = None, odp: str | Path | None = None,
+    source_report: str | Path | None = None,
 ) -> dict[str, object]:
     """Return a JSON-safe, read-only delivery audit for one PPTX file."""
     pptx_path = Path(path).expanduser().resolve()
     report = _empty_report(pptx_path)
+    if source_report is not None:
+        from pptx_delivery.source_reconcile import reconcile_source_expectations, source_summary
+
+        report["source_reconciliation"] = source_summary()
     errors = report["errors"]
     advisories = report["advisories"]
     if not isinstance(errors, list) or not isinstance(advisories, list):
@@ -872,9 +877,14 @@ def audit_pptx_delivery(
             reference_counts, relationship_types, external_media, workbooks = relationship_inventory(
                 archive, part_names, errors, workbook_parts,
             )
+            chart_inputs = {} if source_report is not None else None
             declared_fonts = xml_and_font_inventory(
-                archive, content_types, errors, advisories, workbooks,
+                archive, content_types, errors, advisories, workbooks, chart_inputs,
             )
+            if source_report is not None and chart_inputs is not None:
+                report["source_reconciliation"] = reconcile_source_expectations(
+                    archive, source_report, charts=chart_inputs, errors=errors,
+                )
             orphan_notes = sorted(
                 name for name in part_names
                 if _content_type_for_part(name, defaults, overrides) in {
@@ -1186,6 +1196,7 @@ def _write_receipt(
         "pptx_sha256": hashes["pptx"],
         "pdf_sha256": hashes.get("pdf"),
         "odp_sha256": hashes.get("odp"),
+        **({"source_report_sha256": hashes["source_report"]} if "source_report" in hashes else {}),
         "status": summary["status"],
         "blocking_count": summary["blocking_count"],
         "warning_count": summary["warning_count"],
@@ -1203,6 +1214,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("pptx", help="Finished .pptx file to inspect")
     parser.add_argument("--json", action="store_true", help="Print a compact JSON summary with issue counts")
+    parser.add_argument("--source-report", type=Path, help="Reconcile native objects with an export report")
     parser.add_argument("--pdf", type=Path, help="Check a rendered PDF against the slide roster and text")
     parser.add_argument("--odp", type=Path, help="Check an Impress ODP round trip for lost transitions and animations")
     parser.add_argument("--receipt-out", type=Path, help="Atomically write a compact JSON receipt with input hashes")
@@ -1214,11 +1226,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.receipt_out is not None:
         inputs = {
             name: Path(path).expanduser()
-            for name, path in (("pptx", args.pptx), ("pdf", args.pdf), ("odp", args.odp))
+            for name, path in (("pptx", args.pptx), ("pdf", args.pdf), ("odp", args.odp),
+                               ("source_report", args.source_report))
             if path is not None
         }
         hashes = _input_hashes(inputs)
-    report = audit_pptx_delivery(args.pptx, pdf=args.pdf, odp=args.odp)
+    report = audit_pptx_delivery(args.pptx, pdf=args.pdf, odp=args.odp, source_report=args.source_report)
     if args.json or args.receipt_out is not None:
         summary = compact_report(report, pdf_requested=args.pdf is not None, odp_requested=args.odp is not None)
     if args.json:
@@ -1226,6 +1239,10 @@ def main(argv: list[str] | None = None) -> int:
     else:
         # Keep the full report on stdout parseable as JSON.
         print(format_typography(report["typography"]), file=sys.stderr)
+        if "source_reconciliation" in report:
+            from pptx_delivery.source_reconcile import format_source_summary
+
+            print(format_source_summary(report["source_reconciliation"]), file=sys.stderr)
         print(json.dumps(report, ensure_ascii=False, indent=2))
     if args.receipt_out is not None:
         try:

@@ -491,12 +491,18 @@ def _preview(draft: Path, skip: bool, summary: dict) -> list[str]:
 
 def _delivery(draft: Path, renders: list[str], summary: dict) -> None:
     path = draft.with_name("delivery_receipt.json")
+    report = draft.with_name(REPORT.name)
+    source = ["--source-report", report] if report.is_file() else []
     result = _run(
-        "pptx_delivery_check.py", draft, "--receipt-out", path, "--json", *renders, receipt=True, summary=summary,
+        "pptx_delivery_check.py", draft, "--receipt-out", path, "--json", *source, *renders,
+        receipt=True, summary=summary,
     )
     summary["delivery"] = {
         "status": result["status"], "blockers": result["blocking_count"], "warnings": result["warning_count"],
     }
+    reconciliation = result.get("source_reconciliation")
+    if reconciliation and reconciliation["status"] != "skipped":
+        summary["delivery"]["source_reconciliation"] = reconciliation
     wraps = [
         {"rule": item["code"], "page": item["page"], "sample": _truncate_text(" / ".join(item["samples"]), 48, summary)}
         for item in result.get("issues", [])

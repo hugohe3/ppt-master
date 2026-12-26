@@ -23,6 +23,8 @@ def issue(code: str, message: str, **details: object) -> dict[str, object]:
 
 
 def _category(code: str) -> str:
+    if code.startswith("source_"):
+        return "source_reconciliation"
     if code.startswith("chart_"):
         return "charts"
     if code.startswith("pdf_"):
@@ -56,12 +58,17 @@ def compact_report(report: dict, *, pdf_requested: bool, odp_requested: bool = F
     categories = ["opc", "slides", "timing", "charts", "delivery", "pdf"]
     if odp_requested:
         categories.append("odp")
+    source = report.get("source_reconciliation")
+    if source is not None:
+        categories.append("source_reconciliation")
     for category in categories:
         group = [item for item in issues if item["check"] == category]
         blocking = sum(item["severity"] == "error" for item in group)
         status = "passed"
         if blocking:
             status = "failed"
+        elif category == "source_reconciliation":
+            status = source["status"]
         elif not complete or (category == "pdf" and (
             not pdf_requested or any(item["code"] == "pdf_unavailable" for item in group)
         )):
@@ -80,4 +87,5 @@ def compact_report(report: dict, *, pdf_requested: bool, odp_requested: bool = F
         "typography": report["typography"],
         "checks": checks,
         "issues": issues,
+        **({"source_reconciliation": source} if source is not None else {}),
     }

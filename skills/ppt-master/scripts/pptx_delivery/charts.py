@@ -145,8 +145,8 @@ def check_charts(
     root: ET.Element,
     relationships: Mapping[str, str],
     errors: list[dict[str, object]],
-) -> None:
-    """Validate one chart using resolved internal workbook relationships."""
+) -> dict[str, dict[str, str]] | None:
+    """Validate one chart and return its worksheet cells for optional source checks."""
     if root.tag == _C + "chartSpace":
         _check_markup(root, part, errors)
         external = root.find("c:externalData", NS)
@@ -185,3 +185,4 @@ def check_charts(
     for ref in root.iter():
         if ref.tag in {_C + "strRef", _C + "numRef"}:
             _check_reference(ref, sheets, part, workbook, errors)
+    return sheets

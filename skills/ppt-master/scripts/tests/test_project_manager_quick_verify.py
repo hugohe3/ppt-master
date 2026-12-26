@@ -482,6 +482,7 @@ class QuickVerifyTests(unittest.TestCase):
                                         "--image-sizing", "display"])
         self.assertEqual(calls[9][2:], [str(self.draft), "--odp", "--json"])
         self.assertEqual(calls[10][2:], [str(self.draft), "--receipt-out", str(self.receipt), "--json",
+                                         "--source-report", str(self.preview / "draft.report.json"),
                                          "--pdf", str(self.preview / "draft.pdf"),
                                          "--odp", str(self.preview / "draft.odp")])
         self.assertEqual(result["checker"]["warnings"], 2)

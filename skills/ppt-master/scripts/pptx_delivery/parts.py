@@ -35,6 +35,7 @@ from .slides import check_markup
 
 
 _MEDIA_REL_KINDS = frozenset({"audio", "image", "media", "video"})
+ChartInputs = dict[str, tuple[ET.Element, dict[str, dict[str, str]]]]
 
 
 def xml_and_font_inventory(
@@ -43,6 +44,7 @@ def xml_and_font_inventory(
     errors: list[dict[str, object]],
     advisories: list[dict[str, object]],
     workbooks: dict[str, dict[str, str]],
+    chart_inputs: ChartInputs | None = None,
 ) -> dict[str, list[dict[str, object]]]:
     """Inspect markup while gathering the existing font inventory."""
     font_counts: dict[str, Counter[str]] = {
@@ -71,7 +73,9 @@ def xml_and_font_inventory(
             or re.fullmatch(r"ppt/charts/chart(?:Ex)?[0-9]+\.xml", part_name)
         ):
             targets = workbooks.get(_rels_name_for_part(part_name), {})
-            check_charts(archive, part_name, root, targets, errors)
+            sheets = check_charts(archive, part_name, root, targets, errors)
+            if chart_inputs is not None:
+                chart_inputs[part_name] = (root, sheets or {})
         for role in font_counts:
             for element in root.iter(
                 f"{{{NS['a']}}}{role}"

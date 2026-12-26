@@ -264,10 +264,10 @@ def _load_metadata(project: Path, project_name: str) -> dict:
     return meta
 
 
-def _check_receipt(project: Path, work: Path, pptx_hash: str, also_pdf: bool) -> Path | None:
+def _check_receipt(project: Path, work: Path, pptx_hash: str, also_pdf: bool, report_hash: str) -> Path | None:
     """Require a passing receipt for the exact files requested for publication."""
     checker = Path(__file__).resolve().parents[2] / "pptx_delivery_check.py"
-    command = [sys.executable, str(checker), str(project / DRAFT)]
+    command = [sys.executable, str(checker), str(project / DRAFT), "--source-report", str(project / REPORT)]
     if also_pdf:
         command.extend(["--pdf", str(project / _PDF)])
     command.extend(["--receipt-out", str(project / _RECEIPT)])
@@ -275,6 +275,8 @@ def _check_receipt(project: Path, work: Path, pptx_hash: str, also_pdf: bool) ->
         receipt = _read_json(project / _RECEIPT)
         if receipt.get("pptx_sha256") != pptx_hash:
             raise ValueError("stale PPTX digest")
+        if "source_report_sha256" in receipt and receipt["source_report_sha256"] != report_hash:
+            raise ValueError("stale source report digest")
         blocking = receipt.get("blocking_count")
         status = receipt.get("status")
         if status not in {"passed", "passed-with-advisories"} or type(blocking) is not int or blocking != 0:
@@ -349,7 +351,7 @@ def publish_draft(project: Path, project_name: str, *, now: datetime, also_pdf: 
             "report_sha256": meta["report_sha256"],
         }
         _check_fingerprint(project, meta)
-        pdf = _check_receipt(project, work, meta["draft_sha256"], also_pdf)
+        pdf = _check_receipt(project, work, meta["draft_sha256"], also_pdf, meta["report_sha256"])
 
         snapshot = None
         if not meta["diagnostic_source"]:

@@ -6770,6 +6770,7 @@ def create_pptx_with_native_svg(
     image_scale: float = 2.0,
     image_quality: int = 85,
     native_objects: bool = False,
+    native_expectations: list[dict] | None = None,
     conversion_trace_path: Path | None = None,
     dangerous_nonconforming_export: bool = False,
     doc_metadata: dict[str, Any] | None = None,
@@ -6856,6 +6857,7 @@ def create_pptx_with_native_svg(
         native_objects: Replace opt-in ``data-pptx-replace-with`` chart/table
             fallback groups with native PowerPoint Chart/Table objects. Formula
             markers remain intrinsically native; Chart/Table markers stay off otherwise.
+        native_expectations: Collect source data for native frames on public slides.
         conversion_trace_path: Optional JSON path for native conversion diagnostics.
         dangerous_nonconforming_export: Apply narrowly defined compatibility
             normalizations before strict SVG conversion. Actual contract,
@@ -7400,6 +7402,7 @@ def create_pptx_with_native_svg(
         for i, svg_path in enumerate(svg_files, 1):
             slide_num = i
             is_layout_definition = slide_num > public_slide_count
+            slide_expectations = [] if native_expectations is not None and not is_layout_definition else None
             progress_label = (
                 f"[Layout carrier {slide_num - public_slide_count}/"
                 f"{len(definition_svg_files)}]"
@@ -7731,6 +7734,7 @@ def create_pptx_with_native_svg(
                             image_scale=image_scale,
                             image_quality=image_quality,
                             native_objects=native_objects,
+                            native_expectations=slide_expectations,
                             package_parts=package_parts,
                             animation_group_overrides=explicit_animation_groups,
                             group_shape_ids=target_ids_by_group,
@@ -8038,6 +8042,8 @@ def create_pptx_with_native_svg(
                         slide_patch,
                         slide_conversion_trace,
                     )
+                    for entry in slide_expectations or ():
+                        entry["shape_id"] = overlay_shape_id_map.get(entry["shape_id"], entry["shape_id"])
                     for target in expected_animation_targets:
                         for field in ("shape_id", "trigger_shape_id"):
                             shape_id = target.get(field)
@@ -8058,6 +8064,11 @@ def create_pptx_with_native_svg(
                                 overlay_shape_id_map[shape_id]
                             )
 
+                if native_expectations is not None and slide_expectations:
+                    native_expectations.extend(
+                        dict(slide_index=slide_num, slide_name=svg_path.name, **entry)
+                        for entry in slide_expectations
+                    )
                 resolved_advance_after = slide_auto_advance
                 resolved_advance_on_click = True
                 if slide_patch is not None and not slide_patch.advance_changed:

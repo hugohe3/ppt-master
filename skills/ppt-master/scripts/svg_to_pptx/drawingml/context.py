@@ -140,6 +140,8 @@ class ConvertContext:
     primary_language: str | None = None
     # Reuse media relationships when the same image fills multiple text runs.
     text_image_fill_cache: dict[tuple[str, str], str] = field(default_factory=dict)
+    # Only the exporter requests source data for emitted chart and table frames.
+    native_expectations: list[dict] | None = None
 
     def next_id(self) -> int:
         """Allocate the next shape ID."""
@@ -285,6 +287,7 @@ class ConvertContext:
             animation_group_overrides=self.animation_group_overrides,
             text_flow=self.text_flow,
             native_objects_enabled=self.native_objects_enabled,
+            native_expectations=self.native_expectations,
             image_optimize=self.image_optimize,
             image_max_dimension=self.image_max_dimension,
             image_sizing=self.image_sizing,
