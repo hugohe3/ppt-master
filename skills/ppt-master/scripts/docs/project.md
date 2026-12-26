@@ -222,6 +222,9 @@ The command stops at the first hard failure and leaves publication to the caller
    Skipped, cancelled and replanned tasks are excluded. Warnings are advisory.
 3. Split `notes/total.md` when present. Guided §I `Speaker Notes` enabled requires
    the file and a non-empty body per slide. Disabled suppresses stale notes.
+   When notes are neither required nor disabled and `notes/total.md` is missing,
+   the draft embeds matching per-page files. The receipt then reports
+   `notes.status` as `embedded` with the number of pages that have notes.
    Override with `--with-notes` or `--no-notes`.
 4. Validate the selected animation file. Guided §I `Custom Animations` enabled
    requires a sidecar. Disabled keeps existing `animations.json` settings.

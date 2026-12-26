@@ -194,6 +194,23 @@ class QuickVerifyTests(unittest.TestCase):
         with zipfile.ZipFile(self._publish(result)) as archive:
             self.assertIn(b"Regional results.", archive.read("ppt/notesSlides/notesSlide1.xml"))
 
+    def test_receipt_counts_page_notes_embedded_without_total(self) -> None:
+        self.notes.unlink()
+        self.slide.with_name("02_costs.svg").write_text(_SVG, encoding="utf-8")
+        page_note = self.notes.with_name("01_sales.md")
+        for text, expected in (
+            (None, {"status": "absent", "pages": 0}),
+            ("#", {"status": "absent", "pages": 0}),
+            ("Earlier split.", {"status": "embedded", "pages": 1}),
+        ):
+            with self.subTest(expected=expected):
+                if text:
+                    page_note.write_text(text, encoding="utf-8")
+                self.assertEqual(self._json("--skip-preview")["notes"], expected)
+                with zipfile.ZipFile(self.draft) as archive:
+                    embedded = [name for name in archive.namelist() if name.startswith("ppt/notesSlides/notesSlide")]
+                self.assertEqual(len(embedded), expected["pages"])
+
     def _compile(self, design: str = _DESIGN) -> None:
         (self.project / "design_spec.md").write_text(design, encoding="utf-8")
         compile_lock(self.project)
@@ -401,7 +418,7 @@ class QuickVerifyTests(unittest.TestCase):
         elif script == "svg_to_pptx":
             self.draft.touch()
             report = {
-                "status": "passed-with-warnings", "checks": {"quality_gate": "passed"}, "package": {"slides": 1},
+                "status": "passed-with-warnings", "checks": {"quality_gate": "passed"}, "package": {"slides": 1, "notes": 0},
                 "warning_summaries": ["quality_introduced_warnings=2", "generic_only_font_stacks=1"],
             }
             (self.preview / "draft.report.json").write_text(json.dumps(report), encoding="utf-8")

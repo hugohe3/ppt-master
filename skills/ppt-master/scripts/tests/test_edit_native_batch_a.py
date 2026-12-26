@@ -365,6 +365,25 @@ class EditNativeBatchATests(unittest.TestCase):
         roster = notes_to_audio._expected_note_roster(self.root)
         self.assertEqual([entry.note_path.name for entry in roster], ['slide_02.md', 'slide02.md'])
 
+    def test_index_alias_requires_the_whole_filename(self) -> None:
+        (self.root / 'notes').mkdir()
+        (self.root / 'svg_output').mkdir()
+        page = self.root / 'svg_output/01_cover.svg'
+        page.touch()
+        (self.root / 'notes/archive_slide01_backup.md').write_text('Old draft', encoding='utf-8')
+        self.assertEqual(find_notes_files(self.root, [page]), {})
+        roster = notes_to_audio._expected_note_roster(self.root)
+        self.assertEqual([entry.note_path.name for entry in roster], ['01_cover.md'])
+
+        for name in ('slide01.md', 'slide_01.md'):
+            with self.subTest(name=name):
+                alias = self.root / 'notes' / name
+                alias.write_text('Opening', encoding='utf-8')
+                self.assertEqual(find_notes_files(self.root, [page]), {'01_cover': 'Opening'})
+                roster = notes_to_audio._expected_note_roster(self.root)
+                self.assertEqual([entry.note_path.name for entry in roster], [name])
+                alias.unlink()
+
     def test_a8_roundtrip_notes_match_stems_only(self) -> None:
         project = self.root / 'notes_workspace'
         (project / 'authoring-svg-flat').mkdir(parents=True)

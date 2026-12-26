@@ -447,10 +447,13 @@ def _check(project: Path, summary: dict, mode_flags: tuple[str, ...]) -> None:
         raise RuntimeError(" | ".join(errors) or f"Check failed. See {path}")
 
 
-def _postflight(project: Path) -> dict:
+def _postflight(project: Path, summary: dict) -> dict:
     """Retain the exporter's compact warnings without copying the full audit."""
     report = json.loads((project / REPORT).read_text(encoding="utf-8"))
     warnings = report["warning_summaries"]
+    pages = report["package"]["notes"]
+    if pages and summary["notes"]["status"] == "absent":
+        summary["notes"] = {"status": "embedded", "pages": pages}
     return {
         "status": report["status"], "quality_gate": report["checks"]["quality_gate"],
         "slides": report["package"]["slides"],
@@ -619,7 +622,7 @@ def _verify(args: argparse.Namespace) -> dict:
         if not draft.is_file():
             raise RuntimeError(f"Missing draft {draft}")
         summary["draft_pptx"] = str(draft)
-        summary["postflight"] = _postflight(project)
+        summary["postflight"] = _postflight(project, summary)
 
         step = "preview"
         renders = _preview(draft, args.skip_preview, summary)

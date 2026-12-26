@@ -66,7 +66,8 @@ def find_notes_files(
 
     Supports two matching modes (mixed matching supported):
     1. Match by filename (priority): notes/01_cover.md -> 01_cover.svg
-    2. Match by index (backward compatible): notes/slide01.md -> 1st SVG
+    2. Match by index (backward compatible): notes/slide01.md or
+       notes/slide_01.md -> 1st SVG. The whole stem must match.
 
     Args:
         project_path: Project directory path.
@@ -98,7 +99,7 @@ def find_notes_files(
 
         # Try index-based matching (backward compat with slide01.md format).
         filename_match = stem in svg_stems_mapping
-        match = None if roundtrip or filename_match else re.search(r'slide[_]?(\d+)', stem)
+        match = None if roundtrip or filename_match else re.fullmatch(r'slide[_]?(\d+)', stem)
         mapped_stem = (
             svg_index_mapping.get(int(match.group(1)))
             if match
