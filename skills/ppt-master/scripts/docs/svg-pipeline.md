@@ -1606,7 +1606,7 @@ Render a finished `.pptx` into a review bundle using an isolated temporary
 LibreOffice profile (`-env:UserInstallation=...`, safe under concurrent runs).
 
 ```bash
-python3 scripts/pptx_preview.py deck.pptx [--out-dir review] [--odp] [--dpi 150] [--json]
+python3 scripts/pptx_preview.py deck.pptx [--out-dir review] [--odp] [--dpi 150] [--office-diff [REF_DIR]] [--json]
 ```
 
 - Converts to PDF (adding per-slide TOC bookmarks from PPTX slide titles when
@@ -1619,18 +1619,31 @@ python3 scripts/pptx_preview.py deck.pptx [--out-dir review] [--odp] [--dpi 150]
   pruned automatically after rendering succeeds.
 - Optional `--odp [PATH]` also exports an Impress `.odp` for
   `pptx_delivery_check.py --odp`. `--json` prints compact paths and counts.
+- Optional `--office-diff [REF_DIR]` runs `powerpoint_diff.py` against `REF_DIR`
+  (or project `.preview/` / current LibreOffice `png/` when omitted) using
+  desktop PowerPoint on Windows to produce advisory difference heatmaps in
+  `<out-dir>/office_diff/`. On non-Windows hosts or when desktop PowerPoint is
+  absent, it records `office_diff.status: "skipped_no_powerpoint"` without
+  failing the preview. Standalone `python3 scripts/powerpoint_diff.py <pptx>
+  --reference-dir <dir> [--actual-dir <dir>] [--out-dir <dir>] [--json]` also
+  supports cross-platform PNG directory comparison without PowerPoint.
 
 ## `visual_review.py`
 
 Pure render-and-validate tool for the [`visual-review`](../../workflows/stages/visual-review.md) stage; it never edits SVGs and reads no rubric rule.
 
 ```bash
-python3 scripts/visual_review.py <project_path> [--pages <token> ...] [--contact-sheet [PATH]] [--server-url http://127.0.0.1:<P>]
+python3 scripts/visual_review.py <project_path> [--pages <token> ...] [--contact-sheet [PATH]] [--diagnostics] [--server-url http://127.0.0.1:<P>]
 ```
 
 - Optional `--contact-sheet [PATH]` combines successful slide PNGs into one
   framed, aspect-preserving overview grid (`<project>/.preview/contact_sheet.png`
   when `PATH` is omitted) and records `contact_sheet` in the JSON summary.
+- Optional `--diagnostics` samples rendered `<text>` bounds against a text-free
+  background capture for advisory `low_local_contrast` (15th-percentile WCAG
+  contrast) and `text_canvas_overflow` findings, plus `<image>` effective pixel
+  density (`image_upscaled`). Findings are strictly advisory in
+  `visual_diagnostics` and never fail a saved render.
 
 - Requires `playwright` plus chromium and a running live-preview server for the same project; without `--server-url` it discovers the port from `<project>/live_preview/lock.json`, and in either case validates `/api/health` against the target project and rejects a server for another project.
 - Output PNG matches the live-preview browser (inlined `<use data-icon>`, resolved `<image href>`); the root SVG `viewBox` is the canvas source of truth, and each successful page record carries `view_box`, `width` / `height`, and raster `png_width` / `png_height`; output dimensions equal that record's raster size. A record with `"all_background": true` rendered to a blank surface.
