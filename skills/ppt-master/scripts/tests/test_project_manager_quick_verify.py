@@ -194,6 +194,34 @@ class QuickVerifyTests(unittest.TestCase):
         with zipfile.ZipFile(self._publish(result)) as archive:
             self.assertIn(b"Regional results.", archive.read("ppt/notesSlides/notesSlide1.xml"))
 
+    def test_receipt_counts_page_notes_embedded_without_total(self) -> None:
+        self.notes.unlink()
+        self.slide.with_name("02_costs.svg").write_text(_SVG, encoding="utf-8")
+        page_note = self.notes.with_name("01_sales.md")
+        for text, expected in (
+            (None, {"status": "absent", "pages": 0}),
+            ("#", {"status": "absent", "pages": 0}),
+            ("Earlier split.", {"status": "embedded", "pages": 1}),
+        ):
+            with self.subTest(expected=expected):
+                if text:
+                    page_note.write_text(text, encoding="utf-8")
+                receipt = self._json("--skip-preview", "--no-animations")
+                self.assertEqual(receipt["slide_count"], 2)
+                self.assertEqual(receipt["notes"], expected)
+                with zipfile.ZipFile(self.draft) as archive:
+                    embedded = [name for name in archive.namelist() if name.startswith("ppt/notesSlides/notesSlide")]
+                self.assertEqual(len(embedded), expected["pages"])
+
+        # Reconcile split page count when one slide's note strips to empty Markdown.
+        page_note.unlink()
+        self.notes.write_text("# 01_sales\nRegional results.\n\n---\n\n# 02_costs\n#\n", encoding="utf-8")
+        receipt = self._json("--skip-preview", "--no-animations")
+        self.assertEqual(receipt["notes"], {"status": "split", "pages": 1})
+        with zipfile.ZipFile(self.draft) as archive:
+            embedded = [name for name in archive.namelist() if name.startswith("ppt/notesSlides/notesSlide")]
+        self.assertEqual(len(embedded), 1)
+
     def _compile(self, design: str = _DESIGN) -> None:
         (self.project / "design_spec.md").write_text(design, encoding="utf-8")
         compile_lock(self.project)

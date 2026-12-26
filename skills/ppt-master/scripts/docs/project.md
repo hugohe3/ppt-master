@@ -220,9 +220,15 @@ The command stops at the first hard failure and leaves publication to the caller
    in `images/image_queries.json` and `images/image_prompts.json`.
    `Needs-Selection` and `Needs-Manual` block release even when the file exists.
    Skipped, cancelled and replanned tasks are excluded. Warnings are advisory.
-3. Split `notes/total.md` when present. Guided §I `Speaker Notes` enabled requires
-   the file and a non-empty body per slide. Disabled suppresses stale notes.
-   Override with `--with-notes` or `--no-notes`.
+3. Split `notes/total.md` when present and reconcile `notes.pages` with the
+   actual embedded notes slides in `draft.report.json`. Guided §I
+   `Speaker Notes` enabled requires the file and a non-empty body per slide.
+   Disabled suppresses stale notes. When notes are neither required nor
+   disabled and `notes/total.md` is missing, the draft embeds matching
+   non-empty per-page files (exact stem match or exact legacy `slideNN` /
+   `slide_NN` alias) and reports `notes.status` as `embedded` with the actual
+   embedded page count (otherwise `absent`). Override with `--with-notes` or
+   `--no-notes`.
 4. Validate the selected animation file. Guided §I `Custom Animations` enabled
    requires a sidecar. Disabled keeps existing `animations.json` settings.
    Without a sidecar or an explicit motion choice, it passes `-a none` and

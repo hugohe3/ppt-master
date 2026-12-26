@@ -65,7 +65,9 @@ def find_notes_files(
 
     Supports two matching modes (mixed matching supported):
     1. Match by filename (priority): notes/01_cover.md -> 01_cover.svg
-    2. Match by index (backward compatible): notes/slide01.md -> 1st SVG
+    2. Match by index (backward compatible, non-roundtrip only):
+       notes/slide01.md or notes/slide_01.md -> 1st SVG. The whole stem must
+       match a positive slide index.
 
     Args:
         project_path: Project directory path.
