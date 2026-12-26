@@ -16,7 +16,7 @@ Each mode keeps its own authoritative file (narrative skeleton, page-structure t
 | [`narrative`](./narrative.md) | Story arc — situation → tension → resolution; suspense and turns | Pitches, case studies, brand journeys, fundraising |
 | [`instructional`](./instructional.md) | Concept decomposition; step-by-step; parallel exposition | Training, tutorials, explainers, knowledge sharing |
 | [`showcase`](./showcase.md) | Visual-led impact; big imagery / numbers; emotional rhythm | Launches, brand reveals, event / promo decks |
-| [`briefing`](./briefing.md) | Neutral, complete, scannable; topic titles, even weight, no thesis | Status updates, reference decks, catalogs, meeting packs, FAQs |
+| [`briefing`](./briefing.md) | Neutral, complete, scannable; topic titles, even weight, no thesis | Status updates, research digests, reference decks, catalogs, meeting packs, FAQs |
 
 > The five are **argument strategies, not a taxonomy of communication purposes**. A presentation may inform + align + request a decision at once; that composite intent stays as open prose in Guided Mode's Stage-1 communication contract or Quick Mode's active brief. Guided Mode uses this index to map each whole solution intent into one project-specific custom behavior; Quick Mode resolves one preset or custom direction directly.
 >
@@ -38,7 +38,7 @@ selecting one for the current deck:
 
 | Torn between | …the first when | …the second when |
 |---|---|---|
-| `pyramid` / `briefing` | it must land a recommendation — conclusion-first, figures contextualized toward a decision | it must inform completely without arguing — topic titles, even weight |
+| `pyramid` / `briefing` | it must land a recommendation — conclusion-first, figures contextualized toward a decision | it must inform or synthesize views completely without arguing — topic titles, even weight |
 | `narrative` / `pyramid` | the point lands through a story arc, tension → resolution | the point lands as a conclusion stated up front, then supported |
 | `narrative` / `showcase` | an argument travels through the story | presence leads — concise copy and a clear visual focus |
 | `instructional` / `briefing` | the goal is to build understanding step by step | the goal is to lay out a complete reference to scan |
