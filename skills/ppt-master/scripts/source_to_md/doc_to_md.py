@@ -51,7 +51,7 @@ if str(_SCRIPTS_DIR) not in sys.path:
 from console_encoding import configure_utf8_stdio  # noqa: E402
 from _batch import run_path_batch  # noqa: E402
 from _conversion_profile import write_conversion_profile_best_effort  # noqa: E402
-from _markdown_text import escape_html_syntax, escape_markdown_text  # noqa: E402
+from _markdown_text import _HTML_SYNTAX_RE, escape_html_syntax, escape_markdown_text  # noqa: E402
 from _omml_latex import _m_pr_val, _omml_to_latex  # noqa: E402
 from _text_encoding import bom_encoding, declared_html_charset, decode_charset, normalized_charset  # noqa: E402
 
@@ -951,6 +951,10 @@ def _clean_mammoth_markdown(markdown: str) -> str:
 
     def _repl(match: re.Match[str]) -> str:
         char = match.group(1)
+        if char == "\\":
+            return match.group(0)
+        if char in "<&" and _HTML_SYNTAX_RE.match(markdown, match.start(1)):
+            return match.group(0)  # notes, alt text, and link targets have no other HTML escaping
         if char in "()" and any(start <= match.start() < end for start, end in target_spans):
             return match.group(0)
         if char in ".)":
@@ -958,9 +962,14 @@ def _clean_mammoth_markdown(markdown: str) -> str:
             line_prefix = markdown[line_start:match.start()]
             if re.fullmatch(r"\s*\d+", line_prefix):
                 return match.group(0)
+        if char == ">":
+            line_start = markdown.rfind("\n", 0, match.start()) + 1
+            line_prefix = markdown[line_start:match.start()]
+            if re.fullmatch(r"\s*(?:(?:[-*+]|\d+\.)\s+)*", line_prefix):
+                return match.group(0)  # would start a block quote
         return char
 
-    return re.sub(r"\\([.(),:])", _repl, markdown)
+    return re.sub(r"\\([\\.(),:<>&])", _repl, markdown)
 
 
 # ─────────────────────────────────────────────────────────────
