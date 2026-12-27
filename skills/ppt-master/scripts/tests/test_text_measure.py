@@ -897,7 +897,7 @@ class Utf8StdinTests(unittest.TestCase):
             check=False,
         )
         self.assertEqual(piped_measure.returncode, 0, piped_measure.stderr.decode('utf-8', 'replace'))
-        self.assertEqual(piped_measure.stdout.decode('utf-8'), positional.stdout)
+        self.assertEqual(piped_measure.stdout.decode('utf-8').replace(os.linesep, '\n'), positional.stdout)
 
         long_phrase = '季度营收增长分析与下一阶段的重点工作安排'
         wrap_pos = _run_cli(
@@ -917,7 +917,7 @@ class Utf8StdinTests(unittest.TestCase):
             check=False,
         )
         self.assertEqual(piped_wrap.returncode, 0, piped_wrap.stderr.decode('utf-8', 'replace'))
-        self.assertEqual(piped_wrap.stdout.decode('utf-8'), wrap_pos.stdout)
+        self.assertEqual(piped_wrap.stdout.decode('utf-8').replace(os.linesep, '\n'), wrap_pos.stdout)
 
         for sample in ('A & p.\u00a016', 'a\r\n\u0301b'):
             with self.subTest(sample=sample):

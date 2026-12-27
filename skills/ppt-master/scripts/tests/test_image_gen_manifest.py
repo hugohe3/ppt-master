@@ -528,7 +528,7 @@ class ManifestPerItemOptionsTests(unittest.TestCase):
                 {
                     "filename": "bad_edit.png", "prompt": "edit", "aspect_ratio": "1:1",
                     "status": "Pending", "page_role": "local", "text_policy": "none",
-                    "reference_image": "image_prompts.json",
+                    "reference_image": "notes.json",
                 },
                 {
                     "filename": "downstream.png", "prompt": "edit2", "aspect_ratio": "1:1",
@@ -540,6 +540,7 @@ class ManifestPerItemOptionsTests(unittest.TestCase):
                     "status": "Pending", "page_role": "local", "text_policy": "none",
                 },
             ]
+            (root / "notes.json").write_text("{}", encoding="utf-8")
             manifest_path = self._write_manifest(root, items)
             manifest = image_gen.load_manifest(str(manifest_path))
             with mock.patch.object(image_gen.time, "sleep"), \

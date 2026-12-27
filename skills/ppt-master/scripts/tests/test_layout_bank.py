@@ -983,7 +983,7 @@ class LayoutTests(unittest.TestCase):
         batch_dir.mkdir()
         shutil.copy2(self.src, batch_dir / "clean_deck.pptx")
         shutil.copy2(self.src, batch_dir / "dup.pptx")
-        shutil.copy2(self.src, batch_dir / "dup.PPTX")
+        shutil.copy2(self.src, batch_dir / "dup.regions.json.PPTX")
         shutil.copy2(self.src, batch_dir / "bad..name.pptx")
         empty = Presentation()
         empty.slides.add_slide(empty.slide_layouts[6])
@@ -1009,7 +1009,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual([d["source"] for d in batch_res["learned"]], ["clean_deck.pptx"])
         skipped = {d["source"]: d for d in batch_res["skipped"]}
         self.assertEqual(set(skipped), {
-            "dup.pptx", "dup.PPTX", "not_a_zip.pptx", "missing_pres.pptx", "bad..name.pptx", "empty.pptx",
+            "dup.pptx", "dup.regions.json.PPTX", "not_a_zip.pptx", "missing_pres.pptx", "bad..name.pptx", "empty.pptx",
         })
         self.assertEqual(skipped["empty.pptx"]["skipped_pages"], [{"page": 1, "reason": "no-regions"}])
         self.assertTrue((batch_local / "clean_deck.regions.json").is_file())
