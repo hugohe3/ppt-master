@@ -347,3 +347,14 @@ class MarkdownLinkTests(unittest.TestCase):
         ])
         self.assertEqual(_targets(cleaned, "Image"), ["assets/a(b.png", "assets/a)b.svg"])
         self.assertFalse(_nodes(_commonmark(cleaned), "OrderedList"))
+
+    def test_mammoth_cleanup_removes_html_punctuation_escapes(self) -> None:
+        for source, expected in (
+            (r"R\&D, a \< b, x \> y", "R&D, a < b, x > y"),
+            (r"literal \\\& stays", r"literal \\& stays"),
+            (r"\<b\>bold\</b\> \&copy; \&#60;", r"\<b>bold\</b> \&copy; \&#60;"),
+            (r"\> not a quote", r"\> not a quote"),
+            ("- item\n\t1. " r"\> not a quote", "- item\n\t1. " r"\> not a quote"),
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(doc_to_md._clean_mammoth_markdown(source), expected)
