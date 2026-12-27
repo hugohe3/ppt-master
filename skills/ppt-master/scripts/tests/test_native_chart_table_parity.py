@@ -106,6 +106,35 @@ class NativeThemeFontTests(unittest.TestCase):
                 runs = slide.findall(".//a:tbl//a:rPr", self.NS)
                 self.assertEqual([self._slots(r) for r in runs], [expected] * 3 + [("Arial",) * 3])
 
+    def test_table_run_font_stack_and_defaults_run_stack(self) -> None:
+        payload = {
+            "schema": "ppt-master.semantic-table.v2",
+            "defaults": {"run": {"font_family": "Calibri, Microsoft YaHei"}},
+            "rows": [[
+                {"paragraphs": [{"runs": [
+                    {"text": "默认栈"},
+                    {"text": "等宽栈", "font_family": "Consolas, Microsoft YaHei"},
+                    {"text": "单字体", "font_family": "Georgia"},
+                ]}]},
+            ]],
+        }
+        slide, _ = self._export("table", payload)
+        runs = slide.findall(".//a:tbl//a:rPr", self.NS)
+        self.assertEqual(
+            [self._slots(r) for r in runs],
+            [
+                ("Calibri", "Microsoft YaHei", "Calibri"),
+                ("Consolas", "Microsoft YaHei", "Consolas"),
+                ("Georgia", "Georgia", "Georgia"),
+            ],
+        )
+        for bad in ("", "   ", "Arial, ", ", SimSun", "Arial,,SimSun"):
+            with self.subTest(bad=bad), self.assertRaisesRegex(RuntimeError, "font_family"):
+                self._export("table", {
+                    "schema": "ppt-master.semantic-table.v2",
+                    "rows": [[{"paragraphs": [{"runs": [{"text": "X", "font_family": bad}]}]}]],
+                })
+
     def test_classic_chart_defaults_and_local_overrides(self) -> None:
         slide, chart = self._export("chart", {
             **self.CHART, "show_legend": True, "note": "Companion",
@@ -1025,3 +1054,49 @@ class TableRowHeightTests(unittest.TestCase):
                 )
                 self.assertEqual(_visible_fallback_texts(marker), ["Region", "Hello World"])
                 self.assertEqual(native_object_projection_warnings(marker), [])
+
+    def test_multiline_cell_text_and_runs_match_compact_cjk_tspans_without_fake_spaces(self) -> None:
+        marker = ET.fromstring(
+            '<g xmlns="http://www.w3.org/2000/svg" data-pptx-replace-with="table" data-pptx-bounds="0 0 420 120">'
+            '<metadata type="application/json">'
+            '{"schema":"ppt-master.semantic-table.v2","x":0,"y":0,"width":420,"height":120,'
+            '"column_widths":[210,210],"row_heights":[40,80],'
+            '"style":{"header_fill":"#182430","header_text":"#F5F0E6","body_fill":"#F3EDE0","body_text":"#233240"},'
+            '"columns":[{"text":"演进阶段","bold":true,"align":"l"},{"text":"核心原理","bold":true,"align":"l"}],'
+            '"rows":[['
+            '{"paragraphs":[{"runs":[{"text":"明火与蜡烛\\n","bold":true,"color":"#182430"},'
+            '{"text":"古代—18世纪","color":"#5C6D7D"}]}]},'
+            '{"text":"同心阶梯环折射 +\\n全内反射","bold":true,"color":"#182430"}'
+            ']]}'
+            '</metadata>'
+            '<rect x="0" y="0" width="420" height="40" fill="#182430"/>'
+            '<text x="12" y="25" font-weight="bold" fill="#F5F0E6">演进阶段</text>'
+            '<text x="222" y="25" font-weight="bold" fill="#F5F0E6">核心原理</text>'
+            '<rect x="0" y="40" width="420" height="80" fill="#F3EDE0"/>'
+            '<text x="12" y="72" font-weight="bold" fill="#182430">明火与蜡烛'
+            '<tspan x="12" dy="22" font-weight="normal" fill="#5C6D7D">古代—18世纪</tspan></text>'
+            '<text x="222" y="72" font-weight="bold" fill="#182430">同心阶梯环折射 +'
+            '<tspan x="222" dy="22">全内反射</tspan></text>'
+            '</g>'
+        )
+        self.assertEqual(native_object_projection_warnings(marker), [])
+
+    def test_multiline_cell_split_into_separate_fallback_texts_checks_line_styles(self) -> None:
+        marker = ET.fromstring(
+            '<g xmlns="http://www.w3.org/2000/svg" data-pptx-replace-with="table" data-pptx-bounds="0 0 240 120">'
+            '<metadata type="application/json">'
+            '{"schema":"ppt-master.semantic-table.v2","x":0,"y":0,"width":240,"height":120,'
+            '"column_widths":[240],"row_heights":[40,80],'
+            '"style":{"header_fill":"#182430","header_text":"#F5F0E6","body_fill":"#F3EDE0","body_text":"#233240"},'
+            '"columns":[{"text":"阶段","bold":true,"align":"l"}],'
+            '"rows":[[{"paragraphs":[{"runs":[{"text":"菲涅耳透镜\\n","bold":true,"color":"#182430"},'
+            '{"text":"1823年","color":"#7A5212"}]}]}]]}'
+            '</metadata>'
+            '<rect x="0" y="0" width="240" height="40" fill="#182430"/>'
+            '<text x="12" y="25" font-weight="bold" fill="#F5F0E6">阶段</text>'
+            '<rect x="0" y="40" width="240" height="80" fill="#F3EDE0"/>'
+            '<text x="12" y="70" font-weight="bold" fill="#182430">菲涅耳透镜</text>'
+            '<text x="12" y="94" fill="#7A5212">1823年</text>'
+            '</g>'
+        )
+        self.assertEqual(native_object_projection_warnings(marker), [])
