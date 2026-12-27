@@ -88,7 +88,7 @@ class QuickVerifyTests(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.project = Path(tmp.name) / "team's review_ppt169_20261221"
+        self.project = Path(tmp.name).resolve() / "team's review_ppt169_20261221"
         self.slide = self.project / "svg_output/01_sales.svg"
         self.slide.parent.mkdir(parents=True)
         self.slide.write_text(_SVG, encoding="utf-8")
