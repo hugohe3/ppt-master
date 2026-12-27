@@ -30,4 +30,4 @@ Bloomberg / Economist news-infographic — publication-grade information density
 
 ## 6. Illustration propensity
 
-**sparse** — charts, sidebars, and evidence lead. Use illustration selectively for orientation, narrative framing, or emphasis without obscuring values or source authority; form and scale follow the page job.
+**selective** — charts, sidebars, and evidence lead inner data spreads, while documentary photography or restrained editorial/conceptual imagery on covers, chapter dividers, and physical-subject pages elevates publication impact without obscuring values or source authority; form and scale follow the page job.

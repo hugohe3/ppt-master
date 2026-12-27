@@ -30,4 +30,4 @@ New-Chinese ink-wash — a rice-paper field, vast literati whitespace, restraine
 
 ## 6. Illustration propensity
 
-**supportive** — when illustration is selected, brush, seal, or painted elements can anchor or frame a page while stillness and whitespace lead.
+**supportive** — anchor covers, chapter dividers, and atmospheric narrative spreads with cohesive ink-wash or watercolor artwork and documentary photography rather than bare white text-only dividers, while preserving vast literati whitespace and stillness.

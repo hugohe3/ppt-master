@@ -31,4 +31,4 @@ Engineering schematic — thin line work on dark blueprint paper, isometric proj
 
 ## 6. Illustration propensity
 
-**supportive** — when illustration is selected, its natural language is schematic line-work, annotated marks, and blueprint-aligned transparent elements, whether authored in SVG or generated and sliced.
+**supportive** — combine clean engineering schematics with blueprint-rendered AI technical plates or monochrome/duotone-treated real hardware photography (`image_treat.py`) on covers, chapter openers, and physical-system spreads whenever real hardware or depth elevates the drawing beyond flat boxes.

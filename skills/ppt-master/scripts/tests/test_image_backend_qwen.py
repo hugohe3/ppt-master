@@ -116,6 +116,7 @@ class QwenBackendTests(unittest.TestCase):
     def test_cli_lists_the_default_rejects_unknown_and_advertises_ref(self) -> None:
         os.environ["IMAGE_BACKEND"] = "BaiLian"
         self._cli("--list-backends")
+        self.assertTrue(self.log.getvalue().lstrip().startswith("Resolved backend: qwen"))
         self.assertIn("default=" + QWEN, self.log.getvalue())
         self.assertIn("bailian", self.log.getvalue())
         self.assertIn("Resolved backend: qwen", self.log.getvalue())

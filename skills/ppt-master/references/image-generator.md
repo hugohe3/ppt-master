@@ -132,16 +132,16 @@ Required item fields: `filename`, `page_role` (`local|hero_page`), `text_policy`
 
 ## 7. Generation Execution
 
-Resolve active path from `design_spec.md §I` (Guided Mode) or request/`auto` (Quick Mode) — never reopen `result.json` or probe during planning:
-- **Path A (`api`, or `auto` with `IMAGE_BACKEND`)**:
+Resolve active path from `design_spec.md §I` (Guided Mode) or request/`auto` (Quick Mode) — never reopen `result.json` or probe during planning. Under `auto`, verify Path A capability by running `python3 "${SKILL_DIR}/scripts/image_gen.py" --list-backends` (which loads repo `.env` and prints `Resolved backend:` on line 1 — **never inspect shell `env` or `$IMAGE_BACKEND`**, because `.env` keys are loaded by `image_gen.py`, not the shell):
+- **Path A (`api`, or `auto` whenever `--list-backends` reports a configured `Resolved backend`)**: run Path A **first** — do not try Path B before Path A when a backend is configured:
   ```bash
   python3 "${SKILL_DIR}/scripts/image_gen.py" --manifest <project_path>/images/image_prompts.json --output <project_path>/images
   ```
   Retries retryable rows atomically; backfill actual pixel dimensions (`analyze_images.py`), never upscale (export handles `--image-sizing`). Ad-hoc single re-rolls use positional `image_gen.py "prompt" --filename ...`.
-- **Path B (`host-native`, or `auto` fallback after 2 Path A failures / no `IMAGE_BACKEND`)**: invoke the host's native image tool using `items[].prompt` (batch ~3–4 if parallel), run `image_gen.py --render-md project/images/image_prompts.json` (never `--manifest`), save to `project/images/<filename>`, and mark each item `Generated`. Before switching a sheet from Path A to Path B/Manual, re-apply §4.3 ground rules (`background` removed outside Path A, prompt updated if transparency changed, `--render-md` refreshed).
+- **Path B (`host-native`, or `auto` fallback ONLY when `--list-backends` reports `not configured` or after 2 Path A failures)**: invoke the host's native image tool using `items[].prompt` (batch ~3–4 if parallel), run `image_gen.py --render-md project/images/image_prompts.json` (never `--manifest`), save to `project/images/<filename>`, and mark each item `Generated`. Before switching a sheet from Path A to Path B/Manual, re-apply §4.3 ground rules (`background` removed outside Path A, prompt updated if transparency changed, `--render-md` refreshed).
 - **Offline Manual Mode** (only on confirmed/explicit `manual`): set items `Needs-Manual`, hand off filenames + `image_prompts.md` prompts + target paths. Guided Mode draws dashed placeholders and blocks Step 7 export; Quick Mode blocks export until supplied and validated.
 - **Guided Mode exhausted automation**: keep items `Failed`, pause once with filenames/prompts/errors, and ask the user to choose one of: (1) repair & retry same path, (2) generate manually (`manual` → `Needs-Manual`), or (3) cancel affected AI/slice rows and revise the Design Spec for native SVG or confirmed non-AI sources and recompile the lock.
-- **Quick Mode exhausted automation (no-AI replan)**: never ask or enter Offline Manual — remove affected AI/slice items from manifest/context, carry the job with native SVG/text or non-AI assets, and disclose filename, error, and replacement in the final report.
+- **Quick Mode exhausted automation (no-AI replan)**: never declare automation exhausted after a host-native error without first confirming Path A via `image_gen.py --list-backends`; once all permitted paths are genuinely unavailable, never ask or enter Offline Manual — remove affected AI/slice items from manifest/context, carry the job with native SVG/text or non-AI assets, and disclose filename, error, and replacement in the final report.
 - **Guardrails**: never mark `Generated` without a real file on disk; never switch a confirmed `api`/`host-native` path automatically (retry once only). Watermarked third-party outputs: `scripts/gemini_watermark_remover.py`.
 
 ## 8. Common Issues & Variants

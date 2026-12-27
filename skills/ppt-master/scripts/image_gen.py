@@ -353,8 +353,13 @@ def _print_backend_resolution() -> None:
 
 
 def _print_backend_list(override: str | None = None) -> None:
-    """Print supported backends grouped by support tier."""
-    print("Supported image backends:\n")
+    """Print resolved Path A status first, then supported backends grouped by tier."""
+    if override:
+        print(f"Resolved backend: {override}")
+        print("Configuration source: --backend")
+    else:
+        _print_backend_resolution()
+    print("\nSupported image backends:\n")
     tiers = ("core", "extended", "experimental")
     for tier in tiers:
         print(f"{tier.upper()}:")
@@ -377,11 +382,6 @@ def _print_backend_list(override: str | None = None) -> None:
             )
         print()
     print("Recommendation: prefer CORE backends for everyday PPT generation.")
-    if override:
-        print(f"Resolved backend: {override}")
-        print("Configuration source: --backend")
-    else:
-        _print_backend_resolution()
 
 
 def _backend_arg(value: str) -> str:

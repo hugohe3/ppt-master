@@ -31,4 +31,4 @@ Dark canvas, luminous accents, geometric precision. For tech, AI, dev tools, dat
 
 ## 6. Illustration propensity
 
-**sparse** — glow accents and geometric precision lead. Use illustration selectively as a focal or supporting layer that belongs to the dark-tech system rather than generic clip-art; form and scale follow the page job.
+**selective** — glow accents and geometric precision lead technical spreads, while bespoke 3D-isometric, hardware-macro, or blueprint-lit concept imagery on covers, chapter dividers, and key system metaphors elevates visual impact well beyond pure geometric frames; form and scale follow the page job.
