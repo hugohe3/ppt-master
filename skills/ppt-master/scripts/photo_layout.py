@@ -10,6 +10,9 @@ Examples:
     # From a composition_recall.py --job reference. Use its catalog and page.
     study = s.study(catalog, page=page, frame=(64, 90, 1152, 544))
     targets = study.photos(files, ids=names, techniques=["shadow"])  # or group="views" instead of ids
+    # A study marked panorama takes one file for all its windows, with a shared focal.
+    study = s.study("studio.regions.json", page=380, frame=s.canvas)
+    views = study.photos("vista.jpg", group="vista", focal=(.55, .5))
     # Main pictures and texts follow reading order. Each has .key and .box.
     # Before placement, edit .box or .options on a picture. Use slots=[2, 1] for explicit numbers.
 
@@ -48,6 +51,7 @@ Examples:
     g.photos(60, 90, 1160, 470, files, layout="poster", clip="arch", reorder=True)
     # Alternatives in one group g. Use one example per area.
     frames = g.photos(60, 90, 1160, 450, files, layout="slant", gap=14)
+    frames = g.photos(0, 50, 1280, 620, files, layout="wall", gap=6, bend=.48)
     frames = g.photos(60, 90, 1160, 450, "vista.jpg", layout="wave", count=4)
     g.photo(60, 90, 540, 380, "a.jpg", focal=(.6, .5), clip="arch",
             overlay=s.scrim_fill(side="bottom", extent=.50))
@@ -84,7 +88,7 @@ For an exhibit, see references/svg-effects.md on native effects= controls.
 LibreOffice may omit perspective and reflections. Keep the flat layout
 balanced and check PowerPoint before removing those effects.
 Available layouts:
-fan, bow, wave, fold, slant, strip, steps, focus, album, gallery, poster, seam (two pictures),
+fan, bow, wave, wall (curved rows), fold, slant, strip, steps, focus, album, gallery, poster, seam (two pictures),
 mosaic (supply normalized centers). Use album for aligned mixed formats
 and gallery for equal picture areas. Both keep every edge and may leave
 outer margins. Reserve caption_h=40 for a text_box under each photo at
@@ -381,6 +385,35 @@ def _ribbon(x, y, w, h, n, gap, bend, wave):
         yield f"M {u} C {v} {s} {t} L {j} C {k} {m} {l} Z"
 
 
+def _wall(x, y, w, h, n, gap, bend):
+    """Divide a single inward-curving surface into balanced rows of upright pictures."""
+    rows = max(1, min(n // 2, round(math.sqrt(n * h / w))))
+    cols, extra = divmod(n, rows)
+    if gap * (cols + bool(extra) - 1) >= w or gap * (rows - 1) >= h * (1 - bend):
+        raise ValueError("Reduce wall gap or bend to keep every window open")
+
+    # At each x the wall contracts toward its midline. The quadratic control
+    # ordinate for an interval [a, b] uses a*b in place of the endpoint square.
+    def edge(level, inset, left, right):
+        a, b = 2 * left / w - 1, 2 * right / w - 1
+        mid = y + h / 2 + inset
+        offset = h * (level / rows - .5)
+
+        def point(dx, product):
+            return _point(x + dx, mid + offset * (1 - bend + bend * product))
+
+        return f"{point(left, a*a)} Q {point((left + right) / 2, a*b)} {point(right, b*b)}"
+
+    for row in range(rows):
+        count = cols + (row < extra)
+        step = (w + gap) / count
+        for col in range(count):
+            left, right = col * step, (col + 1) * step - gap
+            top = edge(row, gap * row / rows, left, right)
+            bottom = edge(row + 1, gap * (row + 1 - rows) / rows, right, left)
+            yield f"M {top} L {bottom} Z"
+
+
 def _panels(x, y, w, h, n, gap, bend, fold):
     step = w / n
     dx = step * bend
@@ -622,6 +655,8 @@ def photo_windows(frame: Frame, count: int, *, layout: str, gap: float = 8,
         return cells
     if layout == "fan":
         paths = _fan(*args, inner_ratio)
+    elif layout == "wall":
+        paths = _wall(*args)
     elif layout in ("wave", "bow"):
         if gap * (count - 1) >= w:
             raise ValueError("Reduce ribbon gap or use fewer pictures")
@@ -639,7 +674,7 @@ def photo_windows(frame: Frame, count: int, *, layout: str, gap: float = 8,
             raise ValueError("Supply one normalized (x, y) center per mosaic image")
         paths = _mosaic(x, y, w, h, centers, gap)
     else:
-        raise ValueError(f"Unknown photo layout {layout!r}. Choose fan, wave, bow, slant, fold, "
+        raise ValueError(f"Unknown photo layout {layout!r}. Choose fan, wave, bow, wall, slant, fold, "
                          "seam, mosaic, album, gallery, poster, focus, steps or strip")
     cells = []
     for path in paths:

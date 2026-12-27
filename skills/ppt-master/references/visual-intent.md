@@ -12,11 +12,14 @@ Even with text alone, imagine the opening, the hardest idea to see and the resol
 
 For related cases, pick a question they answer differently. Bring the relevant details together so viewers can compare the evidence directly. If the deck doubles as a reference, decide how readers will find a specific case and check its key facts without the speaker.
 
+**Choose by use.** Decide what a cut, overlap or change of order would hide. The same workshop photographs can trace a single sweep for an anniversary. For a sign inspection, preserve the relevant edges and keep each identifier beside its evidence.
+
 **Composition recall** — Before sourcing or drawing an open relationship page (including vector illustrations),
 run `python3 "${SKILL_DIR}/scripts/composition_recall.py" --job JOB --items N`. Repeat `--job` for alternatives.
 Separate items from `--images` (two channels, six photos). Match known width/height ratios via `--aspects`.
-Reserve copy space in fractions via `--reserve X Y W H`. Use the returned guidance directly.
+Reserve copy space in fractions via `--reserve X Y W H`. Apply the job guidance directly.
 Built-in and optional local studies load automatically.
+For a requested studio study, retrieve its geometry with `--catalog studio.regions.json --page N --frame X Y W H` in place of the job query.
 
 | What has to become visible? | Jobs |
 |---|---|
@@ -24,7 +27,12 @@ Built-in and optional local studies load automatically.
 | Peer views, grouped evidence or relative importance | `collection`, `channels`, `compare`, `team`, `lead`, `partners`, `proof` |
 | A progression, location or decision | `sequence`, `timeline`, `process`, `schedule`, `geography`, `metrics`, `review` |
 
-**Composition studies** — Compare `references[].layout` for subject fit and copy space. Adapt the reading path and picture frames per [`image-layout-patterns.md`](./image-layout-patterns.md) §7.1. Choose effects from `picture_treatments`.
+**Composition studies** — Compare `references[].layout` and any `cue` for subject fit and copy space.
+Use `--family` for a chosen relationship and `--preview <new.png>` to compare silhouettes.
+Check `photo_inputs` before sourcing.
+Distinguish one scene spanning several windows from independent views or a repeated subject at different scales.
+Adapt the reading path and picture frames per [`image-layout-patterns.md`](./image-layout-patterns.md) §7.1.
+Choose effects from `picture_treatments`.
 
 **Visual hierarchy** — Check first fixation and reading order with `design_test`. Compare contrast, repetition, negative space and depth. Ask which relationships genuinely need a visible container and which read more clearly through alignment, proximity, shared rules, or placement directly on the subject. Give equal peers equal weight. For live talks, let the visual carry the claim. Move spoken context to notes, retaining essential caveats. Recompute rates from counts using the specified denominator.
 

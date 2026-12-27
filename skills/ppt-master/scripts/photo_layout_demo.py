@@ -13,6 +13,7 @@ Examples:
     python3 scripts/photo_layout_demo.py --layout gallery --tour --label Dawn --label Night a.jpg b.jpg
     python3 scripts/photo_layout_demo.py --layout strip --mount stamp --gap 24 --label Bay --label Hill a.jpg b.jpg
     python3 scripts/photo_layout_demo.py --layout study --catalog shapes.json --page 21 --technique shadow a.jpg b.jpg
+    python3 scripts/photo_layout_demo.py --layout study --catalog studio.regions.json --page 380 --auto-slots lake.jpg
     python3 scripts/photo_layout_demo.py --layout inspect --detail .3 .2 .1 .15 --circle panel.jpg
 
 Dependencies:
@@ -40,14 +41,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[2])
     parser.add_argument("images", type=Path, nargs="+", help="Local images in reading order")
     parser.add_argument("--layout", required=True,
-                        help="fan, wave, bow, slant, fold, seam, mosaic, album, gallery, poster, "
+                        help="fan, wave, bow, wall, slant, fold, seam, mosaic, album, gallery, poster, "
                              "strip, steps, focus, inspect or study")
     parser.add_argument("--clip", help="Cut a shared outer contour such as arch, ellipse or roundRect across the array")
-    parser.add_argument("--catalog", type=Path, help="Content-free JSON catalog for a study")
+    parser.add_argument("--catalog", help="Study library filename or explicit JSON path")
     parser.add_argument("--page", type=int, help="Original page number in that catalog")
     parser.add_argument("--slot", type=int, action="append", help="Bind a source to picture-N, once per source")
     parser.add_argument("--auto-slots", action="store_true",
-                        help="Bind the main study pictures in left-to-right row order")
+                        help="Bind the main study windows, sharing one source for a registered panorama")
     parser.add_argument("--text", nargs=3, action="append", metavar=("N", "SIZE", "COPY"),
                         help="Set text-N to editable copy at the specified size in slide units")
     parser.add_argument("--technique", action="append", help="Apply one named picture treatment from the study")
@@ -113,7 +114,12 @@ def _inspect(slide, args, source):
 
 def _study_plan(args):
     from composition_recall import (
-        catalog_clips, catalog_picture_fit, catalog_picture_styles, catalog_regions, read_catalog,
+        catalog_clips,
+        catalog_picture_fit,
+        catalog_picture_styles,
+        catalog_regions,
+        load_study,
+        panorama_crops,
     )
 
     if not args.catalog or not args.page:
@@ -123,10 +129,12 @@ def _study_plan(args):
         raise ValueError("Use --slot, --text and --technique for a study instead of array or legend options")
     if args.shadow and "shadow" in (args.technique or ()):
         raise ValueError("Choose --shadow or --technique shadow for the same pictures")
-    catalog = read_catalog(args.catalog)
+    catalog = load_study(args.catalog, cli=True)
     boxes = catalog_regions(catalog, args.page, (0, 0, 1280, 720))
     keys = [name for name in boxes if name.startswith("picture-")]
     names = [f"picture-{n}" for n in args.slot] if args.slot else keys
+    sources = list(range(len(args.images)))
+    crops = {}
     if args.auto_slots:
         from svg_to_pptx.drawingml.elements import _read_image_size
 
@@ -143,14 +151,24 @@ def _study_plan(args):
         if plan is None:
             raise ValueError("Supply one image per main picture or repeat --slot for specific pictures")
         names = [f"picture-{i}" for i in plan["slots"]]
-    if len(set(names)) != len(args.images) or len(names) != len(args.images) or set(names) - set(keys):
+        if "picture_sources" in plan:
+            sources = [i - 1 for i in plan["picture_sources"]]
+        if plan.get("panorama"):
+            if args.keep:
+                raise ValueError("Use one --focal for a registered panorama instead of --keep")
+            crops = panorama_crops({name: boxes[name] for name in names}, (ratios[0], 1),
+                                   args.focal[0] if args.focal else None)
+            sources = [0] * len(names)
+    if len(set(names)) != len(names) or len(names) != len(sources) or set(names) - set(keys):
         raise ValueError(f"Supply one image per picture or one distinct --slot N per input. Available: {keys}")
-    indices = {name: i for i, name in enumerate(names)}
+    indices = dict(zip(names, sources, strict=True))
     clips = catalog_clips(catalog, args.page, boxes)
     styles = catalog_picture_styles(catalog, args.page, techniques=args.technique or ())
     layers = []
     for key in keys:
         if key in indices:
+            if crops:
+                styles.setdefault(key, {})["crop"] = crops[key]
             layers.append((key, indices[key], boxes[key], clips.get(key), styles.get(key, {})))
     for kind in args.technique or ():
         if not any(("opacity" in opts if kind == "picture-opacity" else
@@ -175,7 +193,8 @@ def _compose(args, sources, project, study=None):
         shadow = slide.drop_shadow() if args.shadow else None
         for key, i, frame, clip, style in layers:
             target = slide.group(key, href=f"#slide-{i + 2}" if args.tour else None)
-            target.photo(*frame, sources[i], clip=clip, focal=args.focal[i] if args.focal else None,
+            focal = args.focal[i] if args.focal and "crop" not in style else None
+            target.photo(*frame, sources[i], clip=clip, focal=focal,
                          keep=args.keep[i] if args.keep else None, backing=args.backing, filter=shadow,
                          border=args.border, border_width=args.border_width or 1, **style)
         for key, (frame, size, content) in captions.items():

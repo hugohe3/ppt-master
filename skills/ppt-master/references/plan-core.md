@@ -64,6 +64,10 @@ With notes disabled, keep all required meaning on the slide or confirmed present
 
 “Left image / right text” and “top/bottom split” describe partitions and cannot stand alone as blueprints. For a watershed, for example, let a river bend carry the eye from upstream loss to a downstream gauge, with the claim in the open bank. Give any recurring motif a continuity job in §III `Theme` or active context.
 
+**Compose the whole before dividing it.** Decide what should register from across the room and what a closer look should reveal. Let one boundary do two jobs. The outline gathering several views can also open a space for their shared claim. A line through a succession of events can give the captions their reading order. When comparison needs a common scale, let that scale organize the page.
+
+**Transfer the relationship.** Imagine changing the subject, doubling the headline or adding a peer. Keep the reason the composition works and let the arrangement change. A portrait sequence may need equal eye lines where a performance needs one wider opening for the soloist. Across a deck, repeat the cue that helps the viewer stay oriented and vary the view when their task changes.
+
 **Spatial references** — Develop the subject's own geometry. The [90 image patterns](./image-layout-patterns.md) extend these possibilities.
 
 | Spatial idea | Reading path |
