@@ -225,6 +225,7 @@ preserves a specific set of regions. Browse one example per method, then one per
 ```bash
 python3 skills/ppt-master/scripts/composition_recall.py --methods
 python3 skills/ppt-master/scripts/composition_recall.py --list --method grouped-evidence
+python3 skills/ppt-master/scripts/composition_recall.py --list --family panorama --preview panorama_options.png
 python3 skills/ppt-master/scripts/composition_recall.py --list --group C034
 python3 skills/ppt-master/scripts/composition_recall.py --job channels --method grouped-evidence --items 4 --images 5
 python3 skills/ppt-master/scripts/composition_recall.py --catalog creative.regions.json --page 35 --frame 0 0 1280 720
@@ -246,6 +247,7 @@ python3 skills/ppt-master/scripts/composition_recall.py --catalog creative.regio
 
 Use `--family` with a job to find a particular kind of studio composition.
 The [studio catalog](../../templates/compositions/studio.regions.json) has stable, nonconsecutive study numbers.
+In `svg_slide.py`, `s.study()` accepts either `(catalog, page=N, frame=...)` or the preview handle directly (`s.study("studio:380")`, `s.study("C077")`, `s.study("B485")`, defaulting `frame` to `s.canvas`).
 Use the returned catalog and page together. A study number identifies a geometry reference, independent of the page being authored.
 
 | Studio study | What to try | When the material changes |

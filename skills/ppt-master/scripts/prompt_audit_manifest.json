@@ -267,7 +267,7 @@
       "max_tokens": 55000
     },
     "route.generate.quick-generate": {
-      "description": "Quick Mode loads routing, quick-generate.md, plan-core.md, visual-intent.md and the shared Executor bundle before P01 for full 10-dimension mental planning. Style catalogs and specialist manuals load on demand.",
+      "description": "Quick Mode loads routing, quick-generate.md, plan-core.md, visual-intent.md, canvas-formats.md and the shared Executor bundle before P01 for full 10-dimension mental planning. Style catalogs and specialist manuals load on demand.",
       "scope": "cumulative",
       "include": [
         "bootstrap.routing",
@@ -276,7 +276,8 @@
       "files": [
         "skills/ppt-master/workflows/profiles/quick-generate.md",
         "skills/ppt-master/references/plan-core.md",
-        "skills/ppt-master/references/visual-intent.md"
+        "skills/ppt-master/references/visual-intent.md",
+        "skills/ppt-master/references/canvas-formats.md"
       ],
       "max_tokens": 70000
     },

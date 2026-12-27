@@ -7,11 +7,11 @@ Usage:
     python3 scripts/svg_slide.py describe photo
 
 Examples:
-    # From a composition_recall.py --job reference. Use its catalog and page.
-    study = s.study(catalog, page=page, frame=(64, 90, 1152, 544))
+    # From a composition_recall.py --preview handle ("studio:307", "C077", "B485") or (catalog, page=N).
+    study = s.study("studio:123")  # defaults to s.canvas; or s.study(catalog, page=page, frame=(64, 90, 1152, 544))
     targets = study.photos(files, ids=names, techniques=["shadow"])  # or group="views"; focals=[...], morph_staging=True
     # A study marked panorama takes one file for all its windows, with a shared focal.
-    study = s.study("studio.regions.json", page=380, frame=s.canvas)
+    study = s.study("studio:380")
     views = study.photos("vista.jpg", group="vista", focal=(.55, .5))
     # Main pictures and texts follow reading order. Each has .key and .box.
     # Before placement, edit .box or .options on a picture. Use slots=[2, 1] for explicit numbers.

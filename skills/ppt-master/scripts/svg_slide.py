@@ -917,8 +917,9 @@ class Slide:
             results.append((group, frame))
         return tuple(results)
 
-    def study(self, catalog: str | Path, *, page: int, frame: Frame | Rect) -> CompositionStudy:
-        """Fit a composition study reference or an explicit catalog path to an editable frame."""
+    def study(self, catalog: str | Path, *, page: int | None = None,
+              frame: Frame | Rect | None = None) -> CompositionStudy:
+        """Fit a composition study handle ('studio:307', 'C077'), catalog+page, or local file to a frame."""
         return CompositionStudy(self, catalog, page=page, frame=frame)
 
     def _study_photos(self, layers, order, group, ids, *, morph_staging: bool = False):
@@ -2753,7 +2754,7 @@ with s.group("hero-copy") as g:  # bounds=Rect(...), morph_staging. role="footer
     g.connector("bentConnector3",start_target="src:right",end_target="dst:left",marker_end="arrow")
     parts = [dict(type="rect",frame=f) for f in ([240,450,80,36],[275,440,8,60])]
     g.boolean("partition",parts,piece_fills=[grad,halo],exclude_cutters=True)  # union|subtract|intersect|combine|fragment
-# s.photo_groups(*box,files,ids=ids,layout="fan") | g.photo_view: detail(), variant() | s.preset_layout(...)
+# s.study("studio:307").photos(...) | s.photo_groups(*box,files,ids=ids,layout="fan") | g.photo_view: detail(), variant() | s.preset_layout(...)
 s.save(project/"svg_output"/"01.svg")
 s = Slide(project_path=project, font=FONT)  # Open columns: Rect=alignment + g.text_stack + g.dividers (no boxes)
 cols = Rect(60,40,560,60).split_h(2,gap=24)

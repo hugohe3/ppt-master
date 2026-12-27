@@ -803,6 +803,14 @@ class LayoutTests(unittest.TestCase):
         with redirect_stdout(StringIO()) as out:
             self.assertEqual(recall([*flags, "--list"]), 0)
         self.assertEqual([r["page"] for r in json.loads(out.getvalue())], [1, 4])
+        list_preview = self.root / "family_list.svg"
+        with redirect_stdout(StringIO()) as out:
+            self.assertEqual(recall([*flags, "--list", "--preview", str(list_preview)]), 0)
+        self.assertEqual([r["page"] for r in json.loads(out.getvalue())], [1, 4])
+        self.assertEqual(len(ET.parse(list_preview).findall("{*}svg")), 2)
+        with redirect_stderr(StringIO()):
+            self.assertEqual(recall(["--catalog", str(path), "--list", "--preview",
+                                     str(self.root / "unfiltered.svg")]), 1)
         preview = self.root / "contact.svg"
         query = [*flags, "--job", "overview", "--items", "1", "--aspects", "16:9", "--preview", str(preview)]
         with redirect_stdout(StringIO()) as out:
@@ -942,6 +950,22 @@ class LayoutTests(unittest.TestCase):
         st2.photos(self.pic, group="staged", morph_staging=True)
         root2 = ET.fromstring(s2.render())
         self.assertEqual(root2.find("./{*}g[@id='staged']").get("data-pptx-morph-staging"), "true")
+
+    def test_study_handle_shorthand_resolves_builtin_catalogs_and_defaults_canvas(self) -> None:
+        for handle, expected_family, expected_min_pics in (
+            ("studio:307", "panorama", 4),
+            ("C077", None, 4),
+            ("B485", None, 8),
+        ):
+            with self.subTest(handle=handle):
+                slide = Slide(project_path=self.root)
+                study = slide.study(handle)
+                self.assertEqual(study.family, expected_family)
+                self.assertGreaterEqual(len(study.pictures), expected_min_pics)
+        with self.assertRaises(ValueError):
+            Slide(project_path=self.root).study("studio:307", page=307)
+        with self.assertRaises(ValueError):
+            Slide(project_path=self.root).study("studio.regions.json")
 
     def _recall_json(self, *args):
         with patch("composition_recall._STUDIES", self.root / "empty_local"), redirect_stdout(StringIO()) as out:

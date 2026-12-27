@@ -885,14 +885,37 @@ class StudySlot:
     options: dict = field(default_factory=dict)
 
 
+_STUDY_SHORTHAND_RE = re.compile(r"^(?:([BC])(\d+)|([A-Za-z0-9._-]+):(\d+))$")
+_SHORTHAND_CATALOGS = {"B": "business.regions.json", "C": "creative.regions.json"}
+
+
+def _resolve_study_ref(catalog: str | Path, page: int | None) -> tuple[str | Path, int]:
+    """Accept (catalog, page=N) or a preview handle such as 'studio:307', 'C077', or 'B485'."""
+    if isinstance(catalog, str):
+        match = _STUDY_SHORTHAND_RE.fullmatch(catalog.strip())
+        if match and not Path(catalog).is_file():
+            if page is not None:
+                raise ValueError("Pass either a study handle like 'studio:307' or catalog with page=N, not both")
+            prefix, p_num, name, n_num = match.groups()
+            catalog = _SHORTHAND_CATALOGS[prefix] if prefix else (
+                name if name.endswith(".regions.json") else f"{name}.regions.json"
+            )
+            page = int(p_num or n_num)
+    if type(page) is not int or page < 1:
+        raise ValueError("Choose a positive catalog page number (or a handle like 'studio:307' / 'C077')")
+    return catalog, page
+
+
 class CompositionStudy:
     """Bind a content-free catalog page to a slide. Keep reading order separate from paint order."""
 
-    def __init__(self, slide: Slide, catalog: str | Path, *, page: int, frame: Rect | Frame) -> None:
+    def __init__(self, slide: Slide, catalog: str | Path, *, page: int | None = None,
+                 frame: Rect | Frame | None = None) -> None:
         from svg_slide import Rect
 
-        if type(page) is not int or page < 1:
-            raise ValueError("Choose a positive catalog page number")
+        catalog, page = _resolve_study_ref(catalog, page)
+        if frame is None:
+            frame = slide.canvas
         row = _study(load_study(catalog), page)
         self._slide, self._page, self._catalog = slide, page, [row]
         self.panorama = row.get("panorama", False)
@@ -1090,8 +1113,10 @@ def main(argv: list[str] | None = None) -> int:
                         help="Job layout gutter in frame units (default 16, or 0 inside the unit square)")
     args = parser.parse_args(argv)
     try:
-        if args.preview and (args.list or args.methods or args.no_local):
-            raise ValueError("Use --preview with a specific --page or a --job that searches studies")
+        if args.preview and (args.methods or args.no_local):
+            raise ValueError("Use --preview with --page, --job, or a filtered --list (--family/--method/--group)")
+        if args.preview and args.list and not (args.family or args.method or args.group):
+            raise ValueError("Filter --list with --family, --method or --group before rendering --preview")
         if args.group and not args.list:
             raise ValueError("Use --group with --list")
         if (args.family or args.method) and (args.no_local or args.page is not None or args.methods):
@@ -1110,6 +1135,10 @@ def main(argv: list[str] | None = None) -> int:
                 entries = [dict(catalog=r["catalog"], page=r["page"], job=r["job"], items=r["items"],
                                 picture_windows=_picture_windows(r), **_study_info(r))
                            for r in catalog if not args.family or r.get("family") == args.family]
+            if args.preview:
+                lookup = {(r["catalog"], r["page"]): r for r in catalog}
+                preview_rows = [lookup[e["catalog"], e["page"]] for e in entries][:18]
+                _preview(args.preview, preview_rows, None)
             print(json.dumps(entries, ensure_ascii=False, separators=(",", ":")))
             return 0
         if args.reorder and not args.aspects:
