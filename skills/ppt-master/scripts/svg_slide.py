@@ -829,8 +829,8 @@ class Slide:
                  role: str = "content", bg: str | None = "#FFFFFF",
                  font: str = "Arial, Microsoft YaHei",
                  project_path: str | Path | None = None) -> None:
-        if role not in ("cover", "toc", "section", "content", "closing"):
-            raise ValueError("Use cover, toc, section, content or closing")
+        if role not in ("cover", "toc", "section", "content", "closing", "ending"):
+            raise ValueError("Use cover, toc, section, content, closing or ending")
         if not (lang and lang.strip() and font and font.strip()):
             raise ValueError("Supply a language and font family")
         self.width, self.height, self.font = width, height, font.strip()
@@ -882,11 +882,17 @@ class Slide:
         self._groups.append(group)
         return group
 
+    def _is_off_canvas(self, box: Rect) -> bool:
+        return box.right <= 0 or box.x >= self.width or box.bottom <= 0 or box.y >= self.height
+
     def photo_groups(self, x: float, y: float, w: float, h: float,
                      sources: Sequence[str | Path] | str | Path, *, ids: Sequence[str],
                      hrefs: Sequence[str | None] | None = None,
+                     morph_staging: bool = False,
                      layout: str, **options) -> tuple[tuple[Group, Rect], ...]:
         """Compose one playback group per window. Append captions to the returned groups."""
+        if type(morph_staging) is not bool:
+            raise ValueError("morph_staging must be a boolean")
         if isinstance(ids, str) or any(not isinstance(i, str) or not _ID_RE.fullmatch(i) for i in ids):
             raise ValueError("Supply a sequence of valid top-level group ids")
         if hrefs is not None:
@@ -900,26 +906,45 @@ class Slide:
         windows = Group._photo_windows(self, x, y, w, h, sources, layout=layout, **options)
         if len(ids) != len(windows) or len(set(ids)) != len(ids) or self._ids.intersection(ids):
             raise ValueError("Supply one unique unused group id per picture window")
-        groups = [self.group(key, href=hrefs[i] if hrefs is not None else None) for i, key in enumerate(ids)]
-        return tuple((group, group._add_window(*window)) for group, window in zip(groups, windows))
+        results = []
+        for i, (key, window) in enumerate(zip(ids, windows)):
+            staged = morph_staging and self._is_off_canvas(window[0])
+            group = self.group(key, morph_staging=staged, href=hrefs[i] if hrefs is not None else None)
+            frame = group._add_window(*window)
+            if staged and not self._is_off_canvas(group._extent()):
+                group._staging = False
+                group._node.attrib.pop("data-pptx-morph-staging", None)
+            results.append((group, frame))
+        return tuple(results)
 
     def study(self, catalog: str | Path, *, page: int, frame: Frame | Rect) -> CompositionStudy:
         """Fit a composition study reference or an explicit catalog path to an editable frame."""
         return CompositionStudy(self, catalog, page=page, frame=frame)
 
-    def _study_photos(self, layers, order, group, ids):
+    def _study_photos(self, layers, order, group, ids, *, morph_staging: bool = False):
         """Paint in original stacking order and return playback targets in source order."""
+        if type(morph_staging) is not bool:
+            raise ValueError("morph_staging must be a boolean")
         if ids is not None and (isinstance(ids, str) or len(ids) != len(layers)):
             raise ValueError("Supply one group id per selected picture")
         # A failed late crop or missing file must not leave partial groups or clip ids.
         children, defs, groups, used = len(self._root), len(self._defs), len(self._groups), self._ids.copy()
         try:
-            targets = (dict.fromkeys(order, self.group(group)) if ids is None
-                       else {i: self.group(ids[i]) for i in order})
+            if ids is None:
+                targets = dict.fromkeys(order, self.group(group, morph_staging=morph_staging))
+            else:
+                targets = {
+                    i: self.group(ids[i], morph_staging=morph_staging and self._is_off_canvas(layers[i][0]))
+                    for i in order
+                }
             results = [None] * len(layers)
             for i in order:
                 box, source, settings = layers[i]
-                results[i] = targets[i], targets[i].photo(*box, source, **settings)
+                target = targets[i]
+                results[i] = target, target.photo(*box, source, **settings)
+                if ids is not None and target._staging and not self._is_off_canvas(target._extent()):
+                    target._staging = False
+                    target._node.attrib.pop("data-pptx-morph-staging", None)
             return tuple(results)
         except (ValueError, TypeError, OSError, RuntimeError):
             del self._root[children:], self._defs[defs:], self._groups[groups:]

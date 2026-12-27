@@ -9,7 +9,7 @@ Usage:
 Examples:
     # From a composition_recall.py --job reference. Use its catalog and page.
     study = s.study(catalog, page=page, frame=(64, 90, 1152, 544))
-    targets = study.photos(files, ids=names, techniques=["shadow"])  # or group="views" instead of ids
+    targets = study.photos(files, ids=names, techniques=["shadow"])  # or group="views"; focals=[...], morph_staging=True
     # A study marked panorama takes one file for all its windows, with a shared focal.
     study = s.study("studio.regions.json", page=380, frame=s.canvas)
     views = study.photos("vista.jpg", group="vista", focal=(.55, .5))
@@ -43,7 +43,7 @@ Examples:
     captions = ["North", "East", "South", "West"]
     targets = s.photo_groups(60, 90, 1160, 450, files, ids=names, layout="fan",
                              gap=16, labels=captions, border="#FFFFFF", border_width=3, backing="#FFFFFF",
-                             filter=s.drop_shadow(), focals=[None, (.6, .5), None, None])
+                             filter=s.drop_shadow(), focals=[None, (.6, .5), None, None])  # morph_staging=True marks wholly off-canvas windows
 
     # Whole images of mixed shapes. Allow reordering only for unordered peers.
     frames = g.photos(60, 90, 1160, 470, files, layout="album", reorder=True)

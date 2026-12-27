@@ -815,6 +815,9 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(len(tree.findall("{*}svg")), 2)
         self.assertIsNotNone(tree.find(".//{*}ellipse"))
         self.assertFalse(tree.findall(".//{*}image"))
+        labels = [el.text for el in tree.findall("{*}text")]
+        self.assertIn(f"{path.name.removesuffix('.regions.json')}:4", labels[0])
+        self.assertIn("panorama", labels[0])
         before = preview.read_bytes()
         with redirect_stderr(StringIO()):
             self.assertEqual(recall(query), 1)
@@ -902,6 +905,43 @@ class LayoutTests(unittest.TestCase):
             path.write_text(json.dumps([dict(row, picture_sources=bad)]), encoding="utf-8")
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 read_catalog(path)
+
+    def test_study_photos_supports_per_slot_focals_and_off_canvas_morph_staging(self) -> None:
+        from svg_quality_checker import SVGQualityChecker
+
+        path = self._panorama_file()
+        row = dict(read_catalog(path)[0], family="collage", panorama=False, picture_slots=[2, 4])
+        path.write_text(json.dumps([row]), encoding="utf-8")
+        # Shift right so picture-2 (u=0.0..0.4 -> x=700..1180) is on-canvas and picture-4 (u=0.6..1.0 -> x=1420..1900) is wholly off-canvas.
+        slide = Slide(project_path=self.root)
+        study = slide.study(path, page=4, frame=(700, 100, 1200, 500))
+        with self.assertRaises(ValueError):
+            study.photos([self.pic, self.other], ids=["a", "b"], focal=(0.5, 0.5), focals=[(0.2, 0.5), None])
+        with self.assertRaises(ValueError):
+            study.photos([self.pic, self.other], ids=["a", "b"], focals=[(0.2, 0.5)])
+        with self.assertRaises(ValueError):
+            study.photos([self.pic, self.other], ids=["a", "b"], morph_staging="yes")
+        study.photos([self.pic, self.other], ids=["on-slot", "off-slot"],
+                     focals=[(0.8, 0.5), (0.2, 0.3)], morph_staging=True)
+        out = self.root / "svg_output" / "01_staged.svg"
+        slide.save(out)
+        root = ET.fromstring(out.read_text(encoding="utf-8"))
+        groups = {g.get("id"): g for g in root.findall("./{*}g")}
+        self.assertIsNone(groups["on-slot"].get("data-pptx-morph-staging"))
+        self.assertEqual(groups["off-slot"].get("data-pptx-morph-staging"), "true")
+        self.assertEqual(groups["on-slot"].find("./{*}svg").get("viewBox"), "0.288 0 0.64 1")
+        checker = SVGQualityChecker(quick_generate=True, canonical_authoring=True)
+        self.assertEqual(checker.check_file(str(out))["errors"], [])
+
+        # Panorama study rejects per-window focals, and wholly off-canvas single group honors morph_staging=True.
+        pano = self._panorama_file()
+        s2 = Slide(project_path=self.root)
+        st2 = s2.study(pano, page=4, frame=(0, -800, 1280, 720))
+        with self.assertRaises(ValueError):
+            st2.photos(self.pic, group="staged", focals=[(0.5, 0.5), (0.5, 0.5)])
+        st2.photos(self.pic, group="staged", morph_staging=True)
+        root2 = ET.fromstring(s2.render())
+        self.assertEqual(root2.find("./{*}g[@id='staged']").get("data-pptx-morph-staging"), "true")
 
     def _recall_json(self, *args):
         with patch("composition_recall._STUDIES", self.root / "empty_local"), redirect_stdout(StringIO()) as out:

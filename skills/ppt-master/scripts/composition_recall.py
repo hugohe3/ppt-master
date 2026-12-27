@@ -909,10 +909,16 @@ class CompositionStudy:
 
     def photos(self, sources: str | Path | Sequence[str | Path], *, group: str | None = None,
                ids: Sequence[str] | None = None, slots: Sequence[int] | None = None,
-               techniques: Sequence[str] = (), scale: float = 1, **options) -> tuple[tuple[Group, Rect], ...]:
+               techniques: Sequence[str] = (), scale: float = 1,
+               focals: Sequence[tuple[float, float] | None] | None = None,
+               morph_staging: bool = False, **options) -> tuple[tuple[Group, Rect], ...]:
         """Register one panorama or place independent sources in the selected windows."""
         if (group is None) == (ids is None):
             raise ValueError("Use group='name' for one group or ids=[...] for separate entrances")
+        if type(morph_staging) is not bool:
+            raise ValueError("morph_staging must be a boolean")
+        if focals is not None and options.get("focal") is not None:
+            raise ValueError("Use focal or focals, not both")
         if isinstance(sources, (str, Path)):
             sources = [sources]
         if slots is None and self.foreground_slots and len(sources) == len(self.foreground_slots):
@@ -934,23 +940,37 @@ class CompositionStudy:
             raise ValueError("Supply one panorama or specify slots for independent pictures")
         if self.panorama and len(sources) == 1 and len(pictures) > 1:
             local_crop = any(slot.options.get(k) is not None for slot in pictures for k in ("crop", "focal"))
-            if options.get("crop") is not None or local_crop:
+            if options.get("crop") is not None or focals is not None or local_crop:
                 raise ValueError("Use one shared focal point for the panorama instead of per-window crops")
             crops = panorama_crops(boxes, self._slide._image(sources[0])[1], options.pop("focal", None))
             sources = [sources[0]] * len(pictures)
         elif not pictures or len(sources) != len(pictures):
             raise ValueError("Supply one file per main picture or use slots=[...] to select picture numbers")
+        per_slot_focals: list[tuple[float, float] | None] = [None] * len(pictures)
+        if focals is not None:
+            if isinstance(focals, (str, bytes)):
+                raise ValueError("Supply one focal point or None per selected picture")
+            focal_list = list(focals)
+            if len(focal_list) == len(pictures):
+                per_slot_focals = focal_list
+            elif source_map and pictures == self.pictures and len(focal_list) == self.photo_inputs:
+                per_slot_focals = [focal_list[i - 1] for i in source_map]
+            else:
+                raise ValueError("Supply one focal point or None per selected picture")
         clips = catalog_clips(self._catalog, self._page, boxes)
         styles = catalog_picture_styles(self._catalog, self._page, techniques=techniques or (), scale=scale)
         layers = []
-        for slot, source in zip(pictures, sources):
-            settings = {"clip": clips.get(slot.key), **styles.get(slot.key, {}), **options, **slot.options}
+        for slot, source, focal_pt in zip(pictures, sources, per_slot_focals):
+            settings = {"clip": clips.get(slot.key), **styles.get(slot.key, {}), **options}
+            if focal_pt is not None:
+                settings["focal"] = focal_pt
+            settings.update(slot.options)
             if crops:
                 settings["crop"] = crops[slot.key]
             layers.append((slot.box, source, settings))
         indices = {slot.key: i for i, slot in enumerate(pictures)}
         order = [indices[key] for key in self.slots if key in indices]
-        return self._slide._study_photos(layers, order, group, ids)
+        return self._slide._study_photos(layers, order, group, ids, morph_staging=morph_staging)
 
 
 def _parse_aspects(groups: list[list[str]]) -> list[float]:
@@ -1018,7 +1038,9 @@ def _preview(path, rows, frame):
                 area.append(shape)
         label = ET.SubElement(root, "text", x=str(x), y=str(y+282), fill="#17342F",
                               **{"font-family": "sans-serif", "font-size": "14"})
-        label.text = f"{index+1:02d}    /    {row.get('family', row['job'])}    /    {row['page']}"
+        catalog = Path(str(row.get("catalog", ""))).name.removesuffix(".regions.json")
+        ref = row.get("study_id") or (f"{catalog}:{row['page']}" if catalog else str(row["page"]))
+        label.text = f"{index+1:02d}    /    {ref}    /    {row.get('family') or row.get('method') or row['job']}"
     payload = ET.tostring(root, encoding="utf-8")
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.suffix.lower() == ".png":

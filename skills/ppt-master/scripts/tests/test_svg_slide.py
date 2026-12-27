@@ -361,9 +361,9 @@ class PageTests(unittest.TestCase):
                                       "font-family": "Arial, Microsoft YaHei",
                                       "data-pptx-page-role": "content"})
         self.assertEqual(root[0].attrib, {"width": "1280", "height": "720", "fill": "#FFFFFF"})
-        for role in ("cover", "section", "toc", "closing"):
+        for role in ("cover", "section", "toc", "closing", "ending"):
             root = ET.fromstring(Slide(role=role, bg="#ddeeff").render())
-            self.assertEqual(root.get("data-pptx-page-role"), "ending" if role == "closing" else role)
+            self.assertEqual(root.get("data-pptx-page-role"), "ending" if role in ("closing", "ending") else role)
             self.assertEqual(root[0].get("fill"), "#DDEEFF")
         for kwargs in (dict(role="slide"), dict(width=-1), dict(height=math.nan), dict(font=" "),
                        dict(lang=""), dict(bg="#FFF"), dict(bg="red"), dict(bg="#11XXFF")):
@@ -1467,6 +1467,19 @@ class PageTests(unittest.TestCase):
         tree.write(self.page, encoding="utf-8")
         errors = SVGQualityChecker(canonical_authoring=True).check_file(str(self.page))["errors"]
         self.assertTrue(any("linked" in e and "data-pptx-bounds" in e for e in errors), errors)
+
+    def test_photo_groups_morph_staging_marks_only_off_canvas_windows(self) -> None:
+        Image.new("RGB", (800, 600)).save(self.images / "a.png")
+        Image.new("RGB", (800, 600)).save(self.images / "b.png")
+        self.slide.photo_groups(900, 120, 900, 400, ["a.png", "b.png"],
+                                ids=["visible-win", "staged-win"], layout="strip", gap=40, morph_staging=True)
+        self.slide.save(self.page)
+        root = ET.fromstring(self.page.read_text(encoding="utf-8"))
+        groups = {g.get("id"): g for g in root.findall("./{*}g")}
+        self.assertIsNone(groups["visible-win"].get("data-pptx-morph-staging"))
+        self.assertEqual(groups["staged-win"].get("data-pptx-morph-staging"), "true")
+        checker = SVGQualityChecker(quick_generate=True, canonical_authoring=True)
+        self.assertEqual(checker.check_file(str(self.page))["errors"], [])
 
     def test_focal_crop_and_centered_fit_modes(self) -> None:
         Image.new("RGB", (800, 400)).save(self.images / "source.png")
