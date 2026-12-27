@@ -2,15 +2,34 @@
 """
 Gemini Image Generation Backend
 
-Generates or edits images via the Google GenAI API (Gemini).
+Generates or edits images via the Google GenAI SDK (Gemini Developer API or Vertex AI).
 Used by image_gen.py as a backend module.
 
-Configuration keys:
-  GEMINI_API_KEY    (required)
-  GEMINI_BASE_URL   (optional) Custom API endpoint for proxy services
-  GEMINI_MODEL      (optional) Override default model (default: gemini-nano-banana-3)
-  GEMINI_BACKGROUND (optional) auto / opaque / transparent (Nano Banana 3+;
-                    requires google-genai>=3.8.0)
+Configuration keys (Gemini Developer API — default):
+  GEMINI_API_KEY       (required in Developer API mode)
+  GEMINI_BASE_URL      (optional) Custom API endpoint for proxy services
+  GEMINI_API_VERSION   (optional) API version override (default: v1beta)
+  GEMINI_MODEL         (optional) Override default model (default: gemini-nano-banana-3)
+  GEMINI_BACKGROUND    (optional) auto / opaque / transparent (Nano Banana 3+;
+                       requires google-genai>=3.8.0)
+
+Configuration keys (Vertex AI mode):
+  GEMINI_USE_VERTEXAI  (optional) true/1 to enable Vertex AI mode
+  GEMINI_VERTEX_PROJECT  (optional) GCP project ID (fallback: GOOGLE_CLOUD_PROJECT
+                         in the process environment or Application Default Credentials)
+  GEMINI_VERTEX_LOCATION (optional) Vertex AI region/location, e.g. global,
+                         us-central1, europe-west4, asia-northeast1, us, eu
+                         (fallback: GOOGLE_CLOUD_LOCATION in the process
+                         environment; default: global)
+  GEMINI_VERTEX_ENDPOINT (optional) Explicit regional or custom Vertex AI
+                         endpoint URL (base URL before the API version path)
+  GEMINI_VERTEX_API_KEY  (optional) Vertex AI API key for Express Mode
+                         (used instead of project/location/ADC)
+  GEMINI_API_VERSION   (optional) Vertex AI API version (default: v1beta1)
+  GEMINI_MODEL         (optional) Override default model (default: gemini-nano-banana-3)
+  GOOGLE_APPLICATION_CREDENTIALS (optional) ADC service account JSON key file path
+
+See scripts/docs/image.md for usage notes.
 
 Dependencies:
   pip install "google-genai>=3.8.0" Pillow
@@ -384,10 +403,46 @@ def _reference_image_part(reference_image: str) -> types.Part:
 # ║  Image Generation and Editing                                   ║
 # ╚══════════════════════════════════════════════════════════════════╝
 
-def _generate_image(api_key: str, prompt: str,
+def _client_options() -> dict:
+    """Build Google Gen AI client options from the environment."""
+    use_vertexai = os.environ.get("GEMINI_USE_VERTEXAI", "").strip().lower() in {"true", "1"}
+    # Pin the Developer API to v1beta for image features and v1beta-only proxies.
+    default_version = "v1beta1" if use_vertexai else "v1beta"
+    http_options = {"api_version": os.environ.get("GEMINI_API_VERSION") or default_version}
+    options = {"vertexai": use_vertexai, "http_options": http_options}
+
+    if use_vertexai:
+        base_url = os.environ.get("GEMINI_VERTEX_ENDPOINT")
+        api_key = os.environ.get("GEMINI_VERTEX_API_KEY")
+        if api_key:
+            options["api_key"] = api_key
+        else:
+            options["project"] = (
+                os.environ.get("GEMINI_VERTEX_PROJECT") or os.environ.get("GOOGLE_CLOUD_PROJECT")
+            )
+            options["location"] = (
+                os.environ.get("GEMINI_VERTEX_LOCATION")
+                or os.environ.get("GOOGLE_CLOUD_LOCATION")
+                or "global"
+            )
+    else:
+        base_url = os.environ.get("GEMINI_BASE_URL")
+        api_key = os.environ.get("GEMINI_API_KEY")
+        if not api_key:
+            raise ValueError(
+                "No API key found. Set GEMINI_API_KEY in the current environment or a .env file."
+            )
+        options["api_key"] = api_key
+
+    if base_url:
+        http_options["base_url"] = base_url
+    return options
+
+
+def _generate_image(client_options: dict, prompt: str,
                     aspect_ratio: str = "1:1", image_size: str = "1K",
                     output_dir: str = None, filename: str = None,
-                    model: str = DEFAULT_MODEL, base_url: str = None,
+                    model: str = DEFAULT_MODEL,
                     reference_image: str = None,
                     background: str = None) -> str:
     """
@@ -399,12 +454,7 @@ def _generate_image(api_key: str, prompt: str,
     Raises:
         RuntimeError: When generation fails
     """
-    # Pin v1beta explicitly: google-genai 3.x switched its default api_version
-    # from v1beta to v1, which breaks v1beta-only proxies and image features.
-    http_options = {"api_version": "v1beta"}
-    if base_url:
-        http_options["base_url"] = base_url
-    client = genai.Client(api_key=api_key, http_options=http_options)
+    client = genai.Client(**client_options)
 
     image_config_kwargs = {
         "aspect_ratio": aspect_ratio,
@@ -427,7 +477,11 @@ def _generate_image(api_key: str, prompt: str,
     if reference_image is not None:
         contents.append(_reference_image_part(reference_image))
 
-    mode_label = "Proxy Mode" if base_url else "Official Mode"
+    base_url = client_options["http_options"].get("base_url")
+    if client_options["vertexai"]:
+        mode_label = "Vertex AI Mode"
+    else:
+        mode_label = "Proxy Mode" if base_url else "Official Mode"
     print(f"[Gemini - {mode_label}]")
     if base_url:
         print(f"  Base URL:     {base_url}")
@@ -528,7 +582,10 @@ def generate(prompt: str,
     """
     Gemini image generation or image-to-image editing with automatic retry.
 
-    Reads credentials from the current process environment or a `.env` file:
+    Reads Gemini settings from the environment. Set GEMINI_USE_VERTEXAI=true
+    for the Vertex AI settings documented in scripts/docs/image.md.
+
+    Developer API settings:
       GEMINI_API_KEY
       GEMINI_BASE_URL
       GEMINI_MODEL (optional override)
@@ -550,13 +607,7 @@ def generate(prompt: str,
     Returns:
         Path of the saved image file
     """
-    api_key = os.environ.get("GEMINI_API_KEY")
-    base_url = os.environ.get("GEMINI_BASE_URL")
-
-    if not api_key:
-        raise ValueError(
-            "No API key found. Set GEMINI_API_KEY in the current environment or a .env file."
-        )
+    client_options = _client_options()
 
     if model is None:
         model = os.environ.get("GEMINI_MODEL") or DEFAULT_MODEL
@@ -593,9 +644,9 @@ def generate(prompt: str,
     last_error = None
     for attempt in range(max_retries + 1):
         try:
-            return _generate_image(api_key, prompt,
+            return _generate_image(client_options, prompt,
                                    aspect_ratio, image_size, output_dir,
-                                   filename, model, base_url, reference_image,
+                                   filename, model, reference_image,
                                    background=resolved_background)
         except Exception as e:
             last_error = e

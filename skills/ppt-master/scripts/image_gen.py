@@ -68,6 +68,7 @@ ENV_PATH = resolve_env_path()
 IMAGE_ENV_PREFIXES = (
     "IMAGE_",
     "GEMINI_",
+    "GOOGLE_APPLICATION_CREDENTIALS",
     "OPENAI_",
     "MINIMAX_",
     "STABILITY_",
@@ -103,7 +104,7 @@ BACKEND_REGISTRY = {
         "label": "Google Gemini",
         "default_model": "gemini-nano-banana-3",
         "default_image_size": "1K",
-        "key_hint": "GEMINI_API_KEY",
+        "key_hint": "GEMINI_API_KEY or GEMINI_USE_VERTEXAI=true",
         "aliases": ["google"],
     },
     "openai": {

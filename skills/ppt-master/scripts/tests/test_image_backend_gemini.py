@@ -105,7 +105,12 @@ class GeminiBackendTests(unittest.TestCase):
         self.assertTrue(backend_gemini.SUPPORTS_BACKGROUND)
 
     def test_plain_generation_pins_v1beta_uses_minimal_thinking_and_rejects_512px(self) -> None:
-        self._env(GEMINI_API_KEY="gem-key", GEMINI_BASE_URL="https://proxy.example/gemini")
+        self._env(
+            GEMINI_API_KEY="gem-key",
+            GEMINI_BASE_URL="https://proxy.example/gemini",
+            GEMINI_VERTEX_PROJECT="demo-project",
+            GOOGLE_GENAI_USE_VERTEXAI="true",
+        )
         real_client_cls = backend_gemini.genai.Client
         client_cls, stream = self._mock_client([
             _sdk_chunk([_sdk_candidate([_sdk_image_part(_png_bytes("RGB", (20, 30, 40)))])])
@@ -119,6 +124,7 @@ class GeminiBackendTests(unittest.TestCase):
             filename="sphere.png",
         )
         self.assertTrue(Path(saved).is_file())
+        self.assertFalse(client_cls.call_args.kwargs["vertexai"])
         self.assertEqual(
             client_cls.call_args.kwargs["http_options"],
             {"api_version": "v1beta", "base_url": "https://proxy.example/gemini"},
@@ -513,3 +519,55 @@ class GeminiBackendTests(unittest.TestCase):
         )
         self.assertTrue(Path(saved).is_file())
         self.assertEqual(stream.call_count, 1)
+
+    def test_vertex_ai_uses_project_location_and_adc_from_dotenv(self) -> None:
+        self._env(GEMINI_API_KEY="developer-key")
+        env_file = self.tmpdir / ".env"
+        credentials_path = (self.tmpdir / "credentials.json").as_posix()
+        env_file.write_text(
+            "GEMINI_USE_VERTEXAI=true\n"
+            "GEMINI_VERTEX_PROJECT=demo-project\n"
+            "GEMINI_VERTEX_LOCATION=europe-west4\n"
+            "GEMINI_API_VERSION=v1\n"
+            f"GOOGLE_APPLICATION_CREDENTIALS={credentials_path}\n",
+            encoding="utf-8",
+        )
+        with patch("config.resolve_env_path", return_value=env_file):
+            image_gen._load_image_env_file()
+
+        image = _sdk_image_part(_png_bytes("RGB", (11, 22, 33)))
+        client_cls, stream = self._mock_client([_sdk_chunk([_sdk_candidate([image])])])
+        saved = backend_gemini.generate(
+            "A studio glass sphere",
+            output_dir=str(self.tmpdir),
+            filename="vertex.png",
+            model="gemini-2.5-flash-image",
+        )
+
+        self.assertTrue(Path(saved).is_file())
+        self.assertEqual(os.environ["GOOGLE_APPLICATION_CREDENTIALS"], credentials_path)
+        client_cls.assert_called_once_with(
+            vertexai=True,
+            project="demo-project",
+            location="europe-west4",
+            http_options={"api_version": "v1"},
+        )
+        self.assertEqual(stream.call_args.kwargs["model"], "gemini-2.5-flash-image")
+
+    def test_vertex_ai_express_uses_api_key_and_vertex_endpoint(self) -> None:
+        self._env(
+            GEMINI_USE_VERTEXAI="true",
+            GEMINI_VERTEX_API_KEY="express-key",
+            GEMINI_VERTEX_ENDPOINT="https://vertex.example",
+        )
+        image = _sdk_image_part(_png_bytes("RGB", (11, 22, 33)))
+        client_cls, _ = self._mock_client([_sdk_chunk([_sdk_candidate([image])])])
+        backend_gemini.generate(
+            "A studio glass sphere", output_dir=str(self.tmpdir), filename="express.png",
+        )
+
+        client_cls.assert_called_once_with(
+            vertexai=True,
+            api_key="express-key",
+            http_options={"api_version": "v1beta1", "base_url": "https://vertex.example"},
+        )
