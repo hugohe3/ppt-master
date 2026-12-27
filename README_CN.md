@@ -18,7 +18,7 @@
 [English](./README.md) | 中文
 
 > [!IMPORTANT]
-> **📢 强烈建议升级至 `v8.x` 及以上版本：** 随着新一代大模型推理与视觉能力越来越强，过往依赖重规划与重风格目录的旧架构已经不再适配新模型。`v8.0` 重构了核心工作流与本地 Python 幻灯片引擎——默认一步直出、精简上下文、不再用预设风格框死模型发挥，**用比之前少得多的 Token，生成质量更高、更稳定的原生 PowerPoint**。老用户请尽快拉取更新（见下方[日常更新](#日常更新)）。
+> **📢 强烈建议升级至 `v8.x` 及以上版本：** 随着新一代大模型推理与视觉能力越来越强，过往依赖重前置锁定与重风格目录的旧架构已经不再适配新模型。`v8.x` 重构了核心工作流——默认完整十维静默规划、逐页手写原生 SVG 一步直出、未显式约束项均为可变 Reference 不框死模型发挥，并配合本地数据生成与交付核验工具链，**用比之前少得多的 Token，生成质量更高、更稳定的原生 PowerPoint**。老用户请尽快拉取更新（见下方[日常更新](#日常更新)）。
 
 > 💼 **我正在寻找新的发展机会。** 投融资背景（CPA · CPV · 咨询工程师），也做 AI 工具与开源产品，各类机会都欢迎交流：[heyug3@gmail.com](mailto:heyug3@gmail.com)，更多见 [hehugo.com](https://www.hehugo.com/)。
 
@@ -128,7 +128,7 @@
 
 > [!IMPORTANT]
 > ### 这是一个工具，不是一个许愿池
-> **主流模型都能胜任，而且 `v8.0` 让它们发挥得更稳、更省 Token。** 新一代本地 Python 幻灯片引擎承担了网格排版、中日韩与西文字宽精准测算、39 种数据图/信息图与地图绘制，让内嵌 Excel 数据的图表和原生表格与预览保持同步，并在正式发布前自动先出草稿、渲染检查再落盘。
+> **主流模型都能胜任，而且 `v8.x` 让它们发挥得更稳、更省 Token。** Agent 默认逐页手写原生 SVG（`svg_slide.py` 作为可选 Python 辅助），本地 Python 工具链承担中日韩与西文字宽精准测算、数据图/表格/信息图与离线地图生成、原生图表与内嵌 Excel 数据的三方自动对账，并在正式发布前自动先出草稿、渲染检查再落盘。
 >
 > PPT Master 免费开源，帮你做完繁琐的排版与工程封装；你可以专心核对内容，在 PowerPoint 里逐个调整形状、图表和表格。上方 [DeepSeek-Flash 生成的 10 套示例](https://hugohe3.github.io/ppt-master-examples/?filter=deepseek-flash)附有逐套提示词、任务书和 Qoder 积分记录。升级到 `v8.x` 后上下文更精简、发挥更自由，换上 Kimi K3.1、Gemini、GPT、Claude 等旗舰模型在处理超长文档或高要求汇报时上限更高。以照片为主的演示文稿还可按需结合联网搜图或 AI 生图补足视觉素材。
 
@@ -323,7 +323,7 @@ pip install -r requirements.txt
 你：用 projects/q3-report/sources/report.pdf 做一份 5 页 PPT，先确认我的限制要求并给我看大纲，确认后再制作。
 ```
 
-> **输出说明**　可直接编辑的原生 DrawingML 成品保存在 `exports/<name>_<timestamp>.pptx`。常规模式还会单独生成 `svg_final/` 页面预览。图表和表格默认导出为可逐形状编辑的对象。加 `--native-charts-and-tables` 可得到带数据源、支持**编辑数据**的 PowerPoint 原生图表和表格，文件名后缀为 `_native_charts_tables.pptx`。公式编译为 PowerPoint 2010+ 可编辑的 OMML。备份、备注、动画、旁白与兼容性详见[常见问题](./docs/zh/faq.md)。
+> **输出说明**　可直接编辑的原生 DrawingML 成品保存在 `exports/<name>_<timestamp>.pptx`。常规模式还会单独生成 `svg_final/` 页面预览。图表和表格默认导出为可逐形状编辑的对象。加 `--native-charts-and-tables` 可得到带数据源、支持**编辑数据**的 PowerPoint 原生图表和表格，文件名后缀为 `_native_charts_tables.pptx`（交付校验会自动对账源数据、OOXML 缓存与嵌入工作簿）。公式编译为 PowerPoint 2010+ 可编辑的 OMML。备份、备注、动画、旁白与兼容性详见[常见问题](./docs/zh/faq.md)。
 
 > **已有现成的 `.pptx`？** 三种常见诉求直接说人话即可：① 保留原壳填新内容或改选定页 → 说「填进这份 PPT / 套原壳」（逐字节保留未改页面）；② **一次性参考 1～N 份 PPT 的风格与版式，按新资料重做** → 把参考 PPT 与新资料一起发给 AI（自动隔离提取视觉风格，绝不混入旧内容）；③ 要沉淀长期复用的模板工作区 → 说「做成可复用模板」。详见[常见问题](./docs/zh/faq.md)。
 
@@ -333,7 +333,7 @@ pip install -r requirements.txt
 
 非用户自带图片支持 **AI 生图** 与 **网络搜图** 两条路径，可在同一份 deck 里按题材混用：
 
-- **AI 生图（默认 `auto`）**：优先调用已配置的供应商 API（`.env` 中配置 `IMAGE_BACKEND` 与对应 `*_API_KEY`，OpenAI 默认 `gpt-image-2.6-sunburst`）；未配置 API 或调用失败时，自动回落到 Agent 宿主原生生图工具（零额外 Key），也可显式指定 `api` / `host-native` / `manual`。运行 `python3 skills/ppt-master/scripts/image_gen.py --list-backends` 查看全部后端。
+- **AI 生图（默认 `auto`）**：优先调用已配置的供应商 API（`.env` 中配置 `IMAGE_BACKEND` 与对应 `*_API_KEY`，`gemini` 后端同时支持 Google Cloud Vertex AI 的 ADC / Express Mode，OpenAI 默认 `gpt-image-2.6-sunburst`）；未配置 API 或调用失败时，自动回落到 Agent 宿主原生生图工具（零额外 Key），也可显式指定 `api` / `host-native` / `manual`。运行 `python3 skills/ppt-master/scripts/image_gen.py --list-backends` 查看全部后端。
 - **网络搜图（按题材分流）**：泛化商业图、纹理与氛围场景走 `image_search.py --batch`（零配置可用 Openverse / Wikimedia，配免费 `PEXELS_API_KEY` / `PIXABAY_API_KEY` 质量更稳）；**具名真实人物、地标建筑、特定艺术品与真实产品**优先通过宿主网页搜索定位可核验的官方/媒体高清图，**严禁用 AI 伪造真实人物或真实产品照**。许可与必要署名由流水线自动处理。
 
 API Key 统一放在 `.env`（clone 用 `cp .env.example .env`；skill marketplace 建议放在 `~/.ppt-master/.env`，加载优先级：进程环境变量 → 当前工作目录 → skill 目录 → clone 根目录 → `~/.ppt-master/.env`）。完整说明见 [常见问题](./docs/zh/faq.md)、[`image-generator.md`](./skills/ppt-master/references/image-generator.md) 与 [`image-searcher.md`](./skills/ppt-master/references/image-searcher.md)。
