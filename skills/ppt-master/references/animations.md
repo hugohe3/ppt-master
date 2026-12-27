@@ -162,7 +162,11 @@ Morph tweens matched objects across consecutive slides, so any continuous action
 
 **Hard rule — match object kind and topology**. Pair shape↔shape, picture↔picture or similarly structured group↔group (§2.1). IDs and geometry may differ. A shape paired with a picture or multi-child group cross-fades. Exclude `data-pptx-replace-with="chart"` or `"table"` containers.
 
-**Off-canvas staging** — To slide text through the frame, stage incoming copy below the canvas and outgoing copy above. Mark wholly off-canvas endpoints per [`shared-standards-core.md`](./shared-standards-core.md) §4.3. A transparent `<a>` hyperlink may wrap the root group. When Morph is active on the transition, explicitly pair every staging endpoint via the destination’s `morph.pairs` block. Reserve `data-pptx-shape-name` for imports.
+**Single-slide arrival** — For a picture flying in from an edge, draw its group once at the landing position and bind `entrance_fly` (§4). Its `direction` names the origin side. Use `left` to enter from the left. Keep its caption with it or reveal it after landing.
+
+**Off-canvas staging** — For a continuous handoff, place the incoming picture wholly beyond the source slide and at its destination on the next slide. Reverse those states for a departing picture. For a scrolling strip, translate all windows by the same distance, keeping their crops and spacing. To slide text through the frame, stage incoming copy below the canvas and outgoing copy above.
+
+Mark wholly off-canvas endpoints per [`shared-standards-core.md`](./shared-standards-core.md) §4.3. A transparent `<a>` hyperlink may wrap the root group. When Morph is active, pair every staging endpoint in the destination’s `morph.pairs` (§2.1). Let Morph carry the arrival without a second entrance on that picture. Reserve `data-pptx-shape-name` for imports.
 
 **Not supported**: Slide Zoom / Summary Zoom (use `trigger_shape` for same-slide click reveals and `#slide-N` hyperlinks for cross-slide navigation) and 3D — perspective, extrusion, and shear fail closed ([`svg-effects.md`](./svg-effects.md) §6.8); build the impression with offset, scale, overlap, and per-facet lightness.
 

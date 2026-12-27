@@ -196,7 +196,10 @@ python3 skills/ppt-master/scripts/composition_recall.py --job compare --items 2 
   accents. This breaks ties between unlabelled studies only. Authored `items` remains a separate semantic count.
 - The study reads slide-local declarations. Theme references, hidden objects, baked pixels and alternate branches can differ from the visible result. Gradient stops and opacity use fractions, angles use degrees, and distances use points. Palette slots are relative to the original theme. Inspect the visual role before mapping an effect onto a new layer. Native blur radius and SVG standard deviation differ. See [the effect reference](../../references/svg-effects.md) for supported exports.
 - Regions approximate visible content bounds in thousandths of the canvas (role, left, top, width, height).
-  They can overlap and include background pictures. Placeholders inherit available layout and master geometry.
+  Extraction clips bounds to the canvas and omits wholly off-slide pictures. A missing frame alone cannot
+  identify a staged object. Studies do not capture entrance directions or Morph pairs. For new motion,
+  use the visible layout as the landing state and [plan the other endpoint](../../references/animations.md#31-morph--author-an-action-as-the-difference-between-two-pages).
+  Regions can overlap and include background pictures. Placeholders inherit available layout and master geometry.
   Picture contours use normalized coordinates or preset names. Complex outlines may be absent.
   Check proportions before reuse and review studies before sharing.
 - Recall reads only JSON studies and never opens presentations. Valid local `*.regions.json` files override

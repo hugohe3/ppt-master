@@ -29,6 +29,8 @@ if str(SCRIPTS_DIR) not in sys.path:
 import narration_sync  # noqa: E402
 from pptx_animations import (  # noqa: E402
     PML_NS,
+    create_sequence_timing_xml,
+    describe_animation_effect,
     read_slide_animation_sequence,
     read_slide_click_dependencies,
     validate_pptx_animation_package,
@@ -93,6 +95,20 @@ class MotionContractTests(unittest.TestCase):
             code = narration_sync.main(["animations", str(self.root), *args])
         self.assertEqual(code, 0, log.getvalue())
         return json.loads((self.root / "narration_animations.json").read_text(encoding="utf-8"))
+
+    def test_fly_in_directions_match_native_start_coordinates(self) -> None:
+        direction = describe_animation_effect("entrance_fly")["effect_options"]["direction"]
+        self.assertIn("Origin side", direction["note"])
+        for side in direction["values"]:
+            with self.subTest(side=side):
+                xml = create_sequence_timing_xml([dict(shape_id=2, delay_ms=0, effect="entrance_fly",
+                                                       effect_options={"direction": side})])
+                root = ET.fromstring(f'<p:sld xmlns:p="{PML_NS}">{xml}</p:sld>')
+                coords = {a.findtext(".//{*}attrName"): [v.get("val") for v in a.findall(".//{*}strVal")]
+                          for a in root.findall(".//{*}anim")}
+                x = "0-#ppt_w/2" if "left" in side else "1+#ppt_w/2" if "right" in side else "#ppt_x"
+                y = "0-#ppt_h/2" if "up" in side else "1+#ppt_h/2" if "down" in side else "#ppt_y"
+                self.assertEqual(coords, {"ppt_x": [x, "#ppt_x"], "ppt_y": [y, "#ppt_y"]})
 
     def test_kiosk_advances_survive_disabling_motion(self) -> None:
         (self.source / "02.svg").write_bytes(self.slide.read_bytes())

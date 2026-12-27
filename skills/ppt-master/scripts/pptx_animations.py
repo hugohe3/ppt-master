@@ -3761,7 +3761,14 @@ def describe_animation_effect(effect: object) -> dict[str, Any]:
         }
         if raw_spec.get('type') == 'enum':
             spec['values'] = list(raw_spec['values'])
-        if name == 'direction':
+        if name == 'direction' and canonical in ('entrance_fly', 'entrance_peek'):
+            spec['note'] = (
+                'Origin side. Use left to enter from the left, right from the right, '
+                'up from above and down from below.'
+            )
+        elif name == 'direction' and canonical in ('exit_fly', 'exit_peek'):
+            spec['note'] = 'Destination side. Use right to leave toward the right.'
+        elif name == 'direction':
             spec['note'] = (
                 'the direction the motion travels; PowerPoint names the origin '
                 'edge, so right = "From Left", left = "From Right", down = '

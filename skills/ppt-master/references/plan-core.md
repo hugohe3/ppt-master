@@ -68,6 +68,8 @@ With notes disabled, keep all required meaning on the slide or confirmed present
 
 **Group by meaning.** Which observations share one conclusion? Which step needs several pieces of evidence? Keep those memberships clear as the counts change. For a data page, decide whether readers should see the judgment first, discover a pattern, or look up an exact value.
 
+**Plan the arrival.** When a picture enters, decide where it lands, which edge it travels through and what stays readable along the way. For a moving strip, account for the next views waiting beyond the frame and the ones leaving it. A recalled study shows the visible layout. Choose a single-slide entrance or adjacent states per [animations](./animations.md) §3.1.
+
 **Transfer the relationship.** Imagine changing the subject, doubling the headline or adding a peer. Keep the reason the composition works and let the arrangement change. A portrait sequence may need equal eye lines where a performance needs one wider opening for the soloist. Across a deck, repeat the cue that helps the viewer stay oriented and vary the view when their task changes.
 
 **Spatial references** — Develop the subject's own geometry. The [90 image patterns](./image-layout-patterns.md) extend these possibilities.
