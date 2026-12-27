@@ -50,6 +50,8 @@ _TRANSIENT_CLIENT_STATUSES = {408, 409, 423, 425, 429}
 _HTTP_ERROR_STATUS = re.compile(r"\(([1-5][0-9]{2})\):")
 _GLOBAL_PERMANENT_ERROR_TYPES = {
     "authenticationerror",
+    "backendconfigurationerror",
+    "defaultcredentialserror",
 }
 _ITEM_PERMANENT_ERROR_TYPES = {
     "badrequesterror",
@@ -115,6 +117,10 @@ _ITEM_PERMANENT_ERROR_MARKERS = (
 
 class _RetryableBackendError(RuntimeError):
     """A backend failure whose enclosing operation should be repeated."""
+
+
+class BackendConfigurationError(ValueError):
+    """A permanent backend credential or configuration failure that stops retries."""
 
 
 def resolve_output_path(prompt: str, output_dir: str = None,

@@ -104,7 +104,7 @@ BACKEND_REGISTRY = {
         "label": "Google Gemini",
         "default_model": "gemini-nano-banana-3",
         "default_image_size": "1K",
-        "key_hint": "GEMINI_API_KEY or GEMINI_USE_VERTEXAI=true",
+        "key_hint": "GEMINI_API_KEY or GEMINI_USE_VERTEXAI=true (ADC / GEMINI_VERTEX_API_KEY)",
         "aliases": ["google"],
     },
     "openai": {

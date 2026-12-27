@@ -135,10 +135,8 @@ class GeminiBackendTests(unittest.TestCase):
         self.assertEqual(kwargs["config"].image_config.aspect_ratio, "16:9")
         self.assertEqual(kwargs["config"].image_config.image_size, "1K")
 
-        with real_client_cls(
-            api_key="gem-key",
-            http_options={"api_version": "v1beta", "base_url": "https://proxy.example/gemini"},
-        ) as real_client:
+        with real_client_cls(**client_cls.call_args.kwargs) as real_client:
+            self.assertFalse(real_client.vertexai)
             req = real_client._api_client._build_request("post", "models/gemini-nano-banana-3:streamGenerateContent", {})
             self.assertEqual(
                 req.url,
@@ -553,6 +551,169 @@ class GeminiBackendTests(unittest.TestCase):
             http_options={"api_version": "v1"},
         )
         self.assertEqual(stream.call_args.kwargs["model"], "gemini-2.5-flash-image")
+
+    def test_vertex_ai_real_sdk_urls_and_env_isolation(self) -> None:
+        from google.genai import Client as RealClient
+
+        # 1. ADC with uppercase multi-region EU and leftover Developer API key.
+        self._env(
+            GEMINI_USE_VERTEXAI="true",
+            GEMINI_API_KEY="developer-key",
+            GEMINI_VERTEX_PROJECT=" demo-project ",
+            GEMINI_VERTEX_LOCATION=" EU ",
+            GEMINI_API_VERSION=" v1 ",
+        )
+        opts = backend_gemini._client_options()
+        self.assertEqual(opts["project"], "demo-project")
+        self.assertEqual(opts["location"], "eu")
+        with patch("google.auth.default", return_value=(object(), "adc-project")):
+            with RealClient(**opts) as client:
+                self.assertTrue(client.vertexai)
+                self.assertIsNone(client._api_client.api_key)
+                req = client._api_client._build_request(
+                    "post", "models/gemini-nano-banana-3:streamGenerateContent", {},
+                )
+                self.assertIn(
+                    req.url,
+                    {
+                        "https://aiplatform.eu.rep.googleapis.com/v1/projects/demo-project/"
+                        "locations/eu/models/gemini-nano-banana-3:streamGenerateContent",
+                        "https://eu-aiplatform.googleapis.com/v1/projects/demo-project/"
+                        "locations/eu/models/gemini-nano-banana-3:streamGenerateContent",
+                    },
+                )
+
+        # 2. ADC project auto-discovery (no explicit project) with global default.
+        self._env(GEMINI_USE_VERTEXAI="1")
+        opts = backend_gemini._client_options()
+        with patch("google.auth.default", return_value=(object(), "discovered-proj")):
+            with RealClient(**opts) as client:
+                self.assertEqual(client._api_client.project, "discovered-proj")
+                req = client._api_client._build_request(
+                    "post", "models/gemini-nano-banana-3:streamGenerateContent", {},
+                )
+                self.assertEqual(
+                    req.url,
+                    "https://aiplatform.googleapis.com/v1beta1/projects/discovered-proj/"
+                    "locations/global/models/gemini-nano-banana-3:streamGenerateContent",
+                )
+
+        # 3. Express Mode wins over leftover Cloud project/location and Developer key.
+        self._env(
+            GEMINI_USE_VERTEXAI="true",
+            GEMINI_VERTEX_API_KEY=" express-key ",
+            GOOGLE_CLOUD_PROJECT="stale-project",
+            GOOGLE_CLOUD_LOCATION="us-central1",
+            GEMINI_API_KEY="developer-key",
+        )
+        opts = backend_gemini._client_options()
+        with RealClient(**opts) as client:
+            self.assertTrue(client.vertexai)
+            self.assertEqual(client._api_client.api_key, "express-key")
+            self.assertIsNone(client._api_client.project)
+            req = client._api_client._build_request(
+                "post", "publishers/google/models/gemini-nano-banana-3:streamGenerateContent", {},
+            )
+            self.assertEqual(
+                req.url,
+                "https://aiplatform.googleapis.com/v1beta1/"
+                "publishers/google/models/gemini-nano-banana-3:streamGenerateContent",
+            )
+
+    def test_vertex_ai_validation_errors_and_log_redaction(self) -> None:
+        from image_backends.backend_common import is_global_permanent_error
+
+        invalid_cases = [
+            ({"GEMINI_USE_VERTEXAI": "ture", "GEMINI_API_KEY": "k"}, "Invalid GEMINI_USE_VERTEXAI"),
+            ({"GEMINI_USE_VERTEXAI": "yes", "GEMINI_API_KEY": "k"}, "Invalid GEMINI_USE_VERTEXAI"),
+            ({"GEMINI_USE_VERTEXAI": "true", "GEMINI_VERTEX_PROJECT": "   "}, "GEMINI_VERTEX_PROJECT"),
+            ({"GEMINI_USE_VERTEXAI": "true", "GOOGLE_CLOUD_PROJECT": "   "}, "GOOGLE_CLOUD_PROJECT"),
+            ({"GEMINI_USE_VERTEXAI": "true", "GEMINI_VERTEX_LOCATION": "us central"}, "Invalid Vertex AI location"),
+            ({"GEMINI_USE_VERTEXAI": "true", "GEMINI_API_VERSION": "v1/extra"}, "Invalid GEMINI_API_VERSION"),
+            (
+                {"GEMINI_USE_VERTEXAI": "true", "GEMINI_VERTEX_ENDPOINT": "https://vertex.example"},
+                "GEMINI_VERTEX_PROJECT or GOOGLE_CLOUD_PROJECT is required",
+            ),
+            (
+                {
+                    "GEMINI_USE_VERTEXAI": "true",
+                    "GEMINI_VERTEX_PROJECT": "p",
+                    "GEMINI_VERTEX_ENDPOINT": "https://user:secret@vertex.example",
+                },
+                "must not include user credentials",
+            ),
+            (
+                {
+                    "GEMINI_USE_VERTEXAI": "true",
+                    "GEMINI_VERTEX_PROJECT": "p",
+                    "GEMINI_VERTEX_ENDPOINT": "https://vertex.example?sig=demo",
+                },
+                "without query or fragment",
+            ),
+            (
+                {
+                    "GEMINI_USE_VERTEXAI": "true",
+                    "GEMINI_VERTEX_PROJECT": "p",
+                    "GEMINI_VERTEX_ENDPOINT": "https://vertex.example/v1beta1/",
+                },
+                "before the API version path",
+            ),
+        ]
+        for env_vars, pattern in invalid_cases:
+            with self.subTest(env=env_vars):
+                self._env(**env_vars)
+                with self.assertRaisesRegex(ValueError, pattern) as cm:
+                    backend_gemini._client_options()
+                self.assertTrue(is_global_permanent_error(cm.exception))
+
+        # Developer proxy logs redact userinfo and query parameters.
+        self.assertEqual(
+            backend_gemini._safe_base_url_for_log("https://user:secret@proxy.example:8443/gemini?key=abc#frag"),
+            "https://proxy.example:8443/gemini",
+        )
+
+    def test_vertex_ai_adc_permanent_failures_do_not_retry_and_are_global(self) -> None:
+        from google.auth.exceptions import DefaultCredentialsError
+        from image_backends.backend_common import is_global_permanent_error
+
+        self._env(GEMINI_USE_VERTEXAI="true")
+        with patch.object(
+            backend_gemini.genai,
+            "Client",
+            side_effect=DefaultCredentialsError("File missing.json was not found."),
+        ) as client_cls:
+            with self.assertRaises(DefaultCredentialsError) as cm:
+                backend_gemini.generate("Prompt", output_dir=str(self.tmpdir), max_retries=3)
+            self.assertEqual(client_cls.call_count, 1)
+            self.assertTrue(is_global_permanent_error(cm.exception))
+
+        with patch("google.auth.default", return_value=(object(), None)):
+            with self.assertRaisesRegex(ValueError, "Vertex AI configuration error") as cm:
+                backend_gemini.generate("Prompt", output_dir=str(self.tmpdir), max_retries=3)
+            self.assertTrue(is_global_permanent_error(cm.exception))
+
+    def test_vertex_ai_full_model_resource_path_keeps_minimal_thinking_and_background(self) -> None:
+        self._env(
+            GEMINI_USE_VERTEXAI="true",
+            GEMINI_VERTEX_PROJECT="demo-project",
+            GEMINI_VERTEX_LOCATION="us-west1",
+        )
+        full_model = "projects/demo-project/locations/us-west1/publishers/google/models/gemini-nano-banana-3"
+        image = _sdk_image_part(_png_bytes("RGBA", (10, 20, 30, 0)))
+        _, stream = self._mock_client([_sdk_chunk([_sdk_candidate([image])])])
+        saved = backend_gemini.generate(
+            "An isolated glass prism",
+            output_dir=str(self.tmpdir),
+            filename="prism.png",
+            model=full_model,
+            background="transparent" if backend_gemini._sdk_supports_background() else None,
+        )
+        self.assertTrue(Path(saved).is_file())
+        kwargs = stream.call_args.kwargs
+        self.assertEqual(kwargs["model"], full_model)
+        self.assertEqual(kwargs["config"].thinking_config.thinking_level, "MINIMAL")
+        if backend_gemini._sdk_supports_background():
+            self.assertEqual(kwargs["config"].image_config.background, "TRANSPARENT")
 
     def test_vertex_ai_express_uses_api_key_and_vertex_endpoint(self) -> None:
         self._env(
