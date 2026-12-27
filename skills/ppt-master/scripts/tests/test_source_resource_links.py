@@ -41,7 +41,7 @@ def _convert(source: Path) -> tuple[str, Path]:
 def _commonmark(markdown: str) -> dict:
     result = subprocess.run(
         ["pandoc", "--from=commonmark", "--to=json"],
-        input=markdown, text=True, capture_output=True, check=True,
+        input=markdown, encoding="utf-8", capture_output=True, check=True,
     )
     return json.loads(result.stdout)
 
@@ -355,6 +355,32 @@ class MarkdownLinkTests(unittest.TestCase):
             (r"\<b\>bold\</b\> \&copy; \&#60;", r"\<b>bold\</b> \&copy; \&#60;"),
             (r"\> not a quote", r"\> not a quote"),
             ("- item\n\t1. " r"\> not a quote", "- item\n\t1. " r"\> not a quote"),
+            (r"\<123@example\.org\> and a \< 10", r"\<123@example.org> and a < 10"),
+            (r"[doc](\<1\>/test) and [only](\<1\>)", r"[doc](\<1\>/test) and [only](\<1\>)"),
+            (r"> \> not nested quote", r"> \> not nested quote"),
+            (r"1) \> not quote in ordered item", r"1) \> not quote in ordered item"),
+            (r"- 1\) \> literal bullet item", r"- 1\) > literal bullet item"),
+            ("    " r"\> code", "    > code"),
+            ("\t" r"\> tabbed code", "\t> tabbed code"),
         ):
             with self.subTest(source=source):
                 self.assertEqual(doc_to_md._clean_mammoth_markdown(source), expected)
+
+        email_doc = doc_to_md._clean_mammoth_markdown(r"\<123@example\.org\>")
+        self.assertFalse(_nodes(_commonmark(email_doc), "Link"))
+
+        links_doc = doc_to_md._clean_mammoth_markdown(r"[doc](\<1\>/test) [only](\<1\>)")
+        self.assertEqual(_targets(links_doc, "Link"), ["<1>/test", "<1>"])
+        self.assertEqual(doc_to_md._docx_link_target("<1>/test"), "%3C1%3E/test")
+
+        bullet_doc = doc_to_md._clean_mammoth_markdown(r"- 1\) \> x")
+        ast = _commonmark(bullet_doc)
+        self.assertFalse(_nodes(ast, "OrderedList"))
+        self.assertFalse(_nodes(ast, "BlockQuote"))
+
+        nested_quote = doc_to_md._clean_mammoth_markdown(r"> \> x")
+        self.assertEqual(len(_nodes(_commonmark(nested_quote), "BlockQuote")), 1)
+
+        code_doc = doc_to_md._clean_mammoth_markdown("    " r"\> code")
+        code_blocks = _nodes(_commonmark(code_doc), "CodeBlock")
+        self.assertEqual([node["c"][1] for node in code_blocks], ["> code"])

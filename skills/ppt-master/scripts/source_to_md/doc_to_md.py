@@ -652,7 +652,13 @@ def _docx_replace_math(
 
 def _docx_link_target(target: str) -> str:
     """Preserve bare link destinations across Mammoth and CommonMark versions."""
-    return target.replace(" ", "%20").replace("(", "%28").replace(")", "%29")
+    return (
+        target.replace(" ", "%20")
+        .replace("(", "%28")
+        .replace(")", "%29")
+        .replace("<", "%3C")
+        .replace(">", "%3E")
+    )
 
 
 def _docx_paragraph_text(paragraph: ET.Element, links: dict[str, str] | None = None) -> str:
@@ -943,6 +949,30 @@ def _docx_inject_charts_markdown(
     return out_path, replacements, warnings
 
 
+_EMAIL_AUTOLINK_RE = re.compile(
+    r"<[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@"
+    r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+    r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*>"
+)
+_CONTAINER_MARKER_RE = r"(?:>[ \t]*|[-*+][ \t]+|\d+[.)][ \t]+)"
+_LIST_NUMBER_PREFIX_RE = re.compile(rf"(?:[ \t]*{_CONTAINER_MARKER_RE})*[ \t]*\d+")
+_BLOCKQUOTE_PREFIX_RE = re.compile(
+    rf"(?: {{0,3}}|[ \t]*{_CONTAINER_MARKER_RE}(?:[ \t]*{_CONTAINER_MARKER_RE})*[ \t]*)"
+)
+
+
+def _starts_email_autolink(markdown: str, start: int) -> bool:
+    """Return True if unescaping `<` at `start` would form a CommonMark email autolink."""
+    line_end = markdown.find("\n", start)
+    tail = markdown[start:] if line_end == -1 else markdown[start:line_end]
+    unescaped = re.sub(
+        r"\\([\\.(),:&>])",
+        lambda m: m.group(0) if m.group(1) == "\\" else m.group(1),
+        tail,
+    )
+    return bool(_EMAIL_AUTOLINK_RE.match(unescaped))
+
+
 def _clean_mammoth_markdown(markdown: str) -> str:
     """Remove Mammoth escapes for punctuation that is safe as literal text."""
     from _markdown_links import _target_spans
@@ -955,17 +985,19 @@ def _clean_mammoth_markdown(markdown: str) -> str:
             return match.group(0)
         if char in "<&" and _HTML_SYNTAX_RE.match(markdown, match.start(1)):
             return match.group(0)  # notes, alt text, and link targets have no other HTML escaping
-        if char in "()" and any(start <= match.start() < end for start, end in target_spans):
+        if char == "<" and _starts_email_autolink(markdown, match.start(1)):
+            return match.group(0)  # numeric-start emails would become mailto autolinks
+        if char in "()<>" and any(start <= match.start() < end for start, end in target_spans):
             return match.group(0)
         if char in ".)":
             line_start = markdown.rfind("\n", 0, match.start()) + 1
             line_prefix = markdown[line_start:match.start()]
-            if re.fullmatch(r"\s*\d+", line_prefix):
+            if _LIST_NUMBER_PREFIX_RE.fullmatch(line_prefix):
                 return match.group(0)
         if char == ">":
             line_start = markdown.rfind("\n", 0, match.start()) + 1
             line_prefix = markdown[line_start:match.start()]
-            if re.fullmatch(r"\s*(?:(?:[-*+]|\d+\.)\s+)*", line_prefix):
+            if _BLOCKQUOTE_PREFIX_RE.fullmatch(line_prefix):
                 return match.group(0)  # would start a block quote
         return char
 
