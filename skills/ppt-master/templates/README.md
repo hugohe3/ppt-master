@@ -68,6 +68,8 @@ See [`VISUALIZATION_TEMPLATE_AUTHORING.md`](./VISUALIZATION_TEMPLATE_AUTHORING.m
 
 [`compositions/`](./compositions/) holds built-in geometry and treatment studies (`*.regions.json`) queried by
 `composition_recall.py` and bound via `Slide.study()`. Browse the [studio studies](./compositions/studio.regions.json)
-by family or use a stable study number. See [composition study lookup](../scripts/docs/svg-pipeline.md#composition-study-lookup)
+by family or use a stable study number. The [method index](./compositions/methods.json) groups the business and
+creative studies by reading task. Browse with `composition_recall.py --methods`, then expand a method or group.
+See [composition study lookup](../scripts/docs/svg-pipeline.md#composition-study-lookup)
 for outline previews, direct selection and picture replacement. Personal catalogs from `layout_bank.py learn`
 live under Git-ignored `templates/local/compositions/`.

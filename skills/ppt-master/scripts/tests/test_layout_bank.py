@@ -903,6 +903,99 @@ class LayoutTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 read_catalog(path)
 
+    def _recall_json(self, *args):
+        with patch("composition_recall._STUDIES", self.root / "empty_local"), redirect_stdout(StringIO()) as out:
+            self.assertEqual(recall(list(args)), 0)
+        return json.loads(out.getvalue())
+
+    def test_method_browsing_preserves_all_original_pages_and_groups(self) -> None:
+        from composition_methods import browse_methods
+
+        rows = [row for name in ("business", "creative")
+                for row in read_catalog(_SCRIPTS.parent / f"templates/compositions/{name}.regions.json")]
+        methods = self._recall_json("--methods")
+        self.assertEqual(len(methods), 32)
+        self.assertEqual(sum(m["studies"] for m in methods), len(rows))
+        self.assertEqual(len({row["study_id"] for row in rows}), 753)
+        groups = [g for m in methods for g in browse_methods(rows, m["method"])]
+        self.assertEqual(len(groups), 186)
+        self.assertEqual({g["study_id"] for g in groups}, {r["study_group"] for r in rows})
+        self.assertEqual(sum(bool(r.get("boundary_case")) for r in rows), 32)
+        self.assertTrue(all(row["cue"] and len(row["cue"]) <= 160 for row in rows))
+        group = self._recall_json("--list", "--group", "c034")
+        self.assertEqual([r["study_id"] for r in group], ["C034", "C035", "C036"])
+        self.assertEqual([r["photo_inputs"] for r in group], [4, 5, 6])
+        self.assertEqual({r["method"] for r in group}, {"grouped-evidence"})
+        scoped = self._recall_json("--list", "--method", "split-focus", "--catalog", "creative.regions.json")
+        self.assertTrue(any(r["study_group"] == "B452" for r in scoped))
+        self.assertTrue(all(r["catalog"] == "creative.regions.json" for r in scoped))
+
+    def test_method_group_breaks_only_equal_ranks(self) -> None:
+        refs = self._recall_json("--job", "channels", "--items", "4")[0]["references"]
+        self.assertEqual([r["study_id"] for r in refs], ["C033", "C034", "C037"])
+        refs = self._recall_json("--job", "channels", "--items", "4", "--images", "5",
+                                 "--method", "grouped-evidence")[0]["references"]
+        self.assertEqual(refs[0]["study_id"], "C035")
+        self.assertEqual(refs[0]["study_group"], "C034")
+        # An equal crop can diversify. A worse crop or occupied reserve cannot.
+        def candidate(page, group, x, width):
+            return dict(job="collection", items=1, images=1, charts=0, page=page, study_group=group,
+                        regions=[["picture", x, 0, width, 500]], objects={}, canvas_px=[1000, 1000])
+
+        rows = [candidate(3, "a", 0, 500), candidate(2, "a", 0, 500), candidate(1, "a", 0, 500),
+                candidate(4, "b", 500, 500), candidate(5, "c", 600, 400)]
+        def order(**options):
+            return [r["page"] for r in reference_candidates(rows, "collection", 1, 1, **options)]
+
+        self.assertEqual(order(), [1, 4, 5])
+        self.assertEqual(order(aspects=[1]), [1, 4, 2])
+        self.assertEqual(order(reserve=(.8, 0, .1, .1)), [1, 2, 3])
+
+    def test_same_named_catalog_does_not_inherit_method_or_windows(self) -> None:
+        local = self.root / "creative.regions.json"
+        row = dict(page=61, job="lead", items=1, images=1, charts=0, objects={},
+                   regions=[["picture", 0, 0, 800, 800]], cue="Local composition.")
+        local.write_text(json.dumps([row]), encoding="utf-8")
+        with patch("composition_recall._STUDIES", self.root), redirect_stdout(StringIO()) as out:
+            self.assertEqual(recall(["--list", "--catalog", local.name]), 0)
+        entry, = json.loads(out.getvalue())
+        self.assertEqual(entry["cue"], row["cue"])
+        self.assertNotIn("method", entry)
+        self.assertNotIn("foreground_slots", entry)
+        self.assertEqual(self._recall_json("--methods", "--catalog", str(local)), [])
+
+    def test_foreground_window_binding_and_layer_diagnostics(self) -> None:
+        from photo_layout_demo import _study_plan, build_parser
+
+        query = ["--catalog", "creative.regions.json", "--page", "61", "--frame", "0", "0", "1280", "720"]
+        original = self._recall_json(*query)
+        self.assertEqual(original["picture_slots"], [1])
+        self.assertEqual(original["foreground_slots"], [4, 3, 2, 5])
+        self.assertEqual(original["photo_inputs"], 1)
+        for flags in (["--images", "4"], ["--aspects", "1", "1", "1", "1"]):
+            foreground = self._recall_json(*query, *flags)
+            self.assertEqual(foreground["picture_slots"], [4, 3, 2, 5])
+            self.assertEqual(foreground["boxes"], original["boxes"])
+            self.assertEqual(foreground["photo_inputs"], 4)
+        lead = self._recall_json("--job", "lead", "--items", "3", "--images", "3")[0]["references"][0]
+        self.assertEqual((lead["catalog"], lead["page"]), ("studio.regions.json", 123))
+        refs = self._recall_json("--job", "lead", "--method", "crossing-windows",
+                                 "--items", "3", "--images", "5")[0]["references"]
+        self.assertEqual((refs[0]["study_id"], refs[0]["photo_inputs"]), ("C062", 5))
+        self.assertEqual(next(r for r in refs if r["study_id"] == "C061")["picture_treatments"], [])
+        pair = self._recall_json("--list", "--group", "C110")[0]
+        self.assertEqual((pair["picture_regions"], pair["overlapping_pairs"]), (32, 16))
+        files = [self.pic, self.other, self.pic, self.other]
+        slide = Slide(project_path=self.root)
+        study = slide.study("creative.regions.json", page=61, frame=slide.canvas)
+        self.assertEqual(study.study_group, "C060")
+        study.photos(files, ids=["first", "second", "third", "fourth"])
+        groups = ET.fromstring(slide.render()).findall("{*}g")
+        self.assertEqual([g.get("id") for g in groups], ["third", "second", "first", "fourth"])
+        args = build_parser().parse_args(["--layout", "study", *query[:4], "--auto-slots", *map(str, files)])
+        layers, _ = _study_plan(args)
+        self.assertEqual([layer[1] for layer in layers], [2, 1, 0, 3])
+
     def test_builtin_compositions_recall_and_local_override(self) -> None:
         import composition_recall
 

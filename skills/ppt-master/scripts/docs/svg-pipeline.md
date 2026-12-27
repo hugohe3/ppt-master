@@ -211,7 +211,37 @@ python3 skills/ppt-master/scripts/composition_recall.py --job compare --items 2 
 
 ### Composition study lookup
 
-Use `--family` with a job to find a particular kind of composition. Use `--list` to browse beyond the three ranked proposals.
+Use `--job` for a ranked shortlist. Within an exact tie on content, clearance, treatment and picture fit,
+the first page keeps its place and subsequent choices favor different groups. An equally ranked variant
+can still fill a remaining spot. All variants remain available for specific counts, proportions and treatments.
+
+The [method index](../../templates/compositions/methods.json) applies to the bundled business and creative
+catalogs. A method describes what readers should see, a group describes one arrangement, and a variant
+preserves a specific set of regions. Browse one example per method, then one per group, then every member.
+
+```bash
+python3 skills/ppt-master/scripts/composition_recall.py --methods
+python3 skills/ppt-master/scripts/composition_recall.py --list --method grouped-evidence
+python3 skills/ppt-master/scripts/composition_recall.py --list --group C034
+python3 skills/ppt-master/scripts/composition_recall.py --job channels --method grouped-evidence --items 4 --images 5
+python3 skills/ppt-master/scripts/composition_recall.py --catalog creative.regions.json --page 35 --frame 0 0 1280 720
+```
+
+- `--list` alone retains every page. `study_id` uses B for business and C for creative, followed by the original
+  page number. Use the returned `catalog` and `page` together. A same-named personal catalog keeps its own content.
+- `study_group` names the representative. `boundary_case` identifies an alternative worth inspecting when
+  density or grouping changes. In C034–C036 two charts stay above a strip of four, five or six pictures.
+  In B362 one stage spans two pictures. Keep the stage count stable when changing its evidence.
+- `picture_regions` counts addressable frames. `overlapping_pairs` counts pairs whose bounding rectangles
+  have intersection over union of at least 90%. Inspect the layers before sourcing. Repeated small marks
+  can matter more than a large backing, and coincident frames may hold a device and its screen.
+- `foreground_slots` gives an additional selection in reading order. Use its count with `--images`, supply that
+  many ratios to `--aspects` or pass that many files to `study.photos` or the demo's `--auto-slots`.
+  A complete layout takes precedence over a foreground selection when both fit equally well.
+  For instance, C061 normally selects the large picture. Four files select its lower windows in order
+  4, 3, 2, 5. Use `slots=[...]` to override a selection. The original picture numbers and stacking order stay intact.
+
+Use `--family` with a job to find a particular kind of studio composition.
 The [studio catalog](../../templates/compositions/studio.regions.json) has stable, nonconsecutive study numbers.
 Use the returned catalog and page together. A study number identifies a geometry reference, independent of the page being authored.
 

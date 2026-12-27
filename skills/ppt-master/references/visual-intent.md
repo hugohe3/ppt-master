@@ -19,7 +19,7 @@ run `python3 "${SKILL_DIR}/scripts/composition_recall.py" --job JOB --items N`. 
 Separate items from `--images` (two channels, six photos). Match known width/height ratios via `--aspects`.
 Reserve copy space in fractions via `--reserve X Y W H`. Apply the job guidance directly.
 Built-in and optional local studies load automatically.
-For a requested studio study, retrieve its geometry with `--catalog studio.regions.json --page N --frame X Y W H` in place of the job query.
+For a specific study, use `--catalog NAME.regions.json --page N --frame X Y W H` in place of the job query.
 
 | What has to become visible? | Jobs |
 |---|---|
@@ -27,9 +27,10 @@ For a requested studio study, retrieve its geometry with `--catalog studio.regio
 | Peer views, grouped evidence or relative importance | `collection`, `channels`, `compare`, `team`, `lead`, `partners`, `proof` |
 | A progression, location or decision | `sequence`, `timeline`, `process`, `schedule`, `geography`, `metrics`, `review` |
 
-**Composition studies** — Compare `references[].layout` and any `cue` for subject fit and copy space.
-Use `--family` for a chosen relationship and `--preview <new.png>` to compare silhouettes.
-Check `photo_inputs` before sourcing.
+**Composition studies** — Compare `references[].layout` and any `cue` for reading order, subject fit and copy space.
+To explore another approach, browse `--methods`, then `--list --method NAME`. Expand a promising `study_group` with `--list --group ID`.
+Filter a job by `--method` or studio `--family`. Use `--preview <new.png>` to compare silhouettes.
+Check `photo_inputs` before sourcing. Inspect overlaps and repeated small windows for separate content, frames or backgrounds.
 Distinguish one scene spanning several windows from independent views or a repeated subject at different scales.
 Adapt the reading path and picture frames per [`image-layout-patterns.md`](./image-layout-patterns.md) §7.1.
 Choose effects from `picture_treatments`.
