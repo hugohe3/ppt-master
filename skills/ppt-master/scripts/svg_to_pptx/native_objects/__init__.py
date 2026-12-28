@@ -404,6 +404,42 @@ def _chart_expectation(data: dict) -> dict:
     }
 
 
+def _chart_annotation_companions(ctx: ConvertContext, elem: ET.Element) -> list[ShapeResult]:
+    """Convert any ``<g id="<chart_id>-annotations">`` overlay into native DrawingML shapes."""
+    chart_id = (elem.get("id") or "").strip()
+    if not chart_id:
+        return []
+    target_id = f"{chart_id.lower()}-annotations"
+    ann_group = next(
+        (
+            node
+            for node in elem.iter()
+            if node is not elem
+            and _local_tag(node) == "g"
+            and (node.get("id") or "").strip().lower() == target_id
+        ),
+        None,
+    )
+    if ann_group is None:
+        return []
+    from ..drawingml.converter import convert_element
+
+    # Inherit marker-level font/paint styles so annotation labels match the SVG fallback.
+    overrides: dict[str, str] = {}
+    for attr in ("font-family", "font-size", "fill", "stroke", "text-anchor", "font-weight"):
+        val = elem.get(attr)
+        if val is not None:
+            overrides[attr] = val
+    sub_ctx = ctx.child(style_overrides=overrides)
+    results: list[ShapeResult] = []
+    for child in ann_group:
+        res = convert_element(child, sub_ctx)
+        if res is not None and res.xml and res.bounds_emu is not None:
+            results.append(res)
+    ctx.sync_from_child(sub_ctx)
+    return results
+
+
 def _build_native_chart(elem: ET.Element, ctx: ConvertContext, payload: dict[str, Any]) -> ShapeResult:
     source_package = _decode_source_chart_package(payload)
     chart_data = None if source_package is not None else _chart_data(
@@ -581,6 +617,7 @@ def _build_native_chart(elem: ET.Element, ctx: ConvertContext, payload: dict[str
         is_chartex=is_chartex,
         theme_font_spec=theme_font_spec,
     )
+    companions.extend(_chart_annotation_companions(ctx, elem))
     if not companions:
         return ShapeResult(xml=chart_frame_xml, bounds_emu=chart_bounds)
 

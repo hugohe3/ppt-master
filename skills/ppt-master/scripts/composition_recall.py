@@ -660,8 +660,8 @@ def _study_prerequisites(row, photo_inputs: int | None) -> tuple[list[str], str 
     needs: list[str] = []
     if family in ("breakout", "reveal") or "cutout" in cue or "foreground" in cue:
         needs.append(
-            "transparent foreground PNG (prepare transparent AI sheet via slice_images.py "
-            "or registered RGBA layer via image_layers.py)"
+            "transparent foreground PNG (prepare studio-backdrop photo via image_treat.py --cutout studio --cutout-trim, "
+            "transparent AI sheet via slice_images.py, or registered RGBA layer via image_layers.py)"
         )
     if row.get("panorama"):
         needs.append("one wide high-res scene spanning all windows continuously")
@@ -673,6 +673,8 @@ def _study_prerequisites(row, photo_inputs: int | None) -> tuple[list[str], str 
     tool_hint: str | None = None
     if job == "inspect" or (family == "focus" and not row.get("panorama")):
         tool_hint = "g.photo_view(box, file).detail(g2, inset, region) for overview-to-zoom callouts with leader lines"
+    elif job == "device":
+        tool_hint = "g.device_frame(x, y, w, h, file, kind='laptop|browser|phone|tablet') for exact screen registration; chain .detail() for UI zoom"
     elif family in ("breakout", "reveal"):
         tool_hint = "layer background first, then transparent foreground PNG so the subject crosses text or window edges"
     elif job == "compare" and photo_inputs == 1:

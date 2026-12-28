@@ -559,3 +559,31 @@ class NativeSlideTests(unittest.TestCase):
                 g.text(30, 30, 200, spans=[("Value", fields)])
         with self.assertRaisesRegex(ValueError, "Empty group"):
             self.slide.render()
+
+    def test_connect_auto_binds_shapes_and_groups_into_native_cxnsp(self) -> None:
+        with self.slide.group("step-1") as g1:
+            g1.rect(80, 140, 220, 110, rx=10, fill="#F1F5F9", stroke="#1E293B")
+            g1.text(100, 175, 180, "Step 1")
+        with self.slide.group("step-2") as g2:
+            g2.rect(420, 140, 220, 110, rx=10, fill="#F1F5F9", stroke="#1E293B")
+            g2.text(440, 175, 180, "Step 2")
+        with self.slide.group("step-3") as g3:
+            g3.rect(420, 360, 220, 110, rx=10, fill="#F1F5F9", stroke="#1E293B", id="box-3")
+            g3.text(440, 395, 180, "Step 3")
+        with self.slide.group("wires") as gw:
+            gw.connect("step-1", "step-2", style="straight", stroke="#0F766E")
+            gw.connect("step-2", "box-3", style="elbow", stroke="#0F766E")
+        self._check("01.svg")
+        with self._export() as deck:
+            slide_xml = ET.fromstring(deck.read("ppt/slides/slide1.xml"))
+            cxns = slide_xml.findall(".//{*}cxnSp")
+            self.assertEqual(len(cxns), 2)
+            for cxn in cxns:
+                st = cxn.find(".//{*}stCxn")
+                end = cxn.find(".//{*}endCxn")
+                self.assertIsNotNone(st)
+                self.assertIsNotNone(end)
+                self.assertTrue(st.get("id") and end.get("id"))
+                self.assertNotEqual(st.get("id"), end.get("id"))
+            prsts = [c.find(".//{*}prstGeom").get("prst") for c in cxns]
+            self.assertEqual(prsts, ["straightConnector1", "bentConnector3"])

@@ -3623,11 +3623,46 @@ class SVGQualityChecker:
         if errors or self.template_mode or not self.canonical_authoring:
             return
 
+        # Record internal vs external link telemetry and flag pointless self-jumps.
+        file_name = str(result.get('file') or '')
+        stem = Path(file_name).stem if file_name else ''
+        slide_match = re.match(r'^(\d+)(?:[^0-9]|$)', stem) or re.match(
+            r'^slide[_-]?0*([1-9][0-9]*)(?:[^0-9]|$)', stem, re.IGNORECASE
+        )
+        current_slide = int(slide_match.group(1)) if slide_match else None
+        multi_slide = (
+            (self._active_slide_count is not None and self._active_slide_count > 1)
+            or (self._active_slide_count is None and current_slide is not None and current_slide > 1)
+        )
+        internal_links = 0
+        external_links = 0
+
+        def _classify_and_check_self(href: str, group_id: Optional[str]) -> None:
+            nonlocal internal_links, external_links
+            if href.startswith('#slide-'):
+                internal_links += 1
+                if multi_slide and current_slide is not None and href == f'#slide-{current_slide}':
+                    diagnostics.record(
+                        result, 'warning',
+                        f'Hyperlink {href} points to the current slide ({current_slide}).',
+                        rule='self_slide_jump', group_id=group_id,
+                        metrics={'target': href, 'slide': current_slide},
+                        fix_hint='Point #slide-N to a different slide or remove the redundant self-link.',
+                    )
+            else:
+                external_links += 1
+
+        for transport in transports:
+            href = (transport.get(_SHAPE_HYPERLINK_ATTR) or '').strip()
+            if href:
+                _classify_and_check_self(href, transport.get('id'))
+
         # A group click is copied to every leaf in DrawingML. Several numbered
         # entries sharing one click deserve review even when the target exists.
         for anchor in anchors:
             href = _svg_hyperlink_href(anchor)
             group = _effective_top_level(anchor)
+            _classify_and_check_self(href, group.get('id'))
             if not href.startswith('#slide-') or group is anchor:
                 continue
             labels = {}
@@ -3645,6 +3680,8 @@ class SVGQualityChecker:
                     metrics={'target': href, 'count': len(labels), 'samples': samples},
                     fix_hint='Verify each entry. Link individual subgroups for distinct destinations.',
                 )
+        result['info']['internal_links'] = internal_links
+        result['info']['external_links'] = external_links
 
     def _check_nested_positional_tspans(
         self,

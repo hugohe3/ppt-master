@@ -46,6 +46,7 @@ from ..drawingml.utils import (
 from .marker_attributes import (
     NativeMarkerAttributeError,
     native_metadata_payload_matches,
+    native_replacement_kind,
 )
 
 TABLE_URI = "http://schemas.openxmlformats.org/drawingml/2006/table"
@@ -929,6 +930,18 @@ def _parse_inherited_opacity(raw: str | None, default: float = 1.0) -> float:
 _UNSET: Any = object()
 
 
+def _chart_annotations_group_id(elem: ET.Element) -> str:
+    """Return the lower-cased ``<chart-id>-annotations`` group id for a chart marker."""
+    root_id = (elem.get("id") or "").strip().lower()
+    if not root_id:
+        return ""
+    try:
+        kind = native_replacement_kind(elem)
+    except NativeMarkerAttributeError:
+        return ""
+    return f"{root_id}-annotations" if kind == "chart" else ""
+
+
 def _fallback_shape_records(
     elem: ET.Element,
     matrix: tuple[float, float, float, float, float, float] | None = None,
@@ -944,6 +957,7 @@ def _fallback_shape_records(
     include_invisible: bool = False,
     _is_root: bool = True,
     _root_id: str = "",
+    _skip_annotations_id: str = "",
     _generated_wrapper: bool = False,
     _parent_by_id: dict[int, ET.Element] | None = None,
     _defs_by_id: dict[str, ET.Element] | None = None,
@@ -983,6 +997,7 @@ def _fallback_shape_records(
         if opacity_multiplier is _UNSET:
             opacity_multiplier = _FALLBACK_ANCESTOR_OPACITY.get()
         _root_id = (elem.get("id") or "").strip().lower()
+        _skip_annotations_id = _chart_annotations_group_id(elem)
         _generated_wrapper = bool(_root_id) and any(
             (child.get("id") or "").strip().lower() == f"{_root_id}-chartarea"
             for child in elem
@@ -991,6 +1006,13 @@ def _fallback_shape_records(
         _parent_by_id = _build_fallback_parent_map(elem, ancestors)
     tag = _local_tag(elem)
     if tag == "metadata" or tag in {"defs", "clipPath", "mask", "filter", "style"}:
+        return []
+    if (
+        not _is_root
+        and tag == "g"
+        and _skip_annotations_id
+        and (elem.get("id") or "").strip().lower() == _skip_annotations_id
+    ):
         return []
     hidden_reason = svg_hidden_reason(elem, _parent_by_id or {})
     is_hidden = hidden_reason is not None
@@ -1164,6 +1186,7 @@ def _fallback_shape_records(
                 include_invisible=include_invisible,
                 _is_root=False,
                 _root_id=_root_id,
+                _skip_annotations_id=_skip_annotations_id,
                 _generated_wrapper=_generated_wrapper,
                 _parent_by_id=_parent_by_id,
                 _defs_by_id=_defs_by_id,
@@ -1688,6 +1711,7 @@ def _fallback_text_records(
     *,
     marker_local: bool = False,
     _is_root: bool = True,
+    _skip_annotations_id: str = "",
     _parent_by_id: dict[int, ET.Element] | None = None,
     _defs_by_id: dict[str, ET.Element] | None = None,
     _fill_opacity: float = _UNSET,
@@ -1707,6 +1731,7 @@ def _fallback_text_records(
     if inherited_anchor is _UNSET:
         inherited_anchor = outer.get("text-anchor")
     if _is_root:
+        _skip_annotations_id = _chart_annotations_group_id(elem)
         ancestors, definitions = _FALLBACK_DOCUMENT.get()
         if _parent_by_id is None:
             _parent_by_id = _build_fallback_parent_map(elem, ancestors)
@@ -1731,6 +1756,13 @@ def _fallback_text_records(
             _opacity_multiplier = _FALLBACK_ANCESTOR_OPACITY.get()
     tag = _local_tag(elem)
     if tag == "metadata" or tag in {"defs", "clipPath", "mask", "filter", "style"}:
+        return []
+    if (
+        not _is_root
+        and tag == "g"
+        and _skip_annotations_id
+        and (elem.get("id") or "").strip().lower() == _skip_annotations_id
+    ):
         return []
     hidden_reason = svg_hidden_reason(elem, _parent_by_id or {})
     if hidden_reason == "display:none":
@@ -1811,6 +1843,7 @@ def _fallback_text_records(
                 anchor,
                 labels,
                 _is_root=False,
+                _skip_annotations_id=_skip_annotations_id,
                 _parent_by_id=_parent_by_id,
                 _defs_by_id=_defs_by_id,
                 _fill_opacity=fill_opacity,

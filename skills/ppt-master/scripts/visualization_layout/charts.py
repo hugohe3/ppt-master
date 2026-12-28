@@ -48,6 +48,160 @@ from .spec import (
 )
 
 
+def _annotation_axis_values(data: dict, role: str) -> list[float]:
+    """Collect numeric coordinates from narrative annotations targeting ``role``."""
+    vals: list[float] = []
+    for line in data.get("reference_lines", []):
+        if line.get("axis", "y") == role:
+            vals.append(float(line["value"]))
+    for band in data.get("highlight_bands", []):
+        if band.get("axis", "y") == role:
+            vals.extend((float(band["start"]), float(band["end"])))
+    for callout in data.get("callouts", []):
+        if role == "x" and "x" in callout:
+            vals.append(float(callout["x"]))
+        elif role == "y" and callout.get("axis", "primary") == "primary":
+            vals.append(float(callout["value"]))
+        elif role == "secondary_y" and callout.get("axis", "primary") == "secondary":
+            vals.append(float(callout["value"]))
+    return vals
+
+
+def _draw_annotations(d, left, other, horizontal: bool) -> None:
+    """Render data-coordinate highlight bands, reference lines, and callouts."""
+    v, data = d.v, d.v.data
+    bands = data.get("highlight_bands") or []
+    ref_lines = data.get("reference_lines") or []
+    callouts = data.get("callouts") or []
+    if not (bands or ref_lines or callouts):
+        return
+
+    s = max(10.0, v.size * 0.82)
+    accent = v.theme.get("accent", "#006F75")
+    text_ink = v.theme["text"]
+    scatter = v.kind in (XY, BUBBLE)
+    categories = data.get("categories", [])
+    layer = element(d.root, "g", id=v.key + "-annotations")
+
+    def _axis_for(role: str):
+        if role == "y":
+            return left, horizontal
+        if role == "x":
+            return other, True
+        return other, False  # secondary_y
+
+    def _project_value(sc, val: float, along_x: bool) -> float:
+        frac = sc.fraction(val)
+        return d.x + frac * d.w if along_x else d.y + (1.0 - frac) * d.h
+
+    def _place_ann_text(text: str, candidates: list[tuple[float, float, str]], color: str) -> tuple[float, float, str]:
+        """Try collision-free label placements first, falling back to the first in-frame slot."""
+        for cx, cy, anchor in candidates:
+            if d.label(layer, text, cx, cy, anchor, size=s, bold=True, color=color, optional=True):
+                return cx, cy, anchor
+        cx, cy, anchor = candidates[0]
+        width = d.width(text, True, s)
+        left = cx - {"start": 0, "middle": width / 2, "end": width}[anchor]
+        if left < v.x + 2:
+            cx, anchor = v.x + 4, "start"
+        elif left + width > v.x + v.width - 2:
+            cx, anchor = v.x + v.width - 4, "end"
+        cy = max(v.y + s * 0.7, min(v.y + v.height - s * 0.5, cy))
+        node = element(layer, "text", x=cx, y=cy + s * 0.25, text_anchor=anchor,
+                       fill=color, font_size=s, font_weight="bold")
+        node.text = text
+        return cx, cy, anchor
+
+    # 1. Shaded target / threshold bands
+    for band in bands:
+        sc, along_x = _axis_for(band.get("axis", "y"))
+        color = band.get("color", accent)
+        opacity = band.get("opacity", 0.12)
+        p0 = _project_value(sc, float(band["start"]), along_x)
+        p1 = _project_value(sc, float(band["end"]), along_x)
+        if along_x:
+            bx, bw = min(p0, p1), abs(p1 - p0)
+            by, bh = d.y, d.h
+        else:
+            bx, bw = d.x, d.w
+            by, bh = min(p0, p1), abs(p1 - p0)
+        element(layer, "rect", x=bx, y=by, width=bw, height=bh, fill=color, fill_opacity=opacity)
+        if band.get("label"):
+            cands = [
+                (bx + 6, by + s * 0.85, "start"),
+                (bx + bw - 6, by + s * 0.85, "end"),
+                (bx + 6, by + bh - s * 0.7, "start"),
+                (bx + bw - 6, by + bh - s * 0.7, "end"),
+            ]
+            _place_ann_text(band["label"], cands, color)
+
+    # 2. Data-coordinate reference / threshold lines
+    for line in ref_lines:
+        sc, along_x = _axis_for(line.get("axis", "y"))
+        color = line.get("color", accent)
+        pos = _project_value(sc, float(line["value"]), along_x)
+        attrs = dict(stroke=color, stroke_width=1.6)
+        if line.get("dashed", True):
+            attrs["stroke_dasharray"] = "6 4"
+        if along_x:
+            element(layer, "line", x1=pos, x2=pos, y1=d.y, y2=d.y + d.h, **attrs)
+            if line.get("label"):
+                cands = [
+                    (pos + 6, d.y + s * 0.85, "start"),
+                    (pos - 6, d.y + s * 0.85, "end"),
+                    (pos + 6, d.y + d.h - s * 0.7, "start"),
+                    (pos - 6, d.y + d.h - s * 0.7, "end"),
+                ]
+                _place_ann_text(line["label"], cands, color)
+        else:
+            element(layer, "line", x1=d.x, x2=d.x + d.w, y1=pos, y2=pos, **attrs)
+            if line.get("label"):
+                cands = [
+                    (d.x + d.w - 4, pos - s * 0.75, "end"),
+                    (d.x + 6, pos - s * 0.75, "start"),
+                    (d.x + d.w - 4, pos + s * 0.85, "end"),
+                    (d.x + 6, pos + s * 0.85, "start"),
+                ]
+                _place_ann_text(line["label"], cands, color)
+
+    # 3. Data-coordinate callouts (dot + leader + crisp label inside chart frame)
+    for item in callouts:
+        color = item.get("color", accent)
+        use_sec = item.get("axis", "primary") == "secondary"
+        if scatter:
+            px = _project_value(other, float(item["x"]), True)
+            py = _project_value(left, float(item["value"]), False)
+        else:
+            cat = item["category"]
+            cat_idx = cat if isinstance(cat, int) else categories.index(cat)
+            if horizontal:
+                px = _project_value(left, float(item["value"]), True)
+                py = d.y + (cat_idx + 0.5) * d.h / max(1, len(categories))
+            else:
+                px = d.x + (cat_idx + 0.5) * d.w / max(1, len(categories))
+                sc = other if use_sec else left
+                py = _project_value(sc, float(item["value"]), False)
+        element(layer, "circle", cx=px, cy=py, r=4.2, fill=color, stroke=v.theme["bg"], stroke_width=1.5)
+        offsets = [(18, -22, "start"), (-18, -22, "end"), (18, 22, "start"), (-18, 22, "end")]
+        placed = None
+        for dx, dy, anchor in offsets:
+            tx = max(v.x + 4, min(v.x + v.width - 4, px + dx))
+            ty = max(d.y + s * 0.8, min(d.y + d.h - s * 0.6, py + dy))
+            lx = tx + 4 if anchor == "start" else tx - 4
+            if d.label(layer, item["label"], lx, ty, anchor, size=s, bold=True,
+                       color=color if color != v.theme["bg"] else text_ink, optional=True):
+                placed = (tx, ty)
+                break
+        if placed is None:
+            dx, dy, anchor = offsets[1] if px > d.x + d.w * 0.6 else offsets[0]
+            tx = max(v.x + 4, min(v.x + v.width - 4, px + dx))
+            ty = max(d.y + s * 0.8, min(d.y + d.h - s * 0.6, py + dy))
+            lx = tx + 4 if anchor == "start" else tx - 4
+            _place_ann_text(item["label"], [(lx, ty, anchor)], color if color != v.theme["bg"] else text_ink)
+            placed = (tx, ty)
+        element(layer, "line", x1=px, y1=py, x2=placed[0], y2=placed[1], stroke=color, stroke_width=1.4)
+
+
 def _bar_data(v, rows):
     """Resolve the domain, outside labels in category order and native value format."""
     unit = v.data.get("unit", "")
@@ -471,21 +625,23 @@ def chart(v: Visual) -> dict:
     secondary = None
     bar_labels, code = (), None
     if kind in (XY, BUBBLE):
-        xs = [n for r in series for n in r["x"]]
-        values = [n for r in series for n in r["y"]]
+        xs = [n for r in series for n in r["x"]] + _annotation_axis_values(data, "x")
+        values = [n for r in series for n in r["y"]] + _annotation_axis_values(data, "y")
         x_unit = data.get("x_unit", "")
     else:
         d.payload["categories"] = data["categories"]
         rows = [r["values"] for r in series]
         if kind == DUAL:
             rows = rows[:1]
-            secondary = scale(series[1]["values"], data.get("secondary_unit", ""), zero=False)
+            sec_vals = list(series[1]["values"]) + _annotation_axis_values(data, "secondary_y")
+            secondary = scale(sec_vals, data.get("secondary_unit", ""), zero=False)
         if kind == "stacked_area_chart":
             values = [val for row in zip(*rows) for val in accumulate(row)]
         elif kind in BARS:
             values, bar_labels, code = _bar_data(v, rows)
         else:
             values = [a for row in rows for a in row if a is not None]
+        values = list(values) + _annotation_axis_values(data, "y")
     unit = data.get("unit", "")
     if kind in (XY, BUBBLE):
         y_scales = scale_candidates(
@@ -518,6 +674,7 @@ def chart(v: Visual) -> dict:
         if marks is None:
             assert first_error is not None
             raise first_error
+        _draw_annotations(d, axis, secondary, horizontal)
         return {**d.payload, **marks}
     axis = scale(values, unit, zero=kind not in (XY, BUBBLE, "line_chart"),
                  reference=data.get("reference_y"), bubbles=kind == BUBBLE, bars=kind in BARS)
@@ -533,4 +690,5 @@ def chart(v: Visual) -> dict:
         marks = dict(type="combo", plots=[dict(primary, axis="primary"), dict(other, axis="secondary")])
     else:
         marks = _line_plot(d, series, axis)
+    _draw_annotations(d, axis, secondary, horizontal)
     return {**d.payload, **marks}

@@ -70,6 +70,27 @@ class SlideJumpReviewTests(unittest.TestCase):
         self.assertEqual(check('https://example.org', labels), [])
         self.assertEqual(check('#slide-2', ['01 South', '02.15', '2026 Annual Report']), [])
 
+    def test_self_slide_jump_warns_and_records_link_telemetry(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / '02_agenda.svg'
+            path.write_text(
+                f'<svg xmlns="{SVG_NS}" viewBox="0 0 1280 720" lang="en" data-pptx-page-role="toc">'
+                f'<a href="#slide-2"><g id="self-link" data-pptx-bounds="64 96 240 48">'
+                f'<text x="72" y="130" font-size="20">Back here</text></g></a>'
+                f'<a href="#slide-4"><g id="next-link" data-pptx-bounds="64 160 240 48">'
+                f'<text x="72" y="194" font-size="20">Jump to 4</text></g></a>'
+                f'<a href="https://example.org"><g id="ext-link" data-pptx-bounds="64 224 240 48">'
+                f'<text x="72" y="258" font-size="20">Source</text></g></a></svg>',
+                encoding='utf-8',
+            )
+            result = SVGQualityChecker(quick_generate=True, canonical_authoring=True).check_file(str(path))
+            self.assertTrue(result['passed'], result['errors'])
+            self_warnings = [row for row in result['diagnostics'] if row['rule'] == 'self_slide_jump']
+            self.assertEqual(len(self_warnings), 1)
+            self.assertEqual(self_warnings[0]['metrics'], {'target': '#slide-2', 'slide': 2})
+            self.assertEqual(result['info']['internal_links'], 2)
+            self.assertEqual(result['info']['external_links'], 1)
+
 
 class DecorativeBackdropTests(unittest.TestCase):
     def test_contrast_uses_paint_and_holes_in_a_translated_ticket(self) -> None:

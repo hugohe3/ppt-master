@@ -265,6 +265,43 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--cutout",
+        nargs="?",
+        const="auto",
+        choices=("auto", "studio", "soft"),
+        default=None,
+        help=(
+            "Extract a transparent RGBA foreground cutout (requires .png output). "
+            "'auto' uses optional rembg when installed, else built-in studio matting; "
+            "'studio' and 'soft' run deterministic perceptual border segmentation with "
+            "a fail-closed edge quality gate."
+        ),
+    )
+    parser.add_argument(
+        "--cutout-bg",
+        type=_hex_color,
+        default=None,
+        metavar="#RRGGBB",
+        help="Optional explicit backdrop color for --cutout (auto-estimated from border when omitted).",
+    )
+    parser.add_argument(
+        "--cutout-tolerance",
+        type=_positive_float,
+        default=24.0,
+        metavar="DELTA",
+        help="Perceptual Lab distance threshold for --cutout (default 24).",
+    )
+    parser.add_argument(
+        "--cutout-holes",
+        action="store_true",
+        help="Also knock out interior closed backdrop pockets matching the studio ground (requires --cutout).",
+    )
+    parser.add_argument(
+        "--cutout-trim",
+        action="store_true",
+        help="Tight-crop the resulting transparent cutout to its visible subject bounds (requires --cutout).",
+    )
+    parser.add_argument(
         "--brightness",
         type=_positive_float,
         help="Brightness factor greater than 0; 1 is unchanged.",
@@ -413,6 +450,17 @@ def _treatment_plan(args: argparse.Namespace) -> list[dict]:
             "aspect": f"{ratio.numerator}:{ratio.denominator}",
             "focal": args.focal,
         })
+    if args.cutout is not None:
+        entry: dict = {"operation": "cutout", "mode": args.cutout}
+        if args.cutout_bg is not None:
+            entry["bg"] = args.cutout_bg
+        if args.cutout_tolerance != 24.0:
+            entry["tolerance"] = args.cutout_tolerance
+        if args.cutout_holes:
+            entry["remove_holes"] = True
+        if args.cutout_trim:
+            entry["trim"] = True
+        plan.append(entry)
     if args.brightness is not None and args.brightness != 1:
         plan.append({"operation": "brightness", "factor": args.brightness})
     if args.contrast is not None and args.contrast != 1:
@@ -667,6 +715,23 @@ def _apply_treatments(
                 if normalized is not oriented:
                     oriented.close()
                     oriented = normalized
+                if args.cutout is not None:
+                    if args.output_format != "PNG":
+                        raise ValueError("--cutout produces transparency and requires a .png output filename.")
+                    from image_cutout import extract_subject_cutout
+
+                    cutout_img, cutout_report = extract_subject_cutout(
+                        oriented,
+                        mode=args.cutout,
+                        bg_color=args.cutout_bg,
+                        tolerance=args.cutout_tolerance,
+                        remove_holes=args.cutout_holes,
+                        trim=args.cutout_trim,
+                    )
+                    args._cutout_report = cutout_report
+                    if oriented is not source:
+                        oriented.close()
+                    oriented = cutout_img
                 width, height = oriented.size
                 _validate_blur_radius(args.blur, width, height)
                 if (
@@ -880,6 +945,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     args = parser.parse_args(argv)
     if args.focal is not None and args.crop_aspect is None:
         parser.error("--focal requires --crop-aspect")
+    if (args.cutout_bg is not None or args.cutout_holes or args.cutout_trim) and args.cutout is None:
+        parser.error("--cutout-bg, --cutout-holes, and --cutout-trim require --cutout")
     if (args.warmth is not None or args.tint is not None) and (args.grayscale or args.duotone):
         parser.error("--warmth and --tint cannot be combined with --grayscale or --duotone")
     if args.focal is None:

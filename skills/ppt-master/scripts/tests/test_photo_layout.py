@@ -1115,3 +1115,39 @@ class PhotoLayoutTests(unittest.TestCase):
         meta = [pic.find(".//{*}cNvPr") for pic in pics]
         self.assertEqual([node.get("name") for node in meta], [f"set-photo-{i}" for i in range(1, 7)])
         self.assertEqual([node.get("descr") for node in meta], ["A", "B", "C"] * 2)
+
+    def test_device_frame_registers_screen_cleanly_and_supports_detail_and_upscale_guard(self) -> None:
+        Image.new("RGB", (1920, 1080), "#2563EB").save(self.project / "images" / "ui_hd.png")
+        Image.new("RGB", (900, 1950), "#2563EB").save(self.project / "images" / "ui_mobile.png")
+        Image.new("RGB", (400, 240), "#0F766E").save(self.project / "images" / "ui_low.png")
+        for kind, box, src in (
+            ("laptop", (60, 80, 620, 400), "ui_hd.png"),
+            ("browser", (60, 80, 620, 400), "ui_hd.png"),
+            ("phone", (100, 60, 240, 480), "ui_mobile.png"),
+            ("tablet", (80, 80, 520, 380), "ui_hd.png"),
+        ):
+            with self.subTest(kind=kind):
+                s = Slide(project_path=self.project)
+                view = s.group("dev").device_frame(
+                    *box, src, kind=kind, title="https://app.example.com/overview", alt=f"{kind} preview",
+                )
+                # Screen must stay strictly inside outer device bounds.
+                self.assertGreater(view.frame.x, box[0])
+                self.assertGreater(view.frame.y, box[1])
+                self.assertLess(view.frame.right, box[0] + box[2])
+                self.assertLess(view.frame.bottom, box[1] + box[3])
+                # Housing subgroup is editable independently of the screen picture.
+                root = ET.fromstring(s.render())
+                housing = root.find(".//{*}g[@id='dev-housing-1']")
+                self.assertIsNotNone(housing)
+                # Chaining detail() directly off a cover-fitted device_frame PhotoView works cleanly.
+                detail = view.detail(s.group("zoom"), (760, 120, 360, 240), (0.35, 0.35, 0.25, 0.25), max_upscale=2.5)
+                self.assertLessEqual(detail.upscale_ratio, 2.5)
+                pics = self._export(s, f"dev_{kind}")
+                self.assertEqual(len(pics), 2)
+
+        # Low-resolution micro-crop exceeds max_upscale and fails closed.
+        s2 = Slide(project_path=self.project)
+        low = s2.group("low").photo_view((60, 80, 400, 240), "ui_low.png")
+        with self.assertRaisesRegex(ValueError, "upscales source"):
+            low.detail(s2.group("blur"), (520, 80, 420, 260), (0.3, 0.3, 0.12, 0.12), max_upscale=2.5)

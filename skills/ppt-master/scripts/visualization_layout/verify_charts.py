@@ -121,7 +121,7 @@ def _marks(group):
             continue
         tag = child.tag.rsplit("}", 1)[-1]
         if tag == "g":
-            if not child.get("id", "").endswith(("-legend", "-grid", "-axis", "-categories")):
+            if not child.get("id", "").endswith(("-legend", "-grid", "-axis", "-categories", "-annotations")):
                 yield from _marks(child)
         elif tag in ("circle", "ellipse", "rect", "path", "polygon", "polyline"):
             yield tag, child

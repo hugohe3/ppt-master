@@ -195,6 +195,35 @@ def _chart_fields(kind):
     if kind == "donut_chart":
         fields.update(center=_STRING, center_title=_STRING,
                       hole_size={"type": "integer", "minimum": 10, "maximum": 90})
+    if kind in (*BARS, "line_chart", *AREAS, DUAL, XY, BUBBLE):
+        ref_line = dict(
+            value=_NUMBER,
+            axis={"enum": ["y", "x", "secondary_y"], "default": "y"},
+            label=_STRING,
+            color=_COLOR,
+            dashed={**_BOOL, "default": True},
+        )
+        band = dict(
+            start=_NUMBER,
+            end=_NUMBER,
+            axis={"enum": ["y", "x", "secondary_y"], "default": "y"},
+            label=_STRING,
+            color=_COLOR,
+            opacity={"type": "number", "exclusiveMinimum": 0, "maximum": 0.5, "default": 0.12},
+        )
+        callout = dict(
+            label=_STRING,
+            value=_NUMBER,
+            category={"type": ["string", "integer"]},
+            x=_NUMBER,
+            axis={"enum": ["primary", "secondary"], "default": "primary"},
+            color=_COLOR,
+        )
+        fields.update(
+            reference_lines=_array(_object(ref_line, ("value",)), 1, 4),
+            highlight_bands=_array(_object(band, ("start", "end")), 1, 3),
+            callouts=_array(_object(callout, ("label", "value")), 1, 4),
+        )
     return fields
 
 
@@ -354,6 +383,40 @@ def _validate_series(data):
                 raise ValueError(f"{data['type']}: match x, y, size and label array lengths")
         elif len(series["values"]) != len(data["categories"]) or all(n is None for n in series["values"]):
             raise ValueError("Match values to categories and provide at least one number per series")
+    kind = data["type"]
+    for idx, line in enumerate(data.get("reference_lines", [])):
+        ax = line.get("axis", "y")
+        if ax == "secondary_y" and kind != DUAL:
+            raise ValueError(f"reference_lines[{idx}].axis='secondary_y' requires {DUAL}")
+        if ax == "x" and kind not in (XY, BUBBLE):
+            raise ValueError(f"reference_lines[{idx}].axis='x' requires {XY} or {BUBBLE}")
+    for idx, band in enumerate(data.get("highlight_bands", [])):
+        ax = band.get("axis", "y")
+        if ax == "secondary_y" and kind != DUAL:
+            raise ValueError(f"highlight_bands[{idx}].axis='secondary_y' requires {DUAL}")
+        if ax == "x" and kind not in (XY, BUBBLE):
+            raise ValueError(f"highlight_bands[{idx}].axis='x' requires {XY} or {BUBBLE}")
+        if band["start"] >= band["end"]:
+            raise ValueError(f"highlight_bands[{idx}]: start must be less than end")
+    categories = data.get("categories", [])
+    for idx, item in enumerate(data.get("callouts", [])):
+        if item.get("axis", "primary") == "secondary" and kind != DUAL:
+            raise ValueError(f"callouts[{idx}].axis='secondary' requires {DUAL}")
+        if kind in (XY, BUBBLE):
+            if "x" not in item:
+                raise ValueError(f"callouts[{idx}] requires numeric x on {kind}")
+        else:
+            if "category" not in item:
+                raise ValueError(f"callouts[{idx}] requires category name or 0-based index")
+            cat = item["category"]
+            if isinstance(cat, int) and not isinstance(cat, bool):
+                if not 0 <= cat < len(categories):
+                    raise ValueError(f"callouts[{idx}].category index {cat} out of range 0..{len(categories) - 1}")
+            elif isinstance(cat, str):
+                if cat not in categories:
+                    raise ValueError(f"callouts[{idx}].category {cat!r} not in categories")
+            else:
+                raise ValueError(f"callouts[{idx}].category must be a category string or 0-based integer index")
 
 
 def parse(data: dict, *, canvas: tuple[float, float] | None = None) -> Visual:

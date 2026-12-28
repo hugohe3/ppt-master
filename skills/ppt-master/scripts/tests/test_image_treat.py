@@ -478,3 +478,50 @@ class EditorialTreatmentTests(_ImageTreatmentCase):
             report = self.root / "validation" / "svg_quality_report.json"
             issues = json.loads(report.read_text(encoding="utf-8"))["project_issues"]["illustration"]
             self.assertEqual([i["kind"] for i in issues], ["planned_image_no_crop_violation"] if crop else [])
+
+    def test_cutout_extracts_studio_subject_and_rejects_cluttered_scene(self) -> None:
+        from PIL import ImageDraw
+
+        # 1. Clean studio sweep with dark subject succeeds and writes provenance + transparent PNG.
+        studio = Image.new("RGB", (320, 260))
+        px = studio.load()
+        for y in range(260):
+            for x in range(320):
+                v = int(244 - 12 * (x / 320) - 8 * (y / 260))
+                px[x, y] = (v, v - 1, v - 2)
+        draw = ImageDraw.Draw(studio)
+        draw.rounded_rectangle([90, 50, 230, 210], radius=24, fill="#1E2B3C")
+        draw.ellipse([130, 90, 190, 150], fill="#E06438")
+        studio.save(self.images / "product.jpg", quality=92)
+
+        code = image_treat.main([
+            str(self.images.parent), "product.jpg", "--output", "product_cutout.png",
+            "--cutout", "studio", "--cutout-trim",
+        ])
+        self.assertEqual(code, 0)
+        cutout_path = self.images / "product_cutout.png"
+        self.assertTrue(cutout_path.is_file())
+        with Image.open(cutout_path) as out:
+            self.assertEqual(out.mode, "RGBA")
+            self.assertLess(out.size[0], 200)
+            self.assertLess(out.size[1], 210)
+            # Corners are transparent, center subject is opaque.
+            self.assertEqual(out.getpixel((0, 0))[3], 0)
+            self.assertEqual(out.getpixel((out.size[0] // 2, out.size[1] // 2))[3], 255)
+        manifest = json.loads((self.images / "image_sources.json").read_text(encoding="utf-8"))
+        rec = next(item for item in manifest["items"] if item["filename"] == "product_cutout.png")
+        self.assertEqual(rec["derived_from"], "product.jpg")
+        self.assertEqual(rec["treatments"][0]["operation"], "cutout")
+
+        # 2. Cluttered multi-texture border fails closed without writing output.
+        cluttered = Image.new("RGB", (320, 240))
+        cpx = cluttered.load()
+        for y in range(240):
+            for x in range(320):
+                cpx[x, y] = ((x * 7) % 255, (y * 11) % 255, ((x + y) * 5) % 255)
+        cluttered.save(self.images / "busy.jpg", quality=92)
+        code = image_treat.main([
+            str(self.images.parent), "busy.jpg", "--output", "busy_cutout.png", "--cutout", "studio",
+        ])
+        self.assertNotEqual(code, 0)
+        self.assertFalse((self.images / "busy_cutout.png").exists())
