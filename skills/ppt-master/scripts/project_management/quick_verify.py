@@ -29,6 +29,7 @@ from slide_roster import discover_slide_svgs
 from svg_to_pptx.animation_config import resolve_animation_config_source
 from svg_to_pptx.pptx_package.export_artifacts import DRAFT, REPORT
 from svg_to_pptx.pptx_package.playback_options import add_playback_arguments
+from pptx_to_svg.preset_shorthand import CONNECT_SHORTHAND_ATTR
 from svg_xml import BOOLEAN_ATTR, COMPONENT_ATTR, DIAGRAM_ATTR, MERMAID_ATTR, VISUAL_SPEC_ATTR
 
 from .commands import script_command
@@ -40,6 +41,7 @@ _EXPANDERS = {
     COMPONENT_ATTR: "svg_components",
     BOOLEAN_ATTR: "shape_boolean_svg",
     "data-pptx-preset": "preset_shape_svg",
+    CONNECT_SHORTHAND_ATTR: "preset_shape_svg",
     MERMAID_ATTR: "mermaid_to_svg",
     DIAGRAM_ATTR: "diagram_fragment_svg",
     VISUAL_SPEC_ATTR: "data_visual_svg",
@@ -125,7 +127,7 @@ def _scan_slides(slides: list[Path], *, skip_expand: bool) -> tuple[list[str], d
                 effects.add(name)
         for name in effects:
             pages[name].append(page)
-    scripts = [script for marker, script in expanders.items() if marker in found]
+    scripts = list(dict.fromkeys(script for marker, script in expanders.items() if marker in found))
     return scripts, {name: ids for name, ids in pages.items() if ids}
 
 
@@ -673,18 +675,37 @@ def _verify(args: argparse.Namespace) -> dict:
         carriers = (summary.get("checker") or {}).get("carriers") or {}
         decl_charts = int(carriers.get("chart") or 0)
         decl_tables = int(carriers.get("table") or 0)
-        if decl_charts or decl_tables or exported_native["charts"] or exported_native["tables"]:
+        from visualization_layout.verify_charts import scan_unannotated_visuals
+
+        unannotated = scan_unannotated_visuals(slides)
+        unann_items = [
+            f"{row['page']}#{row['key']} (chart)" for row in unannotated["charts"]
+        ] + [
+            f"{row['page']}#{row['key']} (table)" for row in unannotated["tables"]
+        ]
+        if decl_charts or decl_tables or exported_native["charts"] or exported_native["tables"] or unann_items:
             native_receipt: dict = {
                 "declared": {"charts": decl_charts, "tables": decl_tables},
                 "activated": bool(args.native_charts_and_tables),
                 "exported": exported_native,
             }
+            advisories: list[str] = []
             if (decl_charts or decl_tables) and not args.native_charts_and_tables:
-                native_receipt["advisory"] = (
+                advisories.append(
                     f"SVG declares {decl_charts} chart(s) and {decl_tables} table(s), exported as shapes "
                     "because --native-charts-and-tables was omitted; rerun with --native-charts-and-tables "
                     "if editable Excel charts/tables are intended."
                 )
+            if unann_items:
+                native_receipt["unannotated"] = unann_items[:6]
+                sample = ", ".join(unann_items[:4])
+                extra = f" (+{len(unann_items) - 4} more)" if len(unann_items) > 4 else ""
+                advisories.append(
+                    f"hand-drawn data visual(s) without native payload: {sample}{extra}; "
+                    "consider data_visual_svg.py for natively editable Excel/PowerPoint objects."
+                )
+            if advisories:
+                native_receipt["advisory"] = " | ".join(advisories)
             summary["native_objects"] = native_receipt
         if embedded_notes is not None:
             if summary["notes"]["status"] == "split":

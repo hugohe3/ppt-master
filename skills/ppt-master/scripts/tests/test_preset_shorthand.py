@@ -1287,6 +1287,46 @@ process.stdout.write(JSON.stringify(context.result));
             ["/api/slide/02.svg/edit", "POST", "new"],
         ])
 
+    def test_inline_connect_shorthand_binds_groups_presets_and_exports_cxnsp(self) -> None:
+        svg = _base_svg(
+            '<g id="node-a" data-pptx-bounds="80 120 200 90">'
+            '<rect x="80" y="120" width="200" height="90" rx="8" fill="#F1F5F9" stroke="#1E293B"/>'
+            '<text x="180" y="170" text-anchor="middle" font-size="18" fill="#1E293B">Start</text>'
+            '</g>'
+            '<g id="node-b" data-pptx-preset="homePlate" data-pptx-frame="420 120 200 90" fill="#DBEAFE" stroke="#1D4ED8"/>'
+            '<g id="node-c" data-pptx-bounds="420 340 200 90">'
+            '<rect id="box-c" x="420" y="340" width="200" height="90" fill="#FEF3C7" stroke="#B45309"/>'
+            '</g>'
+            '<g id="w1" data-pptx-connect="node-a -> node-b" stroke="#0F766E" stroke-width="2" marker-end="arrow"/>'
+            '<g id="w2" data-pptx-connect="node-b -> node-c" data-pptx-style="elbow" stroke="#0F766E" stroke-width="2" marker-end="arrow"/>'
+            '<g id="w3" data-pptx-connect="box-c:left -> node-a:bottom" data-pptx-style="curved" stroke="#DC2626" stroke-width="1.5" stroke-dasharray="6 4" marker-end="stealth"/>'
+        )
+        expanded, stats, warnings = expand_preset_shorthands_in_svg_text(svg)
+        self.assertEqual(warnings, [])
+        self.assertEqual(stats.shapes, 4)  # 1 preset shape + 3 connectors
+        root = ET.fromstring(expanded)
+        self.assertEqual(find_preset_shorthands(root), [])
+        # Idempotent second pass
+        expanded2, stats2, _ = expand_preset_shorthands_in_svg_text(expanded)
+        self.assertEqual((expanded2, stats2.total), (expanded, 0))
+        # Passes quality checker and exports real bound DrawingML <p:cxnSp>
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            slide = project / "svg_output" / "01.svg"
+            slide.parent.mkdir(parents=True, exist_ok=True)
+            slide.write_text(expanded, encoding="utf-8")
+            qc = SVGQualityChecker().check_file(str(slide))
+            self.assertEqual(qc["errors"], [], qc)
+            xml = convert_svg_to_slide_shapes(slide, resource_root=project)[0]
+        slide_root = ET.fromstring(xml)
+        cxns = slide_root.findall(".//{*}cxnSp")
+        self.assertEqual(len(cxns), 3)
+        for cxn in cxns:
+            self.assertIsNotNone(cxn.find(".//{*}stCxn"))
+            self.assertIsNotNone(cxn.find(".//{*}endCxn"))
+        prsts = [c.find(".//{*}prstGeom").get("prst") for c in cxns]
+        self.assertEqual(prsts, ["straightConnector1", "bentConnector3", "curvedConnector3"])
+
 
 if __name__ == "__main__":
     unittest.main()

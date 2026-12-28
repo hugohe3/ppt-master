@@ -1701,3 +1701,32 @@ class ExpansionTests(unittest.TestCase):
         self.assertIn("<p:graphicFrame>", xml3)
         self.assertIn("Sweet Spot", xml3)
         self.assertIn("Best Balance", xml3)
+
+    def test_scan_unannotated_visuals_catches_structural_bars_and_tables_without_id_keywords(self):
+        from visualization_layout.verify_charts import scan_unannotated_visuals
+
+        svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" data-pptx-page-role="content">'
+            '<g id="p04-mix" data-pptx-bounds="64 520 848 110">'
+            '<rect x="64" y="550" width="340" height="40" fill="#2E4A3A"/>'
+            '<rect x="404" y="550" width="212" height="40" fill="#A84C2B"/>'
+            '<rect x="616" y="550" width="169" height="40" fill="#B98A3E"/>'
+            '<rect x="785" y="550" width="127" height="40" fill="#A9B8A2"/>'
+            '<text x="200" y="575">40%</text><text x="500" y="575">25%</text>'
+            '<text x="700" y="575">20%</text><text x="840" y="575">15%</text>'
+            '</g>'
+            '<g id="grid-records" data-pptx-bounds="64 120 1100 320">'
+            '<line x1="64" y1="160" x2="1164" y2="160" stroke="#CCC"/>'
+            '<line x1="64" y1="220" x2="1164" y2="220" stroke="#CCC"/>'
+            '<line x1="64" y1="280" x2="1164" y2="280" stroke="#CCC"/>'
+            '<line x1="64" y1="340" x2="1164" y2="340" stroke="#CCC"/>'
+            + "".join(
+                f'<text x="{80 + col * 240}" y="{148 + row * 60}">R{row}C{col}</text>'
+                for row in range(4) for col in range(4)
+            )
+            + '</g></svg>'
+        )
+        self.first.write_text(svg, encoding="utf-8")
+        found = scan_unannotated_visuals([self.first])
+        self.assertEqual([c["key"] for c in found["charts"]], ["p04-mix"])
+        self.assertEqual([t["key"] for t in found["tables"]], ["grid-records"])

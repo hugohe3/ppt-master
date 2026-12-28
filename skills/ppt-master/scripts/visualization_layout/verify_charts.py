@@ -614,12 +614,102 @@ _UNANNOTATED_CHART_TOKENS = frozenset({
     "histogram", "trend", "curve", "funnel", "radar", "pie", "donut", "doughnut",
     "waterfall", "heatmap", "bubble", "sankey", "treemap",
 })
-_NON_CHART_ID_TOKENS = frozenset({"table", "legend", "axis", "grid", "title", "header", "footer", "note", "callout"})
-_NUMERIC_LABEL_RE = re.compile(r"^\s*[+-]?\d+(?:[.,]\d+)?%?\s*$")
+_NON_CHART_ID_TOKENS = frozenset({
+    "table", "legend", "axis", "grid", "title", "header", "footer", "note", "callout",
+    "timeline", "roadmap", "phase", "phases", "stage", "stages", "step", "steps",
+})
+_TABLE_ID_TOKENS = frozenset({"table", "matrix", "ledger", "bom", "grid", "comparison", "schedule"})
+_SKIP_PAGE_ROLES = frozenset({"cover", "toc", "section", "ending"})
+_SKIP_VISUAL_ROLES = frozenset({"decoration", "background", "header", "footer", "chrome", "page-number"})
+_NUMERIC_LABEL_RE = re.compile(
+    r"^\s*[+-]?(?:[$€£¥]\s*)?\d+(?:,\d{3})*(?:\.\d+)?\s*(?:%|pp|x|×|ms|s|K|M|B|万|亿)?\s*$",
+    re.IGNORECASE,
+)
+
+
+def _rect_box(node: ET.Element) -> tuple[float, float, float, float] | None:
+    try:
+        x = float(node.get("x", 0))
+        y = float(node.get("y", 0))
+        w = float(node.get("width", 0))
+        h = float(node.get("height", 0))
+    except (TypeError, ValueError):
+        return None
+    if not (math.isfinite(x) and math.isfinite(y) and math.isfinite(w) and math.isfinite(h)):
+        return None
+    return (x, y, w, h) if w > 0 and h > 0 else None
+
+
+def _has_structural_bar_series(rects: list[tuple[float, float, float, float]]) -> bool:
+    """Detect aligned bar/column series or contiguous stacked proportional bands."""
+    bars = [r for r in rects if min(r[2], r[3]) >= 4.0]
+    if len(bars) < 3:
+        return False
+    # 1) Contiguous horizontal stacked proportional band (same y & h, varying widths).
+    by_band: dict[tuple[int, int], list[tuple[float, float, float, float]]] = {}
+    for r in bars:
+        if r[3] >= 10.0:
+            by_band.setdefault((round(r[1] / 2.0), round(r[3] / 2.0)), []).append(r)
+    for group in by_band.values():
+        if len(group) >= 3:
+            ordered = sorted(group, key=lambda r: r[0])
+            contiguous = all(abs(b[0] - (a[0] + a[2])) <= 6.0 for a, b in zip(ordered, ordered[1:]))
+            total_w = sum(r[2] for r in ordered)
+            widths = [r[2] for r in ordered]
+            if contiguous and total_w >= 200.0 and (max(widths) / max(min(widths), 1e-6)) >= 1.25:
+                return True
+    # 2) Horizontal bars sharing a left baseline with distinct lengths and uniform bar height.
+    by_left: dict[tuple[int, int], list[tuple[float, float, float, float]]] = {}
+    for r in bars:
+        if r[3] <= 64.0:
+            by_left.setdefault((round(r[0] / 2.0), round(r[3] / 2.0)), []).append(r)
+    for group in by_left.values():
+        if len(group) >= 3:
+            ys = {round(r[1] / 4.0) for r in group}
+            ws = [r[2] for r in group]
+            if len(ys) >= 3 and (max(ws) / max(min(ws), 1e-6)) >= 1.25:
+                return True
+    # 3) Vertical columns sharing a bottom baseline with distinct heights and uniform width.
+    by_bottom: dict[tuple[int, int], list[tuple[float, float, float, float]]] = {}
+    for r in bars:
+        if r[2] <= 96.0:
+            by_bottom.setdefault((round((r[1] + r[3]) / 2.0), round(r[2] / 2.0)), []).append(r)
+    for group in by_bottom.values():
+        if len(group) >= 3:
+            xs = {round(r[0] / 4.0) for r in group}
+            hs = [r[3] for r in group]
+            if len(xs) >= 3 and (max(hs) / max(min(hs), 1e-6)) >= 1.25:
+                return True
+    return False
+
+
+def _has_axis_framed_plot(child: ET.Element, mark_count: int) -> bool:
+    """Detect orthogonal X/Y axes paired with multiple data marks."""
+    if mark_count < 3:
+        return False
+    has_h_axis = False
+    has_v_axis = False
+    for node in child.iter():
+        if not is_svg_element(node, "line"):
+            continue
+        try:
+            x1, y1 = float(node.get("x1", 0)), float(node.get("y1", 0))
+            x2, y2 = float(node.get("x2", 0)), float(node.get("y2", 0))
+        except (TypeError, ValueError):
+            continue
+        if abs(y1 - y2) <= 2.0 and abs(x2 - x1) >= 180.0:
+            has_h_axis = True
+        elif abs(x1 - x2) <= 2.0 and abs(y2 - y1) >= 120.0:
+            has_v_axis = True
+        if has_h_axis and has_v_axis:
+            return True
+    return False
 
 
 def _unannotated_svg_charts(root: ET.Element, page_name: str, covered_ids: set[str]) -> list[dict]:
     """Identify hand-drawn SVG chart groups lacking native chart payloads or plot markers."""
+    if (root.get("data-pptx-page-role") or "").strip().lower() in _SKIP_PAGE_ROLES:
+        return []
     found = []
     for child in root:
         if not is_svg_element(child, "g"):
@@ -627,8 +717,12 @@ def _unannotated_svg_charts(root: ET.Element, page_name: str, covered_ids: set[s
         key = child.get("id")
         if not key or key in covered_ids:
             continue
+        if native_replacement_kind(child) or child.get(STUB) is not None:
+            continue
+        if (child.get("data-pptx-role") or "").strip().lower() in _SKIP_VISUAL_ROLES:
+            continue
         tokens = {tok for tok in re.split(r"[-_.\s]+", key.lower()) if tok}
-        if not (tokens & _UNANNOTATED_CHART_TOKENS) or (tokens & _NON_CHART_ID_TOKENS):
+        if tokens & _NON_CHART_ID_TOKENS:
             continue
         # Parse optional group bounds to skip a full-container card background rect.
         group_area = None
@@ -642,6 +736,8 @@ def _unannotated_svg_charts(root: ET.Element, page_name: str, covered_ids: set[s
                 pass
         numeric_texts = 0
         marks = 0
+        bar_rects: list[tuple[float, float, float, float]] = []
+        non_rect_marks = 0
         for node in child.iter():
             if not is_svg_element(node):
                 continue
@@ -651,17 +747,128 @@ def _unannotated_svg_charts(root: ET.Element, page_name: str, covered_ids: set[s
                 if _NUMERIC_LABEL_RE.match(text_val):
                     numeric_texts += 1
             elif tag in ("rect", "circle", "ellipse", "path", "polyline", "polygon"):
-                if tag == "rect" and group_area:
-                    try:
-                        rw, rh = float(node.get("width", 0)), float(node.get("height", 0))
-                        if rw * rh >= 0.8 * group_area:
-                            continue
-                    except ValueError:
-                        pass
+                if tag == "rect":
+                    box = _rect_box(node)
+                    if box is None:
+                        continue
+                    if group_area and box[2] * box[3] >= 0.75 * group_area:
+                        continue
+                    fill = (node.get("fill") or "").strip().lower()
+                    if fill != "none":
+                        bar_rects.append(box)
+                else:
+                    non_rect_marks += 1
                 marks += 1
-        if numeric_texts >= 3 and marks >= 3:
+        id_hint = bool(tokens & _UNANNOTATED_CHART_TOKENS)
+        if id_hint and numeric_texts >= 3 and marks >= 3:
             found.append(dict(page=page_name, key=key, marks=marks))
+        elif numeric_texts >= 3 and _has_structural_bar_series(bar_rects):
+            found.append(dict(page=page_name, key=key, marks=len(bar_rects)))
+        elif numeric_texts >= 4 and _has_axis_framed_plot(child, non_rect_marks):
+            found.append(dict(page=page_name, key=key, marks=non_rect_marks))
     return found
+
+
+def _cluster_1d(values: list[float], gap: float) -> int:
+    if not values:
+        return 0
+    ordered = sorted(values)
+    clusters = 1
+    prev = ordered[0]
+    for v in ordered[1:]:
+        if v - prev > gap:
+            clusters += 1
+        prev = v
+    return clusters
+
+
+def _unannotated_svg_tables(root: ET.Element, page_name: str, covered_ids: set[str]) -> list[dict]:
+    """Identify hand-drawn SVG grid tables lacking native semantic-table payloads."""
+    if (root.get("data-pptx-page-role") or "").strip().lower() in _SKIP_PAGE_ROLES:
+        return []
+    found = []
+    for child in root:
+        if not is_svg_element(child, "g"):
+            continue
+        key = child.get("id")
+        if not key or key in covered_ids:
+            continue
+        if native_replacement_kind(child) or child.get(STUB) is not None:
+            continue
+        if (child.get("data-pptx-role") or "").strip().lower() in _SKIP_VISUAL_ROLES:
+            continue
+        if child.get("data-pptx-authoring") == "preset":
+            continue
+        tokens = {tok for tok in re.split(r"[-_.\s]+", key.lower()) if tok}
+        if tokens & _UNANNOTATED_CHART_TOKENS:
+            continue
+        h_rules: list[tuple[float, float, float]] = []
+        txs: list[float] = []
+        tys: list[float] = []
+        for node in child.iter():
+            if not is_svg_element(node):
+                continue
+            tag = node.tag.rsplit("}", 1)[-1]
+            if tag == "line":
+                try:
+                    x1, y1 = float(node.get("x1", 0)), float(node.get("y1", 0))
+                    x2, y2 = float(node.get("x2", 0)), float(node.get("y2", 0))
+                except (TypeError, ValueError):
+                    continue
+                if abs(y1 - y2) <= 2.0 and abs(x2 - x1) >= 320.0:
+                    h_rules.append((min(x1, x2), max(x1, x2), (y1 + y2) / 2.0))
+            elif tag == "text":
+                if "".join(node.itertext()).strip():
+                    try:
+                        txs.append(float(node.get("x", 0)))
+                        tys.append(float(node.get("y", 0)))
+                    except (TypeError, ValueError):
+                        pass
+        if len(txs) < 12 or len(h_rules) < 3:
+            continue
+        # Require at least 3 aligned horizontal table dividers sharing a common horizontal span.
+        span_groups: dict[tuple[int, int], set[int]] = {}
+        for x0, x1, y in h_rules:
+            span_groups.setdefault((round(x0 / 16.0), round(x1 / 16.0)), set()).add(round(y / 8.0))
+        max_aligned_rules = max((len(ys) for ys in span_groups.values()), default=0)
+        if max_aligned_rules < 3:
+            continue
+        cols = _cluster_1d(txs, 36.0)
+        rows = _cluster_1d(tys, 18.0)
+        min_cols = 3 if (tokens & _TABLE_ID_TOKENS) else 4
+        if cols >= min_cols and rows >= 3:
+            found.append(dict(page=page_name, key=key, rows=rows, cols=cols))
+    return found
+
+
+def scan_unannotated_visuals(svg_paths: list[Path]) -> dict[str, list[dict]]:
+    """Fast scan for hand-drawn charts and tables missing native payloads."""
+    charts: list[dict] = []
+    tables: list[dict] = []
+    for page in svg_paths:
+        try:
+            parser = ET.XMLParser(target=ET.TreeBuilder(insert_comments=True))
+            root = ET.parse(page, parser=parser).getroot()
+        except (OSError, ET.ParseError, LookupError, ValueError):
+            continue
+        covered_ids: set[str] = set()
+        for marker in root.iter():
+            if not is_svg_element(marker):
+                continue
+            mid = marker.get("id")
+            if not mid:
+                continue
+            if native_replacement_kind(marker) in {"chart", "table"} or STUB in marker.attrib:
+                covered_ids.add(mid)
+            elif is_svg_element(marker, "g") and any(
+                c.get("id") == mid + "-chartArea" and _plot_comments(c) for c in marker
+            ):
+                covered_ids.add(mid)
+        page_tables = _unannotated_svg_tables(root, page.name, covered_ids)
+        table_ids = {t["key"] for t in page_tables}
+        charts.extend(_unannotated_svg_charts(root, page.name, covered_ids | table_ids))
+        tables.extend(page_tables)
+    return {"charts": charts, "tables": tables}
 
 
 def verify_charts(path: Path, tolerance: float) -> dict:
