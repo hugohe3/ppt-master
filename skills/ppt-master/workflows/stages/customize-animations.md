@@ -57,7 +57,7 @@ For requests other than all-motion disable, first validate existing sidecars wit
 
 **Scaffold timing** — `--auto-plan` sets a 0.4s `fade` transition and 0.5s `entrance_fade` rows in SVG order. Their `with-previous` delays start at zero and increase by 0.25s. CLI `--animation-stagger` (default 0.2s) applies only to `after-previous`.
 
-**Review** — Use `animation_config.py list-groups <project_path>` for actual keys and advisory hints ([eligibility](../../references/animations.md) §5). Check affected units and both Morph endpoints against speaker flow and visible content. Inspect individual SVGs only where targets need clarification. Counts never dictate structure.
+**Review** — Use `animation_config.py list-groups <project_path>` for actual keys, advisory hints ([eligibility](../../references/animations.md) §5) and any `[morph-candidates]` discovered across adjacent slides (also printed by `scaffold`). Promote genuine visual continuations into destination `transition: {"effect": "morph"}` + `morph.pairs` (and omit redundant `entrance_*` rows on the destination's morphed target so Morph carries its arrival). Check affected units and both Morph endpoints against speaker flow and visible content. Inspect individual SVGs only where targets need clarification. Counts never dictate structure.
 
 **Hard rule — local repairs only** — Never regroup checked pages en masse. Only when a required semantic unit lacks an anchor, minimally wrap or separate it on that page under [`shared-standards-core.md`](../../references/shared-standards-core.md) §4.3. Keep inseparable parts together. A continuing Morph object needs compatible direct-root groups on both pages.
 
@@ -81,7 +81,7 @@ One of the 48 canonical native effects in [`animations.md`](../../references/ani
 
 ### 3.2 Supported In-Slide Animations
 
-The 203 canonical keys of [`animations.md`](../../references/animations.md) §4 (`pptx_animations.py --list`); generic modes (`auto` / `mixed` / `random`) and Start modes follow `animations.md` §4. **Hard rule — explicit semantic choreography**: when a plan depends on a specific lifecycle, relationship, or order, target real groups with explicit canonical effects and order; generic modes are valid only when generic entrance treatment suffices.
+The 203 canonical keys of [`animations.md`](../../references/animations.md) §4 (`pptx_animations.py --list`); generic modes (`auto` / `mixed` / `random`) and Start modes follow `animations.md` §4. **Hard rule — explicit semantic choreography**: when a plan depends on a specific lifecycle, relationship, or order, target real groups with explicit canonical effects and order; generic modes are valid only when generic entrance treatment suffices. When tuning `scaffold --auto-plan`, avoid leaving an entire deck on uniform `entrance_fade` where beats differ — keep titles and copy calm (`entrance_fade` / `entrance_rise_up`), use directional `entrance_wipe` or `entrance_fly` for timelines, progress tracks, or edge-entering panels, and reserve subtle `emphasis_*` or `after_effect` dim for genuine focal callouts.
 
 ### 3.3 Optional Sound Pass
 

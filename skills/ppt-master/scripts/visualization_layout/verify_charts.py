@@ -18,6 +18,7 @@ Dependencies:
 from __future__ import annotations
 
 import math
+import re
 from collections import defaultdict, deque
 from decimal import Decimal
 from itertools import groupby
@@ -608,6 +609,61 @@ def _check_chart(marker, parents, result, tolerance):
     check.finish(result, tolerance)
 
 
+_UNANNOTATED_CHART_TOKENS = frozenset({
+    "chart", "charts", "plot", "plots", "graph", "graphs", "scatter", "bar", "bars",
+    "histogram", "trend", "curve", "funnel", "radar", "pie", "donut", "doughnut",
+    "waterfall", "heatmap", "bubble", "sankey", "treemap",
+})
+_NON_CHART_ID_TOKENS = frozenset({"table", "legend", "axis", "grid", "title", "header", "footer", "note", "callout"})
+_NUMERIC_LABEL_RE = re.compile(r"^\s*[+-]?\d+(?:[.,]\d+)?%?\s*$")
+
+
+def _unannotated_svg_charts(root: ET.Element, page_name: str, covered_ids: set[str]) -> list[dict]:
+    """Identify hand-drawn SVG chart groups lacking native chart payloads or plot markers."""
+    found = []
+    for child in root:
+        if not is_svg_element(child, "g"):
+            continue
+        key = child.get("id")
+        if not key or key in covered_ids:
+            continue
+        tokens = {tok for tok in re.split(r"[-_.\s]+", key.lower()) if tok}
+        if not (tokens & _UNANNOTATED_CHART_TOKENS) or (tokens & _NON_CHART_ID_TOKENS):
+            continue
+        # Parse optional group bounds to skip a full-container card background rect.
+        group_area = None
+        raw_bounds = (child.get("data-pptx-bounds") or "").split()
+        if len(raw_bounds) == 4:
+            try:
+                _, _, bw, bh = map(float, raw_bounds)
+                if bw > 0 and bh > 0:
+                    group_area = bw * bh
+            except ValueError:
+                pass
+        numeric_texts = 0
+        marks = 0
+        for node in child.iter():
+            if not is_svg_element(node):
+                continue
+            tag = node.tag.rsplit("}", 1)[-1]
+            if tag == "text":
+                text_val = "".join(node.itertext()).strip()
+                if _NUMERIC_LABEL_RE.match(text_val):
+                    numeric_texts += 1
+            elif tag in ("rect", "circle", "ellipse", "path", "polyline", "polygon"):
+                if tag == "rect" and group_area:
+                    try:
+                        rw, rh = float(node.get("width", 0)), float(node.get("height", 0))
+                        if rw * rh >= 0.8 * group_area:
+                            continue
+                    except ValueError:
+                        pass
+                marks += 1
+        if numeric_texts >= 3 and marks >= 3:
+            found.append(dict(page=page_name, key=key, marks=marks))
+    return found
+
+
 def verify_charts(path: Path, tolerance: float) -> dict:
     """Reproject native charts and report SVG-only plot rectangles separately."""
     if not math.isfinite(tolerance) or tolerance < 0:
@@ -617,6 +673,7 @@ def verify_charts(path: Path, tolerance: float) -> dict:
         raise ValueError(f"No SVG files in {path}")
     results = []
     svg_plot_areas = []
+    unverified_svg_charts = []
     for page in pages:
         try:
             parser = ET.XMLParser(target=ET.TreeBuilder(insert_comments=True))
@@ -625,6 +682,7 @@ def verify_charts(path: Path, tolerance: float) -> dict:
             results.append(dict(page=page.name, status="error", error=str(exc)))
             continue
         parents = {id(child): parent for parent in root.iter() for child in parent}
+        covered_ids: set[str] = set()
         for marker in root.iter():
             if not is_svg_element(marker):
                 continue
@@ -647,17 +705,23 @@ def verify_charts(path: Path, tolerance: float) -> dict:
                     if not any(child.get("id") == key + "-chartArea" and _plot_comments(child) for child in marker):
                         continue
                     area = _plot_area(marker, {}, tolerance)
+                    covered_ids.add(key)
                     svg_plot_areas.append(dict(page=page.name, key=key, x=area.x_min, y=area.y_min,
                                                width=area.width, height=area.height))
                     continue
+                if marker.get("id"):
+                    covered_ids.add(marker.get("id"))
                 _check_chart(marker, parents, row, tolerance)
             except (ValueError, RuntimeError, ArithmeticError, ET.ParseError) as exc:
                 row.update(status="error", error=str(exc))
             results.append(row)
+        unverified_svg_charts.extend(_unannotated_svg_charts(root, page.name, covered_ids))
     failed = sum(row["status"] == "error" for row in results)
     report = dict(ok=not failed, checked=len(results), failed=failed, tolerance_px=tolerance, results=results)
     if svg_plot_areas:
         report["svg_plot_areas"] = svg_plot_areas
+    if unverified_svg_charts:
+        report["unverified_svg_charts"] = unverified_svg_charts
     return report
 
 
@@ -672,5 +736,8 @@ def summary(report: dict) -> str:
             lines.append(f"  {issue['series']}[{issue['point']}]: {issue['drift_px']:g} px")
     for plot in report.get("svg_plot_areas", []):
         lines.append(f"{plot['page']} {plot['key']}: SVG plot only, x={plot['x']:g} y={plot['y']:g} "
-                     f"width={plot['width']:g} height={plot['height']:g}")
+                     f"width={plot['width']:g} height={plot['height']:g} (no workbook metadata — verify values manually)")
+    for item in report.get("unverified_svg_charts", []):
+        lines.append(f"{item['page']} {item['key']}: unannotated SVG chart ({item['marks']} marks, "
+                     "no native chart payload or chart-plot-area marker — verify values manually)")
     return "\n".join(lines)

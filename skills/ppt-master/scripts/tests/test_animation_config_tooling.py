@@ -325,6 +325,56 @@ class AnimationConfigToolingTests(unittest.TestCase):
         }
         self.assertEqual(validate_animation_config(self.root, good_config), [])
 
+    def test_discover_morph_candidates_finds_shared_subjects_and_rejects_noise(self) -> None:
+        from svg_to_pptx.animation_config import discover_morph_candidates
+
+        _write_svg(
+            self.root,
+            '01_overview',
+            '<g id="logo" data-pptx-role="logo" data-pptx-bounds="40 20 80 40">'
+            '<image href="../images/brand.png" x="40" y="20" width="80" height="40"/></g>\n'
+            '<g id="static-bg" data-pptx-bounds="0 0 1280 720">'
+            '<image href="../images/backdrop.jpg" x="0" y="0" width="1280" height="720"/></g>\n'
+            '<g id="hero-wide" data-pptx-bounds="0 0 1280 720">'
+            '<image href="../images/pavilion.jpg" x="0" y="0" width="1280" height="720"/></g>\n'
+            '<g id="stage-dot" data-pptx-bounds="100 640 24 24"><circle cx="112" cy="652" r="12" fill="#2563EB"/></g>\n'
+            '<g id="card" data-pptx-bounds="80 200 300 120"><rect x="80" y="200" width="300" height="120"/></g>\n'
+            '<g id="sales-chart" data-pptx-replace-with="chart" data-pptx-bounds="80 350 400 200">'
+            '<image href="../images/chart.png" x="80" y="350" width="400" height="200"/></g>',
+        )
+        _write_svg(
+            self.root,
+            '02_detail',
+            '<g id="logo" data-pptx-role="logo" data-pptx-bounds="1160 20 80 40">'
+            '<image href="../images/brand.png" x="1160" y="20" width="80" height="40"/></g>\n'
+            '<g id="static-bg" data-pptx-bounds="0 0 1280 720">'
+            '<image href="../images/backdrop.jpg" x="0" y="0" width="1280" height="720"/></g>\n'
+            '<g id="pavilion-inset" data-pptx-bounds="760 140 440 300">'
+            '<image href="../images/pavilion.jpg" x="760" y="140" width="440" height="300"/></g>\n'
+            '<g id="stage-dot" data-pptx-bounds="420 640 24 24"><circle cx="432" cy="652" r="12" fill="#2563EB"/></g>\n'
+            '<g id="card" data-pptx-bounds="500 200 300 120"><rect x="500" y="200" width="300" height="120"/></g>\n'
+            '<g id="sales-chart" data-pptx-replace-with="chart" data-pptx-bounds="600 350 400 200">'
+            '<image href="../images/chart.png" x="600" y="350" width="400" height="200"/></g>',
+        )
+        candidates = discover_morph_candidates(self.root)
+        pairs = {(c.source_group_id, c.destination_group_id, c.reason) for c in candidates}
+        self.assertEqual(
+            pairs,
+            {
+                ('hero-wide', 'pavilion-inset', 'shared-image'),
+                ('stage-dot', 'stage-dot', 'shared-shape-id'),
+            },
+        )
+        # Both list-groups and scaffold --auto-plan surface [morph-candidates] without altering scaffold JSON.
+        list_out = self._run('list-groups')
+        self.assertIn('[morph-candidates]', list_out)
+        self.assertIn('hero-wide -> pavilion-inset', list_out)
+        self.assertIn('stage-dot -> stage-dot', list_out)
+        scaffold_out = self._run('scaffold', '--auto-plan')
+        self.assertIn('[morph-candidates]', scaffold_out)
+        cfg = json.loads((self.root / 'animations.json').read_text(encoding='utf-8'))
+        self.assertNotIn('morph', cfg['slides']['02_detail'])
+
 
 if __name__ == '__main__':
     unittest.main()

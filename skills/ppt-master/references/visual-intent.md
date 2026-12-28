@@ -27,14 +27,13 @@ For a specific study, use `--catalog NAME.regions.json --page N --frame X Y W H`
 | Peer views, grouped evidence or relative importance | `collection`, `channels`, `compare`, `team`, `lead`, `partners`, `proof` |
 | A progression, location or decision | `sequence`, `timeline`, `process`, `schedule`, `geography`, `metrics`, `review` |
 
-**Composition studies** — `layout` and `cue` describe reading order, not contour geometry. On a vision host, pass `--preview <new.png>` with candidate `--job` queries or filtered `--list --family/--method/--group` (including `panorama`/`collage`/`object`/`lettering` for covers and dividers) and inspect the silhouettes before choosing layouts.
+**Composition studies** — `layout` and `cue` give reading order, not contour geometry. On a vision host, pass `--preview <new.png>` with `--job` or filtered `--list --family/--method/--group` (`panorama`/`collage`/`object`/`breakout`/`focus`/`reveal`/`contour`/`lettering`) and inspect silhouettes first.
 Browse `--methods` or filter by `--method`/`--family` (`lead` for hero + peers).
-Check `photo_inputs` before sourcing. Inspect overlaps and repeated small windows for separate content, frames or backgrounds.
-Distinguish one scene spanning several windows from independent views or a repeated subject at different scales.
-Adapt the reading path and picture frames per [`image-layout-patterns.md`](./image-layout-patterns.md) §7.1.
-Choose effects from `picture_treatments`.
+Check `photo_inputs` and `asset_needs` before sourcing. Inspect overlaps and small windows for distinct content, frames or grounds.
+Distinguish one scene across windows from independent views or one subject at different scales.
+Adapt reading paths and frames per [`image-layout-patterns.md`](./image-layout-patterns.md) §7.1; pick `picture_treatments`.
 
-**Visual hierarchy** — Check first fixation and reading order with `design_test`. Compare contrast, repetition, negative space and depth. Ask which relationships genuinely need a visible container and which read more clearly through alignment, proximity, shared rules, or placement directly on the subject. Give equal peers equal weight. For live talks, let the visual carry the claim. Move spoken context to notes, retaining essential caveats. Recompute rates from counts using the specified denominator.
+**Visual hierarchy** — Check first fixation and reading order with `design_test`. Compare contrast, repetition, space and depth. Ask which relationships need a visible box and which read better via alignment, proximity, rules or placement on the subject. Give equal peers equal weight. For live talks, let visuals carry the claim; move spoken context to notes with essential caveats. Recompute rates from counts using the stated denominator.
 
 Keep effects that clarify subject, grouping, order or mood at projection size. Check fades against actual lettering and subjects. Use studies as references only. Never activate templates, read private decks or reuse source content through recall.
 

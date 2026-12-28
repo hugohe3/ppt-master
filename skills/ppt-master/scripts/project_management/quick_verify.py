@@ -348,6 +348,10 @@ def _json_receipt(summary: dict) -> str:
             framing.pop("repeated_panel_pages", None)
             mark_truncated()
     # Observations must never displace a diagnostic or a delivery field.
+    native_obj = summary.get("native_objects")
+    if over_budget() and isinstance(native_obj, dict) and native_obj.get("advisory"):
+        native_obj.pop("advisory", None)
+        mark_truncated()
     if over_budget() and "framing" in checker:
         checker.pop("framing")
         mark_truncated()
@@ -400,6 +404,7 @@ def _json_receipt(summary: dict) -> str:
     if over_budget():
         checker.pop("carriers", None)
         checker.pop("framing", None)
+        summary.pop("native_objects", None)
         if summary.get("error"):
             summary["error"] = _truncate_text(summary["error"], 64)
         output = encode()
@@ -475,8 +480,8 @@ def _check(project: Path, summary: dict, mode_flags: tuple[str, ...]) -> None:
         raise RuntimeError(" | ".join(errors) or f"Check failed. See {path}")
 
 
-def _postflight(project: Path) -> tuple[dict, int | None]:
-    """Retain the exporter's compact warnings and actual embedded notes count."""
+def _postflight(project: Path) -> tuple[dict, int | None, dict[str, int]]:
+    """Retain the exporter's compact warnings, embedded notes count, and native object totals."""
     report = json.loads((project / REPORT).read_text(encoding="utf-8"))
     warnings = report["warning_summaries"]
     package = report["package"]
@@ -486,12 +491,16 @@ def _postflight(project: Path) -> tuple[dict, int | None]:
         if isinstance(embedded_notes, int) and not isinstance(embedded_notes, bool)
         else None
     )
+    exported_native = {
+        key: int(package.get(key) or 0)
+        for key in ("charts", "tables", "workbooks")
+    }
     return {
         "status": report["status"], "quality_gate": report["checks"]["quality_gate"],
         "slides": package["slides"],
         "warning_categories": [warning.partition("=")[0] for warning in warnings],
         "warnings": warnings,
-    }, notes_count
+    }, notes_count, exported_native
 
 
 def _preview(draft: Path, skip: bool, summary: dict) -> list[str]:
@@ -660,7 +669,23 @@ def _verify(args: argparse.Namespace) -> dict:
         if not draft.is_file():
             raise RuntimeError(f"Missing draft {draft}")
         summary["draft_pptx"] = str(draft)
-        summary["postflight"], embedded_notes = _postflight(project)
+        summary["postflight"], embedded_notes, exported_native = _postflight(project)
+        carriers = (summary.get("checker") or {}).get("carriers") or {}
+        decl_charts = int(carriers.get("chart") or 0)
+        decl_tables = int(carriers.get("table") or 0)
+        if decl_charts or decl_tables or exported_native["charts"] or exported_native["tables"]:
+            native_receipt: dict = {
+                "declared": {"charts": decl_charts, "tables": decl_tables},
+                "activated": bool(args.native_charts_and_tables),
+                "exported": exported_native,
+            }
+            if (decl_charts or decl_tables) and not args.native_charts_and_tables:
+                native_receipt["advisory"] = (
+                    f"SVG declares {decl_charts} chart(s) and {decl_tables} table(s), exported as shapes "
+                    "because --native-charts-and-tables was omitted; rerun with --native-charts-and-tables "
+                    "if editable Excel charts/tables are intended."
+                )
+            summary["native_objects"] = native_receipt
         if embedded_notes is not None:
             if summary["notes"]["status"] == "split":
                 summary["notes"]["pages"] = embedded_notes
@@ -705,6 +730,17 @@ def run(args: argparse.Namespace) -> int:
                           f"slides={value['slides']} warning_categories={len(value['warning_categories'])}")
                     if value["warnings"]:
                         print("[POSTFLIGHT][WARNING] " + " | ".join(value["warnings"]))
+                    continue
+                if key == "native_objects":
+                    decl, exp = value["declared"], value["exported"]
+                    line = (
+                        f"[NATIVE] declared={decl['charts']}c/{decl['tables']}t "
+                        f"activated={'yes' if value['activated'] else 'no'} "
+                        f"exported={exp['charts']}c/{exp['tables']}t/{exp['workbooks']}w"
+                    )
+                    if value.get("advisory"):
+                        line += f" — {value['advisory']}"
+                    print(line)
                     continue
                 if isinstance(value, (dict, list)):
                     value = json.dumps(value, ensure_ascii=False)

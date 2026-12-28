@@ -1484,3 +1484,24 @@ class LayoutTests(unittest.TestCase):
             "duplicate-layout", "single-screenshot-dump", "too-sparse", "unstructured-or-minimal",
             "unstructured-text-wall", "boilerplate-or-filler",
         ])
+
+    def test_recall_surfaces_handles_prerequisites_and_diverse_studio_families(self) -> None:
+        overview = self._recall_json("--job", "overview", "--items", "1", "--images", "1", "--aspects", "16:9")[0]
+        refs = overview["references"]
+        self.assertEqual(len(refs), 3)
+        families = [r["family"] for r in refs if r.get("family")]
+        # Distinct studio families avoid returning duplicate panorama variants back-to-back.
+        self.assertEqual(len(families), len(set(families)))
+        self.assertTrue(all(r.get("handle") for r in refs))
+
+        inspect = self._recall_json("--job", "inspect", "--items", "1")[0]
+        by_handle = {r["handle"]: r for r in inspect["references"]}
+        self.assertIn("studio:412", by_handle)
+        self.assertTrue(any("transparent foreground PNG" in n for n in by_handle["studio:412"].get("asset_needs", [])))
+        self.assertIn("photo_view", by_handle["studio:412"].get("tool_hint", ""))
+
+        # --page accepts preview handles directly without --catalog.
+        direct = self._recall_json("--page", "studio:101", "--frame", "0", "0", "1280", "720")
+        self.assertEqual(direct["page"], 101)
+        self.assertEqual(direct["handle"], "studio:101")
+        self.assertTrue(direct["boxes"])

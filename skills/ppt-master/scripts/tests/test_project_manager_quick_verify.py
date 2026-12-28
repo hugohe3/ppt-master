@@ -1234,3 +1234,41 @@ class QuickVerifyTests(unittest.TestCase):
         self.assertEqual(result["notes"], {"status": "disabled", "pages": 0})
         with zipfile.ZipFile(self.draft) as archive:
             self.assertNotIn("ppt/notesSlides/notesSlide1.xml", archive.namelist())
+
+    def test_native_objects_receipt_reconciles_declared_vs_exported_charts(self) -> None:
+        # Plain shape slide emits no native_objects section.
+        plain = self._json("--skip-preview", "--no-animations", "--no-notes")
+        self.assertNotIn("native_objects", plain)
+
+        # Slide with a declared native chart stub expands and reconciles activation.
+        chart_svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" lang="en-US" '
+            'data-pptx-page-role="content" font-family="Arial, sans-serif">'
+            '<g id="title" data-pptx-bounds="80 40 600 60">'
+            '<text x="80" y="84" font-size="32" fill="#182F42">Quarterly Sales</text></g>'
+            '<g id="sales-chart" data-pptx-visual-spec="1"><metadata type="application/json">'
+            '{"type":"column_chart","frame":{"x":80,"y":140,"width":760,"height":420},'
+            '"categories":["Q1","Q2","Q3"],"series":[{"name":"Sales","values":[12,18,25]}]}'
+            '</metadata></g></svg>'
+        )
+        self.slide.write_text(chart_svg, encoding="utf-8")
+
+        # Without --native-charts-and-tables, quick-verify reports declared=1c, activated=False, exported=0c + advisory.
+        unactivated = self._json("--skip-preview", "--no-animations", "--no-notes")
+        native_off = unactivated["native_objects"]
+        self.assertEqual(native_off["declared"], {"charts": 1, "tables": 0})
+        self.assertFalse(native_off["activated"])
+        self.assertEqual(native_off["exported"], {"charts": 0, "tables": 0, "workbooks": 0})
+        self.assertIn("--native-charts-and-tables", native_off["advisory"])
+
+        # Text output also includes the compact [NATIVE] reconciliation line.
+        text_out = self._cli("--skip-preview", "--no-animations", "--no-notes")
+        self.assertIn("[NATIVE] declared=1c/0t activated=no exported=0c/0t/0w", text_out)
+
+        # With --native-charts-and-tables, exported matches declared and no advisory is emitted.
+        activated = self._json("--skip-preview", "--no-animations", "--no-notes", "--native-charts-and-tables")
+        native_on = activated["native_objects"]
+        self.assertEqual(native_on["declared"], {"charts": 1, "tables": 0})
+        self.assertTrue(native_on["activated"])
+        self.assertEqual(native_on["exported"], {"charts": 1, "tables": 0, "workbooks": 1})
+        self.assertNotIn("advisory", native_on)

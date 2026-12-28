@@ -639,9 +639,53 @@ def _overlapping_pairs(windows):
     return count
 
 
+def _study_handle(row) -> str | None:
+    """Return the shortest Slide.study() handle for a catalog row when identifiable."""
+    if row.get("study_id"):
+        return row["study_id"]
+    catalog = row.get("catalog")
+    page = row.get("page")
+    if catalog and type(page) is int:
+        stem = Path(str(catalog)).name.removesuffix(".regions.json")
+        if stem:
+            return f"{stem}:{page}"
+    return None
+
+
+def _study_prerequisites(row, photo_inputs: int | None) -> tuple[list[str], str | None]:
+    """Surface material prerequisites and high-leverage local authoring tools before sourcing."""
+    cue = (row.get("cue") or "").lower()
+    family = row.get("family")
+    job = row.get("job")
+    needs: list[str] = []
+    if family in ("breakout", "reveal") or "cutout" in cue or "foreground" in cue:
+        needs.append(
+            "transparent foreground PNG (prepare transparent AI sheet via slice_images.py "
+            "or registered RGBA layer via image_layers.py)"
+        )
+    if row.get("panorama"):
+        needs.append("one wide high-res scene spanning all windows continuously")
+    if row.get("picture_sources"):
+        needs.append("same source reused across index and enlarged crop (or PhotoView.detail() zoom)")
+    if job == "device" or ("screen" in cue and family == "breakout"):
+        needs.append("crisp upright screen capture kept separate from outer housing")
+
+    tool_hint: str | None = None
+    if job == "inspect" or (family == "focus" and not row.get("panorama")):
+        tool_hint = "g.photo_view(box, file).detail(g2, inset, region) for overview-to-zoom callouts with leader lines"
+    elif family in ("breakout", "reveal"):
+        tool_hint = "layer background first, then transparent foreground PNG so the subject crosses text or window edges"
+    elif job == "compare" and photo_inputs == 1:
+        tool_hint = "g.photo_view(box, file).variant(g2, box2, marks=...) to compare two states from one viewpoint"
+    return needs, tool_hint
+
+
 def _study_info(row):
     """Describe the visible design separately from the number of embedded picture objects."""
     info = {k: row[k] for k in ("family", "cue", "panorama", "picture_sources") if k in row}
+    handle = _study_handle(row)
+    if handle:
+        info["handle"] = handle
     if "_method_order" in row:
         info.update({k: row[k] for k in ("method", "study_id", "study_group", "boundary_case",
                                         "foreground_slots") if k in row})
@@ -650,27 +694,85 @@ def _study_info(row):
         pairs = _overlapping_pairs(windows)
         if pairs:
             info["overlapping_pairs"] = pairs
-    info["photo_inputs"] = _photo_inputs(row, len(_principal_pictures(row)))
+    photo_inputs = _photo_inputs(row, len(_principal_pictures(row)))
+    info["photo_inputs"] = photo_inputs
+    needs, tool_hint = _study_prerequisites(row, photo_inputs)
+    if needs:
+        info["asset_needs"] = needs
+    if tool_hint:
+        info["tool_hint"] = tool_hint
     return info
 
 
 def _shortlist(matches, rank):
-    """Prefer another group only within an exact tie before the page-number tiebreak."""
-    ordered = sorted(((rank(pair), pair) for pair in matches), key=lambda x: (x[0], x[1][0]["page"]))
-    seen = set()
+    """Select up to 3 studies, keeping exact rank order while diversifying groups and studio families."""
+    scored = sorted(((rank(pair), pair) for pair in matches), key=lambda x: (x[0], x[1][0]["page"]))
     result = []
-    for _, tied in groupby(ordered, key=lambda x: x[0]):
-        deferred = []
-        for _, match in tied:
-            group = match[0].get("study_group")
-            if group and group in seen:
-                deferred.append(match)
-                continue
-            seen.add(group)
-            result.append(match)
-            if len(result) == 3:
-                return result
-        result.extend(deferred[:3 - len(result)])
+    seen_groups: set[str] = set()
+    seen_families: set[str] = set()
+    has_studio = False
+
+    # Group by structural tier (items match, reserve clearance, item delta, window fit,
+    # direct technique, backdrop) so stronger structural matches always win first.
+    for _, tier_iter in groupby(scored, key=lambda x: x[0][:6]):
+        remaining = list(tier_iter)
+        while remaining and len(result) < 3:
+            best_rank, best_match = remaining[0]
+            chosen_idx = 0
+            best_row = best_match[0]
+            best_group = best_row.get("study_group")
+            best_family = best_row.get("family")
+            dup_group = best_group is not None and best_group in seen_groups
+            dup_family = best_family is not None and best_family in seen_families
+            # On exact rank ties spanning both indexed catalogs and family-tagged studio studies,
+            # reserve one slot for an unseen studio family instead of losing solely to page-number order.
+            surface_studio = (
+                not dup_group
+                and not dup_family
+                and best_family is None
+                and not has_studio
+                and len(result) >= 1
+            )
+            if dup_group or dup_family or surface_studio:
+                best_kept = -best_rank[6]
+                for idx, (cand_rank, cand_match) in enumerate(remaining[1:], 1):
+                    cand_row = cand_match[0]
+                    cand_group = cand_row.get("study_group")
+                    cand_family = cand_row.get("family")
+                    if surface_studio:
+                        if cand_rank != best_rank:
+                            break
+                        if cand_family is None or cand_family in seen_families:
+                            continue
+                        chosen_idx = idx
+                        break
+                    if dup_group:
+                        if cand_rank != best_rank:
+                            break
+                        if cand_group is not None and cand_group in seen_groups:
+                            continue
+                        if cand_family is not None and cand_family in seen_families:
+                            continue
+                        chosen_idx = idx
+                        break
+                    # dup_family: allow replacing a duplicate studio family within close aspect fit (<= 0.10).
+                    cand_kept = -cand_rank[6]
+                    if cand_rank != best_rank and (best_kept - cand_kept > 0.10 or cand_rank[8:] != best_rank[8:]):
+                        continue
+                    if cand_group is not None and cand_group in seen_groups:
+                        continue
+                    if cand_family is not None and cand_family in seen_families:
+                        continue
+                    chosen_idx = idx
+                    break
+            _, chosen = remaining.pop(chosen_idx)
+            row = chosen[0]
+            if row.get("study_group"):
+                seen_groups.add(row["study_group"])
+            if row.get("family"):
+                seen_families.add(row["family"])
+                has_studio = True
+            result.append(chosen)
         if len(result) == 3:
             break
     return result
@@ -1084,7 +1186,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--project", type=Path, help=argparse.SUPPRESS)  # Accepted by older authoring scripts.
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--job", choices=tuple(RECIPES), action="append")
-    mode.add_argument("--page", type=int, help="Scale one catalog study to --frame")
+    mode.add_argument("--page", type=str,
+                      help="Scale one catalog study to --frame (page number with --catalog, or a handle like studio:101 / C031)")
     mode.add_argument("--list", action="store_true", help="List studies by catalog and page without their geometry")
     mode.add_argument("--methods", action="store_true", help="Browse one example per composition method")
     filters = parser.add_mutually_exclusive_group()
@@ -1149,20 +1252,33 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError("Supply one --aspects value per picture (--images)")
             args.images = len(args.aspects)
         if args.page is not None:
-            if not args.catalog or not args.frame:
-                raise ValueError("Provide --catalog and --frame with --page")
-            catalog = load_study(args.catalog, cli=True)
-            boxes = catalog_regions(catalog, args.page, args.frame)
-            row = _for_inputs(_study(catalog, args.page), args.images)
-            result = {"page": args.page, "job": row["job"], "items": row["items"], **_study_info(row),
+            raw_page = args.page.strip()
+            catalog_arg = args.catalog
+            if _STUDY_SHORTHAND_RE.fullmatch(raw_page):
+                if catalog_arg:
+                    raise ValueError("Pass either a study handle like studio:101 or --catalog with a page number, not both")
+                catalog_arg, page_num = _resolve_study_ref(raw_page, None)
+            else:
+                try:
+                    page_num = int(raw_page)
+                except ValueError as exc:
+                    raise ValueError(
+                        "Provide a positive page number with --catalog, or a study handle like studio:101 / C031"
+                    ) from exc
+            if not catalog_arg or not args.frame:
+                raise ValueError("Provide --catalog and --frame with --page (or a handle like studio:101 with --frame)")
+            catalog = load_study(catalog_arg, cli=True)
+            boxes = catalog_regions(catalog, page_num, args.frame)
+            row = _for_inputs(_study(catalog, page_num), args.images)
+            result = {"page": page_num, "job": row["job"], "items": row["items"], **_study_info(row),
                       "picture_slots": [slot[0] for slot in _picture_order(row)],
-                      "boxes": boxes, "clips": catalog_clips(catalog, args.page, boxes),
-                      "picture_options": catalog_picture_styles(catalog, args.page), "design": row.get("design", {})}
+                      "boxes": boxes, "clips": catalog_clips(catalog, page_num, boxes),
+                      "picture_options": catalog_picture_styles(catalog, page_num), "design": row.get("design", {})}
             if args.aspects:
                 result["binding"] = catalog_picture_fit(row, args.aspects, frame=args.frame, reorder=args.reorder)
                 if result["binding"] and row.get("panorama"):
                     # Unit-square output coordinates still represent the native canvas aspect.
-                    physical = catalog_regions([row], args.page, (0, 0, *_picture_frame(row, args.frame)))
+                    physical = catalog_regions([row], page_num, (0, 0, *_picture_frame(row, args.frame)))
                     selected = {f"picture-{i}": physical[f"picture-{i}"] for i in result["picture_slots"]}
                     result["binding"]["crops"] = panorama_crops(selected, (args.aspects[0], 1))
             if args.preview:
@@ -1195,9 +1311,9 @@ def main(argv: list[str] | None = None) -> int:
                                               "Inspect subjects and edges after fitting.")
             for option in options:
                 if any(row["picture_windows"] for row in option["references"]):
-                    option["reuse"] = ("study = s.study(catalog, page=N, frame=box). "
+                    option["reuse"] = ("study = s.study(ref['handle'], frame=box) or s.study(catalog, page=N, frame=box). "
                                        "study.photos(files, group='views') or ids=names. "
-                                       "Optional techniques= from picture_treatments apply to linked slots only.")
+                                       "Check asset_needs before sourcing; optional techniques= apply to linked slots only.")
                     break
         if args.frame:
             for option in options:

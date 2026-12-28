@@ -112,6 +112,20 @@ class MorphPair:
         return f'!!{self.key}'
 
 
+@dataclass(frozen=True)
+class MorphCandidate:
+    """One advisory cross-slide Morph pairing candidate discovered from SVG geometry."""
+
+    source_slide: str
+    destination_slide: str
+    source_group_id: str
+    destination_group_id: str
+    reason: str
+    detail: str
+    source_bounds: tuple[float, float, float, float] | None = None
+    destination_bounds: tuple[float, float, float, float] | None = None
+
+
 def _tag_name(elem: ET.Element) -> str:
     return elem.tag.replace(f'{{{SVG_NS}}}', '')
 
@@ -2114,6 +2128,278 @@ def build_group_listing(
                 line += f'  [hint: fragmented({len(ids)})]'
         lines.append(line)
     return lines, anonymous
+
+
+_GENERIC_MORPH_IDS = frozenset({
+    'title', 'subtitle', 'heading', 'headline', 'eyebrow', 'kicker', 'lead', 'standfirst',
+    'content', 'body', 'main', 'copy', 'text', 'prose', 'summary', 'takeaway', 'conclusion',
+    'left', 'right', 'top', 'bottom', 'center', 'column', 'columns', 'col', 'row', 'rows',
+    'card', 'cards', 'panel', 'panels', 'box', 'grid', 'list', 'bullets', 'points', 'items',
+    'chart', 'table', 'kpi', 'kpis', 'metric', 'metrics', 'data', 'stats', 'figure', 'figures',
+    'diagram', 'timeline', 'funnel', 'process', 'steps', 'stage', 'stages', 'matrix', 'quadrant',
+    'quote', 'caption', 'note', 'notes', 'callout', 'cta', 'section', 'divider', 'badge', 'tag', 'tags',
+    'hero', 'visual', 'image', 'photo', 'picture', 'gallery', 'media', 'icon', 'icons',
+})
+
+
+def _parse_group_bounds(elem: ET.Element) -> tuple[float, float, float, float] | None:
+    """Read group bounds from data-pptx-bounds, or fall back to its sole framed image/svg/rect."""
+    raw = (elem.get('data-pptx-bounds') or '').split()
+    if len(raw) == 4:
+        try:
+            vals = tuple(float(v) for v in raw)
+            if vals[2] > 0 and vals[3] > 0 and all(math.isfinite(v) for v in vals):
+                return vals
+        except ValueError:
+            pass
+    boxes: list[tuple[float, float, float, float]] = []
+    for node in elem.iter():
+        tag = _tag_name(node)
+        if tag in ('image', 'svg', 'rect') and node.get('width') and node.get('height'):
+            try:
+                x = float(node.get('x', '0'))
+                y = float(node.get('y', '0'))
+                w = float(node.get('width', '0'))
+                h = float(node.get('height', '0'))
+                if w > 0 and h > 0 and all(math.isfinite(v) for v in (x, y, w, h)):
+                    boxes.append((x, y, w, h))
+            except ValueError:
+                pass
+        elif tag == 'circle' and node.get('r'):
+            try:
+                cx = float(node.get('cx', '0'))
+                cy = float(node.get('cy', '0'))
+                r = float(node.get('r', '0'))
+                if r > 0 and all(math.isfinite(v) for v in (cx, cy, r)):
+                    boxes.append((cx - r, cy - r, 2 * r, 2 * r))
+            except ValueError:
+                pass
+    if len(boxes) == 1:
+        return boxes[0]
+    return None
+
+
+def _group_image_names(elem: ET.Element) -> tuple[str, ...]:
+    """Return ordered unique non-icon raster/SVG image basenames referenced inside ``elem``."""
+    names: list[str] = []
+    for node in elem.iter():
+        if _tag_name(node) != 'image':
+            continue
+        href = (node.get('href') or node.get('{http://www.w3.org/1999/xlink}href') or '').strip()
+        if not href or href.startswith('data:') or '/icons/' in href or href.startswith('../icons/'):
+            continue
+        basename = Path(href.split('?', 1)[0].split('#', 1)[0]).name
+        if basename and basename not in names:
+            names.append(basename)
+    return tuple(names)
+
+
+def _group_has_text(elem: ET.Element) -> bool:
+    return any(_tag_name(node) == 'text' and ''.join(node.itertext()).strip() for node in elem.iter())
+
+
+def _bounds_moved(
+    src: tuple[float, float, float, float] | None,
+    dst: tuple[float, float, float, float] | None,
+    *,
+    min_delta: float = 12.0,
+) -> bool:
+    if src is None or dst is None:
+        return False
+    return any(abs(a - b) >= min_delta for a, b in zip(src, dst))
+
+
+def _is_generic_morph_id(group_id: str) -> bool:
+    lower = group_id.lower()
+    if lower in _GENERIC_MORPH_IDS:
+        return True
+    tokens = [t for t in re.split(r'[-_]', lower) if t and not t.isdigit()]
+    return not tokens or all(t in _GENERIC_MORPH_IDS for t in tokens)
+
+
+def discover_morph_candidates(
+    project_path: Path,
+    *,
+    svg_files: list[Path] | None = None,
+) -> list[MorphCandidate]:
+    """Discover high-precision cross-slide Morph candidates between adjacent slides.
+
+    Candidates are strictly advisory (never written into ``animations.json``
+    automatically). Eligible endpoints exclude chrome, structural layers, hidden
+    groups, structured layout placeholders, duplicate IDs, and native chart or
+    table replacement containers.
+    """
+    if svg_files is None:
+        svg_files, error = resolve_slide_svg_files(project_path)
+        if error or len(svg_files) < 2:
+            return []
+    elif len(svg_files) < 2:
+        return []
+
+    targets_by_slide, _ = scan_project_targets(project_path, svg_files=svg_files, include_hidden=True)
+    flat_lock = _lock_structure_mode(project_path) == 'flat'
+    elems_by_slide: dict[str, dict[str, ET.Element]] = {}
+    for svg_path in svg_files:
+        root = ET.parse(str(svg_path)).getroot()
+        slide_elems: dict[str, ET.Element] = {}
+        for raw_child in root:
+            child = effective_top_level(raw_child)
+            if _tag_name(child) != 'g':
+                continue
+            gid = usable_animation_group_id(child.get('id'))
+            if gid and gid not in slide_elems:
+                slide_elems[gid] = child
+        elems_by_slide[svg_path.stem] = slide_elems
+
+    slide_names = [p.stem for p in svg_files if p.stem in targets_by_slide]
+    candidates: list[MorphCandidate] = []
+
+    for src_name, dst_name in zip(slide_names, slide_names[1:]):
+        def _eligible(name: str) -> list[dict[str, Any]]:
+            targets = targets_by_slide.get(name, [])
+            dups = set(_duplicate_target_ids(targets))
+            out: list[dict[str, Any]] = []
+            for target in targets:
+                if (
+                    target.group_id in dups
+                    or target.chrome
+                    or target.structurally_static
+                    or target.hidden_reason
+                ):
+                    continue
+                if target.placeholder is not None and target.on_structured_page and not flat_lock:
+                    continue
+                elem = elems_by_slide.get(name, {}).get(target.group_id)
+                if elem is None:
+                    continue
+                if elem.get('data-pptx-replace-with') in ('chart', 'table'):
+                    continue
+                images = _group_image_names(elem)
+                bounds = _parse_group_bounds(elem)
+                has_text = _group_has_text(elem)
+                kind = 'picture' if images else ('text' if has_text else 'shape')
+                out.append({
+                    'target': target,
+                    'id': target.group_id,
+                    'images': images,
+                    'bounds': bounds,
+                    'kind': kind,
+                    'staged': target.morph_staging,
+                })
+            return out
+
+        src_items = _eligible(src_name)
+        dst_items = _eligible(dst_name)
+        if not src_items or not dst_items:
+            continue
+        used_src: set[str] = set()
+        used_dst: set[str] = set()
+
+        # Pass 1: exact shared image set with meaningful geometry change (or staging).
+        for s in src_items:
+            if not s['images']:
+                continue
+            best = None
+            for d in dst_items:
+                if d['id'] in used_dst or d['images'] != s['images']:
+                    continue
+                if not (s['staged'] or d['staged'] or _bounds_moved(s['bounds'], d['bounds'])):
+                    continue
+                prio = (0 if s['id'] == d['id'] else 1, 0 if (s['staged'] or d['staged']) else 1)
+                if best is None or prio < best[0]:
+                    best = (prio, d)
+            if best is not None:
+                d = best[1]
+                used_src.add(s['id'])
+                used_dst.add(d['id'])
+                reason = 'staged-image' if (s['staged'] or d['staged']) else 'shared-image'
+                candidates.append(MorphCandidate(
+                    source_slide=src_name,
+                    destination_slide=dst_name,
+                    source_group_id=s['id'],
+                    destination_group_id=d['id'],
+                    reason=reason,
+                    detail=', '.join(s['images']),
+                    source_bounds=s['bounds'],
+                    destination_bounds=d['bounds'],
+                ))
+
+        # Pass 2: remaining explicit morph-staging groups matched by same ID or compatible kind.
+        for s in src_items:
+            if s['id'] in used_src:
+                continue
+            for d in dst_items:
+                if d['id'] in used_dst:
+                    continue
+                if not (s['staged'] or d['staged']):
+                    continue
+                if s['kind'] != d['kind']:
+                    continue
+                if s['id'] == d['id'] or (s['staged'] and not d['staged']) or (d['staged'] and not s['staged']):
+                    # Require shared ID or unambiguous single eligible partner of same kind when staged without image.
+                    if s['id'] != d['id']:
+                        same_kind_dst = [x for x in dst_items if x['id'] not in used_dst and x['kind'] == s['kind']]
+                        same_kind_src = [x for x in src_items if x['id'] not in used_src and x['kind'] == s['kind']]
+                        if len(same_kind_dst) != 1 or len(same_kind_src) != 1:
+                            continue
+                    used_src.add(s['id'])
+                    used_dst.add(d['id'])
+                    candidates.append(MorphCandidate(
+                        source_slide=src_name,
+                        destination_slide=dst_name,
+                        source_group_id=s['id'],
+                        destination_group_id=d['id'],
+                        reason='morph-staging',
+                        detail=s['kind'],
+                        source_bounds=s['bounds'],
+                        destination_bounds=d['bounds'],
+                    ))
+                    break
+
+        # Pass 3: non-image pure shape groups sharing a specific (non-generic) ID with clear motion.
+        for s in src_items:
+            if s['id'] in used_src or s['kind'] != 'shape' or _is_generic_morph_id(s['id']):
+                continue
+            for d in dst_items:
+                if d['id'] in used_dst or d['kind'] != 'shape' or d['id'] != s['id']:
+                    continue
+                if not _bounds_moved(s['bounds'], d['bounds']):
+                    continue
+                used_src.add(s['id'])
+                used_dst.add(d['id'])
+                candidates.append(MorphCandidate(
+                    source_slide=src_name,
+                    destination_slide=dst_name,
+                    source_group_id=s['id'],
+                    destination_group_id=d['id'],
+                    reason='shared-shape-id',
+                    detail='shape',
+                    source_bounds=s['bounds'],
+                    destination_bounds=d['bounds'],
+                ))
+                break
+
+    return candidates
+
+
+def format_morph_candidates(candidates: list[MorphCandidate]) -> list[str]:
+    """Format advisory Morph candidates as compact lines for CLI output."""
+    if not candidates:
+        return []
+    lines = ['[morph-candidates] Review adjacent pairs for transition="morph" + morph.pairs:']
+    for c in candidates:
+        delta = ''
+        if c.source_bounds and c.destination_bounds:
+            sw, sh = round(c.source_bounds[2]), round(c.source_bounds[3])
+            dw, dh = round(c.destination_bounds[2]), round(c.destination_bounds[3])
+            sx, sy = round(c.source_bounds[0]), round(c.source_bounds[1])
+            dx, dy = round(c.destination_bounds[0]), round(c.destination_bounds[1])
+            delta = f', ({sx},{sy} {sw}x{sh}) -> ({dx},{dy} {dw}x{dh})'
+        lines.append(
+            f'  {c.source_slide} -> {c.destination_slide}: '
+            f'{c.source_group_id} -> {c.destination_group_id} ({c.reason}: {c.detail}{delta})'
+        )
+    return lines
 
 
 def write_scaffold(

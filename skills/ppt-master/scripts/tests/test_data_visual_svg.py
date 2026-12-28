@@ -1576,3 +1576,29 @@ class ExpansionTests(unittest.TestCase):
         bad_cat = dict(_spec(), categories=["Line 1\nLine 2", "B", "C", "D"])
         with self.assertRaisesRegex(ValueError, "single-line string"):
             render(bad_cat)
+
+    def test_verify_reports_unannotated_hand_drawn_svg_charts_without_false_alarms(self):
+        from visualization_layout.verify_charts import summary as verify_summary, verify_charts
+
+        self.first.write_text(
+            PAPER
+            + '<g id="experiment-chart" data-pptx-bounds="64 174 840 462">'
+            + '<rect x="64" y="174" width="840" height="462" fill="#FFFFFF"/>'
+            + '<text x="372" y="578">0</text><text x="606" y="578">50</text><text x="840" y="578">100</text>'
+            + '<rect x="372" y="240" width="393" height="14" fill="#A5ADF8"/><text x="775" y="253">84%</text>'
+            + '<rect x="372" y="260" width="370" height="14" fill="#4E52C8"/><text x="752" y="273">79%</text>'
+            + '<rect x="372" y="280" width="318" height="14" fill="#FF9E7A"/><text x="700" y="293">68%</text>'
+            + '</g>'
+            + '<g id="summary-table" data-pptx-bounds="64 60 400 80">'
+            + '<text x="80" y="90">10</text><text x="160" y="90">20</text><text x="240" y="90">30</text>'
+            + '<rect x="80" y="100" width="40" height="12"/><rect x="160" y="100" width="40" height="12"/>'
+            + '<rect x="240" y="100" width="40" height="12"/></g></svg>',
+            encoding="utf-8",
+        )
+        report = verify_charts(self.first, 0.5)
+        self.assertTrue(report["ok"])
+        self.assertEqual(report["checked"], 0)
+        self.assertEqual(report["unverified_svg_charts"], [{"page": "01.svg", "key": "experiment-chart", "marks": 3}])
+        text = verify_summary(report)
+        self.assertIn("experiment-chart: unannotated SVG chart (3 marks", text)
+        self.assertNotIn("summary-table", text)

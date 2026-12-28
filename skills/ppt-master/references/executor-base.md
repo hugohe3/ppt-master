@@ -27,9 +27,10 @@ Add [`executor-structured.md`](./executor-structured.md) and [`pptx-structure-in
 **Recalled studies & shaped photo spreads (`svg_slide.py`)** — Whenever a cover, section divider or photo-led page adopts a recalled composition study (`s.study()`) or a shaped/curved/multi-window photo arrangement (`s.photo_groups(...)`: `wall`, `fan`, `bow`, `seam`, `slant`, `poster`, shared-curve clips), or needs scripted multi-node connector snapping, materialize it directly via a short per-page `svg_slide.py` script rather than simplifying the chosen silhouette back into hand-drawn rectangles (or copy exact `clips` paths from `composition_recall.py --catalog ... --page N --frame ...`). Run `python3 "${SKILL_DIR}/scripts/svg_slide.py" describe` and `describe photo` once before the first scripted slide, keep one bespoke function per scripted page, and preserve any existing script structure:
 
 ```python
-study = s.study("studio:307")  # accepts preview handles ("studio:307", "C077", "B485") or (catalog, page=N, frame=box)
+study = s.study("<handle>")  # accepts preview handles ("studio:<page>", "C<NNN>", "B<NNN>") or (catalog, page=N, frame=box)
 study.photos("hero.jpg", group="views", focal=(0.5, 0.5))  # or files, ids=[...], focals=[...], morph_staging=True
 # study.texts / study.pictures expose the study's reading-order boxes for placing native copy
+# Overview -> zoom callout on one source: view = g.photo_view(box, "hero.jpg"); view.detail(g2, inset, region)
 ```
 
 ### 1.2 Visual Craft & Editorial Discipline

@@ -31,6 +31,8 @@ if str(_SCRIPTS_DIR) not in sys.path:
 from console_encoding import configure_utf8_stdio  # noqa: E402
 from svg_to_pptx.animation_config import (  # noqa: E402
     build_group_listing,
+    discover_morph_candidates,
+    format_morph_candidates,
     load_animation_config,
     validate_animation_config,
     validate_animation_config_errors,
@@ -106,6 +108,8 @@ def main(argv: list[str] | None = None) -> int:
                 print('Use --force to overwrite.', file=sys.stderr)
             return 1
         print(f'Animation config scaffold written: {output_path}')
+        for line in format_morph_candidates(discover_morph_candidates(project_path)):
+            print(line)
         return 0
 
     if args.command == 'list-groups':
@@ -115,6 +119,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f'Error: {exc}', file=sys.stderr)
             return 1
         for line in lines:
+            print(line)
+        for line in format_morph_candidates(discover_morph_candidates(project_path)):
             print(line)
         for warning in anonymous:
             print(f'Warning: {warning}', file=sys.stderr)
