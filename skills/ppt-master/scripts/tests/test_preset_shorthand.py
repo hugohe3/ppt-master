@@ -20,7 +20,9 @@ import base64
 import hashlib
 import io
 import json
+import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -1326,6 +1328,246 @@ process.stdout.write(JSON.stringify(context.result));
             self.assertIsNotNone(cxn.find(".//{*}endCxn"))
         prsts = [c.find(".//{*}prstGeom").get("prst") for c in cxns]
         self.assertEqual(prsts, ["straightConnector1", "bentConnector3", "curvedConnector3"])
+
+
+class CircularArrowSegmentedTests(unittest.TestCase):
+    @staticmethod
+    def _path_vertices(d: str) -> list[tuple[float, float]]:
+        """Extract endpoint coordinates from M/L/A commands in a preset path."""
+        vertices: list[tuple[float, float]] = []
+        for match in re.finditer(r"([MLA])\s*([^MLAZ]+)", d):
+            cmd = match.group(1)
+            nums = [float(tok) for tok in re.findall(r"[+-]?\d+(?:\.\d+)?", match.group(2))]
+            if cmd in ("M", "L"):
+                for i in range(0, len(nums) - 1, 2):
+                    vertices.append((nums[i], nums[i + 1]))
+            elif cmd == "A":
+                for i in range(0, len(nums) - 6, 7):
+                    vertices.append((nums[i + 5], nums[i + 6]))
+        return vertices
+
+    @staticmethod
+    def _angle_deg(cx: float, cy: float, x: float, y: float) -> float:
+        return math.degrees(math.atan2(y - cy, x - cx)) % 360.0
+
+    @staticmethod
+    def _cw_span(start_deg: float, angle_deg: float) -> float:
+        # Preserve tiny negative rounding jitter near the tail as ~0 instead of ~360.
+        return ((angle_deg - start_deg + 10.0) % 360.0) - 10.0
+
+    @staticmethod
+    def _ccw_span(start_deg: float, angle_deg: float) -> float:
+        return ((start_deg - angle_deg + 10.0) % 360.0) - 10.0
+
+    def test_three_segment_concentric_circular_arrow_flywheel_geometry_and_native_export(self) -> None:
+        frame = "340 160 320 320"
+        cx, cy = 500.0, 320.0
+        starts = (0, 120, 240)
+        segments = "\n".join(
+            f'  <g id="fw-{idx}" data-pptx-preset="circularArrow" data-pptx-frame="{frame}" '
+            f'data-pptx-adj="adj1=12%;adj2=14deg;adj3={st + 100}deg;adj4={st}deg;adj5=10%" '
+            f'fill="{color}"/>'
+            for idx, (st, color) in enumerate(zip(starts, ("#1E40AF", "#0F766E", "#B45309")), 1)
+        )
+        svg = _base_svg(segments)
+        expanded, stats, warnings = expand_preset_shorthands_in_svg_text(svg)
+        self.assertEqual(warnings, [])
+        self.assertEqual(stats.shapes, 3)
+        expanded2, stats2, _ = expand_preset_shorthands_in_svg_text(expanded)
+        self.assertEqual((expanded2, stats2.total), (expanded, 0))
+
+        root = ET.fromstring(expanded)
+        for idx, st in enumerate(starts, 1):
+            group = root.find(f".//{{{SVG_NS}}}g[@id='fw-{idx}']")
+            self.assertIsNotNone(group)
+            self.assertEqual(group.get("data-pptx-prst"), "circularArrow")
+            path = group.find(f"{{{SVG_NS}}}path")
+            self.assertIsNotNone(path)
+            pts = self._path_vertices(path.get("d") or "")
+            self.assertGreaterEqual(len(pts), 6)
+            radii = [math.hypot(x - cx, y - cy) for x, y in pts]
+            # Innermost wing stays clear of a 0.575*R (=92px) hub disc (expected min ~96px)
+            self.assertGreater(min(radii), 93.0)
+            self.assertLessEqual(max(radii), 160.5)
+            # Every vertex stays inside its 120deg sector with >=5deg clearance before next tail
+            spans = [self._cw_span(st, self._angle_deg(cx, cy, x, y)) for x, y in pts]
+            self.assertGreaterEqual(min(spans), -0.2)
+            self.assertGreaterEqual(max(spans), 112.0)
+            self.assertLessEqual(max(spans), 115.0)
+            # Tip reaches adj3 + adj2 = st + 114deg
+            self.assertAlmostEqual(max(spans), 114.0, delta=0.8)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            slide = project / "svg_output" / "01.svg"
+            slide.parent.mkdir(parents=True, exist_ok=True)
+            slide.write_text(expanded, encoding="utf-8")
+            qc = SVGQualityChecker().check_file(str(slide))
+            self.assertEqual(qc["errors"], [], qc)
+            xml = convert_svg_to_slide_shapes(slide, resource_root=project)[0]
+
+        slide_root = ET.fromstring(xml)
+        prsts = slide_root.findall(".//{*}prstGeom")
+        circular_geoms = [el for el in prsts if el.get("prst") == "circularArrow"]
+        self.assertEqual(len(circular_geoms), 3)
+        self.assertEqual(slide_root.findall(".//{*}custGeom"), [])
+        expected_adj3 = {"val 6000000", "val 13200000", "val 20400000"}
+        expected_adj4 = {"val 0", "val 7200000", "val 14400000"}
+        actual_adj3, actual_adj4 = set(), set()
+        for geom in circular_geoms:
+            guides = {gd.get("name"): gd.get("fmla") for gd in geom.findall(".//{*}avLst/{*}gd")}
+            self.assertEqual(guides.get("adj1"), "val 12000")
+            self.assertEqual(guides.get("adj2"), "val 840000")
+            self.assertEqual(guides.get("adj5"), "val 10000")
+            actual_adj3.add(guides.get("adj3"))
+            actual_adj4.add(guides.get("adj4"))
+        self.assertEqual(actual_adj3, expected_adj3)
+        self.assertEqual(actual_adj4, expected_adj4)
+
+    def test_circular_arrow_wraparound_counterclockwise_and_bidirectional_native_export(self) -> None:
+        body = (
+            '  <g id="cw-wrap" data-pptx-preset="circularArrow" data-pptx-frame="100 100 300 300" '
+            'data-pptx-adj="adj1=12%;adj2=14deg;adj3=20deg;adj4=280deg;adj5=10%" fill="#1E40AF"/>\n'
+            '  <g id="ccw-seg" data-pptx-preset="leftCircularArrow" data-pptx-frame="460 100 300 300" '
+            'data-pptx-adj="adj1=12%;adj2=-14deg;adj3=20deg;adj4=120deg;adj5=10%" fill="#0F766E"/>\n'
+            '  <g id="bi-seg" data-pptx-preset="leftRightCircularArrow" data-pptx-frame="820 100 300 300" '
+            'data-pptx-adj="adj1=12%;adj2=14deg;adj3=100deg;adj4=20deg;adj5=10%" fill="#B45309"/>'
+        )
+        expanded, stats, warnings = expand_preset_shorthands_in_svg_text(_base_svg(body))
+        self.assertEqual(warnings, [])
+        self.assertEqual(stats.shapes, 3)
+
+        root = ET.fromstring(expanded)
+        # cw-wrap: sweeps clockwise from 280deg across 0deg to tip at 20 + 14 = 34deg (114deg span)
+        wrap_pts = self._path_vertices(root.find(f".//{{{SVG_NS}}}g[@id='cw-wrap']/{{{SVG_NS}}}path").get("d") or "")
+        wrap_spans = [self._cw_span(280.0, self._angle_deg(250.0, 250.0, x, y)) for x, y in wrap_pts]
+        self.assertAlmostEqual(max(wrap_spans), 114.0, delta=0.8)
+
+        # ccw-seg: sweeps counterclockwise from 120deg to tip at 20 - 14 = 6deg (114deg CCW span)
+        ccw_pts = self._path_vertices(root.find(f".//{{{SVG_NS}}}g[@id='ccw-seg']/{{{SVG_NS}}}path").get("d") or "")
+        ccw_spans = [self._ccw_span(120.0, self._angle_deg(610.0, 250.0, x, y)) for x, y in ccw_pts]
+        self.assertGreaterEqual(min(ccw_spans), -0.2)
+        self.assertAlmostEqual(max(ccw_spans), 114.0, delta=0.8)
+
+        # bi-seg: tips extend outward to 20 - 14 = 6deg and 100 + 14 = 114deg
+        bi_pts = self._path_vertices(root.find(f".//{{{SVG_NS}}}g[@id='bi-seg']/{{{SVG_NS}}}path").get("d") or "")
+        bi_angles = [self._angle_deg(970.0, 250.0, x, y) for x, y in bi_pts]
+        self.assertAlmostEqual(min(bi_angles), 6.0, delta=0.8)
+        self.assertAlmostEqual(max(bi_angles), 114.0, delta=0.8)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            slide = project / "svg_output" / "01.svg"
+            slide.parent.mkdir(parents=True, exist_ok=True)
+            slide.write_text(expanded, encoding="utf-8")
+            self.assertEqual(SVGQualityChecker().check_file(str(slide))["errors"], [])
+            xml = convert_svg_to_slide_shapes(slide, resource_root=project)[0]
+
+        slide_root = ET.fromstring(xml)
+        exported_prsts = {el.get("prst") for el in slide_root.findall(".//{*}prstGeom")}
+        self.assertTrue({"circularArrow", "leftCircularArrow", "leftRightCircularArrow"} <= exported_prsts)
+        self.assertEqual(slide_root.findall(".//{*}custGeom"), [])
+
+    def test_describe_exposes_adjustment_notes_for_arrows_and_radial_presets(self) -> None:
+        expected_tokens = {
+            "circularArrow": ("adj4", "adj3 + adj2"),
+            "leftCircularArrow": ("adj4", "adj3 - |adj2|"),
+            "leftRightCircularArrow": ("adj4 - adj2", "adj3 + adj2"),
+            "blockArc": ("adj1", "adj3"),
+            "arc": ("adj1", "adj2"),
+            "pie": ("adj1", "adj2"),
+            "donut": ("adj", "50%"),
+            "rightArrow": ("adj1", "adj2"),
+            "leftArrow": ("adj1", "adj2"),
+            "upArrow": ("adj1", "adj2"),
+            "downArrow": ("adj1", "adj2"),
+            "chevron": ("adj", "notch"),
+            "homePlate": ("adj", "min(w, h)"),
+            "bentUpArrow": ("adj1", "adj2", "adj3"),
+            "bentArrow": ("adj1", "2×adj2", "adj4"),
+            "uturnArrow": ("adj1", "adj4", "adj5"),
+            "curvedRightArrow": ("circularArrow", "adj1", "adj2"),
+            "curvedLeftArrow": ("circularArrow", "adj1", "adj2"),
+            "curvedUpArrow": ("circularArrow", "adj1", "adj2"),
+            "curvedDownArrow": ("circularArrow", "adj1", "adj2"),
+            "swooshArrow": ("adj1", "adj2"),
+        }
+        for preset, tokens in expected_tokens.items():
+            out = io.StringIO()
+            with self.subTest(preset=preset), redirect_stdout(out):
+                rc = preset_shape_svg.main(["describe", preset, "--frame", "100", "100", "300", "300", "--compact"])
+            self.assertEqual(rc, 0)
+            payload = json.loads(out.getvalue())
+            note = payload.get("adjustment_notes")
+            self.assertIsInstance(note, str)
+            for token in tokens:
+                self.assertIn(token, note)
+
+    def test_describe_reports_clamped_effective_adjustment_values(self) -> None:
+        out = io.StringIO()
+        with redirect_stdout(out):
+            rc = preset_shape_svg.main([
+                "describe", "circularArrow", "--frame", "100", "100", "300", "300",
+                "--adjust", "adj1=30%", "--adjust", "adj5=10%", "--compact",
+            ])
+        self.assertEqual(rc, 0)
+        by_name = {item["name"]: item for item in json.loads(out.getvalue())["adjustments"]}
+        self.assertTrue(by_name["adj1"].get("clamped"))
+        self.assertEqual(by_name["adj1"]["evaluated_value"], 30000.0)
+        self.assertEqual(by_name["adj1"]["effective_value"], 20000.0)
+        self.assertEqual(by_name["adj1"]["effective_human"], "20%")
+        self.assertNotIn("clamped", by_name["adj5"])
+
+        out_ccw = io.StringIO()
+        with redirect_stdout(out_ccw):
+            rc = preset_shape_svg.main([
+                "describe", "leftCircularArrow", "--frame", "100", "100", "300", "300",
+                "--adjust", "adj2=14deg", "--compact",
+            ])
+        self.assertEqual(rc, 0)
+        by_name_ccw = {item["name"]: item for item in json.loads(out_ccw.getvalue())["adjustments"]}
+        self.assertTrue(by_name_ccw["adj2"].get("clamped"))
+        self.assertEqual(by_name_ccw["adj2"]["effective_value"], -840000.0)
+        self.assertEqual(by_name_ccw["adj2"]["effective_human"], "-14deg")
+
+    def test_grouped_list_search_supports_bilingual_aliases_and_rejects_unknown_cjk(self) -> None:
+        def search_presets(query: str) -> tuple[int, set[str]]:
+            out, err = io.StringIO(), io.StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                rc = preset_shape_svg.main(["list", "--grouped", f"--search={query}"])
+            if rc != 0:
+                return rc, set()
+            payload = json.loads(out.getvalue())
+            names = {
+                name
+                for cat in payload["office_categories"]
+                for grp in cat["groups"]
+                for name in grp["presets"]
+            }
+            return rc, names
+
+        rc_all, all_names = search_presets("")
+        self.assertEqual(rc_all, 0)
+        self.assertEqual(len(all_names), 187)
+
+        expected_flywheel = {"blockArc", "circularArrow", "leftCircularArrow", "leftRightCircularArrow"}
+        for query in ("飞轮", "flywheel"):
+            rc, names = search_presets(query)
+            self.assertEqual((rc, names), (0, expected_flywheel), query)
+
+        self.assertEqual(search_presets("顺时针飞轮"), (0, {"circularArrow"}))
+        self.assertEqual(search_presets("逆时针飞轮"), (0, {"leftCircularArrow"}))
+        self.assertEqual(
+            search_presets("环形箭头"),
+            (0, {"circularArrow", "leftCircularArrow", "leftRightCircularArrow"}),
+        )
+        rc_curved, curved_names = search_presets("弯箭头")
+        self.assertEqual(rc_curved, 0)
+        self.assertTrue({"circularArrow", "curvedRightArrow", "swooshArrow"} <= curved_names)
+
+        for unknown in ("不存在的中文", "###"):
+            rc, names = search_presets(unknown)
+            self.assertEqual((rc, names), (1, set()), unknown)
 
 
 if __name__ == "__main__":

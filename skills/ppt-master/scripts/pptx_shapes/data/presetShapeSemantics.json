@@ -357,11 +357,11 @@
       ],
       "presets": {
         "pieWedge": {"intent": "Single circular wedge for a radial anchor or literal sector."},
-        "pie": {"intent": "Circle with an adjustable missing sector for reveal or incomplete-cycle meaning."},
-        "blockArc": {"intent": "Thick curved band for a cycle segment, portal, or curved spine."},
-        "donut": {"intent": "Closed ring for circular containment, focus, or a literal ring."},
+        "pie": {"intent": "Circle with an adjustable missing sector for reveal or incomplete-cycle meaning.", "adjustment_notes": "adj1 is the start angle and adj2 is the end angle (0–360deg, 0deg = 3 o'clock, increasing clockwise); the filled sector sweeps clockwise from adj1 to adj2."},
+        "blockArc": {"intent": "Thick curved band for a cycle segment, portal, or curved spine.", "adjustment_notes": "adj1 is the start angle and adj2 is the end angle (0–360deg, 0deg = 3 o'clock, sweeping clockwise from adj1 to adj2); adj3 is the radial band thickness in % of min(w, h) (0–50%, default 25%)."},
+        "donut": {"intent": "Closed ring for circular containment, focus, or a literal ring.", "adjustment_notes": "adj is the radial ring thickness in % of min(w, h) (0–50%, default 25%, leaving an inner opening of half the diameter)."},
         "chord": {"intent": "Circular segment bounded by an arc and chord for overlap or partial-reveal geometry."},
-        "arc": {"intent": "Open curved contour for a light boundary, trajectory, or partial frame."}
+        "arc": {"intent": "Open curved contour for a light boundary, trajectory, or partial frame.", "adjustment_notes": "adj1 is the start angle and adj2 is the end angle (0–360deg, 0deg = 3 o'clock, sweeping clockwise from adj1 to adj2); open stroke contour only."}
       }
     },
     {
@@ -591,8 +591,8 @@
         "Do not use when a thin connector between independent nodes is clearer."
       ],
       "presets": {
-        "homePlate": {"intent": "Pentagon-like horizontal stage body with one pointed destination edge."},
-        "chevron": {"intent": "Compact V-notched directional stage for repeated sequence or handoff."}
+        "homePlate": {"intent": "Pentagon-like horizontal stage body with one pointed destination edge.", "adjustment_notes": "adj is the pointed-tip depth in % of min(w, h) (0 to 100% × w / min(w, h), default 50%)."},
+        "chevron": {"intent": "Compact V-notched directional stage for repeated sequence or handoff.", "adjustment_notes": "adj is both the right-tip depth and matching left-notch depth in % of min(w, h) (0 to 100% × w / min(w, h), default 50%); reuse the same adj on adjacent siblings so tips nest cleanly into the next notch."}
       }
     },
     {
@@ -615,10 +615,10 @@
         "Do not point toward content unless the endpoint relationship is real."
       ],
       "presets": {
-        "rightArrow": {"intent": "Strong left-to-right movement or next-step direction.", "directionality": ["horizontal"], "aspects": ["wide"]},
-        "leftArrow": {"intent": "Strong right-to-left movement, return, or reverse direction.", "directionality": ["horizontal"], "aspects": ["wide"]},
-        "upArrow": {"intent": "Strong upward movement, growth, or escalation.", "directionality": ["vertical"], "aspects": ["tall"]},
-        "downArrow": {"intent": "Strong downward movement, decline, or descent.", "directionality": ["vertical"], "aspects": ["tall"]}
+        "rightArrow": {"intent": "Strong left-to-right movement or next-step direction.", "directionality": ["horizontal"], "aspects": ["wide"], "adjustment_notes": "adj1 is the shaft height in % of frame height h (0–100%, default 50%); adj2 is the arrowhead length in % of min(w, h) (0 to 100% × w / min(w, h), default 50%)."},
+        "leftArrow": {"intent": "Strong right-to-left movement, return, or reverse direction.", "directionality": ["horizontal"], "aspects": ["wide"], "adjustment_notes": "adj1 is the shaft height in % of frame height h (0–100%, default 50%); adj2 is the arrowhead length in % of min(w, h) (0 to 100% × w / min(w, h), default 50%)."},
+        "upArrow": {"intent": "Strong upward movement, growth, or escalation.", "directionality": ["vertical"], "aspects": ["tall"], "adjustment_notes": "adj1 is the shaft width in % of frame width w (0–100%, default 50%); adj2 is the arrowhead length in % of min(w, h) (0 to 100% × h / min(w, h), default 50%)."},
+        "downArrow": {"intent": "Strong downward movement, decline, or descent.", "directionality": ["vertical"], "aspects": ["tall"], "adjustment_notes": "adj1 is the shaft width in % of frame width w (0–100%, default 50%); adj2 is the arrowhead length in % of min(w, h) (0 to 100% × h / min(w, h), default 50%)."}
       }
     },
     {
@@ -692,9 +692,9 @@
         "Do not confuse a filled turn body with a thin routed connector."
       ],
       "presets": {
-        "bentUpArrow": {"intent": "Sharp right-angle route ending upward.", "directionality": ["bent", "vertical"]},
-        "bentArrow": {"intent": "Rounded right-angle route for a directional turn.", "directionality": ["bent", "horizontal"]},
-        "uturnArrow": {"intent": "Explicit reversal, return, or loop-back path.", "directionality": ["curved", "vertical"]}
+        "bentUpArrow": {"intent": "Sharp right-angle route ending upward.", "directionality": ["bent", "vertical"], "adjustment_notes": "All three guides are in % of min(w, h) (0–50%, default 25%): adj1 is shaft thickness, adj2 is arrowhead half-width (total wing width is 2×adj2), and adj3 is arrowhead height."},
+        "bentArrow": {"intent": "Rounded right-angle route for a directional turn.", "directionality": ["bent", "horizontal"], "adjustment_notes": "All four guides are in % of min(w, h): adj2 is arrowhead half-width (0–50%, default 25%), adj1 is shaft thickness clamped to 0..2×adj2 (default 25%), adj3 is arrowhead length (0–50%, default 25%), and adj4 is outer bend radius (default 43.75%, clamped to available corner space)."},
+        "uturnArrow": {"intent": "Explicit reversal, return, or loop-back path.", "directionality": ["curved", "vertical"], "adjustment_notes": "adj2 is arrowhead half-width in % of min(w, h) (0–25%, default 25%), adj1 is shaft thickness in % of min(w, h) clamped to 0..2×adj2 (default 25%), adj3 is arrowhead height in % of min(w, h) (default 25%, clamped by frame height), adj4 is top bend outer radius in % of min(w, h) (default 43.75%, clamped to available space), and adj5 is arrowhead tip y-position in % of frame height h (default 75%, up to 100%)."}
       }
     },
     {
@@ -717,9 +717,9 @@
         "Do not use as a decorative halo around unrelated content."
       ],
       "presets": {
-        "circularArrow": {"intent": "One-direction circular loop or refresh path.", "directionality": ["radial"]},
-        "leftCircularArrow": {"intent": "Counter-oriented circular loop or return path.", "directionality": ["radial"]},
-        "leftRightCircularArrow": {"intent": "Two-way circular exchange or reversible cycle."}
+        "circularArrow": {"intent": "One-direction circular loop or refresh path.", "directionality": ["radial"], "adjustment_notes": "DrawingML polar angles (0deg = 3 o'clock, increasing clockwise): adj4 is the tail start angle (0–360deg), adj3 is the arrowhead base angle (sweeping clockwise from adj4 to adj3), and adj2 is the extra clockwise tip sweep beyond adj3 (positive deg, default 19.039deg; tip reaches adj3 + adj2). adj5 is arrowhead half-width in % of min(w, h) (0–25%, default 12.5%); adj1 is band thickness in % of min(w, h), clamped to 0..2×adj5 (default 12.5%; set adj1 < 2×adj5 for visible wings and > 0 to avoid degenerate zero thickness). For an N-part concentric flywheel, share one square frame, offset adj4/adj3 by 360/N deg per segment, and leave adj2 plus clearance between adj3 and the next segment's adj4 (e.g. 3-part: adj1=12%;adj2=14deg;adj3=100deg;adj4=0deg;adj5=10%, +120deg/+240deg)."},
+        "leftCircularArrow": {"intent": "Counter-oriented circular loop or return path.", "directionality": ["radial"], "adjustment_notes": "Counterclockwise counterpart (0deg = 3 o'clock, increasing clockwise): adj4 is the tail start angle (0–360deg), adj3 is the arrowhead base angle (sweeping counterclockwise from adj4 to adj3), and adj2 is the counterclockwise tip sweep beyond adj3 (negative deg by convention, default -19.039deg; tip reaches adj3 - |adj2|). adj5 is arrowhead half-width in % of min(w, h) (0–25%, default 12.5%); adj1 is band thickness in % of min(w, h), clamped to 0..2×adj5 (default 12.5%, keep > 0)."},
+        "leftRightCircularArrow": {"intent": "Two-way circular exchange or reversible cycle.", "adjustment_notes": "Two-headed clockwise arc (0deg = 3 o'clock, increasing clockwise): adj4 and adj3 are the two arrowhead base angles (body sweeps clockwise from adj4 to adj3), and adj2 (positive deg, default 19.039deg) extends both tips outward to adj4 - adj2 and adj3 + adj2. adj5 is arrowhead half-width in % of min(w, h) (0–25%, default 12.5%); adj1 is band thickness in % of min(w, h), clamped to 0..2×adj5 (default 12.5%, keep > 0)."}
       }
     },
     {
@@ -742,11 +742,11 @@
         "Do not use when the path would falsely imply bypass or convergence."
       ],
       "presets": {
-        "curvedRightArrow": {"intent": "Curved path ending to the right.", "directionality": ["curved", "horizontal"], "aspects": ["wide"]},
-        "curvedLeftArrow": {"intent": "Curved path ending to the left.", "directionality": ["curved", "horizontal"], "aspects": ["wide"]},
-        "curvedUpArrow": {"intent": "Curved path ending upward.", "directionality": ["curved", "vertical"], "aspects": ["tall"]},
-        "curvedDownArrow": {"intent": "Curved path ending downward.", "directionality": ["curved", "vertical"], "aspects": ["tall"]},
-        "swooshArrow": {"intent": "Fast tapered sweep for launch, acceleration, or a dynamic handoff.", "directionality": ["curved", "horizontal"], "aspects": ["wide"]}
+        "curvedRightArrow": {"intent": "Curved path ending to the right.", "directionality": ["curved", "horizontal"], "aspects": ["wide"], "adjustment_notes": "3-path folded-ribbon arrow (use circularArrow instead for a flat 2D curved block arrow): adj1 is ribbon thickness in % of min(w, h) (0..adj2, default 25%), adj2 is arrowhead total height in % of min(w, h) (0 to 50% × h / min(w, h), default 50%), and adj3 is arrowhead length in % of min(w, h) (default 25%, clamped by curve width)."},
+        "curvedLeftArrow": {"intent": "Curved path ending to the left.", "directionality": ["curved", "horizontal"], "aspects": ["wide"], "adjustment_notes": "3-path folded-ribbon arrow (use circularArrow or leftCircularArrow instead for a flat 2D curved block arrow): adj1 is ribbon thickness in % of min(w, h) (0..adj2, default 25%), adj2 is arrowhead total height in % of min(w, h) (0 to 50% × h / min(w, h), default 50%), and adj3 is arrowhead length in % of min(w, h) (default 25%, clamped by curve width)."},
+        "curvedUpArrow": {"intent": "Curved path ending upward.", "directionality": ["curved", "vertical"], "aspects": ["tall"], "adjustment_notes": "3-path folded-ribbon arrow (use circularArrow instead for a flat 2D curved block arrow): adj1 is ribbon thickness in % of min(w, h) (default 25%, keep <= adj2), adj2 is arrowhead total width in % of min(w, h) (0 to 50% × w / min(w, h), default 50%), and adj3 is arrowhead height in % of min(w, h) (default 25%, clamped by curve height)."},
+        "curvedDownArrow": {"intent": "Curved path ending downward.", "directionality": ["curved", "vertical"], "aspects": ["tall"], "adjustment_notes": "3-path folded-ribbon arrow (use circularArrow instead for a flat 2D curved block arrow): adj1 is ribbon thickness in % of min(w, h) (default 25%, keep <= adj2), adj2 is arrowhead total width in % of min(w, h) (0 to 50% × w / min(w, h), default 50%), and adj3 is arrowhead height in % of min(w, h) (default 25%, clamped by curve height)."},
+        "swooshArrow": {"intent": "Fast tapered sweep for launch, acceleration, or a dynamic handoff.", "directionality": ["curved", "horizontal"], "aspects": ["wide"], "adjustment_notes": "Single-path tapered curved arrow: adj1 is arrowhead width in % of frame height h (0.001%–75%, default 25%); adj2 is arrowhead tip length in % of min(w, h) (0 to 70% × w / min(w, h), default 16.667%)."}
       }
     },
     {

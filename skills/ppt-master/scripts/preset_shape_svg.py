@@ -107,6 +107,16 @@ def _batch_adjustments(
     )
 
 
+def _format_human_number(raw_val: float, *, is_angle: bool) -> str:
+    """Format a DrawingML numeric guide value in human-friendly deg or % units."""
+    divisor, suffix = (60000.0, "deg") if is_angle else (1000.0, "%")
+    scaled = raw_val / divisor
+    rounded = round(scaled, 3)
+    if rounded == int(rounded):
+        return f"{int(rounded)}{suffix}"
+    return f"{rounded:.3f}".rstrip("0").rstrip(".") + suffix
+
+
 def _format_human_adjustment(formula: str, *, is_angle: bool) -> str | None:
     """Format a default ``val <int>`` formula in human-friendly deg or % units."""
     parts = formula.split()
@@ -116,12 +126,29 @@ def _format_human_adjustment(formula: str, *, is_angle: bool) -> str | None:
         raw_val = int(parts[1])
     except ValueError:
         return None
-    divisor, suffix = (60000.0, "deg") if is_angle else (1000.0, "%")
-    scaled = raw_val / divisor
-    rounded = round(scaled, 3)
-    if rounded == int(rounded):
-        return f"{int(rounded)}{suffix}"
-    return f"{rounded:.3f}".rstrip("0").rstrip(".") + suffix
+    return _format_human_number(raw_val, is_angle=is_angle)
+
+
+def _effective_adjustment_value(
+    definition: object,
+    evaluated: object,
+    guide_name: str,
+) -> float | None:
+    """Return the post-pin effective value when OOXML clamps an adjustment guide."""
+    guides = getattr(definition, "guides", ())
+    eval_guides = getattr(evaluated, "guides", {})
+    for gd in guides:
+        parts = gd.formula.split()
+        if len(parts) == 4 and parts[0] == "pin" and parts[2] == guide_name:
+            return eval_guides.get(gd.name)
+    # leftCircularArrow negates abs(adj2) into a2 before pinning into aAng.
+    if (
+        getattr(definition, "name", None) == "leftCircularArrow"
+        and guide_name == "adj2"
+        and "aAng" in eval_guides
+    ):
+        return eval_guides["aAng"]
+    return None
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -420,7 +447,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             if default_human is not None:
                 entry["default_human"] = default_human
             if evaluated is not None and guide.name in evaluated.adjustments:
-                entry["evaluated_value"] = evaluated.adjustments[guide.name]
+                raw_val = evaluated.adjustments[guide.name]
+                entry["evaluated_value"] = raw_val
+                effective = _effective_adjustment_value(definition, evaluated, guide.name)
+                if effective is not None and abs(effective - raw_val) > 1e-6:
+                    entry["effective_value"] = round(effective, 3)
+                    entry["effective_human"] = _format_human_number(
+                        effective, is_angle=is_angle
+                    )
+                    entry["clamped"] = True
             adjustments.append(entry)
         connector_preset = definition.name in CONNECTOR_PRESET_TYPES
         path_count = len(definition.paths)

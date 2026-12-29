@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from functools import lru_cache
 from pathlib import Path
 from typing import Sequence
@@ -83,8 +84,9 @@ SEMANTIC_TEXT_CAPACITIES = ("none", "short", "medium", "high")
 SEMANTIC_VISUAL_WEIGHTS = ("quiet", "moderate", "strong", "emblematic")
 SEMANTIC_SCOPES = ("general", "literal", "flowchart", "navigation")
 
-_QUERY_TOKEN_RE = re.compile(r"[a-z0-9]+")
+_QUERY_TOKEN_RE = re.compile(r"[a-z0-9]+|[\u3400-\u9fff]+|[^\W_]+")
 _CAMEL_BOUNDARY_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
+_CJK_CHAR_RE = re.compile(r"[\u3400-\u9fff]")
 _QUERY_STOP_WORDS = frozenset({
     "a",
     "an",
@@ -96,6 +98,89 @@ _QUERY_STOP_WORDS = frozenset({
     "to",
     "with",
 })
+
+# High-signal English synonyms and Chinese preset/structure terms expanded only
+# during semantic search (keeping presetShapeSemantics.json strictly English).
+_SEARCH_ALIASES: dict[str, tuple[tuple[str, ...], ...]] = {
+    # English synonyms
+    "flywheel": (("circular", "arrow"), ("blockarc",)),
+    "loop": (("loop",), ("cycle",), ("circular", "arrow")),
+    "ring": (("ring",), ("donut",), ("blockarc",), ("circular", "arrow")),
+    "pipeline": (("chevron",), ("homeplate",), ("arrow",)),
+    "timeline": (("chevron",), ("homeplate",), ("arrow",)),
+    "pyramid": (("trapezoid",), ("triangle",)),
+    "shield": (("homeplate",), ("pentagon",)),
+    "chamfer": (("snip",), ("bevel",)),
+    "capsule": (("roundrect",),),
+    "pill": (("roundrect",),),
+    # Chinese terms
+    "飞轮": (("circular", "arrow"), ("blockarc",)),
+    "环形箭头": (("circular", "arrow"),),
+    "循环箭头": (("circular", "arrow"),),
+    "顺时针": (("circulararrow",),),
+    "逆时针": (("leftcirculararrow",),),
+    "弯箭头": (("circular", "arrow"), ("curved", "arrow"), ("swoosharrow",)),
+    "弯曲箭头": (("circular", "arrow"), ("curved", "arrow"), ("swoosharrow",)),
+    "弧形箭头": (("circular", "arrow"), ("curved", "arrow"), ("swoosharrow",)),
+    "转弯箭头": (("bent", "arrow"), ("uturnarrow",)),
+    "折返箭头": (("bent", "arrow"), ("uturnarrow",)),
+    "折线箭头": (("bentarrow",), ("bentuparrow",)),
+    "掉头箭头": (("uturnarrow",),),
+    "块状箭头": (("block", "arrows"),),
+    "粗箭头": (("block", "arrows"),),
+    "双向箭头": (
+        ("leftrightarrow",),
+        ("updownarrow",),
+        ("leftrightcirculararrow",),
+    ),
+    "箭头": (("arrow",),),
+    "闭环": (("cycle",), ("circular", "arrow"), ("blockarc",)),
+    "循环": (("cycle",), ("circular", "arrow"), ("blockarc",)),
+    "周期": (("cycle",), ("circular", "arrow")),
+    "弧段": (("blockarc",), ("arc",)),
+    "弧形": (("blockarc",), ("arc",), ("circular", "arrow")),
+    "圆弧": (("blockarc",), ("arc",)),
+    "扇形": (("pie",), ("piewedge",)),
+    "圆环": (("donut",), ("blockarc",), ("circular", "arrow")),
+    "环形": (("donut",), ("blockarc",), ("circular", "arrow")),
+    "燕尾": (("chevron",), ("homeplate",)),
+    "流程": (("chevron",), ("homeplate",), ("flowchart",)),
+    "阶段": (("chevron",), ("homeplate",)),
+    "梯形": (("trapezoid",),),
+    "金字塔": (("trapezoid",), ("triangle",)),
+    "切角": (("snip",),),
+    "斜角": (("snip",), ("bevel",)),
+    "圆角": (("roundrect",), ("round",)),
+    "中括号": (("bracket",),),
+    "括号": (("bracket",),),
+    "花括号": (("brace",),),
+    "大括号": (("brace",),),
+    "标注": (("callout",),),
+    "引线": (("callout",),),
+    "气泡": (("callout",),),
+    "连接线": (("connector",),),
+    "连接符": (("connector",),),
+    "连线": (("connector",),),
+    "星形": (("star",),),
+    "徽章": (("star",), ("seal",), ("plaque",)),
+    "丝带": (("ribbon",),),
+    "横幅": (("ribbon",),),
+    "菱形": (("diamond",),),
+    "平行四边形": (("parallelogram",),),
+    "六边形": (("hexagon",),),
+    "八边形": (("octagon",),),
+    "齿轮": (("gear",),),
+    "漏斗": (("funnel",),),
+    "圆柱": (("can",),),
+    "立方体": (("cube",),),
+}
+_CJK_ALIAS_KEYS = tuple(
+    sorted(
+        (key for key in _SEARCH_ALIASES if _CJK_CHAR_RE.search(key)),
+        key=len,
+        reverse=True,
+    )
+)
 
 
 class PresetShapeSemantics:
@@ -217,7 +302,7 @@ class PresetShapeSemantics:
     def grouped(self, search: str = "") -> dict[str, object]:
         """Return a compact Office/group index and matching preset names."""
 
-        query_tokens = _query_tokens(search)
+        query_clauses = _query_clauses(search)
         category_payloads: list[dict[str, object]] = []
         for category in self._categories:
             group_payloads: list[dict[str, object]] = []
@@ -227,20 +312,29 @@ class PresetShapeSemantics:
                 presets = group["presets"]
                 assert isinstance(presets, dict)
                 matching_presets = []
-                group_matches = _matches_query(
+                group_words = _search_words(
                     {
                         key: value
                         for key, value in group.items()
-                        if key != "presets"
-                    },
-                    query_tokens,
+                        if key not in ("presets", "avoid_for")
+                    }
                 )
+                group_matches = _matches_words(group_words, query_clauses)
                 for name, details in presets.items():
-                    if query_tokens and not group_matches and not _matches_query(
-                        {"preset": name, **details},
-                        query_tokens,
-                    ):
-                        continue
+                    if query_clauses and not group_matches:
+                        preset_words = group_words | _search_words(
+                            {
+                                "preset": name,
+                                "exact_preset": name.casefold(),
+                                **{
+                                    key: value
+                                    for key, value in details.items()
+                                    if key not in ("avoid_for", "adjustment_notes")
+                                },
+                            }
+                        )
+                        if not _matches_words(preset_words, query_clauses):
+                            continue
                     matching_presets.append(name)
                 if not matching_presets:
                     continue
@@ -523,27 +617,105 @@ def _merge_strings(first: object, second: object) -> tuple[str, ...]:
     return tuple(merged)
 
 
-def _query_tokens(query: str) -> tuple[str, ...]:
-    normalized = _CAMEL_BOUNDARY_RE.sub(" ", query).casefold()
-    return tuple(
-        token
-        for token in _QUERY_TOKEN_RE.findall(normalized)
-        if token not in _QUERY_STOP_WORDS
-    )
+def _expand_cjk_token(
+    token: str,
+) -> list[tuple[tuple[tuple[str, bool], ...], ...]]:
+    """Expand a contiguous CJK query token into alias clauses, preserving unknowns."""
+    if token in _SEARCH_ALIASES:
+        return [tuple(tuple((w, True) for w in alt) for alt in _SEARCH_ALIASES[token])]
+    clauses: list[tuple[tuple[tuple[str, bool], ...], ...]] = []
+    pos = 0
+    unknown_start: int | None = None
+    while pos < len(token):
+        matched_key = None
+        for key in _CJK_ALIAS_KEYS:
+            if token.startswith(key, pos):
+                matched_key = key
+                break
+        if matched_key is not None:
+            if unknown_start is not None:
+                clauses.append((((token[unknown_start:pos], True),),))
+                unknown_start = None
+            clauses.append(
+                tuple(tuple((w, True) for w in alt) for alt in _SEARCH_ALIASES[matched_key])
+            )
+            pos += len(matched_key)
+        else:
+            if unknown_start is None:
+                unknown_start = pos
+            pos += 1
+    if unknown_start is not None:
+        clauses.append((((token[unknown_start:], True),),))
+    return clauses
 
 
-def _search_text(value: object) -> str:
-    if isinstance(value, str):
-        return _CAMEL_BOUNDARY_RE.sub(" ", value).casefold()
-    if isinstance(value, (list, tuple)):
-        return " ".join(_search_text(item) for item in value)
-    if isinstance(value, dict):
-        return " ".join(_search_text(item) for item in value.values())
-    return ""
+def _query_clauses(
+    query: str,
+) -> tuple[tuple[tuple[tuple[str, bool], ...], ...], ...]:
+    """Build AND-of-OR token clauses with (token, exact_word) flags.
+
+    Non-empty queries never degrade to match-all.
+    """
+    stripped = unicodedata.normalize("NFKC", query).strip()
+    if not stripped:
+        return ()
+    normalized = _CAMEL_BOUNDARY_RE.sub(" ", stripped).casefold()
+    raw_tokens = _QUERY_TOKEN_RE.findall(normalized)
+    if not raw_tokens:
+        return ((((stripped.casefold(), True),),),)
+    filtered = [tok for tok in raw_tokens if tok not in _QUERY_STOP_WORDS]
+    if not filtered:
+        filtered = raw_tokens
+    clauses: list[tuple[tuple[tuple[str, bool], ...], ...]] = []
+    for token in filtered:
+        if _CJK_CHAR_RE.search(token):
+            clauses.extend(_expand_cjk_token(token))
+        elif token in _SEARCH_ALIASES:
+            alias_alts = tuple(
+                tuple((w, True) for w in alt) for alt in _SEARCH_ALIASES[token]
+            )
+            clauses.append((((token, False),), *alias_alts))
+        else:
+            clauses.append((((token, False),),))
+    return tuple(clauses)
 
 
-def _matches_query(details: dict[str, object], query_tokens: Sequence[str]) -> bool:
-    if not query_tokens:
+def _search_words(value: object) -> frozenset[str]:
+    words: set[str] = set()
+
+    def collect(item: object) -> None:
+        if isinstance(item, str):
+            text = _CAMEL_BOUNDARY_RE.sub(" ", item).casefold()
+            words.update(_QUERY_TOKEN_RE.findall(text))
+        elif isinstance(item, (list, tuple)):
+            for child in item:
+                collect(child)
+        elif isinstance(item, dict):
+            for child in item.values():
+                collect(child)
+
+    collect(value)
+    return frozenset(words)
+
+
+def _token_matches_words(token: str, exact: bool, words: frozenset[str]) -> bool:
+    if token in words:
         return True
-    haystack = _search_text(details)
-    return all(token in haystack for token in query_tokens)
+    if exact:
+        return False
+    return any(word.startswith(token) for word in words)
+
+
+def _matches_words(
+    words: frozenset[str],
+    clauses: Sequence[tuple[tuple[tuple[str, bool], ...], ...]],
+) -> bool:
+    if not clauses:
+        return True
+    return all(
+        any(
+            all(_token_matches_words(tok, exact, words) for tok, exact in alt)
+            for alt in clause
+        )
+        for clause in clauses
+    )
