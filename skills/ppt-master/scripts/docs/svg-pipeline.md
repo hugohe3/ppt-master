@@ -260,11 +260,15 @@ Use the returned catalog and page together. A study number identifies a geometry
 
 ```bash
 python3 skills/ppt-master/scripts/composition_recall.py --list --catalog studio.regions.json
-python3 skills/ppt-master/scripts/composition_recall.py --job overview --items 1 --aspects 16:9 --family panorama --preview windows.png
+python3 skills/ppt-master/scripts/composition_recall.py --list --sample 3 --role section --images 1 --preview divider_picks.png
+python3 skills/ppt-master/scripts/composition_recall.py --list --sample 3 --role toc --preview toc_picks.png
+python3 skills/ppt-master/scripts/composition_recall.py --job overview --items 1 --role cover --aspects 16:9 --sample 3 --preview windows.png
 python3 skills/ppt-master/scripts/composition_recall.py --catalog studio.regions.json --page 413 --frame 0 0 1280 720 --preview arc.svg
 python3 skills/ppt-master/scripts/photo_layout_demo.py --layout study --catalog studio.regions.json --page 380 --auto-slots --text 2 64 "Dusk" coast.jpg
 ```
 
+- `--role cover|toc|section|content|ending` (matching `data-pptx-page-role`; breathing/quote pause slides draw from `section` or `ending`) filters `--list` and `--job` queries by each study's natural structural role (`roles`). `--sample [N]` (default `3`, optional `--seed` for tests; without `--method`) draws up to `N` sculpted silhouettes from shipped `studio` studies plus curated `creative`/`business` gems (`C003`, `C007`, `C016`, `C030`, `C044`, `C053`, `C099`, `B485`) across distinct contour buckets (`lattice`, `organic-aperture`, `arch-capsule`, `sweeping-curve`, `geometric-slanted`) while holding `folded-ribbon` panels out of the default surprise pool (returning fewer than `N` if exhausted rather than padding). On `--list`, `--images` requires `--sample`; unfiltered `--list --role` previews cap at 18 curated-first tiles with a stderr note. For single-photo draws outside `--role content`, `--sample` surfaces both an unbroken single-window opening and multi-window apertures when available at the best clearance tier. With `--job`, it appends a disjoint `sampled` list honoring `--role`, `--aspects`, `--reserve`, `--technique` and `--exclude` (also supported on `--list` / `--list --method`; equivalent handles like `C34`, `C034`, `creative:34` normalize together). Pass `--exclude` only when you want fresh variation rather than reusing one contour for series continuity.
+- Shortlisted and sampled studies include a compact objective `framing` summary (`windows`, `span_ar`, `slot_ar`, `coverage`, `center` [`"open"`/`"gap"`], and `pan_axis` when a single aspect is supplied) plus descriptive `contour` tags (printed on `--preview` tiles), `roles`, `flexible: true` on vetted `1..W` multi-window studies, and `caution` notes on folded/warped ribbon studies (`studio:307`, `165`, `397`, `159`, `331`, `337`). `--reserve` tests actual clip-contour intersection when a clipped picture's bounding box overlaps the reserved copy zone.
 - `--preview` writes the selected geometry in result order to a new SVG or PNG. PNG uses rsvg-convert or CairoSVG. Color bars mark copy positions. Rebuild lettering, props, foreground cutouts, masks and motion for the new content.
 - Optional `family` groups related compositions. The `cue` describes what to notice. Use these as design references only. `images` counts embedded image objects, `picture_windows` counts main windows and `photo_inputs` counts files to supply.
 - Curated `picture_slots` list the main picture numbers in input order, including important edge fragments. Other studies use estimated windows in reading order. `study.slots` still addresses all regions in object order.
@@ -274,6 +278,13 @@ python3 skills/ppt-master/scripts/photo_layout_demo.py --layout study --catalog 
 ```python
 study = s.study("studio.regions.json", page=380, frame=s.canvas)
 views = study.photos("ridge.jpg", group="ridge", focal=(.6, .5))
+# Flexible 1..W binding on a vetted multi-window study (single atomic call preserves original paint order):
+# - panorama=True spans 1 photo across a multi-window collage (e.g. studio:285 or C044)
+# - panorama=False places W independent photos into a panorama study (e.g. studio:258)
+# - slot_groups spans adjacent windows continuously for one source while placing independent sources in others:
+mix = s.study("studio:165").photos(["scene.jpg", "detail.jpg"], slot_groups=[[1, 2], [3]], group="views")
+# Optional matching-contour path for a spare window accent tile:
+spare_path = study.clip(4)
 ```
 
 One focal point applies to the whole panorama. Editing a window's `.box` before placement recomputes the common crop.

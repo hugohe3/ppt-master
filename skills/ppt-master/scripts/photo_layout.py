@@ -724,3 +724,108 @@ def clip_windows(windows: Sequence[PhotoWindow], contour) -> tuple[PhotoWindow, 
         left, top = max(a, x), max(b, y)
         pieces.append(PhotoWindow((left, top, min(c, x+w) - left, min(d, y+h) - top), line))
     return tuple(pieces)
+
+
+def _rect_pathops(frame: Frame, pathops_mod):
+    x, y, w, h = frame
+    path = pathops_mod.Path()
+    path.moveTo(x, y)
+    path.lineTo(x + w, y)
+    path.lineTo(x + w, y + h)
+    path.lineTo(x, y + h)
+    path.close()
+    return path
+
+
+def _clip_to_pathops(frame: Frame, clip: str | None, pathops_mod):
+    """Convert a slide-space picture box and optional clip path/preset into a skia-pathops Path."""
+    if clip is None:
+        return _rect_pathops(frame, pathops_mod)
+    if isinstance(clip, str) and clip.lstrip().startswith(("M", "m")):
+        commands = normalize_path_commands(svg_path_to_absolute(parse_svg_path(clip)))
+        return path_commands_to_pathops(commands, pathops_mod)
+    from svg_slide import Rect, _contour
+    from svg_to_pptx.shape_boolean import _shape_commands
+
+    element = _contour(Rect(*frame), "framing", clip, None, 0)
+    return path_commands_to_pathops(_shape_commands(element), pathops_mod)
+
+
+def contour_intersects_rect(box: Frame, clip: str | None, rect: Frame) -> bool:
+    """Test whether a clipped picture window actually intersects a reserved rectangle."""
+    bx, by, bw, bh = box
+    rx, ry, rw, rh = rect
+    if not (rx < bx + bw and bx < rx + rw and ry < by + bh and by < ry + rh):
+        return False
+    if clip is None:
+        return True
+    try:
+        import pathops
+    except ImportError:
+        return True
+    try:
+        outline = _clip_to_pathops(box, clip, pathops)
+        target = _rect_pathops(rect, pathops)
+        hit = pathops.op(outline, target, pathops.PathOp.INTERSECTION)
+        return abs(hit.area) > 1e-3
+    except (pathops.PathOpsError, ValueError):
+        return True
+
+
+def study_framing(
+    boxes: Sequence[Frame],
+    clips: Sequence[str | None],
+    *,
+    source_aspect: float | None = None,
+) -> dict | None:
+    """Compute compact objective framing metrics for one or more slide-space picture windows."""
+    if not boxes:
+        return None
+    x0 = min(b[0] for b in boxes)
+    y0 = min(b[1] for b in boxes)
+    x1 = max(b[0] + b[2] for b in boxes)
+    y1 = max(b[1] + b[3] for b in boxes)
+    ew, eh = x1 - x0, y1 - y0
+    if ew <= 0 or eh <= 0:
+        return None
+    span_ar = round(ew / eh, 2)
+    slot_ars = [round(b[2] / b[3], 2) for b in boxes if b[2] > 0 and b[3] > 0]
+    coverage: float | None = None
+    center: str | None = None
+    try:
+        import pathops
+    except ImportError:
+        pathops = None
+    if pathops is not None:
+        try:
+            paths = [_clip_to_pathops(box, clip, pathops) for box, clip in zip(boxes, clips)]
+            if len(paths) > 1:
+                builder = pathops.OpBuilder()
+                for p in paths:
+                    builder.add(p, pathops.PathOp.UNION)
+                union_path = builder.resolve()
+            else:
+                union_path = paths[0]
+            coverage = round(min(1.0, max(0.0, abs(union_path.area) / (ew * eh))), 2)
+            cx, cy = x0 + ew / 2.0, y0 + eh / 2.0
+            center = "open" if union_path.contains((cx, cy)) else "gap"
+        except (pathops.PathOpsError, ValueError):
+            coverage = None
+            center = None
+    out: dict = {
+        "windows": len(boxes),
+        "span_ar": span_ar,
+    }
+    if coverage is not None:
+        out["coverage"] = coverage
+    if center is not None:
+        out["center"] = center
+    if len(boxes) > 1 and slot_ars:
+        out["slot_ar"] = [min(slot_ars), max(slot_ars)]
+    if source_aspect is not None and math.isfinite(source_aspect) and source_aspect > 0:
+        span_exact = ew / eh
+        if abs(source_aspect - span_exact) / max(source_aspect, span_exact) <= 0.03:
+            out["pan_axis"] = "none"
+        else:
+            out["pan_axis"] = "x" if source_aspect > span_exact else "y"
+    return out

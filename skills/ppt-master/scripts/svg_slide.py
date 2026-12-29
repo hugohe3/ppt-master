@@ -1079,7 +1079,7 @@ class Slide:
                     target._staging = False
                     target._node.attrib.pop("data-pptx-morph-staging", None)
             return tuple(results)
-        except (ValueError, TypeError, OSError, RuntimeError):
+        except Exception:
             del self._root[children:], self._defs[defs:], self._groups[groups:]
             self._ids = used
             raise
