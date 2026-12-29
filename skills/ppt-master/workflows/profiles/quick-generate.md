@@ -99,6 +99,6 @@ Before P01, load the [Executor Reference Bundle](../../references/executor-base.
      ```
      (`--also-pdf` only when PDF was explicitly requested **and** `preview_status: passed`; if LibreOffice is unavailable, report that PDF delivery is blocked without running `--also-pdf`).
 6. **Narration audio (if enabled)**: run [`generate-audio`](../stages/generate-audio.md) after validated export.
-7. **Post-delivery revision**: revise affected SVG pages per `executor-base.md` §3, notes and `animations.json` (renumbering references if slides are added/removed/moved; never regenerate AI images unprompted), rerun `quick-verify`, and `--publish-draft` (+ `beautify_inventory.py --verify` per [`beautify-pptx.md`](./beautify-pptx.md) §7 for Beautify).
+7. **Post-delivery revision**: revise affected SVG pages per `executor-base.md` §3, notes and `animations.json` (renumbering references if slides are added/removed/moved; never regenerate AI images unprompted), rerun `quick-verify`, verify every revised visual page via step 5's preview inspection, and `--publish-draft` (+ `beautify_inventory.py --verify` per [`beautify-pptx.md`](./beautify-pptx.md) §7 for Beautify).
 
 Report the published PPTX (and any narrated PPTX/MP4), image sources used, material `[POSTFLIGHT]` / delivery advisories, and any no-AI replan. On request, archive `analysis/design_spec.as-built.md` with `python3 "${SKILL_DIR}/scripts/project_manager.py" reconstruct-spec "<project_path>" --json`.

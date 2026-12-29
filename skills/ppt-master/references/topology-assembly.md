@@ -12,7 +12,7 @@ Generative guide for turning a resolved qualitative topology into cleanly regist
 
 - **Directional stages**: `chevron` siblings with tips nested cleanly into the next notch for continuous handoff, or clear gap for a semantic pause/reset; body widths follow content weight.
 - **Wrap / return path**: `rightArrow` (forward), `leftArrow` (return), `downArrow` (turn), `roundRect` (independent stops) on parallel baselines, with turn entries/exits aligned to run ends.
-- **Cycle with independent stages**: `blockArc` siblings sharing one center and inner/outer radii with meeting end faces (gap = reset); use one `circularArrow` for an indivisible cycle.
+- **Cycle with independent stages**: concentric `circularArrow` (or `leftCircularArrow`) siblings sharing one square frame with offset `adj4`/`adj3` spans and tip clearance when directional flow drives the loop (e.g. a flywheel); concentric `blockArc` siblings sharing one center and inner/outer radii for non-directional segmented rings (gap = reset); one `circularArrow` for a single indivisible loop.
 
 ## 2. `link`
 

@@ -32,9 +32,9 @@ When multiple atoms combine, decide how their topologies interact (shared field,
 ## 3. Construction Order
 
 Plan contacts in reading order, for example **`spine` → `nodes` → `connectors` → `labels` → `garnish`**. Establish topology before styling. When units share a parent silhouette, radial hub, or cut seam, lock the shared contour, contact geometry, gap/cutout, and z-order before placing copy or garnish.
-- `spine`: clear entry, direction, and path bends/cycles.
+- `spine`: give primary directional scaffolds, cycles and hierarchies solid visual mass (filled block/circular arrows, thick bands, interlocking stages or shaped regions) so the structure reads with weight at presentation scale rather than as a bare wireframe of thin lines (without defaulting to generic rectangular card boxes).
 - `nodes`: clear home and visual weight per unit.
-- `connectors`: draw edges only for links alignment/containment cannot carry.
+- `connectors`: reserve thin edges for secondary links and callouts that alignment, containment or a solid spine cannot carry.
 - `labels`: unambiguously attached to their owner with clear descending text hierarchy.
 - `garnish`: removing it leaves all meaning intact.
 

@@ -53,8 +53,9 @@ For DrawingML text layout references, adjustments, connection sites and authorin
 | Pointed & V-notched stages | `homePlate`, `chevron` |
 | Cardinal & stylized forward arrows | `rightArrow`, `leftArrow`, `upArrow`, `downArrow`, `stripedRightArrow`, `notchedRightArrow` |
 | Multi-axis arrows | `leftRightArrow`, `upDownArrow`, `leftUpArrow`, `leftRightUpArrow`, `quadArrow` |
-| Bent, return & circular arrows | `bentUpArrow`, `bentArrow`, `uturnArrow`, `circularArrow`, `leftCircularArrow`, `leftRightCircularArrow` |
-| Curved & swoosh arrows | `curvedRightArrow`, `curvedLeftArrow`, `curvedUpArrow`, `curvedDownArrow`, `swooshArrow` |
+| Bent & return arrows (turns, reversals) | `bentUpArrow`, `bentArrow`, `uturnArrow` |
+| Circular arrows (loops & concentric curved segments) | `circularArrow`, `leftCircularArrow`, `leftRightCircularArrow` |
+| Curved & swoosh arrows (bypasses, sweeps) | `curvedRightArrow`, `curvedLeftArrow`, `curvedUpArrow`, `curvedDownArrow`, `swooshArrow` |
 | Arrow callouts | `leftArrowCallout`, `rightArrowCallout`, `upArrowCallout`, `downArrowCallout`, `leftRightArrowCallout`, `upDownArrowCallout`, `quadArrowCallout` |
 
 ## 5. Equation Shapes
