@@ -75,7 +75,8 @@ def _has_conditional_section(number_format: str) -> bool:
     return bool(re.search(r"\[[<>=]", unquoted))
 
 
-def _number_section(value: int | float, number_format: str) -> str | None:
+def _number_section(value: int | float, number_format: str | None) -> str | None:
+    number_format = number_format or "General"
     if number_format in {"General", "@"}:
         return number_format
     # Conditional formats reassign section meanings; leave them raw and warned.
@@ -89,12 +90,12 @@ def _number_section(value: int | float, number_format: str) -> str | None:
     return _strip_display_tokens(sections[0])
 
 
-def _format_number(value: int | float, number_format: str) -> str | None:
+def _format_number(value: int | float, number_format: str | None) -> str | None:
     """Add percentage/identifier meaning without rounding the stored value."""
     section = _number_section(value, number_format)
     if section is None:
         return None
-    if re.fullmatch(r"[+\-()]?(?:[0#]+|#,##0)(?:\.[0#]+)?%\)?", section):
+    if re.fullmatch(r"[+\-()]?(?:[0#]+|#,##0)(?:\.[0#]+)?\s*%\)?", section):
         # Match the plain-number path: Excel holds 15 significant digits, so
         # scale that value rather than the 17-digit binary repr.
         number = Decimal(f"{value:.15g}") * 100
@@ -277,8 +278,12 @@ def _is_caption_row(
     if len(values) != 1 and len({str(value) for value in values}) != 1:
         return False
     if len(values) == 1:
-        return len(row) > 1
+        return len(row) > 1 and not _is_empty(row[0])
     return (row_index, min_col) in merged_values
+
+
+def _is_blank_row(row: list[Any]) -> bool:
+    return all(_is_empty(value) for value in row)
 
 
 def _split_caption_rows(
@@ -286,16 +291,30 @@ def _split_caption_rows(
     min_row: int,
     min_col: int,
     merged_values: dict[tuple[int, int], Any],
+    number_formats: list[list[str]] | None = None,
 ) -> tuple[list[str], list[list[Any]]]:
-    """Peel title/source rows off the top so the first table row is the header."""
-    captions: list[str] = []
-    while len(rows) > 1 and _is_caption_row(rows[0], min_row + len(captions), min_col, merged_values):
-        remaining = rows[1:]
-        if not any(len([v for v in row if not _is_empty(v)]) >= 2 for row in remaining):
+    """Peel title/source rows and blank spacers off the top so the first table row is the header."""
+    last_table_row = -1
+    for index in range(len(rows) - 1, -1, -1):
+        if sum(not _is_empty(value) for value in rows[index]) >= 2:
+            last_table_row = index
             break
-        captions.append(_format_cell_value(next(value for value in rows[0] if not _is_empty(value))))
-        rows = remaining
-    return captions, rows
+    if last_table_row <= 0:
+        return [], rows
+
+    captions: list[str] = []
+    consumed = 0
+    while consumed < last_table_row:
+        row = rows[consumed]
+        blank = _is_blank_row(row)
+        if not blank and not _is_caption_row(row, min_row + consumed, min_col, merged_values):
+            break
+        if not blank:
+            col_index, value = next((j, v) for j, v in enumerate(row) if not _is_empty(v))
+            fmt = number_formats[consumed][col_index] if number_formats else "General"
+            captions.append(_format_cell_value(value, fmt))
+        consumed += 1
+    return captions, rows[consumed:]
 
 
 def _column_alignments(rows: list[list[Any]]) -> list[str]:
@@ -430,19 +449,18 @@ def _convert_excel(
             for j, value in enumerate(row, min_col):
                 anchor = format_anchors.get((i, j), (i, j))
                 cell = worksheet.cell(*anchor)
-                fmt = cell.number_format
+                fmt = cell.number_format or "General"
                 formats.append(fmt)
                 if (_is_numeric_value(value) and anchor == (i, j)
                         and _format_number(value, fmt) is None and _format_needs_warning(value, fmt)):
                     unsupported_formats[fmt] = unsupported_formats.get(fmt, 0) + 1
             number_formats.append(formats)
 
-        original_rows = rows
-        captions, rows = _split_caption_rows(rows, min_row, min_col, merged_values)
-        for i in range(len(captions)):
-            j = next(j for j, value in enumerate(original_rows[i]) if not _is_empty(value))
-            captions[i] = _format_cell_value(original_rows[i][j], number_formats[i][j])
-        number_formats = number_formats[len(captions):]
+        total_rows = len(rows)
+        captions, rows = _split_caption_rows(
+            rows, min_row, min_col, merged_values, number_formats=number_formats,
+        )
+        number_formats = number_formats[total_rows - len(rows):]
         for caption in captions:
             lines.extend([f"> {caption}", ""])
 
