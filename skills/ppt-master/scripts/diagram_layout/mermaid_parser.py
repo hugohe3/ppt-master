@@ -132,11 +132,49 @@ def _term(d, text, parent, classes, line):
         text = text[1:].lstrip()
 
 
+def _split_class_declarations(raw: str) -> list[str]:
+    """Split comma-separated classDef properties without breaking rgb(...)."""
+    parts, start, depth = [], 0, 0
+    for i, char in enumerate(raw):
+        if char == "(":
+            depth += 1
+        elif char == ")" and depth > 0:
+            depth -= 1
+        elif char == "," and depth == 0:
+            parts.append(raw[start:i].strip())
+            start = i + 1
+    tail = raw[start:].strip()
+    if tail or not parts:
+        parts.append(tail)
+    return parts
+
+
+def _split_pipe_label(rest: str) -> tuple[str, str]:
+    """Extract a |...| edge label while allowing literal | inside quotes."""
+    body = rest[1:]
+    stripped = body.lstrip()
+    if stripped.startswith('"'):
+        quote_start = len(body) - len(stripped)
+        quote_end = body.find('"', quote_start + 1)
+        if quote_end < 0:
+            raise ValueError("unterminated quoted label")
+        after_quote = body[quote_end + 1:].lstrip()
+        if not after_quote.startswith("|"):
+            raise ValueError("missing closing |")
+        close = len(body) - len(after_quote)
+        return body[:close], body[close + 1:]
+    raw, sep, tail = body.partition("|")
+    if not sep:
+        raise ValueError("missing closing |")
+    return raw, tail
+
+
 def _flow(d, text, parent, classes, styles, line):
     if match := re.fullmatch(rf"classDef\s+({_ID})\s+(.+)", text):
         style = {}
-        for pair in match[2].split(","):
-            key, _, value = pair.strip().partition(":")
+        for pair in _split_class_declarations(match[2]):
+            key, _, value = pair.partition(":")
+            key = key.strip()
             if key not in ("fill", "stroke", "color"):
                 raise ValueError(f"unsupported class property {key!r}")
             style[key] = color(value.strip())
@@ -148,7 +186,7 @@ def _flow(d, text, parent, classes, styles, line):
     left, rest = _term(d, text, parent, classes, line)
     while rest:
         label = ""
-        if match := re.match(r"--\s+(.+?)\s+-->", rest):
+        if match := re.match(r'--\s+("[^"]*"|.+?)\s+-->', rest):
             arrow, label, rest = "-->", _label(match[1]), rest[match.end():].lstrip()
         else:
             arrow = next((op for op in ARROWS if rest.startswith(op)), None)
@@ -156,9 +194,7 @@ def _flow(d, text, parent, classes, styles, line):
                 raise ValueError(f"unsupported edge or statement at {rest!r}")
             rest = rest[len(arrow):].lstrip()
             if rest.startswith("|"):
-                raw, sep, rest = rest[1:].partition("|")
-                if not sep:
-                    raise ValueError("missing closing |")
+                raw, rest = _split_pipe_label(rest)
                 label = _label(raw)
         right, rest = _term(d, rest.lstrip(), parent, classes, line)
         if set(left).intersection(right):
