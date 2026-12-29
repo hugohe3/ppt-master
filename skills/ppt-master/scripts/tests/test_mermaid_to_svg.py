@@ -309,10 +309,33 @@ class MermaidTests(unittest.TestCase):
 
     def test_numbered_errors(self) -> None:
         for code in ("graph TD\nA -->", "graph LR\nA[(Bad]", "sequenceDiagram\nelse Who",
-                     "stateDiagram\nstate S {", "graph TD\nA:::missing", "sequenceDiagram\nB->>A"):
+                     "stateDiagram\nstate S {", "graph TD\nA:::missing", "sequenceDiagram\nB->>A",
+                     'flowchart LR\nA -->|"missing pipe" B',
+                     'flowchart LR\nA -->|"unterminated| B',
+                     'flowchart LR\nA -->|"unfinished| B -->|"def"| C',
+                     'flowchart LR\nA -->|"yes" extra| B',
+                     "flowchart LR\nclassDef bad fill:#fee,,stroke:#333"):
             with self.subTest(code=code):
                 error = self._run("render", "--input", "-", stdin=code, status=2)
                 self.assertIn("line 2:", error["error"])
+
+    def test_classdef_rgb_trailing_comma_and_quoted_edge_labels(self) -> None:
+        code = (
+            'flowchart LR\n'
+            'A[Input]:::hot -->|"yes | no"| B[Check]\n'
+            'B -- "step 1 --> step 2" --> C[Done]\n'
+            'C -->| "a | b" | D[Next] -->|"c | d"| E[End]\n'
+            'classDef hot fill:rgb(255, 238, 238), stroke:rgb(161, 36, 36), color:#651122,\n'
+        )
+        g = self._render(code)
+        shapes = g.findall("./g[@data-pptx-object='shape']")
+        self.assertEqual(len([s for s in shapes if s.get("fill") == "#FFEEEE"]), 1)
+        self.assertEqual(len([s for s in shapes if s.get("stroke") == "#A12424"]), 1)
+        texts = set(g.itertext())
+        self.assertIn("yes | no", texts)
+        self.assertIn("step 1 --> step 2", texts)
+        self.assertIn("a | b", texts)
+        self.assertIn("c | d", texts)
 
     def test_expand_scopes_markers_and_preserves_bytes(self) -> None:
         body = '<defs id="saved"/><rect id="diagram--arrow" width="1" height="1"/>'
