@@ -55,7 +55,7 @@ Formula handling is not a user-confirmed policy, image resource, manifest, or `s
 </g>
 ```
 
-**Hard rule — block metadata is truth**: one direct `<metadata type="application/json">` child with non-empty `latex`, `display: block`, `font_size` in PowerPoint's valid range (`<= 400` px and above PowerPoint's minimum pt floor), a visible `color`, `align: left|center|right`, and optional `language` override; finite `data-pptx-x/y`, positive `data-pptx-width/height`, and matching root-coordinate `data-pptx-bounds`.
+**Hard rule — block metadata is truth**: one direct `<metadata type="application/json">` child with non-empty `latex`, `display: block`, `font_size` in PowerPoint's valid range (`<= 400` px and above PowerPoint's minimum pt floor), a visible `color`, `align: left|center|right`, and optional `language` override; finite `data-pptx-x/y`, positive `data-pptx-width/height`, and matching root-coordinate `data-pptx-bounds`. In scripted slides, `svg_slide.py`'s `Slide.formula(...)` builds this block (metadata, bounds, preview and optional `href`) automatically.
 
 **Hard rule — preview is ordinary SVG**: every block or inline marker must include visible, non-empty, semantically equivalent ordinary SVG text/shapes/lines/paths — no `<image>`, `<foreignObject>`, empty preview, visible raw LaTeX commands, or runtime renderer (for complex layouts where automatic linear preview is coarse, supply an explicit readable preview). Export keeps it as the native-shape fallback that non-PowerPoint clients show in place of the math.
 

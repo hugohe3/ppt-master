@@ -66,8 +66,8 @@ Use `data-pptx-frame` for `<g>`. A `<rect>` or `<clipPath>` may instead use `x`/
 
 | Context | Handoff |
 |---|---|
-| Slide | Put one XML-escaped JSON spec in `<g id="..." data-pptx-boolean='…'/>` using group coordinates. Run `shape_boolean_svg.py expand <project_path>` |
-| Local `svg_draft.py` fragment | `d.boolean(operation, operands, fill=paint, elem_id=name)` accepts Draft gradients, alpha paints and optional `piece_fills` |
+| Slide | Put one XML-escaped JSON spec in `<g id="..." data-pptx-boolean='…'/>` using group coordinates (auto-expanded by `quick-verify`; see [`executor-base.md`](./executor-base.md) §3 for manual expansion order) |
+| Local `svg_draft.py` fragment | `d.boolean(operation, operands, fill=paint, elem_id=name)` accepts Draft gradients, alpha paints, optional `piece_fills` and `exclude_cutters` |
 | Direct output | `shape_boolean_svg.py render-spec --input -` takes one spec with `id`, an array or a `shared`/`items` wrapper |
 | Existing SVG | `shape_boolean_svg.py render - --operation subtract --source body --source cutout --id result` (§6) |
 

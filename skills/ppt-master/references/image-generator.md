@@ -85,9 +85,9 @@ Used when a foreground subject crosses native titles/panels/shapes while the ori
 
 ```bash
 python3 "${SKILL_DIR}/scripts/image_gen.py" "Remove planned foreground subjects and reconstruct hidden background; preserve exact canvas" \
-  --reference-image <project>/images/<source>.png --aspect_ratio <W:H> --image_size <tier> -o <project>/images -f <group>_base
+  --reference-image <project>/images/<source>.png --aspect_ratio <W:H> --image_size <tier> -o <project>/images -f <group>_base.png
 python3 "${SKILL_DIR}/scripts/image_gen.py" "Isolate listed non-overlapping foreground objects at exact original positions on flat #00FF00 matte" \
-  --reference-image <project>/images/<source>.png --aspect_ratio <W:H> --image_size <tier> -o <project>/images -f <group>_plate_key
+  --reference-image <project>/images/<source>.png --aspect_ratio <W:H> --image_size <tier> -o <project>/images -f <group>_plate_key.png
 python3 "${SKILL_DIR}/scripts/slice_images.py" <project>/images/<group>_plate_key.png --grid 1x1 --names <group>_plate --alpha --bg "#00FF00"
 ```
 

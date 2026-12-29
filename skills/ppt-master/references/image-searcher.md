@@ -114,7 +114,7 @@ Required per item: `filename`, `query`, `status`; optional: `query_variants`, `c
 4. Use the direct command above for an untried authoritative original or user-supplied link within §2's limits. Omit `--license` only for an unverified `manual` fallback. Use `--referer`, `--attribution` or `--archival` as needed ([`image.md`](../scripts/docs/image.md) § Direct URLs). Verify the file and reconcile the roster to `Sourced`.
 5. Otherwise mark `Needs-Manual` without acquisition-time interaction ([`image-base.md`](./image-base.md) §3). Guided Mode may continue to Step 6 with a placeholder. Quick Mode blocks direct export for required images.
 
-**Standalone thumbnail selection**: single-row search accepts `--save-candidates`, `--candidate-page N`, and `--promote candidate_XX.jpg [--batch <queries.json>]` (previews land in `images/candidates/<stem>/review/` leaving target and manifest untouched until promotion).
+**Standalone thumbnail selection**: single-row search accepts `--save-candidates`, `--candidate-page N`, and `--promote candidate_XX.jpg --filename <target> [--batch <queries.json>]` (or `--promote-batch - --batch <queries.json>` for multiple rows; previews land in `images/candidates/<stem>/review/` leaving target and manifest untouched until promotion).
 
 ---
 
