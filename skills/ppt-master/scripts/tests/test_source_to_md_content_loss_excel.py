@@ -262,3 +262,60 @@ class ExcelContentLossTests(unittest.TestCase):
         for value in ('3.6%', '-3.6%', '55.1282051282051%'):
             self.assertIn('| ' + value + ' |', md)
         self.assertFalse(profile['warnings'])
+
+    def test_caption_blank_spacer_rows_preserve_header_alignment_and_formats(self) -> None:
+        wb = Workbook()
+        sheet = wb.active
+        sheet.append(['Q4 Revenue Report', None, None])
+        sheet.merge_cells('A1:C1')
+        sheet.append([None, None, None])
+        sheet.append(['Source: Internal Finance', None, None])
+        sheet.merge_cells('A3:C3')
+        sheet.append([None, None, None])
+        sheet.append(['Region', 'Revenue', 'Growth'])
+        sheet.append(['North', 1200, 0.15])
+        sheet.append(['South', 950, -0.045])
+        sheet['C6'].number_format = '0.0 %'
+        sheet['C7'].number_format = '#,##0.0 %;[Red](#,##0.0 %)'
+
+        md, profile, err = self._convert(wb)
+        self.assertIn('> Q4 Revenue Report\n\n> Source: Internal Finance\n', md)
+        self.assertNotIn('|  |  |  |', md)
+        self.assertIn('| Region | Revenue | Growth |\n| --- | ---: | ---: |', md)
+        self.assertIn('| North | 1200 | 15% |', md)
+        self.assertIn('| South | 950 | -4.5% |', md)
+        self.assertFalse(profile['warnings'])
+        self.assertEqual(err, '')
+
+    def test_none_number_format_falls_back_to_general(self) -> None:
+        self.assertIsNone(excel_to_md._format_number(42, None))
+        self.assertFalse(excel_to_md._format_needs_warning(42, None))
+        self.assertEqual(excel_to_md._format_number(0.125, '0.0 %'), '12.5%')
+
+    def test_sparse_corner_header_after_spacer_stays_table_header(self) -> None:
+        wb = Workbook()
+        sheet = wb.active
+        sheet.append(['Q4 Summary', None])
+        sheet.merge_cells('A1:B1')
+        sheet.append([None, None])
+        sheet.append([None, 'Revenue'])
+        sheet.append(['North', 1200])
+        sheet.append(['South', 950])
+
+        md, profile, err = self._convert(wb)
+        self.assertIn('> Q4 Summary\n', md)
+        self.assertNotIn('> Revenue', md)
+        self.assertIn('|  | Revenue |\n| --- | ---: |', md)
+        self.assertIn('| North | 1200 |', md)
+        self.assertFalse(profile['warnings'])
+        self.assertEqual(err, '')
+
+    def test_many_blank_spacers_peel_in_linear_time(self) -> None:
+        rows = [['Title', '']] + [['', ''] for _ in range(2000)] + [['Region', 'Growth'], ['North', 0.15]]
+        formats = [['General', 'General'] for _ in range(len(rows))]
+        formats[-1][1] = '0.0 %'
+        captions, table_rows = excel_to_md._split_caption_rows(
+            rows, 1, 1, {}, number_formats=formats,
+        )
+        self.assertEqual(captions, ['Title'])
+        self.assertEqual(table_rows, [['Region', 'Growth'], ['North', 0.15]])
