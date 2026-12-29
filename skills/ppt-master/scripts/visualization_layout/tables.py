@@ -285,7 +285,11 @@ def _measure(v, grid, pad, frame_width):
 
 def _layout(v, grid, pad):
     widths, heights, wrapped = _measure(v, grid, pad, v.width)
-    if sum(widths) > v.width + 1e-6 or sum(heights) > v.height + 1e-6:
+    too_wide = sum(widths) > v.width + 1e-6
+    if too_wide or sum(heights) > v.height + 1e-6:
+        hint = ""
+        if too_wide and "column_widths" in v.data:
+            hint = ". Remove column_widths to let the table auto-size columns."
         # Widen within the page when wrapping at the minimum width is too tall.
         # Re-solve at the exact integer width a caller will receive.
         limit = math.floor(v.available_width)
@@ -294,11 +298,11 @@ def _layout(v, grid, pad):
             retry_widths, retry_heights, _ = _measure(v, grid, pad, width)
             height = math.ceil(sum(retry_heights))
             if sum(retry_widths) <= width + 1e-6 and height <= v.available_height:
-                raise LayoutError("Enlarge the table frame or rebalance column widths", width, height)
+                raise LayoutError("Enlarge the table frame or rebalance column widths" + hint, width, height)
             if width == limit:
                 break
             width = min(limit, 2 * width)
-        raise ValueError(f"{v.key}: table cannot fit the remaining page space. Move it or split the table")
+        raise ValueError(f"{v.key}: table cannot fit the remaining page space. Move it or split the table{hint}")
     _grow(heights, 0, len(grid), v.height)
     return widths, heights, wrapped
 

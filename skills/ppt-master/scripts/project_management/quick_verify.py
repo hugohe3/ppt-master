@@ -395,6 +395,9 @@ def _json_receipt(summary: dict) -> str:
     if summary.get("error"):
         summary["error"] = _truncate_text(summary["error"], 180)
         output = encode()
+    if over_budget() and "mechanical_fix_cmd" in checker:
+        checker.pop("mechanical_fix_cmd")
+        output = encode()
     if over_budget() and warnings:
         checker.pop("warning_summary")
         output = encode()
@@ -409,6 +412,8 @@ def _json_receipt(summary: dict) -> str:
         summary.pop("native_objects", None)
         if summary.get("error"):
             summary["error"] = _truncate_text(summary["error"], 64)
+        if checker.get("fix_hint"):
+            checker["fix_hint"] = _truncate_text(checker["fix_hint"], 64)
         output = encode()
     return output
 
@@ -470,11 +475,19 @@ def _check(project: Path, summary: dict, mode_flags: tuple[str, ...]) -> None:
         issue["message"] for issue in report.get("project_issues", {}).get("illustration", [])
         if issue.get("kind") == "quick_image_task"
     ]
-    if tasks:
-        summary["checker"]["unfinished_image_tasks"] = len(tasks)
-        raise RuntimeError(" | ".join(_take(tasks, 3, summary)))
-    if receipt["status"] != "passed" or counts["errors"]:
+    if tasks or receipt["status"] != "passed" or counts["errors"]:
         blocking = receipt.get("blocking", [])
+        for item in blocking:
+            hint = item.get("fix_hint")
+            if isinstance(hint, str) and hint.strip():
+                checker_summary["fix_hint"] = _truncate_text(hint.strip(), 220, summary)
+                break
+        command = receipt.get("mechanical_fix_cmd")
+        if isinstance(command, str) and command.strip():
+            checker_summary["mechanical_fix_cmd"] = command
+        if tasks:
+            checker_summary["unfinished_image_tasks"] = len(tasks)
+            raise RuntimeError(" | ".join(_take(tasks, 3, summary)))
         errors = []
         for item in _take(blocking, 3, summary):
             raw_item = f"{item['file'] or 'project'} [{item['rule']}] {item['message']}"

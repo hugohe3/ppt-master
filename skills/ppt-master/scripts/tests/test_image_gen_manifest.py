@@ -284,6 +284,76 @@ class ManifestPerItemOptionsTests(unittest.TestCase):
         path.write_text(json.dumps({"items": items}), encoding="utf-8")
         return path
 
+    def test_manifest_rejects_single_image_options_before_loading_config_or_rows(self) -> None:
+        for options, field in (
+            (["lake"], "prompt"),
+            (["--filename", "a.png"], "filename"),
+            (["-f", "a.png"], "filename"),
+            (["--aspect_ratio", "1:1"], "aspect_ratio"),
+            (["--aspect-ratio=4:3"], "aspect_ratio"),
+            (["--ref", "source.png"], "reference-image"),
+            (["--prompt", "lake"], "--prompt"),
+        ):
+            argv = ["image_gen.py", "--manifest", "image_prompts.json", *options]
+            with (
+                self.subTest(options=options),
+                mock.patch.object(sys, "argv", argv),
+                mock.patch.object(image_gen, "load_manifest") as load,
+                mock.patch.object(image_gen, "_resolve_backend") as resolve,
+                contextlib.redirect_stderr(io.StringIO()) as error,
+                self.assertRaises(SystemExit) as exc,
+            ):
+                image_gen.main()
+            self.assertEqual(exc.exception.code, 2)
+            self.assertIn(field, error.getvalue().splitlines()[-1])
+            load.assert_not_called()
+            resolve.assert_not_called()
+
+    def test_size_and_ratio_aliases_keep_single_and_batch_semantics(self) -> None:
+        backend = SimpleNamespace(generate=mock.Mock())
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(image_gen, "_load_image_env_file"),
+            mock.patch.object(image_gen, "_validate_runtime_config"),
+            mock.patch.object(image_gen, "_resolve_backend", return_value=(backend, "openai")),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            for ratio, size in (("--aspect-ratio", "--image-size"), ("--aspect_ratio", "--image_size")):
+                argv = ["image_gen.py", "lake", ratio, "4:3", size, "2K"]
+                with self.subTest(ratio=ratio), mock.patch.object(sys, "argv", argv):
+                    image_gen.main()
+                    self.assertEqual(backend.generate.call_args.kwargs["aspect_ratio"], "4:3")
+                    self.assertEqual(backend.generate.call_args.kwargs["image_size"], "2K")
+            path = self._write_manifest(Path(tmp), [{
+                "filename": "lake.png", "prompt": "lake", "aspect_ratio": "1:1",
+                "status": "Generated", "page_role": "local", "text_policy": "none",
+            }])
+            argv = ["image_gen.py", "--manifest", str(path), "--image-size", "2K", "--model", "example"]
+            with (
+                mock.patch.object(sys, "argv", argv),
+                mock.patch.object(image_gen, "_run_manifest", return_value=(0, 0, 1)) as run,
+                self.assertRaises(SystemExit) as exc,
+            ):
+                image_gen.main()
+            self.assertEqual(exc.exception.code, 0)
+            self.assertEqual(run.call_args.kwargs["image_size"], "2K")
+            self.assertEqual(run.call_args.kwargs["model"], "example")
+
+    def test_slice_grid_accepts_multiplication_sign_and_checks_cell_count(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            row = {
+                "filename": "sheet.png", "prompt": "icons", "aspect_ratio": "3:2",
+                "status": "Pending", "page_role": "local", "text_policy": "none",
+                "slice_names": "a,b,c,d,e,f",
+            }
+            for grid in ("2x3", "2X3", "2×3", "2 × 3"):
+                with self.subTest(grid=grid):
+                    path = self._write_manifest(Path(tmp), [dict(row, slice_grid=grid)])
+                    self.assertEqual(image_gen.load_manifest(str(path))["items"][0]["slice_grid"], grid)
+            path = self._write_manifest(Path(tmp), [dict(row, slice_grid="2×4")])
+            with self.assertRaisesRegex(ValueError, "requires 8"):
+                image_gen.load_manifest(str(path))
+
     def test_load_manifest_rejects_invalid_background_gif_and_reference_fields(self) -> None:
         base = {
             "filename": "item.png", "prompt": "p", "aspect_ratio": "1:1",

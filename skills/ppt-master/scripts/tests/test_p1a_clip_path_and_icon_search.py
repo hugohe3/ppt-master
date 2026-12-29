@@ -1,4 +1,4 @@
-"""Tests for P1-A: --as-clip-path on preset/boolean tools and icon_sync.py search."""
+"""Tests for --as-clip-path on preset/boolean tools and bundled icon and sound search."""
 
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 import icon_sync  # noqa: E402
 import preset_shape_svg  # noqa: E402
 import shape_boolean_svg  # noqa: E402
+import sound_sync  # noqa: E402
 from pptx_shapes import get_preset_registry  # noqa: E402
 from pptx_to_svg.preset_authoring import render_preset_clip_path_fragment  # noqa: E402
 from svg_quality.checker import SVGQualityChecker  # noqa: E402
@@ -605,6 +606,11 @@ class IconBatchSearchTests(unittest.TestCase):
 
 
 class IconSearchTests(unittest.TestCase):
+    def test_exact_tag_precedes_weak_name_substring(self) -> None:
+        matches = icon_sync.search_icons(["risk"], library="tabler-outline", limit=20)
+        self.assertIn("tags: risk", matches[0][1])
+        self.assertIn("substring", dict(matches)["tabler-outline/asterisk"])
+
     def test_search_finds_tabler_tags_filled_mirror_and_simple_icons_titles(self) -> None:
         idea_outline = icon_sync.search_icons(["idea"], library="tabler-outline", limit=20)
         self.assertTrue(
@@ -668,6 +674,28 @@ class IconSearchTests(unittest.TestCase):
                 self.assertTrue((search_dir / "icons/tabler-outline/bulb.svg").is_file())
             finally:
                 os.chdir(prev_cwd)
+
+
+class AssetSearchHintTests(unittest.TestCase):
+    def test_no_matches_suggest_concrete_english_terms_on_stderr(self) -> None:
+        for main, args, expected, example in (
+            (icon_sync.main, ["search", "增长", "--library", "tabler-outline"], 1, "arrow"),
+            (icon_sync.main, ["search-batch", "增长", "home", "--library", "tabler-outline"], 0, "arrow"),
+            (sound_sync.main, ["list", "--query", "点击"], 0, "click"),
+        ):
+            with self.subTest(args=args):
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    code = main(args)
+                self.assertEqual(code, expected)
+                self.assertIn("English", err.getvalue())
+                self.assertIn(example, err.getvalue())
+                if args[0] == "search-batch":
+                    results = json.loads(out.getvalue())["results"]
+                    self.assertEqual(results["增长"], [])
+                    self.assertEqual(results["home"][0]["id"], "tabler-outline/home")
+                else:
+                    self.assertEqual(out.getvalue(), "")
 
 
 if __name__ == "__main__":

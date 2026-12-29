@@ -68,6 +68,7 @@ import random
 import re
 import zipfile
 from dataclasses import dataclass, replace
+from difflib import get_close_matches
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 from xml.etree import ElementTree as ET
@@ -529,9 +530,14 @@ def normalize_animation_effect(
         valid.extend(ANIMATION_MODES)
     if allow_none:
         valid.append('none')
-    raise ValueError(
-        f'unknown animation effect {effect!r}; valid effects: {", ".join(valid)}'
-    )
+    matches = get_close_matches(effect.casefold(), valid, n=3)
+    if matches and matches[0] in ANIMATION_ALIASES:
+        matches.insert(1, ANIMATION_ALIASES[matches[0]])
+    message = f'unknown animation effect {effect!r}.'
+    if matches:
+        suggestions = list(dict.fromkeys(matches))[:3]
+        message += ' Did you mean ' + ', '.join(map(repr, suggestions)) + '?'
+    raise ValueError(message + ' See pptx_animations.py --list for all presets.')
 
 
 def _finite_number(value: object, field: str) -> float:

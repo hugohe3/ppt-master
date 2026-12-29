@@ -1532,7 +1532,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="List command forms only. Follow the selected route's gates before running any tool.",
     )
     commands.add_argument("project_path", type=Path, help="Project directory")
-    commands.add_argument("--stage", choices=COMMAND_STAGES, default="all")
+    commands.add_argument("--stage", choices=COMMAND_STAGES, default="all", help="verify is an alias for finalize")
 
     quick_verify.add_arguments(subparsers.add_parser(
         "quick-verify", help="Check and stage a verified Quick or Guided Mode draft without publishing",

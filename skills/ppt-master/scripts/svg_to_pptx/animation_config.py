@@ -504,17 +504,23 @@ def _valid_transition_effect(effect: str) -> bool:
     return True
 
 
-def _animation_effect_error(effect: object, label: str) -> str | None:
-    if not isinstance(effect, str):
-        return f'animations.json {label} animation effect must be a string'
+def _animation_effect_error(
+    value: dict[str, Any], label: str, *, require_effect: bool = False,
+) -> str | None:
+    """Validate each effect and its options at the authored scope, before inheritance."""
+    options = value.get('effect_options')
+    if 'effect' not in value:
+        if require_effect:
+            return f'animations.json {label}.effect is required'
+        if options is not None:
+            return f'animations.json {label} effect_options requires an explicit effect'
+        return None
+    if not isinstance(value['effect'], str):
+        return f'animations.json {label}: animation effect must be a string'
     try:
-        normalize_animation_effect(effect)
-    except ValueError:
-        valid = ', '.join((*ANIMATIONS, *ANIMATION_MODES, 'none'))
-        return (
-            f'animations.json {label} has unknown animation effect: {effect}; '
-            f'valid effects: {valid}'
-        )
+        normalize_animation_effect_request(value['effect'], options)
+    except ValueError as exc:
+        return f'animations.json {label}: {exc}'
     return None
 
 
@@ -620,27 +626,10 @@ def _animation_parameter_errors(
     value: dict[str, Any],
     label: str,
     *,
-    inherited_effect: object,
     sound_is_path: bool = True,
 ) -> list[str]:
-    """Validate PowerPoint effect/timing parameters shared by all scopes."""
+    """Validate timing and playback parameters shared by all scopes."""
     errors: list[str] = []
-    effect = value.get('effect', inherited_effect)
-    effect_options = value.get('effect_options')
-    if effect_options is not None and 'effect' not in value:
-        errors.append(
-            f'animations.json {label} effect_options requires an explicit effect'
-        )
-    else:
-        try:
-            normalize_animation_effect_request(
-                effect,
-                effect_options,
-                allow_none=True,
-                allow_modes=True,
-            )
-        except ValueError as exc:
-            errors.append(f'animations.json {label}: {exc}')
 
     repeat_count = value.get('repeat_count')
     repeat_duration = value.get('repeat_duration')
@@ -1206,10 +1195,9 @@ def _animation_scope_errors(scope: dict[str, Any], label: str) -> list[str]:
         }),
         f'{label} animation',
     )
-    if 'effect' in animation:
-        effect_error = _animation_effect_error(animation['effect'], label)
-        if effect_error:
-            errors.append(effect_error)
+    effect_error = _animation_effect_error(animation, f'{label} animation')
+    if effect_error:
+        errors.append(effect_error)
 
     for field, allow_zero in (('duration', False), ('stagger', True)):
         if field not in animation:
@@ -1227,13 +1215,7 @@ def _animation_scope_errors(scope: dict[str, Any], label: str) -> list[str]:
         trigger_error = _animation_trigger_error(animation['trigger'], label)
         if trigger_error:
             errors.append(trigger_error)
-    errors.extend(
-        _animation_parameter_errors(
-            animation,
-            f'{label} animation',
-            inherited_effect='auto',
-        )
-    )
+    errors.extend(_animation_parameter_errors(animation, f'{label} animation'))
     return errors
 
 
@@ -1317,12 +1299,9 @@ def _animation_effect_entry_errors(
         _GROUP_EFFECT_FIELDS,
         path,
     )
-    if require_effect and 'effect' not in effect_cfg:
-        errors.append(f'animations.json {path}.effect is required')
-    elif 'effect' in effect_cfg:
-        effect_error = _animation_effect_error(effect_cfg['effect'], path)
-        if effect_error:
-            errors.append(effect_error)
+    effect_error = _animation_effect_error(effect_cfg, path, require_effect=require_effect)
+    if effect_error:
+        errors.append(effect_error)
 
     for field, allow_zero in (('duration', False), ('delay', True)):
         if field not in effect_cfg:
@@ -1375,13 +1354,7 @@ def _animation_effect_entry_errors(
                 'trigger "on-click" when trigger is explicit'
             )
 
-    errors.extend(
-        _animation_parameter_errors(
-            effect_cfg,
-            path,
-            inherited_effect='auto',
-        )
-    )
+    errors.extend(_animation_parameter_errors(effect_cfg, path))
     return errors
 
 
@@ -1452,7 +1425,6 @@ def _resolved_animation_parameter_errors(config: dict[str, Any]) -> list[str]:
                 _animation_parameter_errors(
                     slide_animation,
                     f'slide "{slide_name}" animation',
-                    inherited_effect='auto',
                 )
             )
             error = _bounce_support_error(
@@ -1501,13 +1473,7 @@ def _resolved_animation_parameter_errors(config: dict[str, Any]) -> list[str]:
                     inherited_group_animation,
                     effect_cfg,
                 )
-                errors.extend(
-                    _animation_parameter_errors(
-                        group_animation,
-                        effect_path,
-                        inherited_effect='none',
-                    )
-                )
+                errors.extend(_animation_parameter_errors(group_animation, effect_path))
                 error = _bounce_support_error(
                     group_animation,
                     effect_path,
@@ -1846,44 +1812,26 @@ def validate_animation_config(
                 )
             except ValueError:
                 continue
-            if (
-                target.structurally_static
-                and any(
-                    normalize_animation_effect(
-                        effect_cfg.get(
-                            'effect',
-                            slide_animation.get('effect', 'none'),
-                        ),
-                        allow_none=True,
-                        allow_modes=True,
-                    )
-                    is not None
-                    for _effect_path, effect_cfg in effect_entries
-                )
-            ):
-                warnings.append(
-                    f'animations.json {path} references a non-animatable '
-                    'structural group'
-                )
+            warned_static = False
             for effect_path, effect_cfg in effect_entries:
+                # Field validation owns invalid effects. Still check independent target references.
+                effect = effect_cfg.get('effect', slide_animation.get('effect', 'none'))
+                if (
+                    not warned_static and target.structurally_static and isinstance(effect, str)
+                    and (effect in ANIMATIONS or effect in ANIMATION_MODES)
+                ):
+                    warnings.append(
+                        f'animations.json {path} references a non-animatable '
+                        'structural group'
+                    )
+                    warned_static = True
                 trigger_shape = effect_cfg.get('trigger_shape')
                 if (
                     not isinstance(trigger_shape, str)
                     or not trigger_shape.strip()
                 ):
                     continue
-                resolved_trigger_effect = normalize_animation_effect(
-                    effect_cfg.get(
-                        'effect',
-                        slide_animation.get('effect', 'none'),
-                    ),
-                    allow_none=True,
-                    allow_modes=True,
-                )
-                if (
-                    resolved_trigger_effect is None
-                    and effect_cfg.get('effect') != 'none'
-                ):
+                if effect == 'none' and 'effect' not in effect_cfg:
                     warnings.append(
                         f'animations.json {effect_path}.trigger_shape '
                         'requires an explicit or inherited animation effect '
@@ -1926,8 +1874,8 @@ def validate_animation_config(
                     [target.group_id for target in slide_targets if target.group_id in groups],
                     slide_name, groups, slide_animation.get('effect'),
                 )
-            except ValueError as exc:
-                warnings.append(str(exc))
+            except ValueError:
+                # Group, effect and order errors already have paths in validate_animation_config_errors.
                 continue
             unreachable = _unreachable_entrances(rows)
             if unreachable:

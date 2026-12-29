@@ -30,6 +30,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from difflib import get_close_matches
 from pathlib import Path
 from typing import Mapping, Sequence
 
@@ -402,10 +403,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("\n".join(names))
         return 0
 
+    if args.command in ("describe", "render") and args.preset not in registry:
+        names = {name.casefold(): name for name in registry.names}
+        key = args.preset.casefold()
+        matches = [key] if key in names else get_close_matches(key, names, n=1, cutoff=0.7)
+        hint = f" Did you mean {names[matches[0]]!r}?" if matches else ""
+        print(f"Unknown DrawingML preset: {args.preset!r}.{hint}", file=sys.stderr)
+        return 1
+
     if args.command == "describe":
-        if args.preset not in registry:
-            print(f"Unknown DrawingML preset: {args.preset!r}", file=sys.stderr)
-            return 1
         definition = registry.get(args.preset)
         if args.rotate is not None and args.frame is None:
             print("Error: --rotate requires --frame X Y W H", file=sys.stderr)

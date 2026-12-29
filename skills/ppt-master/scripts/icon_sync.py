@@ -52,6 +52,7 @@ _STYLISTIC_LIBRARIES = {
 }
 _SYNC_LIBRARIES = _STYLISTIC_LIBRARIES | {"simple-icons"}
 _GLOBAL_ICONS_DIR = Path(__file__).resolve().parent.parent / "templates" / "icons"
+_SEARCH_HINT = "Try concrete English keywords such as 'arrow up' or 'chart'."
 _TABLER_TAGS_RE = re.compile(r"tags:\s*\[([^\]]*)\]", re.IGNORECASE)
 _TABLER_CAT_RE = re.compile(r"category:\s*([A-Za-z0-9_-]+)", re.IGNORECASE)
 _SVG_TITLE_RE = re.compile(r"<title>([^<]+)</title>", re.IGNORECASE)
@@ -160,14 +161,14 @@ def _rank_icons(catalog: list[_Icon], tokens: list[str], limit: int) -> list[tup
                 tier = 0
             elif tok in stem_parts:
                 tier = 1
-            elif tok in stem_lower:
-                tier = 2
             elif title_lower and (tok == title_lower or tok in re.split(r"[\s/_-]+", title_lower)):
                 tier = 2
                 matched_via_title = True
             elif tok == category or tok in tags:
                 tier = 3
                 matched_via_tags.append(tok)
+            elif tok in stem_lower:
+                tier = 4
             elif tok in title_lower:
                 tier = 4
                 matched_via_title = True
@@ -183,6 +184,8 @@ def _rank_icons(catalog: list[_Icon], tokens: list[str], limit: int) -> list[tup
                 note = f"[title: {title}]"
             elif matched_via_tags:
                 note = f"[tags: {', '.join(matched_via_tags[:4])}]"
+            if worst_tier == 4:
+                note = f"{note} [substring match]".strip()
             scored.append((worst_tier, lib, stem, note))
 
     scored.sort(key=lambda item: (item[0], len(item[2]), item[1], item[2]))
@@ -326,7 +329,10 @@ def _main_search(argv: list[str], *, batch: bool = False) -> int:
     args = build_search_parser(batch=batch).parse_args(argv)
     try:
         if batch:
-            print(json.dumps(_batch_results(args), ensure_ascii=False, separators=(",", ":")))
+            payload = _batch_results(args)
+            print(json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
+            if not all(payload["results"].values()):
+                print(f"Some queries matched no bundled icons. {_SEARCH_HINT}", file=sys.stderr)
             return 0
         matches = search_icons(
             args.query,
@@ -339,7 +345,7 @@ def _main_search(argv: list[str], *, batch: bool = False) -> int:
     if not matches:
         lib_note = f" in {args.library}" if args.library else ""
         print(
-            f"No bundled icons match {' '.join(args.query)!r}{lib_note}",
+            f"No bundled icons match {' '.join(args.query)!r}{lib_note}. {_SEARCH_HINT}",
             file=sys.stderr,
         )
         return 1

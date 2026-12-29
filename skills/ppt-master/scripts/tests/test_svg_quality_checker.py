@@ -457,6 +457,11 @@ class ReleaseQualityReceiptTests(unittest.TestCase):
             self.assertIn('shared top header 8/8 content pages', log)
             self.assertIn('non-rectangular visual pages 0', log)
 
+    def test_help_distinguishes_compact_receipt_from_full_diagnostics(self) -> None:
+        help_text = self._run_checker('--help')
+        self.assertIn('--receipt json prints only a compact receipt with report_path', help_text)
+        self.assertIn('diagnostics from the full JSON report at report_path', help_text)
+
     def test_compact_receipt_writes_exportable_report_and_keeps_early_separate(self) -> None:
         with tempfile.TemporaryDirectory(prefix="deck's receipt ") as tmp:
             project = Path(tmp)

@@ -479,6 +479,16 @@ class EditorialTreatmentTests(_ImageTreatmentCase):
             issues = json.loads(report.read_text(encoding="utf-8"))["project_issues"]["illustration"]
             self.assertEqual([i["kind"] for i in issues], ["planned_image_no_crop_violation"] if crop else [])
 
+    def test_cutout_options_require_explicit_cutout_even_at_default_tolerance(self) -> None:
+        for flags in (
+            ("--cutout-bg", "#FFFFFF"), ("--cutout-tolerance", "24"),
+            ("--cutout-tolerance", "12"), ("--cutout-holes",), ("--cutout-trim",),
+        ):
+            with self.subTest(flags=flags):
+                message = self._assert_invalid("--grayscale", *flags)
+                self.assertIn(flags[0], message)
+                self.assertIn("require --cutout", message)
+
     def test_cutout_extracts_studio_subject_and_rejects_cluttered_scene(self) -> None:
         from PIL import ImageDraw
 

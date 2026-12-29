@@ -325,6 +325,18 @@ def _retry_size(raw, frame, bounds):
     return None
 
 
+def _compact_layout_hint(spec):
+    if spec.variant == "segmented-ring" and spec.label_mode == "outside":
+        return ('Try "label_mode": "inside" with a short title on each node, or remove label_mode '
+                'and try "variant": "ring" or "radial" (requires center) with an explicit item_style '
+                'and the default connector.')
+    if spec.variant == "circle-arrows":
+        return 'Try "variant": "ring" to free the space used by the arrow segments.'
+    if spec.variant == "quarter-circular":
+        return 'Try "variant": "grid" with "item_style": "card" to free the space used by the central disc.'
+    return None
+
+
 def _preflight(raw, diagnostic):
     spec, layout, fragment, issues = _solve(raw)
     if issues and (spec.kind == "relation" or layout.bounds.w > spec.frame.w + 1e-6
@@ -332,9 +344,19 @@ def _preflight(raw, diagnostic):
         retry = _retry_size(raw, spec.frame, layout.bounds)
         if retry:
             diagnostic["min_required"] = retry
+            hint = _compact_layout_hint(spec)
+            if hint:
+                diagnostic["fix_hint"] = hint
         else:
             issues.append({"message": "No verified retry size found. Revise the layout or content."})
     return spec, layout, fragment, issues
+
+
+def _issue_message(issues, diagnostic):
+    messages = list(dict.fromkeys(issue["message"] for issue in issues))
+    if "fix_hint" in diagnostic:
+        messages.append(diagnostic["fix_hint"])
+    return " | ".join(messages)
 
 
 def _batch_diagram(data, result):
@@ -349,7 +371,7 @@ def _batch_diagram(data, result):
         raise
     result["bounds"] = _box(layout.bounds)
     if issues:
-        raise ValueError(" | ".join(dict.fromkeys(issue["message"] for issue in issues)))
+        raise ValueError(_issue_message(issues, result))
     return fragment
 
 
@@ -404,7 +426,7 @@ def _inline_group(stub, root, raw, top_level, used, canvas):
     spec, _, fragment, issues = _preflight(dict(raw, id=prefix), diagnostic)
     if issues:
         hint = f" (min_required={diagnostic['min_required']})" if "min_required" in diagnostic else ""
-        raise ValueError(" | ".join(dict.fromkeys(issue["message"] for issue in issues)) + hint)
+        raise ValueError(_issue_message(issues, diagnostic) + hint)
     if spec.frame.right > canvas[0] or spec.frame.bottom > canvas[1]:
         raise ValueError("Diagram frame exceeds slide viewBox")
     group = ET.fromstring(fragment)

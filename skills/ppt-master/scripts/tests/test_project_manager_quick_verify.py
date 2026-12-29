@@ -436,13 +436,45 @@ class QuickVerifyTests(unittest.TestCase):
             self.assertNotIn(b"<p:pic>", page)
 
     def test_real_checker_reports_blocker_and_never_exports(self) -> None:
-        self.slide.write_text(_SVG.replace('x="80"', 'x="1800"'), encoding="utf-8")
+        source = _SVG.replace('x="80"', 'x="1800"').replace('id="title"', 'id="title" fill="#182F42"')
+        self.slide.write_text(source, encoding="utf-8")
         result = self._json(expected=1)
         self.assertEqual(result["failed_step"], "checker")
         self.assertGreater(result["checker"]["errors"], 0)
         self.assertIn(self.slide.name, result["error"])
+        report = json.loads((self.project / "validation/svg_quality_report.json").read_text(encoding="utf-8"))
+        first = next(row for row in report["diagnostics"] if row["severity"] == "error")
+        self.assertEqual(result["checker"]["fix_hint"], first["fix_hint"])
+        command = shlex.split(result["checker"]["mechanical_fix_cmd"])
+        self.assertEqual(command[2:], [
+            str(self.project), "--quick-generate", "--canonical-authoring", "--stage", "final",
+            "--receipt", "json", "--fix-mechanical",
+        ])
+        self.assertEqual(self.slide.read_text(encoding="utf-8"), source)
         self.assertFalse(self.draft.exists())
         self.assertIsNone(result["publish_command"])
+
+    def test_first_nonempty_hint_survives_long_blockers_and_oversize_command(self) -> None:
+        report = {
+            "summary": {"passed": 0, "total": 1, "errors": 1, "warnings": 0},
+            "carrier_receipt": {"totals": {}},
+        }
+        (self.project / "validation/svg_quality_report.json").write_text(json.dumps(report), encoding="utf-8")
+        receipt = {
+            "status": "failed",
+            "blocking": [
+                {"file": self.slide.name, "rule": "text", "message": "错" * 400, "fix_hint": hint}
+                for hint in (None, "", "  ", "Reflow the text.", "Other fix.")
+            ],
+            "mechanical_fix_cmd": "python3 checker.py " + "长" * 900 + " --fix-mechanical",
+        }
+        with patch("project_management.quick_verify._run", return_value=receipt) as run:
+            result = self._json(expected=1)
+        run.assert_called_once()
+        self.assertTrue(result["truncated"])
+        self.assertEqual(result["checker"]["fix_hint"], "Reflow the text.")
+        self.assertNotIn("mechanical_fix_cmd", result["checker"])
+        self.assertIn(self.slide.name, result["error"])
 
     def _simulate(self, argv, **kwargs):
         """Model only the subprocess boundary, including separate stdout and stderr."""

@@ -174,6 +174,38 @@ class ProjectCommandsTests(unittest.TestCase):
             report = json.loads(self._run("page-context-report", project))
             self.assertEqual(report["project"], project.name)
 
+    def test_verify_alias_and_mode_flags_are_in_executable_arguments(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="deck's #1 ") as tmp:
+            quick = Path(tmp) / "quick_20261218"
+            guided = Path(tmp) / "guided_20261218"
+            self._run("init", quick.name, "--dir", tmp, "--quick-generate")
+            self._run("init", guided.name, "--dir", tmp)
+
+            def check_commands(project, is_quick):
+                finalize = self._run("next-commands", project, "--stage", "finalize")
+                self.assertEqual(self._run("next-commands", project, "--stage", "verify"), finalize)
+                self.assertEqual("finalize_svg.py" in finalize, not is_quick)
+                self.assertEqual("manual Quick Mode export" in finalize, is_quick)
+                output = self._run("next-commands", project, "--stage", "author") + finalize
+                commands = [shlex.split(line, comments=True) for line in output.splitlines()]
+                for script in ("svg_quality_checker.py", "svg_to_pptx.py"):
+                    argv, = [row[2:] for row in commands if Path(row[1]).name == script]
+                    self.assertEqual(argv[0], project.resolve().as_posix())
+                    self.assertEqual(argv.count("--quick-generate"), int(is_quick))
+                verify, = [row[2:] for row in commands if row[2] == "quick-verify"]
+                parsed = project_manager.build_parser().parse_args(verify)
+                self.assertEqual(parsed.mode, "quick" if is_quick else "auto")
+                self.assertTrue(parsed.json)
+
+            check_commands(guided, False)
+            check_commands(quick, True)
+            (quick / "README.md").touch()
+            check_commands(quick, True)
+            (quick / "design_spec.md").touch()
+            check_commands(quick, False)
+            (quick / "design_spec.md").rename(quick / "spec_lock.md")
+            check_commands(quick, False)
+
     def test_quick_batch_and_error_help_use_current_conventions(self) -> None:
         from batch_validate import BatchValidator
         from error_helper import ErrorHelper

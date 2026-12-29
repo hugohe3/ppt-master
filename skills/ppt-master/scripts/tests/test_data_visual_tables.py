@@ -307,10 +307,20 @@ class DataVisualTableTests(unittest.TestCase):
 
     def test_minimum_frame_is_retryable_with_fixed_weights(self) -> None:
         spec = {**self.spec, "column_widths": [2, 1, 1], "frame": {"x": 0, "y": 0, "width": 120, "height": 80}}
-        with self.assertRaises(LayoutError) as failure:
+        with self.assertRaisesRegex(LayoutError, "Remove column_widths.*auto-size") as failure:
             render(spec)
         required = failure.exception.min_required
         self.assertGreater(required["width"], 120)
         self.assertGreater(required["height"], 80)
         spec["frame"].update(required)
         self.assertEqual(ET.fromstring(render(spec)).get("id"), "sales")
+
+    def test_auto_size_hint_only_for_manual_width_overflow(self) -> None:
+        with self.assertRaisesRegex(ValueError, "remaining page space.*Remove column_widths"):
+            self._render(column_widths=[100, 1, 1])
+        self._render()
+        for changes in (dict(frame=[40, 100, 120, 280]),
+                        dict(frame=[40, 100, 560, 50], column_widths=[2, 1, 1])):
+            with self.subTest(changes=changes), self.assertRaises(LayoutError) as failure:
+                self._render(**changes)
+            self.assertNotIn("Remove column_widths", str(failure.exception))

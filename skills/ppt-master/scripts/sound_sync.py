@@ -245,6 +245,8 @@ def _run_list(argv: list[str]) -> int:
         print(f"{marker} {sound_id:<42} {duration:>7.3f}s  {label}  [{contexts}]")
 
     print(f"[OK] {len(sounds)} sound(s) matched", file=sys.stderr)
+    if not sounds and args.query.strip():
+        print("Try concrete English keywords such as 'click' or 'whoosh'.", file=sys.stderr)
     return 0
 
 

@@ -287,7 +287,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--cutout-tolerance",
         type=_positive_float,
-        default=24.0,
         metavar="DELTA",
         help="Perceptual Lab distance threshold for --cutout (default 24).",
     )
@@ -945,8 +944,12 @@ def main(argv: Optional[list[str]] = None) -> int:
     args = parser.parse_args(argv)
     if args.focal is not None and args.crop_aspect is None:
         parser.error("--focal requires --crop-aspect")
-    if (args.cutout_bg is not None or args.cutout_holes or args.cutout_trim) and args.cutout is None:
-        parser.error("--cutout-bg, --cutout-holes, and --cutout-trim require --cutout")
+    if args.cutout is None and (
+        args.cutout_bg is not None or args.cutout_tolerance is not None or args.cutout_holes or args.cutout_trim
+    ):
+        parser.error("--cutout-bg, --cutout-tolerance, --cutout-holes and --cutout-trim require --cutout")
+    if args.cutout_tolerance is None:
+        args.cutout_tolerance = 24.0
     if (args.warmth is not None or args.tint is not None) and (args.grayscale or args.duotone):
         parser.error("--warmth and --tint cannot be combined with --grayscale or --duotone")
     if args.focal is None:

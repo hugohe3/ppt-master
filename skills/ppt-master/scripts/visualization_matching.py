@@ -39,7 +39,7 @@ _INTENTS = {
         "堆叠面积|堆积面积|分层面积", "composition over time|changing mix|构成变化"),
     "dual_axis_line_chart": _Intent(
         "dual axis|dual axes|secondary axis|two axes|combo|combination chart|different units|"
-        "different scales|双轴|双坐标|组合图|柱线|不同单位|不同量纲",
+        "different scales|双轴|双轴折线|双轴折线图|双坐标|组合图|柱线|不同单位|不同量纲",
         "cost|shipments|bar|line|成本|出货量"),
     "stock_chart": _Intent(
         "ohlc|candlestick|k 线|股票图", "share price|closing price|股价|开盘|收盘"),
@@ -83,7 +83,7 @@ _INTENTS = {
     "pie_chart": _Intent(
         "饼图|饼状|扇形图", "share|proportion|part to whole|composition|占比|份额|构成|比例"),
     "donut_chart": _Intent(
-        "doughnut|ring chart|环形图|圆环图|甜甜圈", "share|center total|占比|中心总量"),
+        "doughnut|ring chart|环形图|环状图|圆环图|甜甜圈", "share|center total|占比|中心总量"),
     "pie_of_pie_chart": _Intent(
         "secondary pie|复合饼图|子母饼|双饼图", "small slices|secondary detail|小扇区"),
     "bar_of_pie_chart": _Intent(

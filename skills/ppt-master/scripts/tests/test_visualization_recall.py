@@ -114,12 +114,19 @@ class VisualizationRecallTests(unittest.TestCase):
             with self.subTest(query=query):
                 self.assertEqual(self._recall(query)["candidates"][0]["key"], expected)
 
+    def test_dual_axis_line_outranks_an_embedded_line_match(self) -> None:
+        candidates = self._recall("双轴折线图")["candidates"]
+        scores = {item["key"]: item["score"] for item in candidates}
+        self.assertEqual(candidates[0]["key"], "dual_axis_line_chart")
+        self.assertGreater(scores["dual_axis_line_chart"], scores["line_chart"])
+        self.assertEqual(self._recall("折线图")["candidates"][0]["key"], "line_chart")
+
     def test_chart_and_table_intents_beyond_the_main_queries(self) -> None:
         cases = {
             "面积图": "area_chart", "堆叠面积图": "stacked_area_chart",
             "柱状图": "column_chart", "横条图": "horizontal_bar_chart",
             "分组柱状图": "grouped_bar_chart", "堆叠条形图": "stacked_bar_chart",
-            "环形图": "donut_chart", "复合饼图": "pie_of_pie_chart",
+            "环形图": "donut_chart", "环状图": "donut_chart", "复合饼图": "pie_of_pie_chart",
             "复合条饼图": "bar_of_pie_chart", "瀑布图": "waterfall_chart",
             "雷达图": "radar_chart", "散点图": "scatter_chart", "气泡图": "bubble_chart",
             "热力图": "heatmap_chart", "桑基图": "sankey_chart", "矩形树图": "treemap_chart",

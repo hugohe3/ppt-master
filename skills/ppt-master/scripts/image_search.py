@@ -2112,7 +2112,7 @@ def load_search_manifest(path: str) -> dict:
 
     Schema (top level): ``{"items": [ ... ]}``. Each item requires
     ``filename``, ``query``, ``status``. Optional per-item overrides:
-    ``query_variants``, ``candidate_page``, ``slide``, ``purpose``,
+    ``required_terms``, ``query_variants``, ``candidate_page``, ``slide``, ``purpose``,
     ``orientation``, ``provider``, ``strict_no_attribution``, ``min_width``,
     ``min_height``, ``last_error``.
     """
@@ -2142,7 +2142,8 @@ def load_search_manifest(path: str) -> dict:
             raise ValueError(f"{prefix} must be an object")
         for field in SEARCH_REQUIRED_ITEM_FIELDS:
             if field not in item:
-                raise ValueError(f"{prefix} missing required field '{field}'")
+                hint = f'. Start new items with "status": "{SEARCH_STATUS_PENDING}".' if field == "status" else ""
+                raise ValueError(f"{prefix} missing required field '{field}'{hint}")
             if not isinstance(item[field], str) or not item[field].strip():
                 raise ValueError(
                     f"{prefix} field '{field}' must be a non-empty string"
@@ -2669,6 +2670,39 @@ def run_search_manifest(
 
 
 class _ImageSearchParser(argparse.ArgumentParser):
+    def _validate_batch_options(self, args: argparse.Namespace) -> None:
+        """Reject unused overrides before filling defaults, even for explicit default values."""
+        promoting = args.promote is not None or args.promote_batch is not None
+        if promoting and args.from_url:
+            self.error("--from-url cannot be combined with --promote or --promote-batch")
+
+        # Direct URL ingestion merges terms and dimensions with the matching row.
+        # Promotion reads search settings from the saved candidate pool.
+        fields = {"query_variant": "query_variants"}
+        if not args.from_url:
+            fields.update(query="query", orientation="orientation", require_terms="required_terms")
+        if promoting:
+            fields.update(min_width="min_width", min_height="min_height")
+        if promoting or args.from_url:
+            fields.update(provider="provider", candidate_page="candidate_page")
+            if args.save_candidates or args.max_candidates is not None or args.concurrency is not None:
+                self.error(
+                    "--save-candidates, --max-candidates and --concurrency apply only to provider searches "
+                    "in --batch mode. Remove them when downloading a selected image."
+                )
+        else:
+            fields.update(filename="filename", purpose="purpose", slide="slide")
+        conflicts = []
+        for name, field in fields.items():
+            if getattr(args, name) is not None:
+                option = "positional query" if name == "query" else "--" + name.replace("_", "-")
+                conflicts.append(f"{option} -> '{field}'")
+        if conflicts:
+            self.error(
+                "Unused arguments in this --batch mode. Set the corresponding JSON fields on the "
+                f"relevant manifest rows before searching ({', '.join(conflicts)})."
+            )
+
     def parse_args(
         self,
         args: Optional[list[str]] = None,
@@ -2676,6 +2710,17 @@ class _ImageSearchParser(argparse.ArgumentParser):
     ) -> argparse.Namespace:
         """Keep numeric defaults for parser callers and honor either flag order."""
         parsed = super().parse_args(args, namespace)
+        if parsed.batch:
+            self._validate_batch_options(parsed)
+            if parsed.output == ".":
+                parsed.output = str(Path(parsed.batch).parent)
+        parsed.orientation = parsed.orientation or "any"
+        parsed.purpose = parsed.purpose or ""
+        parsed.slide = parsed.slide or ""
+        if parsed.max_candidates is None:
+            parsed.max_candidates = DEFAULT_CANDIDATE_PAGE_SIZE
+        if parsed.candidate_page is None:
+            parsed.candidate_page = 1
         parsed.explicit_min_width = parsed.min_width
         parsed.explicit_min_height = parsed.min_height
         parsed.min_width, parsed.min_height = _minimum_dimensions(
@@ -2721,7 +2766,8 @@ def build_parser() -> argparse.ArgumentParser:
         "-o",
         "--output",
         default=".",
-        help="Output directory. Manifest defaults to <output>/image_sources.json.",
+        help="Output directory (default: --batch manifest directory or current directory). "
+             "Provenance defaults to <output>/image_sources.json.",
     )
     parser.add_argument(
         "--provider",
@@ -2735,17 +2781,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--orientation",
         choices=ORIENTATION_CHOICES,
-        default="any",
         help="Preferred orientation.",
     )
     parser.add_argument(
         "--purpose",
-        default="",
         help="Purpose tag stored in the manifest (e.g. background, hero, side).",
     )
     parser.add_argument(
         "--slide",
-        default="",
         help="Slide identifier the image belongs to (e.g. 01_cover).",
     )
     parser.add_argument(
@@ -2817,7 +2860,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--max-candidates",
         type=int,
-        default=DEFAULT_CANDIDATE_PAGE_SIZE,
         help=(
             "Thumbnail page size with --save-candidates (default: "
             f"{DEFAULT_CANDIDATE_PAGE_SIZE}); 0 explicitly keeps every "
@@ -2827,7 +2869,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--candidate-page",
         type=int,
-        default=1,
         help=(
             "Ranked thumbnail page to fetch with --save-candidates "
             "(default: 1). Batch items may override this with candidate_page."
@@ -2938,11 +2979,6 @@ def main(argv: Optional[list[str]] = None) -> int:
         parser.error("--candidate-page must be a positive integer")
     if args.max_candidates == 0 and args.candidate_page != 1:
         parser.error("--candidate-page must be 1 when --max-candidates is 0")
-    if args.batch and args.query and not args.promote and not args.from_url:
-        parser.error(
-            "a positional query is not used in --batch mode; put the query in "
-            "the manifest row, or drop --batch for a single-query search"
-        )
 
     output_dir = Path(args.output)
 
@@ -2966,9 +3002,6 @@ def main(argv: Optional[list[str]] = None) -> int:
             slide=args.slide,
             strict_no_attribution=args.strict_no_attribution,
         )
-
-    if args.batch and args.output == ".":
-        output_dir = Path(args.batch).parent
 
     # --- Direct URL ingestion ---
     if args.from_url:

@@ -2021,6 +2021,38 @@ class DiagramFragmentTests(unittest.TestCase):
         old = _cycle(variant="segmented-ring")
         self.assertEqual(self._render(old)[1], self._render(dict(old, label_mode="outside"))[1])
 
+    def test_cramped_outside_ring_suggests_inside_without_changing_the_requested_layout(self) -> None:
+        spec = _cycle(variant="segmented-ring", frame=[0, 0, 620, 500], theme={"title_size": 32, "body_size": 24})
+        error = self._error(spec)
+        self.assertEqual(error, self._error(dict(spec, label_mode="outside")))
+        self.assertIn({"message": "layout exceeds frame"}, error["issues"])
+        self.assertIn('"label_mode": "inside"', error["fix_hint"])
+        self.assertIn('"ring"', error["fix_hint"])
+        size = error["min_required"]
+        self.assertGreater(size["width"], 620)
+        self._render(dict(spec, frame=[0, 0, size["width"], size["height"]]))
+        self._render(dict(spec, label_mode="inside"))
+
+        code, out, err = _invoke("batch", "--input", "-", "--check-only", stdin=json.dumps([spec]))
+        self.assertEqual((code, err), (1, ""))
+        result = json.loads(out)["results"][0]
+        self.assertIn(error["fix_hint"], result["error"])
+        self.assertEqual(result["min_required"], size)
+        page = self.project / "svg_output/01_flow.svg"
+        page.write_bytes(_diagram_page(_diagram_stub(spec)))
+        code, _, err = _invoke("expand", str(self.project), "--check")
+        self.assertEqual(code, 2)
+        self.assertIn(error["fix_hint"], json.loads(err)["error"])
+
+    def test_compact_hints_apply_only_to_known_alternatives(self) -> None:
+        frame = [0, 0, 20, 10]
+        for spec, alternative in ((_cycle(variant="circle-arrows"), "ring"),
+                                  (_quadrant(variant="quarter-circular"), "grid")):
+            error = self._error(dict(spec, frame=frame))
+            self.assertIn(f'"variant": "{alternative}"', error["fix_hint"])
+        for spec in (_cycle(variant="segmented-ring", label_mode="inside"), _spec()):
+            self.assertNotIn("fix_hint", self._error(dict(spec, frame=frame)))
+
     def test_wave_two_overflow_fails_closed_and_retries_at_reported_size(self) -> None:
         for spec in (_spec(kind="grid", item_style="badge-card"), _columns(), _columns(variant="pillar-cards"),
                      _compare(variant="opposing-arrows"), _compare(variant="venn", center_label="Both"),

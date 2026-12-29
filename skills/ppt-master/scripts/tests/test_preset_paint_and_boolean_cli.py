@@ -457,6 +457,16 @@ class PresetHumanUnitsRotateAndScaleGuardTests(unittest.TestCase):
             return err.getvalue()
         return out.getvalue()
 
+    def test_unknown_presets_suggest_canonical_names_without_rendering(self) -> None:
+        for command, args in (("describe", ()), ("render", ("--id", "arc", "--frame", "0 0 100 100"))):
+            for name, suggestion in (("blockarc", "blockArc"), ("circluarArrow", "circularArrow")):
+                with self.subTest(command=command, name=name):
+                    error = self._preset_cli(command, name, *args, status=1)
+                    self.assertIn(f"Unknown DrawingML preset: {name!r}", error)
+                    self.assertIn(f"Did you mean {suggestion!r}?", error)
+            error = self._preset_cli(command, "zzzzzzz", *args, status=1)
+            self.assertNotIn("Did you mean", error)
+
     def test_packed_frames_match_four_numbers_in_describe_and_render(self) -> None:
         for args in (("describe", "blockArc", "--compact"),
                      ("render", "blockArc", "--id", "arc", "--fill", "#2563EB")):
