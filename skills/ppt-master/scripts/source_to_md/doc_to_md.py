@@ -743,12 +743,28 @@ def _markdown_table_cell(text: str) -> str:
     return text.replace("|", r"\|")
 
 
-def _docx_table_to_markdown(table: ET.Element, links: dict[str, str] | None = None) -> str:
+def _restore_table_math(cell_text: str, math_replacements: dict[str, str] | None) -> str:
+    """Expand OMML placeholders in one table cell before pipe-table escaping."""
+    if not math_replacements:
+        return cell_text
+    for token, latex in math_replacements.items():
+        if token in cell_text:
+            cell_text = cell_text.replace(token, latex)
+    return cell_text
+
+
+def _docx_table_to_markdown(
+    table: ET.Element,
+    links: dict[str, str] | None = None,
+    math_replacements: dict[str, str] | None = None,
+) -> str:
     """Convert a Word table XML node to a pipe Markdown table."""
     rows: list[list[str]] = []
     for row in table.findall("w:tr", DOCX_NS):
         cells = [
-            _markdown_table_cell(_docx_table_cell_text(cell, links))
+            _markdown_table_cell(
+                _restore_table_math(_docx_table_cell_text(cell, links), math_replacements),
+            )
             for cell in row.findall("w:tc", DOCX_NS)
         ]
         if cells:
@@ -770,6 +786,7 @@ def _docx_table_to_markdown(table: ET.Element, links: dict[str, str] | None = No
 def _docx_inject_tables_markdown(
     input_file: Path,
     warnings: list[str] | None = None,
+    math_replacements: dict[str, str] | None = None,
 ) -> tuple[Path, dict[str, str]] | None:
     """Replace text-only DOCX tables with Markdown placeholders in a temp DOCX."""
     try:
@@ -817,7 +834,7 @@ def _docx_inject_tables_markdown(
     for index, table in enumerate(root.findall(".//w:tbl", DOCX_NS)):
         if _docx_table_needs_mammoth(table):
             continue
-        markdown = _docx_table_to_markdown(table, links)
+        markdown = _docx_table_to_markdown(table, links, math_replacements)
         if not markdown:
             continue
         # Projected tables never reach Mammoth; retain their notes here.
@@ -1073,7 +1090,9 @@ def _convert_docx(
     table_file = None
     table_replacements: dict[str, str] = {}
     mammoth_source = math_file or visible_file or input_file
-    table_injection = _docx_inject_tables_markdown(mammoth_source, warnings)
+    table_injection = _docx_inject_tables_markdown(
+        mammoth_source, warnings, math_replacements=math_replacements,
+    )
     if table_injection is not None:
         table_file, table_replacements = table_injection
         mammoth_source = table_file
