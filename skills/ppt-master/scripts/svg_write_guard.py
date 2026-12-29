@@ -21,6 +21,7 @@ import hashlib
 import json
 import os
 import stat
+import sys
 import tempfile
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
@@ -47,10 +48,31 @@ def _is_junction(path: Path) -> bool:
         return False  # The publication lock file may not exist yet.
 
 
+_MACOS_SYSTEM_SYMLINKS = {
+    Path("/etc"): "private/etc",
+    Path("/tmp"): "private/tmp",
+    Path("/var"): "private/var",
+}
+
+
+def _is_macos_system_symlink(part: object) -> bool:
+    """Allow macOS root links (/var, /tmp, /etc -> private/*), never user links."""
+    if sys.platform != "darwin" or not isinstance(part, Path):
+        return False
+    expected = _MACOS_SYSTEM_SYMLINKS.get(part)
+    if expected is None:
+        return False
+    try:
+        target = os.readlink(part)
+    except OSError:
+        return False
+    return target in (expected, "/" + expected)
+
+
 def reject_svg_symlinks(path: Path) -> None:
     """Reject linked inputs, including a linked project svg_output directory."""
     for part in (*reversed(path.parents), path):
-        if part.is_symlink() or _is_junction(part):
+        if (part.is_symlink() and not _is_macos_system_symlink(part)) or _is_junction(part):
             raise SvgWriteConflict(f"Refusing symlink or junction {part}. Use the real SVG path.")
 
 
