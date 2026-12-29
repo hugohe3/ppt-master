@@ -701,7 +701,7 @@ def _stage_validated_image(
     min_height: int,
     enforce_thumbnail_floor: bool = True,
     metadata_dimensions: Optional[tuple[int, int]] = None,
-    public_only: bool = False,
+    public_only: bool = True,
     referer: Optional[str] = None,
 ) -> tuple[Path, tuple[int, int]]:
     """Download and validate beside the target without changing the canonical."""

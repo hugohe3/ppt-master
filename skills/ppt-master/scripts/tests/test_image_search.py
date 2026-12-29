@@ -1091,3 +1091,80 @@ class RequiredTermsGateTests(unittest.TestCase):
             discovery_query="解放碑 夜景",
         )
         self.assertEqual(score_review_candidate(cjk_no_chunk, cjk_req), float("-inf"))
+
+
+class SearchPublicOnlyTests(unittest.TestCase):
+    def test_search_preview_autodownload_and_promotion_block_private_urls(self) -> None:
+        from image_sources.provider_common import (
+            AssetCandidate,
+            ImageSearchRequest,
+            LICENSE_TIER_NO_ATTRIBUTION,
+        )
+
+        private_candidate = AssetCandidate(
+            provider="openverse",
+            title="Private skyline test",
+            license_tier=LICENSE_TIER_NO_ATTRIBUTION,
+            width=1920,
+            height=1280,
+            preview_url="http://127.0.0.1/thumb.jpg",
+            download_url="http://127.0.0.1/full.jpg",
+            source_page_url="https://openverse.org/image/1",
+        )
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(requests.adapters.HTTPAdapter, "send") as send,
+            patch.object(image_search, "_try_provider", return_value=([private_candidate], None)),
+            redirect_stderr(io.StringIO()) as err,
+        ):
+            output_dir = Path(tmp) / "images"
+            output_dir.mkdir()
+            target = output_dir / "skyline.jpg"
+            req = ImageSearchRequest(query="Private skyline test", filename="skyline.jpg")
+
+            # 1. Thumbnail preview download rejects private preview_url before transport.
+            preview_res = image_search.search_and_download(
+                ["openverse"],
+                req,
+                output_path=target,
+                strict_no_attribution=False,
+                save_candidates=True,
+            )
+            self.assertIsNone(preview_res.staged_path)
+            self.assertFalse((output_dir / "candidates" / "skyline" / "review" / "candidate_01.jpg").exists())
+
+            # 2. Auto-selected full download rejects private download_url before transport.
+            auto_res = image_search.search_and_download(
+                ["openverse"],
+                req,
+                output_path=target,
+                strict_no_attribution=False,
+                save_candidates=False,
+            )
+            self.assertIsNone(auto_res.staged_path)
+            self.assertFalse(target.exists())
+
+            # 3. Candidate promotion rejects private download_url before transport.
+            cand_dir = output_dir / "candidates" / "skyline"
+            cand_dir.mkdir(parents=True, exist_ok=True)
+            (cand_dir / "candidates.json").write_text(
+                json.dumps({
+                    "candidate_storage": "thumbnail-only",
+                    "target_filename": "skyline.jpg",
+                    "request": {"min_width": 800, "min_height": 600},
+                    "candidates": [{
+                        "filename": "candidate_01.jpg",
+                        "provider": "openverse",
+                        "width": 1920,
+                        "height": 1280,
+                        "download_url": "http://127.0.0.1/full.jpg",
+                        "license_tier": LICENSE_TIER_NO_ATTRIBUTION,
+                    }],
+                }),
+                encoding="utf-8",
+            )
+            code = image_search.promote_candidate(output_dir, "skyline.jpg", "candidate_01.jpg")
+            self.assertEqual(code, 1)
+            self.assertFalse(target.exists())
+            send.assert_not_called()
+            self.assertIn("non-public", err.getvalue())
