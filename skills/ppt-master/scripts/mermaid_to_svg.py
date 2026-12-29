@@ -5,7 +5,7 @@ Compile Mermaid into measured Office shapes and bound connectors. See docs/svg-p
 
 Usage:
     python3 scripts/mermaid_to_svg.py describe
-    python3 scripts/mermaid_to_svg.py render --input FILE_OR_DASH [--out FILE]
+    python3 scripts/mermaid_to_svg.py render --input FILE_OR_DASH [-o FILE]
     python3 scripts/mermaid_to_svg.py expand PROJECT [PAGE ...]
 
 Examples:
@@ -197,7 +197,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                         help="Slide rectangle as X Y W H or X,Y,W,H")
     render.add_argument("--id")
     render.add_argument("--theme", metavar="JSON")
-    render.add_argument("--out", type=Path)
+    render.add_argument("-o", "--output", "--out", dest="out", type=Path, metavar="FILE")
     render.add_argument("--check-only", action="store_true")
     inline = commands.add_parser("expand", help="Expand selected inline stubs in svg_output")
     inline.add_argument("project", type=Path)

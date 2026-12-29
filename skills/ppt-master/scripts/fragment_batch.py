@@ -113,7 +113,11 @@ def _read_objects(source):
     return objects
 
 
-def _publish(path, fragment):
+def emit_fragment(fragment: str, path: Path | None) -> None:
+    """Print a verified group or publish it atomically as UTF-8."""
+    if path is None:
+        print(fragment)
+        return
     reject_svg_symlinks(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     handle = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="\n", dir=path.parent, delete=False)
@@ -137,13 +141,15 @@ def run_batch(args: argparse.Namespace, solve: Callable[[dict, dict], str], **de
     results = []
     seen = set()
     for raw in objects:
+        if isinstance(raw, dict) and "key" not in raw and "id" in raw:
+            raw["key"] = raw.pop("id")
         key = raw.get("key") if isinstance(raw, dict) else None
         result = dict(key=key if isinstance(key, str) else None, status="error",
                       bounds=None, output_path=None, **defaults)
         results.append(result)
         try:
             if not isinstance(key, str) or not re.fullmatch(r"[\w-][\w.-]*", key):
-                raise ValueError("Supply a filename-safe object key without path separators")
+                raise ValueError("Supply a filename-safe object key or id without path separators")
             _check_values(raw)
             if key.casefold() in seen:
                 raise ValueError(f"Duplicate key {key!r}. Use a unique key per object")
@@ -151,7 +157,7 @@ def run_batch(args: argparse.Namespace, solve: Callable[[dict, dict], str], **de
             fragment = solve(raw, result)
             if args.output_dir is not None and not args.check_only:
                 path = args.output_dir / f"{key}.svg"
-                _publish(path, fragment)
+                emit_fragment(fragment, path)
                 result["output_path"] = str(path)
             result["status"] = "ok"
         except (ValueError, RuntimeError, ET.ParseError, OSError, ArithmeticError) as exc:

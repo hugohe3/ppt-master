@@ -266,11 +266,38 @@ class DataVisualTests(unittest.TestCase):
         short = ("line", "area", "pie", "donut", "radar", "scatter", "bubble", "waterfall",
                  "funnel", "sankey", "treemap", "heatmap", "gantt", "dumbbell", "bullet", "pareto")
         kinds = [f"{name}_chart" for name in short] + ["dual_axis_line_chart"]
-        for flags in ([], ["--compact"]):
+        for flags in ([], ["--compact"], ["--example"]):
             code, out, err = _cli("describe", *short, "combo", *flags)
             self.assertEqual((code, err), (0, ""))
             self.assertEqual((code, out, err), _cli("describe", *kinds, *flags))
         self.assertEqual(_cli("describe", "combo_chart"), _cli("describe", "dual_axis_line_chart"))
+
+    def test_describe_examples_feed_render_and_batch_directly(self) -> None:
+        kinds = CHARTS + TABLES
+        examples = []
+        for kind in kinds:
+            with self.subTest(kind=kind):
+                code, out, err = _cli("describe", kind, "--example")
+                self.assertEqual((code, err), (0, ""))
+                example = json.loads(out)
+                self.assertEqual(example["type"], kind)
+                examples.append(example)
+                code, svg, err = _cli("render", "--input", "-", stdin=out)
+                self.assertEqual((code, err), (0, ""))
+                self.assertEqual(ET.fromstring(svg).get("id"), example["key"])
+        code, out, err = _cli("describe", "--example", *kinds)
+        self.assertEqual((code, err, json.loads(out)), (0, "", examples))
+        code, out, err = _cli("batch", "--input", "-", "--check-only", stdin=out)
+        self.assertEqual((code, err, json.loads(out)["ok"]), (0, "", len(kinds)))
+
+    def test_describe_example_requires_concrete_types_without_compact(self) -> None:
+        for args in ([], ["chart"], ["table"], ["box"], ["line", "unknown"], ["line", "--compact"]):
+            with self.subTest(args=args):
+                out, err = io.StringIO(), io.StringIO()
+                with redirect_stdout(out), redirect_stderr(err), self.assertRaises(SystemExit) as caught:
+                    main(["describe", "--example", *args])
+                self.assertEqual((caught.exception.code, out.getvalue()), (2, ""))
+                self.assertIn("--example", err.getvalue())
 
     def test_box_plot_aliases_resolve_the_template_without_advertising_a_generator(self) -> None:
         for flags in ([], ["--compact"]):
@@ -1086,6 +1113,13 @@ class DataVisualTests(unittest.TestCase):
                                               output_path=str(path)))
                 self.assertEqual(path.read_text(encoding="utf-8").strip(), render(data))
 
+    def test_batch_accepts_id_in_place_of_missing_key(self) -> None:
+        item = _spec()
+        item["id"] = item.pop("key")
+        code, out, err = _cli("batch", "--input", "-", "--check-only", stdin=json.dumps([item]))
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(json.loads(out)["results"][0]["key"], item["id"])
+
     def test_batch_preflight_isolates_layout_and_schema_errors(self):
         tiny = dict(_spec(), key="tiny", frame=dict(FRAME, width=35, height=14))
         broken = dict(_spec(), key="mismatch", categories=["Only one"])
@@ -1137,6 +1171,19 @@ class DataVisualTests(unittest.TestCase):
         code, out, error = _cli("render", "--input", "-", "--check-only", stdin=spec)
         self.assertEqual((code, error), (0, ""))
         self.assertEqual(json.loads(out), dict(ok=True, key="net-sales", native=True))
+
+    def test_render_output_matches_stdout_and_preflight_skips_writes(self) -> None:
+        source = json.dumps(_spec("record_table"))
+        expected = _cli("render", "--input", "-", stdin=source)[1]
+        receipt = _cli("render", "--input", "-", "--check-only", stdin=source)
+        with tempfile.TemporaryDirectory() as tmp:
+            for flag in ("-o", "--output"):
+                path = Path(tmp) / f"{flag}.svg"
+                args = ("render", "--input", "-", flag, str(path))
+                self.assertEqual(_cli(*args, "--check-only", stdin=source), receipt)
+                self.assertFalse(path.exists())
+                self.assertEqual(_cli(*args, stdin=source), (0, "", ""))
+                self.assertEqual(path.read_text(encoding="utf-8"), expected)
 
     def test_invalid_input_and_overflow_never_emit_a_partial_group(self):
         bad = [dict(_spec(), key="A&B"), dict(_spec(), typo=True), dict(_spec(), native=1),

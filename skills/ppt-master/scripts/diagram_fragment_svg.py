@@ -6,9 +6,9 @@ Solve a measured diagram in page coordinates and emit a single group.
 See docs/diagram-fragment.md for the input and diagnostic contracts.
 
 Usage:
-    python3 scripts/diagram_fragment_svg.py recall --tag TAG [--tag TAG ...] [--limit 5]
+    python3 scripts/diagram_fragment_svg.py recall [TAG ...] [--tag TAG ...] [--limit 5]
     python3 scripts/diagram_fragment_svg.py describe [KIND ...] [--compact]
-    python3 scripts/diagram_fragment_svg.py render --input FILE_OR_DASH [--check-only] [--json-summary]
+    python3 scripts/diagram_fragment_svg.py render --input FILE_OR_DASH [-o PATH] [--check-only] [--json-summary]
     python3 scripts/diagram_fragment_svg.py batch --input FILE_OR_DASH [--check-only] [--output-dir DIR]
     python3 scripts/diagram_fragment_svg.py expand PROJECT_OR_SVG [PAGE.svg ...] [--check] [--json]
 
@@ -74,6 +74,7 @@ from fragment_batch import (  # noqa: E402
     FRAME_FIELDS,
     add_batch_parser,
     describe_fragments,
+    emit_fragment,
     frame_values,
     run_batch,
 )
@@ -105,7 +106,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     commands = parser.add_subparsers(dest="command", required=True)
     search = commands.add_parser("recall", help="Rank offline diagram matches for English or Chinese tags.")
-    search.add_argument("--tag", action="append", required=True, help="Repeat for additional semantic tags.")
+    search.add_argument("tags", nargs="*", metavar="TAG", help="One or more semantic tags or phrases.")
+    search.add_argument("--tag", action="append", default=[], help="Repeat for additional semantic tags.")
     search.add_argument("--limit", type=int, default=5, help="Maximum matches (default 5).")
     describe = commands.add_parser("describe", help="Print JSON schemas for one or more diagram kinds.")
     describe.add_argument("kind", nargs="*", metavar="KIND", help=", ".join(INPUTS))
@@ -113,6 +115,7 @@ def build_parser() -> argparse.ArgumentParser:
                           help="List variants and show required fields and a runnable example for the default.")
     render = commands.add_parser("render", help="Solve and verify one diagram.")
     render.add_argument("--input", required=True, metavar="FILE_OR_DASH", help="UTF-8 JSON file or - for stdin.")
+    render.add_argument("-o", "--output", type=Path, metavar="PATH", help="Write the SVG group instead of stdout.")
     render.add_argument("--check-only", action="store_true", help="Print the layout summary instead of SVG.")
     render.add_argument("--json-summary", action="store_true", help="Also write the layout summary to stderr.")
     add_batch_parser(commands)
@@ -129,6 +132,8 @@ def _describe_options(kind, variant, details):
     details.update(fields=caps.options, required=caps.required)
     if caps.default_style:
         details["default_item_style"] = caps.default_style
+    else:
+        details["required"] = (*caps.required, "item_style")
     if caps.styles != STYLES:
         details["item_style"] = caps.styles
     if caps.styles == STRUCTURAL_STYLES:
@@ -155,9 +160,10 @@ def _describe(kind):
         "style_required": "Supply item_style unless default_item_style is listed. Variant choices take precedence.",
         "frame": list(FRAME_FIELDS),
         "item_style": STYLES,
-        "theme": ["font_family", "title_font_family?", "title_size", "body_size", "surface or bg",
-                  "accent", "text", "secondary_text", "border or connector", "icon_stroke_width?",
-                  "palette? (2 to 8 #RRGGBB colors)", "shadow? (boolean)"],
+        "theme": ["font_family?", "title_font_family?", "title_size?", "body_size?",
+                  "surface? (defaults to bg or white)", "bg?", "accent?", "text?", "secondary_text?",
+                  "border?", "connector?", "icon_stroke_width?", "palette? (2 to 8 #RRGGBB colors)",
+                  "shadow? (boolean)"],
         "node": {"fields": list(Node.__annotations__),
                  "value": "progress-card or circular-progress only, finite 0 to 100, default 0",
                  "value_label": "progress-card, circular-progress or funnel metric",
@@ -231,12 +237,9 @@ def _describe_compact(kind):
         return {"items": {name: _describe_compact(name) for name in INPUTS}}
     variants = VARIANTS.get(kind, ())
     caps = capability(kind, variants[0] if variants else "")
-    example = dict(id="demo", kind=kind, frame=[0, 0, 800, 450], theme=dict(
-        font_family="Arial", title_size=24, body_size=18, surface="#FFFFFF", accent="#097E74",
-        text="#103145", secondary_text="#475568", border="#B7C7D2",
-    ))
+    example = dict(id="demo", kind=kind, frame=[0, 0, 800, 450], theme={"accent": "#097E74"})
     if not caps.default_style:
-        example["item_style"] = "card"
+        example["item_style"] = caps.styles[0]
     nodes = [dict(id=key, title=key.upper()) for key in "abcd"]
     if kind == "wordcloud":
         words = ("Plan", "Build", "Test", "Ship", "Learn", "Repeat")
@@ -501,7 +504,10 @@ def expand(path: Path, pages: Sequence[str | Path] = (), *, check: bool = False)
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
-    args = parser.parse_args(argv)
+    args, trailing = parser.parse_known_args(argv)
+    # argparse stops collecting positional tags at the first intervening option.
+    if trailing and (args.command != "recall" or any(arg.startswith("-") for arg in trailing)):
+        parser.error(f"unrecognized arguments: {' '.join(trailing)}")
     if args.command == "batch":
         return run_batch(args, _batch_diagram, layout=None)
     if args.command == "expand":
@@ -514,8 +520,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "recall":
         from diagram_layout.recall import recall
 
+        tags = args.tags + args.tag + trailing
+        if not tags:
+            parser.error("recall requires at least one positional TAG or --tag TAG")
         try:
-            print(_json(recall(args.tag, args.limit)))
+            print(_json(recall(tags, args.limit)))
         except ValueError as exc:
             print(_json(dict(status="error", issues=[{"message": str(exc)}])), file=sys.stderr)
             return 2
@@ -532,6 +541,8 @@ def main(argv: list[str] | None = None) -> int:
         if isinstance(raw, dict):
             diagnostic.update(kind=raw.get("kind"), frame=raw.get("frame"))
         spec, layout, fragment, issues = _preflight(raw, diagnostic)
+        if not issues and not args.check_only:
+            emit_fragment(fragment, args.output)
     except LayoutError as exc:
         issues = [{"nodes": exc.nodes, "message": str(exc)}]
     except (OSError, ValueError, OverflowError, RecursionError) as exc:
@@ -545,7 +556,8 @@ def main(argv: list[str] | None = None) -> int:
                          nodes=[dict(id=n.id, box=_box(layout.nodes[n.id].box)) for n in spec.nodes]))
     if args.json_summary:
         print(summary, file=sys.stderr)
-    print(summary if args.check_only else fragment)
+    if args.check_only:
+        print(summary)
     return 0
 
 

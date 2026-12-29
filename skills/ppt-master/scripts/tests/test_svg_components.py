@@ -173,6 +173,19 @@ class ComponentTests(unittest.TestCase):
         self._fragment('<g><path data-pptx-shape-name="{{label}}"/></g>', params={"label": {}})
         self.assertIn("data-pptx-shape-name", self._reject(_instance({"label": "  "})))
 
+    def test_unexpanded_preset_suggests_native_atoms_before_publication(self) -> None:
+        shorthand = '<g data-pptx-frame="0 0 100 50" data-pptx-preset="chevron" fill="#123456"/>'
+        for source in ("template", "file"):
+            with self.subTest(source=source):
+                if source == "template":
+                    self._define(item={"template": shorthand})
+                else:
+                    self._fragment(shorthand)
+                error = self._reject(_instance({}))
+                self.assertIn("data-pptx-preset", error)
+                self.assertIn("Draft.preset()", error)
+                self.assertIn("preset_shape_svg.py expand", error)
+
     def test_single_preset_file_keeps_placement_on_wrapper_and_exports(self) -> None:
         atom = render_preset_shape_fragment(
             "chevron", (0, 0, 200, 80), element_id="stage", adjustments={"adj": "25%"},

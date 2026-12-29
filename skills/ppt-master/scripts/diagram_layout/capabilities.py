@@ -63,9 +63,10 @@ class Capability:
 
 
 def _track(maximum: int, *, minimum: int = 3, directions: tuple = ("horizontal",),
-           connectors: tuple = ("none",), styles: tuple = STYLES) -> Capability:
+           connectors: tuple = ("none",), fixed_labels: bool = False) -> Capability:
     return Capability(fields=("nodes",), min_nodes=minimum, max_nodes=maximum, directions=directions,
-                      connectors=connectors, styles=styles)
+                      connectors=connectors, styles=STRUCTURAL_STYLES if fixed_labels else STYLES,
+                      default_style="card" if fixed_labels else None)
 
 
 _TREE = ("nodes", "edges", "root", "tree", "level_gap", "level_styles")
@@ -98,10 +99,10 @@ _TABLE = {
         "standard": Capability(fields=("nodes", "sizing", "per_row", "row_gap"), min_nodes=2,
                                directions=(*_HORIZONTAL, "switchback"),
                                connectors=("arrow", "line", "interlock", "none")),
-        "roadmap": _track(8, minimum=2, directions=_HORIZONTAL, styles=STRUCTURAL_STYLES),
-        "ascending-steps": _track(7, styles=STRUCTURAL_STYLES),
-        "zigzag-diamonds": _track(7, connectors=("line", "arrow", "none"), styles=STRUCTURAL_STYLES),
-        "winding-road": _track(8, directions=_VERTICAL, styles=STRUCTURAL_STYLES),
+        "roadmap": _track(8, minimum=2, directions=_HORIZONTAL, fixed_labels=True),
+        "ascending-steps": _track(7, fixed_labels=True),
+        "zigzag-diamonds": _track(7, connectors=("line", "arrow", "none"), fixed_labels=True),
+        "winding-road": _track(8, directions=_VERTICAL, fixed_labels=True),
         "funnel": _track(7, directions=_VERTICAL, connectors=("line",)),
         "color-snake": _track(8),
         "stairs-front": _track(7),
@@ -111,7 +112,7 @@ _TABLE = {
                                   required=("actors", "steps or interactions"), **_FIXED),
         "filter-mesh": Capability(fields=("inputs", "filters", "outputs"),
                                   required=("inputs", "filters", "outputs"), **_FIXED),
-        "ribbon-overlap": _track(6, styles=STRUCTURAL_STYLES),
+        "ribbon-overlap": _track(6, fixed_labels=True),
         "cylinders-3d": _track(6),
         "ascending-stairs-3d": _track(6),
         "zigzag-pucks-3d": _track(7, connectors=("line",)),
@@ -123,7 +124,7 @@ _TABLE = {
         "mindmap": Capability(fields=_TREE, required=_TREE_INPUT, directions=("left-right",),
                               connectors=_ELBOW, min_nodes=2),
         "architecture": Capability(fields=("layers", "nodes"), required=("layers or nodes",),
-                                   directions=("top-down",), connectors=("none",)),
+                                   directions=("top-down",), connectors=("none",), default_style="card"),
     },
     "swimlane": {
         "": Capability(fields=("nodes", "lanes", "edges"), required=("nodes", "lanes", "edges"), directions=_HORIZONTAL,
@@ -134,24 +135,24 @@ _TABLE = {
         "radial": Capability(fields=_CYCLE, required=_CYCLE, connectors=("arrow", "inward", "bidirectional", "line"),
                              min_nodes=3, max_nodes=8),
         "segmented-ring": Capability(fields=(*_CYCLE, "label_mode"), connectors=("none",),
-                                     min_nodes=3, max_nodes=8, styles=STRUCTURAL_STYLES),
+                                     min_nodes=3, max_nodes=8, styles=STRUCTURAL_STYLES, default_style="minimal-line"),
         "circle-arrows": Capability(fields=_CYCLE, connectors=("arrow",), min_nodes=3, max_nodes=6),
     },
     "quadrant": {
         "grid": Capability(fields=_QUADRANTS, required=("quadrants",), min_nodes=4, max_nodes=4, title_required=True),
         "quarter-circular": Capability(fields=_QUADRANTS, required=("quadrants",), min_nodes=4, max_nodes=4,
-                                       title_required=True, styles=STRUCTURAL_STYLES),
+                                       title_required=True, styles=STRUCTURAL_STYLES, default_style="minimal-line"),
     },
     "pyramid": {
         "": Capability(fields=("nodes", "tiers", "label_mode", "apex"), required=("nodes or tiers",),
                        directions=("up", "down"),
-                       min_nodes=3, max_nodes=6, styles=STRUCTURAL_STYLES),
+                       min_nodes=3, max_nodes=6, styles=STRUCTURAL_STYLES, default_style="card"),
     },
     "compare": {
         "paired-cards": Capability(fields=_BOARD, **_SIDE),
-        "mirror-bars": Capability(fields=_BOARD, styles=STRUCTURAL_STYLES, **_SIDE),
-        "opposing-arrows": Capability(fields=("sides",), styles=STRUCTURAL_STYLES, **_SIDE),
-        "venn": Capability(fields=(*_BOARD, "intersection"), styles=STRUCTURAL_STYLES, **_SIDE),
+        "mirror-bars": Capability(fields=_BOARD, styles=STRUCTURAL_STYLES, default_style="homePlate", **_SIDE),
+        "opposing-arrows": Capability(fields=("sides",), styles=STRUCTURAL_STYLES, default_style="card", **_SIDE),
+        "venn": Capability(fields=(*_BOARD, "intersection"), styles=STRUCTURAL_STYLES, default_style="card", **_SIDE),
         "hierarchy-left-right": Capability(fields=_BOARD, fixed_connector="elbow", **_SIDE),
     },
     "grid": {

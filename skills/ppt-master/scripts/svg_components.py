@@ -196,6 +196,11 @@ def _validate_fragment(name, root):
         if errors:
             raise ValueError(f"{name}: invalid preset fragment: {'; '.join(errors)}")
     for node in root.iter():
+        if "data-pptx-preset" in node.attrib:
+            raise ValueError(
+                f"{name}: unexpanded data-pptx-preset. Use Draft.preset() or run "
+                "preset_shape_svg.py expand to create native preset atoms first."
+            )
         for child in node:
             if child.tag not in _CHILDREN.get(node.tag, ()):
                 raise ValueError(f"{name}: invalid <{child.tag}> inside <{node.tag}>")

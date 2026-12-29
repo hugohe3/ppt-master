@@ -40,7 +40,7 @@ from .capabilities import (
     VARIANTS,
     capability,
 )
-from .colors import contrast_text, surface
+from .colors import contrast_text, readable, surface
 
 
 POSITIONS = ("top-left", "top-right", "bottom-left", "bottom-right")
@@ -204,11 +204,8 @@ def _icon_stroke_width(value, path):
 
 def _theme(raw):
     _fields(raw, {*Theme.__annotations__, "bg"}, "theme")
-    values = {"icon_stroke_width": 2, **raw}
-    for key, fallback in (("surface", "bg"), ("connector", "border"), ("border", "connector"),
-                          ("title_font_family", "font_family")):
-        values.setdefault(key, raw.get(fallback))
-    for key, value in values.items():
+    values = dict(raw)
+    for key, value in raw.items():
         path = "theme." + key
         if key.endswith("_family"):
             _string(value, path)
@@ -227,12 +224,18 @@ def _theme(raw):
                 raise ValueError("theme.shadow must be a boolean")
         else:
             values[key] = _color(value, path)
-    values.pop("bg", None)
-    values.setdefault("palette", ())
-    values.setdefault("shadow", False)
-    for key in Theme.__annotations__:
-        if key not in values:
-            raise ValueError(f"Missing theme.{key}")
+    family = values.setdefault("font_family", "Arial, Microsoft YaHei, sans-serif")
+    values.setdefault("title_font_family", family)
+    values.setdefault("title_size", 24)
+    values.setdefault("body_size", 18)
+    values.setdefault("icon_stroke_width", 2)
+    bg = values.setdefault("surface", values.pop("bg", "#FFFFFF"))
+    dark = contrast_text(bg) == "#FFFFFF"
+    values.setdefault("accent", "#38BDF8" if dark else "#097E74")
+    values.setdefault("text", readable("#F8FAFC" if dark else "#103145", bg))
+    values.setdefault("secondary_text", readable("#CBD5E1" if dark else "#475568", bg))
+    border = values.setdefault("border", values.get("connector", "#64748B" if dark else "#B7C7D2"))
+    values.setdefault("connector", border)
     return Theme(**values)
 
 
@@ -498,7 +501,12 @@ def parse_spec(raw: dict) -> Spec:
         raise ValueError("Each frame dimension must round to at least one DrawingML EMU")
     theme = _theme(raw.get("theme"))
     parser = INPUT_PARSERS.get(kind) or INPUT_PARSERS.get(variant)
-    style = _choice(raw.get("item_style", caps.default_style), caps.styles, "item_style")
+    if "item_style" not in raw:
+        if caps.default_style is None:
+            example = "chevron" if raw.get("connector") == "interlock" else caps.styles[0]
+            raise ValueError(f'item_style is required. Try "item_style": "{example}"')
+        raw = dict(raw, item_style=caps.default_style)
+    style = _choice(raw["item_style"], caps.styles, "item_style")
     directions = caps.directions or ("",)
     direction = _choice(raw.get("direction", directions[0]), directions, "direction")
     connectors = caps.connectors or (caps.fixed_connector,)

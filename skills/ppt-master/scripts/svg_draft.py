@@ -276,7 +276,8 @@ class Draft:
 
     def boolean(self, operation: str, operands: Sequence[dict], *, fill: Paint = "none", stroke: Paint = "none",
                 stroke_width: float = 1, dash: Dash = None, fill_rule: str | None = None,
-                piece_fills: Sequence[Paint] | None = None, elem_id: str | None = None) -> None:
+                piece_fills: Sequence[Paint] | None = None, exclude_cutters: bool = False,
+                elem_id: str | None = None) -> None:
         """Draw Boolean contours in local coordinates, cycling paints over sorted pieces."""
         from svg_to_pptx.shape_boolean import boolean_path_data
 
@@ -290,7 +291,7 @@ class Draft:
             # A bad later paint must not leave a partial assembly in the draft.
             for paint in piece_fills:
                 _paint("fill", paint)
-        paths = boolean_path_data(operation, operands)
+        paths = boolean_path_data(operation, operands, exclude_cutters=exclude_cutters)
         paints = piece_fills or (fill,)
         with self.group(elem_id) if elem_id and len(paths) > 1 else nullcontext():
             for index, data in enumerate(paths):

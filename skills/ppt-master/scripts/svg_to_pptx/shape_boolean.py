@@ -489,6 +489,11 @@ def render_boolean_spec_fragments(
         label = f"specs[{index}]" if len(items) > 1 else "spec"
         if not isinstance(raw_item, Mapping):
             raise ValueError(f"{label} must be a JSON object")
+        if "piece_fills" in raw_item:
+            if "fills" in raw_item:
+                raise ValueError(f"{label} cannot specify both fills and piece_fills")
+            raw_item = dict(raw_item)
+            raw_item["fills"] = raw_item.pop("piece_fills")
         unknown = sorted(set(raw_item) - _SPEC_ITEM_FIELDS)
         if unknown:
             raise ValueError(

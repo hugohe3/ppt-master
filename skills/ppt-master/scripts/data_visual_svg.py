@@ -7,14 +7,15 @@ See docs/data-visual.md for the authoring contract.
 
 Usage:
     python3 scripts/data_visual_svg.py describe [TYPE ...]
-    python3 scripts/data_visual_svg.py describe TYPE [TYPE ...] --compact
-    python3 scripts/data_visual_svg.py render --input FILE_OR_DASH [--check-only]
+    python3 scripts/data_visual_svg.py describe TYPE [TYPE ...] (--compact | --example)
+    python3 scripts/data_visual_svg.py render --input FILE_OR_DASH [--check-only] [-o PATH]
     python3 scripts/data_visual_svg.py batch --input FILE_OR_DASH [--check-only] [--output-dir DIR]
     python3 scripts/data_visual_svg.py expand PROJECT_OR_SVG
     python3 scripts/data_visual_svg.py verify PROJECT_OR_SVG [--tolerance PX] [--json]
 
 Examples:
     python3 scripts/data_visual_svg.py describe column_chart
+    python3 scripts/data_visual_svg.py describe line --example
     python3 scripts/data_visual_svg.py render --input - < chart.json
 
 Dependencies:
@@ -37,7 +38,12 @@ from console_encoding import configure_utf8_stdio, read_utf8_stdin  # noqa: E402
 
 configure_utf8_stdio()
 
-from fragment_batch import add_batch_parser, describe_fragments, run_batch  # noqa: E402
+from fragment_batch import (  # noqa: E402
+    add_batch_parser,
+    describe_fragments,
+    emit_fragment,
+    run_batch,
+)
 from visualization_layout import render  # noqa: E402
 from visualization_layout.expand import expand, load_spec  # noqa: E402
 from visualization_layout.spec import (  # noqa: E402
@@ -66,10 +72,16 @@ def _describe_scope(name: str) -> str:
     return chart if chart in CHARTS else name
 
 
-def _describe_inputs(parser, scopes, compact):
+def _describe_inputs(parser, args):
     """Keep template references separate from runnable generator schemas."""
+    scopes = args.scope
+    if args.example:
+        if not scopes or any(name not in CHARTS + TABLES for name in scopes):
+            parser.error("--example requires one or more concrete chart or table types")
+        examples = [info["example"] for info in describe_compact(scopes)["types"].values()]
+        return examples[0] if len(scopes) == 1 else examples
     kinds = [name for name in scopes if name != "box_plot"]
-    if compact:
+    if args.compact:
         if not scopes or any(k not in CHARTS + TABLES for k in kinds):
             parser.error("--compact requires one or more concrete chart or table types")
         result = describe_compact(kinds) if kinds else {"shared": {"fields": {}, "required": []}, "types": {}}
@@ -111,9 +123,13 @@ def main(argv: list[str] | None = None) -> int:
     schema.add_argument("scope", nargs="*", metavar="TYPE", type=_describe_scope,
                         help="chart, table, a shorthand (line, combo, box for the SVG template) or "
                              + ", ".join(CHARTS + TABLES))
-    schema.add_argument("--compact", action="store_true", help="Share fields and include runnable examples")
+    formats = schema.add_mutually_exclusive_group()
+    formats.add_argument("--compact", action="store_true", help="Share fields and include runnable examples")
+    formats.add_argument("--example", action="store_true",
+                         help="Print a render input for one type or a batch array for multiple types")
     generate = commands.add_parser("render", help="Emit one measured SVG group")
     generate.add_argument("--input", required=True, help="JSON file, or - for stdin")
+    generate.add_argument("-o", "--output", type=Path, metavar="PATH", help="Write UTF-8 SVG instead of stdout")
     generate.add_argument("--check-only", action="store_true", help="Return only a preflight receipt")
     add_batch_parser(commands)
     apply = commands.add_parser("expand", help="Expand keyed JSON stubs in place")
@@ -128,7 +144,7 @@ def main(argv: list[str] | None = None) -> int:
         return run_batch(args, _batch_visual, kind=None, type=None, native_ready=False)
     try:
         if args.command == "describe":
-            result = _describe_inputs(schema, args.scope, args.compact)
+            result = _describe_inputs(schema, args)
         elif args.command == "expand":
             result = expand(args.path)
         elif args.command == "verify":
@@ -142,7 +158,7 @@ def main(argv: list[str] | None = None) -> int:
             data = load_spec(source)
             group = render(data)
             if not args.check_only:
-                print(group)
+                emit_fragment(group, args.output)
                 return 0
             result = {"ok": True, "key": data["key"], "native": native_enabled(data)}
         print(json.dumps(result, ensure_ascii=False, separators=(",", ":")))

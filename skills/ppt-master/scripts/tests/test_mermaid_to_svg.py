@@ -295,6 +295,18 @@ class MermaidTests(unittest.TestCase):
         tiny = self._run("render", "--input", raw, "--frame", "0,0,3,4", "--check-only", status=2)
         self.assertEqual(tiny["min_required"], self._run("render", "--input", raw, "--check-only")["min_required"])
 
+    def test_render_output_aliases_preserve_standalone_svg_and_receipt(self) -> None:
+        code = "flowchart LR\nA[开始] --> B[完成]"
+        path = self.project / "flow.svg"
+        args = ("render", "--input", "-")
+        expected = self._run(*args, "--out", path, stdin=code)
+        svg = path.read_text(encoding="utf-8")
+        for flag in ("-o", "--output"):
+            with self.subTest(flag=flag):
+                path.write_text("unchanged", encoding="utf-8")
+                self.assertEqual(self._run(*args, flag, path, stdin=code), expected)
+                self.assertEqual(path.read_text(encoding="utf-8"), svg)
+
     def test_numbered_errors(self) -> None:
         for code in ("graph TD\nA -->", "graph LR\nA[(Bad]", "sequenceDiagram\nelse Who",
                      "stateDiagram\nstate S {", "graph TD\nA:::missing", "sequenceDiagram\nB->>A"):
