@@ -106,11 +106,38 @@ class CalibrateRoleWeightTests(unittest.TestCase):
             info, = json.loads(path.read_text(encoding='utf-8'))['font_diagnostics']
             self.assertEqual(info['target'], 'Georgia')
 
-    def test_role_argument_accepts_a_bold_suffix(self) -> None:
+    def test_role_argument_distinguishes_size_from_optional_weight(self) -> None:
         from text_measure import _role_argument
 
         self.assertEqual(_role_argument('title:Arial:36'), ('title', 'Arial', 36.0, 'normal'))
-        self.assertEqual(_role_argument('title:Arial:36:bold'), ('title', 'Arial', 36.0, 'bold'))
+        self.assertEqual(_role_argument('title:Arial:100'), ('title', 'Arial', 100.0, 'normal'))
+        for weight in ('normal', 'bold', *(str(n) for n in range(100, 1000, 100))):
+            with self.subTest(weight=weight):
+                self.assertEqual(
+                    _role_argument(f'title:Arial:36:{weight}'), ('title', 'Arial', 36.0, weight),
+                )
+
+    def test_numeric_weight_calibrates_the_requested_face_and_size(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            result = _run_cli(
+                'calibrate', tmp, '--role', 'body:Calibri:24:700', '--role', 'title:Calibri:24:bold', '--json',
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        body = payload['roles']['body']
+        self.assertEqual((body['family'], body['size'], body['weight']), ('Calibri', 24, '700'))
+        self.assertEqual(body['latin_chars_per_100px'], payload['roles']['title']['latin_chars_per_100px'])
+        self.assertTrue(any('body' in note and 'bold' in note for note in payload['notes']))
+
+    def test_role_rejects_invalid_weight_before_writing_calibration(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            for weight in ('750', 'heavy', ''):
+                with self.subTest(weight=weight):
+                    result = _run_cli('calibrate', tmp, '--role', f'body:Calibri:24:{weight}')
+                    self.assertEqual(result.returncode, 2)
+                    self.assertIn('invalid WEIGHT', result.stderr)
+                    self.assertIn('700', result.stderr)
+            self.assertFalse((Path(tmp) / 'validation').exists())
 
     def test_bold_role_calibrates_wider(self) -> None:
         from text_measure import _calibration_payload
@@ -403,6 +430,34 @@ class WrapUnitTests(unittest.TestCase):
 
 
 class TextMeasureTests(unittest.TestCase):
+    def test_font_aliases_preserve_literal_dash_and_json_shapes(self) -> None:
+        width = measure_text('-', family='Arial', size=24, weight='700')
+        for command, options, expected in (
+            ('measure', (), [{'text': '-', 'width': width}]),
+            ('wrap', ('--max-width', '200', '--x', '0', '--dy', '28'),
+             {'lines': ['-'], 'widths': [width], 'max_width': 200, 'height': 1.2 * 24}),
+            ('box', ('--x', '0', '--y', '24', '--lines', '1'),
+             {'x': 0, 'y': 3.6, 'top': 3.6, 'width': round(width, 2), 'height': 28.8, 'bottom': 32.4}),
+        ):
+            with self.subTest(command=command):
+                result = _run_cli(
+                    command, '-', *options, '--font-family', 'Arial', '--font-size', '24',
+                    '--font-weight', '700', '--json',
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout), expected)
+
+    def test_help_explains_stdin_and_measure_json_array(self) -> None:
+        for command in ('measure', 'wrap', 'box'):
+            with self.subTest(command=command):
+                result = _run_cli(command, '--help')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                help_text = ' '.join(result.stdout.split())
+                self.assertIn('--stdin', help_text)
+                self.assertIn('"-" is literal', help_text)
+                self.assertIn('measure --json', help_text)
+                self.assertIn('JSON array [{"text": ..., "width": ...}]', help_text)
+
     def test_measure_matches_checker_estimator(self) -> None:
         run = {
             'text': SAMPLE,

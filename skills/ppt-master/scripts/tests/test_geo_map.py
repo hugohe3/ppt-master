@@ -88,6 +88,15 @@ class GeoMapCliTests(unittest.TestCase):
         self.assertCountEqual([p["id"] for p in data["points"]], [p["id"] for p in points])
         return data
 
+    def test_slide_frame_spellings_preserve_negative_origins(self) -> None:
+        for frame in (("--slide-frame", "-10", "20", "400", "200"), ("--slide-frame", "-10 20 400 200"),
+                      ("--slide-frame", "-10,20,400,200"), ("--slide-frame", "-10, 20, 400, 200"),
+                      ("--slide-frame=-1e1,20,400,200",)):
+            with self.subTest(frame=frame):
+                data = self._map([dict(id="center", lon=0, lat=0)], *frame)
+                self.assertEqual(data["slide_frame"], [-10, 20, 400, 200])
+                self.assertEqual(data["points"][0]["slide_x"], 190)
+
     def test_project_fits_image_and_arcs_without_io_side_effects(self):
         arcs = self._input("arcs.json", [
             {"from": "left", "to": "right", "lift": 0.2},
@@ -411,7 +420,9 @@ class GeoMapCliTests(unittest.TestCase):
             ["--size", "0x200"], ["--dpi", "0"], ["--projection", "mercator"],
             ["--dpi", "1000000000"], ["--bounds", "0,0,1e-305,1e-305"],
             ["--bounds", "10,20,5,30"], ["--bounds", "0,0,180,91"],
-            ["--slide-frame", "1,2,3,0"], ["--coast-width", "nan"], ["--land", "red"],
+            ["--slide-frame", "1,2,3,0"], ["--slide-frame", "0 0 nan 2"],
+            ["--slide-frame", "1,2,3"], ["--slide-frame", "1,2,,3,4"], ["--slide-frame", "1 2 3 4 5"],
+            ["--slide-frame", "inf", "0", "3", "4"], ["--coast-width", "nan"], ["--land", "red"],
             ["--points", self._input("bad.json", [{"id": "a", "lon": False, "lat": 0}])],
             ["--points", self._input("duplicates.json", [CITIES[0], CITIES[0]])],
             ["--points", self._input("range.json", [{"id": "a", "lon": 181, "lat": 0}])],

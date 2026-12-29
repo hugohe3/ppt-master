@@ -65,6 +65,7 @@ _DASHARRAY_RE = re.compile(
 )
 _PATH_COORD_RE = re.compile(r"[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?")
 _INTEGER_RE = re.compile(r"[+-]?\d+")
+_ADJUSTMENT_HINT = "Use '33%' or '222deg' or integer 'val 33000'."
 _DEG_UNIT_RE = re.compile(r"([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*deg", re.IGNORECASE)
 _PCT_UNIT_RE = re.compile(r"([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*%")
 _ADJUSTMENT_PREFIX = "data-pptx-av-"
@@ -1194,7 +1195,7 @@ def normalize_preset_adjustments(
         elif isinstance(value, float):
             if not math.isfinite(value) or not value.is_integer():
                 raise ValueError(
-                    f"Numeric adjustment {name!r} must be a finite integer"
+                    f"Numeric adjustment {name!r} must be a finite integer. {_ADJUSTMENT_HINT}"
                 )
             formula = f"val {int(value)}"
         else:
@@ -1222,7 +1223,8 @@ _normalize_adjustments = normalize_preset_adjustments
 def _validate_adjustments(
     preset: str,
     adjustments: Mapping[str, str | int | float],
-) -> None:
+) -> EvaluatedPresetGeometry | None:
+    """Validate formulas and return their reference-frame evaluation when supplied."""
     registry = get_preset_registry()
     if preset not in registry:
         raise ValueError(f"Unknown DrawingML preset shape: {preset!r}")
@@ -1242,11 +1244,11 @@ def _validate_adjustments(
             else:
                 if _INTEGER_RE.fullmatch(parts[1]) is None:
                     raise ValueError(
-                        f"Adjustment {name!r} val operand must be an integer "
-                        "coordinate"
+                        f"Adjustment {name!r} val operand must be an integer coordinate. "
+                        f"{_ADJUSTMENT_HINT}"
                     )
     if not adjustments:
-        return
+        return None
     try:
         evaluated = registry.evaluate(
             preset,
@@ -1263,6 +1265,7 @@ def _validate_adjustments(
             raise ValueError(
                 f"Adjustment {name!r} evaluates outside OOXML coordinate range"
             )
+    return evaluated
 
 
 def _validate_ring_paint(

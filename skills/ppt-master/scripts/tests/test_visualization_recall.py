@@ -212,6 +212,18 @@ class VisualizationRecallTests(unittest.TestCase):
                 })
         self.assertLess(brief_size, verbose_size * 0.15)
 
+    def test_validate_bare_key_reports_family_grammar_and_examples(self) -> None:
+        code, out, err = _invoke("validate", "column_chart")
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(out), {"valid": [], "invalid": ["column_chart"]})
+        self.assertIn("'column_chart' must use canonical family/key grammar", err)
+        self.assertIn("chart/column_chart", err)
+        self.assertIn("table/record_table", err)
+        self.assertNotIn("no-template-match", err)
+        self.assertIn("no-template-match", _invoke("validate", "column_chart", "chart/unknown")[2])
+        self.assertEqual(_invoke("validate", "--family", "chart", "column_chart"),
+                         _invoke("validate", "chart/column_chart"))
+
     def test_validate_never_discards_invalid_identifiers(self) -> None:
         code, out, err = _invoke("validate", "中文")
         self.assertEqual(code, 1)

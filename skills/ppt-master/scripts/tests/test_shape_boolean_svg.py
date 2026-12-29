@@ -69,6 +69,7 @@ class BooleanExpansionTests(unittest.TestCase):
 
     def test_describe_example_is_executable_and_idempotent(self) -> None:
         contract = self._cli("describe")
+        self.assertEqual(self._cli("describe", "--compact"), contract)
         self.assertEqual(set(contract["operations"]),
                          {"union", "intersect", "subtract", "combine", "xor", "fragment", "partition"})
         self.assertEqual(set(contract["operands"]), {"rect", "ellipse", "circle", "polygon", "path", "preset", "text"})

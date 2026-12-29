@@ -45,6 +45,7 @@ _SCRIPTS = Path(__file__).resolve().parent
 if str(_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS))
 
+from cli_args import expand_rect_args  # noqa: E402
 from composition_methods import attach_methods, browse_methods  # noqa: E402
 from console_encoding import configure_utf8_stdio  # noqa: E402
 from pptx_effects import picture_effect_attributes  # noqa: E402
@@ -780,16 +781,19 @@ def _shortlist(matches, rank):
     return result
 
 
-def reference_candidates(catalog: list[dict], job: str, items: int, images: int | None, *,
-                         reserve: tuple[float, float, float, float] | None = None,
-                         technique: str | None = None, aspects=None, frame=None, reorder=False,
-                         family: str | None = None, method: str | None = None) -> list[dict]:
-    """Prefer a known relationship and item count. Zero available photos does not veto sourcing."""
+def _validate_reserve(reserve):
     if reserve is not None:
         x, y, w, h = reserve
         if not (0 <= x < x+w <= 1 and 0 <= y < y+h <= 1):
             raise ValueError("Use fractional X Y W H entirely inside the working area for --reserve")
 
+
+def reference_candidates(catalog: list[dict], job: str, items: int, images: int | None, *,
+                         reserve: tuple[float, float, float, float] | None = None,
+                         technique: str | None = None, aspects=None, frame=None, reorder=False,
+                         family: str | None = None, method: str | None = None) -> list[dict]:
+    """Prefer a known relationship and item count. Zero available photos does not veto sourcing."""
+    _validate_reserve(reserve)
     if reorder and aspects is None:
         raise ValueError("Supply picture aspects to allow reordering")
     if aspects is not None and images not in (None, len(aspects)):
@@ -1207,7 +1211,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--technique", choices=sorted({*TREATMENTS.values(), "alpha-gradient"}),
                         help="Restrict reference matches to one observed treatment")
     parser.add_argument("--reserve", type=float, nargs=4, metavar=("X", "Y", "W", "H"),
-                        help="Prefer studies with this area clear of pictures and charts, in fractions of the frame")
+                        help="Prefer studies clear of pictures and charts here. Use frame fractions X Y W H or X,Y,W,H")
     sources = parser.add_mutually_exclusive_group()
     sources.add_argument("--catalog", type=str, help="Use only the supplied content-free catalog")
     sources.add_argument("--no-local", action="store_true",
@@ -1216,7 +1220,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="Output coordinates, e.g. 64 80 1152 520 in slide units or 0 0 1 1 for fractions")
     parser.add_argument("--gap", type=float,
                         help="Job layout gutter in frame units (default 16, or 0 inside the unit square)")
-    args = parser.parse_args(argv)
+    args = parser.parse_args(expand_rect_args(argv, "--reserve"))
     try:
         if args.preview and (args.methods or args.no_local):
             raise ValueError("Use --preview with --page, --job, or a filtered --list (--family/--method/--group)")
@@ -1317,6 +1321,8 @@ def main(argv: list[str] | None = None) -> int:
                                        "study.photos(files, group='views') or ids=names. "
                                        "Check asset_needs before sourcing; optional techniques= apply to linked slots only.")
                     break
+        else:
+            _validate_reserve(args.reserve)
         if args.frame:
             for option in options:
                 option["boxes"] = composition_regions(option["job"], args.items, args.frame, gap=args.gap)

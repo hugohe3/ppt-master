@@ -719,6 +719,18 @@ class LayoutTests(unittest.TestCase):
             self.assertIn("reorder", peers)
             self.assertNotIn("count=", peers)
 
+    def test_reserve_cli_accepts_packed_fractions_and_rejects_out_of_bounds(self) -> None:
+        query = ["--catalog", str(self._study_file()), "--job", "compare", "--items", "2", "--reserve"]
+        expected = self._recall_json(*query, "0", ".72", "1", ".28")
+        for packed in ("0 .72 1 .28", "0,.72,1,.28", "0, .72, 1, .28"):
+            with self.subTest(packed=packed):
+                self.assertEqual(self._recall_json(*query, packed), expected)
+        for bad in ("0 .72 1 .29", "0,0,0,1", "0,0,nan,1"):
+            with self.subTest(bad=bad), redirect_stderr(StringIO()) as err:
+                self.assertEqual(recall([*query, bad]), 1)
+                self.assertIn("--reserve", err.getvalue())
+                self.assertEqual(recall(["--job", "compare", "--items", "2", "--no-local", "--reserve", bad]), 1)
+
     def test_recall_keeps_normalized_frame_and_reservation_units_separate(self) -> None:
         with redirect_stdout(StringIO()) as out:
             self.assertEqual(recall(["--job", "collection", "--job", "inspect", "--items", "4",

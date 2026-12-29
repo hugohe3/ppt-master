@@ -184,7 +184,8 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
-    subparsers.add_parser("describe", help="Print the Boolean spec and handoffs as compact JSON.")
+    schema = subparsers.add_parser("describe", help="Print the Boolean spec and handoffs as compact JSON.")
+    schema.add_argument("--compact", action="store_true", help="Print compact JSON (the default).")
     apply = subparsers.add_parser("expand", help="Materialize empty Boolean groups in svg_output.")
     apply.add_argument("project", type=Path, help="Project directory or one svg_output slide.")
     apply.add_argument("pages", type=Path, nargs="*", metavar="PAGE.svg", help="Optional slide filenames.")

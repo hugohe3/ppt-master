@@ -41,13 +41,50 @@ from fragment_batch import add_batch_parser, describe_fragments, run_batch  # no
 from visualization_layout import render  # noqa: E402
 from visualization_layout.expand import expand, load_spec  # noqa: E402
 from visualization_layout.spec import (  # noqa: E402
+    BARS,
     CHARTS,
+    DUAL,
     TABLES,
     LayoutError,
     describe,
     describe_compact,
     native_enabled,
 )
+
+
+def _describe_scope(name: str) -> str:
+    """Resolve short chart names without changing the JSON render contract."""
+    if name in ("column", "bar"):
+        raise argparse.ArgumentTypeError(
+            f"{name!r} is ambiguous. Choose a single-series, grouped or stacked type from {', '.join(BARS)}"
+        )
+    if name in ("combo", "combo_chart"):
+        return DUAL
+    if name in ("box", "boxplot", "box_plot", "box_plot_chart"):
+        return "box_plot"
+    chart = f"{name}_chart"
+    return chart if chart in CHARTS else name
+
+
+def _describe_inputs(parser, scopes, compact):
+    """Keep template references separate from runnable generator schemas."""
+    kinds = [name for name in scopes if name != "box_plot"]
+    if compact:
+        if not scopes or any(k not in CHARTS + TABLES for k in kinds):
+            parser.error("--compact requires one or more concrete chart or table types")
+        result = describe_compact(kinds) if kinds else {"shared": {"fields": {}, "required": []}, "types": {}}
+    elif kinds or not scopes:
+        result = describe_fragments(parser, kinds, ("chart", "table", *CHARTS, *TABLES), describe)
+        if len(kinds) == 1 and len(scopes) > 1:
+            result = {"items": {kinds[0]: result}}
+    else:
+        result = {}
+    if "box_plot" in scopes:
+        from visualization_catalog import resolve_visualization_reference, visualization_resolution_payload
+
+        entry = resolve_visualization_reference("chart/box_plot_chart")
+        result["templates"] = {"box_plot": dict(visualization_resolution_payload(entry), summary=entry.summary)}
+    return result
 
 
 def _batch_visual(data, result):
@@ -71,8 +108,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     schema = commands.add_parser("describe", help="Print JSON schemas for one or more types or families")
-    schema.add_argument("scope", nargs="*", metavar="TYPE",
-                        help="chart, table or " + ", ".join(CHARTS + TABLES))
+    schema.add_argument("scope", nargs="*", metavar="TYPE", type=_describe_scope,
+                        help="chart, table, a shorthand (line, combo, box for the SVG template) or "
+                             + ", ".join(CHARTS + TABLES))
     schema.add_argument("--compact", action="store_true", help="Share fields and include runnable examples")
     generate = commands.add_parser("render", help="Emit one measured SVG group")
     generate.add_argument("--input", required=True, help="JSON file, or - for stdin")
@@ -90,12 +128,7 @@ def main(argv: list[str] | None = None) -> int:
         return run_batch(args, _batch_visual, kind=None, type=None, native_ready=False)
     try:
         if args.command == "describe":
-            if args.compact:
-                if not args.scope or any(k not in CHARTS + TABLES for k in args.scope):
-                    schema.error("--compact requires one or more concrete chart or table types")
-                result = describe_compact(args.scope)
-            else:
-                result = describe_fragments(schema, args.scope, ("chart", "table", *CHARTS, *TABLES), describe)
+            result = _describe_inputs(schema, args.scope, args.compact)
         elif args.command == "expand":
             result = expand(args.path)
         elif args.command == "verify":

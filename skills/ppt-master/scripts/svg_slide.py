@@ -3081,6 +3081,7 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(required=True)
     describe = commands.add_parser("describe", help="Print the Python API card")
     describe.add_argument("topic", nargs="?", metavar="{text,photo}", help="Show text or picture placement")
+    describe.add_argument("--compact", action="store_true", help="Print the compact API card (the default)")
     args = parser.parse_args(argv)
     if args.topic == "text":
         from inspect import signature

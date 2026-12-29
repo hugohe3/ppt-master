@@ -7,7 +7,7 @@ See docs/diagram-fragment.md for the input and diagnostic contracts.
 
 Usage:
     python3 scripts/diagram_fragment_svg.py recall --tag TAG [--tag TAG ...] [--limit 5]
-    python3 scripts/diagram_fragment_svg.py describe [KIND ...]
+    python3 scripts/diagram_fragment_svg.py describe [KIND ...] [--compact]
     python3 scripts/diagram_fragment_svg.py render --input FILE_OR_DASH [--check-only] [--json-summary]
     python3 scripts/diagram_fragment_svg.py batch --input FILE_OR_DASH [--check-only] [--output-dir DIR]
     python3 scripts/diagram_fragment_svg.py expand PROJECT_OR_SVG [PAGE.svg ...] [--check] [--json]
@@ -109,6 +109,8 @@ def build_parser() -> argparse.ArgumentParser:
     search.add_argument("--limit", type=int, default=5, help="Maximum matches (default 5).")
     describe = commands.add_parser("describe", help="Print JSON schemas for one or more diagram kinds.")
     describe.add_argument("kind", nargs="*", metavar="KIND", help=", ".join(INPUTS))
+    describe.add_argument("--compact", action="store_true",
+                          help="List variants and show required fields and a runnable example for the default.")
     render = commands.add_parser("render", help="Solve and verify one diagram.")
     render.add_argument("--input", required=True, metavar="FILE_OR_DASH", help="UTF-8 JSON file or - for stdin.")
     render.add_argument("--check-only", action="store_true", help="Print the layout summary instead of SVG.")
@@ -221,6 +223,39 @@ def _describe(kind):
         else:
             _describe_options(name, "", section)
     return result
+
+
+def _describe_compact(kind):
+    """Show one minimal input for the first (default) variant of each kind."""
+    if kind is None:
+        return {"items": {name: _describe_compact(name) for name in INPUTS}}
+    variants = VARIANTS.get(kind, ())
+    caps = capability(kind, variants[0] if variants else "")
+    example = dict(id="demo", kind=kind, frame=[0, 0, 800, 450], theme=dict(
+        font_family="Arial", title_size=24, body_size=18, surface="#FFFFFF", accent="#097E74",
+        text="#103145", secondary_text="#475568", border="#B7C7D2",
+    ))
+    if not caps.default_style:
+        example["item_style"] = "card"
+    nodes = [dict(id=key, title=key.upper()) for key in "abcd"]
+    if kind == "wordcloud":
+        words = ("Plan", "Build", "Test", "Ship", "Learn", "Repeat")
+        example["words"] = [dict(text=word, weight=i) for i, word in enumerate(words, 1)]
+    elif kind in ("columns", "compare"):
+        key = "columns" if kind == "columns" else "sides"
+        example[key] = [dict(nodes[0], items=[nodes[2]]), dict(nodes[1], items=[nodes[3]])]
+    elif kind == "quadrant":
+        example["quadrants"] = nodes
+    elif kind == "hierarchy":
+        example["tree"] = dict(nodes[0], children=[nodes[1]])
+    elif kind == "swimlane":
+        example.update(lanes=[dict(id="team", label="Team")],
+                       nodes=[dict(n, lane="team") for n in nodes[:2]], edges=[["a", "b"]])
+    else:
+        example["nodes"] = nodes[:caps.min_nodes]
+        if kind == "relation":
+            example["edges"] = [["a", "b"], ["a", "c"]]
+    return dict(kind=kind, required=list(example), variants=variants, example=example)
 
 
 def _unique_keys(pairs):
@@ -486,7 +521,8 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         return 0
     if args.command == "describe":
-        print(_json(describe_fragments(parser, args.kind, INPUTS, _describe)))
+        describe = _describe_compact if args.compact else _describe
+        print(_json(describe_fragments(parser, args.kind, INPUTS, describe)))
         return 0
 
     diagnostic = dict(status="error", kind=None, frame=None, min_required=dict(width=None, height=None))

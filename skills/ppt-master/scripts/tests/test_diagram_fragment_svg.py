@@ -767,6 +767,25 @@ class DiagramFragmentTests(unittest.TestCase):
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(json.loads(out), {"items": expected})
 
+    def test_compact_describe_examples_render_for_every_kind(self) -> None:
+        full = json.loads(_invoke("describe")[1])
+        catalog = json.loads(_invoke("describe", "--compact")[1])["items"]
+        self.assertEqual(set(catalog), set(diagram_fragment_svg.INPUTS))
+        for kind, card in catalog.items():
+            with self.subTest(kind=kind):
+                code, out, err = _invoke("describe", kind, "--compact")
+                self.assertEqual((code, err), (0, ""))
+                self.assertEqual(json.loads(out), card)
+                self.assertLess(len(out), len(_invoke("describe", kind)[1]))
+                self.assertEqual(card["variants"], full[kind].get("variant", []))
+                self.assertEqual(card["example"]["kind"], kind)
+                self.assertEqual(set(card["required"]), set(card["example"]))
+                self._render(card["example"])
+        self.assertIn("item_style", catalog["sequence"]["required"])
+        self.assertNotIn("item_style", catalog["relation"]["required"])
+        pair = json.loads(_invoke("describe", "sequence", "grid", "--compact")[1])
+        self.assertEqual(pair, {"items": {k: catalog[k] for k in ("sequence", "grid")}})
+
     def test_describe_unknown_kind_never_prints_partial_schemas(self) -> None:
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err), self.assertRaises(SystemExit) as caught:

@@ -44,6 +44,7 @@ if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
 import geo_map_sources as sources  # noqa: E402
+from cli_args import expand_rect_args  # noqa: E402
 from console_encoding import configure_utf8_stdio  # noqa: E402
 
 configure_utf8_stdio()
@@ -674,8 +675,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--arcs",
         help='JSON file path or inline JSON array of {"from":"01","to":"02","lift":0.15}.',
     )
-    parser.add_argument("--slide-frame", type=_rectangle, metavar="X,Y,W,H",
-                        help="On-slide rectangle (default: 0,0,width,height).")
+    parser.add_argument("--slide-frame", type=float, nargs=4, metavar=("X", "Y", "W", "H"),
+                        help="On-slide rectangle as X Y W H or X,Y,W,H (default: 0,0,width,height).")
     parser.add_argument("--output", type=Path, help="PNG basemap path.")
     parser.add_argument("--svg-out", type=Path, help="Vector SVG path, reusable as an external <image> asset.")
     parser.add_argument("--fragment-out", type=Path, metavar="PATH",
@@ -785,6 +786,8 @@ def _validate(args: argparse.Namespace) -> list[Path]:
         args.fills = _fills(args.fills)
     _validate_bounds(args)
     args.slide_frame = args.slide_frame or (0, 0, *args.size)
+    if not all(map(math.isfinite, args.slide_frame)):
+        raise ValueError("--slide-frame values must be finite")
     if min(args.slide_frame[2:]) <= 0:
         raise ValueError("--slide-frame width and height must be positive")
     # PNG pHYs encodes pixels per metre as an unsigned 32-bit integer.
@@ -950,8 +953,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     # argparse otherwise interprets a leading negative CSV value as an option.
     tokens = []
-    for arg in sys.argv[1:] if argv is None else argv:
-        if tokens and tokens[-1] in ("--bounds", "--slide-frame", "--frame") and re.match(r"-[\d.]", arg):
+    for arg in expand_rect_args(argv, "--slide-frame"):
+        if tokens and tokens[-1] in ("--bounds", "--frame") and re.match(r"-[\d.]", arg):
             tokens[-1] += "=" + arg
         else:
             tokens.append(arg)

@@ -260,8 +260,22 @@ class MermaidTests(unittest.TestCase):
         self.assertEqual(len(g.findall("./g[@data-pptx-prst='ellipse'][@data-pptx-shape-name]")), 4)
         self.assertTrue({"Working", "check goods", "finish", "ready"} <= set(g.itertext()))
 
+    def test_frame_spellings_and_range_checks(self) -> None:
+        args = ("render", "--input", "-", "--frame")
+        code = "flowchart LR\nA --> B"
+        for frame in (("500", "220", "380", "380"), ("500 220 380 380",),
+                      ("500,220,380,380",), ("500, 220, 380, 380",)):
+            with self.subTest(frame=frame):
+                group = self._run(*args, *frame, stdin=code)
+                self.assertEqual(group.get("data-pptx-bounds"), "500 220 380 380")
+        for bad in ("-1,0,380,380", "0 0 0 380", "0,0,380,nan"):
+            with self.subTest(bad=bad):
+                error = self._run(*args, bad, stdin=code, status=2)
+                self.assertIn("expected frame", error["error"])
+
     def test_cli_file_and_json(self) -> None:
         schema = self._run("describe")
+        self.assertEqual(self._run("describe", "--compact"), schema)
         self.assertEqual(schema["kinds"], ["flowchart", "sequenceDiagram", "stateDiagram-v2"])
         self.assertEqual(ET.fromstring(schema["stub"]).get("data-pptx-mermaid"), "1")
         raw = self.project / "demo.mmd"

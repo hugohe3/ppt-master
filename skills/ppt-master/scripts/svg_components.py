@@ -454,7 +454,8 @@ def expand(path: Path) -> dict:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Materialize project-local SVG components.")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("describe", help="Print the manifest and instance contract as JSON")
+    schema = commands.add_parser("describe", help="Print the manifest and instance contract as JSON")
+    schema.add_argument("--compact", action="store_true", help="Print compact JSON (the default)")
     apply = commands.add_parser("expand", help="Expand explicit empty groups in svg_output")
     apply.add_argument("path", type=Path, help="Project directory or one svg_output slide")
     return parser

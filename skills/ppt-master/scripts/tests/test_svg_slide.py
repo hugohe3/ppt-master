@@ -1811,6 +1811,7 @@ class PageTests(unittest.TestCase):
 
     def test_describe_text_lists_live_placement_api(self) -> None:
         text = _run_cli("svg_slide.py", "describe", "text")
+        self.assertEqual(_run_cli("svg_slide.py", "describe", "text", "--compact"), text)
         for term in ("Slide.measure_text(", "Group.text(", "Group.text_stack(", "Group.accent_bar(", "Group.text_box(", "box_h"):
             self.assertIn(term, text)
         with self.assertRaisesRegex(AssertionError, "data_visual_svg.py describe TYPE"):
@@ -1818,6 +1819,7 @@ class PageTests(unittest.TestCase):
 
     def test_describe_cli(self) -> None:
         card = _run_cli("svg_slide.py", "describe")
+        self.assertEqual(_run_cli("svg_slide.py", "describe", "--compact"), card)
         self.assertLess(len(card), 5000)
         self.assertLessEqual(len(card.splitlines()), 60)
         self.assertIn(f'FONT = "{self.slide.font}"', card)

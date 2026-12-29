@@ -38,6 +38,7 @@ from project_specs import parse_markdown_artifact, parse_spec_lock  # noqa: E402
 from svg_to_pptx.drawingml.elements import (  # noqa: E402
     _monospace_advance_em, estimate_single_line_text_frame_width,
 )
+from svg_to_pptx.drawingml.text_properties import parse_project_font_weight  # noqa: E402
 from svg_to_pptx.drawingml.utils import (  # noqa: E402
     get_font_advances, is_cjk_char, parse_font_family, split_project_text_clusters,
 )
@@ -73,6 +74,8 @@ _BREAKABLE_SPACE_RE = re.compile(r'[^\S\u00a0\u2007\u202f]+')
 # space-delimited run (soft hyphen, zero-width space, em-dash).
 _STANDALONE_BREAK_CHARS = frozenset('\u00ad\u200b\u2014')
 _WEIGHTS = ('normal', 'bold', '100', '200', '300', '400', '500', '600', '700', '800', '900')
+_BOLD_WEIGHTS = frozenset(weight for weight in _WEIGHTS if parse_project_font_weight(weight).value)
+_ROLE_METAVAR = 'NAME:FAMILY:SIZE[:WEIGHT]'
 _CALIBRATION_CJK_SAMPLE = '天地玄黄宇宙洪荒日月盈昃辰宿列张寒来暑往'
 _CALIBRATION_LATIN_SAMPLE = 'Clear Slides Make Big Ideas Easy to See.'
 _CALIBRATION_CAPS_SAMPLE = 'CLEAR SLIDES MAKE BIG IDEAS EASY TO SEE.'
@@ -526,15 +529,13 @@ def text_box(
 
 
 def _role_argument(value: str) -> tuple[str, str, float, str]:
-    weight = 'normal'
-    parts = value.rsplit(':', 1)
-    if len(parts) == 2 and parts[1].strip().casefold() in _ROLE_WEIGHTS:
-        value, weight = parts[0], parts[1].strip().casefold()
-    try:
-        name_and_family, raw_size = value.rsplit(':', 1)
-        name, family = name_and_family.split(':', 1)
-    except ValueError as exc:
-        raise argparse.ArgumentTypeError('expected NAME:FAMILY:SIZE[:bold]') from exc
+    parts = value.split(':')
+    if len(parts) not in (3, 4):
+        raise argparse.ArgumentTypeError(f'expected {_ROLE_METAVAR}')
+    name, family, raw_size = parts[:3]
+    weight = parts[3].strip().casefold() if len(parts) == 4 else 'normal'
+    if weight not in _WEIGHTS:
+        raise argparse.ArgumentTypeError(f'invalid WEIGHT {weight!r}, choose from {", ".join(_WEIGHTS)}')
     name, family = name.strip().casefold(), family.strip()
     if not name or not family:
         raise argparse.ArgumentTypeError('expected non-empty NAME and FAMILY')
@@ -543,9 +544,6 @@ def _role_argument(value: str) -> tuple[str, str, float, str]:
     except (argparse.ArgumentTypeError, ValueError) as exc:
         raise argparse.ArgumentTypeError('SIZE must be a positive finite number') from exc
     return name, family, size, weight
-
-
-_ROLE_WEIGHTS = frozenset({'normal', 'bold'})
 
 
 def _ordered_roles(roles: dict[str, tuple[str, float]]) -> list[tuple[str, str, float]]:
@@ -816,7 +814,7 @@ def _calibration_payload(
 
 def _preview_face(target: str, weight: str, characters: set[str]) -> dict:
     """Check the matched face's own coverage before any glyph fallback."""
-    pattern = target + (':weight=bold' if weight == 'bold' else '')
+    pattern = target + (':weight=bold' if weight in _BOLD_WEIGHTS else '')
     try:
         result = subprocess.run(
             ['fc-match', '-f', '%{family}\n%{charset}', '--', pattern],
@@ -1028,7 +1026,7 @@ def _run_calibrate(args: argparse.Namespace) -> int:
     lock_path = project_path / 'spec_lock.md'
     if not lock_path.is_file() and not args.role:
         print(
-            'Calibration requires spec_lock.md or at least one --role NAME:FAMILY:SIZE[:bold] entry.',
+            f'Calibration requires spec_lock.md or at least one --role {_ROLE_METAVAR} entry.',
             file=sys.stderr,
         )
         return 2
@@ -1090,7 +1088,9 @@ def _run_calibrate(args: argparse.Namespace) -> int:
                 'no design_spec.md in this project (Quick Mode writes none), so the '
                 '--outline column has no §IX source and stays empty'
             )
-        bold_roles = sorted(name for name, row in merged_roles.items() if row.get('weight') == 'bold')
+        bold_roles = sorted(
+            name for name, row in merged_roles.items() if row.get('weight') in _BOLD_WEIGHTS
+        )
         payload['notes'].append(
             'rates for ' + ', '.join(bold_roles) + ' are measured at bold weight'
             if bold_roles else
@@ -1116,9 +1116,12 @@ def _run_calibrate(args: argparse.Namespace) -> int:
 
 
 def _add_style_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument('--size', type=_positive_float, required=True)
-    parser.add_argument('--family', default='Calibri')
-    parser.add_argument('--weight', choices=_WEIGHTS, default='normal')
+    parser.add_argument('--size', '--font-size', type=_positive_float, required=True)
+    parser.add_argument('--family', '--font-family', default='Calibri')
+    parser.add_argument(
+        '--weight', '--font-weight', choices=_WEIGHTS, default='normal', metavar='WEIGHT',
+        help=f'Choose from {", ".join(_WEIGHTS)}.',
+    )
     parser.add_argument('--letter-spacing', type=_bounded_float, default=0.0)
     parser.add_argument(
         '--no-headroom',
@@ -1132,21 +1135,34 @@ def build_parser() -> argparse.ArgumentParser:
         description='Measure, wrap, and calibrate SVG authoring text.'
     )
     subparsers = parser.add_subparsers(dest='command', required=True)
+    measurement_help = (
+        'A positional "-" is literal text. Use measure --stdin for piped lines. '
+        'measure --json always returns a JSON array [{"text": ..., "width": ...}], even for one line.'
+    )
 
-    measure = subparsers.add_parser('measure', help='Measure single-line text.')
+    measure = subparsers.add_parser('measure', help='Measure single-line text.', epilog=measurement_help)
     measure.add_argument('text', metavar='TEXT', nargs='*')
-    measure.add_argument('--stdin', action='store_true')
+    measure.add_argument('--stdin', action='store_true', help='Measure each UTF-8 input line instead of TEXT.')
+    measure.add_argument('--json', action='store_true', help='Return an array of text and width pairs.')
 
-    wrap = subparsers.add_parser('wrap', help='Wrap one paragraph.')
+    wrap = subparsers.add_parser('wrap', help='Wrap one paragraph.', epilog=measurement_help)
     wrap.add_argument('text', metavar='TEXT', nargs='?')
-    wrap.add_argument('--stdin', action='store_true')
+    wrap.add_argument('--stdin', action='store_true', help='Read one UTF-8 paragraph instead of TEXT.')
+    wrap.add_argument(
+        '--json', action='store_true', help='Return an object with lines, widths, max_width and height.',
+    )
     wrap.add_argument('--max-width', type=_positive_float, required=True)
     wrap.add_argument('--x', type=_bounded_float, required=True)
     wrap.add_argument('--dy', type=_positive_float, required=True)
     wrap.add_argument('--y', type=_bounded_float)
 
-    box = subparsers.add_parser('box', help='Calculate text-block bounds.')
-    box.add_argument('text', metavar='TEXT', nargs='*')
+    box = subparsers.add_parser('box', help='Calculate text-block bounds.', epilog=measurement_help)
+    box.add_argument(
+        'text', metavar='TEXT', nargs='*', help='One TEXT per line or use --width. No --stdin for box.',
+    )
+    box.add_argument(
+        '--json', action='store_true', help='Return a bounds object with x, y, width, height, top and bottom.',
+    )
     box.add_argument('--x', type=_bounded_float, required=True)
     box.add_argument('--y', type=_bounded_float, required=True)
     box.add_argument('--lines', type=_positive_int, required=True)
@@ -1171,14 +1187,14 @@ def build_parser() -> argparse.ArgumentParser:
         action='append',
         type=_role_argument,
         default=[],
-        metavar='NAME:FAMILY:SIZE[:bold]',
-        help='Typography role to calibrate, e.g. body:"Microsoft YaHei":20; '
-             'repeatable. Adds or overrides that role whether or not '
+        metavar=_ROLE_METAVAR,
+        help='Typography role to calibrate, e.g. body:"Microsoft YaHei":20:700. '
+             f'WEIGHT accepts {", ".join(_WEIGHTS)}. '
+             'Repeatable. Adds or overrides that role whether or not '
              'spec_lock.md exists (FAMILY replaces the role\'s font stack).',
     )
     calibrate.add_argument('--json', action='store_true')
     for command in (measure, wrap, box):
-        command.add_argument('--json', action='store_true')
         _add_style_arguments(command)
     return parser
 

@@ -30,6 +30,7 @@ _SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
+from cli_args import expand_rect_args  # noqa: E402
 from console_encoding import configure_utf8_stdio, read_utf8_stdin  # noqa: E402
 
 configure_utf8_stdio()
@@ -162,7 +163,7 @@ def _render(args):
     if args.id is not None:
         spec["id"] = args.id
     if args.frame is not None:
-        spec["frame"] = list(map(float, args.frame.split(",")))
+        spec["frame"] = args.frame
     if args.theme is not None:
         if not isinstance(spec.get("theme", {}), dict):
             raise ValueError("expected theme object")
@@ -188,10 +189,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Run one Mermaid command."""
     parser = argparse.ArgumentParser(description="Compile Mermaid diagrams into native Office SVG.")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("describe", help="Show syntax, defaults and inline stub")
+    schema = commands.add_parser("describe", help="Show syntax, defaults and inline stub")
+    schema.add_argument("--compact", action="store_true", help="Print compact JSON (the default)")
     render = commands.add_parser("render", help="Compile Mermaid or a JSON spec")
     render.add_argument("--input", required=True, help="Mermaid or JSON file, or - for stdin")
-    render.add_argument("--frame", metavar="X,Y,W,H")
+    render.add_argument("--frame", type=float, nargs=4, metavar=("X", "Y", "W", "H"),
+                        help="Slide rectangle as X Y W H or X,Y,W,H")
     render.add_argument("--id")
     render.add_argument("--theme", metavar="JSON")
     render.add_argument("--out", type=Path)
@@ -199,7 +202,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     inline = commands.add_parser("expand", help="Expand selected inline stubs in svg_output")
     inline.add_argument("project", type=Path)
     inline.add_argument("pages", nargs="*")
-    args = parser.parse_args(argv)
+    args = parser.parse_args(expand_rect_args(argv, "--frame"))
     try:
         if args.command == "describe":
             result = describe()

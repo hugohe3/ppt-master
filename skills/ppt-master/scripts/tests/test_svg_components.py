@@ -91,6 +91,7 @@ class ComponentTests(unittest.TestCase):
 
     def test_describe_supplies_an_executable_example(self) -> None:
         description = self._cli("describe")
+        self.assertEqual(self._cli("describe", "--compact"), description)
         self.assertIn("svg_components.json", description["file"])
         self.assertIn("svg_draft.py", description["source"])
         self.manifest.write_text(json.dumps(description["manifest"]), encoding="utf-8")

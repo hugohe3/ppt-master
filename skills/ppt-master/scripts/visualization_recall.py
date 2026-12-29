@@ -228,6 +228,7 @@ def _resolve_validation_value(
 
 def _run_validate(args: argparse.Namespace) -> int:
     invalid: list[str] = []
+    needs_recall = False
     resolved: dict[str, tuple[str, VisualizationEntry]] = {}
     for raw in dict.fromkeys(args.keys):
         value = raw.strip()
@@ -237,8 +238,12 @@ def _run_validate(args: argparse.Namespace) -> int:
                 args.family,
                 allow_legacy_bare=args.legacy_bare,
             )
-        except VisualizationCatalogError:
+        except VisualizationCatalogError as exc:
             invalid.append(raw)
+            if "/" not in value and args.family == "all" and not args.legacy_bare:
+                print(f"Error: {exc}. Try chart/column_chart or table/record_table.", file=sys.stderr)
+            else:
+                needs_recall = True
         else:
             # Only deduplicate successfully resolved identifiers by case.
             resolved.setdefault(value.casefold(), (value, entry))
@@ -261,7 +266,7 @@ def _run_validate(args: argparse.Namespace) -> int:
             for raw, entry in sorted(valid_entries, key=lambda item: item[0])
         ]
     print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
-    if invalid:
+    if needs_recall:
         mapping_name = (
             "page_charts"
             if args.legacy_output or args.legacy_bare
@@ -273,8 +278,7 @@ def _run_validate(args: argparse.Namespace) -> int:
             "recording the custom fallback in the page's Section IX block.",
             file=sys.stderr,
         )
-        return 1
-    return 0
+    return 1 if invalid else 0
 
 
 def _add_family_argument(parser: argparse.ArgumentParser) -> None:

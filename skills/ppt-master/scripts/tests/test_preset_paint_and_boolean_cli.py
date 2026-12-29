@@ -24,6 +24,7 @@ from pptx_to_svg.preset_authoring import (  # noqa: E402
     render_preset_shape_fragment,
     validate_authored_preset_tree,
 )
+from pptx_to_svg.preset_shorthand import expand_preset_shorthands_in_svg_text  # noqa: E402
 from svg_quality.checker import SVGQualityChecker  # noqa: E402
 from svg_to_pptx.drawingml.converter import convert_svg_to_slide_shapes  # noqa: E402
 
@@ -447,6 +448,60 @@ class ShapeBooleanCliErgonomicsTests(unittest.TestCase):
 
 
 class PresetHumanUnitsRotateAndScaleGuardTests(unittest.TestCase):
+    def _preset_cli(self, *args: str, status: int = 0) -> str:
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            self.assertEqual(preset_shape_svg.main(args), status, err.getvalue())
+        if status:
+            self.assertEqual(out.getvalue(), "")
+            return err.getvalue()
+        return out.getvalue()
+
+    def test_packed_frames_match_four_numbers_in_describe_and_render(self) -> None:
+        for args in (("describe", "blockArc", "--compact"),
+                     ("render", "blockArc", "--id", "arc", "--fill", "#2563EB")):
+            expected = self._preset_cli(*args, "--frame", "500", "220", "380", "380")
+            for frame in ("500 220 380 380", "500,220,380,380", "500, 220, 380, 380"):
+                with self.subTest(args=args, frame=frame):
+                    self.assertEqual(self._preset_cli(*args, "--frame", frame), expected)
+            for bad in ("0 0 0 380", "0,0,380,inf"):
+                with self.subTest(args=args, bad=bad):
+                    self.assertIn("frame", self._preset_cli(*args, "--frame", bad, status=1))
+        connector = self._preset_cli("render", "--frame", "-10,20,380,0", "straightConnector1",
+                                     "--id", "link", "--object-kind", "connector", "--stroke", "#123456")
+        self.assertEqual(ET.fromstring(connector).get("data-pptx-frame"), "-10 20 380 0")
+
+    def test_invalid_adjustments_fail_identically_with_and_without_frame(self) -> None:
+        frame = ("--frame", "500 220 380 380")
+        for value, hint in (("0.33", "integer coordinate"), ("val 0.33", "integer coordinate"),
+                            ("1e-3", "integer coordinate"), ("99999999999999999", "OOXML coordinate range")):
+            adjust = ("--adjust", f"adj3={value}")
+            with self.subTest(value=value):
+                error = self._preset_cli("render", "blockArc", *frame, "--id", "arc", "--fill", "#123456",
+                                         *adjust, status=1)
+                self.assertEqual(self._preset_cli("describe", "blockArc", *adjust, status=1), error)
+                self.assertEqual(self._preset_cli("describe", "blockArc", *frame, *adjust, status=1), error)
+                self.assertIn(hint, error)
+                if hint == "integer coordinate":
+                    for unit in ("33%", "222deg", "val 33000"):
+                        self.assertIn(unit, error)
+
+    def test_raw_integer_adjustments_survive_shorthand_copy(self) -> None:
+        payload = json.loads(self._preset_cli("describe", "blockArc", "--adjust", "adj1=222deg",
+                                              "--adjust", "adj3=33"))
+        self.assertEqual(payload["data-pptx-adj"], "adj1=222deg; adj3=33")
+        by_name = {item["name"]: item for item in payload["adjustments"]}
+        self.assertEqual(by_name["adj3"]["formula"], "val 33")
+        self.assertEqual(by_name["adj3"]["evaluated_human"], "0.033%")
+        self.assertEqual(by_name["adj1"]["evaluated_human"], "222deg")
+        svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">'
+               '<g id="arc" data-pptx-preset="blockArc" data-pptx-frame="0 0 380 380" '
+               f'data-pptx-adj="{payload["data-pptx-adj"]}" stroke="#2563EB"/></svg>')
+        expanded, _, _ = expand_preset_shorthands_in_svg_text(svg)
+        group = ET.fromstring(expanded)[0]
+        self.assertEqual(group.get("data-pptx-av-adj3"), "val 33")
+        self.assertEqual(group.get("data-pptx-av-adj1"), "val 13320000")
+
     def test_preset_human_units_deg_pct_and_rotate_roundtrip_native(self) -> None:
         arc_frag = render_preset_shape_fragment(
             "blockArc",
@@ -547,31 +602,26 @@ class PresetHumanUnitsRotateAndScaleGuardTests(unittest.TestCase):
                 )
 
     def test_preset_describe_emits_unit_hints_human_defaults_and_evaluated_values(self) -> None:
-        out, err = io.StringIO(), io.StringIO()
-        with redirect_stdout(out), redirect_stderr(err):
-            code = preset_shape_svg.main(["describe", "blockArc", "--compact"])
-        self.assertEqual(code, 0, err.getvalue())
-        payload = json.loads(out.getvalue())
+        payload = json.loads(self._preset_cli("describe", "blockArc", "--compact"))
         by_name = {entry["name"]: entry for entry in payload["adjustments"]}
+        self.assertIn("adj3=val 25000", payload["data-pptx-adj"])
         self.assertEqual(by_name["adj1"]["unit_hint"], "angle (deg or 60000/deg)")
         self.assertEqual(by_name["adj1"]["default_human"], "180deg")
         self.assertEqual(by_name["adj3"]["unit_hint"], "ratio (% or 100000=100%)")
         self.assertEqual(by_name["adj3"]["default_human"], "25%")
 
-        out, err = io.StringIO(), io.StringIO()
-        with redirect_stdout(out), redirect_stderr(err):
-            code = preset_shape_svg.main([
-                "describe", "blockArc", "--compact",
-                "--adjust", "adj1=90deg", "--adjust", "adj3=20%",
-            ])
-        self.assertEqual(code, 0, err.getvalue())
-        payload2 = json.loads(out.getvalue())
+        payload2 = json.loads(self._preset_cli(
+            "describe", "blockArc", "--compact", "--adjust", "adj1=90deg", "--adjust", "adj3=20%",
+        ))
         by_name2 = {entry["name"]: entry for entry in payload2["adjustments"]}
         self.assertEqual(by_name2["adj1"]["formula"], "val 5400000")
         self.assertEqual(by_name2["adj1"]["default_formula"], "val 10800000")
         self.assertEqual(by_name2["adj1"]["evaluated_value"], 5400000)
+        self.assertEqual(by_name2["adj1"]["evaluated_human"], "90deg")
         self.assertEqual(by_name2["adj3"]["formula"], "val 20000")
         self.assertEqual(by_name2["adj3"]["evaluated_value"], 20000)
+        self.assertEqual(by_name2["adj3"]["evaluated_human"], "20%")
+        self.assertEqual(payload2["data-pptx-adj"], "adj1=90deg; adj3=20%")
 
     def test_nonuniform_scale_on_aspect_sensitive_preset_checker_and_custgeom_fallback(self) -> None:
         chev = render_preset_shape_fragment(
