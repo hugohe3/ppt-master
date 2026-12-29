@@ -42,7 +42,12 @@ def attach_methods(path: Path, rows: list[dict]) -> None:
                         continue
                     if key in annotations or key not in by_id:
                         raise ValueError(f"Duplicate or unknown study {key}")
+                    featured = entry.get("featured", False)
+                    if type(featured) is not bool:
+                        raise ValueError(f"Invalid featured flag for group {group}")
                     info = dict(method=name, study_group=group, study_id=key, cue=entry["cue"])
+                    if featured:
+                        info["featured"] = True
                     if key in cases:
                         info["boundary_case"] = True
                     if key in index["foreground_slots"]:
@@ -64,6 +69,7 @@ def browse_methods(rows: list[dict], method: str | None = None) -> list[dict]:
     """Show one available example per method or group, respecting catalog selection."""
     indexed = [r for r in rows if "_method_order" in r and (not method or r["method"] == method)]
     entries = {}
+    featured_groups: dict[str, set[str]] = {}
     for row in sorted(indexed, key=lambda r: r["_method_order"]):
         key = row["study_group"] if method else row["method"]
         if key not in entries:
@@ -71,8 +77,13 @@ def browse_methods(rows: list[dict], method: str | None = None) -> list[dict]:
                         page=row["page"], job=row["job"], studies=0)
             if method:
                 item.update(study_group=key, cue=row["cue"])
+                if row.get("featured"):
+                    item["featured"] = True
             else:
-                item.update(guide=row["_method_guide"])
+                item.update(guide=row["_method_guide"], featured_groups=0)
             entries[key] = item
         entries[key]["studies"] += 1
+        if not method and row.get("featured"):
+            featured_groups.setdefault(key, set()).add(row["study_group"])
+            entries[key]["featured_groups"] = len(featured_groups[key])
     return list(entries.values())

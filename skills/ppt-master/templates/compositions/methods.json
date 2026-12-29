@@ -13,47 +13,47 @@
     "quiet-field": {
       "guide": "Set type against a quiet part of the scene. Reposition the image boundary when the headline grows.",
       "groups": {
-        "B446": {"cue": "Protect the subject of a full-page image, then set the title in its quietest area. Find a new opening whenever the picture changes.", "variants": ["B516", "B545"]},
-        "B512": {"cue": "Lead from the upper left to the lower right across a wide image. Keep the other corners quiet and align the two passages if they need direct comparison.", "variants": ["B513"]},
-        "C004": {"cue": "Span the join between two areas with a short headline. Move the whole line onto one background if contrast changes across the join.", "variants": ["C173"]},
-        "C013": {"cue": "Set the height of the caption rows first. Fill the remaining band with the strongest part of the scene and keep dense text clear of busy detail.", "variants": ["C015"]},
-        "B183": {"cue": "Pair a wide image with a narrower passage. Let the words cross the image edge only where the picture leaves enough contrast.", "cases": ["B184"], "variants": ["B188"]},
-        "B532": {"cue": "Run a quiet image strip beneath the columns. Align closing notes with their columns or span the strip with a shared conclusion.", "variants": ["B536", "B543"]}
+        "B446": {"cue": "Protect the subject of a full-page image, then set the title in its quietest area. Find a new opening whenever the picture changes.", "variants": ["B516", "B545"], "featured": true},
+        "B512": {"cue": "Lead from the upper left to the lower right across a wide image. Keep the other corners quiet and align the two passages if they need direct comparison.", "variants": ["B513"], "featured": true},
+        "C004": {"cue": "Span the join between two areas with a short headline. Move the whole line onto one background if contrast changes across the join.", "variants": ["C173"], "featured": true},
+        "C013": {"cue": "Set the height of the caption rows first. Fill the remaining band with the strongest part of the scene and keep dense text clear of busy detail.", "variants": ["C015"], "featured": true},
+        "B183": {"cue": "Pair a wide image with a narrower passage. Let the words cross the image edge only where the picture leaves enough contrast.", "cases": ["B184"], "variants": ["B188"], "featured": true},
+        "B532": {"cue": "Run a quiet image strip beneath the columns. Align closing notes with their columns or span the strip with a shared conclusion.", "variants": ["B536", "B543"], "featured": true}
       }
     },
     "split-focus": {
       "guide": "Reserve enough width for the longest explanation. Give the rest to a clear subject beside it.",
       "groups": {
-        "B452": {"cue": "Give one side to the common subject and group its explanations on the other. Keep a straight text margin even when the picture edge curves.", "cases": ["B190"], "variants": ["B007", "B097", "B217", "B450", "B451", "B453", "B454", "B497", "B523", "C010", "C012", "C019", "C020", "C168", "C169", "C170", "C196"]},
-        "B517": {"cue": "Set the headline beside a single subject, leaving room in the direction it faces. Rewrap the title to keep the subject intact.", "variants": ["B448", "B518"]},
-        "B506": {"cue": "Anchor a list with one image on the left. Pair a short label with each explanation and split a long list into columns.", "variants": ["B519", "B527", "B541"]},
-        "C118": {"cue": "Stack equal-width landscape views beside a longer passage so both read downward. Place tall views side by side to preserve vertical detail.", "variants": ["C041"]},
-        "C112": {"cue": "Keep the inset aligned with its outer frame when the view changes. Give the explanation a separate column and put any shared summary below.", "variants": ["C117"]}
+        "B452": {"cue": "Give one side to the common subject and group its explanations on the other. Keep a straight text margin even when the picture edge curves.", "cases": ["B190"], "variants": ["B007", "B097", "B217", "B450", "B451", "B453", "B454", "B497", "B523", "C010", "C012", "C019", "C020", "C168", "C169", "C170", "C196"], "featured": true},
+        "B517": {"cue": "Set the headline beside a single subject, leaving room in the direction it faces. Rewrap the title to keep the subject intact.", "variants": ["B448", "B518"], "featured": true},
+        "B506": {"cue": "Anchor a list with one image on the left. Pair a short label with each explanation and split a long list into columns.", "variants": ["B519", "B527", "B541"], "featured": true},
+        "C118": {"cue": "Stack equal-width landscape views beside a longer passage so both read downward. Place tall views side by side to preserve vertical detail.", "variants": ["C041"], "featured": true},
+        "C112": {"cue": "Keep the inset aligned with its outer frame when the view changes. Give the explanation a separate column and put any shared summary below.", "variants": ["C117"], "featured": true}
       }
     },
     "contour-notes": {
       "guide": "Arrange notes around a subject's silhouette. Check whether each label describes one feature or a group.",
       "groups": {
-        "C007": {"cue": "Bring the subject up from the bottom edge and space short labels around its upper arc. Move longer explanations into side columns.", "variants": ["C005", "C006", "C008"]},
-        "C003": {"cue": "Let the picture contour divide the page. Fit short phrases along its edge and reserve the widest opening for the longest passage.", "variants": ["C009", "C014"]},
-        "B544": {"cue": "Place a common subject near an edge and arrange notes in a half circle around it. Give the middle note the most clearance and draw the ends closer.", "variants": ["B463"]},
-        "B511": {"cue": "Let a semicircular picture enter from one side. Align the adjacent stages on straight axes and clear the widest point of the arc.", "variants": ["B476"]},
-        "C016": {"cue": "Keep the central subject visible and place each note on the side nearest its target. Align the inner ends of the two text columns.", "variants": ["C017", "C109", "C162", "C200"]},
-        "C081": {"cue": "Arrange image sectors around one center and place notes on the nearest side. If there are fewer notes than sectors, label the groups they describe.", "cases": ["C082"]},
-        "C044": {"cue": "Join views into a semicircle around a shared title. Move captions to the rim when the center narrows and keep faces clear of the tips.", "variants": ["C080"]}
+        "C007": {"cue": "Bring the subject up from the bottom edge and space short labels around its upper arc. Move longer explanations into side columns.", "variants": ["C005", "C006", "C008"], "featured": true},
+        "C003": {"cue": "Let the picture contour divide the page. Fit short phrases along its edge and reserve the widest opening for the longest passage.", "variants": ["C009", "C014"], "featured": true},
+        "B544": {"cue": "Place a common subject near an edge and arrange notes in a half circle around it. Give the middle note the most clearance and draw the ends closer.", "variants": ["B463"], "featured": true},
+        "B511": {"cue": "Let a semicircular picture enter from one side. Align the adjacent stages on straight axes and clear the widest point of the arc.", "variants": ["B476"], "featured": true},
+        "C016": {"cue": "Keep the central subject visible and place each note on the side nearest its target. Align the inner ends of the two text columns.", "variants": ["C017", "C109", "C162", "C200"], "featured": true},
+        "C081": {"cue": "Arrange image sectors around one center and place notes on the nearest side. If there are fewer notes than sectors, label the groups they describe.", "cases": ["C082"], "featured": true},
+        "C044": {"cue": "Join views into a semicircle around a shared title. Move captions to the rim when the center narrows and keep faces clear of the tips.", "variants": ["C080"], "featured": true}
       }
     },
     "visual-priority": {
       "guide": "Protect the defining gesture of the lead. Use equal visual weight when the material gives peers equal standing.",
       "groups": {
-        "C127": {"cue": "Enlarge the central view and reduce the flanking views in matching steps. Keep key details clear of overlaps and captions on a separate line.", "cases": ["C198"], "variants": ["C086", "C114", "C125", "C126", "C128", "C135", "C144"]},
-        "C130": {"cue": "Give each end of the row a lead image. Reduce the paired views toward a central gap and keep the outer images equal in scale for peers.", "variants": ["C129"]},
-        "C096": {"cue": "Cluster related views beside a separate text column. Give the main view room to stay recognizable or use equal windows for peers.", "cases": ["C189"], "variants": ["C131", "C146"]},
-        "C098": {"cue": "Extend the edges of a large central diamond into parallel rows of smaller ones. Check each corner crop and equalize the windows for peers."},
-        "B487": {"cue": "Size the central opening around the main subject first. Let the side views converge on it and ease the overlap where detail matters.", "cases": ["B489", "C079"], "variants": ["B495"]},
-        "C197": {"cue": "Taper the side views inward toward the main object below the title. Lower their contrast if they compete with the center."},
-        "C028": {"cue": "Offset smaller views over quiet edges of the largest image. Keep the opposite side for copy and separate the views when full edges matter.", "variants": ["C026", "C029", "C084", "C115"]},
-        "B469": {"cue": "Stagger overlapping views along a diagonal beside the explanation. Adjust each offset until the visible strip identifies its subject.", "variants": ["B460", "B481"]}
+        "C127": {"cue": "Enlarge the central view and reduce the flanking views in matching steps. Keep key details clear of overlaps and captions on a separate line.", "cases": ["C198"], "variants": ["C086", "C114", "C125", "C126", "C128", "C135", "C144"], "featured": true},
+        "C130": {"cue": "Give each end of the row a lead image. Reduce the paired views toward a central gap and keep the outer images equal in scale for peers.", "variants": ["C129"], "featured": true},
+        "C096": {"cue": "Cluster related views beside a separate text column. Give the main view room to stay recognizable or use equal windows for peers.", "cases": ["C189"], "variants": ["C131", "C146"], "featured": true},
+        "C098": {"cue": "Extend the edges of a large central diamond into parallel rows of smaller ones. Check each corner crop and equalize the windows for peers.", "featured": true},
+        "B487": {"cue": "Size the central opening around the main subject first. Let the side views converge on it and ease the overlap where detail matters.", "cases": ["B489", "C079"], "variants": ["B495"], "featured": true},
+        "C197": {"cue": "Taper the side views inward toward the main object below the title. Lower their contrast if they compete with the center.", "featured": true},
+        "C028": {"cue": "Offset smaller views over quiet edges of the largest image. Keep the opposite side for copy and separate the views when full edges matter.", "variants": ["C026", "C029", "C084", "C115"], "featured": true},
+        "B469": {"cue": "Stagger overlapping views along a diagonal beside the explanation. Adjust each offset until the visible strip identifies its subject.", "variants": ["B460", "B481"], "featured": true}
       }
     },
     "peer-rhythm": {
@@ -78,7 +78,7 @@
         "B379": {"cue": "Index details in the left view and repeat each key beside a pair of aligned fields on the right. Keep each key close to its target."},
         "B012": {"cue": "Set labels, explanations and notes in rows above a horizontal index. Repeat keys where an index entry points to a specific row."},
         "B172": {"cue": "Stack related examples on one side and center a single shared note beside them. Widen the note area when the conclusion needs more space."},
-        "C199": {"cue": "Align the inputs across rows and end each row with a larger image and its caption. Group inputs this way only when they share that result."}
+        "C199": {"cue": "Align the inputs across rows and end each row with a larger image and its caption. Group inputs this way only when they share that result.", "featured": true}
       }
     },
     "group-span": {
@@ -88,12 +88,12 @@
         "B089": {"cue": "Span each parent heading over its own columns. Keep siblings close and leave a larger gap where the next category starts.", "variants": ["B101", "B230"]},
         "B030": {"cue": "Let each horizontal band use the column count its content needs. Keep the outer edges aligned and mark any links between levels.", "variants": ["B040", "B044", "B103", "B180"]},
         "B313": {"cue": "Run a strip of short labels through the middle. Span each explanation above or below the pair it describes and separate unrelated entries.", "variants": ["B301", "B321", "B345", "B360", "B367"]},
-        "B362": {"cue": "Set one column per stage and widen it to cover all its pictures. Keep the stage heading and explanation aligned with the outer edges of that set."},
+        "B362": {"cue": "Set one column per stage and widen it to cover all its pictures. Keep the stage heading and explanation aligned with the outer edges of that set.", "featured": true},
         "B322": {"cue": "Place a shared statement in a wide block that spans its related items. Use the narrower columns for details unique to each stage.", "variants": ["B340", "B348", "B349", "B359"]},
         "B214": {"cue": "Align the column headings and let each column divide its space to suit the evidence. Repeat the same fields when direct comparison matters.", "variants": ["B010", "B011"]},
         "B206": {"cue": "Develop each side in the same order with its own subdivisions. Leave a wider central gap and use the full width for a shared conclusion.", "variants": ["B229"]},
-        "B484": {"cue": "Keep the picture cluster beside the overview. Give the items below their own full-width row when picture and item counts differ."},
-        "C215": {"cue": "Set broad claims across the top and give the details below an independent column rhythm. Group details under a claim only when the link is explicit."},
+        "B484": {"cue": "Keep the picture cluster beside the overview. Give the items below their own full-width row when picture and item counts differ.", "featured": true},
+        "C215": {"cue": "Set broad claims across the top and give the details below an independent column rhythm. Group details under a claim only when the link is explicit.", "featured": true},
         "B378": {"cue": "Space the main stages across a row and use the gaps to name confirmed links. Keep notes under their stages and span the row with the conclusion."}
       }
     },
@@ -108,7 +108,7 @@
         "B365": {"cue": "Keep a clear middle space between short notes on either side. If the center has several parts, align each note with the part it explains.", "cases": ["B395"], "variants": ["B302", "B373", "B387", "B389", "B390"]},
         "B028": {"cue": "Join two sides of unequal density with a short transition in the middle. Give more width to the side that needs fuller explanation."},
         "B045": {"cue": "List conditions on the left and use short markers in the middle to identify each branch. Align paired responses on the right with their condition."},
-        "C030": {"cue": "Turn both views toward a shared comparison question in the middle. Move a longer question into a band above or below the pair.", "variants": ["C025", "C031", "C171", "C174"]},
+        "C030": {"cue": "Turn both views toward a shared comparison question in the middle. Move a longer question into a band above or below the pair.", "variants": ["C025", "C031", "C171", "C174"], "featured": true},
         "C218": {"cue": "Stack shared stages down the center. Place each pair of labels close to its stage and extend the corresponding explanations outward."}
       }
     },
@@ -124,10 +124,10 @@
     "shared-criteria": {
       "guide": "Match the same criterion across both sides. Preserve missing positions so later comparisons stay aligned.",
       "groups": {
-        "B445": {"cue": "Keep both charts at the same height and share labels in the middle. Give each chart its own caption when categories differ."},
+        "B445": {"cue": "Keep both charts at the same height and share labels in the middle. Give each chart its own caption when categories differ.", "featured": true},
         "B157": {"cue": "Use equal widths and the same question order on both sides. Let the longer response in each pair set the height of that row.", "variants": ["B140", "B149", "B209"]},
         "B151": {"cue": "Put each comparison criterion once in the central gap. Align both answers with it and increase row height together when either wraps.", "variants": ["B065", "B121", "B158", "B171"]},
-        "C070": {"cue": "Give each object a column and each measure a row. Align images over their values, name measures on the left and mark units and missing values.", "cases": ["C194"], "variants": ["C192"]}
+        "C070": {"cue": "Give each object a column and each measure a row. Align images over their values, name measures on the left and mark units and missing values.", "cases": ["C194"], "variants": ["C192"], "featured": true}
       }
     },
     "matrix-lookup": {
@@ -144,38 +144,38 @@
     "alternating-sides": {
       "guide": "Alternate the image and its explanation across rows. Align views directly for precise inspection.",
       "groups": {
-        "C022": {"cue": "Alternate a wide picture and a narrow note across successive rows. Keep the text on one side when readers need to compare fields directly.", "variants": ["C021", "C023"]},
-        "B398": {"cue": "Put charts in opposite corners and each conclusion beside its chart. Repeat a label across each pair to guide the diagonal turn."},
+        "C022": {"cue": "Alternate a wide picture and a narrow note across successive rows. Keep the text on one side when readers need to compare fields directly.", "variants": ["C021", "C023"], "featured": true},
+        "B398": {"cue": "Put charts in opposite corners and each conclusion beside its chart. Repeat a label across each pair to guide the diagonal turn.", "featured": true},
         "B156": {"cue": "Stagger short prompts in the gap between facing columns to guide the eye across. Align rows for a direct comparison.", "variants": ["B195"]},
         "B037": {"cue": "Pair a wide explanation with a compact grid, then reverse the widths in the next row. Keep common fields on the same side for lookup.", "variants": ["B208"]},
-        "C037": {"cue": "Stack each image with its evidence and reverse the order in the next column. Align charts on one baseline when values need direct comparison.", "variants": ["C045", "C050", "C051"]},
-        "B525": {"cue": "Let the main image span both rows. Alternate smaller images with text in the remaining space, keeping each image close to its note."},
-        "C049": {"cue": "Give the common premise a sidebar. Alternate images and brief notes in the remaining rows, switching to one text edge for longer explanations.", "variants": ["C048"]}
+        "C037": {"cue": "Stack each image with its evidence and reverse the order in the next column. Align charts on one baseline when values need direct comparison.", "variants": ["C045", "C050", "C051"], "featured": true},
+        "B525": {"cue": "Let the main image span both rows. Alternate smaller images with text in the remaining space, keeping each image close to its note.", "featured": true},
+        "C049": {"cue": "Give the common premise a sidebar. Alternate images and brief notes in the remaining rows, switching to one text edge for longer explanations.", "variants": ["C048"], "featured": true}
       }
     },
     "shared-scale": {
       "guide": "Keep the comparison axis long enough to read. Align units, scales and baselines before repeating a plot.",
       "groups": {
-        "B421": {"cue": "Give peer charts equal widths, align titles and match scales for comparable values. Stack plots when long labels need the full width.", "variants": ["B054", "B055", "B399", "B410", "B417", "B419", "B428", "B432", "B434", "B438"]},
-        "B052": {"cue": "Place each figure or claim in the same column as its chart. Align baselines and units, and label any differences in scale.", "variants": ["B051", "B053", "B224"]},
-        "B426": {"cue": "Stack plots on the same horizontal range. Align the first and last data positions across plots and label each measure in its own units.", "cases": ["B433"], "variants": ["B400", "B422"]},
-        "B129": {"cue": "Repeat a wide plot beside a compact plot in each row. Set the shared divider by label width and the space each chart needs.", "cases": ["B131"], "variants": ["B130"]},
-        "B406": {"cue": "Keep related plots on one side and a continuous commentary column opposite. Put short independent findings beside their respective plots.", "variants": ["B440"]}
+        "B421": {"cue": "Give peer charts equal widths, align titles and match scales for comparable values. Stack plots when long labels need the full width.", "variants": ["B054", "B055", "B399", "B410", "B417", "B419", "B428", "B432", "B434", "B438"], "featured": true},
+        "B052": {"cue": "Place each figure or claim in the same column as its chart. Align baselines and units, and label any differences in scale.", "variants": ["B051", "B053", "B224"], "featured": true},
+        "B426": {"cue": "Stack plots on the same horizontal range. Align the first and last data positions across plots and label each measure in its own units.", "cases": ["B433"], "variants": ["B400", "B422"], "featured": true},
+        "B129": {"cue": "Repeat a wide plot beside a compact plot in each row. Set the shared divider by label width and the space each chart needs.", "cases": ["B131"], "variants": ["B130"], "featured": true},
+        "B406": {"cue": "Keep related plots on one side and a continuous commentary column opposite. Put short independent findings beside their respective plots.", "variants": ["B440"], "featured": true}
       }
     },
     "ordered-offsets": {
       "guide": "Move one alignment cue to suggest order. Keep steps level when a rise would imply unsupported growth.",
       "groups": {
         "B167": {"cue": "Raise successive blocks in even steps and keep dates on a common baseline. Give equal peers a level row.", "cases": ["B178"], "variants": ["B021", "B100", "B193", "B239"]},
-        "B122": {"cue": "Align the lower edges of the stages and step their tops upward above a shared caption strip. Use a scaled chart for measured quantities.", "variants": ["B228"]},
+        "B122": {"cue": "Align the lower edges of the stages and step their tops upward above a shared caption strip. Use a scaled chart for measured quantities.", "variants": ["B228"], "featured": true},
         "B169": {"cue": "Keep the body columns level and vary only the height of their short labels. Each label stays within the column it introduces.", "variants": ["B070", "B088", "B213"]},
         "B071": {"cue": "Stagger short entries between upper and lower rows, leaving space for markers. Add numbers if the order can be read several ways.", "variants": ["B082", "B084", "B166"]},
         "B351": {"cue": "Step key phrases diagonally to leave room for context at the start and supporting conditions at the end. Number the stages to clarify direction.", "variants": ["B299", "B346", "B355", "B356", "B374", "B383", "B539"]},
-        "C027": {"cue": "Align the pictures and captions along the bottom. Let their upper edges follow a shared slope if the subjects form a progression."},
-        "C090": {"cue": "Overlap views along a diagonal and enlarge the key step. Leave the other two corners clear for text and mark where the sequence starts.", "variants": ["C089", "C091"]},
-        "C201": {"cue": "Alternate the heights of equally wide views. Move each short caption with its view and set longer explanations outside the strip.", "variants": ["C136", "C180"]},
-        "C211": {"cue": "Move each date, image and event up the page together. Set line heights before choosing the rise between successive groups.", "variants": ["C209", "C210", "C212", "C214", "C216", "C217"]},
-        "B477": {"cue": "Keep each image and note on one column axis. Alternate the image position around a common line of stage labels to accommodate longer notes.", "variants": ["B339"]}
+        "C027": {"cue": "Align the pictures and captions along the bottom. Let their upper edges follow a shared slope if the subjects form a progression.", "featured": true},
+        "C090": {"cue": "Overlap views along a diagonal and enlarge the key step. Leave the other two corners clear for text and mark where the sequence starts.", "variants": ["C089", "C091"], "featured": true},
+        "C201": {"cue": "Alternate the heights of equally wide views. Move each short caption with its view and set longer explanations outside the strip.", "variants": ["C136", "C180"], "featured": true},
+        "C211": {"cue": "Move each date, image and event up the page together. Set line heights before choosing the rise between successive groups.", "variants": ["C209", "C210", "C212", "C214", "C216", "C217"], "featured": true},
+        "B477": {"cue": "Keep each image and note on one column axis. Alternate the image position around a common line of stage labels to accommodate longer notes.", "variants": ["B339"], "featured": true}
       }
     },
     "stage-track": {
@@ -186,164 +186,164 @@
         "B106": {"cue": "Align related entries across a middle band. Label the band's divisions separately when they follow a different grouping.", "cases": ["B080"], "variants": ["B102", "B127", "B205"]},
         "B320": {"cue": "Give stages equal columns and align recurring fields across them. When a field wraps, deepen its whole row to keep later fields aligned.", "variants": ["B297", "B300", "B308", "B311", "B328", "B338", "B344", "B347", "B357", "B376"]},
         "B337": {"cue": "Leave room for a turn at the end of each row. Start the next row at that end and number the steps across the turn.", "variants": ["B303"]},
-        "C203": {"cue": "Place long notes on alternating sides of a clear horizontal path. Add dates for order and use a separate scale to show duration.", "cases": ["C221"], "variants": ["C205"]},
-        "C207": {"cue": "Fold a long sequence around an open center. Mark the last stop of the first row and the start of the next before fitting the remaining labels.", "variants": ["C204", "C206", "C220"]},
-        "C208": {"cue": "Give each stage a column with its overview above its evidence. Keep related details closer together than neighboring stages.", "variants": ["C213"]},
-        "C222": {"cue": "Put each stage description directly above its picture. Let longer text grow upward from the image row when the pictures need a common baseline.", "variants": ["C219"]},
-        "B542": {"cue": "Use small, recognizable images to identify the stages and place details underneath. Enlarge a view when readers must inspect it.", "variants": ["B533", "B537"]}
+        "C203": {"cue": "Place long notes on alternating sides of a clear horizontal path. Add dates for order and use a separate scale to show duration.", "cases": ["C221"], "variants": ["C205"], "featured": true},
+        "C207": {"cue": "Fold a long sequence around an open center. Mark the last stop of the first row and the start of the next before fitting the remaining labels.", "variants": ["C204", "C206", "C220"], "featured": true},
+        "C208": {"cue": "Give each stage a column with its overview above its evidence. Keep related details closer together than neighboring stages.", "variants": ["C213"], "featured": true},
+        "C222": {"cue": "Put each stage description directly above its picture. Let longer text grow upward from the image row when the pictures need a common baseline.", "variants": ["C219"], "featured": true},
+        "B542": {"cue": "Use small, recognizable images to identify the stages and place details underneath. Enlarge a view when readers must inspect it.", "variants": ["B533", "B537"], "featured": true}
       }
     },
     "guided-band": {
       "guide": "Set the reading order before drawing the band. Shape each edge to clear its own labels.",
       "groups": {
-        "B327": {"cue": "Fit a single scene between milestone notes. Shape the two edges independently and keep recognizable landmarks in the wider sections.", "variants": ["B332", "B510"]},
-        "B031": {"cue": "Divide the page with a winding vertical image. Set both text widths at its widest bend, then check the subject where the strip narrows."},
-        "B033": {"cue": "Run a continuous picture across the page. Set short notes in the spaces above and below its curves and number them if order matters."},
-        "B508": {"cue": "Keep the subject at the broad end of an image that tapers into an arrow. Put stops on the narrow shaft and explanations on either side."},
-        "B504": {"cue": "Pair related notes across one continuous horizontal image. Set the strip height after fitting the longer row of notes.", "variants": ["B479", "B505", "B507"]},
-        "B509": {"cue": "Place short markers on a quiet strip of the image and move the explanations outside. Show which markers share a note.", "variants": ["B526", "B534", "B540"]},
-        "C102": {"cue": "Fit adjoining views along a wave. Put the longest notes in its deepest openings, keeping text level and numbering ambiguous links."},
-        "C223": {"cue": "Let adjacent picture edges overlap along a continuous strip. Line up equal caption columns beneath the visible centers of the views."}
+        "B327": {"cue": "Fit a single scene between milestone notes. Shape the two edges independently and keep recognizable landmarks in the wider sections.", "variants": ["B332", "B510"], "featured": true},
+        "B031": {"cue": "Divide the page with a winding vertical image. Set both text widths at its widest bend, then check the subject where the strip narrows.", "featured": true},
+        "B033": {"cue": "Run a continuous picture across the page. Set short notes in the spaces above and below its curves and number them if order matters.", "featured": true},
+        "B508": {"cue": "Keep the subject at the broad end of an image that tapers into an arrow. Put stops on the narrow shaft and explanations on either side.", "featured": true},
+        "B504": {"cue": "Pair related notes across one continuous horizontal image. Set the strip height after fitting the longer row of notes.", "variants": ["B479", "B505", "B507"], "featured": true},
+        "B509": {"cue": "Place short markers on a quiet strip of the image and move the explanations outside. Show which markers share a note.", "variants": ["B526", "B534", "B540"], "featured": true},
+        "C102": {"cue": "Fit adjoining views along a wave. Put the longest notes in its deepest openings, keeping text level and numbering ambiguous links.", "featured": true},
+        "C223": {"cue": "Let adjacent picture edges overlap along a continuous strip. Line up equal caption columns beneath the visible centers of the views.", "featured": true}
       }
     },
     "parallel-time": {
       "guide": "Align tasks to a shared time scale. Derive spans from verified dates and mark isolated events as points.",
       "groups": {
-        "B246": {"cue": "Keep each task on one row against a shared time scale. Plot spans from verified dates and indent subtasks under their parent.", "cases": ["B248"], "variants": ["B249", "B257", "B258", "B273"]},
+        "B246": {"cue": "Keep each task on one row against a shared time scale. Plot spans from verified dates and indent subtasks under their parent.", "cases": ["B248"], "variants": ["B249", "B257", "B258", "B273"], "featured": true},
         "B253": {"cue": "Mark individual events where a task row meets a date. Define blank periods and use explicit spans for continuous work.", "variants": ["B265"]},
-        "B284": {"cue": "Place each task label close to its start on a shared time scale. Leave space between task groups and verify end dates before drawing durations.", "variants": ["B278", "B281", "B282", "B287", "B295"]},
+        "B284": {"cue": "Place each task label close to its start on a shared time scale. Leave space between task groups and verify end dates before drawing durations.", "variants": ["B278", "B281", "B282", "B287", "B295"], "featured": true},
         "B289": {"cue": "Align rows of short entries to a common set of time divisions. Give ongoing work explicit start and end points.", "variants": ["B293"]}
       }
     },
     "table-notes": {
       "guide": "Keep the table intact. Place a shared interpretation outside it and tie exceptions to the affected rows.",
       "groups": {
-        "B261": {"cue": "Keep the table intact beside a commentary column. Align row notes with their entries and give overall findings a separate heading.", "cases": ["B255"], "variants": ["B268", "B283", "B285", "B288", "B290", "B411"]},
-        "B266": {"cue": "Give the table full width and group findings below it. Move notes that refer to individual rows alongside those rows.", "cases": ["B254"], "variants": ["B247", "B250", "B251", "B262", "B264", "B270", "B271", "B276", "B277", "B280", "B292", "B294"]},
-        "B252": {"cue": "Align a short guide above the relevant column groups so readers can choose a section before looking up details. Avoid repeating the header.", "cases": ["B291"], "variants": ["B267", "B269", "B272", "B286"]},
-        "B274": {"cue": "Reserve the full body for a table when exact lookup matters. Keep annotations brief and verify the target cells in the source.", "variants": ["B260", "B263", "B275"]},
-        "B279": {"cue": "Show the full range with nested divisions on one side. Label the selected interval again beside its enlarged detail on the other."}
+        "B261": {"cue": "Keep the table intact beside a commentary column. Align row notes with their entries and give overall findings a separate heading.", "cases": ["B255"], "variants": ["B268", "B283", "B285", "B288", "B290", "B411"], "featured": true},
+        "B266": {"cue": "Give the table full width and group findings below it. Move notes that refer to individual rows alongside those rows.", "cases": ["B254"], "variants": ["B247", "B250", "B251", "B262", "B264", "B270", "B271", "B276", "B277", "B280", "B292", "B294"], "featured": true},
+        "B252": {"cue": "Align a short guide above the relevant column groups so readers can choose a section before looking up details. Avoid repeating the header.", "cases": ["B291"], "variants": ["B267", "B269", "B272", "B286"], "featured": true},
+        "B274": {"cue": "Reserve the full body for a table when exact lookup matters. Keep annotations brief and verify the target cells in the source.", "variants": ["B260", "B263", "B275"], "featured": true},
+        "B279": {"cue": "Show the full range with nested divisions on one side. Label the selected interval again beside its enlarged detail on the other.", "featured": true}
       }
     },
     "chart-reading": {
       "guide": "Decide whether readers need the claim first or should discover the pattern before reading the interpretation.",
       "groups": {
-        "B429": {"cue": "Preserve the full horizontal axis with a wide chart. Place a row of findings above to lead with the claim or below to invite inspection first.", "variants": ["B425", "B435", "B441"]},
-        "B414": {"cue": "Set key figures along one edge of the main chart and explanations along an adjacent edge. Keep each edge dedicated to one task.", "variants": ["B223", "B396", "B401", "B404", "B427", "B430"]},
-        "B416": {"cue": "Pair a tall chart with a list of findings. Align labels and values separately, and repeat a key when a note refers to a specific point.", "variants": ["B408", "B409", "B418", "B436", "B437", "B439"]},
-        "B407": {"cue": "Stack a chart and a short lookup table beside the conclusions. Move longer records to a separate page before reducing type size.", "variants": ["B402"]}
+        "B429": {"cue": "Preserve the full horizontal axis with a wide chart. Place a row of findings above to lead with the claim or below to invite inspection first.", "variants": ["B425", "B435", "B441"], "featured": true},
+        "B414": {"cue": "Set key figures along one edge of the main chart and explanations along an adjacent edge. Keep each edge dedicated to one task.", "variants": ["B223", "B396", "B401", "B404", "B427", "B430"], "featured": true},
+        "B416": {"cue": "Pair a tall chart with a list of findings. Align labels and values separately, and repeat a key when a note refers to a specific point.", "variants": ["B408", "B409", "B418", "B436", "B437", "B439"], "featured": true},
+        "B407": {"cue": "Stack a chart and a short lookup table beside the conclusions. Move longer records to a separate page before reducing type size.", "variants": ["B402"], "featured": true}
       }
     },
     "chart-detail": {
       "guide": "Show the main comparison first. Put the breakdown or lookup values close enough to check the explanation.",
       "groups": {
-        "B431": {"cue": "Let the largest chart show the total. Link each smaller breakdown to its part of the whole with consistent order and labels.", "cases": ["B413"], "variants": ["B423", "B424", "B444"]},
-        "B420": {"cue": "Give the denser horizontal axis more width. State what each view explains and match plot widths if readers need to compare individual points.", "variants": ["B397", "B403", "B405", "B443"]},
-        "B442": {"cue": "Reserve a continuous area for the main chart. Place each small chart next to the finding it supports and use text for isolated values.", "variants": ["B415"]},
-        "B050": {"cue": "Lead with a trend chart and keep exact values in an adjacent table. Add a smaller view only when it reveals a distinct detail.", "cases": ["B200"], "variants": ["B199"]}
+        "B431": {"cue": "Let the largest chart show the total. Link each smaller breakdown to its part of the whole with consistent order and labels.", "cases": ["B413"], "variants": ["B423", "B424", "B444"], "featured": true},
+        "B420": {"cue": "Give the denser horizontal axis more width. State what each view explains and match plot widths if readers need to compare individual points.", "variants": ["B397", "B403", "B405", "B443"], "featured": true},
+        "B442": {"cue": "Reserve a continuous area for the main chart. Place each small chart next to the finding it supports and use text for isolated values.", "variants": ["B415"], "featured": true},
+        "B050": {"cue": "Lead with a trend chart and keep exact values in an adjacent table. Add a smaller view only when it reveals a distinct detail.", "cases": ["B200"], "variants": ["B199"], "featured": true}
       }
     },
     "grouped-evidence": {
       "guide": "Count claims and their illustrations separately. Resize only the evidence within the group that changes.",
       "groups": {
-        "C072": {"cue": "Set a short explanation beside each strip of evidence. When comparing groups, align matching views in the same columns across strips.", "variants": ["C071", "C073"]},
-        "C039": {"cue": "Give each caption a pair of views. Place portraits side by side or stack wide views, leaving more room between pairs than within them.", "cases": ["C040"], "variants": ["C065"]},
-        "C043": {"cue": "Give pictures, commentary and metrics separate columns. Use independent row spacing when their entries cover different groups.", "variants": ["C038", "C066"]},
-        "C107": {"cue": "Align upright views at equal widths and reserve a side column for shared evidence. Reduce the view count if readers need to inspect small text.", "variants": ["C033", "C108"]},
-        "C056": {"cue": "Reserve one side for imagery. Align the outer edges of the notes and charts on the other side, choosing column counts for each independently.", "cases": ["C100"], "variants": ["C011", "C042", "C093"]},
-        "C018": {"cue": "Group metrics into a strip beside the scene and its explanation. Move the strip above or below according to what readers should see first.", "variants": ["C058", "C116"]},
-        "C034": {"cue": "Hold the upper charts and findings in place. Redistribute only the lower picture strip as views change and recheck the narrowest crop.", "variants": ["C035", "C036"]},
-        "B043": {"cue": "Pair introductory text with a row of small images above independent body columns. Move an image into a column when it belongs to that item."},
-        "B449": {"cue": "Use a tall image to establish the whole. Put the overview on the other side above a row of smaller views with individual captions."},
-        "B032": {"cue": "Anchor a tall view beside a list of details. Align one small view with each explanation and widen the text where a view adds little."}
+        "C072": {"cue": "Set a short explanation beside each strip of evidence. When comparing groups, align matching views in the same columns across strips.", "variants": ["C071", "C073"], "featured": true},
+        "C039": {"cue": "Give each caption a pair of views. Place portraits side by side or stack wide views, leaving more room between pairs than within them.", "cases": ["C040"], "variants": ["C065"], "featured": true},
+        "C043": {"cue": "Give pictures, commentary and metrics separate columns. Use independent row spacing when their entries cover different groups.", "variants": ["C038", "C066"], "featured": true},
+        "C107": {"cue": "Align upright views at equal widths and reserve a side column for shared evidence. Reduce the view count if readers need to inspect small text.", "variants": ["C033", "C108"], "featured": true},
+        "C056": {"cue": "Reserve one side for imagery. Align the outer edges of the notes and charts on the other side, choosing column counts for each independently.", "cases": ["C100"], "variants": ["C011", "C042", "C093"], "featured": true},
+        "C018": {"cue": "Group metrics into a strip beside the scene and its explanation. Move the strip above or below according to what readers should see first.", "variants": ["C058", "C116"], "featured": true},
+        "C034": {"cue": "Hold the upper charts and findings in place. Redistribute only the lower picture strip as views change and recheck the narrowest crop.", "variants": ["C035", "C036"], "featured": true},
+        "B043": {"cue": "Pair introductory text with a row of small images above independent body columns. Move an image into a column when it belongs to that item.", "featured": true},
+        "B449": {"cue": "Use a tall image to establish the whole. Put the overview on the other side above a row of smaller views with individual captions.", "featured": true},
+        "B032": {"cue": "Anchor a tall view beside a list of details. Align one small view with each explanation and widen the text where a view adds little.", "featured": true}
       }
     },
     "item-columns": {
       "guide": "Give each item a consistent axis through its image, name and explanation. Move them together as the count changes.",
       "groups": {
-        "B473": {"cue": "Give each subject a column. Align images and labels across the row, keeping the image baseline steady as captions grow.", "variants": ["B035", "B036", "B094", "B459", "B461", "B472", "B474", "B492", "B494", "B501", "B503", "B514", "B528", "B529", "B538"]},
-        "C063": {"cue": "Set a common caption line across tall panels. Adjust each cut to clear the subject and leave the caption inside the visible edges.", "cases": ["C193"], "variants": ["C024", "C032", "C064", "C068", "C074"]},
-        "C175": {"cue": "Match eye lines and face sizes across portraits. Vary the lower edges to make room for names while keeping heads clear of the cuts.", "variants": ["C176"]}
+        "B473": {"cue": "Give each subject a column. Align images and labels across the row, keeping the image baseline steady as captions grow.", "variants": ["B035", "B036", "B094", "B459", "B461", "B472", "B474", "B492", "B494", "B501", "B503", "B514", "B528", "B529", "B538"], "featured": true},
+        "C063": {"cue": "Set a common caption line across tall panels. Adjust each cut to clear the subject and leave the caption inside the visible edges.", "cases": ["C193"], "variants": ["C024", "C032", "C064", "C068", "C074"], "featured": true},
+        "C175": {"cue": "Match eye lines and face sizes across portraits. Vary the lower edges to make room for names while keeping heads clear of the cuts.", "variants": ["C176"], "featured": true}
       }
     },
     "curved-collection": {
       "guide": "Reserve the headline opening and shape the whole strip before dividing it. Check recognition in the narrowest window.",
       "groups": {
-        "C077": {"cue": "Divide a curved band along shared seams. Keep fine details clear of narrow sections and flatten the band for exact size comparisons.", "variants": ["B464", "B466", "B467", "B478", "B480", "B491", "B493", "B498", "B499", "C076", "C078"]},
-        "B468": {"cue": "Carry column seams through successive rows of a curved photo wall. Check recognition at the edges as the rows grow denser.", "cases": ["C188"], "variants": ["B485"]},
-        "B462": {"cue": "Run a band of separate views across the page with the main copy outside it. Reserve the ends for views that tolerate cropping.", "variants": ["B486"]}
+        "C077": {"cue": "Divide a curved band along shared seams. Keep fine details clear of narrow sections and flatten the band for exact size comparisons.", "variants": ["B464", "B466", "B467", "B478", "B480", "B491", "B493", "B498", "B499", "C076", "C078"], "featured": true},
+        "B468": {"cue": "Carry column seams through successive rows of a curved photo wall. Check recognition at the edges as the rows grow denser.", "cases": ["C188"], "variants": ["B485"], "featured": true},
+        "B462": {"cue": "Run a band of separate views across the page with the main copy outside it. Reserve the ends for views that tolerate cropping.", "variants": ["B486"], "featured": true}
       }
     },
     "copy-opening": {
       "guide": "Make one continuous opening for the longest line. Move the surrounding pictures as the copy grows.",
       "groups": {
-        "C055": {"cue": "Carve a single opening in the photo grid for the copy. Shift neighboring pictures or move the opening to a wider edge if the text grows.", "cases": ["C046"], "variants": ["C047", "C054", "C057"]},
-        "B496": {"cue": "Frame a narrow text column with balanced banks of pictures that taper inward. Widen the opening if the copy wraps too often."},
-        "C053": {"cue": "Set captions against the straight edges of curved images. Stagger the next row into the gaps and use fewer items per row for longer notes.", "variants": ["C052"]},
-        "C059": {"cue": "Align the top and bottom of each row while varying widths to suit the subjects. Align seams across rows for column comparisons.", "variants": ["C095", "C195"]},
-        "C099": {"cue": "Build a rising edge of pictures from one corner. Keep the opposite corner clear and move the slope back to fit the longest line.", "variants": ["C094", "C105"]},
-        "C140": {"cue": "Use a tall image as a divider between a broad overview and short notes. Move it to one side if both text blocks grow."}
+        "C055": {"cue": "Carve a single opening in the photo grid for the copy. Shift neighboring pictures or move the opening to a wider edge if the text grows.", "cases": ["C046"], "variants": ["C047", "C054", "C057"], "featured": true},
+        "B496": {"cue": "Frame a narrow text column with balanced banks of pictures that taper inward. Widen the opening if the copy wraps too often.", "featured": true},
+        "C053": {"cue": "Set captions against the straight edges of curved images. Stagger the next row into the gaps and use fewer items per row for longer notes.", "variants": ["C052"], "featured": true},
+        "C059": {"cue": "Align the top and bottom of each row while varying widths to suit the subjects. Align seams across rows for column comparisons.", "variants": ["C095", "C195"], "featured": true},
+        "C099": {"cue": "Build a rising edge of pictures from one corner. Keep the opposite corner clear and move the slope back to fit the longest line.", "variants": ["C094", "C105"], "featured": true},
+        "C140": {"cue": "Use a tall image as a divider between a broad overview and short notes. Move it to one side if both text blocks grow.", "featured": true}
       }
     },
     "picture-field": {
       "guide": "Set a dense group of views apart from its explanation. Preserve complete edges when viewers must inspect individual items.",
       "groups": {
-        "B490": {"cue": "Reserve a straight edge for copy beside a block of pictures. Let outer images bleed only where the subjects stay recognizable.", "variants": ["B458", "B465", "B500", "B502"]},
-        "B073": {"cue": "Set a compact picture grid beside a column explaining the set. Add individual labels when readers need to identify specific differences."},
-        "B515": {"cue": "Unite the pictures under a shared summary and key figures. Let the text columns follow the claims even when the image count changes.", "variants": ["B482", "B488"]},
-        "C137": {"cue": "Stagger the tops of fixed-width picture columns beside the main text. Use complete frames when readers need to inspect each item.", "variants": ["C067", "C119", "C138", "C139"]},
-        "C092": {"cue": "Offset alternating rows of pictures to suggest scale. Keep key items away from clipped ends and align the columns for lookup.", "variants": ["C143", "C145"]},
-        "C097": {"cue": "Scatter pictures within a clear field that leaves the headline and copy together. Switch to a captioned grid for individual explanations.", "variants": ["C132", "C141", "C142"]}
+        "B490": {"cue": "Reserve a straight edge for copy beside a block of pictures. Let outer images bleed only where the subjects stay recognizable.", "variants": ["B458", "B465", "B500", "B502"], "featured": true},
+        "B073": {"cue": "Set a compact picture grid beside a column explaining the set. Add individual labels when readers need to identify specific differences.", "featured": true},
+        "B515": {"cue": "Unite the pictures under a shared summary and key figures. Let the text columns follow the claims even when the image count changes.", "variants": ["B482", "B488"], "featured": true},
+        "C137": {"cue": "Stagger the tops of fixed-width picture columns beside the main text. Use complete frames when readers need to inspect each item.", "variants": ["C067", "C119", "C138", "C139"], "featured": true},
+        "C092": {"cue": "Offset alternating rows of pictures to suggest scale. Keep key items away from clipped ends and align the columns for lookup.", "variants": ["C143", "C145"], "featured": true},
+        "C097": {"cue": "Scatter pictures within a clear field that leaves the headline and copy together. Switch to a captioned grid for individual explanations.", "variants": ["C132", "C141", "C142"], "featured": true}
       }
     },
     "crossing-windows": {
       "guide": "Protect the main view before placing smaller windows across its edge. Decide which layers need replacement.",
       "groups": {
-        "C060": {"cue": "Align thumbnails across the lower edge of a wide image. Protect the subject above them and recheck caption width as the row grows.", "variants": ["C061", "C062"]},
-        "C104": {"cue": "Align independent views inside a quiet background band and keep notes outside it. Identify the foreground windows before replacing images.", "variants": ["C103"]},
-        "B483": {"cue": "Pair one full-width view with evenly spaced columns of commentary. Check contrast wherever a label crosses the image edge.", "variants": ["B475", "B522", "B531"]},
-        "B201": {"cue": "Set text columns above a wide image. Shorten or raise the columns where its edge rises, or straighten the edge for a shared baseline.", "variants": ["B034"]}
+        "C060": {"cue": "Align thumbnails across the lower edge of a wide image. Protect the subject above them and recheck caption width as the row grows.", "variants": ["C061", "C062"], "featured": true},
+        "C104": {"cue": "Align independent views inside a quiet background band and keep notes outside it. Identify the foreground windows before replacing images.", "variants": ["C103"], "featured": true},
+        "B483": {"cue": "Pair one full-width view with evenly spaced columns of commentary. Check contrast wherever a label crosses the image edge.", "variants": ["B475", "B522", "B531"], "featured": true},
+        "B201": {"cue": "Set text columns above a wide image. Shorten or raise the columns where its edge rises, or straighten the edge for a shared baseline.", "variants": ["B034"], "featured": true}
       }
     },
     "overlapping-views": {
       "guide": "Keep each subject recognizable in the exposed area. Use complete views when viewers need to verify details.",
       "groups": {
-        "B074": {"cue": "Align each label with the visible center of its overlapping subject. Separate the pictures when readers need to check the edges.", "variants": ["C069", "C085", "C087", "C088"]},
-        "B471": {"cue": "Compose the pictures as one horizontal strip. Overlap only clear margins and give the surrounding notes their own column spacing.", "variants": ["B470", "B535"]},
-        "B530": {"cue": "Overlap two labeled pictures slightly and repeat their order in the notes beside them. Use a scaled chart to show a measured overlap."},
-        "C133": {"cue": "Rest the subject on a shared surface with descriptions to one side. If the photo already shows a ground plane, use it as the base.", "variants": ["C134"]}
+        "B074": {"cue": "Align each label with the visible center of its overlapping subject. Separate the pictures when readers need to check the edges.", "variants": ["C069", "C085", "C087", "C088"], "featured": true},
+        "B471": {"cue": "Compose the pictures as one horizontal strip. Overlap only clear margins and give the surrounding notes their own column spacing.", "variants": ["B470", "B535"], "featured": true},
+        "B530": {"cue": "Overlap two labeled pictures slightly and repeat their order in the notes beside them. Use a scaled chart to show a measured overlap.", "featured": true},
+        "C133": {"cue": "Rest the subject on a shared surface with descriptions to one side. If the photo already shows a ground plane, use it as the base.", "variants": ["C134"], "featured": true}
       }
     },
     "screen-layers": {
       "guide": "Identify the housing and the content before replacing a screen. Allocate more space to the interaction being explained.",
       "groups": {
-        "C110": {"cue": "Check which overlapping layers form each screen, then stagger the screens in rows. Isolate the relevant view to explain an action.", "variants": ["C111"]},
-        "C120": {"cue": "Place smaller screens near a quiet corner of the main view. Check which layers carry content and move each frame with its screen.", "variants": ["C106", "C121", "C122", "C124"]},
-        "B524": {"cue": "Reserve a column for the display and fit its image to the visible opening. Verify which edges the outer frame covers before cropping."}
+        "C110": {"cue": "Check which overlapping layers form each screen, then stagger the screens in rows. Isolate the relevant view to explain an action.", "variants": ["C111"], "featured": true},
+        "C120": {"cue": "Place smaller screens near a quiet corner of the main view. Check which layers carry content and move each frame with its screen.", "variants": ["C106", "C121", "C122", "C124"], "featured": true},
+        "B524": {"cue": "Reserve a column for the display and fit its image to the visible opening. Verify which edges the outer frame covers before cropping.", "featured": true}
       }
     },
     "portrait-roles": {
       "guide": "Fit columns around the longest role description. Give peers equal prominence and enlarge a person only for a confirmed lead.",
       "groups": {
-        "C182": {"cue": "Pair a small portrait with a name to its right. Align first lines across each row and reduce the column count as profiles lengthen.", "variants": ["B456", "C184"]},
-        "C181": {"cue": "Match the apparent size of peers and align their captions. Size columns for the longest description and wrap extra entries to a new row.", "cases": ["C185"], "variants": ["B455", "B457", "B521", "C075", "C083", "C113", "C177", "C178", "C179"]},
-        "C183": {"cue": "Keep each picture and name together as rows stagger into the gaps above. Return to aligned columns for longer profiles.", "cases": ["C190"]},
-        "C186": {"cue": "Give confirmed leads more space for a picture and profile. List others in a compact row or column, using equal sizes when rank is unclear.", "variants": ["C187"]}
+        "C182": {"cue": "Pair a small portrait with a name to its right. Align first lines across each row and reduce the column count as profiles lengthen.", "variants": ["B456", "C184"], "featured": true},
+        "C181": {"cue": "Match the apparent size of peers and align their captions. Size columns for the longest description and wrap extra entries to a new row.", "cases": ["C185"], "variants": ["B455", "B457", "B521", "C075", "C083", "C113", "C177", "C178", "C179"], "featured": true},
+        "C183": {"cue": "Keep each picture and name together as rows stagger into the gaps above. Return to aligned columns for longer profiles.", "cases": ["C190"], "featured": true},
+        "C186": {"cue": "Give confirmed leads more space for a picture and profile. List others in a compact row or column, using equal sizes when rank is unclear.", "variants": ["C187"], "featured": true}
       }
     },
     "mark-groups": {
       "guide": "Group marks by their actual relationship. Balance visible weight while preserving colors and clear space.",
       "groups": {
-        "C164": {"cue": "Set off logo categories with headings and gaps. Align marks by optical center and reduce the column count when small marks become hard to read.", "variants": ["C160", "C165"]},
-        "C159": {"cue": "Reserve space for the main image beside groups of logos. Balance the visible marks within each category while preserving their proportions.", "variants": ["C163"]},
-        "C161": {"cue": "Leave an opening for the shared statement in the center of the logo array. Restore a regular grid when readers need to find individual names.", "variants": ["C166"]}
+        "C164": {"cue": "Set off logo categories with headings and gaps. Align marks by optical center and reduce the column count when small marks become hard to read.", "variants": ["C160", "C165"], "featured": true},
+        "C159": {"cue": "Reserve space for the main image beside groups of logos. Balance the visible marks within each category while preserving their proportions.", "variants": ["C163"], "featured": true},
+        "C161": {"cue": "Leave an opening for the shared statement in the center of the logo array. Restore a regular grid when readers need to find individual names.", "variants": ["C166"], "featured": true}
       }
     },
     "location-notes": {
       "guide": "Locate observations using verified coordinates. Move dense labels to a keyed margin and use categories when only regions are known.",
       "groups": {
-        "C154": {"cue": "Keep short labels near verified locations and move longer explanations to a side column. Check the map projection before placing pins.", "variants": ["C148", "C149", "C150", "C152", "C156"]},
-        "C151": {"cue": "Place a summary below the full-width distribution view. If coordinates are unavailable, group locations by known region and omit pins.", "variants": ["C153", "C155", "C157"]}
+        "C154": {"cue": "Keep short labels near verified locations and move longer explanations to a side column. Check the map projection before placing pins.", "variants": ["C148", "C149", "C150", "C152", "C156"], "featured": true},
+        "C151": {"cue": "Place a summary below the full-width distribution view. If coordinates are unavailable, group locations by known region and omit pins.", "variants": ["C153", "C155", "C157"], "featured": true}
       }
     }
   },

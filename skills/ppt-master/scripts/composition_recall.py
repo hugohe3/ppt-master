@@ -360,7 +360,7 @@ def catalog_pages(pages: list[dict], labels: dict) -> list[dict]:
 
 
 def _clearance(row, reserve, frame=None):
-    """Penalize pictures or data occupying requested copy space. Full backgrounds are reviewed separately."""
+    """Penalize media/data occupying copy space (2), or dense pure-text grids overlapping it (1)."""
     if reserve is None:
         return 0
     if not row.get("regions"):
@@ -369,13 +369,18 @@ def _clearance(row, reserve, frame=None):
     clips_map = row.get("clips") or {}
     canvas = None
     picture = 0
+    has_non_text = False
+    text_overlap = False
     for role, u, v, a, b in row["regions"]:
         if role == "picture":
             picture += 1
             if a*b >= 980000 or ("picture_slots" in row and picture not in row["picture_slots"]):
                 continue
         if role == "text":
+            if x < u+a and u < x+w and y < v+b and v < y+h:
+                text_overlap = True
             continue
+        has_non_text = True
         if x < u+a and u < x+w and y < v+b and v < y+h:
             key = f"picture-{picture}"
             if role == "picture" and key in clips_map:
@@ -390,6 +395,8 @@ def _clearance(row, reserve, frame=None):
                 if not contour_intersects_rect(box, projected, target):
                     continue
             return 2
+    if not has_non_text and text_overlap:
+        return 1
     return 0
 
 
@@ -746,7 +753,7 @@ _STUDIO_ROLES: dict[int, tuple[str, ...]] = {
     115: ("cover", "section", "content", "ending"),
     126: ("cover", "section", "ending"),
     196: ("cover", "section", "ending"),
-    206: ("cover", "section", "content"),
+    206: ("section", "content"),
     215: ("cover", "section"),
     258: ("cover", "section", "content", "ending"),
     307: ("cover", "section", "content"),
@@ -755,7 +762,7 @@ _STUDIO_ROLES: dict[int, tuple[str, ...]] = {
     380: ("cover", "section", "content"),
     383: ("section", "content", "ending"),
     398: ("cover", "section", "ending"),
-    456: ("cover", "section", "content", "ending"),
+    456: ("content",),
     # Natural TOC / agenda / hub & timeline contours
     3: ("toc", "content"),
     96: ("toc", "content"),
@@ -770,7 +777,7 @@ _STUDIO_ROLES: dict[int, tuple[str, ...]] = {
     79: ("content",),
     113: ("content",),
     123: ("content",),
-    145: ("cover", "content", "ending"),
+    145: ("content",),
     159: ("content",),
     165: ("section", "content"),
     183: ("toc", "content"),
@@ -819,6 +826,7 @@ _FLEXIBLE_STUDIO_PAGES = frozenset({258, 398, 196, 126, 380, 307, 165, 159, 331,
 _FLEXIBLE_CREATIVE_PAGES = frozenset({30, 44, 99})
 _FOLDED_CAUTION_PAGES = frozenset({159, 165, 307, 331, 337, 397})
 _SPECIALIZED_SAMPLE_SKIP = frozenset({3, 96, 101, 113, 390, 416})
+_MISALIGNED_SAMPLE_SKIP = frozenset({145})
 _FOLDED_CAUTION = (
     "Folded/curved seams can kink focal landmarks or portraits; align horizons continuously across seams "
     "and avoid forcing unrelated photos into folded ribbons."
@@ -1002,7 +1010,7 @@ def _study_info(row):
     if _is_builtin_studio(row) and row["page"] in _FOLDED_CAUTION_PAGES:
         info["caution"] = _FOLDED_CAUTION
     if "_method_order" in row:
-        info.update({k: row[k] for k in ("method", "study_id", "study_group", "boundary_case",
+        info.update({k: row[k] for k in ("method", "study_id", "study_group", "featured", "boundary_case",
                                         "foreground_slots") if k in row})
         windows = _windows(row, "picture")
         info["picture_regions"] = len(windows)
@@ -1019,40 +1027,39 @@ def _study_info(row):
     return info
 
 
-def _shortlist(matches, rank):
-    """Select up to 3 studies, keeping exact rank order while diversifying groups and studio families."""
-    scored = sorted(((rank(pair), pair) for pair in matches), key=lambda x: (x[0], x[1][0]["page"]))
+def _shortlist(matches, rank, *, max_aspect_gap: float = 0.35):
+    """Select up to 3 studies with group-level competition per tier and studio family diversity."""
+    def _sort_key(item):
+        score, pair = item
+        return (score, 0 if _is_builtin_studio(pair[0]) else 1, pair[0]["page"])
+
+    scored = sorted(((rank(pair), pair) for pair in matches), key=_sort_key)
     result = []
     seen_groups: set[str] = set()
     seen_families: set[str] = set()
     has_studio = False
 
-    # Group by structural tier (items match, reserve clearance, item delta, window fit,
-    # direct technique, backdrop) so stronger structural matches always win first.
-    for _, tier_iter in groupby(scored, key=lambda x: x[0][:6]):
-        remaining = list(tier_iter)
+    def _pick_from(pool: list) -> None:
+        nonlocal has_studio
+        remaining = list(pool)
         while remaining and len(result) < 3:
             best_rank, best_match = remaining[0]
             chosen_idx = 0
             best_row = best_match[0]
-            best_group = best_row.get("study_group")
             best_family = best_row.get("family")
-            dup_group = best_group is not None and best_group in seen_groups
             dup_family = best_family is not None and best_family in seen_families
             # On exact rank ties spanning both indexed catalogs and family-tagged studio studies,
             # reserve one slot for an unseen studio family instead of losing solely to page-number order.
             surface_studio = (
-                not dup_group
-                and not dup_family
+                not dup_family
                 and best_family is None
                 and not has_studio
                 and len(result) >= 1
             )
-            if dup_group or dup_family or surface_studio:
-                best_kept = -best_rank[6]
+            if dup_family or surface_studio:
+                best_kept = -best_rank[7]
                 for idx, (cand_rank, cand_match) in enumerate(remaining[1:], 1):
                     cand_row = cand_match[0]
-                    cand_group = cand_row.get("study_group")
                     cand_family = cand_row.get("family")
                     if surface_studio:
                         if cand_rank != best_rank:
@@ -1061,20 +1068,11 @@ def _shortlist(matches, rank):
                             continue
                         chosen_idx = idx
                         break
-                    if dup_group:
-                        if cand_rank != best_rank:
-                            break
-                        if cand_group is not None and cand_group in seen_groups:
-                            continue
-                        if cand_family is not None and cand_family in seen_families:
-                            continue
-                        chosen_idx = idx
-                        break
                     # dup_family: allow replacing a duplicate studio family within close aspect fit (<= 0.10).
-                    cand_kept = -cand_rank[6]
-                    if cand_rank != best_rank and (best_kept - cand_kept > 0.10 or cand_rank[8:] != best_rank[8:]):
-                        continue
-                    if cand_group is not None and cand_group in seen_groups:
+                    if cand_rank[:7] != best_rank[:7]:
+                        break
+                    cand_kept = -cand_rank[7]
+                    if cand_rank != best_rank and (best_kept - cand_kept > 0.10 or cand_rank[9:] != best_rank[9:]):
                         continue
                     if cand_family is not None and cand_family in seen_families:
                         continue
@@ -1088,6 +1086,32 @@ def _shortlist(matches, rank):
                 seen_families.add(row["family"])
                 has_studio = True
             result.append(chosen)
+
+    # Tier by (no_photos, reserve clearance) so photo-bearing and reserve-clear studies always beat
+    # zero-photo or colliding alternatives. Within each tier, each study_group submits its single
+    # best-ranked variant first; same-group or severely-cropped variants backfill only when <3 distinct
+    # groups exist in that tier.
+    for _, tier_iter in groupby(scored, key=lambda x: x[0][:2]):
+        tier = list(tier_iter)
+        tier_groups: set[str] = set()
+        distinct = []
+        spillover = []
+        leader_kept = -tier[0][0][7]
+        for item in tier:
+            grp = item[1][0].get("study_group")
+            item_kept = -item[0][7]
+            severe_crop = leader_kept > 0 and (leader_kept - item_kept) > max_aspect_gap
+            if grp is None:
+                (spillover if severe_crop else distinct).append(item)
+            elif grp not in seen_groups and grp not in tier_groups:
+                tier_groups.add(grp)
+                (spillover if severe_crop else distinct).append(item)
+            else:
+                spillover.append(item)
+        _pick_from(distinct)
+        if len(result) < 3 and spillover:
+            spillover.sort(key=_sort_key)
+            _pick_from(spillover)
         if len(result) == 3:
             break
     return result
@@ -1105,7 +1129,8 @@ def reference_candidates(catalog: list[dict], job: str, items: int, images: int 
                          technique: str | None = None, aspects=None, frame=None, reorder=False,
                          family: str | None = None, method: str | None = None,
                          role: str | None = None,
-                         exclude: Collection[str] = ()) -> list[dict]:
+                         exclude: Collection[str] = (),
+                         featured_only: bool = True) -> list[dict]:
     """Prefer a known relationship and item count. Zero available photos does not veto sourcing."""
     _validate_reserve(reserve)
     if role is not None and role not in _PAGE_ROLES:
@@ -1115,6 +1140,7 @@ def reference_candidates(catalog: list[dict], job: str, items: int, images: int 
     if aspects is not None and images not in (None, len(aspects)):
         raise ValueError("Match the number of picture aspects to the image count")
     excluded = {_canonical_handle_key(h) for h in exclude if h}
+    use_featured = featured_only and not method
 
     def rank(match):
         row, plan = match
@@ -1122,23 +1148,47 @@ def reference_candidates(catalog: list[dict], job: str, items: int, images: int 
         # One view per item is a useful hint for peer/sequence studies. Grouped
         # evidence, charts and processes can have many views per semantic unit.
         windows = _picture_windows(row)
-        inputs = _photo_inputs(row, windows if "picture_slots" in row else row["images"])
+        raw_count = len(_principal_pictures(row)) if row.get("regions") else row["images"]
+        inputs = _photo_inputs(row, raw_count)
+        no_photos = 1 if (images and inputs == 0) else 0
+        clearance = _clearance(row, reserve, frame)
+        items_mismatch = 1 if (n is not None and n != items) else 0
+        items_delta = abs((n or items) - items)
+        img_delta = abs(inputs - images) if images else 0
+        n_unlabelled = 1 if n is None else 0
         fit = 0
         if n is None and job in {"sequence", "collection", "team", "proof", "partners"}:
             fit = abs(windows - items) if windows else math.inf
-        direct = technique in _linked_treatments(row) if technique and images else False
+        direct = (
+            technique in _linked_treatments(row)
+            if (technique and technique in _PICTURE_STYLES and images != 0)
+            else False
+        )
         kept = plan["box_retained"] if plan else [0]
         # A full-bleed underlay can score a perfect rectangular fit with no usable cuts.
-        backdrop = family == "panorama" and not row.get("panorama")
+        backdrop = 1 if (family == "panorama" and not row.get("panorama")) else 0
         # Prefer a complete study when a foreground-only selection fits equally well.
-        foreground = "foreground_slots" in row and row["picture_slots"] == row["foreground_slots"]
-        return (0 if n == items else 1 if n is None else 2, _clearance(row, reserve, frame),
-                abs((n or items) - items), fit, not direct, backdrop, -min(kept), -sum(kept),
-                abs(inputs - images) if images else 0, foreground)
+        foreground = 1 if ("foreground_slots" in row and row["picture_slots"] == row["foreground_slots"]) else 0
+        return (
+            no_photos,
+            clearance,
+            items_mismatch,
+            items_delta,
+            img_delta,
+            not direct,
+            backdrop,
+            -min(kept),
+            -sum(kept),
+            n_unlabelled,
+            fit,
+            foreground,
+        )
 
     matches = []
     for row in catalog:
         if excluded and _row_exclude_key(row) in excluded:
+            continue
+        if use_featured and "_method_order" in row and not row.get("featured"):
             continue
         if role and not _matches_role(row, role):
             continue
@@ -1247,6 +1297,8 @@ def sample_studio_studies(
                 return False
             if contour[1] == "folded-ribbon":
                 return False
+            if _is_builtin_studio(row) and row["page"] in _MISALIGNED_SAMPLE_SKIP:
+                return False
             # Diagram/timeline hubs belong to --role toc/content, not generic cover/section draws.
             if role not in ("toc", "content") and _is_builtin_studio(row) and row["page"] in _SPECIALIZED_SAMPLE_SKIP:
                 return False
@@ -1298,18 +1350,21 @@ def sample_studio_studies(
     picked_ids: set[int] = set()
     used_buckets: set[str] = set()
 
-    def _item_score(item: tuple[dict, dict | None, str | None]) -> tuple[int, float]:
+    prefer_linked_fx = bool(technique and technique in _PICTURE_STYLES and target_images != 0)
+
+    def _item_score(item: tuple[dict, dict | None, str | None]) -> tuple[int, int, float]:
         return (
             _clearance(item[0], reserve, frame),
+            0 if (not prefer_linked_fx or technique in _linked_treatments(item[0])) else 1,
             -(min(item[1]["box_retained"]) if item[1] else 0.0),
         )
 
     def _order_candidates(items: list[tuple[dict, dict | None, str | None]]) -> list[tuple[dict, dict | None, str | None]]:
-        # Respect --reserve clearance first, and prefer better aspect fit when --aspects is provided,
+        # Respect --reserve clearance, usable linked picture treatments, and aspect fit,
         # while shuffling ties so repeated runs stay fresh.
         shuffled = list(items)
         rng.shuffle(shuffled)
-        if reserve is None and aspects is None:
+        if reserve is None and aspects is None and not prefer_linked_fx:
             return shuffled
         return sorted(shuffled, key=_item_score)
 
@@ -1345,11 +1400,14 @@ def sample_studio_studies(
             by_bucket.setdefault(bucket, []).append(item)
         buckets = list(by_bucket)
         rng.shuffle(buckets)
-        # Keep reserve-clear and higher-retention buckets ahead of colliding/lower-fit buckets.
-        if reserve is not None or aspects is not None:
-            buckets.sort(key=lambda b: (_clearance(by_bucket[b][0][0], reserve, frame),
-                                        -round(min(by_bucket[b][0][1]["box_retained"]), 2)
-                                        if by_bucket[b][0][1] else 0.0))
+        # Keep reserve-clear, linked-treatment and higher-retention buckets ahead of weaker buckets.
+        if reserve is not None or aspects is not None or prefer_linked_fx:
+            buckets.sort(key=lambda b: (
+                _clearance(by_bucket[b][0][0], reserve, frame),
+                0 if (not prefer_linked_fx or technique in _linked_treatments(by_bucket[b][0][0])) else 1,
+                -round(min(by_bucket[b][0][1]["box_retained"]), 2)
+                if by_bucket[b][0][1] else 0.0,
+            ))
         while len(picked) < count and buckets:
             next_buckets: list[str] = []
             for bucket in buckets:
@@ -1422,7 +1480,7 @@ def read_catalog(path: Path, *, absolute: bool = False) -> list[dict]:
         row.setdefault("items", None)
         # Method and built-in origin flags belong to shipped files only, never same-named overrides.
         for key in ("_method_order", "_method_guide", "method", "study_group", "study_id",
-                    "boundary_case", "foreground_slots", "_builtin_studio", "_builtin_creative",
+                    "featured", "boundary_case", "foreground_slots", "_builtin_studio", "_builtin_creative",
                     "_builtin_business", "_sampled"):
             row.pop(key, None)
         row["catalog"] = str(resolved) if absolute else path.name
@@ -1846,9 +1904,13 @@ def main(argv: list[str] | None = None) -> int:
                         help="Exclude already-used study handles (e.g. studio:67, studio:258, C034) from results")
     parser.add_argument("--seed", type=int,
                         help="Optional RNG seed for reproducible --sample selection")
+    parser.add_argument("--all", action="store_true",
+                        help="Include non-featured long-tail text/grid studies in --job recommendations")
     args = parser.parse_args(expand_rect_args(argv, "--reserve"))
     try:
         excluded = _parse_excludes(args.exclude)
+        if args.all and (not args.job or args.no_local):
+            raise ValueError("Use --all with --job to include non-featured long-tail studies")
         if args.seed is not None and args.sample is None:
             raise ValueError("Use --seed with --sample")
         if args.role is not None and (args.page is not None or args.methods or args.no_local or args.group or (args.list and args.method)):
@@ -1991,6 +2053,7 @@ def main(argv: list[str] | None = None) -> int:
                     catalog, option["job"], args.items, args.images, reserve=args.reserve,
                     technique=args.technique, aspects=args.aspects, frame=args.frame, reorder=args.reorder,
                     family=args.family, method=args.method, role=args.role, exclude=excluded,
+                    featured_only=not args.all,
                 )
             all_ref_keys = {
                 key

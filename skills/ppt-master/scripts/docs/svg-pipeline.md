@@ -207,20 +207,28 @@ python3 skills/ppt-master/scripts/composition_recall.py --job compare --items 2 
   `--no-local` bypasses both libraries. `--catalog` selects one catalog, preferring explicit paths and existing
   working-directory files over library names. Pass the returned `catalog` unchanged to `s.study`.
 - Reserve copy space with `--reserve X Y W H` in frame fractions, e.g. `--reserve .34 .70 .32 .22`.
-  Matching item counts come first. Overlapping media lower the rank. Check backgrounds, masks and contrast.
+  Matching item counts and photo counts come first. Overlapping media or data regions lower the rank (testing actual clip contours when a clipped picture's box overlaps `--reserve`); on pure-text studies with no media/data regions, overlapping text grids incur a softer penalty so open copy zones win. Check backgrounds, masks and contrast.
 - Pass positive width/height ratios in input order, e.g. `--aspects 16:9,.75 4/3 --aspects .8`. Spaces, commas and repeated flags can be mixed. The query matches the input count. Within comparable matches it prefers the highest minimum `box_retained`. Each value is the fraction of an original that would fit its rectangle before silhouette clipping. A fractional `--frame` scales the study canvas. Check subjects and reading order visually. For interchangeable peers only, `--reorder` may swap slots to improve the worst crop.
 - Each `references[].layout` summarizes principal picture count, proportions, arrangement and the busiest text zones. Use a match directly below. For object-order diagnostics, `composition_recall.py --catalog "catalog.json" --page 4 --frame 0 0 1280 720` returns boxes, projected clips and picture options. New catalogs store a rounded custom contour as `roundRectAxes` only when expanding its coordinates reproduces every original command. `catalog_clips` also reads the original command lists and presets.
 - `--frame` sets the coordinate system for the result. For job suggestions the default `--gap` is 16 in slide units and zero for a frame within the unit square (`--frame 0 0 1 1`). Explicit gaps use the frame units. `--reserve` always uses fractions.
 
 ### Composition study lookup
 
-Use `--job` for a ranked shortlist. Within an exact tie on content, clearance, treatment and picture fit,
-the first page keeps its place and subsequent choices favor different groups. An equally ranked variant
-can still fill a remaining spot. All variants remain available for specific counts, proportions and treatments.
+Use `--job` for a ranked shortlist of up to 3 studies. Within each `(photo-availability, reserve-clearance)` tier,
+each `study_group` submits its single best-fitting variant so distinct groups compete for the top 3 (breaking exact
+ties in favor of built-in `studio` studies and preserving distinct studio families); same-group or severely cropped
+variants backfill only when fewer than 3 distinct groups qualify in that tier. Positive `--images` ranks by actual
+bindable `photo_inputs` (never letting 0-photo text slides outrank photo studies), and picture-style `--technique`
+filters prefer studies whose `picture_treatments` actually bind to pictures even when `--images` is omitted.
 
 The [method index](../../templates/compositions/methods.json) applies to the bundled business and creative
 catalogs. A method describes what readers should see, a group describes one arrangement, and a variant
-preserves a specific set of regions. Browse one example per method, then one per group, then every member.
+preserves a specific set of regions. Groups marked `"featured": true` (125 curated visual, chart, and table
+groups alongside all 58 `studio` studies) form the default `--job` recall pool so pure-text box grids stay out
+of default recommendations. Pass `--all` with `--job` to include non-featured long-tail text/grid studies;
+`--methods`, `--list`, `--method`, `--group`, `--page`, local/custom `--catalog` files, and direct `s.study()`
+handles always retain full access to all 753 indexed studies. Browse one example per method, then one per group,
+then every member.
 
 ```bash
 python3 skills/ppt-master/scripts/composition_recall.py --methods

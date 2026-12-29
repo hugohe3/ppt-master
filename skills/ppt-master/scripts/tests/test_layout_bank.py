@@ -992,9 +992,11 @@ class LayoutTests(unittest.TestCase):
         methods = self._recall_json("--methods")
         self.assertEqual(len(methods), 32)
         self.assertEqual(sum(m["studies"] for m in methods), len(rows))
+        self.assertEqual(sum(m["featured_groups"] for m in methods), 125)
         self.assertEqual(len({row["study_id"] for row in rows}), 753)
         groups = [g for m in methods for g in browse_methods(rows, m["method"])]
         self.assertEqual(len(groups), 186)
+        self.assertEqual(sum(bool(g.get("featured")) for g in groups), 125)
         self.assertEqual({g["study_id"] for g in groups}, {r["study_group"] for r in rows})
         self.assertEqual(sum(bool(r.get("boundary_case")) for r in rows), 32)
         self.assertTrue(all(row["cue"] and len(row["cue"]) <= 160 for row in rows))
@@ -1002,41 +1004,147 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual([r["study_id"] for r in group], ["C034", "C035", "C036"])
         self.assertEqual([r["photo_inputs"] for r in group], [4, 5, 6])
         self.assertEqual({r["method"] for r in group}, {"grouped-evidence"})
+        self.assertTrue(all(r.get("featured") for r in group))
         scoped = self._recall_json("--list", "--method", "split-focus", "--catalog", "creative.regions.json")
         self.assertTrue(any(r["study_group"] == "B452" for r in scoped))
         self.assertTrue(all(r["catalog"] == "creative.regions.json" for r in scoped))
 
-    def test_method_group_breaks_only_equal_ranks(self) -> None:
+    def test_group_level_competition_featured_pool_and_ranking_fixes(self) -> None:
         refs = self._recall_json("--job", "channels", "--items", "4")[0]["references"]
         self.assertEqual([r["study_id"] for r in refs], ["C033", "C034", "C037"])
         refs = self._recall_json("--job", "channels", "--items", "4", "--images", "5",
                                  "--method", "grouped-evidence")[0]["references"]
         self.assertEqual(refs[0]["study_id"], "C035")
         self.assertEqual(refs[0]["study_group"], "C034")
-        # An equal crop can diversify. A worse crop or occupied reserve cannot.
+
+        # Group-level competition: each study_group submits its best variant first within a tier.
+        # Comparable aspect retention (0.80 vs 1.00) diversifies across distinct groups; severe crop
+        # loss (>0.35 gap) or --reserve collision never crowds out clean same-group variants.
         def candidate(page, group, x, width):
             return dict(job="collection", items=1, images=1, charts=0, page=page, study_group=group,
                         regions=[["picture", x, 0, width, 500]], objects={}, canvas_px=[1000, 1000])
 
         rows = [candidate(3, "a", 0, 500), candidate(2, "a", 0, 500), candidate(1, "a", 0, 500),
                 candidate(4, "b", 500, 500), candidate(5, "c", 600, 400)]
-        def order(**options):
-            return [r["page"] for r in reference_candidates(rows, "collection", 1, 1, **options)]
+        def order(pool=rows, **options):
+            return [r["page"] for r in reference_candidates(pool, "collection", 1, 1, **options)]
 
         self.assertEqual(order(), [1, 4, 5])
-        self.assertEqual(order(aspects=[1]), [1, 4, 2])
+        self.assertEqual(order(aspects=[1]), [1, 4, 5])
         self.assertEqual(order(reserve=(.8, 0, .1, .1)), [1, 2, 3])
+        severe_rows = [*rows[:4], candidate(5, "c", 600, 150)]  # 0.30 retained (0.70 drop > 0.35)
+        self.assertEqual(order(severe_rows, aspects=[1]), [1, 4, 2])
+
+        # Real built-in queries no longer let one study_group hog all 3 recommendation slots.
+        for job, items, images in (("team", 4, 4), ("proof", 7, 7), ("geography", 3, 2)):
+            with self.subTest(job=job, items=items, images=images):
+                q_refs = self._recall_json(
+                    "--job", job, "--items", str(items), "--images", str(images), "--role", "content",
+                )[0]["references"]
+                groups = [r["study_group"] for r in q_refs if r.get("study_group")]
+                self.assertEqual(len(groups), len(set(groups)))
+
+        # Positive --images ranks by actual bindable photo_inputs (never letting 0-photo or 1-pic
+        # ornament slides outrank real matching photo compositions).
+        proc = self._recall_json("--job", "process", "--items", "5", "--images", "5")[0]["references"]
+        self.assertEqual(proc[0]["photo_inputs"], 5)
+        self.assertNotIn("B346", {r.get("study_id") for r in proc})
+        rev4 = self._recall_json("--job", "review", "--items", "4", "--images", "4")[0]["references"]
+        self.assertEqual(rev4[0]["photo_inputs"], 4)
+        self.assertNotEqual(rev4[0].get("study_id"), "B032")
+
+        # Default featured pool excludes pure-text box grids (B008/B107/B346), while --all,
+        # explicit --method, --page, and s.study() retain full access to all 753 indexed studies.
+        rev0 = self._recall_json("--job", "review", "--items", "3", "--images", "0")[0]["references"]
+        self.assertTrue(all(r.get("featured") for r in rev0))
+        self.assertTrue({"B008", "B011", "B014"}.isdisjoint({r.get("study_id") for r in rev0}))
+        rev_all = self._recall_json("--job", "review", "--items", "3", "--images", "0", "--all")[0]["references"]
+        self.assertTrue(any(not r.get("featured") for r in rev_all))
+        peer_refs = self._recall_json(
+            "--job", "review", "--items", "3", "--images", "0", "--method", "peer-rhythm",
+        )[0]["references"]
+        self.assertTrue(peer_refs and all(r["method"] == "peer-rhythm" for r in peer_refs))
+        b008_page = self._recall_json("--page", "B008", "--frame", "0", "0", "1280", "720")
+        self.assertEqual(b008_page["study_id"], "B008")
+        self.assertTrue(Slide(project_path=self.root).study("B008").texts)
+
+        # --reserve penalizes pure-text matrices overlapping requested copy space (even under --all),
+        # while chart/visual layouts with clear copy zones rank first.
+        met_res = self._recall_json(
+            "--job", "metrics", "--items", "4", "--images", "0", "--reserve", ".7", "0", ".3", "1", "--all",
+        )[0]["references"]
+        self.assertNotEqual(met_res[0].get("study_id"), "B107")
+        self.assertGreater(met_res[0]["charts"], 0)
+
+        # Picture-style --technique prefers usable picture_treatments even when --images is omitted.
+        sh_refs = self._recall_json("--job", "compare", "--items", "2", "--technique", "shadow")[0]["references"]
+        self.assertTrue(all("shadow" in r["picture_treatments"] for r in sh_refs))
+
+        # Invalid --all usages fail cleanly.
+        for bad in (
+            ["--list", "--all"],
+            ["--methods", "--all"],
+            ["--page", "B008", "--frame", "0", "0", "1280", "720", "--all"],
+            ["--job", "review", "--items", "3", "--no-local", "--all"],
+        ):
+            with self.subTest(bad=bad), redirect_stderr(StringIO()):
+                self.assertEqual(recall(bad), 1)
+
+    def test_featured_default_pool_preserves_full_visual_and_data_capability_coverage(self) -> None:
+        from composition_recall import _for_inputs, _linked_treatments, _load_discovered_catalogs
+
+        with patch("composition_recall._STUDIES", self.root / "empty_local"):
+            all_rows = _load_discovered_catalogs()
+        default_pool = [r for r in all_rows if "_method_order" not in r or r.get("featured")]
+        self.assertLess(len(default_pool), 520)
+
+        # 100% preservation of bindable (job, 1..6 photo_inputs), linked picture treatments, and chart counts.
+        def bindable_keys(pool):
+            return {
+                (r["job"], k)
+                for r in pool
+                for k in range(1, 7)
+                if catalog_picture_fit(_for_inputs(r, k), [1.5] * k) is not None
+            }
+
+        self.assertEqual(bindable_keys(default_pool), bindable_keys(all_rows))
+        self.assertEqual(
+            {(r["job"], t) for r in default_pool for t in _linked_treatments(r)},
+            {(r["job"], t) for r in all_rows for t in _linked_treatments(r)},
+        )
+        self.assertEqual(
+            {(r["job"], r["charts"]) for r in default_pool if r["charts"] > 0},
+            {(r["job"], r["charts"]) for r in all_rows if r["charts"] > 0},
+        )
+        # Zero top-1 aspect-retention regression across representative aspect patterns.
+        for job in RECIPES:
+            for asp in ([16 / 9], [1.0], [9 / 16], [16 / 9, 16 / 9], [1.0, 1.0], [9 / 16, 9 / 16]):
+                best_all = max(
+                    (min(p["box_retained"]) for r in all_rows
+                     if r["job"] == job and (p := catalog_picture_fit(_for_inputs(r, len(asp)), asp))),
+                    default=None,
+                )
+                if best_all is None:
+                    continue
+                best_def = max(
+                    (min(p["box_retained"]) for r in default_pool
+                     if r["job"] == job and (p := catalog_picture_fit(_for_inputs(r, len(asp)), asp))),
+                    default=None,
+                )
+                self.assertIsNotNone(best_def, (job, asp))
+                self.assertLessEqual(best_all - best_def, 0.001, (job, asp))
 
     def test_same_named_catalog_does_not_inherit_method_or_windows(self) -> None:
         local = self.root / "creative.regions.json"
         row = dict(page=61, job="lead", items=1, images=1, charts=0, objects={},
-                   regions=[["picture", 0, 0, 800, 800]], cue="Local composition.")
+                   regions=[["picture", 0, 0, 800, 800]], cue="Local composition.", featured=True)
         local.write_text(json.dumps([row]), encoding="utf-8")
         with patch("composition_recall._STUDIES", self.root), redirect_stdout(StringIO()) as out:
             self.assertEqual(recall(["--list", "--catalog", local.name]), 0)
         entry, = json.loads(out.getvalue())
         self.assertEqual(entry["cue"], row["cue"])
         self.assertNotIn("method", entry)
+        self.assertNotIn("featured", entry)
         self.assertNotIn("foreground_slots", entry)
         self.assertEqual(self._recall_json("--methods", "--catalog", str(local)), [])
 
@@ -1648,6 +1756,12 @@ class LayoutTests(unittest.TestCase):
         self.assertTrue({"studio:320", "studio:391", "B485"}.isdisjoint(toc_all))
         ending_all = {p["handle"] for p in self._recall_json("--list", "--sample", "30", "--role", "ending", "--seed", "3")}
         self.assertTrue({"C044", "B485", "studio:265", "studio:205"}.issubset(ending_all))
+        cover_all = {p["handle"] for p in self._recall_json("--list", "--sample", "30", "--role", "cover", "--seed", "3")}
+        self.assertTrue({"studio:145", "studio:456", "studio:206"}.isdisjoint(cover_all))
+        self.assertNotIn("studio:456", sec_all)
+        self.assertTrue({"studio:145", "studio:456"}.isdisjoint(ending_all))
+        content_sample = {p["handle"] for p in self._recall_json("--list", "--sample", "40", "--role", "content", "--seed", "3")}
+        self.assertNotIn("studio:145", content_sample)
 
         # --reserve with --sample keeps clear candidates ahead of colliding ones.
         clear_sample = self._recall_json(
