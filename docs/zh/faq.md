@@ -308,7 +308,7 @@ python3 skills/ppt-master/scripts/svg_to_pptx.py <project> -a auto --animation-t
 
 可以直接在 PowerPoint 里试试。从 [DeepSeek-Flash 专项实测的 10 套示例](https://hugohe3.github.io/ppt-master-examples/?filter=deepseek-flash)中，下载 GLP-1 报告里以 `_native_charts_tables.pptx` 结尾的版本。在第 3 页选中图表，点击**编辑数据**，就能修改内嵌 Excel 工作簿里的数值。到第 5 页，还可以直接编辑表格单元格。每套示例都附有原始材料和提示词，方便对照成稿。
 
-> **还没有模型接入渠道？** 用 Kimi K3.1 可直接选本项目赞助商 [Kimi Code](https://www.kimi.com/code/?aff=ppt-master)；想按量调用 Gemini、GPT、Claude 等多家主流模型，赞助商 [PackyCode](https://www.packyapi.ai/register?aff=ppt-master)、[APIKEY.FAN](https://apikey.fan/register?aff=PPT-MASTER) 与 [RunAPI](https://runapi.site/register?aff=WMLJ) 均提供无需订阅、支持国内支付的聚合接入服务。各家专属优惠见 [README](../../README_CN.md)。
+> **还没有模型接入渠道？** 用 Kimi K3.1 可直接选本项目赞助商 [Kimi Code](https://www.kimi.com/code/?aff=ppt-master)；想按量调用 Gemini、GPT、Claude 等多家主流模型，赞助商 [PackyCode](https://www.packyapi.ai/register?aff=ppt-master)、[APIKEY.FAN](https://apikey.fan/register?aff=PPT-MASTER) 与 [RunAPI](https://runapi.site/register?aff=WMLJ) 均提供无需订阅、支持国内支付的聚合接入服务；不想折腾环境或连不上，也可看服务合作伙伴 [暴喵 AI 管家](https://www.deskbuff.cn/)（一键装好主流 Agent、环境与 PPT Master Skill，提供国产大模型通道）。各家专属优惠见 [README](../../README_CN.md)。
 
 最后再说一句：这是一个免费、个人维护的开源项目。合用就用，能帮到你我很高兴；不合用，换个工具就好。真诚的反馈与建议始终欢迎——这也是项目一点点变好的方式。
 

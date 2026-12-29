@@ -40,6 +40,16 @@ PPT Master 始终免费开源。以下赞助方共同支持项目的持续维护
 
 [RunAPI](https://runapi.site/register?aff=WMLJ) 通过一个 API Key 提供 OpenAI、Claude、Gemini、DeepSeek、Grok 等 150+ 主流模型。通过专属链接注册并联系管理员，即可领取 **¥7 免费额度**。
 
+## 服务合作伙伴
+
+### 暴喵 AI 管家
+
+<a href="https://www.deskbuff.cn/"><img src="https://raw.githubusercontent.com/hugohe3/ppt-master/main/docs/assets/sponsors/baomiao.png" alt="暴喵 AI 管家" width="150"></a>
+
+想用 PPT Master 又怕折腾环境或连不上？暴喵 AI 管家（[deskbuff.cn](https://www.deskbuff.cn/)）一键装好 PPT Master Skill 与环境，主流 Agent 稳定直连、开箱即用，搭配精选插件与国产大模型通道，一键开跑。
+
+> 专属福利：登录输兑换码 【PPTM】，免费领会员 + API 积分（抵扣 token），零成本出你的第一份 AI PPT！
+
 ## 基础设施支持
 
 <a href="https://m.do.co/c/547f129aabe1"><img src="https://opensource.nyc3.cdn.digitaloceanspaces.com/attribution/assets/PoweredByDO/DO_Powered_by_Badge_blue.svg" alt="Powered by DigitalOcean" height="40"></a>

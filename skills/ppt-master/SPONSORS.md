@@ -40,6 +40,16 @@ Thanks to [Kimi](https://www.kimi.com/code/?aff=ppt-master) for sponsoring PPT M
 
 [RunAPI](https://runapi.site/register?aff=WMLJ) provides access to 150+ models, including OpenAI, Claude, Gemini, DeepSeek, and Grok, through one API key. Register through the dedicated link and contact an administrator to claim **¥7 in free credit**.
 
+## Service Partners
+
+### Baomiao AI Manager
+
+<a href="https://www.deskbuff.cn/"><img src="https://raw.githubusercontent.com/hugohe3/ppt-master/main/docs/assets/sponsors/baomiao.png" alt="Baomiao AI Manager" width="150"></a>
+
+Want to run PPT Master without setup or connection headaches? Baomiao AI Manager (暴喵 AI 管家) ([deskbuff.cn](https://www.deskbuff.cn/)) one-click installs the PPT Master Skill and runtime, with mainstream AI Agents ready out of the box on a stable direct connection, plus curated plugins and domestic LLM APIs—ready in one click.
+
+> Exclusive Offer: Sign in with code 【PPTM】to claim free membership + API credits (for token usage) and create your first AI deck at zero cost!
+
 ## Infrastructure Support
 
 <a href="https://m.do.co/c/547f129aabe1"><img src="https://opensource.nyc3.cdn.digitaloceanspaces.com/attribution/assets/PoweredByDO/DO_Powered_by_Badge_blue.svg" alt="Powered by DigitalOcean" height="40"></a>

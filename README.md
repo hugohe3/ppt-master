@@ -26,7 +26,7 @@ English | [Simplified Chinese](./README_CN.md)
 
 ## ❤️ Sponsors
 
-This project is kept free and open source with the support of <a href="https://www.kimi.com/code/?aff=ppt-master">Kimi</a>, <a href="https://www.packyapi.ai/register?aff=ppt-master">PackyCode</a>, <a href="https://apikey.fan/register?aff=PPT-MASTER">APIKEY.FAN</a>, <a href="https://runapi.site/register?aff=WMLJ">RunAPI</a> and other sponsors.
+This project is kept free and open source with the support of <a href="https://www.kimi.com/code/?aff=ppt-master">Kimi</a>, <a href="https://www.packyapi.ai/register?aff=ppt-master">PackyCode</a>, <a href="https://apikey.fan/register?aff=PPT-MASTER">APIKEY.FAN</a>, <a href="https://runapi.site/register?aff=WMLJ">RunAPI</a>, <a href="https://www.deskbuff.cn/">Baomiao AI Manager</a> and other sponsors.
 
 > **[Want to appear here?](SPONSORING.md)**
 
@@ -55,6 +55,10 @@ Thanks to [Kimi](https://www.kimi.com/code/?aff=ppt-master) for sponsoring this 
   <tr>
     <td width="180"><a href="https://runapi.site/register?aff=WMLJ"><img src="docs/assets/sponsors/runapi.png" alt="RunAPI" width="150"></a></td>
     <td>Thanks to RunAPI for sponsoring this project! RunAPI is an efficient and stable API platform — a single API Key gives you access to 150+ leading models, including OpenAI, Claude, Gemini, DeepSeek, and Grok, at prices as low as <strong>10% of official rates</strong>, with exceptional stability and seamless compatibility with tools like Claude Code. RunAPI offers an exclusive perk for PPT Master users: register and contact an administrator via <a href="https://runapi.site/register?aff=WMLJ">our dedicated link</a> to claim <strong>¥7 in free credit</strong>.</td>
+  </tr>
+  <tr>
+    <td width="180"><a href="https://www.deskbuff.cn/"><img src="docs/assets/sponsors/baomiao.png" alt="Baomiao AI Manager" width="150"></a></td>
+    <td>Want to run PPT Master without setup or connection headaches? Baomiao AI Manager (暴喵 AI 管家) (<a href="https://www.deskbuff.cn/">deskbuff.cn</a>) one-click installs the PPT Master Skill and runtime, with mainstream AI Agents ready out of the box on a stable direct connection, plus curated plugins and domestic LLM APIs—ready in one click.<blockquote>Exclusive Offer: Sign in with code 【PPTM】to claim free membership + API credits (for token usage) and create your first AI deck at zero cost!</blockquote></td>
   </tr>
 </table>
 
@@ -245,6 +249,8 @@ Never used one of these? Don't worry — in this project they play exactly one r
 
 **🔀 Juggling several providers?** Once you hold keys from more than one of them, [cc-switch](https://github.com/farion1231/cc-switch) — a cross-platform desktop app — lets you one-click switch API providers for Claude Code, Codex, Gemini CLI and more, no manual config editing.
 
+Want to skip setup and connection issues? Service partner [Baomiao AI Manager](https://www.deskbuff.cn/) one-click installs mainstream Agents, runtime, and the PPT Master Skill—use code 【PPTM】 for free perks (details at top).
+
 ### 3. Set Up
 
 **Option A — Git clone** (recommended; requires [Git](https://git-scm.com/downloads) installed): the preferred path, since a clone can pull the latest version at any time.
@@ -407,6 +413,8 @@ PPT Master is currently built and maintained primarily by me. Every new template
 <a href="https://apikey.fan/register?aff=PPT-MASTER"><img src="docs/assets/sponsors/apikey-fan.png" alt="APIKEY.FAN" height="40" /></a>
 &nbsp;
 <a href="https://runapi.site/register?aff=WMLJ"><img src="docs/assets/sponsors/runapi.png" alt="RunAPI" height="40" /></a>
+&nbsp;
+<a href="https://www.deskbuff.cn/"><img src="docs/assets/sponsors/baomiao.png" alt="Baomiao AI Manager" height="40" /></a>
 &nbsp;
 <a href="https://m.do.co/c/547f129aabe1"><img src="https://opensource.nyc3.cdn.digitaloceanspaces.com/attribution/assets/PoweredByDO/DO_Powered_by_Badge_blue.svg" alt="Powered by DigitalOcean" height="40" /></a>
 
