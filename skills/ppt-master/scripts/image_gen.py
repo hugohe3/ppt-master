@@ -1023,11 +1023,48 @@ def _completion_note(saved_path: str, aspect_ratio: str) -> str:
     return f"  {width}x{height} (requested {aspect_ratio})"
 
 
+def _record_generated_provenance(
+    output_path: object,
+    *,
+    backend_name: str,
+    model: str | None = None,
+    aspect_ratio: str | None = None,
+    background: str | None = None,
+    reference_image: str | None = None,
+) -> None:
+    """Record a project-local AI image in ``images/image_sources.json``."""
+    if not isinstance(output_path, (str, os.PathLike)):
+        return
+    from svg_quality.image_references import record_project_image_sources
+
+    resolved = Path(output_path)
+    if not resolved.is_file():
+        return
+    clean_backend = (backend_name or "ai").strip() or "ai"
+    entry: dict[str, object] = {
+        "filename": resolved.name,
+        "provider": f"ai:{clean_backend}",
+        "generated_by": "image_gen.py",
+        "backend": clean_backend,
+        "attribution_required": False,
+    }
+    if model:
+        entry["model"] = str(model)
+    if aspect_ratio:
+        entry["aspect_ratio"] = str(aspect_ratio)
+    if background:
+        entry["background"] = str(background)
+    if reference_image:
+        entry["reference_image"] = Path(str(reference_image)).name
+    record_project_image_sources(resolved.parent, [entry])
+
+
 def _run_manifest(manifest: dict, manifest_path: str, backend_module, *,
                   initial_concurrency: int,
                   image_size: str,
                   output_dir: str,
-                  model: str | None) -> tuple[int, int, int]:
+                  model: str | None,
+                  backend_name: str | None = None) -> tuple[int, int, int]:
     """Run Pending/Failed items through the backend with adaptive concurrency.
 
     Strategy:
@@ -1176,10 +1213,24 @@ def _run_manifest(manifest: dict, manifest_path: str, backend_module, *,
             return idx, None, exc
         # Persist success in the worker: an interrupt in the main thread still
         # waits for in-flight requests, and their paid results must not be lost.
+        effective_backend = (
+            backend_name
+            or getattr(backend_module, "BACKEND_NAME", None)
+            or getattr(backend_module, "__name__", "").rsplit(".", 1)[-1]
+            or "ai"
+        )
         with state_lock:
             item["status"] = STATUS_GENERATED
             item.pop("last_error", None)
             save_manifest(manifest_path, manifest)
+            _record_generated_provenance(
+                Path(saved_path),
+                backend_name=str(effective_backend),
+                model=item.get("model", model),
+                aspect_ratio=item.get("aspect_ratio"),
+                background=item.get("background"),
+                reference_image=item.get("reference_image"),
+            )
         return idx, saved_path, None
 
     defer_rate_limits(True)
@@ -1739,6 +1790,7 @@ def main() -> None:
                 image_size=image_size,
                 output_dir=str(manifest_output_dir),
                 model=args.model,
+                backend_name=backend_name,
             )
         except KeyboardInterrupt:
             print("\n\nInterrupted by user. Partial progress preserved in manifest.")
@@ -1802,7 +1854,16 @@ def main() -> None:
         gen_kwargs["background"] = args.background
 
     try:
-        backend.generate(**gen_kwargs)
+        saved_path = backend.generate(**gen_kwargs)
+        if isinstance(saved_path, (str, os.PathLike)):
+            _record_generated_provenance(
+                saved_path,
+                backend_name=backend_name,
+                model=args.model,
+                aspect_ratio=str(gen_kwargs["aspect_ratio"]),
+                background=str(gen_kwargs["background"]) if gen_kwargs.get("background") else None,
+                reference_image=str(gen_kwargs["reference_image"]) if gen_kwargs.get("reference_image") else None,
+            )
     except KeyboardInterrupt:
         print("\n\nInterrupted by user.")
         sys.exit(130)

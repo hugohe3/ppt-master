@@ -19,8 +19,10 @@ from __future__ import annotations
 import copy
 import html
 import json
+import os
 import re
-from collections.abc import Iterator
+import tempfile
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -290,3 +292,76 @@ def read_image_sources_manifest(manifest_path: Path) -> tuple[dict, str | None]:
             if error:
                 payload = {}
     return payload, error
+
+
+def _is_bare_filename(filename: object) -> bool:
+    return (
+        isinstance(filename, str)
+        and bool(filename.strip())
+        and filename not in {'.', '..'}
+        and '/' not in filename
+        and '\\' not in filename
+        and ':' not in filename
+        and not Path(filename).is_absolute()
+    )
+
+
+def record_project_image_sources(images_dir: Path, entries: Sequence[dict]) -> bool:
+    """Atomically upsert provenance entries into a project's ``images/image_sources.json``.
+
+    No-ops outside a project ``images/`` directory or when symlinks or an unreadable
+    manifest are present.
+    """
+    valid_entries = [
+        dict(entry) for entry in entries
+        if isinstance(entry, dict) and _is_bare_filename(entry.get('filename'))
+    ]
+    if not valid_entries:
+        return False
+    images_dir = Path(images_dir)
+    if images_dir.name != 'images' or images_dir.is_symlink() or not images_dir.is_dir():
+        return False
+    project_root = images_dir.parent
+    manifest_path = images_dir / 'image_sources.json'
+    if manifest_path.is_symlink():
+        return False
+    if not (
+        (project_root / 'svg_output').is_dir()
+        or (project_root / 'validation').is_dir()
+        or (project_root / 'design_spec.md').is_file()
+        or manifest_path.is_file()
+    ):
+        return False
+
+    from svg_write_guard import directory_write_lock
+
+    with directory_write_lock(images_dir, lock_name='.image-sources.lock'):
+        payload: dict = {'items': []}
+        if manifest_path.is_file():
+            loaded, error = read_image_sources_manifest(manifest_path)
+            if error is not None:
+                return False
+            payload = loaded
+        replaced = {entry['filename'].casefold() for entry in valid_entries}
+        items = [
+            item for item in payload['items']
+            if not (isinstance(item, dict) and str(item.get('filename', '')).casefold() in replaced)
+        ]
+        deduped: dict[str, dict] = {}
+        for entry in valid_entries:
+            deduped[entry['filename'].casefold()] = entry
+        items.extend(deduped.values())
+        payload['items'] = items
+        text = json.dumps(payload, indent=2, ensure_ascii=False) + '\n'
+        fd, tmp_name = tempfile.mkstemp(prefix='.image_sources.', suffix='.tmp', dir=str(images_dir))
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as fh:
+                fh.write(text)
+            os.replace(tmp_name, manifest_path)
+        except Exception:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+            raise
+    return True

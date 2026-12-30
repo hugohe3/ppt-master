@@ -1368,6 +1368,22 @@ def slice_sheet(
     if len(written) != total_cells:
         raise ValueError(f"sliced {len(written)} elements but expected {total_cells}")
 
+    from svg_quality.image_references import record_project_image_sources
+
+    record_project_image_sources(
+        output_dir,
+        [
+            {
+                "filename": out_path.name,
+                "provider": "slice_images",
+                "generated_by": "slice_images.py",
+                "source_sheet": sheet_path.name,
+                "grid": f"{rows}x{cols}",
+                "attribution_required": False,
+            }
+            for out_path in written
+        ],
+    )
     return written
 
 
