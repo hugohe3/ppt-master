@@ -26,11 +26,11 @@ The launcher starts the server in the background, waits for `GET /api/health`, r
 - **Browser preview**: the server inlines `<use data-icon>` placeholders and serves `images/*`; the on-disk SVG is unchanged by preview. The sanitizer retains base64 PNG/JPEG/GIF/WebP data URIs on `image` and `feImage`; other data URIs, including SVG/HTML payloads and link targets, remain blocked.
 - **Selection scope guard**: whenever **Apply changes** persists pending annotations, the server refreshes `live_preview/scope_snapshot.json` (original slide bytes, `source_sha256`, target IDs, and matching `animations.json` refs). Agents and scripts can inspect structured selection context (`check_annotations.py <project_path> --context --json` or `GET /api/scope/context`), capture a manual baseline (`--snapshot`), verify that edits stayed within annotated subtrees without mutating shared `<defs>` or breaking references (`--verify [--allow-additions]` or `POST /api/scope/verify`), and restore exact pre-edit bytes (`--rollback` or `POST /api/scope/rollback`, logged as `scope_rollback` in `live_preview/annotations.jsonl`).
 - **Re-export** runs outside the editor. Applying direct changes updates `svg_output/`
-  even when no annotations exist. Resolve any pending annotations first.
-  Run `project_manager.py quick-verify <project_path> --json`. When
-  `preview_status` is `passed`, inspect the returned contact sheet once and
-  make at most one round of visual repairs. Verify again after edits.
-  Publish the passing draft with `svg_to_pptx.py <project_path> --publish-draft`.
+  even when no annotations exist. Follow [`live-preview`](../../workflows/stages/live-preview.md)
+  Step 2 (R34) so re-exports resolve pending annotations and preserve the active
+  route's post-delivery revision gate (Quick Mode `--with-notes`/`--with-animations`,
+  Guided Mode revision verification, or Beautify `beautify_inventory.py --verify`)
+  and preview inspection before publishing with `svg_to_pptx.py --publish-draft`.
 
 ## Editing surface
 
