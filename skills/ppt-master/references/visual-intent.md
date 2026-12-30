@@ -14,8 +14,7 @@ For related cases, pick a question they answer differently and bring the evidenc
 
 **Choose by use.** Decide what a cut, overlap or reorder would hide. The same workshop photos can trace a single sweep for an anniversary. For a sign inspection, keep relevant edges intact and place each identifier beside its evidence.
 
-**Composition recall** — Before sourcing or drawing covers, TOCs, dividers, breathing pauses, endings or open spreads,
-run `python3 "${SKILL_DIR}/scripts/composition_recall.py"` via `--job JOB --items N [--role ROLE] [--sample 3]` or `--list --role ROLE --sample 3 [--images N] [--tone restrained|expressive]` (`ROLE`: `cover|toc|section|content|ending`; `--exclude` to vary) with `--preview <new.png>` on vision hosts. Separate items from `--images`; use `--aspects`, `--reserve X Y W H`, or `--page studio:N --frame X Y W H`.
+**Composition recall** — Before sourcing or drawing covers, TOCs, dividers, pauses, endings or open spreads, run `python3 "${SKILL_DIR}/scripts/composition_recall.py"` via `--role ROLE --sample N [--images N] [--tone restrained|expressive]` (repeat `--role` to share draws) or `--job JOB --items N [--tone ...] [--sample N]`, with `--preview <new.png>` on vision hosts (`ROLE`: `cover|toc|section|content|ending`; add `--exclude`, `--aspects`, `--reserve`, or `--page HANDLE --frame` as needed). Reuse across matching pages; skip ordinary data/whiteboard slides.
 
 | What has to become visible? | Jobs |
 |---|---|
@@ -23,9 +22,9 @@ run `python3 "${SKILL_DIR}/scripts/composition_recall.py"` via `--job JOB --item
 | Peers, grouped evidence or lead | `collection`, `channels`, `compare`, `team`, `lead`, `partners`, `proof` |
 | Progression, place or decision | `sequence`, `timeline`, `process`, `schedule`, `geography`, `metrics`, `review` |
 
-**Composition studies** — On vision hosts, inspect `--preview <new.png>` (fresh path); else read `contour`, `tone`, `roles`, `framing`, `cue`. Check `photo_inputs`, `flexible`, `asset_needs`, `caution`.
-Match boldness to **topic register and role**: for **formal/executive topics** (finance, IPO, policy, medical, engineering, legal, academic), prefer full-bleed photography with strong type, clean whitespace, or `restrained` geometric contours over ornate apertures; for **cultural/brand/creative topics**, let **covers, dividers, pauses and endings** (`--role cover|section|ending`) use sculpted silhouettes over flat boxes. Use index contours for **TOCs** (`--role toc`); keep standalone buildings, products, tools or portraits intact on **case/detail slides** (`--role content`).
-Align horizons, peer scale/light and edge contrast; reuse a contour for continuity or vary via `--exclude`. On `flexible` (`1..W`) studies, use `panorama=True/False`, `slot_groups`, varied crops or `study.clip()` tiles, never identical repeats. Adapt per [`image-layout-patterns.md`](./image-layout-patterns.md) §7.1; pick `picture_treatments`.
+**Composition studies** — Inspect `--preview <new.png>` (fresh path) on vision hosts; else read `contour`, `tone`, `roles`, `framing`, `cue`. Check `photo_inputs`, `flexible`, `asset_needs`, `caution`.
+Adopt only when it beats a subject-led layout on focus, reading order or identity. Match boldness to **register × role**: for **formal/executive topics** (finance, policy, medical, engineering, legal, academic), favor full-bleed photography, clean whitespace or `restrained` contours over ornate apertures; for **cultural/brand/creative topics**, let **covers, dividers, pauses, endings** (`cover|section|ending`) use sculpted silhouettes over flat boxes. Use index contours for **TOCs** (`toc`); keep standalone buildings, products, tools or portraits intact on **case/detail slides** (`content`).
+Align horizons, peer scale/light and edge contrast; reuse for continuity or vary via `--exclude`. On `flexible` (`1..W`) studies, use `panorama=True/False`, `slot_groups`, varied crops or `study.clip()`, never identical repeats. Adapt per [`image-layout-patterns.md`](./image-layout-patterns.md) §7.1; pick `picture_treatments`.
 
 **Visual hierarchy** — Check fixation and reading order with `design_test`. Use alignment, proximity, rules or placement on the subject instead of boxes. Give peers equal weight. For live talks, let visuals carry the claim and move spoken context/caveats to notes. Recompute rates from source counts.
 

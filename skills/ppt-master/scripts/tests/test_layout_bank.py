@@ -1629,7 +1629,7 @@ class LayoutTests(unittest.TestCase):
         self.assertTrue(direct["boxes"])
 
     def test_studio_sample_diversifies_contours_honors_exclude_and_warns_on_folds(self) -> None:
-        from composition_recall import _CREATIVE_CONTOURS, _FOLDED_CAUTION_PAGES, _STUDIO_CONTOURS
+        from composition_recall import _BUSINESS_CONTOURS, _CREATIVE_CONTOURS, _FOLDED_CAUTION_PAGES, _STUDIO_CONTOURS
 
         # Built-in contour, flexible, framing metadata and all 6 folded-ribbon caution notes.
         diamond = self._recall_json("--page", "studio:67", "--frame", "0", "0", "1280", "720")
@@ -1658,15 +1658,21 @@ class LayoutTests(unittest.TestCase):
             "--list", "--sample", "3", "--images", "1", "--seed", "7", "--preview", str(sample_svg),
         )
         self.assertEqual(len(picks), 3)
-        buckets = [
-            (_STUDIO_CONTOURS[p["page"]][1] if p["catalog"] == "studio.regions.json" else _CREATIVE_CONTOURS[p["page"]][1])
-            for p in picks
-        ]
+        def _bucket(entry: dict) -> str:
+            if entry["catalog"] == "studio.regions.json":
+                return _STUDIO_CONTOURS[entry["page"]][1]
+            if entry["catalog"] == "creative.regions.json":
+                return _CREATIVE_CONTOURS[entry["page"]][1]
+            return _BUSINESS_CONTOURS[entry["page"]][1]
+
+        buckets = [_bucket(p) for p in picks]
         self.assertEqual(len(buckets), len(set(buckets)))
         self.assertNotIn("folded-ribbon", buckets)
         self.assertTrue(any(p["framing"]["windows"] == 1 for p in picks))
         self.assertTrue(any(p["framing"]["windows"] > 1 for p in picks))
-        self.assertTrue(all(p["photo_inputs"] == 1 and p.get("contour") and p.get("framing") for p in picks))
+        self.assertTrue(
+            all((p["photo_inputs"] == 1 or p.get("flexible")) and p.get("contour") and p.get("framing") for p in picks)
+        )
         tree = ET.parse(sample_svg)
         self.assertEqual(len(tree.findall("{*}svg")), 3)
         labels = [el.text for el in tree.findall("{*}text")]
@@ -1781,7 +1787,8 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(len(expressive_covers), 3)
         self.assertTrue(all(p["tone"] == "expressive" for p in expressive_covers))
         for bad in (
-            ["--job", "overview", "--items", "1", "--tone", "restrained"],
+            ["--job", "overview", "--items", "1", "--no-local", "--tone", "restrained"],
+            ["--list", "--method", "split-focus", "--tone", "restrained"],
             ["--methods", "--tone", "restrained"],
             ["--page", "studio:380", "--frame", "0", "0", "1280", "720", "--tone", "restrained"],
         ):
@@ -1899,3 +1906,69 @@ class LayoutTests(unittest.TestCase):
             with self.subTest(bad_kwargs=bad_kwargs), self.assertRaises(ValueError):
                 st4.photos(self.pic, **bad_kwargs)
         self.assertEqual(s4.render(), before)
+
+    def test_multirole_sample_tone_filtered_job_references_and_anti_monopoly_spread(self) -> None:
+        from collections import Counter
+
+        from composition_recall import _load_discovered_catalogs, _study_handle, sample_studio_studies
+
+        # 1. Standalone --sample auto-infers --list, and missing mode fails cleanly.
+        inferred = self._recall_json("--role", "cover", "--tone", "restrained", "--images", "1", "--sample", "3", "--seed", "7")
+        self.assertEqual(len(inferred), 3)
+        self.assertTrue(all(p["tone"] == "restrained" and "cover" in p["roles"] for p in inferred))
+        with redirect_stderr(StringIO()):
+            self.assertEqual(recall([]), 1)
+
+        # 2. Repeatable --role merges eligible pools, and --sample accepts --aspects/--reserve without --job.
+        multi_role = self._recall_json(
+            "--role", "cover", "--role", "section", "--tone", "restrained",
+            "--aspects", "16:9", "--reserve", ".04", ".12", ".38", ".28", "--sample", "6", "--seed", "42",
+        )
+        self.assertEqual(len(multi_role), 6)
+        self.assertEqual(len({p["handle"] for p in multi_role}), 6)
+        self.assertTrue(all(p["tone"] == "restrained" and ({"cover", "section"} & set(p["roles"])) for p in multi_role))
+        self.assertTrue(all(p.get("binding") and p["binding"]["box_retained"] for p in multi_role))
+
+        # 3. --list --role cover --images 1 works without --sample.
+        listed = self._recall_json("--list", "--role", "cover", "--images", "1")
+        listed_handles = {p["handle"] for p in listed}
+        self.assertTrue({"C014", "B450", "B506", "B527", "C003", "C022", "C063", "C030", "B201", "studio:383"}.issubset(listed_handles))
+
+        # 4. --job --tone filters formal references as well as sampled picks (never leaking expressive into restrained).
+        job_restrained = self._recall_json(
+            "--job", "overview", "--items", "1", "--role", "cover", "--tone", "restrained", "--sample", "3", "--seed", "7",
+        )[0]
+        self.assertTrue(job_restrained["references"])
+        self.assertTrue(all(r.get("tone") == "restrained" for r in job_restrained["references"]))
+        self.assertTrue(all(r.get("tone") == "restrained" for r in job_restrained["sampled"]))
+        self.assertTrue(
+            {"studio:67", "studio:115", "studio:85"}.isdisjoint({r["handle"] for r in job_restrained["references"]})
+        )
+        # Standalone --job --tone restrained without --sample or --role also rejects expressive silhouettes.
+        job_standalone = self._recall_json("--job", "overview", "--items", "1", "--tone", "restrained")[0]
+        self.assertTrue(job_standalone["references"])
+        self.assertTrue(all(r.get("tone") != "expressive" for r in job_standalone["references"]))
+        job_expressive = self._recall_json("--job", "overview", "--items", "1", "--tone", "expressive")[0]
+        self.assertTrue(job_expressive["references"])
+        self.assertTrue(all(r.get("tone") == "expressive" for r in job_expressive["references"]))
+
+        # 5. Anti-monopoly spread: across 200 seeds no silhouette monopolizes inclusion or slot #1.
+        catalog = _load_discovered_catalogs()
+        for role_name, tone_name, min_combos in (
+            ("cover", "restrained", 20),
+            ("cover", "expressive", 40),
+            ("ending", "restrained", 20),
+        ):
+            inc: Counter[str] = Counter()
+            slot1: Counter[str] = Counter()
+            combos: set[tuple[str, ...]] = set()
+            for seed in range(200):
+                picks = sample_studio_studies(catalog, 3, images=1, role=role_name, tone=tone_name, seed=seed)
+                handles = [_study_handle(r) for r, _, _ in picks]
+                combos.add(tuple(sorted(handles)))
+                for h in handles:
+                    inc[h] += 1
+                slot1[handles[0]] += 1
+            self.assertGreaterEqual(len(combos), min_combos, (role_name, tone_name))
+            self.assertLess(inc.most_common(1)[0][1] / 200, 0.55, (role_name, tone_name, inc.most_common(3)))
+            self.assertLess(slot1.most_common(1)[0][1] / 200, 0.25, (role_name, tone_name, slot1.most_common(3)))
