@@ -8,7 +8,7 @@ Decide what viewers must remember, feel, decide or do, and what convinces them; 
 
 ## 2. Design the moments
 
-Even from text alone, imagine the opening, hardest idea to see and resolution. Let viewers **notice patterns directly**; keep comparison evidence visible across pages or side by side, and easy to locate and verify standalone for reference decks.
+Even from text alone, picture the opening, hardest idea to see and resolution. What shared question do the cases answer differently? Show comparable evidence together or across pages. Keep reference decks easy to navigate and verify without narration.
 
 **Choose by use.** Decide what a cut, overlap or reorder would hide (a single sweep for an anniversary vs intact edges and adjacent labels for a sign inspection).
 
