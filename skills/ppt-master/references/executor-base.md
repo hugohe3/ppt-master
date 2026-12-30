@@ -52,7 +52,7 @@ study.photos("hero.jpg", group="views", focal=(0.5, 0.5))  # or files, ids=[...]
 
 Choose from the resident vocabularies by the relationship viewers need to see. Match measured objects to the deck's font stacks, sizes and palette.
 
-**Reference** — Before P01, revisit the roster with these vocabularies. Where does the lead visual leave a comparison or mechanism implicit? Consider giving decisive evidence buried in prose or notes its own visual role. Preserve deliberate pauses and fidelity constraints.
+**Reference** — Before P01, revisit the roster with these vocabularies and treat each capability (presets, diagrams, charts, tables, maps, icons, backdrops, spot illustrations) as active by default wherever facts or relationships fit; omit one only for a concrete subject, fidelity or reading-mode reason, never because plain rectangles or prose feel faster. Where does the lead visual leave a comparison or mechanism implicit? Consider giving decisive evidence buried in prose or notes its own visual role. Preserve deliberate pauses and fidelity constraints.
 
 | Communication job | Editable construction |
 |---|---|
