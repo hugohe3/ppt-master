@@ -1862,7 +1862,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     )
 
     url = _server_url(port)
-    if not args.no_browser:
+    if args.no_browser:
+        logger.info('browser auto-open skipped (--no-browser); open %s manually', url)
+    else:
         _open_browser_async(url)
 
     mode = "live preview (auto-startup)" if args.live else "live preview"

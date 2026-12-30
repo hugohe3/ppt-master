@@ -102,7 +102,8 @@ def _detect_svg(body: bytes) -> bool:
     stripped = _XML_PROLOG_RE.sub("", text).lstrip()
     if not re.match(r"^<svg(?:\s|>|/)", stripped, re.IGNORECASE):
         return False
-    if "<!entity" in text[:4096].lower():
+    prolog = text[: len(text) - len(stripped)]
+    if "<!entity" in prolog.lower():
         return False
     try:
         root = ET.fromstring(raw)

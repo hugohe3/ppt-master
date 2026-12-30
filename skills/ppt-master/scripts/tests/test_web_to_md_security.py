@@ -616,6 +616,19 @@ class IntakeHardeningTests(unittest.TestCase):
             read_bounded_response(streamed, max_bytes=20)
         self.assertEqual(stream_closed, [True])
 
+        # Oversized leading comment followed by <!ENTITY must still be rejected.
+        from _image_validation import detect_image_format
+
+        padded_entity_svg = (
+            b"<?xml version='1.0'?>"
+            + b"<!-- " + b"x" * 5000 + b" -->"
+            + b"<!DOCTYPE svg [<!ENTITY x 'a'>]><svg xmlns='http://www.w3.org/2000/svg'/>"
+        )
+        ext, kind, reason = detect_image_format(padded_entity_svg, "image/svg+xml")
+        self.assertIsNone(ext)
+        self.assertIsNone(kind)
+        self.assertIsNotNone(reason)
+
         # Valid SVG at extensionless URL (including text/xml) saves as .svg with asset_kind=vector.
         svg_bytes = b'<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"/>'
         for ctype in ('image/svg+xml', 'text/xml'):
@@ -669,6 +682,19 @@ class IntakeHardeningTests(unittest.TestCase):
             self.assertIn('timed out', err.getvalue())
             self.assertNotIn('pw', err.getvalue())
             self.assertNotIn('token=abc', err.getvalue())
+
+            # Generic HTML image manifest marks saved .svg assets as vector, not bitmap.
+            svg_media = article_dir / 'svg_files'
+            svg_media.mkdir()
+            (svg_media / 'image_001.svg').write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"/>',
+                encoding='utf-8',
+            )
+            doc_to_md._write_generic_image_manifest(
+                svg_media, 'svg_files', '![](svg_files/image_001.svg)\n', 'html_image',
+            )
+            svg_manifest = json.loads((svg_media / 'image_manifest.json').read_text(encoding='utf-8'))
+            self.assertEqual(svg_manifest[0]['asset_kind'], 'vector')
 
             # Broken lazy attributes, fragment '#', and placeholder pixel.gif must fall back to working src.
             base_uri = article_dir.as_uri() + '/'

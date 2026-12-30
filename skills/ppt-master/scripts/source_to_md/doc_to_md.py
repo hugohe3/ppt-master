@@ -220,7 +220,11 @@ def _write_generic_image_manifest(
             continue
         width, height = _image_size(file_path)
         ratio = width / height if width and height else None
-        asset_kind = "office_vector" if _is_office_vector(ext) else "bitmap"
+        asset_kind = (
+            "office_vector"
+            if _is_office_vector(ext)
+            else ("vector" if ext == ".svg" else "bitmap")
+        )
         filename = file_path.relative_to(media_dir).as_posix()
         occurrences = occurrence_map.get(filename, [])
         entry: dict[str, object] = {
@@ -1068,7 +1072,11 @@ def _convert_docx(
 
         filename = original_filename
         output_path = original_path
-        asset_kind = "office_vector" if _is_office_vector(ext) else "bitmap"
+        asset_kind = (
+            "office_vector"
+            if _is_office_vector(ext)
+            else ("vector" if ext == ".svg" else "bitmap")
+        )
         svg_renderable = asset_kind != "office_vector"
         pptx_native_supported = True
 

@@ -567,7 +567,7 @@ def _probe_package(
 
 def check_environment(
     *,
-    profile: str = "quick",
+    profile: str | None = "quick",
     sources: Iterable[str] = (),
     capabilities: Iterable[str] = (),
     check_all: bool = False,
@@ -576,7 +576,7 @@ def check_environment(
     importer: Callable[[str], object] = importlib.import_module,
 ) -> PreflightReport:
     """Evaluate active Python interpreter against profile and task dependencies."""
-    if not check_all and profile not in PROFILES:
+    if not check_all and profile is not None and profile not in PROFILES:
         raise ValueError(f"Unsupported profile: {profile!r} (choose from {', '.join(PROFILES)})")
     for cap in capabilities:
         if cap not in CAPABILITIES:
@@ -588,7 +588,7 @@ def check_environment(
     install_cmd = format_cli_command([py_exec, "-m", "pip", "install", "-r", requirements_path.as_posix()])
 
     report = PreflightReport(
-        profile="all" if check_all else profile,
+        profile="all" if check_all else (profile or "sources"),
         python_executable=py_exec,
         python_version=py_ver_str,
         install_command=install_cmd,
@@ -636,7 +636,7 @@ def check_environment(
         for key, (dist_name, _) in req_map.items():
             add_req(required_map, dist_name, "all")
         add_req(required_map, "lxml", "all")
-    else:
+    elif profile is not None:
         prof_req, prof_adv = PROFILES[profile]
         for dist_name in prof_req:
             add_req(required_map, dist_name, profile)

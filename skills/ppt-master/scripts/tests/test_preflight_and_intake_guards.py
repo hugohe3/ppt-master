@@ -425,27 +425,45 @@ class InterpreterAndImportGuardTests(unittest.TestCase):
         self.assertIn("ok", out.getvalue())
         self.assertIn("[WARN] skipped bad img", err.getvalue())
 
-    def test_remote_document_checks_dependency_before_writing_file(self) -> None:
+    def test_remote_document_checks_only_converter_dependency_before_writing_file(self) -> None:
         sys.path.insert(0, str(SCRIPTS_DIR / "source_to_md"))
         import web_to_md
 
-        blocked = preflight.PreflightReport(
-            profile="edit-native-pptx",
-            python_executable="/fake/python",
-            python_version="3.12.0",
-            missing=[
-                preflight.DependencyIssue(
-                    package="PyMuPDF",
-                    required_version=">=1.23.0",
-                    installed_version=None,
-                    reason="missing",
-                    required_by=("remote source (.pdf)",),
-                )
-            ],
-            install_command="/fake/python -m pip install -r requirements.txt",
+        # Source-only preflight must not require PPTX export packages (python-pptx / XlsxWriter).
+        def only_pymupdf_version(name: str) -> str:
+            if name.lower() == "pymupdf":
+                return "1.25.0"
+            raise importlib.metadata.PackageNotFoundError(name)
+
+        def only_pymupdf_import(name: str) -> object:
+            if name in {"pymupdf", "fitz"}:
+                return types.SimpleNamespace()
+            raise ImportError(name)
+
+        slim_ok = preflight.check_environment(
+            profile=None,
+            sources=("remote.pdf",),
+            version_getter=only_pymupdf_version,
+            importer=only_pymupdf_import,
         )
+        self.assertTrue(slim_ok.ok, slim_ok.to_dict())
+
+        # Missing PyMuPDF blocks before writing any raw PDF to disk, without reporting PPTX packages.
+        def missing_pymupdf_version(name: str) -> str:
+            raise importlib.metadata.PackageNotFoundError(name)
+
+        def missing_pymupdf_import(name: str) -> object:
+            raise ImportError(name)
+
+        real_check = preflight.check_environment
         with tempfile.TemporaryDirectory() as tmp, patch.object(
-            preflight, "check_environment", return_value=blocked,
+            preflight,
+            "check_environment",
+            side_effect=lambda **kwargs: real_check(
+                **kwargs,
+                version_getter=missing_pymupdf_version,
+                importer=missing_pymupdf_import,
+            ),
         ):
             out_md = Path(tmp) / "report.md"
             ok, _, err, saved = web_to_md._convert_remote_document(
@@ -454,6 +472,8 @@ class InterpreterAndImportGuardTests(unittest.TestCase):
             self.assertFalse(ok)
             self.assertIsNone(saved)
             self.assertIn("PyMuPDF", err or "")
+            self.assertNotIn("python-pptx", err or "")
+            self.assertNotIn("XlsxWriter", err or "")
             self.assertEqual(list(Path(tmp).iterdir()), [])
 
 

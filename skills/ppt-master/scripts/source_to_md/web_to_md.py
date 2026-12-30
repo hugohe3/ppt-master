@@ -1250,7 +1250,7 @@ def _convert_remote_document(
         import preflight
 
         dep_report = preflight.check_environment(
-            profile="edit-native-pptx",
+            profile=None,
             sources=(f"remote{suffix}",),
         )
         if not dep_report.ok:
