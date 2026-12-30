@@ -667,6 +667,8 @@ def analyze_page_framing(
             ):
                 non_rect_visual = True
             continue
+        if _effective_attr(elem, "data-pptx-role", parent_by_id, root) == "background":
+            continue
         touches_edge = (
             ix <= vx + 2.0
             or iy <= vy + 2.0

@@ -77,6 +77,7 @@ from text_measure import FRAME_ASCENT_EM, FRAME_DESCENT_EM, VISUAL_DESCENT_EM, c
 from typography_summary import format_typography, summarize_svg_typography
 
 from . import (
+    backdrop_contrast,
     diagnostics,
     frame_density,
     image_occlusion,
@@ -3330,6 +3331,20 @@ class SVGQualityChecker:
             # Contract checks own malformed geometry and its diagnostics.
             return False
 
+    @staticmethod
+    def _has_background_role(
+        elem: ET.Element,
+        parent_by_id: Dict[int, ET.Element],
+        root: ET.Element,
+    ) -> bool:
+        """Return whether an element or non-root ancestor carries data-pptx-role=background."""
+        cur: ET.Element | None = elem
+        while cur is not None and cur is not root:
+            if (cur.get('data-pptx-role') or '').strip().lower() == 'background':
+                return True
+            cur = parent_by_id.get(id(cur))
+        return False
+
     def _carrier_image_receipt(
         self,
         working_root: ET.Element,
@@ -3345,6 +3360,7 @@ class SVGQualityChecker:
         )
         frame_shares: List[float] = []
         filenames = set()
+        subject_placements = background_placements = 0
         shaped_clips = nested_crops = 0
         fit_modes = Counter({'meet': 0, 'slice': 0, 'none': 0})
         definitions, duplicates = (
@@ -3359,6 +3375,11 @@ class SVGQualityChecker:
             elif href:
                 path_name = Path(unquote(urlsplit(href).path)).name
                 filenames.add(path_name or href[:80])
+
+            if self._has_background_role(image, parent_by_id, working_root):
+                background_placements += 1
+                continue
+            subject_placements += 1
 
             display_owner = image
             parent = parent_by_id.get(id(image))
@@ -3404,7 +3425,8 @@ class SVGQualityChecker:
             frame_shares.append(abs(width * height) / canvas_area)
 
         return {
-            'placements': len(images),
+            'placements': subject_placements,
+            'background_placements': background_placements,
             'shaped_clips': shaped_clips,
             'nested_crops': nested_crops,
             'fit_modes': dict(fit_modes),
@@ -5339,7 +5361,13 @@ class SVGQualityChecker:
             )
 
     @classmethod
-    def _container_exempt(cls, node: ET.Element, *, native_frame: bool = False) -> bool:
+    def _container_exempt(
+        cls,
+        node: ET.Element,
+        *,
+        native_frame: bool = False,
+        include_background: bool = True,
+    ) -> bool:
         """Exclude structural or clipped panels and the internals of data visuals."""
         role = (node.get('data-pptx-role') or node.get('role') or '').strip().lower()
         if not native_frame and (
@@ -5348,8 +5376,11 @@ class SVGQualityChecker:
             or cls._carrier_native_replacement_kind(node) in {'chart', 'table'}
         ):
             return True
+        structural_roles = (
+            _STRUCTURAL_ROLES if include_background else (_STRUCTURAL_ROLES - {'background'})
+        )
         if (
-            role in _STRUCTURAL_ROLES
+            role in structural_roles
             or node.get('data-pptx-placeholder') is not None
             or node.get('data-pptx-carrier') == 'true'
             or node.get(_MORPH_STAGING_ATTR) == 'true'
@@ -5495,7 +5526,13 @@ class SVGQualityChecker:
         panel_spacing.check_gaps(result, [p for p in panels if p.bounds not in photos], canvas)
 
     @classmethod
-    def _line_geometry_exempt(cls, node: ET.Element, parents: dict[int, ET.Element]) -> bool:
+    def _line_geometry_exempt(
+        cls,
+        node: ET.Element,
+        parents: dict[int, ET.Element],
+        *,
+        include_background: bool = True,
+    ) -> bool:
         """Exclude charts, tables, diagrams, icons, connectors, presets and non-visual subtrees."""
         exempt_attrs = (
             'data-pptx-visual-spec',
@@ -5511,7 +5548,7 @@ class SVGQualityChecker:
         cur: ET.Element | None = node
         while cur is not None:
             tag = _local_name(cur)
-            if tag in _NON_VISUAL_SVG_TAGS or cls._container_exempt(cur):
+            if tag in _NON_VISUAL_SVG_TAGS or cls._container_exempt(cur, include_background=include_background):
                 return True
             if any(cur.get(attr) is not None for attr in exempt_attrs):
                 return True
@@ -5873,7 +5910,7 @@ class SVGQualityChecker:
             parent = parents.get(id(node))
             nested = parent is not None and parent is not root and _local_name(parent) == 'svg'
             owner = parent if nested else node
-            if cls._line_geometry_exempt(owner, parents) or cls._is_hidden_element(node, parents):
+            if cls._line_geometry_exempt(owner, parents, include_background=False) or cls._is_hidden_element(node, parents):
                 continue
             if (_effective_presentation_value(node, 'filter', parents) or 'none') != 'none':
                 continue
@@ -9391,15 +9428,21 @@ class SVGQualityChecker:
 
         canvas_box = (vx, vy, vx + vw, vy + vh)
         parent_by_id = {id(child): parent for parent in root.iter() for child in parent}
+        raw_defs, dup_defs = _direct_defs_index(root)
+        usable_defs = {k: v for k, v in raw_defs.items() if k not in dup_defs}
+        svg_dir = Path(result['path']).parent if result.get('path') else None
+        raster_cache: Dict = {}
         skip_containers = {
             'defs', 'clipPath', 'mask', 'filter', 'pattern', 'symbol',
             'metadata', 'title', 'desc', 'style', 'marker',
         }
-        # Paint order. Unknown colors stop the search only where the layer covers the sample.
+        # Paint order. Each layer holds an opaque RGB tuple, a composite sampler, or None (unknown).
         layers: list[tuple[Callable[[float, float], bool] | None, text_containers.Bounds,
-                           tuple[int, int, int] | None]] = []
+                           object]] = []
         reported_pairs: set[Tuple[str, str, str]] = set()
         warnings_added = 0
+        checked_samples = 0
+        skipped_unknown_bg = 0
 
         def _parse_translate_only(transform_str: str | None) -> Tuple[bool, float, float]:
             if not transform_str or not transform_str.strip():
@@ -9428,11 +9471,46 @@ class SVGQualityChecker:
             except ValueError:
                 return None
 
-        def _bg_at_point(px: float, py: float) -> Tuple[int, int, int] | None:
-            for contains, (x1, y1, x2, y2), rgb in reversed(layers):
-                if x1 <= px <= x2 and y1 <= py <= y2 and (contains is None or contains(px, py)):
-                    return rgb
-            return None
+        def _resolve_layer(
+            index: int,
+            px: float,
+            py: float,
+        ) -> Tuple[Tuple[int, int, int] | None, bool]:
+            for idx in range(index, -1, -1):
+                contains, (x1, y1, x2, y2), painter = layers[idx]
+                if not (x1 <= px <= x2 and y1 <= py <= y2 and (contains is None or contains(px, py))):
+                    continue
+                if painter is None:
+                    return None, False
+                if isinstance(painter, tuple):
+                    return painter, False
+                return painter(px, py, lambda i=idx - 1: _resolve_layer(i, px, py))
+            return None, False
+
+        def _bg_at_point(px: float, py: float) -> Tuple[Tuple[int, int, int] | None, bool]:
+            return _resolve_layer(len(layers) - 1, px, py)
+
+        def _make_translucent_solid(
+            color: Tuple[int, int, int],
+            alpha: float,
+        ):
+            def _sample(_px: float, _py: float, resolve_below):
+                below, is_bd = resolve_below()
+                return (
+                    (backdrop_contrast.blend_rgb(color, below, alpha), is_bd)
+                    if below is not None else (None, False)
+                )
+            return _sample
+
+        def _parse_opacity_factor(raw: str | None) -> float:
+            if raw is None or not raw.strip():
+                return 1.0
+            try:
+                val = raw.strip()
+                parsed = float(val[:-1]) / 100.0 if val.endswith('%') else float(val)
+                return max(0.0, min(1.0, parsed))
+            except ValueError:
+                return 1.0
 
         def _blend(fg: Tuple[int, int, int], bg: Tuple[int, int, int], alpha: float) -> Tuple[int, int, int]:
             return (
@@ -9452,7 +9530,7 @@ class SVGQualityChecker:
             in_special: bool,
             parent_bounds: Tuple[float, float, float, float] | None,
         ) -> None:
-            nonlocal warnings_added
+            nonlocal warnings_added, checked_samples, skipped_unknown_bg
             tag = _local_name(elem)
             if tag in skip_containers:
                 return
@@ -9509,13 +9587,26 @@ class SVGQualityChecker:
                     box = (rx + ntx, ry + nty, rx + ntx + rw, ry + nty + rh)
                     fill_raw = _effective_presentation_value(elem, 'fill', parent_by_id) or '#000000'
                     fill_op_raw = _effective_presentation_value(elem, 'fill-opacity', parent_by_id)
-                    rgb, alpha = self._resolve_solid_rgb_and_alpha(fill_raw, fill_op_raw, eff_op)
                     if fill_raw.strip().lower() in {'none', 'transparent'}:
                         return
-                    if rgb is not None and alpha >= 0.99 and not elem.get('clip-path'):
-                        layers.append((None, box, rgb))
-                    else:
-                        layers.append((None, box, None))
+                    rgb, alpha = self._resolve_solid_rgb_and_alpha(fill_raw, fill_op_raw, eff_op)
+                    if not elem.get('clip-path'):
+                        if rgb is not None:
+                            if alpha <= 0.01:
+                                return
+                            if alpha >= 0.99:
+                                layers.append((None, box, rgb))
+                            else:
+                                layers.append((None, box, _make_translucent_solid(rgb, alpha)))
+                            return
+                        rect_op = eff_op * _parse_opacity_factor(fill_op_raw)
+                        grad_sampler = backdrop_contrast.parse_gradient_sampler(
+                            fill_raw, rect_op, box, usable_defs, self._resolve_solid_rgb_and_alpha,
+                        )
+                        if grad_sampler is not None:
+                            layers.append((None, box, grad_sampler))
+                            return
+                    layers.append((None, box, None))
                 return
 
             if tag in {'image', 'svg'} and elem is not root:
@@ -9524,7 +9615,18 @@ class SVGQualityChecker:
                 iw = _parse_float(inline.get('width') or elem.get('width'), 0.0)
                 ih = _parse_float(inline.get('height') or elem.get('height'), 0.0)
                 if ix is not None and iy is not None and iw and ih and iw > 0 and ih > 0:
-                    layers.append((None, (ix + ntx, iy + nty, ix + ntx + iw, iy + nty + ih), None))
+                    box = (ix + ntx, iy + nty, ix + ntx + iw, iy + nty + ih)
+                    if (
+                        tag == 'image'
+                        and not elem.get('clip-path')
+                        and self._has_background_role(elem, parent_by_id, root)
+                    ):
+                        img_sampler = backdrop_contrast.build_raster_backdrop_sampler(
+                            elem, box, eff_op, svg_dir, raster_cache,
+                        )
+                        layers.append((None, box, img_sampler))
+                    else:
+                        layers.append((None, box, None))
                 return
 
             if tag == 'circle':
@@ -9601,9 +9703,11 @@ class SVGQualityChecker:
                 uh = _parse_float(elem.get('height'), size)
                 if ux is None or uy is None or not uw or not uh:
                     return
-                bg = _bg_at_point(ux + ntx + uw / 2.0, uy + nty + uh / 2.0)
+                bg, is_bd = _bg_at_point(ux + ntx + uw / 2.0, uy + nty + uh / 2.0)
                 if bg is None:
+                    skipped_unknown_bg += 1
                     return
+                checked_samples += 1
                 fill_raw = inline.get('fill') or elem.get('fill') or _effective_presentation_value(elem, 'fill', parent_by_id)
                 fill_op_raw = inline.get('fill-opacity') or elem.get('fill-opacity')
                 fg, alpha = self._resolve_solid_rgb_and_alpha(fill_raw, fill_op_raw, eff_op)
@@ -9616,8 +9720,9 @@ class SVGQualityChecker:
                     if key not in reported_pairs:
                         reported_pairs.add(key)
                         warnings_added += 1
+                        surface = 'backdrop' if is_bd else 'solid background'
                         result['warnings'].append(
-                            f"Low contrast on solid background for icon {elem.get('data-icon')}: "
+                            f"Low contrast on {surface} for icon {elem.get('data-icon')}: "
                             f"fg {_rgb_hex(eff_fg)} on bg {_rgb_hex(bg)} ({ratio:.2f}:1 < 3.0:1)"
                         )
                 return
@@ -9634,9 +9739,12 @@ class SVGQualityChecker:
                 fs = _parse_float(fs_raw, 16.0)
                 if tx_pos is None or ty_pos is None or not fs or fs <= 0:
                     return
-                bg = _bg_at_point(tx_pos + ntx, ty_pos + nty - 0.35 * fs)
+                bg, is_bd = _bg_at_point(tx_pos + ntx, ty_pos + nty - 0.35 * fs)
                 if bg is None:
+                    skipped_unknown_bg += 1
                     return
+                checked_samples += 1
+                surface = 'backdrop' if is_bd else 'solid background'
                 fw_raw = (_effective_presentation_value(elem, 'font-weight', parent_by_id) or 'normal').strip().lower()
                 is_bold = fw_raw == 'bold' or (fw_raw.isdigit() and int(fw_raw) >= 600)
                 min_ratio = 3.0 if (fs >= 24.0 or (is_bold and fs >= 18.66)) else 4.5
@@ -9673,7 +9781,7 @@ class SVGQualityChecker:
                                 warnings_added += 1
                                 snippet = text_content[:24] + ('…' if len(text_content) > 24 else '')
                                 result['warnings'].append(
-                                    f"Low contrast on solid background for text \"{snippet}\" "
+                                    f"Low contrast on {surface} for text \"{snippet}\" "
                                     f"({fs:g}px): fg {_rgb_hex(eff_fg)} on bg {_rgb_hex(bg)} "
                                     f"({ratio:.2f}:1 < {min_ratio:.1f}:1)"
                                 )
@@ -9710,7 +9818,7 @@ class SVGQualityChecker:
                                 warnings_added += 1
                                 snippet = child_text[:24] + ('…' if len(child_text) > 24 else '')
                                 result['warnings'].append(
-                                    f"Low contrast on solid background for text \"{snippet}\" "
+                                    f"Low contrast on {surface} for text \"{snippet}\" "
                                     f"({c_fs:g}px): fg {_rgb_hex(eff_cfg)} on bg {_rgb_hex(bg)} "
                                     f"({c_ratio:.2f}:1 < {c_min:.1f}:1)"
                                 )
@@ -9721,6 +9829,10 @@ class SVGQualityChecker:
 
         for child in root:
             _walk(child, 0.0, 0.0, 1.0, False, None)
+        result.setdefault('info', {})['contrast_coverage'] = {
+            'checked': checked_samples,
+            'skipped_unknown_bg': skipped_unknown_bg,
+        }
 
     def _check_sourced_image_attribution(
         self,
@@ -12545,6 +12657,7 @@ class SVGQualityChecker:
         totals = Counter({
             'text_elements': 0,
             'image_placements': 0,
+            'background_images': 0,
             'shaped_clips': 0,
             'nested_crops': 0,
             'icons': 0,
@@ -12589,6 +12702,7 @@ class SVGQualityChecker:
             effects = receipt.get('effects', {})
             totals['text_elements'] += receipt['text_elements']
             totals['image_placements'] += images['placements']
+            totals['background_images'] += images.get('background_placements', 0)
             totals['shaped_clips'] += images.get('shaped_clips', 0)
             totals['nested_crops'] += images.get('nested_crops', 0)
             image_fit_modes.update(images.get('fit_modes', {}))
