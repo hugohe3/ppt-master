@@ -30,7 +30,8 @@ class WebContentLossTests(unittest.TestCase):
         page = "https://example.invalid/story"
 
         def get(url, **kwargs):
-            body = html.encode() if url == page else b"photo"
+            jpeg = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00\xff\xd9"
+            body = html.encode() if url == page else jpeg
             mime = "text/html" if url == page else "image/jpeg"
             return SimpleNamespace(url=url, content=body, headers={"Content-Type": mime},
                                    encoding="utf-8", apparent_encoding="utf-8", raise_for_status=lambda: None)

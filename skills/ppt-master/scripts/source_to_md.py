@@ -118,8 +118,14 @@ def _dispatch_output_arg(
     return None
 
 
-def run_backend(command: list[str], script_name: str) -> int:
-    _print_status(f"[>>] {script_name} {' '.join(command[2:])}")
+def run_backend(
+    command: list[str],
+    script_name: str,
+    *,
+    passthrough_stdout: bool = False,
+) -> int:
+    if not passthrough_stdout:
+        _print_status(f"[>>] {script_name} {' '.join(command[2:])}")
     try:
         result = subprocess.run(
             command,
@@ -132,7 +138,7 @@ def run_backend(command: list[str], script_name: str) -> int:
     except KeyboardInterrupt:
         return 130
     if result.stdout.strip():
-        print(result.stdout.strip(), file=sys.stderr)
+        print(result.stdout.strip(), file=sys.stdout if passthrough_stdout else sys.stderr)
     if result.stderr.strip():
         print(result.stderr.strip(), file=sys.stderr)
     return result.returncode
@@ -321,10 +327,6 @@ def dispatch_single(
             if emit_result:
                 emit_result.unlink(missing_ok=True)
             return rc
-        if "--inspect-images" in extra_args:
-            if emit_result:
-                emit_result.unlink(missing_ok=True)
-            return 0
         output_path = route.output_path
         if output_path is None and emit_result is not None:
             output_path = _read_emit_result(emit_result)
@@ -608,6 +610,21 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
+
+    if "--inspect-images" in unknown_args:
+        if saw_directory or len(inputs) != 1 or conversion_types != ["web"]:
+            print(
+                "[ERROR] --inspect-images requires a single web URL input",
+                file=sys.stderr,
+            )
+            return 2
+        route = build_conversion_command(
+            inputs[0],
+            None,
+            forced_type="web",
+            extra_args=list(unknown_args),
+        )
+        return run_backend(route.command, route.script_name, passthrough_stdout=True)
 
     return dispatch_many(
         inputs,

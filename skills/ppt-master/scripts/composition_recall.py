@@ -1965,11 +1965,13 @@ def _preview(path, rows, frame):
             try:
                 _render_png(payload, out, (width, height), 2 if len(rows) == 1 else 1, None)
             except RuntimeError as exc:
-                raise RuntimeError(
-                    f"PNG preview rasterizer unavailable ({exc}). "
-                    "Use --preview <file>.svg, omit --preview on non-vision hosts, "
-                    "or install rsvg-convert / cairosvg."
-                ) from exc
+                if "Install rsvg-convert or cairosvg" in str(exc):
+                    raise RuntimeError(
+                        f"PNG preview rasterizer unavailable ({exc}). "
+                        "Use --preview <file>.svg, omit --preview on non-vision hosts, "
+                        "or install rsvg-convert / cairosvg."
+                    ) from exc
+                raise RuntimeError(f"PNG preview rendering failed: {exc}") from exc
             payload = out.read_bytes()
     with path.open("xb") as stream:
         stream.write(payload)

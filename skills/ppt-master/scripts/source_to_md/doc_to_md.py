@@ -51,6 +51,11 @@ if str(_SCRIPTS_DIR) not in sys.path:
 from console_encoding import configure_utf8_stdio  # noqa: E402
 from _batch import run_path_batch  # noqa: E402
 from _conversion_profile import write_conversion_profile_best_effort  # noqa: E402
+from _image_validation import (  # noqa: E402
+    detect_image_format,
+    read_bounded_response,
+    sanitize_url_for_log,
+)
 from _markdown_text import _HTML_SYNTAX_RE, escape_html_syntax, escape_markdown_text  # noqa: E402
 from _omml_latex import _m_pr_val, _omml_to_latex  # noqa: E402
 from _text_encoding import bom_encoding, declared_html_charset, decode_charset, normalized_charset  # noqa: E402
@@ -1238,48 +1243,82 @@ def _copy_local_image(src: str, base_dir: Path, media_dir: Path, index: int) -> 
     return filename
 
 
-def _non_image_payload_reason(body: bytes, content_type: str) -> str | None:
-    """Return a rejection reason when HTTP bytes look like HTML/text instead of an image."""
-    if not body:
-        return "empty response body"
-    media_type = content_type.split(";", 1)[0].strip().lower()
-    if media_type.startswith("text/") or media_type in {
-        "application/xhtml+xml", "application/json", "application/javascript",
-    }:
-        return f"non-image Content-Type ({media_type})"
-    head = body[:512].lstrip().lower()
-    if head.startswith((b"<!doctype html", b"<html", b"<head", b"<body", b"<script")):
-        return "HTML document returned instead of image bytes"
-    return None
-
-
 def _download_remote_image(url: str, media_dir: Path, index: int) -> str | None:
-    """Best-effort download of a public remote image via public_http."""
+    """Download a public remote image via public_http with bounded streaming and format check."""
     try:
         import public_http
-    except ImportError:
+        import requests
+    except ImportError as exc:
+        print(
+            f"[WARN] Skipping remote HTML image {sanitize_url_for_log(url)}: missing dependency ({exc})",
+            file=sys.stderr,
+        )
         return None
+    safe_url = sanitize_url_for_log(url)
     try:
-        resp = public_http.get(url, timeout=10)
-        resp.raise_for_status()
+        resp = public_http.get(url, timeout=10, stream=True)
+        try:
+            resp.raise_for_status()
+        except Exception:
+            close = getattr(resp, "close", None)
+            if callable(close):
+                close()
+            raise
+        content_type = resp.headers.get("Content-Type", "").split(";")[0].strip()
+        body = read_bounded_response(resp)
     except public_http.UnsafeUrlError as exc:
-        print(f"[WARN] Refusing remote HTML image {url}: {exc}", file=sys.stderr)
+        print(f"[WARN] Refusing remote HTML image {safe_url}: {exc}", file=sys.stderr)
         return None
-    except Exception:
+    except (requests.RequestException, OSError, ValueError) as exc:
+        print(f"[WARN] Skipping remote HTML image {safe_url}: {exc}", file=sys.stderr)
         return None
-    content_type = resp.headers.get("Content-Type", "").split(";")[0].strip()
-    invalid = _non_image_payload_reason(resp.content, content_type)
-    if invalid:
-        print(f"[WARN] Skipping remote HTML image {url}: {invalid}", file=sys.stderr)
+    detected_ext, _, invalid = detect_image_format(body, content_type)
+    if invalid or not detected_ext:
+        print(f"[WARN] Skipping remote HTML image {safe_url}: {invalid}", file=sys.stderr)
         return None
-    ext = mimetypes.guess_extension(content_type) if content_type else None
-    if not ext:
-        ext = Path(urlparse(url).path).suffix or ".bin"
-    if ext == ".jpe":
-        ext = ".jpg"
-    filename = f"image_{index:03d}{ext}"
-    (media_dir / filename).write_bytes(resp.content)
+    filename = f"image_{index:03d}{detected_ext}"
+    (media_dir / filename).write_bytes(body)
     return filename
+
+
+_LAZY_PLACEHOLDER_NAMES = frozenset({
+    "blank.gif", "spacer.gif", "pixel.gif", "1x1.gif", "transparent.gif", "loading.gif",
+})
+
+
+def _html_image_candidates(img, base_url: str) -> list[str]:
+    """Return ordered, sanitized image URL candidates with valid fallback to src."""
+    raw_pairs: list[tuple[str, str]] = []
+    for attr in ("data-src", "data-original", "data-lazy-src", "data-actualsrc", "src"):
+        val = img.get(attr)
+        if not isinstance(val, str):
+            continue
+        cleaned = val.strip()
+        if not cleaned or cleaned.startswith("#"):
+            continue
+        lower = cleaned.lower()
+        if lower.startswith(("javascript:", "mailto:", "about:", "blob:")):
+            continue
+        if attr != "src" and lower.startswith("data:"):
+            continue
+        raw_pairs.append((attr, cleaned))
+
+    def _is_placeholder(attr: str, value: str) -> bool:
+        if attr == "src":
+            return False
+        name = Path(urlsplit(value).path).name.lower()
+        return name in _LAZY_PLACEHOLDER_NAMES
+
+    non_placeholders = [item for item in raw_pairs if not _is_placeholder(*item)]
+    ordered = non_placeholders or raw_pairs
+    candidates: list[str] = []
+    seen: set[str] = set()
+    for _, value in ordered:
+        resolved = value if value.startswith("data:") else urljoin(base_url, value)
+        if resolved not in seen:
+            seen.add(resolved)
+            candidates.append(resolved)
+    return candidates
 
 
 def _media_image_ref(src: str, rel_media_dir: str, filename: str) -> str:
@@ -1301,26 +1340,26 @@ def _process_html_images(
     soup = BeautifulSoup(html, "html.parser")
     index = 0
     for img in soup.find_all("img"):
-        raw_src = ""
-        for attr in ("data-src", "data-original", "data-lazy-src", "data-actualsrc", "src"):
-            value = (img.get(attr) or "").strip()
-            if value and not (attr != "src" and value.startswith("data:")):
-                raw_src = value
-                break
-        if not raw_src:
+        candidates = _html_image_candidates(img, base_url)
+        if not candidates:
             continue
-        src = urljoin(base_url, raw_src)
         index += 1
-        if src.startswith("data:"):
-            filename = _save_data_uri(src, media_dir, index)
-        elif urlparse(src).scheme in ("http", "https"):
-            filename = _download_remote_image(src, media_dir, index)
-        else:
-            filename = _copy_local_image(src, base_dir, media_dir, index)
+        chosen_src = candidates[0]
+        filename = None
+        for src in candidates:
+            if src.startswith("data:"):
+                filename = _save_data_uri(src, media_dir, index)
+            elif urlparse(src).scheme in ("http", "https"):
+                filename = _download_remote_image(src, media_dir, index)
+            else:
+                filename = _copy_local_image(src, base_dir, media_dir, index)
+            if filename:
+                chosen_src = src
+                break
         if filename:
-            img["src"] = _media_image_ref(src, rel_media_dir, filename)
-        else:
-            img["src"] = src
+            img["src"] = _media_image_ref(chosen_src, rel_media_dir, filename)
+        elif not (img.get("src") or "").strip():
+            img["src"] = chosen_src
     return str(soup)
 
 
