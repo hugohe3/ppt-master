@@ -202,7 +202,7 @@ Read confirmed or selected modes/<id>.md and visual-styles/<id>.md
      ```bash
      python3 "${SKILL_DIR}/scripts/svg_to_pptx.py" "<project_path>" --publish-draft [--also-pdf]
      ```
-     (`--also-pdf` only when PDF was explicitly requested **and** `preview_status: passed`; if LibreOffice is unavailable, report that PDF delivery is blocked without running `--also-pdf`). Disclose material warnings and report the published path(s). If §I Narration Audio is enabled, proceed to [`generate-audio`](stages/generate-audio.md).
+     (`--also-pdf` only when PDF was explicitly requested **and** `preview_status: passed`; if LibreOffice is unavailable, report that PDF delivery is blocked without running `--also-pdf`). Disclose material warnings, report the published path(s), and include a one-line summary of used vs omitted default capabilities per [`plan-core.md`](../references/plan-core.md) §5 stating the concrete subject, fidelity, or environment reason for each omitted item (honest subject-fit omissions are expected). If §I Narration Audio is enabled, proceed to [`generate-audio`](stages/generate-audio.md).
 
 ### Revision Round (Delivered Project)
 
