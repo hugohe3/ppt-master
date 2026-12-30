@@ -298,3 +298,53 @@ class PreviewIdentityTests(unittest.TestCase):
         self.assertEqual(rc2, 1)
         kill.assert_not_called()
         self.assertTrue(lock_file.exists())
+
+    def test_claim_lock_recovers_recycled_self_pid_in_new_namespace(self) -> None:
+        import os
+        import server_common
+
+        self.lock_file.write_text(
+            json.dumps({'pid': os.getpid(), 'port': 6061}), encoding='utf-8',
+        )
+        conflict = server_common.claim_lock(self.lock_file, 6062)
+        self.assertIsNone(conflict)
+        claimed = server_common.read_lock(self.lock_file)
+        self.assertEqual(claimed, {'pid': os.getpid(), 'port': 6062})
+
+    def test_daemon_clears_stale_dead_lock_before_spawning_child(self) -> None:
+        observed_lock_before_spawn = []
+
+        def fake_popen(*args, **kwargs):
+            observed_lock_before_spawn.append(self.lock_file.exists())
+
+            class _Proc:
+                returncode = None
+
+                def poll(self):
+                    return None
+
+            return _Proc()
+
+        with patch.object(server, '_process_alive', return_value=False), patch.object(
+            server, '_popen_detached', side_effect=fake_popen,
+        ), patch.object(server, '_wait_for_ready', return_value=42), patch.object(
+            server, '_find_free_port', return_value=6061,
+        ):
+            rc = server.main([str(self.project), '--daemon', '--live', '--no-browser'])
+        self.assertEqual(rc, 0)
+        self.assertEqual(observed_lock_before_spawn, [False])
+
+    def test_shutdown_clears_recycled_self_pid_lock_as_stale(self) -> None:
+        import os
+
+        self.lock_file.write_text(
+            json.dumps({'pid': os.getpid(), 'port': 6061}), encoding='utf-8',
+        )
+        with patch.object(server, '_urlopen_local') as req, patch.object(
+            server.os, 'kill',
+        ) as kill:
+            rc = server.main([str(self.project), '--shutdown'])
+        self.assertEqual(rc, 0)
+        req.assert_not_called()
+        kill.assert_not_called()
+        self.assertFalse(self.lock_file.exists())

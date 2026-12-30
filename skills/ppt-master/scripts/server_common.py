@@ -303,7 +303,8 @@ def claim_lock(lock_file: Path, port: int) -> Optional[dict]:
     A stale lock (pointing at a dead pid) is silently overwritten.
     """
     existing = read_lock(lock_file)
-    if existing and process_alive(lock_pid(existing)):
+    existing_pid = lock_pid(existing)
+    if existing and existing_pid != os.getpid() and process_alive(existing_pid):
         return existing
     lock_file.write_text(
         json.dumps({'pid': os.getpid(), 'port': port}),

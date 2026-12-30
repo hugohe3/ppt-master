@@ -3277,15 +3277,17 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.daemon:
         lock_file = project_path / LOCK_FILE_NAME
         existing = _read_lock(lock_file)
-        if existing and _process_alive(_lock_pid(existing)):
-            existing_pid = existing.get('pid', '?')
-            existing_port = existing.get('port', '?')
-            logger.error(
-                'confirm UI is already running for this project '
-                '(pid=%s, port=%s). Open http://%s:%s',
-                existing_pid, existing_port, PUBLIC_HOST, existing_port,
-            )
-            return 1
+        existing_pid = _lock_pid(existing)
+        if existing:
+            if existing_pid != os.getpid() and _process_alive(existing_pid):
+                existing_port = existing.get('port', '?')
+                logger.error(
+                    'confirm UI is already running for this project '
+                    '(pid=%s, port=%s). Open http://%s:%s',
+                    existing_pid, existing_port, PUBLIC_HOST, existing_port,
+                )
+                return 1
+            _clear_lock(lock_file)
 
         confirm_dir = project_path / CONFIRM_DIR_NAME
         result_file = confirm_dir / RESULT_NAME

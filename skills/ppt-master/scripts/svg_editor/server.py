@@ -1443,7 +1443,8 @@ def _legacy_live_lock(project_path: Path) -> Optional[dict]:
     """Return a live legacy root lock, if one exists."""
     legacy_lock = project_path / LEGACY_LOCK_FILE_NAME
     existing = _read_lock(legacy_lock)
-    if existing and _process_alive(_lock_pid(existing)):
+    existing_pid = _lock_pid(existing)
+    if existing and existing_pid != os.getpid() and _process_alive(existing_pid):
         return existing
     return None
 
@@ -1465,7 +1466,7 @@ def _shutdown_existing(project_path: Path) -> int:
     cleared_stale = False
     for lock_path, data in candidates:
         pid = _lock_pid(data)
-        if not _process_alive(pid):
+        if pid == os.getpid() or not _process_alive(pid):
             _clear_lock(lock_path)
             cleared_stale = True
         else:
@@ -1765,14 +1766,17 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     if args.daemon:
         existing = _read_lock(lock_file)
-        if existing and _process_alive(_lock_pid(existing)):
-            return _reuse_running_server(
-                existing,
-                project_path=project_path,
-                open_browser=not args.no_browser,
-                requested_port=args.port,
-                require_live=args.live,
-            )
+        existing_pid = _lock_pid(existing)
+        if existing:
+            if existing_pid != os.getpid() and _process_alive(existing_pid):
+                return _reuse_running_server(
+                    existing,
+                    project_path=project_path,
+                    open_browser=not args.no_browser,
+                    requested_port=args.port,
+                    require_live=args.live,
+                )
+            _clear_lock(lock_file)
 
         try:
             runtime_dir.mkdir(parents=True, exist_ok=True)
