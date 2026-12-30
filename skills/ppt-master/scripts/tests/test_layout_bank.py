@@ -1760,8 +1760,12 @@ class LayoutTests(unittest.TestCase):
         self.assertTrue({"studio:145", "studio:456", "studio:206"}.isdisjoint(cover_all))
         self.assertNotIn("studio:456", sec_all)
         self.assertTrue({"studio:145", "studio:456"}.isdisjoint(ending_all))
-        content_sample = {p["handle"] for p in self._recall_json("--list", "--sample", "40", "--role", "content", "--seed", "3")}
-        self.assertNotIn("studio:145", content_sample)
+        sec_all_any = {p["handle"] for p in self._recall_json("--list", "--sample", "30", "--role", "section", "--seed", "3")}
+        self.assertIn("studio:145", sec_all_any)
+        s145 = self._recall_json("--page", "studio:145", "--frame", "0", "0", "1280", "720")
+        self.assertEqual(s145["contour"], "aligned-slanted-panels")
+        self.assertTrue(s145["flexible"])
+        self.assertEqual(s145["roles"], ["section", "content"])
 
         # --reserve with --sample keeps clear candidates ahead of colliding ones.
         clear_sample = self._recall_json(

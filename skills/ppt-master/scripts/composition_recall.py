@@ -705,7 +705,7 @@ _STUDIO_CONTOURS: dict[int, tuple[str, str]] = {
     414: ("upright-fan-arc", "sweeping-curve"),
     416: ("winding-timeline-band", "sweeping-curve"),
     # geometric-slanted: stepped openings, slanted panels, filmstrips, converging wings
-    145: ("staggered-slanted-panels", "geometric-slanted"),
+    145: ("aligned-slanted-panels", "geometric-slanted"),
     183: ("angled-seam-sequence", "geometric-slanted"),
     205: ("tilted-filmstrips", "geometric-slanted"),
     213: ("alternating-slanted-frames", "geometric-slanted"),
@@ -777,7 +777,7 @@ _STUDIO_ROLES: dict[int, tuple[str, ...]] = {
     79: ("content",),
     113: ("content",),
     123: ("content",),
-    145: ("content",),
+    145: ("section", "content"),
     159: ("content",),
     165: ("section", "content"),
     183: ("toc", "content"),
@@ -822,11 +822,10 @@ _BUSINESS_ROLES: dict[int, tuple[str, ...]] = {
     485: ("cover", "ending"),
 }
 
-_FLEXIBLE_STUDIO_PAGES = frozenset({258, 398, 196, 126, 380, 307, 165, 159, 331, 227, 285, 414})
+_FLEXIBLE_STUDIO_PAGES = frozenset({145, 258, 398, 196, 126, 380, 307, 165, 159, 331, 227, 285, 414})
 _FLEXIBLE_CREATIVE_PAGES = frozenset({30, 44, 99})
 _FOLDED_CAUTION_PAGES = frozenset({159, 165, 307, 331, 337, 397})
 _SPECIALIZED_SAMPLE_SKIP = frozenset({3, 96, 101, 113, 390, 416})
-_MISALIGNED_SAMPLE_SKIP = frozenset({145})
 _FOLDED_CAUTION = (
     "Folded/curved seams can kink focal landmarks or portraits; align horizons continuously across seams "
     "and avoid forcing unrelated photos into folded ribbons."
@@ -1296,8 +1295,6 @@ def sample_studio_studies(
             if not contour or not row.get("clips"):
                 return False
             if contour[1] == "folded-ribbon":
-                return False
-            if _is_builtin_studio(row) and row["page"] in _MISALIGNED_SAMPLE_SKIP:
                 return False
             # Diagram/timeline hubs belong to --role toc/content, not generic cover/section draws.
             if role not in ("toc", "content") and _is_builtin_studio(row) and row["page"] in _SPECIALIZED_SAMPLE_SKIP:
