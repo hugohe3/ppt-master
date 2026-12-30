@@ -98,7 +98,10 @@ def _resolve_public_addresses(hostname: str, *, allow_private_hosts: bool = Fals
                 or scoped
                 or any(address in network for network in _NON_PUBLIC_IPV4_NETWORKS)):
             raise UnsafeUrlError(
-                f"Refusing non-public URL target: {hostname} resolves to {address}. Use a public URL."
+                f"Refusing non-public URL target: {hostname} resolves to {address}. Use a public URL. "
+                "If a TUN/Fake-IP proxy or intranet DNS resolves a trusted host here, bypass Fake-IP "
+                "for that domain or pass --allow-private-hosts when explicitly trusted "
+                "(default public mode disables environment proxies)."
             )
     return list(dict.fromkeys(addresses))
 

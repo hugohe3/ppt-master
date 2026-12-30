@@ -321,6 +321,10 @@ def dispatch_single(
             if emit_result:
                 emit_result.unlink(missing_ok=True)
             return rc
+        if "--inspect-images" in extra_args:
+            if emit_result:
+                emit_result.unlink(missing_ok=True)
+            return 0
         output_path = route.output_path
         if output_path is None and emit_result is not None:
             output_path = _read_emit_result(emit_result)

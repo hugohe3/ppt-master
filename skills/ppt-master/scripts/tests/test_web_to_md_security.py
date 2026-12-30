@@ -482,3 +482,127 @@ class PreparedUrlEdgeTests(unittest.TestCase):
         soup = web_to_md.BeautifulSoup('<img src="https://8.8.8.8/a b.png">', "html.parser")
         with self.assertRaises(web_to_md._UnsafeUrlError):
             web_to_md.resolve_content_image_url(soup.img, "https://8.8.8.8/")
+
+
+class IntakeHardeningTests(unittest.TestCase):
+    def test_fake_ip_rejection_includes_actionable_proxy_hint(self) -> None:
+        with patch.object(web_to_md.socket, 'getaddrinfo', return_value=_dns_answer('198.18.0.23')):
+            with self.assertRaises(web_to_md._UnsafeUrlError) as ctx:
+                web_to_md._validate_public_url('https://mp.weixin.qq.com/s/test')
+        msg = str(ctx.exception)
+        self.assertIn('non-public', msg)
+        self.assertIn('198.18.0.23', msg)
+        self.assertIn('--allow-private-hosts', msg)
+
+    def test_wechat_verification_page_fails_closed_without_writing_markdown(self) -> None:
+        challenge_html = (
+            '<html><head><title>验证</title></head><body>'
+            '<p>当前环境异常，完成验证后即可继续访问</p></body></html>'
+        )
+        response = SimpleNamespace(
+            url='https://mp.weixin.qq.com/s/abc123',
+            content=challenge_html.encode('utf-8'),
+            headers={'Content-Type': 'text/html; charset=utf-8'},
+            encoding='utf-8',
+            apparent_encoding='utf-8',
+        )
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(web_to_md, 'fetch_response', return_value=response), \
+                redirect_stdout(io.StringIO()):
+            out = Path(tmp) / 'article.md'
+            ok, _, err, saved = web_to_md.process_url(response.url, str(out), download_images=False)
+            self.assertFalse(ok)
+            self.assertIsNone(saved)
+            self.assertIn('WeChat verification', err or '')
+            self.assertFalse(out.exists())
+
+    def test_real_wechat_article_discussing_verification_still_succeeds(self) -> None:
+        article_html = (
+            '<html><head><title>风控解析</title></head><body>'
+            '<div id="js_content"><p>本文讨论微信环境异常与完成验证机制。'
+            + '正文内容示例。' * 40 + '</p></div></body></html>'
+        )
+        response = SimpleNamespace(
+            url='https://mp.weixin.qq.com/s/real123',
+            content=article_html.encode('utf-8'),
+            headers={'Content-Type': 'text/html; charset=utf-8'},
+            encoding='utf-8',
+            apparent_encoding='utf-8',
+        )
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(web_to_md, 'fetch_response', return_value=response), \
+                redirect_stdout(io.StringIO()):
+            out = Path(tmp) / 'article.md'
+            ok, _, err, saved = web_to_md.process_url(response.url, str(out), download_images=False)
+            self.assertTrue(ok, err)
+            self.assertEqual(saved, str(out))
+            self.assertIn('风控解析', out.read_text(encoding='utf-8'))
+
+    def test_web_image_download_skips_http_200_html_payload(self) -> None:
+        html_page = SimpleNamespace(
+            content=b'<!DOCTYPE html><html><body>Access Denied</body></html>',
+            headers={'Content-Type': 'text/html; charset=utf-8'},
+            raise_for_status=lambda: None,
+        )
+        soup = web_to_md.BeautifulSoup('<p><img src="https://8.8.8.8/pic.jpg"></p>', 'html.parser')
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(web_to_md, '_http_get', return_value=html_page), \
+                redirect_stdout(io.StringIO()) as out:
+            saved = web_to_md.download_and_rewrite_images(soup, 'https://8.8.8.8/', tmp, 'files')
+            self.assertEqual(saved, 0)
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+            self.assertIn('non-image Content-Type', out.getvalue())
+
+    def test_doc_to_md_html_blocks_traversal_and_private_remote_images_and_reads_data_src(self) -> None:
+        import doc_to_md
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            secret = root / 'secret.png'
+            secret.write_bytes(b'SECRET')
+            article_dir = root / 'article'
+            article_dir.mkdir()
+            allowed = article_dir / 'ok.png'
+            allowed.write_bytes(b'OKPNG')
+            media_dir = article_dir / 'out_files'
+            media_dir.mkdir()
+
+            with redirect_stderr(io.StringIO()) as err:
+                self.assertIsNone(doc_to_md._copy_local_image('../secret.png', article_dir, media_dir, 1))
+                self.assertIsNone(doc_to_md._copy_local_image(secret.as_uri(), article_dir, media_dir, 2))
+                self.assertIn('Refusing local HTML image outside source directory', err.getvalue())
+            copied = doc_to_md._copy_local_image('ok.png', article_dir, media_dir, 3)
+            self.assertEqual(copied, 'image_003.png')
+            self.assertEqual((media_dir / copied).read_bytes(), b'OKPNG')
+
+            with redirect_stderr(io.StringIO()) as err:
+                self.assertIsNone(
+                    doc_to_md._download_remote_image('http://169.254.169.254/latest/meta-data/', media_dir, 4)
+                )
+                self.assertIn('Refusing remote HTML image', err.getvalue())
+
+            lazy_html = '<p><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" data-src="ok.png"></p>'
+            rewritten = doc_to_md._process_html_images(
+                lazy_html, article_dir, media_dir, 'out_files', base_url=article_dir.as_uri() + '/',
+            )
+            self.assertIn('out_files/image_001.png', rewritten)
+
+    def test_source_to_md_inspect_images_returns_zero_without_markdown(self) -> None:
+        def fake_backend(command, script_name):
+            self.assertEqual(script_name, 'web_to_md.py')
+            self.assertIn('--inspect-images', command)
+            print('{"count": 0, "images": []}')
+            return 0
+
+        with patch.object(source_to_md, 'run_backend', side_effect=fake_backend), \
+                redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err:
+            rc = source_to_md.main(['https://example.invalid/story', '--inspect-images'])
+        self.assertEqual(rc, 0, err.getvalue())
+        self.assertIn('"count": 0', out.getvalue())
+
+    def test_dispatcher_always_routes_wechat_to_python_web_to_md(self) -> None:
+        from _dispatcher import build_conversion_command
+
+        route = build_conversion_command('https://mp.weixin.qq.com/s/test', None)
+        self.assertEqual(route.script_name, 'web_to_md.py')
+        self.assertTrue(route.command[1].endswith('web_to_md.py'))

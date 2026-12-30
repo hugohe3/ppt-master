@@ -29,9 +29,6 @@ TLS fingerprint handling:
 
     Install for WeChat / Chinese-portal coverage:
         pip install curl_cffi
-
-    If curl_cffi is unavailable on your platform, the Node.js counterpart
-    (scripts/source_to_md/web_to_md.cjs) remains available as a fallback.
 """
 
 from __future__ import annotations
@@ -513,6 +510,21 @@ def rewrite_images_to_remote_urls(content_element: Tag | None, page_url: str) ->
     )
 
 
+def _looks_like_non_image_payload(body: bytes, content_type: str) -> str | None:
+    """Reject empty or HTML/text error pages returned with HTTP 200 for image URLs."""
+    if not body:
+        return "empty response body"
+    media_type = content_type.split(";", 1)[0].strip().lower()
+    if media_type.startswith("text/") or media_type in {
+        "application/xhtml+xml", "application/json", "application/javascript",
+    }:
+        return f"non-image Content-Type ({media_type})"
+    head = body[:512].lstrip().lower()
+    if head.startswith((b"<!doctype html", b"<html", b"<head", b"<body", b"<script")):
+        return "HTML document returned instead of image bytes"
+    return None
+
+
 def download_and_rewrite_images(
     content_element: Tag | None,
     page_url: str,
@@ -557,8 +569,12 @@ def download_and_rewrite_images(
                     verify=not CONFIG["insecure"],
                 )
                 resp.raise_for_status()
-                filename = build_image_filename(
-                    abs_url, idx, resp.headers.get("Content-Type"))
+                raw_content_type = resp.headers.get("Content-Type", "")
+                invalid_payload = _looks_like_non_image_payload(resp.content, raw_content_type)
+                if invalid_payload:
+                    print(f"   [WARN] Skip image {abs_url}: {invalid_payload}")
+                    continue
+                filename = build_image_filename(abs_url, idx, raw_content_type)
 
                 # Check if image is webp and convert to png
                 stem, ext = os.path.splitext(filename)
@@ -1260,6 +1276,38 @@ def _meta_refresh_target(soup: BeautifulSoup, base_url: str) -> str | None:
 _AUTO_NAMED_OUTPUTS: set[Path] = set()
 
 
+def _detect_access_block_page(page_url: str, soup: BeautifulSoup) -> str | None:
+    """Detect short anti-bot/verification challenge pages so they fail instead of writing bogus Markdown."""
+    parsed = urlparse(page_url)
+    host = parsed.netloc.lower()
+    path = parsed.path.lower()
+    if "wappoc_appmsgcaptcha" in path or "/mp/verify" in path:
+        return (
+            "WeChat verification/anti-bot page returned instead of article content; "
+            "wait a few minutes and retry"
+        )
+    if not any(key in host for key in ("mp.weixin.qq.com", "weixin.qq.com")):
+        return None
+    if soup.find(id="js_content"):
+        return None
+    visible = _page_visible_text(BeautifulSoup(str(soup), "html.parser"))
+    compact = re.sub(r"\s+", "", visible)
+    if len(compact) > 400:
+        return None
+    has_env_block = "环境异常" in compact and any(
+        cue in compact for cue in ("验证", "继续访问", "去验证", "安全")
+    )
+    has_rate_block = any(
+        cue in compact for cue in ("访问过于频繁", "操作频繁，请稍后再试", "操作过于频繁")
+    )
+    if has_env_block or has_rate_block:
+        return (
+            "WeChat verification/anti-bot page returned instead of article content; "
+            "wait a few minutes and retry"
+        )
+    return None
+
+
 def process_url(
     url: str,
     output_file: str | None = None,
@@ -1293,6 +1341,9 @@ def process_url(
                 raise ValueError("Image selection requires an HTML page")
             return _save_plain_text_document(url, html, output_file)
         soup = BeautifulSoup(html, 'html.parser')
+        blocked_reason = _detect_access_block_page(page_url, soup)
+        if blocked_reason:
+            raise RuntimeError(blocked_reason)
         base = soup.find('base', href=True)
         base_url = urljoin(page_url, base['href']) if base else page_url
         refresh_url = _meta_refresh_target(soup, base_url)

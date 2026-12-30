@@ -1214,14 +1214,22 @@ def _save_data_uri(data_uri: str, media_dir: Path, index: int) -> str | None:
 
 
 def _copy_local_image(src: str, base_dir: Path, media_dir: Path, index: int) -> str | None:
-    """Copy a local image (relative or file://) into media_dir."""
+    """Copy a local image (relative or file://) inside base_dir into media_dir."""
     parsed = urlsplit(src)
     if parsed.scheme not in ("", "file") or parsed.netloc not in ("", "localhost"):
         return None
     path_str = url2pathname(parsed.path) if parsed.scheme == "file" else unquote(parsed.path)
     candidate = Path(path_str)
-    if not candidate.is_absolute():
-        candidate = (base_dir / candidate).resolve()
+    base_root = base_dir.resolve()
+    candidate = candidate.resolve() if candidate.is_absolute() else (base_root / candidate).resolve()
+    try:
+        candidate.relative_to(base_root)
+    except ValueError:
+        print(
+            f"[WARN] Refusing local HTML image outside source directory: {src}",
+            file=sys.stderr,
+        )
+        return None
     if not candidate.is_file():
         return None
     ext = candidate.suffix or ".bin"
@@ -1230,18 +1238,40 @@ def _copy_local_image(src: str, base_dir: Path, media_dir: Path, index: int) -> 
     return filename
 
 
+def _non_image_payload_reason(body: bytes, content_type: str) -> str | None:
+    """Return a rejection reason when HTTP bytes look like HTML/text instead of an image."""
+    if not body:
+        return "empty response body"
+    media_type = content_type.split(";", 1)[0].strip().lower()
+    if media_type.startswith("text/") or media_type in {
+        "application/xhtml+xml", "application/json", "application/javascript",
+    }:
+        return f"non-image Content-Type ({media_type})"
+    head = body[:512].lstrip().lower()
+    if head.startswith((b"<!doctype html", b"<html", b"<head", b"<body", b"<script")):
+        return "HTML document returned instead of image bytes"
+    return None
+
+
 def _download_remote_image(url: str, media_dir: Path, index: int) -> str | None:
-    """Best-effort download of a remote image. Silent on failure."""
+    """Best-effort download of a public remote image via public_http."""
     try:
-        import requests
+        import public_http
     except ImportError:
         return None
     try:
-        resp = requests.get(url, timeout=10, stream=True)
+        resp = public_http.get(url, timeout=10)
         resp.raise_for_status()
+    except public_http.UnsafeUrlError as exc:
+        print(f"[WARN] Refusing remote HTML image {url}: {exc}", file=sys.stderr)
+        return None
     except Exception:
         return None
     content_type = resp.headers.get("Content-Type", "").split(";")[0].strip()
+    invalid = _non_image_payload_reason(resp.content, content_type)
+    if invalid:
+        print(f"[WARN] Skipping remote HTML image {url}: {invalid}", file=sys.stderr)
+        return None
     ext = mimetypes.guess_extension(content_type) if content_type else None
     if not ext:
         ext = Path(urlparse(url).path).suffix or ".bin"
@@ -1271,10 +1301,15 @@ def _process_html_images(
     soup = BeautifulSoup(html, "html.parser")
     index = 0
     for img in soup.find_all("img"):
-        src = img.get("src", "")
-        if not src:
+        raw_src = ""
+        for attr in ("data-src", "data-original", "data-lazy-src", "data-actualsrc", "src"):
+            value = (img.get(attr) or "").strip()
+            if value and not (attr != "src" and value.startswith("data:")):
+                raw_src = value
+                break
+        if not raw_src:
             continue
-        src = urljoin(base_url, src)
+        src = urljoin(base_url, raw_src)
         index += 1
         if src.startswith("data:"):
             filename = _save_data_uri(src, media_dir, index)

@@ -16,7 +16,6 @@ Dependencies:
 
 from __future__ import annotations
 
-import shutil
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,7 +23,6 @@ from urllib.parse import urlparse
 
 
 SOURCE_TO_MD_DIR = Path(__file__).resolve().parent
-WECHAT_HOST_KEYWORDS = ("mp.weixin.qq.com", "weixin.qq.com")
 
 DOC_SUFFIXES = {
     ".docx", ".doc", ".odt", ".rtf",          # Office documents
@@ -90,42 +88,16 @@ def default_markdown_path(input_arg: str) -> Path:
     return path.parent / f"{path.stem}.md"
 
 
-def _curl_cffi_available() -> bool:
-    """Return whether curl_cffi is importable."""
-    try:
-        import curl_cffi  # noqa: F401
-        return True
-    except ImportError:
-        return False
-
-
 def _web_script_command(
     url: str,
     output_path: Path | None,
     python_executable: str,
-    allow_node_fallback: bool,
 ) -> tuple[str, list[str]]:
     """Return the web backend script name and base command."""
-    host = urlparse(url).netloc.lower()
-    is_tls_sensitive = any(keyword in host for keyword in WECHAT_HOST_KEYWORDS)
-    node_backend = SOURCE_TO_MD_DIR / "web_to_md.cjs"
-
-    if (
-        allow_node_fallback
-        and is_tls_sensitive
-        and not _curl_cffi_available()
-        and node_backend.is_file()
-        and shutil.which("node")
-    ):
-        command = ["node", str(node_backend), url]
-        script_name = "web_to_md.cjs"
-    else:
-        command = [python_executable, str(SOURCE_TO_MD_DIR / "web_to_md.py"), url]
-        script_name = "web_to_md.py"
-
+    command = [python_executable, str(SOURCE_TO_MD_DIR / "web_to_md.py"), url]
     if output_path is not None:
         command.extend(["-o", str(output_path)])
-    return script_name, command
+    return "web_to_md.py", command
 
 
 def build_conversion_command(
@@ -152,7 +124,6 @@ def build_conversion_command(
             input_arg,
             output,
             python,
-            allow_node_web_fallback,
         )
         command.extend(extra)
         return ConversionCommand(command, script_name, conversion_type, output)
