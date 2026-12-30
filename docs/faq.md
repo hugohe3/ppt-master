@@ -309,13 +309,13 @@ For common commands, Start-mode guidance, and object-level customization, see [A
 
 ## Q: Which AI model works best?
 
-Any mainstream model that can work with your agent's file and command tools can drive PPT Master. For a fast, low-cost option, try **DeepSeek-Flash on Qoder CLI**. In v7.3.0, local Python tools handle diagram layout, text measurement, and the conversion of chart and table data to editable PowerPoint objects.
+Any mainstream model that can work with your agent's file and command tools can drive PPT Master. For a fast, low-cost option, try **DeepSeek-Flash on Qoder CLI**. In v8.x, local Python tools handle diagram layout, text measurement, and the conversion of chart and table data to editable PowerPoint objects.
 
 For very long documents or nuanced editing, a long-context model such as **[Kimi K3.1](https://www.kimi.com/code/?aff=ppt-master)**, Gemini, GPT, or Claude can keep more source material in view. [AI image generation](./image-generation.md) is optional and can help when a deck needs custom photography or illustrations.
 
 ## Q: Someone said PPT Master is "just a toy" — is that fair?
 
-Try a real edit in PowerPoint. In the [10-deck DeepSeek-Flash Showcase](https://hugohe3.github.io/ppt-master-examples/?filter=deepseek-flash), download the GLP-1 deck ending in `_native_charts_tables.pptx`. On slide 3, select the chart and choose **Edit Data** to change a value in the embedded Excel workbook. On slide 5, edit a table cell directly. Each example includes the brief and prompt so you can compare the input with the finished slides.
+Try a real edit in PowerPoint. In the [10-deck DeepSeek-Flash Showcase](https://hugohe3.github.io/ppt-master-examples/?filter=deepseek-flash), download the GLP-1 deck (`ppt169_ds_02_glp1_biotech.pptx`). On slide 5, select the chart and choose **Edit Data** to change a value in the embedded Excel workbook. On slide 14, edit a table cell directly (or compare the matched plain vs. `_native_charts_tables.pptx` pair in the Zero-Carbon City deck). Each example includes the brief and prompt so you can compare the input with the finished slides.
 
 > **Need model access?** For Kimi K3.1, project sponsor [Kimi Code](https://www.kimi.com/code/?aff=ppt-master) offers direct pay-as-you-go access; for multi-provider pay-as-you-go access across Gemini, GPT, Claude, and other mainstream models without a subscription, check sponsors [PackyCode](https://www.packyapi.ai/register?aff=ppt-master), [APIKEY.FAN](https://apikey.fan/register?aff=PPT-MASTER) and [RunAPI](https://runapi.site/register?aff=WMLJ); or check service partner [Baomiao AI Manager](https://www.deskbuff.cn/?channel=9190) for one-click setup of mainstream Agents, runtime, the PPT Master Skill, and domestic LLM APIs. See the [README](../README.md) for each sponsor's exclusive perks.
 

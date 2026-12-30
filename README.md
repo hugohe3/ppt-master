@@ -77,36 +77,36 @@ Thanks to [Kimi](https://www.kimi.com/code/?aff=ppt-master) for sponsoring this 
 <table>
   <tr>
     <td align="center" width="33%">
-      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_01_dunhuang_art&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_01_dunhuang_art.webp" alt="Museum editorial — Dunhuang Murals (DeepSeek-Flash)" /></a><br/>
-      <sub><b>Dunhuang Murals</b> — Cave details, four Excel charts and a conservation table</sub>
+      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_01_dunhuang_art&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_01_dunhuang_art.webp" alt="Museum editorial — Dunhuang Murals (DeepSeek-Flash, v8.4.0)" /></a><br/>
+      <sub><b>Dunhuang Murals</b> — Sculpted wave cover, 4 native Excel charts &amp; 108 object animations</sub>
     </td>
     <td align="center" width="33%">
-      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_06_bauhaus_design&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_06_bauhaus_design.webp" alt="Constructivist design — Bauhaus Centennial (DeepSeek-Flash)" /></a><br/>
-      <sub><b>Bauhaus Centennial</b> — Constructivist grid: bold primary geometry &amp; archival architecture</sub>
+      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_06_bauhaus_design&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_06_bauhaus_design.webp" alt="Bauhaus design history — Bauhaus Centennial (DeepSeek-Flash, v8.4.0)" /></a><br/>
+      <sub><b>Bauhaus Centennial</b> — Curved architectural frame, 2 Excel charts &amp; 1 native lineage table</sub>
     </td>
     <td align="center" width="33%">
-      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_07_quantum_blueprint&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_07_quantum_blueprint.webp" alt="Engineering blueprint — Superconducting Quantum Computer (DeepSeek-Flash)" /></a><br/>
-      <sub><b>Quantum Blueprint</b> — Engineering schematic: pure-vector cryostat diagrams &amp; native charts</sub>
+      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_07_quantum_blueprint&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_07_quantum_blueprint.webp" alt="Engineering blueprint — Superconducting Quantum Computer (DeepSeek-Flash, v8.4.0)" /></a><br/>
+      <sub><b>Quantum Blueprint</b> — Navy schematic: 5-stage cryostat, QEC loop &amp; 2 native Excel charts</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="33%">
-      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_08_indie_game_launch&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_08_indie_game_launch.webp" alt="Retro-zine pitch deck — Starport Chronicles (DeepSeek-Flash)" /></a><br/>
-      <sub><b>Indie Game Launch</b> — Editable pixel art, five Excel charts and two native tables</sub>
+      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_02_glp1_biotech&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_02_glp1_biotech.webp" alt="Institutional biotech report — GLP-1 Wave (DeepSeek-Flash, v8.4.0)" /></a><br/>
+      <sub><b>GLP-1 Biotech Report</b> — 4 native Excel charts (waterfall &amp; funnel) and 1 native table</sub>
     </td>
     <td align="center" width="33%">
-      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_02_glp1_biotech&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_02_glp1_biotech.webp" alt="Institutional biotech report — GLP-1 Wave (DeepSeek-Flash)" /></a><br/>
-      <sub><b>GLP-1 Biotech Report</b> — Institutional research: native funnel, Excel charts &amp; tables</sub>
+      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_08_indie_game_launch&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_08_indie_game_launch.webp" alt="Pixel-art pitch deck — Starport Chronicles (DeepSeek-Flash, v8.4.0)" /></a><br/>
+      <sub><b>Indie Game Launch</b> — Pixel-art harbor pitch deck with 6 native Excel charts</sub>
     </td>
     <td align="center" width="33%">
-      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_10_garden_ink&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_10_garden_ink.webp" alt="Ink-wash aesthetics — Jiangnan Gardens &amp; Song Painting (DeepSeek-Flash)" /></a><br/>
-      <sub><b>Jiangnan Gardens</b> — Garden photographs and diagrams of three perspectives in painting</sub>
+      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_10_garden_ink&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_10_garden_ink.webp" alt="Ink-wash editorial — Jiangnan Gardens &amp; Song Painting (DeepSeek-Flash, v8.4.0)" /></a><br/>
+      <sub><b>Jiangnan Gardens</b> — Ink-wash scroll aesthetic, 3 Excel charts &amp; 1 native garden table</sub>
     </td>
   </tr>
 </table>
 
 <p align="center">
-  <strong>DeepSeek-Flash generated these six decks in Qoder CLI.</strong> The selection includes first runs and independent retests. Each gallery entry records its prompt, source brief and credits.<br/>
+  <strong>DeepSeek-Flash generated all six decks in Qoder CLI on PPT Master v8.4.0 (Quick Mode default) from the same zero-steering one-sentence prompt.</strong> Each gallery entry records its prompt, source brief and credits.<br/>
   <sub>Downloading any .pptx and opening it in PowerPoint is the fastest way to feel real native editability.<br/><a href="https://hugohe3.github.io/ppt-master-examples/?filter=deepseek-flash"><strong>Explore all 10 DeepSeek-Flash showcase decks (with prompts &amp; credit costs) →</strong></a> · <a href="https://hugohe3.github.io/ppt-master-examples/">Browse all examples</a> · <a href="https://github.com/hugohe3/ppt-master-examples">Source repository</a> · <a href="./docs/why-ppt-master.md">Why PPT Master?</a></sub>
 </p>
 

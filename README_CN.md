@@ -77,36 +77,36 @@
 <table>
   <tr>
     <td align="center" width="33%">
-      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_01_dunhuang_art&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_01_dunhuang_art.webp" alt="敦煌壁画艺术 — 敦煌色谱（DeepSeek-Flash 实测）" /></a><br/>
-      <sub><b>敦煌壁画艺术</b> — 按洞窟编号看壁画，配有 4 张 Excel 图表和 1 张保护数据表</sub>
+      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_01_dunhuang_art&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_01_dunhuang_art.webp" alt="敦煌壁画艺术 — 敦煌色谱（DeepSeek-Flash v8.4.0 实测）" /></a><br/>
+      <sub><b>敦煌壁画艺术</b> — 波浪形雕塑封面、4 张原生 Excel 图表与 108 组对象动画</sub>
     </td>
     <td align="center" width="33%">
-      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_06_bauhaus_design&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_06_bauhaus_design.webp" alt="包豪斯百年设计史 — BAUHAUS 100（DeepSeek-Flash 实测）" /></a><br/>
-      <sub><b>包豪斯百年设计史</b> — 国际构成主义网格：红黄蓝黑几何视觉与历史建筑图</sub>
+      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_06_bauhaus_design&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_06_bauhaus_design.webp" alt="包豪斯百年设计史 — BAUHAUS 100（DeepSeek-Flash v8.4.0 实测）" /></a><br/>
+      <sub><b>包豪斯百年设计史</b> — 弧形建筑画框、2 张原生 Excel 图表与 1 张设计脉络原生表</sub>
     </td>
     <td align="center" width="33%">
-      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_07_quantum_blueprint&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_07_quantum_blueprint.webp" alt="超导量子工程蓝图（DeepSeek-Flash 实测）" /></a><br/>
-      <sub><b>超导量子工程蓝图</b> — 深海蓝工程图纸：全矢量制冷机结构图与原生 Excel 图表</sub>
+      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_07_quantum_blueprint&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_07_quantum_blueprint.webp" alt="超导量子工程蓝图（DeepSeek-Flash v8.4.0 实测）" /></a><br/>
+      <sub><b>超导量子工程蓝图</b> — 深海蓝工程图纸：五级稀释制冷机架构与 2 张原生 Excel 图表</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="33%">
-      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_08_indie_game_launch&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_08_indie_game_launch.webp" alt="独立游戏像素发布会 — 星港纪事（DeepSeek-Flash 实测）" /></a><br/>
-      <sub><b>独立游戏像素发布会</b> — 可编辑像素场景、5 张 Excel 图表和 2 张原生表格</sub>
+      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_02_glp1_biotech&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_02_glp1_biotech.webp" alt="GLP-1 医药投研报告（DeepSeek-Flash v8.4.0 实测）" /></a><br/>
+      <sub><b>GLP-1 医药投研报告</b> — 4 张原生 Excel 图表（含瀑布与研发漏斗）及 1 张原生表格</sub>
     </td>
     <td align="center" width="33%">
-      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_02_glp1_biotech&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_02_glp1_biotech.webp" alt="GLP-1 医药投研报告（DeepSeek-Flash 实测）" /></a><br/>
-      <sub><b>GLP-1 医药投研报告</b> — 机构研报范式：原生漏斗结构、Excel 数据图表与表格</sub>
+      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_08_indie_game_launch&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_08_indie_game_launch.webp" alt="独立游戏像素发布会 — 星港纪事（DeepSeek-Flash v8.4.0 实测）" /></a><br/>
+      <sub><b>独立游戏像素发布会</b> — 像素港湾路演，内置 6 张原生 Excel 图表</sub>
     </td>
     <td align="center" width="33%">
-      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_10_garden_ink&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_10_garden_ink.webp" alt="江南园林与宋代山水 — 咫尺千里（DeepSeek-Flash 实测）" /></a><br/>
-      <sub><b>江南园林与宋代山水</b> — 用实景摄影和示意图讲解山水画的三远法</sub>
+      <a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_ds_10_garden_ink&amp;filter=deepseek-flash"><img src="docs/assets/screenshots/preview_ds_10_garden_ink.webp" alt="江南园林与宋代山水 — 咫尺千里（DeepSeek-Flash v8.4.0 实测）" /></a><br/>
+      <sub><b>江南园林与宋代山水</b> — 水墨长卷美学，配 3 张原生 Excel 图表与 1 张名园原生表</sub>
     </td>
   </tr>
 </table>
 
 <p align="center">
-  <strong>以上 6 套均由 DeepSeek-Flash 在 Qoder CLI 中生成，含首次生成与独立复测选稿。</strong>画廊提供每套的提示词、原始材料及积分记录。<br/>
+  <strong>以上 6 套均由 DeepSeek-Flash 在 Qoder CLI 中基于 PPT Master v8.4.0（默认快速模式）用同一句零引导提示词生成。</strong>画廊提供每套的提示词、原始材料及积分记录。<br/>
   <sub>下载任意一份 .pptx 在 PowerPoint 里打开，是感受真实原生编辑深度最快的方式。<br/><a href="https://hugohe3.github.io/ppt-master-examples/?filter=deepseek-flash"><strong>查看全部 10 套 DeepSeek-Flash 专项实测（含提示词与积分消耗）→</strong></a> · <a href="https://hugohe3.github.io/ppt-master-examples/">全部在线示例</a> · <a href="https://github.com/hugohe3/ppt-master-examples">示例仓库</a> · <a href="./docs/zh/why-ppt-master.md">为什么选 PPT Master？</a></sub>
 </p>
 

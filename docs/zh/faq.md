@@ -300,13 +300,13 @@ python3 skills/ppt-master/scripts/svg_to_pptx.py <project> -a auto --animation-t
 
 ## Q: 推荐用什么 AI 模型？
 
-只要能通过 Agent 读写文件、执行命令，主流模型都能驱动 PPT Master。看重速度和成本，可以试试 **Qoder CLI 上的 DeepSeek-Flash**。在 v7.3.0 中，本地 Python 工具负责信息图布局、文字度量，还能把图表和表格数据转换成 PowerPoint 原生可编辑对象。
+只要能通过 Agent 读写文件、执行命令，主流模型都能驱动 PPT Master。看重速度和成本，可以试试 **Qoder CLI 上的 DeepSeek-Flash**。在 v8.x 中，本地 Python 工具负责信息图布局、文字度量，还能把图表和表格数据转换成 PowerPoint 原生可编辑对象。
 
 处理超长文档或细致打磨措辞时，推荐 **[Kimi K3.1](https://www.kimi.com/code/?aff=ppt-master)**、Gemini、GPT 或 Claude 等长上下文模型，方便同时参考更多原始材料。需要定制照片或插画时，还可以按需开启 [AI 生图](./image-generation.md)。
 
 ## Q: 有人说 PPT Master "只是个玩具"——这个评价准确吗？
 
-可以直接在 PowerPoint 里试试。从 [DeepSeek-Flash 专项实测的 10 套示例](https://hugohe3.github.io/ppt-master-examples/?filter=deepseek-flash)中，下载 GLP-1 报告里以 `_native_charts_tables.pptx` 结尾的版本。在第 3 页选中图表，点击**编辑数据**，就能修改内嵌 Excel 工作簿里的数值。到第 5 页，还可以直接编辑表格单元格。每套示例都附有原始材料和提示词，方便对照成稿。
+可以直接在 PowerPoint 里试试。从 [DeepSeek-Flash 专项实测的 10 套示例](https://hugohe3.github.io/ppt-master-examples/?filter=deepseek-flash)中，下载 GLP-1 报告（`ppt169_ds_02_glp1_biotech.pptx`）。在第 5 页选中图表，点击**编辑数据**，就能修改内嵌 Excel 工作簿里的数值；到第 14 页，还可以直接编辑表格单元格（也可以下载零碳城市示例里的纯图形版与 `_native_charts_tables.pptx` 对照体验）。每套示例都附有原始材料和提示词，方便对照成稿。
 
 > **还没有模型接入渠道？** 用 Kimi K3.1 可直接选本项目赞助商 [Kimi Code](https://www.kimi.com/code/?aff=ppt-master)；想按量调用 Gemini、GPT、Claude 等多家主流模型，赞助商 [PackyCode](https://www.packyapi.ai/register?aff=ppt-master)、[APIKEY.FAN](https://apikey.fan/register?aff=PPT-MASTER) 与 [RunAPI](https://runapi.site/register?aff=WMLJ) 均提供无需订阅、支持国内支付的聚合接入服务；不想折腾环境或连不上，也可看服务合作伙伴 [暴喵 AI 管家](https://www.deskbuff.cn/?channel=9190)（一键装好主流 Agent、环境与 PPT Master Skill，提供国产大模型通道）。各家专属优惠见 [README](../../README_CN.md)。
 
