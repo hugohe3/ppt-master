@@ -1764,8 +1764,29 @@ class LayoutTests(unittest.TestCase):
         self.assertIn("studio:145", sec_all_any)
         s145 = self._recall_json("--page", "studio:145", "--frame", "0", "0", "1280", "720")
         self.assertEqual(s145["contour"], "aligned-slanted-panels")
+        self.assertEqual(s145["tone"], "restrained")
         self.assertTrue(s145["flexible"])
         self.assertEqual(s145["roles"], ["section", "content"])
+
+        # Tone balancing: default cover/section/ending --sample 3 includes both restrained and expressive,
+        # while explicit --tone filters strictly and invalid --tone usages fail cleanly.
+        for role_name in ("cover", "section", "ending"):
+            mixed = self._recall_json("--list", "--sample", "3", "--role", role_name, "--seed", "7")
+            self.assertEqual({p["tone"] for p in mixed}, {"restrained", "expressive"}, role_name)
+        restrained_covers = self._recall_json("--list", "--sample", "3", "--role", "cover", "--tone", "restrained", "--seed", "7")
+        self.assertEqual(len(restrained_covers), 3)
+        self.assertTrue(all(p["tone"] == "restrained" for p in restrained_covers))
+        self.assertTrue({"studio:285", "studio:398", "studio:85"}.isdisjoint({p["handle"] for p in restrained_covers}))
+        expressive_covers = self._recall_json("--list", "--sample", "3", "--role", "cover", "--tone", "expressive", "--seed", "7")
+        self.assertEqual(len(expressive_covers), 3)
+        self.assertTrue(all(p["tone"] == "expressive" for p in expressive_covers))
+        for bad in (
+            ["--job", "overview", "--items", "1", "--tone", "restrained"],
+            ["--methods", "--tone", "restrained"],
+            ["--page", "studio:380", "--frame", "0", "0", "1280", "720", "--tone", "restrained"],
+        ):
+            with self.subTest(bad=bad), redirect_stderr(StringIO()):
+                self.assertEqual(recall(bad), 1)
 
         # --reserve with --sample keeps clear candidates ahead of colliding ones.
         clear_sample = self._recall_json(

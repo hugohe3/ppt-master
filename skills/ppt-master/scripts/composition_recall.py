@@ -56,6 +56,7 @@ _STUDIES = _SCRIPTS.parent / "templates/local/compositions"
 _CATALOG_ERRORS = (OSError, ValueError, TypeError, KeyError, RuntimeError, ArithmeticError, SyntaxError)
 _FAMILIES = ("panorama", "collage", "contour", "lettering", "object", "grouping", "breakout", "focus", "reveal")
 _PAGE_ROLES = ("cover", "toc", "section", "content", "ending")
+_SILHOUETTE_TONES = ("restrained", "expressive")
 
 
 def _library_catalog(name: str) -> list[dict]:
@@ -822,6 +823,14 @@ _BUSINESS_ROLES: dict[int, tuple[str, ...]] = {
     485: ("cover", "ending"),
 }
 
+# Restrained architectural/geometric contours suited to formal or executive topics;
+# all other tagged silhouettes carry an expressive/artistic tone.
+_RESTRAINED_STUDIO_PAGES = frozenset({
+    3, 54, 96, 145, 183, 205, 265, 271, 287, 311, 342, 359, 380, 390, 391, 411, 413, 414, 416, 452, 456,
+})
+_RESTRAINED_CREATIVE_PAGES = frozenset({3, 7, 16, 30, 44})
+_RESTRAINED_BUSINESS_PAGES = frozenset({485})
+
 _FLEXIBLE_STUDIO_PAGES = frozenset({145, 258, 398, 196, 126, 380, 307, 165, 159, 331, 227, 285, 414})
 _FLEXIBLE_CREATIVE_PAGES = frozenset({30, 44, 99})
 _FOLDED_CAUTION_PAGES = frozenset({159, 165, 307, 331, 337, 397})
@@ -861,6 +870,18 @@ def _study_roles(row: dict) -> tuple[str, ...] | None:
         return _CREATIVE_ROLES.get(row["page"])
     if _is_builtin_business(row):
         return _BUSINESS_ROLES.get(row["page"])
+    return None
+
+
+def _study_tone(row: dict) -> str | None:
+    if not _silhouette_contour(row):
+        return None
+    if _is_builtin_studio(row):
+        return "restrained" if row["page"] in _RESTRAINED_STUDIO_PAGES else "expressive"
+    if _is_builtin_creative(row):
+        return "restrained" if row["page"] in _RESTRAINED_CREATIVE_PAGES else "expressive"
+    if _is_builtin_business(row):
+        return "restrained" if row["page"] in _RESTRAINED_BUSINESS_PAGES else "expressive"
     return None
 
 
@@ -1001,6 +1022,9 @@ def _study_info(row):
     contour = _silhouette_contour(row)
     if contour:
         info["contour"] = contour[0]
+    tone = _study_tone(row)
+    if tone:
+        info["tone"] = tone
     roles = _study_roles(row)
     if roles:
         info["roles"] = list(roles)
@@ -1232,6 +1256,7 @@ def sample_studio_studies(
     images: int | None = None,
     family: str | None = None,
     role: str | None = None,
+    tone: str | None = None,
     aspects=None,
     frame=None,
     reorder: bool = False,
@@ -1254,6 +1279,8 @@ def sample_studio_studies(
         raise ValueError("Match the number of picture aspects to the image count")
     if role is not None and role not in _PAGE_ROLES:
         raise ValueError(f"Choose a page role from {', '.join(_PAGE_ROLES)}")
+    if tone is not None and tone not in _SILHOUETTE_TONES:
+        raise ValueError(f"Choose a silhouette tone from {', '.join(_SILHOUETTE_TONES)}")
     _validate_reserve(reserve)
 
     excluded = {_canonical_handle_key(h) for h in exclude if h}
@@ -1276,6 +1303,8 @@ def sample_studio_studies(
         if excluded and _row_exclude_key(r) in excluded:
             continue
         if role and not _matches_role(r, role):
+            continue
+        if tone and _study_tone(r) != tone:
             continue
         if family and r.get("family") != family:
             continue
@@ -1387,6 +1416,27 @@ def sample_studio_studies(
                 _take(seg_unseen[0] if seg_unseen else segmented[0])
                 remaining = [c for c in remaining if id(c[0]) not in picked_ids]
                 if len(picked) >= count or not remaining:
+                    return
+
+        # For cover/section/ending draws with no explicit --tone, surface at least one restrained
+        # architectural contour alongside an expressive one when both exist at the best clearance tier.
+        if unique_bucket and tone is None and count >= 2 and role in ("cover", "section", "ending"):
+            seen_tones = {_study_tone(r) for r, _, _ in picked}
+            best_clear = min(_clearance(c[0], reserve, frame) for c in remaining)
+            for want_tone in ("restrained", "expressive"):
+                if len(picked) >= count or want_tone in seen_tones:
+                    continue
+                tone_cands = _order_candidates([
+                    c for c in remaining
+                    if _study_tone(c[0]) == want_tone and _clearance(c[0], reserve, frame) == best_clear
+                ])
+                if not tone_cands:
+                    continue
+                unseen = [c for c in tone_cands if bucket_of(c[0]) not in used_buckets]
+                _take(unseen[0] if unseen else tone_cands[0])
+                seen_tones.add(want_tone)
+                remaining = [c for c in remaining if id(c[0]) not in picked_ids]
+                if not remaining:
                     return
 
         by_bucket: dict[str, list[tuple[dict, dict | None, str | None]]] = {}
@@ -1897,6 +1947,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="Sample N diverse sculpted silhouettes across distinct contour buckets (default 3)")
     parser.add_argument("--role", choices=_PAGE_ROLES,
                         help="Filter studies by natural slide role (cover, toc, section, content, ending)")
+    parser.add_argument("--tone", choices=_SILHOUETTE_TONES,
+                        help="Filter sampled/listed silhouettes by visual register (restrained or expressive)")
     parser.add_argument("--exclude", action="append", nargs="+", metavar="HANDLE",
                         help="Exclude already-used study handles (e.g. studio:67, studio:258, C034) from results")
     parser.add_argument("--seed", type=int,
@@ -1910,6 +1962,8 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("Use --all with --job to include non-featured long-tail studies")
         if args.seed is not None and args.sample is None:
             raise ValueError("Use --seed with --sample")
+        if args.tone is not None and not (args.sample is not None or (args.list and not args.method and not args.group)):
+            raise ValueError("Use --tone with --sample or --list (without --method/--group)")
         if args.role is not None and (args.page is not None or args.methods or args.no_local or args.group or (args.list and args.method)):
             raise ValueError("Use --role with --job or --list (optionally with --sample, --family, --images)")
         if args.sample is not None:
@@ -1921,8 +1975,8 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("Use --exclude with --job or --list")
         if args.preview and (args.methods or args.no_local):
             raise ValueError("Use --preview with --page, --job, or a filtered/sampled --list")
-        if args.preview and args.list and not (args.family or args.method or args.group or args.role or args.sample is not None):
-            raise ValueError("Filter --list with --family, --method, --group, --role or --sample before rendering --preview")
+        if args.preview and args.list and not (args.family or args.method or args.group or args.role or args.tone or args.sample is not None):
+            raise ValueError("Filter --list with --family, --method, --group, --role, --tone or --sample before rendering --preview")
         if args.group and not args.list:
             raise ValueError("Use --group with --list")
         if (args.family or args.method) and (args.no_local or args.page is not None or args.methods):
@@ -1941,7 +1995,7 @@ def main(argv: list[str] | None = None) -> int:
             elif args.sample is not None:
                 sampled_items = sample_studio_studies(
                     catalog, args.sample, images=args.images, family=args.family, role=args.role,
-                    exclude=excluded, seed=args.seed,
+                    tone=args.tone, exclude=excluded, seed=args.seed,
                 )
                 entries = []
                 for r, plan, adapt in sampled_items:
@@ -1967,6 +2021,7 @@ def main(argv: list[str] | None = None) -> int:
                     r for r in catalog
                     if (not args.family or r.get("family") == args.family)
                     and (not args.role or _matches_role(r, args.role))
+                    and (not args.tone or _study_tone(r) == args.tone)
                     and (not excluded or _row_exclude_key(r) not in excluded)
                 ]
                 if args.role:
@@ -2061,7 +2116,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.sample is not None:
                 sampled_items = sample_studio_studies(
                     catalog, args.sample, images=args.images, family=args.family, role=args.role,
-                    aspects=args.aspects, frame=args.frame, reorder=args.reorder,
+                    tone=args.tone, aspects=args.aspects, frame=args.frame, reorder=args.reorder,
                     reserve=args.reserve, technique=args.technique,
                     exclude=excluded | all_ref_keys, seed=args.seed,
                 )
