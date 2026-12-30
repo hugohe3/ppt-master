@@ -36,10 +36,13 @@ _HELP_REQUESTED = __name__ == "__main__" and any(
 )
 if not _HELP_REQUESTED:
     try:
-        import fitz  # PyMuPDF
+        import pymupdf as fitz  # PyMuPDF >= 1.24
     except ImportError:
-        print("[ERROR] PyMuPDF not installed. Run: pip install PyMuPDF", file=sys.stderr)
-        sys.exit(1)
+        try:
+            import fitz  # PyMuPDF 1.23 fallback
+        except ImportError:
+            print("[ERROR] PyMuPDF not installed. Run: pip install PyMuPDF", file=sys.stderr)
+            sys.exit(1)
 
 FONT_BODY_SIZE = 12
 FONT_H1_SIZE = 24

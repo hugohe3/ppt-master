@@ -1233,6 +1233,27 @@ def _convert_remote_document(
     download_images: bool = True,
 ) -> tuple[bool, str, str | None, str | None]:
     """Save a downloaded document beside its Markdown and run its own converter."""
+    try:
+        import preflight
+
+        dep_report = preflight.check_environment(
+            profile="edit-native-pptx",
+            sources=(f"remote{suffix}",),
+        )
+        if not dep_report.ok:
+            missing = ", ".join(
+                f"{item.package}{item.required_version or ''}"
+                for item in (*dep_report.missing, *dep_report.incompatible)
+            )
+            return (
+                False,
+                url,
+                f"Missing required dependency for remote {suffix} document: {missing}. "
+                f"Install with: {dep_report.install_command}",
+                None,
+            )
+    except ImportError:
+        pass
     stem = os.path.splitext(os.path.basename(urlparse(url).path))[0]
     output_path = output_file or os.path.join(
         CONFIG["output_dir"], f"{derive_base_name(stem, url)}.md",

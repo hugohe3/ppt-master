@@ -379,7 +379,7 @@ API Key 统一放在 `.env`（clone 用 `cp .env.example .env`；skill marketpla
 
 固定版本、许可证、署名、兼容层与商标边界详见[第三方图标说明](./skills/ppt-master/templates/icons/THIRD_PARTY_NOTICES.md)。
 
-可选的 PDF 转换器依赖 [PyMuPDF](https://pymupdf.readthedocs.io/)，其许可证为 AGPL-3.0 而非 MIT，仅处理 PDF 源时才需要安装。若要连同依赖一起再分发，请先阅读 [conversion.md](./skills/ppt-master/scripts/docs/conversion.md) 中的说明。
+可选的 PDF 能力（`pdf_to_md.py`、`pptx_delivery_check.py --pdf`，以及缺少 `pdftoppm` 时的 PDF 预览回退渲染）依赖 [PyMuPDF](https://pymupdf.readthedocs.io/)，其许可证为 AGPL-3.0 而非 MIT，不使用这些 PDF 能力时可跳过安装。若要连同依赖一起再分发，请先阅读 [conversion.md](./skills/ppt-master/scripts/docs/conversion.md) 中的说明。
 
 ## 相关工具
 

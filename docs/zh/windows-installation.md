@@ -72,10 +72,12 @@ pip install -r requirements.txt
 ## 步骤 4 — 验证安装
 
 ```powershell
-python -c "import pptx; import fitz; print('All core dependencies OK')"
+python skills/ppt-master/scripts/preflight.py --profile quick
+# 若已安装全部依赖（含可选转换器与 PyMuPDF），也可运行完整检查：
+python skills/ppt-master/scripts/preflight.py --all
 ```
 
-✅ 输出 `All core dependencies OK` → 核心环境没问题。
+✅ 输出 `[OK] PPT Master environment ready` → 核心环境没问题。
 
 ❌ 报错 → 见下方[常见问题](#常见问题)。
 

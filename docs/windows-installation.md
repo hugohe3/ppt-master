@@ -72,10 +72,12 @@ Wait for it to finish. You should see `Successfully installed ...` at the end.
 ## Step 4 — Verify Your Setup
 
 ```powershell
-python -c "import pptx; import fitz; print('All core dependencies OK')"
+python skills/ppt-master/scripts/preflight.py --profile quick
+# Or check every dependency (including optional converters and PyMuPDF):
+python skills/ppt-master/scripts/preflight.py --all
 ```
 
-✅ Output: `All core dependencies OK` → you're good.
+✅ Output: `[OK] PPT Master environment ready` → you're good.
 
 ❌ Error → see [Troubleshooting](#troubleshooting) below.
 

@@ -92,7 +92,8 @@ class PreflightTests(unittest.TestCase):
         def fake_import(name: str) -> object:
             if name == "pathops":
                 return types.SimpleNamespace(
-                    Path=object, PathOp=object, PathVerb=object, op=object, simplify=object,
+                    Path=object, PathOp=object, PathVerb=object,
+                    FillType=object, PathOpsError=Exception, op=object, simplify=object,
                 )
             return types.SimpleNamespace()
 
@@ -118,7 +119,8 @@ class PreflightTests(unittest.TestCase):
                 raise ImportError(name)
             if name == "pathops":
                 return types.SimpleNamespace(
-                    Path=object, PathOp=object, PathVerb=object, op=object, simplify=object,
+                    Path=object, PathOp=object, PathVerb=object,
+                    FillType=object, PathOpsError=Exception, op=object, simplify=object,
                 )
             return types.SimpleNamespace()
 
@@ -175,6 +177,136 @@ class PreflightTests(unittest.TestCase):
             self.assertIn("[BLOCKED]", err.getvalue())
             self.assertIn("skia-pathops", err.getvalue())
             self.assertEqual(list(Path(tmp).iterdir()), [])
+            with patch.object(preflight, "check_environment", return_value=blocked):
+                with self.assertRaises(preflight.EnvironmentPreflightError):
+                    pm_cli.ProjectManager(tmp).init_project("direct_blocked", quick_generate=True)
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
+    def test_strict_pep440_fallback_rejects_prerelease_unparseable_missing_meta_and_missing_manifest(self) -> None:
+        real_import = __import__
+
+        def no_packaging(name, *args, **kwargs):
+            if name == "packaging.version" or name == "packaging":
+                raise ImportError("no packaging")
+            return real_import(name, *args, **kwargs)
+
+        with patch("builtins.__import__", side_effect=no_packaging):
+            self.assertFalse(preflight._version_satisfies_min("0.9.2rc1", "0.9.2"))
+            self.assertFalse(preflight._version_satisfies_min("0.9.2.dev1", "0.9.2"))
+            self.assertTrue(preflight._version_satisfies_min("0.9.2", "0.9.2"))
+            self.assertTrue(preflight._version_satisfies_min("0.9.2.post1", "0.9.2"))
+            self.assertIsNone(preflight._version_satisfies_min("unknown", "0.9.2"))
+
+        def missing_meta(name: str) -> str:
+            if name.lower() == "skia-pathops":
+                raise importlib.metadata.PackageNotFoundError(name)
+            return "99.0.0"
+
+        def full_pathops(name: str) -> object:
+            return types.SimpleNamespace(
+                Path=object, PathOp=object, PathVerb=object,
+                FillType=object, PathOpsError=Exception, op=object, simplify=object,
+            )
+
+        meta_report = preflight.check_environment(
+            profile="quick", version_getter=missing_meta, importer=full_pathops,
+        )
+        self.assertFalse(meta_report.ok)
+        self.assertEqual([i.package for i in meta_report.incompatible], ["skia-pathops"])
+        self.assertIn("metadata is missing", meta_report.incompatible[0].reason)
+
+        missing_req_report = preflight.check_environment(
+            check_all=True,
+            requirements_path=Path("/nonexistent/requirements.txt"),
+            version_getter=lambda _: "99.0.0",
+            importer=full_pathops,
+        )
+        self.assertFalse(missing_req_report.ok)
+        self.assertEqual([i.package for i in missing_req_report.incompatible], ["requirements.txt"])
+
+    def test_api_probes_catch_incomplete_pathops_and_google_genai_even_when_version_passes(self) -> None:
+        def incomplete_import(name: str) -> object:
+            if name == "pathops":
+                return types.SimpleNamespace(Path=object, PathOp=object, PathVerb=object, op=object, simplify=object)
+            if name == "google.genai":
+                return types.SimpleNamespace()
+            return types.SimpleNamespace()
+
+        report = preflight.check_environment(
+            profile="quick",
+            capabilities=("gemini",),
+            version_getter=lambda _: "99.0.0",
+            importer=incomplete_import,
+        )
+        self.assertFalse(report.ok)
+        incompat = {item.package: item.reason for item in report.incompatible}
+        self.assertIn("FillType", incompat.get("skia-pathops", ""))
+        self.assertIn("PathOpsError", incompat.get("skia-pathops", ""))
+        self.assertIn("types", incompat.get("google-genai", ""))
+
+    def test_remote_document_url_checks_converter_and_strips_userinfo(self) -> None:
+        def fake_version(name: str) -> str:
+            if name.lower() == "pymupdf":
+                raise importlib.metadata.PackageNotFoundError(name)
+            return "99.0.0"
+
+        def fake_import(name: str) -> object:
+            if name in {"pymupdf", "fitz"}:
+                raise ImportError(name)
+            return types.SimpleNamespace(
+                Path=object, PathOp=object, PathVerb=object,
+                FillType=object, PathOpsError=Exception, op=object, simplify=object,
+            )
+
+        report = preflight.check_environment(
+            profile="quick",
+            sources=("https://alice:topsecret@example.org/docs/report.pdf",),
+            version_getter=fake_version,
+            importer=fake_import,
+        )
+        self.assertFalse(report.ok)
+        self.assertEqual([item.package for item in report.missing], ["PyMuPDF"])
+        rendered = preflight.format_report(report)
+        serialized = json.dumps(report.to_dict())
+        self.assertNotIn("topsecret", rendered)
+        self.assertNotIn("alice", rendered)
+        self.assertNotIn("topsecret", serialized)
+
+    def test_libreoffice_without_pdftoppm_or_pymupdf_emits_preview_warning(self) -> None:
+        def fake_which(cmd: str) -> str | None:
+            return "/usr/bin/soffice" if cmd == "soffice" else None
+
+        def fake_version(name: str) -> str:
+            if name.lower() == "pymupdf":
+                raise importlib.metadata.PackageNotFoundError(name)
+            return "99.0.0"
+
+        def fake_import(name: str) -> object:
+            if name in {"pymupdf", "fitz"}:
+                raise ImportError(name)
+            return types.SimpleNamespace(
+                Path=object, PathOp=object, PathVerb=object,
+                FillType=object, PathOpsError=Exception, op=object, simplify=object,
+            )
+
+        with patch.object(preflight.shutil, "which", side_effect=fake_which):
+            report = preflight.check_environment(
+                profile="quick", version_getter=fake_version, importer=fake_import,
+            )
+        self.assertTrue(report.ok)
+        self.assertTrue(any("pdftoppm" in w and "PyMuPDF" in w for w in report.warnings))
+
+    def test_format_cli_command_uses_windows_quoting_without_single_quotes(self) -> None:
+        win_plain = pm_commands.format_cli_command(
+            [r"C:\venv\Scripts\python.exe", "-m", "pip", "install"], platform="win32",
+        )
+        self.assertEqual(win_plain, r"C:\venv\Scripts\python.exe -m pip install")
+        self.assertNotIn("'", win_plain)
+        win_space = preflight.format_cli_command(
+            [r"C:\Program Files\Python314\python.exe", "-m", "pip"], platform="win32",
+        )
+        self.assertTrue(win_space.startswith(r'"C:\Program Files\Python314\python.exe" '))
+        self.assertNotIn("'", win_space)
 
 
 class InterpreterAndImportGuardTests(unittest.TestCase):
@@ -226,6 +358,103 @@ class InterpreterAndImportGuardTests(unittest.TestCase):
             self.assertEqual(code, 0, out.getvalue() + err.getvalue())
             self.assertIn("[OK] Imported sources", out.getvalue())
             self.assertIn("1 source conversion(s) failed", err.getvalue())
+
+    def test_import_sources_fails_when_pptx_intake_succeeds_but_ppt_to_md_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "demo_20261230"
+            (project / "svg_output").mkdir(parents=True)
+            deck = Path(tmp) / "only.pptx"
+            deck.write_bytes(b"PK\x03\x04")
+            out, err = io.StringIO(), io.StringIO()
+            with patch.object(
+                pm_cli.ProjectManager,
+                "_import_pptx_intake",
+                return_value=project / "analysis",
+            ), patch.object(
+                pm_cli.ProjectManager,
+                "_import_presentation",
+                side_effect=RuntimeError("ppt_to_md failed"),
+            ), redirect_stdout(out), redirect_stderr(err):
+                code = project_manager.main(["import-sources", str(project), str(deck), "--copy"])
+            self.assertEqual(code, 1, out.getvalue() + err.getvalue())
+            self.assertIn("No usable sources imported", err.getvalue())
+
+    def test_import_sources_fails_when_only_failed_pdf_and_conversion_profile_sidecar_exist(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "demo_20261230"
+            (project / "svg_output").mkdir(parents=True)
+            pdf = Path(tmp) / "only.pdf"
+            pdf.write_bytes(b"%PDF-1.4\n%%EOF\n")
+            sidecar = Path(tmp) / "only.conversion_profile.json"
+            sidecar.write_text('{"converter": "pdf_to_md.py"}\n', encoding="utf-8")
+            out, err = io.StringIO(), io.StringIO()
+            with patch.object(
+                pm_cli.ProjectManager,
+                "_import_pdf",
+                side_effect=RuntimeError("PyMuPDF is not installed"),
+            ), redirect_stdout(out), redirect_stderr(err):
+                code = project_manager.main(
+                    ["import-sources", str(project), str(pdf), str(sidecar), "--copy"],
+                )
+            self.assertEqual(code, 1, out.getvalue() + err.getvalue())
+            self.assertIn("No usable sources imported", err.getvalue())
+
+    def test_import_sources_warns_when_url_fails_in_mixed_batch_and_forwards_tool_stderr(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "demo_20261230"
+            (project / "svg_output").mkdir(parents=True)
+            notes = Path(tmp) / "notes.md"
+            notes.write_text("# Notes\n\nBody.\n", encoding="utf-8")
+            out, err = io.StringIO(), io.StringIO()
+            with patch.object(
+                pm_cli.ProjectManager,
+                "_import_url",
+                side_effect=RuntimeError("verification page"),
+            ), redirect_stdout(out), redirect_stderr(err):
+                code = project_manager.main(
+                    ["import-sources", str(project), str(notes), "https://example.invalid/a", "--copy"],
+                )
+            self.assertEqual(code, 0, out.getvalue() + err.getvalue())
+            self.assertIn("1 source conversion(s) failed", err.getvalue())
+
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            pm_cli.ProjectManager()._run_tool(
+                [sys.executable, "-c", "import sys; print('ok'); print('[WARN] skipped bad img', file=sys.stderr)"]
+            )
+        self.assertIn("ok", out.getvalue())
+        self.assertIn("[WARN] skipped bad img", err.getvalue())
+
+    def test_remote_document_checks_dependency_before_writing_file(self) -> None:
+        sys.path.insert(0, str(SCRIPTS_DIR / "source_to_md"))
+        import web_to_md
+
+        blocked = preflight.PreflightReport(
+            profile="edit-native-pptx",
+            python_executable="/fake/python",
+            python_version="3.12.0",
+            missing=[
+                preflight.DependencyIssue(
+                    package="PyMuPDF",
+                    required_version=">=1.23.0",
+                    installed_version=None,
+                    reason="missing",
+                    required_by=("remote source (.pdf)",),
+                )
+            ],
+            install_command="/fake/python -m pip install -r requirements.txt",
+        )
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+            preflight, "check_environment", return_value=blocked,
+        ):
+            out_md = Path(tmp) / "report.md"
+            ok, _, err, saved = web_to_md._convert_remote_document(
+                "https://example.org/report.pdf", b"%PDF-1.4\n", ".pdf", str(out_md),
+            )
+            self.assertFalse(ok)
+            self.assertIsNone(saved)
+            self.assertIn("PyMuPDF", err or "")
+            self.assertEqual(list(Path(tmp).iterdir()), [])
 
 
 if __name__ == "__main__":

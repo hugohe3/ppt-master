@@ -25,13 +25,17 @@ from __future__ import annotations
 import argparse
 import importlib
 import importlib.metadata
+import inspect
 import json
+import os
 import re
 import shlex
+import shutil
+import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Iterable
+from typing import Callable, Iterable, Sequence
 from urllib.parse import urlparse
 
 _SCRIPTS_DIR = Path(__file__).resolve().parent
@@ -69,7 +73,7 @@ class PackageSpec:
 
 
 def _check_pathops_api(module: object) -> str | None:
-    required = ("Path", "PathOp", "PathVerb", "op", "simplify")
+    required = ("Path", "PathOp", "PathVerb", "FillType", "PathOpsError", "op", "simplify")
     missing = [name for name in required if not hasattr(module, name)]
     if missing:
         return f"incompatible skia-pathops (missing: {', '.join(missing)})"
@@ -77,14 +81,28 @@ def _check_pathops_api(module: object) -> str | None:
 
 
 def _check_google_genai_api(module: object) -> str | None:
+    types_mod = getattr(module, "types", None)
+    if types_mod is None:
+        return "incompatible google-genai (missing 'types' submodule)"
+    image_config = getattr(types_mod, "ImageConfig", None)
+    if image_config is None:
+        return "incompatible google-genai (missing 'types.ImageConfig')"
     if sys.version_info < (3, 11):
         return None
-    types_mod = getattr(module, "types", None)
-    image_config = getattr(types_mod, "ImageConfig", None)
     fields = getattr(image_config, "model_fields", None)
-    if fields is not None and "background" not in fields:
-        return "google-genai ImageConfig lacks 'background' support (upgrade to >=3.8.0)"
-    return None
+    if isinstance(fields, dict):
+        if "background" not in fields:
+            return "google-genai ImageConfig lacks 'background' support (upgrade to >=3.8.0)"
+        return None
+    annotations = getattr(image_config, "__annotations__", None)
+    if isinstance(annotations, dict) and "background" in annotations:
+        return None
+    try:
+        if "background" in inspect.signature(image_config).parameters:
+            return None
+    except (TypeError, ValueError):
+        pass
+    return "google-genai ImageConfig lacks verifiable 'background' support (upgrade to >=3.8.0)"
 
 
 _PACKAGE_SPECS: dict[str, PackageSpec] = {
@@ -206,30 +224,93 @@ class PreflightReport:
         }
 
 
+class EnvironmentPreflightError(RuntimeError):
+    """Raised when a required environment preflight check fails."""
+
+    def __init__(self, report: PreflightReport) -> None:
+        super().__init__(format_report(report))
+        self.report = report
+
+
 def active_python_path() -> str:
     """Return the active Python executable path without resolving venv symlinks."""
     return sys.executable or "python3"
 
 
-def _parse_version_tuple(raw: str) -> tuple[int, ...]:
-    match = re.match(r"^\s*(\d+(?:\.\d+)*)", raw or "")
+def format_cli_command(argv: Sequence[str], *, platform: str | None = None) -> str:
+    """Quote a runnable CLI command for the host shell (POSIX shlex, Windows list2cmdline)."""
+    target_platform = platform if platform is not None else sys.platform
+    if target_platform.startswith("win") or target_platform == "nt":
+        return subprocess.list2cmdline(list(argv))
+    return shlex.join(argv)
+
+
+_PEP440_BASIC_RE = re.compile(
+    r"^\s*"
+    r"(?:(?P<epoch>\d+)!)?"
+    r"(?P<release>\d+(?:\.\d+)*)"
+    r"(?:[-_.]?(?P<pre_l>a|alpha|b|beta|c|rc|pre|preview)[-_.]?(?P<pre_n>\d+)?)?"
+    r"(?:[-_.]?(?:post|rev|r)[-_.]?(?P<post_n>\d+))?"
+    r"(?:[-_.]?dev[-_.]?(?P<dev_n>\d+))?"
+    r"(?:\+[A-Za-z0-9._-]+)?"
+    r"\s*$",
+    re.IGNORECASE,
+)
+_PRE_RANK = {
+    "a": 0, "alpha": 0,
+    "b": 1, "beta": 1,
+    "c": 2, "rc": 2, "pre": 2, "preview": 2,
+}
+
+
+def _parse_pep440_basic(raw: str) -> tuple[int, tuple[int, ...], int, int, int, int, int, int, int] | None:
+    match = _PEP440_BASIC_RE.fullmatch(raw or "")
     if not match:
-        return ()
-    return tuple(int(part) for part in match.group(1).split("."))
+        return None
+    epoch = int(match.group("epoch") or 0)
+    release = tuple(int(part) for part in match.group("release").split("."))
+    pre_l = (match.group("pre_l") or "").lower()
+    pre_n = int(match.group("pre_n") or 0) if pre_l else 0
+    has_post = match.group("post_n") is not None
+    post_n = int(match.group("post_n") or 0)
+    has_dev = match.group("dev_n") is not None
+    dev_n = int(match.group("dev_n") or 0)
+    if pre_l:
+        stage = -1
+        pre_rank = _PRE_RANK[pre_l]
+    elif has_post:
+        stage = 1
+        pre_rank = 0
+    elif has_dev:
+        stage = -2
+        pre_rank = 0
+    else:
+        stage = 0
+        pre_rank = 0
+    post_flag = 1 if has_post else 0
+    dev_flag = -1 if has_dev else 0
+    return (epoch, release, stage, pre_rank, pre_n, post_flag, post_n, dev_flag, dev_n)
 
 
-def _version_satisfies_min(installed: str, minimum: str) -> bool:
+def _version_satisfies_min(installed: str, minimum: str) -> bool | None:
+    """Return True/False for PEP 440 comparison, or None if version cannot be verified."""
     try:
-        from packaging.version import Version  # type: ignore
+        from packaging.version import InvalidVersion, Version  # type: ignore
 
-        return Version(installed) >= Version(minimum)
-    except Exception:
-        inst = _parse_version_tuple(installed)
-        req = _parse_version_tuple(minimum)
-        if not inst or not req:
-            return True
-        length = max(len(inst), len(req))
-        return inst + (0,) * (length - len(inst)) >= req + (0,) * (length - len(req))
+        try:
+            return Version(installed) >= Version(minimum)
+        except InvalidVersion:
+            return None
+    except ImportError:
+        pass
+    inst = _parse_pep440_basic(installed)
+    req = _parse_pep440_basic(minimum)
+    if inst is None or req is None:
+        return None
+    max_len = max(len(inst[1]), len(req[1]))
+    inst_norm = (inst[0], inst[1] + (0,) * (max_len - len(inst[1])), *inst[2:])
+    req_norm = (req[0], req[1] + (0,) * (max_len - len(req[1])), *req[2:])
+    return inst_norm >= req_norm
 
 
 def _marker_matches(marker: str, py_ver: tuple[int, int]) -> bool:
@@ -313,19 +394,7 @@ def _requirements_for_sources(
         if reason not in bucket[dist.lower()]:
             bucket[dist.lower()].append(reason)
 
-    for item in _expand_source_inputs(sources):
-        if _is_url(item):
-            host = urlparse(item).netloc.lower()
-            reason = f"source URL ({host or 'web'})"
-            add(required, "requests", reason)
-            add(required, "beautifulsoup4", reason)
-            if any(key in host for key in _WECHAT_HOSTS):
-                add(advisory, "curl_cffi", f"WeChat TLS fingerprint ({host})")
-            else:
-                add(advisory, "curl_cffi", reason)
-            continue
-        suffix = Path(item).suffix.lower()
-        label = f"source ({suffix})" if suffix else "source"
+    def add_for_suffix(suffix: str, label: str) -> None:
         if suffix in _PDF_SUFFIXES:
             add(required, "PyMuPDF", label)
         elif suffix in _DOCX_SUFFIXES:
@@ -344,6 +413,25 @@ def _requirements_for_sources(
             add(required, "openpyxl", label)
         elif suffix in _PPTX_SUFFIXES:
             add(required, "python-pptx", label)
+
+    for item in _expand_source_inputs(sources):
+        if _is_url(item):
+            parsed = urlparse(item)
+            host = (parsed.hostname or "").lower()
+            reason = f"source URL ({host or 'web'})"
+            add(required, "requests", reason)
+            add(required, "beautifulsoup4", reason)
+            if any(host == key or host.endswith("." + key) for key in _WECHAT_HOSTS):
+                add(advisory, "curl_cffi", f"WeChat TLS fingerprint ({host})")
+            else:
+                add(advisory, "curl_cffi", reason)
+            url_suffix = Path(parsed.path).suffix.lower()
+            if url_suffix and url_suffix not in _HTML_SUFFIXES:
+                add_for_suffix(url_suffix, f"remote source ({url_suffix})")
+            continue
+        suffix = Path(item).suffix.lower()
+        label = f"source ({suffix})" if suffix else "source"
+        add_for_suffix(suffix, label)
     return required, advisory
 
 
@@ -414,18 +502,50 @@ def _probe_package(
             ),
         )
 
-    if min_version and installed_version and not _version_satisfies_min(installed_version, min_version):
-        return (
-            "incompatible",
-            DependencyIssue(
-                package=display_name,
-                required_version=f">={min_version}",
-                installed_version=installed_version,
-                reason=f"installed version {installed_version} is older than required >={min_version}",
-                required_by=reasons,
-                note=note,
-            ),
-        )
+    if min_version:
+        if not installed_version:
+            return (
+                "incompatible",
+                DependencyIssue(
+                    package=display_name,
+                    required_version=f">={min_version}",
+                    installed_version=None,
+                    reason=(
+                        f"module '{import_name}' imported, but distribution metadata is missing; "
+                        f"cannot verify required version >={min_version}"
+                    ),
+                    required_by=reasons,
+                    note=note,
+                ),
+            )
+        satisfied = _version_satisfies_min(installed_version, min_version)
+        if satisfied is None:
+            return (
+                "incompatible",
+                DependencyIssue(
+                    package=display_name,
+                    required_version=f">={min_version}",
+                    installed_version=installed_version,
+                    reason=(
+                        f"cannot verify installed version {installed_version!r} "
+                        f"against required >={min_version}"
+                    ),
+                    required_by=reasons,
+                    note=note,
+                ),
+            )
+        if not satisfied:
+            return (
+                "incompatible",
+                DependencyIssue(
+                    package=display_name,
+                    required_version=f">={min_version}",
+                    installed_version=installed_version,
+                    reason=f"installed version {installed_version} is older than required >={min_version}",
+                    required_by=reasons,
+                    note=note,
+                ),
+            )
 
     if spec and spec.api_check is not None:
         api_error = spec.api_check(module)
@@ -465,7 +585,7 @@ def check_environment(
     py_exec = active_python_path()
     py_ver_str = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
     py_minor = (sys.version_info.major, sys.version_info.minor)
-    install_cmd = shlex.join([py_exec, "-m", "pip", "install", "-r", requirements_path.as_posix()])
+    install_cmd = format_cli_command([py_exec, "-m", "pip", "install", "-r", requirements_path.as_posix()])
 
     report = PreflightReport(
         profile="all" if check_all else profile,
@@ -473,6 +593,18 @@ def check_environment(
         python_version=py_ver_str,
         install_command=install_cmd,
     )
+
+    if not requirements_path.is_file():
+        report.incompatible.append(
+            DependencyIssue(
+                package="requirements.txt",
+                required_version=None,
+                installed_version=None,
+                reason=f"requirements manifest not found: {requirements_path}",
+                required_by=(report.profile,),
+            )
+        )
+        return report
 
     if py_minor < _MIN_PYTHON:
         report.incompatible.append(
@@ -545,6 +677,21 @@ def check_environment(
         )
         if status != "ok" and issue is not None:
             report.advisory.append(issue)
+
+    if not check_all and profile in {"quick", "guided", "beautify", "image-to-pptx"}:
+        has_libreoffice = bool(shutil.which("soffice") or shutil.which("libreoffice"))
+        has_pdftoppm = bool(shutil.which("pdftoppm"))
+        if has_libreoffice and not has_pdftoppm and "pymupdf" not in required_map:
+            min_ver = req_map["pymupdf"][1] if "pymupdf" in req_map else None
+            pymupdf_status, _ = _probe_package(
+                "pymupdf", min_ver, ("quick-verify preview",),
+                version_getter=version_getter, importer=importer,
+            )
+            if pymupdf_status != "ok":
+                report.warnings.append(
+                    "LibreOffice is installed without pdftoppm or PyMuPDF: default quick-verify "
+                    "preview rendering needs Poppler (pdftoppm), PyMuPDF (AGPL-3.0), or --skip-preview."
+                )
 
     return report
 

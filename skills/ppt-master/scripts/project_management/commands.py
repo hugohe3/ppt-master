@@ -18,6 +18,7 @@ Dependencies:
 from __future__ import annotations
 
 import shlex
+import subprocess
 import sys
 from pathlib import Path
 
@@ -67,9 +68,17 @@ def active_python_command() -> str:
     return sys.executable or "python3"
 
 
+def format_cli_command(argv: list[str] | tuple[str, ...], *, platform: str | None = None) -> str:
+    """Quote a runnable CLI command for the host shell (POSIX shlex, Windows list2cmdline)."""
+    target_platform = platform if platform is not None else sys.platform
+    if target_platform.startswith("win") or target_platform == "nt":
+        return subprocess.list2cmdline(list(argv))
+    return shlex.join(argv)
+
+
 def script_command(script: str, *args: str) -> str:
     """Quote a runnable command for a bundled script using the active interpreter."""
-    return shlex.join([active_python_command(), (SCRIPTS_DIR / script).as_posix(), *args])
+    return format_cli_command([active_python_command(), (SCRIPTS_DIR / script).as_posix(), *args])
 
 
 def next_commands_hint(project: str, stage: str = "all") -> str:
