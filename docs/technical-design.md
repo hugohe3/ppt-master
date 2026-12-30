@@ -91,7 +91,7 @@ User Input (PDF/DOCX/XLSX/PPTX/URL/Markdown/topic text)
 [External Asset Prep] (conditional — only when upfront AI generation, web search, or slicing is needed)
     ↓
 [Executor]
-    ├── Live preview starts only when explicitly requested
+    ├── Live preview starts by default before P01 on local interactive runs (Quick & Guided)
     ├── Author P01 through P05 → expand pending declarations → svg_quality_checker.py --canonical-authoring --stage early --receipt json (seven or more slides)
     ├── Fix blocking errors and carry resolved method rules into remaining pages continuously → svg_output/
     ├── [Speaker notes & custom animations, conditional] author notes/total.md and animations.json before verification

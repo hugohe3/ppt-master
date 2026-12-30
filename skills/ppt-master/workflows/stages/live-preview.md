@@ -4,12 +4,12 @@ description: Main-pipeline editor stage for starting live preview and applying s
 
 # Live Preview Stage
 
-> (1) Start/reopen the browser SVG editor when none is running; (2) apply submitted annotations or re-export browser direct edits after Step 7. Live preview launches only when requested ([`generate-pptx`](../generate-pptx.md) Step 6) — never re-launch a running service. Details: [`svg_editor.md`](../../scripts/docs/svg_editor.md).
+> (1) Start/reopen the browser SVG editor when none is running; (2) apply submitted annotations or re-export browser direct edits after export (Quick or Guided Mode). Pre-P01 auto-startup lives in [`quick-generate`](../profiles/quick-generate.md) §3 and [`generate-pptx`](../generate-pptx.md) Step 6 — never re-launch a matching live service. Details: [`svg_editor.md`](../../scripts/docs/svg_editor.md).
 
 ## When to Run
 
 - **Step 1** — no preview service is running and the user wants to inspect or click elements (fresh chat or after **Exit preview**).
-- **Step 2** — Step 7 has exported a PPTX and the user asks (in any language) to re-export saved direct edits or apply staged annotations (e.g. quoting `Changes saved to svg_output...`, `re-export`, or `apply my annotations`).
+- **Step 2** — the deck has an exported PPTX and the user asks (in any language) to re-export saved direct edits or apply staged annotations (e.g. quoting `Changes saved to svg_output...`, `re-export`, or `apply my annotations`).
 
 **When not to run**: already running → give URL; chat edit ("change page 3 title") → [`executor-base.md`](../../references/executor-base.md) §3; full regeneration → main workflow; no export yet → finish main pipeline first.
 
@@ -21,7 +21,7 @@ description: Main-pipeline editor stage for starting live preview and applying s
 python3 ${SKILL_DIR}/scripts/svg_editor/server.py <project_path> --daemon
 ```
 
-Plain mode, no `--live` (reserved for Step 6). Launch immediately — the user already asked. Report the actual URL from the launch output or `<project_path>/live_preview/lock.json`, never an inferred `6060`; on a remote host add `--no-browser` and forward the port. Then tell the user, in their language, in one short message:
+Plain mode, no `--live` (reserved for pre-P01 authoring). Launch immediately — the user already asked. Report the actual URL from launch output or `<project_path>/live_preview/lock.json`, never an inferred `6060`; on a remote host add `--no-browser` and forward the port. Then tell the user, in their language, in one short message:
 
 - the editor URL;
 - **Direct edit** for deterministic tweaks (wording, color, coordinates, attributes): select an element → change the right-panel controls → preview updates immediately and staged edits persist as drafts across page switches until **Apply changes**; `Ctrl+Z` / **Undo** reverts only the latest edit on the current page; re-export stays chat-driven ("re-export" / "重新导出");

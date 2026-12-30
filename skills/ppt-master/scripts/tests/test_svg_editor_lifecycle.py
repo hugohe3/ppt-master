@@ -129,3 +129,48 @@ class PreviewIdentityTests(unittest.TestCase):
         request.assert_not_called()
         kill.assert_not_called()
         self.assertFalse(self.lock_file.exists())
+
+    def test_live_launch_refuses_reusing_plain_server(self) -> None:
+        for live_value in (False, None):
+            health = {
+                'service': 'live_preview', 'project': str(self.project), 'pid': 12345,
+            }
+            if live_value is not None:
+                health['live'] = live_value
+            for flags in (['--daemon', '--live'], ['--live']):
+                with self.subTest(live_value=live_value, flags=flags):
+                    with self.assertLogs(server.logger, level='ERROR') as logs:
+                        result, request, kill, browser = self._run(flags, health=health)
+                    self.assertEqual(result, 1)
+                    self.assertEqual(request.call_count, 1)
+                    browser.assert_not_called()
+                    kill.assert_not_called()
+                    self.assertTrue(any('live=false' in line for line in logs.output))
+
+    def test_live_launch_reuses_live_server(self) -> None:
+        health = {**self.health, 'live': True}
+        with self.assertLogs(server.logger, level='INFO') as logs:
+            result, request, kill, browser = self._run(['--daemon', '--live'], health=health)
+        self.assertEqual(result, 0)
+        self.assertEqual(request.call_count, 1)
+        browser.assert_called_once_with(server._server_url(6060))
+        kill.assert_not_called()
+        self.assertTrue(any('browser launch requested' in line for line in logs.output))
+
+    def test_plain_launch_can_reuse_live_server(self) -> None:
+        health = {**self.health, 'live': True}
+        result, request, kill, browser = self._run(['--daemon', '--no-browser'], health=health)
+        self.assertEqual(result, 0)
+        self.assertEqual(request.call_count, 1)
+        browser.assert_not_called()
+        kill.assert_not_called()
+
+    def test_reuse_reports_browser_auto_open_failure(self) -> None:
+        with patch.object(server, '_open_browser', return_value=False), patch.object(
+            server.urllib.request, 'urlopen', side_effect=self._response,
+        ), patch.object(server, '_process_alive', return_value=True), self.assertLogs(
+            server.logger, level='INFO',
+        ) as logs:
+            result = server.main([str(self.project), '--daemon'])
+        self.assertEqual(result, 0)
+        self.assertTrue(any('browser did not auto-open' in line for line in logs.output))

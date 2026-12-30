@@ -1498,7 +1498,7 @@ def _shutdown_existing(project_path: Path) -> int:
     return 0
 
 
-def _require_server_identity(project_path: Path, port: int, pid: int) -> None:
+def _require_server_identity(project_path: Path, port: int, pid: int) -> dict:
     """Require the live endpoint to agree with the project and lock pid."""
     _validate_port(port)
     with urllib.request.urlopen(_server_url(port, '/api/health'), timeout=1) as response:
@@ -1512,12 +1512,13 @@ def _require_server_identity(project_path: Path, port: int, pid: int) -> None:
             or pid <= 0
         ):
             raise ValueError('health response does not match the project, service, or lock pid')
+        return data
 
 
-def _verify_running_server(project_path: Path, port: int, pid: int) -> bool:
+def _verify_running_server(project_path: Path, port: int, pid: int) -> Optional[dict]:
     """Refuse reuse or shutdown when ownership cannot be established."""
     try:
-        _require_server_identity(project_path, port, pid)
+        return _require_server_identity(project_path, port, pid)
     except (OSError, ValueError) as exc:
         logger.error(
             'cannot verify live preview ownership for %s: %s. No service was reused or stopped; '
@@ -1525,8 +1526,7 @@ def _verify_running_server(project_path: Path, port: int, pid: int) -> bool:
             'remove it only after confirming it is stale or copied, then retry',
             project_path, exc,
         )
-        return False
-    return True
+        return None
 
 
 def _wait_for_ready(
@@ -1577,6 +1577,7 @@ def _reuse_running_server(
     project_path: Path,
     open_browser: bool,
     requested_port: Optional[int] = None,
+    require_live: bool = False,
 ) -> int:
     """Idempotent relaunch: point at the already-running preview instead of failing.
 
@@ -1589,7 +1590,8 @@ def _reuse_running_server(
         port = int(existing.get('port', 0) or 0)
     except (TypeError, ValueError):
         port = 0
-    if not _verify_running_server(project_path, port, _lock_pid(existing)):
+    health = _verify_running_server(project_path, port, _lock_pid(existing))
+    if not health:
         return 1
     if requested_port is not None and port != requested_port:
         logger.error(
@@ -1599,12 +1601,24 @@ def _reuse_running_server(
             requested_port,
         )
         return 1
+    if require_live and not health.get('live'):
+        logger.error(
+            'live preview is already running for this project in plain mode (live=false) '
+            'on port %s; --live cannot reuse it because automatic slide polling is disabled. '
+            'Run --shutdown, then start again with --live',
+            port,
+        )
+        return 1
     url = _server_url(port)
     logger.info(
         'live preview already running for this project (pid=%s), reusing: %s',
         pid, url,
     )
-    if open_browser and not _open_browser(url):
+    if not open_browser:
+        logger.info('browser auto-open skipped (--no-browser); open %s manually', url)
+    elif _open_browser(url):
+        logger.info('browser launch requested for %s', url)
+    else:
         logger.info('browser did not auto-open; open %s manually', url)
     return 0
 
@@ -1695,6 +1709,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             project_path=project_path,
             open_browser=not args.no_browser,
             requested_port=args.port,
+            require_live=args.live,
         )
 
     runtime_dir = _runtime_dir(project_path)
@@ -1708,6 +1723,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 project_path=project_path,
                 open_browser=not args.no_browser,
                 requested_port=args.port,
+                require_live=args.live,
             )
 
         try:
@@ -1762,7 +1778,11 @@ def main(argv: Optional[list[str]] = None) -> int:
             return 1
         logger.info('started live preview in background: %s (pid=%s)', url, server_pid)
         logger.info('log: %s', log_path)
-        if not args.no_browser and not _open_browser(url):
+        if args.no_browser:
+            logger.info('browser auto-open skipped (--no-browser); open %s manually', url)
+        elif _open_browser(url):
+            logger.info('browser launch requested for %s', url)
+        else:
             logger.info('browser did not auto-open; open %s manually', url)
         return 0
 
@@ -1792,6 +1812,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             project_path=project_path,
             open_browser=not args.no_browser,
             requested_port=args.port,
+            require_live=args.live,
         )
     # atexit covers normal interpreter shutdown (Ctrl+C / SystemExit);
     # /api/shutdown and idle timeout call _release_lock directly before

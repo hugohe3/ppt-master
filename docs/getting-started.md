@@ -166,7 +166,7 @@ Stage 1 confirms optional `reference_doc`, communication inputs, canvas, and tem
 
 ## Live preview & visual edits
 
-When you request live preview, Guided Mode opens a browser preview at the URL reported by the launcher while the deck is being generated. It prefers `http://localhost:6060` and uses the next free port when `6060` is occupied.
+In local interactive runs, both Quick Mode and Guided Mode open a browser live preview before P01 at the URL reported by the launcher while the deck is being generated (skip on headless/remote runs unless requested). It prefers `http://localhost:6060` and uses the next free port when `6060` is occupied.
 
 - **Watch pages render live** as the AI produces them.
 - **Edit directly, no AI** — select an element to change its text, color, font, or size in the side panel; drag it to reposition, or nudge with the arrow keys (`Shift` = 10px). `Ctrl+Z` undoes. Edits preview instantly and write to `svg_output/` when you click **Apply changes**.

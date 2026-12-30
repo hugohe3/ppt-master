@@ -67,7 +67,7 @@ PPT Master 不以“任意 SVG 都能转成 PPTX”为目标。`svg_output/` 使
 [外部素材准备]（条件触发——仅在需要前置 AI 生图、网络搜图或切片时运行）
     ↓
 [Executor] 执行师
-    ├── 仅在用户显式请求时启动 live preview
+    ├── 本地交互生成默认在 P01 前自动启动 live preview（Quick 与 Guided 均适用）
     ├── 先编写 P01 至 P05 → 展开待处理的内联声明 → svg_quality_checker.py --canonical-authoring --stage early --receipt json（总页数至少 7 页时执行）
     ├── 修复全部阻断性错误并把方法规则带入后续页面，连续生成其余页面 → svg_output/
     ├── [讲稿与自定义动画，条件触发] 在终检前完成 notes/total.md 与 animations.json
