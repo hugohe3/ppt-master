@@ -491,6 +491,12 @@ class ReleaseQualityReceiptTests(unittest.TestCase):
             self.assertNotIn('files', receipt)
             self.assertNotIn('diagnostics', receipt)
             self.assertEqual(receipt['carriers']['pages'], 1)
+            for name in ('icons', 'preset_shapes'):
+                self.assertEqual(receipt['carriers']['totals'][name], 0)
+            for name in ('chart', 'table'):
+                self.assertEqual(receipt['carriers']['native_objects'][name], 0)
+            self.assertNotIn('filter_uses', receipt['carriers']['totals'])
+            self.assertNotIn('formula_block', receipt['carriers']['native_objects'])
             framing = receipt['carriers']['framing']
             for name in ('content_pages', 'shared_top_header_pages', 'non_rect_visual_pages'):
                 self.assertEqual(framing[name], 0)

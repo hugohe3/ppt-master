@@ -1268,9 +1268,14 @@ class QuickVerifyTests(unittest.TestCase):
             self.assertNotIn("ppt/notesSlides/notesSlide1.xml", archive.namelist())
 
     def test_native_objects_receipt_reconciles_declared_vs_exported_charts(self) -> None:
-        # Plain shape slide emits no native_objects section.
+        # Plain shape slide emits no native_objects section, while retaining
+        # key zero-count capability fields in checker.carriers for review.
         plain = self._json("--skip-preview", "--no-animations", "--no-notes")
         self.assertNotIn("native_objects", plain)
+        for key in ("icons", "preset_shapes", "chart", "table"):
+            self.assertEqual(plain["checker"]["carriers"][key], 0, key)
+        self.assertNotIn("filter_uses", plain["checker"]["carriers"])
+        self.assertNotIn("formula_block", plain["checker"]["carriers"])
 
         # Slide with a declared native chart stub expands and reconciles activation.
         chart_svg = (

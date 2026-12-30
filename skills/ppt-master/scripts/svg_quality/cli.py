@@ -33,6 +33,9 @@ from svg_write_guard import reject_svg_symlinks
 
 from .checker import SVGQualityChecker
 
+_KEEP_ZERO_TOTALS = frozenset({"icons", "preset_shapes"})
+_KEEP_ZERO_NATIVE_OBJECTS = frozenset({"chart", "table"})
+
 
 def _first_page_target(target: str) -> str:
     """Resolve a project/directory target to its first authored SVG page."""
@@ -194,10 +197,18 @@ def _compact_receipt(
     carriers = {}
     for key, value in report["carrier_receipt"].items():
         if isinstance(value, dict):
-            # Keep zero page counts visible at the early composition review.
+            # Keep zero page counts and key capability totals visible at composition review.
             value = {
                 name: count for name, count in value.items()
-                if count or (key == "framing" and name.endswith("_pages") and isinstance(count, int))
+                if count or (
+                    isinstance(count, int)
+                    and not isinstance(count, bool)
+                    and (
+                        (key == "framing" and name.endswith("_pages"))
+                        or (key == "totals" and name in _KEEP_ZERO_TOTALS)
+                        or (key == "native_objects" and name in _KEEP_ZERO_NATIVE_OBJECTS)
+                    )
+                )
             }
         if value is not None:
             carriers[key] = value

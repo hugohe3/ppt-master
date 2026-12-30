@@ -54,6 +54,7 @@ _TEXT_FLOW_SWITCHES = {
     "--reflow-text": "Enable text reflow in the draft",
     "--no-merge": "Keep separate text lines in the draft",
 }
+_KEEP_ZERO_CARRIERS = frozenset({"icons", "preset_shapes", "chart", "table"})
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -438,7 +439,14 @@ def _check(project: Path, summary: dict, mode_flags: tuple[str, ...]) -> None:
         "errors": counts.get("file_errors", counts["errors"]),
         "warnings": counts.get("file_warnings", counts["warnings"]),
         "p50_pt": typo.get("p50_pt"),
-        "carriers": {name: count for name, count in totals.items() if count},
+        "carriers": {
+            name: count for name, count in totals.items()
+            if count or (
+                name in _KEEP_ZERO_CARRIERS
+                and isinstance(count, int)
+                and not isinstance(count, bool)
+            )
+        },
     }
     if framing := carriers.get("framing"):
         compact_framing: dict = {
