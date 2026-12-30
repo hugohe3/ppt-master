@@ -14,8 +14,9 @@ Run only in Guided Mode on explicit request, after Executor finishes all pages a
 
 ## Prerequisites
 
+Requires `playwright` and Chromium installed by the user in the active environment (if missing, report `pip install playwright && python3 -m playwright install chromium` and stop — never install packages automatically), plus a running preview server:
+
 ```bash
-pip install playwright && python3 -m playwright install chromium                          # PNG renderer
 python3 "${SKILL_DIR}/scripts/svg_editor/server.py" <project_path> --no-browser --daemon  # skip if already running
 ```
 

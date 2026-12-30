@@ -2,8 +2,11 @@
 # PPT Master Dependencies / PPT Master 依赖
 # =============================================
 #
-# Most tools use only the Python standard library. Below are optional dependencies.
-# 大部分工具仅使用 Python 标准库，以下为可选依赖。
+# Core production dependencies (python-pptx, XlsxWriter, skia-pathops, uharfbuzz,
+# Pillow, numpy) are verified by scripts/preflight.py before generation starts;
+# document converters, PyMuPDF (AGPL-3.0), and backend SDKs are checked per task.
+# 核心生成依赖（python-pptx、XlsxWriter、skia-pathops、uharfbuzz、Pillow、numpy）
+# 在启动流程前由 scripts/preflight.py 校验；文档转换器、PyMuPDF（AGPL-3.0）及后端 SDK 按任务按需校验。
 #
 # Install / 安装方式：
 #   pip install -r requirements.txt

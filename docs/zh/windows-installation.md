@@ -177,7 +177,7 @@ python -c "import sys, sysconfig; print(sys.version); print(sysconfig.get_platfo
 ```
 
 - **Python 版本高于 3.14**（例如 3.15）：至少一个依赖尚未为该版本提供预编译包，pip 会退回本地编译。卸载该 Python（设置 → 应用），按[步骤 1](#步骤-1--安装-python必须)安装标准 **64-bit（x64）** 版 Python 3.14，确认 `python --version` 显示 3.14 后重新执行步骤 3。
-- **架构输出为 `win-arm64`（Windows on ARM）**：`skia-pathops`、`uharfbuzz` 以及 `PyMuPDF` 2.x 在 PyPI 上均未提供 `win_arm64` 预编译包，且仅安装 Microsoft C++ Build Tools **不能**可靠解决（`skia-pathops` 上游构建脚本在 64 位 Windows 上默认按 `x64` 目标编译）。在 **Windows 11 on ARM** 上（Windows 10 on ARM 不支持 x64 仿真），建议保留现有 ARM64 Python，另装一份标准 **Windows installer (64-bit / x64)** 版 Python 3.10–3.14，为 PPT Master 单独创建 x64 虚拟环境：
+- **架构输出为 `win-arm64`（Windows on ARM）**：`skia-pathops` 和 `uharfbuzz` 在 PyPI 上未提供 `win_arm64` 预编译包，且仅安装 Microsoft C++ Build Tools **不能**可靠解决（`skia-pathops` 上游构建脚本在 64 位 Windows 上默认按 `x64` 目标编译）。在 **Windows 11 on ARM** 上（Windows 10 on ARM 不支持 x64 仿真），建议保留现有 ARM64 Python，另装一份标准 **Windows installer (64-bit / x64)** 版 Python 3.10–3.14，为 PPT Master 单独创建 x64 虚拟环境：
 
   ```powershell
   # 替换为本机实际安装的 x64 python.exe 路径
@@ -185,7 +185,7 @@ python -c "import sys, sysconfig; print(sys.version); print(sysconfig.get_platfo
   & $x64Python -c "import sys, sysconfig; print(sys.version); print(sysconfig.get_platform())"  # 应输出 win-amd64
   & $x64Python -m venv .venv-x64
   .\.venv-x64\Scripts\python.exe -m pip install -r requirements.txt
-  .\.venv-x64\Scripts\python.exe -c "import pptx, fitz, pathops, uharfbuzz; print('All core dependencies OK')"
+  .\.venv-x64\Scripts\python.exe skills/ppt-master/scripts/preflight.py --all
   ```
 
   在对话中告诉 AI Agent 使用 `.venv-x64\Scripts\python.exe` 的完整路径运行 PPT Master 脚本（或写进工作目录的 `CLAUDE.md` / `AGENTS.md`）；后续运行 `update_repo.py` 更新时也请使用同一个解释器，避免依赖装回全局环境。详见[常见问题：虚拟环境](./faq.md#q-可以把依赖安装到-python-虚拟环境里吗)。

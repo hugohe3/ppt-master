@@ -329,9 +329,17 @@ def is_within_path(path: Path, parent: Path) -> bool:
 
 def _has_usable_import(summary: dict[str, list[str]]) -> bool:
     """Return whether import-sources produced at least one usable source artifact."""
-    return any(
-        summary.get(key)
-        for key in ("archived", "markdown", "assets", "images", "analysis")
+    failed_conversions = set(summary.get("conversion_failures") or ())
+    usable_archived = [
+        item for item in (summary.get("archived") or ())
+        if item not in failed_conversions
+    ]
+    return bool(
+        usable_archived
+        or any(
+            summary.get(key)
+            for key in ("markdown", "assets", "images", "analysis")
+        )
     )
 
 
@@ -985,6 +993,7 @@ class ProjectManager:
             "analysis": [],
             "notes": [],
             "skipped": [],
+            "conversion_failures": [],
         }
         moved_web_sources: dict[Path, Path] = {}
 
@@ -1276,6 +1285,7 @@ class ProjectManager:
                     summary["markdown"].append(str(markdown_path))
                     record_companion(markdown_path)
                 except Exception as exc:  # pragma: no cover - summary path
+                    summary["conversion_failures"].append(str(archived_path))
                     summary["skipped"].append(f"{item}: PDF conversion failed ({exc})")
             elif suffix in PRESENTATION_SUFFIXES:
                 try:
@@ -1303,6 +1313,7 @@ class ProjectManager:
                     summary["markdown"].append(str(markdown_path))
                     record_companion(markdown_path)
                 except Exception as exc:  # pragma: no cover - summary path
+                    summary["conversion_failures"].append(str(archived_path))
                     summary["skipped"].append(f"{item}: presentation conversion failed ({exc})")
             elif suffix in EXCEL_SUFFIXES:
                 if has_explicit_markdown:
@@ -1323,6 +1334,7 @@ class ProjectManager:
                     summary["markdown"].append(str(markdown_path))
                     record_companion(markdown_path)
                 except Exception as exc:  # pragma: no cover - summary path
+                    summary["conversion_failures"].append(str(archived_path))
                     summary["skipped"].append(f"{item}: Excel conversion failed ({exc})")
             elif suffix in LEGACY_EXCEL_SUFFIXES:
                 summary["notes"].append(
@@ -1352,6 +1364,7 @@ class ProjectManager:
                     summary["markdown"].append(str(markdown_path))
                     record_companion(markdown_path)
                 except Exception as exc:  # pragma: no cover - summary path
+                    summary["conversion_failures"].append(str(archived_path))
                     summary["skipped"].append(f"{item}: document conversion failed ({exc})")
             elif suffix == ".txt":
                 markdown_path = self._normalize_text_source(archived_path, sources_dir)
@@ -1580,6 +1593,14 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.command == "init":
+            from preflight import check_environment, format_report
+
+            env_report = check_environment(
+                profile="quick" if args.quick_generate else "guided",
+            )
+            if not env_report.ok:
+                print(format_report(env_report), file=sys.stderr)
+                return 1
             project_path = manager.init_project(
                 args.project_name,
                 args.format,
@@ -1637,6 +1658,12 @@ def main(argv: list[str] | None = None) -> int:
             import_complete = _has_usable_import(summary)
             if import_complete:
                 print(f"[OK] Imported sources into: {args.project_path}")
+                if summary.get("conversion_failures"):
+                    print(
+                        f"[WARN] {len(summary['conversion_failures'])} source conversion(s) failed; "
+                        "check Skipped below before continuing.",
+                        file=sys.stderr,
+                    )
             else:
                 print(
                     f"[ERROR] No usable sources imported into: {args.project_path}",

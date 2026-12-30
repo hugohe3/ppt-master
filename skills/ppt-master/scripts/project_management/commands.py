@@ -18,6 +18,7 @@ Dependencies:
 from __future__ import annotations
 
 import shlex
+import sys
 from pathlib import Path
 
 from project_utils import _DESIGN_SPEC_NAMES
@@ -61,9 +62,14 @@ _COMMANDS = {
 COMMAND_STAGES = ("all", *_COMMANDS, "verify")
 
 
+def active_python_command() -> str:
+    """Return the active Python executable path without dereferencing venv symlinks."""
+    return sys.executable or "python3"
+
+
 def script_command(script: str, *args: str) -> str:
-    """Quote a runnable command for a bundled script."""
-    return shlex.join(["python3", (SCRIPTS_DIR / script).as_posix(), *args])
+    """Quote a runnable command for a bundled script using the active interpreter."""
+    return shlex.join([active_python_command(), (SCRIPTS_DIR / script).as_posix(), *args])
 
 
 def next_commands_hint(project: str, stage: str = "all") -> str:

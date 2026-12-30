@@ -177,7 +177,7 @@ python -c "import sys, sysconfig; print(sys.version); print(sysconfig.get_platfo
 ```
 
 - **Python is newer than 3.14** (for example 3.15): at least one dependency does not yet ship prebuilt wheels for that version, so pip falls back to compiling from source. Uninstall that Python (Settings → Apps), install standard **64-bit (x64)** Python 3.14 as in [Step 1](#step-1--install-python-required), confirm `python --version` shows 3.14, then rerun Step 3.
-- **Output shows `win-arm64` (Windows on ARM)**: `skia-pathops`, `uharfbuzz`, and `PyMuPDF` 2.x do not publish `win_arm64` wheels on PyPI, and installing Microsoft C++ Build Tools is **not** a reliable fix (upstream `skia-pathops` targets `x64` rather than `arm64` on 64-bit Windows). On **Windows 11 on ARM** (Windows 10 on ARM does not support x64 emulation), keep your existing ARM64 Python, install a standard **Windows installer (64-bit / x64)** for Python 3.10–3.14 alongside it, and create a dedicated x64 virtual environment for PPT Master:
+- **Output shows `win-arm64` (Windows on ARM)**: `skia-pathops` and `uharfbuzz` do not publish `win_arm64` wheels on PyPI, and installing Microsoft C++ Build Tools is **not** a reliable fix (upstream `skia-pathops` targets `x64` rather than `arm64` on 64-bit Windows). On **Windows 11 on ARM** (Windows 10 on ARM does not support x64 emulation), keep your existing ARM64 Python, install a standard **Windows installer (64-bit / x64)** for Python 3.10–3.14 alongside it, and create a dedicated x64 virtual environment for PPT Master:
 
   ```powershell
   # Replace with the actual path to your installed x64 python.exe
@@ -185,7 +185,7 @@ python -c "import sys, sysconfig; print(sys.version); print(sysconfig.get_platfo
   & $x64Python -c "import sys, sysconfig; print(sys.version); print(sysconfig.get_platform())"  # must print win-amd64
   & $x64Python -m venv .venv-x64
   .\.venv-x64\Scripts\python.exe -m pip install -r requirements.txt
-  .\.venv-x64\Scripts\python.exe -c "import pptx, fitz, pathops, uharfbuzz; print('All core dependencies OK')"
+  .\.venv-x64\Scripts\python.exe skills/ppt-master/scripts/preflight.py --all
   ```
 
   Tell your AI agent to run PPT Master scripts with the full path to `.venv-x64\Scripts\python.exe` (or write that instruction into your working folder's `CLAUDE.md` / `AGENTS.md`), and run `update_repo.py` with the same interpreter so future dependency syncs stay inside this environment. See [FAQ: Using a virtual environment](./faq.md#q-can-i-install-the-dependencies-in-a-python-virtual-environment).

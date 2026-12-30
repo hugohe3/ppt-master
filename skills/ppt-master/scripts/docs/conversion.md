@@ -167,7 +167,7 @@ Dependency:
 pip install PyMuPDF
 ```
 
-PyMuPDF is licensed under AGPL-3.0, with a commercial license available from Artifex. It is the only AGPL dependency in this repository and is imported only by this converter, so it can be left uninstalled when no PDF sources are involved. Anyone redistributing PPT Master together with its installed dependencies should review the AGPL terms first.
+PyMuPDF is licensed under AGPL-3.0, with a commercial license available from Artifex. It is the only AGPL dependency in this repository and is used by `pdf_to_md.py`, `pptx_delivery_check.py --pdf`, and as a fallback PDF rasterizer/bookmark writer in `pptx_preview.py` (when `pdftoppm` is absent); it can be left uninstalled when those PDF features are not needed. Anyone redistributing PPT Master together with its installed dependencies should review the AGPL terms first.
 
 ## `source_to_md/doc_to_md.py`
 
