@@ -2064,15 +2064,28 @@
         if (messages.length) showWarning(messages.join(" "));
     }
 
-    function loadConfig() {
+    function loadConfig(attempt) {
+        var tries = typeof attempt === "number" ? attempt : 0;
         return fetch("/api/config")
-            .then(function (res) { return res.json(); })
+            .then(function (res) {
+                if (!res.ok) throw new Error("HTTP " + res.status);
+                return res.json();
+            })
             .then(function (data) {
                 liveMode = !!data.live;
                 applyDraftStatus(data.draft);
+                if (liveMode) startSlidePolling();
             })
             .catch(function () {
-                liveMode = false;
+                if (tries < 3) {
+                    window.setTimeout(function () {
+                        loadConfig(tries + 1).then(function () {
+                            if (liveMode) loadSlides();
+                        });
+                    }, 500);
+                } else {
+                    liveMode = false;
+                }
             });
     }
 

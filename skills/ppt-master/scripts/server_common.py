@@ -25,6 +25,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import urllib.request
 import webbrowser
 from pathlib import Path
 from typing import Optional
@@ -86,6 +87,12 @@ def open_preview_browser(url: str, logger: Optional[logging.Logger] = None) -> b
     except (OSError, subprocess.TimeoutExpired, webbrowser.Error) as exc:
         log.warning('browser launch failed: %s; open %s manually', exc, url)
         return False
+
+
+def urlopen_local(url_or_req, *, timeout: float = 2.0):
+    """Open a local loopback HTTP request without environment or OS proxies."""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    return opener.open(url_or_req, timeout=timeout)
 
 
 def validate_port(port: int) -> int:

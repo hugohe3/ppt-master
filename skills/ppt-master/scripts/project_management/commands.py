@@ -42,6 +42,8 @@ _COMMANDS = {
         (("image_search.py", "--promote-batch", "-", *_QUERIES), "reviewed candidate, filename, purpose, slide"),
     ),
     "author": (
+        (("svg_editor/server.py", "{project}", "--live", "--daemon"),
+         "local interactive Live Preview before P01 (R34)"),
         (("data_visual_svg.py", *_PREFLIGHT), f"describe TYPE, render for one, {_FRAGMENTS}"),
         (("diagram_fragment_svg.py", *_PREFLIGHT), f"describe KIND, render for one, {_FRAGMENTS}"),
         (("svg_components.py", "expand", "{project}"), "project-local fragments only, describe for syntax"),

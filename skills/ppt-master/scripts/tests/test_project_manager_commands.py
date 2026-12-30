@@ -70,8 +70,8 @@ class ProjectCommandsTests(unittest.TestCase):
             stages = {
                 "strategy": {"project_manager.py"},
                 "assets": {"image_search.py"},
-                "author": {"data_visual_svg.py", "diagram_fragment_svg.py", "svg_components.py",
-                           "svg_quality_checker.py"},
+                "author": {"svg_editor/server.py", "data_visual_svg.py", "diagram_fragment_svg.py",
+                           "svg_components.py", "svg_quality_checker.py"},
                 "finalize": {"animation_config.py", "project_manager.py", "finalize_svg.py",
                              "svg_to_pptx.py", "pptx_delivery_check.py"},
             }
@@ -146,6 +146,13 @@ class ProjectCommandsTests(unittest.TestCase):
                             self.assertEqual(data_visual_svg.main(argv), 0)
                         self.assertEqual(json.loads(receipt.getvalue())["ok"], 1)
                     self.assertEqual(argv, ["batch", "--input", "-", "--check-only"])
+                elif name == "server.py" and Path(script).parent.name == "svg_editor":
+                    from svg_editor import server as editor_server
+
+                    parsed_editor = editor_server.build_parser().parse_args(argv)
+                    self.assertEqual(parsed_editor.project_dir, root)
+                    self.assertTrue(parsed_editor.live)
+                    self.assertTrue(parsed_editor.daemon)
                 elif name == "svg_quality_checker.py":
                     self.assertEqual(argv, [root, "--canonical-authoring", "--stage", "final", "--receipt", "json"])
                 elif name in {"svg_to_pptx.py", "finalize_svg.py"}:
@@ -173,6 +180,31 @@ class ProjectCommandsTests(unittest.TestCase):
             self.assertIn("[ERROR] Project structure is invalid.\nNext commands:", invalid)
             report = json.loads(self._run("page-context-report", project))
             self.assertEqual(report["project"], project.name)
+
+            # Optional capability advisories (e.g. missing flask) surface on init stderr without blocking.
+            import preflight
+
+            advisory_report = preflight.PreflightReport(
+                profile="quick",
+                python_executable=sys.executable,
+                python_version="3.14.0",
+                advisory=[
+                    preflight.DependencyIssue(
+                        package="flask",
+                        required_version=">=3.0.0",
+                        installed_version=None,
+                        reason="module 'flask' not installed",
+                        required_by=("quick",),
+                        note="Live Preview, Confirm UI, and Spec Review servers",
+                    )
+                ],
+            )
+            adv_out, adv_err = io.StringIO(), io.StringIO()
+            with patch.object(preflight, "check_environment", return_value=advisory_report), \
+                    redirect_stdout(adv_out), redirect_stderr(adv_err):
+                rc = project_manager.main(["init", "advisory_demo", "--dir", tmp, "--quick-generate"])
+            self.assertEqual(rc, 0, adv_out.getvalue() + adv_err.getvalue())
+            self.assertIn("Optional capability unavailable: flask", adv_err.getvalue())
 
     def test_verify_alias_and_mode_flags_are_in_executable_arguments(self) -> None:
         with tempfile.TemporaryDirectory(prefix="deck's #1 ") as tmp:

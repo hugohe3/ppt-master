@@ -83,6 +83,7 @@ from server_common import (  # noqa: E402
     process_alive as _process_alive,
     read_lock as _read_lock,
     release_lock as _release_lock,
+    urlopen_local as _urlopen_local,
     validate_port as _validate_port,
 )
 from svg_write_guard import SvgWriteConflict, guarded_svg_replace, reject_svg_symlinks  # noqa: E402
@@ -1452,7 +1453,7 @@ def _shutdown_existing(project_path: Path) -> int:
     primary_lock = _lock_file(project_path)
     legacy_lock = project_path / LEGACY_LOCK_FILE_NAME
     candidates: list[tuple[Path, dict]] = []
-    for lock_path in (legacy_lock, primary_lock):
+    for lock_path in (primary_lock, legacy_lock):
         data = _read_lock(lock_path)
         if data is not None:
             candidates.append((lock_path, data))
@@ -1460,29 +1461,44 @@ def _shutdown_existing(project_path: Path) -> int:
         logger.info('no live preview server running — nothing to stop')
         return 0
 
-    live_target: Optional[tuple[Path, dict, int]] = None
+    live_candidates: list[tuple[Path, dict, int]] = []
     cleared_stale = False
     for lock_path, data in candidates:
         pid = _lock_pid(data)
         if not _process_alive(pid):
             _clear_lock(lock_path)
             cleared_stale = True
-        elif live_target is None:
-            live_target = (lock_path, data, pid)
-    if live_target is None:
+        else:
+            live_candidates.append((lock_path, data, pid))
+    if not live_candidates:
         if cleared_stale:
             logger.info('live preview already stopped; cleared stale lock')
         return 0
 
-    lock_file, existing, pid = live_target
-    try:
-        port = int(existing.get('port', 0) or 0)
-    except (TypeError, ValueError):
-        port = 0
+    verified: Optional[tuple[Path, int, int]] = None
+    last_error: Optional[Exception] = None
+    for lock_path, data, pid in live_candidates:
+        try:
+            port = int(data.get('port', 0) or 0)
+        except (TypeError, ValueError):
+            port = 0
+        try:
+            _require_server_identity(project_path, port, pid)
+            verified = (lock_path, port, pid)
+            break
+        except (OSError, ValueError) as exc:
+            last_error = exc
 
-    if not _verify_running_server(project_path, port, pid):
+    if verified is None:
+        logger.error(
+            'cannot verify live preview ownership for %s: %s. No service was reused or stopped; '
+            'check this project\'s live_preview/lock.json (or legacy .live_preview.lock), '
+            'remove it only after confirming it is stale or copied, then retry',
+            project_path, last_error,
+        )
         return 1
 
+    lock_file, port, pid = verified
     if port:
         try:
             req = urllib.request.Request(
@@ -1491,7 +1507,7 @@ def _shutdown_existing(project_path: Path) -> int:
                 headers={'Content-Type': 'application/json'},
                 method='POST',
             )
-            urllib.request.urlopen(req, timeout=3)
+            _urlopen_local(req, timeout=3)
         except OSError:
             pass
 
@@ -1512,7 +1528,7 @@ def _shutdown_existing(project_path: Path) -> int:
 def _require_server_identity(project_path: Path, port: int, pid: int) -> dict:
     """Require the live endpoint to agree with the project and lock pid."""
     _validate_port(port)
-    with urllib.request.urlopen(_server_url(port, '/api/health'), timeout=1) as response:
+    with _urlopen_local(_server_url(port, '/api/health'), timeout=1) as response:
         data = json.load(response)
         if (
             response.status != 200
@@ -1639,10 +1655,26 @@ def _reuse_running_server(
     return 0
 
 
-def _open_browser_async(url: str, delay: float = 0.4) -> None:
-    """Open the browser shortly after Flask starts binding its socket."""
+def _open_browser_async(
+    url: str,
+    delay: float = 0.4,
+    *,
+    project_path: Optional[Path] = None,
+    port: Optional[int] = None,
+) -> None:
+    """Open the browser once Flask answers /api/health (or after delay fallback)."""
     def _open() -> None:
-        time.sleep(delay)
+        if project_path is not None and port is not None:
+            deadline = time.time() + 3.0
+            my_pid = os.getpid()
+            while time.time() < deadline:
+                try:
+                    _require_server_identity(project_path, port, my_pid)
+                    break
+                except (OSError, ValueError):
+                    time.sleep(0.1)
+        else:
+            time.sleep(delay)
         _open_browser(url)
 
     threading.Thread(target=_open, daemon=True).start()
@@ -1865,7 +1897,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.no_browser:
         logger.info('browser auto-open skipped (--no-browser); open %s manually', url)
     else:
-        _open_browser_async(url)
+        _open_browser_async(url, project_path=project_path, port=port)
 
     mode = "live preview (auto-startup)" if args.live else "live preview"
     svg_count = len(list(svg_output.glob('*.svg')))

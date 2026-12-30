@@ -445,6 +445,14 @@ class ProjectManager:
         )
         if not env_report.ok:
             raise EnvironmentPreflightError(env_report)
+        for warning in env_report.warnings:
+            print(f"[WARN] {warning}", file=sys.stderr)
+        for advisory in env_report.advisory:
+            detail = f" ({advisory.note})" if advisory.note else ""
+            print(
+                f"[WARN] Optional capability unavailable: {advisory.package}: {advisory.reason}{detail}",
+                file=sys.stderr,
+            )
 
         project_dirs = (
             ("svg_output",)

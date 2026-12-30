@@ -79,6 +79,7 @@ from server_common import (  # noqa: E402
     process_alive as _process_alive,
     read_lock as _read_lock,
     release_lock as _release_lock,
+    urlopen_local as _urlopen_local,
     validate_port as _validate_port,
 )
 
@@ -911,7 +912,7 @@ def _wait_for_server_ready(
             logger.error('confirm UI exited during startup (code=%s)', returncode)
             return 0
         try:
-            with urllib.request.urlopen(health_url, timeout=1) as resp:
+            with _urlopen_local(health_url, timeout=1) as resp:
                 data = json.load(resp)
                 lock = _read_lock(project_path / LOCK_FILE_NAME)
                 server_pid = _lock_pid(lock)
@@ -2549,23 +2550,54 @@ def _wait_result_status(
     return None
 
 
-def _shutdown_existing(lock_file: Path) -> int:
+def _verify_confirm_server(project_path: Path, port: int, pid: int) -> bool:
+    """Require /api/health to confirm ownership before stopping a confirm server."""
+    try:
+        _validate_port(port)
+        with _urlopen_local(_server_url(port, '/api/health'), timeout=1) as resp:
+            data = json.load(resp)
+            if (
+                resp.status == 200
+                and isinstance(data, dict)
+                and data.get('service') == 'confirm_ui'
+                and data.get('project') == str(project_path)
+                and data.get('pid') == pid
+                and pid > 0
+            ):
+                return True
+            raise ValueError('health response does not match this project confirm_ui server')
+    except (OSError, ValueError) as exc:
+        logger.error(
+            'cannot verify confirm UI ownership for %s: %s. No service was stopped; '
+            'inspect %s and remove it only after confirming it is stale or copied',
+            project_path, exc, project_path / LOCK_FILE_NAME,
+        )
+        return False
+
+
+def _shutdown_existing(lock_file: Path, project_path: Optional[Path] = None) -> int:
     """Stop a confirm server left running for this project (idempotent).
 
     Step 4 always calls this on exit so the page never lingers on its selected
-    port. Tries a graceful ``/api/shutdown`` first, falls back to killing the
-    recorded pid, then clears the lock. A no-op when nothing is running.
+    port. Verifies /api/health ownership before sending graceful /api/shutdown
+    or SIGTERM, so stale/copied locks never signal unrelated processes.
     """
     existing = _read_lock(lock_file)
     if not existing:
         logger.info('no confirm server running — nothing to stop')
         return 0
     pid = _lock_pid(existing)
-    port = existing.get('port')
+    try:
+        port = int(existing.get('port', 0) or 0)
+    except (TypeError, ValueError):
+        port = 0
     if not _process_alive(pid):
         _clear_lock(lock_file)
         logger.info('confirm server already stopped; cleared stale lock')
         return 0
+    owner_project = (project_path or lock_file.parent).resolve()
+    if not _verify_confirm_server(owner_project, port, pid):
+        return 1
     # Graceful first: the server flushes and releases its own lock.
     if port:
         try:
@@ -2575,7 +2607,7 @@ def _shutdown_existing(lock_file: Path) -> int:
                 headers={'Content-Type': 'application/json'},
                 method='POST',
             )
-            urllib.request.urlopen(req, timeout=3)
+            _urlopen_local(req, timeout=3)
         except OSError:
             pass  # server may already be exiting; fall through to the kill path
     for _ in range(20):  # up to ~2s for the graceful exit to land

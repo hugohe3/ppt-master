@@ -50,7 +50,7 @@ if str(_SCRIPTS_DIR) not in sys.path:
 
 from console_encoding import configure_utf8_stdio  # noqa: E402
 from contact_sheet import build_contact_sheet  # noqa: E402
-from server_common import lock_pid, process_alive, read_lock  # noqa: E402
+from server_common import lock_pid, process_alive, read_lock, urlopen_local  # noqa: E402
 from slide_roster import discover_slide_svgs  # noqa: E402
 from svg_to_pptx.canvas_contract import parse_project_svg_root  # noqa: E402
 
@@ -162,7 +162,7 @@ def fetch_slide_content(server_url: str, page_name: str, timeout: float = 5.0) -
     """Return the live-preview server's inlined SVG content for one slide."""
     url = f"{server_url.rstrip('/')}/api/slide/{urllib.parse.quote(page_name)}"
     req = urllib.request.Request(url, headers={'Accept': 'application/json'})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with urlopen_local(req, timeout=timeout) as resp:
         payload = json.loads(resp.read().decode('utf-8'))
     content = payload.get('content') if isinstance(payload, dict) else None
     if not isinstance(content, str):
@@ -336,7 +336,7 @@ def check_server(server_url: str, project_path: Path) -> None:
     """Require a live-preview server that belongs to the target project."""
     url = f"{server_url.rstrip('/')}/api/health"
     try:
-        with urllib.request.urlopen(url, timeout=3.0) as resp:
+        with urlopen_local(url, timeout=3.0) as resp:
             if resp.status != 200:
                 raise RuntimeError(f'{url} returned HTTP {resp.status}')
             data = json.load(resp)

@@ -54,6 +54,7 @@ from server_common import (  # noqa: E402
     process_alive,
     read_lock,
     release_lock,
+    urlopen_local,
     validate_port,
 )
 from spec_review.store import ReviewError, ReviewStore, file_mutex  # noqa: E402
@@ -205,7 +206,7 @@ def _call(port: int, path: str, data: dict | None = None) -> dict:
     url = f"http://{PUBLIC_HOST}:{validate_port(port)}{path}"
     request_data = None if data is None else json.dumps(data).encode("utf-8")
     req = urllib.request.Request(url, data=request_data, headers={"Content-Type": "application/json"})
-    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=2) as response:
+    with urlopen_local(req, timeout=2) as response:
         return json.load(response)
 
 

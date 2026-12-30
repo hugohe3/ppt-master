@@ -42,7 +42,7 @@ class PreviewIdentityTests(unittest.TestCase):
             self.health = health
         with ExitStack() as stack:
             request = stack.enter_context(patch.object(
-                server.urllib.request, 'urlopen', side_effect=network_error or self._response,
+                server, '_urlopen_local', side_effect=network_error or self._response,
             ))
             kill = stack.enter_context(patch.object(server.os, 'kill'))
             browser = stack.enter_context(patch.object(server, '_open_browser'))
@@ -123,7 +123,7 @@ class PreviewIdentityTests(unittest.TestCase):
 
     def test_stale_lock_is_cleared_without_contacting_service(self) -> None:
         with patch.object(server, '_process_alive', return_value=False), patch.object(
-            server.urllib.request, 'urlopen',
+            server, '_urlopen_local',
         ) as request, patch.object(server.os, 'kill') as kill:
             self.assertEqual(server.main([str(self.project), '--shutdown']), 0)
         request.assert_not_called()
@@ -167,7 +167,7 @@ class PreviewIdentityTests(unittest.TestCase):
             return self._response(request, **kwargs)
 
         with patch.object(server, '_process_alive', side_effect=fake_alive), patch.object(
-            server.urllib.request, 'urlopen', side_effect=fake_urlopen,
+            server, '_urlopen_local', side_effect=fake_urlopen,
         ) as request, patch.object(server.os, 'kill') as kill:
             result = server.main([str(self.project), '--shutdown'])
         self.assertEqual(result, 0)
@@ -184,7 +184,7 @@ class PreviewIdentityTests(unittest.TestCase):
                 return None
 
         self.health['live'] = False
-        with patch.object(server.urllib.request, 'urlopen', side_effect=self._response), patch.object(
+        with patch.object(server, '_urlopen_local', side_effect=self._response), patch.object(
             server.time, 'sleep', return_value=None,
         ), self.assertLogs(server.logger, level='ERROR') as logs:
             pid = server._wait_for_ready(6060, DummyProc(), self.project, timeout=0.05, require_live=True)
@@ -211,10 +211,90 @@ class PreviewIdentityTests(unittest.TestCase):
 
     def test_reuse_reports_browser_auto_open_failure(self) -> None:
         with patch.object(server, '_open_browser', return_value=False), patch.object(
-            server.urllib.request, 'urlopen', side_effect=self._response,
+            server, '_urlopen_local', side_effect=self._response,
         ), patch.object(server, '_process_alive', return_value=True), self.assertLogs(
             server.logger, level='INFO',
         ) as logs:
             result = server.main([str(self.project), '--daemon'])
         self.assertEqual(result, 0)
         self.assertTrue(any('browser did not auto-open' in line for line in logs.output))
+
+    def test_shutdown_stops_valid_primary_lock_even_when_legacy_pid_was_recycled(self) -> None:
+        legacy_file = self.project / server.LEGACY_LOCK_FILE_NAME
+        legacy_file.write_text(json.dumps({'pid': 77777, 'port': 6069}), encoding='utf-8')
+        stopped = []
+
+        def fake_alive(pid: int) -> bool:
+            if pid == 12345:
+                return not stopped
+            return pid == 77777
+
+        def fake_urlopen(request, **kwargs):
+            url = request.full_url if hasattr(request, 'full_url') else request
+            if ':6069/' in url:
+                raise OSError('unrelated process')
+            if url.endswith('/api/shutdown'):
+                stopped.append(True)
+            return self._response(request, **kwargs)
+
+        with patch.object(server, '_process_alive', side_effect=fake_alive), patch.object(
+            server, '_urlopen_local', side_effect=fake_urlopen,
+        ), patch.object(server.os, 'kill') as kill:
+            result = server.main([str(self.project), '--shutdown'])
+        self.assertEqual(result, 0)
+        self.assertEqual(stopped, [True])
+        kill.assert_not_called()
+        self.assertFalse(self.lock_file.exists())
+
+    def test_urlopen_local_bypasses_environment_http_proxy(self) -> None:
+        import http.server
+        import os
+        import threading
+        import server_common
+
+        class _OkHandler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'{"status":"ok"}')
+
+            def log_message(self, *args):
+                pass
+
+        httpd = http.server.HTTPServer(('127.0.0.1', 0), _OkHandler)
+        port = httpd.server_address[1]
+        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(httpd.shutdown)
+        self.addCleanup(httpd.server_close)
+
+        env = {'HTTP_PROXY': 'http://127.0.0.1:9', 'ALL_PROXY': 'socks5://127.0.0.1:9', 'NO_PROXY': '', 'no_proxy': ''}
+        with patch.dict(os.environ, env):
+            with server_common.urlopen_local(f'http://127.0.0.1:{port}/api/health', timeout=2) as resp:
+                self.assertEqual(json.load(resp), {'status': 'ok'})
+
+    def test_confirm_ui_shutdown_refuses_unverified_owner_without_signaling(self) -> None:
+        from confirm_ui import server as confirm_server
+
+        lock_file = self.project / confirm_server.LOCK_FILE_NAME
+        lock_file.write_text(json.dumps({'pid': 22222, 'port': 5050}), encoding='utf-8')
+        bad_health = io.BytesIO(json.dumps({
+            'service': 'confirm_ui', 'project': str(self.project / 'other'), 'pid': 22222,
+        }).encode('utf-8'))
+        bad_health.status = 200
+        with patch.object(confirm_server, '_process_alive', return_value=True), patch.object(
+            confirm_server, '_urlopen_local', return_value=bad_health,
+        ) as req, patch.object(confirm_server.os, 'kill') as kill:
+            rc = confirm_server._shutdown_existing(lock_file, self.project)
+        self.assertEqual(rc, 1)
+        self.assertEqual(req.call_count, 1)
+        kill.assert_not_called()
+        self.assertTrue(lock_file.exists())
+
+        with patch.object(confirm_server, '_process_alive', return_value=True), patch.object(
+            confirm_server, '_urlopen_local', side_effect=OSError('offline'),
+        ), patch.object(confirm_server.os, 'kill') as kill:
+            rc2 = confirm_server._shutdown_existing(lock_file, self.project)
+        self.assertEqual(rc2, 1)
+        kill.assert_not_called()
+        self.assertTrue(lock_file.exists())
