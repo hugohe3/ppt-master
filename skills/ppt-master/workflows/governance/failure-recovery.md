@@ -37,7 +37,7 @@ Global stop/continue rules across all routes and profiles plus concrete Generate
 | `quick-verify` failure (`failed_step`: `expand` / `checker` / `notes` / `animations` / `draft` / `preview` / `delivery`) | Yes | Inspect `failed_step` and bounded `error` summary; fix the owning source artifact (SVGs, `notes/total.md`, `animations.json`, or assets) in one consolidated pass, then re-run `project_manager.py quick-verify` once (`finalize_svg.py` is advisory and never blocks draft export) | Only if a required manual asset or LibreOffice PDF prerequisite is missing | Step 7 `quick-verify` (Quick Mode §4) |
 | Missing `notes/total.md` while Speaker Notes is enabled | Yes | Author `notes/total.md` before `quick-verify` | No | Step 7 Speaker Notes (Quick Mode §4) |
 | Required manual image files missing before export | Yes | None; list exact required filenames and prompts | Yes | Quick Mode §2 resource closure / Guided Mode Step 7 image readiness gate |
-| Re-export browser edits after export | No | Run `project_manager.py quick-verify` once (fix any blocking error), then `--publish-draft` | No | `live-preview` Step 2 → `quick-verify` |
+| Re-export browser edits after export | No | Run active route's post-delivery `quick-verify`, preview check, any Beautify `--verify`, then `--publish-draft` | No | `live-preview` Step 2 → route revision |
 
 ---
 

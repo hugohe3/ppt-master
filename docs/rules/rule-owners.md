@@ -6,7 +6,7 @@
 
 | ID | Rule (one line) | Owner | Pointer only |
 |---|---|---|---|
-| R00 | Source authority across all routes | `SKILL.md` Global Execution Discipline, item 7 | `workflows/stages/topic-research.md` Execution Context |
+| R00 | Source authority and non-public URL security refusal handling across all routes | `SKILL.md` Global Execution Discipline, item 7 | `workflows/stages/topic-research.md` Execution Context |
 | R01 | At early and final review, check the evidence and use `[CARRIERS]` framing for context only, without warnings or quotas | `references/executor-base.md` §3 | `workflows/generate-pptx.md` Steps 6–7, `workflows/profiles/quick-generate.md` §§3–4 |
 | R02 | Checker cadence: every checker invocation follows a gate point whose pages all exist, or the end of one consolidated repair pass; early gate after P05 on rosters of seven or more pages | Guided Mode: `workflows/generate-pptx.md` Step 6; Quick Mode: `workflows/profiles/quick-generate.md` §3 | `references/executor-base.md` §3 (Gates), the route completion checklists (ticks only) |
 | R03 | Serial main-agent hand-authoring of flat native SVG, opt-in Python composition, native capability selection, ordered inline expansion (including diagrams), revisions and informational composition review | `references/executor-base.md` §§1, 3 | `references/executor-structure.md` §2, `references/image-base.md` §4, `references/artifact-ownership.md`, `workflows/generate-pptx.md`, `workflows/profiles/quick-generate.md`, `workflows/profiles/image-to-pptx.md` §6.1, `workflows/stages/verify-charts.md` |
@@ -32,6 +32,7 @@
 | R19 | Plan Morph and continuity states with the roster. Prepare external asset acquisitions (`ai`/`web`/`slice`), registered layers, and custom `script` plates before authoring; treat §VI icons and §VIII `user` photos as reusable free pools; `geo_map.py` basemaps, `image_treat.py` derivatives, native charts/tables (`data_visual_svg.py`), diagrams (`diagram_fragment_svg.py`/`mermaid_to_svg.py`), and `svg_draft.py` fragments may also run on the fly in Step 6/§3 without editing spec/lock (`no-crop` still forbids `--crop-aspect`) | `references/plan-core.md` §§4–5.1 | `references/strategist.md` §1, `references/strategist-image.md` §1, `references/image-base.md` §4, `references/executor-base.md` §§1–3, `references/executor-image.md`, `workflows/generate-pptx.md` Step 5, `workflows/profiles/quick-generate.md` §2 |
 | R19a | Image resource rows, required `Reference` values and path dispatch | `references/image-base.md` §1 | `templates/design_spec_reference.md` §3, `references/strategist-image.md` §3, `workflows/generate-pptx.md` Step 5 |
 | R33 | Infer open communication choices and envision the key scenes before sourcing, preserving confirmed constraints | `references/visual-intent.md` §§1–2 | `workflows/profiles/quick-generate.md` §2, `workflows/generate-pptx.md` Step 4 |
+| R34 | Live Preview default pre-P01 startup, headless/remote opt-in (`--no-browser`), non-blocking failure fallback, and route-faithful post-export browser revision | `workflows/stages/live-preview.md` | `workflows/profiles/quick-generate.md` §3, `workflows/generate-pptx.md` Step 6, `workflows/routing.md` §3, `workflows/governance/failure-recovery.md` §1 |
 
 ## 2. Planning-side rules (Guided Mode)
 

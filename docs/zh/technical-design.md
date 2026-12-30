@@ -162,7 +162,7 @@ SVG 规范还负责兜底视觉质量与数值行距默认值。显式用户要�
 | 用户想从一个或多个 PPTX/SVG、图片/PDF、文档/网站、品牌资产、直接文字或混合参考材料包构建可复用模板工作区 | Create Template（`create-template`） | 固定入口读取每个适用证据通道，只分派一个 Create Brand、Create Style、Create Layout 或 Create Deck 子工作流，再返回工作区根目录，供快速模式直接应用或常规模式选择；结构型子工作流可导出审阅 PPTX |
 | 常规模式进入规划；本次运行可能已带精确工作区 root 或 Create Template handoff | Generate PPTX Stage 1 | Step 3 只准备候选；Stage 1 同时确认沟通与自由设计/模板使用；普通请求默认自由设计，明确模板意图或任意 root 默认模板模式，且只有单 root 会预选；随后校验并安装所选工作区，再进入 Stage 2 |
 | 用户要求在 Generate 项目中调整对象级动画顺序 / 效果 / 计时 | Generate PPTX + `customize-animations` 阶段 | 通过 `animations.json` 控制可选导出策略（既有 PPTX 保原壳加对象动画走 `edit-native-pptx` §4） |
-| 用户要求预览、选择、标注或重导出浏览器编辑 | 常规模式 + `live-preview` 阶段 | 标注只在规定交接点应用 |
+| 用户要求预览、选择、标注或重导出浏览器编辑 | 当前 Generate 模式 + `live-preview` 阶段（Image to PPTX 与 Edit Native 除外） | 标注只在规定交接点应用，重导出保留对应路线的发布校验门控 |
 
 AI 根据请求直接确定路线和模式，不展示菜单。仅当现有 PPTX 的处理意图不清时，才询问一次预期结果。原生编辑保留原设计，`beautify-pptx` 保留措辞、页数和页序并重新排版，全新重做则可以重构叙事。后两种都默认使用快速模式。明确的规划或审阅需求优先于速度要求。常规模式的触发条件详见[路由规则](../../skills/ppt-master/workflows/routing.md)。
 

@@ -131,7 +131,7 @@ class PreviewIdentityTests(unittest.TestCase):
         self.assertFalse(self.lock_file.exists())
 
     def test_live_launch_refuses_reusing_plain_server(self) -> None:
-        for live_value in (False, None):
+        for live_value in (False, None, 'false', 'true', 1):
             health = {
                 'service': 'live_preview', 'project': str(self.project), 'pid': 12345,
             }
@@ -146,6 +146,50 @@ class PreviewIdentityTests(unittest.TestCase):
                     browser.assert_not_called()
                     kill.assert_not_called()
                     self.assertTrue(any('live=false' in line for line in logs.output))
+
+    def test_shutdown_stops_live_legacy_lock_even_when_primary_lock_is_stale(self) -> None:
+        self.lock_file.write_text(json.dumps({'pid': 99999, 'port': 6061}), encoding='utf-8')
+        legacy_file = self.project / server.LEGACY_LOCK_FILE_NAME
+        legacy_file.write_text(json.dumps({'pid': 12345, 'port': 6060}), encoding='utf-8')
+        alive_map = {99999: False, 12345: True}
+
+        def fake_alive(pid: int) -> bool:
+            if pid == 12345 and fake_alive.stopped:
+                return False
+            return alive_map.get(pid, False)
+
+        fake_alive.stopped = False
+
+        def fake_urlopen(request, **kwargs):
+            url = request.full_url if hasattr(request, 'full_url') else request
+            if url.endswith('/api/shutdown'):
+                fake_alive.stopped = True
+            return self._response(request, **kwargs)
+
+        with patch.object(server, '_process_alive', side_effect=fake_alive), patch.object(
+            server.urllib.request, 'urlopen', side_effect=fake_urlopen,
+        ) as request, patch.object(server.os, 'kill') as kill:
+            result = server.main([str(self.project), '--shutdown'])
+        self.assertEqual(result, 0)
+        self.assertEqual(request.call_count, 2)
+        kill.assert_not_called()
+        self.assertFalse(self.lock_file.exists())
+        self.assertFalse(legacy_file.exists())
+
+    def test_wait_for_ready_rejects_non_live_health_when_live_required(self) -> None:
+        class DummyProc:
+            returncode = None
+
+            def poll(self):
+                return None
+
+        self.health['live'] = False
+        with patch.object(server.urllib.request, 'urlopen', side_effect=self._response), patch.object(
+            server.time, 'sleep', return_value=None,
+        ), self.assertLogs(server.logger, level='ERROR') as logs:
+            pid = server._wait_for_ready(6060, DummyProc(), self.project, timeout=0.05, require_live=True)
+        self.assertEqual(pid, 0)
+        self.assertTrue(any('live=true' in line for line in logs.output))
 
     def test_live_launch_reuses_live_server(self) -> None:
         health = {**self.health, 'live': True}

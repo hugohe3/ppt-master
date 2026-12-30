@@ -1449,25 +1449,36 @@ def _legacy_live_lock(project_path: Path) -> Optional[dict]:
 
 def _shutdown_existing(project_path: Path) -> int:
     """Stop a live-preview server for this project (idempotent)."""
-    lock_file = _lock_file(project_path)
-    existing = _read_lock(lock_file)
-    legacy_lock_file = project_path / LEGACY_LOCK_FILE_NAME
-    if not existing:
-        existing = _read_lock(legacy_lock_file)
-        lock_file = legacy_lock_file
-    if not existing:
+    primary_lock = _lock_file(project_path)
+    legacy_lock = project_path / LEGACY_LOCK_FILE_NAME
+    candidates: list[tuple[Path, dict]] = []
+    for lock_path in (legacy_lock, primary_lock):
+        data = _read_lock(lock_path)
+        if data is not None:
+            candidates.append((lock_path, data))
+    if not candidates:
         logger.info('no live preview server running — nothing to stop')
         return 0
 
-    pid = _lock_pid(existing)
+    live_target: Optional[tuple[Path, dict, int]] = None
+    cleared_stale = False
+    for lock_path, data in candidates:
+        pid = _lock_pid(data)
+        if not _process_alive(pid):
+            _clear_lock(lock_path)
+            cleared_stale = True
+        elif live_target is None:
+            live_target = (lock_path, data, pid)
+    if live_target is None:
+        if cleared_stale:
+            logger.info('live preview already stopped; cleared stale lock')
+        return 0
+
+    lock_file, existing, pid = live_target
     try:
         port = int(existing.get('port', 0) or 0)
     except (TypeError, ValueError):
         port = 0
-    if not _process_alive(pid):
-        _clear_lock(lock_file)
-        logger.info('live preview already stopped; cleared stale lock')
-        return 0
 
     if not _verify_running_server(project_path, port, pid):
         return 1
@@ -1534,6 +1545,8 @@ def _wait_for_ready(
     proc: subprocess.Popen,
     project_path: Path,
     timeout: int = STARTUP_TIMEOUT,
+    *,
+    require_live: bool = False,
 ) -> int:
     """Wait until this project's detached live-preview server responds.
 
@@ -1551,10 +1564,13 @@ def _wait_for_ready(
         try:
             lock = _read_lock(_lock_file(project_path))
             server_pid = _lock_pid(lock)
-            _require_server_identity(project_path, port, server_pid)
-            if lock is not None and lock.get('port') == port:
+            health = _require_server_identity(project_path, port, server_pid)
+            if require_live and health.get('live') is not True:
+                last_error = 'server health did not report live=true'
+            elif lock is not None and lock.get('port') == port:
                 return server_pid
-            last_error = 'health response belongs to another service or project'
+            else:
+                last_error = 'health response belongs to another service or project'
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
             last_error = str(exc)
         time.sleep(0.25)
@@ -1601,7 +1617,7 @@ def _reuse_running_server(
             requested_port,
         )
         return 1
-    if require_live and not health.get('live'):
+    if require_live and health.get('live') is not True:
         logger.error(
             'live preview is already running for this project in plain mode (live=false) '
             'on port %s; --live cannot reuse it because automatic slide polling is disabled. '
@@ -1770,7 +1786,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 logger.error('failed to start live preview process: %s', exc)
                 return 1
         url = _server_url(port)
-        server_pid = _wait_for_ready(port, proc, project_path)
+        server_pid = _wait_for_ready(port, proc, project_path, require_live=args.live)
         if not server_pid:
             if proc.poll() is None:
                 proc.terminate()
