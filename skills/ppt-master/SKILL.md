@@ -20,6 +20,8 @@ metadata:
 
 # PPT Master Skill
 
+**Reference — not a constraint**: Where the brief and selected workflow leave design choices open, aim for studio-quality slides with a clear message and a visual identity rooted in the subject.
+
 Each route owns its procedure.
 
 ## Mandatory Load Order
