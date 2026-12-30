@@ -1292,9 +1292,19 @@ def reference_candidates(catalog: list[dict], job: str, items: int, images: int 
     return out
 
 
+DEFAULT_SAMPLE_COUNT = 9
+_DEFAULT_SAMPLE = object()
+
+
+def _requires_transparent_foreground(row: dict) -> bool:
+    """Return True when a study requires an extra transparent cutout/foreground asset."""
+    cue = (row.get("cue") or "").lower()
+    return row.get("family") in ("breakout", "reveal") or "cutout" in cue or "foreground" in cue
+
+
 def sample_studio_studies(
     catalog: list[dict],
-    count: int = 3,
+    count: int = DEFAULT_SAMPLE_COUNT,
     *,
     images: int | None = None,
     family: str | None = None,
@@ -1392,17 +1402,19 @@ def sample_studio_studies(
         pw = _picture_windows(r) or 0
         pi = _photo_inputs(r, pw)
         flex = _is_flexible_study(r)
+        demote_cutout = not family and _requires_transparent_foreground(r)
+        primary_tier = tier2 if demote_cutout else tier1
         if aspects is not None:
             plan = catalog_picture_fit(r, aspects, frame=frame, reorder=reorder)
             if plan is not None:
-                tier1.append((r, plan, None))
+                primary_tier.append((r, plan, None))
             elif flex and len(aspects) == 1 and pw > 1:
                 pano_plan = catalog_picture_fit(dict(r, panorama=True), aspects, frame=frame, reorder=reorder)
                 note = (
                     f"flexible 1..{pw} study: use panorama=True (1 photo) or slot_groups=[[...], ...] "
                     "for 1 photo"
                 )
-                tier1.append((r, pano_plan, note))
+                primary_tier.append((r, pano_plan, note))
             elif flex and 1 <= len(aspects) <= pw:
                 note = (
                     f"flexible 1..{pw} study: use panorama=True (1 photo) or slot_groups=[[...], ...] "
@@ -1411,13 +1423,13 @@ def sample_studio_studies(
                 tier2.append((r, None, note))
         elif target_images is not None and target_images > 0:
             if pi == target_images:
-                tier1.append((r, None, None))
+                primary_tier.append((r, None, None))
             elif flex and target_images == 1 and pw > 1:
                 note = (
                     f"flexible 1..{pw} study: use panorama=True (1 photo) or slot_groups=[[...], ...] "
                     "for 1 photo"
                 )
-                tier1.append((r, None, note))
+                primary_tier.append((r, None, note))
             elif flex and 1 <= target_images <= pw:
                 note = (
                     f"flexible 1..{pw} study: use panorama=True (1 photo) or slot_groups=[[...], ...] "
@@ -1426,7 +1438,7 @@ def sample_studio_studies(
                 tier2.append((r, None, note))
         else:
             if 1 <= pi <= open_max:
-                tier1.append((r, None, None))
+                primary_tier.append((r, None, None))
             else:
                 tier2.append((r, None, None))
 
@@ -1902,17 +1914,23 @@ def _parse_aspects(groups: list[list[str]]) -> list[float]:
     return aspects
 
 
+def _validate_preview_path(path: Path) -> None:
+    """Validate preview output path before printing JSON or rasterizing."""
+    from svg_write_guard import reject_svg_symlinks
+
+    reject_svg_symlinks(path)
+    if path.suffix.lower() not in (".svg", ".png") or path.exists():
+        raise ValueError("Choose a new .svg or .png preview path")
+
+
 def _preview(path, rows, frame):
     """Sketch only study geometry. Never read pictures, slide copy or private banks."""
     from tempfile import TemporaryDirectory
     from xml.etree import ElementTree as ET
 
     from svg_slide import Rect, _contour
-    from svg_write_guard import reject_svg_symlinks
 
-    reject_svg_symlinks(path)
-    if path.suffix.lower() not in (".svg", ".png") or path.exists():
-        raise ValueError("Choose a new .svg or .png preview path")
+    _validate_preview_path(path)
     if not rows:
         print("No matching studies. Preview skipped. Use the job guidance or broaden the query.", file=sys.stderr)
         return
@@ -2012,8 +2030,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="Output coordinates, e.g. 64 80 1152 520 in slide units or 0 0 1 1 for fractions")
     parser.add_argument("--gap", type=float,
                         help="Job layout gutter in frame units (default 16, or 0 inside the unit square)")
-    parser.add_argument("--sample", nargs="?", const=3, type=int, metavar="N",
-                        help="Sample N diverse sculpted silhouettes across distinct contour buckets (default 3)")
+    parser.add_argument("--sample", nargs="?", const=_DEFAULT_SAMPLE, type=int, metavar="N",
+                        help=f"Sample N diverse sculpted silhouettes across distinct contour buckets (default {DEFAULT_SAMPLE_COUNT}, 3x3 preview)")
     parser.add_argument("--role", choices=_PAGE_ROLES, action="append",
                         help="Filter studies by natural slide role (cover, toc, section, content, ending); repeatable")
     parser.add_argument("--tone", choices=_SILHOUETTE_TONES,
@@ -2042,7 +2060,7 @@ def main(argv: list[str] | None = None) -> int:
         if roles and (args.page is not None or args.methods or args.no_local or args.group or (args.list and args.method)):
             raise ValueError("Use --role with --job, --sample, or --list (without --method/--group)")
         if args.sample is not None:
-            if args.sample < 1:
+            if args.sample is not _DEFAULT_SAMPLE and args.sample < 1:
                 raise ValueError("Choose a positive integer for --sample")
             if args.page is not None or args.methods or args.no_local or args.group or args.method:
                 raise ValueError("Use --sample with --job or --list without --method (optionally with --role, --tone, --family, --images, --aspects, --reserve, --exclude)")
@@ -2081,8 +2099,9 @@ def main(argv: list[str] | None = None) -> int:
                 entries = browse_methods(filtered_catalog, args.method)
                 preview_source = filtered_catalog
             elif args.sample is not None:
+                sample_count = DEFAULT_SAMPLE_COUNT if args.sample is _DEFAULT_SAMPLE else args.sample
                 sampled_items = sample_studio_studies(
-                    catalog, args.sample, images=args.images, family=args.family, role=roles or None,
+                    catalog, sample_count, images=args.images, family=args.family, role=roles or None,
                     tone=args.tone, aspects=args.aspects, frame=args.frame, reorder=args.reorder,
                     reserve=args.reserve, technique=args.technique, exclude=excluded, seed=args.seed,
                 )
@@ -2132,6 +2151,9 @@ def main(argv: list[str] | None = None) -> int:
                            for r in matched_rows]
                 preview_source = matched_rows
             if args.preview:
+                _validate_preview_path(args.preview)
+            print(json.dumps(entries, ensure_ascii=False, separators=(",", ":")))
+            if args.preview:
                 if args.sample is not None:
                     preview_rows = [dict(r, _sampled=True) for r in preview_source]
                 else:
@@ -2139,12 +2161,12 @@ def main(argv: list[str] | None = None) -> int:
                     all_rows = [lookup[e["catalog"], e["page"]] for e in entries]
                     if len(all_rows) > 18:
                         print(
-                            f"Preview limited to first 18 of {len(all_rows)} studies; use --sample 3 or narrow filters.",
+                            f"Preview limited to first 18 of {len(all_rows)} studies; "
+                            f"use --sample {DEFAULT_SAMPLE_COUNT} or narrow filters.",
                             file=sys.stderr,
                         )
                     preview_rows = all_rows[:18]
                 _preview(args.preview, preview_rows, args.frame)
-            print(json.dumps(entries, ensure_ascii=False, separators=(",", ":")))
             return 0
         if args.reorder and not args.aspects:
             raise ValueError("Use --reorder with --aspects for unordered pictures")
@@ -2186,8 +2208,10 @@ def main(argv: list[str] | None = None) -> int:
                     selected = {f"picture-{i}": physical[f"picture-{i}"] for i in result["picture_slots"]}
                     result["binding"]["crops"] = panorama_crops(selected, (args.aspects[0], 1))
             if args.preview:
-                _preview(args.preview, [row], args.frame)
+                _validate_preview_path(args.preview)
             print(json.dumps(result))
+            if args.preview:
+                _preview(args.preview, [row], args.frame)
             return 0
         if args.items is None:
             raise ValueError("Provide --items with --job")
@@ -2214,8 +2238,13 @@ def main(argv: list[str] | None = None) -> int:
                 if (key := _row_exclude_key(r))
             }
             if args.sample is not None:
+                sample_count = (
+                    max(1, DEFAULT_SAMPLE_COUNT - len(all_ref_keys))
+                    if args.sample is _DEFAULT_SAMPLE
+                    else args.sample
+                )
                 sampled_items = sample_studio_studies(
-                    catalog, args.sample, images=args.images, family=args.family, role=roles or None,
+                    catalog, sample_count, images=args.images, family=args.family, role=roles or None,
                     tone=args.tone, aspects=args.aspects, frame=args.frame, reorder=args.reorder,
                     reserve=args.reserve, technique=args.technique,
                     exclude=excluded | all_ref_keys, seed=args.seed,
@@ -2259,6 +2288,9 @@ def main(argv: list[str] | None = None) -> int:
             for option in options:
                 option["boxes"] = composition_regions(option["job"], args.items, args.frame, gap=args.gap)
         if args.preview:
+            _validate_preview_path(args.preview)
+        print(json.dumps(options, ensure_ascii=False, separators=(",", ":")))
+        if args.preview:
             lookup = {(r["catalog"], r["page"]): r for r in catalog}
             rows = []
             seen_preview: set[tuple[str | None, int]] = set()
@@ -2273,7 +2305,6 @@ def main(argv: list[str] | None = None) -> int:
                         base_row = _for_inputs(lookup[ident], args.images)
                         rows.append(dict(base_row, _sampled=True) if is_sampled else base_row)
             _preview(args.preview, rows, args.frame)
-        print(json.dumps(options, ensure_ascii=False, separators=(",", ":")))
         return 0
     except _CATALOG_ERRORS as exc:
         print(f"Composition recall failed: {exc}", file=sys.stderr)

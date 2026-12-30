@@ -766,5 +766,15 @@ class IntakeHardeningTests(unittest.TestCase):
             ):
                 with self.assertRaises(RuntimeError) as ctx2:
                     composition_recall._preview(Path(tmp) / 'missing.png', rows, None)
+                out, err = io.StringIO(), io.StringIO()
+                with redirect_stdout(out), redirect_stderr(err):
+                    rc = composition_recall.main([
+                        '--role', 'cover', '--tone', 'expressive', '--sample',
+                        '--seed', '1', '--preview', str(Path(tmp) / 'cli_missing.png'),
+                    ])
             self.assertIn('rasterizer unavailable', str(ctx2.exception))
             self.assertIn('.svg', str(ctx2.exception))
+            self.assertEqual(rc, 1)
+            self.assertIn('rasterizer unavailable', err.getvalue())
+            emitted = json.loads(out.getvalue())
+            self.assertEqual(len(emitted), 9)

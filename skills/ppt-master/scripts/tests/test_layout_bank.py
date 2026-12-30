@@ -1692,8 +1692,32 @@ class LayoutTests(unittest.TestCase):
         second = self._recall_json(
             "--list", "--sample", "--images", "1", "--seed", "7", "--exclude", ",".join(used),
         )
-        self.assertEqual(len(second), 3)
+        self.assertEqual(len(second), 9)
         self.assertTrue(set(used).isdisjoint({p["handle"] for p in second}))
+
+        # Bare --job ... --sample fills formal references + sampled up to 9 (3x3 contact sheet).
+        job_default = self._recall_json("--job", "overview", "--items", "1", "--images", "1", "--sample", "--seed", "7")[0]
+        self.assertEqual(len(job_default["references"]) + len(job_default["sampled"]), 9)
+
+        # Narrow pools (<9 eligible) return faithfully without mixing mismatched tones.
+        narrow = self._recall_json("--role", "content", "--tone", "expressive", "--images", "2", "--sample", "--seed", "7")
+        self.assertGreater(len(narrow), 0)
+        self.assertLess(len(narrow), 9)
+        self.assertTrue(all(p["tone"] == "expressive" for p in narrow))
+
+        # Ordinary photo sampling prioritizes ready-to-use apertures ahead of transparent-cutout studies.
+        expr_nine = self._recall_json(
+            "--role", "cover", "--role", "section", "--role", "ending",
+            "--tone", "expressive", "--images", "1", "--sample", "--seed", "1",
+        )
+        self.assertEqual(len(expr_nine), 9)
+        cutout_idx = [
+            i for i, p in enumerate(expr_nine)
+            if any("transparent foreground PNG" in n for n in p.get("asset_needs", []))
+        ]
+        non_cutout_idx = [i for i in range(len(expr_nine)) if i not in cutout_idx]
+        if cutout_idx and non_cutout_idx:
+            self.assertGreater(min(cutout_idx), max(non_cutout_idx))
         method_filtered = self._recall_json("--list", "--method", "crossing-windows", "--exclude", "C60")
         self.assertNotIn("C060", {e["study_id"] for e in method_filtered})
         method_filtered_alt = self._recall_json("--list", "--method", "crossing-windows", "--exclude", "creative:60")
