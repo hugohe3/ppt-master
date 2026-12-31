@@ -712,7 +712,7 @@ def summarize_deck_framing(page_entries: list[tuple[str, dict]]) -> dict:
     if pages == 0:
         return {}
     content = [
-        entry for _, entry in page_entries if entry.get("page_role") not in {"cover", "closing", "section"}
+        entry for _, entry in page_entries if entry.get("page_role") not in {"cover", "ending", "closing", "section"}
     ]
     content_panels = sum(int(entry.get("content_panels", 0)) for _, entry in page_entries)
     stroked_panels = sum(int(entry.get("stroked_panels", 0)) for _, entry in page_entries)

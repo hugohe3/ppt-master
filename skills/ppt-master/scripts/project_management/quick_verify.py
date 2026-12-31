@@ -23,8 +23,9 @@ import sys
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+from config import CANVAS_FORMATS
 from pptx_effects import PICTURE_CONTROLS, TEXT_ARCH
-from project_utils import missing_design_error
+from project_utils import initialized_canvas, missing_design_error
 from slide_roster import discover_slide_svgs
 from svg_to_pptx.animation_config import resolve_animation_config_source
 from svg_to_pptx.pptx_package.export_artifacts import DRAFT, REPORT
@@ -422,8 +423,13 @@ def _json_receipt(summary: dict) -> str:
 def _check(project: Path, summary: dict, mode_flags: tuple[str, ...]) -> None:
     if not (project / "svg_output").is_dir():
         raise RuntimeError(f"Expected a project with an svg_output directory at {project}")
+    format_flags: tuple[str, ...] = ()
+    if "--quick-generate" in mode_flags and "--format" not in mode_flags:
+        pinned = initialized_canvas(project)
+        if pinned and pinned in CANVAS_FORMATS:
+            format_flags = ("--format", pinned)
     receipt = _run(
-        "svg_quality_checker.py", project, *mode_flags, "--canonical-authoring",
+        "svg_quality_checker.py", project, *mode_flags, *format_flags, "--canonical-authoring",
         "--stage", "final", "--receipt", "json", receipt=True, summary=summary,
     )
     path = project / "validation/svg_quality_report.json"

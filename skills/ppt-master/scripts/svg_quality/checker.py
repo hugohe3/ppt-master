@@ -1307,6 +1307,65 @@ _READING_LIMITS = {
     ),
 }
 
+_SLIDE_CANVAS_FORMATS = frozenset({'ppt169', 'ppt43', 'ppt1610'})
+_SURFACE_ADVISORY_MIN_PX = {
+    'a4': 22.0,
+    'a4_landscape': 22.0,
+    'letter': 22.0,
+    'letter_landscape': 22.0,
+    'ecommerce_detail': 22.0,
+    'ig_portrait': 24.0,
+    'xiaohongshu': 24.0,
+    'moments': 24.0,
+    'pinterest': 24.0,
+    'story': 26.0,
+    'wechat': 18.0,
+    'og_card': 20.0,
+    'fb_cover': 16.0,
+    'banner': 24.0,
+    'youtube_banner': 24.0,
+    'social_header': 20.0,
+    'linkedin_banner': 18.0,
+    'invitation': 22.0,
+    'business_card': 20.0,
+    'cinema219': 26.0,
+    'ultrawide': 26.0,
+    'rollup': 26.0,
+}
+
+
+def _canvas_surface_profile(
+    canvas: Optional[Tuple[float, float, float, float]],
+) -> Tuple[Optional[str], bool]:
+    """Return (registered_format_id_or_None, is_slide_canvas) for a viewBox."""
+    if not canvas or canvas[2] <= 0 or canvas[3] <= 0:
+        return 'ppt169', True
+    vw, vh = canvas[2], canvas[3]
+    for fmt_key, info in CANVAS_FORMATS.items():
+        if abs(vw - info['width']) < 0.5 and abs(vh - info['height']) < 0.5:
+            return fmt_key, fmt_key in _SLIDE_CANVAS_FORMATS
+    ratio = vw / vh
+    if vw >= 900 and vh >= 500 and any(
+        abs(ratio - target) <= 0.02 for target in (16 / 9, 4 / 3, 16 / 10)
+    ):
+        return None, True
+    return None, False
+
+
+def _non_slide_advisory_min_px(
+    canvas_id: Optional[str],
+    canvas: Tuple[float, float, float, float],
+) -> float:
+    """Viewing-distance advisory body floor (SVG px) for non-slide surfaces."""
+    if canvas_id and canvas_id in _SURFACE_ADVISORY_MIN_PX:
+        return _SURFACE_ADVISORY_MIN_PX[canvas_id]
+    vw, vh = canvas[2], canvas[3]
+    short = min(vw, vh)
+    long_side = max(vw, vh)
+    span = min(long_side, 3.0 * short)
+    start_px = round(span * 0.029)
+    return float(max(10, round(start_px * 0.85)))
+
 
 class SVGQualityChecker:
     """SVG quality checker"""
@@ -8298,8 +8357,9 @@ class SVGQualityChecker:
 
         canvas = _parse_viewbox_values(root.get('viewBox', ''))
         vh = canvas[3] if canvas else 720.0
+        _, is_slide_canvas = _canvas_surface_profile(canvas)
         strip_y = 0.89 * vh
-        strip_size = 16 * vh / 720
+        strip_size = 16 * vh / 720 if is_slide_canvas else min(16 * vh / 720, 22.0)
         # ElementTree drops plot comments. Match only the chart object named by each marker.
         chart_ids = set(re.findall(r'<!--\s*chart-plot-area:\s*object=([^\s|]+)', content))
         map_frames, map_containers, map_legend_ids = cls._geo_map_placements(
@@ -8486,11 +8546,28 @@ class SVGQualityChecker:
     def _check_body_readability(
         self, body_counts: Counter, authored_body: Counter, svg_path: Path, result: Dict,
         mode: str, limits: _ReadingLimits,
+        canvas: Optional[Tuple[float, float, float, float]] = None,
     ) -> None:
         """Apply one body finding per slide using unrounded character shares."""
         body_total = sum(body_counts.values())
         if self.template_mode or body_total < 40:
             return
+        canvas_id, is_slide_canvas = _canvas_surface_profile(canvas)
+        if not is_slide_canvas and canvas is not None:
+            target_px = _non_slide_advisory_min_px(canvas_id, canvas)
+            target_pt = round(target_px * 0.75, 2)
+            median = round(self._weighted_median_pt(authored_body, body_total), 2)
+            below = sum(n for pt, n in authored_body.items() if pt < target_pt)
+            if median >= target_pt and below * 100 <= body_total * limits.body_limit_pct:
+                return
+            diagnostics.body_readability_issue(
+                result, blocking=False, mode=mode, total=body_total, median=median,
+                target_pt=target_pt, threshold_pt=target_pt, limit_pct=limits.body_limit_pct,
+                below_pct=round(below * 100 / body_total, 2),
+                canvas_size=(canvas[2], canvas[3]), is_slide=False, surface_id=canvas_id,
+            )
+            return
+
         median = round(self._weighted_median_pt(body_counts, body_total), 2)
         below_floor = sum(n for pt, n in body_counts.items() if pt < limits.body_floor_pt)
         lock = self._get_spec_lock(svg_path) or {}
@@ -8517,10 +8594,16 @@ class SVGQualityChecker:
 
     def _check_readability(self, root: ET.Element, svg_path: Path, result: Dict, content: str = '') -> None:
         """Check prose separately from page-wide density and table labels."""
+        canvas = _parse_viewbox_values(root.get('viewBox', ''))
+        canvas_id, is_slide_canvas = _canvas_surface_profile(canvas)
         mode = self._readability_mode(svg_path, root)
         reading = mode in {'text', 'handout'}
         limits = _READING_LIMITS['text' if reading else mode]
         small_pt, limit_pct, table_pt = limits.small_pt, limits.limit_pct, limits.table_pt
+        if not is_slide_canvas and canvas is not None:
+            surface_min_pt = round(_non_slide_advisory_min_px(canvas_id, canvas) * 0.75 * 0.8, 2)
+            small_pt = min(small_pt, max(7.5, surface_min_pt))
+            table_pt = min(table_pt, small_pt)
         glyph_risks = {}
         counts, body_counts, authored_body, small_runs = self._record_typography(
             root, svg_path, table_pt, content, glyph_risks=glyph_risks,
@@ -8534,7 +8617,7 @@ class SVGQualityChecker:
                 rule='missing_glyph_risk', repair_kind='layout_decision', fix_hint=hint,
                 metrics={'symbols_by_font': {face: sorted(chars) for face, chars in glyph_risks.items()}},
             )
-        self._check_body_readability(body_counts, authored_body, svg_path, result, mode, limits)
+        self._check_body_readability(body_counts, authored_body, svg_path, result, mode, limits, canvas=canvas)
         total = sum(counts.values())
         small = sum(count for pt, count in counts.items() if pt < small_pt)
         if small * 100 > total * limit_pct:
@@ -8833,8 +8916,10 @@ class SVGQualityChecker:
                             pass
                 if tw is not None and th is not None and tw >= 0.65 * vw and th >= 0.36 * vh:
                     dominant_table = True
+        _, is_slide_canvas = _canvas_surface_profile(canvas)
         self._craft_pages.append({
             'mode': mode,
+            'is_slide': is_slide_canvas,
             'has_table': has_table,
             'dominant_table': dominant_table,
         })
@@ -8844,7 +8929,10 @@ class SVGQualityChecker:
         if self.template_mode or self.partial_roster or len(self._craft_pages) < 6:
             return
         total = len(self._craft_pages)
-        non_handout = sum(1 for p in self._craft_pages if p['mode'] not in {'text', 'handout'})
+        non_handout = sum(
+            1 for p in self._craft_pages
+            if p.get('is_slide', True) and p['mode'] not in {'text', 'handout'}
+        )
         if non_handout * 2 >= total:
             table_pages = sum(1 for p in self._craft_pages if p['has_table'])
             dominant_tables = sum(1 for p in self._craft_pages if p['dominant_table'])

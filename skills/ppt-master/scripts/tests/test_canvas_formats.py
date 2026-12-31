@@ -357,6 +357,120 @@ class CanvasFormatTests(unittest.TestCase):
         ids_in_doc = set(re.findall(r'`([a-z0-9_]+)` \d+x\d+', section))
         self.assertEqual(ids_in_doc, set(config.CANVAS_FORMATS.keys()))
 
+    def test_non_slide_readability_is_advisory_and_canvas_aware(self) -> None:
+        body48 = 'A' * 48
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            # 1) a4_landscape at 15px: advisory warning only, never blocking, surface-aware fix hint
+            a4l = tmp_dir / 'a4l.svg'
+            a4l.write_text(
+                f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1754 1240" lang="en-US">'
+                f'<text x="80" y="160" font-size="15">{body48}</text></svg>',
+                encoding='utf-8',
+            )
+            res_a4l = SVGQualityChecker(quick_generate=True).check_file(str(a4l))
+            rules_a4l = {d['rule']: d for d in res_a4l['diagnostics']}
+            self.assertNotIn('readability_body_too_small', rules_a4l)
+            self.assertIn('readability_body_small_text', rules_a4l)
+            self.assertIn('a4_landscape (1754x1240)', rules_a4l['readability_body_small_text']['fix_hint'])
+            self.assertNotIn('1280x720', rules_a4l['readability_body_small_text']['fix_hint'])
+            self.assertNotIn('Speaker Notes', rules_a4l['readability_body_small_text']['fix_hint'])
+
+            # 2) Custom small 400x300 at its recommended 12px start: 0 errors, 0 readability warnings
+            card = tmp_dir / 'card.svg'
+            card.write_text(
+                f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" lang="en-US">'
+                f'<text x="20" y="60" font-size="12">{body48}</text></svg>',
+                encoding='utf-8',
+            )
+            res_card = SVGQualityChecker(quick_generate=True).check_file(str(card))
+            self.assertEqual(res_card['errors'], [])
+            self.assertFalse(
+                {'readability_body_too_small', 'readability_body_small_text', 'readability_small_text_ratio'}
+                & {d['rule'] for d in res_card['diagnostics']}
+            )
+
+            # 3) Story & Rollup at tiny 20px surface an advisory warning (not silent)
+            for name, vb in (('story', '0 0 1080 1920'), ('rollup', '0 0 800 2000')):
+                p = tmp_dir / f'{name}.svg'
+                p.write_text(
+                    f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{vb}" lang="en-US">'
+                    f'<text x="80" y="400" font-size="20">{body48}</text></svg>',
+                    encoding='utf-8',
+                )
+                res = SVGQualityChecker(quick_generate=True).check_file(str(p))
+                rules = {d['rule'] for d in res['diagnostics']}
+                self.assertNotIn('readability_body_too_small', rules)
+                self.assertIn('readability_body_small_text', rules)
+
+            # 4) Story bottom 36px body text is NOT swallowed as footer_source
+            story_bottom = tmp_dir / 'story_bottom.svg'
+            story_bottom.write_text(
+                f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1920" lang="en-US">'
+                f'<text x="80" y="1800" font-size="36">{body48}</text></svg>',
+                encoding='utf-8',
+            )
+            chk = SVGQualityChecker(quick_generate=True)
+            chk.check_file(str(story_bottom))
+            typo = chk._typography[story_bottom.name]
+            self.assertEqual(sum(typo['body'].values()), 48)
+            self.assertEqual(sum(typo['footer_source'].values()), 0)
+
+    def test_non_slide_landscape_tables_skip_presentation_deck_table_overuse(self) -> None:
+        table_svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1754 1240" lang="en-US">'
+            '<g id="t1" data-pptx-replace-with="table" data-pptx-bounds="80 120 1500 900">'
+            '<rect x="80" y="120" width="1500" height="900" fill="#FFFFFF"/>'
+            '<text x="120" y="200" font-size="28">Cell</text></g></svg>'
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / 'a4l_tables'
+            out = project / 'svg_output'
+            out.mkdir(parents=True)
+            for idx in range(1, 7):
+                (out / f'{idx:02d}_page.svg').write_text(table_svg, encoding='utf-8')
+            checker = SVGQualityChecker(quick_generate=True)
+            with contextlib.redirect_stdout(io.StringIO()):
+                checker.check_directory(str(project), 'a4_landscape')
+            self.assertFalse(
+                any(d['rule'] == 'deck_table_overuse' for d in checker._project_diagnostics())
+            )
+
+    def test_frame_density_excludes_ending_role_from_content_pages(self) -> None:
+        from svg_quality.frame_density import summarize_deck_framing
+        summary = summarize_deck_framing([
+            ('01_cover.svg', {'page_role': 'cover'}),
+            ('02_body.svg', {'page_role': 'content'}),
+            ('03_ending.svg', {'page_role': 'ending'}),
+            ('04_closing.svg', {'page_role': 'closing'}),
+        ])
+        self.assertEqual(summary['content_pages'], 1)
+
+    def test_quick_verify_forwards_pinned_init_format(self) -> None:
+        from project_management import quick_verify
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / 'rollup_demo'
+            (project / 'svg_output').mkdir(parents=True)
+            (project / 'validation').mkdir(parents=True)
+            (project / 'README.md').write_text('- Canvas format: rollup\n', encoding='utf-8')
+            (project / 'validation' / 'svg_quality_report.json').write_text(
+                json.dumps({
+                    'summary': {'passed': 1, 'total': 1, 'errors': 0, 'warnings': 0},
+                    'carrier_receipt': {'totals': {}},
+                }),
+                encoding='utf-8',
+            )
+            captured = []
+            def fake_run(script, *args, **kwargs):
+                captured.append((script, args))
+                return {'status': 'passed'}
+            with patch.object(quick_verify, '_run', side_effect=fake_run):
+                quick_verify._check(project, {}, ('--quick-generate',))
+            self.assertEqual(captured[0][0], 'svg_quality_checker.py')
+            self.assertIn('--format', captured[0][1])
+            fmt_idx = captured[0][1].index('--format')
+            self.assertEqual(captured[0][1][fmt_idx + 1], 'rollup')
+
 
 if __name__ == '__main__':
     unittest.main()

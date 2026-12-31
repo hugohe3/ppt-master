@@ -58,24 +58,36 @@ def record(
 def body_readability_issue(
     result: dict, *, blocking: bool, mode: str, total: int, median: float, target_pt: float,
     threshold_pt: float, limit_pct: int, below_pct: float,
+    canvas_size: tuple[float, float] | None = None,
+    is_slide: bool = True,
+    surface_id: str | None = None,
 ) -> None:
     """Show the median and the character share even when only one trips the rule."""
     median_threshold = threshold_pt if blocking else target_pt
-    target = (
-        "18-22 px (13.5-16.5 pt, start 20 px)" if mode == "balanced"
-        else f"{target_pt / 0.75:g} px ({target_pt:g} pt)"
-    )
-    if blocking:
+    if not is_slide and canvas_size is not None:
+        dim = f"{int(round(canvas_size[0]))}x{int(round(canvas_size[1]))}"
+        surface_label = f"{surface_id} ({dim})" if surface_id else dim
+        target_px = round(target_pt / 0.75, 1)
         hint = (
-            f"Main body copy fell below {threshold_pt:g} pt ({threshold_pt / 0.75:g} px on 1280x720). "
-            "Trim slide wordiness, move secondary detail to Speaker Notes, "
-            f"or split the slide so body text is {target}."
+            f"Target >= {target_px:g} px ({target_pt:g} pt) body copy on {surface_label}; "
+            "condense wording, rebalance hierarchy, or reflow layout for viewing distance instead of shrinking text."
         )
     else:
-        hint = (
-            f"Target {target} for {mode} body prose on 1280x720; "
-            "tighten wording or move detail to Speaker Notes instead of shrinking text."
+        target = (
+            "18-22 px (13.5-16.5 pt, start 20 px)" if mode == "balanced"
+            else f"{target_pt / 0.75:g} px ({target_pt:g} pt)"
         )
+        if blocking:
+            hint = (
+                f"Main body copy fell below {threshold_pt:g} pt ({threshold_pt / 0.75:g} px on 1280x720). "
+                "Trim slide wordiness, move secondary detail to Speaker Notes, "
+                f"or split the slide so body text is {target}."
+            )
+        else:
+            hint = (
+                f"Target {target} for {mode} body prose on 1280x720; "
+                "tighten wording or move detail to Speaker Notes instead of shrinking text."
+            )
     record(
         result, "error" if blocking else "warning",
         f"Body font median {median:g} pt ({mode}, {'floor' if blocking else 'target'} "
