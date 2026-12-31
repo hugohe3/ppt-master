@@ -99,6 +99,7 @@ from .xml_support import (
 try:
     from project_utils import (
         CANVAS_FORMATS,
+        normalize_canvas_format,
         validate_communication_trace,
         validate_outline_hyperlinks,
         validate_outline_roster,
@@ -2940,12 +2941,14 @@ class SVGQualityChecker:
                 else:
                     contracts.append(("spec_lock canvas", locked_viewbox))
 
-        if expected_format and expected_format in CANVAS_FORMATS:
+        if expected_format and CANVAS_FORMATS:
+            expected_format = normalize_canvas_format(expected_format)
+        if expected_format in CANVAS_FORMATS:
             contracts.append((
                 f"canvas format {expected_format!r}",
                 CANVAS_FORMATS[expected_format]['viewbox'],
             ))
-        elif expected_format:
+        elif expected_format is not None:
             result['errors'].append(f"Unsupported canvas format: {expected_format}")
 
         seen_contracts: set[tuple[str, str]] = set()

@@ -163,6 +163,8 @@ def load_prefixed_env_file(
 # Canvas Format Configuration
 # ============================================================
 
+# Print and standee presets give proportional SVG coordinates. PPTX export
+# uses 96 px/in. Scale to the intended paper, card or standee size at print.
 CANVAS_FORMATS = {
     'ppt169': {
         'name': 'PPT 16:9',
@@ -261,7 +263,7 @@ CANVAS_FORMATS = {
         'width': 820,
         'height': 312,
         'aspect_ratio': '2.63:1',
-        'use_case': 'Facebook page & profile cover banners (center 640×312 mobile safe zone)'
+        'use_case': 'Facebook page and profile covers (keep mobile copy within x=133..687)'
     },
     'banner': {
         'name': 'Landscape Banner',
@@ -279,7 +281,7 @@ CANVAS_FORMATS = {
         'width': 2560,
         'height': 1440,
         'aspect_ratio': '16:9',
-        'use_case': 'YouTube channel banner art (center 1546×423 cross-device safe zone)'
+        'use_case': 'YouTube channel art with a short title inside the central 1546×423 safe zone'
     },
     'social_header': {
         'name': 'Social / Email Header 3:1',
@@ -297,7 +299,7 @@ CANVAS_FORMATS = {
         'width': 1584,
         'height': 396,
         'aspect_ratio': '4:1',
-        'use_case': 'LinkedIn personal profile & company cover banners'
+        'use_case': 'LinkedIn personal profile cover'
     },
     'a4': {
         'name': 'A4 Print',
@@ -351,16 +353,16 @@ CANVAS_FORMATS = {
         'width': 1050,
         'height': 600,
         'aspect_ratio': '7:4',
-        'use_case': 'Business cards (3.5×2 in / 90×54 mm), event badges, name cards'
+        'use_case': 'US business cards, 3.5×2 in (7:4)'
     },
     'ecommerce_detail': {
-        'name': 'E-Commerce Detail / Rack 1:2',
+        'name': 'E-Commerce Detail 1:2',
         'dimensions': '750×1500',
         'viewbox': '0 0 750 1500',
         'width': 750,
         'height': 1500,
         'aspect_ratio': '1:2',
-        'use_case': 'Taobao/Tmall/JD product detail modules, mobile promo cards, DL flyers'
+        'use_case': '1:2 e-commerce product detail modules and mobile promo strips'
     },
     'cinema219': {
         'name': 'Cinema / Wide 21:9',
@@ -668,10 +670,10 @@ LAYOUT_MARGINS = {
     },
     'fb_cover': {
         'top': 32,
-        'right': 90,
+        'right': 133,
         'bottom': 32,
-        'left': 90,
-        'content_width': 640,
+        'left': 133,
+        'content_width': 554,
         'content_height': 248
     },
     'banner': {

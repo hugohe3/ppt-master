@@ -10,6 +10,7 @@
             page_title: "PPT Master · Preferences",
             canvas: "Canvas size",
             custom_canvas: "Custom size",
+            canvas_invalid: "Choose a preset or enter width × height in whole pixels (96–5376 per side).",
             primary_language: "Content language",
             reference_doc: "Reference document (optional)",
             reference_placeholder: "Local Markdown, design_spec.md or brand guidelines path. Leave blank for no restriction.",
@@ -155,6 +156,7 @@
             page_title: "PPT Master · 設定の確認",
             canvas: "画面サイズ",
             custom_canvas: "サイズを指定",
+            canvas_invalid: "プリセットを選ぶか、幅 × 高さを各 96～5376 px の整数で入力してください。",
             primary_language: "資料の言語",
             reference_doc: "参考資料（任意）",
             reference_placeholder: "ローカルの Markdown、design_spec.md、ブランドガイドラインのパス。空欄は制限なし。",
@@ -300,6 +302,7 @@
             page_title: "PPT Master · 制作偏好",
             canvas: "画布尺寸",
             custom_canvas: "自定义尺寸",
+            canvas_invalid: "请选择预设，或按“宽 × 高”输入整数像素，每边 96–5376。",
             primary_language: "内容主语言",
             reference_doc: "指定参考文档（可选）",
             reference_placeholder: "填写本地 Markdown、design_spec.md 或品牌规范文档路径，留空即不设限",
@@ -445,6 +448,7 @@
             page_title: "PPT Master · 製作偏好",
             canvas: "畫布尺寸",
             custom_canvas: "自訂尺寸",
+            canvas_invalid: "請選擇預設，或以「寬 × 高」輸入整數像素，每邊 96–5376。",
             primary_language: "內容主要語言",
             reference_doc: "指定參考文件（選填）",
             reference_placeholder: "輸入本機 Markdown、design_spec.md 或品牌規範文件路徑，留空即不設限",
@@ -679,6 +683,7 @@
     var CAT = null;     // catalogs.json — finite option universe
     var REC = null;     // current recommendation stage
     var STATE = {};
+    var EDITING_CUSTOM_CANVAS = false;
     var VISUAL_FIELDS = ["mode", "visual_style", "color", "typography", "icons", "image_strategy"];
     var ACTIVE_DIRECTION = "unrestricted";
     var VISUAL_EDITS = new Set();
@@ -1506,11 +1511,30 @@
         "delivery_context", "artifact_afterlife", "content_divergence", "reference_doc"
     ];
 
+    function canvasPreset(id) {
+        return CAT.canvas.find(function (item) { return item.id === id; });
+    }
+
+    // Aliases take precedence over sizes, especially "16x10".
+    function normalizeCanvas(value) {
+        if (typeof value !== "string") return null;
+        var key = value.trim().toLowerCase();
+        var aliases = CAT.canvas_aliases || {};
+        if (Object.prototype.hasOwnProperty.call(aliases, key)) key = aliases[key];
+        if (!key || canvasPreset(key)) return key;
+        var size = /^([0-9]{2,4})[ \t]*[x×][ \t]*([0-9]{2,4})$/.exec(key);
+        if (!size) return null;
+        var width = Number(size[1]), height = Number(size[2]);
+        if (width < 96 || width > 5376 || height < 96 || height > 5376) return null;
+        return width + "x" + height;
+    }
+
     function initStage1State() {
         STATE.primary_language = recommendationLanguage();
         if (STATE.primary_language === "und") STATE.primary_language = "";
         var canvas = recValue("canvas");
-        STATE.canvas = canvas == null ? "ppt169" : canvas;
+        STATE.canvas = normalizeCanvas(canvas === undefined ? "ppt169" : canvas);
+        EDITING_CUSTOM_CANVAS = STATE.canvas !== "" && !canvasPreset(STATE.canvas);
         CONTRACT_FIELDS.forEach(function (key) {
             STATE[key] = (REC[key] && REC[key].value) || "";
         });
@@ -1524,28 +1548,60 @@
         var select = el("select", "text-input");
         select.name = "canvas";
         select.disabled = recommendationFieldLocked("canvas");
-        var options = [{id: "", label: unrestrictedLabel()}].concat(CAT.canvas,
-            [{id: "custom", label: t("custom_canvas")}]);
-        options.forEach(function (item) {
+        function addOption(parent, item) {
             var label = optionLabel(item) + (item.dim ? " · " + item.dim : "");
             var option = el("option", "", label);
             option.value = item.id;
-            select.appendChild(option);
+            parent.appendChild(option);
+        }
+        addOption(select, {id: "", label: unrestrictedLabel()});
+        var grouped = new Set();
+        (CAT.canvas_groups || []).forEach(function (group) {
+            var optgroup = el("optgroup");
+            optgroup.label = localized(group, "group");
+            group.ids.forEach(function (id) {
+                var item = canvasPreset(id);
+                if (!item) return;
+                addOption(optgroup, item);
+                grouped.add(id);
+            });
+            if (optgroup.children.length) select.appendChild(optgroup);
         });
-        select.value = options.some(function (item) {
-            return item.id === STATE.canvas;
-        }) ? STATE.canvas : "custom";
+        CAT.canvas.forEach(function (item) {
+            if (!grouped.has(item.id)) addOption(select, item);
+        });
+        addOption(select, {id: "custom", label: t("custom_canvas")});
+        select.value = EDITING_CUSTOM_CANVAS ? "custom" : STATE.canvas;
         field.appendChild(select);
+        var hint = el("span", "toggle-desc canvas-use");
+        hint.id = "canvas-use";
+        hint.setAttribute("aria-live", "polite");
+        select.setAttribute("aria-describedby", hint.id);
+        field.appendChild(hint);
+        var scale = el("span", "toggle-desc canvas-print-scale", localized(CAT.canvas_print_scale, "desc"));
+        field.appendChild(scale);
+        function updateHint() {
+            hint.textContent = localized(canvasPreset(select.value), "use");
+            hint.hidden = !hint.textContent;
+            scale.hidden = !CAT.canvas_print_scale || !CAT.canvas_print_scale.ids.includes(select.value);
+        }
+        updateHint();
         var custom = el("input", "text-input");
         custom.readOnly = select.disabled;
         custom.placeholder = "1280 × 720";
         custom.setAttribute("aria-label", t("custom_canvas"));
         custom.hidden = select.value !== "custom";
-        custom.value = custom.hidden ? "" : STATE.canvas;
-        custom.addEventListener("input", function () { STATE.canvas = custom.value; });
+        custom.value = custom.hidden ? "" : STATE.canvas || "";
+        custom.addEventListener("input", function () {
+            STATE.canvas = custom.value;
+            clearStatus();
+        });
         select.addEventListener("change", function () {
-            custom.hidden = select.value !== "custom";
+            EDITING_CUSTOM_CANVAS = select.value === "custom";
+            custom.hidden = !EDITING_CUSTOM_CANVAS;
             STATE.canvas = custom.hidden ? select.value : custom.value;
+            updateHint();
+            clearStatus();
             if (!custom.hidden) custom.focus();
         });
         field.appendChild(custom);
@@ -2204,19 +2260,19 @@
         return Math.round(raw);
     }
 
-    // Canvas dimensions (viewBox user units) parsed from a catalog `dim` like
-    // "1242×1660" or from a custom canvas string containing WxH; null if unknown.
+    // Resolve dimensions only for a registered preset or a validated custom size.
     function canvasDimensions(canvasVal) {
-        var dim = null;
-        (CAT.canvas || []).forEach(function (o) { if (o.id === canvasVal) dim = o.dim; });
-        var m = String(dim || canvasVal || "").match(/(\d{2,5})\s*[×xX*]\s*(\d{2,5})/);
+        var key = normalizeCanvas(canvasVal);
+        if (!key) return null;
+        var preset = canvasPreset(key);
+        var m = (preset ? preset.dim : key).match(/^(\d+)[×x](\d+)$/);
         return m ? { width: parseInt(m[1], 10), height: parseInt(m[2], 10) } : null;
     }
 
     // PPT canvases (16:9 / 4:3 / 16:10) take the fixed per-reading-mode body px;
     // other canvases use the canvas-owned effective-span rule below.
     function isPptCanvas(canvasVal) {
-        var id = String(canvasVal || "").toLowerCase();
+        var id = normalizeCanvas(canvasVal);
         return id === "ppt169" || id === "ppt43" || id === "ppt1610";
     }
 
@@ -2741,6 +2797,7 @@
     // ---- staged submit + next-stage transitions -------------------------
     function stage1Payload() {
         var payload = Object.assign({}, STATE);
+        payload.canvas = normalizeCanvas(STATE.canvas);
         payload.reference_doc = payload.reference_doc.trim();
         payload.primary_language = payload.primary_language.trim();
         payload.stage = "stage1";
@@ -2881,6 +2938,7 @@
     function finalPayload() {
         syncOutlineMode();
         var payload = JSON.parse(JSON.stringify(STATE));
+        payload.canvas = normalizeCanvas(STATE.canvas);
         payload.stage = "final";
         payload.selection_sha256 = REC.selection_sha256;
         payload.custom_requirements = payload.custom_requirements.trim();
@@ -2917,7 +2975,7 @@
         var btn = document.getElementById("btn-confirm");
         if (btn.disabled || (STAGE === 1 && !templateSelectionValid())) return;
         var payload = STAGE === 1 ? stage1Payload() : finalPayload();
-        var message = STAGE === 2 && validationMessage(payload);
+        var message = payload.canvas === null ? "canvas_invalid" : STAGE === 2 && validationMessage(payload);
         if (message) {
             document.getElementById("confirm-status").textContent = t(message);
             return;

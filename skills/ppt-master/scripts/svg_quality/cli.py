@@ -28,6 +28,7 @@ from xml.etree import ElementTree as ET
 
 from attribution_guard import require_skill_integrity
 from compact_svg_styles import compact_mechanical
+from project_utils import normalize_canvas_format
 from slide_roster import discover_slide_svgs
 from svg_write_guard import reject_svg_symlinks
 
@@ -301,7 +302,7 @@ def _options() -> argparse.Namespace:
     targets.add_argument("--all", nargs="?", const="projects", metavar="DIR")
     parser.add_argument("--stage", choices=("early", "first-page", "page", "final"))
     parser.add_argument("--page")
-    parser.add_argument("--format")
+    parser.add_argument("--format", type=normalize_canvas_format)
     motion = parser.add_mutually_exclusive_group()
     motion.add_argument("--no-animations", action="store_true")
     motion.add_argument("--animation-config")
@@ -449,7 +450,7 @@ def _check(
             print(f"\n{'=' * 80}")
             print(f"Checking project: {project.name}")
             print("=" * 80)
-            checker.check_directory(str(project))
+            checker.check_directory(str(project), expected_format)
     else:
         checker.partial_roster = stage in {"early", "page", "first-page"}
         if fix:

@@ -78,6 +78,7 @@ from pptx_workspace import (  # noqa: E402
     workspace_resource_specs,
 )
 from project_management.spec_blocks import outline_mode  # noqa: E402
+from project_utils import normalize_canvas_format  # noqa: E402
 from slide_roster import discover_slide_svgs  # noqa: E402
 
 configure_utf8_stdio()
@@ -2254,9 +2255,9 @@ Recorded narration:
     parser.add_argument('-s', '--source', type=str, default=None,
                         help='Project-relative SVG source directory. Default: '
                              'svg_output/. Pass another directory explicitly.')
-    parser.add_argument('-f', '--format', type=str,
+    parser.add_argument('-f', '--format', type=normalize_canvas_format,
                         choices=list(CANVAS_FORMATS.keys()), default=None,
-                        help='Require SVG canvases to match this registered format')
+                        help='Require SVG canvases to match this registered format or alias')
     parser.add_argument('-q', '--quiet', action='store_true', help='Quiet mode')
     parser.add_argument(
         '--quick-generate',

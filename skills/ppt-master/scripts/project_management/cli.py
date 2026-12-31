@@ -70,6 +70,7 @@ from workflow_log import append_note  # noqa: E402
 try:
     from project_utils import (
         CANVAS_FORMATS,
+        DEFERRED_CANVAS_MESSAGE,
         get_project_info as get_project_info_common,
         normalize_canvas_format,
         validate_project_structure,
@@ -81,6 +82,7 @@ except ImportError:
         sys.path.insert(0, str(tools_dir))
     from project_utils import (  # type: ignore
         CANVAS_FORMATS,
+        DEFERRED_CANVAS_MESSAGE,
         get_project_info as get_project_info_common,
         normalize_canvas_format,
         validate_project_structure,
@@ -112,10 +114,6 @@ BITMAP_IMAGE_SUFFIXES = {
 IMAGE_ASSET_SUFFIXES = BITMAP_IMAGE_SUFFIXES | {
     ".emf", ".wmf", ".svg",
 }
-DEFERRED_CANVAS_MESSAGE = (
-    "Canvas is determined during authoring and recorded in spec_lock.md "
-    "(Guided Mode) or the first SVG (Quick Mode)."
-)
 
 
 _IMPORT_LOCK_FILENAME = ".import-sources.lock"
@@ -1439,16 +1437,14 @@ class ProjectManager:
         )
 
         if project_path_obj.exists() and project_path_obj.is_dir():
-            project_info = get_project_info_common(str(project_path_obj))
+            info = get_project_info_common(str(project_path_obj))
             artifact_errors, artifact_warnings = validate_project_artifacts(
                 project_path_obj,
-                project_info,
+                info,
             )
             errors.extend(artifact_errors)
             warnings.extend(artifact_warnings)
 
-        if project_path_obj.exists() and project_path_obj.is_dir():
-            info = get_project_info_common(str(project_path_obj))
             if info.get("svg_files"):
                 svg_files = [project_path_obj / "svg_output" / name for name in info["svg_files"]]
                 expected_format = info.get("format")

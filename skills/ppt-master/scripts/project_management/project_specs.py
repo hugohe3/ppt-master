@@ -48,7 +48,9 @@ from .spec_blocks import (
 try:
     from project_utils import (
         CANVAS_FORMATS,
+        canvas_format_id,
         get_project_info as get_project_info_common,
+        initialized_canvas,
         is_compiled_lock,
         missing_design_error,
         validate_communication_trace,
@@ -61,7 +63,9 @@ except ImportError:
         sys.path.insert(0, str(tools_dir))
     from project_utils import (  # type: ignore
         CANVAS_FORMATS,
+        canvas_format_id,
         get_project_info as get_project_info_common,
+        initialized_canvas,
         is_compiled_lock,
         missing_design_error,
         validate_communication_trace,
@@ -89,15 +93,6 @@ _SELECTOR_CATALOGS = {
     "mode": ("mode", SKILL_DIR / "references" / "modes"),
     "visual_style": ("visual_style", SKILL_DIR / "references" / "visual-styles"),
     "image_rendering": ("colors", SKILL_DIR / "references" / "image-renderings"),
-}
-
-# Display names the registry carried before it was aligned with
-# references/canvas-formats.md; locks written against them still validate.
-_LEGACY_CANVAS_NAMES = {
-    "xiaohongshu": ("小红书",),
-    "moments": ("Moments/Instagram",),
-    "story": ("Story/Vertical",),
-    "banner": ("Horizontal Banner",),
 }
 
 _MARKDOWN_DATA_LINE_RE = re.compile(
@@ -1419,29 +1414,16 @@ def _validate_spec_lock_relations(
                     f"cannot resolve visualization {reference!r}: {exc}"
                 )
 
-    info = get_project_info_common(str(markdown_path.parent))
-    format_key = str(info.get("format", "unknown"))
-    canvas = CANVAS_FORMATS.get(format_key)
+    # Validate the candidate itself, even before it is saved. Only a pinned
+    # initialization can constrain it independently of its own canvas fields.
     canvas_fields = fields("canvas")
-    if project and canvas is None:
-        name = canvas_fields.get("format")
-        format_key = next(
-            (key for key, item in CANVAS_FORMATS.items() if name in (key, item["name"])),
-            "unknown",
-        )
-        canvas = CANVAS_FORMATS.get(format_key)
+    declared = canvas_format_id(_normalize_schema_value(canvas_fields.get("format", "")))
+    format_key = initialized_canvas(markdown_path.parent) or declared
+    canvas = CANVAS_FORMATS.get(format_key)
     if canvas is not None:
         expected_format = str(canvas["name"])
         expected_viewbox = str(canvas["viewbox"])
-        accepted_formats = {
-            expected_format,
-            format_key,
-            *_LEGACY_CANVAS_NAMES.get(format_key, ()),
-        }
-        if (
-            "format" in canvas_fields
-            and _normalize_schema_value(canvas_fields["format"]) not in accepted_formats
-        ):
+        if "format" in canvas_fields and declared != format_key:
             errors.append(
                 f"{markdown_name} schema: canvas.format must be '{expected_format}'"
             )
@@ -1637,6 +1619,16 @@ def validate_markdown_text(
     return errors
 
 
+def _projection_fields(section: dict) -> dict:
+    """Compare older locks retaining aliases with current canonical canvas IDs."""
+    rows = section["fields"]
+    if section["heading"] == "canvas" and "format" in rows:
+        key = canvas_format_id(_normalize_schema_value(rows["format"]))
+        if key in CANVAS_FORMATS:
+            return {**rows, "format": key}
+    return rows
+
+
 def _validate_projection(project: Path, design: str, lock: str | None) -> list[str]:
     """Compare compiled fields without treating Markdown spacing as drift."""
     from .compile_lock import render_lock
@@ -1676,7 +1668,7 @@ def _validate_projection(project: Path, design: str, lock: str | None) -> list[s
         if name == "forbidden":
             if section["body"].strip() != actual[name]["body"].strip():
                 changes.add(name)
-        elif section["fields"] != actual[name]["fields"]:
+        elif _projection_fields(section) != _projection_fields(actual[name]):
             changes.add(name)
     if not changes:
         return []
@@ -1804,8 +1796,8 @@ def scaffold_project_artifact(project_path: Path, artifact: str) -> str:
     format_key = str(info.get("format", "unknown"))
     if format_key not in CANVAS_FORMATS:
         raise ValueError(
-            "Cannot derive the canvas format from the project directory name. "
-            "Use a standard <name>_<format>_<YYYYMMDD> project path."
+            "Cannot derive a registered canvas format. Specify the canvas in "
+            "README.md, the design spec or the first SVG."
         )
     canvas = CANVAS_FORMATS[format_key]
     created_date = str(info.get("date_formatted", "Unknown date"))

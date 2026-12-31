@@ -22,6 +22,7 @@ import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
+from project_utils import CANVAS_FORMATS, normalize_canvas_format
 from slide_roster import discover_slide_svgs
 from svg_to_pptx.canvas_contract import parse_project_viewbox
 
@@ -331,6 +332,9 @@ def render_lock(design: str, project: Path) -> str:
     canvas = _fields(sections.get("II", ""))
     if not canvas.get("format"):
         raise ValueError("design_spec.md §II requires Format")
+    format_key = normalize_canvas_format(canvas["format"])
+    if format_key in CANVAS_FORMATS:
+        canvas["format"] = format_key
     viewbox = parse_project_viewbox(canvas.get("viewbox"), context="design_spec.md §II viewBox")
     rhythm = {
         page: value for page, slide in slides.items()

@@ -59,6 +59,7 @@ from xml.etree import ElementTree as ET
 from attribution_guard import require_skill_integrity
 from console_encoding import configure_utf8_stdio
 from config import CANVAS_FORMATS
+from project_utils import normalize_canvas_format
 from slide_roster import discover_slide_svgs
 
 try:
@@ -1044,8 +1045,8 @@ def _validate_svg_template_spec(
     pages: list[str],
     *,
     validate_payload: bool = True,
-) -> None:
-    """Validate Layout/Deck metadata and, when active, its SVG payload."""
+) -> str:
+    """Validate Layout/Deck metadata and active SVGs, returning the canonical canvas ID."""
     errors: list[str] = []
     id_key = KIND_CONFIG[kind]["id_key"]
     declared_id = str(frontmatter.get(id_key) or "").strip()
@@ -1073,7 +1074,7 @@ def _validate_svg_template_spec(
             f"contains {len(pages)} SVG files"
         )
 
-    canvas_format = str(frontmatter.get("canvas_format") or "").strip()
+    canvas_format = normalize_canvas_format(str(frontmatter.get("canvas_format") or ""))
     canvas = CANVAS_FORMATS.get(canvas_format)
     if canvas is None:
         errors.append(
@@ -1163,6 +1164,7 @@ def _validate_svg_template_spec(
     if errors:
         details = "\n".join(f"  - {error}" for error in errors)
         raise SpecParseError(f"invalid {kind} specification:\n{details}")
+    return canvas_format
 
 
 def validate_shadowed_deck_spec(
@@ -1272,7 +1274,7 @@ def _extract_entry(
     elif kind == "layout":
         if template_id is None:
             raise SpecParseError("layout validation requires an expected layout_id")
-        _validate_svg_template_spec(
+        canvas_format = _validate_svg_template_spec(
             kind,
             template_id,
             template_dir,
@@ -1282,7 +1284,7 @@ def _extract_entry(
         page_types = fm["page_types"]
         entry = OrderedDict(
             summary=summary,
-            canvas_format=str(fm["canvas_format"]),
+            canvas_format=canvas_format,
             page_count=int(fm["page_count"]),
             page_types=list(page_types),
         )
@@ -1290,7 +1292,7 @@ def _extract_entry(
         if template_id is None:
             raise SpecParseError("deck validation requires an expected deck_id")
         validate_deck_sections(fm, body)
-        _validate_svg_template_spec(
+        canvas_format = _validate_svg_template_spec(
             kind,
             template_id,
             template_dir,
@@ -1299,7 +1301,7 @@ def _extract_entry(
         )
         entry = OrderedDict(
             summary=summary,
-            canvas_format=str(fm["canvas_format"]),
+            canvas_format=canvas_format,
             page_count=int(fm["page_count"]),
             primary_color=str(primary_color),
         )

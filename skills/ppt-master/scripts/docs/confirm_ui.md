@@ -311,8 +311,16 @@ submitted strings, including cleared values. A profile can set
 `{"value": "...", "locked": true}` to keep a field read-only. For example,
 Beautify can lock `content_divergence` to preserve wording and page structure.
 
-`recommend.canvas` can select a registered canvas. The browser also accepts
-a custom size or a cleared selection. Non-empty `primary_language` values
+`recommend.canvas`, top-level `canvas.value` locks and submitted `canvas` values
+accept the empty string (Unrestricted), a registered ID, an alias or an integer
+width × height. Each side must be 96–5376 px. Use `x`, `X` or `×` between the
+numbers. The browser and server resolve aliases first, so `16x10` selects
+`ppt1610`. New receipts store preset IDs or sizes such as `960x1280`.
+Invalid values leave the previous receipt intact. The server reads older
+receipts without rewriting them. A confirmed Stage 1 canvas, including a
+cleared choice, supersedes any duplicate Stage 2 recommendation or lock.
+
+Non-empty `primary_language` values
 are normalized to BCP-47. The server accepts supported legacy aliases and
 rejects ambiguous tags such as `und` and bare `zh`. A blank leaves the
 content language open for the Strategist. The UI language `lang` is separate.
@@ -485,7 +493,11 @@ retain `planned` and `complete`.
 ## Catalogs — `static/catalogs.json` (the finite option universe)
 
 The page loads `GET /api/catalogs`, falling back to `/static/catalogs.json`.
-The server refreshes canvas IDs and dimensions from `config.CANVAS_FORMATS`.
+The server refreshes canvas IDs, `dim` and `viewbox` from `config.CANVAS_FORMATS`
+and aliases from `project_utils.CANVAS_FORMAT_ALIASES`. The selector displays
+five localized groups and the selected preset's `use_*` text. Print presets
+also show scaling guidance. Switching languages preserves an open custom
+input even when the field is still empty.
 `fonts`, `palettes` and `modes` supply local editor choices. Grouped
 `visual_styles` and `image_renderings` items carry `preview` URLs under
 `/static/style_previews/` and `/static/rendering_previews/` respectively.

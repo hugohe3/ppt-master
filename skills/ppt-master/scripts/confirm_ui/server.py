@@ -67,6 +67,7 @@ from project_management.spec_blocks import (  # noqa: E402
     page_count_bounds,
     template_spec_paths,
 )
+from project_utils import CANVAS_FORMAT_ALIASES, CANVAS_FORMATS, normalize_canvas_format  # noqa: E402
 from register_template import is_safe_template_id  # noqa: E402
 from server_common import (  # noqa: E402
     claim_lock as _claim_lock,
@@ -772,6 +773,7 @@ def _stage1_ready_error(confirm_dir: Path) -> Optional[str]:
         data = _read_json_object(confirm_dir / RECOMMENDATION_STAGE_NAMES[1])
         if _recommendation_stage(data) != 1:
             return 'recommendations.stage1.json must declare stage1'
+        _canvas_recommendations(data)
         _build_template_options(confirm_dir)
     except (OSError, json.JSONDecodeError, ValueError) as exc:
         return f'invalid Stage 1 recommendations: {exc}'
@@ -1155,7 +1157,11 @@ def _read_active_recommendations(
                 f'{filename} must declare stage={_stage_name(stage_number)}, '
                 f'found {_stage_name(actual_stage) or "absent"}'
             )
+        # Template and Stage 1 digests cover the authored spelling. Normalize
+        # Stage 1 for display and lock restoration only after computing them.
+        normalized = _canvas_recommendations(data)
         if stage_number == 2:
+            data = normalized
             selection = _read_template_selection(confirm_dir / TEMPLATE_SELECTION_NAME)
             if data.get('selection_sha256') != selection['selection_sha256']:
                 raise ValueError(f'{filename} selection_sha256 must match template_selection.json')
@@ -1205,6 +1211,36 @@ def _text_recommendation(data: dict, key: str) -> str:
     if not isinstance(field, dict) or not isinstance(field.get('value'), str):
         raise ValueError(f'{key}.value must be a string')
     return field['value'].strip()
+
+
+def _canvas_value(value: object) -> str:
+    """Validate new choices without imposing today's grammar on stored receipts."""
+    if not isinstance(value, str):
+        raise ValueError('canvas must be a string')
+    key = normalize_canvas_format(value)
+    if not key or key in CANVAS_FORMATS:
+        return key
+    match = re.fullmatch(r'([0-9]{2,4})[ \t]*[x×][ \t]*([0-9]{2,4})', key)
+    if match:
+        width, height = map(int, match.groups())
+        if 96 <= width <= 5376 and 96 <= height <= 5376:
+            return f'{width}x{height}'
+    raise ValueError('canvas must be empty, a registered format or alias, or integer WxH (96–5376 px per side)')
+
+
+def _canvas_recommendations(data: dict) -> dict:
+    """Validate and normalize canvas choices without changing the authored input."""
+    data = dict(data)
+    recommend = data.get('recommend')
+    if isinstance(recommend, dict) and 'canvas' in recommend:
+        data['recommend'] = {**recommend, 'canvas': _canvas_value(recommend['canvas'])}
+    if 'canvas' in data:
+        field = data['canvas']
+        if isinstance(field, dict):
+            data['canvas'] = {**field, 'value': _canvas_value(field.get('value'))}
+        else:
+            data['canvas'] = _canvas_value(field)
+    return data
 
 
 def _recommended(data: dict, key: str, default: object) -> object:
@@ -2417,6 +2453,7 @@ def _merge_confirmed_choices(data: dict, result_file: Path) -> None:
     data['primary_language'] = _recommendation_language(res)
     for key in _CONTRACT_RECOMMEND_KEYS:
         if key in res:
+            data.pop(key, None)  # A stale Stage 2 lock would outrank recommend[key] in the UI.
             recommend[key] = res[key]
     for key in _CONTRACT_VALUE_KEYS:
         data[key] = {'value': res.get(key) or ''}
@@ -2647,6 +2684,7 @@ def _build_catalogs() -> dict:
         entry = dict(existing.get(cid, {}))
         entry['id'] = cid
         entry['dim'] = fmt.get('dimensions', entry.get('dim', ''))
+        entry['viewbox'] = fmt.get('viewbox', entry.get('viewbox', ''))
         if not entry.get('label'):
             name = fmt.get('name', cid)
             entry['label'] = name
@@ -2656,6 +2694,7 @@ def _build_catalogs() -> dict:
             entry['use_en'] = fmt['use_case']
         canvas.append(entry)
     data['canvas'] = canvas
+    data['canvas_aliases'] = CANVAS_FORMAT_ALIASES
     return data
 
 
@@ -2851,6 +2890,7 @@ def create_app(
                     'error': f'invalid template options: {exc}',
                 }), 409
             data['template_options'] = template_options
+            data = _canvas_recommendations(data)
             data.setdefault('reference_doc', {'value': ''})
             template_required = False
         else:
@@ -3022,6 +3062,16 @@ def create_app(
         )
         if stage_error:
             return jsonify({'error': stage_error}), 409
+        try:
+            if 'canvas' in result:
+                result['canvas'] = _canvas_value(result['canvas'])
+            if rec_stage_number == 1:
+                current_recommendations = _canvas_recommendations(current_recommendations)
+                default_canvas = _recommended(current_recommendations, 'canvas', None)
+                if default_canvas is not None:
+                    result.setdefault('canvas', default_canvas)
+        except ValueError as exc:
+            return jsonify({'error': str(exc)}), 400
         previous_result = {}
         if rec_stage_number >= 2:
             try:
@@ -3071,6 +3121,9 @@ def create_app(
         result['reference_doc'] = result['reference_doc'].strip()
         if rec_stage_number == 2:
             try:
+                # Earlier sessions may have stored the user's original alias.
+                if 'canvas' in result:
+                    result['canvas'] = _canvas_value(result['canvas'])
                 _normalize_final(result, current_recommendations)
             except ValueError as exc:
                 return jsonify({'error': str(exc)}), 400

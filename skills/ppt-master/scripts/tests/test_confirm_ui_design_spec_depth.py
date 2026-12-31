@@ -88,7 +88,7 @@ class ConfirmUiDesignSpecDepthTests(unittest.TestCase):
         )
         self.assertIsNone(server._stage2_production_result_error(_result()))
 
-    def _prepare_stage2(self, production: dict, *, legacy_grids: bool = True, **stage1_fields: object) -> dict:
+    def _prepare_stage1(self, **stage1_fields: object) -> None:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         confirm = Path(temporary.name) / 'confirm_ui'
@@ -104,13 +104,17 @@ class ConfirmUiDesignSpecDepthTests(unittest.TestCase):
         }
         (confirm / 'recommendations.stage1.json').write_text(json.dumps(stage1), encoding='utf-8')
         self.client = server.create_app(temporary.name, idle_timeout=0).test_client()
+        self.receipt = confirm / 'result.json'
+
+    def _prepare_stage2(self, production: dict, *, legacy_grids: bool = True, **stage1_fields: object) -> dict:
+        self._prepare_stage1(**stage1_fields)
+        confirm = self.receipt.parent
         options = self.client.get('/api/recommendations').get_json()['template_options']
         response = self.client.post('/api/confirm', json={
             'stage': 'stage1', 'options_sha256': options['options_sha256'],
             'template_selection': {'mode': 'free_design', 'selection_keys': []},
         })
         self.assertEqual(response.status_code, 200, response.get_json())
-        self.receipt = confirm / 'result.json'
         palette = {role: '#123456' for role in server._PALETTE_ROLES}
         fonts = [{
             'heading': {'primary': face, 'css': face},
@@ -313,7 +317,8 @@ process.stdout.write(JSON.stringify(states));
         self.assertEqual(result['outline_mode'], 'planned')
 
     def _submit_from_browser(
-        self, actions: str, *, selected: int | str | None = None, language: str = 'en', **options: object,
+        self, actions: str, *, selected: int | str | None = None, language: str = 'en',
+        stage: int = 2, **options: object,
     ) -> dict:
         """Run the shipped UI against the Flask catalogs and post the intercepted request."""
         if not shutil.which('node'):
@@ -340,9 +345,12 @@ process.stdout.write(JSON.stringify(states));
             })
         if selected is not None:
             options['design_directions'] = {'selected': selected, 'candidates': candidates}
-        self._prepare_stage2(
-            options, legacy_grids=False, primary_language=language, reference_doc={'value': ' guide.md '},
-        )
+        if stage == 1:
+            self._prepare_stage1(primary_language=language, **options)
+        else:
+            self._prepare_stage2(
+                options, legacy_grids=False, primary_language=language, reference_doc={'value': ' guide.md '},
+            )
         script = r"""
 const fs = require('node:fs');
 const vm = require('node:vm');
@@ -404,14 +412,14 @@ class Element {
 }
 const nodes = {};
 const document = {
-    createElement: tag => new Element(tag), querySelector() {},
+    createElement: tag => new Element(tag), querySelector() {}, querySelectorAll() { return []; },
     getElementById: id => nodes[id] ??= new Element('div')
 };
 const exercise = `
     CAT = data.catalogs;
     REC = data.recommendations;
-    initStage1State();
-    enterStage(REC, 2);
+    if (data.stage === 1) initTemplateOptions(REC.template_options);
+    enterStage(REC, data.stage);
     const host = document.getElementById('sections');
     const all = selector => host.querySelectorAll(selector);
     const outline = () => host.querySelector('.design-spec-depth-body').querySelectorAll('.chip');
@@ -453,7 +461,7 @@ vm.runInNewContext(app.slice(0, app.indexOf('function boot()')) + exercise, {
         run = subprocess.run(
             ['node', '-e', script, str(SCRIPTS_DIR / 'confirm_ui' / 'static' / 'app.js')],
             input=json.dumps({
-                'actions': actions, 'catalogs': self.client.get('/api/catalogs').get_json(),
+                'actions': actions, 'stage': stage, 'catalogs': self.client.get('/api/catalogs').get_json(),
                 'icons': self.client.get('/api/icon-previews').get_json(),
                 'recommendations': self.client.get('/api/recommendations').get_json(),
             }),
@@ -466,8 +474,59 @@ vm.runInNewContext(app.slice(0, app.indexOf('function boot()')) + exercise, {
         self.assertEqual(response.status_code, 200, response.get_json())
         saved = json.loads(self.receipt.read_bytes())
         for key, value in final.items():
+            if stage == 1 and key in ('template_selection', 'options_sha256'):
+                continue
             self.assertEqual(saved[key], value)
         return final
+
+    def test_canvas_groups_hints_and_custom_editing_in_four_languages(self) -> None:
+        payload = self._submit_from_browser("""
+            const picker = () => all('select').find(n => n.name === 'canvas');
+            const custom = () => picker().parent.querySelector('input');
+            const choose = id => { picker().value = id; picker().fire('change'); };
+            if (picker().value !== 'ppt1610') throw Error('alias was not selected');
+            for (const lang of ['en', 'zh', 'zh-TW', 'ja']) {
+                LANG = lang;
+                renderAll();
+                const groups = picker().querySelectorAll('optgroup');
+                if (groups.length !== 5 || groups.some((g,i) =>
+                    g.label !== CAT.canvas_groups[i]['group_' + langField(lang)])) throw Error('groups');
+                const ids = groups.flatMap(g => g.children.map(o => o.value));
+                if (ids.join() !== CAT.canvas.map(o => o.id).join()) throw Error('missing or duplicate preset');
+                const hint = host.querySelector('.canvas-use');
+                if (hint.textContent !== canvasPreset(picker().value)['use_' + langField(lang)]) throw Error(lang);
+                for (const item of CAT.canvas) {
+                    choose(item.id);
+                    if (hint.hidden || hint.textContent !== item['use_' + langField(lang)]) throw Error(item.id);
+                    const scale = host.querySelector('.canvas-print-scale');
+                    if (scale.hidden === CAT.canvas_print_scale.ids.includes(item.id)) throw Error('print scale');
+                }
+            }
+            choose('');
+            if (!host.querySelector('.canvas-use').hidden || stage1Payload().canvas !== '') throw Error('clear');
+            choose('custom');
+            LANG = 'en';
+            renderAll();
+            if (picker().value !== 'custom' || custom().hidden || custom().value) throw Error('custom state');
+            for (const value of ['abc', 'abc 800x600', '50x700', '9000x500', '96.5x200', '200x300px', '200*300']) {
+                custom().value = value;
+                custom().fire('input');
+                expectError('canvas_invalid');
+            }
+            for (const value of [null, false, {id: 'ppt169'}, ['ppt169']]) {
+                STATE.canvas = value;
+                expectError('canvas_invalid');
+            }
+            for (const [alias, key] of Object.entries(CAT.canvas_aliases)) {
+                if (normalizeCanvas(alias) !== key) throw Error(alias);
+            }
+            if (normalizeCanvas('96 × 5376') !== '96x5376') throw Error('inclusive range');
+            if (defaultBodySizeForCanvas('16x10', 'balanced') !== 20) throw Error('size');
+            if (defaultBodySizeForCanvas('yt_banner', 'balanced') !== 74) throw Error('safe-area canvas');
+            custom().value = '16x10';
+            custom().fire('input');
+        """, stage=1, recommend={'canvas': '16x10'})
+        self.assertEqual(payload['canvas'], 'ppt1610')
 
     def test_browser_keeps_editable_prefills_until_explicit_release(self) -> None:
         palette = {role: '#214364' for role in server._PALETTE_ROLES}

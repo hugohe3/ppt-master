@@ -219,6 +219,18 @@ class TemplateContractTests(unittest.TestCase):
             with self.subTest(title=title), self.assertRaisesRegex(register.SpecParseError, "declare section"):
                 self._style(f"{STYLE}{METHOD}## {title}\nForbidden")
 
+    def test_registered_canvas_alias_matches_metadata_and_svg(self) -> None:
+        (self.templates / "01_report.svg").write_text(SVG, encoding="utf-8")
+        layout = DECK.replace("deck", "layout").replace("page_count: 1", "page_count: 1\npage_types: [report]")
+        for kind, spec in (("deck", DECK), ("layout", layout)):
+            with self.subTest(kind=kind):
+                self.spec.write_text(spec.replace("ppt169", "16x9"), encoding="utf-8")
+                entry = register._extract_entry(kind, "sample", self.templates.parent)["entry"]
+                self.assertEqual(entry["canvas_format"], "ppt169")
+                self.spec.write_text(spec.replace("ppt169", "yt_banner"), encoding="utf-8")
+                with self.assertRaisesRegex(register.SpecParseError, "canvas_viewbox.*2560 1440"):
+                    register._extract_entry(kind, "sample", self.templates.parent)
+
     def test_deck_sections_and_palette_apply_to_active_and_shadowed_rosters(self) -> None:
         (self.templates / "01_report.svg").write_text(SVG, encoding="utf-8")
         spec = self.templates / "design_spec.deck.sample.md"

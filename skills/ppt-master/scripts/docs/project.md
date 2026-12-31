@@ -45,14 +45,21 @@ Notes:
 - Without `--dir`, `init` creates the project under the repository's
   `projects/` when run inside the repository checkout, and under
   `<working folder>/projects/` otherwise (skill-only installations).
-- `--format` is optional and accepts registered canvas keys only. Pass it only
-  when the actual canvas exactly matches a registered format.
+- `--format` accepts a registered canvas ID or alias. Omit it for a custom canvas.
 - Without `--format`, `init` creates `<name>_<YYYYMMDD>`; a name that already
   ends in `_<YYYYMMDD>` is used as-is (no second date). Authoring records the
   canvas in the first SVG for Quick Mode or the Design Spec and compiled
   `spec_lock.md` for Guided Mode.
 - With `--format`, `init` preserves the registered form
   `<name>_<format>_<YYYYMMDD>` and normalizes aliases such as `xhs`.
+  A supplied dated directory name stays intact.
+- The `- Canvas format: <id>` line in `README.md` pins the canvas. The deferred
+  marker preserves the entire topic before the date. Project info uses the
+  Design Spec or first SVG when authoring determines the size. In a legacy
+  workspace without a Design Spec it also recognizes the lock's canvas.
+  Only infer a suffix when no explicit source is available. Match the longest
+  registered ID or directory-safe alias. For example, a pinned `banner` in
+  `brand_youtube_banner_20261231` keeps the export name `brand_youtube`.
 - Quick Mode (default) uses `init --quick-generate` to create `svg_output/`
   and `validation/workflow.log` without a README.
 - `import-sources` always copies files outside `projects/` into `sources/`.
@@ -127,8 +134,8 @@ Notes:
   Only projects excluding AI may use `none` for this path. Multiple §VIII
   tables can use separate headers and escaped pipes (`\|`) in descriptions.
 - `scaffold-spec` is an optional starting point. The standalone `scaffold-lock`
-  command supports older manually maintained artifacts. Both require a registered
-  format in the directory name and refuse to overwrite an existing file.
+  command supports older manually maintained artifacts. Both require a resolved
+  registered format and refuse to overwrite an existing file.
   For a current Guided project, use `compile-lock` after approval.
 - `validate` parses the existing Markdown artifacts against
   `templates/schemas/design_spec.schema.json` and
@@ -402,12 +409,31 @@ token-unavailable pages plus unique referenced files. Telemetry may be partial;
 it does not measure once-loaded references, source reads, or other session
 context.
 
-Registered formats (plus common aliases in `project_utils.CANVAS_FORMAT_ALIASES` and arbitrary custom `0 0 W H` viewBoxes):
+### Canvas formats and aliases
+
+`project_manager.py init`, `svg_quality_checker.py` (including `--all`) and
+`svg_to_pptx.py` share the `--format` vocabulary in
+`project_utils.CANVAS_FORMAT_ALIASES`. The position calculator uses `--canvas`.
+Design Spec §II `Format` and Layout/Deck `canvas_format` accept the same aliases.
+For example, `16x10` means `ppt1610` and `yt_banner` means `youtube_banner`.
+The resolved preset's exact viewBox still applies. Custom canvases specify
+`0 0 W H` directly, with each new dimension an integer from 96 to 5376 px.
+
+The registry groups presets by use.
 - Presentations: `ppt169`, `ppt43`, `ppt1610`
 - Social posts & verticals: `ig_portrait`, `xiaohongshu`, `moments`, `story`, `pinterest`
 - Covers, link cards & headers: `wechat`, `og_card`, `fb_cover`, `banner`, `youtube_banner`, `social_header`, `linkedin_banner`
 - Print, cards & e-commerce: `a4`, `a4_landscape`, `letter`, `letter_landscape`, `invitation`, `business_card`, `ecommerce_detail`
 - Displays & signage: `cinema219`, `ultrawide`, `rollup`
+
+Keep Facebook cover text within `x=133..687` for mobile. Frame a short YouTube
+channel title inside the central 1546×423 area. `linkedin_banner` fits personal
+profiles. `ecommerce_detail` is a 1:2 product detail module or mobile promo strip.
+
+Print presets supply proportional SVG coordinates. PPTX export maps 96 px
+to one inch. Scale the output proportionally to the target paper, card or
+standee at print time. For example, `business_card` targets a US 3.5×2 in
+card (7:4), and `rollup` targets a 2:5 standee.
 
 Examples:
 

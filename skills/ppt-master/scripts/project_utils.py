@@ -15,10 +15,13 @@ from typing import Dict, List, Optional, Tuple
 
 from console_encoding import configure_utf8_stdio
 from project_management.spec_blocks import (
+    field_rows,
     is_reference_heading,
+    markdown_lines,
     outline_mode,
     page_count_bounds,
     project_information,
+    split_spec_blocks,
 )
 from slide_roster import discover_slide_svgs
 from svg_to_pptx.canvas_contract import (
@@ -162,7 +165,7 @@ except ImportError:
             'aspect_ratio': '7:4'
         },
         'ecommerce_detail': {
-            'name': 'E-Commerce Detail / Rack 1:2',
+            'name': 'E-Commerce Detail 1:2',
             'dimensions': '750×1500',
             'viewbox': '0 0 750 1500',
             'aspect_ratio': '1:2'
@@ -266,7 +269,6 @@ CANVAS_FORMAT_ALIASES = {
     '名片': 'business_card',
     'taobao_detail': 'ecommerce_detail',
     'tmall_detail': 'ecommerce_detail',
-    'dl_flyer': 'ecommerce_detail',
     '电商详情': 'ecommerce_detail',
     '详情页': 'ecommerce_detail',
     '21:9': 'cinema219',
@@ -283,6 +285,24 @@ CANVAS_FORMAT_ALIASES = {
     '易拉宝': 'rollup',
     '长图': 'rollup',
 }
+
+# These describe common project subjects as well as explicit CLI formats.
+_TOPIC_ALIASES = {'简历', '名片', '长图', '横幅', '方图', '竖屏', '详情页'}
+_DIRECTORY_FORMATS = sorted(
+    CANVAS_FORMATS.keys() | (CANVAS_FORMAT_ALIASES.keys() - _TOPIC_ALIASES),
+    key=len, reverse=True,
+)
+# Display names used in older design specs and locks.
+_CANVAS_NAMES = {
+    **{item['name']: key for key, item in CANVAS_FORMATS.items()},
+    '小红书': 'xiaohongshu',
+    'Moments/Instagram': 'moments',
+    'Story/Vertical': 'story',
+    'Horizontal Banner': 'banner',
+    'E-Commerce Detail / Rack 1:2': 'ecommerce_detail',
+}
+_DEFERRED_CANVAS_PREFIX = "Canvas is determined during authoring and recorded in spec_lock.md"
+DEFERRED_CANVAS_MESSAGE = f"{_DEFERRED_CANVAS_PREFIX} (Guided Mode) or the first SVG (Quick Mode)."
 
 _DESIGN_SPEC_NAMES = (
     'design_spec.md',
@@ -305,12 +325,70 @@ def normalize_canvas_format(format_key: str) -> str:
     return CANVAS_FORMAT_ALIASES.get(key, key)
 
 
-def parse_project_name(dir_name: str) -> Dict[str, str]:
+def canvas_format_id(value: str) -> str:
+    """Resolve registered keys, aliases and historical Markdown display names."""
+    key = _CANVAS_NAMES.get(value.strip(), normalize_canvas_format(value))
+    return key if key in CANVAS_FORMATS else 'unknown'
+
+
+def initialized_canvas(project: Path) -> Optional[str]:
+    """Return the pinned canvas, '' for deferred authoring, or None without a marker."""
+    try:
+        readme = (project / 'README.md').read_text(encoding='utf-8-sig')
+    except (OSError, UnicodeError):
+        return None
+    for key, value in field_rows(readme):
+        if key == 'Canvas format':
+            pinned = canvas_format_id(value)
+            return pinned if pinned in CANVAS_FORMATS else ''
+    # Older projects used "(Default)" and "(Quick)" after the same marker.
+    if any(line.strip().startswith(f'- {_DEFERRED_CANVAS_PREFIX}') for _, line in markdown_lines(readme)):
+        return ''
+    return None
+
+
+def _viewbox_format(viewbox: str) -> str:
+    return next((key for key, item in CANVAS_FORMATS.items()
+                 if item['viewbox'] == viewbox), 'unknown')
+
+
+def _artifact_canvas(project: Path, spec_file: Optional[str], svg_files: List[Path]) -> Optional[str]:
+    """Prefer authored metadata, then the first page. Custom canvases block suffix guessing."""
+    try:
+        text = (project / (spec_file or 'spec_lock.md')).read_text(encoding='utf-8-sig')
+    except (OSError, UnicodeError):
+        text = ''
+    for block in split_spec_blocks(text).blocks:
+        if block.section not in ('II', 'canvas'):
+            continue
+        fields = {k.lower(): v for k, v in field_rows(text[block.start:block.end])}
+        key = canvas_format_id(fields.get('format', ''))
+        if key in CANVAS_FORMATS:
+            return key
+        if fields.get('viewbox'):
+            try:
+                return _viewbox_format(parse_project_viewbox(fields['viewbox']).canonical)
+            except CanvasContractError:
+                continue
+    if text and (value := project_information(text).get('Canvas Format')):
+        key = canvas_format_id(re.sub(r'\s*\(\d+\s*[x×]\s*\d+\)$', '', value))
+        if key in CANVAS_FORMATS:
+            return key
+    for svg in svg_files:
+        try:
+            return _viewbox_format(read_project_viewbox(svg).canonical)
+        except CanvasContractError:
+            continue  # The validator reports malformed pages separately.
+    return None
+
+
+def parse_project_name(dir_name: str, *, canvas_format: Optional[str] = None) -> Dict[str, str]:
     """
     Parse project information from the project directory name.
 
     Args:
         dir_name: Project directory name
+        canvas_format: Explicit format limiting suffix removal, or None to infer it
 
     Returns:
         Dictionary containing name, format, date
@@ -323,8 +401,6 @@ def parse_project_name(dir_name: str) -> Dict[str, str]:
         'date_formatted': 'Unknown date'
     }
 
-    dir_name_lower = dir_name.lower()
-
     # Extract date (format: _YYYYMMDD)
     date_match = re.search(r'_(\d{8})$', dir_name)
     if date_match:
@@ -336,35 +412,22 @@ def parse_project_name(dir_name: str) -> Dict[str, str]:
         except ValueError:
             pass
 
-    # Strip optional trailing _YYYYMMDD, then match the longest canonical format
-    # suffix first so compound IDs (e.g. linkedin_banner, a4_landscape) never
-    # get shadowed by shorter suffixes (banner, a4).
+    # A pinned banner may follow a topic ending in "youtube" or "linkedin".
     base_name = re.sub(r'_\d{8}$', '', dir_name)
     base_lower = base_name.lower()
-
-    sorted_formats = sorted(CANVAS_FORMATS.keys(), key=len, reverse=True)
-    for fmt_key in sorted_formats:
-        suffix = f'_{fmt_key}'
-        if base_lower.endswith(suffix) and len(base_name) > len(suffix):
-            result['format'] = fmt_key
-            result['format_name'] = CANVAS_FORMATS[fmt_key]['name']
-            result['name'] = base_name[:-len(suffix)]
-            return result
-
-    # Dated directories may also carry a known format alias (e.g. name_xhs_YYYYMMDD)
-    if date_match:
-        sorted_aliases = sorted(CANVAS_FORMAT_ALIASES.keys(), key=len, reverse=True)
-        for alias in sorted_aliases:
-            suffix = f'_{alias}'
-            if base_lower.endswith(suffix) and len(base_name) > len(suffix):
-                canonical = normalize_canvas_format(alias)
-                if canonical in CANVAS_FORMATS:
-                    result['format'] = canonical
-                    result['format_name'] = CANVAS_FORMATS[canonical]['name']
-                    result['name'] = base_name[:-len(suffix)]
-                    return result
-
     result['name'] = base_name
+    for candidate in _DIRECTORY_FORMATS:
+        suffix = f'_{candidate}'
+        if len(base_name) <= len(suffix) or not base_lower.endswith(suffix):
+            continue
+        key = normalize_canvas_format(candidate)
+        if canvas_format is None or key == canvas_format:
+            canvas_format = key
+            result['name'] = base_name[:-len(suffix)]
+            break
+    if canvas_format in CANVAS_FORMATS:
+        result['format'] = canvas_format
+        result['format_name'] = CANVAS_FORMATS[canvas_format]['name']
     return result
 
 
@@ -382,17 +445,9 @@ def get_project_info(project_path: str) -> Dict:
     # ``.`` or ``..`` carry no name of their own; parse the real directory name.
     dir_name = project_path.resolve().name
 
-    # Parse directory name
-    parsed = parse_project_name(dir_name)
-
     info = {
         'path': str(project_path),
         'dir_name': dir_name,
-        'name': parsed['name'],
-        'format': parsed['format'],
-        'format_name': parsed['format_name'],
-        'date': parsed['date'],
-        'date_formatted': parsed['date_formatted'],
         'exists': project_path.exists(),
         'svg_count': 0,
         'has_spec': False,
@@ -403,7 +458,8 @@ def get_project_info(project_path: str) -> Dict:
         'svg_files': []
     }
 
-    if not project_path.exists():
+    if not info['exists']:
+        info.update(parse_project_name(dir_name))
         return info
 
     # Check README.md
@@ -426,12 +482,18 @@ def get_project_info(project_path: str) -> Dict:
 
     # Count SVG files
     svg_output = project_path / 'svg_output'
+    svg_files = []
     if svg_output.exists():
         svg_files = discover_slide_svgs(svg_output)
         info['svg_count'] = len(svg_files)
         info['svg_files'] = [f.name for f in svg_files]
 
-    # Get canvas format details
+    initialized = initialized_canvas(project_path)
+    explicit = initialized or _artifact_canvas(project_path, info['spec_file'], svg_files)
+    # Deferred initialization added only a date, never a format suffix.
+    info.update(parse_project_name(dir_name, canvas_format='' if initialized == '' else explicit))
+    if initialized == '' and explicit in CANVAS_FORMATS:
+        info.update(format=explicit, format_name=CANVAS_FORMATS[explicit]['name'])
     if info['format'] in CANVAS_FORMATS:
         info['canvas_info'] = CANVAS_FORMATS[info['format']]
 
@@ -910,7 +972,7 @@ def validate_project_structure(
     has_spec = any((project_path / name).is_file() for name in _DESIGN_SPEC_NAMES)
     guided = has_spec or (project_path / 'spec_lock.md').is_file()
     if guided and not (project_path / 'README.md').exists():
-        msg = "Missing README.md (optional project notes; nothing reads it)"
+        msg = "Missing README.md (optional project notes and initialization metadata)"
         if use_helper and verbose:
             msg += "\n" + ErrorHelper.format_error_message('missing_readme',
                                                            {'project_path': str(project_path)})
@@ -984,6 +1046,7 @@ def validate_svg_viewbox(svg_files: List[Path], expected_format: Optional[str] =
 
     # Determine expected viewBox
     expected_viewbox = None
+    expected_format = normalize_canvas_format(expected_format or '')
     if expected_format and expected_format in CANVAS_FORMATS:
         expected_viewbox = parse_project_viewbox(
             CANVAS_FORMATS[expected_format]['viewbox'],

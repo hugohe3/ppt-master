@@ -171,7 +171,7 @@ class ConfirmUiUnrestrictedTests(unittest.TestCase):
         rec['outline_mode']['locked'] = True
         self.assertIn('locked outline_mode', self._error(_result(outline_mode='planned'), rec) or '')
 
-    def _prepare_stage2(self, *, fields: dict | None = None, **submitted: object):
+    def _start_stage1(self, fields: dict | None = None):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         tmp = temporary.name
@@ -187,6 +187,10 @@ class ConfirmUiUnrestrictedTests(unittest.TestCase):
         }
         (confirm / 'recommendations.stage1.json').write_text(json.dumps(stage1), encoding='utf-8')
         client = server.create_app(tmp, idle_timeout=0).test_client()
+        return client, confirm, stage1
+
+    def _prepare_stage2(self, *, fields: dict | None = None, **submitted: object):
+        client, confirm, stage1 = self._start_stage1(fields)
         served = client.get('/api/recommendations').get_json()
         self.assertEqual(served['reference_doc'], stage1.get('reference_doc', {'value': ''}))
         options = served['template_options']
@@ -209,6 +213,76 @@ class ConfirmUiUnrestrictedTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.get_json())
         self.assertEqual(json.loads(path.read_bytes()), data)
         return client, receipt, response.get_json()
+
+    def test_invalid_canvas_never_replaces_a_receipt(self) -> None:
+        invalid = ('50x700', '9000x500', '95x5376', '96x5377', '1280x720px', 'abc',
+                   'a1280x720', '123.5x400', '700*300', 'dl_flyer', None, 1, [], {'id': 'ppt169'})
+        client, confirm, source = self._start_stage1()
+        options = client.get('/api/recommendations').get_json()['template_options']
+        payload = {'stage': 'stage1', 'options_sha256': options['options_sha256'],
+                   'template_selection': {'mode': 'free_design', 'selection_keys': []}}
+        for value in invalid:
+            with self.subTest(value=value):
+                response = client.post('/api/confirm', json={**payload, 'canvas': value})
+                self.assertEqual(response.status_code, 400)
+                self.assertIn('canvas', response.get_json()['error'])
+                self.assertFalse((confirm / 'result.json').exists())
+                self.assertFalse((confirm / 'template_selection.json').exists())
+        for fields in ({'recommend': {'canvas': '9000x500'}}, {'canvas': {'locked': True}},
+                       {'canvas': {'value': 'abc', 'locked': True}}, {'canvas': {'id': 'ppt169'}},
+                       {'recommend': {'canvas': False}}):
+            with self.subTest(fields=fields):
+                (confirm / 'recommendations.stage1.json').write_text(json.dumps({**source, **fields}), encoding='utf-8')
+                self.assertEqual(client.get('/api/recommendations').status_code, 400)
+                self.assertEqual(client.post('/api/confirm', json=payload).status_code, 409)
+        client, receipt, _ = self._lean_session({}, canvas='16x10')
+        previous = receipt.read_bytes()
+        for value in invalid:
+            with self.subTest(final=value):
+                response = client.post('/api/confirm', json={'stage': 'final', 'canvas': value})
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(receipt.read_bytes(), previous)
+
+    def test_canvas_aliases_locks_and_custom_dimensions_survive_both_stages(self) -> None:
+        cases = (
+            ({'recommend': {'canvas': '16x10'}}, {}, 'ppt1610'),
+            ({'canvas': {'locked': True, 'value': 'yt_banner'}}, {'canvas': 'ppt169'}, 'youtube_banner'),
+            ({}, {'canvas': ' Li_Banner '}, 'linkedin_banner'),
+            ({}, {'canvas': '96 × 5376'}, '96x5376'),
+            ({}, {'canvas': '5376X96'}, '5376x96'),
+            ({'recommend': {'canvas': '16x9'}}, {'canvas': ''}, ''),
+        )
+        for fields, answer, expected in cases:
+            with self.subTest(expected=expected):
+                stale = {'canvas': {'value': 'ppt169', 'locked': True}, 'recommend': {'canvas': 'ppt43'}}
+                client, receipt, served = self._lean_session(stale, fields=fields, **answer)
+                first = json.loads(receipt.read_bytes())
+                self.assertEqual(first['canvas'], expected)
+                self.assertEqual(first['stage1_sha256'], server._stage1_sha256(receipt.parent))
+                self.assertEqual(served['recommend']['canvas'], expected)
+                self.assertNotIn('canvas', served)
+                response = client.post('/api/confirm', json={'stage': 'final', 'canvas': 'ppt43'})
+                self.assertEqual(response.status_code, 200, response.get_json())
+                self.assertEqual(json.loads(receipt.read_bytes())['canvas'], expected)
+
+    def test_legacy_canvas_receipts_remain_readable_without_rewriting(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'result.json'
+            for legacy in ('custom 640*480', '16x10', {'id': 'ppt169'}):
+                text = json.dumps({'stage': 'final', 'canvas': legacy})
+                path.write_text(text, encoding='utf-8')
+                self.assertEqual(server._read_result_object(path)['canvas'], legacy)
+                self.assertEqual(path.read_text(encoding='utf-8'), text)
+
+    def test_stored_alias_is_canonicalized_only_on_new_confirmation(self) -> None:
+        client, receipt, _ = self._lean_session({}, canvas='ppt1610')
+        legacy = {**json.loads(receipt.read_bytes()), 'canvas': '16x10'}
+        receipt.write_text(json.dumps(legacy), encoding='utf-8')
+        self.assertEqual(client.get('/api/recommendations').status_code, 200)
+        self.assertEqual(json.loads(receipt.read_bytes()), legacy)
+        response = client.post('/api/confirm', json={'stage': 'final'})
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(json.loads(receipt.read_bytes())['canvas'], 'ppt1610')
 
     def test_minimal_stage2_keeps_reference_and_cleared_stage1_choices(self) -> None:
         for directions in ({}, {'design_directions': {}},

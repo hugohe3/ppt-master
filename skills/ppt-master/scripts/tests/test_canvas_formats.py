@@ -17,12 +17,17 @@ Dependencies:
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import re
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
+from unittest.mock import patch
+from xml.etree import ElementTree as ET
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[1]
 if str(SCRIPTS_DIR) not in sys.path:
@@ -30,8 +35,18 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import config  # noqa: E402
 import project_utils  # noqa: E402
+import svg_position_calculator as positions  # noqa: E402
+from batch_validate import BatchValidator  # noqa: E402
 from confirm_ui import server  # noqa: E402
-from svg_to_pptx.pptx_package import dimensions  # noqa: E402
+from project_management.compile_lock import compile_design  # noqa: E402
+from project_management.project_specs import (  # noqa: E402
+    scaffold_project_artifact,
+    validate_project_artifacts,
+)
+from svg_quality import cli as quality_cli  # noqa: E402
+from svg_quality.checker import SVGQualityChecker  # noqa: E402
+from svg_to_pptx.pptx_package import cli as export_cli, dimensions  # noqa: E402
+from tests.test_unrestricted_design_spec import MINIMAL, PAGE  # noqa: E402
 
 
 class CanvasFormatTests(unittest.TestCase):
@@ -46,6 +61,8 @@ class CanvasFormatTests(unittest.TestCase):
                 self.assertLessEqual(h, 5376)
                 self.assertEqual(info['dimensions'], f'{w}×{h}')
                 self.assertEqual(info['viewbox'], f'0 0 {w} {h}')
+                parsed = project_utils.parse_project_name(f'study_{fmt_id}_20261231')
+                self.assertEqual((parsed['name'], parsed['format']), ('study', fmt_id))
                 self.assertNotIn(info['viewbox'], seen_viewboxes)
                 seen_viewboxes.add(info['viewbox'])
                 self.assertTrue(info['name'].strip())
@@ -64,10 +81,17 @@ class CanvasFormatTests(unittest.TestCase):
         self.assertEqual(config.LAYOUT_MARGINS['ppt43']['content_height'], 668)
 
     def test_aliases_and_compound_directory_names_parse_cleanly(self) -> None:
+        topics = {'简历', '名片', '长图', '横幅', '方图', '竖屏', '详情页'}
+        self.assertLessEqual(topics, project_utils.CANVAS_FORMAT_ALIASES.keys())
+        self.assertNotIn('dl_flyer', project_utils.CANVAS_FORMAT_ALIASES)
         for alias, target in project_utils.CANVAS_FORMAT_ALIASES.items():
             with self.subTest(alias=alias):
                 self.assertIn(target, config.CANVAS_FORMATS)
                 self.assertEqual(project_utils.normalize_canvas_format(alias), target)
+                for ending in ('_20261231', ''):
+                    parsed = project_utils.parse_project_name(f'tea_{alias}{ending}')
+                    self.assertEqual(parsed['format'], 'unknown' if alias in topics else target)
+                    self.assertEqual(parsed['name'], f'tea_{alias}' if alias in topics else 'tea')
 
         cases = [
             ('tea_linkedin_banner_20261231', 'linkedin_banner', 'tea', '20261231'),
@@ -95,25 +119,222 @@ class CanvasFormatTests(unittest.TestCase):
                 self.assertEqual(parsed['name'], expected_name)
                 self.assertEqual(parsed['date'], expected_date)
 
+    def test_legacy_topics_keep_their_canvas_and_export_name(self) -> None:
+        cases = (
+            ('brand_youtube_banner', 'brand_youtube', 'banner'),
+            ('brand_linkedin_banner', 'brand_linkedin', 'banner'),
+            ('team_letter', 'team_letter', 'ppt169'),
+            ('team_简历', 'team_简历', 'ppt169'),
+            ('team_名片', 'team_名片', 'ppt169'),
+        )
+        for dirname, name, key in cases:
+            with self.subTest(dirname=dirname), tempfile.TemporaryDirectory() as tmp:
+                project = Path(tmp) / f'{dirname}_20261231'
+                slides = project / 'svg_output'
+                slides.mkdir(parents=True)
+                fmt = config.CANVAS_FORMATS[key]
+                design = (MINIMAL.replace('PPT 16:9', fmt['name'])
+                          .replace('1280 × 720', fmt['dimensions'])
+                          .replace('0 0 1280 720', fmt['viewbox']))
+                # Validate an unsaved candidate first, with no metadata at all.
+                lock = compile_design(design, project)
+                (slides / '01_cover.svg').write_text(
+                    f'<svg viewBox="{fmt["viewbox"]}"/>', encoding='utf-8',
+                )
+                info = project_utils.get_project_info(project)
+                self.assertEqual((info['name'], info['format']), (name, key))
+                (project / 'design_spec.md').write_text(design, encoding='utf-8')
+                (project / 'spec_lock.md').write_text(lock, encoding='utf-8')
+                self.assertEqual(export_cli._project_name(project), name)
+                self.assertEqual(validate_project_artifacts(project)[0], [])
+                marker = ('Canvas format: banner' if key == 'banner'
+                          else project_utils.DEFERRED_CANVAS_MESSAGE)
+                (project / 'README.md').write_text(f'# Project\n\n- {marker}\n', encoding='utf-8')
+                self.assertEqual(compile_design(design, project), lock)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    result = BatchValidator().validate_project(str(project))
+                self.assertEqual((result['name'], result['format']), (name, fmt['name']))
+                self.assertFalse(result['errors'])
+                self.assertFalse([w for w in result['warnings'] if 'viewBox' in w])
+
+    def test_initialization_and_design_precede_directory_guessing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / 'brand_youtube_banner_20261231'
+            project.mkdir()
+            readme = project / 'README.md'
+            readme.write_text('- Canvas format: banner\n', encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'canvas.format'):
+                compile_design(MINIMAL, project)
+            scaffold = Path(scaffold_project_artifact(project, 'design_spec'))
+            self.assertIn('0 0 1920 1080', scaffold.read_text(encoding='utf-8'))
+            scaffold.write_text('', encoding='utf-8')
+            for marker in (
+                'Canvas is determined during authoring and recorded in spec_lock.md '
+                '(Default) or the first SVG (Quick).',
+                project_utils.DEFERRED_CANVAS_MESSAGE,
+            ):
+                readme.write_text(f'- {marker}\n', encoding='utf-8')
+                info = project_utils.get_project_info(project)
+                self.assertEqual((info['name'], info['format']), ('brand_youtube_banner', 'unknown'))
+            scaffold.write_text(MINIMAL, encoding='utf-8')
+            info = project_utils.get_project_info(project)
+            self.assertEqual((info['name'], info['format']), ('brand_youtube_banner', 'ppt169'))
+            self.assertIn('0 0 1280 720', compile_design(MINIMAL, project))
+
+    def test_original_eight_formats_and_display_names_still_compile(self) -> None:
+        names = {
+            'ppt169': 'PPT 16:9', 'ppt43': 'PPT 4:3', 'xiaohongshu': '小红书',
+            'moments': 'Moments/Instagram', 'story': 'Story/Vertical',
+            'wechat': 'WeChat Article Header', 'banner': 'Horizontal Banner', 'a4': 'A4 Print',
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            for key, historical in names.items():
+                with self.subTest(key=key):
+                    project = Path(tmp) / f'legacy_{key}_20261231'
+                    project.mkdir()
+                    canvas = config.CANVAS_FORMATS[key]
+                    design = (MINIMAL.replace('PPT 16:9', historical)
+                              .replace('1280 × 720', canvas['dimensions'])
+                              .replace('0 0 1280 720', canvas['viewbox']))
+                    lock = compile_design(design, project)
+                    (project / 'design_spec.md').write_text(design, encoding='utf-8')
+                    (project / 'spec_lock.md').write_text(
+                        lock.replace(f'- format: {key}', f'- format: {historical}'), encoding='utf-8',
+                    )
+                    self.assertEqual(validate_project_artifacts(project)[0], [])
+                    self.assertEqual(project_utils.get_project_info(project)['format'], key)
+
+    def test_alias_in_candidate_and_historical_lock_checks_viewbox(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            design = MINIMAL.replace('PPT 16:9', 'yt_banner')
+            with self.assertRaisesRegex(ValueError, 'canvas.viewBox'):
+                compile_design(design, project)
+            design = design.replace('1280 720', '2560 1440').replace('1280 × 720', '2560 × 1440')
+            lock = compile_design(design, project)
+            self.assertIn('- format: youtube_banner', lock)
+            (project / 'design_spec.md').write_text(design, encoding='utf-8')
+            old_lock = lock.replace('youtube_banner', 'yt_banner')
+            (project / 'spec_lock.md').write_text(old_lock, encoding='utf-8')
+            self.assertEqual(validate_project_artifacts(project)[0], [])
+
+    def test_custom_svg_and_spec_block_directory_inference(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / 'team_letter_20261231'
+            slides = project / 'svg_output'
+            slides.mkdir(parents=True)
+            (slides / '01_custom.svg').write_text('<svg viewBox="0 0 815 605"/>', encoding='utf-8')
+            info = project_utils.get_project_info(project)
+            self.assertEqual((info['name'], info['format']), ('team_letter', 'unknown'))
+            design = (MINIMAL.replace('PPT 16:9', 'Custom')
+                      .replace('1280 720', '815 605').replace('1280 × 720', '815 × 605'))
+            self.assertIn('0 0 815 605', compile_design(design, project))
+            (project / 'design_spec.md').write_text(design, encoding='utf-8')
+            self.assertEqual(project_utils.get_project_info(project)['format'], 'unknown')
+
+    def test_safe_chart_areas_and_positive_grid_cells(self) -> None:
+        for alias, key, area in (
+            ('fb_banner', 'fb_cover', positions.ChartArea(133, 32, 687, 280)),
+            ('yt_banner', 'youtube_banner', positions.ChartArea(507, 509, 2053, 932)),
+        ):
+            with self.subTest(alias=alias):
+                coord = positions.CoordinateSystem(alias)
+                self.assertEqual(coord.canvas_format, key)
+                self.assertEqual(coord.chart_area, area)
+                for cell in positions.GridLayoutCalculator(coord).calculate(2, 2):
+                    self.assertGreater(cell.width, 0)
+                    self.assertGreater(cell.height, 0)
+                    self.assertTrue(area.x_min <= cell.x < cell.x + cell.width <= area.x_max)
+                    self.assertTrue(area.y_min <= cell.y < cell.y + cell.height <= area.y_max)
+        args = ['calc', 'grid', '--canvas', 'fb_banner', '--rows', '2', '--cols', '2']
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(positions.main([*args, '--area', '0,0,400,300']), 0)
+        self.assertIn('820×312', output.getvalue())
+        self.assertIn('(0.0, 0.0) - (400.0, 300.0)', output.getvalue())
+        for flags in (['--canvas', 'garbage'], ['--rows', '0'], ['--cols', '-2'],
+                      ['--padding', '114'], ['--gap', '560'], ['--area', '0,0,60,180']):
+            with self.subTest(flags=flags), contextlib.redirect_stderr(io.StringIO()), \
+                    self.assertRaises(SystemExit) as exc:
+                positions.main([*args, *flags])
+            self.assertEqual(exc.exception.code, 2)
+
+    def test_alias_checks_directly_and_through_all_projects_and_export(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / 'team_letter_20261231'
+            svg = project / 'svg_output' / '01_cover.svg'
+            svg.parent.mkdir(parents=True)
+            svg.write_text(PAGE.replace('1280 720', '1280 800'), encoding='utf-8')
+            checker = SVGQualityChecker(quick_generate=True)
+            with contextlib.redirect_stdout(io.StringIO()):
+                errors = checker.check_file(str(svg), 'yt_banner')['errors']
+            self.assertTrue(any('viewBox mismatch' in e and '2560 1440' in e for e in errors), errors)
+            self.assertTrue(project_utils.validate_svg_viewbox([svg], 'yt_banner'))
+            with patch.object(sys, 'argv', ['checker', '--all', tmp, '--format', '16x10']), \
+                    patch.object(SVGQualityChecker, 'check_directory') as check, \
+                    contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+                quality_cli.main()
+            check.assert_called_once_with(str(project), 'ppt1610')
+            self.assertEqual(export_cli._project_name(project), 'team_letter')
+            check_args = ['checker', str(project), '--quick-generate', '--canonical-authoring',
+                          '--stage', 'final', '--receipt', 'json', '--format', '16x10', '--no-animations']
+            with patch.object(sys, 'argv', check_args), contextlib.redirect_stdout(io.StringIO()) as out, \
+                    self.assertRaises(SystemExit) as checked:
+                quality_cli.main()
+            self.assertEqual(checked.exception.code, 0, out.getvalue())
+            output = project / 'slides.pptx'
+            args = [str(project), '--quick-generate', '--no-animations', '--no-notes', '-o', str(output)]
+            with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(out):
+                self.assertEqual(export_cli.main([*args, '--format', '16x10']), 0, out.getvalue())
+                self.assertNotEqual(export_cli.main([*args, '--format', 'yt_banner']), 0)
+            self.assertIn('2560 1440', out.getvalue())
+            with zipfile.ZipFile(output) as package:
+                size = ET.fromstring(package.read('ppt/presentation.xml')).find('{*}sldSz')
+                self.assertEqual((int(size.get('cx')), int(size.get('cy'))), dimensions.get_slide_dimensions('ppt1610'))
+
     def test_confirm_ui_catalogs_cover_all_registered_formats_in_four_languages(self) -> None:
         static_path = SCRIPTS_DIR / 'confirm_ui' / 'static' / 'catalogs.json'
         static_data = json.loads(static_path.read_text(encoding='utf-8'))
-        static_canvas = {item['id']: item for item in static_data['canvas']}
-        self.assertEqual(list(static_canvas.keys()), list(config.CANVAS_FORMATS.keys()))
-
         with tempfile.TemporaryDirectory() as tmp:
             client = server.create_app(tmp, idle_timeout=0).test_client()
-            served = client.get('/api/catalogs').get_json()['canvas']
-        self.assertEqual([item['id'] for item in served], list(config.CANVAS_FORMATS.keys()))
-
-        for item in served:
-            fmt = config.CANVAS_FORMATS[item['id']]
-            with self.subTest(fmt=item['id']):
+            served = client.get('/api/catalogs').get_json()
+        self.assertEqual(served['canvas'], static_data['canvas'])
+        for source in (static_data, served):
+            self.assertEqual(source['canvas_aliases'], project_utils.CANVAS_FORMAT_ALIASES)
+            groups = source['canvas_groups']
+            self.assertEqual([g['group_en'] for g in groups], [
+                'Slides', 'Social', 'Covers & Headers', 'Print & E-Commerce', 'Displays & Signage',
+            ])
+            self.assertEqual([key for g in groups for key in g['ids']], list(config.CANVAS_FORMATS))
+            self.assertEqual([item['id'] for item in source['canvas']], list(config.CANVAS_FORMATS))
+            for lang in ('zh', 'zh_tw', 'en', 'ja'):
+                self.assertTrue(all(g[f'group_{lang}'].strip() for g in groups))
+                self.assertIn('96 px/in', source['canvas_print_scale'][f'desc_{lang}'])
+            for item in source['canvas']:
+                fmt = config.CANVAS_FORMATS[item['id']]
                 self.assertEqual(item['dim'], fmt['dimensions'])
                 self.assertEqual(item['viewbox'], fmt['viewbox'])
                 for lang in ('zh', 'zh_tw', 'en', 'ja'):
                     self.assertTrue(item[f'label_{lang}'].strip())
                     self.assertTrue(item[f'use_{lang}'].strip())
+
+    def test_catalog_refreshes_dimensions_and_viewbox_together(self) -> None:
+        with patch.dict(config.CANVAS_FORMATS['ppt169'], dimensions='999×777', viewbox='0 0 999 777'):
+            live = server._build_catalogs()['canvas'][0]
+        self.assertEqual((live['dim'], live['viewbox']), ('999×777', '0 0 999 777'))
+
+    def test_canvas_use_descriptions_match_registered_geometry(self) -> None:
+        entries = {item['id']: item for item in server._build_catalogs()['canvas']}
+        for key, required, obsolete in (
+            ('fb_cover', '133..687', '640×312|活动封面|活動封面'),
+            ('youtube_banner', '1546×423', 'multi-line'),
+            ('linkedin_banner', 'personal profile', 'company|企业|企業'),
+            ('business_card', '3.5×2 in', '90×54|badge'),
+            ('ecommerce_detail', '1:2', 'DL|rack'),
+        ):
+            with self.subTest(key=key):
+                self.assertIn(required, config.CANVAS_FORMATS[key]['use_case'])
+                self.assertIn(required, entries[key]['use_en'])
+                self.assertNotRegex(' '.join(entries[key].values()), obsolete)
 
     def test_pptx_dimensions_and_viewbox_detection_cover_all_formats(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

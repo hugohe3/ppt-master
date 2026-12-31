@@ -35,21 +35,11 @@ from pathlib import Path
 from typing import Dict, List, Tuple, Optional, Any
 from dataclasses import dataclass
 
+from config import CANVAS_FORMATS, LAYOUT_MARGINS
 from console_encoding import configure_utf8_stdio
+from project_utils import normalize_canvas_format
 
 configure_utf8_stdio()
-
-# Import canvas format configuration
-try:
-    from project_utils import CANVAS_FORMATS
-except ImportError:
-    # Use built-in definitions if import fails
-    CANVAS_FORMATS = {
-        'ppt169': {'name': 'PPT 16:9', 'dimensions': '1280×720', 'viewbox': '0 0 1280 720'},
-        'ppt43': {'name': 'PPT 4:3', 'dimensions': '1024×768', 'viewbox': '0 0 1024 768'},
-        'xiaohongshu': {'name': 'Xiaohongshu (RED)', 'dimensions': '1242×1660', 'viewbox': '0 0 1242 1660'},
-        'moments': {'name': 'WeChat Moments', 'dimensions': '1080×1080', 'viewbox': '0 0 1080 1080'},
-    }
 
 
 # =============================================================================
@@ -88,29 +78,19 @@ class CoordinateSystem:
             canvas_format: Canvas format (ppt169, ppt43, xiaohongshu, moments, etc.)
             chart_area: Chart area; uses default values if not specified
         """
-        self.canvas_format = canvas_format
-
-        # Parse canvas dimensions
-        if canvas_format in CANVAS_FORMATS:
-            viewbox = CANVAS_FORMATS[canvas_format]['viewbox']
-            parts = viewbox.split()
-            self.canvas_width = int(parts[2])
-            self.canvas_height = int(parts[3])
-        else:
-            self.canvas_width = 1280
-            self.canvas_height = 720
-
-        # Set chart area (default with margins)
-        if chart_area:
-            self.chart_area = chart_area
-        else:
-            # Default chart area: left/right margin 140px, top/bottom margin 150px
-            self.chart_area = ChartArea(
-                x_min=140,
-                y_min=150,
-                x_max=self.canvas_width - 120,
-                y_max=self.canvas_height - 120
-            )
+        self.canvas_format = normalize_canvas_format(canvas_format) if isinstance(canvas_format, str) else ''
+        canvas = CANVAS_FORMATS.get(self.canvas_format)
+        if canvas is None:
+            raise ValueError(f"Unsupported canvas format: {canvas_format}")
+        self.canvas_width = canvas['width']
+        self.canvas_height = canvas['height']
+        margins = LAYOUT_MARGINS[self.canvas_format]
+        self.chart_area = chart_area or ChartArea(
+            x_min=margins['left'],
+            y_min=margins['top'],
+            x_max=self.canvas_width - margins['right'],
+            y_max=self.canvas_height - margins['bottom'],
+        )
 
     def data_to_svg_x(self, data_x: float, x_range: Tuple[float, float]) -> float:
         """
@@ -724,12 +704,16 @@ class GridLayoutCalculator:
         """
         area = self.coord.chart_area
 
+        if rows <= 0 or cols <= 0:
+            raise ValueError("Grid rows and columns must be positive")
         # Calculate available area
         available_width = area.width - 2 * padding - (cols - 1) * gap
         available_height = area.height - 2 * padding - (rows - 1) * gap
 
         cell_width = available_width / cols
         cell_height = available_height / rows
+        if not all(math.isfinite(size) and round(size, 1) > 0 for size in (cell_width, cell_height)):
+            raise ValueError("Grid cell width and height must be positive after padding and gaps")
 
         results = []
         index = 1
@@ -1489,15 +1473,16 @@ Common commands:
         parser.error(str(exc))
 
     if args.command == 'calc':
-        # Parse chart area
-        chart_area = None
-        if hasattr(args, 'area') and args.area:
-            parts = args.area
-            chart_area = ChartArea(parts[0], parts[1], parts[2], parts[3])
+        if args.chart_type in ('bar', 'line', 'grid'):
+            if args.area is not None and len(args.area) != 4:
+                parser.error('--area requires x_min,y_min,x_max,y_max')
+            try:
+                coord = CoordinateSystem(args.canvas, ChartArea(*args.area) if args.area else None)
+            except ValueError as exc:
+                parser.error(str(exc))
+            dimensions = CANVAS_FORMATS[coord.canvas_format]['dimensions']
 
         if args.chart_type == 'bar':
-            canvas = args.canvas if hasattr(args, 'canvas') else 'ppt169'
-            coord = CoordinateSystem(canvas, chart_area)
             calc = BarChartCalculator(coord)
             data = args.data
 
@@ -1528,7 +1513,7 @@ Common commands:
             print(f"\n=== Bar Chart Coordinate Calculation ===")
             if args.gap_width is not None:
                 print(f"Category layout: PowerPoint slots, gap_width {args.gap_width:g}% (bar width derived)")
-            print(f"Canvas: {CANVAS_FORMATS.get(canvas, {}).get('dimensions', canvas)}")
+            print(f"Canvas: {dimensions}")
             print(f"Chart area: ({coord.chart_area.x_min}, {coord.chart_area.y_min}) - "
                   f"({coord.chart_area.x_max}, {coord.chart_area.y_max})")
             print(f"Value scale: {scale_source}")
@@ -1554,8 +1539,6 @@ Common commands:
             print(calc.format_table(points))
 
         elif args.chart_type == 'line':
-            canvas = args.canvas if hasattr(args, 'canvas') else 'ppt169'
-            coord = CoordinateSystem(canvas, chart_area)
             calc = LineChartCalculator(coord)
             data = args.data
             x_range = args.x_range
@@ -1566,17 +1549,18 @@ Common commands:
                 points = slot_midpoint_points(points, coord)
 
             print(f"\n=== Line / Scatter Chart Coordinate Calculation ===")
-            print(f"Canvas: {CANVAS_FORMATS.get(canvas, {}).get('dimensions', canvas)}")
+            print(f"Canvas: {dimensions}")
             print(calc.format_table(points))
 
         elif args.chart_type == 'grid':
-            canvas = args.canvas if hasattr(args, 'canvas') else 'ppt169'
-            coord = CoordinateSystem(canvas, chart_area)
             calc = GridLayoutCalculator(coord)
-            cells = calc.calculate(args.rows, args.cols, args.padding, args.gap)
+            try:
+                cells = calc.calculate(args.rows, args.cols, args.padding, args.gap)
+            except ValueError as exc:
+                parser.error(str(exc))
 
             print(f"\n=== Grid Layout Calculation ({args.rows}x{args.cols}) ===")
-            print(f"Canvas: {CANVAS_FORMATS.get(canvas, {}).get('dimensions', canvas)}")
+            print(f"Canvas: {dimensions}")
             print(calc.format_table(cells))
 
         else:
@@ -1628,7 +1612,7 @@ Common commands:
     elif args.command == 'from-json':
         try:
             from_json_config(args.config_file)
-        except _NonFiniteNumberError as exc:
+        except ValueError as exc:
             parser.error(str(exc))
 
     else:
