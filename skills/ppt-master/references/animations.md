@@ -15,12 +15,13 @@ Page authoring establishes the two slide states for Morph and the groups that ca
 | Ambient motion behind a fixed foreground | Group the moving image or atmosphere layer and frame both ends of the preset `path_*` travel | Page authoring, then §4.1 |
 | Carousel, counting numerals, parallax depth, click-to-reveal | §4.2 illustrates recurring combinations of page states, paths, and shape triggers | Page authoring and motion pass |
 | Unattended looping playback | `--auto-advance <seconds>`, optionally with `-t none`; add `--kiosk` when the show must loop and ignore clicks (signage, a touch guide navigated by its own buttons) | Export; §3 |
-| A transition or object animation needs an audible cue | Optional `transition.sound` or object `sound`, selected only after the visual solution is complete and synced from the global library; a narrated MP4 uses either the verified native-export mix or explicit slideshow capture, never both | Post-motion; §2.2 |
+| A transition or object animation needs an audible cue | Optional `transition.sound` or object `sound`, selected after visual motion is final and synced from the global library; narrated MP4 uses either verified native mix or explicit capture, never both | Post-motion; §2.2 |
+| Dense reading/discussion deck (boardroom, consulting, financial/policy review) | Transition-only (`-a none`) for immediate scanning | Export; §1 |
 | Nothing should move | `--no-animations` | Export, §2 |
 
-**Hard rule — Morph geometry precedes pairing**. Where a subject continues across slides, author both states and record compatible direct-root group IDs even for static delivery. For deterministic playback, declare pairs in `animations.json` (§2.1). `-t morph` alone relies on PowerPoint heuristics.
+**Hard rule — Morph geometry precedes pairing**. Author both states and compatible direct-root group IDs even for static delivery; declare pairs in `animations.json` (§2.1), as `-t morph` relies on PowerPoint heuristics.
 
-Choose motion per page from its communication job.
+Match motion to each page's communication job; dense reading/discussion decks default to transition-only unless staged reveals are requested.
 
 ---
 

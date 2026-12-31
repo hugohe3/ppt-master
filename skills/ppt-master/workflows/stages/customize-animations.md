@@ -47,7 +47,7 @@ For requests other than all-motion disable, first validate existing sidecars wit
 
 **Hard rule — existing visible-layer boundary**: regroup only under §2 visual equivalence; never create or modify a crop, comparison layer, scrim, lens, hotspot, annotation, or other visible image state for motion. When a required state is missing and ordinary Slide-local authoring can supply it, return to page authoring, refresh notes when affected, then resume; when a structural boundary prevents that, simplify a non-binding suggestion to legal units, a page transition, or `none`, and let an explicit requirement follow failure recovery.
 
-**No-op boundary**: return without creating a sidecar only when the resolved decision is static/transition-only or explicitly disabled (for an existing sidecar, follow the intent table above). When Custom Animations is enabled for an ordinary Generate run, author and validate `animations.json` before returning to export.
+**No-op boundary**: skip creating a sidecar when static, disabled, or transition-only (dense reading/discussion decks per [`animations.md`](../../references/animations.md) omit `groups` unless staged reveals are requested); for existing sidecars follow the table above. Otherwise author and validate `animations.json` before export.
 
 ---
 

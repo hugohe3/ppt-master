@@ -14,7 +14,7 @@ Choose native capabilities by content without quotas ([`executor-base.md`](../..
 
 - **Unrestricted by default**: upfront user constraints bind; everything unspecified starts unrestricted without pausing (pause only on user interruption or an unresolved hard prerequisite). Never create root `design_spec.md`, `spec_lock.md`, or `confirm_ui/` artifacts; follow [`artifact-ownership.md`](../../references/artifact-ownership.md).
 - **Production defaults** (explicit user instructions always win):
-  - Ordinary slide decks: Speaker Notes **ON**, Custom Animations **ON**, Narration Audio **OFF**.
+  - Ordinary slide decks: Speaker Notes **ON**, Custom Animations **ON** (transition-only `-a none` for dense reading/discussion decks per [`animations.md`](../../references/animations.md)), Narration Audio **OFF**.
   - Static non-slide surfaces (print, stationery, covers, standees, static social cards per [`surface-archetypes.md`](../../references/surface-archetypes.md) §1): Speaker Notes **OFF**, Custom Animations **OFF** (pass `--no-notes --no-animations`).
   - Silent auto-running LED/signage: Speaker Notes **OFF**, Custom Animations **ON**. Recorded/narrated video follows [`video-design.md`](../../references/video-design.md) §3 (narration requires notes).
   - Image to PPTX keeps notes and animations **OFF** unless requested; Beautify follows [`beautify-pptx.md`](./beautify-pptx.md) §5.
