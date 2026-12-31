@@ -24,9 +24,11 @@ import posixpath
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any, get_type_hints
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
+from pptx_to_svg.slide_to_svg import _roundtrip_chart_package
 from pptx_transitions import (
     MorphPairExpectation,
     create_transition_xml,
@@ -34,6 +36,7 @@ from pptx_transitions import (
 )
 from svg_to_pptx.drawingml.converter import convert_svg_to_slide_shapes
 from svg_to_pptx.native_objects import stamp_native_fallback_baseline
+from tests.test_pptx_opc_validation import _write_slides
 
 
 NS = {
@@ -79,6 +82,9 @@ def _blob(data: bytes) -> dict:
 
 
 class NativeChartRoundtripIdentityTests(unittest.TestCase):
+    def test_chart_package_annotations_resolve(self) -> None:
+        self.assertEqual(get_type_hints(_roundtrip_chart_package)["return"], dict[str, Any] | None)
+
     def _export(self, body: str, **options: object) -> tuple:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -159,8 +165,10 @@ class NativeChartRoundtripIdentityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             pptx = Path(temporary) / "morph.pptx"
             with ZipFile(pptx, "w") as archive:
-                archive.writestr("ppt/slides/slide1.xml", ET.tostring(source))
-                archive.writestr("ppt/slides/slide2.xml", ET.tostring(destination))
+                _write_slides(archive, {
+                    "ppt/slides/start.xml": ET.tostring(source),
+                    "ppt/slides/end.xml": ET.tostring(destination),
+                })
             validate_pptx_morph_pairs(pptx, [MorphPairExpectation(1, 2, "chart")])
 
     def test_rebuilt_chart_respects_source_scope(self) -> None:

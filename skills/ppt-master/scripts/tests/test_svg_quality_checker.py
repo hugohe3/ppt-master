@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from typing import get_type_hints
 from unittest.mock import patch
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
@@ -48,6 +49,18 @@ def _empty_result() -> dict:
 
 
 class SlideJumpReviewTests(unittest.TestCase):
+    def test_checker_annotations_resolve(self) -> None:
+        for function, parameter in (
+            (checker_module._canvas_surface_profile, 'canvas'),
+            (checker_module._non_slide_advisory_min_px, 'canvas_id'),
+            (SVGQualityChecker._check_body_readability, 'canvas'),
+            (SVGQualityChecker._check_hyperlinks, 'root'),
+        ):
+            with self.subTest(function=function.__name__):
+                hints = get_type_hints(function)
+                self.assertIn(parameter, hints)
+                self.assertIn('return', hints)
+
     def test_only_a_shared_numbered_group_needs_destination_review(self) -> None:
         def check(href, labels):
             with tempfile.TemporaryDirectory() as tmp:

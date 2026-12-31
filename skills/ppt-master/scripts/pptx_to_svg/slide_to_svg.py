@@ -28,6 +28,7 @@ import hashlib
 import json
 import posixpath
 from dataclasses import dataclass, field
+from typing import Any
 from xml.etree import ElementTree as ET
 
 from pptx_shapes import (
