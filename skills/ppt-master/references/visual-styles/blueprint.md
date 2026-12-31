@@ -8,7 +8,7 @@ Engineering schematic — thin line work on dark blueprint paper, isometric proj
 
 - Shape language: outline components in thin, uniform strokes with crisp corners. Isometric or axonometric projection can reveal structure.
 - Composition geometry: let the schematic be the layout — a full-page annotated drawing as the skeleton with content hung on leader lines; a circular detail blow-up linked to its source; dimension-line brackets framing a hero figure; an isometric exploded stack for structure or sequence; a drawing-sheet title block anchoring one corner.
-- Decoration: the engineering-drawing vocabulary — dimension lines, leader arrows, component codes, coordinate labels, a faint gridline backdrop under everything. Annotation *is* the decoration.
+- Decoration: engineering-drawing vocabulary — dimension lines, leader arrows, component codes, coordinate labels, and an optional wide-spaced, ultra-faint native SVG grid backdrop (avoid dense fine-mesh rasters that compete with labels). Annotation *is* the decoration.
 - Whitespace: the grid breathes through; let line work float on the dark field with measured spacing.
 
 ## 2. Typography character

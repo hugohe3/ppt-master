@@ -132,7 +132,7 @@ For `license_tier: attribution-required`, every slide using the asset carries a 
 
 ## 8. Failure Handling & Handoff
 
-Extends [`image-base.md`](./image-base.md) §3 through the §5 replacement ladder (exhausted candidates → `Needs-Manual`; provider/network failures → retryable `Failed`; failed promoted original → `Needs-Selection`; exit codes in [`image.md`](../scripts/docs/image.md)). Never rewrite locked §VIII `Reference` after search; record actual details in `image_sources.json` (Executor enforces `license_tier` per §1 and §7; `svg_quality_checker.py` verifies author on `attribution-required` images and requires the CC license token in the same visible text block for CC licenses, while non-CC license terms and provider/source fidelity remain editorial checks).
+Extends [`image-base.md`](./image-base.md) §3 through the §5 replacement ladder (exhausted candidates → `Needs-Manual`; provider/network failures → retryable `Failed`; failed promoted original → `Needs-Selection`; exit codes in [`image.md`](../scripts/docs/image.md)). When a provider reports rate-limiting or temporary server busy (`HTTP 429`, `cirrussearch-too-busy-error`, `ratelimited`), switch providers, use already-fetched candidates, or replan within the workflow instead of writing custom scraping scripts or repeatedly retrying the throttled provider. Never rewrite locked §VIII `Reference` after search; record actual details in `image_sources.json` (Executor enforces `license_tier` per §1 and §7; `svg_quality_checker.py` verifies author on `attribution-required` images and requires the CC license token in the same visible text block for CC licenses, while non-CC license terms and provider/source fidelity remain editorial checks).
 
 ## 9. Task Completion Checkpoint
 
