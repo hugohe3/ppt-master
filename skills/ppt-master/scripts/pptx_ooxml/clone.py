@@ -48,10 +48,10 @@ from .ooxml import (
     SLIDE_REL_TYPE,
     SlideRef,
     _normalize_part,
-    _parse_slide_refs,
     _qn,
     _rels_name_for_part,
     _xml_bytes,
+    parse_slide_refs,
 )
 from .package import (
     _add_content_type_override,
@@ -138,6 +138,7 @@ def _is_shared(rel_type: str | None) -> bool:
 def _clone_part_private_deps(
     rels_root: ET.Element,
     *,
+    source_owner_part: str,
     owner_part: str,
     entries: dict[str, bytes],
     content_root: ET.Element,
@@ -157,17 +158,19 @@ def _clone_part_private_deps(
         target = rel.attrib.get("Target")
         if not target:
             raise RuntimeError(
-                f"{owner_part} relationship {rel.attrib.get('Id')!r} has no Target"
+                f"{source_owner_part} relationship {rel.attrib.get('Id')!r} has no Target"
             )
-        source_part = _normalize_part(target, owner_part)
+        source_part = _normalize_part(target, source_owner_part)
         if source_part not in entries:
             raise RuntimeError(
-                f"{owner_part} relationship {rel.attrib.get('Id')!r} targets "
+                f"{source_owner_part} relationship {rel.attrib.get('Id')!r} targets "
                 f"missing part {source_part}"
             )
-        if _is_shared(rel_type) or rel_type in skipped_rel_types:
+        if rel_type in skipped_rel_types:
             continue
-        if source_part.startswith("ppt/media/"):
+        if _is_shared(rel_type) or source_part.startswith("ppt/media/"):
+            if posixpath.dirname(source_owner_part) != posixpath.dirname(owner_part):
+                rel.set("Target", _relative_target(owner_part, source_part))
             continue
         content_type = _override_content_type(content_root, source_part)
 
@@ -190,6 +193,7 @@ def _clone_part_private_deps(
                     ) from exc
                 _clone_part_private_deps(
                     sub_rels_root,
+                    source_owner_part=source_part,
                     owner_part=new_part,
                     entries=entries,
                     content_root=content_root,
@@ -209,6 +213,7 @@ def deep_clone_slide_private_parts(
     entries: dict[str, bytes],
     content_root: ET.Element,
     allocate: Callable[[str], str],
+    source_slide_part: str | None = None,
     skipped_rel_types: frozenset[str] = SKIPPED_REL_TYPES,
 ) -> dict[str, str]:
     """Give one cloned slide private copies of its private dependency parts.
@@ -221,6 +226,7 @@ def deep_clone_slide_private_parts(
     cloned: dict[str, str] = {}
     _clone_part_private_deps(
         slide_rels_root,
+        source_owner_part=source_slide_part or new_slide_part,
         owner_part=new_slide_part,
         entries=entries,
         content_root=content_root,
@@ -740,6 +746,7 @@ def clone_presentation_slides(
     *,
     package_overrides: dict[str, bytes] | None = None,
     discarded_shape_links: dict[int, set[str]] | None = None,
+    expected_source_parts: tuple[str, ...] | None = None,
 ) -> None:
     """Clone an ordered source-slide roster into canonical output slide parts.
 
@@ -756,10 +763,10 @@ def clone_presentation_slides(
             for info in archive.infolist()
             if not info.is_dir()
         }
-        slide_refs = {
-            slide.index: slide
-            for slide in _parse_slide_refs(archive)
-        }
+        try:
+            slide_refs = parse_slide_refs(archive, expected_parts=expected_source_parts)
+        except ValueError as exc:
+            raise RuntimeError(f"Invalid source presentation: {exc}") from exc
     for part_name, payload in (package_overrides or {}).items():
         if part_name not in entries:
             raise RuntimeError(
@@ -850,6 +857,16 @@ def clone_presentation_slides(
                     f"custom show action {node.get('action')!r}; page planning removes "
                     "custom shows; remove the action or its object before export"
                 )
+        # Check dependencies against the source roster before jumps refer to
+        # output slides that may not have been written yet.
+        cloned_parts = deep_clone_slide_private_parts(
+            relationships_root,
+            source_slide_part=source_ref.part_name,
+            new_slide_part=output_part,
+            entries=entries,
+            content_root=content_root,
+            allocate=allocate,
+        )
         _remap_slide_jump_relationships(
             slide_root,
             relationships_root,
@@ -861,14 +878,6 @@ def clone_presentation_slides(
             self_source_part=source_ref.part_name,
             self_output_part=output_part,
             fail_on_non_jump_slide_relationships=True,
-        )
-        cloned_parts = deep_clone_slide_private_parts(
-            relationships_root,
-            new_slide_part=output_part,
-            entries=entries,
-            content_root=content_root,
-            allocate=allocate,
-            skipped_rel_types=frozenset({SLIDE_REL_TYPE}),
         )
         _remap_cloned_xml_part_slide_jumps(
             entries,

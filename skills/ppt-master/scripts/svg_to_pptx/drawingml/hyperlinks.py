@@ -18,6 +18,7 @@ Dependencies:
 
 from __future__ import annotations
 
+import posixpath
 import re
 
 from hyperlink_contract import (
@@ -54,7 +55,16 @@ def register_hyperlink(
     )
     if target.kind == "slide":
         relationship_type = SLIDE_REL_TYPE
-        relationship_target = f"slide{target.slide_number}.xml"
+        if ctx.slide_refs is None:
+            # Standalone shape conversion has no base package.
+            relationship_target = f"slide{target.slide_number}.xml"
+        else:
+            try:
+                current_slide_part = ctx.slide_refs[ctx.slide_num].part_name
+                target_part = ctx.slide_refs[target.slide_number].part_name
+            except KeyError as exc:
+                raise ValueError(f"Missing output slide {exc.args[0]} for link {raw_target!r}") from exc
+            relationship_target = posixpath.relpath(target_part, posixpath.dirname(current_slide_part))
         target_mode = None
         action = SLIDE_JUMP_ACTION
     else:

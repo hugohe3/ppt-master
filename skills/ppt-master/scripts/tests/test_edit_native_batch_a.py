@@ -10,7 +10,6 @@ from __future__ import annotations
 import copy
 import io
 import json
-import posixpath
 import sys
 import tempfile
 import unittest
@@ -32,9 +31,11 @@ from pptx.util import Inches  # noqa: E402
 from pptx_animations import create_sequence_timing_xml  # noqa: E402
 import notes_to_audio  # noqa: E402
 from pptx_delivery_check import audit_pptx_delivery  # noqa: E402
+from pptx_ooxml.ooxml import _normalize_part, parse_slide_refs  # noqa: E402
 from pptx_to_svg.converter import ConvertOptions, convert_pptx_to_svg  # noqa: E402
 from svg_to_pptx.pptx_package import cli, narration  # noqa: E402
 from svg_to_pptx.pptx_package.discovery import find_notes_files  # noqa: E402
+from tests.test_roundtrip_slide_parts import rename_slide_parts  # noqa: E402
 
 NS = {
     'p': 'http://schemas.openxmlformats.org/presentationml/2006/main',
@@ -54,11 +55,11 @@ def _fragment(xml: str) -> ET.Element:
 
 
 def _note(archive: zipfile.ZipFile, slide: int) -> tuple[str | None, str]:
-    part = f'ppt/slides/slide{slide}.xml'
-    rels = ET.fromstring(archive.read(f'ppt/slides/_rels/slide{slide}.xml.rels'))
+    ref = parse_slide_refs(archive)[slide]
+    rels = ET.fromstring(archive.read(ref.rels_name))
     for rel in rels:
         if rel.get('Type', '').endswith('/notesSlide'):
-            target = posixpath.normpath(posixpath.join(posixpath.dirname(part), rel.get('Target')))
+            target = _normalize_part(rel.get('Target'), ref.part_name)
             root = ET.fromstring(archive.read(target))
             return target, ' '.join(node.text or '' for node in root.findall('.//a:t', NS))
     return None, ''
@@ -129,7 +130,54 @@ class EditNativeBatchATests(unittest.TestCase):
 
     def _slide(self, path: Path, number: int = 1) -> ET.Element:
         with zipfile.ZipFile(path) as archive:
-            return ET.fromstring(archive.read(f'ppt/slides/slide{number}.xml'))
+            ref = parse_slide_refs(archive)[number]
+            return ET.fromstring(archive.read(ref.part_name))
+
+    def test_reordered_preserved_animation_and_explicit_removal(self) -> None:
+        timing = create_sequence_timing_xml([(2, 0, 'entrance_fade')]).replace('presetID="10"', 'presetID="999"')
+        source = self._source(count=2, timing=timing)
+        rename_slide_parts(source, ['slide2.xml', 'slide1.xml'])
+        project = self._import(source)
+        self._config(project, slides={'slide_02': {'animation': {'effect': 'none'}}})
+        output, *_ = self._export(project)
+        with zipfile.ZipFile(source) as original, zipfile.ZipFile(output) as archive:
+            refs = parse_slide_refs(archive, expected_count=2)
+            self.assertEqual(refs, parse_slide_refs(original))
+            first = archive.read(refs[1].part_name)
+            self.assertIn(b'presetID="999"', first)
+            self.assertEqual(first, original.read(refs[1].part_name))
+            self.assertIsNone(ET.fromstring(archive.read(refs[2].part_name)).find('p:timing', NS))
+
+    def test_replacement_narration_follows_logical_slides(self) -> None:
+        source = self._source(count=2)
+        rename_slide_parts(source, ['slide5.xml', 'page.xml'])
+        project = self._import(source)
+        for stem in ('slide_01', 'slide_02'):
+            self._audio(project, stem)
+        narrated, *_ = self._export(project, '--recorded-narration', 'audio')
+        imported = self._import(narrated, 'reimported')
+        replacements = {
+            i: self._audio(imported, f'slide_{i:02}', sample=i * 100).read_bytes() for i in (1, 2)
+        }
+        output, *_ = self._export(imported, '--recorded-narration', 'audio')
+        with zipfile.ZipFile(output) as archive, zipfile.ZipFile(source) as original:
+            refs = parse_slide_refs(archive, expected_count=2)
+            self.assertEqual(refs, parse_slide_refs(original))
+            audio_parts = set()
+            for index, ref in refs.items():
+                root = ET.fromstring(archive.read(ref.part_name))
+                self.assertEqual(len(root.findall('.//p:audio', NS)), 1)
+                transition = root.find('p:transition', NS)
+                self.assertEqual(transition.get('advClick'), '0')
+                self.assertGreater(int(transition.get('advTm')), 0)
+                rels = ET.fromstring(archive.read(ref.rels_name))
+                audio, = [rel for rel in rels if rel.get('Type').endswith('/audio')]
+                media, = [rel for rel in rels if rel.get('Type').endswith('/media')]
+                self.assertEqual(audio.get('Target'), media.get('Target'))
+                part = _normalize_part(audio.get('Target'), ref.part_name)
+                self.assertEqual(archive.read(part), replacements[index])
+                audio_parts.add(part)
+            self.assertEqual(audio_parts, {name for name in archive.namelist() if name.endswith('.wav')})
 
     def test_a1_animation_and_default_changes_do_not_replace_source_transition(self) -> None:
         source = self._source()
@@ -276,8 +324,9 @@ class EditNativeBatchATests(unittest.TestCase):
         # Keep an unrelated audio shape sharing the original audio part.
         source = imported / 'sources/source.pptx'
         with zipfile.ZipFile(source) as archive:
+            part = parse_slide_refs(archive)[1].part_name
             entries = {name: archive.read(name) for name in archive.namelist()}
-        root = ET.fromstring(entries['ppt/slides/slide1.xml'])
+        root = ET.fromstring(entries[part])
         other = copy.deepcopy(root.find('.//p:pic', NS))
         other.find('p:nvPicPr/p:cNvPr', NS).attrib.update(id='99', name='Unrelated sound')
         # This shape deliberately has neither the new marker nor the legacy geometry.
@@ -290,7 +339,7 @@ class EditNativeBatchATests(unittest.TestCase):
         other_timing.find('.//p:cTn', NS).set('id', '99')
         other_timing.find('.//p:spTgt', NS).set('spid', '99')
         root.find('.//p:cTn[@nodeType="tmRoot"]/p:childTnLst', NS).append(other_timing)
-        entries['ppt/slides/slide1.xml'] = ET.tostring(root)
+        entries[part] = ET.tostring(root)
         shared_source = self.root / 'shared_audio.pptx'
         with zipfile.ZipFile(shared_source, 'w') as archive:
             for name, data in entries.items():
@@ -300,7 +349,7 @@ class EditNativeBatchATests(unittest.TestCase):
         output, *_ = self._export(shared, '--recorded-narration', 'audio')
         with zipfile.ZipFile(output) as archive:
             self.assertEqual(archive.read('ppt/media/narration1.wav'), entries['ppt/media/narration1.wav'])
-            final = ET.fromstring(archive.read('ppt/slides/slide1.xml'))
+            final = ET.fromstring(archive.read(parse_slide_refs(archive)[1].part_name))
             self.assertEqual(len(final.findall('.//p:pic', NS)), 2)
             self.assertEqual(len(final.findall('.//p:audio', NS)), 2)
             retained = next(node for node in final.findall('.//p:audio', NS)
@@ -331,8 +380,8 @@ class EditNativeBatchATests(unittest.TestCase):
     def test_a7_shared_source_notes_allocate_a_private_part(self) -> None:
         source = self._source(count=3, notes=(3,))
         with zipfile.ZipFile(source) as archive:
+            rels_path = parse_slide_refs(archive)[1].rels_name
             entries = {name: archive.read(name) for name in archive.namelist()}
-        rels_path = 'ppt/slides/_rels/slide1.xml.rels'
         rels = ET.fromstring(entries[rels_path])
         ET.SubElement(rels, f"{{{NS['rel']}}}Relationship", {
             'Id': 'rIdNotes', 'Type': NS['r'] + '/notesSlide', 'Target': '../notesSlides/notesSlide1.xml',

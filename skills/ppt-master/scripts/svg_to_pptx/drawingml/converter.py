@@ -13,7 +13,7 @@ from typing import Any
 from xml.etree import ElementTree as ET
 
 from native_payloads import NativePayloadError, hydrate_native_payload_refs
-from pptx_ooxml.ooxml import NS
+from pptx_ooxml.ooxml import NS, SlideRef
 from pptx_ooxml.package import PackagePartRegistry
 from hyperlink_contract import (
     SHAPE_HYPERLINK_ATTR,
@@ -2176,6 +2176,7 @@ def convert_svg_to_slide_shapes(
     resource_root: Path,
     slide_num: int = 1,
     slide_count: int | None = None,
+    slide_refs: dict[int, SlideRef] | None = None,
     verbose: bool = False,
     merge_paragraphs: bool | None = None,
     image_optimize: bool = True,
@@ -2211,6 +2212,7 @@ def convert_svg_to_slide_shapes(
         svg_path: Path to the SVG file.
         slide_num: Slide number (for naming).
         slide_count: Public deck size used to validate ``#slide-N`` targets.
+        slide_refs: Actual output parts in presentation order for package exports.
         verbose: Print progress info.
         merge_paragraphs: Legacy compatibility option. True selects reflow;
             False selects split. Do not combine with ``text_flow``.
@@ -2600,6 +2602,7 @@ def convert_svg_to_slide_shapes(
         source_shape_id_map=source_shape_id_map,
         slide_num=slide_num,
         slide_count=slide_count,
+        slide_refs=slide_refs,
         viewport_width=viewport_width,
         viewport_height=viewport_height,
         svg_dir=Path(svg_path).parent,

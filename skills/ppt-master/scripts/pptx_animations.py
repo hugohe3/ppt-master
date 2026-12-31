@@ -63,7 +63,6 @@ import copy
 import hashlib
 import json
 import math
-import posixpath
 import random
 import re
 import zipfile
@@ -74,6 +73,7 @@ from typing import Any, Mapping, Sequence
 from xml.etree import ElementTree as ET
 
 from console_encoding import configure_utf8_stdio
+from pptx_ooxml.ooxml import _normalize_part, parse_slide_refs
 from pptx_sounds import validate_sound_payload
 from pptx_transitions import (
     LEGACY_TRANSITION_KEYS,
@@ -3526,15 +3526,11 @@ def validate_pptx_animation_package(
     errors: list[str] = []
     try:
         with zipfile.ZipFile(path) as package:
-            names = sorted(
-                name
-                for name in package.namelist()
-                if re.fullmatch(r'ppt/slides/slide\d+\.xml', name)
-            )
-            for name in names:
-                match = re.search(r'slide(\d+)\.xml$', name)
-                if match is not None and int(match.group(1)) in skipped:
+            names = set(package.namelist())
+            for ref in parse_slide_refs(package).values():
+                if ref.index in skipped:
                     continue
+                name = ref.part_name
                 slide_data = package.read(name)
                 try:
                     root = ET.fromstring(slide_data)
@@ -3557,11 +3553,8 @@ def validate_pptx_animation_package(
                 }
                 if not sound_ids:
                     continue
-                slide_leaf = posixpath.basename(name)
-                rels_name = (
-                    f'ppt/slides/_rels/{slide_leaf}.rels'
-                )
-                if rels_name not in package.namelist():
+                rels_name = ref.rels_name
+                if rels_name not in names:
                     errors.append(
                         f'{name}: animation sound relationships are missing'
                     )
@@ -3598,10 +3591,8 @@ def validate_pptx_animation_package(
                             f'{relationship_id} has no target'
                         )
                         continue
-                    target_part = posixpath.normpath(
-                        posixpath.join(posixpath.dirname(name), target)
-                    )
-                    if target_part not in package.namelist():
+                    target_part = _normalize_part(target, name)
+                    if target_part not in names:
                         errors.append(
                             f'{name}: animation sound target is missing: '
                             f'{target_part}'

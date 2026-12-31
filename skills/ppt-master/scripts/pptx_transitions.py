@@ -31,6 +31,7 @@ from typing import Any, Iterable, Mapping, MutableMapping
 from xml.etree import ElementTree as ET
 from xml.sax.saxutils import quoteattr
 
+from pptx_ooxml.ooxml import SlideRef, parse_slide_refs
 from pptx_sounds import validate_sound_payload
 
 try:
@@ -2526,12 +2527,6 @@ def validate_generated_transition_xml(
     return summary
 
 
-def _slide_relationships_part(slide_part: str) -> str:
-    directory = posixpath.dirname(slide_part)
-    filename = posixpath.basename(slide_part)
-    return posixpath.join(directory, "_rels", f"{filename}.rels")
-
-
 def _resolve_slide_relationship_target(
     slide_part: str,
     target: str,
@@ -2594,7 +2589,7 @@ def _package_part_content_type(
 def _validate_transition_sound_package_parts(
     package: zipfile.ZipFile,
     package_names: set[str],
-    slide_part: str,
+    ref: SlideRef,
     slide_xml: bytes,
     *,
     check_payload: bool = True,
@@ -2613,7 +2608,7 @@ def _validate_transition_sound_package_parts(
     if CONTENT_TYPES_PART not in package_names:
         return ["transition sound is missing [Content_Types].xml"]
 
-    relationships_part = _slide_relationships_part(slide_part)
+    relationships_part = ref.rels_name
     if relationships_part not in package_names:
         return [
             f"transition sound is missing slide relationships: "
@@ -2662,7 +2657,7 @@ def _validate_transition_sound_package_parts(
             )
             continue
         target = str(relationship.get("Target") or "")
-        target_part = _resolve_slide_relationship_target(slide_part, target)
+        target_part = _resolve_slide_relationship_target(ref.part_name, target)
         if target_part is None:
             errors.append(
                 f"transition sound relationship {relationship_id} has an "
@@ -2733,13 +2728,8 @@ def validate_pptx_transition_package(
                 )
 
             package_names = set(names)
-            slide_names = sorted(
-                name
-                for name in names
-                if name.startswith("ppt/slides/slide")
-                and name.endswith(".xml")
-            )
-            for slide_name in slide_names:
+            for ref in parse_slide_refs(package).values():
+                slide_name = ref.part_name
                 slide_xml = package.read(slide_name)
                 for problem in validate_slide_transition_xml(slide_xml):
                     errors.append(f"{slide_name}: {problem}")
@@ -2751,7 +2741,7 @@ def validate_pptx_transition_package(
                     sound_errors = _validate_transition_sound_package_parts(
                         package,
                         package_names,
-                        slide_name,
+                        ref,
                         slide_xml,
                         check_payload=check_sound_payloads,
                     )
@@ -2813,12 +2803,12 @@ def validate_pptx_morph_pairs(
     }
     try:
         with zipfile.ZipFile(pptx_path, "r") as package:
-            names = set(package.namelist())
+            slide_refs = parse_slide_refs(package)
             for slide_number in sorted(involved_slides):
-                part = f"ppt/slides/slide{slide_number}.xml"
-                if part not in names:
-                    errors.append(f"{part}: Morph slide part is missing")
+                if slide_number not in slide_refs:
+                    errors.append(f"Morph slide {slide_number} is missing from the presentation")
                     continue
+                part = slide_refs[slide_number].part_name
                 slide_xml = package.read(part)
                 try:
                     slide_shapes[slide_number] = _top_level_shape_types_by_name(
@@ -2840,7 +2830,7 @@ def validate_pptx_morph_pairs(
         )
         if duplicate_names:
             errors.append(
-                f"ppt/slides/slide{slide_number}.xml: duplicate forced-Morph "
+                f"{slide_refs[slide_number].part_name}: duplicate forced-Morph "
                 f"name(s): {', '.join(duplicate_names)}"
             )
 

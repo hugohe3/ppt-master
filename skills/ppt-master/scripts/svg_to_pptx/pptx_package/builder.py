@@ -77,7 +77,23 @@ from pptx_opc_validation import (
 )
 from pptx_workspace import WorkspaceResourceSpec
 from pptx_ooxml.clone import clone_presentation_slides
-from pptx_ooxml.package import PackagePartRegistry, prune_unreferenced_directory_parts
+from pptx_ooxml.ooxml import (
+    CT_NS,
+    NOTES_SLIDE_CONTENT_TYPE,
+    NOTES_SLIDE_REL_TYPE,
+    SLIDE_REL_TYPE,
+    SlideRef,
+    _normalize_part,
+    _rels_name_for_part,
+    _xml_bytes,
+    parse_slide_refs,
+)
+from pptx_ooxml.package import (
+    PackagePartRegistry,
+    _add_content_type_override as _register_override,
+    _max_numeric_rid,
+    prune_unreferenced_directory_parts,
+)
 from language_tags import language_uses_rtl, office_language_tag
 from hyperlink_contract import (
     HYPERLINK_REL_TYPE,
@@ -168,14 +184,8 @@ from .template_validation import validate_pptx_template_package
 SLIDE_LAYOUT_REL_TYPE = (
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout"
 )
-SLIDE_REL_TYPE = (
-    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide"
-)
 SLIDE_MASTER_REL_TYPE = (
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster"
-)
-NOTES_SLIDE_REL_TYPE = (
-    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide"
 )
 THEME_REL_TYPE = (
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"
@@ -216,8 +226,16 @@ for _prefix, _uri in (
 class PptxStructureContext:
     """Resolved base package structure reused when slide XML is regenerated."""
 
+    slide_refs: dict[int, SlideRef]
     slide_layout_targets: dict[int, str]
     slide_master_parts: dict[int, str]
+
+    def slide_ref(self, slide_num: int) -> SlideRef:
+        """Return the actual package parts for one logical output slide."""
+        try:
+            return self.slide_refs[slide_num]
+        except KeyError as exc:
+            raise RuntimeError(f"Missing output slide reference for slide {slide_num}") from exc
 
     def slide_layout_target(self, slide_num: int) -> str:
         """Return the slide layout target for a generated slide."""
@@ -285,13 +303,12 @@ def _relationship_attrs(elem: ET.Element) -> dict[str, str]:
 
 def _resolve_package_target(source_part: str, target: str) -> str:
     """Resolve a relationship target relative to a package part path."""
-    return posixpath.normpath(posixpath.join(posixpath.dirname(source_part), target))
+    return _normalize_part(target, source_part)
 
 
 def _relationships_path_for_part(extract_dir: Path, part_name: str) -> Path:
     """Return the package relationship sidecar path for a part name."""
-    path = Path(part_name)
-    return extract_dir / path.parent / "_rels" / f"{path.name}.rels"
+    return extract_dir / _rels_name_for_part(part_name)
 
 
 def _find_relationship_target(
@@ -299,12 +316,17 @@ def _find_relationship_target(
     rel_type: str,
 ) -> str | None:
     """Find the first relationship target for a relationship type."""
-    if not rels_path.exists():
+    if not rels_path.is_file():
         return None
-    root = ET.parse(rels_path).getroot()
+    try:
+        root = ET.parse(rels_path).getroot()
+    except ET.ParseError as exc:
+        raise TemplateStructureError(f"Invalid relationships XML in {rels_path}: {exc}") from exc
     for elem in root:
         attrs = _relationship_attrs(elem)
         if attrs.get("Type") == rel_type:
+            if attrs.get("TargetMode", "Internal") != "Internal":
+                raise TemplateStructureError(f"Expected an internal {rel_type} relationship in {rels_path}")
             return attrs.get("Target")
     return None
 
@@ -340,30 +362,36 @@ def _find_relationship_id(
     return None
 
 
-def _read_slide_layout_targets(extract_dir: Path, slide_count: int) -> PptxStructureContext:
+def _read_slide_layout_targets(
+    extract_dir: Path, slide_refs: dict[int, SlideRef],
+) -> PptxStructureContext:
     """Read the actual layout relationship target for every generated slide."""
     slide_layout_targets: dict[int, str] = {}
     slide_master_parts: dict[int, str] = {}
-    rels_dir = extract_dir / "ppt" / "slides" / "_rels"
-    for slide_num in range(1, slide_count + 1):
-        rels_path = rels_dir / f"slide{slide_num}.xml.rels"
-        if not rels_path.exists():
-            raise RuntimeError(f"Missing slide relationship file: {rels_path}")
+    for slide_num, ref in slide_refs.items():
+        rels_path = extract_dir / ref.rels_name
+        if not rels_path.is_file():
+            raise TemplateStructureError(f"Slide {slide_num} is missing its relationships part: {ref.rels_name}")
         target = _find_relationship_target(rels_path, SLIDE_LAYOUT_REL_TYPE)
         if not target:
-            raise RuntimeError(f"Slide {slide_num} has no slide layout relationship")
+            raise TemplateStructureError(f"Slide {slide_num} has no slide layout relationship in {ref.rels_name}")
         slide_layout_targets[slide_num] = target
 
-        slide_part = f"ppt/slides/slide{slide_num}.xml"
-        layout_part = _resolve_package_target(slide_part, target)
+        layout_part = _resolve_package_target(ref.part_name, target)
+        if _canonical_opc_part_path(layout_part) is None or not (extract_dir / layout_part).is_file():
+            raise TemplateStructureError(f"Slide {slide_num} has an invalid or missing layout part: {layout_part}")
         layout_rels_path = _relationships_path_for_part(extract_dir, layout_part)
         master_target = _find_relationship_target(layout_rels_path, SLIDE_MASTER_REL_TYPE)
         if not master_target:
-            raise RuntimeError(
-                f"Slide {slide_num} layout has no slide master relationship"
+            raise TemplateStructureError(
+                f"Slide {slide_num} layout {layout_part} has no slide master relationship"
             )
-        slide_master_parts[slide_num] = _resolve_package_target(layout_part, master_target)
+        master_part = _resolve_package_target(layout_part, master_target)
+        if _canonical_opc_part_path(master_part) is None or not (extract_dir / master_part).is_file():
+            raise TemplateStructureError(f"Slide {slide_num} has an invalid or missing master part: {master_part}")
+        slide_master_parts[slide_num] = master_part
     return PptxStructureContext(
+        slide_refs=slide_refs,
         slide_layout_targets=slide_layout_targets,
         slide_master_parts=slide_master_parts,
     )
@@ -461,7 +489,7 @@ def _promote_common_slide_backgrounds_to_masters(
     for master_part, slide_nums in slides_by_master.items():
         slide_backgrounds: dict[int, str] = {}
         for slide_num in slide_nums:
-            slide_path = extract_dir / "ppt" / "slides" / f"slide{slide_num}.xml"
+            slide_path = extract_dir / structure.slide_ref(slide_num).part_name
             slide_xml = slide_path.read_text(encoding="utf-8")
             background_xml = _extract_slide_background_xml(slide_xml)
             if not background_xml:
@@ -485,7 +513,7 @@ def _promote_common_slide_backgrounds_to_masters(
         master_path.write_text(promoted_master_xml, encoding="utf-8")
 
         for slide_num in dominant_slides:
-            slide_path = extract_dir / "ppt" / "slides" / f"slide{slide_num}.xml"
+            slide_path = extract_dir / structure.slide_ref(slide_num).part_name
             slide_xml = slide_path.read_text(encoding="utf-8")
             slide_path.write_text(
                 _remove_slide_background_xml(slide_xml),
@@ -693,6 +721,7 @@ def _patch_morph_name_bytes(
 
 def _apply_morph_shape_names(
     extract_dir: Path,
+    structure: PptxStructureContext,
     pairs: tuple[MorphPair, ...],
     slide_numbers: dict[str, int],
     shape_ids: dict[tuple[str, str], int],
@@ -737,9 +766,7 @@ def _apply_morph_shape_names(
 
     trace_names: dict[int, dict[str, str]] = {}
     for slide_number, slide_assignments in sorted(assignments.items()):
-        slide_path = (
-            extract_dir / "ppt" / "slides" / f"slide{slide_number}.xml"
-        )
+        slide_path = extract_dir / structure.slide_ref(slide_number).part_name
         tree = ET.parse(slide_path)
         root = tree.getroot()
         top_level_shapes = _top_level_shapes_by_id(root)
@@ -1024,10 +1051,7 @@ def _append_shape_to_part(part_path: Path, elem: ET.Element) -> None:
 
 
 def _write_xml_tree(path: Path, tree: ET.ElementTree) -> None:
-    root = tree.getroot()
-    if root.tag == f"{{{PACKAGE_REL_NS}}}Relationships":
-        ET.register_namespace("", PACKAGE_REL_NS)
-    tree.write(path, encoding="utf-8", xml_declaration=True)
+    path.write_bytes(_xml_bytes(tree.getroot()))
 
 
 def _slide_ref_shape_ids(values: frozenset[str]) -> set[str]:
@@ -2102,7 +2126,7 @@ def _remove_all_notes_parts(extract_dir: Path) -> None:
     content_tree = ET.parse(content_types_path)
     content_root = content_tree.getroot()
     notes_content_types = {
-        'application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml',
+        NOTES_SLIDE_CONTENT_TYPE,
         _NOTES_MASTER_CONTENT_TYPE,
     }
     notes_parts = {
@@ -2163,37 +2187,30 @@ def _remove_all_notes_parts(extract_dir: Path) -> None:
 
 def _apply_slide_notes(
     extract_dir: Path,
-    rels_path: Path,
-    slide_num: int,
+    ref: SlideRef,
     notes_content: str,
     primary_language: str | None,
     *,
     enable_notes: bool,
 ) -> _NotesMasterReference | None:
     """Replace one slide's notes relationship and return its notes master."""
+    rels_path = extract_dir / ref.rels_name
     existing_target = _find_relationship_target(rels_path, NOTES_SLIDE_REL_TYPE)
-    source_part = _part_name_for_relationships_path(rels_path)
     existing_part = (
-        _resolve_package_target(source_part, existing_target) if existing_target else None
+        _resolve_package_target(ref.part_name, existing_target) if existing_target else None
     )
-    exclusive = existing_part is not None
-    if exclusive:
-        for other_rels in rels_path.parent.glob('*.rels'):
-            if other_rels == rels_path:
-                continue
-            other_part = _part_name_for_relationships_path(other_rels)
-            if any(
-                attrs.get('Type') == NOTES_SLIDE_REL_TYPE
-                and _resolve_package_target(other_part, attrs.get('Target', '')) == existing_part
-                for attrs in _read_relationships(other_rels).values()
-            ):
-                exclusive = False
-                break
+    if existing_part and _canonical_opc_part_path(existing_part) is None:
+        raise TemplateStructureError(f"Slide {ref.index} has an invalid notes target: {existing_target}")
     _remove_relationships_by_type(rels_path, NOTES_SLIDE_REL_TYPE)
     if not enable_notes:
         return None
+    exclusive = existing_part and not _part_has_relationship_references(extract_dir, existing_part)
     notes_text = markdown_to_plain_text(notes_content) if notes_content else ''
     if not notes_text:
+        if exclusive:
+            _relationships_path_for_part(extract_dir, existing_part).unlink(missing_ok=True)
+            (extract_dir / existing_part).unlink(missing_ok=True)
+            _remove_content_type_override(extract_dir / '[Content_Types].xml', existing_part)
         return None
 
     notes_master = _ensure_notes_master(extract_dir, primary_language)
@@ -2201,19 +2218,18 @@ def _apply_slide_notes(
     notes_slides_dir.mkdir(exist_ok=True)
     notes_xml_path = (
         extract_dir / existing_part if exclusive
-        else _unused_part_path(notes_slides_dir, f'notesSlide{slide_num}.xml')
+        else _unused_part_path(notes_slides_dir, f'notesSlide{ref.index}.xml')
     )
     notes_part = notes_xml_path.relative_to(extract_dir).as_posix()
     notes_xml_path.write_text(
-        create_notes_slide_xml(slide_num, notes_text, primary_language),
+        create_notes_slide_xml(ref.index, notes_text, primary_language),
         encoding='utf-8',
     )
-    notes_rels_dir = notes_xml_path.parent / '_rels'
-    notes_rels_dir.mkdir(exist_ok=True)
-    notes_rels_path = notes_rels_dir / f'{notes_xml_path.name}.rels'
+    notes_rels_path = _relationships_path_for_part(extract_dir, notes_part)
+    notes_rels_path.parent.mkdir(exist_ok=True)
     notes_rels_path.write_text(
         create_notes_slide_rels_xml(
-            slide_num,
+            posixpath.relpath(ref.part_name, posixpath.dirname(notes_part)),
             posixpath.relpath(notes_master.package_part, posixpath.dirname(notes_part)),
         ),
         encoding='utf-8',
@@ -2221,7 +2237,7 @@ def _apply_slide_notes(
     _ensure_relationship(
         rels_path,
         NOTES_SLIDE_REL_TYPE,
-        posixpath.relpath(notes_part, posixpath.dirname(source_part)),
+        posixpath.relpath(notes_part, posixpath.dirname(ref.part_name)),
     )
     return notes_master
 
@@ -2820,12 +2836,13 @@ def _layout_identity(layout_path: Path) -> tuple[str, bool]:
 
 def _shared_explicit_slide_background(
     extract_dir: Path,
+    structure: PptxStructureContext,
     slide_nums: list[int],
 ) -> str | None:
     """Return one exact background only when every family slide carries it."""
     backgrounds: list[str] = []
     for slide_num in slide_nums:
-        slide_path = extract_dir / "ppt" / "slides" / f"slide{slide_num}.xml"
+        slide_path = extract_dir / structure.slide_ref(slide_num).part_name
         background = _extract_slide_background_xml(
             slide_path.read_text(encoding="utf-8")
         )
@@ -2848,19 +2865,12 @@ def _extract_baseline_layout_families(
     families: dict[tuple[str, str, bool], list[int]] = {}
     base_layouts: dict[tuple[str, str, bool], str] = {}
     for slide_num, svg_path in enumerate(svg_files, 1):
-        rels_path = (
-            extract_dir
-            / "ppt"
-            / "slides"
-            / "_rels"
-            / f"slide{slide_num}.xml.rels"
-        )
+        ref = structure.slide_ref(slide_num)
+        rels_path = extract_dir / ref.rels_name
         layout_target = _find_relationship_target(rels_path, SLIDE_LAYOUT_REL_TYPE)
         if not layout_target:
             raise RuntimeError(f"Slide {slide_num} has no slide layout relationship")
-        layout_part = _resolve_package_target(
-            f"ppt/slides/slide{slide_num}.xml", layout_target
-        )
+        layout_part = _resolve_package_target(ref.part_name, layout_target)
         layout_name, show_master_shapes = _layout_identity(extract_dir / layout_part)
         role = _baseline_layout_role(svg_path)
         if role == "Content" and layout_name == COVER_LAYOUT_NAME:
@@ -2891,7 +2901,7 @@ def _extract_baseline_layout_families(
         )
 
         background_xml = _shared_explicit_slide_background(
-            extract_dir, slide_nums
+            extract_dir, structure, slide_nums
         )
         if background_xml is not None:
             layout_path = extract_dir / layout_part
@@ -2900,9 +2910,7 @@ def _extract_baseline_layout_families(
             if updated_layout_xml is not None:
                 layout_path.write_text(updated_layout_xml, encoding="utf-8")
                 for slide_num in slide_nums:
-                    slide_path = (
-                        extract_dir / "ppt" / "slides" / f"slide{slide_num}.xml"
-                    )
+                    slide_path = extract_dir / structure.slide_ref(slide_num).part_name
                     slide_path.write_text(
                         _remove_slide_background_xml(
                             slide_path.read_text(encoding="utf-8")
@@ -2912,13 +2920,7 @@ def _extract_baseline_layout_families(
                 lifted_backgrounds += len(slide_nums)
 
         for slide_num in slide_nums:
-            rels_path = (
-                extract_dir
-                / "ppt"
-                / "slides"
-                / "_rels"
-                / f"slide{slide_num}.xml.rels"
-            )
+            rels_path = extract_dir / structure.slide_ref(slide_num).rels_name
             _set_slide_layout_target(rels_path, layout_target)
         created += 1
 
@@ -2933,7 +2935,7 @@ def _extract_baseline_layout_families(
 
 def _promote_common_chrome_shapes_to_layouts(
     extract_dir: Path,
-    slide_count: int,
+    structure: PptxStructureContext,
     conversion_traces: list[dict[str, Any]] | None,
     *,
     verbose: bool = False,
@@ -2946,25 +2948,16 @@ def _promote_common_chrome_shapes_to_layouts(
         for trace in conversion_traces
         if trace.get("slide_num") is not None
     }
-    if len(trace_by_slide) < slide_count:
+    if len(trace_by_slide) < len(structure.slide_refs):
         return 0
 
     slides_by_layout: dict[str, list[int]] = {}
-    for slide_num in range(1, slide_count + 1):
-        rels_path = (
-            extract_dir
-            / "ppt"
-            / "slides"
-            / "_rels"
-            / f"slide{slide_num}.xml.rels"
-        )
+    for slide_num, ref in structure.slide_refs.items():
+        rels_path = extract_dir / ref.rels_name
         layout_target = _find_relationship_target(rels_path, SLIDE_LAYOUT_REL_TYPE)
         if not layout_target:
             raise RuntimeError(f"Slide {slide_num} has no slide layout relationship")
-        layout_part = _resolve_package_target(
-            f"ppt/slides/slide{slide_num}.xml",
-            layout_target,
-        )
+        layout_part = _resolve_package_target(ref.part_name, layout_target)
         slides_by_layout.setdefault(layout_part, []).append(slide_num)
 
     promoted = 0
@@ -2974,14 +2967,9 @@ def _promote_common_chrome_shapes_to_layouts(
             continue
         slide_state: dict[int, dict[str, Any]] = {}
         for slide_num in slide_nums:
-            slide_path = extract_dir / "ppt" / "slides" / f"slide{slide_num}.xml"
-            rels_path = (
-                extract_dir
-                / "ppt"
-                / "slides"
-                / "_rels"
-                / f"slide{slide_num}.xml.rels"
-            )
+            ref = structure.slide_ref(slide_num)
+            slide_path = extract_dir / ref.part_name
+            rels_path = extract_dir / ref.rels_name
             tree = ET.parse(slide_path)
             root = tree.getroot()
             slide_state[slide_num] = {
@@ -3118,6 +3106,7 @@ _PARAGRAPH_PROPERTIES_TRAILING_TAGS = {
 
 def _template_runtime_slides(
     extract_dir: Path,
+    structure: PptxStructureContext,
     specs: list[TemplateSlideSpec],
     conversion_traces: list[dict[str, Any]] | None,
 ) -> list[_TemplateRuntimeSlide]:
@@ -3138,14 +3127,9 @@ def _template_runtime_slides(
             raise TemplateStructureError(
                 f"{spec.svg_path.name}: missing native conversion trace"
             )
-        slide_path = extract_dir / "ppt" / "slides" / f"slide{spec.slide_num}.xml"
-        rels_path = (
-            extract_dir
-            / "ppt"
-            / "slides"
-            / "_rels"
-            / f"slide{spec.slide_num}.xml.rels"
-        )
+        ref = structure.slide_ref(spec.slide_num)
+        slide_path = extract_dir / ref.part_name
+        rels_path = extract_dir / ref.rels_name
         tree = ET.parse(slide_path)
         root = tree.getroot()
         states.append(_TemplateRuntimeSlide(
@@ -3568,6 +3552,7 @@ def _set_slide_tree_background(
 
 def _apply_template_slide_backgrounds(
     states: list[_TemplateRuntimeSlide],
+    structure: PptxStructureContext,
     slide_size_emu: tuple[int, int],
 ) -> dict[str, str]:
     """Compile one-page solid backgrounds into slide-level p:bg."""
@@ -3579,6 +3564,7 @@ def _apply_template_slide_backgrounds(
         ]
         if not items:
             continue
+        part = structure.slide_ref(state.spec.slide_num).part_name
         item = items[0]
         shape = _template_shape_for_item(state, item)
         if shape is None:
@@ -3593,7 +3579,7 @@ def _apply_template_slide_backgrounds(
                     f"{state.spec.svg_path.name}: slide background disappeared "
                     "during explicit Layout structure assembly"
                 )
-            applied[f"ppt/slides/slide{state.spec.slide_num}.xml"] = ET.tostring(
+            applied[part] = ET.tostring(
                 background,
                 encoding="unicode",
             )
@@ -3606,7 +3592,7 @@ def _apply_template_slide_backgrounds(
             )
         _remove_template_shape(state, shape)
         _set_slide_tree_background(state, background_xml)
-        applied[f"ppt/slides/slide{state.spec.slide_num}.xml"] = background_xml
+        applied[part] = background_xml
     return applied
 
 
@@ -4288,7 +4274,7 @@ def _apply_explicit_layout_structure(
         structure,
         specs,
     )
-    states = _template_runtime_slides(extract_dir, specs, conversion_traces)
+    states = _template_runtime_slides(extract_dir, structure, specs, conversion_traces)
     states_by_slide = {state.spec.slide_num: state for state in states}
     presentation_root = ET.parse(extract_dir / "ppt" / "presentation.xml").getroot()
     slide_size_emu = _presentation_slide_size_emu(presentation_root)
@@ -4342,7 +4328,7 @@ def _apply_explicit_layout_structure(
         prototype = layout_specs[0]
         base_target = structure.slide_layout_target(prototype.slide_num)
         base_layout_part = _resolve_package_target(
-            f"ppt/slides/slide{prototype.slide_num}.xml",
+            structure.slide_ref(prototype.slide_num).part_name,
             base_target,
         )
         layout_target, layout_part = _create_custom_layout(
@@ -4435,6 +4421,7 @@ def _apply_explicit_layout_structure(
 
     slide_backgrounds = _apply_template_slide_backgrounds(
         states,
+        structure,
         slide_size_emu,
     )
     expected_backgrounds.update(slide_backgrounds)
@@ -4444,13 +4431,9 @@ def _apply_explicit_layout_structure(
             "1" if state.spec.slide_show_inherited_shapes else "0",
         )
         _write_xml_tree(state.slide_path, state.tree)
-        expected_backgrounds.setdefault(
-            f"ppt/slides/slide{state.spec.slide_num}.xml",
-            None,
-        )
-        expected_shape_rosters[
-            f"ppt/slides/slide{state.spec.slide_num}.xml"
-        ] = _top_level_shape_name_roster(state.root)
+        part = structure.slide_ref(state.spec.slide_num).part_name
+        expected_backgrounds.setdefault(part, None)
+        expected_shape_rosters[part] = _top_level_shape_name_roster(state.root)
     for part in states_by_master:
         expected_backgrounds.setdefault(
             part,
@@ -4485,6 +4468,7 @@ def _apply_explicit_layout_structure(
 
 def _apply_preserved_structure(
     extract_dir: Path,
+    structure: PptxStructureContext,
     specs: list[TemplateSlideSpec],
     contract: NativeStructureContract,
     conversion_traces: list[dict[str, Any]] | None,
@@ -4492,7 +4476,7 @@ def _apply_preserved_structure(
     verbose: bool = False,
 ) -> None:
     """Drop preview-only inherited layers and bind content to source placeholders."""
-    states = _template_runtime_slides(extract_dir, specs, conversion_traces)
+    states = _template_runtime_slides(extract_dir, structure, specs, conversion_traces)
     removed_preview_shapes = 0
     removed_preview_backgrounds = 0
     placeholder_count = 0
@@ -4584,8 +4568,9 @@ def _promote_common_chrome_shapes_to_masters(
             continue
         slide_state: dict[int, dict[str, Any]] = {}
         for slide_num in slide_nums:
-            slide_path = extract_dir / "ppt" / "slides" / f"slide{slide_num}.xml"
-            rels_path = extract_dir / "ppt" / "slides" / "_rels" / f"slide{slide_num}.xml.rels"
+            ref = structure.slide_ref(slide_num)
+            slide_path = extract_dir / ref.part_name
+            rels_path = extract_dir / ref.rels_name
             tree = ET.parse(slide_path)
             root = tree.getroot()
             slide_state[slide_num] = {
@@ -4740,10 +4725,8 @@ def _promote_common_chrome_shapes_to_masters(
             if slide_num not in set(content_slides)
         ]
         if minority_slides:
-            first_minority_rels = (
-                extract_dir / "ppt" / "slides" / "_rels"
-                / f"slide{minority_slides[0]}.xml.rels"
-            )
+            first_minority = structure.slide_ref(minority_slides[0])
+            first_minority_rels = extract_dir / first_minority.rels_name
             base_target = _find_relationship_target(
                 first_minority_rels, SLIDE_LAYOUT_REL_TYPE
             )
@@ -4751,17 +4734,12 @@ def _promote_common_chrome_shapes_to_masters(
                 raise RuntimeError(
                     f"Slide {minority_slides[0]} has no slide layout relationship"
                 )
-            base_layout_part = _resolve_package_target(
-                f"ppt/slides/slide{minority_slides[0]}.xml", base_target
-            )
+            base_layout_part = _resolve_package_target(first_minority.part_name, base_target)
             cover_target = _create_cover_layout(
                 extract_dir, master_part, base_layout_part
             )
             for slide_num in minority_slides:
-                rels_path = (
-                    extract_dir / "ppt" / "slides" / "_rels"
-                    / f"slide{slide_num}.xml.rels"
-                )
+                rels_path = extract_dir / structure.slide_ref(slide_num).rels_name
                 _set_slide_layout_target(rels_path, cover_target)
             if verbose:
                 print(
@@ -4852,7 +4830,7 @@ def _replace_literal_run_with_slidenum_field(
 
 def _convert_page_number_texts_to_fields(
     extract_dir: Path,
-    slide_count: int,
+    structure: PptxStructureContext,
     conversion_traces: list[dict[str, Any]] | None,
     *,
     context: str = "Baseline",
@@ -4875,7 +4853,7 @@ def _convert_page_number_texts_to_fields(
     field_guid = f"{{{str(uuid.uuid4()).upper()}}}"
 
     converted = 0
-    for slide_num in range(1, slide_count + 1):
+    for slide_num, ref in structure.slide_refs.items():
         tokens = _trace_chrome_shape_ids(trace_by_slide.get(slide_num))
         shape_ids = sorted({
             shape_id
@@ -4885,7 +4863,7 @@ def _convert_page_number_texts_to_fields(
         })
         if len(shape_ids) != 1:
             continue
-        slide_path = extract_dir / "ppt" / "slides" / f"slide{slide_num}.xml"
+        slide_path = extract_dir / ref.part_name
         tree = ET.parse(slide_path)
         shape = _shape_with_id(tree.getroot(), shape_ids[0])
         if shape is None:
@@ -4905,30 +4883,31 @@ def _convert_page_number_texts_to_fields(
 
 def _remove_relationship(rels_path: Path, rel_id: str) -> None:
     """Remove one relationship entry by rId."""
-    rels_content = rels_path.read_text(encoding="utf-8")
-    pattern = re.compile(
-        rf'[ \t]*<Relationship\b[^>]*\bId="{re.escape(rel_id)}"[^>]*/>[ \t]*\n?'
-    )
-    new_content, removed = pattern.subn("", rels_content, count=1)
-    if not removed:
-        raise RuntimeError(f"Relationship {rel_id} not found in {rels_path}")
-    rels_path.write_text(new_content, encoding="utf-8")
+    tree = ET.parse(rels_path)
+    root = tree.getroot()
+    for rel in root:
+        if rel.get("Id") == rel_id:
+            root.remove(rel)
+            _write_xml_tree(rels_path, tree)
+            return
+    raise RuntimeError(f"Relationship {rel_id} not found in {rels_path}")
 
 
 def _remove_content_type_override(content_types_path: Path, part_name: str) -> None:
     """Remove the Override content-type entry for a deleted package part."""
     normalized = "/" + part_name.lstrip("/")
-    content = content_types_path.read_text(encoding="utf-8")
-    pattern = re.compile(
-        rf'[ \t]*<Override\b[^>]*\bPartName="{re.escape(normalized)}"[^>]*/>[ \t]*\n?'
-    )
-    new_content, removed = pattern.subn("", content, count=1)
-    if removed:
-        content_types_path.write_text(new_content, encoding="utf-8")
+    tree = ET.parse(content_types_path)
+    root = tree.getroot()
+    for override in root.findall(f"{{{CT_NS}}}Override"):
+        if override.get("PartName") == normalized:
+            root.remove(override)
+            _write_xml_tree(content_types_path, tree)
+            return
 
 
 def _remove_trailing_layout_definition_slides(
     extract_dir: Path,
+    structure: PptxStructureContext,
     public_slide_count: int,
     total_slide_count: int,
 ) -> int:
@@ -4954,7 +4933,8 @@ def _remove_trailing_layout_definition_slides(
     content_types_path = extract_dir / "[Content_Types].xml"
     removed = 0
     for slide_num in range(public_slide_count + 1, total_slide_count + 1):
-        slide_part = f"ppt/slides/slide{slide_num}.xml"
+        ref = structure.slide_ref(slide_num)
+        slide_part = ref.part_name
         rel_ids = [
             rel_id
             for rel_id, attrs in relationships.items()
@@ -4978,7 +4958,7 @@ def _remove_trailing_layout_definition_slides(
         slide_list.remove(entry)
         _remove_relationship(presentation_rels, rel_id)
         slide_path = extract_dir / slide_part
-        slide_rels = _relationships_path_for_part(extract_dir, slide_part)
+        slide_rels = extract_dir / ref.rels_name
         if not slide_path.is_file() or not slide_rels.is_file():
             raise RuntimeError(
                 f"Internal Layout carrier package parts are incomplete: {slide_part}"
@@ -5078,15 +5058,12 @@ def _prune_unused_slide_layouts(
     # does not know about.
     referenced_layouts: set[str] = set()
     for slide_num in range(1, slide_count + 1):
-        rels_path = (
-            extract_dir / "ppt" / "slides" / "_rels" / f"slide{slide_num}.xml.rels"
-        )
+        ref = structure.slide_ref(slide_num)
+        rels_path = extract_dir / ref.rels_name
         target = _find_relationship_target(rels_path, SLIDE_LAYOUT_REL_TYPE)
         if not target:
             raise RuntimeError(f"Slide {slide_num} has no slide layout relationship")
-        referenced_layouts.add(
-            _resolve_package_target(f"ppt/slides/slide{slide_num}.xml", target)
-        )
+        referenced_layouts.add(_resolve_package_target(ref.part_name, target))
 
     pruned = 0
     content_types_path = extract_dir / "[Content_Types].xml"
@@ -5225,10 +5202,10 @@ def _prepare_flat_structure(
         slide_count,
         verbose=False,
     )
-    live_structure = _read_slide_layout_targets(extract_dir, slide_count)
+    live_structure = _read_slide_layout_targets(extract_dir, structure.slide_refs)
     layout_parts = {
         _resolve_package_target(
-            f"ppt/slides/slide{slide_num}.xml",
+            structure.slide_ref(slide_num).part_name,
             live_structure.slide_layout_target(slide_num),
         )
         for slide_num in range(1, slide_count + 1)
@@ -5330,63 +5307,38 @@ def _append_relationship(
     target_mode: str | None = None,
 ) -> str:
     """Append a relationship entry with the next available rId."""
-    with open(rels_path, 'r', encoding='utf-8') as f:
-        rels_content = f.read()
-
-    rid_numbers = [int(match) for match in re.findall(r'Id="rId(\d+)"', rels_content)]
-    next_rid = f'rId{max(rid_numbers, default=0) + 1}'
-    mode_attr = (
-        f" TargetMode={quoteattr(target_mode)}"
-        if target_mode is not None
-        else ""
-    )
-    rel_xml = (
-        f"  <Relationship Id={quoteattr(next_rid)} "
-        f"Type={quoteattr(rel_type)} Target={quoteattr(target)}{mode_attr}/>"
-    )
-    rels_content = rels_content.replace(
-        '</Relationships>', rel_xml + '\n</Relationships>',
-    )
-
-    with open(rels_path, 'w', encoding='utf-8') as f:
-        f.write(rels_content)
-
+    tree = ET.parse(rels_path)
+    root = tree.getroot()
+    next_rid = f'rId{_max_numeric_rid(root) + 1}'
+    attrs = {'Id': next_rid, 'Type': rel_type, 'Target': target}
+    if target_mode is not None:
+        attrs['TargetMode'] = target_mode
+    ET.SubElement(root, f'{{{PACKAGE_REL_NS}}}Relationship', attrs)
+    _write_xml_tree(rels_path, tree)
     return next_rid
 
 
 def _add_default_content_type(content_types: str, extension: str, content_type: str) -> str:
     """Add a Default content type if it is not already present."""
     ext = extension.lstrip(".")
-    if f'Extension="{ext}"' in content_types:
+    root = ET.fromstring(content_types)
+    tag = f'{{{CT_NS}}}Default'
+    if any(node.get('Extension', '').casefold() == ext.casefold() for node in root.findall(tag)):
         return content_types
-    entry = f'  <Default Extension="{ext}" ContentType="{content_type}"/>'
-    override_pos = content_types.find('<Override ')
-    if override_pos >= 0:
-        return content_types[:override_pos] + entry + '\n' + content_types[override_pos:]
-    return content_types.replace('</Types>', entry + '\n</Types>')
+    root.insert(0, ET.Element(tag, {'Extension': ext, 'ContentType': content_type}))
+    return _xml_bytes(root).decode('utf-8')
 
 
 def _add_content_type_override(content_types: str, part_name: str, content_type: str) -> str:
     """Add an Override content type if it is not already present."""
-    normalized = '/' + part_name.lstrip('/')
-    if f'PartName="{normalized}"' in content_types:
-        return content_types
     extension = PurePosixPath(part_name).suffix.lstrip('.').casefold()
-    try:
-        root = ET.fromstring(content_types)
-    except ET.ParseError:
-        root = None
-    if root is not None:
-        for child in root:
-            if child.tag.rsplit('}', 1)[-1] != 'Default':
-                continue
-            if (
-                child.get('Extension', '').casefold() == extension
-                and child.get('ContentType') == content_type
-            ):
-                return content_types
-    entry = f'  <Override PartName="{normalized}" ContentType="{content_type}"/>'
-    return content_types.replace('</Types>', entry + '\n</Types>')
+    root = ET.fromstring(content_types)
+    for child in root.findall(f'{{{CT_NS}}}Default'):
+        if child.get('Extension', '').casefold() == extension and child.get('ContentType') == content_type:
+            return content_types
+    before = len(root)
+    _register_override(root, part_name, content_type)
+    return content_types if len(root) == before else _xml_bytes(root).decode('utf-8')
 
 
 def _content_type_contract(payload: bytes) -> tuple[tuple[str, tuple[tuple[str, str], ...]], ...] | None:
@@ -6485,6 +6437,7 @@ def _create_preserved_base_pptx(
                 contract.source_template,
                 roundtrip_page_sources,
                 output_path,
+                expected_source_parts=tuple(slide.package_part for slide in contract.slides),
                 package_overrides=package_overrides,
                 discarded_shape_links={
                     index: _slide_ref_shape_ids(patch.edited_ref_ids | patch.deleted_ref_ids)
@@ -7272,6 +7225,12 @@ def create_pptx_with_native_svg(
         # Extract PPTX
         extract_dir = temp_dir / 'pptx_content'
         with zipfile.ZipFile(base_pptx, 'r') as zf:
+            # Cloning checks source identities before allocating a new output roster.
+            expected_parts = (
+                tuple(slide.package_part for slide in native_structure_contract.slides)
+                if preserved_source_slides and not page_plan_export else None
+            )
+            slide_refs = parse_slide_refs(zf, expected_count=total_slide_count, expected_parts=expected_parts)
             zf.extractall(extract_dir)
         source_content_types_bytes = (
             (extract_dir / '[Content_Types].xml').read_bytes()
@@ -7334,7 +7293,7 @@ def create_pptx_with_native_svg(
                     f"{len(source_embedded_fonts.parts)} part(s) for "
                     + ", ".join(installed_typefaces)
                 )
-        structure = _read_slide_layout_targets(extract_dir, len(svg_files))
+        structure = _read_slide_layout_targets(extract_dir, slide_refs)
 
         media_dir = extract_dir / 'ppt' / 'media'
         media_dir.mkdir(exist_ok=True)
@@ -7419,13 +7378,10 @@ def create_pptx_with_native_svg(
             expected_transition_sound: dict[str, str] | None = None
 
             try:
-                slide_xml_path = (
-                    extract_dir / 'ppt' / 'slides' / f'slide{slide_num}.xml'
-                )
-                rels_path = (
-                    extract_dir / 'ppt' / 'slides' / '_rels'
-                    / f'slide{slide_num}.xml.rels'
-                )
+                ref = structure.slide_ref(slide_num)
+                slide_dir = posixpath.dirname(ref.part_name)
+                slide_xml_path = extract_dir / ref.part_name
+                rels_path = extract_dir / ref.rels_name
                 slide_patch = slide_patches.get(slide_num)
                 source_slide_bytes: bytes | None = None
                 source_rels_bytes: bytes | None = None
@@ -7543,8 +7499,7 @@ def create_pptx_with_native_svg(
                             )
                             notes_master = _apply_slide_notes(
                                 extract_dir,
-                                rels_path,
-                                slide_num,
+                                ref,
                                 notes_content,
                                 primary_language,
                                 enable_notes=enable_notes,
@@ -7580,8 +7535,7 @@ def create_pptx_with_native_svg(
                         notes_content = notes.get(svg_path.stem, '') if notes else ''
                         notes_master = _apply_slide_notes(
                             extract_dir,
-                            rels_path,
-                            slide_num,
+                            ref,
                             notes_content,
                             primary_language,
                             enable_notes=enable_notes,
@@ -7730,6 +7684,7 @@ def create_pptx_with_native_svg(
                         convert_svg_to_slide_shapes(
                             svg_path, slide_num=slide_num,
                             slide_count=public_slide_count,
+                            slide_refs=structure.slide_refs,
                             verbose=verbose,
                             text_flow=text_flow,
                             text_slot_bounds={
@@ -7856,7 +7811,6 @@ def create_pptx_with_native_svg(
                         )
 
                     # Write slide XML
-                    slide_xml_path = extract_dir / 'ppt' / 'slides' / f'slide{slide_num}.xml'
                     with open(slide_xml_path, 'w', encoding='utf-8') as f:
                         f.write(slide_xml)
 
@@ -7883,12 +7837,14 @@ def create_pptx_with_native_svg(
 
                     for rel in rel_entries:
                         target = rel.get('target', '')
-                        if not target.startswith('../media/'):
+                        if rel.get('target_mode') == 'External' or rel['type'] == SLIDE_REL_TYPE:
                             continue
-                        media_name = target.split('../media/', 1)[1]
-                        mapped_name = media_name_map.get(media_name)
-                        if mapped_name:
-                            rel['target'] = f'../media/{mapped_name}'
+                        # Native objects and media are emitted relative to the standard slides directory.
+                        if target.startswith('../media/'):
+                            media_name = target.removeprefix('../media/')
+                            target = f'../media/{media_name_map.get(media_name, media_name)}'
+                        part = posixpath.normpath(posixpath.join('ppt/slides', target))
+                        rel['target'] = posixpath.relpath(part, slide_dir)
 
                     # Write non-media OOXML package parts produced by native
                     # object converters, e.g. chart XML, chart rels, and
@@ -7912,10 +7868,6 @@ def create_pptx_with_native_svg(
                     package_content_overrides.update(content_type_overrides)
 
                     # Build relationships XML
-                    rels_dir = extract_dir / 'ppt' / 'slides' / '_rels'
-                    rels_dir.mkdir(exist_ok=True)
-                    rels_path = rels_dir / f'slide{slide_num}.xml.rels'
-
                     extra_rels = ''
                     for rel in rel_entries:
                         target_mode = rel.get('target_mode')
@@ -7934,7 +7886,7 @@ def create_pptx_with_native_svg(
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1"
                 Type="{SLIDE_LAYOUT_REL_TYPE}"
-                Target="{structure.slide_layout_target(slide_num)}"/>{extra_rels}
+                Target={quoteattr(structure.slide_layout_target(slide_num))}/>{extra_rels}
 </Relationships>'''
                     with open(rels_path, 'w', encoding='utf-8') as f:
                         f.write(rels_xml)
@@ -8000,7 +7952,6 @@ def create_pptx_with_native_svg(
                                 )
                             svg_rid = 'rId2'
 
-                    slide_xml_path = extract_dir / 'ppt' / 'slides' / f'slide{slide_num}.xml'
                     slide_xml = create_slide_xml_with_svg(
                         slide_num,
                         png_rid=png_rid, svg_rid=svg_rid,
@@ -8014,9 +7965,6 @@ def create_pptx_with_native_svg(
                     with open(slide_xml_path, 'w', encoding='utf-8') as f:
                         f.write(slide_xml)
 
-                    rels_dir = extract_dir / 'ppt' / 'slides' / '_rels'
-                    rels_dir.mkdir(exist_ok=True)
-                    rels_path = rels_dir / f'slide{slide_num}.xml.rels'
                     rels_xml = create_slide_rels_xml(
                         png_rid=png_rid, png_filename=png_filename,
                         svg_rid=svg_rid, svg_filename=svg_filename,
@@ -8097,8 +8045,7 @@ def create_pptx_with_native_svg(
                     )
                     notes_master = _apply_slide_notes(
                         extract_dir,
-                        rels_path,
-                        slide_num,
+                        ref,
                         notes_content,
                         primary_language,
                         enable_notes=enable_notes,
@@ -8119,9 +8066,6 @@ def create_pptx_with_native_svg(
                     else None
                 )
                 if audio_path:
-                    slide_xml_path = extract_dir / 'ppt' / 'slides' / f'slide{slide_num}.xml'
-                    rels_path = extract_dir / 'ppt' / 'slides' / '_rels' / f'slide{slide_num}.xml.rels'
-
                     ext = audio_path.suffix.lower()
                     slide_xml, removed_rids = remove_narration(slide_xml_path.read_text(encoding='utf-8'))
                     source_relationships = _read_relationships(rels_path)
@@ -8129,7 +8073,7 @@ def create_pptx_with_native_svg(
                         relationship = source_relationships.get(rel_id, {})
                         if relationship.get('Target') and relationship.get('TargetMode') != 'External':
                             replaced_narration_parts.add(_resolve_package_target(
-                                f'ppt/slides/slide{slide_num}.xml', relationship['Target'],
+                                ref.part_name, relationship['Target'],
                             ))
                         _remove_relationship(rels_path, rel_id)
                     requested_media = media_dir / f'narration{slide_num}{ext}'
@@ -8160,20 +8104,21 @@ def create_pptx_with_native_svg(
                     has_any_image = True
                     image_exts_used.add('png')
 
+                    audio_target = posixpath.relpath(f'ppt/media/{media_name}', slide_dir)
                     media_rid = _append_relationship(
                         rels_path,
                         MEDIA_REL_TYPE,
-                        f'../media/{media_name}',
+                        audio_target,
                     )
                     audio_rid = _append_relationship(
                         rels_path,
                         AUDIO_REL_TYPE,
-                        f'../media/{media_name}',
+                        audio_target,
                     )
                     poster_rid = _append_relationship(
                         rels_path,
                         IMAGE_REL_TYPE,
-                        f'../media/{poster_name}',
+                        posixpath.relpath(f'ppt/media/{poster_name}', slide_dir),
                     )
 
                     narration_shape_id = next_shape_id(slide_xml)
@@ -8312,7 +8257,7 @@ def create_pptx_with_native_svg(
         ):
             _convert_page_number_texts_to_fields(
                 extract_dir,
-                len(svg_files),
+                structure,
                 conversion_trace if conversion_trace is not None else structure_trace,
                 context="Baseline",
                 verbose=verbose,
@@ -8338,7 +8283,7 @@ def create_pptx_with_native_svg(
             )
             _promote_common_chrome_shapes_to_layouts(
                 extract_dir,
-                len(svg_files),
+                structure,
                 conversion_trace if conversion_trace is not None else structure_trace,
                 verbose=verbose,
             )
@@ -8370,7 +8315,7 @@ def create_pptx_with_native_svg(
         ):
             _convert_page_number_texts_to_fields(
                 extract_dir,
-                len(svg_files),
+                structure,
                 conversion_trace if conversion_trace is not None else structure_trace,
                 context="Structured",
                 verbose=verbose,
@@ -8427,7 +8372,7 @@ def create_pptx_with_native_svg(
         ):
             _convert_page_number_texts_to_fields(
                 extract_dir,
-                len(svg_files),
+                structure,
                 conversion_trace if conversion_trace is not None else structure_trace,
                 context="Preserve",
                 verbose=verbose,
@@ -8444,6 +8389,7 @@ def create_pptx_with_native_svg(
             if rebuilt_specs:
                 _apply_preserved_structure(
                     extract_dir,
+                    structure,
                     rebuilt_specs,
                     native_structure_contract,
                     conversion_trace if conversion_trace is not None else structure_trace,
@@ -8471,6 +8417,7 @@ def create_pptx_with_native_svg(
         ):
             removed = _remove_trailing_layout_definition_slides(
                 extract_dir,
+                structure,
                 public_slide_count,
                 total_slide_count,
             )
@@ -8478,7 +8425,7 @@ def create_pptx_with_native_svg(
                 extract_dir
             )
             for slide_num in range(public_slide_count + 1, total_slide_count + 1):
-                slide_part = f"ppt/slides/slide{slide_num}.xml"
+                slide_part = structure.slide_ref(slide_num).part_name
                 if template_background_expectations is not None:
                     template_background_expectations.pop(slide_part, None)
                 if template_shape_roster_expectations is not None:
@@ -8492,6 +8439,7 @@ def create_pptx_with_native_svg(
 
         morph_trace_names = _apply_morph_shape_names(
             extract_dir,
+            structure,
             morph_pairs,
             public_slide_numbers,
             morph_shape_ids,
@@ -8499,7 +8447,7 @@ def create_pptx_with_native_svg(
         )
         if template_shape_roster_expectations is not None:
             for slide_number in morph_trace_names:
-                slide_part = f"ppt/slides/slide{slide_number}.xml"
+                slide_part = structure.slide_ref(slide_number).part_name
                 template_shape_roster_expectations[
                     slide_part
                 ] = _top_level_shape_name_roster(
@@ -8565,17 +8513,17 @@ def create_pptx_with_native_svg(
                     _NOTES_MASTER_CONTENT_TYPE,
                 )
             for i in sorted(notes_slides_created):
+                ref = structure.slide_ref(i)
                 notes_target = _find_relationship_target(
-                    extract_dir / 'ppt' / 'slides' / '_rels' / f'slide{i}.xml.rels',
+                    extract_dir / ref.rels_name,
                     NOTES_SLIDE_REL_TYPE,
                 )
                 if notes_target is None:
                     raise RuntimeError(f"Slide {i} lost its generated notes relationship")
                 content_types = _add_content_type_override(
                     content_types,
-                    '/' + _resolve_package_target(f'ppt/slides/slide{i}.xml', notes_target),
-                    'application/vnd.openxmlformats-officedocument.presentationml.'
-                    'notesSlide+xml',
+                    '/' + _resolve_package_target(ref.part_name, notes_target),
+                    NOTES_SLIDE_CONTENT_TYPE,
                 )
             with open(content_types_path, 'w', encoding='utf-8') as f:
                 f.write(content_types)
@@ -8590,15 +8538,15 @@ def create_pptx_with_native_svg(
 
         if roundtrip_export:
             edited_slide_parts = {
-                f"ppt/slides/slide{index}.xml" for index, patch in slide_patches.items()
+                structure.slide_ref(index).part_name for index, patch in slide_patches.items()
                 if patch.visual_changed
             }
         else:
             # Generated slides own every relationship they carry; a shape
             # promoted to a Master/Layout part leaves its slide entry behind.
             edited_slide_parts = {
-                path.relative_to(extract_dir).as_posix()
-                for path in (extract_dir / 'ppt' / 'slides').glob('slide*.xml')
+                ref.part_name for ref in structure.slide_refs.values()
+                if ref.index <= public_slide_count
             }
         if page_plan_export or edited_slide_parts:
             pruned_page_plan_parts = prune_unreferenced_directory_parts(

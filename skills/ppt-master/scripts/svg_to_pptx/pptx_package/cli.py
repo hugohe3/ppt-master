@@ -49,8 +49,11 @@ from pptx_ooxml.ooxml import (  # noqa: E402
     C16R2_NS,
     CT_NS,
     MC_NS,
+    NOTES_SLIDE_REL_TYPE,
     NS,
     P14_NS,
+    _rels_name_for_part,
+    parse_slide_refs,
 )
 from pptx_animations import (  # noqa: E402
     after_effect_requires_click,
@@ -1253,9 +1256,7 @@ def _resolve_ooxml_rels(
 ) -> dict[str, tuple[str, str]]:
     """Map relationship Ids on ``part_path`` to ``(target_part, rel_type)``."""
     base_dir = posixpath.dirname(part_path)
-    rels_path = posixpath.join(
-        base_dir, '_rels', f'{posixpath.basename(part_path)}.rels'
-    )
+    rels_path = _rels_name_for_part(part_path)
     if rels_path not in name_set:
         return {}
     try:
@@ -1282,7 +1283,6 @@ def _resolve_ooxml_rels(
 
 def _package_part_counts(pptx_path: Path | io.BytesIO) -> dict[str, object]:
     """Count public and structural OOXML parts in a completed PPTX package."""
-    slide_re = re.compile(r'ppt/slides/slide\d+\.xml')
     dml_tbl_tag = f"{{{NS['a']}}}tbl"
     expected_chart_spec = {
         f'{{{ns}}}chart': (rel, f'{{{ns}}}chartSpace', f'{{{ns}}}externalData')
@@ -1292,20 +1292,25 @@ def _package_part_counts(pptx_path: Path | io.BytesIO) -> dict[str, object]:
     table_count = 0
     chart_count = 0
     referenced_chart_parts: dict[str, tuple[str, ET.Element]] = {}
+    referenced_notes: set[str] = set()
     referenced_workbooks: set[str] = set()
     with zipfile.ZipFile(pptx_path) as archive:
         bad_member = archive.testzip()
         names = archive.namelist()
         name_set = set(names)
+        slide_refs = parse_slide_refs(archive) if bad_member is None else {}
         if bad_member is None:
-            for name in names:
-                if not slide_re.fullmatch(name):
-                    continue
+            for ref in slide_refs.values():
+                name = ref.part_name
                 try:
                     slide_root = _active_ooxml_root(archive.read(name))
                 except (ET.ParseError, KeyError):
                     continue
                 slide_rels = _resolve_ooxml_rels(archive, name, name_set)
+                referenced_notes.update(
+                    target for target, rel_type in slide_rels.values()
+                    if rel_type == NOTES_SLIDE_REL_TYPE and target in name_set
+                )
                 for node in slide_root.iter():
                     if node.tag == dml_tbl_tag:
                         table_count += 1
@@ -1351,8 +1356,8 @@ def _package_part_counts(pptx_path: Path | io.BytesIO) -> dict[str, object]:
     return {
         'zip_integrity': 'passed' if bad_member is None else 'failed',
         'corrupt_member': bad_member,
-        'slides': count(r'ppt/slides/slide\d+\.xml'),
-        'notes': count(r'ppt/notesSlides/notesSlide[^/]+\.xml'),
+        'slides': len(slide_refs),
+        'notes': len(referenced_notes),
         'masters': count(r'ppt/slideMasters/slideMaster\d+\.xml'),
         'layouts': count(r'ppt/slideLayouts/slideLayout\d+\.xml'),
         'charts': chart_count,
@@ -1603,6 +1608,10 @@ def _write_postflight_report(
     """Write the unified package/resource audit for a successful PPTX."""
     try:
         package = _package_part_counts(output_path)
+    except ValueError as exc:
+        raise PptxPostflightValidationError(
+            f"generated PPTX has an invalid slide roster: {exc}"
+        ) from exc
     except (OSError, zipfile.BadZipFile) as exc:
         raise PptxPostflightValidationError(
             f"generated PPTX is not a readable ZIP package: {exc}"

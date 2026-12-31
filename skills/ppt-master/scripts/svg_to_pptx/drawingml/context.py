@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 from xml.etree import ElementTree as ET
 from dataclasses import dataclass, field
 
+from pptx_ooxml.ooxml import SlideRef
 from pptx_ooxml.package import PackagePartRegistry
 
 if TYPE_CHECKING:
@@ -94,6 +95,7 @@ class ConvertContext:
     slide_num: int = 1
     # Public presentation roster size, used to fail closed on #slide-N links.
     slide_count: int | None = None
+    slide_refs: dict[int, SlideRef] | None = None
     translate_x: float = 0.0
     translate_y: float = 0.0
     scale_x: float = 1.0
@@ -281,6 +283,7 @@ class ConvertContext:
             referenced_shape_ids=self.referenced_shape_ids,
             slide_num=self.slide_num,
             slide_count=self.slide_count,
+            slide_refs=self.slide_refs,
             translate_x=self.translate_x + dx,
             translate_y=self.translate_y + dy,
             scale_x=self.scale_x * sx,

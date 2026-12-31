@@ -6,6 +6,7 @@ import re
 from xml.sax.saxutils import quoteattr
 
 from language_tags import normalize_language_tag
+from pptx_ooxml.ooxml import SLIDE_REL_TYPE
 
 from ..drawingml.utils import (
     detect_text_lang,
@@ -186,13 +187,13 @@ def create_notes_slide_xml(
 
 
 def create_notes_slide_rels_xml(
-    slide_num: int,
+    slide_target: str,
     notes_master_target: str,
 ) -> str:
     """Create notes slide relationship file XML.
 
     Args:
-        slide_num: Slide number.
+        slide_target: Target of the owning slide relative to the notes part.
         notes_master_target: Package-relative target of the notes master.
 
     Returns:
@@ -201,7 +202,7 @@ def create_notes_slide_rels_xml(
     return f'''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster" Target={quoteattr(notes_master_target)}/>
-  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="../slides/slide{slide_num}.xml"/>
+  <Relationship Id="rId2" Type="{SLIDE_REL_TYPE}" Target={quoteattr(slide_target)}/>
 </Relationships>'''
 
 

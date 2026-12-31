@@ -22,7 +22,6 @@ from collections import Counter
 from copy import deepcopy
 from xml.etree import ElementTree as ET
 
-from pptx_animations import validate_slide_animation_structure
 from pptx_ooxml.ooxml import NS, _remove_author_hidden_shapes, _text_containers
 from pptx_shapes import CXNSP_PRESET_TYPES, get_preset_registry
 from pptx_shapes.formula import OOXML_COORDINATE_MAX, OOXML_COORDINATE_MIN, build_builtin_guides
@@ -308,10 +307,6 @@ def check_markup(
     if root.tag == _P + "presentation":
         for size in root.findall("p:sldSz", NS):
             _check_size(part, size, errors, advisories)
-    if root.tag == _P + "sld" and not re.fullmatch(r"ppt/slides/slide\d+\.xml", part):
-        # The package animation validator covers numbered slides, even without timing.
-        for message in validate_slide_animation_structure(root):
-            errors.append(issue("invalid_animation_structure", f"{part}: {message}", part=part))
 
     endpoints = []
     pending = [(root, frozenset())]

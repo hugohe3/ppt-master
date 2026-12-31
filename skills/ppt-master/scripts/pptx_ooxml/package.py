@@ -20,6 +20,7 @@ from .ooxml import (
     _qn,
     _rels_name_for_part,
     _xml_bytes,
+    parse_slide_refs,
 )
 
 _OFFICE_REL_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -157,9 +158,14 @@ def unreferenced_slide_relationships(
 def unused_slide_relationship_problems(package_root: Path) -> list[str]:
     """Report dangling explicit relationships without rejecting implicit ones."""
     problems = []
-    for path in sorted((package_root / "ppt" / "slides").glob("*.xml")):
-        part = path.relative_to(package_root).as_posix()
-        rels = package_root / _rels_name_for_part(part)
+    try:
+        refs = parse_slide_refs(package_root)
+    except ValueError as exc:
+        return [str(exc)]
+    for ref in refs.values():
+        part = ref.part_name
+        path = package_root / part
+        rels = package_root / ref.rels_name
         if not rels.is_file():
             continue
         try:

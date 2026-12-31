@@ -51,6 +51,7 @@ from svg_to_pptx.pptx_package.cli import (  # noqa: E402
     _write_postflight_report,
     main as export_main,
 )
+from tests.test_pptx_opc_validation import _write_roster  # noqa: E402
 
 SVG_NS = "http://www.w3.org/2000/svg"
 
@@ -614,6 +615,7 @@ class PseudoMarkerAndNativeDeliveryGuardTests(unittest.TestCase):
             )
             pptx_path = project / "empty_native.pptx"
             with zipfile.ZipFile(pptx_path, "w") as zf:
+                _write_roster(zf, ["ppt/slides/slide1.xml"])
                 zf.writestr(
                     "ppt/slides/slide1.xml",
                     '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"/>',
@@ -778,6 +780,7 @@ class PseudoMarkerAndNativeDeliveryGuardTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             pptx_path = Path(tmp) / "roundtrip.pptx"
             with zipfile.ZipFile(pptx_path, "w") as zf:
+                _write_roster(zf, ["ppt/slides/slide1.xml", "ppt/slides/slide2.xml"])
                 for slide_i in (1, 2):
                     zf.writestr(
                         f"ppt/slides/slide{slide_i}.xml",
@@ -820,6 +823,7 @@ class PseudoMarkerAndNativeDeliveryGuardTests(unittest.TestCase):
             # M1: wrong relationship type (image PNG) and dual mc:Choice must not inflate counts.
             bogus_pptx = Path(tmp) / "bogus.pptx"
             with zipfile.ZipFile(bogus_pptx, "w") as zf:
+                _write_roster(zf, ["ppt/slides/slide1.xml"])
                 zf.writestr(
                     "ppt/slides/slide1.xml",
                     f'<p:sld xmlns:p="{p_ns}" xmlns:c="{c_ns}" xmlns:r="{r_ns}" xmlns:mc="{mc_ns}">'
@@ -871,6 +875,7 @@ class PseudoMarkerAndNativeDeliveryGuardTests(unittest.TestCase):
             with self.subTest(rel_type=rel_type, target=target, expected=expected):
                 package = io.BytesIO()
                 with zipfile.ZipFile(package, "w") as archive:
+                    _write_roster(archive, ["ppt/slides/slide1.xml"])
                     archive.writestr(
                         "ppt/slides/slide1.xml",
                         f'<sld {ns} xmlns:alias="{c_ns}"><mc:AlternateContent>'

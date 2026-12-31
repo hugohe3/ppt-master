@@ -25,10 +25,12 @@ from xml.etree import ElementTree as ET
 from xml.sax.saxutils import escape
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from pptx_ooxml.ooxml import parse_slide_refs
 from pptx_to_svg.converter import ConvertOptions, convert_pptx_to_svg
 from pptx_transitions import MorphPairExpectation, validate_pptx_morph_pairs
 from svg_to_pptx.pptx_package.builder import create_pptx_with_native_svg
 from svg_to_pptx.pptx_package.cli import main
+from tests.test_roundtrip_slide_parts import rename_slide_parts
 
 
 NS = {
@@ -48,6 +50,7 @@ class RoundtripMorphPassthroughTests(unittest.TestCase):
     def _import(
         self, *, count: int = 2, formatted: bool = False, encoding: str = 'utf-8',
         transition: str | None = 'morph', collision: bool = False,
+        names: list[str] | None = None,
     ) -> None:
         files = []
         for index in range(1, count + 1):
@@ -69,10 +72,13 @@ class RoundtripMorphPassthroughTests(unittest.TestCase):
                 files, source, resource_root=self.root, pptx_structure='flat',
                 use_compat_mode=False, transition=transition, workers=1, verbose=False,
             ))
+        if names:
+            rename_slide_parts(source, names)
         with ZipFile(source) as archive:
+            self.source_refs = parse_slide_refs(archive, expected_count=count)
             parts = {name: archive.read(name) for name in archive.namelist()}
-        for index in range(1, count + 1):
-            part = f'ppt/slides/slide{index}.xml'
+        for ref in self.source_refs.values():
+            part = ref.part_name
             xml = parts[part].decode('utf-8')
             original_id = next(node.get('id') for node in ET.fromstring(xml).findall('.//p:cNvPr', NS)
                                if node.get('name') == 'hero')
@@ -128,11 +134,13 @@ class RoundtripMorphPassthroughTests(unittest.TestCase):
         report = json.loads((self.workspace / 'validation/output.report.json').read_text(encoding='utf-8'))
         self.summary = report['source']['authoring_roundtrip']['export_summary']
         with ZipFile(path) as archive:
+            self.refs = parse_slide_refs(archive)
             return {name: archive.read(name) for name in archive.namelist()}
 
     def _assert_names(self, parts: dict[str, bytes], count: int = 2) -> None:
-        for index in range(1, count + 1):
-            root = ET.fromstring(parts[f'ppt/slides/slide{index}.xml'])
+        self.assertEqual(len(self.refs), count)
+        for ref in self.refs.values():
+            root = ET.fromstring(parts[ref.part_name])
             names = [node.get('name') for node in root.findall('.//p:cNvPr', NS) if node.get('id') == '29']
             self.assertEqual(names, ['!!' + self.key])
         validate_pptx_morph_pairs(self.output, [
@@ -142,15 +150,25 @@ class RoundtripMorphPassthroughTests(unittest.TestCase):
     def _assert_only_name_changed(
         self, parts: dict[str, bytes], index: int, *, formatted: bool = False, encoding: str = 'utf-8',
     ) -> None:
-        part = f'ppt/slides/slide{index}.xml'
+        ref = self.refs[index]
+        self.assertEqual(ref, self.source_refs[index])
         old = "name = 'hero'" if formatted else 'name="hero"'
         quoted = escape('!!' + self.key, {'"': '&quot;', "'": '&apos;'})
         new = f"name = '{quoted}'" if formatted else f'name="{quoted}"'
         # Replace the known fixture attribute, without reserializing either side.
         codec = 'utf-16-le' if encoding == 'UTF-16' else encoding
-        self.assertEqual(parts[part], self.source_parts[part].replace(old.encode(codec), new.encode(codec)))
-        rels = f'ppt/slides/_rels/slide{index}.xml.rels'
-        self.assertEqual(parts[rels], self.source_parts[rels])
+        expected = self.source_parts[ref.part_name].replace(old.encode(codec), new.encode(codec))
+        self.assertEqual(parts[ref.part_name], expected)
+        self.assertEqual(parts[ref.rels_name], self.source_parts[ref.rels_name])
+
+    def test_sparse_source_and_nonstandard_destination(self) -> None:
+        self._import(names=['slide7.xml', 'page.xml'], transition=None)
+        self._pair()
+        parts = self._export()
+        self.assertEqual(self.refs, self.source_refs)
+        self._assert_names(parts)
+        self._assert_only_name_changed(parts, 1)
+        self.assertEqual(self.summary['rebuilt'], 0)
 
     def test_linked_imported_group_owns_animation_and_preserved_morph_identity(self) -> None:
         from pptx_to_svg.animation_import import _top_level_shape_group_index
@@ -230,7 +248,7 @@ class RoundtripMorphPassthroughTests(unittest.TestCase):
         parts = self._export()
         self._assert_names(parts)
         # Clone relationship targets have their own names; slide XML is still exact.
-        self.assertEqual(parts['ppt/slides/slide1.xml'], self.source_parts['ppt/slides/slide1.xml'].replace(
+        self.assertEqual(parts[self.refs[1].part_name], self.source_parts[self.source_refs[1].part_name].replace(
             b'name="hero"', b'name="!!hero"',
         ))
         self.assertEqual((self.summary['cloned_passthrough'], self.summary['patched']), (0, 1))
@@ -238,9 +256,9 @@ class RoundtripMorphPassthroughTests(unittest.TestCase):
     def test_no_explicit_morph_preserves_source_xml(self) -> None:
         self._import(transition=None)
         parts = self._export()
-        for index in (1, 2):
-            part = f'ppt/slides/slide{index}.xml'
-            self.assertEqual(parts[part], self.source_parts[part])
+        self.assertEqual(self.refs, self.source_refs)
+        for ref in self.refs.values():
+            self.assertEqual(parts[ref.part_name], self.source_parts[ref.part_name])
         self.assertEqual((self.summary['passthrough'], self.summary['patched']), (2, 0))
 
     def test_new_transition_preserves_source_endpoint_bytes(self) -> None:
@@ -259,7 +277,7 @@ class RoundtripMorphPassthroughTests(unittest.TestCase):
         (notes / 'slide_01.md').write_text('New speaker note.', encoding='utf-8')
         parts = self._export()
         self._assert_names(parts)
-        self.assertEqual(parts['ppt/slides/slide1.xml'], self.source_parts['ppt/slides/slide1.xml'].replace(
+        self.assertEqual(parts[self.refs[1].part_name], self.source_parts[self.source_refs[1].part_name].replace(
             b'name="hero"', b'name="!!hero"',
         ))
         self.assertTrue(any(b'New speaker note.' in payload for name, payload in parts.items()

@@ -29,6 +29,9 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from xml.etree import ElementTree as ET
 
+from pptx_ooxml.ooxml import SLIDE_REL_TYPE, parse_slide_refs
+from pptx_opc_validation import _source_part_for_rels
+
 
 SOURCE_PPTX_PATH = Path("sources/source.pptx")
 NATIVE_STRUCTURE_PATH = Path("analysis/native_structure.json")
@@ -465,16 +468,6 @@ def _validate_changed_resource_format(
     )
 
 
-def _source_part_for_relationships(rels_path: str) -> str | None:
-    if rels_path == "_rels/.rels":
-        return None
-    marker = "/_rels/"
-    if marker not in rels_path or not rels_path.endswith(".rels"):
-        return None
-    parent, filename = rels_path.split(marker, 1)
-    return f"{parent}/{filename[:-5]}"
-
-
 def _resolve_relationship_target(source_part: str | None, target: str) -> str:
     normalized = target.replace("\\", "/")
     if normalized.startswith("/"):
@@ -485,10 +478,8 @@ def _resolve_relationship_target(source_part: str | None, target: str) -> str:
 
 def _transition_relationship_ids(
     package: zipfile.ZipFile,
-    source_part: str | None,
+    source_part: str,
 ) -> set[str]:
-    if source_part is None or not source_part.startswith("ppt/slides/"):
-        return set()
     try:
         root = ET.fromstring(package.read(source_part))
     except (KeyError, ET.ParseError):
@@ -733,11 +724,12 @@ def workspace_resource_specs(
     return tuple(specs)
 
 
-def _is_semantic_owner_part(package_part: str) -> bool:
+def _is_semantic_owner_part(package_part: str, slide_parts: set[str]) -> bool:
+    if package_part in slide_parts:
+        return True
     return any(
         package_part.startswith(prefix)
         for prefix in (
-            "ppt/slides/slide",
             "ppt/slideLayouts/slideLayout",
             "ppt/slideMasters/slideMaster",
             "ppt/notesSlides/notesSlide",
@@ -748,6 +740,7 @@ def _is_semantic_owner_part(package_part: str) -> bool:
 def _resource_owner_parts(
     package_part: str,
     parents_by_target: dict[str, set[str]],
+    slide_parts: set[str],
 ) -> tuple[str, ...]:
     """Resolve Slide/Layout/Master/Notes owners through relationship chains."""
     owners: set[str] = set()
@@ -759,7 +752,7 @@ def _resource_owner_parts(
             if parent in visited:
                 continue
             visited.add(parent)
-            if _is_semantic_owner_part(parent):
+            if _is_semantic_owner_part(parent, slide_parts):
                 owners.add(parent)
             else:
                 pending.append(parent)
@@ -798,9 +791,13 @@ def inventory_package_resources(
     references: dict[str, list[dict[str, object]]] = defaultdict(list)
     parents_by_target: dict[str, set[str]] = defaultdict(set)
     names = set(package.namelist())
+    slide_parts = {ref.part_name for ref in parse_slide_refs(package).values()}
     for rels_path in sorted(name for name in names if name.endswith(".rels")):
-        source_part = _source_part_for_relationships(rels_path)
-        transition_ids = _transition_relationship_ids(package, source_part)
+        source_part = _source_part_for_rels(rels_path)
+        transition_ids = (
+            _transition_relationship_ids(package, source_part)
+            if source_part in slide_parts else set()
+        )
         try:
             root = ET.fromstring(package.read(rels_path))
         except (KeyError, ET.ParseError):
@@ -814,7 +811,8 @@ def inventory_package_resources(
             if not rel_id or not rel_type or not target:
                 continue
             resolved = _resolve_relationship_target(source_part, target)
-            if source_part:
+            # A slide jump does not transfer ownership of the destination's media.
+            if source_part and rel_type != SLIDE_REL_TYPE:
                 parents_by_target[resolved].add(source_part)
             references[resolved].append({
                 "relationshipType": rel_type,
@@ -881,6 +879,7 @@ def inventory_package_resources(
             owner_parts=_resource_owner_parts(
                 package_part,
                 parents_by_target,
+                slide_parts,
             ),
         ))
     return PackageResourceInventory(resources=tuple(resources))

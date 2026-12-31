@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
 
+from pptx_opc_validation import resolve_internal_opc_target
+
 
 NS = {
     "a": "http://schemas.openxmlformats.org/drawingml/2006/main",
@@ -67,10 +69,12 @@ def _qn(namespace: str, tag: str) -> str:
     return f"{{{namespace}}}{tag}"
 
 
-def _read_xml(zf: zipfile.ZipFile, name: str) -> ET.Element:
+def _read_xml(zf: zipfile.ZipFile | Path, name: str) -> ET.Element:
     try:
+        if isinstance(zf, Path):
+            return ET.parse(zf / name).getroot()
         return ET.fromstring(zf.read(name))
-    except KeyError as exc:
+    except (KeyError, FileNotFoundError) as exc:
         raise RuntimeError(f"Missing required PPTX part: {name}") from exc
 
 
@@ -87,7 +91,7 @@ def _xml_bytes(root: ET.Element) -> bytes:
 
 def _normalize_part(target: str, base: str = "ppt/presentation.xml") -> str:
     if target.startswith("/"):
-        return target.lstrip("/")
+        return posixpath.normpath(target.lstrip("/"))
     normalized = posixpath.normpath(posixpath.join(posixpath.dirname(base), target))
     return normalized.lstrip("/")
 
@@ -107,47 +111,117 @@ def _emu_to_px(value: str | None) -> int | None:
         return None
 
 
-def _parse_relationships(zf: zipfile.ZipFile) -> dict[str, dict[str, str]]:
+def _parse_relationships(
+    zf: zipfile.ZipFile | Path, *, strict: bool = False,
+) -> dict[str, dict[str, str]]:
     rels_name = "ppt/_rels/presentation.xml.rels"
     rels_root = _read_xml(zf, rels_name)
+    if strict and rels_root.tag != _qn(REL_NS, "Relationships"):
+        raise ValueError(f"Expected Relationships root in {rels_name}")
     relationships: dict[str, dict[str, str]] = {}
-    seen_ids: set[str] = set()
     for rel in rels_root.findall(_qn(REL_NS, "Relationship")):
-        rel_id = rel.attrib.get("Id")
+        rel_id = rel.get("Id", "")
+        if strict and (not rel_id or any(c.isspace() for c in rel_id)):
+            raise ValueError(f"Invalid relationship Id {rel_id!r} in {rels_name}")
         if rel_id:
-            if rel_id in seen_ids:
+            if rel_id in relationships:
                 raise RuntimeError(
                     f"Duplicate relationship Id {rel_id!r} in {rels_name}"
                 )
-            seen_ids.add(rel_id)
-        target = rel.attrib.get("Target")
-        rel_type = rel.attrib.get("Type")
-        if rel_id and target and rel_type:
-            relationships[rel_id] = {"target": target, "type": rel_type}
+            relationships[rel_id] = rel.attrib
     return relationships
 
 
-def _parse_slide_refs(zf: zipfile.ZipFile) -> list[SlideRef]:
+def parse_slide_refs(
+    package: zipfile.ZipFile | Path,
+    *,
+    expected_count: int | None = None,
+    expected_parts: tuple[str, ...] | None = None,
+) -> dict[int, SlideRef]:
+    """Resolve every logical slide in a ZIP or extracted package, rejecting partial rosters."""
+    try:
+        refs = _parse_slide_refs(package, strict=True)
+    except (RuntimeError, ET.ParseError) as exc:
+        raise ValueError(f"Invalid presentation slide roster: {exc}") from exc
+    if expected_count is not None and len(refs) != expected_count:
+        raise ValueError(f"Expected {expected_count} slides in ppt/presentation.xml, found {len(refs)}")
+    if expected_parts is not None:
+        if len(refs) != len(expected_parts):
+            raise ValueError(f"Expected {len(expected_parts)} source slides, found {len(refs)}")
+        for ref, expected in zip(refs, expected_parts):
+            if ref.part_name != expected:
+                raise ValueError(f"Slide {ref.index} resolves to {ref.part_name!r}, expected {expected!r}")
+    return {ref.index: ref for ref in refs}
+
+
+def _parse_slide_refs(
+    zf: zipfile.ZipFile | Path, *, strict: bool = False,
+) -> list[SlideRef]:
+    """Read slide references in presentation order. Intake may skip unresolved entries."""
     pres_root = _read_xml(zf, "ppt/presentation.xml")
-    relationships = _parse_relationships(zf)
-    sld_id_lst = pres_root.find("p:sldIdLst", NS)
-    if sld_id_lst is None:
-        return []
+    relationships = _parse_relationships(zf, strict=strict)
+    slide_ids = pres_root.findall("p:sldIdLst/p:sldId", NS)
+    if strict:
+        if pres_root.tag != _qn(NS["p"], "presentation"):
+            raise ValueError("Expected p:presentation in ppt/presentation.xml")
+        # Empty templates may omit the optional slide list altogether.
+        lists = pres_root.findall("p:sldIdLst", NS)
+        has_slides = any(rel.get("Type") == SLIDE_REL_TYPE for rel in relationships.values())
+        if len(lists) > 1 or (not lists and has_slides):
+            raise ValueError("Expected one p:sldIdLst in ppt/presentation.xml")
 
     slides: list[SlideRef] = []
-    for index, sld_id in enumerate(sld_id_lst.findall("p:sldId", NS), start=1):
-        rel_id = sld_id.attrib.get(_qn(NS["r"], "id"))
-        if not rel_id or rel_id not in relationships:
+    seen_rel_ids: set[str] = set()
+    seen_slide_ids: set[int] = set()
+    seen_parts: set[str] = set()
+    for index, sld_id in enumerate(slide_ids, start=1):
+        rel_id = sld_id.get(_qn(NS["r"], "id"), "")
+        rel = relationships.get(rel_id)
+        label = f"Slide {index} (r:id={rel_id!r})"
+        if not strict and (not rel or rel.get("Type") != SLIDE_REL_TYPE or not rel.get("Target")):
             continue
-        rel = relationships[rel_id]
-        if rel["type"] != SLIDE_REL_TYPE:
-            continue
-        part_name = _normalize_part(rel["target"])
+        if rel is None:
+            raise ValueError(f"{label}: missing presentation relationship")
+        if rel.get("Type") != SLIDE_REL_TYPE:
+            raise ValueError(f"{label}: expected a slide relationship, got {rel.get('Type')!r}")
+        target = rel.get("Target", "")
+        if not target:
+            raise ValueError(f"{label}: missing slide relationship Target")
+        part_name = _normalize_part(target)
+        if strict:
+            if rel_id in seen_rel_ids:
+                raise ValueError(f"{label}: duplicate r:id in p:sldIdLst")
+            seen_rel_ids.add(rel_id)
+            if "id" in sld_id.attrib:
+                try:
+                    slide_id = int(sld_id.attrib["id"])
+                except ValueError as exc:
+                    raise ValueError(f"{label}: invalid p:sldId/@id {sld_id.attrib['id']!r}") from exc
+                if slide_id in seen_slide_ids:
+                    raise ValueError(f"{label}: duplicate p:sldId/@id {slide_id!r}")
+                seen_slide_ids.add(slide_id)
+            if rel.get("TargetMode", "Internal") != "Internal":
+                raise ValueError(f"{label}: expected an internal slide target, got {rel.get('TargetMode')!r}")
+            key = resolve_internal_opc_target("ppt/_rels/presentation.xml.rels", target)
+            if key is None or "#" in target or target.startswith("//") or part_name.startswith("../"):
+                raise ValueError(f"{label}: invalid slide target {target!r}")
+            if key in seen_parts:
+                raise ValueError(f"{label}: duplicate slide part {part_name!r}")
+            seen_parts.add(key)
+            if isinstance(zf, Path):
+                exists = (zf / part_name).is_file()
+            else:
+                try:
+                    exists = not zf.getinfo(part_name).is_dir()
+                except KeyError:
+                    exists = False
+            if not exists:
+                raise ValueError(f"{label}: missing slide part {part_name!r}")
         slides.append(
             SlideRef(
                 index=index,
                 rel_id=rel_id,
-                target=rel["target"],
+                target=target,
                 part_name=part_name,
                 rels_name=_rels_name_for_part(part_name),
             )

@@ -24,9 +24,6 @@ _RELATIONSHIP_TAG = f"{{{PACKAGE_REL_NS}}}Relationship"
 _DRAWINGML_NS = (
     "http://schemas.openxmlformats.org/drawingml/2006/main"
 )
-_PRESENTATIONML_NS = (
-    "http://schemas.openxmlformats.org/presentationml/2006/main"
-)
 _OFFICE_REL_NS = (
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 )
@@ -164,45 +161,26 @@ def _relationship_attrs_by_id(rels_path: Path) -> dict[str, dict[str, str]]:
     }
 
 
-def _presentation_slide_roster(extract_dir: Path) -> set[str]:
-    """Return canonical slide parts reachable from ``p:sldIdLst``."""
-    presentation = extract_dir / "ppt" / "presentation.xml"
-    presentation_rels = _relationships_path_for_part(presentation)
-    if not presentation.is_file() or not presentation_rels.is_file():
-        return set()
-    rels = _relationship_attrs_by_id(presentation_rels)
-    try:
-        root = ET.parse(presentation).getroot()
-    except ET.ParseError:
-        return set()
-    roster: set[str] = set()
-    rels_rel = presentation_rels.relative_to(extract_dir).as_posix()
-    for slide_id in root.findall(
-        f"{{{_PRESENTATIONML_NS}}}sldIdLst/"
-        f"{{{_PRESENTATIONML_NS}}}sldId"
-    ):
-        relationship_id = slide_id.attrib.get(f"{{{_OFFICE_REL_NS}}}id")
-        relationship = rels.get(relationship_id or "")
-        if relationship is None or relationship.get("Type") != SLIDE_REL_TYPE:
-            continue
-        target = relationship.get("Target", "")
-        resolved = resolve_internal_opc_target(rels_rel, target)
-        if resolved is not None:
-            roster.add(resolved)
-    return roster
-
-
 def verify_hyperlink_relationships(extract_dir: Path) -> list[str]:
     """Return hyperlink/action mismatches and slide jumps outside the roster."""
-    roster = _presentation_slide_roster(extract_dir)
+    # The slide reader relies on the OPC target resolver in this module.
+    from pptx_ooxml.ooxml import parse_slide_refs
+
     problems: list[str] = []
-    source_patterns = (
-        "ppt/slides/slide*.xml",
-        "ppt/slideLayouts/slideLayout*.xml",
-        "ppt/slideMasters/slideMaster*.xml",
+    refs = {}
+    if (extract_dir / "ppt/presentation.xml").is_file():
+        try:
+            refs = parse_slide_refs(extract_dir)
+        except ValueError as exc:
+            return [str(exc)]
+    roster = {canonical_opc_part_path(ref.part_name) for ref in refs.values()}
+    sources = (
+        (extract_dir / ref.part_name for ref in refs.values()),
+        sorted(extract_dir.glob("ppt/slideLayouts/slideLayout*.xml")),
+        sorted(extract_dir.glob("ppt/slideMasters/slideMaster*.xml")),
     )
-    for pattern in source_patterns:
-        for part_path in sorted(extract_dir.glob(pattern)):
+    for group in sources:
+        for part_path in group:
             rels_path = _relationships_path_for_part(part_path)
             rels = _relationship_attrs_by_id(rels_path)
             part_rel = part_path.relative_to(extract_dir).as_posix()
@@ -247,7 +225,7 @@ def verify_hyperlink_relationships(extract_dir: Path) -> list[str]:
                         )
                     continue
                 if rel_type == SLIDE_REL_TYPE:
-                    if target_mode:
+                    if target_mode.lower() not in {"", "internal"}:
                         problems.append(
                             f"{part_rel} -> <slide relationship "
                             f"{relationship_id!r} cannot be External>"
