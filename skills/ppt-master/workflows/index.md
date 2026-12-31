@@ -20,7 +20,6 @@ Maintainer-only inventory for adding, moving, or removing workflow documents. Ru
 | `edit-native-pptx` | Source-preserving profile | [`profiles/edit-native-pptx.md`](./profiles/edit-native-pptx.md) | Existing-PPTX `--roundtrip` edits & `rebuilt=0` delivery overlays (isolated workspace, never `svg_output/`) |
 | `image-to-pptx` | Generation profile | [`profiles/image-to-pptx.md`](./profiles/image-to-pptx.md) | Quick Mode only, page-frame normalization plus text-removed base, native text, and checked registered layers |
 | `beautify-pptx` | Generation profile | [`profiles/beautify-pptx.md`](./profiles/beautify-pptx.md) | Generate PPTX |
-| `adapt-format` | Generation profile | [`profiles/adapt-format.md`](./profiles/adapt-format.md) | Cross-format project adaptation (`project_manager.py adapt` → Quick Mode + `surface-archetypes.md`) |
 | `quick-generate` | Generation profile | [`profiles/quick-generate.md`](./profiles/quick-generate.md) | Quick Mode direct authoring and verified export |
 | `apply-template-workspace` | Template-input stage | [`stages/apply-template-workspace.md`](./stages/apply-template-workspace.md) | Non-free Guided Mode Stage-1 selection after confirmation, or Quick Mode direct exact-root input |
 | `create-brand` | Template child workflow | [`create-template/create-brand.md`](./create-template/create-brand.md) | Create Template |

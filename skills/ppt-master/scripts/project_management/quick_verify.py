@@ -25,7 +25,7 @@ from xml.etree import ElementTree as ET
 
 from config import CANVAS_FORMATS
 from pptx_effects import PICTURE_CONTROLS, TEXT_ARCH
-from project_utils import adaptation_canvas, initialized_canvas, missing_design_error
+from project_utils import initialized_canvas, missing_design_error
 from slide_roster import discover_slide_svgs
 from svg_to_pptx.animation_config import resolve_animation_config_source
 from svg_to_pptx.pptx_package.export_artifacts import DRAFT, REPORT
@@ -425,12 +425,7 @@ def _check(project: Path, summary: dict, mode_flags: tuple[str, ...]) -> None:
         raise RuntimeError(f"Expected a project with an svg_output directory at {project}")
     format_flags: tuple[str, ...] = ()
     if "--quick-generate" in mode_flags and "--format" not in mode_flags:
-        adapted = adaptation_canvas(project, strict=True)
-        if adapted:
-            from .adapt import verify_adaptation_contract_digest
-
-            verify_adaptation_contract_digest(project)
-        pinned = adapted or initialized_canvas(project)
+        pinned = initialized_canvas(project)
         if pinned and pinned in CANVAS_FORMATS:
             format_flags = ("--format", pinned)
     receipt = _run(
@@ -702,17 +697,6 @@ def _verify(args: argparse.Namespace) -> dict:
         _run("svg_to_pptx.py", project, *mode_flags, "--draft", *_export_options(args), summary=summary)
         if not draft.is_file():
             raise RuntimeError(f"Missing draft {draft}")
-        verified_draft_sha = None
-        if (project / "analysis/adaptation.json").exists():
-            from delivery_artifacts import file_sha256
-
-            meta_file = project / "validation/preview/draft_meta.json"
-            if not meta_file.is_file():
-                raise RuntimeError("Missing validation/preview/draft_meta.json after --draft")
-            meta_doc = json.loads(meta_file.read_text(encoding="utf-8"))
-            verified_draft_sha = meta_doc.get("draft_sha256") if isinstance(meta_doc, dict) else None
-            if not isinstance(verified_draft_sha, str) or file_sha256(draft) != verified_draft_sha:
-                raise RuntimeError("Draft PPTX digest does not match draft_meta.json immediately after --draft")
         summary["draft_pptx"] = str(draft)
         summary["postflight"], embedded_notes, exported_native = _postflight(project)
         carriers = (summary.get("checker") or {}).get("carriers") or {}
@@ -760,32 +744,6 @@ def _verify(args: argparse.Namespace) -> dict:
         renders = _preview(draft, args.skip_preview, summary)
         step = "delivery"
         _delivery(draft, renders, summary)
-        if (project / "analysis/adaptation.json").exists():
-            from delivery_artifacts import file_sha256
-            from svg_to_pptx.pptx_package import export_artifacts
-            from .adapt import update_adaptation_output_status
-            from .cli import _project_import_lock
-
-            meta_file = project / "validation/preview/draft_meta.json"
-            with _project_import_lock(project / "analysis"):
-                meta_doc = json.loads(meta_file.read_text(encoding="utf-8"))
-                current_meta_sha = meta_doc.get("draft_sha256") if isinstance(meta_doc, dict) else None
-                if (
-                    not verified_draft_sha
-                    or current_meta_sha != verified_draft_sha
-                    or file_sha256(draft) != verified_draft_sha
-                ):
-                    raise RuntimeError(
-                        "Draft PPTX or draft_meta.json changed during verification; rerun quick-verify"
-                    )
-                # Bind adaptation contract & uses to the exact draft fingerprint verified in this run (#5)
-                export_artifacts._check_fingerprint(project, meta_doc)
-                update_adaptation_output_status(
-                    project,
-                    status="verified",
-                    verified_revision=verified_draft_sha,
-                    locked=True,
-                )
     except (OSError, RuntimeError, ValueError, KeyError, TypeError, ImportError) as exc:
         summary["failed_step"] = step
         raw_error = " ".join(str(exc).split())

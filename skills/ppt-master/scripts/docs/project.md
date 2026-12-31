@@ -14,8 +14,6 @@ Main entry point for project setup and validation.
 python3 scripts/project_manager.py init <project_name> [--quick-generate] [--format <registered_format>]
 python3 scripts/project_manager.py import-sources <project_path> <sources...> [--move | --copy] [--no-image-propagation]
 python3 scripts/project_manager.py inspect-reference <project_path> <ref> [ref ...] [--max-pages N | --pages LIST] [--skip-preview] [--json]
-python3 scripts/project_manager.py adapt <parent_project> --to <registered_format> [--purpose <purpose>] [--dry-run] [--name <name>] [--dir <dir>] [--source <rel> ... | --all-sources] [--asset <rel> ... | --all-assets] [--icon <rel> ... | --all-icons] [--supplement <file> ...] --expect <digest> [--json]
-python3 scripts/project_manager.py adapt-uses <child_project> --uses <json_or_-> [--json]
 # Guided Mode after any requested review
 python3 scripts/project_manager.py compile-lock <project_path> [--json]
 python3 scripts/project_manager.py validate <project_path>
@@ -255,67 +253,6 @@ orientation. The normalized PNG and `top_pixel_colors` use a white backdrop.
   Without LibreOffice it is `skipped_no_libreoffice`. A render error returns
   `failed` with a short `preview_error`. Skipped and failed previews keep
   the extracted visuals.
-
-### Adapt a finalized project to another canvas
-
-Use `adapt` to inspect an existing PPT Master project read-only or derive one
-isolated Quick Mode child project for another registered canvas format. See
-[`adapt-format.md`](../../workflows/profiles/adapt-format.md).
-
-```bash
-python3 scripts/project_manager.py adapt "<parent_project>" --to xiaohongshu --purpose carousel --dry-run --json
-python3 scripts/project_manager.py adapt "<parent_project>" --to xiaohongshu --purpose carousel \
-  --name "tea_cards" --dir "projects" --source "sources/source.md" \
-  --asset "images/ground_paper_light.jpg" --expect "<input_digest>" --json
-```
-
-- `--dry-run` is strictly read-only on the parent project (including
-  `validation/workflow.log`, even via symlinked entrypoints or inherited
-  `PPT_MASTER_PROJECT_PATH`). It computes a deterministic SHA-256
-  `input_digest` over eligible non-symlink parent files, lists selectable
-  `sources/` entries (grouping Markdown `<stem>_files/`, `<stem>.facts.json`,
-  and `<stem>.conversion_profile.json` companions and flagging embedded
-  `### Speaker Notes` or hidden-slide markers), top-level `images/` assets with
-  dimensions, provenance, lineage (`derived_from`, `source_sheet`,
-  `reference_image`), and slide usage, project `icons/`, bounded
-  `strength: "reference"` visual observations from validated non-symlink
-  `svg_output/*.svg` files, and explicit `gaps`.
-- Without `--dry-run`, `--expect <input_digest>` is required and checked both
-  before staging and after copying to fail closed on parent TOCTOU drift.
-  `adapt` rejects parent/child nesting, symlink escapes, nested or
-  case-ambiguous `--asset` paths, path traversal, and existing destination
-  overwrites, then stages the entire Quick Mode child in an exclusive sibling
-  temporary directory and publishes atomically under a directory lock.
-- Only explicitly selected `--source` / `--asset` / `--icon` files (or
-  `--all-sources` / `--all-assets` / `--all-icons`) are copied as regular
-  files. Selected Markdown sources retain their companion directories and
-  sidecars; selected images preserve full upstream `images/image_sources.json`
-  provenance (decoupling parent-only `source_path` and marking historical
-  `source_sheet` / `reference_image` refs), pull available `derived_from`
-  originals automatically, reserve missing lineage filenames against supplement
-  squatting, install inherited `image_manifest.json` entries before refreshing
-  `analysis/image_analysis.csv` once after all merges.
-- `--supplement` accepts standalone local regular non-symlink files strictly
-  outside both parent and child directories (no directories or URLs). Each
-  supplement package receives a collision-free stem so newer same-stem
-  documents convert cleanly without reusing stale parent Markdown or fracturing
-  `.facts.json` pairings; cross-project image supplements must inherit verified
-  upstream provenance or fail closed; any conversion failure aborts staging
-  without publishing `prepared`. Parent `backup/`, `exports/`, `validation/`,
-  `svg_output/`, `svg_final/`, `animations.json`, `analysis/reference_decks/`,
-  `confirm_ui/`, and `spec_lock.md` are never copied.
-- The child records its derivation manifest in `analysis/adaptation.json`
-  (`schema: "ppt-master.adaptation.v1"`, `output.status: "prepared"`) using
-  portable relative references so the child remains standalone even if the
-  parent directory is later moved or deleted.
-- After authoring slides, run `project_manager.py adapt-uses <child_project> --uses <json_or_-> --json`
-  to validate and record page-level source spans (`L<n>`, `L<n>-L<m>`,
-  `fact:<id>`, or `heading:<text>` with deterministic `span_sha256` and
-  verified `P<NN>` slide keys) in `analysis/adaptation.json`.
-- `project_manager.py quick-verify` and `svg_to_pptx.py --quick-generate` read
-  `target.format` from `analysis/adaptation.json` to enforce the target canvas
-  dimensions and advance `output.status` to `verified` and `published` (with
-  `verified_revision` bound to `draft_sha256` and `published_pptx`).
 
 ### Verify a Quick or Guided Mode draft
 

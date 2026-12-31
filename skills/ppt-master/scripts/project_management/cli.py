@@ -7,12 +7,6 @@ Usage:
     python3 scripts/project_manager.py import-sources <project_path> <source1> [<source2> ...] [--move | --copy]
     python3 scripts/project_manager.py inspect-reference <project_path> <ref> [ref ...]
         [--max-pages N | --pages LIST] [--skip-preview] [--json]
-    python3 scripts/project_manager.py adapt <parent_project> --to <registered_format>
-        [--purpose <purpose>] [--dry-run] [--name <name>] [--dir <path>]
-        [--source <rel> ... | --all-sources] [--asset <rel> ... | --all-assets]
-        [--icon <rel> ... | --all-icons] [--supplement <file> ...]
-        [--expect <digest>] [--json]
-    python3 scripts/project_manager.py adapt-uses <child_project> --uses <json_or_-> [--json]
     python3 scripts/project_manager.py scaffold-spec <project_path>
     python3 scripts/project_manager.py scaffold-lock <project_path>
     python3 scripts/project_manager.py compile-lock <project_path> [--json]
@@ -470,16 +464,8 @@ class ProjectManager:
                 "exports",
             )
         )
-        base_path.mkdir(parents=True, exist_ok=True)
-        with _project_import_lock(base_path):
-            try:
-                project_path.mkdir(parents=False, exist_ok=False)
-            except FileExistsError as exc:
-                raise FileExistsError(
-                    f"Project directory already exists: {project_path}"
-                ) from exc
-            for rel_path in project_dirs:
-                (project_path / rel_path).mkdir(parents=True, exist_ok=True)
+        for rel_path in project_dirs:
+            (project_path / rel_path).mkdir(parents=True, exist_ok=True)
 
         if not quick_generate:
             canvas_summary = (
@@ -1495,7 +1481,6 @@ def build_parser() -> argparse.ArgumentParser:
   python3 scripts/project_manager.py import-sources projects/demo file.md
   python3 scripts/project_manager.py inspect-reference projects/demo brand.pptx report.pdf cover.png --json
   python3 scripts/project_manager.py inspect-reference projects/demo report.pdf --pages 1,3-5
-  python3 scripts/project_manager.py adapt projects/demo_ppt169_20261231 --to xiaohongshu --dry-run --json
   python3 scripts/project_manager.py quick-verify projects/demo --json
   python3 scripts/project_manager.py compile-lock projects/demo
   python3 scripts/project_manager.py validate projects/demo
@@ -1562,127 +1547,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     inspect.add_argument("--skip-preview", action="store_true", help="Skip page PNGs and preview sheets")
     inspect.add_argument("--json", action="store_true", help="Print one compact JSON receipt")
-
-    adapt_parser = subparsers.add_parser(
-        "adapt",
-        help="Inspect a parent project or create an isolated child project for another canvas format",
-        allow_abbrev=False,
-    )
-    adapt_parser.add_argument(
-        "parent_project",
-        type=Path,
-        help="Existing PPT Master parent project directory",
-    )
-    adapt_parser.add_argument(
-        "--to",
-        required=True,
-        action="append",
-        dest="target_formats",
-        help="Target registered canvas format ID or alias (single target per run, e.g. xiaohongshu, xhs, wechat, a4)",
-    )
-    adapt_parser.add_argument(
-        "--purpose",
-        default=None,
-        help="Optional target consumption purpose (e.g. carousel, cover, handout, standee)",
-    )
-    adapt_parser.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="Read-only inventory of parent sources, candidate assets, visual observations, and gaps",
-    )
-    adapt_parser.add_argument(
-        "--name",
-        default=None,
-        help="Child project base name (default derives from parent name and target format)",
-    )
-    adapt_parser.add_argument(
-        "--dir",
-        type=Path,
-        default=None,
-        help="Destination base directory for the new child project",
-    )
-    adapt_sources = adapt_parser.add_mutually_exclusive_group()
-    adapt_sources.add_argument(
-        "--source",
-        action="append",
-        dest="sources",
-        default=None,
-        metavar="REL_PATH",
-        help="Repeatable parent-relative source file under sources/ (copies Markdown companions)",
-    )
-    adapt_sources.add_argument(
-        "--all-sources",
-        action="store_true",
-        help="Copy all selectable files under parent sources/ with their companions",
-    )
-    adapt_assets = adapt_parser.add_mutually_exclusive_group()
-    adapt_assets.add_argument(
-        "--asset",
-        action="append",
-        dest="assets",
-        default=None,
-        metavar="REL_PATH",
-        help="Repeatable top-level parent-relative image under images/ (preserves provenance & derived_from originals)",
-    )
-    adapt_assets.add_argument(
-        "--all-assets",
-        action="store_true",
-        help="Copy all candidate image assets under parent images/ with full provenance",
-    )
-    adapt_icons = adapt_parser.add_mutually_exclusive_group()
-    adapt_icons.add_argument(
-        "--icon",
-        action="append",
-        dest="icons",
-        default=None,
-        metavar="REL_PATH",
-        help="Repeatable parent-relative SVG icon under icons/",
-    )
-    adapt_icons.add_argument(
-        "--all-icons",
-        action="store_true",
-        help="Copy all SVG icons under parent icons/",
-    )
-    adapt_parser.add_argument(
-        "--supplement",
-        action="append",
-        dest="supplements",
-        default=None,
-        metavar="FILE_PATH",
-        help="Repeatable external regular file (outside parent/child) imported with stem isolation and --copy semantics",
-    )
-    adapt_parser.add_argument(
-        "--expect",
-        default=None,
-        metavar="SHA256",
-        help="Required on child creation: parent input_digest from adapt --dry-run",
-    )
-    adapt_parser.add_argument(
-        "--json",
-        action="store_true",
-        help="Print one compact JSON receipt to stdout",
-    )
-
-    adapt_uses_parser = subparsers.add_parser(
-        "adapt-uses",
-        help="Validate and record page-level source uses in an adapted child project's analysis/adaptation.json",
-        allow_abbrev=False,
-    )
-    adapt_uses_parser.add_argument(
-        "project_path",
-        type=Path,
-        help="Adapted child project directory containing analysis/adaptation.json",
-    )
-    adapt_uses_parser.add_argument(
-        "--uses",
-        required=True,
-        help="JSON file path or '-' (stdin) containing an array of page-level source use objects",
-    )
-    adapt_uses_parser.add_argument(
-        "--json",
-        action="store_true",
-        help="Print one compact JSON receipt to stdout",
-    )
 
     scaffold_spec = subparsers.add_parser(
         "scaffold-spec",
@@ -1882,68 +1746,6 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "scaffold-lock":
             artifact_path = manager.scaffold_artifact(args.project_path, "spec_lock")
             print(f"[OK] Execution lock scaffold created: {artifact_path}")
-            return 0
-
-        if args.command == "adapt":
-            from . import adapt as project_adapt
-
-            try:
-                if len(args.target_formats) != 1:
-                    raise ValueError(
-                        "--to may only be specified once in Phase 1 (single-target adaptation)"
-                    )
-                receipt = project_adapt.adapt_project(
-                    manager,
-                    args.parent_project,
-                    args.target_formats[0],
-                    purpose=args.purpose,
-                    dry_run=args.dry_run,
-                    name=args.name,
-                    base_dir=args.dir,
-                    sources=args.sources,
-                    all_sources=args.all_sources,
-                    assets=args.assets,
-                    all_assets=args.all_assets,
-                    icons=args.icons,
-                    all_icons=args.all_icons,
-                    supplements=args.supplements,
-                    expect_digest=args.expect,
-                )
-            except (ValueError, OSError, RuntimeError) as exc:
-                if args.json:
-                    print(json.dumps({"error": str(exc)}, ensure_ascii=False))
-                else:
-                    print(f"[ERROR] {exc}", file=sys.stderr)
-                return 1
-            if args.json:
-                print(json.dumps(receipt, ensure_ascii=False))
-            else:
-                print(project_adapt.format_adaptation_result(receipt))
-            return 0
-
-        if args.command == "adapt-uses":
-            from .adapt import record_adaptation_uses
-
-            try:
-                if args.uses == "-":
-                    raw_uses = sys.stdin.read()
-                else:
-                    raw_uses = Path(args.uses).read_text(encoding="utf-8")
-                uses_payload = json.loads(raw_uses)
-                receipt = record_adaptation_uses(args.project_path, uses_payload)
-            except (ValueError, OSError, RuntimeError, json.JSONDecodeError) as exc:
-                if args.json:
-                    print(json.dumps({"error": str(exc)}, ensure_ascii=False))
-                else:
-                    print(f"[ERROR] {exc}", file=sys.stderr)
-                return 1
-            if args.json:
-                print(json.dumps(receipt, ensure_ascii=False))
-            else:
-                print(
-                    f"[OK] Recorded {receipt['recorded_count']} source use(s) across "
-                    f"{len(receipt['pages_covered'])} page(s) in {receipt['adaptation_receipt']}"
-                )
             return 0
 
         if args.command in {"compile-lock", "reconstruct-spec", "inspect-reference"}:

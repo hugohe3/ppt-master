@@ -27,49 +27,7 @@ from typing import TextIO
 WORKFLOW_LOG_RELATIVE_PATH = Path("validation/workflow.log")
 PROJECT_PATH_ENV = "PPT_MASTER_PROJECT_PATH"
 DISABLE_TRANSCRIPT_ENV = "PPT_MASTER_DISABLE_WORKFLOW_TRANSCRIPT"
-_EXCLUDED_ENTRYPOINTS = {"workflow_log.py", "composition_recall.py", "preflight.py"}
-_EXCLUDED_SUBCOMMANDS = {("project_manager.py", "adapt")}
-_INPUT_ONLY_VALUE_FLAGS = frozenset({
-    "--source",
-    "--supplement",
-    "--inherit-motion-from",
-    "--asset",
-    "--icon",
-    "--uses",
-    "--dir",
-    "--output-dir",
-    "--animation-config",
-    "--recorded-narration",
-    "--narration-audio-dir",
-    "--conversion-trace",
-    "--pdf",
-})
-_PROJECT_DIR_MARKERS = (
-    "svg_output",
-    "design_spec.md",
-    "spec_lock.md",
-    "README.md",
-)
-
-
-def _entrypoint_names(argv0: str) -> set[str]:
-    """Return both raw and symlink-resolved entrypoint basenames."""
-    names = {Path(argv0).name}
-    try:
-        names.add(Path(argv0).resolve().name)
-    except (OSError, ValueError):
-        pass
-    return names
-
-
-def _first_subcommand(argv: list[str]) -> str | None:
-    """Return the first non-flag token after argv[0], if any."""
-    for token in argv[1:]:
-        if token == "--":
-            return None
-        if not token.startswith("-"):
-            return token
-    return None
+_EXCLUDED_ENTRYPOINTS = {"workflow_log.py", "composition_recall.py"}
 _CRITICAL_MARKERS = ("[ERROR]", "[FAIL]")
 _ALWAYS_RETAIN_MARKERS = (
     "[POSTFLIGHT]",
@@ -124,71 +82,11 @@ def _candidate_directory(value: str) -> Path | None:
         return None
 
 
-def _looks_like_project_dir(directory: Path) -> bool:
-    if (directory / WORKFLOW_LOG_RELATIVE_PATH).is_file():
-        return True
-    if (directory / "analysis" / "adaptation.json").is_file():
-        return True
-    return any((directory / marker).exists() for marker in _PROJECT_DIR_MARKERS)
-
-
-_ADAPT_USES_VALID_FLAGS = frozenset({"--uses", "--json", "-h", "--help"})
-
-
-def _is_input_only_flag(token: str) -> bool:
-    if token in _INPUT_ONLY_VALUE_FLAGS:
-        return True
-    if token.startswith("--") and "=" not in token and len(token) >= 3:
-        return any(flag.startswith(token) for flag in _INPUT_ONLY_VALUE_FLAGS)
-    return False
-
-
-def _is_input_only_flag_assignment(token: str) -> bool:
-    if not token.startswith("--") or "=" not in token:
-        return False
-    flag_part = token.split("=", 1)[0]
-    return _is_input_only_flag(flag_part)
-
-
 def _find_project_root(argv: list[str]) -> Path | None:
-    """Find the active project root that owns a workflow log.
-
-    Explicit CLI target arguments take precedence over PPT_MASTER_PROJECT_PATH.
-    If an explicit target argument already points to a project directory that
-    lacks a workflow log, return None instead of falling back to a stale
-    PPT_MASTER_PROJECT_PATH from another project.
-    """
-    subcommand = _first_subcommand(argv)
-    if subcommand == "adapt-uses":
-        for token in argv[1:]:
-            if token == "--":
-                break
-            if token.startswith("-"):
-                flag_name = token.split("=", 1)[0]
-                if flag_name not in _ADAPT_USES_VALID_FLAGS:
-                    return None
-
-    skip_next = False
-    for token in argv[1:]:
-        if skip_next:
-            skip_next = False
-            continue
-        if _is_input_only_flag(token):
-            skip_next = True
-            continue
-        if _is_input_only_flag_assignment(token):
-            continue
-        directory = _candidate_directory(token)
-        if directory is None:
-            continue
-        for candidate in (directory, *directory.parents):
-            if (candidate / WORKFLOW_LOG_RELATIVE_PATH).is_file():
-                return candidate
-            if _looks_like_project_dir(candidate):
-                return None
-
+    """Find the first ancestor that already owns a workflow log."""
     explicit_project = os.environ.get(PROJECT_PATH_ENV, "").strip()
-    for value in (explicit_project, str(Path.cwd())):
+    values = [explicit_project, *argv[1:], str(Path.cwd())]
+    for value in values:
         directory = _candidate_directory(value)
         if directory is None:
             continue
@@ -410,13 +308,7 @@ def install_auto_transcript(argv: list[str] | None = None) -> Path | None:
         return None
     if os.environ.get(DISABLE_TRANSCRIPT_ENV):
         return None
-    entry_names = _entrypoint_names(effective_argv[0])
-    if entry_names & _EXCLUDED_ENTRYPOINTS:
-        return None
-    subcommand = _first_subcommand(effective_argv)
-    if subcommand is not None and any(
-        (name, subcommand) in _EXCLUDED_SUBCOMMANDS for name in entry_names
-    ):
+    if Path(effective_argv[0]).name in _EXCLUDED_ENTRYPOINTS:
         return None
 
     project_root = _find_project_root(effective_argv)

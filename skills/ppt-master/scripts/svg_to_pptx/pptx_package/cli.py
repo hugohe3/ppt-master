@@ -78,7 +78,7 @@ from pptx_workspace import (  # noqa: E402
     workspace_resource_specs,
 )
 from project_management.spec_blocks import outline_mode  # noqa: E402
-from project_utils import CANVAS_FORMATS, adaptation_canvas, normalize_canvas_format  # noqa: E402
+from project_utils import normalize_canvas_format  # noqa: E402
 from slide_roster import discover_slide_svgs  # noqa: E402
 
 configure_utf8_stdio()
@@ -2744,26 +2744,8 @@ Recorded narration:
     project_name = project_path.resolve().name if args.roundtrip else _project_name(project_path)
 
     canvas_format = args.format
-    adapted_format = None
-    if lockless_export and not args.roundtrip:
-        try:
-            adapted_format = adaptation_canvas(project_path, strict=True)
-        except ValueError as exc:
-            print(f"Error: {exc}", file=sys.stderr)
-            return 1
-        if adapted_format:
-            if canvas_format and canvas_format != adapted_format:
-                print(
-                    f"Error: --format {canvas_format!r} conflicts with adaptation target format "
-                    f"{adapted_format!r} in analysis/adaptation.json",
-                    file=sys.stderr,
-                )
-                return 1
-            canvas_format = adapted_format
     expected_viewbox = (
-        CANVAS_FORMATS[adapted_format]['viewbox']
-        if lockless_export and adapted_format
-        else None
+        None
         if lockless_export
         else _declared_canvas_viewbox(project_path)
     )
