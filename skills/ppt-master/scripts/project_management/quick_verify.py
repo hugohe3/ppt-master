@@ -304,6 +304,8 @@ def _compact_warnings_detail(receipt: dict, report: dict) -> tuple[list[dict], b
             "files": files,
             "sample": _truncate_text(sample, 140, flags, separator=separator),
         }
+        if entry.get("advisory") and "page_count" in entry:
+            record.update(advisory=True, page_count=entry["page_count"])
         compact.append(record)
     return compact, flags.get("truncated", False)
 
@@ -532,7 +534,7 @@ def _postflight(project: Path) -> tuple[dict, int | None, dict[str, int]]:
     }, notes_count, exported_native
 
 
-def _preview(draft: Path, skip: bool, summary: dict) -> list[str]:
+def _preview(draft: Path, skip: bool, summary: dict, *, check_motion: bool) -> list[str]:
     if skip:
         summary["preview_status"] = "skipped"
         return []
@@ -541,10 +543,12 @@ def _preview(draft: Path, skip: bool, summary: dict) -> list[str]:
     if not pptx_preview._find_soffice():
         summary["preview_status"] = "skipped_no_libreoffice"
         return []
-    preview = _run("pptx_preview.py", draft, "--odp", "--json", receipt=True, summary=summary)
+    options = ["--odp"] if check_motion else []
+    preview = _run("pptx_preview.py", draft, *options, "--json", receipt=True, summary=summary)
     if preview.get("status") == "failed":
         raise RuntimeError(preview.get("error") or "Preview failed")
-    for key in ("pdf", "odp", "contact_sheet"):
+    formats = ("pdf", "odp") if check_motion else ("pdf",)
+    for key in (*formats, "contact_sheet"):
         if not Path(preview[key]).is_file():
             raise RuntimeError(f"Missing preview output {preview[key]}")
     summary["preview_status"] = "passed"
@@ -552,17 +556,26 @@ def _preview(draft: Path, skip: bool, summary: dict) -> list[str]:
     if preview.get("chartex_slides"):
         for key in ("chartex_slides", "chartex_svg_previews", "chartex_preview_note"):
             summary[key] = preview[key]
-    return ["--pdf", preview["pdf"], "--odp", preview["odp"]]
+    return [arg for key in formats for arg in (f"--{key}", preview[key])]
 
 
 def _delivery(draft: Path, renders: list[str], summary: dict) -> None:
     path = draft.with_name("delivery_receipt.json")
     report = draft.with_name(REPORT.name)
     source = ["--source-report", report] if report.is_file() else []
-    result = _run(
-        "pptx_delivery_check.py", draft, "--receipt-out", path, "--json", *source, *renders,
-        receipt=True, summary=summary,
-    )
+    try:
+        result = _run(
+            "pptx_delivery_check.py", draft, "--receipt-out", path, "--json", *source, *renders,
+            receipt=True, summary=summary,
+        )
+    finally:
+        if "--odp" in renders:
+            # Only the verifier's own round-trip file is disposable.
+            odp = draft.with_suffix(".odp")
+            try:
+                odp.unlink(missing_ok=True)
+            except OSError as exc:
+                print(f"Warning: could not remove {odp}: {exc}", file=sys.stderr)
     summary["delivery"] = {
         "status": result["status"], "blockers": result["blocking_count"], "warnings": result["warning_count"],
     }
@@ -682,12 +695,18 @@ def _verify(args: argparse.Namespace) -> dict:
             summary["notes"]["status"] = "disabled" if args.no_notes else "absent"
 
         step = "animations"
-        if not args.no_animations and (project / (config or "animations.json")).is_file():
+        sidecar = config if config is not None else "animations.json"
+        if not args.no_animations and (project / sidecar).is_file():
             options = ("-c", config) if config is not None else ()
             _run("animation_config.py", "validate", project, *options, summary=summary)
             summary["animations"] = "passed"
-        elif not args.no_animations and (motion == "enabled" or args.with_animations or config is not None):
-            raise RuntimeError(f"Custom Animations enabled. Missing {config or 'animations.json'}.")
+        elif config is not None:
+            raise RuntimeError(f"Missing animation config {config!r}. Supply an existing file even with -a none.")
+        elif not args.no_animations and args.animation != "none" and (motion == "enabled" or args.with_animations):
+            raise RuntimeError(
+                "Custom Animations enabled. Missing animations.json. Provide it for --with-animations, "
+                "use -a none for transitions only, or use --no-animations for fully static slides."
+            )
         else:
             summary["animations"] = "disabled" if args.no_animations or args.animation == "none" else "absent"
 
@@ -741,7 +760,12 @@ def _verify(args: argparse.Namespace) -> dict:
                 summary["notes"] = {"status": "embedded", "pages": embedded_notes}
 
         step = "preview"
-        renders = _preview(draft, args.skip_preview, summary)
+        # A sidecar or inherited settings can supply per-slide motion even with -t none.
+        check_motion = not args.no_animations and (
+            args.transition != "none" or args.animation not in (None, "none")
+            or summary["animations"] == "passed" or args.inherit_motion_from is not None
+        )
+        renders = _preview(draft, args.skip_preview, summary, check_motion=check_motion)
         step = "delivery"
         _delivery(draft, renders, summary)
     except (OSError, RuntimeError, ValueError, KeyError, TypeError, ImportError) as exc:

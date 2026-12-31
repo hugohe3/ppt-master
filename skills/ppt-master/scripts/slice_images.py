@@ -955,18 +955,15 @@ def _snap_dividers_1d(empty: list[bool], count: int) -> tuple[list[int], int, in
 
 
 def _native_alpha_cell_boxes(
-    sheet: Image.Image, rows: int, cols: int
+    mask: Image.Image, rows: int, cols: int
 ) -> tuple[list[list[tuple[int, int, int, int]]], int]:
-    """Compute cell boxes for a natively transparent sheet, snapping interior
+    """Compute cell boxes from the binary native-alpha mask, snapping interior
     dividers that cross content into nearby empty-alpha gutters.
 
     Tries row-first splitting first, and falls back to column-first splitting
     only if column-first resolves strictly more interior crossings.
     """
-    sw, sh = sheet.size
-    mask = sheet.getchannel("A").point(
-        lambda value: 255 if value >= _NATIVE_ALPHA_FLOOR else 0
-    )
+    sw, sh = mask.size
 
     def _row_first() -> tuple[list[list[tuple[int, int, int, int]]], int, int]:
         y_splits, y_un, y_snap = _snap_dividers_1d(_empty_alpha_lines(mask, "y"), rows)
@@ -1001,6 +998,34 @@ def _native_alpha_cell_boxes(
         if col_un < unsnapped:
             return col_boxes, col_snap
     return boxes, snapped
+
+
+def _inset_cell_box(
+    box: tuple[int, int, int, int], inset_x: float, inset_y: float
+) -> tuple[int, int, int, int]:
+    x0, y0, x1, y1 = box
+    dx = round((x1 - x0) * inset_x)
+    dy = round((y1 - y0) * inset_y)
+    return x0 + dx, y0 + dy, x1 - dx, y1 - dy
+
+
+def _transposed_grid_hint(
+    mask: Image.Image, rows: int, cols: int, inset_x: float, inset_y: float
+) -> str:
+    """Suggest a swapped grid only when every cell has isolated content."""
+    if rows == cols:
+        return ""
+    boxes, _ = _native_alpha_cell_boxes(mask, cols, rows)
+    for row in boxes:
+        for box in row:
+            cell = mask.crop(_inset_cell_box(box, inset_x, inset_y))
+            bbox = cell.getbbox()
+            if bbox is None or _touched_edges(bbox, cell.size):
+                return ""
+    return (
+        f"Grid orientation may be transposed: detected {cols} rows x {rows} columns "
+        f"— try --grid {cols}x{rows}."
+    )
 
 
 def _native_alpha_trim_bbox(
@@ -1043,6 +1068,7 @@ def _log_keying_findings(
     tolerance: int,
     notices: list[str] | None = None,
     native_alpha: bool = False,
+    grid_hint: str = "",
 ) -> None:
     """Report incomplete flat-background keying or native-alpha cell collisions."""
     if native_alpha:
@@ -1050,6 +1076,8 @@ def _log_keying_findings(
         _log("       cell edge:")
         for finding in findings:
             _log(f"       - {finding}")
+        if grid_hint:
+            return
         _log("       Fix: regenerate with every element fully inside its own cell "
              "and away from the outer image edges (leaving a clear transparent "
              "gutter between cells). Chroma-key options (--bg / --tolerance) "
@@ -1203,7 +1231,10 @@ def slice_sheet(
             "the sheet carries its own transparency; --trim/--alpha use it"
             + (" and ignore --bg" if bg is not None else "")
         )
-        native_boxes, snapped_dividers = _native_alpha_cell_boxes(sheet, rows, cols)
+        native_mask = sheet.getchannel("A").point(
+            lambda value: 255 if value >= _NATIVE_ALPHA_FLOOR else 0
+        )
+        native_boxes, snapped_dividers = _native_alpha_cell_boxes(native_mask, rows, cols)
         if snapped_dividers:
             notices.append(
                 f"snapped {snapped_dividers} interior grid divider(s) to "
@@ -1214,16 +1245,14 @@ def slice_sheet(
     for r in range(rows):
         for c in range(cols):
             if native_boxes is not None:
-                x0, y0, x1, y1 = native_boxes[r][c]
+                box = native_boxes[r][c]
             else:
                 # Integer cell box via per-index rounding to avoid drift.
                 x0, x1 = round(c * sw / cols), round((c + 1) * sw / cols)
                 y0, y1 = round(r * sh / rows), round((r + 1) * sh / rows)
-            if inset_x > 0 or inset_y > 0:
-                dx = round((x1 - x0) * inset_x)
-                dy = round((y1 - y0) * inset_y)
-                x0, x1, y0, y1 = x0 + dx, x1 - dx, y0 + dy, y1 - dy
-            cell = sheet.crop((x0, y0, x1, y1))
+                box = (x0, y0, x1, y1)
+            box = _inset_cell_box(box, inset_x, inset_y)
+            cell = sheet.crop(box)
 
             trim_mask: Optional[Image.Image] = None
             alpha_mask: Optional[Image.Image] = None
@@ -1231,12 +1260,14 @@ def slice_sheet(
             bbox = None
             if native_alpha:
                 alpha_mask = cell.getchannel("A")
-                trim_mask = alpha_mask.point(
-                    lambda value: 255 if value >= _NATIVE_ALPHA_FLOOR else 0
-                )
+                trim_mask = native_mask.crop(box)
                 bbox = trim_mask.getbbox()
                 if bbox is None:
-                    raise ValueError(f"cell ({r},{c}) is fully transparent; no element was sliced")
+                    hint = _transposed_grid_hint(native_mask, rows, cols, inset_x, inset_y)
+                    raise ValueError(
+                        f"cell ({r},{c}) is fully transparent; no element was sliced"
+                        + (f". {hint}" if hint else "")
+                    )
                 touched_edges = _touched_edges(bbox, cell.size) if trim else []
                 if touched_edges:
                     findings.append(
@@ -1322,23 +1353,31 @@ def slice_sheet(
             if (strict_alpha and not native_alpha)
             else None
         )
+        grid_hint = (
+            _transposed_grid_hint(native_mask, rows, cols, inset_x, inset_y)
+            if native_alpha else ""
+        )
         _log_keying_findings(
             findings,
             sheet_border=sheet_border,
             tolerance=tolerance,
             notices=notices,
             native_alpha=native_alpha,
+            grid_hint=grid_hint,
         )
         if strict_alpha:
             if native_alpha:
                 raise ValueError(
                     "strict alpha validation found content reaching a cell edge "
                     "on a natively transparent sheet; no output files were written"
+                    + (f". {grid_hint}" if grid_hint else "")
                 )
             raise ValueError(
                 "strict alpha validation found incomplete background keying; "
                 "no output files were written"
             )
+        if grid_hint:
+            notices.append(grid_hint)
 
     for notice in notices:
         _log(f"[WARN] {notice}")
@@ -1400,7 +1439,7 @@ def build_parser() -> argparse.ArgumentParser:
 """,
     )
     parser.add_argument("sheet", help="Path to the generated illustration sheet image")
-    parser.add_argument("--grid", required=True, help="Grid as 'RxC' (rows x cols), e.g. 2x3")
+    parser.add_argument("--grid", required=True, help="Grid as ROWSxCOLS (2x3 = 2 rows x 3 columns)")
     parser.add_argument(
         "-o", "--output", default=None,
         help="Output directory (default: the sheet's own directory)",

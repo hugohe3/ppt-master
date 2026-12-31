@@ -553,6 +553,7 @@ STRUCTURAL_IMAGE_TYPES = {
 LEGACY_IMAGE_TYPES = {"background", "hero", "portrait", "typography"}
 EARLY_LEGACY_IMAGE_TYPES = {"illustration", "photography"}
 SHEET_TYPE_SPELLINGS = {"illustration sheet", "sheet"}
+_SLICE_GRID_FORMAT = "ROWSxCOLS (2x3 = 2 rows x 3 columns)"
 VALID_IMAGE_TYPES = (
     STRUCTURAL_IMAGE_TYPES
     | LEGACY_IMAGE_TYPES
@@ -820,7 +821,7 @@ def load_manifest(path: str) -> dict:
             )
             if grid_match is None:
                 raise ValueError(
-                    f"{prefix} field 'slice_grid' must use positive RxC notation"
+                    f"{prefix} field 'slice_grid' must use positive {_SLICE_GRID_FORMAT}"
                 )
             slice_names = item["slice_names"]
             if not isinstance(slice_names, str) or not slice_names.strip():
@@ -836,7 +837,7 @@ def load_manifest(path: str) -> dict:
             if len(names) != rows * cols:
                 raise ValueError(
                     f"{prefix} field 'slice_names' has {len(names)} names but "
-                    f"slice_grid {rows}x{cols} requires {rows * cols}"
+                    f"slice_grid {rows}x{cols} requires {rows * cols} ({rows} rows x {cols} columns)"
                 )
             normalized_outputs: set[str] = set()
             for name in names:
@@ -1504,7 +1505,7 @@ def render_manifest_md(manifest: dict) -> str:
             ("Reference image", "reference_image"),
             ("GIF frames", "gif_frames"),
             ("GIF frame ms", "gif_frame_ms"),
-            ("Slice grid", "slice_grid"),
+            ("Slice grid (ROWSxCOLS)", "slice_grid"),
             ("Slice names", "slice_names"),
             ("Status", "status"),
         ):
@@ -1596,6 +1597,7 @@ def main() -> None:
         help=(
             f"Path to image_prompts.json. Each item needs {', '.join(REQUIRED_ITEM_FIELDS)}. "
             f'Start new items with "status": "{STATUS_PENDING}". Include page_role and text_policy. '
+            f"For sheets, pair slice_grid in {_SLICE_GRID_FORMAT} with row-major slice_names. "
             "Runs Pending/Failed items in parallel and records each result."
         ),
     )

@@ -277,8 +277,10 @@ Each item is written once in its filename's format, whatever the backend returns
 
 ## `slice_images.py`
 
-Slice a contact sheet with `--grid RxC`, optionally naming the outputs with
-`--names` or `--prefix` and choosing their directory with `--output`.
+Slice a contact sheet with `--grid ROWSxCOLS` (rows first, columns second —
+e.g. `2x3` = 2 rows × 3 columns, matching manifest `slice_grid`), optionally
+naming the outputs with `--names` or `--prefix` and choosing their directory
+with `--output`.
 All outputs are checked before any slice is written. An output that resolves to
 the source sheet or shares its file identity (including a hard link) is rejected;
 choose different names, a prefix, or an output directory. Output symlinks,
@@ -297,7 +299,9 @@ ignored, interior grid dividers that cross content snap within ±25% of one cell
 span into the nearest ≥2 px transparent (`alpha < 20`) gutter (row-first with
 column-first fallback, leaving clean sheets untouched), and `--strict-alpha`
 with `--trim` checks only for content reaching a cell edge without sampling hidden border RGB
-or emitting chroma-key rerun advice. Under `--trim`, the final crop box is the
+or emitting chroma-key rerun advice (on non-square grids where the transposed
+orientation passes isolation cleanly, the error suggests the transposed
+`--grid` value without writing partial output). Under `--trim`, the final crop box is the
 union of the `alpha ≥ 20` content box and the bounding box of `alpha ≥ 6` after
 a zero-padded 3×3 morphological opening, retaining 3×3-supported faint glows or
 shadows (with original RGBA pixels preserved inside the crop) while discarding
@@ -710,7 +714,10 @@ Each successful download appends or replaces one entry keyed on `filename`; the 
 
 ### Failure handling
 
-Extends [`image-base.md`](../../references/image-base.md) §3. No candidates from any provider or stage → `Needs-Manual` (suggest a more precise query or another provider; rerun without `--strict-no-attribution` only when the page may carry credit). No acceptable image on the current page with `has_more_candidates` → fetch `next_candidate_page` without changing the query or downloading. A page past `candidate_total` → pool exhausted, add a variant or move to the manual boundary. Some previews fail while another qualifies → keep the set. Every preview fails, or a provider/network failure remains → `Failed`, retried by a later batch. A promoted original fails its download/readability/dimension gate → stay `Needs-Selection` and select another or change the query. A best-only download 403/404 → the dispatcher falls to the next ranked candidate. A keyed provider without a key → skipped. CLI exit: a prepared `Needs-Selection` set returns `0`; `Failed` or `Needs-Manual` returns `1`.
+Extends [`image-base.md`](../../references/image-base.md) §3. No candidates from any provider or stage → `Needs-Manual` (suggest a more precise query or another provider; rerun without `--strict-no-attribution` only when the page may carry credit). No acceptable image on the current page with `has_more_candidates` → fetch `next_candidate_page` without changing the query or downloading. A page past `candidate_total` → pool exhausted, add a variant or move to the manual boundary. Some previews fail while another qualifies → keep the set. Every preview fails, or a provider/network failure remains (including HTTP 429
+and MediaWiki HTTP 200 API errors such as `cirrussearch-too-busy-error`,
+`ratelimited`, or `maxlag`, which stop further variants on the throttled
+provider while keeping other providers active) → `Failed`, retried by a later batch. A promoted original fails its download/readability/dimension gate → stay `Needs-Selection` and select another or change the query. A best-only download 403/404 → the dispatcher falls to the next ranked candidate. A keyed provider without a key → skipped. CLI exit: a prepared `Needs-Selection` set returns `0`; `Failed` or `Needs-Manual` returns `1`.
 
 ---
 

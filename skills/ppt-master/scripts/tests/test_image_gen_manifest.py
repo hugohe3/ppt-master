@@ -351,7 +351,10 @@ class ManifestPerItemOptionsTests(unittest.TestCase):
                     path = self._write_manifest(Path(tmp), [dict(row, slice_grid=grid)])
                     self.assertEqual(image_gen.load_manifest(str(path))["items"][0]["slice_grid"], grid)
             path = self._write_manifest(Path(tmp), [dict(row, slice_grid="2×4")])
-            with self.assertRaisesRegex(ValueError, "requires 8"):
+            with self.assertRaisesRegex(ValueError, r"requires 8 \(2 rows x 4 columns\)"):
+                image_gen.load_manifest(str(path))
+            path = self._write_manifest(Path(tmp), [dict(row, slice_grid="six")])
+            with self.assertRaisesRegex(ValueError, r"ROWSxCOLS \(2x3 = 2 rows x 3 columns\)"):
                 image_gen.load_manifest(str(path))
 
     def test_load_manifest_rejects_invalid_background_gif_and_reference_fields(self) -> None:

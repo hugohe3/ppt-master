@@ -87,6 +87,32 @@ class SliceImagesDiagnosticsTests(unittest.TestCase):
             self.assertNotIn("Measured outer 1% border/gutter", proc.stderr)
             self.assertNotIn("Suggested rerun", proc.stderr)
             self.assertNotIn("rerun with an explicit", proc.stderr)
+            self.assertNotIn("transposed", proc.stderr)
+
+    def test_transpose_hint_requires_six_isolated_cells_and_never_reslices(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sheet = Path(tmp) / "sheet.png"
+            output = Path(tmp) / "out"
+            for margin, count, inset, suggest in (
+                (10, 6, 0.0, True),   # Original dividers cross the content.
+                (40, 6, 0.0, True),   # Original middle row is empty.
+                (10, 5, 0.0, False),  # The transposed grid has an empty cell.
+                (10, 6, 0.1, False),  # The same inset still touches content.
+            ):
+                with self.subTest(margin=margin, count=count, inset=inset):
+                    image = Image.new("RGBA", (300, 200))
+                    draw = ImageDraw.Draw(image)
+                    for i in range(count):
+                        x, y = 100 * (i % 3), 100 * (i // 3)
+                        draw.rectangle((x + margin, y + margin, x + 99 - margin, y + 99 - margin), fill="red")
+                    image.save(sheet)
+                    with self.assertRaises(ValueError) as error:
+                        slice_sheet(sheet, 3, 2, output, trim=True, alpha=True, strict_alpha=True, inset=inset)
+                    if suggest:
+                        self.assertIn("detected 2 rows x 3 columns — try --grid 2x3", str(error.exception))
+                    else:
+                        self.assertNotIn("transposed", str(error.exception))
+                    self.assertFalse(list(output.iterdir()))
 
     def test_native_transparency_snaps_interior_divider_to_gutter_valley(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

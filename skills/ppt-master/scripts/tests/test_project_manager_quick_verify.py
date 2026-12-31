@@ -131,6 +131,8 @@ class QuickVerifyTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         published, = (self.project / "exports").glob("*.pptx")
         self.assertEqual(published.read_bytes(), verified)
+        self.assertFalse(self.draft.exists())
+        self.assertTrue(self.receipt.is_file())
         return published
 
     def test_native_effects_by_page_survive_skip_expand_and_no_preview(self) -> None:
@@ -332,6 +334,33 @@ class QuickVerifyTests(unittest.TestCase):
         with zipfile.ZipFile(self.draft) as archive:
             self.assertNotIn(b"<p:transition", archive.read("ppt/slides/slide1.xml"))
 
+    def test_explicit_none_allows_transitions_without_required_default_sidecar(self) -> None:
+        (self.project / "animations.json").unlink()
+        required = self._json("--skip-preview", "--with-animations", expected=1)
+        self.assertEqual(required["failed_step"], "animations")
+        for flag in ("--with-animations", "-a none", "--no-animations"):
+            self.assertIn(flag, required["error"])
+        self._compile(_DESIGN)
+        for flags in (("--mode", "quick", "--with-animations"), ("--mode", "guided")):
+            with self.subTest(flags=flags):
+                result = self._json("--skip-preview", *flags, "-a", "none")
+                self.assertEqual(result["animations"], "disabled")
+                with zipfile.ZipFile(self.draft) as archive:
+                    slide = archive.read("ppt/slides/slide1.xml")
+                    self.assertIn(b"<p:fade", slide)
+                    self.assertNotIn(b"<p:timing", slide)
+        result = self._json("--skip-preview", "-a", "none", "--animation-config", "missing.json", expected=1)
+        self.assertIn("missing.json", result["error"])
+
+    def test_help_distinguishes_custom_transition_only_and_static_modes(self) -> None:
+        with redirect_stdout(io.StringIO()) as out, self.assertRaises(SystemExit) as exit_code:
+            project_manager.main(["quick-verify", "--help"])
+        self.assertEqual(exit_code.exception.code, 0)
+        help_text = " ".join(out.getvalue().split())
+        self.assertIn("--with-animations Require animations.json", help_text)
+        self.assertIn("-a none for transitions only", help_text)
+        self.assertIn("--no-animations Export fully static slides", help_text)
+
     def test_static_guided_keeps_timing_but_ignores_deleted_group(self) -> None:
         sidecar = self.project / "animations.json"
         config = {"slides": {"01_sales": {
@@ -499,9 +528,13 @@ class QuickVerifyTests(unittest.TestCase):
             (self.preview / "draft.report.json").write_text(json.dumps(report), encoding="utf-8")
         elif script == "pptx_preview":
             for key, name in (("contact_sheet", "contact_sheet.png"), ("odp", "draft.odp"), ("pdf", "draft.pdf")):
+                if key == "odp" and "--odp" not in argv:
+                    continue
                 (self.preview / name).touch()
                 data[key] = str(self.preview / name)
         elif script == "pptx_delivery_check":
+            if "--odp" in argv:
+                self.assertTrue(Path(argv[argv.index("--odp") + 1]).is_file())
             data = {
                 "status": "failed" if failed else "passed-with-advisories",
                 "blocking_count": int(failed), "warning_count": 1,
@@ -557,6 +590,39 @@ class QuickVerifyTests(unittest.TestCase):
         self.assertEqual(result["contact_sheet"], str(self.preview / "contact_sheet.png"))
         self.assertEqual(result["unpreviewed_effects"]["pages"], {"camera": [1]})
         self.assertEqual(result["delivery"], {"status": "passed-with-advisories", "blockers": 0, "warnings": 1})
+
+    def test_compact_warning_preserves_advisory_page_count_when_files_are_trimmed(self) -> None:
+        from project_management.quick_verify import _compact_warnings
+
+        entry = {
+            "rule": "backdrop_contrast", "advisory": True, "count": 12, "page_count": 6,
+            "files": [f"{i:02}.svg" for i in range(1, 7)], "sample": "Advisory on 6 pages, e.g. 01.svg",
+        }
+        compact, = _compact_warnings({"warning_summary": [entry]}, {})
+        self.assertEqual(compact, {**entry, "files": entry["files"][:4]})
+
+    def test_round_trip_is_temporary_and_only_requested_for_motion(self) -> None:
+        (self.project / "animations.json").unlink()
+        for flags, motion in (
+            (("--no-animations",), False), ((), True), (("-a", "none"), True),
+            (("-a", "none", "-t", "none"), False), (("-t", "none", "-a", "auto"), True),
+        ):
+            self.failure = None
+            with self.subTest(flags=flags), patch.object(pptx_preview, "_find_soffice", return_value="soffice"), \
+                    patch("subprocess.run", side_effect=self._simulate) as child:
+                self._json(*flags)
+                calls = {Path(c.args[0][1]).stem: c.args[0] for c in child.call_args_list}
+                for stage in ("pptx_preview", "pptx_delivery_check"):
+                    self.assertEqual("--odp" in calls[stage], motion)
+                self.assertIn("--pdf", calls["pptx_delivery_check"])
+                self.assertFalse(self.draft.with_suffix(".odp").exists())
+                self.assertTrue(self.draft.with_suffix(".pdf").is_file())
+        self.failure = "pptx_delivery_check"
+        with patch.object(pptx_preview, "_find_soffice", return_value="soffice"), \
+                patch("subprocess.run", side_effect=self._simulate):
+            self.assertEqual(self._json(expected=1)["failed_step"], "delivery")
+        self.assertFalse(self.draft.with_suffix(".odp").exists())
+        self.assertTrue(self.draft.is_file())
 
     def test_chartex_references_pass_through_without_changing_delivery_inputs(self) -> None:
         self.failure = None

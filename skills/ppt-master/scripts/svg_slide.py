@@ -10,6 +10,7 @@ Usage:
     python3 scripts/svg_slide.py describe
     python3 scripts/svg_slide.py describe text
     python3 scripts/svg_slide.py describe photo
+    python3 scripts/svg_slide.py describe study
 
 Examples:
     slide = Slide()
@@ -3016,78 +3017,57 @@ class Group:
                          stroke_width=resolved, cap=cap, dash=dash, marker_end=marker_end, opacity=opacity)
 
 
-_CARD = r"""import sys  # scripts/{build_slides,deck_common,slide_NN}.py | px, one Slide/page
+_CARD = r"""# Optional single-page helper for a recalled study, shaped photo, or bound connector.
+# Use only on the page that needs it. See: svg_slide.py describe study | photo | text
+import sys
 from pathlib import Path
 SKILL_DIR = Path(__SKILL_PATH__)
 sys.path.insert(0, str(SKILL_DIR / "scripts"))
 from svg_slide import Grid, Rect, Slide
-project = Path(__file__).resolve().parents[1]
-grid = Grid(1280,720,margin_x=72,margin_y=56,cols=12,gutter=20)
-x,y,w,_ = grid.col(1,9,top=92)  # 1-based, span
+project = Path(__file__).resolve().parents[1]  # run this example from <project>/scripts/shore.py
 FONT = "Arial, Microsoft YaHei"
-s = Slide(1280,720,project_path=project,role="cover",lang="zh-CN",bg="#FFFFFF",font=FONT)  # cover/toc/section/closing
-s.bg_photo(0,0,1280,720,"lake.jpg")  # project/images
-s.scrim(0,0,900,720,side="left",max_opacity=0.8)
-with s.group("shore") as g:  # g.circle, ellipse, polygon, rule, picture_text(x,y,text,image=...,w=...)
-    g.path("M72 580 Q200 480 320 560 L560 520",stroke="#FFFFFF",stroke_width=6,join="round")
-s.rule(72,620,1208,620,width=2,dash="lgDash",cap="round")  # x1,y1,x2,y2
-grad = s.linear_gradient([(0,"#FFFFFF"),(1,"#99CCFF")],angle=30)  # s.background(grad)
-halo = s.radial_gradient([(0,"#FFFFFF"),(1,"#55AAFF",0.3)],fx=0.4,fy=0.6)
-shadow, glow = s.drop_shadow(dx=0,dy=4,blur=6,opacity=0.2), s.glow(blur=8)
-tile = s.pattern("smGrid",fg="#22778A",bg="none",fg_opacity=0.3)
-s.preset("hexagon",1080,50,80,70,fill="#22778A",rotate=15,filter=shadow)
-# grid.content/page: Rect, right/bottom/cx/cy/size, inset, split_h([2,1],gap=20), split_v, cells, bleed(grid.page,"right")
-# Group: g.text(x,y,w,"text"|spans=)->bottom_y; x=anchor, y=top-of-box, valign="middle" box_h=/container=
-with s.group("hero-copy") as g:  # bounds=Rect(...), morph_staging. role="footer" skips auto motion.
-    h = s.measure_text("Lake survey",w,size=48)["height"]
-    box = Rect(x,y,w,h+32)  # preserve_space=True, signed dx, fill=s.picture_fill("lake.jpg")
-    with g.accent_bar(x-12,fill="#FFFFFF"):
-        bottom_y = g.text_box(box,"Lake survey",align="left",size=48,color="#FFFFFF",filter=glow)
-    g.text(72,bottom_y+20,480,size=32,rotate=-5,stroke="#22778A",stroke_width=1,
-           spans=[("H",{"font":"Cambria","fill":grad}),("2",{"sub":True}),("S ",{"weight":"bold","italic":True}),
-                  ("ratio ",{"href":"https://example.com","size":24}),("a/b",{"formula":r"\frac{a}{b}"})])
-    inset = grid.span(10,12,top=420,bottom=584)
-    g.photo(*inset,"lake.jpg",focal=(0.8,0.2),clip="snip1Rect",filter=shadow)  # crop=(u,v,w,h), fit="contain"
-    with g.subgroup("gauge",rotate=10,pivot=(180,340),href="#slide-2",alt="Details") as dial:
-        dial.ring(180,340,60,48,sweep_deg=240,fill=grad); dial.arc(180,340,72,marker_end="arrow")
-    g.line(280,340,560,340,stroke_width=3,dash=(6,3),marker_end="stealth")
-    g.icon("chunk-filled/route",72,450,size=32,fill="#22778A")
-    g.rect(340,420,80,40,rx=8,id="src",fill=(tile,0.8),filter=shadow)
-    g.preset("snip2DiagRect",520,440,40,80,rotate=90,id="dst",fill=grad)
-    g.connect("src","dst",style="elbow")  # auto-binds facing sites -> native p:cxnSp; or g.connector("bentConnector3",...)
-    parts = [dict(type="rect",frame=f) for f in ([240,450,80,36],[275,440,8,60])]
-    g.boolean("partition",parts,piece_fills=[grad,halo],exclude_cutters=True)  # union|subtract|intersect|combine|fragment
-# s.study("studio:307").photos(...) | s.photo_groups(*box,files,ids=ids,layout="fan") | g.photo_view: detail(max_upscale=), variant() | g.device_frame(...,kind="laptop|browser|phone|tablet") | s.preset_layout(...)
-s.save(project/"svg_output"/"01.svg")
-s = Slide(project_path=project, font=FONT)  # Open columns: Rect=alignment + g.text_stack + g.dividers (no boxes)
-cols = Rect(60,40,560,60).split_h(2,gap=24)
-with s.group("cols") as g:
-    res = [g.text_stack(c,[("01",{"size":22,"weight":"bold"}),("Note",{"size":18})],gaps=[4]) for c in cols]
-    g.dividers(cols,stroke="#D5CEC1",width=0.8,bottom=max(r.bottom for r in res))
-s.chart("n",dict(type="column_chart",frame=[60,110,560,340],categories=list("AB"),series=[dict(name="N",values=[3,7])]))
-s.table("totals",{"type":"record_table","frame":[680,120,520,300],"headers":["Team","N"],"rows":[["A",3],["B",7]]})
-# data_visual_svg.py describe TYPE | s.native_object(key,payload,plot_area=)/(bounds=) -> --native-charts-and-tables | g.plot_area(
-s.component("map",60,510,width=140,height=140,params={"label":"Lake"})
-s.mermaid("flow",{"frame":[230,500,420,160],"code":"flowchart LR\nA --> B"})
-s.diagram("steps",dict(kind="sequence",item_style="underline",connector="arrow",frame=[680,425,520,140],  # or s.word_cloud
-    nodes=[dict(id=x,title=x) for x in "ABC"],
-    theme=dict(border="#22778A",text="#123456",secondary_text="#445566",accent="#22778A",title_size=24,body_size=18)))
-s.formula("ratio",r"\frac{a}{b}",700,575,360,120,size=28,align="center",preview_text="a / b")
-s.save(project/"svg_output"/"02.svg")  # force=True overwrites outside edits; expand components/mermaid/data_visual."""
+s = Slide(1280,720,project_path=project,bg="#FAF7EF",font=FONT)
+grid = Grid(1280,720,margin_x=72,margin_y=56,cols=12,gutter=20)
+with s.group("shore") as g:
+    g.photo(*grid.span(7,12,top=56,bottom=664),"lake.jpg",focal=(0.8,0.2),clip="snip1Rect")  # project/images
+    g.text(72,160,540,"Lake survey",size=56,color="#16434C",weight="bold")
+    g.path("M72 280 Q186 218 300 280 T528 280",stroke="#22778A",stroke_width=6,join="round")
+with s.group("route") as g:
+    start, end = Rect(72,384,160,72), Rect(368,384,160,72)
+    g.rect(*start,rx=8,id="src",fill="#16434C")
+    g.preset("snip2DiagRect",*end,id="dst",fill="#22778A")
+    g.connect("src","dst",style="elbow")  # native connector bound to facing sites
+    g.text_box(start,"Inlet",size=24,color="#FFFFFF")
+    g.text_box(end,"Outlet",size=24,color="#FFFFFF")
+s.save(project/"svg_output"/"01.svg")  # force=True overwrites outside edits
+
+# More helpers on demand:
+# Rect: inset, split_h, split_v, cells, bleed. Group: text_stack, dividers, accent_bar, subgroup, icon.
+# Photos: s.study(...).photos(...), s.photo_groups, g.photo_view, g.device_frame, s.bg_photo, s.scrim.
+# Paint: s.linear_gradient, s.radial_gradient, s.pattern, s.drop_shadow, s.glow, s.picture_fill.
+# Shapes: g.preset, g.connector, g.ring, g.arc, g.boolean, s.preset_layout.
+# Content: s.component, s.mermaid, s.diagram, s.word_cloud, s.formula, s.chart, s.table, s.native_object.
+# For native chart/table schemas run data_visual_svg.py describe TYPE."""
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Compose editable SVG slides from Python.")
     commands = parser.add_subparsers(required=True)
     describe = commands.add_parser("describe", help="Print the Python API card")
-    describe.add_argument("topic", nargs="?", metavar="{text,photo}", help="Show text or picture placement")
+    describe.add_argument("topic", nargs="?", metavar="{text,photo,study}",
+                          help="Show text placement, photo placement, or the composition study API")
     describe.add_argument("--compact", action="store_true", help="Print the compact API card (the default)")
     args = parser.parse_args(argv)
-    if args.topic == "text":
-        from inspect import signature
+    if args.topic in {"text", "study"}:
+        from inspect import getmembers, isfunction, signature
 
-        for method in (Slide.measure_text, Group.text, Group.text_box, Group.text_stack,
-                       Group.accent_bar, Group.rule, Group.dividers, Rect.bleed):
+        if args.topic == "study":
+            public = [method for name, method in getmembers(CompositionStudy, isfunction) if not name.startswith("_")]
+            methods = (Slide.study, CompositionStudy, *public)
+        else:
+            methods = (Slide.measure_text, Group.text, Group.text_box, Group.text_stack,
+                       Group.accent_bar, Group.rule, Group.dividers, Rect.bleed)
+        for method in methods:
             print(f"{method.__qualname__}{signature(method)}")
             if method.__doc__:
                 print(method.__doc__.strip())
@@ -3098,7 +3078,7 @@ def main(argv: list[str] | None = None) -> int:
         print(photo_layout.__doc__)
         return 0
     if args.topic is not None:
-        describe.error("Use 'describe text' or 'describe photo'. For chart/table schemas, "
+        describe.error("Use 'describe text', 'describe photo' or 'describe study'. For chart/table schemas, "
                        "run data_visual_svg.py describe TYPE.")
     print(_CARD.replace("__SKILL_PATH__", repr(str(_SCRIPTS_DIR.parent))))
     return 0

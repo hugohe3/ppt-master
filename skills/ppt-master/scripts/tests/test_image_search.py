@@ -21,7 +21,7 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import image_search  # noqa: E402
-from image_sources import provider_pixabay  # noqa: E402
+from image_sources import provider_openverse, provider_pixabay, provider_wikimedia  # noqa: E402
 
 
 class PixabayErrorTests(unittest.TestCase):
@@ -58,6 +58,85 @@ class PixabayErrorTests(unittest.TestCase):
                         self.assertIn(diagnostic, message)
                         self.assertIn("key=REDACTED", message)
                         self.assertNotIn(api_key, message)
+
+
+class WikimediaErrorTests(unittest.TestCase):
+    @staticmethod
+    def _response(code: str = "", status: int = 200) -> requests.Response:
+        response = requests.Response()
+        response.status_code = status
+        response.url = provider_wikimedia.API_URL
+        response.headers["Retry-After"] = "23"
+        payload = {"error": {"code": code, "info": "Details"}} if code else {"query": {"pages": {}}}
+        response.raw = io.BytesIO(json.dumps(payload).encode())
+        return response
+
+    def test_service_failure_stops_simplifications_and_explicit_variants(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            for code, status, reason in (
+                ("cirrussearch-too-busy-error", 200, "temporarily busy"),
+                ("maxlag", 200, "temporarily busy"),
+                ("ratelimited", 200, "rate limited"),
+                ("", 429, "rate limited"),
+                ("badvalue", 200, "API error"),
+            ):
+                with (
+                    self.subTest(code=code, status=status),
+                    patch.object(requests, "get", return_value=self._response(code, status)) as get,
+                    redirect_stderr(io.StringIO()) as stderr,
+                ):
+                    result = image_search.main([
+                        "Mogao cave mural", "--query-variant", "Dunhuang", "--provider", "wikimedia",
+                        "--filename", "mural.jpg", "-o", tmp,
+                    ])
+                    self.assertEqual(result, 1)
+                    get.assert_called_once()
+                    message = stderr.getvalue()
+                    self.assertIn(code or "HTTP 429", message)
+                    self.assertIn(reason, message)
+                    self.assertNotIn("no candidate matched", message)
+                    self.assertNotIn("Try a shorter query", message)
+                    if code == "badvalue":
+                        self.assertIn("Details", message)
+                        self.assertNotIn("temporarily busy", message)
+                    else:
+                        self.assertIn("Retry-After: 23", message)
+
+    def test_batch_keeps_busy_retryable_and_empty_results_manual(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "image_queries.json"
+            rows = [{"filename": f"{query}.jpg", "query": query, "status": "Pending"} for query in ("A", "B")]
+            path.write_text(json.dumps({"items": rows}), encoding="utf-8")
+            with (
+                patch.object(requests, "get", side_effect=[self._response(), self._response("maxlag")]),
+                redirect_stderr(io.StringIO()),
+                redirect_stdout(io.StringIO()) as stdout,
+            ):
+                result = image_search.main(["--batch", str(path), "--provider", "wikimedia", "--concurrency", "1"])
+            self.assertEqual(result, 1)
+            empty, busy = json.loads(path.read_text(encoding="utf-8"))["items"]
+            self.assertEqual(empty["status"], "Needs-Manual")
+            self.assertEqual(busy["status"], "Failed")
+            for message in (busy["last_error"], stdout.getvalue()):
+                self.assertIn("maxlag", message)
+                self.assertIn("Retry-After: 23", message)
+
+    def test_other_providers_still_run_when_wikimedia_is_busy(self) -> None:
+        candidate = image_search.AssetCandidate(provider="openverse", title="Mural", license_tier="no-attribution")
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(requests, "get", return_value=self._response("ratelimited")),
+            patch.object(provider_openverse, "search", return_value=[candidate]),
+            patch.object(image_search, "_stage_validated_image", return_value=(Path(tmp) / "mural.jpg", (1600, 900))),
+            redirect_stderr(io.StringIO()) as stderr,
+        ):
+            result = image_search.search_and_download(
+                ["wikimedia", "openverse"], image_search.ImageSearchRequest(query="Mural"),
+                output_path=Path(tmp) / "mural.jpg", strict_no_attribution=False,
+            )
+            self.assertIs(result.candidate, candidate)
+            self.assertIn("ratelimited", stderr.getvalue())
+            self.assertNotIn("no candidate matched", stderr.getvalue())
 
 
 class DirectUrlTests(unittest.TestCase):

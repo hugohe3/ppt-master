@@ -16,6 +16,7 @@ Dependencies:
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import math
 import subprocess
@@ -34,6 +35,7 @@ _SCRIPTS_DIR = Path(__file__).resolve().parents[1]
 if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
+from composition_recall import CompositionStudy  # noqa: E402
 from diagram_layout.colors import _luminance  # noqa: E402
 from pptx_to_svg.preset_authoring import connector_target, validate_authored_preset_tree  # noqa: E402
 from stamp_native_fallbacks import (  # noqa: E402
@@ -1817,30 +1819,27 @@ class PageTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "data_visual_svg.py describe TYPE"):
             _run_cli("svg_slide.py", "describe", "table")
 
+    def test_describe_study_lists_live_signatures_and_docs(self) -> None:
+        card = _run_cli("svg_slide.py", "describe", "study")
+        for method in (Slide.study, CompositionStudy, CompositionStudy.photos, CompositionStudy.clip):
+            self.assertIn(f"{method.__qualname__}{inspect.signature(method)}", card)
+            self.assertIn(method.__doc__.strip(), card)
+        self.assertNotIn("__init__", card)
+
     def test_describe_cli(self) -> None:
         card = _run_cli("svg_slide.py", "describe")
         self.assertEqual(_run_cli("svg_slide.py", "describe", "--compact"), card)
         self.assertLess(len(card), 5000)
         self.assertLessEqual(len(card.splitlines()), 60)
         self.assertIn(f'FONT = "{self.slide.font}"', card)
-        self.assertEqual(card.count("font=FONT"), 2)
-        self.assertIn("title_size=24,body_size=18", card)
-        for anchor in ("Georgia", "card = Rect(", 'item_style="card"'):
-            self.assertNotIn(anchor, card)
-        self.assertIn("scripts/{build_slides,deck_common,slide_NN}.py", card.splitlines()[0])
-        for word in ('role="footer"', "g.subgroup(", '"font":', '"fill":grad', "g.path(", "Rect", "Grid", "Slide",
-                     "Group", "top-of-box", 'valign="middle"', "box_h=", "bottom_y", "text(", "spans=",
-                     "bg_photo(", "g.photo(", "rule(", "g.accent_bar(", "bleed(", "dividers(", "text_stack(",
-                     "linear_gradient(", "radial_gradient(", "drop_shadow(", "glow(", "pattern(", 'bg="none"',
-                     "ring(", "arc(", "g.line(", "marker_end=", "dash=", "rotate=", "filter=shadow", "rx=",
-                     "connector(", "native_object(", "diagram(", "word_cloud",
-                     "picture_text(", "scrim(", "preset(", "boolean(", "chart(", "table(", "mermaid(",
-                     "component(", "icon(", "formula(", "measure_text(", "container=", "save(", "force=True",
-                     "picture_fill(", "preset_layout(", "background(", "g.rect(", 'id="src"', "pivot=",
-                     "alt=", "href=", "piece_fills=", "exclude_cutters=", "params=", "plot_area("):
-            self.assertIn(word, card)
+        self.assertIn("single-page", card.splitlines()[0])
+        self.assertIn("describe study", card)
+        self.assertEqual(card.count("s = Slide("), 1)
+        self.assertEqual(card.count("s.save("), 1)
+        for scaffold in ("build_slides", "deck_common", "slide_NN"):
+            self.assertNotIn(scaffold, card)
         Image.new("RGB", (320, 180), "#184960").save(self.images / "lake.jpg")
-        build = self.project / "scripts" / "build_slides.py"
+        build = self.project / "scripts" / "shore.py"
         build.parent.mkdir()
         build.write_text(card + "print(project)\n", encoding="utf-8")
         result = subprocess.run(
@@ -1848,14 +1847,16 @@ class PageTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(Path(result.stdout.strip()), self.project.resolve())
+        self.assertEqual(list(self.page.parent.glob("*.svg")), [self.page])
         root = ET.parse(self.page).getroot()
+        self.assertIsNotNone(root.find(".//{*}image[@clip-path]"))
         self.assertIsNotNone(root.find(".//{*}path[@stroke-linejoin='round']"))
         targets = resolve_connector_targets(root)
         self.assertEqual(targets["dst"].get("data-pptx-prst"), "snip2DiagRect")
         wire = root.find(".//{*}g/{*}g[@data-pptx-prst='bentConnector3']")
         self.assertIsNotNone(wire)
         self.assertEqual(connector_target(wire.attrib, "start"), ("src", 3))
-        self.assertEqual(connector_target(wire.attrib, "end"), ("dst", 1))
+        self.assertEqual(connector_target(wire.attrib, "end"), ("dst", 2))
         self.assertIsNotNone(wire.find("./{*}path[@marker-end]"))
 
 

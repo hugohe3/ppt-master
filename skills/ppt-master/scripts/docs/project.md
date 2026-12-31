@@ -296,12 +296,14 @@ The command stops at the first hard failure and leaves publication to the caller
    embedded page count (otherwise `absent`). Override with `--with-notes` or
    `--no-notes`.
 4. Validate the selected animation file. Guided §I `Custom Animations` enabled
-   requires a sidecar. Disabled keeps existing `animations.json` settings.
-   Without a sidecar or an explicit motion choice, it passes `-a none` and
-   preserves the default transition.
-   Use `--with-animations` to require it or `--no-animations` for static output.
-   Static verification still parses the JSON and checks slide advance timings.
-   Quick Mode follows the current request and available sidecars.
+   or `--with-animations` requires `animations.json`, unless explicit `-a none`
+   selects transition-only playback without an explicit `--animation-config`
+   (an explicit `--animation-config` must exist even with `-a none`). Disabled
+   keeps existing `animations.json` settings; without a sidecar or explicit
+   motion choice, it passes `-a none` and preserves the default transition. Use
+   `--no-animations` for fully static output (still parses existing JSON and
+   checks slide advance timings). Quick Mode follows the current request and
+   available sidecars.
    In Guided Mode the command also attempts to run `finalize_svg.py` to
    build `svg_final/`. Missing or failed preview generation leaves `svg_final`
    as `skipped` and still allows the native draft to use `svg_output/`.
@@ -309,16 +311,18 @@ The command stops at the first hard failure and leaves publication to the caller
    Only Quick Mode adds `--quick-generate`.
    Playback, timing, narration and trace options use the exporter’s argument constraints.
    `-a`, `--animation` and `--animation-effect` are aliases. The draft is `validation/preview/draft.pptx`.
-6. Render the PDF, ODP and contact sheet when LibreOffice is available.
+6. Render the PDF, contact sheet, PNGs, and an ODP round-trip (skipped when
+   motion is fully static, e.g. `--no-animations` or `-a none -t none` without a
+   sidecar) when LibreOffice is available.
    `preview_status` is `passed`, `skipped` for `--skip-preview`, or
    `skipped_no_libreoffice` when unavailable. A rendering failure stops the run.
    LibreOffice Impress cannot render Office 2016+ ChartEx (`cx:chart`). For
    `chartex_slides`, review the separate SVG references listed in
    `chartex_svg_previews` (`validation/preview/chartex_svg/slide-NN.png`) when
    available, or check the charts in PowerPoint.
-7. Check the draft with this run's PDF and ODP if rendered. Write
-   `validation/preview/delivery_receipt.json`. Zero blockers allow publication
-   even with advisories.
+7. Check the draft with this run's PDF and temporary ODP if rendered, write
+   `validation/preview/delivery_receipt.json`, and immediately delete the
+   disposable `draft.odp`. Zero blockers allow publication even with advisories.
 
 The default output is a short text summary. `--json` emits one compact object
 with the resolved `mode` (`quick` or `guided`), `svg_final` (`generated` or `skipped`),
@@ -355,7 +359,10 @@ Skip visual review when rendering was skipped. Never rely on an old preview.
 Only request `--also-pdf` with a verified PDF from the same draft.
 On success (`status: passed`, exit 0), run
 `python3 scripts/svg_to_pptx.py "<project_path>" --publish-draft`. Publication
-copies the verified bytes. The `_native_charts_tables.pptx` suffix applies when
+copies the verified bytes and cleans up the consumed staging files
+(`draft.pptx`, `draft.pdf`, `draft.odp`, `draft.report.json`, `draft_meta.json`,
+`png/`, `chartex_svg/`), retaining `contact_sheet.png` and
+`delivery_receipt.json`. The `_native_charts_tables.pptx` suffix applies when
 the draft actually contains native charts or tables. No export flags need repeating.
 
 ### Reconstruct a finished deck

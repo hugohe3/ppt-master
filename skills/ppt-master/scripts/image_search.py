@@ -1219,15 +1219,17 @@ def search_and_download(
                         provider_ranked.append(
                             (score, provider_name, candidate)
                         )
-            if not provider_ranked:
-                reason = "query"
-                if request.required_terms:
-                    reason += f" / required_terms={list(request.required_terms)}"
-                print(
-                    f"    no candidate matched {reason}; trying next provider/stage",
-                    file=sys.stderr,
-                )
-                continue
+            else:
+                # Only clean exhaustion establishes a no-match. Keep candidates
+                # already found if the provider failed on a later variant.
+                if not provider_ranked:
+                    reason = "query"
+                    if request.required_terms:
+                        reason += f" / required_terms={list(request.required_terms)}"
+                    print(
+                        f"    no candidate matched {reason}; trying next provider/stage",
+                        file=sys.stderr,
+                    )
             ranked.extend(provider_ranked)
 
         sorted_ranked = _dedupe_ranked_candidates(ranked)
@@ -3209,12 +3211,13 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 0
 
     if result.candidate is None:
-        print(
-            f"{result.error or 'Image search failed'}. "
+        advice = (
             "Try a shorter query, use default attribution mode if strict mode "
-            "is enabled, or set an API key for a keyed provider.",
-            file=sys.stderr,
+            "is enabled, or set an API key for a keyed provider."
+            if result.failure_kind == SEARCH_FAILURE_NO_MATCH
+            else "Check the provider or download error before retrying."
         )
+        print(f"{result.error or 'Image search failed'}. {advice}", file=sys.stderr)
         return 1
 
     print(

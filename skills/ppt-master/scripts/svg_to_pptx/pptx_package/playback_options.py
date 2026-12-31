@@ -74,9 +74,10 @@ def add_playback_arguments(parser: argparse.ArgumentParser, *, draft: bool = Fal
     parser.add_argument('-a', '--animation', '--animation-effect', type=str,
                         choices=animation_choices,
                         default=None,
-                        help='Per-element object animation (native shapes mode '
-                             'only). Default "none" (no auto element builds; page '
-                             'transitions still apply). Pick a native entrance_*/'
+                        help='Per-element object animation (native shapes mode only). '
+                             'Use -a none for transitions only without animations.json '
+                             '(the default without a sidecar). Existing or explicitly '
+                             'selected sidecars still apply. Pick a native entrance_*/'
                              'emphasis_*/path_*/exit_* key or "auto" '
                              '(map effect from group id — image-like ids cycle a '
                              'richer canonical pool for visual variation, fallback '
@@ -102,13 +103,16 @@ def add_playback_arguments(parser: argparse.ArgumentParser, *, draft: bool = Fal
     animation_source = parser.add_mutually_exclusive_group()
     if draft:
         animation_source.add_argument('--with-animations', action='store_true',
-                                      help='Require custom animations even when disabled in the Design Spec')
+                                      help='Require animations.json for custom motion, even when disabled '
+                                           'in the Design Spec. Explicit -a none allows transitions only '
+                                           'when the sidecar is absent.')
     animation_source.add_argument(
         '--animation-config',
         type=str,
         default=None,
         help=(
-            'Per-slide/per-object animation config. While motion remains enabled, '
+            'Per-slide/per-object animation config. An explicit file must exist even with -a none. '
+            'While motion remains enabled, '
             'recorded narration without an explicit config selects '
             '<project>/narration_animations.json when either animation sidecar '
             'exists, or may inherit base postflight motion with '
@@ -120,7 +124,7 @@ def add_playback_arguments(parser: argparse.ArgumentParser, *, draft: bool = Fal
         '--no-animations',
         action='store_true',
         help=(
-            'Export without object animations or page-transition motion. '
+            'Export fully static slides without object animations or page transitions. '
             'Narration audio and slide advance timings are preserved.'
         ),
     )

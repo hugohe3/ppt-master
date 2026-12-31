@@ -88,8 +88,27 @@ def _page_label(title: str) -> str:
     return clean
 
 
-def parse_results(payload: dict) -> list[AssetCandidate]:
+def _service_error(code: str, retry_after: str | None) -> str:
+    reason = "rate limited" if code in {"ratelimited", "HTTP 429"} else "temporarily busy"
+    advice = f"Retry-After: {retry_after}" if retry_after else "retry later"
+    return f"Wikimedia service {reason} ({code}), {advice}"
+
+
+def parse_results(payload: dict, *, retry_after: str | None = None) -> list[AssetCandidate]:
     """Translate a MediaWiki ``query`` payload into a list of candidates."""
+    # MediaWiki can report a failed query in an otherwise successful HTTP response.
+    error = payload.get("error")
+    if error is not None:
+        if not isinstance(error, dict):
+            error = {"info": error}
+        code = str(error.get("code") or "unknown")
+        info = _strip_html(error.get("info"))
+        if code in {"cirrussearch-too-busy-error", "ratelimited", "maxlag"}:
+            message = _service_error(code, retry_after)
+        else:
+            message = f"Wikimedia API error ({code})"
+        raise RuntimeError(f"{message}: {info}" if info else message)
+
     candidates: list[AssetCandidate] = []
     pages = ((payload.get("query") or {}).get("pages") or {})
 
@@ -193,8 +212,11 @@ def search(
             headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
             timeout=timeout,
         )
+        retry_after = response.headers.get("Retry-After")
+        if response.status_code == 429:
+            raise requests.HTTPError(_service_error("HTTP 429", retry_after), response=response)
         response.raise_for_status()
-        all_candidates = parse_results(response.json())
+        all_candidates = parse_results(response.json(), retry_after=retry_after)
 
         if license_tier_filter == "no-attribution-only":
             all_candidates = [
