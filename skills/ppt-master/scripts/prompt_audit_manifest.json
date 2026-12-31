@@ -63,6 +63,7 @@
     "skills/ppt-master/references/semantic-svg.md": 1500,
     "skills/ppt-master/references/native-hyperlinks.md": 1250,
     "skills/ppt-master/references/canvas-formats.md": 1250,
+    "skills/ppt-master/references/surface-archetypes.md": 1000,
     "skills/ppt-master/workflows/routing.md": 3000,
     "skills/ppt-master/references/artifact-ownership.md": 4500,
     "skills/ppt-master/workflows/governance/failure-recovery.md": 3000,
@@ -221,6 +222,24 @@
       ],
       "max_tokens": 115000
     },
+    "stage.generate.surface-archetypes": {
+      "description": "On-demand surface archetype, viewing-distance typography norm, and cross-format adaptation specialist for non-slide, custom, non-presentation, or cross-format runs.",
+      "scope": "incremental",
+      "files": [
+        "skills/ppt-master/references/surface-archetypes.md"
+      ],
+      "max_tokens": 1000
+    },
+    "route.generate.planning.surface": {
+      "description": "Guided Mode planning on non-slide, custom, non-presentation, or cross-format surfaces.",
+      "scope": "cumulative",
+      "include": [
+        "route.generate.planning",
+        "stage.generate.surface-archetypes"
+      ],
+      "files": [],
+      "max_tokens": 38000
+    },
     "stage.generate.planning.planned-outline": {
       "description": "Conditional Strategist upfront-asset and vocabulary modules loaded on demand when explicit upfront image/icon/chart planning is requested.",
       "scope": "incremental",
@@ -328,6 +347,26 @@
       "include": [
         "route.generate.quick-generate.style-reference",
         "route.generate.quick-generate.default-motion"
+      ],
+      "files": [],
+      "max_tokens": 64000
+    },
+    "route.generate.quick-generate.style-reference.surface": {
+      "description": "Quick Mode free design on non-slide, custom, non-presentation, or cross-format surfaces (static surfaces omit default notes/motion).",
+      "scope": "cumulative",
+      "include": [
+        "route.generate.quick-generate.style-reference",
+        "stage.generate.surface-archetypes"
+      ],
+      "files": [],
+      "max_tokens": 51000
+    },
+    "route.generate.quick-generate.style-reference.default-motion.surface": {
+      "description": "Quick Mode free design on non-slide/cross-format surfaces with notes and custom animations active (worst-case combined ceiling kept at 64000).",
+      "scope": "cumulative",
+      "include": [
+        "route.generate.quick-generate.style-reference.default-motion",
+        "stage.generate.surface-archetypes"
       ],
       "files": [],
       "max_tokens": 64000
@@ -1024,6 +1063,16 @@
         "skills/ppt-master/workflows/stages/resume-execute.md"
       ],
       "max_tokens": 115000
+    },
+    "stage.generate.resume-execute.surface": {
+      "description": "Fresh-session resume on non-slide, custom, or cross-format surfaces.",
+      "scope": "fresh-session",
+      "include": [
+        "stage.generate.resume-execute",
+        "stage.generate.surface-archetypes"
+      ],
+      "files": [],
+      "max_tokens": 42000
     },
     "stage.generate.resume-execute-image": {
       "description": "Fresh-session resume when the locked resource plan contains image rows.",

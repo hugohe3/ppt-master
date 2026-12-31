@@ -33,6 +33,7 @@
 | R19a | Image resource rows, required `Reference` values and path dispatch | `references/image-base.md` §1 | `templates/design_spec_reference.md` §3, `references/strategist-image.md` §3, `workflows/generate-pptx.md` Step 5 |
 | R33 | Infer open communication choices and envision the key scenes before sourcing, preserving confirmed constraints | `references/visual-intent.md` §§1–2 | `workflows/profiles/quick-generate.md` §2, `workflows/generate-pptx.md` Step 4 |
 | R34 | Live Preview default pre-P01 startup, headless/remote opt-in (`--no-browser`), non-blocking failure fallback, and route-faithful post-export browser revision | `workflows/stages/live-preview.md` | `workflows/profiles/quick-generate.md` §3, `workflows/generate-pptx.md` Step 6, `workflows/routing.md` §3, `workflows/governance/failure-recovery.md` §1 |
+| R35 | Surface-specific communication, viewing-distance typography norms, composition references, and cross-format adaptation | `references/surface-archetypes.md` §§1–3 | `references/canvas-formats.md`, `references/plan-core.md`, `references/executor-base.md`, `references/strategist.md`, `references/confirm-surface.md`, `workflows/generate-pptx.md`, `workflows/profiles/quick-generate.md`, `workflows/stages/resume-execute.md` |
 
 ## 2. Planning-side rules (Guided Mode)
 

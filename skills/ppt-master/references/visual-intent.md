@@ -8,7 +8,7 @@ Decide what viewers must remember, feel, decide or do, and what convinces them; 
 
 ## 2. Design the moments
 
-Even from text alone, picture the opening, hardest idea to see and resolution. What shared question do the cases answer differently? Show comparable evidence together or across pages. Keep reference decks easy to navigate and verify without narration.
+Even from text alone, picture the opening, key visual and resolution for the target surface. What shared question do the cases answer differently? Show comparable evidence together or across pages. Keep reference decks easy to navigate and verify without narration.
 
 **Choose by use.** Decide what a cut, overlap or reorder would hide (a single sweep for an anniversary vs intact edges and adjacent labels for a sign inspection).
 
@@ -26,7 +26,7 @@ Align horizons, scale/light and contrast; reuse for continuity or vary via `--ex
 
 **Visual hierarchy** — Check fixation and reading order with `design_test`. Use alignment, proximity, rules or placement on the subject instead of boxes. Give peers equal weight. For live talks, let visuals carry the claim and move spoken context/caveats to notes. Recompute rates from source counts.
 
-Keep effects that clarify at projection size and check fades against lettering/subjects. Studies are references only — never activate templates, read private decks or reuse source content.
+Keep effects that clarify at target viewing size and check fades against lettering/subjects. Studies are references only — never activate templates, read private decks or reuse source content.
 
 **Reference — choose by job.** Combine distinct media (detail photo, illustration, map, chart, typographic pause); keep labels editable and motion readable when static. Plan viewpoint, landmarks and copy space before sourcing; derive close-ups from one source, change only the proposed feature in variants, label illustrative proposals, and never invent evidence.
 

@@ -1,6 +1,6 @@
 # Canvas Format Specification
 
-> Root `viewBox` follows [`shared-standards-core.md`](./shared-standards-core.md) §3. See `config.py` for margins and `project_utils.py` for aliases.
+> Root `viewBox` follows [`shared-standards-core.md`](./shared-standards-core.md) §3. See `config.py` for margins and `project_utils.py` for aliases. For non-slide presets, custom sizes, non-presentation uses of 16:9, or cross-format redesigns, load [`surface-archetypes.md`](./surface-archetypes.md) for archetype behavior, viewing-distance typography norms, and adaptation rules.
 
 ## Registered Formats
 
