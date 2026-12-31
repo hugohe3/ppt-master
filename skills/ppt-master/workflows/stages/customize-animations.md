@@ -47,17 +47,17 @@ For requests other than all-motion disable, first validate existing sidecars wit
 
 **Hard rule — existing visible-layer boundary**: regroup only under §2 visual equivalence; never create or modify a crop, comparison layer, scrim, lens, hotspot, annotation, or other visible image state for motion. When a required state is missing and ordinary Slide-local authoring can supply it, return to page authoring, refresh notes when affected, then resume; when a structural boundary prevents that, simplify a non-binding suggestion to legal units, a page transition, or `none`, and let an explicit requirement follow failure recovery.
 
-**No-op boundary**: skip creating a sidecar when static, disabled, or transition-only (dense reading/discussion decks per [`animations.md`](../../references/animations.md) omit `groups` unless staged reveals are requested); for existing sidecars follow the table above. Otherwise author and validate `animations.json` before export.
+**No-op boundary** — Apply the [`animations.md` Capability Menu](../../references/animations.md#capability-menu--open-here) before scaffolding or promoting candidates. Skip new sidecars for static, disabled or transition-only playback without Morph. Follow the table above for existing sidecars. Otherwise author and validate `animations.json` before export.
 
 ---
 
 ## 2. Start from the Final SVG Anchors
 
-**New object motion** — Prefer `python3 "${SKILL_DIR}/scripts/animation_config.py" scaffold <project_path> --auto-plan` for a candidate. Tune only where narration, emphasis or continuity requires it. Follow §1 for existing sidecars. Use `--force` only for explicit replacement. Transition-only plans without Morph need no groups.
+**New object motion** — Prefer `python3 "${SKILL_DIR}/scripts/animation_config.py" scaffold <project_path> --auto-plan` for a candidate. Tune only where narration, emphasis or continuity requires it. Follow §1 for existing sidecars. Use `--force` only for explicit replacement.
 
 **Scaffold timing** — `--auto-plan` sets a 0.4s `fade` transition and 0.5s `entrance_fade` rows in SVG order. Their `with-previous` delays start at zero and increase by 0.25s. CLI `--animation-stagger` (default 0.2s) applies only to `after-previous`.
 
-**Review** — Use `animation_config.py list-groups <project_path>` for actual keys, advisory hints ([eligibility](../../references/animations.md) §5) and any `[morph-candidates]` discovered across adjacent slides (also printed by `scaffold`). Promote genuine visual continuations into destination `transition: {"effect": "morph"}` + `morph.pairs` (and omit redundant `entrance_*` rows on the destination's morphed target so Morph carries its arrival). Check affected units and both Morph endpoints against speaker flow and visible content. Inspect individual SVGs only where targets need clarification. Counts never dictate structure.
+**Review** — Use `animation_config.py list-groups <project_path>` for actual keys, advisory hints ([eligibility](../../references/animations.md) §5) and any `[morph-candidates]` discovered across adjacent slides (also printed by `scaffold`). For selected Morph transitions, promote genuine continuations into destination `transition: {"effect": "morph"}` + `morph.pairs` (and omit redundant `entrance_*` rows on the destination's morphed target so Morph carries its arrival). Check affected units and both Morph endpoints against speaker flow and visible content. Inspect individual SVGs only where targets need clarification. Counts never dictate structure.
 
 **Hard rule — local repairs only** — Never regroup checked pages en masse. Only when a required semantic unit lacks an anchor, minimally wrap or separate it on that page under [`shared-standards-core.md`](../../references/shared-standards-core.md) §4.3. Keep inseparable parts together. A continuing Morph object needs compatible direct-root groups on both pages.
 
@@ -73,7 +73,7 @@ After a repair, re-run any needed inline expansion, refresh `list-groups`, and u
 
 **Per-affected-page motion brief**: use the page-relationship and object-lifecycle playbooks in [`animations.md`](../../references/animations.md) §§3–4 to decide what the audience sees, what changes, and in what order. Coordinate the lead carrier with its framing: a headline framing several units precedes them, a caption or reading line interpreting a moving unit enters with or after it, framing stays consistent across the deck, and supporting ornaments stay still. Title timing may be immediate, delayed, synchronized, post-hero, or narration-cued ([`generate-audio.md`](./generate-audio.md)). Inherit unaffected layers; choose Start rhythm, timing, and simultaneous or click-driven beats from speaker flow, content density, and the weight of each change — never from a quota.
 
-**Playback pacing** — Use automatic entry unless clicks (`on-click`) or narration sync are explicitly requested. Start promptly (`delay: 0` or `0.1 s`) with deliberate `0.45–0.6 s` durations. Space sibling `with-previous` entries `0.25–0.35 s` apart. Separate narrative beats with `after-previous` and `0.15–0.25 s` of breathing room. Keep titles and hero visuals prominent from the start so secondary captions or ornaments never frame a blank space. After Morph (`0.7–0.85 s`), add only a few calm follow-up reveals.
+**Playback pacing** — Use automatic entry unless clicks (`on-click`) or narration sync are explicitly requested. Start promptly (`delay: 0` or `0.1 s`) with deliberate `0.45–0.6 s` durations. Space sibling `with-previous` entries `0.25–0.35 s` apart. Separate narrative beats with `after-previous` and `0.15–0.25 s` of breathing room. Keep titles and hero visuals prominent from the start so secondary captions or ornaments never frame a blank space. Keep any reveals after Morph (`0.7–0.85 s`) few and calm.
 
 ### 3.1 Supported Page Transitions
 

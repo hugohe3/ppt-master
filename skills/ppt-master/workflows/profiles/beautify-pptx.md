@@ -4,11 +4,11 @@ description: Generate profile for 1:1, content-faithful re-layout in Quick Mode 
 
 # Beautify PPTX (Re-layout) Profile
 
-> Generate profile for 1:1 content-faithful re-layout (not a patch over the original, and not [`edit-native-pptx.md`](./edit-native-pptx.md)): text stays verbatim, source palette/fonts seed the preselected recommendation, and layout, hierarchy, whitespace, and visual treatment rebuild cleanly through the SVG pipeline.
+> Generate profile for 1:1 verbatim re-layout (not a patch or [`edit-native-pptx.md`](./edit-native-pptx.md)): text stays verbatim, source identity seeds the palette/fonts, and layout, hierarchy, whitespace, and visuals rebuild cleanly via SVG.
 
 **Trigger**: explicit beautify / re-layout / paste-back request with a supplied `.pptx` (never inferred).
 
-**Hard rule — load exactly one runtime per [`routing.md`](../routing.md) §3**. Use [Quick Mode](./quick-generate.md) by default for one-pass delivery. Use [Guided Mode](../generate-pptx.md) only when the request meets a Guided Mode trigger there. Preserve the same 1:1 constraints in both.
+**Hard rule — load one runtime per [`routing.md`](../routing.md) §3**. Use [Quick Mode](./quick-generate.md) by default; use [Guided Mode](../generate-pptx.md) only on a Guided trigger there. Keep the same 1:1 constraints in both.
 
 ---
 
@@ -44,7 +44,7 @@ python3 ${SKILL_DIR}/scripts/project_manager.py import-sources <project_path> <s
 
 `import-sources` runs the standard PPTX intake bundle (`analysis/` + `sources/<stem>.md` + extracted `images/` & `images/image_manifest.json`). Always verify `import-sources` `skipped`/`notes` and confirm `sources/<stem>.md`, `analysis/<stem>.identity.json`, and `analysis/<stem>.slide_library.json` exist before continuing (for an older project run `pptx_intake.py <project_path>/sources/<source.pptx> -o <project_path>/analysis` once; never re-run `ppt_to_md`). The **frozen content contract** is the visible slide copy in `sources/<stem>.md` (one source slide per block, in order; ignore `ppt_to_md` diagnostic banners, empty-text notices, and Speaker Notes sections).
 
-**Visual identity** — read `analysis/<stem>.identity.json`: `theme.palette.background` / `text` / `primary` / `accent1..6` and `theme.fonts.title` / `body` (`latin` / `ea` / `cs`, with `scripts` mapping `Hans` / `Hant` / `Jpan` / `Hang` supplemental faces — use the matching script when `ea` is empty) are what the deck declares; `theme.sizes.title` / `body` (pt) are the master placeholder defaults, `body` being the coarse level-1 value that commonly over-reads, with `theme.sizes.body_levels` as the full ramp for reference; `observed.colors` / `observed.fonts` / `observed.sizes_pt` are frequency-ranked samples of run-level overrides (`sizes_pt` by characters carried) (not a complete style resolution — they miss `schemeClr` and inheritance and count chart/gradient fills); `layout_sizes_pt` is a reference fact only; `canvas.aspect` drove Step 3. A hand-edited deck can diverge from `theme`; Step 5 resolves which to use.
+**Visual identity** — read `analysis/<stem>.identity.json`: `theme.palette.background` / `text` / `primary` / `accent1..6` and `theme.fonts.title` / `body` (`latin` / `ea` / `cs`, with `scripts` mapping `Hans` / `Hant` / `Jpan` / `Hang` supplemental faces — use the matching script when `ea` is empty) are what the deck declares; `theme.sizes.title` / `body` (pt) are the master placeholder defaults, `body` being the coarse level-1 value that commonly over-reads, with `theme.sizes.body_levels` as the full ramp for reference; `observed.colors` / `observed.fonts` / `observed.sizes_pt` are frequency-ranked samples of run-level overrides (`sizes_pt` by characters carried) (not a complete style resolution — they miss `schemeClr` and inheritance and count chart/gradient fills); `layout_sizes_pt` is a reference fact only; `canvas.aspect` drove Step 3. A hand-edited deck can diverge from `theme`, and org VI colors often live in logos, emblems, or dividers; inspect them alongside `identity.json` for Step 5.
 
 **Hard rule — regenerate visuals, do not carry them over**: charts / tables / images are rebuilt from their data in the effective style (SVG fallback plus optional `Native-ready` / `--native-charts-and-tables` native delivery), never spliced byte-for-byte; data values are frozen, only rendering is the deck's own; pictures are reused but re-laid-out. A user who wants an original element verbatim copies it across themselves.
 
@@ -83,7 +83,7 @@ Omit `--images` when no pictures were extracted. It joins `text_blocks`, `tables
 
 Skip confirmation. Resume `quick-generate.md` §2 with §§3–4 here satisfying source intake, initialization and import. For recorded, self-running or video delivery or a final/literal script, load [`video-design.md`](../../references/video-design.md). Install any supplied roots via [`apply-template-workspace.md`](../stages/apply-template-workspace.md) and complete §2 image analysis before resolving the roster.
 
-Apply the same inventory interpretation, identity judgment, and body-size method (the `body_size` paragraph under Guided Mode is method, not interaction — read it, `× 4/3` included) directly in active context: honor explicit requirements and installed template constraints, otherwise inherit source identity; resolve `ignored` and `needs_confirmation` without a payload, Design Spec, lock, or substitute plan; if a flagged complex object cannot be regenerated without losing frozen facts, stop as a hard prerequisite instead of simplifying. **Mandatory — close the transient state before §6**: exact source-order roster and one core message per page; identity, palette, fonts, body size, and type-role anchors; per-page density, body frame, primary zone, and composition direction; frozen relationships, reading path, neighbor/section rhythm, and ending; usable local resources and decided notes / motion / audio / image / icon / formula / Chart-Table / verification outcomes (notes and custom animations default to matching the source — off when absent unless requested; never inherit ordinary Quick Mode defaults). Keep it transient — no Design Spec, lock, or payload — while still recording `ignored` / `needs_confirmation` in the inventory for §7 manual review; then finish §2 resource and pre-SVG narration preparation before §6.
+Apply the same inventory interpretation, identity judgment, and body-size method (the `body_size` paragraph under Guided Mode is method, not interaction — read it, `× 4/3` included) directly in active context: honor explicit requirements and installed template constraints, otherwise anchor the palette to the source hue and visible org VI/emblem colors (refine harsh defaults in-hue; never drift to an unrelated palette); resolve `ignored` and `needs_confirmation` without a payload, Design Spec, lock, or substitute plan; if a flagged complex object cannot be regenerated without losing frozen facts, stop as a hard prerequisite instead of simplifying. **Mandatory — close the transient state before §6**: exact source-order roster and one core message per page; identity, palette, fonts, body size, and type-role anchors; per-page density, body frame, primary zone, and composition direction; frozen relationships, reading path, neighbor/section rhythm, and ending; usable local resources and decided notes / motion / audio / image / icon / formula / Chart-Table / verification outcomes (notes and custom animations default to matching the source — off when absent unless requested; never inherit ordinary Quick Mode defaults). Keep it transient — no Design Spec, lock, or payload — while still recording `ignored` / `needs_confirmation` in the inventory for §7 manual review; then finish §2 resource and pre-SVG narration preparation before §6.
 
 ### Guided Mode — Recommend & Confirm
 
@@ -91,7 +91,7 @@ Apply the same inventory interpretation, identity judgment, and body-size method
 
 | Plan item | Recommend from | Default lean |
 |---|---|---|
-| Identity source | `theme` vs `observed` | Present both as color / typography candidates; theme first when the deck is theme-driven, observed first when slides override heavily; say why |
+| Identity source | `theme` vs `observed` + org VI | Seed source colors/fonts from source hue + visible org VI (harmonizing harsh defaults in-hue); theme first when theme-driven, observed/VI first when overrides dominate; say why |
 | Preserve scope | inventory `text_blocks` / `images` / `charts` / `tables` / `diagrams` | All text verbatim; data values and SmartArt relationships frozen; pictures reused |
 | Ignored | inventory `ignored` | Name them so the user sees what drops |
 | Needs confirmation | inventory `needs_confirmation` | Flag complex charts and overcrowded pages; ask how to handle |
@@ -137,4 +137,4 @@ Run Step 4's confirmation orchestration unchanged. In the UI branch read `confir
 
 ## Out of Scope
 
-Re-pagination, batch / multi-deck beautification, byte-for-byte chart/table/image carry-over (user copies originals manually), or silent visual-style/identity deviation.
+Re-pagination, batch/multi-deck beautification, byte-for-byte carry-over (user copies originals manually), or silent identity drift.
