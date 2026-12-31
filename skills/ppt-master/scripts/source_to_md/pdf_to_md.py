@@ -16,8 +16,9 @@ import os
 import re
 import sys
 import unicodedata
+import warnings
+from collections import Counter, defaultdict
 from pathlib import Path
-from collections import Counter
 
 _SCRIPTS_DIR = Path(__file__).resolve().parents[1]
 if str(_SCRIPTS_DIR) not in sys.path:
@@ -66,7 +67,7 @@ def analyze_font_sizes(doc: fitz.Document) -> dict[str, float]:
     size_counter = Counter()
 
     for page in doc:
-        blocks = page.get_text("dict")["blocks"]
+        blocks = page.get_text("dict", flags=fitz.TEXTFLAGS_TEXT)["blocks"]
         for block in blocks:
             if block["type"] == 0:
                 for line in block["lines"]:
@@ -574,6 +575,27 @@ def should_keep_image(
     return True
 
 
+# Bound the decoded RGBA and mask working set before invoking Pillow.
+_MAX_IMAGE_PIXELS = 32_000_000
+_MAX_FIGURE_PIXELS = 12_000_000
+
+
+def _pdf_bitmap(page: fitz.Page, block: dict[str, object]) -> tuple[bytes, str, int, int]:
+    """Keep normal assets intact and rasterize oversized figures at their displayed crop."""
+    width = int(block.get("width") or 0)
+    height = int(block.get("height") or 0)
+    if width * height <= _MAX_IMAGE_PIXELS:
+        data, ext = _image_bytes_with_alpha(block)
+        return data, ext, width, height
+
+    clip = fitz.Rect(block["bbox"]) * page.rotation_matrix & page.rect
+    if clip.is_empty:
+        raise ValueError("Oversized PDF figure has no visible area")
+    scale = min(4, math.sqrt(_MAX_FIGURE_PIXELS / clip.get_area()))
+    pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), clip=clip, alpha=True, annots=False)
+    return pix.tobytes("png"), "png", pix.width, pix.height
+
+
 def _image_bytes_with_alpha(block: dict[str, object]) -> tuple[bytes, str]:
     """Combine a PDF soft mask with its base image, or retain the opaque base."""
     image_data, ext = block["image"], block["ext"]
@@ -587,16 +609,21 @@ def _image_bytes_with_alpha(block: dict[str, object]) -> tuple[bytes, str]:
               "Install Pillow and rerun conversion to preserve transparency.", file=sys.stderr)
         return image_data, ext
     try:
-        with Image.open(io.BytesIO(image_data)) as base, Image.open(io.BytesIO(mask_data)) as mask:
-            rgba = base.convert("RGBA")
-            alpha = mask.convert("L")
-            if alpha.size != rgba.size:
-                alpha = alpha.resize(rgba.size, getattr(Image, "Resampling", Image).NEAREST)
-            rgba.putalpha(alpha)
-            output = io.BytesIO()
-            rgba.save(output, "PNG")
-            return output.getvalue(), "png"
-    except (OSError, ValueError, Image.DecompressionBombError) as exc:
+        # The mask has its own dimensions, independent of the PDF image block.
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(io.BytesIO(image_data)) as base, Image.open(io.BytesIO(mask_data)) as mask:
+                if mask.width * mask.height > _MAX_IMAGE_PIXELS:
+                    raise ValueError("Oversized PDF soft mask")
+                rgba = base.convert("RGBA")
+                alpha = mask.convert("L")
+                if alpha.size != rgba.size:
+                    alpha = alpha.resize(rgba.size, getattr(Image, "Resampling", Image).NEAREST)
+                rgba.putalpha(alpha)
+                output = io.BytesIO()
+                rgba.save(output, "PNG")
+                return output.getvalue(), "png"
+    except (OSError, ValueError, Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
         print(f"[WARN] PDF image SMask was not applied ({exc}); keeping the opaque base image. "
               "Re-export the PDF with a valid grayscale mask and rerun conversion.", file=sys.stderr)
         return image_data, ext
@@ -647,7 +674,7 @@ def _is_background_drawing(drawing: dict[str, object]) -> bool:
 def find_figure_caption_rects(page: fitz.Page) -> list[fitz.Rect]:
     """Return text-line rectangles that look like figure captions."""
     caption_rects = []
-    for block in page.get_text("dict")["blocks"]:
+    for block in page.get_text("dict", flags=fitz.TEXTFLAGS_TEXT)["blocks"]:
         if block.get("type") != 0:
             continue
         for line in block["lines"]:
@@ -810,7 +837,7 @@ def clean_text(text: str) -> str:
 def _extract_text_lines(page: fitz.Page) -> list[tuple[fitz.Rect, str]]:
     """Return text lines with their page rectangles in reading order."""
     lines = []
-    for block in page.get_text("dict")["blocks"]:
+    for block in page.get_text("dict", flags=fitz.TEXTFLAGS_TEXT)["blocks"]:
         if block.get("type") != 0:
             continue
         for line in block["lines"]:
@@ -981,9 +1008,10 @@ def _extract_table_rows(page: fitz.Page, tab: object) -> list[list[object]]:
         line
         for block in page.get_text("rawdict", flags=fitz.TEXTFLAGS_TEXT)["blocks"]
         if block["type"] == 0
-        for line in block["lines"]
+        for line in block["lines"] if line["spans"]
     ]
-    page_lines.sort(key=lambda line: (line["bbox"][1], line["bbox"][0]))
+    # Different fonts on one baseline have different ascenders.
+    page_lines.sort(key=lambda line: (round(line["spans"][0]["origin"][1]), line["bbox"][0]))
     lines = [
         [
             (char["c"], (char["bbox"][0] + char["bbox"][2]) / 2,
@@ -1256,7 +1284,7 @@ def _word_runs_to_rows(
     rows = []
     for group in row_groups:
         row = [""] * len(columns)
-        for run in group:
+        for run in sorted(group, key=lambda item: item["x0"]):
             center = (float(run["x0"]) + float(run["x1"])) / 2
             col_index = min(range(len(columns)), key=lambda idx: abs(columns[idx] - center))
             text = _normalize_table_cell(run["text"])
@@ -1295,6 +1323,154 @@ def _words_to_markdown_table(
     return fitz.Rect(x0, y0, x1, y1), markdown
 
 
+def _baseline_runs(page: fitz.Page, clip: fitz.Rect) -> list[list[tuple]]:
+    """Group glyphs by baseline, then split horizontally at word gaps, independent of font."""
+    glyphs = []
+    for block in page.get_text("rawdict", clip=clip, flags=fitz.TEXTFLAGS_TEXT)["blocks"]:
+        for line in block.get("lines", []):
+            for span in line["spans"]:
+                for char in span["chars"]:
+                    if not char["c"].isspace():
+                        x0, _, x1, _ = char["bbox"]
+                        glyphs.append((char["origin"][1], x0, x1, char["c"], span["size"]))
+    bands = []
+    for glyph in sorted(glyphs):
+        if not bands or glyph[0] - bands[-1][0][0] > 1:
+            bands.append([])
+        bands[-1].append(glyph)
+    rows = []
+    for band in bands:
+        row = []
+        for y, x0, x1, char, size in sorted(band, key=lambda glyph: glyph[1]):
+            if row and x0 - row[-1][1] < size * 0.16:
+                left, right, text, baseline = row[-1]
+                row[-1] = (left, max(x1, right), text + char, baseline)
+            else:
+                row.append((x0, x1, char, y))
+        rows.append(row)
+    return rows
+
+
+def _booktabs_markdown(
+    page: fitz.Page, bounds: fitz.Rect, rules: list[float], strokes: list[fitz.Rect],
+) -> str:
+    """Recover repeated numeric columns when horizontal rules enclose several physical rows."""
+    rows = _baseline_runs(page, bounds + (-1, -1, 1, 1))
+    header = [row for row in rows if row[0][3] < rules[1]]
+    body = rows[len(header):]
+    if not header or len(body) < 2 or len(body) <= len(rules) - 2:
+        return ""
+
+    # Infer centers from repeated score rows, never from wide or spanning headers.
+    positions = [
+        [(x0 + x1) / 2 for x0, x1, text, _ in row if NUMBER_RE.fullmatch(text) or text in {"-", "–", "—"}]
+        for row in body
+    ]
+    counts = Counter(len(xs) for xs in positions if len(xs) >= 2)
+    if not counts:
+        return ""
+    count, frequency = counts.most_common(1)[0]
+    if frequency < max(2, len(body) / 2):
+        return ""
+    samples = [xs for xs in positions if len(xs) == count]
+    centers = [sum(xs) / frequency for xs in zip(*samples)]
+    if any(abs(x - center) > 5 for xs in samples for x, center in zip(xs, centers)):
+        return ""
+    # A repeated numeric suffix in the row label can form its own cluster.
+    # Keep a leading stub for the text to the left of the first score column.
+    while len(centers) >= 2:
+        start = centers[0] - (centers[1] - centers[0]) / 2
+        if start > min(row[0][1] for row in header):
+            break
+        centers.pop(0)
+    else:
+        return ""
+    count = len(centers)
+
+    def cells(row):
+        values = [""] * (count + 1)
+        for left, right, text, _ in row:
+            x = (left + right) / 2
+            col = 0 if x < start else 1 + min(range(count), key=lambda j: abs(x - centers[j]))
+            values[col] = (values[col] + " " + text).strip()
+        return values
+
+    headings = [cells(row) for row in header]
+    if len(header) == 1 and len(header[0]) > count + 1:
+        # A right-aligned multiword heading can start over the preceding column.
+        words = header[0]
+        gaps = [b[0] - a[1] for a, b in zip(words, words[1:])]
+        cuts = sorted(sorted(range(1, len(words)), key=lambda i: -gaps[i - 1])[:count])
+        if min(gaps[i - 1] for i in cuts) > 3:
+            headings = [[" ".join(word[2] for word in words[i:j])
+                         for i, j in zip([0] + cuts, cuts + [len(words)])]]
+    # An underlined group heading can span multiple metric subcolumns.
+    original = [heading.copy() for heading in headings]
+    for rect in strokes:
+        if rect.height > 1 or not bounds.y0 < rect.y0 < rules[1]:
+            continue
+        columns = [i + 1 for i, x in enumerate(centers) if rect.x0 <= x <= rect.x1]
+        if len(columns) < 2:
+            continue
+        for row, heading, words in zip(header, headings, original):
+            if row[0][3] < rect.y0:
+                label = " ".join(words[i] for i in columns if words[i])
+                for i in columns:
+                    heading[i] = label
+
+    titles = ["<br>".join(filter(None, parts)) for parts in zip(*headings)]
+    if not all(titles):
+        return ""
+    # A multirow stub may be centered between two baselines. Anchor it to
+    # the first row below its section rule, separately from the row label.
+    label_start, occurrences = Counter(round(row[0][0]) for row in body).most_common(1)[0]
+    groups = {}
+    result = [titles]
+    section = section_start = 1
+    for row in body:
+        while section + 2 < len(rules) and row[0][3] > rules[section + 1]:
+            section += 1
+            section_start = len(result)
+        if occurrences >= len(body) / 2 and row[0][1] < label_start - 1:
+            if section_start in groups:
+                return ""
+            groups[section_start] = row[0][2]
+            row = row[1:]
+            if not row:
+                continue
+        values = cells(row)
+        if not values[0] or not any(values[1:]) or any(len(value.split()) > 1 for value in values[1:]):
+            return ""
+        result.append(values)
+    if groups:
+        if max(groups) >= len(result):
+            return ""
+        for i, row in enumerate(result):
+            row.insert(0, groups.get(i, ""))
+    return _rows_to_markdown(_clean_table_rows(result))
+
+
+def _booktabs_tables(page: fitz.Page):
+    """Find top, header and bottom rules sharing a horizontal extent."""
+    rules = defaultdict(set)
+    try:
+        strokes = [drawing["rect"] for drawing in page.get_drawings() if drawing.get("rect") is not None]
+    except (RuntimeError, ValueError) as exc:
+        print(f"[WARN] Cannot read PDF rules ({exc}). Using standard table detection.", file=sys.stderr)
+        return
+    for rect in strokes:
+        if rect.width >= 80 and rect.height <= 1:
+            rules[round(rect.x0), round(rect.x1)].add(rect.y0)
+    for (left, right), levels in rules.items():
+        if len(levels) < 3:
+            continue
+        ordered = sorted(levels)
+        bounds = fitz.Rect(left, ordered[0], right, ordered[-1])
+        markdown = _booktabs_markdown(page, bounds, ordered, strokes)
+        if markdown:
+            yield bounds, markdown
+
+
 def _find_tables_in_clip(
     page: fitz.Page,
     clip: fitz.Rect,
@@ -1331,6 +1507,8 @@ def find_page_tables(
 
     candidates: list[dict[str, object]] = []
     lines = _extract_text_lines(page)
+    for bbox, markdown in _booktabs_tables(page):
+        _append_table_markdown_candidate(candidates, bbox, markdown, "booktabs")
     try:
         for tab in page.find_tables():
             extended = _extend_ruled_table(page, tab, lines)
@@ -1613,7 +1791,8 @@ def extract_pdf_to_markdown(
                 })
                 print(f"  [OK] Found vector figure region: P{page_num} {tuple(round(v, 1) for v in figure_rect)}")
 
-        blocks = page.get_text("dict")["blocks"]
+        flags = fitz.TEXTFLAGS_TEXT if images == "none" else fitz.TEXTFLAGS_DICT
+        blocks = page.get_text("dict", flags=flags)["blocks"]
 
         for block in blocks:
             block_rect = fitz.Rect(block["bbox"])
@@ -1824,12 +2003,11 @@ def extract_pdf_to_markdown(
                     prev_was_code = False
                 if img_dir:
                     block = el["content"]
-                    image_data, ext = _image_bytes_with_alpha(block)
-                    safe_filename = filename.replace(" ", "_")
-                    image_name = f"{safe_filename}_p{page_num}_{img_count}.{ext}"
-                    image_path = img_dir / image_name
-
                     try:
+                        image_data, ext, width, height = _pdf_bitmap(page, block)
+                        safe_filename = filename.replace(" ", "_")
+                        image_name = f"{safe_filename}_p{page_num}_{img_count}.{ext}"
+                        image_path = img_dir / image_name
                         img_dir.mkdir(parents=True, exist_ok=True)
                         with open(image_path, "wb") as f:
                             f.write(image_data)
@@ -1837,8 +2015,6 @@ def extract_pdf_to_markdown(
                         if prev_was_list:
                             markdown_content += "\n"
                         markdown_content += f"![{image_name}]({rel_img_dir}/{image_name})\n\n"
-                        width = int(block.get("width", 0) or 0)
-                        height = int(block.get("height", 0) or 0)
                         ratio = width / height if width > 0 and height > 0 else None
                         image_manifest.append({
                             "index": len(image_manifest) + 1,

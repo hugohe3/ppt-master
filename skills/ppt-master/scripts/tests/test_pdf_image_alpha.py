@@ -18,6 +18,7 @@ import json
 import sys
 import tempfile
 import unittest
+import warnings
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
@@ -101,7 +102,8 @@ class PdfImageAlphaTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             source, base, mask, _ = self._source(Path(directory), (60, 40))
             legacy_image = SimpleNamespace(open=Image.open, NEAREST=NEAREST,
-                                           DecompressionBombError=Image.DecompressionBombError)
+                                           DecompressionBombError=Image.DecompressionBombError,
+                                           DecompressionBombWarning=Image.DecompressionBombWarning)
             with patch("PIL.Image", legacy_image):
                 asset, stderr = self._convert(source)
             with Image.open(asset) as image:
@@ -117,6 +119,34 @@ class PdfImageAlphaTests(unittest.TestCase):
             self.assertEqual(asset.read_bytes(), block["image"])
             self.assertEqual(asset.suffix, "." + block["ext"])
             self.assertNotIn("SMask", stderr)
+
+    def test_oversized_figure_is_bounded_before_pillow_and_manifest_matches(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            source, _, _, _ = self._source(Path(directory))
+            limit = Image.MAX_IMAGE_PIXELS
+            with patch.object(pdf_to_md, "_MAX_IMAGE_PIXELS", 9000), \
+                    patch.object(pdf_to_md, "_MAX_FIGURE_PIXELS", 6000), \
+                    patch.object(Image, "MAX_IMAGE_PIXELS", 9000), warnings.catch_warnings():
+                warnings.simplefilter("error", Image.DecompressionBombWarning)
+                asset, stderr = self._convert(source)
+                manifest = json.loads((asset.parent / "image_manifest.json").read_text(encoding="utf-8"))
+                with Image.open(asset) as image:
+                    image.load()
+                    self.assertLess(image.width * image.height, 9000)
+                    self.assertEqual(image.size, (manifest[0]["pixel_width"], manifest[0]["pixel_height"]))
+                    self.assertEqual(image.mode, "RGBA")
+                self.assertNotIn("SMask", stderr)
+            self.assertEqual(Image.MAX_IMAGE_PIXELS, limit)
+
+    def test_large_mask_falls_back_without_decoding_it(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            source, _, _, block = self._source(Path(directory), (180, 100))
+            with patch.object(Image, "MAX_IMAGE_PIXELS", 12000), warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always", Image.DecompressionBombWarning)
+                asset, stderr = self._convert(source)
+            self.assertEqual(asset.read_bytes(), block["image"])
+            self.assertIn("keeping the opaque base", stderr)
+            self.assertFalse(any(w.category is Image.DecompressionBombWarning for w in caught))
 
     def test_missing_pillow_keeps_opaque_image_and_body(self):
         with tempfile.TemporaryDirectory() as directory:

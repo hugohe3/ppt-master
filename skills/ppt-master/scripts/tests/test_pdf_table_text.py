@@ -66,6 +66,51 @@ class PdfTableTextTests(unittest.TestCase):
         self.assertEqual(len(markdown.splitlines()), len(ROWS) + 1)
         return candidates[0]
 
+    def test_booktabs_keeps_split_scores_in_their_visual_columns(self) -> None:
+        doc = fitz.open()
+        self.addCleanup(doc.close)
+        page = doc.new_page(width=460, height=280)
+        for y in (40, 80, 165):
+            page.draw_line((25, y), (425, y))
+        page.insert_text((34, 64), "Task", fontsize=11)
+        centers = (190, 260, 330, 400)
+        for i, x in enumerate(centers):
+            page.insert_text((x - 12, 55), "Model", fontsize=10)
+            page.insert_text((x - 4, 70), "ABCD"[i], fontsize=10)
+        scores = [("8.0", "9.3", "7.2", "6.5"), ("9.5", "-", "9.8", "9.3"), ("4.2", "4.5", "4.3", "5.7")]
+        for i, row in enumerate(scores):
+            y = 100 + 24 * i
+            # Paint the winning score first and split its decimal across fonts.
+            for j in sorted(range(4), key=lambda j: j != i + 1):
+                x, value = centers[j] - 7, row[j]
+                if j == i + 1:
+                    page.insert_text((x + 5.56, y), value[1:], fontsize=10, fontname="heit")
+                    page.insert_text((x, y), value[0], fontsize=10, fontname="hebo")
+                else:
+                    page.insert_text((x, y), value, fontsize=10)
+            page.insert_text((34, y), f"Task {i}", fontsize=10)
+        tables, _ = pdf_to_md.find_page_tables(page)
+        self.assertEqual(len(tables), 1)
+        lines = tables[0]["content"].splitlines()
+        self.assertEqual(lines[0], "|Task|Model<br>A|Model<br>B|Model<br>C|Model<br>D|")
+        self.assertEqual(lines[2:], [f"|Task {i}|" + "|".join(row) + "|" for i, row in enumerate(scores)])
+
+    def test_booktabs_repeated_underline_does_not_repeat_a_spanning_header(self) -> None:
+        doc = fitz.open()
+        self.addCleanup(doc.close)
+        page = doc.new_page(width=340, height=200)
+        for y in (20, 78, 150):
+            page.draw_line((20, y), (320, y))
+        for _ in range(2):
+            page.draw_line((155, 50), (310, 50))
+        page.insert_text((204, 40), "Scores", fontsize=10)
+        for y, labels in ((70, ("Model", "First", "Second")), (100, ("Alpha", "11", "22")),
+                          (130, ("Beta", "33", "44"))):
+            for x, text in zip((40, 180, 270), labels):
+                page.insert_text((x, y), text, fontsize=10)
+        tables, _ = pdf_to_md.find_page_tables(page)
+        self.assertEqual(tables[0]["content"].splitlines()[0], "|Model|Scores<br>First|Scores<br>Second|")
+
     def test_ruled_table_keeps_decimals_and_spaces_across_fonts(self) -> None:
         for font, size in (('helv', 10), ('cour', 8), ('tiro', 12)):
             with self.subTest(font=font, size=size):
