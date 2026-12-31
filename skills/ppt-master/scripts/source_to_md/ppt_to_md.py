@@ -52,7 +52,11 @@ from pptx_ooxml.diagram_read import (  # noqa: E402
     read_smartart_diagrams,
     smartart_to_markdown,
 )
-from pptx_ooxml.ooxml import _remove_author_hidden_shapes, _shape_identity  # noqa: E402
+from pptx_ooxml.ooxml import (  # noqa: E402
+    _parse_slide_refs,
+    _remove_author_hidden_shapes,
+    _shape_identity,
+)
 
 configure_utf8_stdio()
 
@@ -1376,26 +1380,35 @@ def convert_presentation_to_markdown(
 
     presentation = Presentation(str(input_file))
     conversion_warnings: list[str] = []
+    # Keep hidden content excluded even if the SmartArt package scan fails.
+    hidden_ids_by_slide: dict[int, set[str]] = {}
+    for slide_index, slide in enumerate(presentation.slides, 1):
+        hidden_shapes = _remove_author_hidden_shapes(slide._element)
+        hidden_ids_by_slide[slide_index] = {
+            node_id for shape in hidden_shapes
+            for node in shape.iter(f"{{{PRESENTATIONML_NS}}}cNvPr")
+            if (node_id := node.get("id"))
+        }
+        for shape in hidden_shapes:
+            shape_id, shape_name = _shape_identity(shape, 0)
+            warning = (
+                f"Slide {slide_index}: excluded author-hidden shape "
+                f"{shape_name!r} (id={shape_id}) and its children"
+            )
+            conversion_warnings.append(warning)
+            print(f"[WARN] ppt_to_md: {warning}", file=sys.stderr)
+
     diagrams_by_slide: dict[int, list[dict[str, object]]] = {}
     diagram_scan_failures: dict[int, str] = {}
     try:
         with zipfile.ZipFile(input_file) as package:
-            for slide_index, slide in enumerate(presentation.slides, 1):
-                slide_part = str(slide.part.partname).lstrip("/")
-                hidden_shapes = _remove_author_hidden_shapes(slide._element)
-                hidden_ids = {
-                    node.get("id") for shape in hidden_shapes
-                    for node in shape.iter(f"{{{PRESENTATIONML_NS}}}cNvPr")
-                }
-                for shape in hidden_shapes:
-                    shape_id, shape_name = _shape_identity(shape, 0)
-                    warning = (
-                        f"Slide {slide_index}: excluded author-hidden shape "
-                        f"{shape_name!r} (id={shape_id}) and its children"
-                    )
-                    conversion_warnings.append(warning)
-                    print(f"[WARN] ppt_to_md: {warning}", file=sys.stderr)
+            # python-pptx renames parts in memory when accessing presentation.slides.
+            slide_parts = {ref.index: ref.part_name for ref in _parse_slide_refs(package)}
+            for slide_index, hidden_ids in hidden_ids_by_slide.items():
                 try:
+                    slide_part = slide_parts.get(slide_index)
+                    if slide_part is None:
+                        raise RuntimeError(f"Missing slide relationship for slide {slide_index}")
                     diagrams = [
                         item for item in read_smartart_diagrams(package, slide_part, slide_index)
                         if str(item.get("shape_id")) not in hidden_ids

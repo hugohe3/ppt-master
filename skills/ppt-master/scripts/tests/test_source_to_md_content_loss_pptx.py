@@ -9,11 +9,16 @@ import io
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 from lxml import etree
 from pptx import Presentation
+from pptx.opc.constants import CONTENT_TYPE, RELATIONSHIP_TYPE
+from pptx.opc.package import Part
+from pptx.opc.packuri import PackURI
+from pptx.oxml.ns import nsdecls
 from pptx.oxml.xmlchemy import OxmlElement
 from pptx.util import Inches
 
@@ -35,6 +40,51 @@ class PptxContentLossTests(unittest.TestCase):
             path = Path(tmp) / 'deck.pptx'
             prs.save(path)
             return ppt_to_md.convert_presentation_to_markdown(str(path), str(path.with_suffix('.md')))
+
+    def test_smartart_follows_original_presentation_order(self) -> None:
+        diagram_ns = 'http://schemas.openxmlformats.org/drawingml/2006/diagram'
+        for names in (('slide2', 'slide1'), ('slide5', 'slide7'), ('page', 'slide2')):
+            with self.subTest(names=names):
+                prs = Presentation()
+                slides = [prs.slides.add_slide(prs.slide_layouts[6]) for _ in names]
+                for index, (slide, name) in enumerate(zip(slides, names), 1):
+                    slide.part.partname = PackURI(f'/ppt/slides/{name}.xml')
+                    slide.shapes.add_textbox(0, 0, Inches(3), Inches(1)).text = f'Body {index}'
+                    data = Part(
+                        PackURI(f'/ppt/diagrams/data{index}.xml'),
+                        CONTENT_TYPE.DML_DIAGRAM_DATA,
+                        slide.part.package,
+                        (f'<dgm:dataModel xmlns:dgm="{diagram_ns}" {nsdecls("a")}>'
+                         '<dgm:ptLst><dgm:pt modelId="1"><dgm:t><a:p><a:r>'
+                         f'<a:t>Node {index}</a:t></a:r></a:p></dgm:t></dgm:pt>'
+                         '</dgm:ptLst></dgm:dataModel>').encode(),
+                    )
+                    rid = slide.part.relate_to(data, RELATIONSHIP_TYPE.DIAGRAM_DATA)
+                    slide.shapes._spTree.append(etree.fromstring(
+                        f'<p:graphicFrame {nsdecls("p", "a", "r")} xmlns:dgm="{diagram_ns}">'
+                        '<p:nvGraphicFramePr><p:cNvPr id="3" name="Flow"/>'
+                        '<p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>'
+                        '<p:xfrm><a:off x="0" y="914400"/><a:ext cx="1000000" cy="914400"/></p:xfrm>'
+                        f'<a:graphic><a:graphicData uri="{diagram_ns}"><dgm:relIds r:dm="{rid}"/>'
+                        '</a:graphicData></a:graphic></p:graphicFrame>'
+                    ))
+                md = self._convert(prs)
+                self.assertNotIn('SmartArt scan unavailable', md)
+                first, second = md.split('## Slide 2\n')
+                for index, section in enumerate((first, second), 1):
+                    self.assertIn(f'Body {index}', section)
+                    self.assertIn(f'- Node {index}', section)
+                    self.assertNotIn(f'- Node {3 - index}', section)
+
+    def test_smartart_roster_failure_keeps_hidden_shapes_excluded(self) -> None:
+        prs, shape = self._presentation()
+        shape.text = 'Hidden text'
+        shape.element.xpath('.//p:cNvPr')[0].set('hidden', '1')
+        with patch.object(ppt_to_md, '_parse_slide_refs', side_effect=RuntimeError('Duplicate ID')):
+            with redirect_stderr(io.StringIO()):
+                md = self._convert(prs)
+        self.assertIn('SmartArt scan unavailable: Duplicate ID', md)
+        self.assertNotIn('Hidden text', md)
 
     def test_f05_field_text_keeps_xml_order(self) -> None:
         prs, shape = self._presentation()
