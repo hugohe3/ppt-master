@@ -283,6 +283,7 @@ def load_theme_font_spec_from_pages(
     *,
     exclude_shifted: bool = False,
     svg_files: list[Path] | None = None,
+    svg_roots: list[ET.Element] | None = None,
 ) -> ThemeFontSpec | None:
     """Derive theme families by visible character weight, preferring carriers.
 
@@ -294,15 +295,20 @@ def load_theme_font_spec_from_pages(
     first_weight = 0
     deck_body: Counter[str] = Counter()
     default_family = parse_font_family("", language)["latin"]
-    if svg_files is None:
-        svg_files = discover_slide_svgs(project_path / "svg_output")
-    for index, page in enumerate(svg_files):
-        try:
-            root = ET.parse(page).getroot()
-        except ET.ParseError:
-            continue
-        except OSError as exc:
-            raise ThemeFontError(f"Cannot infer theme fonts from {page}: {exc}") from exc
+    parsed_roots: list[ET.Element] = []
+    if svg_roots is not None:
+        parsed_roots = list(svg_roots)
+    else:
+        if svg_files is None:
+            svg_files = discover_slide_svgs(project_path / "svg_output")
+        for page in svg_files:
+            try:
+                parsed_roots.append(ET.parse(page).getroot())
+            except ET.ParseError:
+                continue
+            except OSError as exc:
+                raise ThemeFontError(f"Cannot infer theme fonts from {page}: {exc}") from exc
+    for index, root in enumerate(parsed_roots):
         carriers = {"title": Counter(), "body": Counter()}
         titles, body, small = Counter(), Counter(), Counter()
         for run in _iter_theme_runs(root, exclude_shifted=exclude_shifted):

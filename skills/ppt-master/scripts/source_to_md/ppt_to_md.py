@@ -1441,6 +1441,8 @@ def convert_presentation_to_markdown(
 
     for slide_index, slide in enumerate(presentation.slides, 1):
         lines.append(f"## Slide {slide_index}")
+        if str(slide._element.get("show", "1")).strip().lower() in {"0", "false"}:
+            lines.append("<!-- hidden -->")
         lines.append("")
 
         blocks = []

@@ -331,12 +331,47 @@ def canvas_format_id(value: str) -> str:
     return key if key in CANVAS_FORMATS else 'unknown'
 
 
+def adaptation_canvas(project: Path, *, strict: bool = False) -> Optional[str]:
+    """Return the registered target canvas from analysis/adaptation.json, if present."""
+    analysis_dir = project / 'analysis'
+    receipt = analysis_dir / 'adaptation.json'
+    if not receipt.exists() and not receipt.is_symlink():
+        return None
+    if analysis_dir.is_symlink() or receipt.is_symlink() or not receipt.is_file():
+        if strict:
+            raise ValueError(f"Adaptation receipt must be an unlinked regular file: {receipt}")
+        return None
+    try:
+        import json
+        payload = json.loads(receipt.read_text(encoding='utf-8'))
+    except (OSError, UnicodeError, ValueError) as exc:
+        if strict:
+            raise ValueError(f"Invalid analysis/adaptation.json: {exc}") from exc
+        return None
+    if not isinstance(payload, dict) or payload.get('schema') != 'ppt-master.adaptation.v1':
+        if strict:
+            raise ValueError(f"Unsupported adaptation schema in {receipt}")
+        return None
+    target = payload.get('target')
+    raw_fmt = target.get('format') if isinstance(target, dict) else None
+    if not isinstance(raw_fmt, str) or not raw_fmt.strip():
+        if strict:
+            raise ValueError(f"Missing target.format in {receipt}")
+        return None
+    fmt = normalize_canvas_format(raw_fmt)
+    if fmt not in CANVAS_FORMATS:
+        if strict:
+            raise ValueError(f"Unsupported target.format {raw_fmt!r} in {receipt}")
+        return None
+    return fmt
+
+
 def initialized_canvas(project: Path) -> Optional[str]:
     """Return the pinned canvas, '' for deferred authoring, or None without a marker."""
     try:
         readme = (project / 'README.md').read_text(encoding='utf-8-sig')
     except (OSError, UnicodeError):
-        return None
+        return adaptation_canvas(project)
     for key, value in field_rows(readme):
         if key == 'Canvas format':
             pinned = canvas_format_id(value)
@@ -344,7 +379,7 @@ def initialized_canvas(project: Path) -> Optional[str]:
     # Older projects used "(Default)" and "(Quick)" after the same marker.
     if any(line.strip().startswith(f'- {_DEFERRED_CANVAS_PREFIX}') for _, line in markdown_lines(readme)):
         return ''
-    return None
+    return adaptation_canvas(project)
 
 
 def _viewbox_format(viewbox: str) -> str:

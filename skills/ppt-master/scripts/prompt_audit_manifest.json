@@ -78,6 +78,7 @@
     "skills/ppt-master/workflows/stages/visual-review.md": 1750,
     "skills/ppt-master/workflows/stages/generate-audio.md": 4000,
     "skills/ppt-master/workflows/profiles/beautify-pptx.md": 5000,
+    "skills/ppt-master/workflows/profiles/adapt-format.md": 1000,
     "skills/ppt-master/workflows/profiles/image-to-pptx.md": 4250,
     "skills/ppt-master/workflows/profiles/edit-native-pptx.md": 3250,
     "skills/ppt-master/workflows/create-template.md": 10000,
@@ -380,6 +381,16 @@
       ],
       "files": [],
       "max_tokens": 140000
+    },
+    "route.generate.quick-generate.adapt-format": {
+      "description": "Quick Mode static cross-format project adaptation combining free-design surface norms with the on-demand adapt-format profile.",
+      "scope": "cumulative",
+      "include": [
+        "route.generate.quick-generate.style-reference.surface",
+        "profile.generate.adapt-format"
+      ],
+      "files": [],
+      "max_tokens": 51000
     },
     "route.generate.quick-generate.image-to-pptx": {
       "description": "Image to PPTX in Quick Mode with OCR text evidence, raw-SVG finishing core, text-removed bases, registration-checked reference-image layers, and shared plates.",
@@ -1099,6 +1110,14 @@
         "skills/ppt-master/workflows/profiles/beautify-pptx.md"
       ],
       "max_tokens": 7750
+    },
+    "profile.generate.adapt-format": {
+      "description": "On-demand input-derivation profile for adapting an existing PPT Master project to another canvas format.",
+      "scope": "incremental",
+      "files": [
+        "skills/ppt-master/workflows/profiles/adapt-format.md"
+      ],
+      "max_tokens": 1000
     },
     "profile.generate.image-to-pptx": {
       "description": "Quick Mode profile for reconstructing raster page frames as editable PPTX. Ceiling raised to 4250 when OCR text evidence and the page procedure were added (4046 tokens); one assembly path with layer checks since (4243 tokens).",
@@ -1882,6 +1901,21 @@
       "concern": "beautify-profile",
       "from": "skills/ppt-master/workflows/routing.md",
       "to": "skills/ppt-master/workflows/profiles/beautify-pptx.md"
+    },
+    {
+      "concern": "adapt-format-profile",
+      "from": "skills/ppt-master/workflows/routing.md",
+      "to": "skills/ppt-master/workflows/profiles/adapt-format.md"
+    },
+    {
+      "concern": "adapt-format-quick-handoff",
+      "from": "skills/ppt-master/workflows/profiles/adapt-format.md",
+      "to": "skills/ppt-master/workflows/profiles/quick-generate.md"
+    },
+    {
+      "concern": "adapt-format-surface-norms",
+      "from": "skills/ppt-master/workflows/profiles/adapt-format.md",
+      "to": "skills/ppt-master/references/surface-archetypes.md"
     },
     {
       "concern": "create-brand-dispatch",

@@ -175,6 +175,16 @@ def _fingerprint(project: Path, meta: dict, *, snapshot: Path | None = None) -> 
         digest.update(relative.encode("utf-8"))
         digest.update(b"\0")
         digest.update(file_sha256(path).encode("ascii"))
+
+    # Bind adaptation contract (target format, sources, assets, uses) while ignoring mutable output lifecycle
+    adaptation_path = project / "analysis" / "adaptation.json"
+    if adaptation_path.exists() or adaptation_path.is_symlink():
+        from project_management.adapt import verify_adaptation_contract_digest
+
+        contract_digest = verify_adaptation_contract_digest(project)
+        digest.update(b"adaptation-contract\0")
+        digest.update(contract_digest.encode("ascii"))
+
     return digest.hexdigest()
 
 
@@ -353,31 +363,65 @@ def publish_draft(project: Path, project_name: str, *, now: datetime, also_pdf: 
         _check_fingerprint(project, meta)
         pdf = _check_receipt(project, work, meta["draft_sha256"], also_pdf, meta["report_sha256"])
 
+        has_adaptation = (project / "analysis" / "adaptation.json").exists()
+        if has_adaptation:
+            _regular_file(project / "analysis" / "adaptation.json", required=True)
+            _project_path(project, "analysis/adaptation.json")
+
         snapshot = None
         if not meta["diagnostic_source"]:
             snapshot = work / "backup"
             svg_copy = backup_sources(project, snapshot, verbose=False, strict=True)
             _check_fingerprint(project, meta, snapshot=svg_copy)
             _project_path(project, "backup").mkdir(exist_ok=True)
+        else:
+            svg_copy = None
         exports.mkdir(exist_ok=True)
 
-        # Install the PPTX last. A competing publisher can claim a timestamp
-        # after the existence check, in which case try the next free second.
-        for target, report_target, backup in _destinations(project, meta, now):
-            audit["output"]["path"] = str(target.resolve())
-            audit["backup_path"] = str((backup / "svg_output").resolve()) if snapshot else None
-            write_atomic_json(report, audit, indent=2)
-            files = [(report, report_target)]
-            if pdf is not None:
-                files.append((pdf, target.with_suffix(".pdf")))
-            files.append((draft, target))
-            try:
-                _install_version(files, snapshot, backup)
-            except OSError as exc:
-                if exc.errno in (errno.EEXIST, errno.ENOTEMPTY):
-                    continue
-                raise
-            break
+        def _publish_loop(*, adaptation_locked: bool) -> tuple[Path, Path]:
+            for cand_target, cand_report, cand_backup in _destinations(project, meta, now):
+                audit["output"]["path"] = str(cand_target.resolve())
+                audit["backup_path"] = str((cand_backup / "svg_output").resolve()) if snapshot else None
+                write_atomic_json(report, audit, indent=2)
+                files = [(report, cand_report)]
+                if pdf is not None:
+                    files.append((pdf, cand_target.with_suffix(".pdf")))
+                files.append((draft, cand_target))
+                try:
+                    _install_version(files, snapshot, cand_backup)
+                except OSError as exc:
+                    if exc.errno in (errno.EEXIST, errno.ENOTEMPTY):
+                        continue
+                    raise
+                if adaptation_locked:
+                    from project_management.adapt import update_adaptation_output_status
+
+                    try:
+                        update_adaptation_output_status(
+                            project,
+                            status="published",
+                            verified_revision=meta["draft_sha256"],
+                            published_pptx=cand_target.relative_to(project).as_posix(),
+                            locked=True,
+                        )
+                    except (OSError, RuntimeError, ValueError) as exc:
+                        print(
+                            f"[WARN] Published PPTX installed at {cand_target}, but failed to update "
+                            f"analysis/adaptation.json: {exc}",
+                            file=sys.stderr,
+                        )
+                return cand_target, cand_report
+            raise RuntimeError("No free export timestamp available")
+
+        if has_adaptation:
+            from project_management.cli import _project_import_lock
+
+            # Hold analysis dir lock across final fingerprint verification, atomic install, and receipt update (#5)
+            with _project_import_lock(project / "analysis"):
+                _check_fingerprint(project, meta, snapshot=svg_copy)
+                target, report_target = _publish_loop(adaptation_locked=True)
+        else:
+            target, report_target = _publish_loop(adaptation_locked=False)
 
     print(f"[PPTX] {target}")
     print(f"[REPORT] {report_target}")

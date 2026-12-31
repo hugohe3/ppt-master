@@ -8,6 +8,8 @@ page-context diagnostics. Implementation lives in ``project_management/``.
 Usage:
     python3 scripts/project_manager.py init <project_name> [--format <registered_format>]
     python3 scripts/project_manager.py import-sources <project_path> <sources...>
+    python3 scripts/project_manager.py adapt <parent_project> --to <registered_format> [--dry-run] [--expect <digest>] [--json]
+    python3 scripts/project_manager.py adapt-uses <child_project> --uses <json_or_-> [--json]
     python3 scripts/project_manager.py validate <project_path>
     python3 scripts/project_manager.py next-commands <project_path> [--stage STAGE]
 
