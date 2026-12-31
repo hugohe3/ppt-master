@@ -41,6 +41,8 @@ REPORT = PREVIEW / "draft.report.json"
 _META = PREVIEW / "draft_meta.json"
 _RECEIPT = PREVIEW / "delivery_receipt.json"
 _PDF = PREVIEW / "draft.pdf"
+_DRAFT_FILES = (DRAFT, REPORT, _PDF, DRAFT.with_suffix(".odp"), _META)
+_DRAFT_DIRS = (PREVIEW / "png", PREVIEW / "chartex_svg")
 _TAGS = ("native_charts_tables", "narrated", "kiosk")
 
 
@@ -208,7 +210,11 @@ def check_draft_trace(project: Path, trace: Path) -> None:
     """Keep optional conversion diagnostics out of delivery and backup paths."""
     relative = trace.absolute().relative_to(project.absolute())
     _project_path(project, relative.as_posix())
-    if relative.parts[0].lower() in {"exports", "backup"} or relative in {DRAFT, REPORT, _META, _RECEIPT, _PDF}:
+    if (
+        relative.parts[0].lower() in {"exports", "backup"}
+        or relative in (*_DRAFT_FILES, _RECEIPT)
+        or any(relative == folder or folder in relative.parents for folder in _DRAFT_DIRS)
+    ):
         raise ValueError("Choose a separate --conversion-trace path under validation/")
     _regular_file(trace, required=False)
     if trace.exists() and trace.stat().st_nlink > 1:
@@ -247,6 +253,8 @@ def _read_json(path: Path) -> dict:
 
 def _load_metadata(project: Path, project_name: str) -> dict:
     _project_path(project, PREVIEW.as_posix())
+    if not (project / _META).exists():
+        raise ValueError("Missing draft_meta.json. Run quick-verify again before publishing a new draft.")
     meta = _read_json(project / _META)
     tags = meta.get("suffix_tags")
     if (
@@ -332,6 +340,26 @@ def _install_version(
         rollback.pop_all()
 
 
+def _cleanup_published_draft(project: Path, meta: dict) -> None:
+    """Discard only this draft's staging files after the final version is installed."""
+    try:
+        if _read_json(_project_path(project, _META.as_posix())) != meta:
+            raise ValueError("A different draft has been staged")
+    except (OSError, ValueError) as exc:
+        print(f"Warning: skipping draft cleanup: {exc}", file=sys.stderr)
+        return
+    for relative in (*_DRAFT_FILES, *_DRAFT_DIRS):
+        try:
+            path = _project_path(project, relative.as_posix())
+            if relative in _DRAFT_DIRS:
+                if path.is_dir():
+                    shutil.rmtree(path)
+            else:
+                path.unlink(missing_ok=True)
+        except (OSError, ValueError) as exc:
+            print(f"Warning: could not clean up {relative}: {exc}", file=sys.stderr)
+
+
 def publish_draft(project: Path, project_name: str, *, now: datetime, also_pdf: bool) -> None:
     """Publish private, verified copies without rerendering or replacing prior deliveries."""
     meta = _load_metadata(project, project_name)
@@ -379,6 +407,7 @@ def publish_draft(project: Path, project_name: str, *, now: datetime, also_pdf: 
                 raise
             break
 
+    _cleanup_published_draft(project, meta)
     print(f"[PPTX] {target}")
     print(f"[REPORT] {report_target}")
     if pdf is not None:

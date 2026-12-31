@@ -19,6 +19,8 @@ from __future__ import annotations
 import math
 import re
 from collections import deque
+from collections.abc import Iterable
+from pathlib import Path
 from xml.etree import ElementTree as ET
 
 from .xml_support import local_name
@@ -53,6 +55,80 @@ def record(
         rule=rule, repair_kind=repair_kind, fix_hint=fix_hint, metrics=metrics or {},
         element_id=element_id, group_id=group_id,
     ))
+
+
+def contrast_issue(
+    result: dict, elem: ET.Element, *, kind: str, text: str, size: float | None,
+    source: str | None, foreground: str, alpha: float, effective: str, background: str,
+    ratio: float, minimum: float,
+) -> None:
+    """Keep the original sample message and record the paint before compositing."""
+    surface = "backdrop" if source else "solid background"
+    if text:
+        snippet = text[:24] + ("…" if len(text) > 24 else "")
+        subject = f'text "{snippet}" ({size:g}px)'
+    else:
+        subject = f"icon {elem.get('data-icon')}"
+    record(
+        result, "warning",
+        f"Low contrast on {surface} for {subject}: fg {effective} on bg {background} "
+        f"({ratio:.2f}:1 < {minimum:.1f}:1)",
+        rule="backdrop_contrast", repair_kind="layout_decision", element_id=elem.get("id"),
+        metrics=dict(
+            advisory=True, source=source or background, kind=kind, font_size=size,
+            foreground=foreground, opacity=alpha, effective_foreground=effective,
+            background=background, ratio=round(ratio, 2), minimum_ratio=minimum,
+        ),
+        fix_hint="Advisory only. Review the shared foreground and backdrop together at the sampled location.",
+    )
+
+
+def warning_summary(results: list[dict], findings: Iterable[dict] = (), all_dir: str | None = None) -> list[dict]:
+    """Group by rule and, for contrast, the source and original foreground style."""
+    buckets = {}
+
+    def add(item: dict, page: str | None) -> None:
+        if item["severity"] != "warning":
+            return
+        key = (item["rule"], item["repair_kind"])
+        style = item["metrics"] if page and item["rule"] == "backdrop_contrast" else None
+        if style:
+            key += (
+                Path(page).parent, style["source"], style["kind"], style["foreground"],
+                style["opacity"], style["font_size"], style["minimum_ratio"],
+            )
+        bucket = buckets.setdefault(key, dict(
+            rule=item["rule"], repair_kind=item["repair_kind"], count=0, files=[], sample=item["message"],
+        ))
+        bucket["count"] += 1
+        if page and page not in bucket["files"]:
+            bucket["files"].append(page)
+        if style and bucket["count"] == 1:
+            size = f'{style["font_size"]:g}px ' if style["font_size"] else ""
+            opacity = f' at {style["opacity"]:.0%}' if style["opacity"] < 1 else ""
+            bucket["advisory"] = True
+            bucket["sample"] = (
+                f'{size}{style["kind"]} {style["foreground"]}{opacity} over {style["source"]}, '
+                f'{style["ratio"]:.2f}:1 < {style["minimum_ratio"]:.1f}:1'
+            )
+
+    for result in results:
+        page = result["file"]
+        if all_dir is not None:
+            project = Path(result["path"]).relative_to(all_dir).parts[0]
+            page = f"{project}/{page}"
+        for item in result["diagnostics"]:
+            add(item, page)
+    for item in findings:
+        if item["page"] is None:
+            add(item, None)
+    for bucket in buckets.values():
+        if bucket.get("advisory"):
+            pages = len(bucket["files"])
+            bucket["page_count"] = pages
+            unit = "page" if pages == 1 else "pages"
+            bucket["sample"] = f'Advisory on {pages} {unit}, e.g. {bucket["files"][0]}: {bucket["sample"]}'
+    return sorted(buckets.values(), key=lambda entry: (-entry["count"], entry["rule"]))
 
 
 def body_readability_issue(

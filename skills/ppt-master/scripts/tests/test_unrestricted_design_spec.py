@@ -186,9 +186,11 @@ class CompilationTests(unittest.TestCase):
         draft = preview / "draft.pptx"
         self._verify_package(draft, "A64620", "315578")
         _cli("pptx_delivery_check.py", draft, "--json", "--receipt-out", preview / "delivery_receipt.json")
+        verified = draft.read_bytes()
         _cli("svg_to_pptx.py", self.project, "--publish-draft")
         published, = (self.project / "exports").glob("*.pptx")
-        self.assertEqual(published.read_bytes(), draft.read_bytes())
+        self.assertEqual(published.read_bytes(), verified)
+        self.assertFalse(draft.exists())
         _cli("svg_to_pptx.py", self.project)
         self.assertEqual(len(list((self.project / "exports").glob("*.pptx"))), 2)
 

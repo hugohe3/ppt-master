@@ -95,7 +95,7 @@ from ..animation_config import (
     resolve_slide_animation_config,
 )
 from ..canvas_contract import slide_size_type as _slide_size_type
-from ..drawingml.context import resolve_text_flow
+from ..drawingml.context import RasterVariants, resolve_text_flow
 from ..drawingml.converter import convert_svg_to_slide_shapes
 from ..drawingml.theme_colors import (
     ThemeColorError,
@@ -7359,6 +7359,7 @@ def create_pptx_with_native_svg(
         success_count = 0
         has_any_image = False
         media_cache: dict[tuple[str, str], str] = {}
+        image_cache: dict[bytes, RasterVariants] = {}
         image_exts_used: set[str] = set()
         package_exts_used: set[str] = set()
         package_content_overrides: dict[str, str] = {}
@@ -7741,6 +7742,7 @@ def create_pptx_with_native_svg(
                             image_sizing=image_sizing,
                             image_scale=image_scale,
                             image_quality=image_quality,
+                            image_cache=image_cache,
                             native_objects=native_objects,
                             native_expectations=slide_expectations,
                             package_parts=package_parts,

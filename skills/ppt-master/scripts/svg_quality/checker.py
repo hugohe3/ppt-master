@@ -1405,6 +1405,7 @@ class SVGQualityChecker:
     ):
         self.template_mode = template_mode
         self._image_pixel_sizes: Dict[Path, Tuple[float, float]] = {}
+        self._raster_cache = backdrop_contrast.RasterCache()
         self.scan_banner = True
         self.quick_generate = quick_generate
         self.canonical_authoring = canonical_authoring
@@ -3043,13 +3044,15 @@ class SVGQualityChecker:
                 'frames or media'
             )
             return
-        _working_root, _parent_by_id, images = self._visible_image_elements(root)
+        working_root, parents, images = self._visible_image_elements(root)
         for image in images:
+            shared = not self.template_mode and self._has_background_role(image, parents, working_root)
             result['errors'].extend(
                 _project_image_errors(
                     image,
                     svg_path.parent,
                     allow_template_placeholders=self.template_mode,
+                    source_loader=self._raster_cache.load_source if shared else None,
                 )
             )
 
@@ -6823,6 +6826,11 @@ class SVGQualityChecker:
             image_elem: ET.Element,
             href_val: str,
         ) -> tuple[float, float, int | None] | None:
+            if not self.template_mode and self._has_background_role(image_elem, parent_by_id, working_root):
+                entry = self._raster_cache.raster(image_elem, svg_dir)
+                if entry is not None:
+                    size = None if href_val.startswith('data:') else len(entry.source.img_data)
+                    return float(entry.rgba.width), float(entry.rgba.height), size
             if _load_project_image_source is not None and _dml_read_image_size is not None:
                 try:
                     source = _load_project_image_source(image_elem, svg_dir)
@@ -9505,7 +9513,7 @@ class SVGQualityChecker:
         root: ET.Element,
         result: Dict,
     ) -> None:
-        """Emit advisory warnings when text or icons have low contrast over a deterministic solid background."""
+        """Review text and icon contrast over deterministic solid, gradient and raster grounds."""
         vb_raw = (root.get('viewBox') or '').strip()
         vb_parts = re.split(r'[\s,]+', vb_raw)
         if len(vb_parts) != 4:
@@ -9522,7 +9530,6 @@ class SVGQualityChecker:
         raw_defs, dup_defs = _direct_defs_index(root)
         usable_defs = {k: v for k, v in raw_defs.items() if k not in dup_defs}
         svg_dir = Path(result['path']).parent if result.get('path') else None
-        raster_cache: Dict = {}
         skip_containers = {
             'defs', 'clipPath', 'mask', 'filter', 'pattern', 'symbol',
             'metadata', 'title', 'desc', 'style', 'marker',
@@ -9566,19 +9573,19 @@ class SVGQualityChecker:
             index: int,
             px: float,
             py: float,
-        ) -> Tuple[Tuple[int, int, int] | None, bool]:
+        ) -> backdrop_contrast.Sample:
             for idx in range(index, -1, -1):
                 contains, (x1, y1, x2, y2), painter = layers[idx]
                 if not (x1 <= px <= x2 and y1 <= py <= y2 and (contains is None or contains(px, py))):
                     continue
                 if painter is None:
-                    return None, False
+                    return None, None
                 if isinstance(painter, tuple):
-                    return painter, False
+                    return painter, None
                 return painter(px, py, lambda i=idx - 1: _resolve_layer(i, px, py))
-            return None, False
+            return None, None
 
-        def _bg_at_point(px: float, py: float) -> Tuple[Tuple[int, int, int] | None, bool]:
+        def _bg_at_point(px: float, py: float) -> backdrop_contrast.Sample:
             return _resolve_layer(len(layers) - 1, px, py)
 
         def _make_translucent_solid(
@@ -9586,10 +9593,10 @@ class SVGQualityChecker:
             alpha: float,
         ):
             def _sample(_px: float, _py: float, resolve_below):
-                below, is_bd = resolve_below()
+                below, source = resolve_below()
                 return (
-                    (backdrop_contrast.blend_rgb(color, below, alpha), is_bd)
-                    if below is not None else (None, False)
+                    (backdrop_contrast.blend_rgb(color, below, alpha), source)
+                    if below is not None else (None, None)
                 )
             return _sample
 
@@ -9603,15 +9610,30 @@ class SVGQualityChecker:
             except ValueError:
                 return 1.0
 
-        def _blend(fg: Tuple[int, int, int], bg: Tuple[int, int, int], alpha: float) -> Tuple[int, int, int]:
-            return (
-                int(round(alpha * fg[0] + (1.0 - alpha) * bg[0])),
-                int(round(alpha * fg[1] + (1.0 - alpha) * bg[1])),
-                int(round(alpha * fg[2] + (1.0 - alpha) * bg[2])),
-            )
-
         def _rgb_hex(rgb: Tuple[int, int, int]) -> str:
             return f"#{rgb[0]:02X}{rgb[1]:02X}{rgb[2]:02X}"
+
+        def _check_pair(
+            elem: ET.Element, fg: backdrop_contrast.RGB | None, alpha: float,
+            bg: backdrop_contrast.RGB, source: str | None,
+            min_ratio: float, text: str = '', size: float | None = None,
+        ) -> None:
+            nonlocal warnings_added
+            if fg is None or alpha < 0.35:
+                return
+            effective = backdrop_contrast.blend_rgb(fg, bg, alpha) if alpha < 0.99 else fg
+            ratio = self._wcag_contrast_ratio(effective, bg)
+            kind = 'text' if text else 'icon'
+            key = (kind, _rgb_hex(effective), _rgb_hex(bg))
+            if round(ratio, 2) >= min_ratio or key in reported_pairs:
+                return
+            reported_pairs.add(key)
+            warnings_added += 1
+            diagnostics.contrast_issue(
+                result, elem, kind=kind, text=text, size=size, source=source,
+                foreground=_rgb_hex(fg), alpha=alpha, effective=_rgb_hex(effective),
+                background=_rgb_hex(bg), ratio=ratio, minimum=min_ratio,
+            )
 
         def _walk(
             elem: ET.Element,
@@ -9621,7 +9643,7 @@ class SVGQualityChecker:
             in_special: bool,
             parent_bounds: Tuple[float, float, float, float] | None,
         ) -> None:
-            nonlocal warnings_added, checked_samples, skipped_unknown_bg
+            nonlocal checked_samples, skipped_unknown_bg
             tag = _local_name(elem)
             if tag in skip_containers:
                 return
@@ -9713,7 +9735,7 @@ class SVGQualityChecker:
                         and self._has_background_role(elem, parent_by_id, root)
                     ):
                         img_sampler = backdrop_contrast.build_raster_backdrop_sampler(
-                            elem, box, eff_op, svg_dir, raster_cache,
+                            elem, box, eff_op, svg_dir, self._raster_cache,
                         )
                         layers.append((None, box, img_sampler))
                     else:
@@ -9794,7 +9816,7 @@ class SVGQualityChecker:
                 uh = _parse_float(elem.get('height'), size)
                 if ux is None or uy is None or not uw or not uh:
                     return
-                bg, is_bd = _bg_at_point(ux + ntx + uw / 2.0, uy + nty + uh / 2.0)
+                bg, source = _bg_at_point(ux + ntx + uw / 2.0, uy + nty + uh / 2.0)
                 if bg is None:
                     skipped_unknown_bg += 1
                     return
@@ -9802,20 +9824,7 @@ class SVGQualityChecker:
                 fill_raw = inline.get('fill') or elem.get('fill') or _effective_presentation_value(elem, 'fill', parent_by_id)
                 fill_op_raw = inline.get('fill-opacity') or elem.get('fill-opacity')
                 fg, alpha = self._resolve_solid_rgb_and_alpha(fill_raw, fill_op_raw, eff_op)
-                if fg is None or alpha < 0.35:
-                    return
-                eff_fg = _blend(fg, bg, alpha) if alpha < 0.99 else fg
-                ratio = self._wcag_contrast_ratio(eff_fg, bg)
-                if round(ratio, 2) < 3.0:
-                    key = ('icon', _rgb_hex(eff_fg), _rgb_hex(bg))
-                    if key not in reported_pairs:
-                        reported_pairs.add(key)
-                        warnings_added += 1
-                        surface = 'backdrop' if is_bd else 'solid background'
-                        result['warnings'].append(
-                            f"Low contrast on {surface} for icon {elem.get('data-icon')}: "
-                            f"fg {_rgb_hex(eff_fg)} on bg {_rgb_hex(bg)} ({ratio:.2f}:1 < 3.0:1)"
-                        )
+                _check_pair(elem, fg, alpha, bg, source, 3.0)
                 return
 
             if tag == 'text':
@@ -9830,12 +9839,11 @@ class SVGQualityChecker:
                 fs = _parse_float(fs_raw, 16.0)
                 if tx_pos is None or ty_pos is None or not fs or fs <= 0:
                     return
-                bg, is_bd = _bg_at_point(tx_pos + ntx, ty_pos + nty - 0.35 * fs)
+                bg, source = _bg_at_point(tx_pos + ntx, ty_pos + nty - 0.35 * fs)
                 if bg is None:
                     skipped_unknown_bg += 1
                     return
                 checked_samples += 1
-                surface = 'backdrop' if is_bd else 'solid background'
                 fw_raw = (_effective_presentation_value(elem, 'font-weight', parent_by_id) or 'normal').strip().lower()
                 is_bold = fw_raw == 'bold' or (fw_raw.isdigit() and int(fw_raw) >= 600)
                 min_ratio = 3.0 if (fs >= 24.0 or (is_bold and fs >= 18.66)) else 4.5
@@ -9862,20 +9870,7 @@ class SVGQualityChecker:
                     fill_raw = _effective_presentation_value(elem, 'fill', parent_by_id) or '#000000'
                     fill_op_raw = _effective_presentation_value(elem, 'fill-opacity', parent_by_id)
                     fg, alpha = self._resolve_solid_rgb_and_alpha(fill_raw, fill_op_raw, eff_op)
-                    if fg is not None and alpha >= 0.35:
-                        eff_fg = _blend(fg, bg, alpha) if alpha < 0.99 else fg
-                        ratio = self._wcag_contrast_ratio(eff_fg, bg)
-                        if round(ratio, 2) < min_ratio:
-                            key = ('text', _rgb_hex(eff_fg), _rgb_hex(bg))
-                            if key not in reported_pairs:
-                                reported_pairs.add(key)
-                                warnings_added += 1
-                                snippet = text_content[:24] + ('…' if len(text_content) > 24 else '')
-                                result['warnings'].append(
-                                    f"Low contrast on {surface} for text \"{snippet}\" "
-                                    f"({fs:g}px): fg {_rgb_hex(eff_fg)} on bg {_rgb_hex(bg)} "
-                                    f"({ratio:.2f}:1 < {min_ratio:.1f}:1)"
-                                )
+                    _check_pair(elem, fg, alpha, bg, source, min_ratio, text_content, fs)
                 for child in elem.iter():
                     if child is elem or _local_name(child) != 'tspan' or warnings_added >= 5:
                         continue
@@ -9899,20 +9894,7 @@ class SVGQualityChecker:
                     c_fill = _effective_presentation_value(child, 'fill', parent_by_id)
                     c_op = _effective_presentation_value(child, 'fill-opacity', parent_by_id)
                     c_fg, c_alpha = self._resolve_solid_rgb_and_alpha(c_fill, c_op, eff_op)
-                    if c_fg is not None and c_alpha >= 0.35:
-                        eff_cfg = _blend(c_fg, bg, c_alpha) if c_alpha < 0.99 else c_fg
-                        c_ratio = self._wcag_contrast_ratio(eff_cfg, bg)
-                        if round(c_ratio, 2) < c_min:
-                            key = ('text', _rgb_hex(eff_cfg), _rgb_hex(bg))
-                            if key not in reported_pairs:
-                                reported_pairs.add(key)
-                                warnings_added += 1
-                                snippet = child_text[:24] + ('…' if len(child_text) > 24 else '')
-                                result['warnings'].append(
-                                    f"Low contrast on {surface} for text \"{snippet}\" "
-                                    f"({c_fs:g}px): fg {_rgb_hex(eff_cfg)} on bg {_rgb_hex(bg)} "
-                                    f"({c_ratio:.2f}:1 < {c_min:.1f}:1)"
-                                )
+                    _check_pair(child, c_fg, c_alpha, bg, source, c_min, child_text, c_fs)
                 return
 
             for child in elem:
@@ -12670,7 +12652,7 @@ class SVGQualityChecker:
 
         print()
 
-    def print_summary(self):
+    def print_summary(self, *, all_dir: str | None = None) -> None:
         """Print check summary"""
         self._apply_aggregated_issue_counts()
 
@@ -12699,6 +12681,9 @@ class SVGQualityChecker:
             f"  [ERROR] Files with errors: {file_errors} ({self._percentage(file_errors)}%){err_suffix}")
 
         self._print_provenance_category_summary()
+        for group in diagnostics.warning_summary(self.results, all_dir=all_dir):
+            if group.get('page_count', 0) > 1:
+                print(f"  [{group['rule']}] {group['sample']}")
         print(format_typography(summarize_svg_typography(self._typography)))
         self._print_carrier_receipt_summary()
 

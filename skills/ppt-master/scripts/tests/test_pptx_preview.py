@@ -111,10 +111,17 @@ class PreviewTests(unittest.TestCase):
 
     def _convert(self, command, **kwargs):
         if command[0] == "pdftoppm":
-            self.assertEqual(command[1:4], ["-png", "-r", str(self.dpi)])
-            self.assertTrue(Path(command[4]).is_file())
-            for i in reversed(range(1, self.pages + 1)):
-                Image.new("RGB", (80, 60), (i, 0, 0)).save(f"{command[5]}-{i}.png")
+            self.assertEqual(command[1:3], ["-r", str(self.dpi)])
+            self.assertNotIn("-png", command)
+            self.assertTrue(Path(command[-2]).is_file())
+            if "-singlefile" in command:
+                page = int(command[command.index("-f") + 1])
+                self.assertEqual(command[command.index("-l") + 1], str(page))
+                if page <= self.pages:
+                    Image.new("RGB", (80, 60), (page, 0, 0)).save(f"{command[-1]}.ppm")
+            else:
+                for i in reversed(range(1, self.pages + 1)):
+                    Image.new("RGB", (80, 60), (i, 0, 0)).save(f"{command[-1]}-{i}.ppm")
         else:
             self.assertEqual(command[0], self.tools.get("soffice") or self.tools["libreoffice"])
             self.assertIn("--headless", command)
@@ -322,6 +329,27 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual(self.pptx.read_bytes(), original)
         self.assertEqual(self.formats, ["pdf", "pdf"])
         self.assertNotEqual(*self.profiles)
+
+    def test_poppler_keeps_rgb_and_dpi_and_removes_temporary_pages(self) -> None:
+        pdf = self.root / "source.pdf"
+        pdf.touch()
+        pixels = bytes(range(256)) * 3
+        ppm = self.root / "slide-1.ppm"
+        Image.frombytes("RGB", (32, 8), pixels).save(ppm)
+        with patch.object(pptx_preview.shutil, "which", return_value="pdftoppm"), \
+                patch.object(pptx_preview, "_run") as run:
+            paths = pptx_preview._render_pngs(pdf, 150, None)
+        run.assert_called_once_with(["pdftoppm", "-r", "150", str(pdf), str(self.root / "slide")])
+        self.assertFalse(ppm.exists())
+        with Image.open(paths[0]) as png:
+            self.assertEqual(png.format, "PNG")
+            self.assertEqual(png.tobytes(), pixels)
+            self.assertAlmostEqual(png.info["dpi"][0], 150, delta=0.02)
+        ppm.write_bytes(b"truncated")
+        with patch.object(pptx_preview.shutil, "which", return_value="pdftoppm"), \
+                patch.object(pptx_preview, "_run"), self.assertRaises(OSError):
+            pptx_preview._render_pngs(pdf, 150, None)
+        self.assertFalse(ppm.exists())
 
     def _stage_draft(self) -> Path:
         preview = self.root / "validation/preview"
@@ -602,7 +630,7 @@ class PreviewTests(unittest.TestCase):
 
         code, out, err = self._run("--json", runner=partial)
         self.assertEqual((code, out), (1, ""))
-        self.assertIn("PNG count 1 differs from PDF page count 3", err)
+        self.assertIn("pdftoppm produced no image for page 2 of 3", err)
         self.assertFalse(list(self.out.iterdir()))
 
     def test_conflicting_output_cannot_overwrite_source(self) -> None:

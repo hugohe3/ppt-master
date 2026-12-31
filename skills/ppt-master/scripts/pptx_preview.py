@@ -28,10 +28,13 @@ import sys
 import tempfile
 import time
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stdout
 from pathlib import Path
 from types import ModuleType
 from xml.etree import ElementTree as ET
+
+from PIL import Image
 
 _SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(_SCRIPTS_DIR) not in sys.path:
@@ -196,11 +199,42 @@ def _cleanup_work(work: Path) -> None:
             time.sleep(0.1)
 
 
+def _encode_ppm(ppm: Path, dpi: int) -> None:
+    """Keep Poppler's RGB samples and resolution, using fast lossless PNG compression."""
+    try:
+        with Image.open(ppm, formats=["PPM"]) as image:
+            # Poppler truncates PNG resolution to whole pixels per metre.
+            resolution = int(dpi / 0.0254) * 0.0254
+            image.save(ppm.with_suffix(".png"), compress_level=1, dpi=(resolution, resolution))
+    finally:
+        ppm.unlink(missing_ok=True)
+
+
 def _render_pngs(pdf: Path, dpi: int, engine: ModuleType | None) -> list[Path]:
     """Rasterize in a fresh directory so previous runs cannot add stale pages."""
     pdftoppm = shutil.which("pdftoppm")
     if pdftoppm:
-        _run([pdftoppm, "-png", "-r", str(dpi), str(pdf), str(pdf.parent / "slide")])
+        command = [pdftoppm, "-r", str(dpi)]
+        if engine is None:
+            # Poppler can enumerate the pages itself when PyMuPDF is unavailable.
+            _run([*command, str(pdf), str(pdf.parent / "slide")])
+            for ppm in pdf.parent.glob("slide-*.ppm"):
+                _encode_ppm(ppm, dpi)
+        else:
+            with engine.open(str(pdf)) as doc:
+                pages = len(doc)
+
+            def render_page(index: int) -> None:
+                stem = pdf.parent / f"slide-{index:02d}"
+                _run([*command, "-f", str(index), "-l", str(index), "-singlefile", str(pdf), str(stem)])
+                ppm = stem.with_suffix(".ppm")
+                if not ppm.is_file():
+                    raise RuntimeError(f"pdftoppm produced no image for page {index} of {pages}. Check the PDF.")
+                _encode_ppm(ppm, dpi)
+
+            # Bound temporary storage to two pages, even for long presentations.
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                list(pool.map(render_page, range(1, pages + 1)))
     elif engine is not None:
         with engine.open(str(pdf)) as doc:
             for i, page in enumerate(doc, 1):

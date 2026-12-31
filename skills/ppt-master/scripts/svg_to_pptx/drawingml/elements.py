@@ -8,7 +8,7 @@ import hashlib
 import io
 import math
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -54,6 +54,8 @@ from .context import (
     TEXT_FLOW_REFLOW,
     TEXT_FLOW_SPLIT,
     ConvertContext,
+    RasterTarget,
+    RasterVariants,
     ShapeResult,
 )
 from .hyperlinks import (
@@ -452,6 +454,7 @@ def project_image_errors(
     *,
     allow_template_placeholders: bool = False,
     resource_root: Path | None = None,
+    source_loader: Callable[..., ProjectImageSource] | None = None,
 ) -> list[str]:
     """Return source and frame errors for exact SVG image elements."""
     errors: list[str] = []
@@ -496,7 +499,7 @@ def project_image_errors(
         ):
             continue
         try:
-            load_project_image_source(elem, svg_dir, resource_root)
+            (source_loader or load_project_image_source)(elem, svg_dir, resource_root)
         except ValueError as exc:
             errors.append(f'{label} invalid image source: {exc}')
     return sorted(errors)
@@ -4520,12 +4523,33 @@ def _optimize_image_for_pptx(
     display_h: float,
     *,
     visible_source_fraction: tuple[float, float] | None = None,
+    source_digest: bytes | None = None,
 ) -> tuple[bytes, str]:
     """Optimize full raster image bytes for native PPTX embedding."""
-    if not ctx.image_optimize:
+    if not ctx.image_optimize or img_format.lower() in {'svg', 'emf', 'wmf'}:
         return img_data, img_format
-    if img_format.lower() in {'svg', 'emf', 'wmf'}:
-        return img_data, img_format
+
+    def target_for(size: tuple[int, int]) -> RasterTarget:
+        # Different visible windows can resolve to the same full-source pixel size.
+        target = _fit_full_image_target(
+            *size, display_w, display_h,
+            sizing=ctx.image_sizing,
+            max_dimension=ctx.image_max_dimension,
+            scale=ctx.image_scale,
+            visible_source_fraction=visible_source_fraction,
+        )
+        return RasterTarget(
+            size=target, image_format=img_format, sizing=ctx.image_sizing,
+            max_dimension=ctx.image_max_dimension, scale=ctx.image_scale, quality=ctx.image_quality,
+        )
+
+    # The complete source digest includes mode, palette, alpha and EXIF orientation.
+    digest = source_digest or hashlib.sha256(img_data).digest()
+    variants = ctx.image_cache.get(digest)
+    if variants is not None:
+        key = target_for(variants.size)
+        if key in variants.media:
+            return variants.media[key] or (img_data, img_format)
 
     try:
         from PIL import Image, UnidentifiedImageError  # type: ignore
@@ -4548,25 +4572,19 @@ def _optimize_image_for_pptx(
 
     geometry_normalized = _has_exif_geometry_transform(img)
     img = _prepare_raster_for_geometry(img)
-    target_w, target_h = _fit_full_image_target(
-        img.size[0],
-        img.size[1],
-        display_w,
-        display_h,
-        sizing=ctx.image_sizing,
-        max_dimension=ctx.image_max_dimension,
-        scale=ctx.image_scale,
-        visible_source_fraction=visible_source_fraction,
-    )
+    if variants is None:
+        variants = RasterVariants(img.size)
+        ctx.image_cache[digest] = variants
+        key = target_for(variants.size)
 
-    original_size = img.size
-    img = _resize_for_target(img, target_w, target_h)
-    resized = img.size != original_size
+    img = _resize_for_target(img, *key.size)
+    resized = img.size != variants.size
     if (
         ctx.image_sizing == 'cap'
         and not geometry_normalized
         and not resized
     ):
+        variants.media[key] = None
         return img_data, img_format
     # Preserve source semantics: only an original JPEG stays lossy. PNG and
     # other static raster formats use lossless PNG after any resize.
@@ -4575,15 +4593,16 @@ def _optimize_image_for_pptx(
     if encoded is None:
         return img_data, img_format
 
-    optimized_data, optimized_format = encoded
     if (
         not geometry_normalized
         and not resized
-        and len(optimized_data) >= len(img_data)
+        and len(encoded[0]) >= len(img_data)
     ):
+        variants.media[key] = None
         return img_data, img_format
 
-    return optimized_data, optimized_format
+    variants.media[key] = encoded
+    return encoded
 
 
 def _compute_slice_src_rect(
@@ -4705,7 +4724,18 @@ def _resolve_image_meet_fit(
         return None
 
     img_w, img_h = _read_image_size(img_data)
-    if img_w is None or img_h is None or img_w <= 0 or img_h <= 0:
+    if img_w is None or img_h is None:
+        return None
+    return _compute_meet_fit(img_w, img_h, box_w, box_h, align)
+
+
+def _compute_meet_fit(
+    img_w: float, img_h: float,
+    box_w: float, box_h: float,
+    align: str,
+) -> tuple[float, float, float, float] | None:
+    """Fit an already measured image into the aligned SVG viewport."""
+    if img_w <= 0 or img_h <= 0:
         return None
     if box_w <= 0 or box_h <= 0:
         return None
@@ -4880,30 +4910,35 @@ def _convert_picture(
     """Emit ordinary and nested images from one local frame and one source window."""
     image = crop.image if crop else elem
     source = load_project_image_source(image, ctx.svg_dir, ctx.resource_root)
+    digest = hashlib.sha256(source.img_data).digest() if ctx.image_optimize and source.is_raster else None
     inner_clip = crop is not None and image.get('clip-path') is not None
     clip = _resolve_clip_geometry(
         image if inner_clip else elem, ctx, frame, inner_crop=crop if inner_clip else None,
     )
     meet = False
+    src_rect = None
     if crop:
         src_rect = (crop.src_l, crop.src_t, crop.src_r, crop.src_b)
     else:
         x, y, w, h = frame
         align, mode = parse_project_image_aspect_ratio(image.get('preserveAspectRatio'))
         meet = align != 'none' and mode == 'meet'
-        src_rect = _resolve_image_src_rect_values(image, source.img_data, w, h)
-        if meet and clip == _RECT_GEOMETRY:
-            fit = _resolve_image_meet_fit(image, source.img_data, w, h)
-            if fit is not None:
-                dx, dy, fit_w, fit_h = fit
-                frame = (x + dx, y + dy, fit_w, fit_h)
-        elif meet:
-            # The aspect guard concerns the original viewport, before clipping.
-            img_w, img_h = _read_image_size(source.img_data)
+        if align != 'none':
+            variants = ctx.image_cache.get(digest) if digest is not None else None
+            img_w, img_h = variants.size if variants is not None else _read_image_size(source.img_data)
             if img_w and img_h:
-                mismatch = clipped_meet_error(image, img_w, img_h, w, h)
-                if mismatch:
-                    raise ValueError(mismatch)
+                if mode == 'slice':
+                    src_rect = _compute_slice_src_rect(img_w, img_h, w, h, align)
+                elif clip == _RECT_GEOMETRY:
+                    fit = _compute_meet_fit(img_w, img_h, w, h, align)
+                    if fit is not None:
+                        dx, dy, fit_w, fit_h = fit
+                        frame = (x + dx, y + dy, fit_w, fit_h)
+                else:
+                    # The aspect guard concerns the original viewport, before clipping.
+                    mismatch = clipped_meet_error(image, img_w, img_h, w, h)
+                    if mismatch:
+                        raise ValueError(mismatch)
 
     if isinstance(clip, _ImageClip):
         frame, src_rect = _clip_picture_frame(frame, clip, src_rect)
@@ -4921,7 +4956,7 @@ def _convert_picture(
         visible_source_fraction = ((100000 - l - r) / 100000, (100000 - t - b) / 100000)
     img_data, img_format = _optimize_image_for_pptx(
         ctx, source.img_data, source.img_format, ext_cx / EMU_PER_PX, ext_cy / EMU_PER_PX,
-        visible_source_fraction=visible_source_fraction,
+        visible_source_fraction=visible_source_fraction, source_digest=digest,
     )
     svg_r_id: str | None = None
     if img_format == 'svg':

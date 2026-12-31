@@ -136,8 +136,10 @@ Place an empty group in `svg_output/` at the intended paint order.
 In both Generate modes, flat decks default to
 [hand-written native SVG](../../references/executor-base.md) in `svg_output/`.
 The optional Python helper `svg_slide.py` writes the same
-editable format. Run [`python3 scripts/svg_slide.py describe`](../svg_slide.py)
-for its API and keep any page-specific scripts in `<project>/scripts/`.
+editable format for triggered pages (recalled studies, shaped photos, scripted
+connectors). Run [`python3 scripts/svg_slide.py describe`](../svg_slide.py) (or
+`describe text`, `describe photo`, `describe study`) for its API and keep any
+page-specific scripts in `<project>/scripts/`.
 
 - `Grid` and `Rect` compute 12-column layouts, weighted splits, insets, grids, and canvas-edge bleeds (`rect.bleed(grid.page, ("top", "right", "bottom"))` / `s.canvas`) without hand-computed XML coordinates or painted surfaces.
 - `Slide` manages root `<svg>`, solid/gradient/pattern `background(fill)` fills (`p:bg`), `bg_photo`, directional 7-stop translucent `scrim` (default `max_opacity=0.80`), gradients, shadows, `picture_fill(image, fit=...)`, `preset_layout(...)`, inline `diagram` (`diagram_fragment_svg.py` with automatic `<defs>` lifting), `formula` (direct OMML compilation, optional `href=`), and inline stubs for `chart`, `table`, `mermaid`, and `component(..., params=...)` (native objects accept optional `href=`).
@@ -1508,8 +1510,11 @@ Behavior:
     Rerun `--draft` if the recorded `svg_fingerprint` has changed.
   - Publication requires a matching `pptx_sha256` in `validation/preview/delivery_receipt.json`,
     status `passed` or `passed-with-advisories`, and zero blockers. It promotes the
-    verified PPTX bytes and records the final `output.path` and `backup_path` in
-    `validation/<stem>.report.json`. The report retains the original paths and
+    verified PPTX bytes, records the final `output.path` and `backup_path` in
+    `validation/<stem>.report.json`, and then cleans up the consumed staging files
+    (`draft.pptx`, `draft.pdf`, `draft.odp`, `draft.report.json`, `draft_meta.json`,
+    `png/`, `chartex_svg/`) while retaining `contact_sheet.png` and
+    `delivery_receipt.json`. The report retains the original paths and
     digests in `draft_source`. Timestamp collisions advance to the next free second.
     Pass `--also-pdf` only for a requested PDF with a matching `pdf_sha256` in the receipt.
   - Passing `--native-charts-and-tables` on a deck whose SVGs declare zero native chart/table markers is a safe no-op after preflight: export succeeds cleanly and omits the `_native_charts_tables` filename tag.
@@ -1937,7 +1942,9 @@ Footer and page-number markers or footer, source and footnote IDs identify
 
 `warning_summary` groups introduced warnings by `rule` and `repair_kind`.
 Each group reports `count` (including repeats), `sample` (first message) and
-`files` (unique SVG basenames, `project/filename` under `--all`). Counts sum to
+`files` (unique SVG basenames, `project/filename` under `--all`);
+`backdrop_contrast` groups also carry `advisory: true` and `page_count` while
+aggregating shared backdrop and foreground style advisories. Counts sum to
 `warning_count`. Project-level warnings add no files (`files: []` for
 project-only groups).
 

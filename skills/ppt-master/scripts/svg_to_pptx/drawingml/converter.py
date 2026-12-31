@@ -52,6 +52,7 @@ from .context import (
     TEXT_FLOW_PRESERVE,
     TEXT_FLOW_SPLIT,
     ConvertContext,
+    RasterVariants,
     ShapeResult,
     resolve_text_flow,
 )
@@ -2182,6 +2183,7 @@ def convert_svg_to_slide_shapes(
     image_sizing: str = 'cap',
     image_scale: float = 2.0,
     image_quality: int = 85,
+    image_cache: dict[bytes, RasterVariants] | None = None,
     native_objects: bool = False,
     native_expectations: list[dict] | None = None,
     animation_group_overrides: frozenset[str] | None = None,
@@ -2221,6 +2223,7 @@ def convert_svg_to_slide_shapes(
             size from rendered SVG boxes.
         image_scale: Target image pixels per SVG display pixel.
         image_quality: JPEG quality used for opaque optimized rasters.
+        image_cache: Optimized raster bytes shared by slides of this export only.
         native_objects: Convert opt-in ``data-pptx-replace-with`` chart/table
             markers to native PowerPoint Chart/Table objects. Formula markers
             remain intrinsically native; Chart/Table markers stay off otherwise.
@@ -2607,6 +2610,7 @@ def convert_svg_to_slide_shapes(
         image_sizing=image_sizing,
         image_scale=image_scale,
         image_quality=image_quality,
+        image_cache=image_cache if image_cache is not None else {},
         native_objects_enabled=native_objects,
         native_expectations=native_expectations,
         animation_group_overrides=animation_group_overrides or frozenset(),

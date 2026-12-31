@@ -2249,7 +2249,9 @@ Recorded narration:
     parser.add_argument('--draft', action='store_true',
                         help='Stage draft.pptx and its report under validation/preview/ without a backup.')
     parser.add_argument('--publish-draft', action='store_true',
-                        help='Publish the checked draft bytes and snapshot the authored SVGs.')
+                        help='Publish the checked draft bytes and snapshot the authored SVGs. '
+                             'Success consumes the draft and page previews, keeping the contact sheet '
+                             'and delivery receipt. Run quick-verify again for another publication.')
     parser.add_argument('--also-pdf', action='store_true',
                         help='Include validation/preview/draft.pdf with --publish-draft.')
     parser.add_argument('-s', '--source', type=str, default=None,

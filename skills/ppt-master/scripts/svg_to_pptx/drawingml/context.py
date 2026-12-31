@@ -54,6 +54,27 @@ class ShapeResult:
     bounds_emu: tuple[int, int, int, int] | None = None
 
 
+@dataclass(frozen=True)
+class RasterTarget:
+    """All placement-dependent sizing and encoding settings for one source."""
+
+    size: tuple[int, int]
+    image_format: str
+    sizing: str
+    max_dimension: int | None
+    scale: float
+    quality: int
+
+
+@dataclass
+class RasterVariants:
+    """One source's oriented dimensions and encoded media, without placement state."""
+
+    size: tuple[int, int]
+    # A pass-through result needs no retained copy of the original bytes.
+    media: dict[RasterTarget, tuple[bytes, str] | None] = field(default_factory=dict)
+
+
 @dataclass
 class ConvertContext:
     """Shared context passed through the SVG → DrawingML conversion pipeline.
@@ -126,6 +147,7 @@ class ConvertContext:
     image_sizing: str = 'cap'
     image_scale: float = 2.0
     image_quality: int = 85
+    image_cache: dict[bytes, RasterVariants] = field(default_factory=dict)
     # Optional per-element conversion diagnostics. Shared by child contexts so
     # callers can inspect native / skipped / unsupported decisions per slide.
     trace_events: list[dict[str, Any]] | None = None
@@ -293,6 +315,7 @@ class ConvertContext:
             image_sizing=self.image_sizing,
             image_scale=self.image_scale,
             image_quality=self.image_quality,
+            image_cache=self.image_cache,
             trace_events=self.trace_events,
             theme_font_spec=self.theme_font_spec,
             theme_color_spec=self.theme_color_spec,

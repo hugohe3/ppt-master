@@ -21,7 +21,6 @@ import shlex
 import shutil
 import sys
 from collections import Counter
-from collections.abc import Iterator
 from contextlib import nullcontext, redirect_stdout
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -33,6 +32,7 @@ from slide_roster import discover_slide_svgs
 from svg_write_guard import reject_svg_symlinks
 
 from .checker import SVGQualityChecker
+from .diagnostics import warning_summary
 
 _KEEP_ZERO_TOTALS = frozenset({"icons", "preset_shapes"})
 _KEEP_ZERO_NATIVE_OBJECTS = frozenset({"chart", "table"})
@@ -140,23 +140,6 @@ def _default_json_report_path(
     return base / report_name
 
 
-def _receipt_warnings(
-    findings: list[dict], results: list[dict], all_dir: str | None,
-) -> Iterator[tuple[dict, str | None]]:
-    """Keep each file's diagnostics with its path, even when projects share basenames."""
-    for result in results:
-        page = result["file"]
-        if all_dir is not None:
-            project = Path(result["path"]).relative_to(all_dir).parts[0]
-            page = f"{project}/{page}"
-        for item in result["diagnostics"]:
-            if item["severity"] == "warning":
-                yield item, page
-    for item in findings:
-        if item["page"] is None and item["severity"] == "warning":
-            yield item, None
-
-
 def _compact_receipt(
     report: dict, path: Path, args: argparse.Namespace, results: list[dict],
 ) -> dict:
@@ -174,27 +157,6 @@ def _compact_receipt(
         fix_cmd = shlex.join([sys.executable, str(script), *sys.argv[1:], *flags])
     categories = report["categories"]
     blocking = categories["blocking"]["count"]
-    warning_buckets: dict[tuple[str, str], dict[str, object]] = {}
-    # Inherited and source-import issues are separate from warning diagnostics.
-    for item, page in _receipt_warnings(findings, results, args.all):
-        key = (item["rule"], item["repair_kind"])
-        bucket = warning_buckets.setdefault(
-            key,
-            {
-                "rule": item["rule"],
-                "repair_kind": item["repair_kind"],
-                "count": 0,
-                "files": [],
-                "sample": item["message"],
-            },
-        )
-        bucket["count"] = int(bucket["count"]) + 1
-        if page and page not in bucket["files"]:
-            bucket["files"].append(page)
-    warning_summary = sorted(
-        warning_buckets.values(),
-        key=lambda entry: (-int(entry["count"]), str(entry["rule"])),
-    )
     carriers = {}
     for key, value in report["carrier_receipt"].items():
         if isinstance(value, dict):
@@ -221,7 +183,7 @@ def _compact_receipt(
         "files_checked": report["summary"]["total"],
         "blocking_count": blocking,
         "warning_count": categories["introduced"]["count"],
-        "warning_summary": warning_summary,
+        "warning_summary": warning_summary(results, findings, args.all),
         "blocking": [
             dict(file=file, rule=rule, message=message, fix_hint=hint, count=count)
             for (file, rule, message, hint), count in groups.items()
@@ -417,7 +379,7 @@ def main() -> None:
     with redirect_stdout(None) if compact else nullcontext():
         _check(args, checker, target, stage, json_output)
         if not compact:
-            checker.print_summary()
+            checker.print_summary(all_dir=args.all)
         if args.export:
             checker.export_report(str(args.output))
         if json_output is not None:

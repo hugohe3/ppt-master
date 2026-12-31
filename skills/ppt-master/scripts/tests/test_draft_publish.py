@@ -148,7 +148,9 @@ class DraftPublishTests(unittest.TestCase):
         published = {}
         for title in ("one", "two"):
             self.svg.write_text(_SVG.replace("one", title), encoding="utf-8")
-            self._draft("--kiosk")
+            meta = self._draft("--kiosk")
+            verified = self.draft.read_bytes()
+            original = json.loads(self.report.read_bytes())
             for path, expected in published.items():
                 self.assertEqual(path.read_bytes(), expected)
             self._check()
@@ -164,14 +166,13 @@ class DraftPublishTests(unittest.TestCase):
             snapshot = self.backup / timestamp / "svg_output" / self.svg.name
             self.assertIn(f"[PPTX] {pptx}", log)
             self.assertIn(f"[REPORT] {report}", log)
-            published[pptx] = self.draft.read_bytes()
-            original = json.loads(self.report.read_bytes())
+            published[pptx] = verified
             audit = json.loads(report.read_bytes())
             self.assertEqual(audit["output"]["path"], str(pptx))
             self.assertEqual(audit["backup_path"], str(snapshot.parent))
             self.assertEqual(audit["draft_source"]["output"], original["output"])
             self.assertEqual(audit["draft_source"]["output"]["path"], str(self.draft))
-            self.assertEqual(audit["draft_source"]["report_sha256"], _sha256(self.report))
+            self.assertEqual(audit["draft_source"]["report_sha256"], meta["report_sha256"])
             self.assertEqual(audit["draft_source"]["draft_sha256"], _sha256(pptx))
             for key in ("source", "checks", "package", "deck_motion", "resources"):
                 self.assertEqual(audit[key], original[key])
@@ -182,8 +183,6 @@ class DraftPublishTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), expected)
 
     def test_publish_skips_occupied_timestamp_in_either_directory(self) -> None:
-        self._draft()
-        self._check()
         self.exports.mkdir()
         old_pptx = self.exports / "sample_20261220_123456.pptx"
         old_pptx.write_bytes(b"previous delivery")
@@ -191,6 +190,8 @@ class DraftPublishTests(unittest.TestCase):
         old_backup.mkdir(parents=True)
         with patch.object(export_cli, "datetime") as clock:
             for second in (56, 57):
+                self._draft()
+                self._check()
                 clock.now.return_value = datetime(2026, 12, 20, 12, 34, second)
                 self._export("--publish-draft")
         self.assertEqual(old_pptx.read_bytes(), b"previous delivery")
@@ -208,6 +209,7 @@ class DraftPublishTests(unittest.TestCase):
             doc.save(str(self.pdf))
         receipt = self._check("--pdf", str(self.pdf))
         self.assertEqual(receipt["pdf_sha256"], _sha256(self.pdf))
+        verified_pptx = self.draft.read_bytes()
         verified = self.pdf.read_bytes()
         self.pdf.unlink()
         self._export("--publish-draft", "--also-pdf", reject=True)
@@ -221,7 +223,61 @@ class DraftPublishTests(unittest.TestCase):
         self.assertCountEqual(self.exports.iterdir(), [pptx, pdf])
         self.assertIn(f"[PDF] {pdf}", log)
         self.assertEqual(pdf.read_bytes(), verified)
-        self.assertEqual(pptx.read_bytes(), self.draft.read_bytes())
+        self.assertEqual(pptx.read_bytes(), verified_pptx)
+        self.assertFalse(self.pdf.exists())
+        self.assertFalse(self.draft.exists())
+
+    def test_publication_consumes_only_disposable_draft_paths(self) -> None:
+        self._draft()
+        self._check()
+        for name in ("png", "chartex_svg"):
+            folder = self.preview / name
+            folder.mkdir()
+            (folder / "slide-01.png").write_bytes(b"preview")
+        self.pdf.touch()
+        self.draft.with_suffix(".odp").touch()
+        kept = [self.preview / "contact_sheet.png", self.preview / "draft.trace.json",
+                self.validation / "text_calibration.json", self.validation / "workflow.log"]
+        for path in kept:
+            path.write_bytes(b"keep")
+        kept.extend([self.receipt, self.validation / "svg_quality_report.json"])
+        originals = {path: path.read_bytes() for path in kept}
+        self._export("--publish-draft")
+        self.assertCountEqual(self.preview.iterdir(), [path for path in kept if path.parent == self.preview])
+        for path, data in originals.items():
+            self.assertEqual(path.read_bytes(), data)
+        with self.assertRaisesRegex(ValueError, "quick-verify"):
+            export_cli.export_artifacts.publish_draft(self.project, "sample", now=datetime.now(), also_pdf=False)
+        self.assertEqual(len(list(self.exports.glob("*.pptx"))), 1)
+
+    def test_cleanup_does_not_follow_preview_links(self) -> None:
+        self._draft()
+        self._check()
+        try:
+            (self.preview / "png").symlink_to(self.svg.parent, target_is_directory=True)
+        except OSError:
+            self.skipTest("Symlinks unavailable")
+        self._export("--publish-draft")
+        self.assertEqual(self.svg.read_text(encoding="utf-8"), _SVG)
+        self.assertFalse(self.draft.exists())
+
+    def test_cleanup_leaves_a_newly_staged_version_intact(self) -> None:
+        meta = self._draft()
+        self._check()
+        link = os.link
+
+        def stage_next_version(source, destination):
+            link(source, destination)
+            if destination.suffix == ".pptx":
+                self.draft.write_bytes(b"new draft")
+                self.meta.write_text(json.dumps({**meta, "draft_sha256": _sha256(self.draft)}), encoding="utf-8")
+
+        with patch("os.link", side_effect=stage_next_version):
+            self._export("--publish-draft")
+        published, = self.exports.glob("*.pptx")
+        self.assertEqual(_sha256(published), meta["draft_sha256"])
+        self.assertEqual(self.draft.read_bytes(), b"new draft")
+        self.assertTrue(self.meta.is_file())
 
     def test_pptx_only_receipt_cannot_publish_a_leftover_pdf(self) -> None:
         self._draft()
@@ -399,7 +455,8 @@ class DraftPublishTests(unittest.TestCase):
     def test_trace_cannot_write_into_delivered_versions(self) -> None:
         self._draft("--conversion-trace")
         self.assertTrue((self.preview / "draft.trace.json").is_file())
-        for path in ("exports/leak.json", "backup/leak.json", "validation/preview/draft.pptx"):
+        for path in ("exports/leak.json", "backup/leak.json", "validation/preview/draft.pptx",
+                     "validation/preview/draft.odp", "validation/preview/png/trace.json"):
             with self.subTest(trace=path):
                 self._export("--quick-generate", "--draft", "--conversion-trace", path, reject=True)
         self.assertFalse(self.backup.exists())
@@ -418,6 +475,7 @@ class DraftPublishTests(unittest.TestCase):
         with patch("os.link", side_effect=fail_last_file):
             error = self._export("--publish-draft", reject=True)
         self.assertIn("publication interrupted", error)
+        self.assertTrue(all(p.is_file() for p in (self.draft, self.report, self.meta, self.receipt)))
         self._export("--publish-draft")
         self.assertEqual(len(list(self.exports.iterdir())), 1)
         self.assertEqual(len(list(self.backup.iterdir())), 1)
@@ -425,6 +483,7 @@ class DraftPublishTests(unittest.TestCase):
     def test_concurrent_claim_retries_without_overwriting_the_winner(self) -> None:
         self._draft()
         self._check()
+        verified = self.draft.read_bytes()
         link = os.link
         winner = self.exports / "sample_20261220_235959.pptx"
 
@@ -438,7 +497,7 @@ class DraftPublishTests(unittest.TestCase):
             self._export("--publish-draft")
         self.assertEqual(winner.read_bytes(), b"another delivery")
         expected = self.exports / "sample_20261221_000000.pptx"
-        self.assertEqual(expected.read_bytes(), self.draft.read_bytes())
+        self.assertEqual(expected.read_bytes(), verified)
         self.assertEqual(list(self.backup.iterdir()), [self.backup / "20261221_000000"])
         self.assertEqual(list(self.validation.glob("*.report.json")), [
             self.validation / "sample_20261221_000000.report.json",

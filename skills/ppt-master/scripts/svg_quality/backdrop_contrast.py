@@ -10,7 +10,7 @@ Usage:
 
 Examples:
     sampler = parse_gradient_sampler(fill_raw, fill_opacity, box, defs, resolve_rgb)
-    rgb, is_backdrop = sampler(px, py, resolve_below)
+    rgb, source = sampler(px, py, resolve_below)
 
 Dependencies:
     Standard library, Pillow, and local PPT Master image loader helpers.
@@ -18,16 +18,26 @@ Dependencies:
 
 from __future__ import annotations
 
+import hashlib
 import math
 import re
+from dataclasses import dataclass
+from functools import cached_property
 from io import BytesIO
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Callable, Dict, List, Optional, Tuple
 from xml.etree import ElementTree as ET
 
+from resource_paths import project_root_for_svg_path
+
+if TYPE_CHECKING:
+    from PIL import Image
+    from svg_to_pptx.drawingml.elements import ProjectImageSource
+
 RGB = Tuple[int, int, int]
-BelowResolver = Callable[[], Tuple[Optional[RGB], bool]]
-BackdropSampler = Callable[[float, float, BelowResolver], Tuple[Optional[RGB], bool]]
+Sample = Tuple[Optional[RGB], Optional[str]]
+BelowResolver = Callable[[], Sample]
+BackdropSampler = Callable[[float, float, BelowResolver], Sample]
 ColorResolver = Callable[[Optional[str], Optional[str], float], Tuple[Optional[RGB], float]]
 
 _XLINK_HREF = "{http://www.w3.org/1999/xlink}href"
@@ -211,6 +221,9 @@ def parse_gradient_sampler(
         parsed_stops.append((offset, rgb, alpha))
     if not parsed_stops:
         return None
+    # IDs are local to each page. Distinguish identically named gradients with different paint.
+    definition = repr((sorted(attrs.items()), parsed_stops)).encode("utf-8")
+    source = f"{kind} #{match.group(1)} ({hashlib.sha256(definition).hexdigest()[:12]})"
 
     x1_b, y1_b, x2_b, y2_b = box
     bw, bh = x2_b - x1_b, y2_b - y1_b
@@ -230,15 +243,15 @@ def parse_gradient_sampler(
         vx, vy = gx2 - gx1, gy2 - gy1
         denom = vx * vx + vy * vy
 
-        def _sample_linear(px: float, py: float, resolve_below: BelowResolver) -> Tuple[Optional[RGB], bool]:
+        def _sample_linear(px: float, py: float, resolve_below: BelowResolver) -> Sample:
             t = 0.0 if denom <= 1e-9 else ((px - gx1) * vx + (py - gy1) * vy) / denom
             rgb, alpha = _interpolate_stops(parsed_stops, _apply_spread(t, spread))
             if alpha >= 0.99:
-                return rgb, True
+                return rgb, source
             if alpha <= 0.01:
                 return resolve_below()
             below, _ = resolve_below()
-            return (blend_rgb(rgb, below, alpha), True) if below is not None else (None, False)
+            return (blend_rgb(rgb, below, alpha), source) if below is not None else (None, None)
 
         return _sample_linear
 
@@ -254,19 +267,92 @@ def parse_gradient_sampler(
         if fx is None or fy is None or abs(fx - cx) > 1.0 or abs(fy - cy) > 1.0:
             return None
 
-    def _sample_radial(px: float, py: float, resolve_below: BelowResolver) -> Tuple[Optional[RGB], bool]:
+    def _sample_radial(px: float, py: float, resolve_below: BelowResolver) -> Sample:
         dx = (px - cx) / rx
         dy = (py - cy) / ry
         t = math.hypot(dx, dy)
         rgb, alpha = _interpolate_stops(parsed_stops, _apply_spread(t, spread))
         if alpha >= 0.99:
-            return rgb, True
+            return rgb, source
         if alpha <= 0.01:
             return resolve_below()
         below, _ = resolve_below()
-        return (blend_rgb(rgb, below, alpha), True) if below is not None else (None, False)
+        return (blend_rgb(rgb, below, alpha), source) if below is not None else (None, None)
 
     return _sample_radial
+
+
+@dataclass
+class _Raster:
+    """Share validated bytes and pixels, never page geometry or compositing state."""
+
+    source: ProjectImageSource
+    label: str
+
+    @cached_property
+    def rgba(self) -> Image.Image | None:
+        if not self.source.is_raster:
+            return None
+        from PIL import Image
+
+        try:
+            with Image.open(BytesIO(self.source.img_data)) as bitmap:
+                if getattr(bitmap, "is_animated", False) or bitmap.getexif().get(274, 1) != 1:
+                    return None
+                return bitmap.convert("RGBA")
+        except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+            return None
+
+
+class RasterCache:
+    """Scope static backdrop decoding to one checker, including multi-project scans."""
+
+    def __init__(self) -> None:
+        self._root: Path | None = None
+        self._images: dict[tuple, _Raster] = {}
+
+    def _lookup(self, elem: ET.Element, svg_dir: Path, resource_root: Path | None = None) -> _Raster:
+        from svg_to_pptx.drawingml.elements import (
+            _project_image_href,
+            _resolve_external_image,
+            load_project_image_source,
+        )
+
+        href = _project_image_href(elem)
+        root = (resource_root or project_root_for_svg_path(svg_dir)).resolve()
+        if self._root != root:
+            self._images.clear()
+            self._root = root
+        if href.startswith("data:"):
+            key = (elem.tag, href)
+            path = None
+        else:
+            try:
+                path = _resolve_external_image(svg_dir, href, root)
+                stat = path.stat()
+            except OSError as exc:
+                raise ValueError(str(exc)) from exc
+            key = (elem.tag, path, stat.st_size, stat.st_mtime_ns)
+        if key not in self._images:
+            source = load_project_image_source(elem, svg_dir, resource_root)
+            if path is None:
+                label = "inline:" + hashlib.sha256(source.img_data).hexdigest()[:12]
+            else:
+                label = path.relative_to(root).as_posix()
+            self._images[key] = _Raster(source, label)
+        return self._images[key]
+
+    def load_source(self, elem: ET.Element, svg_dir: Path, resource_root: Path | None) -> ProjectImageSource:
+        """Validate the source for each frame without rereading shared bytes."""
+        return self._lookup(elem, svg_dir, resource_root).source
+
+    def raster(self, elem: ET.Element, svg_dir: Path) -> _Raster | None:
+        """Leave unsupported and invalid media to the regular image checks."""
+        try:
+            entry = self._lookup(elem, svg_dir)
+            return entry if entry.rgba is not None else None
+        except (ImportError, OSError, ValueError, SyntaxError):
+            return None
 
 
 def build_raster_backdrop_sampler(
@@ -274,7 +360,7 @@ def build_raster_backdrop_sampler(
     box: Tuple[float, float, float, float],
     eff_opacity: float,
     svg_dir: Optional[Path],
-    cache: Dict[Tuple[str, float, float, str], Optional[Tuple[object, Tuple[float, float, float, float], Tuple[float, float, float, float]]]],
+    cache: RasterCache,
 ) -> Optional[BackdropSampler]:
     """Build a calm-patch pixel sampler for a static ``background`` raster image."""
     if svg_dir is None:
@@ -283,26 +369,37 @@ def build_raster_backdrop_sampler(
     w, h = x2 - x1, y2 - y1
     if w <= 0 or h <= 0:
         return None
-    href = (elem.get("href") or elem.get(_XLINK_HREF) or "").strip()
-    if not href:
-        return None
-    par = (elem.get("preserveAspectRatio") or "").strip()
-    cache_key = (href, round(w, 2), round(h, 2), par)
-
-    if cache_key not in cache:
-        cache[cache_key] = _load_cached_raster(elem, w, h, svg_dir)
-    entry = cache[cache_key]
+    entry = cache.raster(elem, svg_dir)
     if entry is None:
         return None
 
-    rgba, (dx, dy, fw, fh), (left, top, right, bottom) = entry
-    iw, ih = rgba.size  # type: ignore[attr-defined]
+    from svg_to_pptx.drawingml.elements import (
+        _compute_meet_fit,
+        _compute_slice_src_rect,
+        parse_project_image_aspect_ratio,
+    )
+
+    rgba = entry.rgba
+    iw, ih = rgba.size
+    try:
+        align, mode = parse_project_image_aspect_ratio(elem.get("preserveAspectRatio"))
+    except ValueError:
+        return None
+    dx, dy, fw, fh = 0.0, 0.0, w, h
+    left = top = right = bottom = 0.0
+    if align != "none":
+        if mode == "slice":
+            margins = _compute_slice_src_rect(iw, ih, w, h, align)
+            if margins:
+                left, top, right, bottom = (v / 100000.0 for v in margins)
+        else:
+            dx, dy, fw, fh = _compute_meet_fit(iw, ih, w, h, align) or (dx, dy, fw, fh)
     if fw <= 0 or fh <= 0 or iw <= 0 or ih <= 0:
         return None
     span_u = 1.0 - left - right
     span_v = 1.0 - top - bottom
 
-    def _sample_image(px: float, py: float, resolve_below: BelowResolver) -> Tuple[Optional[RGB], bool]:
+    def _sample_image(px: float, py: float, resolve_below: BelowResolver) -> Sample:
         below_loaded = False
         below_rgb: Optional[RGB] = None
         samples: List[RGB] = []
@@ -321,7 +418,7 @@ def build_raster_backdrop_sampler(
                     continue
                 ix = min(iw - 1, max(0, int(iw * su)))
                 iy = min(ih - 1, max(0, int(ih * sv)))
-                pr, pg, pb, pa = rgba.getpixel((ix, iy))  # type: ignore[attr-defined]
+                pr, pg, pb, pa = rgba.getpixel((ix, iy))
                 alpha = (pa / 255.0) * eff_opacity
                 if alpha >= 0.99:
                     samples.append((pr, pg, pb))
@@ -330,54 +427,20 @@ def build_raster_backdrop_sampler(
                         below_rgb, _ = resolve_below()
                         below_loaded = True
                     if below_rgb is None:
-                        return None, False
+                        return None, None
                     samples.append(blend_rgb((pr, pg, pb), below_rgb, alpha))
 
         if not samples:
             return resolve_below()
         lums = [relative_luminance(c) for c in samples]
         if max(lums) - min(lums) > _BUSY_PATCH_LUMA_SPREAD:
-            return None, False
+            return None, None
         n = len(samples)
         avg = (
             int(round(sum(c[0] for c in samples) / n)),
             int(round(sum(c[1] for c in samples) / n)),
             int(round(sum(c[2] for c in samples) / n)),
         )
-        return avg, True
+        return avg, entry.label
 
     return _sample_image
-
-
-def _load_cached_raster(
-    elem: ET.Element,
-    w: float,
-    h: float,
-    svg_dir: Path,
-) -> Optional[Tuple[object, Tuple[float, float, float, float], Tuple[float, float, float, float]]]:
-    try:
-        from PIL import Image
-        from svg_to_pptx.drawingml.elements import (
-            _resolve_image_meet_fit,
-            _resolve_image_src_rect_values,
-            load_project_image_source,
-        )
-    except ImportError:
-        return None
-    try:
-        source = load_project_image_source(elem, svg_dir)
-        if not source.is_raster:
-            return None
-        data = source.img_data
-        fit = _resolve_image_meet_fit(elem, data, w, h) or (0.0, 0.0, w, h)
-        margins = _resolve_image_src_rect_values(elem, data, w, h) or (0, 0, 0, 0)
-        crop = tuple(v / 100000.0 for v in margins)
-        with Image.open(BytesIO(data)) as bitmap:
-            if getattr(bitmap, "is_animated", False) or bitmap.getexif().get(274, 1) != 1:
-                return None
-            rgba = bitmap.convert("RGBA")
-        return rgba, (float(fit[0]), float(fit[1]), float(fit[2]), float(fit[3])), (
-            crop[0], crop[1], crop[2], crop[3],
-        )
-    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
-        return None
