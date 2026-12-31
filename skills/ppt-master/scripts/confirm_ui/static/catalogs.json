@@ -2174,11 +2174,11 @@
   "delivery_purpose": [
     {
       "id": "unrestricted",
-      "label": "Unrestricted (balanced)",
-      "label_zh": "不设限（均衡）",
-      "label_zh_tw": "不設限（均衡）",
-      "label_en": "Unrestricted (balanced)",
-      "label_ja": "制限なし（バランス重視）"
+      "label": "Unrestricted (auto by surface)",
+      "label_zh": "不设限（按媒介自动判断）",
+      "label_zh_tw": "不設限（依媒介自動判斷）",
+      "label_en": "Unrestricted (auto by surface)",
+      "label_ja": "制限なし（媒体に応じ自動調整）"
     },
     {
       "id": "presentation",
