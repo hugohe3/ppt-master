@@ -356,6 +356,21 @@ class StructuredThemeTests(unittest.TestCase):
         slots = resolve_structured_colors(self.project, [self.slide], palette).slots
         self.assertEqual((slots["lt2"], slots["dk2"]), ("CCCCCC", "DDDDDD"))
 
+    def test_bound_text_uses_layout_capacity_in_preview_and_regular_export(self) -> None:
+        self._preview()
+        self._export()
+        output, = (self.project / "exports").glob("*.pptx")
+        for deck in (self.project / "preview.pptx", output):
+            slide = Presentation(deck).slides[0]
+            layouts = {shape.placeholder_format.idx: shape for shape in slide.slide_layout.placeholders}
+            self.assertEqual(len(slide.placeholders), 2)
+            for shape in slide.placeholders:
+                slot = layouts[shape.placeholder_format.idx]
+                self.assertEqual(shape.width, 950 * 9525)
+                self.assertEqual((shape.left, shape.top, shape.width, shape.height),
+                                 (slot.left, slot.top, slot.width, slot.height))
+                self.assertIsNotNone(shape._element.find(".//{*}bodyPr/{*}noAutofit"))
+
     def test_preview_and_quick_apply_deck_palette_and_svg_faces_to_each_master(self) -> None:
         self._second_master()
         preview = self._preview()

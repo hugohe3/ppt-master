@@ -75,6 +75,29 @@ class StructuredTextProjectionTests(unittest.TestCase):
         self.assertEqual(bullet.find(".//a:buChar", NS).get("char"), "•")
         self.assertIsNotNone(prose.find(".//a:buNone", NS))
 
+    def test_slot_frame_preserves_anchor_translation_and_explicit_overrides(self) -> None:
+        for anchor, x, left, right in (("start", 30, 30, 0), ("middle", 320, 40, 0), ("end", 580, 0, 20)):
+            with self.subTest(anchor=anchor):
+                body = (
+                    '<g id="heading" data-pptx-placeholder="title" transform="translate(80 110)">'
+                    f'<text x="{x}" y="60" text-anchor="{anchor}" data-pptx-carrier="true">Title</text></g>'
+                    '<g id="body" data-pptx-placeholder="body">'
+                    '<text x="100" y="270" data-pptx-frame="100 240 200 60" data-pptx-carrier="true">Text</text>'
+                    '</g>'
+                )
+                self._slide(body)
+                xml, *_ = convert_svg_to_slide_shapes(
+                    self.page, resource_root=self.project,
+                    text_slot_bounds={"heading": (80, 110, 600, 100), "body": (80, 240, 600, 100)},
+                )
+                title, local = ET.fromstring(xml).findall(".//p:sp", NS)
+                props = title.find("p:txBody/a:bodyPr", NS)
+                self.assertEqual((int(props.get("lIns")), int(props.get("rIns"))), (left * 9525, right * 9525))
+                self.assertGreater(int(props.get("tIns")), 0)
+                self.assertEqual(int(title.find("p:spPr/a:xfrm/a:off", NS).get("x")), 80 * 9525)
+                self.assertEqual(int(title.find("p:spPr/a:xfrm/a:ext", NS).get("cx")), 600 * 9525)
+                self.assertEqual(int(local.find("p:spPr/a:xfrm/a:ext", NS).get("cx")), 200 * 9525)
+
     def test_bare_rotation_uses_local_origin(self) -> None:
         for transform in ("translate(0 0)", "translate(120 70)"):
             frames = []

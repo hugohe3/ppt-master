@@ -7073,14 +7073,17 @@ def create_pptx_with_native_svg(
             "Structured export requires declared or inferred typography "
             "title/body anchors in master_text_style_spec"
         )
+    inherit_text_slots = False
     if use_native_shapes and pptx_structure == "structured":
         template_specs = parse_template_slides(svg_files)
+        mirror = template_replication_mode(resource_root / "templates") == "mirror"
+        inherit_text_slots = not mirror and not use_layout_placeholder_frames
         public_template_specs = template_specs[:public_slide_count]
         if (
             source_theme_xml_by_master is None
             and source_theme_xml is None
             and (theme_color_spec is None or theme_font_spec is None)
-            and template_replication_mode(resource_root / "templates") != "mirror"
+            and not mirror
         ):
             # Preview and project export share the same roster. Additional Masters
             # clone the populated seed Theme, including its supplemental fonts.
@@ -7728,6 +7731,11 @@ def create_pptx_with_native_svg(
                             slide_count=public_slide_count,
                             verbose=verbose,
                             text_flow=text_flow,
+                            text_slot_bounds={
+                                item.element_id: item.placeholder_bounds
+                                for item in template_specs[slide_num - 1].placeholders
+                                if item.placeholder_carrier_tag == "text" and item.placeholder_bounds is not None
+                            } if inherit_text_slots else None,
                             image_optimize=image_optimize,
                             image_max_dimension=image_max_dimension,
                             image_sizing=image_sizing,
