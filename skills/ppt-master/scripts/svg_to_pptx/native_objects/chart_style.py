@@ -14,6 +14,7 @@ from xml.etree import ElementTree as ET
 from .marker_attributes import native_import_source, native_json_is_authoritative
 
 from ..drawingml.context import ConvertContext, ShapeResult
+from ..drawingml.theme_colors import _mix, _readable_ink
 from ..drawingml.theme_fonts import ThemeFontSpec, theme_font_tokens
 from ..drawingml.utils import (
     EMU_PER_PX,
@@ -63,6 +64,7 @@ from .marker_common import (
     _powerpoint_emu,
     _powerpoint_emu_value,
     _powerpoint_line_width_emu,
+    _relative_luminance,
     _style_attr,
     _visible_fallback_texts,
     radar_color_mismatches,
@@ -164,6 +166,67 @@ _VALUE_AXIS_ROLE = re.compile(r"(?:^|[^a-z])(?:value[\W_]*axis|axis[\W_]*value)(
 
 def _is_value_axis_record(record: Any) -> bool:
     return any(_VALUE_AXIS_ROLE.search(label) for label in record.labels)
+
+
+def _waterfall_value_axis(elem: ET.Element, data: dict[str, Any]) -> dict[str, Any]:
+    """Read SVG tick columns and grid strokes independently of the zero line and connectors."""
+    value = dict(data["axes"]["value"])
+    if native_json_is_authoritative(elem):
+        return value
+
+    shapes = _fallback_shape_records(elem)
+    lines = [shape for shape in shapes if shape.stroke and shape.tag in {"line", "path", "polyline"}]
+    bars = [shape.bounds for shape in shapes if shape.tag == "rect" and shape.fill]
+    left = min((box[0] for box in bars), default=None)
+    right = max((box[2] for box in bars), default=None)
+    plot_width = (right - left) if bars else max((s.bounds[2] - s.bounds[0] for s in lines), default=0)
+    # Repeated horizontal strokes with shared ends span the plot. Short connectors
+    # move right from bar to bar, and an isolated baseline has no peer.
+    levels = defaultdict(set)
+    for shape in lines:
+        x0, y0, x1, y1 = shape.bounds
+        if x1 > x0 and y1 == y0 and x1 - x0 >= 0.8 * plot_width and not _record_has_label(shape, "axis"):
+            levels[x0, x1].add(y0)
+    value.setdefault("major_gridlines", (
+        any(_record_has_label(shape, "grid") for shape in lines)
+        or any(len(rows) > 1 for rows in levels.values())
+    ))
+
+    ticks = defaultdict(list)
+    for rec in _fallback_text_records(elem):
+        if rec.x is None or rec.y is None or _record_has_label(rec, "legend"):
+            continue
+        named = _is_value_axis_record(rec) or any(
+            re.search(r"(?:^|[^a-z])(?:y[\W_]*axis|axis[\W_]*y)(?:[^a-z]|$)", name)
+            for name in rec.labels
+        )
+        if named:
+            value.setdefault("visible", True)
+        number = _maybe_number(rec.text)
+        if number is None:
+            continue
+        outside = left is not None and (rec.x < left or rec.x > right)
+        if named or outside or rec.anchor == "end" or _record_has_label(rec, "axis"):
+            ticks[rec.x].append((rec.y, number))
+    column = max(ticks.values(), key=len, default=[])
+    if len({y for y, _ in column}) >= 2:
+        value.setdefault("visible", True)
+        numbers = [n for _, n in sorted(column, reverse=True)]
+        step = numbers[1] - numbers[0]
+        if math.isfinite(step) and step > 0 and all(
+            math.isclose(b - a, step) for a, b in zip(numbers, numbers[1:])
+        ):
+            # Only lock a complete scale. Partial tick labels must never clip a bar.
+            totals = set(data["subtotals"])
+            balance = 0
+            for index, amount in enumerate(data["values"]):
+                balance = amount if index in totals else balance + amount
+                if not numbers[0] <= balance <= numbers[-1]:
+                    break
+            else:
+                if numbers[0] <= 0 <= numbers[-1]:
+                    value.update(minimum=numbers[0], maximum=numbers[-1], major_unit=step)
+    return value
 
 
 def _fallback_chart_colors(
@@ -273,7 +336,25 @@ def _classic_chart_style(
         ),
         fallback_background,
     )
+    text_color = _chart_style_color(
+        payload,
+        ("text_color", "textColor", "label_color", "labelColor", "font_color", "fontColor"),
+        text_color,
+    )
+    extra: dict[str, str | None] = {}
+    if _compact_key(payload.get("type") or payload.get("chart_type")) in {"waterfall", "waterfallchart"}:
+        if chart_fill:
+            text_color = _readable_ink(chart_fill, [text_color] if text_color else [])
+        ink = text_color or "404040"
+        paper = chart_fill or ("000000" if _relative_luminance(ink) > 0.5 else "FFFFFF")
+        if not fallback_colors.get("grid_labeled"):
+            grid_color = _mix(paper, ink, 0.2)
+        if not fallback_colors["axis_color"]:
+            axis_color = _mix(paper, ink, 0.4)
+        if _chart_style_value(payload, "series_line_color") is not None:
+            extra["series_line_color"] = _chart_style_color(payload, ("series_line_color",), None)
     return {
+        **extra,
         "axis_color": _chart_style_color(
             payload,
             ("axis_color", "axisColor", "axis_line_color", "axisLineColor"),
@@ -290,11 +371,7 @@ def _classic_chart_style(
             ("plot_area_fill", "plotAreaFill", "plot_background", "plotBackground"),
             None,
         ),
-        "text_color": _chart_style_color(
-            payload,
-            ("text_color", "textColor", "label_color", "labelColor", "font_color", "fontColor"),
-            text_color,
-        ),
+        "text_color": text_color,
         "font_face": font_face or None,
     }
 
@@ -2511,6 +2588,8 @@ def _native_chart_chrome_warnings(elem: ET.Element, payload: dict[str, Any]) -> 
         )
     warnings.extend(_native_chart_style_color_warnings(elem, payload))
     chart_data = _chart_data(payload)
+    if chart_data["type"] == "waterfall":
+        chart_data["axes"]["value"] = _waterfall_value_axis(elem, chart_data)
     warnings.extend(_native_chart_point_color_warnings(elem, payload, chart_data))
     warnings.extend(_native_chart_radial_warnings(elem, payload, chart_data))
     warnings.extend(_native_chart_tile_color_warnings(elem, payload, chart_data))

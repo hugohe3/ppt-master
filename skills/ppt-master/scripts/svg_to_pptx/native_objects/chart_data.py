@@ -46,10 +46,13 @@ def _chart_list(value: Any, field_name: str) -> list[Any]:
     return value
 
 
+_GRID_COLOR_KEYS = frozenset({"grid_color", "gridColor", "gridline_color", "gridlineColor"})
+_WATERFALL_STYLE_KEYS = frozenset({"series_line_color"})
+
 _CLASSIC_ONLY_STYLE_KEYS = frozenset({
     "axis_titles", "axisTitles",
     "category_axis_title", "categoryAxisTitle",
-    "grid_color", "gridColor", "gridline_color", "gridlineColor",
+    *_GRID_COLOR_KEYS,
     "plot_area_fill", "plotAreaFill", "plot_background", "plotBackground",
     "secondary_value_axis_title", "secondaryValueAxisTitle",
     "value_axis_title", "valueAxisTitle",
@@ -150,6 +153,7 @@ _CHART_TYPE_EXTRA_TOP_LEVEL_KEYS: dict[str, frozenset[str]] = {
     "funnel": frozenset({"categories", "labels", "series", "values"}),
     "pareto": frozenset({"categories", "labels", "series", "values"}),
     "waterfall": frozenset({
+        "axes", *_WATERFALL_STYLE_KEYS,
         "categories", "labels", "series", "subtotal_indices", "subtotals",
         "values",
     }),
@@ -1841,6 +1845,25 @@ def _chartex_chart_data(payload: dict[str, Any], chart_type: str) -> dict[str, A
                 seen_subtotals.add(index)
                 subtotals.append(index)
             data["subtotals"] = subtotals
+            value = _chart_axes(payload, {"value"}).get("value", {})
+            if set(value) - {"kind", "position", "visible", "label_position", "major_gridlines"} or (
+                value.get("position", "left") != "left" or value.get("label_position") in {"low", "high"}
+            ):
+                raise RuntimeError(
+                    "Full axes are supported for classic charts only; waterfall accepts "
+                    "axes.value.visible, label_position (none or next_to) and major_gridlines"
+                )
+            style = payload.get("style") or {}
+            labels = _first_present(
+                payload.get("show_value_axis_labels"), payload.get("showValueAxisLabels"),
+                style.get("show_value_axis_labels"), style.get("showValueAxisLabels"),
+            )
+            if labels is not None:
+                if _chart_bool(labels):
+                    value.setdefault("visible", True)
+                else:
+                    value["label_position"] = "none"
+            data["axes"] = {"value": value}
         return data
 
     if chart_type == "box_whisker":
@@ -2067,12 +2090,15 @@ def _chart_data(payload: dict[str, Any], *, preserve_source: bool = False) -> di
         ),
         "payload",
     )
+    chart_type, alias_grouping, alias_style = _chart_kind(payload)
     raw_style = payload.get("style")
     if raw_style is not None:
         if not isinstance(raw_style, dict):
             raise RuntimeError("Native PPTX chart style must be an object")
-        _reject_unknown_chart_keys(raw_style, _ALLOWED_CHART_STYLE_KEYS, "style")
-    chart_type, alias_grouping, alias_style = _chart_kind(payload)
+        allowed = _ALLOWED_CHART_STYLE_KEYS
+        if chart_type == "waterfall":
+            allowed |= _WATERFALL_STYLE_KEYS
+        _reject_unknown_chart_keys(raw_style, allowed, "style")
     if _chart_language(payload) is not None and chart_type in _CHARTEX_CHART_TYPES:
         raise RuntimeError("Native PPTX chart lang is supported for classic charts only")
     if payload.get("hole_size") is not None and chart_type != "doughnut":
@@ -2084,7 +2110,7 @@ def _chart_data(payload: dict[str, Any], *, preserve_source: bool = False) -> di
         raise RuntimeError(
             "Native PPTX chart plot_area is supported for classic charts only"
         )
-    if payload.get("axes") is not None and chart_type in _CHARTEX_CHART_TYPES:
+    if payload.get("axes") is not None and chart_type in _CHARTEX_CHART_TYPES - {"waterfall"}:
         raise RuntimeError(
             "Native PPTX chart axes are supported for classic charts only; "
             f"a ChartEx {chart_type} chart draws its own axes"
@@ -2105,9 +2131,12 @@ def _chart_data(payload: dict[str, Any], *, preserve_source: bool = False) -> di
         chart_data["plot_area"] = plot_area
         return chart_data
     if chart_type in _CHARTEX_CHART_TYPES:
-        unsupported = sorted(_CLASSIC_ONLY_STYLE_KEYS.intersection(payload))
+        classic_only = _CLASSIC_ONLY_STYLE_KEYS
+        if chart_type == "waterfall":
+            classic_only -= _GRID_COLOR_KEYS
+        unsupported = sorted(classic_only.intersection(payload))
         unsupported.extend(
-            f"style.{key}" for key in sorted(_CLASSIC_ONLY_STYLE_KEYS.intersection(raw_style or {}))
+            f"style.{key}" for key in sorted(classic_only.intersection(raw_style or {}))
         )
         if unsupported:
             raise RuntimeError(

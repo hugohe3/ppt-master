@@ -23,6 +23,7 @@ from .chart_style import (
     _native_chart_chrome_errors,
     _native_chart_chrome_warnings,
     _native_chart_export_payload,
+    _waterfall_value_axis,
 )
 from .chart_xml import _chart_rels_xml, _chart_xml
 from .chartex import (
@@ -515,6 +516,10 @@ def _build_native_chart(elem: ET.Element, ctx: ConvertContext, payload: dict[str
             "type": CHARTEX_REL_TYPE,
             "target": f"../charts/{chart_name}",
         })
+        if chart_data["type"] == "waterfall":
+            chart_data["axes"]["value"] = _waterfall_value_axis(elem, chart_data)
+            if not chart_style["grid_color"]:
+                chart_data["axes"]["value"]["major_gridlines"] = False
         parts[chart_part] = _chart_ex_xml(
             payload, chart_data, chart_rels_id="rId1", chart_style=chart_style, companion_title=True,
         )
@@ -523,7 +528,7 @@ def _build_native_chart(elem: ET.Element, ctx: ConvertContext, payload: dict[str
             style_name,
             colors_name,
         )
-        parts[style_part] = _chart_ex_style_xml(chart_data["type"], chart_style)
+        parts[style_part] = _chart_ex_style_xml(chart_data["type"], chart_style, text_sizes)
         parts[colors_part] = _chart_ex_colors_xml(payload)
         parts[workbook_part] = _minimal_chart_ex_workbook(chart_data)
         content_types[chart_part] = CHARTEX_CONTENT_TYPE

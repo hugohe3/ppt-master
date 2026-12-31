@@ -4,8 +4,16 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..drawingml.theme_colors import _mix, _readable_ink
 from ..drawingml.utils import _xml_escape
-from .chart_style import _chart_area_sp_pr_xml, _chart_colors, _classic_chart_style
+from .chart_style import (
+    _chart_area_sp_pr_xml,
+    _chart_colors,
+    _chart_text_sizes,
+    _classic_chart_style,
+    _font_face_xml,
+    _solid_fill_xml,
+)
 from .marker_common import (
     CHARTEX_URI,
     CHART_COLOR_STYLE_REL_TYPE,
@@ -13,6 +21,7 @@ from .marker_common import (
     PACKAGE_REL_TYPE,
     _compact_key,
     _excel_col,
+    _relative_luminance,
 )
 
 
@@ -224,9 +233,26 @@ def _chart_ex_axes_xml(chart_data: dict[str, Any]) -> str:
         )
     if chart_type == "funnel":
         return '<cx:axis id="1"><cx:catScaling gapWidth="0.06"/><cx:tickLabels/></cx:axis>'
-    gap_width = "0.5" if chart_type == "waterfall" else "0"
-    if chart_type == "box_whisker":
-        gap_width = "1"
+    if chart_type == "waterfall":
+        value = chart_data.get("axes", {}).get("value", {})
+        labels = value.get("visible", value.get("label_position") == "next_to")
+        labels = labels and value.get("label_position") != "none"
+        grid = value.get("major_gridlines", False)
+        hidden = ' hidden="1"' if not (grid or labels) else ""
+        scaling = "".join(
+            f' {attr}="{value[key]}"'
+            for key, attr in (("minimum", "min"), ("maximum", "max"), ("major_unit", "majorUnit"))
+            if key in value
+        )
+        # A grid without labels needs a live scale, but no visible axis line.
+        line = '<cx:spPr><a:ln><a:noFill/></a:ln></cx:spPr>' if grid and not labels else ""
+        return (
+            '<cx:axis id="0"><cx:catScaling gapWidth="0.5"/><cx:tickLabels/></cx:axis>'
+            f'<cx:axis id="1"{hidden}><cx:valScaling{scaling}/>'
+            f'{"<cx:majorGridlines/>" if grid else ""}{"<cx:tickLabels/>" if labels else ""}'
+            f'{line}</cx:axis>'
+        )
+    gap_width = "1" if chart_type == "box_whisker" else "0"
     return (
         f'<cx:axis id="0"><cx:catScaling gapWidth="{gap_width}"/><cx:tickLabels/></cx:axis>'
         '<cx:axis id="1"><cx:valScaling/><cx:majorGridlines/><cx:tickLabels/></cx:axis>'
@@ -276,50 +302,91 @@ def _chart_ex_rels_xml(workbook_target: str, style_target: str, colors_target: s
     return xml.encode("utf-8")
 
 
-def _chart_ex_style_xml(chart_type: str, chart_style: dict[str, str | None]) -> bytes:
-    """Keep inside labels light and resolve outside labels against the chart surface."""
-    label_color = '<a:schemeClr val="lt1"/>'
-    if chart_type == "waterfall":
-        color = chart_style.get("text_color")
-        label_color = f'<a:srgbClr val="{color}"/>' if color else '<a:schemeClr val="tx1"/>'
-    xml = f'''<cs:chartStyle xmlns:cs="http://schemas.microsoft.com/office/drawing/2012/chartStyle" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" id="410">
-<cs:axisTitle><cs:lnRef idx="0"/><cs:fillRef idx="0"/><cs:effectRef idx="0"/><cs:fontRef idx="minor"><a:schemeClr val="tx1"><a:lumMod val="65000"/><a:lumOff val="35000"/></a:schemeClr></cs:fontRef><cs:spPr><a:solidFill><a:schemeClr val="bg1"><a:lumMod val="65000"/></a:schemeClr></a:solidFill><a:ln w="19050"><a:solidFill><a:schemeClr val="bg1"/></a:solidFill></a:ln></cs:spPr><cs:defRPr sz="1197"/></cs:axisTitle>
-<cs:categoryAxis><cs:lnRef idx="0"/><cs:fillRef idx="0"/><cs:effectRef idx="0"/><cs:fontRef idx="minor"><a:schemeClr val="tx1"><a:lumMod val="65000"/><a:lumOff val="35000"/></a:schemeClr></cs:fontRef><cs:spPr><a:ln w="9525" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:schemeClr val="tx1"><a:lumMod val="15000"/><a:lumOff val="85000"/></a:schemeClr></a:solidFill><a:round/></a:ln></cs:spPr><cs:defRPr sz="1197"/></cs:categoryAxis>
-<cs:chartArea mods="allowNoFillOverride allowNoLineOverride"><cs:lnRef idx="0"/><cs:fillRef idx="0"/><cs:effectRef idx="0"/><cs:fontRef idx="minor"><a:schemeClr val="tx1"/></cs:fontRef>{_chart_area_sp_pr_xml(chart_style.get('chart_fill'), 'cs')}<cs:defRPr sz="1330"/></cs:chartArea>
-<cs:dataLabel><cs:lnRef idx="0"/><cs:fillRef idx="0"/><cs:effectRef idx="0"/><cs:fontRef idx="minor">{label_color}</cs:fontRef><cs:defRPr sz="1197"/></cs:dataLabel>
-<cs:dataLabelCallout><cs:lnRef idx="0"/><cs:fillRef idx="0"/><cs:effectRef idx="0"/><cs:fontRef idx="minor"><a:schemeClr val="dk1"><a:lumMod val="65000"/><a:lumOff val="35000"/></a:schemeClr></cs:fontRef><cs:spPr><a:solidFill><a:schemeClr val="lt1"/></a:solidFill><a:ln><a:solidFill><a:schemeClr val="dk1"><a:lumMod val="25000"/><a:lumOff val="75000"/></a:schemeClr></a:solidFill></a:ln></cs:spPr><cs:defRPr sz="1197"/><cs:bodyPr rot="0" spcFirstLastPara="1" vertOverflow="clip" horzOverflow="clip" vert="horz" wrap="square" lIns="36576" tIns="18288" rIns="36576" bIns="18288" anchor="ctr" anchorCtr="1"><a:spAutoFit/></cs:bodyPr></cs:dataLabelCallout>
-<cs:dataPoint><cs:lnRef idx="0"/><cs:fillRef idx="0"><cs:styleClr val="auto"/></cs:fillRef>
-<cs:effectRef idx="0"/><cs:fontRef idx="minor"><a:schemeClr val="tx1"/></cs:fontRef><cs:spPr><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:ln w="19050"><a:solidFill><a:schemeClr val="lt1"/></a:solidFill></a:ln></cs:spPr></cs:dataPoint>
-<cs:dataPoint3D><cs:lnRef idx="0"/><cs:fillRef idx="0"><cs:styleClr val="auto"/></cs:fillRef>
-<cs:effectRef idx="0"/><cs:fontRef idx="minor"><a:schemeClr val="tx1"/></cs:fontRef><cs:spPr><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></cs:spPr></cs:dataPoint3D>
-<cs:dataPointLine><cs:lnRef idx="0"><cs:styleClr val="auto"/></cs:lnRef>
-<cs:fillRef idx="0"/><cs:effectRef idx="0"/><cs:fontRef idx="minor"><a:schemeClr val="tx1"/></cs:fontRef><cs:spPr><a:ln w="28575" cap="rnd"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:round/></a:ln></cs:spPr></cs:dataPointLine>
-<cs:dataPointMarker><cs:lnRef idx="0"/><cs:fillRef idx="0"><cs:styleClr val="auto"/></cs:fillRef>
-<cs:effectRef idx="0"/><cs:fontRef idx="minor"><a:schemeClr val="tx1"/></cs:fontRef><cs:spPr><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:ln w="9525"><a:solidFill><a:schemeClr val="lt1"/></a:solidFill></a:ln></cs:spPr></cs:dataPointMarker>
-<cs:dataPointMarkerLayout symbol="circle" size="5"/><cs:dataPointWireframe><cs:lnRef idx="0"><cs:styleClr val="auto"/></cs:lnRef>
-<cs:fillRef idx="0"/><cs:effectRef idx="0"/><cs:fontRef idx="minor"><a:schemeClr val="tx1"/></cs:fontRef><cs:spPr><a:ln w="28575" cap="rnd"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:round/></a:ln></cs:spPr></cs:dataPointWireframe>
-<cs:dataTable><cs:lnRef idx="0"/><cs:fillRef idx="0"/><cs:effectRef idx="0"/><cs:fontRef idx="minor"><a:schemeClr val="tx1"><a:lumMod val="65000"/><a:lumOff val="35000"/></a:schemeClr></cs:fontRef><cs:spPr><a:ln w="9525"><a:solidFill><a:schemeClr val="tx1"><a:lumMod val="15000"/><a:lumOff val="85000"/></a:schemeClr></a:solidFill></a:ln></cs:spPr><cs:defRPr sz="1197"/></cs:dataTable>
-<cs:downBar><cs:lnRef idx="0"/><cs:fillRef idx="0"/><cs:effectRef idx="0"/><cs:fontRef idx="minor"><a:schemeClr val="dk1"/></cs:fontRef><cs:spPr><a:solidFill><a:schemeClr val="dk1"><a:lumMod val="65000"/><a:lumOff val="35000"/></a:schemeClr></a:solidFill><a:ln w="9525"><a:solidFill><a:schemeClr val="tx1"><a:lumMod val="65000"/><a:lumOff val="35000"/></a:schemeClr></a:solidFill></a:ln></cs:spPr></cs:downBar>
-<cs:dropLine><cs:lnRef idx="0"/><cs:fillRef idx="0"/><cs:effectRef idx="0"/><cs:fontRef idx="minor"><a:schemeClr val="tx1"/></cs:fontRef><cs:spPr><a:ln w="9525" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:schemeClr val="tx1"><a:lumMod val="35000"/><a:lumOff val="65000"/></a:schemeClr></a:solidFill><a:round/></a:ln></cs:spPr></cs:dropLine>
-<cs:errorBar><cs:lnRef idx="0"/><cs:fillRef idx="0"/><cs:effectRef idx="0"/><cs:fontRef idx="minor"><a:schemeClr val="tx1"/></cs:fontRef><cs:spPr><a:ln w="9525" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:schemeClr val="tx1"><a:lumMod val="65000"/><a:lumOff val="35000"/></a:schemeClr></a:solidFill><a:round/></a:ln></cs:spPr></cs:errorBar>
-<cs:floor><cs:lnRef idx="0"/><cs:fillRef idx="0"/><cs:effectRef idx="0"/><cs:fontRef idx="minor"><a:schemeClr val="tx1"/></cs:fontRef></cs:floor>
-<cs:gridlineMajor><cs:lnRef idx="0"/><cs:fillRef idx="0"/><cs:effectRef idx="0"/><cs:fontRef idx="minor"><a:schemeClr val="tx1"/></cs:fontRef><cs:spPr><a:ln w="9525" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:schemeClr val="tx1"><a:lumMod val="15000"/><a:lumOff val="85000"/></a:schemeClr></a:solidFill><a:round/></a:ln></cs:spPr></cs:gridlineMajor>
-<cs:gridlineMinor><cs:lnRef idx="0"/><cs:fillRef idx="0"/><cs:effectRef idx="0"/><cs:fontRef idx="minor"><a:schemeClr val="tx1"/></cs:fontRef><cs:spPr><a:ln w="9525" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:schemeClr val="tx1"><a:lumMod val="15000"/><a:lumOff val="85000"/></a:schemeClr></a:solidFill><a:round/></a:ln></cs:spPr></cs:gridlineMinor>
-<cs:hiLoLine><cs:lnRef idx="0"/><cs:fillRef idx="0"/><cs:effectRef idx="0"/><cs:fontRef idx="minor"><a:schemeClr val="tx1"/></cs:fontRef><cs:spPr><a:ln w="9525" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:schemeClr val="tx1"><a:lumMod val="75000"/><a:lumOff val="25000"/></a:schemeClr></a:solidFill><a:round/></a:ln></cs:spPr></cs:hiLoLine>
-<cs:leaderLine><cs:lnRef idx="0"/><cs:fillRef idx="0"/><cs:effectRef idx="0"/><cs:fontRef idx="minor"><a:schemeClr val="tx1"/></cs:fontRef><cs:spPr><a:ln w="9525" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:schemeClr val="tx1"><a:lumMod val="35000"/><a:lumOff val="65000"/></a:schemeClr></a:solidFill><a:round/></a:ln></cs:spPr></cs:leaderLine>
-<cs:legend><cs:lnRef idx="0"/><cs:fillRef idx="0"/><cs:effectRef idx="0"/><cs:fontRef idx="minor"><a:schemeClr val="tx1"><a:lumMod val="65000"/><a:lumOff val="35000"/></a:schemeClr></cs:fontRef><cs:defRPr sz="1197"/></cs:legend>
-<cs:plotArea mods="allowNoFillOverride allowNoLineOverride"><cs:lnRef idx="0"/><cs:fillRef idx="0"/><cs:effectRef idx="0"/><cs:fontRef idx="minor"><a:schemeClr val="tx1"/></cs:fontRef></cs:plotArea>
-<cs:plotArea3D mods="allowNoFillOverride allowNoLineOverride"><cs:lnRef idx="0"/><cs:fillRef idx="0"/><cs:effectRef idx="0"/><cs:fontRef idx="minor"><a:schemeClr val="tx1"/></cs:fontRef></cs:plotArea3D>
-<cs:seriesAxis><cs:lnRef idx="0"/><cs:fillRef idx="0"/><cs:effectRef idx="0"/><cs:fontRef idx="minor"><a:schemeClr val="tx1"><a:lumMod val="65000"/><a:lumOff val="35000"/></a:schemeClr></cs:fontRef><cs:spPr><a:ln w="9525" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:schemeClr val="tx1"><a:lumMod val="15000"/><a:lumOff val="85000"/></a:schemeClr></a:solidFill><a:round/></a:ln></cs:spPr><cs:defRPr sz="1197"/></cs:seriesAxis>
-<cs:seriesLine><cs:lnRef idx="0"/><cs:fillRef idx="0"/><cs:effectRef idx="0"/><cs:fontRef idx="minor"><a:schemeClr val="tx1"/></cs:fontRef><cs:spPr><a:ln w="9525" cap="flat"><a:solidFill><a:srgbClr val="D9D9D9"/></a:solidFill><a:round/></a:ln></cs:spPr></cs:seriesLine>
-<cs:title><cs:lnRef idx="0"/><cs:fillRef idx="0"/><cs:effectRef idx="0"/><cs:fontRef idx="minor"><a:schemeClr val="tx1"><a:lumMod val="65000"/><a:lumOff val="35000"/></a:schemeClr></cs:fontRef><cs:defRPr sz="1862"/></cs:title>
-<cs:trendline><cs:lnRef idx="0"><cs:styleClr val="auto"/></cs:lnRef>
-<cs:fillRef idx="0"/><cs:effectRef idx="0"/><cs:fontRef idx="minor"><a:schemeClr val="tx1"/></cs:fontRef><cs:spPr><a:ln w="19050" cap="rnd"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:prstDash val="sysDash"/></a:ln></cs:spPr></cs:trendline>
-<cs:trendlineLabel><cs:lnRef idx="0"/><cs:fillRef idx="0"/><cs:effectRef idx="0"/><cs:fontRef idx="minor"><a:schemeClr val="tx1"><a:lumMod val="65000"/><a:lumOff val="35000"/></a:schemeClr></cs:fontRef><cs:defRPr sz="1197"/></cs:trendlineLabel>
-<cs:upBar><cs:lnRef idx="0"/><cs:fillRef idx="0"/><cs:effectRef idx="0"/><cs:fontRef idx="minor"><a:schemeClr val="dk1"/></cs:fontRef><cs:spPr><a:solidFill><a:schemeClr val="lt1"/></a:solidFill><a:ln w="9525"><a:solidFill><a:schemeClr val="tx1"><a:lumMod val="15000"/><a:lumOff val="85000"/></a:schemeClr></a:solidFill></a:ln></cs:spPr></cs:upBar>
-<cs:valueAxis><cs:lnRef idx="0"/><cs:fillRef idx="0"/><cs:effectRef idx="0"/><cs:fontRef idx="minor"><a:schemeClr val="tx1"><a:lumMod val="65000"/><a:lumOff val="35000"/></a:schemeClr></cs:fontRef><cs:defRPr sz="1197"/></cs:valueAxis>
-<cs:wall><cs:lnRef idx="0"/><cs:fillRef idx="0"/><cs:effectRef idx="0"/><cs:fontRef idx="minor"><a:schemeClr val="tx1"/></cs:fontRef></cs:wall></cs:chartStyle>'''
-    return xml.encode("utf-8")
+def _chart_ex_style_xml(
+    chart_type: str,
+    chart_style: dict[str, str | None],
+    text_sizes: dict[str, int] | None = None,
+) -> bytes:
+    """Resolve ChartEx style entries in schema order against the authored surface."""
+    sizes = text_sizes or _chart_text_sizes(chart_style)
+    face = _font_face_xml(chart_style.get("font_face"))
+    fill = chart_style.get("chart_fill")
+    text = chart_style.get("text_color") or "404040"
+    if fill:
+        text = _readable_ink(fill, [text])
+    surface = fill or ("000000" if _relative_luminance(text) > 0.5 else "FFFFFF")
+    grid = chart_style.get("grid_color", _mix(surface, text, 0.2))
+    axis = chart_style.get("axis_color", grid)
+    connector = chart_style.get("series_line_color", _mix(grid or surface, text, 0.22))
+    ink = f'<a:srgbClr val="{text}"/>'
+    inside = '<a:schemeClr val="lt1"/>'
+    label = ink if chart_type == "waterfall" else inside
+    auto = '<cs:styleClr val="auto"/>'
+    point = '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>'
+    edge = "<a:noFill/>" if chart_type == "waterfall" else f"<a:solidFill>{inside}</a:solidFill>"
+    parts = [
+        '<cs:chartStyle xmlns:cs="http://schemas.microsoft.com/office/drawing/2012/chartStyle" '
+        'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" id="410">'
+    ]
+
+    def line(color: str | None, width: int = 9525) -> str:
+        return f'<a:ln w="{width}">{_solid_fill_xml(color)}<a:round/></a:ln>'
+
+    def entry(
+        name: str, shape: str = "", size: str = "", *, color: str = ink,
+        auto_fill: bool = False, auto_line: bool = False, body: str = "",
+    ) -> None:
+        mods = ' mods="allowNoFillOverride allowNoLineOverride"' if name.endswith(("Area", "Area3D")) else ""
+        parts.append(
+            f'<cs:{name}{mods}><cs:lnRef idx="0">{auto if auto_line else ""}</cs:lnRef>'
+            f'<cs:fillRef idx="0">{auto if auto_fill else ""}</cs:fillRef><cs:effectRef idx="0"/>'
+            f'<cs:fontRef idx="minor">{color}</cs:fontRef>'
+        )
+        if shape:
+            parts.append(f"<cs:spPr>{shape}</cs:spPr>")
+        if size:
+            parts.append(f'<cs:defRPr sz="{sizes[size]}">{face}</cs:defRPr>')
+        parts.append(f"{body}</cs:{name}>")
+
+    entry("axisTitle", size="axis_title")
+    entry("categoryAxis", line(axis), "axis")
+    entry("chartArea", _solid_fill_xml(fill) + "<a:ln><a:noFill/></a:ln>", "base")
+    entry("dataLabel", size="base", color=label)
+    entry(
+        "dataLabelCallout", _solid_fill_xml(surface) + line(grid), "base",
+        body=('<cs:bodyPr rot="0" spcFirstLastPara="1" vertOverflow="clip" horzOverflow="clip" '
+              'vert="horz" wrap="square" lIns="36576" tIns="18288" rIns="36576" bIns="18288" '
+              'anchor="ctr" anchorCtr="1"><a:spAutoFit/></cs:bodyPr>'),
+    )
+    entry("dataPoint", point + f'<a:ln w="19050">{edge}</a:ln>', auto_fill=True)
+    entry("dataPoint3D", point, auto_fill=True)
+    stroke = f'<a:ln w="28575" cap="rnd">{point}<a:round/></a:ln>'
+    entry("dataPointLine", stroke, auto_line=True)
+    entry("dataPointMarker", point + f'<a:ln w="9525">{edge}</a:ln>', auto_fill=True)
+    parts.append('<cs:dataPointMarkerLayout symbol="circle" size="5"/>')
+    entry("dataPointWireframe", stroke, auto_line=True)
+    entry("dataTable", line(grid), "base")
+    entry("downBar", _solid_fill_xml(text) + line(axis))
+    entry("dropLine", line(connector))
+    entry("errorBar", line(axis))
+    entry("floor")
+    entry("gridlineMajor", line(grid, 6350))
+    entry("gridlineMinor", line(grid, 3175))
+    entry("hiLoLine", line(axis))
+    entry("leaderLine", line(connector))
+    entry("legend", size="legend")
+    entry("plotArea")
+    entry("plotArea3D")
+    entry("seriesAxis", line(axis), "axis")
+    entry("seriesLine", line(connector))
+    entry("title", size="title")
+    entry("trendline", f'<a:ln w="19050" cap="rnd">{point}<a:prstDash val="sysDash"/></a:ln>', auto_line=True)
+    entry("trendlineLabel", size="base")
+    entry("upBar", _solid_fill_xml(surface) + line(axis))
+    entry("valueAxis", line(axis), "axis")
+    entry("wall")
+    parts.append("</cs:chartStyle>")
+    return "".join(parts).encode("utf-8")
 
 
 def _chart_ex_colors_xml(payload: dict[str, Any]) -> bytes:

@@ -182,6 +182,9 @@ class ChartExPayloadGuardTests(unittest.TestCase):
                 extra = {key: value}
                 if scope:
                     extra = {scope: extra}
+                if kind == "waterfall" and key in {"grid_color", "gridlineColor"}:
+                    self.assertEqual(_chart_data({**payload, **extra})["type"], "waterfall")
+                    continue
                 with self.subTest(kind=kind, key=key), self.assertRaisesRegex(
                     RuntimeError, rf"{key}.*classic charts only",
                 ):

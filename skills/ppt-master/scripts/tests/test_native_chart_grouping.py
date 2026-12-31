@@ -134,6 +134,91 @@ class NativeChartGroupingTests(unittest.TestCase):
                 color = style_xml.find("{*}dataLabel/{*}fontRef/{*}srgbClr")
                 self.assertEqual(color.get("val"), "FEDCBA" if fill else "404040")
 
+    def test_waterfall_style_applies_authored_ink_fonts_and_strokes(self) -> None:
+        style = {
+            "chart_area_fill": "#051C2C", "text_color": "#EFF7FF", "grid_color": "#243948",
+            "axis_color": "#536778", "series_line_color": "#73879A", "font_family": "Arial",
+            "font_size": 12, "axis_font_size": 10, "legend_font_size": 14, "title_font_size": 20,
+        }
+        _, _, ctx = self._convert(_marker(_payload(type="waterfall", style=style)))
+        xml = ET.fromstring(ctx.package_files["ppt/charts/style101.xml"])
+        self.assertIsNone(xml.find('.//a:schemeClr[@val="tx1"]', NS))
+        for role, size in (
+            ("categoryAxis", 750), ("valueAxis", 750), ("axisTitle", 750), ("legend", 1050),
+            ("title", 1500), ("chartArea", 900), ("dataLabel", 900),
+        ):
+            entry = xml.find(f"{{*}}{role}")
+            self.assertEqual(entry.find("{*}fontRef/a:srgbClr", NS).get("val"), "EFF7FF")
+            props = entry.find("{*}defRPr")
+            self.assertEqual(props.get("sz"), str(size))
+            self.assertEqual(props.find("a:latin", NS).get("typeface"), "Arial")
+        for role, color in (
+            ("categoryAxis", "536778"), ("valueAxis", "536778"), ("gridlineMajor", "243948"),
+            ("gridlineMinor", "243948"), ("seriesLine", "73879A"),
+        ):
+            line = xml.find(f"{{*}}{role}/{{*}}spPr/a:ln/a:solidFill/a:srgbClr", NS)
+            self.assertEqual(line.get("val"), color)
+
+    def test_waterfall_defaults_contrast_with_light_and_dark_surfaces(self) -> None:
+        for fill, ink in (("#FFFFFF", "404040"), ("#051C2C", "FFFFFF")):
+            with self.subTest(fill=fill):
+                elem = _marker(_payload(type="waterfall", style={"chart_fill": fill}))
+                _, _, ctx = self._convert(elem)
+                xml = ET.fromstring(ctx.package_files["ppt/charts/style101.xml"])
+                self.assertEqual(xml.find("{*}categoryAxis/{*}fontRef/a:srgbClr", NS).get("val"), ink)
+                for role in ("gridlineMajor", "seriesLine"):
+                    color = xml.find(f"{{*}}{role}/{{*}}spPr/a:ln/a:solidFill/a:srgbClr", NS).get("val")
+                    self.assertTrue(all((n < 150 if ink == "FFFFFF" else n > 150) for n in bytes.fromhex(color)))
+
+    def test_waterfall_independent_value_axis_and_grid(self) -> None:
+        for labels in (False, True):
+            for grid in (False, True):
+                with self.subTest(labels=labels, grid=grid):
+                    axes = {"value": {"visible": labels, "major_gridlines": grid}}
+                    _, _, ctx = self._convert(_marker(_payload(type="waterfall", axes=axes)))
+                    xml = ET.fromstring(ctx.package_files["ppt/charts/chartEx101.xml"])
+                    self.assertIsNotNone(xml.find('.//cx:axis[@id="0"]/cx:tickLabels', NS))
+                    axis = xml.find('.//cx:axis[@id="1"]', NS)
+                    self.assertEqual(axis.get("hidden"), None if labels or grid else "1")
+                    self.assertIsNotNone(axis.find("cx:valScaling", NS))
+                    self.assertEqual(axis.find("cx:tickLabels", NS) is not None, labels)
+                    self.assertEqual(axis.find("cx:majorGridlines", NS) is not None, grid)
+                    if grid and not labels:
+                        self.assertIsNotNone(axis.find("cx:spPr/a:ln/a:noFill", NS))
+
+    def test_waterfall_svg_ticks_and_grid_exclude_baseline_and_connectors(self) -> None:
+        from svg_to_pptx.native_objects import native_object_projection_warnings
+
+        for ticks, grid, hide in ((False, False, False), (True, True, False), (True, False, True)):
+            elem = _marker(_payload(type="waterfall", **({"show_value_axis_labels": False} if hide else {})))
+            elem.attrib.pop("data-pptx-native-authority")
+            elem.remove(elem[1])
+            elem.remove(elem[1])
+            group = ET.SubElement(elem, "g", {"font-family": "Arial", "font-size": "11", "fill": "#EDF7FC"})
+            for x, text in (("180", "1"), ("350", "2")):
+                ET.SubElement(group, "text", {"x": x, "y": "190", "text-anchor": "middle"}).text = text
+            for x, y, right in ((130, 300, 480), (200, 250, 275), (124, 220, 130), (124, 140, 130)):
+                ET.SubElement(group, "line", dict(x1=str(x), x2=str(right), y1=str(y), y2=str(y), stroke="#586676"))
+            if ticks:
+                for y, text in ((300, "0"), (220, "2"), (140, "4")):
+                    ET.SubElement(group, "text", {"x": "122", "y": str(y), "text-anchor": "end"}).text = text
+            if grid:
+                ET.SubElement(group, "path", {"id": "major-grid", "d": "M130 220H480", "stroke": "#234567"})
+            stamp_native_fallback_baseline(elem)
+            if not hide:
+                self.assertEqual(native_object_projection_warnings(elem), [])
+            _, _, ctx = self._convert(elem)
+            xml = ET.fromstring(ctx.package_files["ppt/charts/chartEx101.xml"])
+            axis = xml.find('.//cx:axis[@id="1"]', NS)
+            self.assertEqual(axis.find("cx:tickLabels", NS) is not None, ticks and not hide)
+            self.assertEqual(axis.find("cx:majorGridlines", NS) is not None, grid)
+            style = ET.fromstring(ctx.package_files["ppt/charts/style101.xml"])
+            self.assertEqual(style.find("{*}categoryAxis/{*}defRPr").get("sz"), "820")
+            if grid:
+                self.assertEqual(float(axis.find("cx:valScaling", NS).get("majorUnit")), 2)
+                self.assertEqual(style.find("{*}gridlineMajor//a:srgbClr", NS).get("val"), "EDF7FC")
+                self.assertEqual(style.find("{*}gridlineMajor/{*}spPr//a:srgbClr", NS).get("val"), "234567")
+
     def test_chartex_has_one_title_and_distinct_annotations(self) -> None:
         _, root, ctx = self._convert(_marker(_payload(
             type="funnel", values=[25, 10], title="Title", subtitle="Sub", caption="Caption",
