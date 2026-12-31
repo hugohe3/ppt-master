@@ -380,17 +380,66 @@ def _export_slide_root(pptx_path: Path, slide_index: int):
         return _read_xml(archive, ref.part_name)
 
 
+def _round_chart_companions(pptx_path: Path, page: dict, root, texts: dict[str, str]) -> set[str]:
+    """Match editable pie legend and center notes to their own chart cache, once per label."""
+    import zipfile
+
+    from pptx_ooxml.ooxml import (
+        NS,
+        _normalize_part,
+        _parse_slide_refs,
+        _read_xml,
+        _slide_relationships,
+    )
+
+    charts = {c["chart_id"]: c for c in page["charts"] if c["chart_type"] in {"pieChart", "doughnutChart"}}
+    if not charts:
+        return set()
+    prefix = f"s{page['slide_index']:02d}_"
+    matched = set()
+    with zipfile.ZipFile(pptx_path) as archive:
+        ref = next(r for r in _parse_slide_refs(archive) if r.index == page["slide_index"])
+        rels = _slide_relationships(archive, ref.rels_name)
+        for group in root.findall(".//p:grpSp", NS):
+            frames = group.findall("p:graphicFrame", NS)
+            if len(frames) != 1:
+                continue
+            props = frames[0].find("p:nvGraphicFramePr/p:cNvPr", NS)
+            node = frames[0].find(".//c:chart", NS)
+            if props is None or node is None:
+                continue
+            chart = charts.get(prefix + "ch" + props.get("id", ""))
+            rel = rels.get(node.get(f"{{{NS['r']}}}id"))
+            if not chart or not rel:
+                continue
+            part = _read_xml(archive, _normalize_part(rel["target"], ref.part_name))
+            if part.find("c:chart/c:legend", NS) is not None:
+                continue
+            # The renderer substitutes positioned notes for the native legend.
+            # Cache labels still own the data. Never exempt arbitrary siblings.
+            labels = Counter(_compact(str(c)) for c in chart["categories"] if c is not None)
+            labels.update(_compact(s.get("name")) for s in chart["series"] if s.get("name"))
+            for shape in group.findall("p:sp/p:nvSpPr/p:cNvPr", NS):
+                shape_id = shape.get("id", "")
+                slot = prefix + "sh" + shape_id
+                word = _compact(texts.get(slot, ""))
+                if shape.get("name") == f"Chart Note {shape_id}" and word and labels[word]:
+                    matched.add(slot)
+                    labels[word] -= 1
+    return matched
+
+
 def _shape_chart_label_slots(
     pptx_path: Path, page: dict, charts: list[dict],
 ) -> set[str]:
-    """Find complete numeric shape labels inside an evidenced chart region."""
+    """Find numeric rendering labels and cache-backed round-chart companions."""
     from pptx_ooxml.ooxml import NS
 
     slide_index = page["slide_index"]
     slots = page["text_blocks"]
     texts = {slot["slot_id"]: slot.get("text", "").strip() for slot in slots if slot.get("slot_id")}
     numbers = {key for key, text in texts.items() if _CHART_NUMBER_RE.fullmatch(text)}
-    if not numbers:
+    if not numbers and not page["charts"]:
         return set()
 
     # The analyzer flattens group ancestry. Join its visible slots to shape IDs
@@ -402,7 +451,7 @@ def _shape_chart_label_slots(
     ]
     prefix = f"s{slide_index:02d}_sh"
     native_frames = {c["chart_id"] for c in page["charts"]}
-    eligible: set[str] = set()
+    eligible = _round_chart_companions(pptx_path, page, root, texts)
     protected: set[str] = set()
     grouped = set()
     for shape in root.findall(".//p:sp", NS):
@@ -583,7 +632,7 @@ def _missing_strings(frozen: list[str], parts: list[str]) -> list[str] | None:
 
 
 def _verified_text_parts(pptx_path: Path, page: dict, charts: list[dict], frozen: list[str]) -> list[str]:
-    """Exclude chart rendering labels while keeping frozen numeric text and its multiplicity."""
+    """Exclude chart rendering labels while keeping every frozen text occurrence."""
     parts = [_compact(t) for t in _frozen_strings(page)]
     if not (charts or page["charts"]) or not (Counter("".join(parts)) - Counter(_compact("".join(frozen)))):
         return parts

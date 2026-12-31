@@ -259,6 +259,46 @@ class BeautifyVerifyTests(unittest.TestCase):
         row, _ = self._verify(True)
         self.assertEqual(row["unverified_chart_values"], 1)
 
+    def test_donut_cache_and_positioned_legend_count_once(self) -> None:
+        from svg_to_pptx.pptx_package.cli import main as export_main
+        from visualization_layout import render
+
+        data = ChartData()
+        data.categories = ["Retail", "Online"]
+        data.add_series("Orders", [22, 78])
+        self.before.add_chart(XL_CHART_TYPE.DOUGHNUT, Inches(1), Inches(1), Inches(7), Inches(4), data)
+        fragment = render(dict(
+            key="share", type="donut_chart", frame=[70, 120, 700, 440],
+            categories=["Retail", "Online"], series=[dict(name="Orders", values=[22, 78])],
+            center="100", center_title="Orders",
+        ))
+        page = self.root / "input" / "01.svg"
+        page.parent.mkdir()
+        page.write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">{fragment}</svg>',
+                        encoding="utf-8")
+        output = self.root / "native.pptx"
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as errors:
+            status = export_main([str(self.root), "--source", "input", "--quiet", "--primary-language", "en-US",
+                                  "--native-charts-and-tables", "-o", str(output)])
+        self.assertEqual(status, 0, errors.getvalue())
+        self.export = Presentation(output)
+        group = self.export.slides[0].shapes[0]
+        self.assertFalse(group.shapes[0].chart.has_legend)
+        self.assertEqual([s.text for s in group.shapes if s.has_text_frame].count("Retail"), 1)
+        self._verify(True)
+
+        group.shapes[0].chart.has_legend = True
+        self._verify(False)
+        group.shapes[0].chart.has_legend = False
+        _text(group.shapes, "Retail")
+        extra = group.shapes[-1]
+        extra.name = f"Chart Note {extra.shape_id}"
+        row, _ = self._verify(False)
+        self.assertEqual(row["added_chars"], len("Retail"))
+        _text(self.export.slides[0].shapes, "Online")
+        row, _ = self._verify(False)
+        self.assertEqual(row["added_chars"], len("RetailOnline"))
+
     def test_native_chart_companion_label_and_unrelated_page_number(self) -> None:
         _chart(self.before, "Budget", {"Sales": [314, 0.2]})
         group = self.after.add_group_shape()
