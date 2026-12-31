@@ -402,14 +402,12 @@ token-unavailable pages plus unique referenced files. Telemetry may be partial;
 it does not measure once-loaded references, source reads, or other session
 context.
 
-Common formats:
-- `ppt169`
-- `ppt43`
-- `xiaohongshu`
-- `moments`
-- `story`
-- `banner`
-- `a4`
+Registered formats (plus common aliases in `project_utils.CANVAS_FORMAT_ALIASES` and arbitrary custom `0 0 W H` viewBoxes):
+- Presentations: `ppt169`, `ppt43`, `ppt1610`
+- Social posts & verticals: `ig_portrait`, `xiaohongshu`, `moments`, `story`, `pinterest`
+- Covers, link cards & headers: `wechat`, `og_card`, `fb_cover`, `banner`, `youtube_banner`, `social_header`, `linkedin_banner`
+- Print, cards & e-commerce: `a4`, `a4_landscape`, `letter`, `letter_landscape`, `invitation`, `business_card`, `ecommerce_detail`
+- Displays & signage: `cinema219`, `ultrawide`, `rollup`
 
 Examples:
 

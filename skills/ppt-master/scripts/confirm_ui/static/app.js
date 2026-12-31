@@ -2213,11 +2213,11 @@
         return m ? { width: parseInt(m[1], 10), height: parseInt(m[2], 10) } : null;
     }
 
-    // PPT canvases (16:9 / 4:3) take the fixed per-reading-mode body px;
+    // PPT canvases (16:9 / 4:3 / 16:10) take the fixed per-reading-mode body px;
     // other canvases use the canvas-owned effective-span rule below.
     function isPptCanvas(canvasVal) {
         var id = String(canvasVal || "").toLowerCase();
-        return id === "ppt169" || id === "ppt43";
+        return id === "ppt169" || id === "ppt43" || id === "ppt1610";
     }
 
     // Mirror references/canvas-formats.md. Unrestricted uses the balanced

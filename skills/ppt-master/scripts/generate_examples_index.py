@@ -106,9 +106,8 @@ def generate_examples_index(examples_dir: str = 'examples') -> str:
     # Project list by format
     content.append("\n## [List] Project List\n")
 
-    # Define format display order
-    format_order = ['ppt169', 'ppt43', 'wechat',
-                    'xiaohongshu', 'moments', 'story', 'banner', 'a4']
+    # Define format display order from canonical registry
+    format_order = list(CANVAS_FORMATS.keys())
 
     for fmt_key in format_order:
         if fmt_key not in by_format:

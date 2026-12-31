@@ -171,7 +171,7 @@ CANVAS_FORMATS = {
         'width': 1280,
         'height': 720,
         'aspect_ratio': '16:9',
-        'use_case': 'Modern projectors, online presentations'
+        'use_case': 'Widescreen presentations, online meetings, keynote decks'
     },
     'ppt43': {
         'name': 'PPT 4:3',
@@ -180,16 +180,25 @@ CANVAS_FORMATS = {
         'width': 1024,
         'height': 768,
         'aspect_ratio': '4:3',
-        'use_case': 'Traditional projectors'
+        'use_case': 'Classic projectors, academic talks, legacy classrooms'
     },
-    'wechat': {
-        'name': 'WeChat Article Header',
-        'dimensions': '900×383',
-        'viewbox': '0 0 900 383',
-        'width': 900,
-        'height': 383,
-        'aspect_ratio': '2.35:1',
-        'use_case': 'WeChat article cover images'
+    'ppt1610': {
+        'name': 'PPT 16:10',
+        'dimensions': '1280×800',
+        'viewbox': '0 0 1280 800',
+        'width': 1280,
+        'height': 800,
+        'aspect_ratio': '16:10',
+        'use_case': 'MacBook displays, 16:10 venue projectors, lecture halls'
+    },
+    'ig_portrait': {
+        'name': 'Instagram Portrait 4:5',
+        'dimensions': '1080×1350',
+        'viewbox': '0 0 1080 1350',
+        'width': 1080,
+        'height': 1350,
+        'aspect_ratio': '4:5',
+        'use_case': 'Instagram feed portrait posts & carousels, LinkedIn/Facebook vertical posts'
     },
     'xiaohongshu': {
         'name': 'Xiaohongshu (RED)',
@@ -198,7 +207,7 @@ CANVAS_FORMATS = {
         'width': 1242,
         'height': 1660,
         'aspect_ratio': '3:4',
-        'use_case': 'Knowledge sharing, product reviews'
+        'use_case': 'Xiaohongshu (RED) vertical notes, Instagram 3:4 profile grid cards'
     },
     'moments': {
         'name': 'WeChat Moments / IG',
@@ -207,7 +216,7 @@ CANVAS_FORMATS = {
         'width': 1080,
         'height': 1080,
         'aspect_ratio': '1:1',
-        'use_case': 'Social media square images'
+        'use_case': 'WeChat Moments 9-grid, Instagram/LinkedIn/Facebook square posts'
     },
     'story': {
         'name': 'Story / TikTok',
@@ -216,7 +225,43 @@ CANVAS_FORMATS = {
         'width': 1080,
         'height': 1920,
         'aspect_ratio': '9:16',
-        'use_case': 'Short video covers, stories'
+        'use_case': 'Instagram Story & Reels, TikTok, Douyin, WeChat Channels, YouTube Shorts'
+    },
+    'pinterest': {
+        'name': 'Pinterest Pin / Poster 2:3',
+        'dimensions': '1000×1500',
+        'viewbox': '0 0 1000 1500',
+        'width': 1000,
+        'height': 1500,
+        'aspect_ratio': '2:3',
+        'use_case': 'Pinterest pins, 2:3 vertical event, movie, and exhibition posters'
+    },
+    'wechat': {
+        'name': 'WeChat Article Header',
+        'dimensions': '900×383',
+        'viewbox': '0 0 900 383',
+        'width': 900,
+        'height': 383,
+        'aspect_ratio': '2.35:1',
+        'use_case': 'WeChat Official Account cover headers (center 383×383 share crop)'
+    },
+    'og_card': {
+        'name': 'Social Link Card (OG)',
+        'dimensions': '1200×630',
+        'viewbox': '0 0 1200 630',
+        'width': 1200,
+        'height': 630,
+        'aspect_ratio': '1.91:1',
+        'use_case': 'OpenGraph link previews, X (Twitter), LinkedIn, and Facebook link cards'
+    },
+    'fb_cover': {
+        'name': 'Facebook Cover',
+        'dimensions': '820×312',
+        'viewbox': '0 0 820 312',
+        'width': 820,
+        'height': 312,
+        'aspect_ratio': '2.63:1',
+        'use_case': 'Facebook page & profile cover banners (center 640×312 mobile safe zone)'
     },
     'banner': {
         'name': 'Landscape Banner',
@@ -225,7 +270,34 @@ CANVAS_FORMATS = {
         'width': 1920,
         'height': 1080,
         'aspect_ratio': '16:9',
-        'use_case': 'Web banners, large screen displays'
+        'use_case': 'Full HD web banners, YouTube/Bilibili covers, large digital signage'
+    },
+    'youtube_banner': {
+        'name': 'YouTube Channel Art',
+        'dimensions': '2560×1440',
+        'viewbox': '0 0 2560 1440',
+        'width': 2560,
+        'height': 1440,
+        'aspect_ratio': '16:9',
+        'use_case': 'YouTube channel banner art (center 1546×423 cross-device safe zone)'
+    },
+    'social_header': {
+        'name': 'Social / Email Header 3:1',
+        'dimensions': '1500×500',
+        'viewbox': '0 0 1500 500',
+        'width': 1500,
+        'height': 500,
+        'aspect_ratio': '3:1',
+        'use_case': 'X (Twitter) & Weibo profile headers, email newsletter banners, web strips'
+    },
+    'linkedin_banner': {
+        'name': 'LinkedIn Banner 4:1',
+        'dimensions': '1584×396',
+        'viewbox': '0 0 1584 396',
+        'width': 1584,
+        'height': 396,
+        'aspect_ratio': '4:1',
+        'use_case': 'LinkedIn personal profile & company cover banners'
     },
     'a4': {
         'name': 'A4 Print',
@@ -233,8 +305,89 @@ CANVAS_FORMATS = {
         'viewbox': '0 0 1240 1754',
         'width': 1240,
         'height': 1754,
+        'aspect_ratio': '1:√2',
+        'use_case': 'A4 portrait print flyers, handouts, brochures, PDF reports'
+    },
+    'a4_landscape': {
+        'name': 'A4 Landscape',
+        'dimensions': '1754×1240',
+        'viewbox': '0 0 1754 1240',
+        'width': 1754,
+        'height': 1240,
         'aspect_ratio': '√2:1',
-        'use_case': 'Print documents, PDF export'
+        'use_case': 'A4 landscape brochures, exhibition guides, certificates, printed decks'
+    },
+    'letter': {
+        'name': 'US Letter Portrait',
+        'dimensions': '1275×1650',
+        'viewbox': '0 0 1275 1650',
+        'width': 1275,
+        'height': 1650,
+        'aspect_ratio': '17:22',
+        'use_case': 'US Letter (8.5×11 in) portrait flyers, resumes, handouts, reports'
+    },
+    'letter_landscape': {
+        'name': 'US Letter Landscape',
+        'dimensions': '1650×1275',
+        'viewbox': '0 0 1650 1275',
+        'width': 1650,
+        'height': 1275,
+        'aspect_ratio': '22:17',
+        'use_case': 'US Letter (11×8.5 in) landscape brochures, certificates, handouts'
+    },
+    'invitation': {
+        'name': 'Invitation / Card 5:7',
+        'dimensions': '1050×1470',
+        'viewbox': '0 0 1050 1470',
+        'width': 1050,
+        'height': 1470,
+        'aspect_ratio': '5:7',
+        'use_case': 'Invitations (5×7 in), greeting cards, postcards, menus, program cards'
+    },
+    'business_card': {
+        'name': 'Business Card',
+        'dimensions': '1050×600',
+        'viewbox': '0 0 1050 600',
+        'width': 1050,
+        'height': 600,
+        'aspect_ratio': '7:4',
+        'use_case': 'Business cards (3.5×2 in / 90×54 mm), event badges, name cards'
+    },
+    'ecommerce_detail': {
+        'name': 'E-Commerce Detail / Rack 1:2',
+        'dimensions': '750×1500',
+        'viewbox': '0 0 750 1500',
+        'width': 750,
+        'height': 1500,
+        'aspect_ratio': '1:2',
+        'use_case': 'Taobao/Tmall/JD product detail modules, mobile promo cards, DL flyers'
+    },
+    'cinema219': {
+        'name': 'Cinema / Wide 21:9',
+        'dimensions': '1680×720',
+        'viewbox': '0 0 1680 720',
+        'width': 1680,
+        'height': 720,
+        'aspect_ratio': '21:9',
+        'use_case': '21:9 ultra-wide monitors, cinema keynotes, panoramic hero displays'
+    },
+    'ultrawide': {
+        'name': 'Ultra-Wide LED 32:9',
+        'dimensions': '2560×720',
+        'viewbox': '0 0 2560 720',
+        'width': 2560,
+        'height': 720,
+        'aspect_ratio': '32:9',
+        'use_case': 'Dual-16:9 stage backdrops, conference main screens, exhibition LED scrolls'
+    },
+    'rollup': {
+        'name': 'Roll-Up Standee / Infographic 2:5',
+        'dimensions': '800×2000',
+        'viewbox': '0 0 800 2000',
+        'width': 800,
+        'height': 2000,
+        'aspect_ratio': '2:5',
+        'use_case': 'Offline roll-up standees (80×200 cm), Canva vertical infographics, long scrolls'
     }
 }
 
@@ -447,15 +600,31 @@ LAYOUT_MARGINS = {
         'bottom': 50,
         'left': 50,
         'content_width': 924,
-        'content_height': 608
+        'content_height': 668
+    },
+    'ppt1610': {
+        'top': 60,
+        'right': 60,
+        'bottom': 60,
+        'left': 60,
+        'content_width': 1160,
+        'content_height': 680
+    },
+    'ig_portrait': {
+        'top': 70,
+        'right': 70,
+        'bottom': 110,
+        'left': 70,
+        'content_width': 940,
+        'content_height': 1170
     },
     'xiaohongshu': {
         'top': 80,
         'right': 60,
-        'bottom': 80,
+        'bottom': 120,
         'left': 60,
         'content_width': 1122,
-        'content_height': 1500
+        'content_height': 1460
     },
     'moments': {
         'top': 60,
@@ -467,11 +636,19 @@ LAYOUT_MARGINS = {
     },
     'story': {
         'top': 120,
-        'right': 60,
+        'right': 80,
         'bottom': 180,
-        'left': 60,
-        'content_width': 960,
+        'left': 80,
+        'content_width': 920,
         'content_height': 1620
+    },
+    'pinterest': {
+        'top': 70,
+        'right': 60,
+        'bottom': 90,
+        'left': 60,
+        'content_width': 880,
+        'content_height': 1340
     },
     'wechat': {
         'top': 40,
@@ -480,6 +657,134 @@ LAYOUT_MARGINS = {
         'left': 40,
         'content_width': 820,
         'content_height': 303
+    },
+    'og_card': {
+        'top': 50,
+        'right': 60,
+        'bottom': 50,
+        'left': 60,
+        'content_width': 1080,
+        'content_height': 530
+    },
+    'fb_cover': {
+        'top': 32,
+        'right': 90,
+        'bottom': 32,
+        'left': 90,
+        'content_width': 640,
+        'content_height': 248
+    },
+    'banner': {
+        'top': 80,
+        'right': 96,
+        'bottom': 80,
+        'left': 96,
+        'content_width': 1728,
+        'content_height': 920
+    },
+    'youtube_banner': {
+        'top': 509,
+        'right': 507,
+        'bottom': 508,
+        'left': 507,
+        'content_width': 1546,
+        'content_height': 423
+    },
+    'social_header': {
+        'top': 45,
+        'right': 80,
+        'bottom': 45,
+        'left': 80,
+        'content_width': 1340,
+        'content_height': 410
+    },
+    'linkedin_banner': {
+        'top': 40,
+        'right': 80,
+        'bottom': 40,
+        'left': 80,
+        'content_width': 1424,
+        'content_height': 316
+    },
+    'a4': {
+        'top': 80,
+        'right': 75,
+        'bottom': 80,
+        'left': 75,
+        'content_width': 1090,
+        'content_height': 1594
+    },
+    'a4_landscape': {
+        'top': 75,
+        'right': 80,
+        'bottom': 75,
+        'left': 80,
+        'content_width': 1594,
+        'content_height': 1090
+    },
+    'letter': {
+        'top': 80,
+        'right': 75,
+        'bottom': 80,
+        'left': 75,
+        'content_width': 1125,
+        'content_height': 1490
+    },
+    'letter_landscape': {
+        'top': 75,
+        'right': 80,
+        'bottom': 75,
+        'left': 80,
+        'content_width': 1490,
+        'content_height': 1125
+    },
+    'invitation': {
+        'top': 75,
+        'right': 70,
+        'bottom': 75,
+        'left': 70,
+        'content_width': 910,
+        'content_height': 1320
+    },
+    'business_card': {
+        'top': 45,
+        'right': 55,
+        'bottom': 45,
+        'left': 55,
+        'content_width': 940,
+        'content_height': 510
+    },
+    'ecommerce_detail': {
+        'top': 60,
+        'right': 45,
+        'bottom': 60,
+        'left': 45,
+        'content_width': 660,
+        'content_height': 1380
+    },
+    'cinema219': {
+        'top': 56,
+        'right': 84,
+        'bottom': 56,
+        'left': 84,
+        'content_width': 1512,
+        'content_height': 608
+    },
+    'ultrawide': {
+        'top': 48,
+        'right': 96,
+        'bottom': 48,
+        'left': 96,
+        'content_width': 2368,
+        'content_height': 624
+    },
+    'rollup': {
+        'top': 80,
+        'right': 60,
+        'bottom': 200,
+        'left': 60,
+        'content_width': 680,
+        'content_height': 1720
     },
 }
 

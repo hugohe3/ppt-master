@@ -47,11 +47,17 @@ except ImportError:
             'viewbox': '0 0 1024 768',
             'aspect_ratio': '4:3'
         },
-        'wechat': {
-            'name': 'WeChat Article Header',
-            'dimensions': '900×383',
-            'viewbox': '0 0 900 383',
-            'aspect_ratio': '2.35:1'
+        'ppt1610': {
+            'name': 'PPT 16:10',
+            'dimensions': '1280×800',
+            'viewbox': '0 0 1280 800',
+            'aspect_ratio': '16:10'
+        },
+        'ig_portrait': {
+            'name': 'Instagram Portrait 4:5',
+            'dimensions': '1080×1350',
+            'viewbox': '0 0 1080 1350',
+            'aspect_ratio': '4:5'
         },
         'xiaohongshu': {
             'name': 'Xiaohongshu (RED)',
@@ -71,26 +77,211 @@ except ImportError:
             'viewbox': '0 0 1080 1920',
             'aspect_ratio': '9:16'
         },
+        'pinterest': {
+            'name': 'Pinterest Pin / Poster 2:3',
+            'dimensions': '1000×1500',
+            'viewbox': '0 0 1000 1500',
+            'aspect_ratio': '2:3'
+        },
+        'wechat': {
+            'name': 'WeChat Article Header',
+            'dimensions': '900×383',
+            'viewbox': '0 0 900 383',
+            'aspect_ratio': '2.35:1'
+        },
+        'og_card': {
+            'name': 'Social Link Card (OG)',
+            'dimensions': '1200×630',
+            'viewbox': '0 0 1200 630',
+            'aspect_ratio': '1.91:1'
+        },
+        'fb_cover': {
+            'name': 'Facebook Cover',
+            'dimensions': '820×312',
+            'viewbox': '0 0 820 312',
+            'aspect_ratio': '2.63:1'
+        },
         'banner': {
             'name': 'Landscape Banner',
             'dimensions': '1920×1080',
             'viewbox': '0 0 1920 1080',
             'aspect_ratio': '16:9'
         },
+        'youtube_banner': {
+            'name': 'YouTube Channel Art',
+            'dimensions': '2560×1440',
+            'viewbox': '0 0 2560 1440',
+            'aspect_ratio': '16:9'
+        },
+        'social_header': {
+            'name': 'Social / Email Header 3:1',
+            'dimensions': '1500×500',
+            'viewbox': '0 0 1500 500',
+            'aspect_ratio': '3:1'
+        },
+        'linkedin_banner': {
+            'name': 'LinkedIn Banner 4:1',
+            'dimensions': '1584×396',
+            'viewbox': '0 0 1584 396',
+            'aspect_ratio': '4:1'
+        },
         'a4': {
             'name': 'A4 Print',
             'dimensions': '1240×1754',
             'viewbox': '0 0 1240 1754',
+            'aspect_ratio': '1:√2'
+        },
+        'a4_landscape': {
+            'name': 'A4 Landscape',
+            'dimensions': '1754×1240',
+            'viewbox': '0 0 1754 1240',
             'aspect_ratio': '√2:1'
+        },
+        'letter': {
+            'name': 'US Letter Portrait',
+            'dimensions': '1275×1650',
+            'viewbox': '0 0 1275 1650',
+            'aspect_ratio': '17:22'
+        },
+        'letter_landscape': {
+            'name': 'US Letter Landscape',
+            'dimensions': '1650×1275',
+            'viewbox': '0 0 1650 1275',
+            'aspect_ratio': '22:17'
+        },
+        'invitation': {
+            'name': 'Invitation / Card 5:7',
+            'dimensions': '1050×1470',
+            'viewbox': '0 0 1050 1470',
+            'aspect_ratio': '5:7'
+        },
+        'business_card': {
+            'name': 'Business Card',
+            'dimensions': '1050×600',
+            'viewbox': '0 0 1050 600',
+            'aspect_ratio': '7:4'
+        },
+        'ecommerce_detail': {
+            'name': 'E-Commerce Detail / Rack 1:2',
+            'dimensions': '750×1500',
+            'viewbox': '0 0 750 1500',
+            'aspect_ratio': '1:2'
+        },
+        'cinema219': {
+            'name': 'Cinema / Wide 21:9',
+            'dimensions': '1680×720',
+            'viewbox': '0 0 1680 720',
+            'aspect_ratio': '21:9'
+        },
+        'ultrawide': {
+            'name': 'Ultra-Wide LED 32:9',
+            'dimensions': '2560×720',
+            'viewbox': '0 0 2560 720',
+            'aspect_ratio': '32:9'
+        },
+        'rollup': {
+            'name': 'Roll-Up Standee / Infographic 2:5',
+            'dimensions': '800×2000',
+            'viewbox': '0 0 800 2000',
+            'aspect_ratio': '2:5'
         }
     }
 
 CANVAS_FORMAT_ALIASES = {
+    '16:9': 'ppt169',
+    '16x9': 'ppt169',
+    '4:3': 'ppt43',
+    '4x3': 'ppt43',
+    '16:10': 'ppt1610',
+    '16x10': 'ppt1610',
+    'ig_45': 'ig_portrait',
+    'ig45': 'ig_portrait',
+    'ig_feed': 'ig_portrait',
+    'instagram_portrait': 'ig_portrait',
+    'instagram_feed': 'ig_portrait',
+    'ins竖图': 'ig_portrait',
     'xhs': 'xiaohongshu',
+    'rednote': 'xiaohongshu',
+    '小红书': 'xiaohongshu',
     'wechat_moment': 'moments',
     'wechat-moment': 'moments',
+    'ig_square': 'moments',
+    'instagram_square': 'moments',
+    'taobao_main': 'moments',
+    'ecommerce_square': 'moments',
+    '电商主图': 'moments',
     '朋友圈': 'moments',
-    '小红书': 'xiaohongshu',
+    '方图': 'moments',
+    'reels': 'story',
+    'tiktok': 'story',
+    'douyin': 'story',
+    'shorts': 'story',
+    'ig_story': 'story',
+    'instagram_story': 'story',
+    '抖音': 'story',
+    '视频号': 'story',
+    '竖屏': 'story',
+    'pinterest_pin': 'pinterest',
+    'poster_23': 'pinterest',
+    'wechat_header': 'wechat',
+    'wechat_cover': 'wechat',
+    '公众号': 'wechat',
+    '公众号头图': 'wechat',
+    'opengraph': 'og_card',
+    'og_image': 'og_card',
+    'link_card': 'og_card',
+    'twitter_card': 'og_card',
+    'facebook_cover': 'fb_cover',
+    'fb_banner': 'fb_cover',
+    'youtube_thumbnail': 'banner',
+    'yt_thumb': 'banner',
+    'bilibili_cover': 'banner',
+    '横幅': 'banner',
+    'youtube_art': 'youtube_banner',
+    'yt_banner': 'youtube_banner',
+    'youtube_channel': 'youtube_banner',
+    'x_header': 'social_header',
+    'twitter_header': 'social_header',
+    'weibo_header': 'social_header',
+    'email_header': 'social_header',
+    'linkedin_cover': 'linkedin_banner',
+    'li_banner': 'linkedin_banner',
+    'a4_portrait': 'a4',
+    'a4_resume': 'a4',
+    'a4_flyer': 'a4',
+    'a4竖版': 'a4',
+    '简历': 'a4',
+    'a4-landscape': 'a4_landscape',
+    'a4横版': 'a4_landscape',
+    'us_letter': 'letter',
+    'letter_portrait': 'letter',
+    'us_letter_landscape': 'letter_landscape',
+    'letter-landscape': 'letter_landscape',
+    'greeting_card': 'invitation',
+    'postcard_57': 'invitation',
+    '邀请函': 'invitation',
+    '贺卡': 'invitation',
+    'name_card': 'business_card',
+    'business-card': 'business_card',
+    '名片': 'business_card',
+    'taobao_detail': 'ecommerce_detail',
+    'tmall_detail': 'ecommerce_detail',
+    'dl_flyer': 'ecommerce_detail',
+    '电商详情': 'ecommerce_detail',
+    '详情页': 'ecommerce_detail',
+    '21:9': 'cinema219',
+    '21x9': 'cinema219',
+    'widescreen_219': 'cinema219',
+    '32:9': 'ultrawide',
+    '32x9': 'ultrawide',
+    'led_ultrawide': 'ultrawide',
+    '超宽屏': 'ultrawide',
+    'standee': 'rollup',
+    'roll_up': 'rollup',
+    'roll-up': 'rollup',
+    'infographic': 'rollup',
+    '易拉宝': 'rollup',
+    '长图': 'rollup',
 }
 
 _DESIGN_SPEC_NAMES = (
@@ -145,31 +336,35 @@ def parse_project_name(dir_name: str) -> Dict[str, str]:
         except ValueError:
             pass
 
-    # Prefer parsing standard format: name_format_YYYYMMDD
-    full_match = re.match(r'^(?P<name>.+)_(?P<format>[a-z0-9_-]+)_(?P<date>\d{8})$', dir_name_lower)
-    if full_match:
-        raw_format = full_match.group('format')
-        normalized_format = normalize_canvas_format(raw_format)
-        if normalized_format in CANVAS_FORMATS:
-            result['format'] = normalized_format
-            result['format_name'] = CANVAS_FORMATS[normalized_format]['name']
-            result['name'] = dir_name[:len(full_match.group('name'))]
-            return result
+    # Strip optional trailing _YYYYMMDD, then match the longest canonical format
+    # suffix first so compound IDs (e.g. linkedin_banner, a4_landscape) never
+    # get shadowed by shorter suffixes (banner, a4).
+    base_name = re.sub(r'_\d{8}$', '', dir_name)
+    base_lower = base_name.lower()
 
-    # Fallback: only match trailing `_format` to avoid deleting parts of the project name
     sorted_formats = sorted(CANVAS_FORMATS.keys(), key=len, reverse=True)
     for fmt_key in sorted_formats:
-        if re.search(rf'_{re.escape(fmt_key)}(?:_\d{{8}})?$', dir_name_lower):
+        suffix = f'_{fmt_key}'
+        if base_lower.endswith(suffix) and len(base_name) > len(suffix):
             result['format'] = fmt_key
             result['format_name'] = CANVAS_FORMATS[fmt_key]['name']
-            break
+            result['name'] = base_name[:-len(suffix)]
+            return result
 
-    # Extract project name (only remove trailing date and format suffix)
-    name = re.sub(r'_\d{8}$', '', dir_name)
-    if result['format'] != 'unknown':
-        name = re.sub(rf'_{re.escape(result["format"])}$', '', name, flags=re.IGNORECASE)
-    result['name'] = name
+    # Dated directories may also carry a known format alias (e.g. name_xhs_YYYYMMDD)
+    if date_match:
+        sorted_aliases = sorted(CANVAS_FORMAT_ALIASES.keys(), key=len, reverse=True)
+        for alias in sorted_aliases:
+            suffix = f'_{alias}'
+            if base_lower.endswith(suffix) and len(base_name) > len(suffix):
+                canonical = normalize_canvas_format(alias)
+                if canonical in CANVAS_FORMATS:
+                    result['format'] = canonical
+                    result['format_name'] = CANVAS_FORMATS[canonical]['name']
+                    result['name'] = base_name[:-len(suffix)]
+                    return result
 
+    result['name'] = base_name
     return result
 
 
