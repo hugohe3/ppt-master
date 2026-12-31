@@ -142,6 +142,88 @@ class PreflightTests(unittest.TestCase):
         self.assertTrue(web_report.ok)
         self.assertEqual([item.package for item in web_report.advisory], ["curl_cffi"])
 
+    def _pdf_report(
+        self, *, version=None, module="pymupdf", tools=(), capabilities=("pdf-reference",),
+        sources=(), check_all=False,
+    ) -> preflight.PreflightReport:
+        def fake_version(name: str) -> str:
+            if name == "PyMuPDF":
+                if version is None:
+                    raise importlib.metadata.PackageNotFoundError(name)
+                return version
+            return "99.0.0"
+
+        def fake_import(name: str) -> object:
+            if name in {"pymupdf", "fitz"} and (version is None or name != module):
+                raise ImportError(name)
+            if name == "pathops":
+                return types.SimpleNamespace(
+                    Path=object, PathOp=object, PathVerb=object,
+                    FillType=object, PathOpsError=Exception, op=object, simplify=object,
+                )
+            if name == "google.genai":
+                return types.SimpleNamespace(types=types.SimpleNamespace(ImageConfig=lambda background: None))
+            return types.SimpleNamespace()
+
+        with patch.object(preflight.shutil, "which", side_effect=lambda cmd: cmd if cmd in tools else None):
+            return preflight.check_environment(
+                profile="quick", capabilities=capabilities, sources=sources, check_all=check_all,
+                version_getter=fake_version, importer=fake_import,
+            )
+
+    def test_pdf_reference_prefers_pymupdf_including_legacy_import(self) -> None:
+        args = preflight.build_parser().parse_args(["--require", "pdf-reference"])
+        for module, tools in (("pymupdf", ()), ("pymupdf", ("pdfinfo", "pdftoppm")), ("fitz", ())):
+            with self.subTest(module=module, tools=tools):
+                report = self._pdf_report(
+                    version="1.23.0", module=module, tools=tools, capabilities=iter(args.require),
+                )
+                self.assertTrue(report.ok, preflight.format_report(report))
+                self.assertFalse(any("Poppler" in warning for warning in report.warnings))
+
+    def test_pdf_reference_warns_on_poppler_without_requiring_pdffonts(self) -> None:
+        for version, module in ((None, None), ("1.22.0", "pymupdf"), ("1.23.0", None)):
+            with self.subTest(version=version, module=module):
+                report = self._pdf_report(version=version, module=module, tools=("pdfinfo", "pdftoppm"))
+                self.assertTrue(report.ok, preflight.format_report(report))
+                self.assertTrue(any("Poppler" in w and "raster" in w for w in report.warnings))
+
+    def test_pdf_reference_blocks_incomplete_poppler_and_unusable_pymupdf(self) -> None:
+        for tools in ((), ("pdfinfo",), ("pdftoppm",), ("pdffonts", "pdftoppm")):
+            with self.subTest(tools=tools):
+                report = self._pdf_report(tools=tools)
+                self.assertFalse(report.ok)
+                self.assertEqual([issue.package for issue in report.missing], ["PyMuPDF"])
+                rendered = preflight.format_report(report)
+                self.assertIn("pdfinfo", rendered)
+                self.assertIn("pdftoppm", rendered)
+                self.assertIn(report.install_command, rendered)
+        outdated = self._pdf_report(version="1.22.0")
+        self.assertFalse(outdated.ok)
+        self.assertIn("1.22.0", outdated.incompatible[0].reason)
+        self.assertIn("pdfinfo", preflight.format_report(outdated))
+
+    def test_pdf_conversion_and_all_stay_strict_even_with_poppler(self) -> None:
+        for options in (
+            {"sources": ("report.pdf",), "capabilities": ()},
+            {"sources": ("report.pdf",)},
+            {"capabilities": ("pdf",)},
+            {"capabilities": ("pdf-reference", "pdf")},
+            {"check_all": True, "capabilities": ()},
+            {"check_all": True},
+        ):
+            with self.subTest(options=options):
+                report = self._pdf_report(tools=("pdfinfo", "pdftoppm"), **options)
+                self.assertFalse(report.ok)
+                self.assertEqual([issue.package for issue in report.missing], ["PyMuPDF"])
+                self.assertFalse(any("Poppler" in warning for warning in report.warnings))
+
+    def test_quick_and_images_need_no_pdf_backend(self) -> None:
+        for sources in ((), ("cover.png", "chart.webp")):
+            with self.subTest(sources=sources):
+                report = self._pdf_report(capabilities=(), sources=sources)
+                self.assertTrue(report.ok, preflight.format_report(report))
+
     def test_cli_json_output_and_active_environment_pass(self) -> None:
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err):

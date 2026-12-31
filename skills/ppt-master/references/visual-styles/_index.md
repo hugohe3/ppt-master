@@ -91,7 +91,7 @@ A rendering describes inserted imagery. A visual style also shapes the whole pag
 
 ## 3. Multi-reference synthesis & editable `custom` projection
 
-When no user, brand, template or `inspect-reference` deck fixes the style, read **at least 3 relevant `visual-styles/<id>.md` leaves** with **no fixed upper cap**. Explore every relevant reference for the subject and page roles. Read every adopted leaf and give each a complementary role, such as grid, typographic hierarchy, schematic detail or evidence display. Synthesize **one dominant visual system**. Exploration does not require adoption.
+When no user, brand, template or `inspect-reference` input fixes the style, read **at least 3 relevant `visual-styles/<id>.md` leaves** with **no fixed upper cap**. Explore every relevant reference for the subject and page roles. Read every adopted leaf and give each a complementary role, such as grid, typographic hierarchy, schematic detail or evidence display. Synthesize **one dominant visual system**. Exploration does not require adoption.
 
 For `custom` under [`strategist.md`](../strategist.md) §1c, describe surface, energy, density, whitespace, typographic character, texture and structure. Name only adopted bases. Preserve the capability boundary above and any explicit user, material or template restrictions.
 

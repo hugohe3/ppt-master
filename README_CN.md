@@ -120,7 +120,7 @@
 
 使用方式上，它作为一套工作流运行在具备 Agent 能力的 AI 工具中：只需在对话框里说一句"用这份 PDF 做一份 PPT"，默认就会以**快速模式**在本机一步完成资料分析、页面创作、渲染核验与 `.pptx` 导出；需要提前确认硬约束、指定参考规范文档或先审大纲时，再按需切入**常规模式**。全程无需写代码，你只做三件事——装 Python、装一个 AI 工具、把材料放进来。
 
-从源材料生成新演示文稿是主管线，但不是唯一路线：PPT Master 还支持**照着 1～N 份参考 `.pptx` 的风格与版式按新资料重新制作（绝不混入旧内容）**、从参考资料提炼长期复用的品牌 / 风格 / 版式 / 成品模板、保留原壳把新内容填进已有的 `.pptx`，或为成品文稿追加原生转场、动画和旁白——每条路线都有明确的保留契约。每项能力怎么用 → [快速入门](./docs/zh/getting-started.md)。
+PPT Master 还能**借鉴一份或多份 PPTX、PDF 或静态图片的风格与版式，按新资料制作演示文稿，保持新旧内容分离**。你也可以从参考资料提炼可复用的品牌 / 风格 / 版式 / 成品模板，保留原有设计把新内容填进已有的 `.pptx`，或为成品文稿追加原生转场、动画和旁白。详见[快速入门](./docs/zh/getting-started.md)。
 
 在这份原生深度之上，这个形态还带来三个承诺：
 
@@ -331,7 +331,7 @@ pip install -r requirements.txt
 
 > **输出说明**　可直接编辑的原生 DrawingML 成品保存在 `exports/<name>_<timestamp>.pptx`。常规模式还会单独生成 `svg_final/` 页面预览。图表和表格默认导出为可逐形状编辑的对象。加 `--native-charts-and-tables` 可得到带数据源、支持**编辑数据**的 PowerPoint 原生图表和表格，文件名后缀为 `_native_charts_tables.pptx`（交付校验会自动对账源数据、OOXML 缓存与嵌入工作簿）。公式编译为 PowerPoint 2010+ 可编辑的 OMML。备份、备注、动画、旁白与兼容性详见[常见问题](./docs/zh/faq.md)。
 
-> **已有现成的 `.pptx`？** 三种常见诉求直接说人话即可：① 保留原壳填新内容或改选定页 → 说「填进这份 PPT / 套原壳」（逐字节保留未改页面）；② **一次性参考 1～N 份 PPT 的风格与版式，按新资料重做** → 把参考 PPT 与新资料一起发给 AI（自动隔离提取视觉风格，绝不混入旧内容）；③ 要沉淀长期复用的模板工作区 → 说「做成可复用模板」。详见[常见问题](./docs/zh/faq.md)。
+> **已有喜欢的设计？** 提供 PPTX、PDF 或静态图片，说「只参考它的风格和版式，内容用我的 Excel 表格」。要保留已有 PPT 的原生设计，说「把新内容填进这份 PPTX」（逐字节保留未改页面）。要长期复用，说「做成可复用模板」。详见[常见问题](./docs/zh/faq.md)。
 
 > **遇到问题？** AI 迷失上下文时，让它先读 `skills/ppt-master/SKILL.md`；其他问题查看 **[常见问题](./docs/zh/faq.md)** — 涵盖模型选择、排版问题、导出异常等，基于真实用户反馈持续更新。
 
@@ -379,7 +379,7 @@ API Key 统一放在 `.env`（clone 用 `cp .env.example .env`；skill marketpla
 
 固定版本、许可证、署名、兼容层与商标边界详见[第三方图标说明](./skills/ppt-master/templates/icons/THIRD_PARTY_NOTICES.md)。
 
-可选的 PDF 能力（`pdf_to_md.py`、`pptx_delivery_check.py --pdf`，以及缺少 `pdftoppm` 时的 PDF 预览回退渲染）依赖 [PyMuPDF](https://pymupdf.readthedocs.io/)，其许可证为 AGPL-3.0 而非 MIT，不使用这些 PDF 能力时可跳过安装。若要连同依赖一起再分发，请先阅读 [conversion.md](./skills/ppt-master/scripts/docs/conversion.md) 中的说明。
+可选依赖 [PyMuPDF](https://pymupdf.readthedocs.io/)（AGPL-3.0）用于 `pdf_to_md.py`、`pptx_delivery_check.py --pdf`、缺少 `pdftoppm` 时的 PDF 预览渲染，以及 `inspect-reference` 的完整 PDF 分析。未安装时，PDF 视觉参考可通过 Poppler 降级为位图分析。若要连同 PyMuPDF 一起再分发，请先阅读 [conversion.md](./skills/ppt-master/scripts/docs/conversion.md) 中的说明。
 
 ## 相关工具
 

@@ -18,7 +18,7 @@ Global artifact ownership rules for PPT Master projects. A selected route or pro
 | `sources/*.conversion_profile.json`, `sources/*_files/image_manifest.json` | Pipeline sidecar | Conversion audit / asset index | Not slide content; open only to audit conversion or resolve assets |
 | `sources/` Image to PPTX containers | Visible-surface contract | Immutable raster inputs holding one or several bounded page frames | Quick Mode profile normalizes frames into an ordered roster without overwriting originals; frame count owns slide count |
 | `analysis/source_profile.json` | Machine fact index | Compact PPTX intake digest | Read as factual context and recommendation candidates |
-| `analysis/reference_decks/` | Visual reference isolation | `index.json`, `<slug>/summary.json`, `authoring-svg/`, `images/`, optional `assets_sheet.png` and `preview/contact_sheet.png` | Created by `project_manager.py inspect-reference` for one-off style/layout inspiration; isolated from `sources/` so reference facts never enter content |
+| `analysis/reference_decks/` | Visual reference isolation | `index.json`, `<slug>/summary.json`, optional previews and PPTX import artifacts | `inspect-reference` provides style/layout cues only. Keep these artifacts isolated from content and runtime assets per [`routing.md`](../workflows/routing.md) §4 |
 | `analysis/design_spec.as-built.md` | Optional post-hoc archive | Derived as-built spec summary from finished deck | Generated on demand via `project_manager.py reconstruct-spec`; never replaces `design_spec.md` without review and `compile-lock` |
 | `analysis/<stem>.identity.json` | Native deck identity facts | Canvas, theme palette/fonts, observed usage | Read selectively for detailed identity facts |
 | `analysis/<stem>.slide_library.json` | Native PPTX structure facts | Text slots, geometry, native tables, chart caches, SmartArt nodes | Direct PPTX routes use it for native fill/structure; never owns content values |
@@ -88,7 +88,7 @@ Global artifact ownership rules for PPT Master projects. A selected route or pro
 | Derived artifact | Regenerate from | Command / owner |
 |---|---|---|
 | `analysis/image_analysis.csv` | Current `images/` | `python3 ${SKILL_DIR}/scripts/analyze_images.py <project_path>/images` |
-| `analysis/reference_decks/` | Supplied reference `.pptx` file(s) | `python3 ${SKILL_DIR}/scripts/project_manager.py inspect-reference <project_path> <ref.pptx...> --json` |
+| `analysis/reference_decks/` | Supplied PPTX, PDF or static image references | `python3 "${SKILL_DIR}/scripts/project_manager.py" inspect-reference "<project_path>" <refs...> --json` |
 | `analysis/design_spec.as-built.md` | Delivered project artifacts | `python3 ${SKILL_DIR}/scripts/project_manager.py reconstruct-spec <project_path> --json` |
 | `validation/svg_slide_hashes.json` | Only pages saved through the Python helper | Refreshed by `Slide.save()`, trusted expansion and controlled `update_spec.py` substitutions |
 | `<import_workspace>/authoring-svg/authoring_summary.json` | Current authoring SVGs plus tool-only manifest | `python3 ${SKILL_DIR}/scripts/svg_authoring_view.py <import_workspace>/authoring-svg --refresh-summary`; in-place extraction refreshes it automatically |

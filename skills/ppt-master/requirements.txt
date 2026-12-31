@@ -40,10 +40,11 @@ edge-tts>=7.2.8
 # 用于将 PDF 文件转换为 Markdown 格式，支持文本、图片、表格提取
 # License notice: PyMuPDF is AGPL-3.0 (commercial license available from Artifex).
 # Skip this line if you do not need pdf_to_md.py, pptx_delivery_check.py --pdf,
-# or fallback PDF preview rendering when pdftoppm is absent.
+# full PDF analysis in inspect-reference, or fallback PDF previews without pdftoppm.
 # Review the AGPL terms before redistributing a bundle that includes it.
 # 许可证说明：PyMuPDF 采用 AGPL-3.0（Artifex 另提供商业许可）。
-# 不使用 pdf_to_md.py、交付检查 --pdf 及缺少 pdftoppm 时的 PDF 预览回退渲染时可跳过此行。再分发前请核对 AGPL 条款。
+# 如无需 pdf_to_md.py、交付检查 --pdf、inspect-reference 完整 PDF 分析或缺少 pdftoppm 时的 PDF 预览回退渲染，
+# 可跳过此行。再分发前请核对 AGPL 条款。
 PyMuPDF>=1.23.0
 
 # ─────────────────────────────────────────────────────────────

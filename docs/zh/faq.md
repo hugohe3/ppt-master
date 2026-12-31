@@ -356,6 +356,12 @@ python3 skills/ppt-master/scripts/svg_to_pptx.py <project> -a auto --animation-t
 
 生成后的修正也一样简单，直接告诉 AI："第 3 页布局有问题——标题和图表重叠了"，它会修正那个特定的 SVG。
 
+## Q: 可以借鉴 PDF 或截图的风格做一份新 PPT 吗？
+
+可以。比如「参考这份 PDF 第 2、5 页的字体层级和图表风格，独立调研电动汽车出口情况并制作汇报」。本地 PDF、PPTX 和静态 PNG、JPEG、WebP 图片可以混合提供。参考文件的页数和画布不会自动成为限制。
+
+如果还要引用同一份 PDF 的数据，请说明要用哪些数据。需要把截图逐页还原为可编辑幻灯片时，请明确要求「图片还原为 PPTX」。PDF 和图片的视觉分析摘要不保存正文，也不做 OCR，但预览图仍能看到原文。
+
 ## Q: 我手上有一份现成的 PPT，想基于它做东西，该走哪条路？
 
 把「用一份已有 PPT」拆成两个问题：**留不留它的内容**、**留不留它的设计（版式 + 视觉）**。四种组合对应三种处理路径，以及直接保留原文件这一种无需生成的结果：
@@ -364,7 +370,7 @@ python3 skills/ppt-master/scripts/svg_to_pptx.py <project> -a auto --animation-t
 |---|---|---|
 | 留内容 + 重做版式 | **Generate PPTX + beautify profile** | 页数、页序、每页文字、图表/表格数据 |
 | 换内容 + 留原 PPT 页面壳 | **Edit Native PPTX** | 保留原生设计；未改页面逐字节保留，选中页面可编辑、重排、重复或省略 |
-| 一次性参考 1～N 份 PPT 风格/版式 + 新资料重做 | **Generate PPTX + `inspect-reference`** | 新内容严格留在 `sources/`；参考 PPT 隔离在 `analysis/reference_decks/` 中转 SVG、提取色值/字体与缩略图，无需建模板工作区 |
+| 借鉴 PPTX、PDF 或静态图片的风格与版式，用新资料重做 | **Generate PPTX + `inspect-reference`** | 视觉分析结果保存在 `analysis/reference_decks/`，与 `sources/` 中的新资料分开，无需创建模板工作区 |
 | 只留内容，设计与分页都重来 | **Generate PPTX** | 源事实；故事结构和页数都可重构 |
 | 留内容 + 留设计 | 不必生成 | 直接用原文件 |
 

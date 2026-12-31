@@ -5,7 +5,8 @@ Usage:
     python3 scripts/project_manager.py init <project_name> [--format <registered_format>]
         [--dir <path>] [--quick-generate]
     python3 scripts/project_manager.py import-sources <project_path> <source1> [<source2> ...] [--move | --copy]
-    python3 scripts/project_manager.py inspect-reference <project_path> <ref.pptx> [...] [--skip-preview] [--json]
+    python3 scripts/project_manager.py inspect-reference <project_path> <ref> [ref ...]
+        [--max-pages N | --pages LIST] [--skip-preview] [--json]
     python3 scripts/project_manager.py scaffold-spec <project_path>
     python3 scripts/project_manager.py scaffold-lock <project_path>
     python3 scripts/project_manager.py compile-lock <project_path> [--json]
@@ -493,7 +494,8 @@ class ProjectManager:
                     "- `templates/`: project templates\n"
                     "- `live_preview/`: browser preview runtime files and history (lock.json, server.log, edits.jsonl, annotations.jsonl)\n"
                     "- `sources/`: source materials and normalized markdown\n"
-                    "- `analysis/`: machine-extracted intermediate analysis (PPTX intake, image_analysis.csv) — the pipeline's canonical must-read source/asset facts\n"
+                    "- `analysis/`: read PPTX intake and image_analysis.csv for source and asset facts. "
+                    "Keep `reference_decks/` isolated for visual guidance only.\n"
                     "- `validation/`: cold workflow audit log, SVG quality reports, and PPTX postflight audit reports\n"
                     "- `exports/`: final native DrawingML pptx deliverables only (timestamped); `_native_charts_tables.pptx` name with `--native-charts-and-tables`, `_narrated.pptx` name when narration audio is embedded\n"
                     "- `backup/<timestamp>/`: svg_output/ archive for exports to the default output path "
@@ -1483,7 +1485,8 @@ def build_parser() -> argparse.ArgumentParser:
   python3 scripts/project_manager.py init demo
   python3 scripts/project_manager.py init widescreen --format ppt169
   python3 scripts/project_manager.py import-sources projects/demo file.md
-  python3 scripts/project_manager.py inspect-reference projects/demo report.pptx --json
+  python3 scripts/project_manager.py inspect-reference projects/demo brand.pptx report.pdf cover.png --json
+  python3 scripts/project_manager.py inspect-reference projects/demo report.pdf --pages 1,3-5
   python3 scripts/project_manager.py quick-verify projects/demo --json
   python3 scripts/project_manager.py compile-lock projects/demo
   python3 scripts/project_manager.py validate projects/demo
@@ -1539,8 +1542,12 @@ def build_parser() -> argparse.ArgumentParser:
         "inspect-reference", help="Inspect one-off visual references without importing content sources",
     )
     inspect.add_argument("project_path", type=Path, help="Existing project directory")
-    inspect.add_argument("references", type=Path, nargs="+", metavar="ref.pptx", help="Reference decks")
-    inspect.add_argument("--skip-preview", action="store_true", help="Skip LibreOffice rendering")
+    inspect.add_argument(
+        "references", type=Path, nargs="+", metavar="ref", help="Local PPTX, PDF or static PNG/JPEG/WebP",
+    )
+    inspect.add_argument("--max-pages", metavar="N", help="Uniform sample limit per PDF (default 12)")
+    inspect.add_argument("--pages", metavar="LIST", help="One PDF only, e.g. 1,3-5. Excludes --max-pages")
+    inspect.add_argument("--skip-preview", action="store_true", help="Skip page PNGs and preview sheets")
     inspect.add_argument("--json", action="store_true", help="Print one compact JSON receipt")
 
     scaffold_spec = subparsers.add_parser(
@@ -1748,7 +1755,10 @@ def main(argv: list[str] | None = None) -> int:
                 if args.command == "inspect-reference":
                     from .reference_decks import format_inspection, inspect_references
 
-                    receipt = inspect_references(args.project_path, args.references, skip_preview=args.skip_preview)
+                    receipt = inspect_references(
+                        args.project_path, args.references, skip_preview=args.skip_preview,
+                        max_pages=args.max_pages, pages=args.pages,
+                    )
                 elif args.command == "reconstruct-spec":
                     from .reconstruct_spec import reconstruct_spec
 

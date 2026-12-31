@@ -12,6 +12,7 @@ Usage:
 
 Examples:
     python3 scripts/preflight.py --profile quick
+    python3 scripts/preflight.py --profile quick --require pdf-reference
     python3 scripts/preflight.py --profile guided --source report.pdf --require live-preview
     python3 scripts/preflight.py --profile edit-native-pptx --json
     python3 scripts/preflight.py --all
@@ -33,7 +34,7 @@ import shlex
 import shutil
 import subprocess
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable, Iterable, Sequence
 from urllib.parse import urlparse
@@ -157,6 +158,7 @@ CAPABILITIES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "web": (("requests", "beautifulsoup4"), ("curl_cffi",)),
     "wechat": (("requests", "beautifulsoup4", "curl_cffi"), ()),
     "pdf": (("PyMuPDF",), ()),
+    "pdf-reference": (("PyMuPDF",), ()),
     "docx": (("mammoth",), ()),
     "html": (("markdownify", "beautifulsoup4", "requests"), ()),
     "epub": (("ebooklib", "markdownify", "beautifulsoup4"), ()),
@@ -565,6 +567,15 @@ def _probe_package(
     return ("ok", None)
 
 
+def resolve_pdf_reference_backend(pymupdf_available: bool) -> str | None:
+    """Choose a visual PDF backend without relaxing content conversion requirements."""
+    if pymupdf_available:
+        return "pymupdf"
+    if shutil.which("pdfinfo") and shutil.which("pdftoppm"):
+        return "poppler"
+    return None
+
+
 def check_environment(
     *,
     profile: str | None = "quick",
@@ -578,6 +589,7 @@ def check_environment(
     """Evaluate active Python interpreter against profile and task dependencies."""
     if not check_all and profile is not None and profile not in PROFILES:
         raise ValueError(f"Unsupported profile: {profile!r} (choose from {', '.join(PROFILES)})")
+    capabilities = tuple(capabilities)
     for cap in capabilities:
         if cap not in CAPABILITIES:
             raise ValueError(f"Unsupported capability: {cap!r} (choose from {', '.join(sorted(CAPABILITIES))})")
@@ -663,6 +675,21 @@ def check_environment(
         status, issue = _probe_package(
             key, min_ver, tuple(reasons), version_getter=version_getter, importer=importer,
         )
+        # Any additional requirement (content PDF, --require pdf, --all) stays strict.
+        if key == "pymupdf" and reasons == ["pdf-reference"]:
+            backend = resolve_pdf_reference_backend(status == "ok")
+            if backend == "poppler":
+                report.warnings.append(
+                    "PyMuPDF is missing or incompatible. Using Poppler (pdfinfo + pdftoppm) "
+                    "for raster-only PDF references without vector or text paint statistics."
+                )
+                continue
+            if backend is None and issue is not None:
+                hint = "PDF references need PyMuPDF or both Poppler tools (pdfinfo and pdftoppm)."
+                if status == "missing":
+                    issue = replace(issue, note=hint)
+                else:
+                    issue = replace(issue, reason=f"{issue.reason}. {hint}")
         if status == "missing" and issue is not None:
             report.missing.append(issue)
         elif status == "incompatible" and issue is not None:

@@ -26,7 +26,7 @@ Choose native capabilities by content without quotas ([`executor-base.md`](../..
 
 Apply [`visual-intent.md`](../../references/visual-intent.md) §§1–2 (including composition recall) before asset selection even on text-only briefs. Fast local tools (`geo_map.py`, `image_treat.py`, `svg_draft.py`) also run on demand in §3.
 
-1. **Source intake**:
+1. **Source intake** — set aside visual references per [`routing.md`](../routing.md) §4.
    - Topic-only or critical factual gaps → [`topic-research`](../stages/topic-research.md) (facts JSON is the sole URL authority; closed/Image-to-PPTX corpora stay within source material).
    - Image to PPTX frames → skip `source_to_md.py`; write `analysis/reconstruction_inventory.json`.
    - PDF / Office / XLSX / PPTX / EPUB / HTML / URL → `python3 "${SKILL_DIR}/scripts/source_to_md.py" <inputs...>` (orientation check per [`conversion.md`](../../scripts/docs/conversion.md)). CSV/TSV/Markdown → read directly.
@@ -37,11 +37,11 @@ Apply [`visual-intent.md`](../../references/visual-intent.md) §§1–2 (includi
 3. **Initialize & import**:
    ```bash
    python3 "${SKILL_DIR}/scripts/project_manager.py" init <project_name> --quick-generate [--format <registered_format>]
-   # Run import-sources only when files, directories, URLs, or research pairs exist (skip for pure chat text):
+   # Import content files, directories, URLs or research pairs only. Skip for pure chat text.
    python3 "${SKILL_DIR}/scripts/project_manager.py" import-sources <project_path> <sources...> [research_pair...]
    ```
    `import-sources` stages local images, baseline `images/image_sources.json`, and `analysis/image_analysis.csv` — do not hand-write `image_sources.json` for already-imported files. Check `skipped`, keep EMF/WMF native, drop extracted ad/QR boilerplate, install supplied templates (`apply-template-workspace`), and segment any literal narration script into `notes/total.md` verbatim before P01.
-   - **Visual reference PPTX(s) (style/layout only — NOT content)**: never pass to `import-sources`; run `python3 "${SKILL_DIR}/scripts/project_manager.py" inspect-reference "<project_path>" <ref1.pptx> [...] --json`. Review `summary.json`, `preview/contact_sheet.png` (when non-null), `assets_sheet.png`, and representative `authoring-svg/` files; copy only reusable generic brand/background assets into `images/` and refresh `analyze_images.py`.
+   - **Visual references** → `python3 "${SKILL_DIR}/scripts/project_manager.py" inspect-reference "<project_path>" <refs...> --json`. Review each `summary_path`, available `contact_sheet` and representative PNGs or `authoring-svg/` for hierarchy and rhythm. For PPTX, check `assets_sheet` if present. Copy only reusable generic brand/background assets from PPTX into `images/` and refresh `analyze_images.py`.
 4. **Full 10-dimension mental planning (in active context — never write `design_spec.md` or pause)**:
    Load [`plan-core.md`](../../references/plan-core.md), [`visual-intent.md`](../../references/visual-intent.md), and [`canvas-formats.md`](../../references/canvas-formats.md) — plus [`surface-archetypes.md`](../../references/surface-archetypes.md) on non-slide, custom, non-presentation, or cross-format runs — and think through all ten `design_spec` dimensions silently (`plan-core.md` §§1–6) as mutable References:
    - **Free design** — Apply [`visual-styles/_index.md`](../../references/visual-styles/_index.md) §§2–3 (≥3 relevant leaves, no upper cap) and [`modes/_index.md`](../../references/modes/_index.md) when open; carry adopted shape language and motifs into §3.

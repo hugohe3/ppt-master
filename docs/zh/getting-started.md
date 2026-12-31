@@ -80,12 +80,12 @@ python3 -m pip install -r "<installed-skill-dir>/requirements.txt"
 
 **可选。** 默认走**自由设计**——不需要模板,可以直接跳到下一节。只有当 deck 必须复用品牌身份、沟通与设计方法、固定版式或重复使用的 Deck 应用时,才需要模板。
 
-**围绕现成 `.pptx` 有三条路，取决于你想要什么结果：**
+**复用已有设计的三种方式**
 
 | 你想要… | 路径 | 会发生什么 |
 |---|---|---|
 | **保留原 PPT 的原生页面壳，直接填新内容** | Edit Native PPTX | 导入 round-trip 工作区；未改页面逐字节恢复，`page_plan.json` 可选页、重排、重复或省略，且只编辑计划中的页面。 |
-| **一次性借鉴 1～N 份参考 PPT 的风格与版式，按新资料重做** | Generate PPTX + 隔离参考分析 | 把参考 `.pptx` 与新资料一起交给 AI；系统在 `analysis/reference_decks/` 下隔离提取 SVG、色值、字体与缩略图（绝不混入 `sources/`），直接按新内容创作，无需先建模板工作区。 |
+| **为这一次汇报借鉴风格与版式** | Generate PPTX + `inspect-reference` | 把参考文件与新资料一起交给 AI，可混合提供 PPTX、PDF 和静态 PNG、JPEG 或 WebP 图片。视觉分析结果保存在 `analysis/reference_decks/`，与 `sources/` 中的内容资料分开，无需先建模板工作区。 |
 | **沉淀长期可复用的设计系统，供未来反复调用** | Create Template → Generate PPTX | 从参考材料创建经过验证的 Brand、Style、Layout 或 Deck 工作区，再创作一份新 deck。新故事、结构与页数都可以不同于来源。 |
 
 前者：把 `.pptx` 连同具体替换素材给 AI，明确要求「保留原模板外壳并填入新内容」——见 [Edit Native PPTX 模式](../../skills/ppt-master/workflows/profiles/edit-native-pptx.md)。本节其余部分讲 create-template。
@@ -140,9 +140,10 @@ AI 根据你的要求直接开始，无需先选模式。在开场写明你的�
 ```
 你：用 sources/report.pdf 做一份 PPT。
 你：把这份报告做成 8 页左右的深色商务风 PPT。
+你：只参考 report.pdf 的配色和图表风格，用 sales.xlsx 的数据做销售复盘。
 ```
 
-**模板与参考 PPT。** 若使用长期复用的模板工作区，品牌、风格、版式、整套演示文稿每类最多提供一个精确根目录，AI 直接校验并安装（版式/整套模板通常会保留原生母版与占位符结构）。若只是**一次性参考 1～N 份 `.pptx` 的呈现形式和风格**来制作新汇报，直接把参考 PPT 和新资料一起交给 AI 即可——AI 会把参考 PPT 与内容源隔离，调用 `project_manager.py inspect-reference` 转为 SVG、提取精确色值/字体并看缩略图把握风格，按需复用通用底图后直接进入快速生成，无需专门创建模板工作区。
+**模板与视觉参考。** 若使用长期复用的模板工作区，品牌、风格、版式、整套演示文稿每类最多提供一个精确根目录，AI 直接校验并安装（版式或整套模板通常会保留原生母版与占位符结构）。一次性参考设计时，`project_manager.py inspect-reference` 默认对每份 PDF 最多抽取 12 页，也可以指定页码。如果你只提供新主题和视觉参考，AI 会独立调研新主题。
 
 **素材。** AI 按需转换来源、补齐事实、准备图片和图标，直接创作可编辑的形状、图表、表格和公式。缺少不可替代的文件时，AI 会请你提供。自动生图或必要切片在重试后仍失败时，AI 会改用可编辑文字、SVG 或已有素材继续生成，并在交付时说明替代情况。
 

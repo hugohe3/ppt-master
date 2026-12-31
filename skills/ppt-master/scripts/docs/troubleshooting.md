@@ -80,5 +80,9 @@ Verify the active interpreter before generating (`pip install -r requirements.tx
 python3 skills/ppt-master/scripts/preflight.py --profile quick  # or --all
 ```
 
+For [visual PDFs](./project.md#inspect-one-off-visual-references), add
+`--require pdf-reference`. Use PyMuPDF for full analysis or `pdfinfo` and
+`pdftoppm` for raster analysis. Content PDFs (`--source`) require PyMuPDF.
+
 - **Core (Quick / Guided)**: `python-pptx`, `XlsxWriter`, `lxml`, `skia-pathops`, `uharfbuzz`, `Pillow`, `numpy`
 - **Optional per task**: `flask` (browser preview/Confirm UI), `requests`/`beautifulsoup4`/`curl_cffi` (web), `PyMuPDF` (AGPL-3.0: PDF conversion, `--pdf` check, fallback preview without `pdftoppm`, see [`conversion.md`](./conversion.md)), Office/HTML/EPUB/Excel converters, `google-genai` (Gemini), `edge-tts` (narration; its `aiohttp` also serves OpenAI Realtime, see [`narration.md`](./narration.md#openai-realtime-narration))

@@ -31,6 +31,7 @@ def build_contact_sheet(
     title: str = "Slide review",
     columns: int | None = None,
     tile_width: int = 560,
+    unit: str = "slide",
 ) -> Path:
     """Write a framed PNG grid, keeping source page numbers for partial reviews."""
     try:
@@ -74,7 +75,7 @@ def build_contact_sheet(
         heading = badge = ImageFont.load_default()
     draw.rectangle((0, 0, width, banner - 1), fill="#152238")
     draw.text((gap, banner // 2), title, font=heading, fill="white", anchor="lm")
-    caption = f"{count} slide" if count == 1 else f"{count} slides"
+    caption = f"{count} {unit}" if count == 1 else f"{count} {unit}s"
     draw.text((width - gap, banner // 2), caption, font=badge, fill="#A9D8FF", anchor="rm")
 
     top = banner + gap

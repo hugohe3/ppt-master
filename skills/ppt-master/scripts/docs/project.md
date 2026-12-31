@@ -13,7 +13,7 @@ Main entry point for project setup and validation.
 ```bash
 python3 scripts/project_manager.py init <project_name> [--quick-generate] [--format <registered_format>]
 python3 scripts/project_manager.py import-sources <project_path> <sources...> [--move | --copy] [--no-image-propagation]
-python3 scripts/project_manager.py inspect-reference <project_path> <ref1.pptx> [ref2.pptx ...] [--skip-preview] [--json]
+python3 scripts/project_manager.py inspect-reference <project_path> <ref> [ref ...] [--max-pages N | --pages LIST] [--skip-preview] [--json]
 # Guided Mode after any requested review
 python3 scripts/project_manager.py compile-lock <project_path> [--json]
 python3 scripts/project_manager.py validate <project_path>
@@ -167,26 +167,61 @@ Notes:
 
 ### Inspect one-off visual references
 
-Use `inspect-reference` in Quick or Guided Mode to study the look of existing
-decks while writing new content. Pass only content sources to `import-sources`.
-For a reusable template across projects, use [Create Template](../../workflows/create-template.md).
+In Quick or Guided Mode, pass any mix of local PPTX, PDF and static PNG, JPG,
+JPEG or WebP files to study their visual design. Keep reference-only files out
+of content conversion, research and `import-sources`. Enumerate content files
+in mixed directories. For recurring use, see [Create Template](../../workflows/create-template.md).
 
 ```bash
-python3 scripts/project_manager.py inspect-reference "projects/demo" "Brand brief.pptx" "Annual report.pptx" --json
+python3 scripts/preflight.py --profile quick --source "sales.xlsx" --require pdf-reference
+python3 scripts/project_manager.py inspect-reference "projects/demo" "Brand.pptx" "Report.pdf" "Chart.png" --json
+python3 scripts/project_manager.py inspect-reference "projects/demo" "Report.pdf" --pages 1,3-5,12 --json
+python3 scripts/project_manager.py inspect-reference "projects/demo" "First.pdf" "Second.pdf" --max-pages 8
 ```
 
-The project directory must exist. The command reads each local `.pptx` in place
-and leaves the project's `sources/`, `images/` and `svg_output/` unchanged.
-Each deck gets a separate `analysis/reference_decks/<slug>/` workspace, including
-the [template importer's](../pptx_template_import.py) own `sources/source.pptx`
-copy. Distinct files with the same stem get suffixes such as `_2` and `_3`.
-Inspecting the same resolved path again replaces its generated workspace.
+The project must exist. Each distinct resolved path gets an isolated
+`analysis/reference_decks/<slug>/` workspace, in input order. Same-stem files
+get suffixes such as `_2` and `_3`. Reinspection replaces that source's workspace,
+including its previews. Include earlier page numbers to keep them. Publication is
+per file. A failed inspection keeps that file's previous results and any earlier
+successful updates. Project-level `sources/`, `images/` and `svg_output/` stay unchanged.
 
-- `analysis/reference_decks/index.json` lists all inspected decks in `references`.
-  With `--json`, stdout contains one object with `index_path` and the `references`
-  from this call. Each entry links to its `summary_path` and optional `contact_sheet`.
-  Output paths are project-relative except for each slide's `svg_file`, which
-  is relative to the deck's `output_dir`.
+`analysis/reference_decks/index.json` lists all inspected references. With
+`--json`, stdout is a single line containing `index_path` and this call's
+`references` (or `error` on inspection failure). Each entry gives `source_type`,
+`source_path`, `summary_path` and an optional `contact_sheet`. Output paths are
+project-relative except for `slides[].svg_file` and `pages[].preview_file`,
+which are relative to `output_dir`. Use `--skip-preview` to omit page PNGs and
+the preview sheet. PDF and image summaries contain no body text or OCR.
+Visible text remains in previews. Never treat previews as slide assets or facts.
+
+**PDF** — The default `--max-pages 12` samples each PDF uniformly in document
+order, including both ends (only the first page for a limit of 1). Supply a
+positive integer. Alternatively, `--pages` takes one-based numbers and inclusive
+ascending ranges for exactly one PDF, optionally alongside other formats.
+Duplicates collapse in document order with no sample cap. Both options require
+a PDF and cannot be combined.
+
+- `page_count` covers the whole file. `sampled_pages` and `pages` describe the
+  sample, including displayed dimensions in points, rotation and orientation.
+  Previews use the original number (`preview/png/p0008.png`) and a 1440 px long edge.
+- PyMuPDF (`full`) counts fill, stroke and visible text colors, fonts and sizes.
+  Each `count` measures declarations or spans and `page_count` measures coverage
+  across sampled pages. Font resources are separate from observed usage.
+- Without compatible PyMuPDF, Poppler needs both `pdfinfo` and `pdftoppm`.
+  Expect `analysis_level: raster`, warnings and `null` for unavailable statistics.
+  Rendered pages supply `top_pixel_colors` unless previews are skipped.
+  Optional `pdffonts` lists font resources. Damaged or password-protected inputs
+  do not trigger fallback. Content PDFs still require PyMuPDF via `--source`.
+
+**Static images** — Pillow validates the actual format and rejects animations,
+multiple frames and unsafe pixel counts. Dimensions in pixels reflect EXIF
+orientation. The normalized PNG and `top_pixel_colors` use a white backdrop.
+`share` estimates the fraction of sampled pixels. `top_fonts` is `null`.
+
+**PPTX** — The [template importer](../pptx_template_import.py) keeps its own
+`sources/source.pptx` copy inside the reference workspace.
+
 - `summary.json` gives canvas and structure counts, theme colors and fonts,
   the 12 most frequent six-digit colors and 8 most frequent font stacks declared
   in `authoring-svg/slide_*.svg`, and per-slide layouts, text samples and images.

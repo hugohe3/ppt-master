@@ -155,7 +155,7 @@ SVG 规范还负责兜底视觉质量与数值行距默认值。显式用户要�
 | 一张或多张图片中包含的页面画面需要变成分层可编辑幻灯片 | Generate PPTX + 图片还原为 PPTX（`image-to-pptx`）profile | 需要能看图的 host，生成图层需要参考图路径，只使用快速模式；先规范化全部页面画面，每个画面映射一张幻灯片；普通文字原生还原（装有 OCR 时以复核后的 OCR 为准）；其余像素保留在合成的去字底图里；低清 Logo / 图标 / 装饰只能在锁定身份、轮廓、比例、颜色和字标的前提下参考重建；chart / table / data graphic 禁止生成式重建，必须使用可核对数值的原生对象、精确源资产，或标记 `manual_required`；场景至少拆成干净背景层与人物 / 前景层；多个带 padding 包围盒且互不重叠的对象可共用一次生成 plate，再用 grid slice 或 SVG bbox crop 拆分；禁止相似替代和整页截图 skin |
 | 普通生成，包括新建旁白演示、自动播放演示或视频 | 生成 PPTX，默认使用快速模式 | 遵循明确要求，在上下文中准备来源和资源，逐页创作，执行无锁最终检查并验证草稿后发布 |
 | PPTX 作为源材料，用户允许重构故事和页结构 | Generate PPTX，经 `ppt_to_md` + `pptx_intake` | PPTX 身份和几何是事实与候选，不是复刻约束 |
-| 用一份或多份参考 PPTX 一次性借鉴视觉风格 / 版式，结合新内容或新主题生成演示 | Generate PPTX + `project_manager.py inspect-reference` | 在 `analysis/reference_decks/<slug>/` 下生成缩略图拼图、紧凑 SVG 与提取素材，不把参考 PPTX 导入 `sources/`，也不创建长期模板工作区；随后由 Generate 围绕新内容创作 |
+| 借鉴 PPTX、PDF 或静态 PNG/JPEG/WebP 的设计，结合新内容或新主题制作演示 | Generate PPTX + `project_manager.py inspect-reference` | 转换和调研前先分出视觉参考。只有主题和视觉参考时，仍按纯主题处理。每份参考的视觉摘要和可用预览保存在 `analysis/reference_decks/<slug>/`，与项目级 `sources/` 和 `images/` 隔离 |
 | 原生 PPTX 壳 + 具体新材料（明确要求保留既有原生幻灯片骨架并套壳填充/修改） | Edit Native PPTX profile（`edit-native-pptx`） | 导入隔离的 `--roundtrip` 工作区；按需用 `page_plan.json` 选页、重排、重复或省略，只编辑目标页面 |
 | 现有 PPTX，页数 / 页序 / 措辞 1:1 保留，只改善排版 | Generate PPTX + `beautify-pptx` profile | 内容和分页锁定。默认使用快速模式，明确要求规划、确认或审阅时使用常规模式 |
 | 已完成 PPTX，保持内容 / 布局稳定，只加讲稿、音频、计时、转场或对象动画 | Edit Native PPTX profile（`edit-native-pptx`） | 在保留来源的页面上叠加增强，不重建可见作者内容（`rebuilt=0`） |
@@ -403,7 +403,9 @@ Theme、Slide Master、Slide Layout 与 Placeholder 是编译生成的 PowerPoin
 
 当用户选择多个 root 时，每个不同 root 只安装一次，且每份贡献保持独立 spec。完整集合中每个 kind 最多一份，四种 kind 均可共存，多 kind project root 必须原子选择。随后按**片段级**而不是字段级解析所有权：Brand 拥有身份，Style 拥有方向/方法默认值；有 Layout 时由 Layout 拥有结构，否则由 Deck 拥有结构；Deck 始终保留描述性的可复用应用语境，以及未被 Brand 覆盖的身份。项目中只安装当前有效的 Layout 或 Deck 结构 roster。library/explicit 来源不改变这个顺序。当前项目的应用契约在快速模式中来自用户要求，在常规模式中来自第一阶段的确认结果。整套模板的使用场景在第二阶段仅供对照。用户最终确认最高。Style 的色彩/字体默认值不覆盖 Brand/Deck 身份，其方法与构图预期必须兼容所选结构。项目内 Brand + Layout 组合沿用当前项目要求，不会自动升级成可注册的 Deck。同 kind 重复会在安装前被拒绝。这使模板组合便于调试：已安装集合可自我说明，因为每个文件都标明自己的 kind 与 id，并保留其来源正文（provenance 除外）。
 
-**原生 PPTX 不能直接作为 Step 3 工作区。** 普通 Generate 可以把 PPTX 作为源材料使用，`beautify-pptx` 也可以在页数、页序和逐页措辞 1:1 的边界下重新设计；这两种情况都不会把原始 PPTX 当作 Step 3 模板。原始 PPTX 搭配新资料时，应按三条明确边界分流：（1）需要保留原 PPTX 的原生幻灯片壳并套壳填充/修改（选页、重排、重复或省略而不重设计）时，走 **Edit Native PPTX**；（2）一次性借鉴一份或多份参考 PPTX 的视觉风格或版式，再结合新内容重新创作时，走 **Generate PPTX + `project_manager.py inspect-reference`**（所有参考抽取产物隔离在 `analysis/reference_decks/<slug>/`，不进入 `sources/`）；（3）只有目标是沉淀跨项目长期复用的模板工作区、并在后续 SVG 路线的 Step 3 中重复调用时，才先运行 **Create Template**，再传入生成的工作区根目录。
+**一次性视觉参考为设计提供依据。** `inspect-reference` 读取 PPTX 的结构与素材、抽样分析 PDF 页面、从静态图片估算配色。PDF 和图片摘要不保存正文。常规模式下，这些线索用于第二阶段的建议，不会自动填写 `reference_doc`、安装模板工作区或锁定设计。
+
+**原生 PPTX 不能直接作为 Step 3 工作区。** 普通 Generate 可以把 PPTX 作为源材料使用，`beautify-pptx` 也可以在页数、页序和逐页措辞 1:1 的边界下重新设计。原始 PPTX 搭配新资料时，要保留并编辑原生页面壳，走 **Edit Native PPTX**。要借鉴设计，走 **Generate PPTX + `inspect-reference`**。要长期复用，先用 **Create Template** 构建工作区，再在 Step 3 传入根目录。
 
 **模板合同是 opt-in，catalog 参考和图标不是。** 这种不对称是有意的：Layout 锁定可复用结构，Style 锁定方向/方法默认值，Brand 锁定身份，Deck 则把重复应用与身份、结构组合起来；页面级 Chart/Table 参考和图标只是不会单独施加 deck 级合同的复用原语。定性 Structure 则由 Executor 根据当前页关系现场生成，没有 catalog SVG 或 key。Chart/Table catalog 与可复用工作区同在 `templates/` 树下，但 ownership 仍是 page-local。
 

@@ -377,6 +377,12 @@ Yes. You can **interrupt the workflow at any time** — after the first few page
 
 For post-generation fixes, simply tell the AI: "Page 3 has a layout issue — the title overlaps the chart" and it will fix that specific SVG.
 
+## Q: Can I borrow the look of a PDF or screenshot for a new presentation?
+
+Yes. Try “Borrow the typography and chart styles from pages 2 and 5 of this PDF. Independently research electric vehicle exports and present the findings.” You can mix local PDFs, PPTX files, and static PNG, JPEG, or WebP images. The reference does not set the slide count or canvas.
+
+If the PDF should also supply facts, specify which data to use. For an editable recreation of each screenshot, ask for `image-to-pptx`. PDF and image reference summaries omit body text and OCR, but page previews still show visible text.
+
 ## Q: I have an existing PPT and want to build on it — which route should I use?
 
 Think of "using an existing PPT" as two questions: **keep its content or not**, and **keep its design (layout + visuals) or not**. The four combinations map to three processing paths plus the option to keep the original unchanged:
@@ -385,7 +391,7 @@ Think of "using an existing PPT" as two questions: **keep its content or not**, 
 |---|---|---|
 | Keep content + redo layout | **Generate PPTX + beautify profile** | Page count, page order, per-slide wording, chart/table data |
 | Replace content + keep exact slide shell | **Edit Native PPTX** | Native source design; unchanged pages stay byte-for-byte, while selected pages may be edited, reordered, repeated, or omitted |
-| Reference 1–N PPTs for one-off style/layout + new content | **Generate PPTX + `inspect-reference`** | New content lives strictly in `sources/`; reference decks are isolated under `analysis/reference_decks/` for SVG/color/font/contact-sheet cues without building a reusable template |
+| Borrow style and layout from PPTX files, PDFs, or static images for new content | **Generate PPTX + `inspect-reference`** | Visual analysis stays in `analysis/reference_decks/`, separate from the new content in `sources/`. No reusable template is required |
 | Keep only content, redo design and pagination | **Generate PPTX** | Source facts; story structure and page count may change |
 | Keep content + keep design | No generation needed | Use the original file |
 

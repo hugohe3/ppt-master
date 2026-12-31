@@ -18,7 +18,7 @@ description: Guided Mode (opt-in Generate PPTX authority) — constraint-first t
 
 ### Step 1: Source Content Processing
 
-🚧 **GATE**: user supplied a topic/goal and any initial material.
+🚧 **GATE**: user supplied a topic/goal and any initial material. Set aside visual references per [`routing.md`](./routing.md) §4.
 
 | Input | Action |
 |---|---|
@@ -37,13 +37,14 @@ Backend & orientation-review details live in [`conversion.md`](../scripts/docs/c
 
 ```bash
 python3 ${SKILL_DIR}/scripts/project_manager.py init <project_name>
-# Run import-sources only when files, directories, URLs, or research pairs exist (skip for pure chat text):
+# Import only content sources and research pairs. Skip for pure chat text.
 python3 ${SKILL_DIR}/scripts/project_manager.py import-sources <project_path> [<source_files_or_dirs...>] [<research_slug>.md <research_slug>.facts.json]
 ```
 
 - **Truthful canvas token**: pass `--format <registered_format>` only when an explicit user/source fact fixes an exact registered canvas ([`canvas-formats.md`](../references/canvas-formats.md)); otherwise confirm canvas in Stage 1.
 - **Auto image staging**: `import-sources` automatically copies supplied local images into `images/`, populates baseline `images/image_sources.json`, and generates `analysis/image_analysis.csv` — do **not** hand-write `image_sources.json` for already-imported files. Keep original sources and Step 1 Markdown sidecars (including both locations when `-o` wrote elsewhere) plus any `topic-research` pair; check `skipped` reasons ([`project.md`](../scripts/docs/project.md)).
-- **One-off visual reference PPTX(s)**: keep reference-only style/layout PPTXs out of `sources/` (so old facts never mix with content sources) and inspect them with `python3 ${SKILL_DIR}/scripts/project_manager.py inspect-reference <project_path> <ref1.pptx> [ref2.pptx ...] --json`. Review `analysis/reference_decks/<slug>/summary.json`, representative `authoring-svg/` files, `assets_sheet.png` (when present), and `preview/contact_sheet.png` (from the receipt's `contact_sheet` field; skip when `null`) to inform Stage 2 constraints and copy any reusable generic background/brand asset into `images/` before refreshing `analyze_images.py`.
+- **Visual references** → `python3 "${SKILL_DIR}/scripts/project_manager.py" inspect-reference "<project_path>" <refs...> --json`. Use each `summary_path`, available `contact_sheet` and representative PNGs or `authoring-svg/` for Stage 2 `suggestions` only. Never auto-fill `reference_doc`, template choices, assets or constraints from observations.
+  - **PPTX assets** — check `assets_sheet` if present. Copy only reusable generic brand/background assets into `images/` and refresh `analyze_images.py`.
 - **Workflow log**: `init` creates cold audit log `<project_path>/validation/workflow.log` (tools append automatically; use `workflow_log.py` only for material handoffs/manual recovery; never read during generation).
 
 ---
