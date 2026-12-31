@@ -49,7 +49,7 @@ Run every applicable branch for the bundle (one source, several files, mixed typ
 |---|---|---|---|
 | **A** `.pptx` | A `.pptx` path | `pptx_template_import.py` → import workspace ([`template-tools.md`](../scripts/docs/template-tools.md)) | `standard` / `fidelity` / `mirror` |
 | **B** SVG assets | `projects/<x>/svg_output/`, a current workspace root, or a loose `.svg` folder | Normalize into a throwaway generic IR bundle for authored modes; read companion specs. Consume an existing template only through its exact root with `apply_template.py` | `standard` / `fidelity` |
-| **C** Images / visuals | PNG/JPG/WebP, screenshots, moodboards, PDF pages | `ls` + `Read` each visual (multimodal) | `standard` only by itself |
+| **C** Images / visuals | PNG/JPG/WebP, screenshots, moodboards, PDF pages | Review images and visual PDFs per §1C | `standard` only by itself |
 | **D** Text / document / website / assets | Direct text, Markdown/TXT, DOCX/PDF/HTML/URL, brand manuals, logo/icon/font assets | Direct text as-is; convert documents/URLs with `source_to_md.py` into a temporary analysis workspace; inventory explicit assets | `standard` only by itself |
 | **E** Nothing | A request with no source and no substantive brief | Skip analysis; collect every Required value in Steps 2–3 | `standard` only |
 
@@ -110,7 +110,7 @@ Extract the source's observable operating rules — not generic design advice �
 
 ### 1C. Image / visual references
 
-`Read` each image; for a long PDF, locate its page situations from converted text first, then `Read` a few representative pages, never the whole document: rough theme hues (never exact HEX as fact), approximate page count, typography style (sans / serif / display, never a font name), motifs and rhythm. Every derived value is `[suggested]`.
+`Read` each image. For visual PDFs run `project_manager.py inspect-reference "<existing_temp_workspace>" "<file.pdf>" --json` and review `contact_sheets` and details per [`routing.md`](./routing.md) §4. Mark visual estimates `[suggested]` — approximate hues and page count, type style (sans / serif / display), motifs and rhythm. Never infer exact HEX or font names from pixels.
 
 ### 1D. Text, document, website, and asset references
 

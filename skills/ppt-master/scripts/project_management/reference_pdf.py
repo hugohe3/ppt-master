@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-PPT Master - Sample PDF visual references without collecting page text.
+PPT Master - Inspect PDF visual references without collecting page text.
 
 Usage:
     Called by project_manager.py inspect-reference. See docs/project.md.
@@ -19,13 +19,21 @@ import math
 import re
 import shutil
 import subprocess
+import tempfile
 from collections import Counter
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
+from itertools import groupby
 from pathlib import Path
 from types import ModuleType
 
 from PIL import Image
 
+from contact_sheet import (
+    PAGES_PER_SHEET,
+    TILE_WIDTH,
+    build_contact_sheets,
+    tile_scale,
+)
 from pptx_delivery.pdf import load_pymupdf
 from preflight import check_environment, resolve_pdf_reference_backend
 
@@ -38,7 +46,8 @@ from .reference_images import (
     save_preview,
 )
 
-DEFAULT_MAX_PAGES = 12
+DEFAULT_MAX_PAGES = 100
+DETAIL_PREVIEW_THRESHOLD = PAGES_PER_SHEET
 _SUBSET_RE = re.compile(r"^[A-Z]{6}\+")
 _METRICS = {
     "top_fill_colors": "hex", "top_stroke_colors": "hex", "top_text_colors": "hex",
@@ -100,10 +109,13 @@ def _document(source, engine):
         raise ValueError(f"Cannot open or render PDF: {source}. Check the file and page data.") from exc
 
 
-def _poppler(tool: str, source: Path, *args: str) -> bytes:
+def _poppler(tool: str, source: Path, *args: str, prefix: Path | None = None) -> bytes:
     """Capture diagnostics privately. Even pdfinfo output can contain document text."""
+    command = [tool, *args, str(source)]
+    if prefix is not None:
+        command.append(str(prefix))
     try:
-        result = subprocess.run([tool, *args, str(source)], capture_output=True, timeout=60)
+        result = subprocess.run(command, capture_output=True, timeout=60)
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError(f"{tool} timed out inspecting {source}") from exc
     except OSError as exc:
@@ -138,8 +150,9 @@ def pdf_selection(
     if count < 1:
         raise ValueError(f"No readable PDF pages: {source}")
     if pages is None:
-        selected = sample_pages(count, max_pages)
-        sampling = {"method": "uniform", "max_pages": max_pages}
+        uniform = count > max_pages
+        selected = sample_pages(count, max_pages) if uniform else list(range(1, count + 1))
+        sampling = {"method": "uniform" if uniform else "all", "max_pages": max_pages}
     else:
         try:
             selected = parse_pages(pages, count)
@@ -179,7 +192,7 @@ def _resource(name, embedded=None):
 
 def _visual_stats(engine, page, counts):
     """Count visible declarations and measure the text region in display coordinates."""
-    drawings = page.get_drawings()
+    drawings = page.get_cdrawings()
     for drawing in drawings:
         for key, paint in (("fill", "fill"), ("stroke", "color")):
             if drawing.get(f"{key}_opacity") == 0:
@@ -215,11 +228,25 @@ def _visual_stats(engine, page, counts):
     }
 
 
-def _full_analysis(engine, doc, selected, workspace, skip_preview):
+def _render_page(engine, page, row, render_dir, mode):
+    width, height = page.rect.width, page.rect.height
+    scale = tile_scale(width, height) if mode == "overview" else PREVIEW_EDGE / max(width, height)
+    pix = page.get_pixmap(
+        matrix=engine.Matrix(scale, scale), colorspace=engine.csRGB, alpha=False, annots=False,
+    )
+    if mode == "overview":
+        path = render_dir / f"p{row['index']:04d}.ppm"
+        pix.save(str(path))
+        return path
+    image = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+    return save_preview(image, render_dir, row)
+
+
+def _full_analysis(engine, doc, selected, render_dir, mode):
     totals = {name: Counter() for name in _METRICS}
     coverage = {name: Counter() for name in _METRICS}
     resources = {}
-    pages, notices = [], []
+    pages, notices, images = [], [], []
     for index in selected:
         page = doc[index - 1]
         row = _geometry(index, page.rect.width, page.rect.height, page.rotation)
@@ -233,13 +260,8 @@ def _full_analysis(engine, doc, selected, workspace, skip_preview):
                 resources[font[3]] = _resource(font[3])
         except (*_engine_errors(engine), ValueError, TypeError, IndexError):
             notices.append(f"Page {index}: incomplete vector or font statistics.")
-        if not skip_preview:
-            scale = PREVIEW_EDGE / max(page.rect.width, page.rect.height)
-            pix = page.get_pixmap(
-                matrix=engine.Matrix(scale, scale), colorspace=engine.csRGB, alpha=False, annots=False,
-            )
-            image = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
-            save_preview(image, workspace, row)
+        if mode != "skipped":
+            images.append(_render_page(engine, page, row, render_dir, mode))
         pages.append(row)
     stats = {
         name: [
@@ -251,41 +273,66 @@ def _full_analysis(engine, doc, selected, workspace, skip_preview):
     return {
         "backend": "pymupdf", "analysis_level": "full", "pages": pages, **stats,
         "font_resources": list(resources.values()), "warnings": notices,
-    }
+    }, images
 
 
-def _poppler_geometry(source, index, args):
+def _poppler_geometry(source, indices, args):
+    """Match numbered properties within the final pdfinfo block, even for rotated pages."""
     info = _pdfinfo(source, *args, "-box")
-    size = re.search(rb"^Page\s+(?:\d+\s+)?size:\s+([\d.]+) x ([\d.]+) pts", info, re.MULTILINE)
-    rotation = re.search(rb"^Page\s+(?:\d+\s+)?rot:\s+(-?\d+)", info, re.MULTILINE)
-    if not size or not rotation:
-        raise ValueError(f"Cannot read geometry for PDF page {index}: {source}")
-    width, height = float(size[1]), float(size[2])
-    angle = int(rotation[1]) % 360
-    if angle in (90, 270):
-        width, height = height, width
-    return _geometry(index, width, height, angle)
+    sizes = re.findall(rb"^Page\s+(?:(\d+)\s+)?size:\s+([\d.]+) x ([\d.]+) pts", info, re.MULTILINE)
+    rotations = re.findall(rb"^Page\s+(?:(\d+)\s+)?rot:\s+(-?\d+)", info, re.MULTILINE)
+    dimensions = {int(n or indices[0]): (float(w), float(h)) for n, w, h in sizes}
+    angles = {int(n or indices[0]): int(rot) % 360 for n, rot in rotations}
+    for index in indices:
+        if index not in dimensions or index not in angles:
+            raise ValueError(f"Cannot read geometry for PDF page {index}: {source}")
+        width, height = dimensions[index]
+        if angles[index] in (90, 270):
+            width, height = height, width
+        yield _geometry(index, width, height, angles[index])
 
 
-def _raster_analysis(source, selected, workspace, skip_preview):
+def _poppler_previews(source, pages, render_dir, mode):
+    """Read temporary PPM batches or render selected close-ups directly to stdout."""
+    colors, images = Counter(), []
+    overview = mode == "overview"
+    # Poppler pads the output suffix according to the source page count.
+    if overview:
+        rendered = {int(p.stem.removeprefix("slide-")): p for p in render_dir.glob("slide-*.ppm")}
+    for row in pages:
+        index = row["index"]
+        if overview:
+            if index not in rendered:
+                raise ValueError(f"pdftoppm produced no image for PDF page {index}: {source}")
+            data = rendered[index]
+        else:
+            data = io.BytesIO(_poppler(
+                "pdftoppm", source, "-f", str(index), "-l", str(index),
+                "-singlefile", "-scale-to", str(PREVIEW_EDGE), "-cropbox", "-hide-annotations", "-png",
+            ))
+        try:
+            with Image.open(data, formats=["PPM" if overview else "PNG"]) as image:
+                colors.update(pixel_counts(image))
+                images.append(data if overview else save_preview(image, render_dir, row))
+        except (OSError, Image.DecompressionBombError) as exc:
+            raise ValueError(f"Invalid rendered PDF page {index}: {source}") from exc
+    return pixel_palette(colors), images
+
+
+def _raster_analysis(source, selected, render_dir, mode):
     notices = ["PyMuPDF unavailable. Raster analysis lacks vector, text paint and font usage statistics."]
     resources = {} if shutil.which("pdffonts") else None
-    colors = Counter()
     pages = []
-    for index in selected:
-        args = ["-f", str(index), "-l", str(index)]
-        row = _poppler_geometry(source, index, args)
-        if not skip_preview:
-            data = _poppler(
-                "pdftoppm", source, *args, "-singlefile", "-scale-to", str(PREVIEW_EDGE),
-                "-cropbox", "-hide-annotations", "-png",
+    # Adjacent page numbers have the same difference from their position.
+    for _, group in groupby(enumerate(selected), key=lambda pair: pair[1] - pair[0]):
+        indices = [index for _, index in group]
+        args = ["-f", str(indices[0]), "-l", str(indices[-1])]
+        pages.extend(_poppler_geometry(source, indices, args))
+        if mode == "overview":
+            _poppler(
+                "pdftoppm", source, *args, "-scale-to", str(TILE_WIDTH),
+                "-cropbox", "-hide-annotations", prefix=render_dir / "slide",
             )
-            try:
-                with Image.open(io.BytesIO(data), formats=["PNG"]) as image:
-                    colors.update(pixel_counts(image))
-                    save_preview(image, workspace, row)
-            except (OSError, Image.DecompressionBombError) as exc:
-                raise ValueError(f"Invalid rendered PDF page {index}: {source}") from exc
         if resources is not None:
             try:
                 fonts = _poppler("pdffonts", source, *args).decode("utf-8", errors="replace")
@@ -295,30 +342,52 @@ def _raster_analysis(source, selected, workspace, skip_preview):
                         resources[fields[0]] = _resource(fields[0], fields[-5] == "yes")
             except (RuntimeError, ValueError):
                 resources = None
-        pages.append(row)
+    palette, images = None, []
+    if mode != "skipped":
+        palette, images = _poppler_previews(source, pages, render_dir, mode)
     if resources is None:
         notices.append("Font resources unavailable. Check pdffonts.")
     return {
         "backend": "poppler", "analysis_level": "raster", "pages": pages,
-        **dict.fromkeys(_METRICS), "top_pixel_colors": pixel_palette(colors) if colors else None,
+        **dict.fromkeys(_METRICS), "top_pixel_colors": palette,
         "font_resources": list(resources.values()) if resources is not None else None, "warnings": notices,
-    }
+    }, images
 
 
 def inspect_pdf(
     source: Path, workspace: Path, output: Path, engine: ModuleType | None, selection: dict,
     *, skip_preview: bool,
 ) -> dict:
-    """Inspect sampled pages only. A broken document never triggers backend fallback."""
+    """Inspect every selected page. A broken document never triggers backend fallback."""
     workspace.mkdir()
     selected = selection["sampled_pages"]
-    if engine is None:
-        result = _raster_analysis(source, selected, workspace, skip_preview)
+    method = selection["sampling"]["method"]
+    if skip_preview:
+        mode = "skipped"
+    elif len(selected) <= DETAIL_PREVIEW_THRESHOLD or method == "explicit":
+        mode = "full"
     else:
-        with _document(source, engine) as doc:
-            if len(doc) != selection["page_count"]:
-                raise ValueError(f"PDF page count changed during inspection: {source}. Retry with a stable file.")
-            result = _full_analysis(engine, doc, selected, workspace, skip_preview)
+        mode = "overview"
+
+    # Uncompressed tiles avoid PNG round trips and never enter the published workspace.
+    directory = tempfile.TemporaryDirectory(dir=workspace) if mode == "overview" else nullcontext(workspace)
+    with directory as render_dir:
+        if engine is None:
+            result, images = _raster_analysis(source, selected, Path(render_dir), mode)
+        else:
+            with _document(source, engine) as doc:
+                if len(doc) != selection["page_count"]:
+                    raise ValueError(f"PDF page count changed during inspection: {source}. Retry with a stable file.")
+                result, images = _full_analysis(engine, doc, selected, Path(render_dir), mode)
+        sheets = build_contact_sheets(
+            images, workspace / "preview/contact_sheet.png", title="Visual reference", unit="page",
+            tile_width=400 if len(images) <= PAGES_PER_SHEET else TILE_WIDTH,
+        ) if images else []
+    if method == "uniform":
+        result["warnings"].append(
+            f"Uniformly sampled {len(selected)} of {selection['page_count']} PDF pages. "
+            "Use --pages with explicit ranges to inspect omitted pages."
+        )
     pages = result["pages"]
     orientations = Counter(page["orientation"] for page in pages)
     return {
@@ -326,5 +395,5 @@ def inspect_pdf(
         "orientation_counts": {key: orientations[key] for key in ("landscape", "portrait", "square")},
         "dominant_orientation": orientations.most_common(1)[0][0],
         "mixed_page_sizes": len({(page["width_pt"], page["height_pt"]) for page in pages}) > 1,
-        **preview_summary(workspace, output, pages, "page"),
+        "preview_mode": mode, **preview_summary(output, sheets),
     }

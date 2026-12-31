@@ -17,6 +17,7 @@ from __future__ import annotations
 import io
 import warnings
 from collections import Counter
+from collections.abc import Sequence
 from pathlib import Path
 
 from PIL import Image, ImageOps, features
@@ -47,24 +48,24 @@ def pixel_palette(counts: Counter) -> list[dict]:
     return [{"hex": color, "share": round(n / total, 6)} for color, n in counts.most_common(12)]
 
 
-def save_preview(image: Image.Image, workspace: Path, page: dict) -> None:
+def save_preview(image: Image.Image, workspace: Path, page: dict) -> Path:
     """Keep the original page number in both the filename and contact sheet."""
     path = Path("preview/png") / f"p{page['index']:04d}.png"
     (workspace / path).parent.mkdir(parents=True, exist_ok=True)
     image.thumbnail((PREVIEW_EDGE, PREVIEW_EDGE), _RESAMPLING.LANCZOS)
     image.save(workspace / path, format="PNG")
     page.update(preview_file=path.as_posix(), preview_width_px=image.width, preview_height_px=image.height)
+    return workspace / path
 
 
-def preview_summary(workspace: Path, output: Path, pages: list[dict], unit: str) -> dict:
-    if not pages[0]["preview_file"]:
-        return {"preview_status": "skipped", "contact_sheet": None}
-    sheet = Path("preview/contact_sheet.png")
-    build_contact_sheet(
-        [workspace / page["preview_file"] for page in pages],
-        workspace / sheet, title="Visual reference", tile_width=400, unit=unit,
-    )
-    return {"preview_status": "passed", "contact_sheet": (output / sheet).as_posix()}
+def preview_summary(output: Path, sheets: Sequence[Path] = (), *, status: str = "skipped") -> dict:
+    """Publish ordered paths relative to the project, including the legacy first sheet."""
+    paths = [(output / "preview" / sheet.name).as_posix() for sheet in sheets]
+    return {
+        "preview_status": "passed" if paths else status,
+        "contact_sheet": paths[0] if paths else None,
+        "contact_sheets": paths,
+    }
 
 
 def _white_background(image: Image.Image, notices: list[str]) -> Image.Image:
@@ -116,12 +117,17 @@ def inspect_image(source: Path, workspace: Path, output: Path, *, skip_preview: 
         "index": 1, "width_px": width, "height_px": height, "aspect_ratio": round(width / height, 6),
         "orientation": orientation(width, height), "preview_file": None,
     }
+    sheets = []
     if not skip_preview:
-        save_preview(rgb, workspace, page)
+        png = save_preview(rgb, workspace, page)
+        sheets.append(build_contact_sheet(
+            [png], workspace / "preview/contact_sheet.png",
+            title="Visual reference", tile_width=400, unit="image",
+        ))
     return {
         "backend": "pillow", "analysis_level": "raster", "image_format": expected,
         "page_count": 1, "sampled_pages": [1], "pages": [page],
         "dominant_orientation": page["orientation"], "top_fonts": None,
         "top_pixel_colors": pixel_palette(pixel_counts(rgb)), "warnings": notices,
-        **preview_summary(workspace, output, [page], "image"),
+        **preview_summary(output, sheets),
     }

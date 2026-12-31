@@ -143,7 +143,9 @@ You: Turn this report into about 8 slides with a dark corporate look.
 You: Use report.pdf only for its palette and chart style. Build a sales review from sales.xlsx.
 ```
 
-**Templates & visual references.** For recurring templates, supply up to one exact workspace root per kind (Brand, Style, Layout, Deck). The agent validates and installs them directly (Layout or Deck normally yields native Master/Layout/placeholder structure). For a one-off reference, `project_manager.py inspect-reference` samples up to 12 pages per PDF by default. You can name specific pages. If you supply only a topic and visual references, the agent researches the topic independently.
+**Templates & visual references.** For recurring templates, supply up to one exact workspace root per kind (Brand, Style, Layout, Deck). The agent validates and installs them directly (Layout or Deck normally yields native Master/Layout/placeholder structure).
+
+For one-off references, `project_manager.py inspect-reference` checks every slide and every PDF page by default. PDFs over 100 pages are sampled uniformly with a warning. The agent reviews all contact sheets (up to 16 pages each), then examines representative layouts in detail. Use `--pages` for specific PDF close-ups or omitted pages. If you supply only a topic and visual references, the agent researches the topic independently.
 
 **Materials.** The AI converts sources, researches factual gaps, and prepares images and icons as needed. It authors editable shapes, charts, tables, and math directly. If an irreplaceable file is missing, the AI asks for it. If automated image generation or required slicing fails after retries, it continues with editable text, SVG, or prepared assets and reports the substitution.
 

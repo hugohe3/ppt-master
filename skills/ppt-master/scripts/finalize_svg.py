@@ -36,7 +36,6 @@ Processing options:
 """
 
 import argparse
-import os
 import shutil
 import sys
 import tempfile
@@ -51,6 +50,7 @@ configure_utf8_stdio()
 
 # Import finalize helpers from the internal package.
 sys.path.insert(0, str(Path(__file__).parent))
+from delivery_artifacts import publish_candidate_directory  # noqa: E402
 from pptx_to_svg.preset_shorthand import reject_preset_shorthands  # noqa: E402
 from resource_paths import icon_dir_for_project  # noqa: E402
 from svg_finalize.align_embed_images import (
@@ -121,59 +121,6 @@ def process_flatten_text(
             file=sys.stderr,
         )
         return FlattenTextResult.ERROR
-
-
-def _path_lexists(path: Path) -> bool:
-    """Return whether a path or dangling symlink occupies the target name."""
-    return os.path.lexists(path)
-
-
-def _publish_candidate_directory(candidate_dir: Path, output_dir: Path) -> None:
-    """Publish one staged directory and restore the previous output on failure."""
-    if output_dir.is_symlink() or (
-        _path_lexists(output_dir) and not output_dir.is_dir()
-    ):
-        raise RuntimeError(f"Output path must be a real directory: {output_dir}")
-
-    transaction_dir = Path(
-        tempfile.mkdtemp(
-            prefix=f".{output_dir.name}.publish-",
-            dir=output_dir.parent,
-        )
-    )
-    backup_dir = transaction_dir / "previous"
-    preserve_backup = False
-
-    try:
-        if output_dir.is_dir():
-            try:
-                os.replace(output_dir, backup_dir)
-                os.replace(candidate_dir, output_dir)
-            except BaseException as publish_error:
-                try:
-                    if _path_lexists(backup_dir):
-                        if _path_lexists(output_dir):
-                            failed_output = transaction_dir / "failed-publish"
-                            os.replace(output_dir, failed_output)
-                        os.replace(backup_dir, output_dir)
-                except BaseException as restore_error:
-                    if (
-                        not _path_lexists(backup_dir)
-                        and _path_lexists(output_dir)
-                    ):
-                        raise publish_error
-                    preserve_backup = _path_lexists(backup_dir)
-                    raise RuntimeError(
-                        "Failed to publish svg_final and restore the previous "
-                        "directory; recovery directory: "
-                        f"{transaction_dir}"
-                    ) from restore_error
-                raise
-        else:
-            os.replace(candidate_dir, output_dir)
-    finally:
-        if not preserve_backup:
-            shutil.rmtree(transaction_dir, ignore_errors=True)
 
 
 def _read_svg(svg_file: Path) -> ET.Element:
@@ -413,7 +360,7 @@ def finalize_project(
             return False
 
         try:
-            _publish_candidate_directory(candidate_dir, svg_final)
+            publish_candidate_directory(candidate_dir, svg_final)
         except (OSError, RuntimeError) as exc:
             safe_print(
                 f"[ERROR] svg_final publish failed: {exc}",

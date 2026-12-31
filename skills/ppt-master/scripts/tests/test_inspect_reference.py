@@ -122,7 +122,29 @@ class ReferenceCase(unittest.TestCase):
 
     def _summary(self, *args) -> dict:
         item, = self._inspect(*args)["references"]
-        return _read(self.project / item["summary_path"])
+        summary = _read(self.project / item["summary_path"])
+        self.assertIn(item, _read(self.root / "index.json")["references"])
+        for key in ("contact_sheet", "contact_sheets", "preview_mode"):
+            if key in summary:
+                self.assertEqual(item[key], summary[key])
+        return summary
+
+    def _labeled_summary(self, *args) -> tuple[dict, list[str]]:
+        with patch.object(ImageDraw.ImageDraw, "text", autospec=True, side_effect=ImageDraw.ImageDraw.text) as draw:
+            summary = self._summary(*args)
+        labels = [call.args[2] for call in draw.call_args_list]
+        badges = [label for label in labels if label.startswith("P") and label[1:].isdigit()]
+        rows = summary["slides"] if summary["source_type"] == "pptx" else summary["pages"]
+        self.assertEqual(badges, [f"P{row['index']:02d}" for row in rows])
+        return summary, labels
+
+    def _assert_sheets(self, summary: dict, *names: str) -> None:
+        preview = Path(summary["output_dir"]) / "preview"
+        paths = [(preview / name).as_posix() for name in names]
+        self.assertEqual(summary["contact_sheets"], paths)
+        self.assertEqual(summary["contact_sheet"], paths[0] if paths else None)
+        actual = sorted(p.name for p in (self.project / preview).glob("contact_sheet*.png"))
+        self.assertEqual(actual, list(names))
 
 
 class InspectReferenceTests(ReferenceCase):
@@ -195,7 +217,7 @@ class InspectReferenceTests(ReferenceCase):
         for entry in entries:
             summary = _read(self.project / entry["summary_path"])
             self.assertEqual(summary["preview_status"], "skipped_no_libreoffice")
-            self.assertIsNone(summary["contact_sheet"])
+            self._assert_sheets(summary)
         first_summary = self.root / "Brand/summary.json"
         before = first_summary.read_bytes()
         third = _deck(self.base / "c/brand.pptx", "Third")
@@ -256,11 +278,11 @@ class InspectReferenceTests(ReferenceCase):
                 return run(command, **kwargs)
             self.assertEqual(command[2], str(source))
             self.assertIn("--json", command)
-            sheet = Path(command[command.index("--out-dir") + 1]) / "contact_sheet.png"
+            directory = Path(command[command.index("--out-dir") + 1]) / "png"
             if sheet_ready:
-                sheet.parent.mkdir()
-                Image.new("RGB", (32, 24)).save(sheet)
-                return subprocess.CompletedProcess(command, 0, json.dumps({"contact_sheet": str(sheet)}), "")
+                directory.mkdir(parents=True)
+                png = _image(directory / "slide-01.png")
+                return subprocess.CompletedProcess(command, 0, json.dumps({"pngs": [str(png)]}), "")
             return subprocess.CompletedProcess(command, 1, "", "Preview failed: Impress timed out")
 
         with patch.object(pptx_preview, "_find_soffice", return_value="soffice"), \
@@ -269,6 +291,7 @@ class InspectReferenceTests(ReferenceCase):
             text = self._cli("inspect-reference", self.project, source)
             summary = _read(self.root / "example/summary.json")
             self.assertEqual(summary["preview_status"], "passed")
+            self._assert_sheets(summary, "contact_sheet.png")
             self.assertEqual(summary["contact_sheet"], "analysis/reference_decks/example/preview/contact_sheet.png")
             sheet = self.project / summary["contact_sheet"]
             self.assertTrue(sheet.is_file())
@@ -279,11 +302,41 @@ class InspectReferenceTests(ReferenceCase):
             item, = self._inspect(source)["references"]
         self.assertEqual(item["preview_status"], "failed")
         self.assertIn("Impress timed out", item["preview_error"])
-        self.assertIsNone(item["contact_sheet"])
+        self._assert_sheets(item)
         self.assertFalse(sheet.exists())
         self.assertTrue((self.root / "example/authoring-svg/slide_01.svg").is_file())
         self.assertTrue(item["top_svg_colors"])
         self.assertTrue(item["top_svg_fonts"])
+
+    def test_pptx_paginates_rendered_slides_without_an_intermediate_giant_sheet(self) -> None:
+        source = _deck(self.base / "long.pptx", *[f"Slide {i}" for i in range(1, 19)])
+        deck = Presentation(source)
+        deck.slides[1].element.set("show", "0")
+        deck.save(source)
+        original = source.read_bytes()
+        run = subprocess.run
+
+        def render(command, **kwargs):
+            if Path(command[1]).name != "pptx_preview.py":
+                return run(command, **kwargs)
+            self.assertIn("--no-contact-sheet", command)
+            self.assertNotEqual(command[2], str(source))
+            self.assertIsNone(Presentation(command[2]).slides[1].element.get("show"))
+            directory = Path(command[command.index("--out-dir") + 1]) / "png"
+            directory.mkdir(parents=True)
+            pngs = [_image(directory / f"slide-{i:02d}.png") for i in range(1, 19)]
+            receipt = {"pngs": list(map(str, pngs)), "png_count": len(pngs), "png_dir": str(directory)}
+            return subprocess.CompletedProcess(command, 0, json.dumps(receipt), "")
+
+        with patch.object(pptx_preview, "_find_soffice", return_value="soffice"), \
+                patch.object(subprocess, "run", side_effect=render):
+            summary, labels = self._labeled_summary(source)
+        self.assertEqual(summary["slide_count"], 18)
+        self._assert_sheets(summary, "contact_sheet_01.png", "contact_sheet_02.png")
+        self.assertRegex(" ".join(labels), r"Slides 17[–-]18 of 18.*Sheet 2/2")
+        self.assertEqual(source.read_bytes(), original)
+        self.assertEqual((self.project / summary["output_dir"] / "sources/source.pptx").read_bytes(), original)
+        self.assertFalse(list(self.root.rglob("long.pptx")))
 
     def test_invalid_inputs_fail_before_import_and_preserve_prior_results(self) -> None:
         source = _deck(self.base / "valid.pptx", "Report")
@@ -410,18 +463,93 @@ class PdfReferenceTests(ReferenceCase):
             doc.save(source)
         summary = self._summary(source)
         self.assertEqual(summary["sampled_pages"], [1, 2, 3, 4])
+        self.assertEqual(summary["sampling"], {"method": "all", "max_pages": 100})
+        self.assertEqual(summary["preview_mode"], "full")
         self.assertTrue(summary["mixed_page_sizes"])
         self.assertEqual(summary["dominant_orientation"], "portrait")
         self.assertEqual(summary["orientation_counts"], {"landscape": 1, "portrait": 2, "square": 1})
         self.assertEqual(summary["preview_status"], "passed")
-        self.assertTrue((self.project / summary["contact_sheet"]).is_file())
+        self._assert_sheets(summary, "contact_sheet.png")
         sizes = [(720, 405, 0), (300, 600, 90), (300, 600, 270), (144, 144, 0)]
         for page, (width, height, angle) in zip(summary["pages"], sizes, strict=True):
             self.assertEqual((page["width_pt"], page["height_pt"], page["rotation"]), (width, height, angle))
             self.assertAlmostEqual(page["aspect_ratio"], width / height, places=5)
+            self.assertEqual(page["preview_file"], f"preview/png/p{page['index']:04d}.png")
             with Image.open(self.project / summary["output_dir"] / page["preview_file"]) as preview:
                 self.assertEqual(max(preview.size), 1440)
                 self.assertAlmostEqual(preview.width / preview.height, width / height, places=3)
+
+    def test_overview_scans_every_page_and_renders_only_sheets(self) -> None:
+        source = self.base / "overview.pdf"
+        with _PDF.open() as doc:
+            for index in range(1, 21):
+                page = doc.new_page(width=720, height=405)
+                page.draw_rect((30, 50, 80, 90), fill=(1, 0, 0), color=(0, 1, 0))
+                page.insert_text((50, 40), "BODY_SENTINEL", fontsize=18, color=(0, 0, 1))
+                if index == 18:
+                    page.set_rotation(90)
+            doc.save(source)
+        with patch.object(_PDF.Page, "get_text", side_effect=AssertionError("unexpected text extraction")):
+            summary, labels = self._labeled_summary(source)
+        self.assertEqual(summary["sampling"], {"method": "all", "max_pages": 100})
+        self.assertEqual(summary["sampled_pages"], list(range(1, 21)))
+        self.assertEqual([page["index"] for page in summary["pages"]], summary["sampled_pages"])
+        self.assertEqual(summary["preview_mode"], "overview")
+        self.assertEqual(summary["orientation_counts"], {"landscape": 19, "portrait": 1, "square": 0})
+        for key in ("top_fill_colors", "top_stroke_colors", "top_text_colors", "top_fonts", "font_sizes_pt"):
+            stat, = summary[key]
+            self.assertEqual((stat["count"], stat["page_count"]), (20, 20), key)
+        self.assertNotIn("SENTINEL", json.dumps(summary))
+        self.assertTrue(all(p["preview_file"] is None for p in summary["pages"]))
+        self._assert_sheets(summary, "contact_sheet_01.png", "contact_sheet_02.png")
+        self.assertEqual(sorted(self.root.rglob("*.png")), [self.project / p for p in summary["contact_sheets"]])
+        self.assertRegex(" ".join(labels), r"Pages 1[–-]16 of 20.*Sheet 1/2.*Pages 17[–-]20 of 20.*Sheet 2/2")
+
+    def test_targeted_detail_replaces_overview_only_after_success(self) -> None:
+        source = _pdf(self.base / "refresh.pdf", 20)
+        text = self._cli("inspect-reference", self.project, source)
+        for cue in ("contact_sheet_01.png", "contact_sheet_02.png", "--pages", "1440"):
+            self.assertIn(cue, text)
+        index = _read(self.root / "index.json")
+        overview, = index["references"]
+        self.assertEqual(overview["preview_mode"], "overview")
+        with patch.object(Image.Image, "save", side_effect=OSError("write failed")):
+            self._inspect(source, "--pages", "1,3,20", code=1)
+        self.assertEqual(_read(self.root / "index.json"), index)
+        previous = _read(self.project / overview["summary_path"])
+        self._assert_sheets(previous, "contact_sheet_01.png", "contact_sheet_02.png")
+        detail = self._summary(source, "--pages", "1,3,20")
+        self.assertEqual(detail["output_dir"], overview["output_dir"])
+        self.assertEqual(detail["preview_mode"], "full")
+        self._assert_sheets(detail, "contact_sheet.png")
+        self.assertEqual([p["preview_file"] for p in detail["pages"]],
+                         ["preview/png/p0001.png", "preview/png/p0003.png", "preview/png/p0020.png"])
+
+    def test_detail_threshold_and_explicit_override(self) -> None:
+        source = _pdf(self.base / "detail.pdf", 20)
+        limited = self._summary(source, "--max-pages", 16)
+        self.assertEqual(limited["preview_mode"], "full")
+        self._assert_sheets(limited, "contact_sheet.png")
+        summary, labels = self._labeled_summary(source, "--pages", "1-16,20")
+        self.assertEqual(summary["preview_mode"], "full")
+        self.assertEqual(summary["sampling"]["method"], "explicit")
+        self._assert_sheets(summary, "contact_sheet_01.png", "contact_sheet_02.png")
+        self.assertIn("P20", labels)
+        self.assertNotIn("P17", labels)
+        self.assertEqual(len(summary["pages"]), 17)
+        for page in summary["pages"]:
+            with Image.open(self.project / summary["output_dir"] / page["preview_file"]) as image:
+                self.assertEqual(max(image.size), 1440)
+
+    def test_default_limit_warns_only_above_one_hundred_pages(self) -> None:
+        full = self._summary(_pdf(self.base / "all.pdf", 100), "--skip-preview")
+        self.assertEqual(full["sampled_pages"], list(range(1, 101)))
+        self.assertEqual(full["sampling"]["method"], "all")
+        self.assertFalse(full["warnings"])
+        limited = self._summary(_pdf(self.base / "long.pdf", 101), "--skip-preview")
+        self.assertEqual(limited["sampling"], {"method": "uniform", "max_pages": 100})
+        self.assertEqual(limited["sampled_pages"], [i for i in range(1, 102) if i != 51])
+        self.assertIn("--pages", " ".join(limited["warnings"]))
 
     def test_uniform_sampling_and_per_pdf_limits(self) -> None:
         expected = {
@@ -432,10 +560,12 @@ class PdfReferenceTests(ReferenceCase):
         }
         for count, pages in expected.items():
             source = _pdf(self.base / f"report{count}.pdf", count)
-            summary = self._summary(source, "--skip-preview")
+            summary = self._summary(source, "--max-pages", 12, "--skip-preview")
             self.assertEqual(summary["page_count"], count)
             self.assertEqual(summary["sampled_pages"], pages)
             self.assertEqual([p["index"] for p in summary["pages"]], pages)
+            self.assertEqual(summary["sampling"]["method"], "uniform" if count > 12 else "all")
+            self.assertEqual("--pages" in " ".join(summary["warnings"]), count > 12)
         self.assertEqual(self._summary(source, "--max-pages", 1, "--skip-preview")["sampled_pages"], [1])
         entries = self._inspect(source, self.base / "report60.pdf", "--max-pages", 2, "--skip-preview")
         self.assertEqual([_read(self.project / e["summary_path"])["sampled_pages"] for e in entries["references"]],
@@ -443,14 +573,10 @@ class PdfReferenceTests(ReferenceCase):
 
     def test_explicit_pages_keep_original_labels_and_refresh_previews(self) -> None:
         source = _pdf(self.base / "sample.pdf", 15)
-        with patch.object(ImageDraw.ImageDraw, "text", autospec=True, side_effect=ImageDraw.ImageDraw.text) as draw:
-            summary = self._summary(source, source, "--pages", "15,3-5,1,3,4-5")
+        summary, labels = self._labeled_summary(source, source, "--pages", "15,3-5,1,3,4-5")
         expected = [1, 3, 4, 5, 15]
         self.assertEqual(summary["sampled_pages"], expected)
-        labels = [call.args[2] for call in draw.call_args_list]
         self.assertIn("5 pages", labels)
-        self.assertEqual([label for label in labels if label.startswith("P") and label[1:].isdigit()],
-                         [f"P{number:02d}" for number in expected])
         self.assertEqual([p["preview_file"] for p in summary["pages"]],
                          [f"preview/png/p{number:04d}.png" for number in expected])
         directory = self.project / summary["output_dir"]
@@ -459,7 +585,8 @@ class PdfReferenceTests(ReferenceCase):
         skipped = self._summary(source, "--pages", "1-14", "--skip-preview")
         self.assertEqual(skipped["sampled_pages"], list(range(1, 15)))
         self.assertEqual(skipped["preview_status"], "skipped")
-        self.assertIsNone(skipped["contact_sheet"])
+        self.assertEqual(skipped["preview_mode"], "skipped")
+        self._assert_sheets(skipped)
         self.assertFalse(list(directory.rglob("*.png")))
 
     def test_invalid_selection_is_a_json_error_before_any_publication(self) -> None:
@@ -515,7 +642,7 @@ class PdfReferenceTests(ReferenceCase):
             self.assertFalse({"slides", "pages", "reusable_images", "font_resources", "font_sizes_pt"} & entry.keys())
         legacy_path = self.project / entries[0]["summary_path"]
         legacy = _read(legacy_path)
-        for key in ("source_path", "source_type", "backend", "warnings"):
+        for key in ("source_path", "source_type", "backend", "warnings", "contact_sheets"):
             legacy.pop(key, None)
         legacy_path.write_text(json.dumps(legacy), encoding="utf-8")
         deck.rename(self.base / "retired.pptx")
@@ -526,6 +653,7 @@ class PdfReferenceTests(ReferenceCase):
         restored = {item["slug"]: item for item in _read(index)["references"]}
         self.assertEqual(set(restored), {"brand", "brand_2", "brand_3"})
         self.assertEqual(restored["brand"]["source_pptx"], str(deck))
+        self.assertEqual(restored["brand"]["contact_sheets"], [])
         self.assertEqual(restored["brand_2"], refreshed)
         self.assertEqual(restored["brand_3"], entries[2])
         self.assertEqual(_read(legacy_path), legacy)
@@ -664,8 +792,9 @@ class PopplerReferenceTests(ReferenceCase):
         elif command[0] == "pdftoppm":
             for flag in ("-f", "-l"):
                 self.assertEqual(command[command.index(flag) + 1], "3")
+            self.assertEqual(command[command.index("-scale-to") + 1], "1440")
             stream = io.BytesIO()
-            Image.new("RGB", (81, 144), "#002060").save(stream, format="PNG")
+            Image.new("RGB", (810, 1440), "#002060").save(stream, format="PNG")
             data = stream.getvalue()
         else:
             self.assertEqual(command[0], "pdffonts")
@@ -674,13 +803,51 @@ class PopplerReferenceTests(ReferenceCase):
                     b"ABCDEF+Helvetica                     Type 1            WinAnsi          yes yes no       5  0\n")
         return subprocess.CompletedProcess(command, 0, data, b"")
 
+    def test_overview_batches_contiguous_pages_and_discards_temporary_tiles(self) -> None:
+        batches = []
+
+        def render(command, **kwargs):
+            first = int(command[command.index("-f") + 1]) if "-f" in command else 1
+            last = int(command[command.index("-l") + 1]) if "-l" in command else 1
+            if command[0] == "pdfinfo":
+                data = b"Pages: 20\n" + b"".join(
+                    f"Page {i:4d} size: 720 x 405 pts\nPage {i:4d} rot: {90 if i == 18 else 0}\n".encode()
+                    for i in range(first, last + 1)
+                )
+            elif command[0] == "pdftoppm":
+                self.assertEqual(command[command.index("-scale-to") + 1], "560")
+                self.assertNotIn("-singlefile", command)
+                self.assertIn("-hide-annotations", command)
+                self.assertIn("-cropbox", command)
+                batches.append(range(first, last + 1))
+                for i in batches[-1]:
+                    _image(Path(f"{command[-1]}-{i:02d}.ppm"))
+                data = b""
+            else:
+                return self._poppler(command, **kwargs)
+            return subprocess.CompletedProcess(command, 0, data, b"")
+
+        with patch.object(subprocess, "run", side_effect=render):
+            summary, labels = self._labeled_summary(self.source)
+        self.assertLessEqual(len(batches), 2)
+        self.assertEqual([i for batch in batches for i in batch], list(range(1, 21)))
+        self.assertEqual(summary["preview_mode"], "overview")
+        self.assertEqual(summary["pages"][17]["rotation"], 90)
+        self.assertEqual(summary["top_pixel_colors"], [{"hex": "#002060", "share": 1}])
+        self.assertTrue(all(p["preview_file"] is None for p in summary["pages"]))
+        self.assertFalse(list(self.root.rglob("*.ppm")))
+        self.assertIn("P20", labels)
+        self._assert_sheets(summary, "contact_sheet_01.png", "contact_sheet_02.png")
+
     def test_raster_fallback_distinguishes_fonts_from_actual_usage(self) -> None:
         with patch.object(subprocess, "run", side_effect=self._poppler):
             summary = self._summary(self.source, "--pages", "3")
             self.assertEqual((summary["backend"], summary["analysis_level"]), ("poppler", "raster"))
+            self.assertEqual(summary["preview_mode"], "full")
             self.assertEqual(summary["page_count"], 4)
             self.assertEqual(summary["sampled_pages"], [3])
             page, = summary["pages"]
+            self.assertEqual(page["preview_file"], "preview/png/p0003.png")
             self.assertEqual((page["width_pt"], page["height_pt"], page["rotation"]), (405, 720, 90))
             self.assertEqual(summary["top_pixel_colors"], [{"hex": "#002060", "share": 1}])
             self.assertTrue((self.project / summary["contact_sheet"]).is_file())

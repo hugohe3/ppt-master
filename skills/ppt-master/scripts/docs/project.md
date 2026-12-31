@@ -189,25 +189,38 @@ successful updates. Project-level `sources/`, `images/` and `svg_output/` stay u
 `analysis/reference_decks/index.json` lists all inspected references. With
 `--json`, stdout is a single line containing `index_path` and this call's
 `references` (or `error` on inspection failure). Each entry gives `source_type`,
-`source_path`, `summary_path` and an optional `contact_sheet`. Output paths are
+`source_path`, `summary_path` and ordered `contact_sheets`. Output paths are
 project-relative except for `slides[].svg_file` and `pages[].preview_file`,
-which are relative to `output_dir`. Use `--skip-preview` to omit page PNGs and
-the preview sheet. PDF and image summaries contain no body text or OCR.
-Visible text remains in previews. Never treat previews as slide assets or facts.
+which are relative to `output_dir`.
 
-**PDF** — The default `--max-pages 12` samples each PDF uniformly in document
-order, including both ends (only the first page for a limit of 1). Supply a
-positive integer. Alternatively, `--pages` takes one-based numbers and inclusive
-ascending ranges for exactly one PDF, optionally alongside other formats.
-Duplicates collapse in document order with no sample cap. Both options require
-a PDF and cannot be combined.
+**Preview sheets** — Review all sheets in order before choosing close-ups.
+Up to 16 pages share `preview/contact_sheet.png`. Longer selections use
+`preview/contact_sheet_01.png`, `preview/contact_sheet_02.png`, … in groups
+of 16 (4 × 4). Badges retain original page numbers. In `summary.json`, the
+index and the JSON receipt, `contact_sheet` points to the first sheet.
+Skipped or unavailable previews return `contact_sheets: []` and `contact_sheet: null`.
+`--skip-preview` omits page PNGs and preview sheets. PDF and image summaries
+contain no body text or OCR. Visible text remains in previews. Never treat
+previews as slide assets or facts.
+
+**PDF selection** — Inspect every page by default (`sampling.method: all`).
+Only PDFs exceeding `--max-pages` (a positive integer, default 100) use
+`uniform` sampling with a warning. It includes both ends, or only page 1 for
+a limit of 1. Use `--pages` to cover omissions or request details from one PDF
+(`explicit`). One-based numbers and inclusive ascending ranges are deduplicated
+in document order without a cap. Other formats may accompany the PDF.
+Both options require a PDF and cannot be combined.
 
 - `page_count` covers the whole file. `sampled_pages` and `pages` describe the
-  sample, including displayed dimensions in points, rotation and orientation.
-  Previews use the original number (`preview/png/p0008.png`) and a 1440 px long edge.
+  selection, including displayed dimensions in points, rotation and orientation.
+- `preview_mode` is `full` for up to 16 selected pages or any explicit `--pages`
+  list. Individual PNGs use a 1440 px long edge (`preview/png/p0008.png`).
+  Larger automatic selections use `overview` with sheets only (`preview_file: null`).
+  Rerun with `--pages 1,3,21,57` for selected layouts after reviewing all sheets.
+  This replaces the overview. `--skip-preview` takes precedence and sets `skipped`.
 - PyMuPDF (`full`) counts fill, stroke and visible text colors, fonts and sizes.
   Each `count` measures declarations or spans and `page_count` measures coverage
-  across sampled pages. Font resources are separate from observed usage.
+  across selected pages. Font resources are separate from observed usage.
 - Without compatible PyMuPDF, Poppler needs both `pdfinfo` and `pdftoppm`.
   Expect `analysis_level: raster`, warnings and `null` for unavailable statistics.
   Rendered pages supply `top_pixel_colors` unless previews are skipped.
@@ -235,10 +248,11 @@ orientation. The normalized PNG and `top_pixel_colors` use a white backdrop.
   `assets_sheet.png` thumbnail sheet (`assets_sheet`) with `[M/L]` tags and
   zero LibreOffice dependency.
 - A successful LibreOffice render sets `preview_status` to `passed` and writes
-  `preview/contact_sheet.png`. With `--skip-preview` the status is `skipped`.
+  slide PNGs and preview sheets. A temporary copy makes hidden slides visible
+  for the preview so numbers stay aligned. With `--skip-preview` the status is `skipped`.
   Without LibreOffice it is `skipped_no_libreoffice`. A render error returns
   `failed` with a short `preview_error`. Skipped and failed previews keep
-  the extracted visuals and set `contact_sheet` to `null`.
+  the extracted visuals.
 
 ### Verify a Quick or Guided Mode draft
 

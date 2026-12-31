@@ -48,12 +48,6 @@ from urllib.parse import urlparse
 
 from . import quick_verify
 from .commands import COMMAND_STAGES, next_commands, next_commands_hint
-from .page_context import (
-    build_page_context,
-    page_context_usage_report,
-    record_page_context_usage,
-    render_page_context,
-)
 from .paths import (
     PROJECTS_ROOT,
     REPO_ROOT,
@@ -1545,8 +1539,12 @@ def build_parser() -> argparse.ArgumentParser:
     inspect.add_argument(
         "references", type=Path, nargs="+", metavar="ref", help="Local PPTX, PDF or static PNG/JPEG/WebP",
     )
-    inspect.add_argument("--max-pages", metavar="N", help="Uniform sample limit per PDF (default 12)")
-    inspect.add_argument("--pages", metavar="LIST", help="One PDF only, e.g. 1,3-5. Excludes --max-pages")
+    inspect.add_argument(
+        "--max-pages", metavar="N", help="Sample uniformly only when a PDF exceeds N pages (default 100)",
+    )
+    inspect.add_argument(
+        "--pages", metavar="LIST", help="Full previews for selected pages of one PDF, e.g. 1,3-5. Excludes --max-pages",
+    )
     inspect.add_argument("--skip-preview", action="store_true", help="Skip page PNGs and preview sheets")
     inspect.add_argument("--json", action="store_true", help="Print one compact JSON receipt")
 
@@ -1828,6 +1826,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.command == "page-context":
+            from .page_context import build_page_context, record_page_context_usage, render_page_context
+
             result = build_page_context(args.project_path, args.page)
             output, measured_reads = render_page_context(
                 result,
@@ -1850,6 +1850,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.command == "page-context-report":
+            from .page_context import page_context_usage_report
+
             report = page_context_usage_report(args.project_path)
             print(json.dumps(report, ensure_ascii=False, indent=2))
             return 0

@@ -20,16 +20,19 @@ from __future__ import annotations
 import json
 import ntpath
 import re
+import shutil
 import subprocess
 import tempfile
+import zipfile
 from collections import Counter, defaultdict
 from pathlib import Path, PureWindowsPath
 from xml.etree import ElementTree as ET
 
 from PIL import Image, ImageDraw, ImageOps
 
-from delivery_artifacts import write_atomic_json
-from finalize_svg import _publish_candidate_directory
+from contact_sheet import build_contact_sheets
+from delivery_artifacts import publish_candidate_directory, write_atomic_json
+from pptx_ooxml.ooxml import _parse_slide_refs, _read_xml, _xml_bytes
 from pptx_workspace import AUTHORING_SVG_DIR, template_manifest_path
 from svg_quality.image_references import external_image_reference_basename
 from svg_to_pptx.drawingml.elements import _read_image_size
@@ -39,7 +42,12 @@ from template_import.manifest import _effective_inherited_image_assets
 
 from .cli import sanitize_name
 from .quick_verify import _run
-from .reference_images import IMAGE_FORMATS, inspect_image
+from .reference_images import (
+    IMAGE_FORMATS,
+    PREVIEW_EDGE,
+    inspect_image,
+    preview_summary,
+)
 from .reference_pdf import DEFAULT_MAX_PAGES, inspect_pdf, pdf_engine, pdf_selection
 
 _ROOT = Path("analysis/reference_decks")
@@ -218,25 +226,52 @@ def _summarize_pptx(workspace: Path, source: Path, output: Path) -> dict:
     }
 
 
-def _preview_pptx(source: Path, workspace: Path, output: Path, skip: bool) -> dict:
+def _preview_source(source: Path, temporary: Path) -> Path:
+    """Show hidden slides in a throwaway copy so Impress keeps the original numbering."""
+    with zipfile.ZipFile(source) as package:
+        updates = {}
+        for ref in _parse_slide_refs(package):
+            slide = _read_xml(package, ref.part_name)
+            if slide.get("show", "").strip().lower() in {"0", "false", "off"}:
+                del slide.attrib["show"]
+                updates[ref.part_name] = _xml_bytes(slide)
+        if not updates:
+            return source
+        copy = temporary / source.name
+        with zipfile.ZipFile(copy, "x", compression=zipfile.ZIP_DEFLATED) as target:
+            for part in package.infolist():
+                if part.filename in updates:
+                    target.writestr(part.filename, updates[part.filename])
+                else:
+                    with package.open(part) as src, target.open(part.filename, "w") as dst:
+                        shutil.copyfileobj(src, dst)
+        return copy
+
+
+def _preview_pptx(source: Path, workspace: Path, output: Path, slide_count: int, skip: bool) -> dict:
     if skip:
-        return {"preview_status": "skipped", "contact_sheet": None}
+        return preview_summary(output)
     try:
         import pptx_preview
 
         if not pptx_preview._find_soffice():
-            return {"preview_status": "skipped_no_libreoffice", "contact_sheet": None}
-        sheet = Path("preview/contact_sheet.png")
+            return preview_summary(output, status="skipped_no_libreoffice")
+        preview = workspace / "preview"
+        render_source = _preview_source(source, workspace.parent)
         result = _run(
-            "pptx_preview.py", source, "--out-dir", workspace / "preview", "--json", receipt=True,
+            "pptx_preview.py", render_source, "--out-dir", preview, "--no-contact-sheet", "--json", receipt=True,
         )
-        rendered = workspace / sheet
-        if result.get("status") == "failed" or not rendered.is_file() or not rendered.stat().st_size:
-            raise RuntimeError(result.get("error") or "Preview produced no contact sheet")
-        return {"preview_status": "passed", "contact_sheet": (output / sheet).as_posix()}
-    except (ImportError, OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+        if result.get("status") == "failed":
+            raise RuntimeError(result.get("error") or "Preview failed")
+        pngs = [Path(path) for path in result.get("pngs", [])]
+        if len(pngs) != slide_count:
+            raise RuntimeError(f"Rendered {len(pngs)} of {slide_count} slides. Check the presentation in Impress.")
+        sheets = build_contact_sheets(pngs, preview / "contact_sheet.png", title="Presentation preview")
+        return preview_summary(output, sheets)
+    except (ImportError, OSError, RuntimeError, ValueError, subprocess.SubprocessError,
+            ET.ParseError, zipfile.BadZipFile) as exc:
         error = " ".join(str(exc).split())[:300]
-        return {"preview_status": "failed", "contact_sheet": None, "preview_error": error}
+        return {**preview_summary(output, status="failed"), "preview_error": error}
 
 
 def _inspect_pptx(source: Path, workspace: Path, output: Path, *, skip_preview: bool) -> dict:
@@ -245,7 +280,7 @@ def _inspect_pptx(source: Path, workspace: Path, output: Path, *, skip_preview: 
     except RuntimeError as exc:
         raise RuntimeError(f"Cannot inspect {source}: {exc}") from exc
     summary = _summarize_pptx(workspace, source, output)
-    summary.update(_preview_pptx(source, workspace, output, skip_preview))
+    summary.update(_preview_pptx(source, workspace, output, summary["slide_count"], skip_preview))
     return summary
 
 
@@ -264,6 +299,13 @@ def _source_identity(summary: dict) -> tuple[str, Path]:
     return kind, Path(raw)
 
 
+def _contact_sheets(record: dict) -> list[str]:
+    """Accept summaries and receipts written before pagination."""
+    if "contact_sheets" in record:
+        return record["contact_sheets"]
+    return [record["contact_sheet"]] if record.get("contact_sheet") else []
+
+
 def _index_entry(summary: dict) -> dict:
     kind, source = _source_identity(summary)
     output = _ROOT / summary["slug"]
@@ -271,6 +313,7 @@ def _index_entry(summary: dict) -> dict:
         raise ValueError("Invalid reference output directory")
     identity = {
         "source_type": kind, "source_path": str(source), "summary_path": (output / "summary.json").as_posix(),
+        "contact_sheets": _contact_sheets(summary),
     }
     if kind != "pptx":
         keys = (
@@ -278,7 +321,11 @@ def _index_entry(summary: dict) -> dict:
             "dominant_orientation", "contact_sheet", "preview_status", "warnings",
         )
         entry = {**identity, **{key: summary[key] for key in keys}, "sample_count": len(summary["sampled_pages"])}
-        if kind == "image":
+        if kind == "pdf":
+            entry["preview_mode"] = summary.get("preview_mode", "full" if entry["contact_sheet"] else "skipped")
+            if "sampling" in summary:
+                entry["sampling"] = summary["sampling"]
+        else:
             page = summary["pages"][0]
             entry.update(image_format=summary["image_format"], width_px=page["width_px"], height_px=page["height_px"])
         for key in ("top_fill_colors", "top_stroke_colors", "top_text_colors", "top_fonts", "top_pixel_colors"):
@@ -399,7 +446,7 @@ def inspect_references(
                     summary["warnings"].append("This file already belongs to the project's sources or image pool.")
                 entry = _index_entry(summary)
                 write_atomic_json(workspace / "summary.json", summary, indent=2)
-                _publish_candidate_directory(workspace, project / output)
+                publish_candidate_directory(workspace, project / output)
             entries[source] = entry
             inspected.append(entry)
             write_atomic_json(root / "index.json", {"references": list(entries.values())}, indent=2)
@@ -420,7 +467,7 @@ def _visual_cues(item: dict) -> list[str]:
         ]
     if item["source_type"] == "pdf":
         lines = [
-            f"{label} | PDF | {item['page_count']} pages | {item['sample_count']} sampled | "
+            f"{label} | PDF | {item['page_count']} pages | {item['sample_count']} inspected | "
             f"{item['dominant_orientation']}",
             f"  Backend: {item['backend']} | {item['analysis_level']} analysis",
         ]
@@ -440,13 +487,17 @@ def format_inspection(receipt: dict) -> str:
     for item in receipt["references"]:
         lines.extend(_visual_cues(item))
         lines.extend(f"  Warning: {notice}" for notice in item.get("warnings", []))
-        preview = item["contact_sheet"] or item["preview_status"]
-        if "preview_error" in item:
-            preview += f" ({item['preview_error']})"
-        lines.extend([
-            f"  Summary: {item['summary_path']}",
-            f"  Preview: {preview}",
-        ])
+        lines.append(f"  Summary: {item['summary_path']}")
+        if sheets := _contact_sheets(item):
+            lines.extend(f"  Preview: {path}" for path in sheets)
+        else:
+            error = f" ({item['preview_error']})" if "preview_error" in item else ""
+            lines.append(f"  Preview: {item['preview_status']}{error}")
+        if item.get("preview_mode") == "overview":
+            lines.append(
+                f"  Overview: review all sheets, then rerun with --pages <list> for {PREVIEW_EDGE}px "
+                "close-ups of representative layouts."
+            )
         if item.get("assets_sheet"):
             lines.append(f"  Assets: {item['assets_sheet']}")
     return "\n".join([*lines, f"Index: {receipt['index_path']}"])
