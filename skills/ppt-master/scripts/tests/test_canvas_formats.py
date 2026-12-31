@@ -18,6 +18,7 @@ Dependencies:
 from __future__ import annotations
 
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -128,6 +129,12 @@ class CanvasFormatTests(unittest.TestCase):
                         encoding='utf-8',
                     )
                     self.assertEqual(dimensions.detect_format_from_svg(svg_path), fmt_id)
+
+    def test_canvas_reference_lists_every_registered_format_id(self) -> None:
+        ref = (SCRIPTS_DIR.parent / 'references' / 'canvas-formats.md').read_text(encoding='utf-8')
+        section = ref.split('## Registered Formats', 1)[1].split('## ', 1)[0]
+        ids_in_doc = set(re.findall(r'`([a-z0-9_]+)` \d+x\d+', section))
+        self.assertEqual(ids_in_doc, set(config.CANVAS_FORMATS.keys()))
 
 
 if __name__ == '__main__':
