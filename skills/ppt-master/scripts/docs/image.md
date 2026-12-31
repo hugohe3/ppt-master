@@ -611,7 +611,7 @@ The full role-level reference (intent → query translation, on-slide attributio
 | `--filename` | — | Output filename matching the resource list, supplied per item in batches |
 | `-o / --output` | `.` | Output directory; manifest defaults to `<output>/image_sources.json` |
 | `--slide`, `--purpose`, `--orientation` | `""`, `""`, `any` | Recorded slide id; `background` / `hero` / `side` / `accent`; `landscape` / `portrait` / `square` |
-| `--min-width / --min-height` | `1200 / 800` | Downloaded-pixel floors; `--from-url` honors explicit lower overrides |
+| `--min-width / --min-height` | `1200 / 800` landscape or any, `800 / 1200` portrait, `900 / 900` square | Downloaded-pixel floors; `--from-url` honors explicit lower overrides |
 | `--provider` | chain | Pin one provider |
 | `--strict-no-attribution` | off | Exclude credit-required and unverified sources |
 | `--require-terms` | — | Repeatable identity gate; comma separates groups, `A|B` aliases |
@@ -651,7 +651,7 @@ Verify the original, subject and image-specific terms on the source page. The CL
 
 With `--batch`, supply one exact, case-sensitive `--filename`. Missing rows, duplicate names (including case variants) and shared query/provenance paths fail before download. Output defaults to the query file's directory. The source record retains the row's identity terms and query context. After validating the file and committing provenance, the tool atomically marks that row `Sourced`, records its tier and clears stale review results and errors. Other rows and provider pins stay intact. A query write failure returns nonzero and reports the saved image. Omit `--batch` for standalone use.
 
-Direct downloads check EXIF-oriented dimensions against `1200×800` or `320×240` with `--archival`. Explicit CLI or row minima replace each axis independently, with the larger of two explicit values prevailing. Provenance records `archival: true` when requested and saves archival or custom minima. Batch reruns recheck these records and legacy direct URLs with explicit row minima without applying the 480,000-pixel provider floor. Unreadable or undersized files still fail. Provider originals always retain the floor.
+Direct downloads use EXIF-oriented sizes and the defaults above (`320×240` with `--archival`). The larger explicit CLI or row minimum wins per axis. Provenance saves custom minima and `archival: true` when selected. Batch reruns honor these records and legacy direct URL row minima. Unreadable and undersized files fail. The 480,000-pixel floor always applies to provider originals.
 
 ### Reviewed selections
 

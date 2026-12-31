@@ -436,12 +436,14 @@ def _try_provider(
 # ---------------------------------------------------------------------------
 
 _MIN_DOWNLOAD_PIXELS = 800 * 600  # absolute floor for automated originals
-_DEFAULT_MIN_WIDTH, _DEFAULT_MIN_HEIGHT = 1200, 800
+_DEFAULT_MINIMUM = (1200, 800)
+_ORIENTATION_MINIMUMS = {"portrait": (800, 1200), "square": (900, 900)}
 _ARCHIVAL_MIN_WIDTH, _ARCHIVAL_MIN_HEIGHT = 320, 240
 
 
 def _minimum_dimensions(
-    width: Optional[int], height: Optional[int], *, archival: bool, row: Optional[dict] = None,
+    width: Optional[int], height: Optional[int], *, archival: bool = False,
+    orientation: str = "", row: Optional[dict] = None,
 ) -> tuple[int, int]:
     """Honor both explicit minima per axis before filling in unspecified defaults."""
     if row:
@@ -449,10 +451,14 @@ def _minimum_dimensions(
             width = max(row["min_width"], width or 0)
         if "min_height" in row:
             height = max(row["min_height"], height or 0)
+    if archival:
+        default_width, default_height = _ARCHIVAL_MIN_WIDTH, _ARCHIVAL_MIN_HEIGHT
+    else:
+        default_width, default_height = _ORIENTATION_MINIMUMS.get(orientation, _DEFAULT_MINIMUM)
     if width is None:
-        width = _ARCHIVAL_MIN_WIDTH if archival else _DEFAULT_MIN_WIDTH
+        width = default_width
     if height is None:
-        height = _ARCHIVAL_MIN_HEIGHT if archival else _DEFAULT_MIN_HEIGHT
+        height = default_height
     return width, height
 
 
@@ -2012,7 +2018,10 @@ def fetch_url_replace(
         return 1
     row_terms = _parse_required_terms(row.get("required_terms"))
     final_required_terms = tuple(dict.fromkeys((*inherited_required_terms, *row_terms, *required_terms)))
-    min_width, min_height = _minimum_dimensions(min_width, min_height, archival=archival, row=row)
+    orientation = prior.get("orientation") or orientation or row.get("orientation", "")
+    min_width, min_height = _minimum_dimensions(
+        min_width, min_height, archival=archival, orientation=orientation, row=row,
+    )
 
     output_dir.mkdir(parents=True, exist_ok=True)
     try:
@@ -2040,7 +2049,7 @@ def fetch_url_replace(
         slide=prior.get("slide") or slide or row.get("slide", ""),
         purpose=prior.get("purpose") or purpose or row.get("purpose", ""),
         query=prior.get("search_query") or search_query or row.get("query", ""),
-        orientation=prior.get("orientation") or orientation or row.get("orientation", ""),
+        orientation=orientation,
         required_terms=final_required_terms,
         query_variants=row.get("query_variants"),
     )
@@ -2063,7 +2072,7 @@ def fetch_url_replace(
         item["attribution_text"] = credit
     if archival:
         item["archival"] = True
-    if archival or (min_width, min_height) != (_DEFAULT_MIN_WIDTH, _DEFAULT_MIN_HEIGHT):
+    if archival or (min_width, min_height) != _DEFAULT_MINIMUM:
         item.update(min_width=min_width, min_height=min_height)
 
     try:
@@ -2232,8 +2241,8 @@ def _search_one_item(
     default_candidate_page: int,
     default_provider: Optional[str],
     default_strict: bool,
-    default_min_width: int,
-    default_min_height: int,
+    default_min_width: Optional[int],
+    default_min_height: Optional[int],
 ) -> tuple[
     Optional[dict],
     Optional[str],
@@ -2259,14 +2268,18 @@ def _search_one_item(
             "candidate_page must be 1 when max_candidates is 0"
         )
     _warn_weak_required_terms(required_terms)
+    width, height = _minimum_dimensions(
+        item.get("min_width", default_min_width), item.get("min_height", default_min_height),
+        orientation=orientation,
+    )
     request = ImageSearchRequest(
         query=item["query"],
         purpose=item.get("purpose", ""),
         orientation="" if orientation == "any" else orientation,
         filename=filename,
         slide=item.get("slide", ""),
-        min_width=int(item.get("min_width", default_min_width)),
-        min_height=int(item.get("min_height", default_min_height)),
+        min_width=width,
+        min_height=height,
         required_terms=required_terms,
         query_variants=_parse_query_variants(item.get("query_variants")),
     )
@@ -2372,11 +2385,13 @@ def _search_one_item(
 
 
 def _validate_sourced_image(
-    path: Path, row: dict, source: dict, default_min_width: int, default_min_height: int,
+    path: Path, row: dict, source: dict,
+    default_min_width: Optional[int], default_min_height: Optional[int],
 ) -> bool:
     """Replay direct URL size contracts without exempting provider originals."""
     direct = source.get("provider") in ("direct-url", "manual")
     archival = source.get("archival") is True
+    orientation = row.get("orientation") or source.get("orientation", "")
     dimensions = ("min_width", "min_height")
     if direct and (archival or any(key in source or key in row for key in dimensions)):
         for key in dimensions:
@@ -2384,16 +2399,16 @@ def _validate_sourced_image(
             if value is not None and (type(value) is not int or value < 1):
                 raise RuntimeError(f"invalid {key} in image_sources.json for {path.name}")
         width, height = _minimum_dimensions(
-            source.get("min_width"), source.get("min_height"), archival=archival, row=row,
+            source.get("min_width"), source.get("min_height"), archival=archival, orientation=orientation, row=row,
         )
         return _validate_downloaded_quality(
             path, min_width=width, min_height=height, enforce_thumbnail_floor=False,
         )
-    return _validate_downloaded_quality(
-        path,
-        min_width=row.get("min_width", default_min_width),
-        min_height=row.get("min_height", default_min_height),
+    width, height = _minimum_dimensions(
+        row.get("min_width", default_min_width), row.get("min_height", default_min_height),
+        orientation=orientation,
     )
+    return _validate_downloaded_quality(path, min_width=width, min_height=height)
 
 
 def run_search_manifest(
@@ -2408,8 +2423,8 @@ def run_search_manifest(
     candidate_page: int,
     default_provider: Optional[str],
     default_strict: bool,
-    default_min_width: int,
-    default_min_height: int,
+    default_min_width: Optional[int],
+    default_min_height: Optional[int],
 ) -> tuple[int, int, int, int, int]:
     """Process all Pending/Failed rows concurrently with a bounded pool.
 
@@ -2724,7 +2739,7 @@ class _ImageSearchParser(argparse.ArgumentParser):
         parsed.explicit_min_width = parsed.min_width
         parsed.explicit_min_height = parsed.min_height
         parsed.min_width, parsed.min_height = _minimum_dimensions(
-            parsed.min_width, parsed.min_height, archival=parsed.archival,
+            parsed.min_width, parsed.min_height, archival=parsed.archival, orientation=parsed.orientation,
         )
         return parsed
 
@@ -2781,7 +2796,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--orientation",
         choices=ORIENTATION_CHOICES,
-        help="Preferred orientation.",
+        help="Default minimums are 1200x800 for landscape/any, 800x1200 for portrait and 900x900 for square.",
     )
     parser.add_argument(
         "--purpose",
@@ -2802,12 +2817,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--min-width",
         type=int,
-        help=f"Minimum acceptable image width in pixels (default: {_DEFAULT_MIN_WIDTH}).",
+        help="Override the minimum image width in pixels.",
     )
     parser.add_argument(
         "--min-height",
         type=int,
-        help=f"Minimum acceptable image height in pixels (default: {_DEFAULT_MIN_HEIGHT}).",
+        help="Override the minimum image height in pixels.",
     )
     parser.add_argument(
         "--require-terms",
@@ -3057,8 +3072,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                 candidate_page=args.candidate_page,
                 default_provider=args.provider,
                 default_strict=args.strict_no_attribution,
-                default_min_width=args.min_width,
-                default_min_height=args.min_height,
+                default_min_width=args.explicit_min_width,
+                default_min_height=args.explicit_min_height,
             )
         except KeyboardInterrupt:
             print("\n\nInterrupted by user. Partial progress preserved in manifest.")
@@ -3111,6 +3126,9 @@ def main(argv: Optional[list[str]] = None) -> int:
         saved_orientation = str(saved_request.get("orientation") or "any")
         if not orientation and saved_orientation != "any":
             orientation = saved_orientation
+            min_width, min_height = _minimum_dimensions(
+                args.explicit_min_width, args.explicit_min_height, orientation=orientation,
+            )
             inherited.append(f"orientation={orientation}")
         for field in ("min_width", "min_height"):
             saved_value = saved_request.get(field)
@@ -3118,8 +3136,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                 isinstance(saved_value, int)
                 and not isinstance(saved_value, bool)
                 and saved_value > 0
-                and getattr(args, field) == parser.get_default(field)
-                and saved_value != getattr(args, field)
+                and getattr(args, f"explicit_{field}") is None
+                and saved_value != (min_width if field == "min_width" else min_height)
             ):
                 if field == "min_width":
                     min_width = saved_value

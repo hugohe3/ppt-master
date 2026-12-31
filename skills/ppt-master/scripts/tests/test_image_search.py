@@ -220,6 +220,32 @@ class DirectUrlTests(unittest.TestCase):
         self.assertEqual(item["license_tier"], "manual")
         self.assertFalse(item["attribution_required"])
 
+    def test_orientation_defaults_and_per_axis_overrides(self) -> None:
+        parser = image_search.build_parser()
+        for orientation, width, height in (
+            ("landscape", 1200, 800), ("any", 1200, 800), ("portrait", 800, 1200), ("square", 900, 900),
+        ):
+            for flags, expected in (
+                ([], (width, height)), (["--min-width", "720"], (720, height)),
+                (["--min-height", "680"], (width, 680)),
+                (["--min-width", "1200", "--min-height", "800"], (1200, 800)),
+            ):
+                with self.subTest(orientation=orientation, flags=flags):
+                    args = parser.parse_args(["--orientation", orientation, *flags])
+                    self.assertEqual((args.min_width, args.min_height), expected)
+
+    def test_portrait_batch_uses_row_orientation_and_replays_direct_download(self) -> None:
+        self._write_queries({"filename": self.output.name, "query": "Mural", "orientation": "portrait",
+                             "status": "Pending"})
+        with patch.object(image_search, "_try_provider", return_value=([], None)) as provider:
+            self._batch("--min-height", "1300")
+        request = provider.call_args.args[1]
+        self.assertEqual((request.min_width, request.min_height), (800, 1300))
+        self.body = self._photo((900, 1400))
+        self.assertEqual(self._fetch("--batch", str(self.queries)), 0)
+        self.assertEqual((self._item()["min_width"], self._item()["min_height"]), (800, 1200))
+        self.assertEqual(self._batch(), 0)
+
     def test_default_size_and_manual_provenance_are_unchanged(self) -> None:
         parser = image_search.build_parser()
         defaults = parser.parse_args([])
