@@ -107,7 +107,7 @@ def _detect_svg(body: bytes) -> bool:
         return False
     try:
         root = ET.fromstring(raw)
-    except ET.ParseError:
+    except (ET.ParseError, LookupError, ValueError):
         return False
     local = root.tag.rsplit("}", 1)[-1].lower()
     return local == "svg"
