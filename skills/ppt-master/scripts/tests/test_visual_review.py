@@ -138,6 +138,7 @@ class PixelHealthTests(unittest.TestCase):
         out, err = io.StringIO(), io.StringIO()
         with (
             patch.dict(sys.modules, modules),
+            patch.dict('os.environ', PPT_MASTER_FONT_CACHE_DIR=str(project / 'empty-fonts')),
             patch.object(sys, 'argv', argv),
             patch.object(visual_review, 'check_server'),
             patch.object(visual_review, 'fetch_slide_content', return_value=svg),

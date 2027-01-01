@@ -100,6 +100,9 @@ class PreviewTests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
+        cache = patch.dict(os.environ, {"PPT_MASTER_FONT_CACHE_DIR": str(self.root / "empty-fonts")})
+        cache.start()
+        self.addCleanup(cache.stop)
         self.pptx = self.root / "my deck.pptx"
         _write_deck(self.pptx)
         self.out = self.root / "my deck_preview"

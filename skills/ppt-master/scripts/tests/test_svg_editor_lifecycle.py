@@ -261,14 +261,26 @@ class PreviewIdentityTests(unittest.TestCase):
             def log_message(self, *args):
                 pass
 
-        httpd = http.server.HTTPServer(('127.0.0.1', 0), _OkHandler)
+        env = {'HTTP_PROXY': 'http://127.0.0.1:9', 'ALL_PROXY': 'socks5://127.0.0.1:9', 'NO_PROXY': '', 'no_proxy': ''}
+        try:
+            httpd = http.server.HTTPServer(('127.0.0.1', 0), _OkHandler)
+        except PermissionError:
+            # Sandboxes can deny loopback sockets. Keep urllib and its proxy
+            # selection live, and assert which address reaches the transport.
+            with patch.dict(os.environ, env), patch('socket.create_connection') as connect:
+                transport = connect.return_value
+                transport.makefile.return_value = io.BytesIO(b'HTTP/1.0 200 OK\r\n\r\n{"status":"ok"}')
+                with server_common.urlopen_local('http://127.0.0.1:6060/api/health', timeout=2) as resp:
+                    self.assertEqual(json.load(resp), {'status': 'ok'})
+                self.assertEqual(connect.call_args.args[0], ('127.0.0.1', 6060))
+                self.assertIn(b'GET /api/health HTTP/', transport.sendall.call_args.args[0])
+            return
         port = httpd.server_address[1]
         thread = threading.Thread(target=httpd.serve_forever, daemon=True)
         thread.start()
         self.addCleanup(httpd.shutdown)
         self.addCleanup(httpd.server_close)
 
-        env = {'HTTP_PROXY': 'http://127.0.0.1:9', 'ALL_PROXY': 'socks5://127.0.0.1:9', 'NO_PROXY': '', 'no_proxy': ''}
         with patch.dict(os.environ, env):
             with server_common.urlopen_local(f'http://127.0.0.1:{port}/api/health', timeout=2) as resp:
                 self.assertEqual(json.load(resp), {'status': 'ok'})

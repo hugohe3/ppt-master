@@ -20,6 +20,7 @@ import hashlib
 import io
 import json
 import os
+import struct
 import sys
 import tempfile
 import unittest
@@ -244,6 +245,74 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual(compact["checks"]["pdf"]["status"], "skipped")
         self.assertEqual(compact["checks"]["charts"]["status"], "passed")
         self.assertEqual(self.deck.read_bytes(), original)
+
+    def test_font_parts_require_valid_eot_relationships_and_order(self) -> None:
+        from fontTools.fontBuilder import FontBuilder
+        from fontTools.pens.ttGlyphPen import TTGlyphPen
+
+        from font_subsetting import build_embedded_eot_font
+
+        source = self.deck.parent / "tiny.ttf"
+        builder = FontBuilder(1000, isTTF=True)
+        glyphs = [".notdef", "R"]
+        builder.setupGlyphOrder(glyphs)
+        builder.setupCharacterMap({82: "R"})
+        builder.setupGlyf({name: TTGlyphPen(None).glyph() for name in glyphs})
+        builder.setupHorizontalMetrics(dict.fromkeys(glyphs, (500, 0)))
+        builder.setupHorizontalHeader(ascent=800, descent=-200)
+        builder.setupNameTable({"familyName": "Tiny", "styleName": "Regular"})
+        builder.setupOS2(fsType=0)
+        builder.setupPost()
+        builder.save(source)
+        eot = build_embedded_eot_font(source, "Tiny", 400, False, {82})
+        font = "ppt/fonts/font1.fntdata"
+        rels = "ppt/_rels/presentation.xml.rels"
+        self.parts[_SLIDE] = self.parts[_SLIDE].replace(
+            "<a:r>", '<a:r><a:rPr><a:latin typeface="Tiny"/></a:rPr>',
+        )
+        self.deck.write_bytes(_archive(self.parts))
+        self.assertIn("Tiny", audit_pptx_delivery(self.deck)["fonts"]["portability_advisory_faces"])
+        self.parts[font] = eot
+        self.parts[_TYPES] = self.parts[_TYPES].replace(
+            "</Types>", '<Default Extension="fntdata" ContentType="application/x-fontdata"/></Types>',
+        )
+        self.parts[rels] = _rels(("page", "slide", "slides/slide1.xml"), ("face", "font", "fonts/font1.fntdata"))
+        listing = (
+            '<p:embeddedFontLst><p:embeddedFont><p:font typeface="Tiny"/>'
+            '<p:regular r:id="face"/></p:embeddedFont></p:embeddedFontLst>'
+        )
+        self.parts[_PRES] = self.parts[_PRES].replace(
+            "<p:presentation ", '<p:presentation embedTrueTypeFonts="1" saveSubsetFonts="1" ',
+        ).replace("</p:presentation>", f"<p:notesSz/>{listing}<p:defaultTextStyle/></p:presentation>")
+        self.deck.write_bytes(_archive(self.parts))
+        report = self._cli()
+        self.assertEqual(report["errors"], [])
+        self.assertNotIn("Tiny", report["fonts"]["portability_advisory_faces"])
+        summary = report["fonts"]["embedded"]
+        self.assertEqual((summary["families"], summary["part_count"], summary["bytes"]), (["Tiny"], 1, len(eot)))
+        self._cli("--receipt-out", str(self.receipt))
+        self.assertEqual(json.loads(self.receipt.read_bytes())["embedded_fonts"], summary)
+        for payload in (b"", eot[:40], eot[:8] + struct.pack("<I", 1) + eot[12:],
+                        eot[:34] + b"!!" + eot[36:], eot[:-1]):
+            self.deck.write_bytes(_archive({**self.parts, font: payload}))
+            failed = audit_pptx_delivery(self.deck)
+            self._blocked(failed, "font_invalid_eot")
+            self.assertIn("Tiny", failed["fonts"]["portability_advisory_faces"])
+        for part, old, new, code in (
+            (_PRES, listing + "<p:defaultTextStyle/>", "<p:defaultTextStyle/>" + listing, "font_list_order"),
+            (_PRES, "<p:notesSz/>" + listing, listing + "<p:notesSz/>", "font_list_order"),
+            (_PRES, listing, "", "font_list"),
+            (_PRES, "</p:embeddedFontLst>", '<p:embeddedFont><p:font typeface="Empty"/>'
+             '</p:embeddedFont></p:embeddedFontLst>', "font_list"),
+            (_PRES, "</p:embeddedFont>", '<p:regular r:id="face"/></p:embeddedFont>', "font_list"),
+            (_PRES, 'r:id="face"', 'r:id="unknown"', "font_relationship"),
+            (rels, 'Type="' + NS["r"] + '/font"', 'Type="' + NS["r"] + '/image"', "font_relationship"),
+            (rels, 'Id="face"', 'Id="face" TargetMode="External"', "font_relationship"),
+            (rels, "fonts/font1.fntdata", "fonts/missing.fntdata", "font_relationship"),
+            (_TYPES, "application/x-fontdata", "application/xml", "font_content_type"),
+        ):
+            with self.subTest(code=code, part=part):
+                self._blocked(self._change(part, old, new), code)
 
     def test_receipt_matches_both_cli_formats_and_replaces_a_previous_pass(self) -> None:
         flag = ("--receipt-out", str(self.receipt))

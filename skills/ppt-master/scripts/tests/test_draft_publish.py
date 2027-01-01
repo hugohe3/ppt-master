@@ -119,6 +119,41 @@ class DraftPublishTests(unittest.TestCase):
         self.assertEqual(receipt["pptx_sha256"], _sha256(self.draft))
         return receipt
 
+    def test_font_mode_is_bound_to_metadata_report_and_receipt(self) -> None:
+        default = self._draft()
+        self.assertEqual(default["build_options"]["font_embed"], "subset")
+        staged = self._draft("--font-embed", "editable", "--no-font-download")
+        self.assertNotEqual(staged["svg_fingerprint"], default["svg_fingerprint"])
+        self.assertEqual(staged["build_options"], {"font_embed": "editable"})
+        self.assertEqual(self._check()["font_embed"], "editable")
+        checked = self._check("--source-report", str(self.report))
+        self.assertEqual(checked["font_embed"], "editable")
+        for flags in ([], ["--font-embed", "none"], ["--font-embed", "full"]):
+            self.assertIn("--font-embed", self._export("--publish-draft", *flags, reject=True))
+        publish = ("--publish-draft", "--font-embed", "editable")
+        for change in ({"font_embed": "subset"}, {"embedded_fonts": {"fingerprint": "invalid"}}):
+            self.receipt.write_text(json.dumps({**checked, **change}), encoding="utf-8")
+            self._export(*publish, reject=True)
+        self.receipt.write_text(json.dumps(checked), encoding="utf-8")
+        self._export(*publish)
+        deck, = self.exports.glob("*.pptx")
+        self.assertEqual(_sha256(deck), checked["pptx_sha256"])
+
+    def test_no_font_download_is_reported_in_offline_draft(self) -> None:
+        self.svg.write_text(_SVG.replace("Arial", "Inter"), encoding="utf-8")
+        with (
+            patch.dict(os.environ, PPT_MASTER_FONT_CACHE_DIR=str(self.project / "absent"), PPT_MASTER_FONT_OFFLINE="0"),
+            patch("font_assets.build_opener") as network,
+        ):
+            self._draft("--no-font-download")
+            network.assert_not_called()
+        report = json.loads(self.report.read_bytes())
+        self.assertEqual(report["checks"]["font_portability"], "warning")
+        self.assertTrue(any("offline" in entry for entry in report["warning_summaries"]))
+        checked = self._check("--source-report", str(self.report))
+        self.assertIn("inter", checked["font_warnings"][0])
+        self.assertEqual(self._check()["font_warnings"], checked["font_warnings"])
+
     def test_polish_replaces_only_staged_files_and_records_effective_flags(self) -> None:
         first = self._draft("--native-charts-and-tables", "--kiosk")
         self.assertFalse(self.exports.exists())

@@ -27,6 +27,10 @@ XlsxWriter>=3.0.0
 skia-pathops>=0.9.2
 # OpenType shaping + glyph outlines for text operands / 文字 operand 的排版与轮廓
 uharfbuzz>=0.50.0
+# OFL font subsetting and static instances / OFL 字体子集化与静态实例化
+# >=4.66 requires Python 3.11+ / 4.66 起要求 Python 3.11 及以上版本
+fonttools>=4.66.0; python_version >= "3.11"
+fonttools>=4.61.1,<4.66; python_version < "3.11"
 
 # Recorded narration / 录制计时和旁白
 # notes_to_audio.py generates per-slide narration audio on macOS/Linux/Windows.

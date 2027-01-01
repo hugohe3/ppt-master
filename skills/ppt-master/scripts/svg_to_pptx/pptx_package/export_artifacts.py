@@ -32,6 +32,7 @@ from xml.etree import ElementTree as ET
 
 from delivery_artifacts import file_sha256, utc_timestamp, write_atomic_json
 from native_payloads import PAYLOAD_STORE_RELATIVE_PATH
+from pptx_embedded_fonts import FONT_EMBED_MODES
 from resource_paths import icon_dir_for_project
 from slide_roster import discover_slide_svgs
 
@@ -165,6 +166,8 @@ def _fingerprint(project: Path, meta: dict, *, snapshot: Path | None = None) -> 
         raise ValueError(f"No SVGs in {source}")
     svg_digest = svg_source_fingerprint(svgs)["digest"]
     digest = hashlib.sha256(str(svg_digest).encode("ascii"))
+    if "build_options" in meta:
+        digest.update(json.dumps(meta["build_options"], sort_keys=True).encode("utf-8"))
     animation = _project_path(project, meta.get("animation_config", "animations.json"))
     inputs = _referenced_assets(project, source, svgs)
     for path in (animation, project / "design_spec.md", project / "spec_lock.md"):
@@ -182,7 +185,7 @@ def _fingerprint(project: Path, meta: dict, *, snapshot: Path | None = None) -> 
 
 def prepare_draft(
     project: Path, *, project_name: str, svg_dir: str, diagnostic_source: bool,
-    include_notes: bool, animation_config: str | None,
+    include_notes: bool, animation_config: str | None, font_embed: str = "subset",
 ) -> dict:
     """Record inputs before conversion and check the fixed staging destinations."""
     preview = _project_path(project, PREVIEW.as_posix())
@@ -196,6 +199,7 @@ def prepare_draft(
         "report_path": REPORT.as_posix(),
         "svg_dir": Path(svg_dir).as_posix(),
         "diagnostic_source": diagnostic_source,
+        "build_options": {"font_embed": font_embed},
     }
     if not include_notes:
         meta["include_notes"] = False
@@ -234,8 +238,13 @@ def _check_fingerprint(project: Path, meta: dict, *, snapshot: Path | None = Non
 def finish_draft(project: Path, meta: dict, tags: list[str]) -> None:
     """Commit the metadata last, after postflight and a second input check."""
     _check_fingerprint(project, meta)
+    report = _read_json(project / REPORT)
+    if report.get("build_options") != meta["build_options"]:
+        raise ValueError("Draft font options changed during export. Rerun --draft.")
     write_atomic_json(project / _META, {
         **meta,
+        "embedded_fonts": report["package"].get("embedded_fonts"),
+        "warning_summaries": report.get("warning_summaries", []),
         "suffix_tags": tags,
         "draft_sha256": file_sha256(project / DRAFT),
         "report_sha256": file_sha256(project / REPORT),
@@ -262,6 +271,9 @@ def _load_metadata(project: Path, project_name: str) -> dict:
         or meta.get("project_name") != project_name
         or not isinstance(meta.get("draft_sha256"), str)
         or not isinstance(meta.get("report_sha256"), str)
+        or not isinstance(meta.get("build_options"), dict)
+        or meta["build_options"].get("font_embed") not in FONT_EMBED_MODES
+        or "embedded_fonts" not in meta
         or meta.get("draft_path") != DRAFT.as_posix() or meta.get("report_path") != REPORT.as_posix()
         or not isinstance(tags, list) or tags != [tag for tag in _TAGS if tag in tags]
         or not isinstance(meta.get("diagnostic_source"), bool)
@@ -272,7 +284,7 @@ def _load_metadata(project: Path, project_name: str) -> dict:
     return meta
 
 
-def _check_receipt(project: Path, work: Path, pptx_hash: str, also_pdf: bool, report_hash: str) -> Path | None:
+def _check_receipt(project: Path, work: Path, meta: dict, also_pdf: bool) -> Path | None:
     """Require a passing receipt for the exact files requested for publication."""
     checker = Path(__file__).resolve().parents[2] / "pptx_delivery_check.py"
     command = [sys.executable, str(checker), str(project / DRAFT), "--source-report", str(project / REPORT)]
@@ -281,10 +293,14 @@ def _check_receipt(project: Path, work: Path, pptx_hash: str, also_pdf: bool, re
     command.extend(["--receipt-out", str(project / _RECEIPT)])
     try:
         receipt = _read_json(project / _RECEIPT)
-        if receipt.get("pptx_sha256") != pptx_hash:
+        if receipt.get("pptx_sha256") != meta["draft_sha256"]:
             raise ValueError("stale PPTX digest")
-        if "source_report_sha256" in receipt and receipt["source_report_sha256"] != report_hash:
+        if "source_report_sha256" in receipt and receipt["source_report_sha256"] != meta["report_sha256"]:
             raise ValueError("stale source report digest")
+        if receipt.get("font_embed") != meta["build_options"]["font_embed"]:
+            raise ValueError("stale --font-embed mode")
+        if receipt.get("embedded_fonts") != meta["embedded_fonts"]:
+            raise ValueError("stale embedded font fingerprint")
         blocking = receipt.get("blocking_count")
         status = receipt.get("status")
         if status not in {"passed", "passed-with-advisories"} or type(blocking) is not int or blocking != 0:
@@ -360,9 +376,13 @@ def _cleanup_published_draft(project: Path, meta: dict) -> None:
             print(f"Warning: could not clean up {relative}: {exc}", file=sys.stderr)
 
 
-def publish_draft(project: Path, project_name: str, *, now: datetime, also_pdf: bool) -> None:
+def publish_draft(
+    project: Path, project_name: str, *, now: datetime, also_pdf: bool, font_embed: str = "subset",
+) -> None:
     """Publish private, verified copies without rerendering or replacing prior deliveries."""
     meta = _load_metadata(project, project_name)
+    if meta["build_options"]["font_embed"] != font_embed:
+        raise ValueError(f"Draft --font-embed mode differs. Rerun --draft --font-embed {font_embed}.")
     exports = _project_path(project, "exports")
     with tempfile.TemporaryDirectory(dir=project / PREVIEW) as directory:
         work = Path(directory)
@@ -371,6 +391,11 @@ def publish_draft(project: Path, project_name: str, *, now: datetime, also_pdf: 
         audit = _read_json(report)
         if not isinstance(audit.get("output"), dict):
             raise ValueError("Invalid draft report output. Rerun --draft.")
+        if (
+            audit.get("build_options") != meta["build_options"]
+            or audit.get("package", {}).get("embedded_fonts") != meta.get("embedded_fonts")
+        ):
+            raise ValueError("Draft font options or embedded fonts changed. Rerun --draft.")
         audit["draft_source"] = {
             "output": audit["output"].copy(),
             "backup_path": audit.get("backup_path"),
@@ -379,7 +404,7 @@ def publish_draft(project: Path, project_name: str, *, now: datetime, also_pdf: 
             "report_sha256": meta["report_sha256"],
         }
         _check_fingerprint(project, meta)
-        pdf = _check_receipt(project, work, meta["draft_sha256"], also_pdf, meta["report_sha256"])
+        pdf = _check_receipt(project, work, meta, also_pdf)
 
         snapshot = None
         if not meta["diagnostic_source"]:

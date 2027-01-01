@@ -1,10 +1,18 @@
 #!/usr/bin/env python3
-"""Validated sidecar contract for source PPTX embedded fonts.
+"""
+PPT Master - Embedded Font Bundles
 
-The SVG projection keeps text editable, so an imported deck's embedded font
-parts must travel beside the SVG workspace instead of being flattened into
-glyph outlines.  This module owns the small manifest used by both conversion
-directions and rejects stale, incomplete, or path-escaping payloads.
+Keep imported payloads opaque and generate additional curated EOT slots only
+for faces used by the presentation. Both paths share one package contract.
+
+Usage:
+    Import capture_embedded_fonts or build_curated_font_bundle.
+
+Examples:
+    bundle = capture_embedded_fonts(presentation, relationships, archive.read)
+
+Dependencies:
+    Standard library and local helpers. New embedding also uses fontTools.
 """
 
 from __future__ import annotations
@@ -13,10 +21,13 @@ import base64
 import binascii
 import hashlib
 import json
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from xml.etree import ElementTree as ET
+
+from font_resolver import face_has_real_weight, resolve_font_face
 
 
 PML_NS = "http://schemas.openxmlformats.org/presentationml/2006/main"
@@ -28,7 +39,10 @@ FONT_CONTENT_TYPE = "application/x-fontdata"
 FONT_BUNDLE_DIR = PurePosixPath("native-payloads/embedded-fonts")
 FONT_MANIFEST_PATH = FONT_BUNDLE_DIR / "manifest.json"
 FONT_PRESENTATION_ATTRIBUTES = ("embedTrueTypeFonts", "saveSubsetFonts")
-_FONT_STYLE_TAGS = frozenset({"regular", "bold", "italic", "boldItalic"})
+FONT_EMBED_MODES = ("subset", "editable", "full", "none")
+_FONT_STYLE_TAGS = ("regular", "bold", "italic", "boldItalic")
+_TYPEFACE_RE = re.compile(r"""typeface=["']([^"']+)["']""")
+FontUsage = dict[tuple[str, bool, bool], set[int]]
 
 
 class EmbeddedFontError(ValueError):
@@ -52,6 +66,144 @@ class EmbeddedFontBundle:
     parts: tuple[EmbeddedFontPart, ...]
     # Older v1 sidecars did not record whether either attribute was present.
     presentation_attributes: Mapping[str, str] | None = None
+
+
+def has_curated_typeface(xml: str) -> bool:
+    """Screen generated XML before parsing runs or accessing any font assets."""
+    return any(
+        resolve_font_face(match[1]).availability == "curated-ofl"
+        for match in _TYPEFACE_RE.finditer(xml)
+    )
+
+
+def _family_entries(font_list: ET.Element) -> dict[str, ET.Element]:
+    return {
+        descriptor.get("typeface", "").strip().casefold(): entry
+        for entry in font_list.findall(f"{{{PML_NS}}}embeddedFont")
+        if (descriptor := entry.find(f"{{{PML_NS}}}font")) is not None
+    }
+
+
+def merge_font_lists(existing: ET.Element, additions: ET.Element) -> None:
+    """Append new families and insert missing style slots in schema order."""
+    families = _family_entries(existing)
+    for name, new_entry in _family_entries(additions).items():
+        if name not in families:
+            existing.append(new_entry)
+            continue
+        entry = families[name]
+        for slot in _FONT_STYLE_TAGS:
+            tag = f"{{{PML_NS}}}{slot}"
+            extra = new_entry.find(tag)
+            if extra is not None and entry.find(tag) is None:
+                entry.append(extra)
+        order = ("font", *_FONT_STYLE_TAGS)
+        entry[:] = sorted(entry, key=lambda node: order.index(_local_name(node.tag)))
+
+
+def build_curated_font_bundle(
+    usage: FontUsage, existing: ET.Element | None, *, mode: str, allow_download: bool,
+    warnings: list[str],
+) -> EmbeddedFontBundle | None:
+    """Build only missing OFL slots. Never re-encode an imported payload."""
+    if mode == "none":
+        return None
+    preserved = _family_entries(existing) if existing is not None else {}
+    needed: FontUsage = {}
+    for (family, bold, italic), codes in usage.items():
+        face = resolve_font_face(family)
+        if face.availability != "curated-ofl" or not codes:
+            continue
+        # A regular-only source cannot provide a real bold outline. Keep
+        # DrawingML's bold request and let PowerPoint synthesize that style.
+        bold = bold and face_has_real_weight(face, 700)
+        slot = _FONT_STYLE_TAGS[bold + 2 * italic]
+        entry = preserved.get(face.family.casefold())
+        if entry is None or entry.find(f"{{{PML_NS}}}{slot}") is None:
+            needed.setdefault((face.family, bold, italic), set()).update(codes)
+    if not needed:
+        return None
+
+    from font_assets import ensure_fonts_for_faces
+    from font_subsetting import (
+        FontSubsettingUnavailableError,
+        build_embedded_eot_font,
+        pitch_family,
+        require_fonttools,
+        windows_charset,
+    )
+
+    try:
+        require_fonttools()
+    except FontSubsettingUnavailableError as exc:
+        warnings.append(f"Skipped font embedding: {exc}")
+        return None
+
+    faces = {
+        key: resolve_font_face(key[0], 700 if key[1] else None)
+        for key in sorted(needed, key=lambda item: (item[0], item[2], item[1]))
+    }
+    sources = ensure_fonts_for_faces(faces.values(), allow_download=allow_download)
+    for source_id, path in sources.items():
+        if path is None:
+            warnings.append(
+                f"No verified font for {source_id} (offline or download failed). "
+                f"Run font_assets.py sync --font {source_id} and rebuild."
+            )
+    root = ET.Element(f"{{{PML_NS}}}embeddedFontLst")
+    families = {}
+    parts = []
+    for key, face in faces.items():
+        family, bold, italic = key
+        path = sources.get(face.catalog_id)
+        if path is None:
+            continue
+        slot = _FONT_STYLE_TAGS[bold + 2 * italic]
+        try:
+            payload = build_embedded_eot_font(path, family, face.weight, italic, needed[key], mode=mode)
+        except (FontSubsettingUnavailableError, OSError, ValueError) as exc:
+            warnings.append(f"Cannot embed {family} ({slot}): {exc}")
+            continue
+        if family not in families:
+            entry = ET.SubElement(root, f"{{{PML_NS}}}embeddedFont")
+            charset = windows_charset(family)
+            signed_charset = charset - 256 if charset >= 128 else charset
+            ET.SubElement(entry, f"{{{PML_NS}}}font", {
+                "typeface": family, "panose": payload[16:26].hex().upper(),
+                "pitchFamily": str(pitch_family(family)),
+                "charset": str(signed_charset),
+            })
+            families[family] = entry
+        index = len(parts) + 1
+        rid = f"rId{index}"
+        ET.SubElement(families[family], f"{{{PML_NS}}}{slot}", {f"{{{REL_NS}}}id": rid})
+        parts.append(EmbeddedFontPart(relationship_id=rid, filename=f"font{index}.fntdata", payload=payload))
+    if not parts:
+        return None
+    return EmbeddedFontBundle(
+        font_list_xml=ET.tostring(root, encoding="utf-8"), parts=tuple(parts),
+        presentation_attributes={"embedTrueTypeFonts": "1", "saveSubsetFonts": "0" if mode == "full" else "1"},
+    )
+
+
+def embedded_font_summary(
+    presentation: ET.Element, parts: Mapping[str, tuple[int, str]],
+) -> dict:
+    """Fingerprint the actual part names, sizes, digests and presentation declarations."""
+    font_list = presentation.find(f"{{{PML_NS}}}embeddedFontLst")
+    families = [] if font_list is None else [
+        node.get("typeface", "") for node in font_list.iter(f"{{{PML_NS}}}font")
+    ]
+    summary = {
+        "families": families,
+        "part_count": len(parts),
+        "bytes": sum(size for size, _ in parts.values()),
+        "flags": {key: presentation.get(key) for key in FONT_PRESENTATION_ATTRIBUTES},
+    }
+    if parts:
+        data = json.dumps([summary, parts], sort_keys=True).encode("utf-8")
+        summary["fingerprint"] = hashlib.sha256(data).hexdigest()
+    return summary
 
 
 def _local_name(tag: str) -> str:

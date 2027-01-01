@@ -50,6 +50,7 @@ if str(_SCRIPTS_DIR) not in sys.path:
 
 from console_encoding import configure_utf8_stdio  # noqa: E402
 from contact_sheet import build_contact_sheet  # noqa: E402
+from font_assets import fontconfig_env  # noqa: E402
 from server_common import lock_pid, process_alive, read_lock, urlopen_local  # noqa: E402
 from slide_roster import discover_slide_svgs  # noqa: E402
 from svg_to_pptx.canvas_contract import parse_project_svg_root  # noqa: E402
@@ -221,8 +222,8 @@ def render_pages(
 }
 """
 
-    with sync_playwright() as p:
-        browser = p.chromium.launch()
+    with fontconfig_env() as env, sync_playwright() as p:
+        browser = p.chromium.launch(env=env)
         try:
             context = browser.new_context()
             for page_name in pages:
@@ -256,8 +257,10 @@ def render_pages(
                         'width': canvas['width'],
                         'height': canvas['height'],
                     })
-                    # Wait one frame so font/text shaping settles before capture.
+                    # Give the browser a layout pass, then await any large local CJK faces.
                     pg.wait_for_timeout(100)
+                    if '@font-face' in svg_content:
+                        pg.evaluate('() => document.fonts.ready.then(() => true)')
                     png_bytes = pg.screenshot(type='png', full_page=False)
 
                     out_path.write_bytes(png_bytes)

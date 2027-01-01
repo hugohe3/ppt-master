@@ -66,6 +66,8 @@ if str(_ROOT_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_ROOT_SCRIPTS_DIR))
 
 from console_encoding import configure_utf8_stdio  # noqa: E402
+from font_assets import ensure_fonts_for_faces, font_cache_dir, read_verified_font  # noqa: E402
+from font_resolver import ResolvedFontFace, load_font_catalog, resolve_font_face  # noqa: E402
 from pptx_to_svg.preset_shorthand import (  # noqa: E402
     is_preset_shorthand,
     prepare_preview_presets,
@@ -117,6 +119,8 @@ from embed_icons import (  # noqa: E402
     extract_paths_from_icon,
     generate_icon_group,
 )
+from svg_to_pptx.drawingml.text_properties import iter_visible_text_styles, parse_project_font_weight  # noqa: E402
+from svg_to_pptx.drawingml.utils import _font_stack_faces  # noqa: E402
 from svg_to_pptx.geometry_properties import (  # noqa: E402
     GeometryStyleError,
     INLINE_GEOMETRY_PROPERTIES,
@@ -128,7 +132,7 @@ _XLINK_HREF = '{http://www.w3.org/1999/xlink}href'
 # Unlike the list cache, rendered content must also match the exact source
 # digest even when a rewrite preserved mtime.
 _SLIDE_CACHE_LOCK = threading.Lock()
-_SLIDE_CACHE: dict = {}  # path -> ((mtime, digest), (content, warnings, annotations, id_to_tag))
+_SLIDE_CACHE: dict = {}  # path -> ((mtime, digest), (content, warnings, annotations, id_to_tag, faces))
 
 _LIST_CACHE_LOCK = threading.Lock()
 _LIST_CACHE: dict = {}  # path -> (mtime, (annotation_count_on_disk, ok, error))
@@ -180,6 +184,48 @@ def _normalize_preview_hrefs(root: ET.Element) -> None:
         if elem.get('href') is None:
             elem.set('href', legacy_href)
         elem.attrib.pop(_XLINK_HREF, None)
+
+
+def _preview_faces(root: ET.Element) -> set[ResolvedFontFace]:
+    """Collect only catalog faces from painted runs, including inherited styles."""
+    faces = set()
+    for _, _, style in iter_visible_text_styles(root):
+        try:
+            bold = parse_project_font_weight(style.get('font-weight', 'normal')).value
+        except ValueError:
+            bold = False  # Keep unsupported SVG declarations previewable.
+        for name, *_ in _font_stack_faces(style.get('font-family', '')):
+            face = resolve_font_face(name, 700 if bold else 400)
+            if face.availability == 'curated-ofl':
+                faces.add(face)
+    return faces
+
+
+def _inline_fonts(content: str, faces: set[ResolvedFontFace]) -> str:
+    """Mount available files in the browser response only, outside the slide cache."""
+    if not faces or not content.endswith('</svg>'):
+        return content
+    paths = ensure_fonts_for_faces(faces, allow_download=False)
+    rules = set()
+    for face in faces:
+        path = paths.get(face.catalog_id)
+        if path is None:
+            continue
+        entry = load_font_catalog()[face.catalog_id]
+        axis = entry['axes'].get('wght')
+        if face.family != face.base_family:
+            weight = f'{face.weight}; font-variation-settings:"wght" {face.weight}'
+        elif axis:
+            weight = f'{axis[0]:g} {axis[2]:g}'
+        else:
+            weight = entry['weight_class']
+        family = json.dumps(face.requested_family, ensure_ascii=False)
+        url = '/fonts/' + urllib.parse.quote(path.name)
+        rules.add(f'@font-face{{font-family:{family};src:url("{url}");font-weight:{weight}}}')
+    if not rules:
+        return content
+    css = html.escape(''.join(sorted(rules)), quote=False)
+    return content.removesuffix('</svg>') + f'<style>{css}</style></svg>'
 
 
 # Lock / liveness helpers are shared with confirm_ui via server_common.
@@ -838,6 +884,28 @@ def create_app(
             return jsonify({'error': 'not found'}), 404
         return send_from_directory(str(images_dir), filename)
 
+    @app.get('/fonts/<filename>')
+    def serve_font(filename: str):
+        """Serve exactly the verified bytes of an external, cataloged OFL source."""
+        entry = next((
+            font for font in load_font_catalog().values()
+            if font.get('filename') == filename and font['availability'] == 'curated-ofl'
+            and font.get('license') == 'OFL-1.1'
+        ), None)
+        if entry is None or '\\' in filename or Path(filename).name != filename:
+            abort(404)
+        try:
+            payload = read_verified_font(font_cache_dir() / filename, entry)
+        except (OSError, ValueError):
+            abort(404)
+        if payload is None:
+            abort(404)
+        response = make_response(payload)
+        response.mimetype = 'font/ttf'
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        response.set_etag(entry['sha256'])
+        return response.make_conditional(request)
+
     @app.route('/api/slides')
     def get_slides():
         svg_dir = app.config['SVG_DIR']
@@ -963,7 +1031,7 @@ def create_app(
             _SLIDE_CACHE, _SLIDE_CACHE_LOCK, path_str, (mtime, digest),
         )
         if cached is not None:
-            content, preset_warnings, disk_annotations, id_to_tag = cached
+            content, preset_warnings, disk_annotations, id_to_tag, faces = cached
         else:
             try:
                 root = _parse_svg(source, name)
@@ -1004,17 +1072,19 @@ def create_app(
                         tag = tag.split('}', 1)[1]
                     id_to_tag[eid] = tag
             _normalize_preview_hrefs(root)
+            faces = _preview_faces(root)
             with state_lock:
                 _register_svg_namespaces()
                 content = ET.tostring(root, encoding='unicode', xml_declaration=False)
             if not pending_edits:
                 _cache_put(
                     _SLIDE_CACHE, _SLIDE_CACHE_LOCK, path_str, (mtime, digest),
-                    (content, preset_warnings, disk_annotations, id_to_tag),
+                    (content, preset_warnings, disk_annotations, id_to_tag, faces),
                 )
 
-        # Icon files can change independently of the cached slide source.
+        # Icon files and cached fonts can change independently of the slide source.
         content, warnings = _inline_icons(content, icons_dir, svg_file.parent)
+        content = _inline_fonts(content, faces)
         warnings.extend(preset_warnings)
 
         if staged_annotations is not None:

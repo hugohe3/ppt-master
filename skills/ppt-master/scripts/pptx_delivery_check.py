@@ -45,9 +45,10 @@ from beautify_identity import extract_identity  # noqa: E402
 from delivery_artifacts import file_sha256, utc_timestamp, write_atomic_json  # noqa: E402
 from pptx_delivery import compact_report, issue as _issue  # noqa: E402
 from pptx_delivery.odp import check_odp  # noqa: E402
-from pptx_delivery.parts import relationship_inventory, xml_and_font_inventory  # noqa: E402
+from pptx_delivery.parts import embedded_font_inventory, relationship_inventory, xml_and_font_inventory  # noqa: E402
 from pptx_delivery.pdf import check_pdf  # noqa: E402
 from pptx_delivery.slides import slide_typography  # noqa: E402
+from pptx_embedded_fonts import FONT_EMBED_MODES  # noqa: E402
 from pptx_ooxml.ooxml import NS, XLSX_CONTENT_TYPE  # noqa: E402
 from pptx_ooxml.package import unused_slide_relationship_problems  # noqa: E402
 from pptx_ooxml.slideshow import custom_show_problems  # noqa: E402
@@ -987,6 +988,9 @@ def audit_pptx_delivery(
             if not isinstance(fonts, dict):
                 raise AssertionError("delivery report fonts container is invalid")
             fonts["embedded_parts"] = embedded_fonts
+            summary = embedded_font_inventory(archive, embedded_fonts, errors)
+            if summary:
+                fonts["embedded"] = summary
             fonts["declared"] = declared_fonts
 
             unsafe_members = _archive_member_problems(infos)
@@ -1084,9 +1088,13 @@ def audit_pptx_delivery(
         if not isinstance(declared_fonts, dict):
             declared_fonts = {}
         fonts["theme"] = theme_fonts
-        unsafe_faces = _unsafe_font_faces(
-            _font_faces_for_advisory(theme_fonts, declared_fonts)
-        )
+        portable = set()
+        if not any(item["code"].startswith("font_") for item in errors):
+            portable.update(face.casefold() for face in fonts.get("embedded", {}).get("families", []))
+        unsafe_faces = _unsafe_font_faces([
+            face for face in _font_faces_for_advisory(theme_fonts, declared_fonts)
+            if face.casefold() not in portable
+        ])
         fonts["portability_advisory_faces"] = unsafe_faces
         if unsafe_faces:
             advisories.append(
@@ -1178,6 +1186,32 @@ def _input_hashes(inputs: dict[str, Path]) -> dict[str, str | None]:
     return hashes
 
 
+def _font_receipt(inputs: dict[str, Path], hashes: dict, summary: dict) -> dict:
+    """Bind the actual embedded bytes to the export mode, which EOT cannot distinguish."""
+    result = {}
+    if "embedded_fonts" in summary:
+        result["embedded_fonts"] = summary["embedded_fonts"]
+    source = inputs.get("source_report")
+    draft_meta = inputs["pptx"].with_name("draft_meta.json")
+    if not source and (inputs["pptx"].name != "draft.pptx" or draft_meta.is_symlink() or not draft_meta.is_file()):
+        return result
+    try:
+        data = json.loads((source or draft_meta).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return result  # Failed source reconciliation still needs a receipt.
+    if not isinstance(data, dict) or (not source and data.get("draft_sha256") != hashes["pptx"]):
+        return result
+    options = data.get("build_options")
+    if isinstance(options, dict) and options.get("font_embed") in FONT_EMBED_MODES:
+        result["font_embed"] = options["font_embed"]
+    warnings = data.get("warning_summaries", [])
+    if isinstance(warnings, list):
+        problems = [item for item in warnings if isinstance(item, str) and item.startswith("font_embedding=")]
+        if problems:
+            result["font_warnings"] = problems
+    return result
+
+
 def _write_receipt(
     target: Path, inputs: dict[str, Path], hashes: dict, summary: dict,
 ) -> None:
@@ -1185,6 +1219,7 @@ def _write_receipt(
     destination = target.parent.resolve() / target.name
     if any(path.resolve() == destination for path in inputs.values()):
         raise ValueError("Choose a --receipt-out path separate from all checked files.")
+    fonts = _font_receipt(inputs, hashes, summary)
     if hashes != _input_hashes(inputs) or (
         hashes["pptx"] is None and summary["status"] != "failed"
     ):
@@ -1203,6 +1238,7 @@ def _write_receipt(
         "pdf_checked": checks["pdf"]["status"] != "skipped",
         "odp_checked": "odp" in checks and checks["odp"]["status"] != "skipped",
         "typography": summary["typography"],
+        **fonts,
         "checked_at": utc_timestamp(),
     })
 

@@ -27,15 +27,21 @@ from xml.sax.saxutils import escape, quoteattr
 
 from pptx import Presentation
 
+from font_resolver import resolve_font_face
 from pptx_embedded_fonts import (
     FONT_CONTENT_TYPE,
+    FONT_EMBED_MODES,
     FONT_PRESENTATION_ATTRIBUTES,
     FONT_REL_TYPE,
     PML_NS as EMBEDDED_FONT_PML_NS,
     REL_NS as EMBEDDED_FONT_REL_NS,
     EmbeddedFontBundle,
     EmbeddedFontError,
+    FontUsage,
+    build_curated_font_bundle,
     embedded_font_typefaces,
+    has_curated_typeface,
+    merge_font_lists,
 )
 from pptx_transitions import (
     AdvanceUpdate,
@@ -6578,11 +6584,58 @@ def _install_source_themes_by_master(
         theme_path.write_bytes(payload)
 
 
-def _install_source_embedded_fonts(
+def _collect_exported_font_usage(extract_dir: Path, slide_parts: set[str]) -> FontUsage:
+    """Follow the final Slide → Layout → Master → Theme links after promotion."""
+    from font_subsetting import collect_font_usage, theme_font_map
+
+    usage: FontUsage = {}
+    themes = {}
+    visited = set()
+
+    def related(part: str, kind: str) -> str | None:
+        path = _relationships_path_for_part(extract_dir, part)
+        target = _find_relationship_target(path, kind)
+        if target:
+            name = _resolve_package_target(part, target)
+            if _canonical_opc_part_path(name) and (extract_dir / name).is_file():
+                return name
+        return None
+
+    def collect(part: str, theme: str | None) -> None:
+        if (part, theme) in visited:
+            return
+        visited.add((part, theme))
+        data = (extract_dir / part).read_bytes()
+        for key, codes in collect_font_usage(data, themes.get(theme, {})).items():
+            if resolve_font_face(key[0]).availability == "curated-ofl":
+                usage.setdefault(key, set()).update(codes)
+
+    for slide in sorted(slide_parts):
+        layout = related(slide, SLIDE_LAYOUT_REL_TYPE)
+        master = related(layout, SLIDE_MASTER_REL_TYPE) if layout else None
+        theme = related(master, THEME_REL_TYPE) if master else None
+        if theme and theme not in themes:
+            themes[theme] = theme_font_map((extract_dir / theme).read_bytes())
+        collect(slide, theme)
+        for part in (layout, master):
+            if part:
+                collect(part, theme)
+        for rel in _read_relationships(_relationships_path_for_part(extract_dir, slide)).values():
+            if rel.get("TargetMode") == "External" or not rel.get("Type", "").endswith(("/chart", "/chartEx")):
+                continue
+            chart = _resolve_package_target(slide, rel.get("Target", ""))
+            if _canonical_opc_part_path(chart) and (extract_dir / chart).is_file():
+                collect(chart, theme)
+    return usage
+
+
+def _install_embedded_fonts(
     extract_dir: Path,
     bundle: EmbeddedFontBundle,
+    *,
+    merge: bool = False,
 ) -> tuple[str, ...]:
-    """Install validated source font parts into the generated PPTX package."""
+    """Restore a source bundle or add new slots without replacing source parts."""
     typefaces = embedded_font_typefaces(bundle)
     try:
         font_list = ET.fromstring(bundle.font_list_xml)
@@ -6594,15 +6647,15 @@ def _install_source_embedded_fonts(
     ppt_dir = extract_dir / "ppt"
     presentation_path = ppt_dir / "presentation.xml"
     presentation_rels_path = ppt_dir / "_rels" / "presentation.xml.rels"
-    presentation_tree = ET.parse(presentation_path)
-    presentation_root = presentation_tree.getroot()
+    original_xml = presentation_path.read_bytes()
+    presentation_root = ET.fromstring(original_xml)
     rels_tree = ET.parse(presentation_rels_path)
     rels_root = rels_tree.getroot()
 
     fonts_dir = ppt_dir / "fonts"
     fonts_dir.mkdir(exist_ok=True)
     for relationship in list(rels_root):
-        if relationship.attrib.get("Type") != FONT_REL_TYPE:
+        if merge or relationship.attrib.get("Type") != FONT_REL_TYPE:
             continue
         target = relationship.attrib.get("Target", "")
         target_path = PurePosixPath(target)
@@ -6616,17 +6669,14 @@ def _install_source_embedded_fonts(
                 candidate.unlink()
         rels_root.remove(relationship)
 
-    rid_numbers = [
-        int(match.group(1))
-        for relationship in rels_root
-        if (match := re.fullmatch(
-            r"rId(\d+)",
-            relationship.attrib.get("Id", ""),
-        ))
-    ]
-    next_rid = max(rid_numbers, default=0) + 1
+    next_rid = _max_numeric_rid(rels_root) + 1
+    reserved = {_canonical_opc_part_path(path.name) for path in fonts_dir.iterdir()}
+    index = 0
     relationship_mapping: dict[str, str] = {}
-    for index, part in enumerate(bundle.parts, start=1):
+    for part in bundle.parts:
+        index += 1
+        while f"font{index}.fntdata" in reserved:
+            index += 1
         filename = f"font{index}.fntdata"
         (fonts_dir / filename).write_bytes(part.payload)
         relationship_id = f"rId{next_rid}"
@@ -6657,25 +6707,33 @@ def _install_source_embedded_fonts(
     existing = presentation_root.find(
         f"{{{EMBEDDED_FONT_PML_NS}}}embeddedFontLst"
     )
+    if existing is not None and merge:
+        merge_font_lists(existing, font_list)
+        font_list = existing
     if existing is not None:
         insertion_index = list(presentation_root).index(existing)
         presentation_root.remove(existing)
-    else:
-        default_text_style = presentation_root.find(
-            f"{{{EMBEDDED_FONT_PML_NS}}}defaultTextStyle"
-        )
-        insertion_index = (
-            list(presentation_root).index(default_text_style)
-            if default_text_style is not None
-            else len(presentation_root)
-        )
+    if existing is None or merge:
+        # CT_Presentation also places custom shows and extensions after fonts.
+        later = {"custShowLst", "photoAlbum", "custDataLst", "kinsoku", "defaultTextStyle",
+                 "modifyVerifier", "extLst"}
+        insertion_index = next((
+            i for i, child in enumerate(presentation_root) if child.tag.rsplit("}", 1)[-1] in later
+        ), len(presentation_root))
     presentation_root.insert(insertion_index, font_list)
     if bundle.presentation_attributes is not None:
+        had_subset = (
+            merge
+            and existing is not None
+            and presentation_root.attrib.get("saveSubsetFonts") in ("1", "true")
+        )
         # The generated base deck may supply flags omitted by the source.
         for name in FONT_PRESENTATION_ATTRIBUTES:
             presentation_root.attrib.pop(name, None)
         presentation_root.attrib.update(bundle.presentation_attributes)
-    _write_xml_tree(presentation_path, presentation_tree)
+        if had_subset:
+            presentation_root.attrib["saveSubsetFonts"] = "1"
+    presentation_path.write_bytes(serialize_source_xml(presentation_root, original_xml))
     _write_xml_tree(presentation_rels_path, rels_tree)
 
     content_types_path = extract_dir / "[Content_Types].xml"
@@ -6741,6 +6799,9 @@ def create_pptx_with_native_svg(
     source_theme_xml: bytes | None = None,
     source_theme_xml_by_master: dict[str, bytes] | None = None,
     source_embedded_fonts: EmbeddedFontBundle | None = None,
+    font_embed: str = "subset",
+    allow_font_download: bool = True,
+    font_warnings: list[str] | None = None,
     structured_baseline: bool = False,
     baseline_layout_specs: list[TemplateSlideSpec] | None = None,
     layout_definition_files: list[Path] | None = None,
@@ -6854,6 +6915,9 @@ def create_pptx_with_native_svg(
             structured mirror Master identity.
         source_embedded_fonts: Validated source font-list metadata and font
             parts used only by an explicit PPTX-import diagnostic round-trip.
+        font_embed: Curated font embedding mode. Never strips imported fonts.
+        allow_font_download: Permit fetching missing curated sources.
+        font_warnings: Optional sink for recoverable embedding diagnostics.
         primary_language: Canonical BCP-47 deck content language. ``None``
             preserves legacy per-run language detection.
         structured_baseline: Obsolete compatibility argument; must remain false.
@@ -6862,6 +6926,8 @@ def create_pptx_with_native_svg(
     Returns:
         Whether all slides were successfully created.
     """
+    if font_embed not in FONT_EMBED_MODES:
+        raise ValueError(f"Unsupported --font-embed mode: {font_embed}")
     if source_theme_xml is not None and source_theme_xml_by_master is not None:
         raise ThemeColorError(
             "Use either one diagnostic source Theme or per-Master mirror Themes"
@@ -7283,7 +7349,7 @@ def create_pptx_with_native_svg(
         ):
             _install_source_theme_xml(extract_dir, source_theme_xml)
         if source_embedded_fonts is not None and not roundtrip_export:
-            installed_typefaces = _install_source_embedded_fonts(
+            installed_typefaces = _install_embedded_fonts(
                 extract_dir,
                 source_embedded_fonts,
             )
@@ -7294,6 +7360,16 @@ def create_pptx_with_native_svg(
                     + ", ".join(installed_typefaces)
                 )
         structure = _read_slide_layout_targets(extract_dir, slide_refs)
+        check_fonts = use_native_shapes and font_embed != "none"
+        # Avoid another package pass, cache access and fontTools on standard decks.
+        curated = check_fonts and (
+            pptx_structure == "preserve" or bool(source_theme_xml or source_theme_xml_by_master)
+            or (active_theme_font_spec is not None and any(
+                resolve_font_face(family).availability == "curated-ofl"
+                for role in (active_theme_font_spec.major, active_theme_font_spec.minor)
+                for family in (role.latin, role.ea, role.cs)
+            ))
+        )
 
         media_dir = extract_dir / 'ppt' / 'media'
         media_dir.mkdir(exist_ok=True)
@@ -7858,6 +7934,8 @@ def create_pptx_with_native_svg(
                                 part_data,
                                 active_theme_color_spec,
                             )
+                            if check_fonts and not curated:
+                                curated = has_curated_typeface(part_data.decode("utf-8"))
                         package_path = extract_dir / part_name
                         package_path.parent.mkdir(parents=True, exist_ok=True)
                         with open(package_path, 'wb') as f:
@@ -8163,6 +8241,8 @@ def create_pptx_with_native_svg(
                     narration_slides_created.add(slide_num)
 
                 final_slide_xml = slide_xml_path.read_text(encoding='utf-8')
+                if check_fonts and not curated:
+                    curated = has_curated_typeface(final_slide_xml)
                 preserved_source_transition = (
                     slide_patch is not None
                     and not slide_patch.transition_replaced
@@ -8578,6 +8658,29 @@ def create_pptx_with_native_svg(
 
         if not enable_notes:
             _remove_all_notes_parts(extract_dir)
+
+        if curated and edited_slide_parts:
+            usage = _collect_exported_font_usage(extract_dir, edited_slide_parts)
+            if roundtrip_export and usage and font_embed != "full":
+                # Embedding is deck-wide. A newly supplied slot must cover
+                # unchanged slides too, without opting their other fonts in.
+                untouched = {ref.part_name for ref in slide_refs.values()} - edited_slide_parts
+                for key, codes in _collect_exported_font_usage(extract_dir, untouched).items():
+                    if key in usage:
+                        usage[key].update(codes)
+            existing = ET.parse(extract_dir / "ppt/presentation.xml").find(f"{{{PML_NS}}}embeddedFontLst")
+            warnings: list[str] = []
+            additions = build_curated_font_bundle(
+                usage, existing, mode=font_embed, allow_download=allow_font_download, warnings=warnings,
+            )
+            for warning in warnings:
+                print(f"[Fonts][WARNING] {warning}", file=sys.stderr)
+            if font_warnings is not None:
+                font_warnings.extend(warnings)
+            if additions is not None:
+                families = _install_embedded_fonts(extract_dir, additions, merge=True)
+                if verbose:
+                    print(f"  Embedded fonts ({font_embed}): {len(additions.parts)} part(s) for {', '.join(families)}")
 
         rels_problems = verify_internal_relationships(extract_dir)
         if rels_problems:

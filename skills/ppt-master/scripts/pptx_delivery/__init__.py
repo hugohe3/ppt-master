@@ -85,6 +85,7 @@ def compact_report(report: dict, *, pdf_requested: bool, odp_requested: bool = F
         "blocking_count": len(report["errors"]),
         "warning_count": len(report["advisories"]),
         "typography": report["typography"],
+        **({"embedded_fonts": report["fonts"]["embedded"]} if report.get("fonts", {}).get("embedded") else {}),
         "checks": checks,
         "issues": issues,
         **({"source_reconciliation": source} if source is not None else {}),
