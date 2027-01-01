@@ -258,7 +258,7 @@ def _decode_response_text(response) -> str:
         declared.append(enc)
         try:
             return decode_charset(raw, enc)
-        except UnicodeDecodeError:
+        except UnicodeError:
             continue
 
     candidates = []
@@ -277,7 +277,7 @@ def _decode_response_text(response) -> str:
     for enc in candidates:
         try:
             text = decode_charset(raw, enc)
-        except UnicodeDecodeError:
+        except UnicodeError:
             continue
         decoded.append((_decode_quality_score(text), enc, text))
 
@@ -292,7 +292,7 @@ def _decode_response_text(response) -> str:
     for enc in declared + [enc for enc in candidates if enc not in declared]:
         try:
             text = decode_charset(raw, enc, errors="replace")
-        except LookupError:
+        except (LookupError, UnicodeError):
             continue
         lossy.append((_decode_quality_score(text), enc, text))
     if lossy:

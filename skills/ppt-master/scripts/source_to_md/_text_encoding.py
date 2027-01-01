@@ -62,15 +62,29 @@ def declared_html_charset(raw: bytes) -> str:
     return ""
 
 
+_NON_CHARSET_CODECS = frozenset({
+    "idna",
+    "punycode",
+    "raw-unicode-escape",
+    "undefined",
+    "unicode-escape",
+})
+
+
 def normalized_charset(label: str | None, *, html: bool) -> str:
     """Resolve a charset, keeping the HTML windows-1252 decoder distinct from Python cp1252."""
     label = (label or "").strip().strip("\"'").lower()
     if html and label in _HTML_WINDOWS_1252_LABELS:
         return "windows-1252"
-    try:
-        return codecs.lookup(label).name if label else ""
-    except LookupError:
+    if not label:
         return ""
+    try:
+        codec = codecs.lookup(label)
+    except (LookupError, ValueError):
+        return ""
+    if not getattr(codec, "_is_text_encoding", True) or codec.name in _NON_CHARSET_CODECS:
+        return ""
+    return codec.name
 
 
 def decode_charset(raw: bytes, charset: str, errors: str = "strict") -> str:
@@ -82,11 +96,8 @@ def decode_charset(raw: bytes, charset: str, errors: str = "strict") -> str:
 
 def decode_text_source(raw: bytes, source: Path) -> tuple[str, str]:
     """Decode supported text encodings without replacing undecodable bytes."""
-    encodings = ("utf-8", "gb18030")
-    if raw.startswith(codecs.BOM_UTF8):
-        encodings = ("utf-8-sig",)
-    elif raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
-        encodings = ("utf-16",)
+    bom = bom_encoding(raw)
+    encodings = (bom,) if bom else ("utf-8", "gb18030")
     for encoding in encodings:
         try:
             text = raw.decode(encoding)

@@ -73,7 +73,7 @@ Useful options:
 - `-t pdf|doc|excel|pptx|web|markdown|text` forces a route when extension
   detection is not enough.
 - Local text conversion and project import share strict UTF-8 / GB18030
-  decoding, with UTF-8 and UTF-16 BOM detection. Undecodable bytes or binary
+  decoding, with UTF-8, UTF-16, and UTF-32 BOM detection. Undecodable bytes or binary
   control characters fail instead of producing replacement text; save the
   source as UTF-8 text and retry.
 - Office literal text is escaped before Markdown structures are composed:
