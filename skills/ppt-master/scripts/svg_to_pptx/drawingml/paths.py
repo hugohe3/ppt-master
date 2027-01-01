@@ -786,6 +786,42 @@ def transform_path_commands(
     return transformed
 
 
+@dataclass
+class LineLengths:
+    """Total length and straight runs at the two ends, in EMU."""
+
+    total: int
+    first: int
+    last: int
+
+
+def straight_path_lengths(commands: Sequence[PathCommand]) -> LineLengths | None:
+    """Measure one transformed open M L+ path, merging only forward collinear steps."""
+    if not commands or commands[0].cmd != 'M':
+        return None
+    x, y = commands[0].args
+    direction = None
+    runs = []
+    for command in commands[1:]:
+        if command.cmd != 'L':
+            return None
+        nx, ny = command.args
+        dx, dy = nx - x, ny - y
+        x, y = nx, ny
+        length = math.hypot(dx, dy)
+        if not length:
+            continue
+        unit = dx / length, dy / length
+        if direction is not None and math.dist(unit, direction) < 1e-9:
+            runs[-1] += length
+        else:
+            runs.append(length)
+            direction = unit
+    if not runs:
+        return None
+    return LineLengths(total=px_to_emu(sum(runs)), first=px_to_emu(runs[0]), last=px_to_emu(runs[-1]))
+
+
 def path_commands_to_pathops(commands: Sequence[PathCommand], pathops: Any) -> Any:
     """Build a winding path from normalized absolute commands."""
     path = pathops.Path(fillType=pathops.FillType.WINDING)

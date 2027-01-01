@@ -51,7 +51,7 @@ from hyperlink_contract import parse_hyperlink_target  # noqa: E402
 from pptx_effects import TEXT_ARCH, arch_geometry, picture_effect_attributes  # noqa: E402
 from pptx_patterns import OOXML_PATTERN_PRESETS, pattern_tile  # noqa: E402
 from pptx_shapes import CONNECTOR_PRESET_TYPES  # noqa: E402
-from pptx_to_svg.ln_to_svg import SIZE_BUCKET, _build_arrow_marker  # noqa: E402
+from pptx_to_svg.ln_to_svg import SIZE_BUCKET, build_authored_marker  # noqa: E402
 from pptx_to_svg.preset_authoring import (  # noqa: E402
     _preset_rotation,
     _rotation_degrees,
@@ -1235,7 +1235,7 @@ class Slide:
         return self
 
     def _line_ends(self, attrs, start, end, size):
-        if size not in SIZE_BUCKET:
+        if size is not None and size not in SIZE_BUCKET:
             raise ValueError("Use sm, med or lg for marker_size")
         for attr, name in (("marker-start", start), ("marker-end", end)):
             if name is None:
@@ -1245,18 +1245,9 @@ class Slide:
             color = _color(attrs.get("stroke"))
             alpha = attrs.get("stroke-opacity", "1")
             kind = _MARKER_TYPES[name]
-            key = (kind, size, color, alpha)
+            key = (kind, size if kind == "triangle" else size or "med", color, alpha)
             if key not in self._markers:
-                # Share the importer's native geometry and size buckets at both ends.
-                _, fragment = _build_arrow_marker(
-                    ET.Element("end", type=kind, w=size, len=size), color,
-                    id_prefix="", seq=[0], reversed_=False,
-                )
-                marker = ET.fromstring(fragment)
-                marker.set("id", self._id(None, "marker"))
-                marker.set("orient", "auto-start-reverse")
-                if alpha != "1":
-                    marker[0].set("stroke-opacity" if kind == "arrow" else "fill-opacity", alpha)
+                marker = build_authored_marker(*key, marker_id=self._id(None, "marker"))
                 self._defs.append(marker)
                 self._markers[key] = f"url(#{marker.get('id')})"
             attrs[attr] = self._markers[key]
@@ -1271,7 +1262,7 @@ class Slide:
              stroke_width: float | None = None, width: float | None = None,
              opacity: float = 1, dash: Dash = None, cap: str | None = None,
              marker_start: str | None = None, marker_end: str | None = None,
-             marker_size: str = "med", id: str | None = None, stroke_opacity: float | None = None) -> Slide:
+             marker_size: str | None = None, id: str | None = None, stroke_opacity: float | None = None) -> Slide:
         stroke_width = _line_width(stroke_width, width)
         return self.rule(x1, y1, x2, y2, stroke=stroke, width=stroke_width, opacity=opacity, dash=dash, cap=cap,
                          marker_start=marker_start, marker_end=marker_end, marker_size=marker_size, id=id,
@@ -1280,7 +1271,7 @@ class Slide:
     def rule(self, x1: float, y1: float, x2: float, y2: float, *, stroke: Paint = "#D5CEC1",
              width: float | None = None, stroke_width: float | None = None, opacity: float = 1,
              dash: Dash = None, cap: str | None = None, marker_start: str | None = None,
-             marker_end: str | None = None, marker_size: str = "med", id: str | None = None,
+             marker_end: str | None = None, marker_size: str | None = None, id: str | None = None,
              stroke_opacity: float | None = None) -> Slide:
         resolved = _line_width(stroke_width, width, default=1)
         line = self._line(x1, y1, x2, y2, stroke, resolved, opacity, dash, cap, marker_start, marker_end,
@@ -1358,7 +1349,7 @@ class Slide:
                rotate: float = 0, filter: str | None = None, id: str | None = None,
                dash: Dash = None, cap: str | None = None, join: str | None = None,
                miterlimit: float | None = None, marker_start: str | None = None,
-               marker_end: str | None = None, marker_size: str = "med", name: str | None = None) -> Slide:
+               marker_end: str | None = None, marker_size: str | None = None, name: str | None = None) -> Slide:
         if adjustments is not None and adjust is not None:
             raise ValueError("Use only one of adjust or adjustments on a preset")
         resolved_adj = adjust if adjust is not None else adjustments
@@ -1372,7 +1363,7 @@ class Slide:
     def connector(self, preset: str, x: float = 0, y: float = 0, w: float = 0, h: float = 0, *,
                   start_target: Target = None, end_target: Target = None, stroke: Paint = "#333333",
                   stroke_width: float = 1, dash: Dash = None, marker_start: str | None = None,
-                  marker_end: str | None = None, marker_size: str = "med", adjust: Adjustments | None = None,
+                  marker_end: str | None = None, marker_size: str | None = None, adjust: Adjustments | None = None,
                   rotate: float = 0, filter: str | None = None, id: str | None = None,
                   cap: str | None = None, join: str | None = None, miterlimit: float | None = None,
                   name: str | None = None) -> Slide:
@@ -1387,7 +1378,7 @@ class Slide:
                 start_side: int | str = "auto", end_side: int | str = "auto",
                 stroke: Paint = "#333333", stroke_width: float = 1.5, dash: Dash = None,
                 marker_start: str | None = None, marker_end: str | None = "arrow",
-                marker_size: str = "med", adjust: Adjustments | None = None,
+                marker_size: str | None = None, adjust: Adjustments | None = None,
                 filter: str | None = None, id: str | None = None,
                 cap: str | None = None, join: str | None = None, miterlimit: float | None = None,
                 name: str | None = None) -> Slide:
@@ -2824,7 +2815,7 @@ class Group:
                rotate: float = 0, filter: str | None = None, id: str | None = None,
                dash: Dash = None, cap: str | None = None, join: str | None = None,
                miterlimit: float | None = None, marker_start: str | None = None,
-               marker_end: str | None = None, marker_size: str = "med", name: str | None = None) -> Group:
+               marker_end: str | None = None, marker_size: str | None = None, name: str | None = None) -> Group:
         if adjustments is not None and adjust is not None:
             raise ValueError("Use only one of adjust or adjustments on a preset")
         resolved_adj = adjust if adjust is not None else adjustments
@@ -2837,7 +2828,7 @@ class Group:
     def connector(self, preset: str, x: float = 0, y: float = 0, w: float = 0, h: float = 0, *,
                   start_target: Target = None, end_target: Target = None, stroke: Paint = "#333333",
                   stroke_width: float = 1, dash: Dash = None, marker_start: str | None = None,
-                  marker_end: str | None = None, marker_size: str = "med", adjust: Adjustments | None = None,
+                  marker_end: str | None = None, marker_size: str | None = None, adjust: Adjustments | None = None,
                   rotate: float = 0, filter: str | None = None, id: str | None = None,
                   cap: str | None = None, join: str | None = None, miterlimit: float | None = None,
                   name: str | None = None) -> Group:
@@ -2851,7 +2842,7 @@ class Group:
                 start_side: int | str = "auto", end_side: int | str = "auto",
                 stroke: Paint = "#333333", stroke_width: float = 1.5, dash: Dash = None,
                 marker_start: str | None = None, marker_end: str | None = "arrow",
-                marker_size: str = "med", adjust: Adjustments | None = None,
+                marker_size: str | None = None, adjust: Adjustments | None = None,
                 filter: str | None = None, id: str | None = None,
                 cap: str | None = None, join: str | None = None, miterlimit: float | None = None,
                 name: str | None = None) -> Group:
@@ -2939,7 +2930,7 @@ class Group:
         return self._add(ET.Element("polygon", attrs, points=_points(points)), rotate=rotate)
 
     def path(self, d: str, *, dash: Dash = None, marker_start: str | None = None,
-             marker_end: str | None = None, marker_size: str = "med", cap: str | None = None,
+             marker_end: str | None = None, marker_size: str | None = None, cap: str | None = None,
              join: str | None = None, miterlimit: float | None = None, rotate: float = 0,
              **paint: Paint | Dash | float) -> Group:
         attrs = _style(dash=dash, **paint) | _stroke_attrs(cap, join, miterlimit)
@@ -2950,7 +2941,7 @@ class Group:
              stroke_width: float | None = None, width: float | None = None,
              opacity: float = 1, dash: Dash = None, cap: str | None = None,
              marker_start: str | None = None, marker_end: str | None = None,
-             marker_size: str = "med", stroke_opacity: float | None = None) -> Group:
+             marker_size: str | None = None, stroke_opacity: float | None = None) -> Group:
         stroke_width = _line_width(stroke_width, width)
         return self._add(self._slide._line(x1, y1, x2, y2, stroke, stroke_width, opacity, dash, cap,
                                            marker_start, marker_end, marker_size, stroke_opacity))
@@ -2958,7 +2949,7 @@ class Group:
     def rule(self, x1: float, y1: float, x2: float, y2: float, *, stroke: Paint = "#D5CEC1",
              width: float | None = None, stroke_width: float | None = None, opacity: float = 1,
              dash: Dash = None, cap: str | None = None, marker_start: str | None = None,
-             marker_end: str | None = None, marker_size: str = "med",
+             marker_end: str | None = None, marker_size: str | None = None,
              stroke_opacity: float | None = None) -> Group:
         resolved = _line_width(stroke_width, width, default=1)
         return self.line(x1, y1, x2, y2, stroke=stroke, stroke_width=resolved, opacity=opacity, dash=dash, cap=cap,

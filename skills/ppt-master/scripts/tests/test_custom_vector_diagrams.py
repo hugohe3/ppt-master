@@ -107,7 +107,7 @@ class CustomVectorDiagramTests(unittest.TestCase):
                 self.assertEqual(int(offset.get('x')), (100 + 2 * x) * EMU_PER_PX)
                 self.assertEqual(int(offset.get('y')), (100 + 2 * y) * EMU_PER_PX)
                 self.assertEqual(int(extent.get('cx')), 2 * w * EMU_PER_PX)
-                self.assertEqual(int(extent.get('cy')), max(1, 2 * h * EMU_PER_PX))
+                self.assertEqual(int(extent.get('cy')), 2 * h * EMU_PER_PX)
         self.assertEqual(props[1].find('a:xfrm', NS).get('flipH'), '1')
         dash = props[1].find('a:ln/a:custDash/a:ds', NS)
         self.assertEqual(dash.attrib, {'d': '700000', 'sp': '300000'})

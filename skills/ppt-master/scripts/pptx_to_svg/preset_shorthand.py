@@ -40,7 +40,7 @@ from svg_to_pptx.drawingml.utils import (
 from svg_write_guard import guarded_svg_replace, reject_svg_symlinks
 from svg_xml import SVG_NS, SvgElementSpan, is_svg_element, svg_element_spans
 
-from .ln_to_svg import SIZE_BUCKET, _build_arrow_marker
+from .ln_to_svg import SIZE_BUCKET, build_authored_marker
 from .preset_authoring import (
     CONNECTOR_ENDPOINT_ATTRS,
     _ADJUSTMENT_PREFIX,
@@ -719,7 +719,7 @@ def _expand_connect_shorthands(
     used_ids = set(id_counts) | targets_use
     by_id = {node.get("id"): node for node in root.iter() if node.get("id")}
 
-    marker_cache: dict[tuple[str, str, str, str], str] = {}
+    marker_cache: dict[tuple[str, str | None, str, str], str] = {}
     new_marker_xml: list[str] = []
     inject_ids: dict[ET.Element, str] = {}
     fragments: dict[ET.Element, str] = {}
@@ -734,25 +734,17 @@ def _expand_connect_shorthands(
         used_ids.add(cid)
         return cid
 
-    def ensure_marker(name: str, stroke_raw: str, size: str, stroke_opacity: str) -> str:
+    def ensure_marker(name: str, stroke_raw: str, size: str | None, stroke_opacity: str) -> str:
         kind = _FRIENDLY_MARKERS[name]
         parsed = parse_svg_color(stroke_raw)
         hex_rgb = parsed[0] if isinstance(parsed, tuple) else parsed
         if not hex_rgb:
             raise ValueError(f"Friendly marker {name!r} requires a hex stroke color, got {stroke_raw!r}")
         color = f"#{str(hex_rgb).upper()}"
-        key = (kind, size, color, stroke_opacity)
+        key = (kind, size if kind == "triangle" else size or "med", color, stroke_opacity)
         if key not in marker_cache:
-            _, frag = _build_arrow_marker(
-                ET.Element("end", type=kind, w=size, len=size),
-                color, id_prefix="", seq=[0], reversed_=False,
-            )
-            mk = ET.fromstring(frag)
             mk_id = alloc_prefixed("marker")
-            mk.set("id", mk_id)
-            mk.set("orient", "auto-start-reverse")
-            if stroke_opacity != "1":
-                mk[0].set("stroke-opacity" if kind == "arrow" else "fill-opacity", stroke_opacity)
+            mk = build_authored_marker(*key, marker_id=mk_id)
             new_marker_xml.append(ET.tostring(mk, encoding="unicode"))
             marker_cache[key] = f"url(#{mk_id})"
         return marker_cache[key]
@@ -876,8 +868,10 @@ def _expand_connect_shorthands(
                 if attr_name in elem.attrib:
                     style[attr_name] = elem.attrib[attr_name].strip()
             style.setdefault("stroke-width", "1.5")
-            marker_size = (elem.get("data-pptx-marker-size") or "med").strip()
-            if marker_size not in SIZE_BUCKET:
+            marker_size = elem.get("data-pptx-marker-size") or None
+            if marker_size:
+                marker_size = marker_size.strip()
+            if marker_size is not None and marker_size not in SIZE_BUCKET:
                 raise ValueError("data-pptx-marker-size must be sm, med, or lg")
             stroke_opacity = style.get("stroke-opacity", "1")
             for attr_name in MARKER_ATTRS:

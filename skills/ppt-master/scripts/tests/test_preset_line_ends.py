@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from itertools import product
 from pathlib import Path
 from unittest.mock import patch
 from xml.etree import ElementTree as ET
@@ -25,6 +26,7 @@ from pptx_to_svg.preset_authoring import (  # noqa: E402
     render_preset_shape_fragment,
     validate_authored_preset_tree,
 )
+from pptx_to_svg.preset_shorthand import expand_preset_shorthands_in_svg_text  # noqa: E402
 from svg_quality.checker import SVGQualityChecker  # noqa: E402
 from svg_to_pptx.drawingml.converter import (  # noqa: E402
     SvgNativeConversionError,
@@ -112,6 +114,49 @@ class PresetLineEndTests(unittest.TestCase):
         self.assertEqual(len(imported.defs), 2)
         self.assertIn("marker-start", imported.attrs)
         self.assertIn("marker-end", imported.attrs)
+
+    def test_imported_line_ends_keep_all_90_buckets_on_short_lines(self) -> None:
+        kinds = ("triangle", "arrow", "stealth", "diamond", "oval")
+        sizes = ("sm", "med", "lg")
+        defs, lines, expected = [], [], []
+        seq = [0]
+        for index, (kind, width, length) in enumerate(product(kinds, sizes, sizes)):
+            props = ET.fromstring(
+                f'<p:spPr xmlns:p="{NS["p"]}" xmlns:a="{NS["a"]}"><a:ln w="19050">'
+                '<a:solidFill><a:srgbClr val="123456"/></a:solidFill></a:ln></p:spPr>'
+            )
+            for tag in ("headEnd", "tailEnd"):
+                end = ET.SubElement(props[0], f'{{{NS["a"]}}}{tag}', type=kind, w=width, len=length)
+                expected.append((tag, end.attrib))
+            stroke = resolve_stroke(props, None, id_seq=seq)
+            defs.extend(stroke.defs)
+            x, y = 110 + 20 * (index % 9), 120 + 35 * (index // 9)
+            line = ET.Element("line", x1=str(x), y1=str(y), x2=str(x + 8), y2=str(y), **stroke.attrs)
+            lines.append(ET.tostring(line, encoding="unicode"))
+        slide = self._export("".join(lines), defs="<defs>" + "".join(defs) + "</defs>")
+        actual = [(node.tag.split("}")[1], node.attrib) for node in slide.iter()
+                  if node.tag.endswith(("}headEnd", "}tailEnd"))]
+        self.assertEqual(len(actual), 90)
+        self.assertEqual(actual, expected)
+
+    def test_connect_shorthand_distinguishes_automatic_and_explicit_medium(self) -> None:
+        svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">'
+            '<rect id="a" x="110" y="120" width="40" height="40" fill="#123456"/>'
+            '<rect id="b" x="158" y="120" width="40" height="40" fill="#123456"/>'
+            '<g id="auto" data-pptx-connect="a -> b" stroke-width="2" marker-end="arrow"/>'
+            '<g id="fixed" data-pptx-connect="a -> b" stroke-width="2" marker-end="arrow" '
+            'data-pptx-marker-size="med"/></svg>'
+        )
+        expanded, _, _ = expand_preset_shorthands_in_svg_text(svg)
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "01_connect.svg"
+            source.write_text(expanded, encoding="utf-8")
+            xml, *_ = convert_svg_to_slide_shapes(source, resource_root=source.parent)
+        ends = ET.fromstring(xml).findall(".//p:cxnSp/p:spPr/a:ln/a:tailEnd", NS)
+        self.assertEqual([end.attrib for end in ends], [
+            {"type": "triangle", "w": size, "len": size} for size in ("sm", "med")
+        ])
 
     def test_none_is_a_bare_marker_id_in_cli_and_batch(self) -> None:
         cli = self._run("render", "arc", *_CLI_FRAME, "--stroke", "#123456", "--marker-end", "none")

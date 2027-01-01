@@ -30,6 +30,10 @@ _STOPS = (
     '<stop offset="50%" stop-color="#808080" stop-opacity="0.5"/>'
     '<stop offset="1" stop-color="#FFFFFF"/>'
 )
+_TIP = (
+    '<marker id="tip" markerWidth="6" markerHeight="6" orient="auto-start-reverse">'
+    '<polygon points="0,1 10,5 0,9" fill="#123456"/></marker>'
+)
 
 
 class DrawingMLPaintGeometryTests(unittest.TestCase):
@@ -304,6 +308,123 @@ class DrawingMLPaintGeometryTests(unittest.TestCase):
         )
         markers = self._export().findall(".//a:tailEnd", NS)
         self.assertEqual([end.get("len") for end in markers], ["lg", "sm", "med"])
+
+    def test_shared_triangle_uses_each_line_budget_without_upgrading(self) -> None:
+        cases = (
+            (8, 2, 1, "sm"), (16, 2, 1, "med"), (24, 2, 1, "med"), (28, 2, 1, "lg"), (100, 2, 1, "lg"),
+            (8, 2, 2, "sm"), (24, 2, 2, "sm"), (32, 2, 2, "med"), (48, 2, 2, "med"), (56, 2, 2, "lg"),
+            (12, 1, 1, "sm"), (20, 1, 2, "sm"), (24, 1, 2, "sm"), (32, 1, 2, "med"),
+        )
+        narrow = _TIP.replace("tip", "narrow").replace('markerWidth="6"', 'markerWidth="3.5"')
+        self._write(
+            "".join(
+                f'<line x2="{length}" y1="{i * 20}" y2="{i * 20}" stroke="#123456" '
+                f'stroke-width="{width}" marker-end="url(#tip)" '
+                + ('marker-start="url(#tip)"' if count == 2 else "") + '/>'
+                for i, (length, width, count, _) in enumerate(cases)
+            )
+            + '<line x2="100" stroke="#123456" marker-end="url(#narrow)"/>',
+            _TIP + narrow.replace('markerHeight="6"', 'markerHeight="2"'),
+        )
+        lines = self._export().findall(".//p:sp/p:spPr/a:ln", NS)
+        self.assertEqual(len(lines), len(cases) + 1)
+        for line, (length, width, count, size) in zip(lines, cases):
+            with self.subTest(length=length, width=width, count=count):
+                ends = [child.attrib for child in line if child.tag.endswith("End")]
+                self.assertEqual(ends, [{"type": "triangle", "w": size, "len": size}] * count)
+        self.assertEqual(lines[-1].find("a:tailEnd", NS).attrib, {"type": "triangle", "w": "sm", "len": "lg"})
+
+    def test_fixed_triangle_reserves_space_and_legacy_import_keeps_its_size(self) -> None:
+        props = ET.fromstring(
+            f'<p:spPr xmlns:p="{NS["p"]}" xmlns:a="{NS["a"]}"><a:ln w="19050">'
+            '<a:solidFill><a:srgbClr val="123456"/></a:solidFill>'
+            '<a:headEnd type="triangle" w="sm" len="lg"/></a:ln></p:spPr>'
+        )
+        stroke = resolve_stroke(props, None)
+        mixed = ET.Element("line", x2="28", **stroke.attrs)
+        mixed.set("marker-end", "url(#tip)")
+        self._write(
+            ET.tostring(mixed, encoding="unicode")
+            + '<line x2="8" stroke="#123456" stroke-width="2" marker-end="url(#tip)" '
+            'data-pptx-shape-id="9" data-pptx-shape-scope="slide"/>',
+            _TIP + "".join(stroke.defs),
+        )
+        first, second = self._export().findall(".//p:sp/p:spPr/a:ln", NS)
+        self.assertEqual(first.find("a:headEnd", NS).attrib, {"type": "triangle", "w": "sm", "len": "lg"})
+        self.assertEqual(first.find("a:tailEnd", NS).attrib, {"type": "triangle", "w": "sm", "len": "sm"})
+        self.assertEqual(second.find("a:tailEnd", NS).attrib, {"type": "triangle", "w": "lg", "len": "lg"})
+
+    def test_slide_helpers_do_not_merge_default_and_explicit_marker_sizes(self) -> None:
+        slide = Slide()
+        style = dict(stroke="#123456", stroke_width=2, marker_end="arrow")
+        slide.line(100, 100, 108, 100, marker_size="med", **style)
+        slide.rule(100, 120, 108, 120, **style)
+        group = slide.group("ends")
+        group.line(100, 140, 108, 140, marker_size="lg", **style)
+        group.path("M100 160 H200 V168", **style)
+        group.path("M100 180 H200 V188", marker_size="med", **style)
+        group.connector("straightConnector1", 100, 200, 8, 0, **style)
+        group.connector("straightConnector1", 100, 220, 8, 0, marker_size="lg", **style)
+        group.connector("bentConnector3", 100, 240, 8, 8, **style)
+        self.source.write_text(slide.render(), encoding="utf-8")
+        ends = self._export().findall(".//a:tailEnd", NS)
+        self.assertEqual([end.attrib for end in ends], [
+            {"type": "triangle", "w": size, "len": size}
+            for size in ("med", "sm", "lg", "sm", "med", "sm", "lg", "med")
+        ])
+
+    def test_triangle_budget_uses_transformed_length_and_exported_stroke(self) -> None:
+        self._write(
+            '<g transform="scale(2)" stroke="#123456" stroke-width="2">'
+            '<line x1="8" y1="6" marker-start="url(#tip)" stroke-dasharray="4 2"/>'
+            '<line x1="12" y1="9" marker-end="url(#tip)" vector-effect="non-scaling-stroke"/>'
+            '<path d="M0 0 H100 V8" fill="none" marker-end="url(#tip)" vector-effect="non-scaling-stroke"/>'
+            '<path d="M0 0 H100 V8" fill="url(#ramp)" marker-end="url(#tip)" vector-effect="non-scaling-stroke"/>'
+            '</g>',
+            _TIP.replace('id="tip"', 'id="tip" markerUnits="userSpaceOnUse"')
+            + f'<linearGradient id="ramp">{_STOPS}</linearGradient>',
+        )
+        shapes = self._export().findall(".//p:sp/p:spPr", NS)
+        self.assertEqual([s.find("a:ln", NS).get("w") for s in shapes], ["38100", "19050", "19050", "19050"])
+        self.assertEqual(shapes[0].find("a:xfrm", NS).attrib, {"flipH": "1", "flipV": "1"})
+        dash = shapes[0].find("a:ln/a:custDash/a:ds", NS)
+        self.assertEqual(dash.attrib, {"d": "200000", "sp": "100000"})
+        self.assertEqual(shapes[0].find("a:ln/a:headEnd", NS).get("len"), "sm")
+        self.assertEqual([s.find("a:ln/a:tailEnd", NS).get("len") for s in shapes[1:]], ["lg", "med", "med"])
+
+    def test_open_path_uses_total_and_uninterrupted_terminal_runs(self) -> None:
+        cases = (
+            ("M0 0 H400 V8", "end", "sm"),
+            ("M0 0 v8 h400", "start", "sm"),
+            ("M0 0 h400 v8 v0 v8 v0", "end", "med"),
+            ("M0 0 l9 12 9 12 h100", "start", "lg"),
+            ("M0 0 H400 h-8", "end", "sm"),
+            ("M0 0 H16 H32", "both", "med"),
+            ("M0 0 H400 V8", "both", "sm"),
+            ("M0 0 C1 4 2 4 4 0 H8", "end", "lg"),
+            ("M0 0 H4 M0 0 V8", "end", "lg"),
+            ("M0 0 H4 V4 Z", "end", "lg"),
+        )
+        for path, marker, size in cases:
+            with self.subTest(path=path, marker=marker):
+                attrs = 'marker-start="url(#tip)" marker-end="url(#tip)"' if marker == "both" else (
+                    f'marker-{marker}="url(#tip)"'
+                )
+                self._write(f'<path d="{path}" fill="none" stroke="#123456" stroke-width="2" {attrs}/>', _TIP)
+                line = self._export().find(".//a:ln", NS)
+                ends = [child.attrib for child in line if child.tag.endswith("End")]
+                count = 2 if marker == "both" else 1
+                self.assertEqual(ends, [{"type": "triangle", "w": size, "len": size}] * count)
+
+    def test_automatic_other_line_ends_are_unchanged_on_short_lines(self) -> None:
+        slide = Slide()
+        for y, marker in enumerate(("open_arrow", "stealth", "diamond", "oval"), 1):
+            slide.line(10, y * 30, 18, y * 30, stroke_width=2, marker_end=marker)
+        self.source.write_text(slide.render(), encoding="utf-8")
+        ends = self._export().findall(".//a:tailEnd", NS)
+        self.assertEqual([end.attrib for end in ends], [
+            {"type": kind, "w": "med", "len": "med"} for kind in ("arrow", "stealth", "diamond", "oval")
+        ])
 
     def test_imported_line_ends_keep_both_orientations(self) -> None:
         for kind in ("triangle", "arrow", "stealth", "diamond", "oval"):

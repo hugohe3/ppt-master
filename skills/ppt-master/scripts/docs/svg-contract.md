@@ -82,6 +82,17 @@ of being silently dropped. Marker type is `Native-normalized`; size is
 `Approximate` (`sm` / `med` / `lg`). For `markerUnits="userSpaceOnUse"`,
 the exporter converts lengths into effective stroke widths before sizing.
 
+On straight lines and single open paths of straight segments, the exporter
+caps automatic `triangle` ends per use (`lg` → `med` → `sm`). Matching ends
+stay symmetric. The budget reserves `max(2t, L/2)` of the total length and of
+each marked end's uninterrupted straight run after transforms, with estimated
+reach `2t/3t/5t` for `sm/med/lg` and effective base width `t = max(stroke, 2 pt)`
+(25,400 EMU) so thin lines do not retain oversized overlapping heads. Even
+below that budget, `sm` stays native. Imported and explicitly sized triangles
+(`marker_size` or shorthand `data-pptx-marker-size`) carry
+`data-pptx-fixed-marker-size="1"` on the marker and retain both buckets.
+Other end types, curves, compound paths and complex presets keep their sizes.
+
 PPTX import compatibility, tolerant recovery, strict-mode rejection, and
 diagnostic behavior are indexed in
 [`conversion.md`](conversion.md#import-compatibility-and-recovery-boundary).

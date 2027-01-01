@@ -363,6 +363,7 @@ def _project_degenerate_stroke_gradients(
 # are the stable representatives of the SVG-to-DrawingML bucket thresholds,
 # so importing and exporting preserves both ``w`` and ``len`` categories.
 SIZE_BUCKET = {"sm": 1.5, "med": 2.5, "lg": 3.5}
+FIXED_MARKER_SIZE_ATTR = "data-pptx-fixed-marker-size"
 
 
 def _build_arrow_marker(
@@ -372,6 +373,7 @@ def _build_arrow_marker(
     id_prefix: str,
     seq: list[int],
     reversed_: bool,
+    fixed_size: bool = True,
 ) -> tuple[str | None, str]:
     """Build an SVG <marker> def for an <a:headEnd>/<a:tailEnd>."""
     typ = end_elem.attrib.get("type")
@@ -429,12 +431,31 @@ def _build_arrow_marker(
         body = f'<path d="{path}" fill="{stroke_color}"/>'
 
     orient = "auto-start-reverse" if reversed_ else "auto"
+    # Imported buckets (including implicit med) and explicit author sizes are fixed.
+    fixed = f' {FIXED_MARKER_SIZE_ATTR}="1"' if fixed_size and typ == "triangle" else ""
     # Note: stroke="none" prevents marker from inheriting parent stroke.
     marker_def = (
         f'<marker id="{marker_id}" viewBox="0 0 10 10" '
         f'refX="{"0" if reversed_ else "10"}" refY="5" '
         f'markerWidth="{fmt_num(mw, 2)}" markerHeight="{fmt_num(mh, 2)}" '
-        f'orient="{orient}" markerUnits="strokeWidth">'
+        f'orient="{orient}" markerUnits="strokeWidth"{fixed}>'
         f"{body}</marker>"
     )
     return marker_id, marker_def
+
+
+def build_authored_marker(
+    kind: str, size: str | None, color: str, opacity: str, *, marker_id: str,
+) -> ET.Element:
+    """Share the importer's geometry while distinguishing omitted size from explicit med."""
+    bucket = size or "med"
+    _, fragment = _build_arrow_marker(
+        ET.Element("end", type=kind, w=bucket, len=bucket), color,
+        id_prefix="", seq=[0], reversed_=False, fixed_size=size is not None,
+    )
+    marker = ET.fromstring(fragment)
+    marker.set("id", marker_id)
+    marker.set("orient", "auto-start-reverse")
+    if opacity != "1":
+        marker[0].set("stroke-opacity" if kind == "arrow" else "fill-opacity", opacity)
+    return marker

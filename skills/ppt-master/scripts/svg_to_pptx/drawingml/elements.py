@@ -115,6 +115,7 @@ from .styles import (
     get_element_opacity, get_fill_opacity, get_stroke_opacity,
 )
 from .paths import (
+    LineLengths,
     PathCommand,
     normalize_path_commands,
     parse_svg_path,
@@ -122,6 +123,7 @@ from .paths import (
     path_commands_to_drawingml,
     quantize_clip_commands,
     resolve_clip_contour,
+    straight_path_lengths,
     svg_path_to_absolute,
     transform_path_commands,
 )
@@ -1351,11 +1353,15 @@ def _shape_paints(
     elem: ET.Element,
     ctx: ConvertContext,
     extent: tuple[int, int],
+    *,
+    line_lengths: LineLengths | None = None,
 ) -> tuple[str, str]:
     """Use the resolved native frame for both fill and outline gradients."""
     size = _gradient_size(elem, ctx, extent)
     fill = build_fill_xml(elem, ctx, get_fill_opacity(elem, ctx), gradient_size=size)
-    stroke = build_stroke_xml(elem, ctx, get_stroke_opacity(elem, ctx), gradient_size=size)
+    stroke = build_stroke_xml(
+        elem, ctx, get_stroke_opacity(elem, ctx), gradient_size=size, line_lengths=line_lengths,
+    )
     return fill, stroke
 
 
@@ -1685,6 +1691,16 @@ def convert_circle(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
 # line
 # ---------------------------------------------------------------------------
 
+def _needs_line_lengths(elem: ET.Element, ctx: ConvertContext) -> bool:
+    # Older imports carry the source shape ID but no size flag on the marker.
+    return (
+        elem.get('data-pptx-prst') in STRAIGHT_PRESETS
+        and elem.get('data-pptx-shape-id') is None
+        and elem.get('data-pptx-custgeom') is None
+        and any(_get_attr(elem, key, ctx) for key in ('marker-start', 'marker-end'))
+    )
+
+
 def convert_line(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
     """Convert SVG <line> to an editable native line or preserved connector."""
     preset_geom = _build_preset_geom_from_meta(elem, ctx)
@@ -1708,6 +1724,10 @@ def convert_line(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
 
     min_x = min(x1, x2)
     min_y = min(y1, y2)
+    lengths = None
+    if _needs_line_lengths(elem, ctx):
+        length = px_to_emu(math.hypot(x2 - x1, y2 - y1))
+        lengths = LineLengths(total=length, first=length, last=length)
 
     stroke_op = get_stroke_opacity(elem, ctx)
 
@@ -1742,7 +1762,7 @@ def convert_line(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
                 flip_attrs.append(' flipV="1"')
             xfrm_attr += ''.join(flip_attrs)
         size = _gradient_size(elem, ctx, (w_emu, h_emu))
-        stroke = build_stroke_xml(elem, ctx, stroke_op, gradient_size=size)
+        stroke = build_stroke_xml(elem, ctx, stroke_op, gradient_size=size, line_lengths=lengths)
         xml = _wrap_geometry_object(
             elem,
             ctx,
@@ -1771,7 +1791,7 @@ def convert_line(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
         w_emu = h_emu = 1
     flip_v = (y1 > y2) != (elem.get('data-pptx-prst') == 'lineInv')
     flip_attr = (' flipH="1"' if x1 > x2 else '') + (' flipV="1"' if flip_v else '')
-    stroke = build_stroke_xml(elem, ctx, stroke_op, gradient_size=(width, height))
+    stroke = build_stroke_xml(elem, ctx, stroke_op, gradient_size=(width, height), line_lengths=lengths)
     geom = preset_geom or '<a:prstGeom prst="line"><a:avLst/></a:prstGeom>'
     if bound_line:
         xml = _wrap_geometry_object(
@@ -1872,7 +1892,12 @@ def _convert_freeform(
         w, h = px_to_emu(width), px_to_emu(height)
         xfrm = '', x, y, w, h, (x, y, x + w, y + h)
     xfrm_attr, off_x, off_y, w_emu, h_emu, bounds_emu = xfrm
-    fill, stroke = _shape_paints(elem, ctx, (w_emu, h_emu))
+    lengths = None
+    if _needs_line_lengths(elem, ctx):
+        # Gradient geometry stays local, but its arrow budget uses slide coordinates.
+        measured = transform_path_commands(commands, matrix) if local_paint else commands
+        lengths = straight_path_lengths(measured)
+    fill, stroke = _shape_paints(elem, ctx, (w_emu, h_emu), line_lengths=lengths)
 
     geom = native_geom
     if geom is None:

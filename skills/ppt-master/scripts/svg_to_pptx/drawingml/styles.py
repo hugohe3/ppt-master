@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from xml.etree import ElementTree as ET
 
 from pptx_effects import SHADOW_ALPHA_ATTR
 from pptx_gradients import preserved_native_gradient_xml
 from pptx_patterns import OOXML_PATTERN_PRESETS
 from pptx_shapes import validate_ooxml_line_width
+from pptx_to_svg.ln_to_svg import FIXED_MARKER_SIZE_ATTR
 
 from .context import AffineMatrix, ConvertContext, IDENTITY_MATRIX
+from .paths import LineLengths
 from .theme_colors import ThemeColorSpec, color_node_xml
 from .utils import (
     SVG_NS, ANGLE_UNIT,
@@ -458,37 +461,38 @@ def _marker_bucket(ratio: float) -> str:
     return 'med'
 
 
-def _emit_line_end(
+@dataclass
+class _LineEnd:
+    kind: str
+    width: str
+    length: str
+    fixed: bool
+
+
+def _resolve_line_end(
     elem: ET.Element,
     ctx: ConvertContext,
-    which: str,
+    attr: str,
     width_emu: int,
-) -> str:
-    """Build <a:headEnd> or <a:tailEnd> XML for an element's marker reference.
-
-    Args:
-        which: 'head' (SVG marker-start) or 'tail' (SVG marker-end).
-
-    Returns empty string if no marker, cannot resolve, or cannot classify.
-    """
-    attr = 'marker-start' if which == 'head' else 'marker-end'
+) -> _LineEnd | None:
+    """Resolve this use of a marker without changing its shared definition."""
     ref = _get_attr(elem, attr, ctx)
     if not ref or ref == 'none':
-        return ''
+        return None
 
     marker_id = resolve_url_id(ref)
     if not marker_id or marker_id not in ctx.defs:
-        return ''
+        return None
 
     marker_elem = ctx.defs[marker_id]
     tag = marker_elem.tag.replace(f'{{{SVG_NS}}}', '')
     if tag != 'marker':
         # ID collision with non-marker defs entry; ignore.
-        return ''
+        return None
 
     typ = classify_project_marker_shape(marker_elem)
     if typ is None:
-        return ''
+        return None
 
     # DrawingML sizes both dimensions relative to the effective line width.
     # SVG user units follow geometry, even with a non-scaling stroke.
@@ -498,8 +502,60 @@ def _emit_line_end(
     w_bucket = _marker_bucket(_f(marker_elem.get('markerHeight'), 3.0) * unit)
     len_bucket = _marker_bucket(_f(marker_elem.get('markerWidth'), 3.0) * unit)
 
-    dml_tag = 'headEnd' if which == 'head' else 'tailEnd'
-    return f'<a:{dml_tag} type="{typ}" w="{w_bucket}" len="{len_bucket}"/>'
+    return _LineEnd(
+        kind=typ, width=w_bucket, length=len_bucket,
+        fixed=marker_elem.get(FIXED_MARKER_SIZE_ATTR) == '1',
+    )
+
+
+_MIN_TRIANGLE_BASE_EMU = 25400  # 2 pt floor matching thin-line renderer arrowheads
+
+
+def _fit_triangle_ends(
+    head: _LineEnd | None, tail: _LineEnd | None, lengths: LineLengths, width_emu: int,
+) -> None:
+    """Cap automatic triangles together so matching ends stay symmetric."""
+    # Calibrated reach in effective base widths, largest first.
+    reach = {'lg': 5, 'med': 3, 'sm': 2}
+    base_emu = max(width_emu, _MIN_TRIANGLE_BASE_EMU)
+
+    def budget(length: int) -> float:
+        return length - max(2 * base_emu, 0.5 * length)
+
+    available = budget(lengths.total)
+    automatic = []
+    for end, run in ((head, lengths.first), (tail, lengths.last)):
+        if end is None or end.kind != 'triangle':
+            continue
+        if end.fixed:
+            available -= reach[end.length] * base_emu
+        else:
+            automatic.append((end, budget(run)))
+    if not automatic:
+        return
+
+    def fits(units: int) -> bool:
+        total = 0
+        for end, limit in automatic:
+            needed = min(units, reach[end.length]) * base_emu
+            if needed > limit:
+                return False
+            total += needed
+        return total <= available
+
+    # Even when no size fits, keep the native end at the smallest bucket.
+    cap = next((name for name, units in reach.items() if fits(units)), 'sm')
+    for end, _ in automatic:
+        if reach[end.width] > reach[cap]:
+            end.width = cap
+        if reach[end.length] > reach[cap]:
+            end.length = cap
+
+
+def _emit_line_end(tag: str, end: _LineEnd | None) -> str:
+    if end is None:
+        return ''
+    return f'<a:{tag} type="{end.kind}" w="{end.width}" len="{end.length}"/>'
 
 
 def effective_stroke_scale_from_matrix(
@@ -562,6 +618,7 @@ def build_stroke_xml(
     opacity: float | None = None,
     *,
     gradient_size: tuple[float, float] | None = None,
+    line_lengths: LineLengths | None = None,
 ) -> str:
     """Build <a:ln> XML for stroke, with inherited style support."""
     stroke = _get_attr(elem, 'stroke', ctx)
@@ -624,9 +681,11 @@ def build_stroke_xml(
     # Line-end markers (SVG marker-start / marker-end → <a:headEnd>/<a:tailEnd>)
     # DrawingML schema order is: fill → prstDash → join → headEnd → tailEnd,
     # so these must be appended after join_xml.
-    head_end = _emit_line_end(elem, ctx, 'head', width_emu)
-    tail_end = _emit_line_end(elem, ctx, 'tail', width_emu)
-    line_ends = head_end + tail_end
+    head = _resolve_line_end(elem, ctx, 'marker-start', width_emu)
+    tail = _resolve_line_end(elem, ctx, 'marker-end', width_emu)
+    if line_lengths is not None and (head or tail):
+        _fit_triangle_ends(head, tail, line_lengths, width_emu)
+    line_ends = _emit_line_end('headEnd', head) + _emit_line_end('tailEnd', tail)
 
     ref_id = resolve_url_id(stroke)
     if ref_id and ref_id in ctx.defs:
