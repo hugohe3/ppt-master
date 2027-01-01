@@ -38,6 +38,12 @@ def bom_encoding(raw: bytes) -> str:
     return ""
 
 
+def read_json_text(path: Path) -> str:
+    """Read UTF-8 JSON or use the Unicode encoding declared by its BOM."""
+    raw = path.read_bytes()
+    return raw.decode(bom_encoding(raw) or "utf-8")
+
+
 def content_type_charset(content_type: str) -> str:
     """Read the charset parameter of a Content-Type header or meta declaration."""
     message = Message()

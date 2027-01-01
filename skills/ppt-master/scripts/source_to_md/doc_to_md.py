@@ -60,7 +60,13 @@ from _image_validation import (  # noqa: E402
 )
 from _markdown_text import _HTML_SYNTAX_RE, escape_html_syntax, escape_markdown_text  # noqa: E402
 from _omml_latex import _m_pr_val, _omml_to_latex  # noqa: E402
-from _text_encoding import bom_encoding, declared_html_charset, decode_charset, normalized_charset  # noqa: E402
+from _text_encoding import (  # noqa: E402
+    bom_encoding,
+    declared_html_charset,
+    decode_charset,
+    normalized_charset,
+    read_json_text,
+)
 
 configure_utf8_stdio()
 
@@ -1743,7 +1749,7 @@ def _convert_ipynb(input_file: Path, out_file: Path) -> str:
 
     # Extract attachments once with notebook-wide names; nbconvert's own
     # attachment extractor can reuse names from different Markdown cells.
-    nb = nbformat.read(str(input_file), as_version=4)
+    nb = nbformat.reads(read_json_text(input_file), as_version=4)
     extra_outputs: dict[str, bytes] = {}
     rel_media_dir = f"{out_file.stem}_files"
     output_stems = {

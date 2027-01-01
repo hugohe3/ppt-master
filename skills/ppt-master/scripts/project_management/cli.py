@@ -98,7 +98,7 @@ from _dispatcher import (  # noqa: E402
     build_conversion_command,
 )
 from _markdown_links import rewrite_local_asset_links  # noqa: E402
-from _text_encoding import decode_text_source  # noqa: E402
+from _text_encoding import decode_text_source, read_json_text  # noqa: E402
 
 SOURCE_DIRNAME = "sources"
 TEXT_SOURCE_SUFFIXES = {".md", ".markdown", ".txt"}
@@ -201,44 +201,54 @@ def _is_project_tree(source_path: Path) -> bool:
     return False
 
 
+def _safe_image_name(filename: str, *, allow_relative: bool = False) -> bool:
+    """Accept POSIX subpaths only in source manifests, never in the runtime pool."""
+    return (
+        not any(char in filename for char in ("\\", ":", "\0"))
+        and (allow_relative or "/" not in filename)
+        and all(part.strip() and part not in {".", ".."} for part in filename.split("/"))
+    )
+
+
 def _validate_image_manifest(
     payload: object,
     path: Path,
+    *,
+    allow_relative: bool = False,
 ) -> list[dict]:
-    """Require a safe, case-insensitively unique image manifest payload."""
+    """Validate source paths exactly and runtime names case-insensitively."""
     if not isinstance(payload, list):
         raise RuntimeError(
             f"Image manifest must be a JSON array: {path}"
         )
 
     seen_filenames: dict[str, str] = {}
+    validated = []
     for index, item in enumerate(payload):
         if not isinstance(item, dict):
             raise RuntimeError(
                 f"Existing image manifest item {index} must be an object: {path}"
             )
         filename = item.get("filename")
-        if (
-            not isinstance(filename, str)
-            or not filename.strip()
-            or filename in {".", ".."}
-            or "/" in filename
-            or "\\" in filename
-            or ":" in filename
-            or Path(filename).is_absolute()
-            or Path(filename).name != filename
-        ):
+        if not isinstance(filename, str) or not _safe_image_name(filename, allow_relative=allow_relative):
+            if allow_relative:
+                print(f"[WARN] Skipping unsafe image path at item {index} in {path}", file=sys.stderr)
+                continue
             raise RuntimeError(
                 f"Image manifest item {index} has no safe bare filename: {path}"
             )
-        normalized_filename = filename.casefold()
+        normalized_filename = filename if allow_relative else filename.casefold()
         if normalized_filename in seen_filenames:
+            if allow_relative:
+                print(f"[WARN] Skipping duplicate image path {filename!r} in {path}", file=sys.stderr)
+                continue
             raise RuntimeError(
                 f"Image manifest filename {filename!r} conflicts with "
                 f"{seen_filenames[normalized_filename]!r} (case-insensitive): {path}"
             )
         seen_filenames[normalized_filename] = filename
-    return payload
+        validated.append(item)
+    return validated
 
 
 def _read_existing_image_manifest(path: Path) -> list[dict]:
@@ -248,8 +258,8 @@ def _read_existing_image_manifest(path: Path) -> list[dict]:
     if not path.is_file():
         raise RuntimeError(f"Existing image manifest is not a regular file: {path}")
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+        payload = json.loads(read_json_text(path))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise RuntimeError(
             f"Existing image manifest is unreadable: {path} ({exc}); "
             "repair or restore it before importing more assets"
@@ -554,7 +564,8 @@ class ProjectManager:
         if move:
             shutil.move(str(source), str(destination))
         else:
-            shutil.copytree(source, destination)
+            # Do not dereference escaping links before the asset containment check.
+            shutil.copytree(source, destination, symlinks=True)
         return destination
 
     def _run_tool(self, args: list[str]) -> None:
@@ -672,19 +683,33 @@ class ProjectManager:
         target.write_text(content, encoding="utf-8")
         return target
 
-    def _canonicalize_markdown_content(self, content: str) -> str:
+    def _canonicalize_markdown_content(self, content: str, asset_dir: Path | None = None) -> str | None:
         canonical = content.replace("\r\n", "\n")
-        canonical = re.sub(r"(?m)^(\s*Crawled:\s+).*$", r"\1__IGNORED__", canonical)
-        canonical = re.sub(r"(?m)^(\s*Imported:\s+).*$", r"\1__IGNORED__", canonical)
-        canonical = re.sub(r"([^\s\]()/]+_files)/", "__ASSET_DIR__/", canonical)
+        canonical = re.sub(
+            r"(?m)^([ \t]*(?:Crawled|Imported):[ \t]+).*$", r"\1__IGNORED__", canonical,
+        )
+        if asset_dir is not None:
+            marker = "__ASSET_DIR__"
+            if marker in canonical:
+                return None  # A literal path must not match a normalized companion link.
+            canonical = rewrite_local_asset_links(canonical, asset_dir.name, marker)
         return canonical.strip()
 
     def _find_equivalent_markdown(self, source_path: Path, sources_dir: Path) -> Path | None:
-        source_content = source_path.read_text(encoding="utf-8", errors="replace")
-        canonical_source = self._canonicalize_markdown_content(source_content)
+        def canonical(path: Path) -> str | None:
+            try:
+                content, _ = decode_text_source(path.read_bytes(), path)
+            except ValueError:
+                # A match can remove the incoming file. Never compare lossy text.
+                return None
+            return self._canonicalize_markdown_content(content, self._companion_asset_dir(path))
+
+        canonical_source = canonical(source_path)
+        if canonical_source is None:
+            return None
 
         for existing in sorted(sources_dir.iterdir()):
-            if existing.suffix.lower() not in {".md", ".markdown"}:
+            if existing.suffix.lower() not in {".md", ".markdown"} or not existing.is_file():
                 continue
             try:
                 if existing.resolve() == source_path.resolve():
@@ -692,9 +717,8 @@ class ProjectManager:
             except FileNotFoundError:
                 pass
 
-            existing_content = existing.read_text(encoding="utf-8", errors="replace")
             if (
-                self._canonicalize_markdown_content(existing_content) == canonical_source
+                canonical(existing) == canonical_source
                 and self._companion_assets_match(source_path, existing)
             ):
                 return existing
@@ -707,14 +731,17 @@ class ProjectManager:
         Canonical text ignores the asset folder name, so two exports with
         different charts behind the same references used to collapse into one.
         """
-        def snapshot(markdown: Path) -> dict[str, bytes] | None:
+        def snapshot(markdown: Path) -> dict[str, bytes | Path] | None:
             assets = self._companion_asset_dir(markdown)
             if assets is None:
                 return None
+            # Compare links by target without reading files outside the bundle.
             return {
-                path.relative_to(assets).as_posix(): path.read_bytes()
+                path.relative_to(assets).as_posix(): (
+                    path.resolve() if path.is_symlink() else path.read_bytes()
+                )
                 for path in assets.rglob("*")
-                if path.is_file()
+                if path.is_symlink() or path.is_file()
             }
 
         return snapshot(first) == snapshot(second)
@@ -730,14 +757,19 @@ class ProjectManager:
         markdown_path: Path,
         original_asset_dirname: str,
         imported_asset_dirname: str,
-    ) -> None:
+        *,
+        content: str | None = None,
+    ) -> bool:
         if original_asset_dirname == imported_asset_dirname:
-            return
+            return False
 
-        content = markdown_path.read_text(encoding="utf-8", errors="replace")
+        if content is None:
+            content, _ = decode_text_source(markdown_path.read_bytes(), markdown_path)
         updated = rewrite_local_asset_links(content, original_asset_dirname, imported_asset_dirname)
-        if updated != content:
-            markdown_path.write_text(updated, encoding="utf-8")
+        if updated == content:
+            return False
+        markdown_path.write_text(updated, encoding="utf-8", newline="")
+        return True
 
     def _merge_image_manifest(self, source_items: list[dict], destination_manifest: Path) -> None:
         """Merge per-source manifest items into the project-level manifest, keyed by filename."""
@@ -795,6 +827,8 @@ class ProjectManager:
         """Allocate a case-insensitive key, reusing an identical converter asset."""
         if not occupied_names:
             occupied_names.update(path.name.casefold() for path in images_dir.iterdir())
+            if existing_manifest:
+                occupied_names.update(name.casefold() for name in existing_manifest)
         candidate = images_dir / source_file.name
         counter = 2
         while candidate.name.casefold() in occupied_names:
@@ -824,18 +858,18 @@ class ProjectManager:
         receive a compact numeric suffix. Return source names mapped to runtime names.
         """
         manifest_path = asset_dir / "image_manifest.json"
-        if not manifest_path.is_file():
+        if not manifest_path.is_file() or not is_within_path(manifest_path, asset_dir):
             return {}
 
         try:
-            source_payload = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            print(f"[WARN] Cannot read image manifest {manifest_path}: {exc}")
+            source_payload = json.loads(read_json_text(manifest_path))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            print(f"[WARN] Cannot read image manifest {manifest_path}: {exc}", file=sys.stderr)
             return {}
         try:
-            source_data = _validate_image_manifest(source_payload, manifest_path)
+            source_data = _validate_image_manifest(source_payload, manifest_path, allow_relative=True)
         except RuntimeError as exc:
-            print(f"[WARN] {exc}")
+            print(f"[WARN] {exc}", file=sys.stderr)
             return {}
 
         namespace = self._namespace_from_asset_dir(asset_dir)
@@ -851,10 +885,15 @@ class ProjectManager:
         }
         rename_map: dict[str, str] = {}
 
-        for source_file in sorted(asset_dir.iterdir()):
-            if not source_file.is_file():
+        # Keep top-level names first. Only descend for paths the converter recorded.
+        names = sorted(path.name for path in asset_dir.iterdir() if _safe_image_name(path.name))
+        names.extend(sorted(item["filename"] for item in source_data if "/" in item["filename"]))
+        for relative in names:
+            source_file = asset_dir / relative
+            if source_file.suffix.lower() not in IMAGE_ASSET_SUFFIXES or not source_file.is_file():
                 continue
-            if source_file.suffix.lower() not in IMAGE_ASSET_SUFFIXES:
+            if not is_within_path(source_file, asset_dir):
+                print(f"[WARN] Skipping image outside {asset_dir}: {relative}", file=sys.stderr)
                 continue
             new_name = self._image_destination_name(
                 images_dir,
@@ -866,21 +905,23 @@ class ProjectManager:
             destination = images_dir / new_name
             if source_file.resolve() != destination.resolve():
                 shutil.copy2(source_file, destination)
-            rename_map[source_file.name] = new_name
+            # Even byte-identical files with the same basename need distinct entries.
+            existing_manifest.pop(new_name, None)
+            rename_map[relative] = new_name
 
         rebased_items: list[dict] = []
         for item in source_data:
-            if not isinstance(item, dict):
-                continue
-            original = item.get("filename")
-            if not isinstance(original, str):
+            original = item["filename"]
+            if original not in rename_map:
                 continue
             new_item = dict(item)
-            new_item["filename"] = rename_map.get(original, original)
+            new_item["filename"] = rename_map[original]
+            if "/" in original:
+                new_item.setdefault("source_filename", original)
             new_item["source_namespace"] = namespace
             rebased_items.append(new_item)
 
-        self._merge_image_manifest(rebased_items, images_dir / "image_manifest.json")
+        self._merge_image_manifest(rebased_items, destination_manifest)
         print(
             f"Propagated {len(rename_map)} image asset(s) + manifest "
             f"from {asset_dir} → images/ (source_namespace {namespace!r} recorded in image_manifest.json)"
@@ -933,6 +974,8 @@ class ProjectManager:
         sources_dir: Path,
         move: bool,
     ) -> tuple[Path, Path | None, str | None]:
+        # Validate before moving any member of the bundle, including the profile.
+        content, _ = decode_text_source(source_path.read_bytes(), source_path)
         archived_markdown = self._copy_or_move_file(
             source_path,
             sources_dir / source_path.name,
@@ -956,18 +999,19 @@ class ProjectManager:
             sources_dir / f"{archived_markdown.stem}_files",
             move=move,
         )
-        self._rewrite_markdown_asset_refs(
+        rewritten = self._rewrite_markdown_asset_refs(
             archived_markdown,
             original_asset_dirname=asset_dir.name,
             imported_asset_dirname=imported_asset_dir.name,
+            content=content,
         )
 
-        note = None
+        changes = []
         if archived_markdown.stem != source_path.stem:
-            note = (
-                f"{source_path}: renamed imported markdown to {archived_markdown.name} "
-                f"and rewrote asset references to {imported_asset_dir.name}/"
-            )
+            changes.append(f"renamed imported markdown to {archived_markdown.name}")
+        if rewritten:
+            changes.append(f"rewrote asset references to {imported_asset_dir.name}/")
+        note = f"{source_path}: {' and '.join(changes)}" if changes else None
         return archived_markdown, imported_asset_dir, note
 
     def import_sources(

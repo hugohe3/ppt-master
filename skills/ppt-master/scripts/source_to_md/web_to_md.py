@@ -58,7 +58,12 @@ if str(_SCRIPTS_DIR) not in sys.path:
 from console_encoding import configure_utf8_stdio  # noqa: E402
 from _batch import unique_output_path  # noqa: E402
 from _text_encoding import (  # noqa: E402
-    bom_encoding, content_type_charset, declared_html_charset, decode_charset, normalized_charset,
+    bom_encoding,
+    content_type_charset,
+    declared_html_charset,
+    decode_charset,
+    decode_text_source,
+    normalized_charset,
 )
 from _dispatcher import (  # noqa: E402
     DOC_SUFFIXES,
@@ -1570,14 +1575,14 @@ def main(argv: list[str] | None = None) -> int:
         targets.extend(args.urls)
 
     if args.file:
-        if os.path.exists(args.file):
-            with open(args.file, 'r', encoding='utf-8') as f:
-                lines = [l.strip() for l in f if l.strip()
-                         and not l.strip().startswith("#")]
-                targets.extend(lines)
-        else:
-            print(f"Error: File {args.file} not found", file=sys.stderr)
+        url_file = Path(args.file)
+        try:
+            content, _ = decode_text_source(url_file.read_bytes(), url_file)
+        except (OSError, ValueError) as exc:
+            print(f"Error reading URL list {url_file}: {exc}", file=sys.stderr)
             return 1
+        lines = (line.strip() for line in content.splitlines())
+        targets.extend(line for line in lines if line and not line.startswith("#"))
 
     if not targets:
         parser.print_usage(sys.stderr)

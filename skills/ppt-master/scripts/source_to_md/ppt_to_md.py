@@ -43,7 +43,7 @@ if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
 from console_encoding import configure_utf8_stdio  # noqa: E402
-from _batch import run_path_batch  # noqa: E402
+from _batch import checked_asset_dir, run_path_batch  # noqa: E402
 from _conversion_profile import write_conversion_profile_best_effort  # noqa: E402
 from _markdown_text import escape_markdown_text  # noqa: E402
 from _omml_latex import _local_name, _omml_to_latex  # noqa: E402
@@ -1374,11 +1374,10 @@ def convert_presentation_to_markdown(
     else:
         out_file = input_file.with_suffix(".md")
 
-    out_file.parent.mkdir(parents=True, exist_ok=True)
-    asset_dir = out_file.parent / f"{out_file.stem}_files"
-    _reset_generated_asset_dir(asset_dir)
-
+    asset_dir = checked_asset_dir(out_file, [input_file])
     presentation = Presentation(str(input_file))
+    out_file.parent.mkdir(parents=True, exist_ok=True)
+    _reset_generated_asset_dir(asset_dir)
     conversion_warnings: list[str] = []
     # Keep hidden content excluded even if the SmartArt package scan fails.
     hidden_ids_by_slide: dict[int, set[str]] = {}
@@ -1664,6 +1663,7 @@ Legacy .ppt is not parsed directly. Resave it as .pptx or export it to PDF first
         set(SUPPORTED_FORMATS),
         args.output,
         lambda source, output: bool(convert_presentation_to_markdown(str(source), str(output))),
+        reset_assets=True,
     )
 
 

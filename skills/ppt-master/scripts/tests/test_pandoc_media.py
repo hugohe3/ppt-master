@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Regression tests for output-side Pandoc image extraction and references."""
 
+import io
 import json
 import re
 import struct
@@ -9,8 +10,11 @@ import sys
 import tempfile
 import unittest
 import zlib
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from urllib.parse import unquote
+
+from project_management.cli import ProjectManager
 
 
 SCRIPTS = Path(__file__).resolve().parents[1]
@@ -115,6 +119,69 @@ class PandocMediaTests(unittest.TestCase):
             self.assertIn("result%20file_files/media/deep/plot.png", markdown)
             for name, content in zip(names, expected):
                 self.assertEqual((source_dir / name).read_bytes(), content)
+
+            project = root / "deck"
+            project.mkdir()
+            images = project / "images"
+            manager = ProjectManager()
+            for _ in range(2):
+                with redirect_stdout(io.StringIO()):
+                    manager.import_sources(str(project), [str(output)], copy=True)
+                manifest = json.loads((images / "image_manifest.json").read_text(encoding="utf-8"))
+                self.assertEqual({item["filename"] for item in manifest},
+                                 {"plot.png", "plot_2.png", "plot_3.png", "single.png"})
+                sources = json.loads((images / "image_sources.json").read_text(encoding="utf-8"))
+                archived = {row["filename"]: row["source_path"] for row in sources["items"]}
+                for item in manifest:
+                    name = item["filename"]
+                    ref = item["occurrences"][0]["source_ref"]
+                    self.assertEqual(archived[name], f"sources/{ref}")
+                    self.assertEqual((images / name).read_bytes(), (project / archived[name]).read_bytes())
+                    self.assertEqual(item["original_filename"], Path(ref).name)
+                    self.assertEqual(item["source_namespace"], output.stem)
+                self.assertEqual((project / "sources" / output.name).read_text(encoding="utf-8"), markdown)
+
+    def test_unsafe_manifest_paths_and_external_links_do_not_hide_valid_images(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            project = root / "deck"
+            project.mkdir()
+            source = root / "result.md"
+            source.write_text("![plot](result_files/plot.png)", encoding="utf-8")
+            assets = root / "result_files"
+            nested = assets / "media/deep"
+            nested.mkdir(parents=True)
+            png = _png((20, 180, 200))
+            (assets / "plot.png").write_bytes(png)
+            (nested / "plot.png").write_bytes(png)
+            (nested / "Plot.png").write_bytes(png)
+            outside = root / "outside.png"
+            outside.write_bytes(_png((1, 2, 3)))
+            (nested / "link.png").symlink_to(outside)
+            outside_dir = root / "external"
+            outside_dir.mkdir()
+            (outside_dir / "other.png").write_bytes(outside.read_bytes())
+            (assets / "alias").symlink_to(outside_dir, target_is_directory=True)
+            paths = [
+                str(outside), "../outside.png", "media/../../outside.png", r"C:\outside.png",
+                "media/deep/link.png", "alias/other.png", "media/deep/plot.png", "plot.png",
+                "media/deep/Plot.png", "media/deep/plot.png",
+            ]
+            (assets / "image_manifest.json").write_text(
+                json.dumps([{"filename": path} for path in paths]), encoding="utf-8",
+            )
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err:
+                for _ in range(2):
+                    ProjectManager().import_sources(str(project), [str(source)], copy=True)
+            self.assertIn("unsafe image path", err.getvalue())
+            images = project / "images"
+            manifest = json.loads((images / "image_manifest.json").read_text(encoding="utf-8"))
+            expected = {"plot.png", "Plot_2.png", "plot_3.png"}
+            self.assertEqual({item["filename"] for item in manifest}, expected)
+            self.assertEqual({path.name for path in images.glob("*.png")}, expected)
+            self.assertEqual(manifest[0]["source_filename"], "media/deep/plot.png")
+            self.assertEqual(manifest[0]["filename"], "plot_3.png")
+            self.assertEqual((images / "plot_3.png").read_bytes(), png)
 
     def test_missing_image_retains_pandoc_diagnostic(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

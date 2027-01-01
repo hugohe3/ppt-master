@@ -6,22 +6,87 @@ Usage:
 Examples:
     Run from skills/ppt-master/scripts.
 Dependencies:
-    None (standard library only).
+    Document and web conversion dependencies.
 """
 
 import codecs
+import io
+import json
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
-
+from unittest.mock import patch
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[1]
+BACKEND = SCRIPTS_DIR / "source_to_md"
+if str(BACKEND) not in sys.path:
+    sys.path.insert(0, str(BACKEND))
+
+import doc_to_md  # noqa: E402
+import web_to_md  # noqa: E402
+from _conversion_profile import build_conversion_profile  # noqa: E402
+from project_management.cli import ProjectManager  # noqa: E402
+
+
 TEXT = "收入增长和利润说明\n正常对照\t2026"
+BOM_ENCODINGS = ("utf-8-sig", "utf-16", "utf-32")
 
 
 class TextSourceEncodingTests(unittest.TestCase):
+    def test_bom_source_and_project_manifests_preserve_metadata_and_profile_count(self) -> None:
+        for encoding in BOM_ENCODINGS:
+            with self.subTest(encoding=encoding), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                source = root / "report.md"
+                source.write_text("![figure](report_files/plot.svg)", encoding="utf-8")
+                assets = root / "report_files"
+                assets.mkdir()
+                (assets / "plot.svg").write_bytes(b'<svg xmlns="http://www.w3.org/2000/svg"/>')
+                (assets / "image_manifest.json").write_bytes('[{"filename":"plot.svg"}]'.encode(encoding))
+                profile = build_conversion_profile(
+                    input_path=str(source), markdown_path=source, converter="doc_to_md.py", conversion_type="doc",
+                )
+                self.assertEqual(profile["outputs"]["image_count"], 1)
+                project = root / "deck"
+                images = project / "images"
+                images.mkdir(parents=True)
+                manifest = images / "image_manifest.json"
+                original = {"filename": "plot.svg", "caption": "原图"}
+                manifest.write_bytes(json.dumps([original], ensure_ascii=False).encode(encoding))
+                with redirect_stdout(io.StringIO()):
+                    ProjectManager().import_sources(str(project), [str(source)], copy=True)
+                old, new = json.loads(manifest.read_text(encoding="utf-8"))
+                self.assertEqual(old, original)
+                self.assertEqual(new["filename"], "plot_2.svg")
+                self.assertTrue((images / "plot_2.svg").is_file())
+
+    def test_bom_url_lists_strip_comments_and_pass_clean_urls(self) -> None:
+        urls = ["https://example.org/one", "https://example.org/two"]
+        for encoding in BOM_ENCODINGS:
+            with self.subTest(encoding=encoding), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "urls.txt"
+                path.write_bytes(f"{urls[0]}\r\n # ignored\n\n {urls[1]} \n".encode(encoding))
+                with patch.object(web_to_md, "process_url", return_value=(True, "", "", None)) as process, \
+                        redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                    self.assertEqual(web_to_md.main(["--file", str(path)]), 0)
+                self.assertEqual([call.args[0] for call in process.call_args_list], urls)
+
+    def test_bom_notebooks_retain_markdown_text(self) -> None:
+        notebook = {
+            "nbformat": 4, "nbformat_minor": 5, "metadata": {},
+            "cells": [{"id": "intro", "cell_type": "markdown", "metadata": {}, "source": "Hello 世界"}],
+        }
+        for encoding in BOM_ENCODINGS:
+            with self.subTest(encoding=encoding), tempfile.TemporaryDirectory() as tmp:
+                source = Path(tmp) / "book.ipynb"
+                source.write_bytes(json.dumps(notebook, ensure_ascii=False).encode(encoding))
+                with redirect_stdout(io.StringIO()):
+                    markdown = doc_to_md.convert_to_markdown(str(source))
+                self.assertIn("Hello 世界", markdown)
+
     def _run(self, script, *args):
         return subprocess.run(
             [sys.executable, str(SCRIPTS_DIR / script), *map(str, args)],

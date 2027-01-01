@@ -21,6 +21,8 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
+from _conversion_profile import default_asset_dir
+
 
 ConvertOne = Callable[[Path, Path], bool]
 IsSupportedFile = Callable[[Path], bool]
@@ -78,6 +80,23 @@ def reject_source_overwrite(output: Path, sources: list[Path]) -> None:
             )
 
 
+def checked_asset_dir(output: Path, sources: list[Path]) -> Path:
+    """Reject cleanup of a companion directory containing any input or its link."""
+    assets = default_asset_dir(output)
+    if assets.is_symlink():
+        raise ValueError(f"Refusing to reset linked asset directory {assets}. Choose a different -o path.")
+    root = assets.resolve()
+    for source in sources:
+        # A link inside the directory can point out, or an outside link can point in.
+        if source.resolve().is_relative_to(root) or any(
+            parent.resolve() == root for parent in source.absolute().parents
+        ):
+            raise ValueError(
+                f"Output asset directory {assets} contains input {source}. Choose a different -o path."
+            )
+    return assets
+
+
 def unique_output_path(output_dir: Path, stem: str, used_outputs: set[Path]) -> Path:
     """Allocate an in-run unique Markdown path, rejecting remaining hardlink aliases."""
     base = stem or "output"
@@ -117,6 +136,8 @@ def run_path_batch(
     supported_suffixes: set[str],
     output_arg: str | None,
     convert_one: ConvertOne,
+    *,
+    reset_assets: bool = False,
 ) -> int:
     """Run one converter across explicit files and non-recursive directories."""
     expanded, expansion_errors, saw_directory = expand_directory_inputs(
@@ -141,6 +162,8 @@ def run_path_batch(
         outputs = [_output_for(source, output_arg, batch_mode, used_outputs) for source in sources]
         for output in outputs:
             reject_source_overwrite(output, sources)
+            if reset_assets:
+                checked_asset_dir(output, sources)
     except (OSError, ValueError) as exc:
         _print_status(f"[ERROR] {exc}")
         return 1

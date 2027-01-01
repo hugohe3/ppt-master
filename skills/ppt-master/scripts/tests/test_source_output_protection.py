@@ -10,10 +10,66 @@ from pathlib import Path
 from unittest.mock import patch
 
 import source_to_md
+import ppt_to_md
 from _batch import run_path_batch
 
 
 class SourceOutputProtectionTests(unittest.TestCase):
+    def test_pptx_asset_dir_cannot_contain_input_or_its_link(self) -> None:
+        for alias in ('none', 'link-in', 'link-out'):
+            with self.subTest(alias=alias), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                assets = root / 'report_files'
+                assets.mkdir()
+                manifest = assets / 'image_manifest.json'
+                manifest.write_bytes(b'[]')
+                inside, outside = assets / 'original.pptx', root / 'outside.pptx'
+                target = outside if alias == 'link-out' else inside
+                ppt_to_md.Presentation().save(target)
+                original = target.read_bytes()
+                source = outside if alias == 'link-in' else inside
+                if source != target:
+                    source.symlink_to(target)
+                output = root / 'report.md'
+                with redirect_stdout(io.StringIO()), self.assertRaisesRegex(ValueError, 'asset directory.*input'):
+                    ppt_to_md.convert_presentation_to_markdown(str(source), str(output))
+                self.assertEqual(source.read_bytes(), original)
+                self.assertEqual(manifest.read_bytes(), b'[]')
+                self.assertFalse(output.exists())
+
+    def test_pptx_batches_check_other_inputs_before_any_conversion(self) -> None:
+        for backend, suffix in ((ppt_to_md, '.pptx'), (source_to_md, '.txt')):
+            with self.subTest(backend=backend.__name__), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                first = root / 'report.pptx'
+                ppt_to_md.Presentation().save(first)
+                assets = root / 'report_files'
+                assets.mkdir()
+                (assets / 'image_manifest.json').write_bytes(b'[]')
+                second = assets / ('next' + suffix)
+                second.write_bytes(b'original')
+                with redirect_stderr(io.StringIO()) as err, redirect_stdout(io.StringIO()):
+                    self.assertEqual(backend.main([str(first), str(second)]), 1)
+                self.assertIn('contains input', err.getvalue())
+                self.assertIn(str(second), err.getvalue())
+                self.assertEqual(second.read_bytes(), b'original')
+                self.assertFalse(first.with_suffix('.md').exists())
+
+    def test_unreadable_pptx_preserves_previous_assets(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / 'report.pptx'
+            source.write_bytes(b'not a presentation')
+            assets = root / 'report_files'
+            assets.mkdir()
+            manifest = assets / 'image_manifest.json'
+            manifest.write_bytes(b'[{"filename":"old.png"}]')
+            (assets / 'old.png').write_bytes(b'previous')
+            with redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
+                self.assertEqual(ppt_to_md.main([str(source)]), 1)
+            self.assertTrue(manifest.is_file())
+            self.assertEqual((assets / 'old.png').read_bytes(), b'previous')
+
     def test_default_source_aliases_are_rejected_before_dispatch(self) -> None:
         for suffix in ('.docx', '.xlsx'):
             for kind in ('symlink', 'hardlink'):

@@ -21,7 +21,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import quote
@@ -54,6 +54,88 @@ def _commonmark_targets(markdown):
 
 
 class MarkdownAssetReferenceTests(unittest.TestCase):
+    def test_move_keeps_distinct_text_urls_and_noncompanion_paths(self) -> None:
+        embedded = "![svg](data:image/svg+xml;base64," + "QUJD" * 8192 + ")\n"
+        for encoding, old, new in (
+            ("gb18030", "买", "卖"),
+            ("utf-32", "一人", "一亿"),
+            ("utf-8", "![x](https://example.org/prev_files/x.png)", "![x](https://example.org/next_files/x.png)"),
+            ("utf-8", "prev_files/x.png", "next_files/x.png"),
+            ("utf-8", "![x](other_files/x.png)", "![x](another_files/x.png)"),
+            ("utf-8", "![x](__ASSET_DIR__/x.png)", "![x](next_files/x.png)"),
+            ("utf-8", embedded + "prev_files/x.png", embedded + "next_files/x.png"),
+        ):
+            with self.subTest(encoding=encoding, text=new[-32:]), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                project = root / "deck"
+                sources = project / "sources"
+                (sources / "prev_files").mkdir(parents=True)
+                (root / "next_files").mkdir()
+                existing = sources / "prev.md"
+                source = root / "next.md"
+                existing.write_bytes(old.encode(encoding))
+                source.write_bytes(new.encode(encoding))
+                with patch("project_management.cli.PROJECTS_ROOT", root), redirect_stderr(io.StringIO()):
+                    result = ProjectManager().import_sources(str(project), [str(source)])
+                self.assertEqual(result["archived"], [str(sources / source.name)])
+                self.assertEqual((sources / source.name).read_bytes(), new.encode(encoding))
+                self.assertEqual(existing.read_bytes(), old.encode(encoding))
+
+    def test_undecodable_existing_markdown_does_not_match_replacement_character(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            project = root / "deck"
+            (project / "sources").mkdir(parents=True)
+            (project / "sources/old.md").write_bytes(b"\xff")
+            source = root / "new.md"
+            source.write_text("\ufffd", encoding="utf-8")
+            result = ProjectManager().import_sources(str(project), [str(source)], copy=True)
+            self.assertEqual(result["archived"], [str(project / "sources/new.md")])
+
+    def test_undecodable_move_leaves_markdown_profile_and_companion_in_place(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            project = root / "deck"
+            (project / "sources").mkdir(parents=True)
+            (project / "sources/report.md").write_bytes(b"\xff")
+            source = root / "report.md"
+            source.write_bytes(b"\xff")
+            profile = root / "report.conversion_profile.json"
+            profile.write_bytes(b"{}")
+            (root / "report_files").mkdir()
+            with patch("project_management.cli.PROJECTS_ROOT", root), self.assertRaisesRegex(ValueError, "decode"):
+                ProjectManager().import_sources(str(project), [str(source)], move=True)
+            self.assertEqual(source.read_bytes(), b"\xff")
+            self.assertEqual(profile.read_bytes(), b"{}")
+            self.assertTrue((root / "report_files").is_dir())
+            self.assertEqual(list((project / "sources").iterdir()), [project / "sources/report.md"])
+
+    def test_renaming_decodes_before_move_and_reports_only_real_rewrites(self) -> None:
+        for encoding in ("gb18030", "utf-16", "utf-32"):
+            for local in (True, False):
+                with self.subTest(encoding=encoding, local=local), tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    project = root / "deck"
+                    (project / "sources").mkdir(parents=True)
+                    (project / "sources/report.md").write_bytes(b"old")
+                    (root / "report_files").mkdir()
+                    (root / "report_files/x.png").write_bytes(b"x")
+                    source = root / "report.md"
+                    prefix = "" if local else "https://example.org/"
+                    text = f"报告\r\n![x]({prefix}report_files/x.png)\r\n"
+                    source.write_bytes(text.encode(encoding))
+                    with patch("project_management.cli.PROJECTS_ROOT", root):
+                        result = ProjectManager().import_sources(str(project), [str(source)], move=True)
+                    archived = project / "sources/report_2.md"
+                    expected = (
+                        text.replace("report_files", "report_2_files").encode("utf-8")
+                        if local else text.encode(encoding)
+                    )
+                    self.assertEqual(archived.read_bytes(), expected)
+                    self.assertTrue((project / "sources/report_2_files/x.png").is_file())
+                    self.assertIn("renamed imported markdown", result["notes"][0])
+                    self.assertEqual("rewrote asset references" in result["notes"][0], local)
+
     def _rewrite(self, content, original="report_files", imported="report_files_2"):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "report.md"
