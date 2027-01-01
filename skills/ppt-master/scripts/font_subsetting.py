@@ -27,6 +27,7 @@ from pathlib import Path
 from types import ModuleType
 from xml.etree import ElementTree as ET
 
+from font_assets import require_embedding_rights
 from font_resolver import EAST_ASIAN_SCRIPTS, is_east_asian_face, resolve_font_face
 from pptx_ooxml.ooxml import _remove_author_hidden_shapes
 from svg_to_pptx.drawingml.utils import (
@@ -90,7 +91,9 @@ def pitch_family(family: str) -> int:
     category = resolve_font_face(family).category
     if category in {"mono", "monospace"}:
         return 49
-    return 18 if category in {"serif", "display-serif", "calligraphy", "display-brush"} else 34
+    if category in {"serif", "display-serif", "calligraphy", "calligraphic", "display-brush"}:
+        return 18
+    return 34  # Sans, display-sans and unclassified display faces.
 
 
 def theme_font_map(theme_xml: bytes | str) -> dict[str, str]:
@@ -351,6 +354,9 @@ def _normalize_face(font, family, weight, italic):
     os2.fsSelection = (os2.fsSelection & 0x80) | (style or 0x40)
     head = font["head"]
     head.macStyle = (head.macStyle & ~3) | int(bold) | (2 if italic else 0)
+    if not italic and "post" in font:
+        # Smiley Sans carries its slant in the outlines of its Regular face.
+        font["post"].italicAngle = 0
 
 
 def _pack_eot(ttf: bytes, font, family: str, italic: bool) -> bytes:
@@ -388,7 +394,7 @@ def build_embedded_eot_font(
     mode: str = "subset",
     opsz: float | None = None,
 ) -> bytes:
-    """Build a static, installable TrueType face in an uncompressed EOT v2.1.
+    """Build a static TrueType face in an uncompressed EOT v2.1.
 
     Keep the requested codepoints plus spaces in subset mode, include common
     editing characters in editable mode, and retain all glyphs in full mode.
@@ -397,13 +403,12 @@ def build_embedded_eot_font(
     if mode not in {"subset", "editable", "full"}:
         raise ValueError(f"Unknown font embedding mode: {mode}")
     subset, tt_lib, instancer = require_fonttools()
-    face = resolve_font_face(target_family, weight)
+    face = resolve_font_face(target_family, weight, italic=italic)
     try:
         with tt_lib.TTFont(ttf_path, recalcTimestamp=False) as font:
             if font.sfntVersion != "\x00\x01\x00\x00" or font.flavor or "glyf" not in font:
                 raise ValueError("Embedding requires TrueType glyf outlines.")
-            if "OS/2" not in font or font["OS/2"].fsType != 0:
-                raise ValueError("Embedding requires an installable font with OS/2.fsType = 0.")
+            require_embedding_rights(font["OS/2"].fsType if "OS/2" in font else None)
             # Reduce the variation data before instancing large CJK outlines.
             if mode != "full":
                 chars = set(unicodes)
@@ -418,6 +423,7 @@ def build_embedded_eot_font(
                     name_IDs=[0, 1, 2, 3, 4, 5, 6, 13, 14, 16, 17],
                     name_languages=["*"],
                 )
+                options.drop_tables.append("FFTM")  # FontForge source timestamps in Swei Gothic.
                 subsetter = subset.Subsetter(options=options)
                 subsetter.populate(unicodes=chars)
                 subsetter.subset(font)

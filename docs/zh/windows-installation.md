@@ -56,16 +56,21 @@ cd ppt-master
 
 ---
 
-## 步骤 3 — 安装依赖
+## 步骤 3 — 安装依赖和推荐字体
 
 ```powershell
 cd C:\Users\你的用户名\ppt-master   # ← 替换为你的实际路径
 pip install -r requirements.txt
+python skills/ppt-master/scripts/font_assets.py install
 ```
 
 > 如果 `pip` 无法识别，用 `python -m pip install -r requirements.txt`。
 
-等待安装完成，最后看到 `Successfully installed ...` 就行。
+字体安装命令会把 18 个精选 OFL-1.1 开源字体家族（23 个 TTF 文件，含 3 款真斜体）装到 `%LOCALAPPDATA%\Microsoft\Windows\Fonts`，仅为当前用户注册，无需管理员权限。每个字体旁的 `installed` 或 `up-to-date` 表示已安装或已是相同版本。若已打开的应用里看不到新字体，请重新打开应用。
+
+在每台改稿电脑上安装同一套字体，原始 SVG、实时预览、PowerPoint、WPS 和 Keynote 就能 1:1 匹配字体，本地编辑时也能输入嵌入子集之外的新字。即使跳过本地安装，导出 PPTX 时仍会为文稿用到且可获取的精选字体自动嵌入轻量 EOT v2.1 子集。
+
+运行 `python skills/ppt-master/scripts/font_assets.py uninstall` 只会卸载本工具安装后未改动的字体，保留下载缓存。
 
 ---
 
@@ -187,6 +192,7 @@ python -c "import sys, sysconfig; print(sys.version); print(sysconfig.get_platfo
   & $x64Python -c "import sys, sysconfig; print(sys.version); print(sysconfig.get_platform())"  # 应输出 win-amd64
   & $x64Python -m venv .venv-x64
   .\.venv-x64\Scripts\python.exe -m pip install -r requirements.txt
+  .\.venv-x64\Scripts\python.exe skills/ppt-master/scripts/font_assets.py install
   .\.venv-x64\Scripts\python.exe skills/ppt-master/scripts/preflight.py --all
   ```
 

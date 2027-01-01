@@ -143,6 +143,120 @@
       "availability": "curated-ofl", "license": "OFL-1.1", "real_weights": [400, 700]
     },
     {
+      "id": "zcool-kuaile", "family": "ZCOOL KuaiLe", "scripts": ["Hans", "Latn"], "category": "display",
+      "filename": "ZCOOLKuaiLe-Regular.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/zcoolkuaile/ZCOOLKuaiLe-Regular.ttf",
+      "bytes": 1514968,
+      "sha256": "812a6fc1fe54b6d73a419245c32dfeba8aa33104d5be90d1cf6af082007cb71d", "outline": "truetype",
+      "fs_type": 0, "weight_class": 400, "axes": {}, "units_per_em": 1000, "ascent": 880, "descent": -120,
+      "win_ascent": 913, "win_descent": 152,
+      "availability": "curated-ofl", "license": "OFL-1.1", "real_weights": [400],
+      "aliases": ["站酷快乐体", "站酷快樂體"]
+    },
+    {
+      "id": "lxgw-marker-gothic", "family": "LXGW Marker Gothic", "scripts": ["Hans", "Hant", "Latn"],
+      "category": "display",
+      "filename": "LXGWMarkerGothic-Regular.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/lxgwmarkergothic/LXGWMarkerGothic-Regular.ttf",
+      "bytes": 3187360,
+      "sha256": "e6a55cfd5f18dc393f92670a164397a69242cb4eabe1d3feb5dc22fc4947a8ba", "outline": "truetype",
+      "fs_type": 0, "weight_class": 400, "axes": {}, "units_per_em": 1000, "ascent": 982, "descent": -198,
+      "win_ascent": 1160, "win_descent": 288,
+      "availability": "curated-ofl", "license": "OFL-1.1", "real_weights": [400],
+      "aliases": ["霞鹜漫黑", "霞鶩漫黑"]
+    },
+    {
+      "id": "swei-gothic-cjk-sc", "family": "Swei Gothic CJK SC", "scripts": ["Hans", "Latn"], "category": "sans",
+      "filename": "SweiGothicCJKsc-Regular.ttf",
+      "url": "https://raw.githubusercontent.com/max32002/swei-gothic/2.143/CJK%20SC/SweiGothicCJKsc-Regular.ttf",
+      "bytes": 16312184,
+      "sha256": "c2a7116ac53c3921f8656e8ede999d41802e2e0406a184a1924f0ef4f47279fc", "outline": "truetype",
+      "fs_type": 0, "weight_class": 400, "axes": {}, "units_per_em": 1000, "ascent": 880, "descent": -120,
+      "win_ascent": 880, "win_descent": 240,
+      "availability": "curated-ofl", "license": "OFL-1.1", "real_weights": [400, 700],
+      "aliases": ["狮尾圆体", "獅尾圓體", "狮尾圆体 SC", "獅尾圓體SC", "Swei Gothic CJK SC Regular"]
+    },
+    {
+      "id": "swei-gothic-cjk-sc-bold", "family": "Swei Gothic CJK SC", "scripts": ["Hans", "Latn"], "category": "sans",
+      "filename": "SweiGothicCJKsc-Bold.ttf",
+      "url": "https://raw.githubusercontent.com/max32002/swei-gothic/2.143/CJK%20SC/SweiGothicCJKsc-Bold.ttf",
+      "bytes": 15779104,
+      "sha256": "97dcd2c497ad02e9c01129e40e6e85f76fc0e27f96cea75c86a1cf11b2f34920", "outline": "truetype",
+      "fs_type": 0, "weight_class": 700, "axes": {}, "units_per_em": 1000, "ascent": 880, "descent": -120,
+      "win_ascent": 880, "win_descent": 240,
+      "availability": "curated-ofl", "license": "OFL-1.1", "real_weights": [400, 700],
+      "aliases": ["狮尾圆体", "獅尾圓體", "狮尾圆体 SC", "獅尾圓體SC", "Swei Gothic CJK SC Bold"]
+    },
+    {
+      "id": "fredoka", "family": "Fredoka", "scripts": ["Latn"], "category": "display-sans",
+      "filename": "Fredoka[wdth,wght].ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/fredoka/Fredoka%5Bwdth%2Cwght%5D.ttf",
+      "bytes": 159184,
+      "sha256": "2ba02e68b152868aef9ba28e24b3648c7d457fe6f25c761f2c2c53fb61a73fc8", "outline": "truetype",
+      "fs_type": 0, "weight_class": 300, "axes": {"wght": [300.0, 300.0, 700.0], "wdth": [75.0, 100.0, 125.0]},
+      "units_per_em": 1000, "ascent": 974, "descent": -236, "win_ascent": 999, "win_descent": 252,
+      "availability": "curated-ofl", "license": "OFL-1.1", "real_weights": [300, 400, 500, 600, 700],
+      "aliases": ["Fredoka Light"]
+    },
+    {
+      "id": "smiley-sans", "family": "Smiley Sans", "scripts": ["Hans", "Latn"], "category": "display",
+      "filename": "SmileySans-Oblique.ttf",
+      "url": "https://github.com/atelier-anchor/smiley-sans/releases/download/v2.0.1/smiley-sans-v2.0.1.zip",
+      "archive_member": "SmileySans-Oblique.ttf", "archive_bytes": 5781344,
+      "archive_sha256": "299c0be6c960ae37361762eca76f7d0cd516615435bb96c0d4b98a1e70178a07",
+      "bytes": 2629764,
+      "sha256": "b447d7e781f08bc95c4c9f23ba71ed2b8ebb639aa7184485c71c4ca5afcd25c4", "outline": "truetype",
+      "fs_type": 8, "weight_class": 400, "axes": {}, "units_per_em": 1000, "ascent": 970, "descent": -230,
+      "win_ascent": 970, "win_descent": 230,
+      "availability": "curated-ofl", "license": "OFL-1.1", "real_weights": [400],
+      "aliases": ["得意黑", "Smiley Sans Oblique"]
+    },
+    {
+      "id": "zcool-xiaowei", "family": "ZCOOL XiaoWei", "scripts": ["Hans", "Latn"], "category": "display-serif",
+      "filename": "ZCOOLXiaoWei-Regular.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/zcoolxiaowei/ZCOOLXiaoWei-Regular.ttf",
+      "bytes": 6313808,
+      "sha256": "a42b620140f493db42f741351dfbf343c0936d58588ee8004b8b2a218d997ff1", "outline": "truetype",
+      "fs_type": 0, "weight_class": 400, "axes": {}, "units_per_em": 1000, "ascent": 880, "descent": -120,
+      "win_ascent": 1000, "win_descent": 210,
+      "availability": "curated-ofl", "license": "OFL-1.1", "real_weights": [400],
+      "aliases": ["站酷小薇体", "站酷小薇體", "站酷小薇LOGO体"]
+    },
+    {
+      "id": "source-serif-4-italic", "family": "Source Serif 4", "scripts": ["Latn", "Cyrl", "Grek"],
+      "category": "serif", "style": "italic",
+      "filename": "SourceSerif4-Italic[opsz,wght].ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/sourceserif4/SourceSerif4-Italic%5Bopsz%2Cwght%5D.ttf",
+      "bytes": 855432,
+      "sha256": "15fbc7e4679489a501998c3669272637a6646388ef7e4bd77eebb5bf967a1f42", "outline": "truetype",
+      "fs_type": 0, "weight_class": 400, "axes": {"wght": [200.0, 400.0, 900.0], "opsz": [8.0, 20.0, 60.0]},
+      "units_per_em": 1000, "ascent": 1036, "descent": -335, "win_ascent": 1009, "win_descent": 324,
+      "availability": "curated-ofl", "license": "OFL-1.1", "real_weights": [200, 300, 400, 500, 600, 700, 800, 900]
+    },
+    {
+      "id": "playfair-display-italic", "family": "Playfair Display", "scripts": ["Latn", "Cyrl"],
+      "category": "display-serif", "style": "italic",
+      "filename": "PlayfairDisplay-Italic[wght].ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/playfairdisplay/PlayfairDisplay-Italic%5Bwght%5D.ttf",
+      "bytes": 278688,
+      "sha256": "a5e26dc5e2e77fb2803a0bf02fd4f81ee136ec8dea863ccdb0c59a263b21378b", "outline": "truetype",
+      "fs_type": 0, "weight_class": 400, "axes": {"wght": [400.0, 400.0, 900.0]}, "units_per_em": 1000, "ascent": 1082,
+      "descent": -251, "win_ascent": 1159, "win_descent": 251,
+      "availability": "curated-ofl", "license": "OFL-1.1", "real_weights": [400, 500, 600, 700, 800, 900]
+    },
+    {
+      "id": "inter-italic", "family": "Inter", "scripts": ["Latn", "Cyrl", "Grek"], "category": "sans",
+      "style": "italic",
+      "filename": "Inter-Italic[opsz,wght].ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/inter/Inter-Italic%5Bopsz%2Cwght%5D.ttf",
+      "bytes": 906596,
+      "sha256": "acd98e64795781b2058f07b18475e0ecee2a0fe2b42a49e2f9e37d0d6bf66ce6", "outline": "truetype",
+      "fs_type": 0, "weight_class": 400, "axes": {"opsz": [14.0, 14.0, 32.0], "wght": [100.0, 400.0, 900.0]},
+      "units_per_em": 2048, "ascent": 1984, "descent": -494, "win_ascent": 2269, "win_descent": 660,
+      "availability": "curated-ofl", "license": "OFL-1.1",
+      "real_weights": [100, 200, 300, 400, 500, 600, 700, 800, 900]
+    },
+    {
       "id": "microsoft-yahei", "family": "Microsoft YaHei", "scripts": ["Hans"], "category": "sans-serif",
       "availability": "office-safe", "real_weights": [300, 400, 700],
       "aliases": ["微软雅黑", "微軟雅黑"]

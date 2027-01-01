@@ -29,17 +29,25 @@ Before starting the agent, keep these three directories separate:
 | **Working folder** | A persistent, writable folder that you open in the agent | For a full-repository clone or repository ZIP, normally the repository root; for skill-only installation, choose your own folder—it does not have to be the installed skill directory |
 | **Active project** | One generation run's sources, authored SVG, reports, backups, and exports | The agent initializes it under `<working-folder>/projects/<generated-project-name>/` and reports the exact path |
 
-Every installation path needs Python 3.10–3.14 and an installed, authenticated agent host that can read and write the working folder and run shell commands. For a full-repository clone or repository ZIP, install dependencies from the repository root:
+Every installation path needs Python 3.10–3.14 and an installed, authenticated agent host that can read and write the working folder and run shell commands. On Windows, use `python` if `python3` is unavailable.
+
+**Full clone or repository ZIP.** Install the dependencies and recommended fonts from the repository root.
 
 ```bash
 python3 -m pip install -r requirements.txt
+python3 skills/ppt-master/scripts/font_assets.py install
 ```
 
-For a skill-only installation, first locate the installed or extracted directory that contains the skill's `SKILL.md` and `requirements.txt`, then install from that path:
+**Skill-only installation.** Replace `<installed-skill-dir>` with the directory containing `SKILL.md` and `requirements.txt`.
 
 ```bash
 python3 -m pip install -r "<installed-skill-dir>/requirements.txt"
+python3 "<installed-skill-dir>/scripts/font_assets.py" install
 ```
+
+**Why install the fonts?** The second command downloads and verifies 18 curated OFL-1.1 open-source families (23 TTFs, including 3 true italics) and installs them in your user font folder without admin rights. Raw SVGs, Live Preview, PowerPoint, WPS and Keynote can then match the same fonts 1:1. When editing locally, you can type characters that the original slides never used.
+
+Even without local installation, PPTX export automatically embeds lightweight EOT v2.1 subsets of the available catalog fonts used in the deck. To remove only unchanged copies installed by PPT Master and keep the download cache, use `python3 skills/ppt-master/scripts/font_assets.py uninstall` or substitute `uninstall` in the skill-only command above.
 
 The `npx skills add hugohe3/ppt-master` installation path also requires a working `npx` command, normally supplied with Node.js/npm; the repository does not specify a Node/npm minimum version. A host's own `/plugin install` command does not use that `npx` path. After installation, start the agent in the **working folder**, not in the host-managed skill cache. The execution entry point resolves the installed skill separately. Installation choices are listed in [Quick Start](../README.md#quick-start); runtime discipline is defined in [`SKILL.md`](../skills/ppt-master/SKILL.md).
 
@@ -54,7 +62,6 @@ Choose one of two clean single-directory layouts:
 1. **From the skill-only release ZIP (recommended — no Git, smallest footprint)**:
    - Download `ppt-master-skill-*.zip` from [Releases](https://github.com/hugohe3/ppt-master/releases) and extract it with your OS archive tool (avoid asking an agent to copy files piecemeal, which can leave an incomplete copy).
    - Copy or move the entire inner `ppt-master/skills/ppt-master/` folder — not the outer `ppt-master/` directory — to `<agent-skills-dir>/ppt-master/`.
-   - Install dependencies: `python3 -m pip install -r "<agent-skills-dir>/ppt-master/requirements.txt"` (use `python` on Windows if `python3` is unavailable).
 2. **Optional — link from an external Git clone (keeps `update_repo.py` updates working)**:
    - Requires a host that follows directory links and can read files outside `<agent-skills-dir>`.
    - Clone the repository to an ordinary folder outside `<agent-skills-dir>` (denoted `<repo-root>` below). Make sure `<agent-skills-dir>` exists and `<agent-skills-dir>/ppt-master` does **not** already exist (move or remove any previous copy first; otherwise `ln -s` nests the link inside the existing directory and PowerShell `Junction` errors).
@@ -70,7 +77,14 @@ Choose one of two clean single-directory layouts:
    New-Item -ItemType Junction -Path "<agent-skills-dir>\ppt-master" -Target "<repo-root>\skills\ppt-master"
    ```
 
-   - Install dependencies with `python3 -m pip install -r "<agent-skills-dir>/ppt-master/requirements.txt"` (equivalent to `<repo-root>/requirements.txt`; use `python` on Windows if `python3` is unavailable). Later updates continue to work via `python3 "<repo-root>/skills/ppt-master/scripts/update_repo.py"`. If you use a `.env` file for image/search keys, place it in your **working folder** or `~/.ppt-master/.env` rather than relying on `<repo-root>/.env`.
+   - Later updates continue to work via `python3 "<repo-root>/skills/ppt-master/scripts/update_repo.py"`. If you use a `.env` file for image/search keys, place it in your **working folder** or `~/.ppt-master/.env` rather than relying on `<repo-root>/.env`.
+
+For either layout, install the dependencies and recommended fonts from the same skill directory.
+
+```bash
+python3 -m pip install -r "<agent-skills-dir>/ppt-master/requirements.txt"
+python3 "<agent-skills-dir>/ppt-master/scripts/font_assets.py" install
+```
 
 **Quick layout check**: confirm that `<agent-skills-dir>/ppt-master/SKILL.md` and `<agent-skills-dir>/ppt-master/workflows/routing.md` both exist directly inside the installed directory and that no `.git` directory sits there, then start your agent in a separate **working folder** (not inside `<agent-skills-dir>`).
 

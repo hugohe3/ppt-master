@@ -111,7 +111,7 @@ def build_curated_font_bundle(
     preserved = _family_entries(existing) if existing is not None else {}
     needed: FontUsage = {}
     for (family, bold, italic), codes in usage.items():
-        face = resolve_font_face(family)
+        face = resolve_font_face(family, italic=italic)
         if face.availability != "curated-ofl" or not codes:
             continue
         # A regular-only source cannot provide a real bold outline. Keep
@@ -140,7 +140,7 @@ def build_curated_font_bundle(
         return None
 
     faces = {
-        key: resolve_font_face(key[0], 700 if key[1] else None)
+        key: resolve_font_face(key[0], 700 if key[1] else None, italic=key[2])
         for key in sorted(needed, key=lambda item: (item[0], item[2], item[1]))
     }
     sources = ensure_fonts_for_faces(faces.values(), allow_download=allow_download)

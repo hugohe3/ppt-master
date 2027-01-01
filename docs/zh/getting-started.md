@@ -29,17 +29,25 @@
 | **工作目录** | 你在 Agent 中打开的、可持久保存且可写的目录 | 完整仓库 clone 或仓库 ZIP 通常使用仓库根目录；skill-only 安装则自行选择，不必是 skill 安装目录 |
 | **活动项目** | 一次生成任务的来源、SVG、报告、备份与导出物所在目录 | Agent 会在 `<工作目录>/projects/<生成的项目名>/` 下初始化，并报告精确路径 |
 
-所有安装方式都需要 Python 3.10–3.14，以及一个已经安装和鉴权、能够读写工作目录并执行 shell 命令的 Agent host。完整仓库 clone 或仓库 ZIP 从仓库根目录安装依赖：
+所有安装方式都需要 Python 3.10–3.14，以及一个已经安装和鉴权、能够读写工作目录并执行 shell 命令的 Agent host。Windows 下若 `python3` 不可用，请改用 `python`。
+
+**克隆完整仓库或下载仓库 ZIP** 后，在仓库根目录安装依赖和推荐字体。
 
 ```bash
 python3 -m pip install -r requirements.txt
+python3 skills/ppt-master/scripts/font_assets.py install
 ```
 
-Skill-only 安装应先找到同时包含 skill 的 `SKILL.md` 与 `requirements.txt` 的安装或解压目录，再从该路径安装：
+**仅安装技能** 时，请将 `<installed-skill-dir>` 替换为同时包含 `SKILL.md` 和 `requirements.txt` 的目录。
 
 ```bash
 python3 -m pip install -r "<installed-skill-dir>/requirements.txt"
+python3 "<installed-skill-dir>/scripts/font_assets.py" install
 ```
+
+**为什么推荐安装字体？** 第二条命令会下载并校验 18 个精选 OFL-1.1 开源字体家族（23 个 TTF 文件，含 3 款真斜体），安装到当前用户的字体目录，无需管理员权限。这样，原始 SVG、实时预览、PowerPoint、WPS 和 Keynote 能 1:1 匹配字体，本地改稿时也能用同一字体输入原稿中没有的字。
+
+即使跳过本地安装，导出 PPTX 时仍会为文稿用到且可获取的精选字体自动嵌入轻量 EOT v2.1 子集。运行 `python3 skills/ppt-master/scripts/font_assets.py uninstall`（仅安装技能时，将对应命令末尾的 `install` 换成 `uninstall`）只会卸载本工具安装后未改动的字体，保留下载缓存。
 
 使用 `npx skills add hugohe3/ppt-master` 还要求本机有可用的 `npx` 命令，通常由 Node.js/npm 提供；仓库没有规定 Node/npm 的最低版本。Host 自带的 `/plugin install` 不走这条 `npx` 路径。安装完成后，从**工作目录**启动 Agent，不要从 host 管理的 skill 缓存目录启动；执行入口会单独解析已安装 skill。安装方式见[快速开始](../../README_CN.md#快速开始)，运行规范见 [`SKILL.md`](../../skills/ppt-master/SKILL.md)。
 
@@ -54,7 +62,6 @@ python3 -m pip install -r "<installed-skill-dir>/requirements.txt"
 1. **从纯技能 Release ZIP 提取（推荐——无需 Git，体积最小）**：
    - 到 [Releases](https://github.com/hugohe3/ppt-master/releases) 页面下载 `ppt-master-skill-*.zip`，使用系统自带解压工具解压（不要让 Agent 逐文件代复制，以免遗漏目录）。
    - 将解压后内层的整个 `ppt-master/skills/ppt-master/` 文件夹（而非最外层的 `ppt-master/`）复制或移动到 `<agent-skills-dir>/ppt-master/`。
-   - 安装依赖：`python3 -m pip install -r "<agent-skills-dir>/ppt-master/requirements.txt"`（Windows 下若 `python3` 不可用请改用 `python`）。
 2. **可选——从仓库外 Git clone 链接子目录（保留 `update_repo.py` 一键更新）**：
    - 前提：所用宿主会跟随目录链接，且允许读取 `<agent-skills-dir>` 之外的文件。
    - 先把完整仓库克隆到 `<agent-skills-dir>` 之外的普通目录（下文记为 `<repo-root>`）。请确认父目录 `<agent-skills-dir>` 已存在且 `<agent-skills-dir>/ppt-master` **尚不存在**（若此前放过旧副本，先移走或删除；否则 `ln -s` 会把链接嵌套建在旧目录里面，PowerShell 目录联接则会直接报错）。
@@ -70,7 +77,14 @@ python3 -m pip install -r "<installed-skill-dir>/requirements.txt"
    New-Item -ItemType Junction -Path "<agent-skills-dir>\ppt-master" -Target "<repo-root>\skills\ppt-master"
    ```
 
-   - 安装依赖：`python3 -m pip install -r "<agent-skills-dir>/ppt-master/requirements.txt"`（与 `<repo-root>/requirements.txt` 等价；Windows 下若 `python3` 不可用请改用 `python`）。后续仍可通过 `python3 "<repo-root>/skills/ppt-master/scripts/update_repo.py"` 正常更新。如需通过 `.env` 配置生图或搜索密钥，请放在**工作目录**或 `~/.ppt-master/.env`，不要依赖 `<repo-root>/.env`。
+   - 后续仍可通过 `python3 "<repo-root>/skills/ppt-master/scripts/update_repo.py"` 正常更新。如需通过 `.env` 配置生图或搜索密钥，请放在**工作目录**或 `~/.ppt-master/.env`，不要依赖 `<repo-root>/.env`。
+
+任选一种方式后，均可用下面两条命令安装依赖和推荐字体。
+
+```bash
+python3 -m pip install -r "<agent-skills-dir>/ppt-master/requirements.txt"
+python3 "<agent-skills-dir>/ppt-master/scripts/font_assets.py" install
+```
 
 **目录结构快速核验**：确认 `<agent-skills-dir>/ppt-master/SKILL.md` 与 `<agent-skills-dir>/ppt-master/workflows/routing.md` 直接存在于安装目录中，且 `<agent-skills-dir>/ppt-master/` 下不含 `.git` 目录；随后在独立的**工作目录**（不要在 `<agent-skills-dir>` 内）启动 Agent。
 

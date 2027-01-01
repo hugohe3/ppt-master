@@ -101,11 +101,12 @@ Honor canvas, `Primary Language`, `Page Count`, `Required Coverage`, crop policy
 - **Palette** — Define `background`, `secondary_bg`, `primary`, `accent`, `secondary_accent`, `body_text`, `secondary_text` and `divider`. Balance accent weight against each ground. Recheck contrast after crops and scrims per [`shared-standards-core.md`](./shared-standards-core.md) §6.
 - **Type roles** — Follow [`shared-standards-core.md`](./shared-standards-core.md) §4.1 for the delivery target. Set concrete `font-family` stacks, Latin first with a CJK face where needed. Use scale, color and spacing alongside PowerPoint's `normal` and `bold`. Keep structural text within ±2 px of its locked role anchor. Size display numerals freely and use lining figures for data.
 
-Pick freely across curated OFL-1.1 (auto-embedded), Office-safe, and Office cloud faces by tone and script (full catalog, real-bold facts, Medium, and `<tspan>` KPI craft: [`typography.md`](./typography.md)):
+Pick freely by tone and script. See [`typography.md`](./typography.md) for weights and KPI craft.
 
 | Register | Latin / Cyrl / Grek | CJK (OFL · Cloud · Office-safe) |
 |---|---|---|
-| Cultural / editorial | Source Serif 4 / Playfair Display / Cambria | Noto Serif SC (Medium), LXGW WenKai, Ma Shan Zheng (accent) · STZhongsong, STKaiti · SimSun, KaiTi, FangSong |
+| Cultural / editorial | Source Serif 4 / Playfair Display / Cambria | Noto Serif SC (Medium), LXGW WenKai, ZCOOL XiaoWei, Ma Shan Zheng (accent) · STZhongsong, STKaiti · SimSun, KaiTi, FangSong |
+| Kids / playful / poster | Fredoka | ZCOOL KuaiLe, LXGW Marker Gothic, Smiley Sans · Swei Gothic CJK SC (body) |
 | Business / product | Inter / Aptos / Calibri / Segoe UI | Noto Sans SC (Medium) · Microsoft YaHei, DengXian |
 | Tech / Swiss / data | Space Grotesk / Arial / IBM Plex Mono / Consolas | Noto Sans SC (Medium), DengXian, Microsoft YaHei |
 

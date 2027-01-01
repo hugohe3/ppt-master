@@ -56,16 +56,21 @@ cd ppt-master
 
 ---
 
-## Step 3 — Install Dependencies
+## Step 3 — Install Dependencies and Recommended Fonts
 
 ```powershell
 cd C:\Users\YourName\ppt-master   # ← adjust to your actual path
 pip install -r requirements.txt
+python skills/ppt-master/scripts/font_assets.py install
 ```
 
 > If `pip` is not recognized, try `python -m pip install -r requirements.txt`.
 
-Wait for it to finish. You should see `Successfully installed ...` at the end.
+The font command installs 18 curated OFL-1.1 open-source families (23 TTFs, including 3 true italics) in `%LOCALAPPDATA%\Microsoft\Windows\Fonts` and registers them for your account. No administrator rights are required. Look for `installed` or `up-to-date` next to each font. Reopen any apps that were running during installation if the fonts don't appear.
+
+Installing the same fonts on each editing computer enables a 1:1 font match across raw SVGs, Live Preview, PowerPoint, WPS and Keynote. You can type new characters beyond the embedded subset. Even without local installation, PPTX export automatically embeds lightweight EOT v2.1 subsets of the available catalog fonts used in the deck.
+
+To remove only unchanged copies installed by PPT Master and keep the download cache, run `python skills/ppt-master/scripts/font_assets.py uninstall`.
 
 ---
 
@@ -187,6 +192,7 @@ python -c "import sys, sysconfig; print(sys.version); print(sysconfig.get_platfo
   & $x64Python -c "import sys, sysconfig; print(sys.version); print(sysconfig.get_platform())"  # must print win-amd64
   & $x64Python -m venv .venv-x64
   .\.venv-x64\Scripts\python.exe -m pip install -r requirements.txt
+  .\.venv-x64\Scripts\python.exe skills/ppt-master/scripts/font_assets.py install
   .\.venv-x64\Scripts\python.exe skills/ppt-master/scripts/preflight.py --all
   ```
 

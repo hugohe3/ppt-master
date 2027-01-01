@@ -191,7 +191,7 @@ Knowing how to use Python and AI agents will matter more and more, and this proj
 
 ### 1. Prerequisites
 
-**All you need to install is [Python](https://www.python.org/downloads/) 3.10–3.14.** Everything else comes with one line — `pip install -r requirements.txt` — after you download the project in Step 3.
+**Install [Python](https://www.python.org/downloads/) 3.10–3.14.** Step 3 covers Python dependencies and recommended fonts.
 
 <details>
 <summary><strong>Windows</strong> — see the dedicated <a href="./docs/windows-installation.md">step-by-step guide</a> ⚠️</summary>
@@ -260,13 +260,16 @@ git clone https://github.com/hugohe3/ppt-master.git
 cd ppt-master
 ```
 
-Then install dependencies:
+From the repository root, install the dependencies and recommended fonts (use `python` on Windows if `python3` is unavailable).
 
 ```bash
 pip install -r requirements.txt
+python3 skills/ppt-master/scripts/font_assets.py install
 ```
 
-**Option B — Download ZIP** (no Git required; best for a quick trial): click **Code → Download ZIP** on the [GitHub page](https://github.com/hugohe3/ppt-master), then unzip, and install dependencies with `pip install -r requirements.txt`. A ZIP has no Git history, so it can't `git pull` — see Updating Later. If that download is too large or fails, grab the skill-only package `ppt-master-skill-*.zip` (~23 MB, fully functional skill files only) from the [Releases](https://github.com/hugohe3/ppt-master/releases) page instead. For a manual single-directory install into an agent's `skills/` folder, copy the inner `ppt-master/skills/ppt-master/` directory (not the outer archive root) — see [Getting Started](./docs/getting-started.md#manual-single-directory-skill-install).
+**Why install fonts?** The second command adds 18 curated OFL-1.1 open-source families (23 TTFs, including 3 true italics) to your user font folder without admin rights. This gives raw SVGs, Live Preview, PowerPoint, WPS and Keynote a 1:1 font match and lets you type new characters beyond the embedded subset. Even if you skip installation, PPTX export automatically embeds lightweight EOT v2.1 subsets of the available catalog fonts you use. Run `python3 skills/ppt-master/scripts/font_assets.py uninstall` to remove unchanged installed copies and keep the cache.
+
+**Option B — Download ZIP** (no Git required; best for a quick trial): click **Code → Download ZIP** on the [GitHub page](https://github.com/hugohe3/ppt-master), unzip it and run the same two commands from the extracted repository root. A ZIP has no Git history, so it can't `git pull` — see Updating Later. If that download is too large or fails, grab the skill-only package `ppt-master-skill-*.zip` (~23 MB, fully functional skill files only) from the [Releases](https://github.com/hugohe3/ppt-master/releases) page instead. For a manual single-directory install into an agent's `skills/` folder, copy the inner `ppt-master/skills/ppt-master/` directory (not the outer archive root) — see [Getting Started](./docs/getting-started.md#manual-single-directory-skill-install).
 
 #### Updating Later
 
@@ -284,6 +287,7 @@ ZIP folders do not include Git history, so they cannot run `git pull`. To update
 
 ```bash
 pip install -r requirements.txt
+python3 skills/ppt-master/scripts/font_assets.py install
 ```
 
 > **Option C — Skill marketplace**: the repo ships `.claude-plugin/marketplace.json`, so it can be installed through the [Claude Code plugin marketplace](https://code.claude.com/docs/en/plugin-marketplaces) ecosystem:
@@ -297,7 +301,7 @@ pip install -r requirements.txt
 > /plugin install ppt-master@ppt-master
 > ```
 >
-> Both install paths above only fetch the skill files (not the full repo); install Python dependencies from the directory containing `SKILL.md` (for plugin-root installs under `skills/`, run `python3 -m pip install -r "ppt-master/requirements.txt"`; for single-skill directory installs, run `python3 -m pip install -r requirements.txt`).
+> Both paths fetch only the skill files. From the directory containing `SKILL.md` (`skills/ppt-master/` in a plugin), run `python3 -m pip install -r requirements.txt` followed by `python3 scripts/font_assets.py install`.
 
 ### 4. Create
 

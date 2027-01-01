@@ -434,6 +434,18 @@
         "fsSelection": 64
       }
     },
+    "fredoka": {
+      "regular": {
+        "face": "Fredoka",
+        "source_file": "Fredoka[wdth,wght].ttf",
+        "sha256": "2ba02e68b152868aef9ba28e24b3648c7d457fe6f25c761f2c2c53fb61a73fc8",
+        "units_per_em": 1000,
+        "hhea": [974, -236, 0],
+        "typo": [974, -236, 0],
+        "win": [999, 252],
+        "fsSelection": 192
+      }
+    },
     "garamond": {
       "regular": {
         "face": "Garamond",
@@ -566,6 +578,16 @@
         "typo": [1984, -494, 0],
         "win": [2269, 660],
         "fsSelection": 192
+      },
+      "italic": {
+        "face": "Inter Italic",
+        "source_file": "Inter-Italic[opsz,wght].ttf",
+        "sha256": "acd98e64795781b2058f07b18475e0ecee2a0fe2b42a49e2f9e37d0d6bf66ce6",
+        "units_per_em": 2048,
+        "hhea": [1984, -494, 0],
+        "typo": [1984, -494, 0],
+        "win": [2269, 660],
+        "fsSelection": 129
       }
     },
     "kaiti": {
@@ -580,6 +602,18 @@
         "typo": [220, -36, 36],
         "win": [220, 36],
         "fsSelection": 64
+      }
+    },
+    "lxgw marker gothic": {
+      "regular": {
+        "face": "LXGW Marker Gothic",
+        "source_file": "LXGWMarkerGothic-Regular.ttf",
+        "sha256": "e6a55cfd5f18dc393f92670a164397a69242cb4eabe1d3feb5dc22fc4947a8ba",
+        "units_per_em": 1000,
+        "hhea": [982, -198, 0],
+        "typo": [982, -198, 0],
+        "win": [1160, 288],
+        "fsSelection": 192
       }
     },
     "lxgw wenkai": {
@@ -978,6 +1012,16 @@
         "typo": [1082, -251, 0],
         "win": [1159, 251],
         "fsSelection": 192
+      },
+      "italic": {
+        "face": "Playfair Display Italic",
+        "source_file": "PlayfairDisplay-Italic[wght].ttf",
+        "sha256": "a5e26dc5e2e77fb2803a0bf02fd4f81ee136ec8dea863ccdb0c59a263b21378b",
+        "units_per_em": 1000,
+        "hhea": [1082, -251, 0],
+        "typo": [1082, -251, 0],
+        "win": [1159, 251],
+        "fsSelection": 129
       }
     },
     "segoe ui": {
@@ -1046,6 +1090,18 @@
         "fsSelection": 64
       }
     },
+    "smiley sans": {
+      "regular": {
+        "face": "Smiley Sans",
+        "source_file": "SmileySans-Oblique.ttf",
+        "sha256": "b447d7e781f08bc95c4c9f23ba71ed2b8ebb639aa7184485c71c4ca5afcd25c4",
+        "units_per_em": 1000,
+        "hhea": [970, -230, 0],
+        "typo": [810, -230, 160],
+        "win": [970, 230],
+        "fsSelection": 1
+      }
+    },
     "source serif 4": {
       "regular": {
         "face": "Source Serif 4",
@@ -1056,6 +1112,16 @@
         "typo": [1036, -335, 0],
         "win": [1009, 324],
         "fsSelection": 192
+      },
+      "italic": {
+        "face": "Source Serif 4 Italic",
+        "source_file": "SourceSerif4-Italic[opsz,wght].ttf",
+        "sha256": "15fbc7e4679489a501998c3669272637a6646388ef7e4bd77eebb5bf967a1f42",
+        "units_per_em": 1000,
+        "hhea": [1036, -335, 0],
+        "typo": [1036, -335, 0],
+        "win": [1009, 324],
+        "fsSelection": 129
       }
     },
     "space grotesk": {
@@ -1096,6 +1162,28 @@
         "typo": [800, -200, 144],
         "win": [912, 225],
         "fsSelection": 64
+      }
+    },
+    "swei gothic cjk sc": {
+      "regular": {
+        "face": "Swei Gothic CJK SC",
+        "source_file": "SweiGothicCJKsc-Regular.ttf",
+        "sha256": "c2a7116ac53c3921f8656e8ede999d41802e2e0406a184a1924f0ef4f47279fc",
+        "units_per_em": 1000,
+        "hhea": [880, -120, 0],
+        "typo": [880, -120, 0],
+        "win": [880, 240],
+        "fsSelection": 64
+      },
+      "bold": {
+        "face": "Swei Gothic CJK SC Bold",
+        "source_file": "SweiGothicCJKsc-Bold.ttf",
+        "sha256": "97dcd2c497ad02e9c01129e40e6e85f76fc0e27f96cea75c86a1cf11b2f34920",
+        "units_per_em": 1000,
+        "hhea": [880, -120, 0],
+        "typo": [880, -120, 0],
+        "win": [880, 240],
+        "fsSelection": 32
       }
     },
     "tahoma": {
@@ -1352,6 +1440,30 @@
         "typo": [1491, -431, 269],
         "win": [2210, 514],
         "fsSelection": 32
+      }
+    },
+    "zcool kuaile": {
+      "regular": {
+        "face": "ZCOOL KuaiLe",
+        "source_file": "ZCOOLKuaiLe-Regular.ttf",
+        "sha256": "812a6fc1fe54b6d73a419245c32dfeba8aa33104d5be90d1cf6af082007cb71d",
+        "units_per_em": 1000,
+        "hhea": [880, -120, 0],
+        "typo": [880, -120, 0],
+        "win": [913, 152],
+        "fsSelection": 192
+      }
+    },
+    "zcool xiaowei": {
+      "regular": {
+        "face": "ZCOOL XiaoWei",
+        "source_file": "ZCOOLXiaoWei-Regular.ttf",
+        "sha256": "a42b620140f493db42f741351dfbf343c0936d58588ee8004b8b2a218d997ff1",
+        "units_per_em": 1000,
+        "hhea": [880, -120, 0],
+        "typo": [880, -120, 0],
+        "win": [1000, 210],
+        "fsSelection": 192
       }
     }
   }

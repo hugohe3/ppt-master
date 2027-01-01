@@ -916,7 +916,7 @@ class QuickVerifyTests(unittest.TestCase):
         )
         self.slide.write_text(svg, encoding="utf-8")
         with patch("text_measure._preview_face") as probe:
-            probe.side_effect = lambda target, *_: {
+            probe.side_effect = lambda target, weight, characters, *, env=None: {
                 "substituted": target == "Microsoft YaHei", "preview": "Local Substitute",
             }
             checker = self._json("--skip-preview", "--no-notes", "--no-animations")["checker"]

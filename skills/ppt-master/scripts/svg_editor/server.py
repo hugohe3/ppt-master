@@ -194,8 +194,9 @@ def _preview_faces(root: ET.Element) -> set[ResolvedFontFace]:
             bold = parse_project_font_weight(style.get('font-weight', 'normal')).value
         except ValueError:
             bold = False  # Keep unsupported SVG declarations previewable.
+        italic = style.get('font-style') == 'italic'
         for name, *_ in _font_stack_faces(style.get('font-family', '')):
-            face = resolve_font_face(name, 700 if bold else 400)
+            face = resolve_font_face(name, 700 if bold else 400, italic=italic)
             if face.availability == 'curated-ofl':
                 faces.add(face)
     return faces
@@ -221,7 +222,8 @@ def _inline_fonts(content: str, faces: set[ResolvedFontFace]) -> str:
             weight = entry['weight_class']
         family = json.dumps(face.requested_family, ensure_ascii=False)
         url = '/fonts/' + urllib.parse.quote(path.name)
-        rules.add(f'@font-face{{font-family:{family};src:url("{url}");font-weight:{weight}}}')
+        style = ';font-style:italic' if face.italic else ''
+        rules.add(f'@font-face{{font-family:{family};src:url("{url}");font-weight:{weight}{style}}}')
     if not rules:
         return content
     css = html.escape(''.join(sorted(rules)), quote=False)

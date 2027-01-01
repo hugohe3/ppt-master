@@ -71,7 +71,7 @@ It depends on how you installed PPT Master:
 | Install method | Update method |
 |---|---|
 | Git clone | Run `python3 skills/ppt-master/scripts/update_repo.py` inside the `ppt-master` folder |
-| Download ZIP | Download the latest ZIP, unzip it into a new folder, copy your old `.env`, `projects/`, and `skills/ppt-master/templates/local/` (if present) into the same locations, then run `pip install -r requirements.txt` |
+| Download ZIP | Download the latest ZIP, unzip it into a new folder, copy your old `.env`, `projects/`, and `skills/ppt-master/templates/local/` (if present) into the same locations, then rerun the [dependency and font setup commands](./getting-started.md#set-up-the-installation-and-working-folders). |
 | Skill marketplace | Reinstall or update through the matching marketplace / skills tool |
 
 For long-term use, Git clone is recommended. ZIP is fine for a quick trial, but it has no Git history and cannot run `git pull`.
@@ -91,7 +91,12 @@ Yes. A full clone includes Git history and repository documentation assets along
 - **Marketplace CLI**: `npx skills add hugohe3/ppt-master` or Claude Code's `/plugin install` fetch the skill files only (see the [Set Up section of the README](../README.md#3-set-up)).
 - **Manual download**: grab `ppt-master-skill-*.zip` from the [Releases](https://github.com/hugohe3/ppt-master/releases) page — the skill files only (~23 MB), no full-repo clone. After extracting with your OS archive tool, copy the inner `ppt-master/skills/ppt-master/` directory (which directly contains `SKILL.md`), not the outer `ppt-master/` folder, into your agent's `skills/` directory.
 
-For either skill-only path, locate the installed skill directory that contains `SKILL.md` and `requirements.txt`, then run `python3 -m pip install -r "<installed-skill-dir>/requirements.txt"` so the post-processing scripts work.
+For either path, replace `<installed-skill-dir>` with the directory containing `SKILL.md` and `requirements.txt`. Install the dependencies and recommended fonts.
+
+```bash
+python3 -m pip install -r "<installed-skill-dir>/requirements.txt"
+python3 "<installed-skill-dir>/scripts/font_assets.py" install
+```
 
 Neither path carries a `.git` directory, so `git describe` cannot report the version. The installed release is recorded in the `metadata.version` field of the skill's own `SKILL.md` frontmatter.
 
@@ -130,18 +135,20 @@ Yes. PPT Master declares its dependencies in `requirements.txt` and does not man
 - **Windows 11 on ARM** already has a native ARM64 Python installed and you want a dedicated standard x64 Python 3.10–3.14 environment for PPT Master (see [Windows Installation Guide](./windows-installation.md#pip-install-fails-building-a-package-from-source));
 - **You want project isolation** without modifying your system Python.
 
-Create the environment and install with its own `python` (replace `requirements.txt` with `"<installed-skill-dir>/requirements.txt"` for skill-only installs):
+From the repository root, create the environment and use its Python for both commands. For skill-only installs, use the paths in the [skill setup instructions](./getting-started.md#set-up-the-installation-and-working-folders). The recommended fonts are shared by your user account across virtual environments.
 
 ```bash
 # macOS / Linux
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python skills/ppt-master/scripts/font_assets.py install
 ```
 
 ```powershell
 # Windows (PowerShell)
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe skills/ppt-master/scripts/font_assets.py install
 ```
 
 You do **not** need to activate the virtual environment before launching your agent (including desktop apps). Agents invoke scripts via shell commands, so simply point the agent to the full path of the venv interpreter — `<venv>/bin/python` on macOS/Linux or `<venv>\Scripts\python.exe` on Windows — either at the start of a chat or in your working folder's `CLAUDE.md` / `AGENTS.md` (for example: "Run all PPT Master scripts with `/path/to/.venv/bin/python`"). If you update a Git clone with `update_repo.py`, run `update_repo.py` with that same interpreter so dependency syncs stay inside the virtual environment.

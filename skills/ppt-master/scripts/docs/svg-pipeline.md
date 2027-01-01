@@ -1539,12 +1539,46 @@ Behavior:
   no Latin face is named), and a generic family fills `latin` only when it
   precedes every named face. Curated OFL-1.1 TrueType faces (`scripts/font_catalog.json`)
   and Office 365 cloud faces export verbatim without silent fallback downgrades.
-- Curated font cache & PowerPoint EOT embedding:
-  - External cache: `scripts/font_assets.py {list,sync,verify}` manages verified
-    OFL-1.1 TrueType sources in `~/.cache/ppt-master/fonts/` (override via
-    `PPT_MASTER_FONT_CACHE_DIR`, always outside Git; set `PPT_MASTER_FONT_OFFLINE=1`
-    or pass `--no-font-download` for offline runs). Downloads write atomically and
-    verify byte size, SHA-256, TrueType `glyf` outlines, and `OS/2.fsType == 0`.
+- Curated fonts and PowerPoint EOT embedding
+  - **Recommended setup.** Run both commands from the repository root.
+
+    ```bash
+    pip install -r requirements.txt
+    python3 skills/ppt-master/scripts/font_assets.py install
+    ```
+
+    This installs 18 curated OFL-1.1 open-source families (23 TTFs, including
+    3 true italics) for the current user without admin rights. The full fonts
+    allow a 1:1 font match across raw SVGs, Live Preview, PowerPoint, WPS and
+    Keynote, including new characters typed beyond the embedded subset.
+    PPTX export still embeds lightweight EOT v2.1 subsets by default if you
+    skip local installation.
+  - **Selection and offline use.** `font_assets.py install` and `sync --install`
+    download missing sources before installation. Plain `sync` only populates
+    the cache. All three commands and `uninstall` accept `--font NAME [NAME ...]`.
+    Omit it for the full catalog, use `--font inter "Swei Gothic CJK SC"` for
+    both families including separate italic and bold sources, or select a
+    specific variant such as `--font inter-italic`. For offline use, pass
+    `--no-download` to `install` or `sync`, pass `--no-font-download` to
+    `svg_to_pptx.py`, or set `PPT_MASTER_FONT_OFFLINE=1`.
+  - **User destinations.** macOS uses `~/Library/Fonts/ppt-master/`. Linux uses
+    `$XDG_DATA_HOME/fonts/ppt-master/` (default `~/.local/share/fonts/ppt-master/`)
+    and refreshes Fontconfig when available. Windows uses
+    `%LOCALAPPDATA%\Microsoft\Windows\Fonts` and registers each file under HKCU.
+    Use `--dest-dir DIR` for a custom directory. Reopen running apps if needed.
+  - **Removal.** Run `python3 skills/ppt-master/scripts/font_assets.py uninstall`
+    with the same cache and destination overrides. It removes only copies tracked
+    in the cache's `.installed-manifest.json` that still match the catalog SHA-256.
+    Pre-existing files, modified fonts and cached sources are preserved. Keep the
+    manifest until removal. Install and uninstall print one tab-separated row
+    per source with its ID, status (`installed`, `up-to-date`, `unavailable`,
+    `removed` or `skipped`) and destination path.
+  - **External cache.** `font_assets.py list` and `verify` inspect
+    `~/.cache/ppt-master/fonts/` without downloading. Override it with
+    `PPT_MASTER_FONT_CACHE_DIR` or `--cache-dir DIR` outside Git. Downloads
+    verify size and SHA-256 for both the release ZIP (when present) and the TTF.
+    Only the named member is read. Atomic installation requires TrueType
+    `glyf` outlines and `OS/2.fsType` of 0 (installable) or 8 (editable).
   - Embedding CLI: `svg_to_pptx.py --font-embed {subset,editable,full,none}`
     (default `subset`) embeds only curated OFL-1.1 faces actually rendered by the
     deck as uncompressed W3C EOT v2.1 `ppt/fonts/fontN.fntdata` parts (subsetting
@@ -1871,9 +1905,10 @@ Garamond for bundled per-glyph advance measurements from
 `svg_to_pptx/drawingml/font_advances.json` in regular, bold, italic, and
 bold-italic styles; Tahoma and Segoe UI carry regular and bold only (Segoe UI is
 measured from Selawik, Microsoft's OFL metric-compatible replacement).
-Arial Black uses one measured upright face for regular and bold. Expect a
-missing style or another family to keep the class-average estimate, with the
-existing fixed advances for monospaced faces.
+Arial Black uses one measured upright face for regular and bold. Curated
+families use measured `hmtx` advances for available weights and dedicated
+italic faces. Synthesized italics reuse the corresponding upright advances.
+Missing measurements fall back to class estimates or fixed monospace widths.
 
 - `measure` prints one `width<TAB>text` line per input, or a JSON array with
   `--json`.

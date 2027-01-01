@@ -41,6 +41,7 @@ class ResolvedFontFace:
     availability: str = "unknown"
     real_weights: tuple[int, ...] = ()
     file_sha256: str | None = None
+    italic: bool = False  # True only for a dedicated italic source.
 
 
 @cache
@@ -53,32 +54,36 @@ def load_font_catalog() -> dict[str, dict]:
 
 
 @cache
-def _face_index() -> dict[tuple[str, int | None], tuple[dict, str]]:
+def _face_index() -> dict[tuple[str, int | None, bool], tuple[dict, str]]:
     """Index aliases and separate static files without relying on file order."""
     index = {}
     for entry in load_font_catalog().values():
         family = entry["family"]
+        italic = entry.get("style") == "italic"
         # Only static sources have a file per weight. A variable font's
         # weight_class describes the axis default, which may be as low as 100.
         static_weight = None if entry.get("axes") else entry.get("weight_class")
         for name in (family, *entry.get("aliases", ())):
             key = name.casefold()
-            index[key, static_weight] = entry, family
-            if static_weight == 400:
-                index[key, None] = entry, family
+            index[key, static_weight, italic] = entry, family
+            # A shared name defaults to Regular. A Bold-only alias keeps its source.
+            if static_weight == 400 or (key, None, italic) not in index:
+                index[key, None, italic] = entry, family
             for variant in entry.get("named_weights", {}):
                 spelling = name + variant.removeprefix(family)
-                index[spelling.casefold(), None] = entry, variant
+                index[spelling.casefold(), None, italic] = entry, variant
     return index
 
 
 @lru_cache(maxsize=512)
-def resolve_font_face(family: str, weight: int | None = None) -> ResolvedFontFace:
+def resolve_font_face(family: str, weight: int | None = None, italic: bool = False) -> ResolvedFontFace:
     """Resolve a name or alias, preserving named instances and unknown faces."""
     name = family.strip().strip("'\"").strip()
     key = name.casefold()
     index = _face_index()
-    match = index.get((key, weight)) or index.get((key, None))
+    match = index.get((key, weight, italic)) or index.get((key, None, italic))
+    if match is None and italic:
+        return resolve_font_face(family, weight)
     if match is None:
         return ResolvedFontFace(
             requested_family=family, family=name, base_family=name,
@@ -89,6 +94,8 @@ def resolve_font_face(family: str, weight: int | None = None) -> ResolvedFontFac
     weights = (named_weight,) if named_weight else tuple(entry["real_weights"])
     if weight is None:
         weight = 400 if 400 in weights else weights[0]
+        if not entry.get("axes"):
+            weight = entry.get("weight_class", weight)
     return ResolvedFontFace(
         requested_family=family,
         family=exported,
@@ -100,12 +107,13 @@ def resolve_font_face(family: str, weight: int | None = None) -> ResolvedFontFac
         availability=entry["availability"],
         real_weights=weights,
         file_sha256=entry.get("sha256"),
+        italic=italic,
     )
 
 
-def catalog_entry_for_family(family: str, weight: int | None = None) -> dict | None:
+def catalog_entry_for_family(family: str, weight: int | None = None, italic: bool = False) -> dict | None:
     """Look up the source record for a family, alias or named instance."""
-    face = resolve_font_face(family, weight)
+    face = resolve_font_face(family, weight, italic)
     return load_font_catalog().get(face.catalog_id) if face.catalog_id else None
 
 

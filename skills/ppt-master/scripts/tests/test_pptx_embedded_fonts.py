@@ -70,7 +70,7 @@ class EmbeddedFontTests(unittest.TestCase):
         report.parent.mkdir(parents=True, exist_ok=True)
         report.write_text(json.dumps({"sourceDocument": {"embeddedFonts": descriptor}}), encoding="utf-8")
 
-    def _pin_cache(self) -> None:
+    def _pin_cache(self, *additional_sources: str) -> None:
         cache = self.root / "fonts"
         cache.mkdir()
         builder = FontBuilder(1000, isTTF=True)
@@ -86,11 +86,14 @@ class EmbeddedFontTests(unittest.TestCase):
         builder.setupPost()
         builder.setupFvar([("wght", 100, 100, 900, "Weight")], [])
         builder.setupGvar({})
-        buffer = io.BytesIO()
-        builder.save(buffer)
-        data = buffer.getvalue()
-        for source in ("inter", "noto-serif-sc"):
+        for source in ("inter", "noto-serif-sc", *additional_sources):
             entry = load_font_catalog()[source]
+            # Distinct advance widths expose accidental relabeling of upright outlines.
+            width = 620 if entry.get("style") == "italic" else 500
+            builder.font["hmtx"][cmap[65]] = (width, 0)
+            buffer = io.BytesIO()
+            builder.save(buffer)
+            data = buffer.getvalue()
             (cache / entry["filename"]).write_bytes(data)
             pin = patch.dict(entry, bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
             pin.start()
@@ -173,6 +176,37 @@ class EmbeddedFontTests(unittest.TestCase):
                                 self.assertIn(ord("é"), codes)
                                 self.assertEqual(ord("龘") in codes, mode == "full")
                                 self.assertEqual(ord("甲") in codes, cjk or mode == "full")
+
+    def test_italic_and_bold_italic_use_the_dedicated_variable_sources(self) -> None:
+        self._pin_cache("inter-italic", "source-serif-4-italic", "playfair-display-italic")
+        families = ("Inter", "Source Serif 4", "Playfair Display")
+        text = '<text x="30" y="50" font-family="Inter">A</text>' + "".join(
+            f'<text x="30" y="{100 + i * 80}" font-family="{family}" font-style="italic">'
+            'A<tspan font-weight="bold">A</tspan></text>'
+            for i, family in enumerate(families)
+        )
+        warnings = []
+        path = self._build(text, font_embed="subset", font_warnings=warnings)
+        self.assertEqual(warnings, [])
+        with ZipFile(path) as archive:
+            root = ET.fromstring(archive.read("ppt/presentation.xml"))
+            rels = ET.fromstring(archive.read("ppt/_rels/presentation.xml.rels"))
+            targets = {r.get("Id"): "ppt/" + r.get("Target") for r in rels if r.get("Type") == FONT_REL_TYPE}
+            self.assertEqual(len(targets), 7)
+            slots = {e[0].get("typeface"): list(e)[1:] for e in root.iter(f"{{{PML_NS}}}embeddedFont")}
+            self.assertCountEqual(slots, families)
+            for family, entries in slots.items():
+                expected = (["regular"] if family == "Inter" else []) + ["italic", "boldItalic"]
+                self.assertEqual([node.tag.split("}")[-1] for node in entries], expected)
+                for node, style in zip(entries, expected):
+                    data = archive.read(targets[node.get(f"{{{REL_NS}}}id")])
+                    size = struct.unpack_from("<I", data, 4)[0]
+                    italic = style != "regular"
+                    self.assertEqual(data[27], int(italic))
+                    with TTFont(io.BytesIO(data[-size:])) as font:
+                        self.assertNotIn("fvar", font)
+                        self.assertEqual(font["OS/2"].usWeightClass, 700 if style == "boldItalic" else 400)
+                        self.assertEqual(font["hmtx"][font.getBestCmap()[65]][0], 620 if italic else 500)
 
     def test_preserved_family_gets_only_missing_slots(self) -> None:
         self._pin_cache()

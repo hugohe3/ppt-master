@@ -378,6 +378,70 @@ class PreflightTests(unittest.TestCase):
         self.assertTrue(report.ok)
         self.assertTrue(any("pdftoppm" in w and "PyMuPDF" in w for w in report.warnings))
 
+    def test_curated_fonts_warn_by_default_and_block_only_when_required(self) -> None:
+        def ok_version(name: str) -> str:
+            return "99.0.0"
+
+        def ok_import(name: str) -> object:
+            return types.SimpleNamespace(
+                Path=object, PathOp=object, PathVerb=object,
+                FillType=object, PathOpsError=Exception, op=object, simplify=object,
+            )
+
+        def missing_fonts(py_exec: str) -> dict[str, object]:
+            return {
+                "total": 23, "cached": 10, "installed": 0,
+                "missing_cached": ["fredoka"], "missing_installed": ["fredoka"],
+                "dest_dir": "/tmp/fonts",
+                "install_command": f"{py_exec} font_assets.py install",
+            }
+
+        def cached_only_fonts(py_exec: str) -> dict[str, object]:
+            return {
+                "total": 23, "cached": 23, "installed": 0,
+                "missing_cached": [], "missing_installed": ["fredoka"],
+                "dest_dir": "/tmp/fonts",
+                "install_command": f"{py_exec} font_assets.py install",
+            }
+
+        def complete_fonts(py_exec: str) -> dict[str, object]:
+            return {
+                "total": 23, "cached": 23, "installed": 23,
+                "missing_cached": [], "missing_installed": [],
+                "dest_dir": "/tmp/fonts",
+                "install_command": f"{py_exec} font_assets.py install",
+            }
+
+        warn_report = preflight.check_environment(
+            profile="quick", version_getter=ok_version, importer=ok_import, font_probe=missing_fonts,
+        )
+        self.assertTrue(warn_report.ok)
+        self.assertTrue(any("font_assets.py install" in w and "0/23" in w for w in warn_report.warnings))
+        self.assertEqual(warn_report.to_dict()["curated_fonts"]["installed"], 0)
+
+        cached_report = preflight.check_environment(
+            profile="quick", version_getter=ok_version, importer=ok_import, font_probe=cached_only_fonts,
+        )
+        self.assertTrue(cached_report.ok)
+        self.assertTrue(any("EOT subsets" in w for w in cached_report.warnings))
+
+        strict_report = preflight.check_environment(
+            profile="quick", capabilities=("fonts",),
+            version_getter=ok_version, importer=ok_import, font_probe=missing_fonts,
+        )
+        self.assertFalse(strict_report.ok)
+        self.assertEqual([item.package for item in strict_report.missing], ["curated-ofl-fonts"])
+        rendered = preflight.format_report(strict_report)
+        self.assertIn("[BLOCKED]", rendered)
+        self.assertIn("font_assets.py install", rendered)
+
+        clean_report = preflight.check_environment(
+            profile="quick", capabilities=("fonts",),
+            version_getter=ok_version, importer=ok_import, font_probe=complete_fonts,
+        )
+        self.assertTrue(clean_report.ok)
+        self.assertFalse(any("Curated OFL fonts" in w for w in clean_report.warnings))
+
     def test_format_cli_command_uses_windows_quoting_without_single_quotes(self) -> None:
         win_plain = pm_commands.format_cli_command(
             [r"C:\venv\Scripts\python.exe", "-m", "pip", "install"], platform="win32",

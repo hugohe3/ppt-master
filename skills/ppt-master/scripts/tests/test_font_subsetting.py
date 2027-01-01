@@ -193,10 +193,37 @@ class FontSubsettingTests(unittest.TestCase):
         with _open_payload(full) as font:
             self.assertEqual(set(font.getBestCmap()), set(map(ord, _TEXT)))
 
-    def test_reject_non_installable_and_missing_tools(self) -> None:
-        _write_font(self.path, fs_type=2)
-        with self.assertRaisesRegex(ValueError, "fsType"):
-            build_embedded_eot_font(self.path, "Inter", 400, False, {65})
+    def test_smiley_oblique_outlines_embed_as_editable_regular(self) -> None:
+        _write_font(self.path, fs_type=8)
+        with TTFont(self.path) as source:
+            source["head"].macStyle = 2
+            source["OS/2"].fsSelection = 1
+            source["post"].italicAngle = -8
+            source.save(self.path)
+        data = build_embedded_eot_font(self.path, "Smiley Sans", 400, False, {65})
+        self.assertIsNone(eot_header_error(data))
+        self.assertEqual(struct.unpack_from("<BBIHH", data, 26), (0x86, 0, 400, 8, 0x504C))
+        with _open_payload(data) as font:
+            self.assertEqual(font["OS/2"].fsType, 8)
+            self.assertEqual(font["OS/2"].fsSelection, 0x40)
+            self.assertEqual(font["head"].macStyle, 0)
+            self.assertEqual(font["post"].italicAngle, 0)
+            self.assertEqual(font["name"].getDebugName(1), "Smiley Sans")
+            self.assertEqual(font["name"].getDebugName(2), "Regular")
+
+    def test_display_pitch_and_charset(self) -> None:
+        for family, pitch, charset in (
+            ("ZCOOL KuaiLe", 34, 134), ("LXGW Marker Gothic", 34, 134),
+            ("Swei Gothic CJK SC", 34, 134), ("Smiley Sans", 34, 134), ("ZCOOL XiaoWei", 18, 134),
+            ("Ma Shan Zheng", 18, 134), ("KaiTi", 18, 134), ("Fredoka", 34, 0), ("Playfair Display", 18, 0),
+        ):
+            self.assertEqual((pitch_family(family), windows_charset(family)), (pitch, charset), family)
+
+    def test_reject_restricted_embedding_and_missing_tools(self) -> None:
+        for fs_type in (2, 4, 0x100, 0x200, 0x108, 0x8000):
+            _write_font(self.path, fs_type=fs_type)
+            with self.subTest(fs_type=fs_type), self.assertRaisesRegex(ValueError, "fsType"):
+                build_embedded_eot_font(self.path, "Inter", 400, False, {65})
         with patch.dict(sys.modules, {"fontTools": None}):
             with self.assertRaisesRegex(FontSubsettingUnavailableError, "fonttools"):
                 build_embedded_eot_font(self.path, "Inter", 400, False, {65})

@@ -58,9 +58,10 @@ class FontCatalogTests(unittest.TestCase):
         records = json.loads((SCRIPTS / "font_catalog.json").read_text(encoding="utf-8"))["fonts"]
         self.assertEqual(len(catalog), len(records))
         curated = [entry for entry in records if entry["availability"] == "curated-ofl"]
-        self.assertEqual(len(curated), 13)
-        self.assertEqual(len({entry["family"] for entry in curated}), 12)
-        self.assertEqual(len({entry["sha256"] for entry in curated}), 13)
+        self.assertEqual(len(curated), 23)
+        self.assertEqual(len({entry["family"] for entry in curated}), 18)
+        self.assertEqual(len({entry["sha256"] for entry in curated}), len(curated))
+        self.assertEqual(len({entry["filename"] for entry in curated}), len(curated))
         for entry in records:
             with self.subTest(source=entry["id"]):
                 self.assertTrue(entry["scripts"])
@@ -71,15 +72,24 @@ class FontCatalogTests(unittest.TestCase):
                 if entry["availability"] != "curated-ofl":
                     self.assertNotIn("url", entry)
                     continue
-                self.assertEqual((entry["license"], entry["outline"], entry["fs_type"]),
-                                 ("OFL-1.1", "truetype", 0))
+                self.assertEqual((entry["license"], entry["outline"]), ("OFL-1.1", "truetype"))
+                self.assertEqual(entry["fs_type"], 8 if entry["id"] == "smiley-sans" else 0)
                 url = urlsplit(entry["url"])
                 self.assertEqual(url.scheme, "https")
-                self.assertEqual(unquote(url.path.split("/")[-1]), entry["filename"])
+                if "archive_member" in entry:
+                    self.assertTrue(url.path.endswith(".zip"))
+                    self.assertEqual(entry["archive_member"], entry["filename"])
+                    self.assertGreater(entry["archive_bytes"], 0)
+                    self.assertRegex(entry["archive_sha256"], r"^[0-9a-f]{64}$")
+                else:
+                    self.assertEqual(unquote(url.path.split("/")[-1]), entry["filename"])
                 self.assertTrue(entry["filename"].endswith(".ttf"))
                 self.assertGreater(entry["bytes"], 0)
                 self.assertRegex(entry["sha256"], r"^[0-9a-f]{64}$")
-                self.assertEqual(catalog_entry_for_family(entry["family"], entry["weight_class"]), entry)
+                for name in (entry["family"], *entry.get("aliases", ())):
+                    self.assertEqual(catalog_entry_for_family(
+                        name, entry["weight_class"], italic=entry.get("style") == "italic",
+                    ), entry)
                 if entry["axes"]:
                     low, default, high = entry["axes"]["wght"]
                     self.assertEqual(entry["weight_class"], default)
@@ -117,6 +127,35 @@ class FontCatalogTests(unittest.TestCase):
         self.assertEqual(resolve_font_face("IBM Plex Mono", 700).catalog_id, "ibm-plex-mono-bold")
         self.assertEqual(resolve_font_face("DengXian Light").weight, 300)
         self.assertIsNone(catalog_entry_for_family("Example Custom Font"))
+
+    def test_italic_sources_and_upright_fallbacks(self) -> None:
+        for family in ("Source Serif 4", "Playfair Display", "Inter"):
+            for weight in (None, 400, 575, 700):
+                with self.subTest(family=family, weight=weight):
+                    regular = resolve_font_face(family, weight)
+                    italic = resolve_font_face(family, weight, italic=True)
+                    self.assertFalse(regular.italic)
+                    self.assertTrue(italic.italic)
+                    self.assertEqual(italic.catalog_id, regular.catalog_id + "-italic")
+                    self.assertNotEqual(italic.file_sha256, regular.file_sha256)
+                    self.assertEqual((italic.family, italic.weight), (family, weight or 400))
+                    self.assertTrue(face_has_real_weight(italic, 575))
+                    self.assertEqual(catalog_entry_for_family(family, weight, True)["id"], italic.catalog_id)
+        for name in ("Fredoka", "得意黑", "IBM Plex Mono", "思源宋体 Medium", "Arial", "Unknown"):
+            for weight in (None, 700):
+                self.assertEqual(resolve_font_face(name, weight, True), resolve_font_face(name, weight))
+
+    def test_swei_static_aliases_select_the_intended_source(self) -> None:
+        for name in ("Swei Gothic CJK SC", "狮尾圆体", "獅尾圓體", "狮尾圆体 SC", "獅尾圓體SC"):
+            with self.subTest(name=name):
+                self.assertEqual(resolve_font_face(name).catalog_id, "swei-gothic-cjk-sc")
+                self.assertEqual(resolve_font_face(name, 700, True).catalog_id, "swei-gothic-cjk-sc-bold")
+                self.assertTrue(face_has_real_weight(name, 700))
+                self.assertFalse(face_has_real_weight(name, 500))
+        for suffix, weight in (("Regular", 400), ("Bold", 700)):
+            face = resolve_font_face("Swei Gothic CJK SC " + suffix)
+            self.assertEqual((face.family, face.weight), ("Swei Gothic CJK SC", weight))
+            self.assertEqual(face.catalog_id, resolve_font_face(face.family, weight).catalog_id)
 
     def test_availability_distinguishes_target_platform_from_office_and_ofl(self) -> None:
         tiers = {
@@ -268,8 +307,11 @@ class FontMetricTests(unittest.TestCase):
                 continue
             with self.subTest(source=entry["id"]):
                 weight = str(entry["weight_class"])
-                metrics = font_vertical_metrics(entry["family"], weight)
+                style = entry.get("style", "normal")
+                metrics = font_vertical_metrics(entry["family"], weight, style)
                 self.assertEqual(metrics["sha256"], entry["sha256"])
+                if style == "italic":
+                    self.assertEqual(font_vertical_metrics(entry["family"], "bold", style), metrics)
                 self.assertEqual(metrics["units_per_em"], entry["units_per_em"])
                 self.assertEqual(metrics["hhea"][:2], [entry["ascent"], entry["descent"]])
                 self.assertEqual(len(metrics["hhea"]), 3)

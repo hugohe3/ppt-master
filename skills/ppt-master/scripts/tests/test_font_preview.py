@@ -139,6 +139,20 @@ class FontPreviewTests(unittest.TestCase):
         self.assertNotIn("@font-face", saved)
         self.assertNotIn("/fonts/", saved)
 
+    def test_inline_styles_use_the_cached_italic_source_only_for_italic_runs(self) -> None:
+        svg = (
+            '<svg><text font-family="Inter">A<tspan font-style="italic">B</tspan></text>'
+            '<text font-family="Fredoka" font-style="italic">C</text></svg>'
+        )
+        faces = server._preview_faces(ET.fromstring(svg))
+        paths = {face.catalog_id: self.cache / load_font_catalog()[face.catalog_id]["filename"] for face in faces}
+        self.assertEqual(set(paths), {"inter", "inter-italic", "fredoka"})
+        with patch.object(server, "ensure_fonts_for_faces", return_value=paths):
+            css = ET.fromstring(server._inline_fonts(svg, faces)).findtext("style")
+        self.assertEqual(css.count("@font-face"), 3)
+        self.assertEqual(css.count("font-style:italic"), 1)
+        self.assertIn(quote(paths["inter-italic"].name) + '");font-weight:100 900;font-style:italic', css)
+
     def _overlay(self, env):
         overlay = Path(env["FONTCONFIG_FILE"])
         self.assertEqual(ET.parse(overlay).findtext("dir"), str(self.cache.resolve()))

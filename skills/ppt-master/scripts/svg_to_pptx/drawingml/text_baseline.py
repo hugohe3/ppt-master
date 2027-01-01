@@ -51,10 +51,11 @@ def font_vertical_metrics(
     face_style = 'bold' if bold else 'regular'
     if style == 'italic':
         face_style = 'bold-italic' if bold else 'italic'
-    # A synthesized italic keeps its real bold face when one is available.
+    # A variable italic source supplies both italic weights without a separate bold file.
     return (
         faces.get(face_style)
         or (faces.get('bold') if bold else None)
+        or (faces.get('italic') if style == 'italic' else None)
         or faces.get('regular')
     )
 

@@ -390,12 +390,12 @@ class PreviewIntegrationTests(unittest.TestCase):
         with zipfile.ZipFile(deck, "w"):
             pass
 
-        def convert(soffice, pptx, work, fmt):
+        def convert(soffice, pptx, work, fmt, *, fonts=None):
             pdf = work / "deck.pdf"
             pdf.write_bytes(b"PDF")
             return pdf
 
-        def render(pdf, dpi, engine):
+        def render(pdf, dpi, engine, *, fonts=None):
             path = pdf.parent / "slide-1.png"
             path.write_bytes(self.original)
             return [path]
