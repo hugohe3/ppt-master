@@ -80,6 +80,7 @@ from _conversion_profile import (  # noqa: E402
 )
 from _image_validation import (  # noqa: E402
     detect_image_format,
+    image_manifest_format,
     read_bounded_response,
     sanitize_url_for_log,
 )
@@ -598,7 +599,7 @@ def download_and_rewrite_images(
                     raise
                 raw_content_type = resp.headers.get("Content-Type", "")
                 body = read_bounded_response(resp)
-                detected_ext, asset_kind, invalid_payload = detect_image_format(body, raw_content_type)
+                detected_ext, _, invalid_payload = detect_image_format(body, raw_content_type)
                 if invalid_payload or not detected_ext:
                     print(f"   [WARN] Skip image {sanitize_url_for_log(abs_url)}: {invalid_payload}",
                           file=sys.stderr)
@@ -632,9 +633,7 @@ def download_and_rewrite_images(
                     "index": len(manifest_by_filename) + 1,
                     "filename": saved_name,
                     "original_filename": converted_from or saved_name,
-                    "asset_kind": asset_kind or "bitmap",
-                    "svg_renderable": True,
-                    "pptx_native_supported": True,
+                    **image_manifest_format(local_path.suffix),
                     "source_kind": "web_image",
                     "source_url": abs_url,
                     "source_page_url": page_url,

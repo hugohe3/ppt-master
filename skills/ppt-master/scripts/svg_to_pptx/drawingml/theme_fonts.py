@@ -13,6 +13,7 @@ from xml.etree import ElementTree as ET
 from language_tags import language_base, language_uses_rtl
 from project_management.project_specs import parse_spec_lock
 from slide_roster import discover_slide_svgs
+from svg_xml import read_svg_root
 
 from .text_properties import _resolve_font_sizes, iter_visible_text_styles
 from .utils import (
@@ -177,7 +178,7 @@ def infer_master_text_style_spec(
     placeholder_types = _TITLE_PLACEHOLDER_TYPES | _BODY_PLACEHOLDER_TYPES
     for svg_path in svg_files:
         try:
-            root = ET.parse(svg_path).getroot()
+            root = read_svg_root(svg_path)
         except (OSError, ET.ParseError) as exc:
             raise ThemeFontError(
                 f"Cannot infer Master text defaults from {svg_path}: {exc}"
@@ -298,7 +299,7 @@ def load_theme_font_spec_from_pages(
         svg_files = discover_slide_svgs(project_path / "svg_output")
     for index, page in enumerate(svg_files):
         try:
-            root = ET.parse(page).getroot()
+            root = read_svg_root(page)
         except ET.ParseError:
             continue
         except OSError as exc:

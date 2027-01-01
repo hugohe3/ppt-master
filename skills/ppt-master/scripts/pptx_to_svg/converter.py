@@ -679,6 +679,7 @@ def convert_pptx_to_svg(
         # Layered mode: also render each master / layout once.
         if emit_layered:
             _convert_inheritance_parts(pkg, default_theme, options, result)
+        result.diagnostics.extend(pkg.diagnostics)
         if options.roundtrip:
             result.native_structure = _roundtrip_native_structure(pkg, pptx_path)
             result.source_pptx_path = pptx_path

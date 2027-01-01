@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import io
 import re
 from pathlib import Path
 from urllib.parse import unquote, unquote_to_bytes, urlsplit
@@ -59,7 +60,7 @@ _SVG_CSS_URL_ATTRIBUTES = frozenset({
     'style',
 })
 _SVG_DIRECT_RESOURCE_ATTRIBUTES = frozenset({'poster', 'src'})
-_SVG_DATA_URI_DEPTH_LIMIT = 8
+SVG_DATA_URI_DEPTH_LIMIT = 8
 _SVG_EXTERNAL_DOCTYPE_RE = re.compile(
     br'<!DOCTYPE\b[^>]*\b(?:PUBLIC|SYSTEM)\b',
     re.IGNORECASE | re.DOTALL,
@@ -104,10 +105,23 @@ def icon_dir_for_svg(svg_path: Path) -> Path:
     return icon_dir_for_project(project_root_for_svg_path(svg_path))
 
 
+def is_data_uri(value: str) -> bool:
+    """Match the scheme without case-folding a potentially large payload."""
+    return value[:5].lower() == 'data:'
+
+
+def decode_data_uri_payload(header: str, payload: str) -> bytes:
+    """Remove the URI fragment before unescaping bytes and checking Base64."""
+    data = unquote_to_bytes(payload.partition('#')[0])
+    if any(token.strip().lower() == 'base64' for token in header.split(';')[1:]):
+        return base64.b64decode(data, validate=True)
+    return data
+
+
 def _decode_svg_data_uri(raw: str) -> tuple[bytes | None, str | None]:
     """Decode an SVG data URI; return ``(None, None)`` for other media."""
     value = raw.strip().strip('\'"')
-    if not value.lower().startswith('data:'):
+    if not is_data_uri(value):
         return None, None
     header, separator, payload = value.partition(',')
     media_type = header[5:].split(';', 1)[0].strip().lower()
@@ -115,16 +129,8 @@ def _decode_svg_data_uri(raw: str) -> tuple[bytes | None, str | None]:
         return None, None
     if not separator:
         return None, 'invalid embedded SVG data URI'
-    is_base64 = any(
-        token.strip().lower() == 'base64'
-        for token in header.split(';')[1:]
-    )
     try:
-        decoded = (
-            base64.b64decode(payload, validate=True)
-            if is_base64
-            else unquote_to_bytes(payload)
-        )
+        decoded = decode_data_uri_payload(header, payload)
     except (ValueError, binascii.Error):
         return None, 'invalid embedded SVG data URI'
     return decoded, None
@@ -137,7 +143,7 @@ def _svg_reference_error(raw: str, depth: int) -> str | None:
         return 'empty resource reference'
     if value.startswith('#'):
         return None
-    if not value.lower().startswith('data:'):
+    if not is_data_uri(value):
         return f'unpackaged external resource {value!r}'
 
     nested_svg, decode_error = _decode_svg_data_uri(value)
@@ -145,7 +151,7 @@ def _svg_reference_error(raw: str, depth: int) -> str | None:
         return decode_error
     if nested_svg is None:
         return None
-    if depth >= _SVG_DATA_URI_DEPTH_LIMIT:
+    if depth >= SVG_DATA_URI_DEPTH_LIMIT:
         return 'embedded SVG resource nesting exceeds the safety limit'
     nested_error = _svg_image_payload_error(nested_svg, depth + 1)
     if nested_error is None:
@@ -153,50 +159,42 @@ def _svg_reference_error(raw: str, depth: int) -> str | None:
     return f'embedded SVG resource is not closed: {nested_error}'
 
 
-def _xml_stylesheet_error(raw_bytes: bytes, depth: int) -> str | None:
-    """Return an external XML stylesheet processing-instruction error."""
-    parser = ET.XMLPullParser(events=('pi',))
+def parse_svg_image(raw_bytes: bytes, depth: int = 0) -> ET.Element:
+    """Parse an image and check external dependencies outside its root element."""
+    if _SVG_EXTERNAL_DOCTYPE_RE.search(raw_bytes):
+        raise ValueError('unpackaged external XML doctype')
     try:
-        parser.feed(raw_bytes)
-        parser.close()
-    except ET.ParseError:
-        return None
-    for _event, instruction in parser.read_events():
+        parser = ET.iterparse(io.BytesIO(raw_bytes), events=('pi',))
+        instructions = list(parser)
+    except (ET.ParseError, LookupError, ValueError) as exc:
+        raise ValueError(f'invalid SVG XML: {exc}') from exc
+    if parser.root.tag != f'{{{_SVG_NAMESPACE}}}svg':
+        raise ValueError('root must use the SVG namespace')
+    for _event, instruction in instructions:
         text = (instruction.text or '').strip()
         if not text.lower().startswith('xml-stylesheet'):
             continue
         match = _XML_STYLESHEET_HREF_RE.search(text)
         if match is None:
-            return 'XML stylesheet processing instruction lacks href'
+            raise ValueError('XML stylesheet processing instruction lacks href')
         reference_error = _svg_reference_error(match.group(2), depth)
         if reference_error is not None:
-            return f'XML stylesheet is not closed: {reference_error}'
-    return None
+            raise ValueError(f'XML stylesheet is not closed: {reference_error}')
+    return parser.root
 
 
 def _svg_image_payload_error(raw_bytes: bytes, depth: int) -> str | None:
     """Return why one SVG image payload is not a closed packaged resource."""
-    if _SVG_EXTERNAL_DOCTYPE_RE.search(raw_bytes):
-        return 'unpackaged external XML doctype'
-    try:
-        root = ET.fromstring(raw_bytes)
-    except ET.ParseError as exc:
-        return f'invalid SVG XML: {exc}'
-    if root.tag != f'{{{_SVG_NAMESPACE}}}svg':
-        return 'root must use the SVG namespace'
-
     from pptx_to_svg.preset_shorthand import reject_preset_shorthands
     from svg_xml import reject_boolean_stubs
 
     try:
+        root = parse_svg_image(raw_bytes, depth)
         reject_boolean_stubs(root, source='SVG image')
         reject_preset_shorthands(root, source='SVG image')
     except ValueError as exc:
         return str(exc)
 
-    stylesheet_error = _xml_stylesheet_error(raw_bytes, depth)
-    if stylesheet_error is not None:
-        return stylesheet_error
     for elem in root.iter():
         tag = str(elem.tag).rsplit('}', 1)[-1]
         for raw_name, raw_value in elem.attrib.items():

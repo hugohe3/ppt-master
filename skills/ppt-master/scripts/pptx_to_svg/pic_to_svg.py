@@ -133,9 +133,11 @@ def convert_blip_fill(
         if candidate_bytes is None:
             failures.append(f"{rel_id}: missing {candidate}")
             continue
-        if Path(candidate).suffix.lower() == ".svg" and not _is_valid_svg_media(candidate_bytes):
-            failures.append(f"{rel_id}: invalid SVG media {candidate}")
-            continue
+        if Path(candidate).suffix.lower() == ".svg":
+            error = _svg_media_error(candidate_bytes)
+            if error is not None:
+                failures.append(f"{rel_id}: invalid SVG media {candidate}: {error}")
+                continue
         target = candidate
         img_bytes = candidate_bytes
         break
@@ -171,6 +173,12 @@ def convert_blip_fill(
     if strict and diagnostics:
         details = "; ".join(item.message for item in diagnostics)
         raise ValueError(f"Cannot reproduce DrawingML picture effects: {details}")
+    if failures:
+        diagnostics.append(PictureDiagnostic(
+            code="picture-source-fallback",
+            message="; ".join(failures),
+            fallback=f"use the embedded image in {target}",
+        ))
     href = _build_href(filename, img_bytes, media_subdir, embed_inline)
 
     # srcRect: l/t/r/b in 1/100000ths (so 50000 = 50%).
@@ -349,13 +357,15 @@ def _unsupported_blip_effect_diagnostics(
 _OFFICE_VECTOR_EXTS = {".emf", ".wmf"}
 
 
-def _is_valid_svg_media(data: bytes) -> bool:
-    """Return whether one media part is a namespaced SVG document."""
+def _svg_media_error(data: bytes) -> str | None:
+    """Explain why an embedded SVG candidate cannot be used."""
     try:
         root = ET.fromstring(data)
-    except ET.ParseError:
-        return False
-    return root.tag == "{http://www.w3.org/2000/svg}svg"
+    except (ET.ParseError, LookupError, ValueError) as exc:
+        return str(exc)
+    if root.tag != "{http://www.w3.org/2000/svg}svg":
+        return "expected an SVG document root"
+    return None
 
 
 def _normalize_office_media(filename: str, img_bytes: bytes) -> tuple[str, bytes]:

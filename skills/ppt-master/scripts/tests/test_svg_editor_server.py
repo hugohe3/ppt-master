@@ -51,6 +51,24 @@ class SlideListCacheTests(unittest.TestCase):
             self.assertEqual(slide['annotation_count'], 0)
         self.assertEqual(second, first)
 
+    def test_bad_xml_encodings_are_isolated_to_their_slides(self) -> None:
+        svg = '<svg xmlns="http://www.w3.org/2000/svg"/>'
+        self.svg_path.write_text(svg, encoding='utf-8')
+        for number, encoding in enumerate(('x-foo', 'GBK'), start=2):
+            self.svg_path.with_name(f'{number:02d}.svg').write_text(
+                f'<?xml version="1.0" encoding="{encoding}"?>{svg}', encoding='utf-8',
+            )
+        for _ in range(2):
+            response = self.client.get('/api/slides')
+            self.assertEqual(response.status_code, 200)
+            normal, unknown, unsupported = response.get_json()['slides']
+            self.assertTrue(normal['ok'])
+            self.assertIn('x-foo', unknown['error'])
+            for slide in (unknown, unsupported):
+                self.assertFalse(slide['ok'])
+                self.assertTrue(slide['error'])
+                self.assertEqual(slide['annotation_count'], 0)
+
     def test_changed_mtime_refreshes_parse_status(self) -> None:
         self.svg_path.write_text('<svg><g>', encoding='utf-8')
         first = self._slide()

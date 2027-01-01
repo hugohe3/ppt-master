@@ -34,6 +34,7 @@ from pptx_transitions import (
     validate_seconds,
 )
 from slide_roster import discover_slide_svgs
+from svg_xml import read_svg_root
 
 from .drawingml.utils import SVG_NS
 from .pptx_package.narration import AUDIO_CONTENT_TYPES
@@ -214,7 +215,7 @@ def _names_title_block(group_id: str) -> bool:
 
 def scan_root_primitives(svg_path: Path) -> dict[str, str]:
     """Return id -> description for visible direct-root non-group elements."""
-    root = ET.parse(str(svg_path)).getroot()
+    root = read_svg_root(svg_path)
     primitives: dict[str, str] = {}
     for raw_child in root:
         child = effective_top_level(raw_child)
@@ -248,7 +249,7 @@ def scan_svg_targets(
     # The converter imports animation policy; defer this shared visibility scan.
     from .drawingml.converter import collect_hidden_visuals
 
-    root = ET.parse(str(svg_path)).getroot()
+    root = read_svg_root(svg_path)
     hidden_by_id = {id(element): reason for element, reason in collect_hidden_visuals(root)}
     targets: list[GroupTarget] = []
     anonymous_groups: list[str] = []
@@ -1723,11 +1724,14 @@ def validate_animation_config(
     authored = not (project_path / ROUNDTRIP_AUTHORING_DIR).is_dir()
     warnings = _animation_sound_path_errors(project_path, config, check_payload=authored)
     warnings.extend(_transition_sound_path_errors(project_path, config, check_payload=authored))
-    targets_by_slide, anonymous_groups = scan_project_targets(
-        project_path,
-        svg_files=svg_files,
-        include_hidden=True,
-    )
+    try:
+        targets_by_slide, anonymous_groups = scan_project_targets(
+            project_path,
+            svg_files=svg_files,
+            include_hidden=True,
+        )
+    except ET.ParseError as exc:
+        return [*warnings, f"Cannot read SVG animation targets: {exc}"]
     for item in anonymous_groups:
         warnings.append(f'{item} has no id and cannot be customized in animations.json')
 
@@ -2188,7 +2192,7 @@ def discover_morph_candidates(
     flat_lock = _lock_structure_mode(project_path) == 'flat'
     elems_by_slide: dict[str, dict[str, ET.Element]] = {}
     for svg_path in svg_files:
-        root = ET.parse(str(svg_path)).getroot()
+        root = read_svg_root(svg_path)
         slide_elems: dict[str, ET.Element] = {}
         for raw_child in root:
             child = effective_top_level(raw_child)

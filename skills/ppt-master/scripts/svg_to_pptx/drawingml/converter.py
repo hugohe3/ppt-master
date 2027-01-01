@@ -45,7 +45,7 @@ from svg_authoring_view import (
 )
 from svg_compatibility import normalize_single_child_group_filters
 from svg_finalize.icon_contract import preset_markers, reject_icon_presets, require_inlined_icons
-from svg_xml import is_svg_element, reject_fragment_stubs
+from svg_xml import is_svg_element, read_svg_root, reject_fragment_stubs
 
 from .connectors import resolve_connector_targets
 from .context import (
@@ -2279,8 +2279,11 @@ def convert_svg_to_slide_shapes(
                 f'{svg_path.name}: SVG source is outside resource root '
                 f'{resource_root}'
             ) from exc
-    tree = ET.parse(str(svg_path))
-    root = tree.getroot()
+    try:
+        root = read_svg_root(svg_path)
+    except ET.ParseError as exc:
+        raise SvgNativeConversionError(f'{svg_path.name}: invalid SVG XML: {exc}') from exc
+    tree = ET.ElementTree(root)
     _hydrate_native_payloads(root, svg_path)
     try:
         parse_project_svg_root(

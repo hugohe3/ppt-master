@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from xml.etree import ElementTree as ET
 from xml.parsers import expat
 
@@ -55,17 +56,31 @@ def is_svg_element(
     return local_name is None or tag == local_name
 
 
-def parse_expansion_svg(source: bytes, *, preserve_markup: bool = False) -> ET.Element:
-    """Check the host encoding before splicing UTF-8 fragments into the original bytes."""
+def parse_svg_source(source: bytes, *, preserve_markup: bool = False) -> tuple[ET.Element, str]:
+    """Parse project SVG bytes and return the same UTF-8 text for source checks."""
     try:
         text = source.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
-        raise ValueError("Save the SVG as UTF-8 before expanding") from exc
+        raise ValueError("Save the SVG as UTF-8") from exc
     declared = _XML_ENCODING_RE.match(text)
     if "\x00" in text or (declared and declared.group(1).lower() != "utf-8"):
-        raise ValueError("Save the SVG and its XML declaration as UTF-8 before expanding")
+        raise ValueError("Save the SVG and its XML declaration as UTF-8")
     parser = ET.XMLParser(target=ET.TreeBuilder(insert_comments=True, insert_pis=True)) if preserve_markup else None
-    root = ET.fromstring(source, parser=parser)
+    return ET.fromstring(source, parser=parser), text
+
+
+def read_svg_root(path: str | Path) -> ET.Element:
+    """Expose invalid project encodings through the XML parse error path."""
+    source = Path(path).read_bytes()
+    try:
+        return parse_svg_source(source)[0]
+    except (LookupError, ValueError) as exc:
+        raise ET.ParseError(str(exc)) from exc
+
+
+def parse_expansion_svg(source: bytes, *, preserve_markup: bool = False) -> ET.Element:
+    """Check the host document before splicing UTF-8 fragments into the original bytes."""
+    root, _ = parse_svg_source(source, preserve_markup=preserve_markup)
     if not is_svg_element(root, "svg"):
         raise ValueError("Expected an SVG document")
     return root

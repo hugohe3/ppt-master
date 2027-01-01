@@ -97,18 +97,16 @@ from _dispatcher import (  # noqa: E402
     PRESENTATION_SUFFIXES,
     build_conversion_command,
 )
+from _image_validation import (  # noqa: E402
+    BITMAP_IMAGE_SUFFIXES,
+    NATIVE_IMAGE_SUFFIXES as IMAGE_ASSET_SUFFIXES,
+)
 from _markdown_links import rewrite_local_asset_links  # noqa: E402
 from _text_encoding import decode_text_source, read_json_text  # noqa: E402
 
 SOURCE_DIRNAME = "sources"
 TEXT_SOURCE_SUFFIXES = {".md", ".markdown", ".txt"}
 TABLE_TEXT_SUFFIXES = {".csv", ".tsv"}
-BITMAP_IMAGE_SUFFIXES = {
-    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tiff", ".tif",
-}
-IMAGE_ASSET_SUFFIXES = BITMAP_IMAGE_SUFFIXES | {
-    ".emf", ".wmf", ".svg",
-}
 
 
 _IMPORT_LOCK_FILENAME = ".import-sources.lock"

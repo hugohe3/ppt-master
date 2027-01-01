@@ -61,6 +61,7 @@ if str(_SCRIPTS_DIR) not in sys.path:
 
 from console_encoding import configure_utf8_stdio  # noqa: E402
 from resource_paths import (  # noqa: E402
+    is_data_uri,
     resolve_external_image_reference,
     svg_data_uri_payload_error,
     svg_image_payload_error,
@@ -365,7 +366,7 @@ def _process_one_image(
     href = _get_href(image)
     if not href:
         return False, None
-    if href.lower().startswith('data:'):
+    if is_data_uri(href):
         payload_error = svg_data_uri_payload_error(href)
         if payload_error is not None:
             return False, payload_error
@@ -544,7 +545,7 @@ def count_office_vector_refs_in_svg(svg_path: str | Path) -> int:
             continue
         seen.add(ident)
         href = _get_href(image)
-        if not href or href.startswith('data:'):
+        if not href or is_data_uri(href):
             continue
         img_path = _resolve_image_path(href, svg_dir)
         if img_path and img_path.suffix.lower() in _OFFICE_VECTOR_EXTENSIONS:

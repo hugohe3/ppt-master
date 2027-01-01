@@ -82,7 +82,9 @@ from pptx_workspace import (  # noqa: E402
 )
 from project_management.spec_blocks import outline_mode  # noqa: E402
 from project_utils import normalize_canvas_format  # noqa: E402
+from resource_paths import is_data_uri  # noqa: E402
 from slide_roster import discover_slide_svgs  # noqa: E402
+from svg_xml import parse_svg_source, read_svg_root  # noqa: E402
 
 configure_utf8_stdio()
 
@@ -1379,9 +1381,8 @@ def _source_resource_audit(svg_files: list[Path]) -> dict[str, object]:
     external_images: list[dict[str, str]] = []
     for svg_path in svg_files:
         try:
-            content = svg_path.read_text(encoding='utf-8')
-            root = ET.fromstring(content)
-        except (OSError, ET.ParseError):
+            root, content = parse_svg_source(svg_path.read_bytes())
+        except (OSError, ET.ParseError, LookupError, ValueError):
             continue
         for token in sorted(set(placeholder_re.findall(content))):
             placeholders.append({'file': svg_path.name, 'token': token})
@@ -1403,7 +1404,7 @@ def _source_resource_audit(svg_files: list[Path]) -> dict[str, object]:
                 or element.get('{http://www.w3.org/1999/xlink}href')
                 or ''
             ).strip()
-            if href.startswith('data:'):
+            if is_data_uri(href):
                 image_counts['data_uri'] += 1
             elif re.match(r'^[a-z][a-z0-9+.-]*://', href, re.IGNORECASE):
                 image_counts['external'] += 1
@@ -1898,19 +1899,15 @@ def _svg_root_language(project_path: Path) -> str | None:
     pages = discover_slide_svgs(project_path / 'svg_output')
     for page in pages[:1]:
         try:
-            with open(str(page), 'rb') as page_file:
-                for _event, elem in ET.iterparse(page_file, events=('start',)):
-                    value = elem.get('lang') or elem.get(_XML_LANG_ATTR)
-                    if isinstance(value, str) and value.strip():
-                        try:
-                            return normalize_language_tag(value)
-                        except LanguageTagError as exc:
-                            raise LanguageTagError(
-                                f'{page.name} root lang is invalid: {exc}'
-                            ) from exc
-                    return None
+            elem = read_svg_root(page)
         except ET.ParseError:
             return None
+        value = elem.get('lang') or elem.get(_XML_LANG_ATTR)
+        if value and value.strip():
+            try:
+                return normalize_language_tag(value)
+            except LanguageTagError as exc:
+                raise LanguageTagError(f'{page.name} root lang is invalid: {exc}') from exc
     return None
 
 
@@ -1979,7 +1976,7 @@ def _native_object_fallbacks(svg_files: list[Path]) -> list[tuple[str, str, str]
     fallbacks: list[tuple[str, str, str]] = []
     for svg_path in svg_files:
         try:
-            root = ET.parse(svg_path).getroot()
+            root = read_svg_root(svg_path)
         except (OSError, ET.ParseError):
             continue
         for elem in root.iter():
@@ -1999,7 +1996,7 @@ def _native_object_preflight_findings(
     projection_findings: list[tuple[str, str, str]] = []
     for svg_path in svg_files:
         try:
-            root = ET.parse(svg_path).getroot()
+            root = read_svg_root(svg_path)
         except (OSError, ET.ParseError):
             continue
         parent_map = {
@@ -2047,7 +2044,7 @@ def _native_marker_status(
     blocked: list[tuple[str, str, str]] = []
     for svg_path in svg_files:
         try:
-            root = ET.parse(svg_path).getroot()
+            root = read_svg_root(svg_path)
         except (OSError, ET.ParseError) as exc:
             if native_objects:
                 blocked.append((svg_path.name, '<svg>', f'cannot inspect markers: {exc}'))
@@ -2072,7 +2069,7 @@ def _reconstruction_only_graphics(
     diagnostics: list[tuple[str, str, bool]] = []
     for svg_path in svg_files:
         try:
-            root = ET.parse(svg_path).getroot()
+            root = read_svg_root(svg_path)
         except (OSError, ET.ParseError):
             continue
         for elem in root.iter():

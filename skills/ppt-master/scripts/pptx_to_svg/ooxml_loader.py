@@ -16,6 +16,7 @@ from typing import Iterator
 from xml.etree import ElementTree as ET
 
 from .emu_units import NS, emu_attr_to_px
+from .import_diagnostics import ImportDiagnostic
 
 
 # ---------------------------------------------------------------------------
@@ -56,9 +57,10 @@ def _parse_rels(zf: zipfile.ZipFile, rels_path: str) -> dict[str, dict[str, str]
     """Parse a .rels file. Returns {rId: {'type': ..., 'target': absolute_part_path}}."""
     if rels_path not in zf.namelist():
         return {}
+    payload = zf.read(rels_path)
     try:
-        root = ET.fromstring(zf.read(rels_path))
-    except ET.ParseError as exc:
+        root = ET.fromstring(payload)
+    except (ET.ParseError, LookupError, ValueError) as exc:
         raise RuntimeError(f"Invalid relationships XML in {rels_path}: {exc}") from exc
 
     base = rels_path.replace("/_rels/", "/")  # source part path
@@ -81,9 +83,10 @@ def _parse_rels(zf: zipfile.ZipFile, rels_path: str) -> dict[str, dict[str, str]
 def _load_xml(zf: zipfile.ZipFile, part_path: str) -> ET.Element | None:
     if part_path not in zf.namelist():
         return None
+    payload = zf.read(part_path)
     try:
-        return ET.fromstring(zf.read(part_path))
-    except ET.ParseError as exc:
+        return ET.fromstring(payload)
+    except (ET.ParseError, LookupError, ValueError) as exc:
         raise RuntimeError(f"Invalid OOXML part {part_path}: {exc}") from exc
 
 
@@ -219,6 +222,7 @@ class OoxmlPackage:
         self.path = pptx_path
         self.zip: zipfile.ZipFile | None = None
         self.presentation: PartRef | None = None
+        self.diagnostics: list[ImportDiagnostic] = []
         self.slide_size_px: tuple[float, float] = (1280.0, 720.0)
         self.slide_size_emu: tuple[int, int] = (12192000, 6858000)
         self.first_slide_number: int = 1
@@ -409,8 +413,14 @@ class OoxmlPackage:
 
         try:
             self._table_styles = self._load_part(target)
-        except RuntimeError:
+        except RuntimeError as exc:
             self._table_styles = None
+            self.diagnostics.append(ImportDiagnostic(
+                code="table-styles-omitted",
+                message=str(exc),
+                fallback="keep table content without presentation-level style definitions",
+                part_path=target,
+            ))
         return self._table_styles
 
     # ------------------- public iteration -------------------

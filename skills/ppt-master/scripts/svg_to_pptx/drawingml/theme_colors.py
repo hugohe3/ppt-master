@@ -10,6 +10,7 @@ from xml.etree import ElementTree as ET
 
 from project_management.project_specs import parse_spec_lock
 from slide_roster import discover_slide_svgs
+from svg_xml import read_svg_root
 
 from ..canvas_contract import parse_project_viewbox
 from .theme_fonts import _iter_theme_runs
@@ -342,7 +343,7 @@ def _observed_roles(
     strokes: Counter[str] = Counter()
     for page in svg_files:
         try:
-            root = ET.parse(page).getroot()
+            root = read_svg_root(page)
             _observe_shape_colors(root, backgrounds, fills, strokes)
             for run in _iter_theme_runs(root, exclude_shifted=exclude_shifted):
                 color = parse_hex_color(run.style.get("fill", "#000000"))

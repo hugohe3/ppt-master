@@ -864,7 +864,7 @@ def create_app(
                     disk_count = len(parse_annotations(tree.getroot()))
                 except ValueError as exc:
                     ok, error_msg, disk_count = False, str(exc), 0
-                except ET.ParseError as exc:
+                except (ET.ParseError, LookupError) as exc:
                     ok = False
                     error_msg = f'XML parse error: {exc}'
                     disk_count = 0

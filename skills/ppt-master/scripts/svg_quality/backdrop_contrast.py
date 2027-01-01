@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Dict, List, Optional, Tuple
 from xml.etree import ElementTree as ET
 
-from resource_paths import project_root_for_svg_path
+from resource_paths import is_data_uri, project_root_for_svg_path
 
 if TYPE_CHECKING:
     from PIL import Image
@@ -323,7 +323,7 @@ class RasterCache:
         if self._root != root:
             self._images.clear()
             self._root = root
-        if href.startswith("data:"):
+        if is_data_uri(href):
             key = (elem.tag, href)
             path = None
         else:

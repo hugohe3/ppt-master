@@ -18,6 +18,7 @@ from project_management.spec_blocks import (
     outline_mode,
     split_spec_blocks,
 )
+from svg_xml import read_svg_root
 
 from ..drawingml.utils import svg_hidden_reason
 from .marker_common import _load_payload
@@ -536,7 +537,7 @@ def collect_active_native_markers(
     identifiers: set[str] = set()
     for svg_path in svg_files:
         try:
-            root = ET.parse(svg_path).getroot()
+            root = read_svg_root(svg_path)
         except (OSError, ET.ParseError):
             continue
         for marker in visible_active_native_markers(root):
@@ -595,7 +596,7 @@ def reconcile_design_spec_native_ready(
     for svg_path in svg_files:
         slide_num = _slide_number_from_svg_path(svg_path)
         try:
-            root = ET.parse(svg_path).getroot()
+            root = read_svg_root(svg_path)
         except (OSError, ET.ParseError) as exc:
             errors.append(f"Cannot reconcile Native-ready markers in {svg_path.name}: {exc}")
             continue

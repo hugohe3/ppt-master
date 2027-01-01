@@ -12,7 +12,6 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote_to_bytes
 from xml.etree import ElementTree as ET
 
 from pptx_shapes import (
@@ -44,6 +43,8 @@ from pptx_to_svg.preset_authoring import (
     connector_target,
 )
 from resource_paths import (
+    decode_data_uri_payload,
+    is_data_uri,
     resolve_external_image_reference,
     svg_image_payload_error,
 )
@@ -331,7 +332,10 @@ def _valid_binary_image_payload(img_format: str, img_data: bytes) -> bool:
         with Image.open(io.BytesIO(img_data)) as image:
             actual = (image.format or '').upper()
             image.verify()
-    except (UnidentifiedImageError, OSError, ValueError, SyntaxError):
+        # verify() does not decode JPEG scan data and can consume the stream.
+        with Image.open(io.BytesIO(img_data)) as image:
+            image.load()
+    except (UnidentifiedImageError, OSError, ValueError, SyntaxError, Image.DecompressionBombError):
         return False
     if expected == 'JPEG' and actual == 'MPO':
         # A camera multi-picture JPEG is a JPEG stream followed by sibling
@@ -352,7 +356,7 @@ def _require_image_payload(img_format: str, img_data: bytes, error: str) -> None
 
 def _decode_data_image_uri(href: str) -> tuple[str, bytes] | None:
     """Decode one image data URI before validating its payload."""
-    if not href.startswith('data:') or ',' not in href:
+    if not is_data_uri(href) or ',' not in href:
         return None
 
     header, payload = href.split(',', 1)
@@ -368,15 +372,8 @@ def _decode_data_image_uri(href: str) -> tuple[str, bytes] | None:
     if img_format is None:
         return None
 
-    is_base64 = any(
-        part.strip().lower() == 'base64'
-        for part in header.split(';')[1:]
-    )
     try:
-        if is_base64:
-            img_data = base64.b64decode(payload, validate=True)
-        else:
-            img_data = unquote_to_bytes(payload)
+        img_data = decode_data_uri_payload(header, payload)
     except (ValueError, binascii.Error):
         return None
     return img_format, img_data
@@ -417,7 +414,7 @@ def load_project_image_source(
     if elem.tag != f'{{{SVG_NS}}}image':
         raise ValueError('expected an SVG-namespace <image> element')
     href = _project_image_href(elem)
-    if href.startswith('data:'):
+    if is_data_uri(href):
         decoded = _decode_data_image_uri(href)
         error = 'data URI must contain a supported, non-empty image with valid encoding and bytes'
         if decoded is None:
@@ -4194,7 +4191,7 @@ def _read_svg_image_size(data: bytes) -> tuple[float, float] | None:
     """Read an SVG image's viewport ratio from root dimensions or viewBox."""
     try:
         root = ET.fromstring(data)
-    except ET.ParseError:
+    except (ET.ParseError, LookupError, ValueError):
         return None
     if root.tag != f'{{{SVG_NS}}}svg':
         return None
@@ -4525,7 +4522,7 @@ def _optimize_image_for_pptx(
     visible_source_fraction: tuple[float, float] | None = None,
     source_digest: bytes | None = None,
 ) -> tuple[bytes, str]:
-    """Optimize full raster image bytes for native PPTX embedding."""
+    """Optimize a validated raster, keeping the original if re-encoding fails."""
     if not ctx.image_optimize or img_format.lower() in {'svg', 'emf', 'wmf'}:
         return img_data, img_format
 
@@ -4559,8 +4556,8 @@ def _optimize_image_for_pptx(
     try:
         img = Image.open(io.BytesIO(img_data))
         img.load()
-    except (UnidentifiedImageError, OSError, ValueError):
-        return img_data, img_format
+    except (UnidentifiedImageError, OSError, ValueError, SyntaxError) as exc:
+        raise ValueError(f'Cannot decode {img_format} image pixels: {exc}') from exc
 
     # Multi-frame images (animated GIF / WebP / APNG): resize/re-encode
     # below keeps frame 0 only, flattening the animation in the exported
@@ -4577,7 +4574,10 @@ def _optimize_image_for_pptx(
         ctx.image_cache[digest] = variants
         key = target_for(variants.size)
 
-    img = _resize_for_target(img, *key.size)
+    try:
+        img = _resize_for_target(img, *key.size)
+    except (OSError, ValueError):
+        return img_data, img_format
     resized = img.size != variants.size
     if (
         ctx.image_sizing == 'cap'

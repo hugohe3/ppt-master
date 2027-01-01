@@ -47,6 +47,7 @@ from project_management.spec_blocks import (
     split_spec_blocks,
     template_spec_paths as _template_spec_paths,
 )
+from resource_paths import decode_data_uri_payload, is_data_uri
 from slide_roster import discover_slide_svgs
 from svg_authoring_contract import canonical_authoring_errors
 from svg_authoring_view import (
@@ -72,6 +73,8 @@ from svg_xml import (
     diagram_stubs,
     mermaid_stubs,
     is_svg_element,
+    parse_svg_source,
+    read_svg_root,
 )
 from text_measure import FRAME_ASCENT_EM, FRAME_DESCENT_EM, VISUAL_DESCENT_EM, cjk_orphan_length
 from typography_summary import format_typography, summarize_svg_typography
@@ -1497,7 +1500,7 @@ class SVGQualityChecker:
         if path in self._prototype_root_cache:
             return self._prototype_root_cache[path]
         try:
-            root = ET.parse(path).getroot()
+            root = read_svg_root(path)
             hydrate_native_payload_refs(root, path)
         except (OSError, ET.ParseError, NativePayloadError):
             root = None
@@ -1547,12 +1550,11 @@ class SVGQualityChecker:
         try:
             source_bytes = svg_path.read_bytes()
             result['source_sha256'] = hashlib.sha256(source_bytes).hexdigest()
-            content = source_bytes.decode('utf-8')
 
             # 0. Parse XML once — every other check assumes the file is valid
             # XML. Bail early on failure so the regex-based checks below don't
             # produce misleading errors on a broken document.
-            root = self._parse_xml_root(content, result)
+            root, content = self._parse_xml_source(source_bytes, result)
             if root is not None:
                 self._check_canonical_authoring(root, result, source_bytes)
                 try:
@@ -1938,8 +1940,7 @@ class SVGQualityChecker:
         try:
             source_bytes = svg_path.read_bytes()
             result['source_sha256'] = hashlib.sha256(source_bytes).hexdigest()
-            content = source_bytes.decode('utf-8')
-            root = self._parse_xml_root(content, result)
+            root, _ = self._parse_xml_source(source_bytes, result)
             if root is not None:
                 self._check_authoring_stubs(root, result)
                 self._check_icon_placeholders(root, svg_path, result)
@@ -2929,7 +2930,7 @@ class SVGQualityChecker:
             else:
                 result['warnings'].append(f"{message} (advisory)")
 
-    def _parse_xml_root(self, content: str, result: Dict) -> ET.Element | None:
+    def _parse_xml_source(self, source: bytes, result: Dict) -> tuple[ET.Element | None, str]:
         """Parse the SVG content as well-formed XML.
 
         SVG is strict XML.  AI-generated decks frequently produce content that
@@ -2939,11 +2940,13 @@ class SVGQualityChecker:
         cannot be exported to PPTX, so we surface them here as a hard error
         before any downstream check looks at them.
 
-        Returns the parsed root when the document is well-formed; otherwise
-        appends an error and returns None.
+        Return the root and source text, or record an error for the page.
         """
         try:
-            return ET.fromstring(content)
+            return parse_svg_source(source)
+        except (LookupError, ValueError) as exc:
+            result['errors'].append(f"Invalid XML encoding: {exc}")
+            return None, ''
         except ET.ParseError as e:
             result['errors'].append(
                 f"Invalid XML: {e} — SVG must be well-formed XML. "
@@ -2951,7 +2954,7 @@ class SVGQualityChecker:
                 f"escape XML reserved chars as &amp; &lt; &gt; &quot; &apos; "
                 f"(see references/shared-standards-core.md §1)."
             )
-            return None
+            return None, ''
 
     def _check_viewbox(
         self,
@@ -3435,7 +3438,7 @@ class SVGQualityChecker:
 
         for image in images:
             href = image.get('href') or image.get(f'{{{XLINK_NS}}}href') or ''
-            if href.startswith('data:'):
+            if is_data_uri(href):
                 filenames.add('(embedded)')
             elif href:
                 path_name = Path(unquote(urlsplit(href).path)).name
@@ -6802,9 +6805,7 @@ class SVGQualityChecker:
 
     def _check_image_references(self, root: ET.Element, svg_path: Path, result: Dict):
         """Check image file existence, clipped-meet stretch fidelity, and rendered resolution."""
-        import base64
         import io
-        from urllib.parse import unquote_to_bytes
 
         svg_dir = svg_path.parent
         working_root, parent_by_id, images = self._visible_image_elements(root)
@@ -6829,7 +6830,7 @@ class SVGQualityChecker:
             if not self.template_mode and self._has_background_role(image_elem, parent_by_id, working_root):
                 entry = self._raster_cache.raster(image_elem, svg_dir)
                 if entry is not None:
-                    size = None if href_val.startswith('data:') else len(entry.source.img_data)
+                    size = None if is_data_uri(href_val) else len(entry.source.img_data)
                     return float(entry.rgba.width), float(entry.rgba.height), size
             if _load_project_image_source is not None and _dml_read_image_size is not None:
                 try:
@@ -6841,20 +6842,16 @@ class SVGQualityChecker:
                     if dim_w is not None and dim_h is not None and dim_w > 0 and dim_h > 0:
                         raster_bytes = (
                             len(source.img_data)
-                            if source.is_raster and not href_val.startswith('data:') else None
+                            if source.is_raster and not is_data_uri(href_val) else None
                         )
                         return float(dim_w), float(dim_h), raster_bytes
             from PIL import Image as PILImage, ImageOps
 
-            if href_val.startswith('data:'):
+            if is_data_uri(href_val):
                 header, sep, payload = href_val.partition(',')
                 if not sep:
                     return None
-                is_b64 = any(
-                    part.strip().lower() == 'base64'
-                    for part in header.split(';')[1:]
-                )
-                raw_bytes = base64.b64decode(payload) if is_b64 else unquote_to_bytes(payload)
+                raw_bytes = decode_data_uri_payload(header, payload)
                 with PILImage.open(io.BytesIO(raw_bytes)) as img:
                     actual_w, actual_h = ImageOps.exif_transpose(img).size
                 return float(actual_w), float(actual_h), None
@@ -6872,10 +6869,10 @@ class SVGQualityChecker:
             href = image.get('href') or image.get(f'{{{XLINK_NS}}}href')
             if not href:
                 continue
-            is_data_uri = href.startswith('data:')
-            if not is_data_uri and self.template_mode and '{{' in href and '}}' in href:
+            inline = is_data_uri(href)
+            if not inline and self.template_mode and '{{' in href and '}}' in href:
                 continue
-            if not is_data_uri and _resolve_external_image_reference is None:
+            if not inline and _resolve_external_image_reference is None:
                 if not warned_missing_resolver:
                     result['warnings'].append(
                         "Detected image references, but shared image resolver could not be imported; "
@@ -9143,12 +9140,8 @@ class SVGQualityChecker:
                     self._prototype_drift_allowances()
                 )
                 try:
-                    content = svg_path.read_text(encoding='utf-8')
-                except OSError:
-                    continue
-                try:
-                    root = ET.fromstring(content)
-                except ET.ParseError:
+                    root = read_svg_root(svg_path)
+                except (OSError, ET.ParseError):
                     continue
                 self._undeclared_size_occurrences.update(
                     self._count_undeclared_size_occurrences(
@@ -10338,7 +10331,7 @@ class SVGQualityChecker:
             ):
                 for svg_file in svg_files:
                     try:
-                        root = ET.parse(svg_file).getroot()
+                        root = read_svg_root(svg_file)
                         first_canvas = parse_project_viewbox(
                             root.get('viewBox'),
                             context=f"{svg_file.name} root viewBox",
@@ -10562,7 +10555,7 @@ class SVGQualityChecker:
         has_metadata = False
         for svg_path in svg_files:
             try:
-                root = ET.parse(svg_path).getroot()
+                root = read_svg_root(svg_path)
             except (OSError, ET.ParseError):
                 continue
             if any(
@@ -10893,7 +10886,7 @@ class SVGQualityChecker:
     def _layout_contract_fingerprint(svg_path: Path):
         """Id-insensitive static contract: layout-layer XML + placeholder slots."""
         try:
-            root = ET.parse(str(svg_path)).getroot()
+            root = read_svg_root(svg_path)
         except (OSError, ET.ParseError):
             return None
         layout_parts = []
@@ -11305,7 +11298,7 @@ class SVGQualityChecker:
         placements: Dict[str, List[_ImagePlacement]] = defaultdict(list)
         for svg_path in discover_slide_svgs(svg_dir):
             try:
-                root = ET.parse(svg_path).getroot()
+                root = read_svg_root(svg_path)
             except (OSError, ET.ParseError):
                 continue
             references: _ImageReferences = defaultdict(set)
@@ -12278,7 +12271,7 @@ class SVGQualityChecker:
             legacy_structure_detected = False
             for svg_file in svg_files:
                 try:
-                    root = ET.parse(svg_file).getroot()
+                    root = read_svg_root(svg_file)
                 except (OSError, ET.ParseError):
                     continue
                 if not root.get('data-pptx-master'):
@@ -12417,7 +12410,7 @@ class SVGQualityChecker:
                 continue  # extension pages or stems with no convention
             try:
                 content = svg_file.read_text(encoding='utf-8')
-            except OSError:
+            except (OSError, UnicodeDecodeError):
                 continue
             for placeholder in expected:
                 if placeholder not in content:

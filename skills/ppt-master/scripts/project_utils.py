@@ -29,6 +29,7 @@ from svg_to_pptx.canvas_contract import (
     parse_project_viewbox,
     read_project_viewbox,
 )
+from svg_xml import read_svg_root
 
 configure_utf8_stdio()
 
@@ -823,7 +824,7 @@ def _outline_hyperlink_lines(design_text: str) -> Dict[int, str | None]:
 def _svg_hyperlink_targets(svg_file: Path) -> Tuple[set, set] | None:
     """Return (same-deck slide numbers, external hrefs) of an SVG's anchors, or None if unreadable."""
     try:
-        root = ET.parse(svg_file).getroot()
+        root = read_svg_root(svg_file)
     except (OSError, ET.ParseError):
         return None
     slides, externals = set(), set()

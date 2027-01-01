@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import Iterable
 from xml.etree import ElementTree as ET
 
+from svg_xml import read_svg_root
+
 
 class CanvasContractError(ValueError):
     """Raised when a root SVG canvas cannot map faithfully to one slide."""
@@ -139,7 +141,7 @@ def read_project_viewbox(svg_path: str | Path) -> ProjectViewBox:
     """Read and validate one file's root SVG viewBox."""
     path = Path(svg_path)
     try:
-        root = ET.parse(path).getroot()
+        root = read_svg_root(path)
     except (OSError, ET.ParseError) as exc:
         raise CanvasContractError(f"{path.name}: unable to parse root SVG: {exc}") from exc
     return parse_project_svg_root(

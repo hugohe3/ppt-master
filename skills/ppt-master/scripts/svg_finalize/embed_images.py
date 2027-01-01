@@ -12,22 +12,42 @@ Examples:
     python3 scripts/svg_finalize/embed_images.py projects/ppt169_demo/svg_output/*.svg
 """
 
-import os
+from __future__ import annotations
+
+import argparse
 import base64
+import os
 import re
 import sys
-import argparse
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 _SCRIPTS_DIR = Path(__file__).resolve().parents[1]
 if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
 from console_encoding import configure_utf8_stdio  # noqa: E402
+from resource_paths import is_data_uri  # noqa: E402
+from svg_xml import (  # noqa: E402
+    SVG_NS,
+    is_svg_element,
+    parse_expansion_svg,
+    svg_element_spans,
+)
 
 configure_utf8_stdio()
 
 
+_XLINK_NS = 'http://www.w3.org/1999/xlink'
+_RASTER_MIME_TYPES = {
+    'png': 'image/png',
+    'jpg': 'image/jpeg',
+    'jpeg': 'image/jpeg',
+    'gif': 'image/gif',
+    'tif': 'image/tiff',
+    'tiff': 'image/tiff',
+    'webp': 'image/webp',
+}
 _SVG_DOCUMENT_START_RE = re.compile(
     br"\A(?:\xef\xbb\xbf)?[ \t\r\n]*"
     br"(?:<\?xml(?=[ \t\r\n])(?:[^?]|\?(?!>))*\?>[ \t\r\n]*)?"
@@ -49,21 +69,18 @@ def get_mime_type(filename: str, file_bytes: bytes | None = None) -> str:
             return 'image/jpeg'
         if file_bytes.startswith((b"GIF87a", b"GIF89a")):
             return 'image/gif'
+        if file_bytes.startswith((b"II*\x00", b"MM\x00*")):
+            return 'image/tiff'
         if file_bytes.startswith(b"RIFF") and file_bytes[8:12] == b"WEBP":
             return 'image/webp'
         if _SVG_DOCUMENT_START_RE.match(file_bytes):
             return 'image/svg+xml'
 
-    ext = filename.lower().split('.')[-1]
-    mime_map = {
-        'png': 'image/png',
-        'jpg': 'image/jpeg',
-        'jpeg': 'image/jpeg',
-        'gif': 'image/gif',
-        'webp': 'image/webp',
-        'svg': 'image/svg+xml',
-    }
-    return mime_map.get(ext, 'application/octet-stream')
+    ext = filename.rsplit('.', 1)[-1].lower()
+    if ext == 'svg':
+        return 'image/svg+xml'
+    return _RASTER_MIME_TYPES.get(ext, 'application/octet-stream')
+
 
 def get_file_size_str(size_bytes: int) -> str:
     """Convert byte count to a human-readable file size string."""
@@ -94,7 +111,7 @@ def _optimize_image_bytes(img_bytes: bytes, mime_type: str,
 
     try:
         img = PILImage.open(io.BytesIO(img_bytes))
-    except Exception:
+    except (OSError, ValueError, PILImage.DecompressionBombError):
         return img_bytes
 
     # Multi-frame images (animated GIF / WebP / APNG): resize/re-save below
@@ -119,7 +136,7 @@ def _optimize_image_bytes(img_bytes: bytes, mime_type: str,
         w, h = img.size
         if w > max_dimension or h > max_dimension:
             ratio = min(max_dimension / w, max_dimension / h)
-            new_w, new_h = int(w * ratio), int(h * ratio)
+            new_w, new_h = max(1, int(w * ratio)), max(1, int(h * ratio))
             img = img.resize((new_w, new_h), PILImage.LANCZOS)
             changed = True
 
@@ -160,66 +177,66 @@ def embed_images_in_svg(svg_path: str, dry_run: bool = False,
     Returns:
         tuple: (number of images processed, file size after embedding)
     """
-    svg_dir = os.path.dirname(os.path.abspath(svg_path))
-    
-    with open(svg_path, 'r', encoding='utf-8') as f:
-        content = f.read()
-    
-    original_size = len(content.encode('utf-8'))
-    
-    # Match href="xxx.png" or href="xxx.jpg" etc. (exclude those already using data:)
-    pattern = r'href="(?!data:)([^"]+\.(png|jpg|jpeg|gif|webp))"'
-    
+    path = Path(svg_path)
+    content = path.read_bytes()
+    original_size = len(content)
+    root = parse_expansion_svg(content, preserve_markup=True)
     images_found = []
-    images_embedded = 0
-    
-    def replace_with_base64(match):
-        nonlocal images_embedded
-        img_path = match.group(1)
-        
-        # Decode XML/HTML entities (e.g., &amp; -> &)
-        import html
-        img_path_decoded = html.unescape(img_path)
-        
-        # Handle relative paths
-        if not os.path.isabs(img_path_decoded):
-            full_path = os.path.join(svg_dir, img_path_decoded)
-        else:
-            full_path = img_path_decoded
-        
-        if not os.path.exists(full_path):
+    replacements = {}
+    for image in root.iter():
+        if not is_svg_element(image, 'image', root=root):
+            continue
+        attr = 'href' if 'href' in image.attrib else f'{{{_XLINK_NS}}}href'
+        img_path = image.get(attr, '')
+        if is_data_uri(img_path) or Path(img_path).suffix[1:].lower() not in _RASTER_MIME_TYPES:
+            continue
+
+        full_path = path.parent / img_path
+        if not full_path.is_file():
             print(f"  [WARN] Image not found: {img_path}")
             images_found.append((img_path, "NOT FOUND", 0, None))
-            return match.group(0)
+            continue
 
-        img_size = os.path.getsize(full_path)
+        img_size = full_path.stat().st_size
 
         if dry_run:
             images_found.append((img_path, "WILL EMBED", img_size, None))
-            return match.group(0)
-        
-        with open(full_path, 'rb') as img_file:
-            img_bytes = img_file.read()
+            continue
 
+        img_bytes = full_path.read_bytes()
         mime_type = get_mime_type(img_path, img_bytes)
         optimized_bytes = _optimize_image_bytes(
             img_bytes, mime_type, compress=compress, max_dimension=max_dimension)
-        b64_data = base64.b64encode(optimized_bytes).decode('utf-8')
+        b64_data = base64.b64encode(optimized_bytes).decode('ascii')
+        replacements[image] = attr, f'data:{mime_type};base64,{b64_data}'
 
-        images_embedded += 1
         saved = len(img_bytes) - len(optimized_bytes)
         if saved > 0 and (compress or max_dimension):
             pct = saved / len(img_bytes) * 100
-            images_found.append((img_path, "EMBEDDED", img_size,
-                                 f"{get_file_size_str(len(img_bytes))} → {get_file_size_str(len(optimized_bytes))}, saved {pct:.0f}%"))
+            sizes = f"{get_file_size_str(img_size)} → {get_file_size_str(len(optimized_bytes))}"
+            images_found.append((img_path, "EMBEDDED", img_size, f"{sizes}, saved {pct:.0f}%"))
         else:
             images_found.append((img_path, "EMBEDDED", img_size, None))
 
-        return f'href="data:{mime_type};base64,{b64_data}"'
-    
-    new_content = re.sub(pattern, replace_with_base64, content)
-    
-    new_size = len(new_content.encode('utf-8'))
+    if replacements:
+        # Preserve hyperlinks, XML declarations and all other surrounding markup verbatim.
+        spans = svg_element_spans(content, root, list(replacements), 'Image references')
+        ET.register_namespace('', SVG_NS)
+        ET.register_namespace('xlink', _XLINK_NS)
+        for image, (attr, uri) in replacements.items():
+            image.set(attr, uri)
+        chunks = []
+        cursor = 0
+        for image, span in spans.items():
+            if span.start < cursor:
+                continue  # Already included in a rewritten ancestor.
+            image.tail = None  # The tail lies outside the replaced span.
+            chunks.extend((content[cursor:span.start], ET.tostring(image, encoding='utf-8')))
+            cursor = span.end
+        chunks.append(content[cursor:])
+        content = b''.join(chunks)
+        path.write_bytes(content)
+    new_size = len(content)
     
     # Print processed images
     if images_found:
@@ -238,14 +255,11 @@ def embed_images_in_svg(svg_path: str, dry_run: bool = False,
         
         print(f"   [SIZE] {get_file_size_str(original_size)} -> {get_file_size_str(new_size)}")
     
-    if not dry_run and images_embedded > 0:
-        with open(svg_path, 'w', encoding='utf-8') as f:
-            f.write(new_content)
-    
-    processed_count = len(images_found) if dry_run else images_embedded
+    processed_count = len(images_found) if dry_run else len(replacements)
     return (processed_count, new_size)
 
-def main() -> None:
+
+def main(argv: list[str] | None = None) -> int:
     """Run the CLI entry point."""
     parser = argparse.ArgumentParser(
         description='Convert externally referenced images in SVG files to Base64 inline format',
@@ -265,7 +279,7 @@ Examples:
     parser.add_argument('--max-dimension', type=int, default=None,
                         help='Downscale images exceeding this dimension on either axis (e.g., 2560)')
 
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     if args.dry_run:
         print("[INFO] Dry-run mode: only preview, no modification\n")
@@ -276,19 +290,25 @@ Examples:
     
     total_images = 0
     total_files = 0
+    failed = False
     
     for svg_file in args.files:
         if not os.path.exists(svg_file):
             print(f"[ERROR] File not found: {svg_file}")
             continue
         
-        if not svg_file.endswith('.svg'):
+        if not svg_file.lower().endswith('.svg'):
             print(f"[SKIP] Skipping non-SVG file: {svg_file}")
             continue
-        
-        images, _ = embed_images_in_svg(svg_file, dry_run=args.dry_run,
-                                        compress=args.compress,
-                                        max_dimension=args.max_dimension)
+
+        try:
+            images, _ = embed_images_in_svg(
+                svg_file, dry_run=args.dry_run, compress=args.compress, max_dimension=args.max_dimension,
+            )
+        except (ET.ParseError, LookupError, OSError, ValueError) as exc:
+            print(f"[ERROR] {svg_file}: {exc}", file=sys.stderr)
+            failed = True
+            continue
         if images > 0:
             total_images += images
             total_files += 1
@@ -298,6 +318,8 @@ Examples:
         print(f"[PREVIEW] Will process {total_images} images in {total_files} files")
     else:
         print(f"[DONE] Embedded {total_images} images in {total_files} files")
+    return int(failed)
+
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(main())

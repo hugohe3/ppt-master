@@ -34,6 +34,7 @@ from pptx_to_svg.preset_authoring import (
     authored_preset_encoding,
     validate_authored_preset_group,
 )
+from svg_xml import read_svg_root
 
 from ..drawingml.utils import (
     is_picture_effect_carrier,
@@ -435,7 +436,7 @@ def _local_tag(elem: ET.Element) -> str:
 
 def _parse_svg_root(svg_path: Path) -> ET.Element:
     """Parse one SVG and hydrate compact native metadata in memory."""
-    root = ET.parse(svg_path).getroot()
+    root = read_svg_root(svg_path)
     hydrate_native_payload_refs(root, svg_path)
     return root
 

@@ -110,7 +110,15 @@ def import_speaker_notes(
             continue
         try:
             root = ET.fromstring(payload)
-        except ET.ParseError:
+        except (ET.ParseError, LookupError, ValueError) as exc:
+            if diagnostics is not None:
+                append_diagnostic(diagnostics, ImportDiagnostic(
+                    code="notes-omitted",
+                    message=f"Invalid speaker notes XML: {exc}",
+                    fallback="skip these notes and keep the slide",
+                    part_path=source_part,
+                    slide_index=slide.index,
+                ))
             continue
         hidden_shapes: list[ET.Element] = []
         markdown = _notes_markdown(root, hidden_shapes)

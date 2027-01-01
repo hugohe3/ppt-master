@@ -71,11 +71,15 @@ def _qn(namespace: str, tag: str) -> str:
 
 def _read_xml(zf: zipfile.ZipFile | Path, name: str) -> ET.Element:
     try:
-        if isinstance(zf, Path):
-            return ET.parse(zf / name).getroot()
-        return ET.fromstring(zf.read(name))
+        payload = (zf / name).read_bytes() if isinstance(zf, Path) else zf.read(name)
     except (KeyError, FileNotFoundError) as exc:
         raise RuntimeError(f"Missing required PPTX part: {name}") from exc
+    try:
+        return ET.fromstring(payload)
+    except (LookupError, ValueError) as exc:
+        # ElementTree reports unknown and unsupported encodings outside
+        # ParseError. Let each caller decide whether this part is optional.
+        raise ET.ParseError(f"Invalid XML in {name}: {exc}") from exc
 
 
 def _xml_bytes(root: ET.Element) -> bytes:

@@ -44,10 +44,21 @@ import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import unquote, urlsplit, urlunsplit
+from urllib.parse import (
+    quote,
+    unquote,
+    urlsplit,
+    urlunsplit,
+)
 from xml.etree import ElementTree as ET
 
 from console_encoding import configure_utf8_stdio
+from resource_paths import (
+    SVG_DATA_URI_DEPTH_LIMIT,
+    is_data_uri,
+    parse_svg_image,
+    svg_image_payload_error,
+)
 from svg_authoring_view import (
     AUTHORING_MANIFEST_NAME,
     write_authoring_summary,
@@ -158,7 +169,7 @@ def _parse_svg(path: Path) -> tuple[ET.ElementTree, ET.Element]:
     parser = ET.XMLParser(target=ET.TreeBuilder(insert_comments=True))
     try:
         tree = ET.parse(path, parser=parser)
-    except (ET.ParseError, OSError) as exc:
+    except (ET.ParseError, LookupError, OSError, ValueError) as exc:
         raise SvgPictureError(f"Cannot parse SVG {path}: {exc}") from exc
     root = tree.getroot()
     if _local(root.tag) != "svg":
@@ -189,9 +200,7 @@ def _is_descendant(container: ET.Element, candidate: ET.Element) -> bool:
     return any(elem is candidate for elem in container.iter())
 
 
-def _validate_source(root: ET.Element) -> None:
-    if root.get("transform"):
-        raise SvgPictureError("Root-level SVG transform is unsupported; normalize it before extraction")
+def _validate_picture_content(root: ET.Element) -> None:
     if any(_local(elem.tag) == "script" for elem in root.iter()):
         raise SvgPictureError("SVG scripts are not allowed in extracted picture assets")
     for elem in root.iter():
@@ -201,7 +210,7 @@ def _validate_source(root: ET.Element) -> None:
 
 def _validate_resource_value(value: str, *, allow_fragment: bool) -> None:
     raw = value.strip()
-    if not raw or raw.startswith("data:"):
+    if not raw or is_data_uri(raw):
         return
     if allow_fragment and raw.startswith("#"):
         return
@@ -459,28 +468,47 @@ def _ancestors(
     return found
 
 
-def _data_uri(resource: Path) -> str:
+def _data_uri(
+    resource: Path,
+    sources: tuple[Path, ...],
+    resource_root: Path,
+    embedded: list[str],
+) -> str:
     try:
         payload = resource.read_bytes()
     except OSError as exc:
         raise SvgPictureError(f"Cannot embed local SVG resource {resource}: {exc}") from exc
     mime = mimetypes.guess_type(resource.name)[0] or "application/octet-stream"
+    if mime == "image/svg+xml":
+        if resource in sources:
+            raise SvgPictureError(f"Circular SVG resource reference: {resource}")
+        if len(sources) > SVG_DATA_URI_DEPTH_LIMIT:
+            raise SvgPictureError(f"SVG resource nesting exceeds the safety limit: {resource}")
+        try:
+            nested = parse_svg_image(payload, depth=len(sources))
+        except ValueError as exc:
+            raise SvgPictureError(f"Cannot embed {resource}: {exc}") from exc
+        _validate_picture_content(nested)
+        dependencies = _embed_external_resources(nested, (*sources, resource), resource_root)
+        if dependencies:
+            embedded.extend(dependencies)
+            payload = ET.tostring(nested, encoding="utf-8", xml_declaration=True)
     encoded = base64.b64encode(payload).decode("ascii")
     return f"data:{mime};base64,{encoded}"
 
 
 def _embed_reference(
     value: str,
-    source_dir: Path,
+    sources: tuple[Path, ...],
     resource_root: Path,
     embedded: list[str],
 ) -> str:
     raw = value.strip()
-    if not raw or raw.startswith(("#", "data:")):
+    if not raw or raw.startswith("#") or is_data_uri(raw):
         return value
     parsed = urlsplit(raw)
     _validate_resource_value(raw, allow_fragment=True)
-    resource = (source_dir / unquote(parsed.path)).resolve()
+    resource = (sources[-1].parent / unquote(parsed.path)).resolve()
     try:
         relative_resource = resource.relative_to(resource_root)
     except ValueError as exc:
@@ -488,22 +516,22 @@ def _embed_reference(
     if not resource.is_file():
         raise SvgPictureError(f"Local SVG resource does not exist: {raw}")
     embedded.append(relative_resource.as_posix())
-    return _data_uri(resource)
+    return _data_uri(resource, sources, resource_root, embedded)
 
 
 def _embed_css_urls(
     value: str,
-    source_dir: Path,
+    sources: tuple[Path, ...],
     resource_root: Path,
     embedded: list[str],
 ) -> str:
     def replace(match: re.Match[str]) -> str:
         reference = match.group(2)
-        if reference.startswith(("#", "data:")):
+        if reference.startswith("#") or is_data_uri(reference):
             return match.group(0)
         embedded_reference = _embed_reference(
             reference,
-            source_dir,
+            sources,
             resource_root,
             embedded,
         )
@@ -514,33 +542,34 @@ def _embed_css_urls(
 
 def _embed_external_resources(
     asset_root: ET.Element,
-    source_dir: Path,
+    sources: tuple[Path, ...],
     resource_root: Path,
 ) -> list[str]:
     embedded: list[str] = []
     for elem in asset_root.iter():
         tag = _local(elem.tag)
         for attr_name, value in list(elem.attrib.items()):
-            rewritten = _embed_css_urls(value, source_dir, resource_root, embedded)
             if _local(attr_name) == "href" and tag in {"image", "feImage"}:
-                rewritten = _embed_reference(
-                    rewritten,
-                    source_dir,
-                    resource_root,
-                    embedded,
-                )
-            elif _local(attr_name) == "href" and tag == "use" and not rewritten.startswith("#"):
-                raise SvgPictureError(f"External <use> is unsupported in a picture asset: {rewritten}")
+                rewritten = _embed_reference(value, sources, resource_root, embedded)
+            elif _local(attr_name) == "href" and tag == "use" and not value.startswith("#"):
+                raise SvgPictureError(f"External <use> is unsupported in a picture asset: {value}")
+            else:
+                rewritten = _embed_css_urls(value, sources, resource_root, embedded)
             if rewritten != value:
                 elem.set(attr_name, rewritten)
         if elem.text:
             elem.text = _embed_css_urls(
                 elem.text,
-                source_dir,
+                sources,
                 resource_root,
                 embedded,
             )
     return sorted(set(embedded))
+
+
+def _relative_uri(resource: Path, output_dir: Path) -> str:
+    """Quote a filesystem path exactly once when emitting an SVG reference."""
+    return quote(Path(os.path.relpath(resource, output_dir)).as_posix(), safe="/")
 
 
 def _rebase_reference(
@@ -550,7 +579,7 @@ def _rebase_reference(
     resource_root: Path,
 ) -> str:
     raw = value.strip()
-    if not raw or raw.startswith(("#", "data:")):
+    if not raw or raw.startswith("#") or is_data_uri(raw):
         return value
     parsed = urlsplit(raw)
     if parsed.scheme or parsed.netloc or not parsed.path:
@@ -560,7 +589,7 @@ def _rebase_reference(
         resource.relative_to(resource_root)
     except ValueError as exc:
         raise SvgPictureError(f"Local page resource escapes --resource-root: {raw}") from exc
-    relative = Path(os.path.relpath(resource, output_dir)).as_posix()
+    relative = _relative_uri(resource, output_dir)
     return urlunsplit(("", "", relative, parsed.query, parsed.fragment))
 
 
@@ -597,19 +626,10 @@ def _rebase_page_resources(
     for elem in root.iter():
         tag = _local(elem.tag)
         for attr_name, value in list(elem.attrib.items()):
-            rewritten = _rebase_css_urls(
-                value,
-                source_dir,
-                output_dir,
-                resource_root,
-            )
             if _local(attr_name) == "href" and tag in {"image", "feImage", "use"}:
-                rewritten = _rebase_reference(
-                    rewritten,
-                    source_dir,
-                    output_dir,
-                    resource_root,
-                )
+                rewritten = _rebase_reference(value, source_dir, output_dir, resource_root)
+            else:
+                rewritten = _rebase_css_urls(value, source_dir, output_dir, resource_root)
             if rewritten != value:
                 elem.set(attr_name, rewritten)
         if elem.text:
@@ -668,9 +688,12 @@ def _build_asset(
         {"transform": f"translate({_fmt(-bounds.x)} {_fmt(-bounds.y)})"},
     )
     translated.append(visual)
-    embedded = _embed_external_resources(asset_root, source.parent, resource_root)
+    embedded = _embed_external_resources(asset_root, (source,), resource_root)
     ET.indent(asset_root, space="  ")
     payload = ET.tostring(asset_root, encoding="utf-8", xml_declaration=True)
+    error = svg_image_payload_error(payload)
+    if error:
+        raise SvgPictureError(f"Picture asset for {target.get('id')!r} is not closed: {error}")
     dependency_ids = sorted(filter(None, (elem.get("id") for elem in dependencies)))
     return payload, dependency_ids, embedded
 
@@ -726,7 +749,7 @@ def _prepare_plans(
             selector,
         )
         asset_path = images_dir / name
-        href = Path(os.path.relpath(asset_path, output.parent)).as_posix()
+        href = _relative_uri(asset_path, output.parent)
         payload, dependency_ids, embedded = _build_asset(
             source,
             resource_root,
@@ -926,7 +949,9 @@ def _run(args: argparse.Namespace) -> dict[str, object]:
         raise SvgPictureError("Options reference unselected id(s): " + ", ".join(sorted(unknown_options)))
 
     tree, root = _parse_svg(source)
-    _validate_source(root)
+    if root.get("transform"):
+        raise SvgPictureError("Root-level SVG transform is unsupported; normalize it before extraction")
+    _validate_picture_content(root)
     ids = _index_ids(root)
     missing = [selector for selector in selectors if selector not in ids]
     if missing:

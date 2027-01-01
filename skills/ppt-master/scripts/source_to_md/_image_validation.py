@@ -22,10 +22,30 @@ from svg_xml import _XML_ENCODING_RE, is_svg_element
 
 MAX_IMAGE_BYTES = 50 * 1024 * 1024  # 50 MiB per downloaded source image
 
+# Preserve source-only formats in Markdown without staging them for native export.
+BITMAP_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tiff", ".tif"}
+OFFICE_VECTOR_EXTENSIONS = {".emf", ".wmf"}
+NATIVE_IMAGE_SUFFIXES = BITMAP_IMAGE_SUFFIXES | OFFICE_VECTOR_EXTENSIONS | {".svg"}
+SOURCE_IMAGE_SUFFIXES = NATIVE_IMAGE_SUFFIXES | {".ico", ".avif", ".heic", ".heif"}
+
 _XML_PROLOG_RE = re.compile(
     r"^(?:\s+|<\?[^?]*\?>|<!--.*?-->|<!DOCTYPE\b[^>]*>)+",
     re.IGNORECASE | re.DOTALL,
 )
+
+
+def image_manifest_format(suffix: str) -> dict[str, str | bool]:
+    """Describe the format actually saved, including any intake conversion."""
+    ext = suffix.lower()
+    if ext in OFFICE_VECTOR_EXTENSIONS:
+        kind = "office_vector"
+    else:
+        kind = "vector" if ext == ".svg" else "bitmap"
+    return {
+        "asset_kind": kind,
+        "svg_renderable": ext in BITMAP_IMAGE_SUFFIXES or ext == ".svg",
+        "pptx_native_supported": ext in NATIVE_IMAGE_SUFFIXES,
+    }
 
 
 def sanitize_url_for_log(url: str) -> str:

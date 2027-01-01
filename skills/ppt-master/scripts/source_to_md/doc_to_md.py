@@ -54,7 +54,9 @@ from _batch import run_path_batch  # noqa: E402
 from _conversion_profile import write_conversion_profile_best_effort  # noqa: E402
 from _image_validation import (  # noqa: E402
     MAX_IMAGE_BYTES,
+    SOURCE_IMAGE_SUFFIXES,
     detect_image_format,
+    image_manifest_format,
     read_bounded_response,
     sanitize_url_for_log,
 )
@@ -88,12 +90,6 @@ PANDOC_FORMATS = {
     ".rst":   ("rst",    "reStructuredText"),
     ".org":   ("org",    "Emacs Org-mode"),
     ".typ":   ("typst",  "Typst"),
-}
-
-OFFICE_VECTOR_EXTENSIONS = {".emf", ".wmf"}
-IMAGE_ASSET_SUFFIXES = {
-    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tiff", ".tif",
-    ".emf", ".wmf", ".svg",
 }
 
 DOCX_NS = {
@@ -197,11 +193,6 @@ def _image_size(path: Path) -> tuple[int | None, int | None]:
         return None, None
 
 
-def _is_office_vector(ext: str) -> bool:
-    """Return whether an extension is an Office vector preview format."""
-    return ext.lower() in OFFICE_VECTOR_EXTENSIONS
-
-
 def _write_generic_image_manifest(
     media_dir: Path,
     rel_media_dir: str,
@@ -225,24 +216,17 @@ def _write_generic_image_manifest(
     manifest: list[dict[str, object]] = []
     for file_path in sorted(path for path in media_dir.rglob("*") if path.is_file()):
         ext = _normalize_ext(file_path.suffix)
-        if ext not in IMAGE_ASSET_SUFFIXES:
+        if ext not in SOURCE_IMAGE_SUFFIXES:
             continue
         width, height = _image_size(file_path)
         ratio = width / height if width and height else None
-        asset_kind = (
-            "office_vector"
-            if _is_office_vector(ext)
-            else ("vector" if ext == ".svg" else "bitmap")
-        )
         filename = file_path.relative_to(media_dir).as_posix()
         occurrences = occurrence_map.get(filename, [])
         entry: dict[str, object] = {
             "index": len(manifest) + 1,
             "filename": filename,
             "original_filename": file_path.name,
-            "asset_kind": asset_kind,
-            "svg_renderable": asset_kind != "office_vector",
-            "pptx_native_supported": True,
+            **image_manifest_format(ext),
             "source_kind": source_kind,
             "source_ext": ext,
             "pixel_width": width,
@@ -466,9 +450,6 @@ def _manifest_entry(
     file_path: Path,
     *,
     original_filename: str | None = None,
-    asset_kind: str = "bitmap",
-    svg_renderable: bool = True,
-    pptx_native_supported: bool = True,
 ) -> dict[str, object]:
     width, height = _image_size(file_path)
     pixel_ratio = width / height if width and height else None
@@ -476,9 +457,7 @@ def _manifest_entry(
         "index": index,
         "filename": filename,
         "original_filename": original_filename or filename,
-        "asset_kind": asset_kind,
-        "svg_renderable": svg_renderable,
-        "pptx_native_supported": pptx_native_supported,
+        **image_manifest_format(file_path.suffix),
         "pixel_width": width,
         "pixel_height": height,
         "pixel_ratio": round(pixel_ratio, 6) if pixel_ratio else None,
@@ -1078,13 +1057,6 @@ def _convert_docx(
 
         filename = original_filename
         output_path = original_path
-        asset_kind = (
-            "office_vector"
-            if _is_office_vector(ext)
-            else ("vector" if ext == ".svg" else "bitmap")
-        )
-        svg_renderable = asset_kind != "office_vector"
-        pptx_native_supported = True
 
         manifest.append(_manifest_entry(
             index,
@@ -1092,9 +1064,6 @@ def _convert_docx(
             meta,
             output_path,
             original_filename=original_filename,
-            asset_kind=asset_kind,
-            svg_renderable=svg_renderable,
-            pptx_native_supported=pptx_native_supported,
         ))
         return {"src": quote(f"{rel_media_dir}/{filename}", safe="/")}
 
