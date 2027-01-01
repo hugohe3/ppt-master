@@ -181,6 +181,12 @@ class HtmlResourceTests(unittest.TestCase):
             ("charset_param", f"data:image/svg+xml;charset=utf-8;base64,{b64}", svg_payload, ".svg"),
             ("spaced_base64", f"data:image/svg+xml; base64,{b64}", svg_payload, ".svg"),
             ("uppercase_scheme", f"DATA:IMAGE/SVG+XML;BASE64,{b64}", svg_payload, ".svg"),
+            (
+                "combined_percent_and_unpadded",
+                f"DATA:IMAGE/SVG+XML;charset=utf-8; base64,{wrapped_b64.rstrip('=').replace(chr(10), '%0A')}",
+                svg_payload,
+                ".svg",
+            ),
             ("webp_magic_ext", f"data:image/webp;base64,{webp_b64}", webp_payload, ".webp"),
         )
         for name, uri, expected_bytes, expected_ext in cases:
@@ -209,6 +215,76 @@ class HtmlResourceTests(unittest.TestCase):
                 markdown, output = _convert(source)
             self.assertIn("![webp](result_files/image_001.webp)", markdown)
             self.assertEqual((output.parent / "result_files/image_001.webp").read_bytes(), webp_payload)
+
+    def test_data_uri_fragments_and_param_queries_stay_clean(self) -> None:
+        svg_payload = _svg("FRAG-AND-PARAM")
+        b64 = base64.b64encode(svg_payload).decode("ascii")
+        unpadded_b64 = b64.rstrip("=")
+        cases = (
+            ("svg_fragment", f"data:image/svg+xml;base64,{unpadded_b64}#left", "result_files/image_001.svg#left"),
+            ("param_question_mark", f"DATA:IMAGE/SVG+XML;name=a?b=1;BASE64,{b64}", "result_files/image_001.svg"),
+            (
+                "param_question_and_fragment",
+                f"DATA:IMAGE/SVG+XML;name=a?b=1;BASE64,{b64}#view1",
+                "result_files/image_001.svg#view1",
+            ),
+        )
+        for name, uri, expected_ref in cases:
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                source = root / "page.html"
+                source.write_text(f'<p><img src="{uri}" alt="{name}"/></p>', encoding="utf-8")
+                markdown, output = _convert(source)
+                self.assertIn(f"![{name}]({expected_ref})", markdown)
+                extracted = output.parent / "result_files/image_001.svg"
+                self.assertEqual(extracted.read_bytes(), svg_payload)
+
+    def test_data_uri_rejects_non_images_invalid_xml_encoding_and_redos_inputs(self) -> None:
+        from unittest.mock import patch
+
+        html_b64 = base64.b64encode(b"<html><body>not an image</body></html>").decode("ascii")
+        entity_svg_b64 = base64.b64encode(
+            b'<!DOCTYPE svg [<!ENTITY x "boom">]><svg xmlns="http://www.w3.org/2000/svg">&x;</svg>'
+        ).decode("ascii")
+        bad_enc_xml_b64 = base64.b64encode(
+            b'<?xml version="1.0" encoding="bogus-enc"?><svg xmlns="http://www.w3.org/2000/svg"/>'
+        ).decode("ascii")
+        bad_uris = (
+            ("redos_semicolons", "data:image/png" + "; " * 64 + ";notbase64"),
+            ("text_html_mime", f"data:text/html;base64,{html_b64}"),
+            ("spoofed_png_html", f"data:image/png;base64,{html_b64}"),
+            ("xxe_entity_svg", f"data:image/svg+xml;base64,{entity_svg_b64}"),
+            ("unknown_xml_encoding", f"data:application/x-unknown;base64,{bad_enc_xml_b64}"),
+            ("corrupt_mid_padding", "data:image/svg+xml;base64,PHN2=Zz4="),
+        )
+        for name, uri in bad_uris:
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                source = root / "page.html"
+                source.write_text(f'<p>Body text</p><p><img src="{uri}" alt="{name}"/></p>', encoding="utf-8")
+                stderr = io.StringIO()
+                output = root / "result.md"
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(stderr):
+                    markdown = doc_to_md.convert_to_markdown(str(source), str(output))
+                self.assertIn("Body text", markdown)
+                self.assertFalse((root / "result_files").exists())
+                if name != "redos_semicolons":
+                    self.assertIn("[WARN] Skipping HTML data URI image #1:", stderr.getvalue())
+
+        svg_b64 = base64.b64encode(_svg("TOO-BIG")).decode("ascii")
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "page.html"
+            source.write_text(f'<p>Keep text</p><img src="data:image/svg+xml;base64,{svg_b64}" alt="big"/>', encoding="utf-8")
+            stderr = io.StringIO()
+            output = root / "result.md"
+            with patch.object(doc_to_md, "MAX_IMAGE_BYTES", 16), \
+                 contextlib.redirect_stdout(io.StringIO()), \
+                 contextlib.redirect_stderr(stderr):
+                markdown = doc_to_md.convert_to_markdown(str(source), str(output))
+            self.assertIn("Keep text", markdown)
+            self.assertFalse((root / "result_files").exists())
+            self.assertIn("exceeds 16 byte limit", stderr.getvalue())
 
 
 class EpubResourceTests(unittest.TestCase):

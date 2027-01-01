@@ -21,6 +21,7 @@ All paths produce the same output convention:
 
 import argparse
 import base64
+import binascii
 import hashlib
 import json
 import mimetypes
@@ -52,6 +53,7 @@ from console_encoding import configure_utf8_stdio  # noqa: E402
 from _batch import run_path_batch  # noqa: E402
 from _conversion_profile import write_conversion_profile_best_effort  # noqa: E402
 from _image_validation import (  # noqa: E402
+    MAX_IMAGE_BYTES,
     detect_image_format,
     read_bounded_response,
     sanitize_url_for_log,
@@ -1209,34 +1211,91 @@ def _escape_html_link_targets(soup) -> None:
             element[attr] = element[attr].replace("(", "%28").replace(")", "%29")
 
 
-_DATA_URI_BASE64_RE = re.compile(
-    r"^data:(?P<mime>[^;,\s]+)(?:\s*;[^;,]*)*?\s*;\s*base64\s*,(?P<data>.+)$",
-    re.IGNORECASE | re.DOTALL,
-)
+_NON_IMAGE_DATA_MIMES = frozenset({
+    "application/xhtml+xml",
+    "application/json",
+    "application/javascript",
+    "application/pdf",
+})
+
+
+def _is_data_uri(value: str) -> bool:
+    """Return True when value starts with the data: scheme (case-insensitive)."""
+    return value[:5].lower() == "data:"
 
 
 def _save_data_uri(data_uri: str, media_dir: Path, index: int) -> str | None:
-    """Decode data:image/...;base64,... into a file; return filename or None."""
-    match = _DATA_URI_BASE64_RE.match(data_uri.strip())
-    if not match:
+    """Decode a validated base64 image data URI into media_dir; return filename or None."""
+    uri_body, _, _ = data_uri.strip().partition("#")
+    if not _is_data_uri(uri_body):
         return None
-    mime = match.group("mime").strip().lower()
+    header, sep, payload = uri_body[5:].partition(",")
+    if not sep:
+        return None
+    tokens = [part.strip() for part in header.split(";")]
+    if len(tokens) < 2 or tokens[-1].lower() != "base64":
+        return None
+    mime = tokens[0].lower()
+    if not mime or any(ch.isspace() for ch in mime):
+        return None
+    if mime.startswith("text/") or mime in _NON_IMAGE_DATA_MIMES:
+        print(
+            f"[WARN] Skipping HTML data URI image #{index}: non-image MIME type ({mime})",
+            file=sys.stderr,
+        )
+        return None
+    if "%" in payload:
+        payload = unquote(payload)
+    compact = "".join(payload.split())
+    if not compact:
+        print(
+            f"[WARN] Skipping HTML data URI image #{index}: empty base64 payload",
+            file=sys.stderr,
+        )
+        return None
+    max_b64_len = ((MAX_IMAGE_BYTES + 2) // 3) * 4
+    if len(compact) > max_b64_len:
+        print(
+            f"[WARN] Skipping HTML data URI image #{index}: image exceeds {MAX_IMAGE_BYTES} byte limit",
+            file=sys.stderr,
+        )
+        return None
+    if len(compact) % 4 in (2, 3) and "=" not in compact:
+        compact += "=" * (-len(compact) % 4)
     try:
-        raw_bytes = base64.b64decode(match.group("data"))
-    except Exception:
+        raw_bytes = base64.b64decode(compact, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        print(
+            f"[WARN] Skipping HTML data URI image #{index}: invalid base64 payload ({exc})",
+            file=sys.stderr,
+        )
         return None
-    if not raw_bytes:
+    if not raw_bytes or len(raw_bytes) > MAX_IMAGE_BYTES:
+        reason = (
+            "empty decoded payload"
+            if not raw_bytes
+            else f"image exceeds {MAX_IMAGE_BYTES} byte limit"
+        )
+        print(
+            f"[WARN] Skipping HTML data URI image #{index}: {reason}",
+            file=sys.stderr,
+        )
         return None
-    ext = mimetypes.guess_extension(mime)
-    if not ext:
-        detected_ext, _, _ = detect_image_format(raw_bytes, mime)
-        ext = detected_ext or ".bin"
-    if ext == ".jpe":
-        ext = ".jpg"
-    filename = f"image_{index:03d}{ext}"
+    detected_ext, _, invalid = detect_image_format(raw_bytes, mime)
+    if invalid or not detected_ext:
+        print(
+            f"[WARN] Skipping HTML data URI image #{index}: {invalid}",
+            file=sys.stderr,
+        )
+        return None
+    filename = f"image_{index:03d}{detected_ext}"
     try:
         (media_dir / filename).write_bytes(raw_bytes)
-    except OSError:
+    except OSError as exc:
+        print(
+            f"[WARN] Skipping HTML data URI image #{index}: cannot write {filename} ({exc})",
+            file=sys.stderr,
+        )
         return None
     return filename
 
@@ -1319,10 +1378,10 @@ def _html_image_candidates(img, base_url: str) -> list[str]:
         cleaned = val.strip()
         if not cleaned or cleaned.startswith("#"):
             continue
-        lower = cleaned.lower()
-        if lower.startswith(("javascript:", "mailto:", "about:", "blob:")):
+        prefix = cleaned[:11].lower()
+        if prefix.startswith(("javascript:", "mailto:", "about:", "blob:")):
             continue
-        if attr != "src" and lower.startswith("data:"):
+        if attr != "src" and _is_data_uri(cleaned):
             continue
         raw_pairs.append((attr, cleaned))
 
@@ -1337,7 +1396,7 @@ def _html_image_candidates(img, base_url: str) -> list[str]:
     candidates: list[str] = []
     seen: set[str] = set()
     for _, value in ordered:
-        resolved = value if value.lower().startswith("data:") else urljoin(base_url, value)
+        resolved = value if _is_data_uri(value) else urljoin(base_url, value)
         if resolved not in seen:
             seen.add(resolved)
             candidates.append(resolved)
@@ -1346,8 +1405,9 @@ def _html_image_candidates(img, base_url: str) -> list[str]:
 
 def _media_image_ref(src: str, rel_media_dir: str, filename: str) -> str:
     """Relocate an image path while retaining its query and fragment."""
-    if src.lower().startswith("data:"):
-        return quote(f"{rel_media_dir}/{filename}")
+    if _is_data_uri(src):
+        _, sep, fragment = src.partition("#")
+        return urlunsplit(("", "", quote(f"{rel_media_dir}/{filename}"), "", fragment if sep else ""))
     parsed = urlsplit(src)
     return urlunsplit(("", "", quote(f"{rel_media_dir}/{filename}"), parsed.query, parsed.fragment))
 
@@ -1372,7 +1432,7 @@ def _process_html_images(
         chosen_src = candidates[0]
         filename = None
         for src in candidates:
-            if src.lower().startswith("data:"):
+            if _is_data_uri(src):
                 filename = _save_data_uri(src, media_dir, index)
             elif urlparse(src).scheme in ("http", "https"):
                 filename = _download_remote_image(src, media_dir, index)
