@@ -45,7 +45,7 @@ python3 -m pip install -r "<installed-skill-dir>/requirements.txt"
 python3 "<installed-skill-dir>/scripts/font_assets.py" install
 ```
 
-**Why install the fonts?** The second command downloads and verifies 18 curated OFL-1.1 open-source families (23 TTFs, including 3 true italics) and installs them in your user font folder without admin rights. Raw SVGs, Live Preview, PowerPoint, WPS and Keynote can then match the same fonts 1:1. When editing locally, you can type characters that the original slides never used.
+**Why install the fonts?** The second command downloads and verifies 18 curated OFL-1.1 open-source families (23 TTFs, including 3 true italics) and installs them in your user font folder without admin rights. Local SVG viewers, Live Preview and office apps can then use the same font files. This reduces font substitution and lets you type characters the fonts support beyond the embedded subset.
 
 Even without local installation, PPTX export automatically embeds lightweight EOT v2.1 subsets of the available catalog fonts used in the deck. To remove only unchanged copies installed by PPT Master and keep the download cache, use `python3 skills/ppt-master/scripts/font_assets.py uninstall` or substitute `uninstall` in the skill-only command above.
 

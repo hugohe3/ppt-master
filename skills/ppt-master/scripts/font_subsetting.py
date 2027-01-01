@@ -172,7 +172,7 @@ def _cache_points(series, name):
     return {pt.get("idx"): pt.findtext(_C + "v", "") for pt in source.iter(_C + "pt")}
 
 
-def _record_data_labels(usage, theme, defaults, labels, series, categories, title):
+def _record_data_labels(usage, theme, defaults, labels, series, categories, title, numeric_label):
     if labels is None or _deleted(labels):
         return
     style = _chart_style(labels, defaults)
@@ -185,8 +185,8 @@ def _record_data_labels(usage, theme, defaults, labels, series, categories, titl
         text = ""
         for flag, value in (
             ("showCatName", categories.get(index, "")), ("showSerName", title),
-            ("showVal", _NUMERIC_LABEL), ("showPercent", _NUMERIC_LABEL),
-            ("showBubbleSize", _NUMERIC_LABEL),
+            ("showVal", numeric_label), ("showPercent", numeric_label),
+            ("showBubbleSize", numeric_label),
         ):
             if _chart_value(point, flag, _chart_value(labels, flag)) in ("1", "true"):
                 text += value
@@ -194,7 +194,7 @@ def _record_data_labels(usage, theme, defaults, labels, series, categories, titl
             _record_text(usage, text, _chart_style(point, style), theme)
 
 
-def _record_chart(usage, root, theme, defaults):
+def _record_chart(usage, root, theme, defaults, numeric_label):
     """Resolve visible classic-chart labels against their own text styles."""
     plot = root.find(f"{_C}chart/{_C}plotArea")
     if plot is None:
@@ -204,7 +204,7 @@ def _record_chart(usage, root, theme, defaults):
         if _deleted(axis) or _chart_value(axis, "tickLblPos") == "none":
             continue
         if axis.tag in (_C + "valAx", _C + "dateAx"):
-            _record_text(usage, _NUMERIC_LABEL, _chart_style(axis, defaults), theme)
+            _record_text(usage, numeric_label, _chart_style(axis, defaults), theme)
         elif axis.tag == _C + "catAx":
             axes[_chart_value(axis, "axId")] = _chart_style(axis, defaults)
 
@@ -227,7 +227,7 @@ def _record_chart(usage, root, theme, defaults):
             labels = series.find(_C + "dLbls")
             if labels is None:
                 labels = group.find(_C + "dLbls")
-            _record_data_labels(usage, theme, defaults, labels, series, categories, title)
+            _record_data_labels(usage, theme, defaults, labels, series, categories, title, numeric_label)
             if legend is None or _deleted(legend):
                 continue
             names = categories if pie else {_chart_value(series, "idx", str(index)): title}
@@ -237,11 +237,15 @@ def _record_chart(usage, root, theme, defaults):
                     _record_text(usage, name, _chart_style(entry, legend_style), theme)
 
 
-def collect_font_usage(slide_xml: bytes | str, theme_fonts: dict[str, str]) -> FontUsage:
+def collect_font_usage(
+    slide_xml: bytes | str, theme_fonts: dict[str, str], *, reserve_numbers: bool = True,
+) -> FontUsage:
     """Group text, fields and bullets by exported family, bold and italic.
 
     Visit DrawingML paragraphs in slide shapes, table cells or chart rich text.
     A declared theme face alone never causes a font to be embedded.
+    Export reserves characters for dynamic numbering. Delivery checks only
+    explicit text, since the reserved digits and punctuation may never appear.
     """
     root = ET.fromstring(slide_xml)
     if root.tag in {_P + "sld", _P + "sldLayout", _P + "sldMaster"}:
@@ -257,7 +261,7 @@ def collect_font_usage(slide_xml: bytes | str, theme_fonts: dict[str, str]) -> F
     chart = root.tag == _C + "chartSpace"
     base = _chart_style(root, _MINOR) if chart else _MINOR
     if chart:
-        _record_chart(usage, root, theme_fonts, base)
+        _record_chart(usage, root, theme_fonts, base, _NUMERIC_LABEL if reserve_numbers else "")
     for paragraph in root.iter(_A + "p"):
         body = parents.get(paragraph)
         shape = parents.get(body)
@@ -285,15 +289,15 @@ def collect_font_usage(slide_xml: bytes | str, theme_fonts: dict[str, str]) -> F
             defaults = _run_style(props.find(_A + "defRPr"), defaults)
         bullet = paragraph.find(f"{_A}pPr/{_A}buChar")
         marker = bullet.get("char", "") if bullet is not None else ""
-        if paragraph.find(f"{_A}pPr/{_A}buAutoNum") is not None:
+        if reserve_numbers and paragraph.find(f"{_A}pPr/{_A}buAutoNum") is not None:
             marker = _DIGITS + ".()"
         for run in paragraph:
             if run.tag not in (_A + "r", _A + "fld"):
                 continue
             text = run.findtext(_A + "t", "")
-            if run.get("type") == "slidenum":
+            if reserve_numbers and run.get("type") == "slidenum":
                 text += _DIGITS
-            elif run.get("type", "").startswith("datetime"):
+            elif reserve_numbers and run.get("type", "").startswith("datetime"):
                 text += _NUMERIC_LABEL
             if not text:
                 continue
@@ -474,3 +478,23 @@ def eot_header_error(data: bytes) -> str | None:
     if not flags and (payload < 12 or data[offset:offset + 4] != b"\x00\x01\x00\x00"):
         return "Invalid EOT TrueType payload"
     return None
+
+
+def font_codepoints(source: bytes | Path) -> set[int] | None:
+    """Read a packaged EOT or cached TTF. An unreadable cmap is not evidence of missing glyphs."""
+    if isinstance(source, bytes):
+        if eot_header_error(source):
+            return None
+        _, payload, _, flags = _EOT_HEADER.unpack_from(source)[:4]
+        if flags:
+            return None  # Only uncompressed, unobfuscated TrueType payloads are inspectable.
+        source = BytesIO(source[-payload:])
+    _, tt_lib, _ = require_fonttools()
+    try:
+        with tt_lib.TTFont(source, lazy=True) as font:
+            if not font["cmap"].tables:
+                return set()  # A subset with no retained characters has an empty cmap.
+            cmap = font.getBestCmap()
+            return set(cmap) if cmap is not None else None
+    except (tt_lib.TTLibError, OSError, ValueError, LookupError, struct.error, AssertionError):
+        return None

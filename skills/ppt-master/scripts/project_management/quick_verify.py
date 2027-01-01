@@ -25,6 +25,7 @@ from xml.etree import ElementTree as ET
 
 from config import CANVAS_FORMATS
 from pptx_effects import PICTURE_CONTROLS, TEXT_ARCH
+from pptx_embedded_fonts import FONT_EMBED_MODES
 from project_utils import initialized_canvas, missing_design_error
 from slide_roster import discover_slide_svgs
 from svg_to_pptx.animation_config import resolve_animation_config_source
@@ -72,6 +73,8 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         text_flow.add_argument(flag, action="store_true", help=help_text)
     add_playback_arguments(parser, draft=True)
     parser.add_argument("--image-sizing", choices=("cap", "display"), help="Draft image sizing mode")
+    parser.add_argument("--font-embed", choices=FONT_EMBED_MODES, help="Embed catalog fonts (default: subset)")
+    parser.add_argument("--no-font-download", action="store_true", help="Use only cached catalog fonts")
     parser.add_argument("--skip-preview", action="store_true", help="Skip LibreOffice rendering")
     parser.add_argument("--skip-expand", action="store_true", help="Skip scanning and expanding inline declarations")
     parser.add_argument("--json", action="store_true", help="Print one compact JSON receipt")
@@ -79,7 +82,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 def _export_options(args: argparse.Namespace) -> list[str]:
     switches = ("--native-charts-and-tables", *_TEXT_FLOW_SWITCHES, "--no-notes", "--no-animations",
-                "--with-notes", "--kiosk", "--use-narration-timings")
+                "--with-notes", "--kiosk", "--use-narration-timings", "--no-font-download")
     flags = [flag for flag in switches if getattr(args, flag[2:].replace("-", "_"))]
     values = {
         "-a": args.animation, "-t": args.transition, "--image-sizing": args.image_sizing,
@@ -88,7 +91,7 @@ def _export_options(args: argparse.Namespace) -> list[str]:
         "--animation-stagger": args.animation_stagger, "--animation-config": args.animation_config,
         "--narration-audio-dir": args.narration_audio_dir, "--recorded-narration": args.recorded_narration,
         "--narration-padding": args.narration_padding, "--narration-start-floor": args.narration_start_floor,
-        "--inherit-motion-from": args.inherit_motion_from,
+        "--inherit-motion-from": args.inherit_motion_from, "--font-embed": args.font_embed,
     }
     for flag, value in values.items():
         if value is not None:
@@ -320,6 +323,8 @@ def _json_receipt(summary: dict) -> str:
     checker = summary.get("checker") or {}
     warnings = checker.get("warning_summary") or []
     typography = checker.get("typography") or {}
+    delivery = summary.get("delivery") or {}
+    fonts = delivery.get("fonts") or {}
 
     def encode() -> str:
         return json.dumps(summary, ensure_ascii=False, separators=(",", ":"))
@@ -361,9 +366,12 @@ def _json_receipt(summary: dict) -> str:
     if over_budget() and "framing" in checker:
         checker.pop("framing")
         mark_truncated()
+    if over_budget() and "sample" in fonts:
+        fonts.pop("sample")
+        mark_truncated()
     for entry in reversed(warnings):
         trim(entry.get("files") or [], 1)
-    trim((summary.get("delivery") or {}).get("wraps") or [], 1)
+    trim(delivery.get("wraps") or [], 1)
     trim(warnings, 2)
     trim(checker.get("font_notes") or [], 1)
     page_lists = ("densest_slides", "smallest_slides")
@@ -405,7 +413,7 @@ def _json_receipt(summary: dict) -> str:
     if over_budget() and warnings:
         checker.pop("warning_summary")
         output = encode()
-    for key in ("contact_sheet", "postflight", "draft_pptx", "publish_command"):
+    for key in ("contact_sheet", "postflight", "draft_pptx"):
         if summary.get(key) and over_budget():
             summary[key] = None
             output = encode()
@@ -419,6 +427,21 @@ def _json_receipt(summary: dict) -> str:
         if checker.get("fix_hint"):
             checker["fix_hint"] = _truncate_text(checker["fix_hint"], 64)
         output = encode()
+    # Keep the command intact even when an optional nested report is unbounded.
+    if over_budget():
+        summary = {key: summary[key] for key in (
+            "status", "failed_step", "error", "slide_count", "publish_command", "truncated",
+        ) if key in summary}
+        if delivery:
+            summary["delivery"] = {key: delivery[key] for key in (
+                "status", "blockers", "warnings", "fonts",
+            ) if key in delivery}
+        output = encode()
+    if over_budget():
+        summary["publish_command"] = None
+        output = encode()
+    if over_budget():
+        return json.dumps({"status": "passed" if summary.get("status") == "passed" else "failed", "truncated": True})
     return output
 
 
@@ -559,6 +582,44 @@ def _preview(draft: Path, skip: bool, summary: dict, *, check_motion: bool) -> l
     return [arg for key in formats for arg in (f"--{key}", preview[key])]
 
 
+def _delivery_fonts(path: Path, result: dict, summary: dict) -> dict:
+    """Combine the receipt's export settings with the checker's per-slot diagnostics."""
+    try:
+        receipt = json.loads(path.read_bytes())
+    except (OSError, ValueError):
+        receipt = {}  # A failed check may only have stdout diagnostics.
+    mode = receipt.get("font_embed") or result.get("font_embed", "subset")
+    embedded = result.get("embedded_fonts") or receipt.get("embedded_fonts") or {}
+    warnings = list(receipt.get("font_warnings") or result.get("font_warnings") or [])
+    gaps = []
+    for item in result.get("issues", []):
+        code = item["code"]
+        if code in ("font_glyph_coverage", "embedded_font_missing_glyph"):
+            gaps.append(item)
+        elif code.startswith("font_"):
+            warnings.append(", ".join(item.get("faces", [])) or item["message"])
+    if not (embedded.get("part_count") or mode != "subset" or warnings or gaps):
+        return {}
+    fonts = {
+        "mode": mode, "families": len(embedded.get("families", [])),
+        "parts": embedded.get("part_count", 0), "kb": round(embedded.get("bytes", 0) / 1024),
+    }
+    if warnings:
+        fonts["warnings"] = len(warnings)
+    if gaps:
+        fonts["missing_glyphs"] = sum(item["count"] for item in gaps)
+        first = gaps[0]
+        pages = ",".join(map(str, _take(first["pages"], 3, summary)))
+        if len(first["pages"]) > 3:
+            pages += "…"
+        sample = f"p{pages} {first['family']} ({first['slot']}): {first['sample']}"
+    elif warnings:
+        sample = warnings[0].removeprefix("font_embedding=")
+    if gaps or warnings:
+        fonts["sample"] = _truncate_text(" ".join(sample.split()), 96, summary)
+    return fonts
+
+
 def _delivery(draft: Path, renders: list[str], summary: dict) -> None:
     path = draft.with_name("delivery_receipt.json")
     report = draft.with_name(REPORT.name)
@@ -579,6 +640,8 @@ def _delivery(draft: Path, renders: list[str], summary: dict) -> None:
     summary["delivery"] = {
         "status": result["status"], "blockers": result["blocking_count"], "warnings": result["warning_count"],
     }
+    if fonts := _delivery_fonts(path, result, summary):
+        summary["delivery"]["fonts"] = fonts
     reconciliation = result.get("source_reconciliation")
     if reconciliation and reconciliation["status"] != "skipped":
         summary["delivery"]["source_reconciliation"] = reconciliation
@@ -780,7 +843,10 @@ def _verify(args: argparse.Namespace) -> dict:
             summary["preview_status"] = "failed"
     else:
         summary["status"] = "passed"
-        summary["publish_command"] = script_command("svg_to_pptx.py", project.as_posix(), "--publish-draft")
+        font_flags = ("--font-embed", args.font_embed) if args.font_embed not in (None, "subset") else ()
+        summary["publish_command"] = script_command(
+            "svg_to_pptx.py", project.as_posix(), "--publish-draft", *font_flags,
+        )
     return summary
 
 
@@ -797,6 +863,10 @@ def run(args: argparse.Namespace) -> int:
                     continue
                 if key in {"chartex_svg_previews", "chartex_preview_note"}:
                     continue
+                if key == "delivery" and "fonts" in value:
+                    value = value.copy()
+                    fonts = value.pop("fonts")
+                    print("[FONTS] " + " ".join(f"{name}={item}" for name, item in fonts.items()))
                 if key == "postflight":
                     print(f"[POSTFLIGHT] status={value['status']} quality_gate={value['quality_gate']} "
                           f"slides={value['slides']} warning_categories={len(value['warning_categories'])}")

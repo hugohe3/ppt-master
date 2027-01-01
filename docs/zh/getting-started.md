@@ -45,7 +45,7 @@ python3 -m pip install -r "<installed-skill-dir>/requirements.txt"
 python3 "<installed-skill-dir>/scripts/font_assets.py" install
 ```
 
-**为什么推荐安装字体？** 第二条命令会下载并校验 18 个精选 OFL-1.1 开源字体家族（23 个 TTF 文件，含 3 款真斜体），安装到当前用户的字体目录，无需管理员权限。这样，原始 SVG、实时预览、PowerPoint、WPS 和 Keynote 能 1:1 匹配字体，本地改稿时也能用同一字体输入原稿中没有的字。
+**为什么推荐安装字体？** 第二条命令会下载并校验 18 个精选 OFL-1.1 开源字体家族（23 个 TTF 文件，含 3 款真斜体），安装到当前用户的字体目录，无需管理员权限。安装后，本机的 SVG 查看器、实时预览和办公软件可共用相同的字体文件，减少字体替换。改稿时也能输入字体支持但嵌入子集未包含的新字。
 
 即使跳过本地安装，导出 PPTX 时仍会为文稿用到且可获取的精选字体自动嵌入轻量 EOT v2.1 子集。运行 `python3 skills/ppt-master/scripts/font_assets.py uninstall`（仅安装技能时，将对应命令末尾的 `install` 换成 `uninstall`）只会卸载本工具安装后未改动的字体，保留下载缓存。
 

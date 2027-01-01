@@ -130,6 +130,7 @@ class EmbeddedFontTests(unittest.TestCase):
                 self.assertEqual(warnings, [])
                 report = audit_pptx_delivery(path)
                 self.assertEqual(report["errors"], [])
+                self.assertNotIn("font_glyph_coverage", {item["code"] for item in report["advisories"]})
                 with ZipFile(path) as archive:
                     root = ET.fromstring(archive.read("ppt/presentation.xml"))
                     tags = [node.tag.split("}")[-1] for node in root]
@@ -176,6 +177,78 @@ class EmbeddedFontTests(unittest.TestCase):
                                 self.assertIn(ord("é"), codes)
                                 self.assertEqual(ord("龘") in codes, mode == "full")
                                 self.assertEqual(ord("甲") in codes, cjk or mode == "full")
+
+    def test_delivery_checks_each_slot_and_only_reports_affected_pages(self) -> None:
+        from font_subsetting import build_embedded_eot_font
+
+        self._pin_cache("inter-italic")
+        slides = []
+        for page, text in enumerate(("A", "AB", "Aλ", "Aλλ"), 1):
+            svg = self.root / f"{page:02}_text.svg"
+            svg.write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" lang="en" font-size="24">'
+                '<text x="30" y="50" font-family="Inter">B</text>'
+                f'<text x="30" y="90" font-family="Inter" font-weight="bold" font-style="italic">{text}</text>'
+                '</svg>', encoding="utf-8",
+            )
+            slides.append(svg)
+
+        def drop_b(source, family, weight, italic, codes, **kwargs):
+            # Leave B in Regular so a family-wide union would hide the defect.
+            if italic:
+                codes = codes - {ord("B")}
+            return build_embedded_eot_font(source, family, weight, italic, codes, **kwargs)
+
+        path = self.root / "missing.pptx"
+        with patch("font_subsetting.build_embedded_eot_font", side_effect=drop_b):
+            self.assertTrue(create_pptx_with_native_svg(
+                slides, path, resource_root=self.root, pptx_structure="flat",
+                verbose=False, allow_font_download=False, workers=1,
+            ))
+        report = audit_pptx_delivery(path)
+        error, = report["errors"]
+        self.assertEqual(error["code"], "embedded_font_missing_glyph")
+        self.assertEqual((error["family"], error["slot"]), ("Inter", "boldItalic"))
+        self.assertEqual((error["sample"], error["count"], error["pages"]), ("B", 1, [2]))
+        warning, = [item for item in report["advisories"] if item["code"] == "font_glyph_coverage"]
+        self.assertEqual((warning["family"], warning["slot"]), ("Inter", "boldItalic"))
+        self.assertEqual((warning["sample"], warning["count"], warning["pages"]), ("λ", 1, [3, 4]))
+        self.assertIn("fallback", warning["message"])
+
+        with (
+            patch.dict(os.environ, PPT_MASTER_FONT_CACHE_DIR=str(self.root / "empty")),
+            patch("font_assets.build_opener") as network,
+        ):
+            report = audit_pptx_delivery(path)
+        network.assert_not_called()
+        self.assertEqual(report["errors"], [])
+        warning, = [item for item in report["advisories"] if item["code"] == "font_glyph_coverage"]
+        self.assertEqual((warning["count"], warning["pages"]), (2, [2, 3, 4]))
+
+    def test_delivery_ignores_spacing_controls_selectors_and_unembedded_fonts(self) -> None:
+        self._pin_cache()
+        path = self._build(
+            '<text x="30" y="50" font-family="Inter">A\u00a0 \t\n\u200b\u200d\ufe0f\U000E0100B</text>'
+            '<text x="30" y="90" font-family="Arial">λ</text>'
+        )
+        report = audit_pptx_delivery(path)
+        self.assertIn("embedded", report["fonts"])
+        self.assertEqual(report["errors"], [])
+        self.assertNotIn("font_glyph_coverage", {item["code"] for item in report["advisories"]})
+        with patch.dict(sys.modules, {"fontTools": None}):
+            report = audit_pptx_delivery(path)
+        self.assertEqual(report["errors"], [])
+        self.assertIn("font_coverage_unavailable", {item["code"] for item in report["advisories"]})
+
+    def test_source_font_gap_is_advisory_even_for_full_embedding(self) -> None:
+        self._pin_cache()
+        for mode in ("subset", "full"):
+            with self.subTest(mode=mode):
+                path = self._build('<text x="30" y="50" font-family="Inter">A✕</text>', font_embed=mode)
+                report = audit_pptx_delivery(path)
+                self.assertEqual(report["status"], "passed-with-advisories")
+                warning, = [item for item in report["advisories"] if item["code"] == "font_glyph_coverage"]
+                self.assertEqual((warning["slot"], warning["pages"], warning["sample"]), ("regular", [1], "✕"))
 
     def test_italic_and_bold_italic_use_the_dedicated_variable_sources(self) -> None:
         self._pin_cache("inter-italic", "source-serif-4-italic", "playfair-display-italic")

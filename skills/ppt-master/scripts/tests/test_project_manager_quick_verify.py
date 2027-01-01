@@ -120,12 +120,14 @@ class QuickVerifyTests(unittest.TestCase):
         self.assertEqual(result["status"], "failed" if expected else "passed")
         return result
 
-    def _publish(self, summary: dict) -> Path:
+    def _publish(self, summary: dict, *flags: str) -> Path:
         self.assertIsNone(summary["failed_step"])
         self.assertEqual(Path(summary["draft_pptx"]), self.draft)
         self.assertFalse((self.project / "exports").exists())
         command = shlex.split(summary["publish_command"])
-        self.assertEqual(command[1:], [(_SCRIPTS / "svg_to_pptx.py").as_posix(), self.project.as_posix(), "--publish-draft"])
+        self.assertEqual(command[1:], [
+            (_SCRIPTS / "svg_to_pptx.py").as_posix(), self.project.as_posix(), "--publish-draft", *flags,
+        ])
         verified = self.draft.read_bytes()
         result = subprocess.run([sys.executable, *command[1:]], capture_output=True, encoding="utf-8")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -134,6 +136,24 @@ class QuickVerifyTests(unittest.TestCase):
         self.assertFalse(self.draft.exists())
         self.assertTrue(self.receipt.is_file())
         return published
+
+    def test_font_modes_and_offline_flag_reach_draft_and_matching_publication(self) -> None:
+        self.failure = None
+        for mode in ("subset", "editable", "full", "none"):
+            with self.subTest(mode=mode), patch("subprocess.run", side_effect=self._simulate) as child:
+                summary = self._json("--skip-preview", "--font-embed", mode, "--no-font-download")
+                draft, = [call.args[0] for call in child.call_args_list if "--draft" in call.args[0]]
+                self.assertEqual(draft[draft.index("--font-embed") + 1], mode)
+                self.assertIn("--no-font-download", draft)
+                publish = shlex.split(summary["publish_command"])
+                flags = [] if mode == "subset" else ["--font-embed", mode]
+                self.assertEqual(publish[2:], [self.project.as_posix(), "--publish-draft", *flags])
+
+    def test_real_nondefault_font_mode_survives_receipt_and_publication(self) -> None:
+        flags = ("--font-embed", "editable")
+        result = self._json("--skip-preview", "--no-font-download", *flags)
+        self.assertEqual(result["delivery"]["fonts"], {"mode": "editable", "families": 0, "parts": 0, "kb": 0})
+        self._publish(result, *flags)
 
     def test_native_effects_by_page_survive_skip_expand_and_no_preview(self) -> None:
         from PIL import Image
@@ -836,6 +856,65 @@ class QuickVerifyTests(unittest.TestCase):
         rows = _compact_warnings({"warning_summary": other + local}, {})
         self.assertEqual([row["rule"] for row in rows], rules)
         self.assertEqual(rows[1]["sample"], "Gap 2.5px")
+
+    def test_font_receipt_combines_embedded_parts_warnings_and_glyph_counts(self) -> None:
+        from project_management.quick_verify import _delivery
+
+        receipt = {"font_embed": "subset", "embedded_fonts": {
+            "families": ["Inter", "IBM Plex Mono"], "part_count": 3, "bytes": 343836,
+        }}
+        self.receipt.write_text(json.dumps(receipt), encoding="utf-8")
+        result = {"status": "passed", "blocking_count": 0, "warning_count": 0, "issues": []}
+        summary = {}
+        with patch("project_management.quick_verify._run", return_value=result):
+            _delivery(self.draft, [], summary)
+            self.assertEqual(summary["delivery"]["fonts"], {"mode": "subset", "families": 2, "parts": 3, "kb": 336})
+            receipt["font_warnings"] = ["font_embedding=No verified font for noto-serif-sc"]
+            self.receipt.write_text(json.dumps(receipt), encoding="utf-8")
+            result.update(status="passed-with-advisories", warning_count=2, issues=[
+                {"code": "font_glyph_coverage", "family": "IBM Plex Mono", "slot": "bold",
+                 "count": 2, "sample": "⌊⌋", "pages": [10, 11]},
+                {"code": "font_glyph_coverage", "family": "Inter", "slot": "regular",
+                 "count": 1, "sample": "✕", "pages": [3]},
+            ])
+            _delivery(self.draft, [], summary)
+        fonts = summary["delivery"]["fonts"]
+        self.assertEqual((fonts["warnings"], fonts["missing_glyphs"]), (1, 3))
+        self.assertEqual(fonts["sample"], "p10,11 IBM Plex Mono (bold): ⌊⌋")
+        with patch("project_management.quick_verify._verify", return_value={"status": "passed", **summary}):
+            output = self._cli()
+        self.assertEqual(output.count("[FONTS]"), 1)
+        self.assertEqual(output.count("⌊⌋"), 1)
+        self.assertIn("missing_glyphs=3", output)
+
+    def test_offline_font_warning_without_embedded_parts_is_visible(self) -> None:
+        from project_management.quick_verify import _delivery
+
+        self.receipt.write_text('{"font_warnings":["font_embedding=No verified font for inter"]}', encoding="utf-8")
+        result = {"status": "passed", "blocking_count": 0, "warning_count": 0}
+        summary = {}
+        with patch("project_management.quick_verify._run", return_value=result):
+            _delivery(self.draft, [], summary)
+        fonts = summary["delivery"]["fonts"]
+        self.assertEqual((fonts["parts"], fonts["warnings"], fonts["sample"]), (0, 1, "No verified font for inter"))
+
+    def test_long_font_details_yield_to_counts_and_complete_publish_command(self) -> None:
+        from project_management.quick_verify import _json_receipt
+
+        command = "python3 export.py --publish-draft --font-embed full"
+        fonts = {"mode": "full", "families": 4, "parts": 7, "kb": 336, "warnings": 2, "missing_glyphs": 17}
+        for detail in ("", "長" * 1500):
+            summary = {
+                "status": "passed", "publish_command": command,
+                "delivery": {"blockers": 0, "fonts": {**fonts, "sample": "字\x01" * 500},
+                             "source_reconciliation": {"details": detail}},
+            }
+            output = _json_receipt(summary)
+            self.assertLess(len(output.encode("utf-8")) + 1, 2400)
+            result = json.loads(output)
+            self.assertTrue(result["truncated"])
+            self.assertEqual(result["publish_command"], command)
+            self.assertEqual(result["delivery"]["fonts"], fonts)
 
     def test_rendered_wraps_surface_with_pages_in_bounded_receipts(self) -> None:
         from project_management.quick_verify import _delivery, _json_receipt

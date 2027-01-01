@@ -195,6 +195,27 @@ Yes. The only PPTX converter in the SVG pipeline is PPT Master's own `svg_output
 
 Guided Mode runs `finalize_svg.py` in Step 7 for `svg_final/` previews. Quick Mode skips that step. Both export the native deck from `svg_output/` and retain the postflight report. You may insert previews as SVG pictures. For editable shapes, use the generated PPTX. PowerPoint’s manual **Convert to Shape** command is outside the supported round trip.
 
+## Q: How do fonts work across devices?
+
+**Why use open-source fonts?** Since v8.6.0, PPT Master can choose fonts from a curated OFL collection to suit the content. You can install the same fonts on another computer, and embedding just the characters used keeps the deck small.
+
+**Do recipients need to install the fonts?** Usually they can present the existing text in Microsoft PowerPoint without installing the embedded fonts. Check that the presentation computer has any unembedded system or brand fonts, especially if it will be offline.
+
+**Why does the font change when I edit a slide?** A newly typed character may fall outside the embedded subset. PowerPoint may use a different font for that character. For extensive edits, [install the fonts](./getting-started.md) on the editing computer. If the original font lacks a symbol, choose a font that includes it.
+
+**Which embedding mode should I use?** Pass `--font-embed` to `project_manager.py quick-verify` or `svg_to_pptx.py`. Use the same mode when publishing the draft.
+
+| Mode | What the exporter includes from available catalog fonts |
+|---|---|
+| `subset` (default) | Characters used in the deck. Suitable for presenting. |
+| `editable` | The subset plus common characters for everyday edits. Rare characters may still be missing. |
+| `full` | All glyphs in each face used. Allows more extensive edits at the cost of a larger file. |
+| `none` | No new fonts. Existing embedded fonts in an imported presentation stay in place. |
+
+**What about WPS, Keynote or WeChat previews?** These apps and online viewers may substitute fonts or change line breaks. Test in the target app, install the fonts where possible, or share a PDF for viewing only.
+
+**Which fonts were actually embedded?** After `quick-verify`, open the project's `validation/preview/delivery_receipt.json`. Check `embedded_fonts.families` for names and `font_warnings` for embedding problems. For a finished file, run `python3 skills/ppt-master/scripts/pptx_delivery_check.py "deck.pptx" --json` and check `embedded_fonts` and `issues` for coverage warnings.
+
 ## Q: How does multiline text export? Can PowerPoint reflow it?
 
 By default, a mergeable multiline block exports as one editable PowerPoint text frame. Authored line breaks are retained and PowerPoint automatic wrapping is disabled, so resizing the frame does not rewrite the authored line layout. An ordinary generated frame uses PowerPoint's native **Resize shape to fit text** behavior: deleting a retained break expands the frame instead of leaving text outside it. Imported exact frames and structured multiline placeholder carriers retain their fixed-size behavior.

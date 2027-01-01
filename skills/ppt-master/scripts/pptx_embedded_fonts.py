@@ -101,6 +101,26 @@ def merge_font_lists(existing: ET.Element, additions: ET.Element) -> None:
         entry[:] = sorted(entry, key=lambda node: order.index(_local_name(node.tag)))
 
 
+def embedded_font_slots(font_list: ET.Element) -> dict[tuple[str, bool, bool], tuple[str, str, str]]:
+    """Index actual presentation slots by face, retaining the original name, style and relationship ID."""
+    slots = {}
+    for name, entry in _family_entries(font_list).items():
+        family = entry.find(f"{{{PML_NS}}}font").get("typeface", "").strip()
+        for index, style in enumerate(_FONT_STYLE_TAGS):
+            node = entry.find(f"{{{PML_NS}}}{style}")
+            if node is not None:
+                slots[name, bool(index & 1), bool(index & 2)] = family, style, node.get(f"{{{REL_NS}}}id")
+    return slots
+
+
+def curated_font_slot(family: str, bold: bool, italic: bool) -> tuple[str, bool, bool] | None:
+    """Map a run to its catalog slot, including synthetic bold on regular-only faces."""
+    face = resolve_font_face(family, italic=italic)
+    if face.availability != "curated-ofl":
+        return None
+    return face.family, bold and face_has_real_weight(face, 700), italic
+
+
 def build_curated_font_bundle(
     usage: FontUsage, existing: ET.Element | None, *, mode: str, allow_download: bool,
     warnings: list[str],
@@ -110,17 +130,15 @@ def build_curated_font_bundle(
         return None
     preserved = _family_entries(existing) if existing is not None else {}
     needed: FontUsage = {}
-    for (family, bold, italic), codes in usage.items():
-        face = resolve_font_face(family, italic=italic)
-        if face.availability != "curated-ofl" or not codes:
+    for key, codes in usage.items():
+        resolved = curated_font_slot(*key)
+        if resolved is None or not codes:
             continue
-        # A regular-only source cannot provide a real bold outline. Keep
-        # DrawingML's bold request and let PowerPoint synthesize that style.
-        bold = bold and face_has_real_weight(face, 700)
+        family, bold, italic = resolved
         slot = _FONT_STYLE_TAGS[bold + 2 * italic]
-        entry = preserved.get(face.family.casefold())
+        entry = preserved.get(family.casefold())
         if entry is None or entry.find(f"{{{PML_NS}}}{slot}") is None:
-            needed.setdefault((face.family, bold, italic), set()).update(codes)
+            needed.setdefault(resolved, set()).update(codes)
     if not needed:
         return None
 

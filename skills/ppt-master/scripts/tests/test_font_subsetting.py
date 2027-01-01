@@ -36,6 +36,7 @@ from font_subsetting import (
     build_embedded_eot_font,
     collect_font_usage,
     eot_header_error,
+    font_codepoints,
     pitch_family,
     theme_font_map,
     windows_charset,
@@ -228,6 +229,12 @@ class FontSubsettingTests(unittest.TestCase):
             with self.assertRaisesRegex(FontSubsettingUnavailableError, "fonttools"):
                 build_embedded_eot_font(self.path, "Inter", 400, False, {65})
 
+    def test_cmap_distinguishes_empty_subsets_from_unreadable_payloads(self) -> None:
+        data = build_embedded_eot_font(self.path, "Inter", 400, False, set())
+        self.assertEqual(font_codepoints(data), set())
+        self.assertIsNone(font_codepoints(data[:-1]))
+        self.assertIsNone(font_codepoints(data[:12] + struct.pack("<I", 4) + data[16:]))
+
     def test_malformed_headers(self) -> None:
         data = build_embedded_eot_font(self.path, "Inter", 400, False, {65})
         for index in (0, 4, 8, 34, 80, 82, len(data) - struct.unpack_from("<I", data, 4)[0]):
@@ -262,6 +269,8 @@ class DrawingMLUsageTests(unittest.TestCase):
             ("Inter", False, True): set(map(ord, "0123456789")),
             ("Noto Serif JP", True, False): {ord("あ")},
         })
+        actual = collect_font_usage(slide, theme, reserve_numbers=False)
+        self.assertEqual(actual["Inter", False, True], {ord("2")})
 
     def test_automatic_number_and_empty_slide_number_field(self) -> None:
         xml = f'''<a:txBody {_NS}>
@@ -273,6 +282,8 @@ class DrawingMLUsageTests(unittest.TestCase):
         self.assertEqual(usage["Source Serif 4", False, False], set(map(ord, "Title")))
         self.assertEqual(usage["Source Serif 4", True, False], set(map(ord, "0123456789")))
         self.assertTrue(set(map(ord, "0123456789.")).issubset(usage["Inter", False, False]))
+        actual = collect_font_usage(xml, {"+mn-lt": "Source Serif 4"}, reserve_numbers=False)
+        self.assertEqual(actual, {("Source Serif 4", False, False): set(map(ord, "Title"))})
 
     def test_classic_chart_uses_visible_caches_and_axis_styles(self) -> None:
         chart = f'''<c:chartSpace {_NS} {_CHART_NS}><c:chart><c:plotArea>
@@ -300,6 +311,8 @@ class DrawingMLUsageTests(unittest.TestCase):
         usage = collect_font_usage(chart, {"+mj-lt": "Inter", "+mn-lt": "Arial"})
         ticks = usage.pop(("IBM Plex Mono", False, False))
         self.assertTrue(set(map(ord, "-0123456789.%")).issubset(ticks))
+        actual = collect_font_usage(chart, {"+mj-lt": "Inter", "+mn-lt": "Arial"}, reserve_numbers=False)
+        self.assertEqual(actual, usage)
         self.assertEqual(usage, {
             ("Inter", False, True): set(map(ord, "Sales")),
             ("Noto Sans SC", True, False): set(map(ord, "春夏")),

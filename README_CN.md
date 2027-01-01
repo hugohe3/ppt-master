@@ -270,7 +270,7 @@ pip install -r requirements.txt
 python3 skills/ppt-master/scripts/font_assets.py install
 ```
 
-**为什么推荐安装字体？** 第二条命令会把 18 个精选 OFL-1.1 开源字体家族（23 个 TTF 文件，含 3 款真斜体）装到当前用户的字体目录，无需管理员权限。这样，原始 SVG、实时预览、PowerPoint、WPS 和 Keynote 能 1:1 匹配字体，本地改稿时也能输入嵌入子集之外的新字。即使跳过安装，导出 PPTX 时仍会为文稿用到且可获取的精选字体自动嵌入轻量 EOT v2.1 子集。运行 `python3 skills/ppt-master/scripts/font_assets.py uninstall` 可卸载本工具安装后未改动的字体，保留缓存。
+**为什么推荐安装字体？** 第二条命令会把 18 个精选 OFL-1.1 开源字体家族（23 个 TTF 文件，含 3 款真斜体）装到当前用户的字体目录，无需管理员权限。安装后，本机的 SVG 查看器、实时预览和办公软件可共用相同的字体文件，减少字体替换。改稿时也能输入字体支持但嵌入子集未包含的新字。即使跳过安装，导出 PPTX 时仍会为文稿用到且可获取的精选字体自动嵌入轻量 EOT v2.1 子集。运行 `python3 skills/ppt-master/scripts/font_assets.py uninstall` 可卸载本工具安装后未改动的字体，保留缓存。
 
 **方式 B — 下载 ZIP**（无需安装 Git，适合快速体验）：
 [GitHub](https://github.com/hugohe3/ppt-master) → **Code → Download ZIP** · [AtomGit](https://atomgit.com/hugohe3/ppt-master) → **克隆/下载 → 下载ZIP**（中国大陆地区访问 GitHub 下载不便时用这个，网速更快）。解压后在仓库根目录运行上面两条安装命令。ZIP 没有 Git 历史，不能自动 `git pull`（更新见下）。
@@ -334,6 +334,8 @@ python3 skills/ppt-master/scripts/font_assets.py install
 ```
 
 > **输出说明**　可直接编辑的原生 DrawingML 成品保存在 `exports/<name>_<timestamp>.pptx`。常规模式还会单独生成 `svg_final/` 页面预览。图表和表格默认导出为可逐形状编辑的对象。加 `--native-charts-and-tables` 可得到带数据源、支持**编辑数据**的 PowerPoint 原生图表和表格，文件名后缀为 `_native_charts_tables.pptx`（交付校验会自动对账源数据、OOXML 缓存与嵌入工作簿）。公式编译为 PowerPoint 2010+ 可编辑的 OMML。备份、备注、动画、旁白与兼容性详见[常见问题](./docs/zh/faq.md)。
+
+> **字体与跨设备使用（v8.6.0 起）**　PPT Master 可按内容从精选 OFL 开源字库中自由选用字体。导出时，默认将可获取的字体按文稿已用字符做成子集，自动嵌入 PPTX。推荐用 Microsoft PowerPoint 放映，其他办公软件和在线预览可能替换字体。跨电脑大量改稿时，建议在编辑电脑上安装对应字体，或导出时指定 `--font-embed editable` 或 `--font-embed full`。详见[字体兼容 FAQ](./docs/zh/faq.md#q-字体跨设备使用时要注意什么)。
 
 > **已有喜欢的设计？** 提供 PPTX、PDF 或静态图片，说「只参考它的风格和版式，内容用我的 Excel 表格」。要保留已有 PPT 的原生设计，说「把新内容填进这份 PPTX」（逐字节保留未改页面）。要长期复用，说「做成可复用模板」。详见[常见问题](./docs/zh/faq.md)。
 

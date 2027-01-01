@@ -318,6 +318,58 @@ class NativeExportGuardTests(unittest.TestCase):
                 with self.assertRaisesRegex(SvgNativeConversionError, 'must be positive'):
                     self._export()
 
+    def test_plain_line_extents_direction_and_end_markers(self) -> None:
+        from svg_to_pptx.drawingml.utils import EMU_PER_PX
+
+        for dx, dy in ((60, 0), (0, 60), (-60, 0), (0, -60), (60, 1), (0, 0)):
+            for marked in (False, True):
+                with self.subTest(dx=dx, dy=dy, marked=marked):
+                    marker = 'marker-end="url(#tip)"' if marked else ''
+                    self._svg(
+                        '<defs><marker id="tip" orient="auto">'
+                        '<polygon points="0,0 10,5 0,10" fill="#123456"/></marker></defs>'
+                        f'<line x1="100" y1="100" x2="{100+dx}" y2="{100+dy}" stroke="#123456" {marker}/>'
+                    )
+                    props = self._export().find('.//p:sp/p:spPr', NS)
+                    self.assertEqual(props.find('a:prstGeom', NS).get('prst'), 'line')
+                    transform = props.find('a:xfrm', NS)
+                    extent = transform.find('a:ext', NS)
+                    expected = (abs(dx) * EMU_PER_PX, abs(dy) * EMU_PER_PX) if dx or dy else (1, 1)
+                    self.assertEqual((int(extent.get('cx')), int(extent.get('cy'))), expected)
+                    self.assertEqual(transform.get('flipH') == '1', dx < 0)
+                    self.assertEqual(transform.get('flipV') == '1', dy < 0)
+                    tail = props.find('a:ln/a:tailEnd', NS)
+                    self.assertEqual(tail.get('type') if tail is not None else None, 'triangle' if marked else None)
+
+    def test_bound_point_is_still_rejected(self) -> None:
+        from svg_to_pptx.drawingml.context import ConvertContext
+        from svg_to_pptx.drawingml.elements import convert_line
+
+        point = ET.fromstring(
+            '<line x1="100" y1="100" x2="100" y2="100" stroke="#123456" data-pptx-object="connector" '
+            'data-pptx-prst="straightConnector1" data-pptx-start-shape-id="start" data-pptx-start-site="1"/>'
+        )
+        with self.assertRaisesRegex(ValueError, 'Bound line endpoints must be distinct'):
+            convert_line(point, ConvertContext())
+
+    def test_plain_zero_axis_lines_round_trip_through_pptx(self) -> None:
+        from pptx_to_svg.converter import ConvertOptions, convert_pptx_to_svg
+        from svg_to_pptx.pptx_package.builder import create_pptx_with_native_svg
+
+        self._svg(
+            '<line x1="100" y1="20" x2="20" y2="20" stroke="#123456"/>'
+            '<line x1="200" y1="100" x2="200" y2="200" stroke="#123456"/>'
+        )
+        deck, imported = self.root / 'lines.pptx', self.root / 'imported'
+        self.assertTrue(create_pptx_with_native_svg(
+            [self.svg_path], deck, resource_root=self.root, pptx_structure='flat', workers=1, verbose=False,
+        ))
+        convert_pptx_to_svg(deck, imported, ConvertOptions(roundtrip=True, inheritance_mode='both'))
+        page = ET.parse(imported / 'authoring-svg-flat/slide_01.svg')
+        lines = page.findall('.//*[@data-pptx-prst="line"]')
+        self.assertEqual([line.get('data-pptx-frame') for line in lines], ['20 20 80 0', '200 100 0 100'])
+        self.assertEqual([line.find('{*}path').get('d') for line in lines], ['M 20 20 L 100 20', 'M 200 100 L 200 200'])
+
     def test_zero_axis_shape_exception_keeps_invalid_frames_and_text_strict(self) -> None:
         for frame, tag in (
             ('120 180 0 0', 'path'), ('120 180 -1 100', 'path'),

@@ -1763,16 +1763,17 @@ def convert_line(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
     # The line preset runs from (0, 0) to (w, h). Flips preserve the SVG
     # direction for dashes and arrowheads, even with reversed endpoints.
     width, height = abs(x2 - x1), abs(y2 - y1)
-    minimum = 0 if bound_line else 1
-    w_emu = max(minimum, px_to_emu(width))
-    h_emu = max(minimum, px_to_emu(height))
+    w_emu, h_emu = px_to_emu(width), px_to_emu(height)
+    if not w_emu and not h_emu:
+        if bound_line:
+            raise ValueError('Bound line endpoints must be distinct')
+        # The preset importer accepts one zero axis but cannot draw a zero-size frame.
+        w_emu = h_emu = 1
     flip_v = (y1 > y2) != (elem.get('data-pptx-prst') == 'lineInv')
     flip_attr = (' flipH="1"' if x1 > x2 else '') + (' flipV="1"' if flip_v else '')
     stroke = build_stroke_xml(elem, ctx, stroke_op, gradient_size=(width, height))
     geom = preset_geom or '<a:prstGeom prst="line"><a:avLst/></a:prstGeom>'
     if bound_line:
-        if not w_emu and not h_emu:
-            raise ValueError('Bound line endpoints must be distinct')
         xml = _wrap_geometry_object(
             elem, ctx, shape_id, f'Connector {shape_id}',
             off_x, off_y, w_emu, h_emu, geom, '<a:noFill/>', stroke, xfrm_attr=flip_attr,

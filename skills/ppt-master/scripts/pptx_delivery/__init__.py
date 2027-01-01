@@ -35,7 +35,7 @@ def _category(code: str) -> str:
         return "timing"
     if code.startswith(("slide_", "invalid_slide", "invalid_transition", "transition_", "drawing_")):
         return "slides"
-    if code.startswith(("font_", "external_media", "hidden_slides", "orphan_notes")):
+    if code.startswith(("font_", "embedded_font_", "external_media", "hidden_slides", "orphan_notes")):
         return "delivery"
     return "opc"
 
