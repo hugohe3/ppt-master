@@ -1243,6 +1243,72 @@ class CjkMixedWrapRegressionTests(unittest.TestCase):
         self.assertGreaterEqual(estimate_text_width('ℱ', 24.0), 23.5)
         self.assertGreaterEqual(estimate_text_width('ℝ', 24.0), 23.5)
 
+    def test_curated_ofl_advances_cover_wide_digits_and_synthesized_italic(self):
+        from svg_to_pptx.drawingml.utils import get_font_advances
+
+        # Wide Space Grotesk bold digits ('0'=0.648em, '3'=0.606em -> 1.254em at 168px = 210.7px).
+        sg_bold = get_font_advances('Space Grotesk', 'bold')
+        self.assertIsNotNone(sg_bold)
+        self.assertGreater(sg_bold['0'], 0.63)
+        self.assertEqual(get_font_advances('Space Grotesk', 'bold', 'italic'), sg_bold)
+        self.assertAlmostEqual(
+            measure_text('03', size=168, family='Space Grotesk', weight='bold', include_headroom=False),
+            (sg_bold['0'] + sg_bold['3']) * 168,
+            places=2,
+        )
+        # Source Serif 4 has tabular digits (0.500em regular, 0.542em bold).
+        self.assertEqual(
+            sorted({get_font_advances('Source Serif 4', '400')[d] for d in '0123456789'}),
+            [0.5],
+        )
+        self.assertEqual(
+            sorted({get_font_advances('Source Serif 4', 'bold')[d] for d in '0123456789'}),
+            [0.542],
+        )
+        # Named standalone Medium and static CJK OFL faces expose bundled advances.
+        for family in (
+            'Inter', 'Playfair Display', 'IBM Plex Mono', 'Noto Serif SC',
+            'Noto Serif SC Medium', 'Noto Sans SC', 'Noto Sans SC Medium', 'LXGW WenKai',
+        ):
+            with self.subTest(family=family):
+                self.assertIsNotNone(get_font_advances(family, 'normal'))
+
+    def test_font_diagnostics_mounts_fontconfig_overlay_and_matches_medium_variant(self):
+        from text_measure import _font_diagnostics, _format_font_diagnostic
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp) / 'fonts'
+            cache.mkdir()
+            (cache / 'SpaceGrotesk[wght].ttf').write_bytes(b'stub')
+            roles = {
+                'display': {'family': 'Space Grotesk, Noto Serif SC Medium', 'weight': 'normal'},
+                'missing': {'family': 'Missing Family', 'weight': 'normal'},
+            }
+            captured_envs = []
+
+            def fake_run(cmd, **kwargs):
+                captured_envs.append(kwargs.get('env'))
+                pattern = cmd[-1]
+                if pattern.startswith('Space Grotesk'):
+                    return subprocess.CompletedProcess(cmd, 0, 'Space Grotesk\n20-7e')
+                if pattern.startswith('Noto Serif SC Medium'):
+                    return subprocess.CompletedProcess(cmd, 0, 'Noto Serif SC\n4e00-9fff')
+                return subprocess.CompletedProcess(cmd, 0, 'Verdana\n20-7e')
+
+            with (
+                patch.dict(os.environ, {'PPT_MASTER_FONT_CACHE_DIR': str(cache)}),
+                patch('text_measure.subprocess.run', side_effect=fake_run),
+            ):
+                latin, ea, missing_lat, _ = _font_diagnostics(roles, ['03中'])
+            self.assertTrue(all(env and 'FONTCONFIG_FILE' in env for env in captured_envs))
+            self.assertEqual(latin['preview'], 'Space Grotesk')
+            self.assertFalse(latin['substituted'])
+            self.assertEqual(latin['advance_source'], 'bundled')
+            self.assertEqual(ea['preview'], 'Noto Serif SC')
+            self.assertFalse(ea['substituted'])
+            self.assertNotIn('local font substitution', _format_font_diagnostic(ea))
+            self.assertTrue(missing_lat['substituted'])
+
 
 if __name__ == '__main__':
     unittest.main()

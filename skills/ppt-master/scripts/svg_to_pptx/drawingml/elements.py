@@ -2147,6 +2147,7 @@ _MONOSPACE_ADVANCE_EM = {
     'fira mono': 0.60,
     'hack': 0.602,
     'ibm plex mono': 0.60,
+    'ibm plex mono': 0.60,
     'inconsolata': 0.50,
     'jetbrains mono': 0.60,
     'liberation mono': 0.60,

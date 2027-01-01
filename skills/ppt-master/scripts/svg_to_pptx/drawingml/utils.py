@@ -4100,7 +4100,10 @@ def get_font_advances(
     elif family == 'arial black':
         # Both upright weights use the same Black face and tabular digits.
         style = 'regular'
-    entry = _FONT_ADVANCES_CACHE.get(family, {}).get(style)
+    styles = _FONT_ADVANCES_CACHE.get(family, {})
+    entry = styles.get(style)
+    if entry is None and italic:
+        entry = styles.get('bold' if bold else 'regular')
     return entry['advances'] if entry is not None else None
 
 
