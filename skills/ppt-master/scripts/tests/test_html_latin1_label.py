@@ -92,3 +92,11 @@ class HtmlCharsetTests(unittest.TestCase):
         text = "“收入”"
         self.assertEqual(self._local(_page(head, text.encode())), text)
         self.assertEqual(self._web(_page(head, b"X\x93Y"), "text/html", encoding="latin1"), "X“Y")
+
+    def test_non_text_codec_labels_fall_back_instead_of_crashing(self) -> None:
+        text = "“收入”"
+        for label in ("hex", "base64", "zlib", "rot_13"):
+            with self.subTest(label=label):
+                page = _page(f'<meta charset="{label}">', text.encode("utf-8"))
+                self.assertEqual(self._local(page), text)
+                self.assertEqual(self._web(page, f"text/html; charset={label}"), text)

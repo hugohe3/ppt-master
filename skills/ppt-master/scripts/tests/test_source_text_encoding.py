@@ -43,6 +43,8 @@ class TextSourceEncodingTests(unittest.TestCase):
             "utf8_bom": codecs.BOM_UTF8 + TEXT.encode("utf-8"),
             "utf16_le": codecs.BOM_UTF16_LE + TEXT.encode("utf-16-le"),
             "utf16_be": codecs.BOM_UTF16_BE + TEXT.encode("utf-16-be"),
+            "utf32_le": codecs.BOM_UTF32_LE + TEXT.encode("utf-32-le"),
+            "utf32_be": codecs.BOM_UTF32_BE + TEXT.encode("utf-32-be"),
         }
         for name, raw in samples.items():
             with self.subTest(encoding=name), tempfile.TemporaryDirectory() as tmp:
@@ -65,6 +67,7 @@ class TextSourceEncodingTests(unittest.TestCase):
         samples = {
             "undecodable": (b"\xff", "Save the source as UTF-8 text and retry"),
             "broken_utf16": (codecs.BOM_UTF16_LE + b"a", "Save the source as UTF-8 text and retry"),
+            "broken_utf32": (codecs.BOM_UTF32_LE + b"a", "Save the source as UTF-8 text and retry"),
             "binary": (b"text\x00payload", "provide a text file"),
         }
         for name, (raw, repair) in samples.items():
