@@ -7,6 +7,7 @@ Create and validate optional PPTX animation and deterministic Morph sidecars.
 Usage:
     python3 scripts/animation_config.py scaffold <project_path> [--auto-plan]
     python3 scripts/animation_config.py list-groups <project_path>
+    python3 scripts/animation_config.py morph-pairs <project_path> --input <file|-> [--apply] [--duration S] [--json]
     python3 scripts/animation_config.py validate <project_path>
 
 Examples:
@@ -21,6 +22,7 @@ Dependencies:
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -33,7 +35,9 @@ from svg_to_pptx.animation_config import (  # noqa: E402
     build_group_listing,
     discover_morph_candidates,
     format_morph_candidates,
+    generate_morph_pairs,
     load_animation_config,
+    unique_motion_fields,
     validate_animation_config,
     validate_animation_config_errors,
     validate_transition_config,
@@ -67,6 +71,18 @@ def build_parser() -> argparse.ArgumentParser:
         help='list animatable group ids and granularity hints per slide (chrome excluded)',
     )
     list_groups.add_argument('project_path', help='Project directory')
+
+    morph = subparsers.add_parser(
+        'morph-pairs',
+        allow_abbrev=False,
+        help='preview or merge explicit adjacent-slide Morph pairs',
+        description='Expand [{"range":[1,3],"ids":["hero"]}] over svg_output/ in export order.',
+    )
+    morph.add_argument('project_path', help='Project directory')
+    morph.add_argument('--input', required=True, help='JSON rules file or - for stdin')
+    morph.add_argument('--apply', action='store_true', help='Merge into animations.json after validation')
+    morph.add_argument('--duration', type=float, help='Override destination transition duration in seconds')
+    morph.add_argument('--json', action='store_true', help='Print merged transition and morph fragments as JSON')
 
     validate = subparsers.add_parser(
         'validate',
@@ -124,6 +140,23 @@ def main(argv: list[str] | None = None) -> int:
             print(line)
         for warning in anonymous:
             print(f'Warning: {warning}', file=sys.stderr)
+        return 0
+
+    if args.command == 'morph-pairs':
+        try:
+            raw = sys.stdin.read() if args.input == '-' else Path(args.input).read_text(encoding='utf-8')
+            rules = json.loads(raw, object_pairs_hook=unique_motion_fields)
+            preview = generate_morph_pairs(project_path, rules, duration=args.duration, apply=args.apply)
+        except (OSError, ValueError) as exc:
+            print(f'Error: {exc}', file=sys.stderr)
+            return 1
+        if args.json:
+            print(json.dumps(preview, ensure_ascii=False, indent=2))
+        else:
+            print('Applied to animations.json' if args.apply else 'Preview only (use --apply to write)')
+            for name, slide in preview['slides'].items():
+                morph = slide['morph']
+                print(f"{morph['from']} -> {name}: {', '.join(morph['pairs'])}")
         return 0
 
     if args.command == 'validate':

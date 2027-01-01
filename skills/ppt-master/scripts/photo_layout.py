@@ -15,6 +15,9 @@ Examples:
     views = study.photos("vista.jpg", group="vista", focal=(.55, .5))
     # Main pictures and texts follow reading order. Each has .key and .box.
     # Before placement, edit .box or .options on a picture. Use slots=[2, 1] for explicit numbers.
+    # For --motion carousel, each dict has id, file or image, and optional focal or keep.
+    state = s.study("studio:113").cycle(items, step=1, active_slot=6)  # five items, center is picture-6
+    # Author copy from state.active. Match state.targets to state.ids and state.files in reading order.
 
     # Overview and independent details from one original. Use fractions by default.
     view = s.group("whole").photo_view((40, 80, 610, 540), "part.jpg")

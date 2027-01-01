@@ -963,6 +963,81 @@ class LayoutTests(unittest.TestCase):
         root2 = ET.fromstring(s2.render())
         self.assertEqual(root2.find("./{*}g[@id='staged']").get("data-pptx-morph-staging"), "true")
 
+    def test_study_cycle_moves_identity_and_crop_in_reading_order_but_paints_back_to_front(self) -> None:
+        items = [
+            dict(id=f"item-{i}", file=self.pic if i % 2 else self.other, focal=(.08 * i, .12 * i), label=f"View {i}")
+            for i in range(6)
+        ]
+        original = deepcopy(items)
+        for handle, slots, step, active, paint in (
+            ("studio:391", [1, 2, 3, 4, 5, 6], 8, 2, [2, 3, 4, 5, 0, 1]),
+            ("studio:113", [2, 4, 6, 5, 3], -1, 1, [4, 3, 0, 2, 1]),
+        ):
+            with self.subTest(handle=handle):
+                slide = Slide(project_path=self.root)
+                study = slide.study(handle)
+                state = study.cycle(items[:len(slots)], step=step)
+                rotated = [items[(i + step) % len(slots)] for i in range(len(slots))]
+                self.assertEqual(state.active, items[active])
+                self.assertEqual(state.ids, tuple(item["id"] for item in rotated))
+                self.assertEqual(state.files, tuple(item["file"] for item in rotated))
+                self.assertEqual([box for _, box in state.targets], [study.slots[f"picture-{n}"].box for n in slots])
+                groups = ET.fromstring(slide.render()).findall("{*}g")
+                self.assertEqual([g.get("id") for g in groups], [items[i]["id"] for i in paint])
+                for group, index in zip(groups, paint):
+                    image = group.find(".//{*}image")
+                    self.assertEqual(Path(image.get("href")).name, items[index]["file"].name)
+                    self.assertIsNotNone(image.get("clip-path"))
+                    u, v, w, h = map(float, group.find("{*}svg").get("viewBox").split())
+                    fx, fy = items[index]["focal"]
+                    self.assertAlmostEqual(u, fx * (1 - w))
+                    self.assertAlmostEqual(v, fy * (1 - h))
+        self.assertEqual(items, original)
+
+    def test_study_cycle_keeps_the_foreground_independent_and_protects_the_moving_subject(self) -> None:
+        slide = Slide(project_path=self.root)
+        study = slide.study("studio:453")
+        items = [
+            dict(id="west", file=self.pic, keep=(.1, .44, .04, .04)),
+            dict(id="east", image=self.other, focal=(.3, .6)),
+        ]
+        state = study.cycle(items, step=1, active_slot=2)
+        self.assertEqual(state.active, items[0])
+        self.assertEqual(state.files, (self.other, self.pic))
+        study.slots["picture-3"].box = (0, 490, 1280, 216)
+        study.photos(self.pic, slots=[3], group="foreground")
+        groups = ET.fromstring(slide.render()).findall("{*}g")
+        self.assertEqual([g.get("id") for g in groups], ["east", "west", "foreground"])
+        self.assertEqual(groups[2].get("data-pptx-bounds"), "0 490 1280 216")
+        u, v, w, h = map(float, groups[1].find("{*}svg").get("viewBox").split())
+        self.assertLessEqual(u, .1)
+        self.assertGreaterEqual(u + w, .14)
+        self.assertLessEqual(v, .44)
+        self.assertGreaterEqual(v + h, .48)
+
+    def test_study_cycle_rejects_invalid_bindings_without_partial_groups(self) -> None:
+        slide = Slide(project_path=self.root)
+        study = slide.study("studio:453")
+        before = slide.render()
+        a, b = dict(id="a", file=self.pic), dict(id="b", file=self.other)
+        for items, options in (
+            ([a], {}), ([a, a], {}), ([a, {"id": "b"}], {}), ([a, {"file": self.pic}], {}),
+            ([a, dict(b, image=self.pic)], {}), ([a, dict(b, focal=(.2, .4))], {"focal": (.4, .4)}),
+            ([a, b], {"active_slot": 0}), ([a, b], {"active_slot": True}), ([a, b], {"active_slot": 3}),
+            ([a, b], {"step": .5}), ([a, b], {"slots": [1, 1]}),
+            ([a, dict(b, focal=(.2, .4), keep=(.1, .1, .2, .2))], {}),
+        ):
+            with self.subTest(items=items, options=options), self.assertRaises(ValueError):
+                study.cycle(items, **options)
+        for handle in ("studio:101", "studio:307", "studio:454"):
+            unsupported = slide.study(handle)
+            with self.subTest(handle=handle), self.assertRaises(ValueError):
+                unsupported.cycle([dict(id=f"item-{i}", file=self.pic) for i in range(len(unsupported.pictures))])
+        with self.assertRaises(FileNotFoundError):
+            study.cycle([a, dict(b, file="missing.png")])
+        self.assertEqual(slide.render(), before)
+        self.assertEqual(study.cycle([a, b]).active, a)
+
     def test_study_handle_shorthand_resolves_builtin_catalogs_and_defaults_canvas(self) -> None:
         for handle, expected_family, expected_min_pics in (
             ("studio:307", "panorama", 4),
@@ -983,6 +1058,58 @@ class LayoutTests(unittest.TestCase):
         with patch("composition_recall._STUDIES", self.root / "empty_local"), redirect_stdout(StringIO()) as out:
             self.assertEqual(recall(list(args)), 0)
         return json.loads(out.getvalue())
+
+    def test_motion_recall_reports_main_slots_and_distinguishes_repeated_instances(self) -> None:
+        for kind, expected in (
+            ("carousel", {"studio:391": ([1, 2, 3, 4, 5, 6], 1), "studio:113": ([2, 4, 6, 5, 3], 6)}),
+            ("focus-swap", {"studio:453": ([1, 2], 1)}),
+            ("orbit", {"studio:454": ([1, 2, 3, 4, 5, 6], 1)}),
+        ):
+            with self.subTest(kind=kind):
+                rows = self._recall_json("--motion", kind)
+                self.assertEqual({r["handle"]: (r["main_slots"], r["active_slot"]) for r in rows}, expected)
+                for row in rows:
+                    self.assertEqual(row["motion"], kind)
+                    self.assertTrue(row["asset_needs"])
+                    self.assertIn("morph-pairs", row["tool_hint"])
+                    if kind == "orbit":
+                        self.assertEqual(row["photo_inputs"], 5)
+                        self.assertEqual(row["picture_sources"], [1, 1, 2, 3, 4, 5])
+                        self.assertIn("study.photos", row["tool_hint"])
+                        self.assertNotIn("study.cycle", row["tool_hint"])
+                    else:
+                        self.assertIn("study.cycle", row["tool_hint"])
+                    if kind == "focus-swap":
+                        self.assertIn("slots=[3]", row["tool_hint"])
+                        self.assertTrue(any("foreground" in need for need in row["asset_needs"]))
+        five = self._recall_json("--motion", "carousel", "--images", "5")
+        self.assertEqual([r["handle"] for r in five], ["studio:113"])
+        with redirect_stderr(StringIO()):
+            self.assertEqual(recall(["--motion", "carousel", "--sample"]), 1)
+
+    def test_motion_metadata_does_not_change_job_list_or_seeded_sample(self) -> None:
+        refs = self._recall_json("--job", "collection", "--items", "6", "--images", "6")[0]["references"]
+        self.assertEqual([r["handle"] for r in refs], ["studio:145", "studio:413", "studio:320"])
+        path = _SCRIPTS.parent / "templates/compositions/studio.regions.json"
+        rows = json.loads(path.read_text(encoding="utf-8"))
+        for row in rows:
+            row.pop("motion", None)
+        (self.root / path.name).write_text(json.dumps(rows), encoding="utf-8")
+        for query in (("--job", "collection", "--items", "6"), ("--list",), ("--sample", "6", "--seed", "7")):
+            args = ("--catalog", path.name, "--images", "6", *query)
+            with self.subTest(query=query):
+                actual = self._recall_json(*args)
+                with patch("composition_recall._BUILTIN_STUDIES", self.root):
+                    self.assertEqual(actual, self._recall_json(*args))
+
+    def test_motion_metadata_rejects_invalid_slots_and_unknown_kinds(self) -> None:
+        path = self._study_file()
+        row = dict(read_catalog(path)[0], picture_slots=[3, 2])
+        for motion in ({"kind": "unknown"}, {"kind": "carousel", "active_slot": 1},
+                       {"kind": "carousel", "main_slots": [3, 3]}, {"kind": "carousel", "main_slots": [2, 3]}):
+            path.write_text(json.dumps([dict(row, motion=motion)]), encoding="utf-8")
+            with self.subTest(motion=motion), self.assertRaises(ValueError):
+                read_catalog(path)
 
     def test_method_browsing_preserves_all_original_pages_and_groups(self) -> None:
         from composition_methods import browse_methods

@@ -8,11 +8,13 @@ Decide what viewers must remember, feel, decide or do, and what convinces them; 
 
 ## 2. Design the moments
 
-Even from text alone, picture the opening, key visual and resolution for the target surface. What shared question do the cases answer differently? Show comparable evidence together or across pages. Keep reference decks easy to navigate and verify without narration.
+Even from text alone, picture the opening, key visual and resolution for the target surface. Compare answers to one question side by side or across pages. Keep reference decks navigable and verifiable without narration.
 
 **Choose by use.** Decide what a cut, overlap or reorder would hide (a single sweep for an anniversary vs intact edges and adjacent labels for a sign inspection).
 
-**Composition recall** — Before finalizing §IX compositions or sourcing covers, TOCs, dividers, pauses, endings or open spreads, run `python3 "${SKILL_DIR}/scripts/composition_recall.py"` via `--role ROLE --tone restrained|expressive --sample [--images N]` (default 9, 3×3 sheet; repeat `--role`) or `--job JOB --items N --tone ... [--sample]`, with `--preview <new.png>` on vision hosts (`ROLE`: `cover|toc|section|content|ending`; add `--exclude`, `--aspects`, `--reserve`, or `--page HANDLE --frame`). Re-query once with `--exclude` or adjusted flags if nothing fits, and re-run when style or layout constraints change; skip ordinary data/whiteboard slides.
+**Composition recall** — Before finalizing §IX compositions or sourcing covers, TOCs, dividers, pauses, endings or open spreads, run `python3 "${SKILL_DIR}/scripts/composition_recall.py"` with `--role cover|toc|section|content|ending --tone restrained|expressive --sample [--images N]` or `--job JOB --items N --tone ... [--sample]`. Skip ordinary data/whiteboard slides.
+
+**Continuity** — For rotating collections or shifting focus, check required views with `--motion carousel|focus-swap|orbit` before sourcing.
 
 | What has to become visible? | Jobs |
 |---|---|
@@ -20,7 +22,7 @@ Even from text alone, picture the opening, key visual and resolution for the tar
 | Peers, grouped evidence or lead | `collection`, `channels`, `compare`, `team`, `lead`, `partners`, `proof` |
 | Progression, place or decision | `sequence`, `timeline`, `process`, `schedule`, `geography`, `metrics`, `review` |
 
-**Composition studies** — View the rendered `--preview` image on vision hosts before deciding (never skip from JSON alone); else read `contour`, `tone`, `roles`, `framing`, `cue`. Check `photo_inputs`, `flexible`, `asset_needs`, `caution`.
+**Composition studies** — On vision hosts inspect each `--preview <new.png>` before choosing or rejecting. Otherwise read `contour`, `tone`, `roles`, `framing`, `cue`. Check `photo_inputs`, `flexible`, `asset_needs`, `caution`. Test fit via `--aspects`, `--reserve` or `--page HANDLE --frame`. If nothing fits, retry once with `--exclude` or adjusted filters. Repeat after style or layout changes.
 Match **register × role**: for **formal/executive** topics (finance, policy, medical, engineering, legal, academic), use `--tone restrained` and favor full-bleed photos, whitespace or restrained contours; for **cultural/brand/creative** topics, use `--tone expressive` and treat fitting sculpted silhouettes as the benchmark on `cover|section|ending` — reject only when a bespoke layout genuinely beats them on focus, reading order or identity, never because a plain rectangle feels faster or safer than `svg_slide.py`. Use index contours for `toc`; on `content`, keep standalone buildings, products, tools or portraits unclipped while allowing framed, soft-edged or responsive contours on cultural/aesthetic spreads.
 Align horizons, scale/light and contrast; reuse for continuity or vary via `--exclude`. On `flexible` (`1..W`) studies, use `panorama=True/False`, `slot_groups`, varied crops or `study.clip()`, never identical repeats. Adapt per [`image-layout-patterns.md`](./image-layout-patterns.md) §7.1; pick `picture_treatments`.
 

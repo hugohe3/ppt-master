@@ -84,7 +84,7 @@ The complete field grammar, inheritance, and validation are [`pptx-animations.md
 
 ### 2.1 Deterministic Morph Object Pairing
 
-When one semantic object continues across adjacent slides, the destination slide declares forced-Morph pairs — separate from `groups` (Morph owns cross-slide identity; `groups` owns Animation Pane rows) — following Microsoft's [forced object-matching convention](https://support.microsoft.com/en-us/powerpoint/morph-transition-tips-and-tricks):
+For a continuing object, use Microsoft's [forced matching](https://support.microsoft.com/en-us/powerpoint/morph-transition-tips-and-tricks). Declare identity in `morph` and Animation Pane rows in `groups`.
 
 ```json
 {
@@ -101,10 +101,10 @@ When one semantic object continues across adjacent slides, the destination slide
 | Pairing rule | Detail |
 |---|---|
 | Owner | `morph` belongs to the destination; `morph.from` is the immediately preceding stem in export order |
-| Source of pairs | `scaffold` never guesses identity — add pairs from the motion plan after inspecting final direct-root ids |
+| Source of pairs | Inspect final IDs. Write selected pairs directly or preview explicit ranges with `animation_config.py morph-pairs`. Candidates are advisory |
 | Pair key | Use unique direct-root `<g>` IDs without `!!`. Export names both objects `!!<key>` in the Selection Pane |
 | Eligible endpoints | Pair Slide-local groups. Exclude root primitives, native charts and tables (`graphicFrame`) and structured `data-pptx-placeholder` slots |
-| Destination effect | A destination with pairs sets `effect: morph` explicitly (`morph_by` omitted or `object`; `word`/`character` rejected; a CLI override that changes the effect fails) |
+| Destination effect | Set `effect: morph` explicitly, by object. Conflicting CLI overrides fail |
 | Chains | A middle slide may continue an object into another Morph under the same key |
 | Uniqueness | One key never names two objects on a slide; one object never carries two keys; every `!!` key shared by adjacent Morph pages must be declared |
 | Coexistence | Pairing coexists with in-slide animation and survives `-a none`. `--no-animations` suppresses Morph |
@@ -205,9 +205,9 @@ A shared Start rhythm supports continuity across a slide (mix freely for simulta
 
 ### 4.2 Recurring recipes
 
-- **Carousel** (Morph, §2.1/§3.1): hold a fixed row of card frames and rotate content through them one position per page, pairing each moving content unit; frames stay static and unpaired.
-- **Odometer** (Morph or path): shift a vertical 0–9 strip behind a stationary window (`#M1-08`). Pair aligned states with Morph for exact digit registration; `path_up` works only when the preset travel matches the digit spacing.
-- **Parallax depth** (Morph): move the background a short distance and the foreground a longer one; keep z-order identical on both pages or the tween jumps.
+- **Carousel** (Morph, §2.1/§3.1) — Advance content one slot per page. Pair moving subjects, leaving fixed frames unpaired. For independent photos, `study.cycle()` moves IDs and crops together. Match copy to `state.active`.
+- **Odometer** — Shift a vertical 0–9 strip behind a fixed window (`#M1-08`). Use Morph for exact alignment or `path_up` when preset travel matches digit spacing.
+- **Parallax depth** — Morph the foreground farther than the background. Preserve z-order to prevent jumps.
 - **Click to reveal** (`trigger_shape`): place a visible question or control group and a separately grouped answer in non-overlapping areas on the same slide; bind the answer's `entrance_*` (and optional `after_effect` or companion target row) with `trigger: "on-click"` and `trigger_shape` set to the control's id (distinct from the animated target and free of hyperlinks).
 
 ---

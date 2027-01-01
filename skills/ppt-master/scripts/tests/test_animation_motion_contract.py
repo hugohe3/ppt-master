@@ -36,7 +36,7 @@ from pptx_animations import (  # noqa: E402
     validate_pptx_animation_package,
 )
 from pptx_transitions import read_slide_transition_xml, validate_pptx_transition_package  # noqa: E402
-from svg_to_pptx.animation_config import validate_animation_config  # noqa: E402
+from svg_to_pptx.animation_config import generate_morph_pairs, validate_animation_config  # noqa: E402
 from svg_to_pptx.pptx_package import builder, cli  # noqa: E402
 from video_motion_plan import build_video_motion_plan  # noqa: E402
 
@@ -175,6 +175,44 @@ class MotionContractTests(unittest.TestCase):
             rows = read_slide_animation_sequence(deck.read("ppt/slides/slide1.xml")).rows
         self.assertEqual([row.offset_ms for row in rows], [0, 400, 1000])
         self.assertEqual([row.shape_id for row in rows], sorted(row.shape_id for row in rows))
+
+    def test_generated_morph_chain_keeps_names_sound_and_trigger_in_native_export(self) -> None:
+        page = self.slide.read_text(encoding="utf-8")
+        for number in (2, 3):
+            (self.source / f"0{number}.svg").write_text(
+                page.replace('id="alpha"', f'id="hero-{number}"').replace('x="30"', f'x="{number * 30}"'),
+                encoding="utf-8",
+            )
+        (self.root / "cue.wav").write_bytes(_wave(800))
+        slide = {
+            "transition": {"effect": "fade", "duration": 0.9, "sound": "cue.wav", "auto_advance": 4},
+            "groups": {"beta": {"effects": [
+                {"effect": "entrance_fade", "trigger": "with-previous", "sound": "cue.wav"},
+                {"effect": "exit_fade", "trigger_shape": "hero-2"},
+            ]}},
+        }
+        self.config.write_text(json.dumps({"slides": {"02": slide}}), encoding="utf-8")
+        track = {"key": "hero", "endpoints": {"01": "alpha", "02": "hero-2", "03": "hero-3"}}
+        generate_morph_pairs(self.root, [{"range": [1, 3], "ids": [track]}], apply=True)
+        merged = json.loads(self.config.read_text(encoding="utf-8"))["slides"]["02"]
+        self.assertEqual(merged["groups"], slide["groups"])
+        with zipfile.ZipFile(self._export("paired")) as deck:
+            for number in (1, 2, 3):
+                xml = deck.read(f"ppt/slides/slide{number}.xml")
+                matches = ET.fromstring(xml).findall(".//{*}cNvPr[@name='!!hero']")
+                self.assertEqual(len(matches), 1)
+                if number == 1:
+                    continue
+                transition = read_slide_transition_xml(xml)
+                self.assertEqual(transition.effect, "morph")
+                self.assertEqual(transition.effect_options["morph_by"], "object")
+                if number == 2:
+                    self.assertEqual((transition.duration_ms, transition.advance_after_ms), (900, 4000))
+                    self.assertTrue(transition.sound_relationship_id)
+                    rows = read_slide_animation_sequence(xml, require_supported_effects=True).rows
+                    self.assertEqual([row.effect for row in rows], ["entrance_fade", "exit_fade"])
+                    self.assertTrue(rows[0].sound_relationship_id)
+                    self.assertEqual(rows[1].trigger_shape_id, int(matches[0].get("id")))
 
     def test_sync_excludes_static_morph_endpoints_from_automatic_entrances(self) -> None:
         page = self.slide.read_text(encoding="utf-8").replace('id="alpha"', 'id="footer"')

@@ -11,6 +11,7 @@ Examples:
     python3 scripts/composition_recall.py --methods
     python3 scripts/composition_recall.py --list --method grouped-evidence
     python3 scripts/composition_recall.py --list --group C034
+    python3 scripts/composition_recall.py --motion carousel
     python3 scripts/composition_recall.py --job channels --items 2 --images 6
     python3 scripts/composition_recall.py --job timeline --items 5 --images 0
     python3 scripts/composition_recall.py --job overview --items 1 --aspects 16:9 --preview options.png
@@ -57,6 +58,7 @@ _CATALOG_ERRORS = (OSError, ValueError, TypeError, KeyError, RuntimeError, Arith
 _FAMILIES = ("panorama", "collage", "contour", "lettering", "object", "grouping", "breakout", "focus", "reveal")
 _PAGE_ROLES = ("cover", "toc", "section", "content", "ending")
 _SILHOUETTE_TONES = ("restrained", "expressive")
+_MOTION_KINDS = ("carousel", "focus-swap", "orbit")
 
 
 def _library_catalog(name: str) -> list[dict]:
@@ -469,6 +471,20 @@ def _reading_order(windows):
 def _picture_order(row):
     windows = _principal_pictures(row)
     return windows if "picture_slots" in row else _reading_order(windows)
+
+
+def _motion_slots(row):
+    """Keep original picture numbers, in reading order, including any curated focus."""
+    motion = row.get("motion", {})
+    numbers = [n for n, *_ in _picture_order(row)]
+    slots = motion.get("main_slots", numbers)
+    if (not isinstance(slots, list) or len(slots) < 2 or any(type(n) is not int for n in slots)
+            or slots != [n for n in numbers if n in slots]):
+        raise ValueError("Choose at least two distinct main picture slots in reading order")
+    active = motion.get("active_slot", slots[0])
+    if type(active) is not int or active not in slots:
+        raise ValueError("Choose an active_slot among the main picture slots")
+    return slots, active
 
 
 def _photo_inputs(row, windows):
@@ -1089,6 +1105,24 @@ def _study_info(row):
     return info
 
 
+def _motion_info(row):
+    """Add motion-specific binding hints only to explicit motion queries."""
+    slots, active = _motion_slots(row)
+    info = _study_info(row)
+    if row.get("picture_sources"):
+        required = f"{info['photo_inputs']} photos for {len(slots)} instances"
+        hint = "study.photos(files, ids=instance_ids) with a distinct id for each window"
+    else:
+        required = f"{len(slots)} independent photos with stable ids"
+        hint = f"study.cycle(items, step=step, active_slot={active})"
+        extra = [n for n, *_ in _picture_order(row) if n not in slots]
+        if extra:
+            hint += f", then study.photos(foreground, group='foreground', slots={extra})"
+    return dict(info, motion=row["motion"]["kind"], main_slots=slots, active_slot=active,
+                asset_needs=[required, *info.get("asset_needs", [])],
+                tool_hint=f"{hint}. Pair explicit ids with animation_config.py morph-pairs.")
+
+
 def _shortlist(matches, rank, *, max_aspect_gap: float = 0.35):
     """Select up to 3 studies with group-level competition per tier and studio family diversity."""
     def _sort_key(item):
@@ -1582,6 +1616,11 @@ def read_catalog(path: Path, *, absolute: bool = False) -> list[dict]:
             windows = _principal_pictures(row)
             if row.get("panorama") and len({s[1:] for s in windows}) < 2:
                 raise ValueError("A panorama needs multiple distinct windows")
+            if "motion" in row:
+                motion = row["motion"]
+                if row.get("panorama") or not isinstance(motion, dict) or motion.get("kind") not in _MOTION_KINDS:
+                    raise ValueError("Choose a known motion kind on a non-panorama study")
+                _motion_slots(row)
             if "picture_sources" in row:
                 indices = row["picture_sources"]
                 if (row.get("panorama") or "picture_slots" not in row or not isinstance(indices, list)
@@ -1706,6 +1745,16 @@ class StudySlot:
     options: dict = field(default_factory=dict)
 
 
+@dataclass
+class StudyCycle:
+    """Return the active item and aligned playback targets in selected window order."""
+
+    active: dict
+    targets: tuple[tuple[Group, Rect], ...]
+    ids: tuple[str, ...]
+    files: tuple[str | Path, ...]
+
+
 _STUDY_SHORTHAND_RE = re.compile(r"^(?:([BC])(\d+)|([A-Za-z0-9._-]+):(\d+))$")
 _SHORTHAND_CATALOGS = {"B": "business.regions.json", "C": "creative.regions.json"}
 
@@ -1758,6 +1807,54 @@ class CompositionStudy:
             raise ValueError("Choose an existing picture slot number or 'picture-N' key")
         return catalog_clips(self._catalog, self._page, {key: self.slots[key].box}).get(key)
 
+    def cycle(self, items: Sequence[dict], *, step: int = 0, active_slot: int | None = None,
+              slots: Sequence[int] | None = None, techniques: Sequence[str] = (), scale: float = 1,
+              morph_staging: bool = False, **options) -> StudyCycle:
+        """Shift independent photos left by step in reading order and paint this page.
+
+        Supply one dict per main slot with id, file or image, optional focal or keep, and
+        your own metadata. Use original picture numbers for slots and active_slot.
+        Read state.active for copy and state.targets, state.ids, state.files in slot order.
+        See composition_recall.py --motion for curated subsets and focus slots.
+        """
+        row = self._catalog[0]
+        if self.panorama or row.get("picture_sources"):
+            raise ValueError("Use study.photos for panorama or shared-source windows")
+        main, focus = _motion_slots(row)
+        if slots is None:
+            slots = main
+        elif (not isinstance(slots, Sequence) or len(slots) < 2
+              or any(type(n) is not int or n not in main for n in slots) or len(set(slots)) != len(slots)):
+            raise ValueError(f"Choose at least two distinct slots from {main}")
+        if active_slot is None:
+            active_slot = focus if focus in slots else slots[0]
+        if type(active_slot) is not int or active_slot not in slots:
+            raise ValueError(f"Choose an active_slot from {slots}")
+        if type(step) is not int:
+            raise ValueError("Use an integer step")
+        if not isinstance(items, Sequence) or len(items) != len(slots):
+            raise ValueError(f"Supply one item per selected picture slot ({len(slots)} items)")
+        ordered = [items[(i + step) % len(items)] for i in range(len(slots))]
+        bindings = []
+        for n, item in zip(slots, ordered):
+            if not isinstance(item, dict) or not isinstance(item.get("id"), str) or not item["id"].strip():
+                raise ValueError("Supply each item as a dict with a stable group id")
+            source = item.get("file", item.get("image"))
+            if ("file" in item and "image" in item) or not isinstance(source, (str, Path)) or not str(source).strip():
+                raise ValueError(f"Supply one file or image path for {item['id']}")
+            slot = self.slots[f"picture-{n}"]
+            settings = {**options, **slot.options}
+            crop = {k: item[k] for k in ("focal", "keep") if item.get(k) is not None}
+            if crop and (len(crop) > 1 or any(settings.get(k) is not None for k in ("focal", "keep", "crop"))):
+                raise ValueError(f"Choose one focal, keep or crop for {item['id']} in {slot.key}")
+            bindings.append((slot, source, {**settings, **crop}))
+        ids = tuple(item["id"] for item in ordered)
+        if len(set(ids)) != len(ids):
+            raise ValueError("Duplicate id in cycle items. Supply a distinct group id per item")
+        targets = self._paint_photos(bindings, None, ids, techniques, scale, morph_staging)
+        return StudyCycle(active=ordered[slots.index(active_slot)], targets=targets, ids=ids,
+                          files=tuple(source for _, source, _ in bindings))
+
     def photos(self, sources: str | Path | Sequence[str | Path], *, group: str | None = None,
                ids: Sequence[str] | None = None, slots: Sequence[int] | None = None,
                slot_groups: Sequence[Sequence[int]] | None = None,
@@ -1780,8 +1877,6 @@ class CompositionStudy:
             sources = [sources]
 
         if slot_groups is not None:
-            from svg_slide import Rect
-
             if isinstance(slot_groups, (str, bytes)) or not slot_groups:
                 raise ValueError("Provide a non-empty sequence of picture slot number groups")
             parsed_groups: list[list[StudySlot]] = []
@@ -1803,38 +1898,28 @@ class CompositionStudy:
                 if isinstance(focals, (str, bytes)) or len(focals) != len(parsed_groups):
                     raise ValueError("Supply one focal point or None per group in slot_groups")
                 grp_focals = list(focals)
-            pictures = [slot for grp_objs in parsed_groups for slot in grp_objs]
-            norm_boxes = {slot.key: Rect(*slot.box) for slot in pictures}
-            clips = catalog_clips(self._catalog, self._page, norm_boxes)
-            styles = catalog_picture_styles(self._catalog, self._page, techniques=techniques or (), scale=scale)
-            layers = []
+            bindings = []
             for source, grp_objs, grp_focal in zip(sources, parsed_groups, grp_focals):
                 if len(grp_objs) > 1:
                     local_crop = any(slot.options.get(k) is not None for slot in grp_objs for k in ("crop", "focal"))
                     if options.get("crop") is not None or local_crop:
                         raise ValueError("Use one shared focal point per multi-slot group instead of per-window crops")
                     grp_crops = panorama_crops(
-                        {slot.key: norm_boxes[slot.key] for slot in grp_objs},
+                        {slot.key: slot.box for slot in grp_objs},
                         self._slide._image(source)[1],
                         grp_focal,
                     )
                     for slot in grp_objs:
-                        settings = {"clip": clips.get(slot.key), **styles.get(slot.key, {}), **options}
-                        settings.update(slot.options)
-                        settings["crop"] = grp_crops[slot.key]
-                        layers.append((norm_boxes[slot.key], source, settings))
+                        settings = {**options, **slot.options, "crop": grp_crops[slot.key]}
+                        bindings.append((slot, source, settings))
                 else:
                     slot = grp_objs[0]
-                    settings = {"clip": clips.get(slot.key), **styles.get(slot.key, {}), **options}
+                    settings = options.copy()
                     if grp_focal is not None:
                         settings["focal"] = grp_focal
                     settings.update(slot.options)
-                    layers.append((norm_boxes[slot.key], source, settings))
-            indices = {slot.key: i for i, slot in enumerate(pictures)}
-            order = [indices[key] for key in self.slots if key in indices]
-            return self._slide._study_photos(layers, order, group, ids, morph_staging=morph_staging)
-
-        from svg_slide import Rect
+                    bindings.append((slot, source, settings))
+            return self._paint_photos(bindings, group, ids, techniques, scale, morph_staging)
 
         if slots is None and self.foreground_slots and len(sources) == len(self.foreground_slots):
             slots = self.foreground_slots
@@ -1852,7 +1937,6 @@ class CompositionStudy:
                 expanded_sources = True
             elif source_map and slots is None and panorama is None:
                 raise ValueError(f"Supply {self.photo_inputs} sources or select explicit slots for independent pictures")
-        boxes = {slot.key: Rect(*slot.box) for slot in pictures}
         crops = {}
         use_panorama = self.panorama if panorama is None else panorama
         if panorama is True and len(sources) != 1:
@@ -1863,6 +1947,7 @@ class CompositionStudy:
             local_crop = any(slot.options.get(k) is not None for slot in pictures for k in ("crop", "focal"))
             if options.get("crop") is not None or focals is not None or local_crop:
                 raise ValueError("Use one shared focal point for the panorama instead of per-window crops")
+            boxes = {slot.key: slot.box for slot in pictures}
             crops = panorama_crops(boxes, self._slide._image(sources[0])[1], options.pop("focal", None))
             sources = [sources[0]] * len(pictures)
         elif not pictures or len(sources) != len(pictures):
@@ -1878,18 +1963,29 @@ class CompositionStudy:
                 per_slot_focals = [focal_list[i - 1] for i in source_map]
             else:
                 raise ValueError("Supply one focal point or None per selected picture")
-        clips = catalog_clips(self._catalog, self._page, boxes)
-        styles = catalog_picture_styles(self._catalog, self._page, techniques=techniques or (), scale=scale)
-        layers = []
+        bindings = []
         for slot, source, focal_pt in zip(pictures, sources, per_slot_focals):
-            settings = {"clip": clips.get(slot.key), **styles.get(slot.key, {}), **options}
+            settings = options.copy()
             if focal_pt is not None:
                 settings["focal"] = focal_pt
             settings.update(slot.options)
             if crops:
                 settings["crop"] = crops[slot.key]
+            bindings.append((slot, source, settings))
+        return self._paint_photos(bindings, group, ids, techniques, scale, morph_staging)
+
+    def _paint_photos(self, bindings, group, ids, techniques, scale, morph_staging):
+        """Resolve edited windows and slot treatments before painting in original stacking order."""
+        from svg_slide import Rect
+
+        boxes = {slot.key: Rect(*slot.box) for slot, _, _ in bindings}
+        clips = catalog_clips(self._catalog, self._page, boxes)
+        styles = catalog_picture_styles(self._catalog, self._page, techniques=techniques or (), scale=scale)
+        layers = []
+        for slot, source, options in bindings:
+            settings = {"clip": clips.get(slot.key), **styles.get(slot.key, {}), **options}
             layers.append((boxes[slot.key], source, settings))
-        indices = {slot.key: i for i, slot in enumerate(pictures)}
+        indices = {key: i for i, key in enumerate(boxes)}
         order = [indices[key] for key in self.slots if key in indices]
         return self._slide._study_photos(layers, order, group, ids, morph_staging=morph_staging)
 
@@ -2002,6 +2098,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--project", type=Path, help=argparse.SUPPRESS)  # Accepted by older authoring scripts.
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--job", choices=tuple(RECIPES), action="append")
+    mode.add_argument("--motion", choices=_MOTION_KINDS,
+                      help="Find motion studies, required assets and original picture slots before authoring")
     mode.add_argument("--page", type=str,
                       help="Scale one catalog study to --frame (page number with --catalog, or a handle like studio:101 / C031)")
     mode.add_argument("--list", action="store_true", help="List studies by catalog and page without their geometry")
@@ -2044,11 +2142,15 @@ def main(argv: list[str] | None = None) -> int:
                         help="Include non-featured long-tail text/grid studies in --job recommendations")
     args = parser.parse_args(expand_rect_args(argv, "--reserve"))
     try:
+        if args.motion:
+            if args.sample is not None or args.method or args.group:
+                raise ValueError("Use --motion separately from --sample, --method and --group")
+            args.list = True
         if not (args.job or args.page is not None or args.list or args.methods):
             if args.sample is not None:
                 args.list = True
             else:
-                raise ValueError("Choose a mode: --job, --page, --list, --methods, or --sample")
+                raise ValueError("Choose a mode: --job, --motion, --page, --list, --methods, or --sample")
         roles = _normalize_roles(args.role)
         excluded = _parse_excludes(args.exclude)
         if args.all and (not args.job or args.no_local):
@@ -2068,7 +2170,8 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("Use --exclude with --job or --list")
         if args.preview and (args.methods or args.no_local):
             raise ValueError("Use --preview with --page, --job, or a filtered/sampled --list")
-        if args.preview and args.list and not (args.family or args.method or args.group or roles or args.tone or args.sample is not None):
+        if args.preview and args.list and not (args.family or args.method or args.group or roles
+                                               or args.motion or args.tone or args.sample is not None):
             raise ValueError("Filter --list with --family, --method, --group, --role, --tone or --sample before rendering --preview")
         if args.group and not args.list:
             raise ValueError("Use --group with --list")
@@ -2138,6 +2241,7 @@ def main(argv: list[str] | None = None) -> int:
                 matched_rows = [
                     r for r in catalog
                     if (not args.family or r.get("family") == args.family)
+                    and (not args.motion or r.get("motion", {}).get("kind") == args.motion)
                     and (not roles or _matches_role(r, roles))
                     and (not args.tone or _study_tone(r) == args.tone)
                     and _matches_list_images(r)
@@ -2146,8 +2250,9 @@ def main(argv: list[str] | None = None) -> int:
                 if roles:
                     # Place curated role-tagged silhouettes ahead of uncurated content fallbacks.
                     matched_rows.sort(key=lambda r: (0 if _study_roles(r) is not None else 1))
+                describe = _motion_info if args.motion else _study_info
                 entries = [dict(catalog=r["catalog"], page=r["page"], job=r["job"], items=r["items"],
-                                picture_windows=_picture_windows(r), **_study_info(r))
+                                picture_windows=_picture_windows(r), **describe(r))
                            for r in matched_rows]
                 preview_source = matched_rows
             if args.preview:

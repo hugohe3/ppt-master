@@ -11,6 +11,7 @@ from pathlib import Path, PureWindowsPath
 from typing import Any
 from xml.etree import ElementTree as ET
 
+from delivery_artifacts import write_atomic_json
 from hyperlink_contract import SHAPE_HYPERLINK_ATTR, anchor_wrapped_group, effective_top_level
 
 from pptx_animations import (
@@ -29,6 +30,7 @@ from pptx_animations import (
 )
 from pptx_sounds import validate_sound_payload
 from pptx_transitions import (
+    MAX_OOXML_MILLISECONDS,
     normalize_transition_effect,
     normalize_transition_effect_request,
     validate_seconds,
@@ -473,7 +475,19 @@ def default_config_path(project_path: Path) -> Path:
     return project_path / 'animations.json'
 
 
-def load_animation_config(project_path: Path, config_path: str | None = None) -> dict[str, Any] | None:
+def unique_motion_fields(fields: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Reject duplicate JSON keys before a sparse edit could discard a value."""
+    result = {}
+    for name, value in fields:
+        if name in result:
+            raise ValueError(f'Duplicate JSON key {name!r}')
+        result[name] = value
+    return result
+
+
+def load_animation_config(
+    project_path: Path, config_path: str | None = None, *, reject_duplicates: bool = False,
+) -> dict[str, Any] | None:
     """Load animation config; only an absent default sidecar is optional."""
     if config_path is not None:
         if not config_path.strip():
@@ -489,7 +503,7 @@ def load_animation_config(project_path: Path, config_path: str | None = None) ->
         return None
 
     with open(path, 'r', encoding='utf-8') as f:
-        data = json.load(f)
+        data = json.load(f, object_pairs_hook=unique_motion_fields if reject_duplicates else None)
     if not isinstance(data, dict):
         raise ValueError(f'Animation config must be a JSON object: {path}')
     if data.get('version', 1) != 1:
@@ -1092,13 +1106,21 @@ def _resolve_morph_pairs(
             if not pair_conflict:
                 pairs.append(resolved)
 
-    for destination_slide, declared_keys in declared_keys_by_destination.items():
-        destination_index = order_by_slide[destination_slide]
-        source_slide = slide_order[destination_index - 1]
-        shared_keys = (
-            set(keys.get(source_slide, {}))
-            & set(keys.get(destination_slide, {}))
-        )
+    # A Morph between two disjoint ranges can still match their forced names,
+    # even when the intervening transition has no explicit pairs of its own.
+    defaults = config.get('defaults', {})
+    transition = defaults.get('transition', {}) if isinstance(defaults, dict) else {}
+    default_effect = transition.get('effect') if isinstance(transition, dict) else None
+    for source_slide, destination_slide in zip(slide_order, slide_order[1:]):
+        if source_slide not in keys or destination_slide not in keys:
+            continue
+        declared_keys = declared_keys_by_destination.get(destination_slide, set())
+        if not declared_keys:
+            slide = slides.get(destination_slide, {})
+            transition = slide.get('transition', {}) if isinstance(slide, dict) else {}
+            if not isinstance(transition, dict) or transition.get('effect', default_effect) != 'morph':
+                continue
+        shared_keys = keys[source_slide].keys() & keys[destination_slide].keys()
         unexpected_keys = sorted(shared_keys - declared_keys)
         if unexpected_keys:
             errors.append(
@@ -1705,6 +1727,7 @@ def validate_animation_config(
     svg_files: list[Path] | None = None,
     default_transition: str | None = None,
     override_transition: bool = False,
+    warn_anonymous: bool = True,
 ) -> list[str]:
     """Return sidecar-reference diagnostics for the selected SVG slides.
 
@@ -1732,8 +1755,9 @@ def validate_animation_config(
         )
     except ET.ParseError as exc:
         return [*warnings, f"Cannot read SVG animation targets: {exc}"]
-    for item in anonymous_groups:
-        warnings.append(f'{item} has no id and cannot be customized in animations.json')
+    if warn_anonymous:
+        for item in anonymous_groups:
+            warnings.append(f'{item} has no id and cannot be customized in animations.json')
 
     duplicates_by_slide: dict[str, tuple[str, ...]] = {}
     for slide_name, targets in targets_by_slide.items():
@@ -1899,11 +1923,9 @@ def validate_animation_config(
     ))
     root_primitives_by_slide: dict[str, dict[str, str]] = {}
     if morph_pairs:
-        scan_files = svg_files
-        if scan_files is None:
-            scan_files, _error = resolve_slide_svg_files(project_path)
-        for svg_path in scan_files:
-            root_primitives_by_slide[svg_path.stem] = scan_root_primitives(svg_path)
+        if svg_files is None:
+            svg_files, _ = resolve_slide_svg_files(project_path)
+        paths = {path.stem: path for path in svg_files}
     for pair in morph_pairs:
         for slide_name, group_id in (
             (pair.source_slide, pair.source_group_id),
@@ -1911,6 +1933,9 @@ def validate_animation_config(
         ):
             target = known_groups_by_slide.get(slide_name, {}).get(group_id)
             if target is None:
+                # Only reparse an SVG when diagnosing a missing group.
+                if slide_name not in root_primitives_by_slide and slide_name in paths:
+                    root_primitives_by_slide[slide_name] = scan_root_primitives(paths[slide_name])
                 primitive = root_primitives_by_slide.get(slide_name, {}).get(group_id)
                 if primitive is not None:
                     warnings.append(
@@ -2023,6 +2048,180 @@ def build_scaffold(project_path: Path, *, auto_plan: bool = False) -> dict[str, 
         },
         'slides': slides,
     }
+
+
+def _morph_page_index(value: object, positions: dict[str, int]) -> int:
+    """Resolve an exact stem or a one-based position in the export roster."""
+    if isinstance(value, str) and value in positions:
+        return positions[value]
+    if type(value) is int and 1 <= value <= len(positions):
+        return value - 1
+    raise ValueError(f'Unknown slide {value!r}: use an SVG stem or a position in 1..{len(positions)}')
+
+
+def _morph_track(
+    item: object, pages: list[str], positions: dict[str, int],
+) -> tuple[str, list[str]]:
+    """Bind one stable identity to exactly one endpoint on each page of a range."""
+    if isinstance(item, str):
+        item = {'id': item}
+    if not isinstance(item, dict):
+        raise ValueError('Each ids entry must be a group id or an endpoint object')
+    fields = item.keys() - {'key'}
+    if fields == {'id'}:
+        ids = [item['id']] * len(pages)
+    elif fields == {'from', 'to'}:
+        if len(pages) != 2:
+            raise ValueError('from/to requires two adjacent slides. Use endpoints for a longer range')
+        ids = [item['from'], item['to']]
+    elif fields == {'endpoints'} and isinstance(item['endpoints'], dict):
+        endpoints = {}
+        for ref, group_id in item['endpoints'].items():
+            # JSON object keys are strings. Exact stems take priority over page numbers.
+            if isinstance(ref, str) and ref not in positions and ref.isdecimal():
+                ref = int(ref)
+            index = _morph_page_index(ref, positions)
+            if index in endpoints:
+                raise ValueError(f'Duplicate endpoint for slide {index + 1}')
+            endpoints[index] = group_id
+        expected = [positions[page] for page in pages]
+        if set(endpoints) != set(expected):
+            raise ValueError(f'endpoints must cover exactly the slides in range {pages}')
+        ids = [endpoints[index] for index in expected]
+    else:
+        raise ValueError('Use id, from/to or endpoints with an optional key in ids')
+    if any(not isinstance(name, str) or not name.strip() for name in ids):
+        raise ValueError('Each endpoint must be a non-empty group id')
+    key = item.get('key', ids[0])
+    if not isinstance(key, str):
+        raise ValueError('Morph key must be a string')
+    return key, ids
+
+
+def _expand_morph_rules(rules: object, order: list[str]) -> dict[str, dict]:
+    if not isinstance(rules, list) or not rules:
+        raise ValueError('Expected a non-empty array of {range, ids} rules')
+    positions = {name: index for index, name in enumerate(order)}
+    additions: dict[str, dict] = {}
+    for number, rule in enumerate(rules, 1):
+        if not isinstance(rule, dict) or set(rule) != {'range', 'ids'}:
+            raise ValueError(f'Rule {number} requires exactly range and ids')
+        span = rule['range']
+        if not isinstance(span, list) or len(span) != 2:
+            raise ValueError(f'Rule {number} range must be [first, last]')
+        start, end = (_morph_page_index(ref, positions) for ref in span)
+        if start >= end:
+            raise ValueError(f'Rule {number} range must include at least two slides in export order')
+        if not isinstance(rule['ids'], list) or not rule['ids']:
+            raise ValueError(f'Rule {number} ids must be a non-empty array')
+        pages = order[start:end + 1]
+        for item in rule['ids']:
+            key, ids = _morph_track(item, pages, positions)
+            for offset, destination in enumerate(pages[1:]):
+                pairs = additions.setdefault(destination, {})
+                if key in pairs:
+                    raise ValueError(f'Rule {number}: duplicate Morph key {key!r} on {destination}')
+                pairs[key] = {'from': ids[offset], 'to': ids[offset + 1]}
+    return additions
+
+
+def _check_morph_edits(
+    svg_files: list[Path], config: dict[str, Any], additions: dict[str, dict],
+) -> None:
+    """Check only requested identities for native replacements and competing effects."""
+    from .native_objects.marker_attributes import native_replacement_kind
+
+    defaults = config.get('defaults', {}).get('animation', {})
+    for index, path in enumerate(svg_files):
+        incoming = {pair['to'] for pair in additions.get(path.stem, {}).values()}
+        outgoing = set()
+        if index + 1 < len(svg_files):
+            outgoing = {pair['from'] for pair in additions.get(svg_files[index + 1].stem, {}).values()}
+        if not incoming and not outgoing:
+            continue
+        slide = config['slides'].get(path.stem, {})
+        groups = slide.get('groups', {})
+        animation = resolve_slide_animation_config(defaults, slide.get('animation', {}))
+        for raw_child in read_svg_root(path):
+            child = effective_top_level(raw_child)
+            name = child.get('id')
+            if _tag_name(child) != 'g' or (name not in incoming and name not in outgoing):
+                continue
+            label = f'Morph endpoint {path.stem}/{name}'
+            kind = native_replacement_kind(child)
+            if kind in ('chart', 'table') or child.get('data-pptx-placeholder') is not None:
+                raise ValueError(f'{label} cannot be a native chart, table or placeholder')
+            role = child.get('data-pptx-role')
+            chrome = is_static_page_frame(role, None) if role is not None else is_chrome_id(name)
+            if chrome and name not in groups:
+                continue
+            for row in ordered_animation_effects([name], path.stem, groups, animation.get('effect')):
+                category = 'entrance' if row.effect in ANIMATION_MODES else ANIMATIONS[row.effect]['category']
+                after = row.config.get('after_effect', animation.get('after_effect'))
+                if isinstance(after, dict):
+                    after = after.get('type')
+                if name in incoming and category == 'entrance':
+                    raise ValueError(f'{label} conflicts with an entrance at {row.path}. Disable that entrance')
+                if name in outgoing and (category == 'exit' or after in ('hide', 'hide-on-next-click')):
+                    raise ValueError(f'{label} conflicts with an exit or hide at {row.path}. Keep the source visible')
+
+
+def generate_morph_pairs(
+    project_path: Path, rules: list[dict], *, duration: float | None = None, apply: bool = False,
+) -> dict[str, Any]:
+    """Preview destination fragments, optionally publishing the validated sparse merge."""
+    svg_files = discover_slide_svgs(project_path / 'svg_output')
+    if len(svg_files) < 2:
+        raise ValueError('morph-pairs needs at least two SVG slides in svg_output/')
+    order = [path.stem for path in svg_files]
+    additions = _expand_morph_rules(rules, order)
+    if duration is not None:
+        duration = validate_seconds(duration, '--duration', allow_zero=False)
+    path = default_config_path(project_path)
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        raise ValueError(f'Expected a regular animations.json file: {path}')
+    config = load_animation_config(project_path, reject_duplicates=True)
+    if config is None:
+        config = {'version': 1}
+    errors = validate_transition_config(config)
+    if errors:
+        raise ValueError('; '.join(errors))
+    slides = config.setdefault('slides', {})
+    defaults = config.get('defaults', {}).get('transition', {})
+    preview = {}
+    for source, destination in zip(order, order[1:]):
+        if destination not in additions:
+            continue
+        slide = slides.setdefault(destination, {})
+        transition = slide.setdefault('transition', {})
+        current = transition if 'effect' in transition else defaults
+        if current.get('effect') == 'morph':
+            options = current.get('effect_options') or {}
+            if options.get('morph_by', 'object') != 'object':
+                raise ValueError(f'{destination} already uses a non-object Morph transition')
+        transition.update(effect='morph', effect_options={'morph_by': 'object'})
+        if duration is not None:
+            transition['duration'] = duration
+        seconds = transition.get('duration', defaults.get('duration'))
+        if seconds is not None and not 0 < float(seconds) * 1000 <= MAX_OOXML_MILLISECONDS:
+            raise ValueError(f'{destination} needs a positive Morph duration within OOXML limits. Set --duration')
+        morph = slide.setdefault('morph', {'from': source, 'pairs': {}})
+        if morph['from'] != source:
+            raise ValueError(f'{destination} morph.from conflicts with preceding slide {source}')
+        for key, pair in additions[destination].items():
+            if morph['pairs'].setdefault(key, pair) != pair:
+                raise ValueError(f'Conflicting Morph key {key!r} on {destination}')
+        preview[destination] = {'transition': transition, 'morph': morph}
+
+    errors = validate_transition_config(config) + validate_animation_config_errors(config)
+    if not errors:
+        errors = validate_animation_config(project_path, config, svg_files=svg_files, warn_anonymous=False)
+    if errors:
+        raise ValueError('; '.join(dict.fromkeys(errors)))
+    _check_morph_edits(svg_files, config, additions)
+    if apply:
+        write_atomic_json(path, config, indent=2)
+    return {'slides': preview}
 
 
 def build_group_listing(

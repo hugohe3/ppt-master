@@ -9,6 +9,7 @@ import unittest
 import zipfile
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[1]
 # Resolve the CLI before the same-named module under svg_to_pptx/.
@@ -148,6 +149,224 @@ class AnimationConfigToolingTests(unittest.TestCase):
             '<g id="outgoing" data-pptx-morph-staging="true" data-pptx-bounds="-80 40 40 20">'
             '<rect x="-80" y="40" width="40" height="20"/></g>',
         )
+
+    def _pairs(self, rules, *args, expected=0):
+        raw = rules if isinstance(rules, str) else json.dumps(rules)
+        with patch('sys.stdin', io.StringIO(raw)):
+            return self._run('morph-pairs', '--input', '-', *args, expected=expected)
+
+    def test_morph_pairs_expand_overlapping_ranges_in_numeric_export_order(self) -> None:
+        modules = [f'mod-{i}' for i in range(8)] + ['focus-ring', 'curtain']
+        arcs = ['arc-a', 'arc-b', 'arc-c']
+        for number in range(10, 0, -1):
+            groups = modules + (arcs if number in (4, 5) else []) + ['unselected']
+            _write_svg(self.root, f'p{number}', ''.join(
+                f'<g id="{name}"><rect width="30" height="20"/><text x="1" y="18">{name}</text></g>'
+                for name in groups
+            ))
+        rules = [{'range': ['p4', 5], 'ids': arcs}, {'range': [1, 'p10'], 'ids': modules}]
+        preview = json.loads(self._pairs(rules, '--json'))
+        path = self.root / 'animations.json'
+        self.assertFalse(path.exists())
+        slides = preview['slides']
+        self.assertEqual(list(slides), [f'p{i}' for i in range(2, 11)])
+        self.assertEqual(sum(len(slide['morph']['pairs']) for slide in slides.values()), 93)
+        for number, slide in enumerate(slides.values(), 2):
+            self.assertEqual(slide['transition'], {'effect': 'morph', 'effect_options': {'morph_by': 'object'}})
+            self.assertEqual(slide['morph']['from'], f'p{number - 1}')
+            expected = modules + (arcs if number == 5 else [])
+            self.assertEqual(slide['morph']['pairs'], {name: {'from': name, 'to': name} for name in expected})
+        file = self.root / 'rules.json'
+        file.write_text(json.dumps(rules), encoding='utf-8')
+        self.assertIn('p9 -> p10', self._run('morph-pairs', '--input', str(file), '--apply'))
+        self.assertEqual(json.loads(path.read_text(encoding='utf-8')), {'version': 1, **preview})
+        self._run('validate')
+
+    def test_morph_pairs_require_both_offstage_endpoints(self) -> None:
+        self._staged_slides()
+        ids = [{'from': 'incoming', 'to': 'new'}]
+        rules = [{'range': [1, 2], 'ids': ids}]
+        self.assertIn('02/outgoing', self._pairs(rules, '--apply', expected=1))
+        self.assertFalse((self.root / 'animations.json').exists())
+        ids.append({'key': 'leave', 'from': 'old', 'to': 'outgoing'})
+        preview = json.loads(self._pairs(rules, '--apply', '--json'))
+        self.assertEqual(preview['slides']['02']['morph']['pairs'], {
+            'incoming': {'from': 'incoming', 'to': 'new'},
+            'leave': {'from': 'old', 'to': 'outgoing'},
+        })
+        self._run('validate')
+
+    def test_morph_pairs_merge_aliases_keep_effects_and_preserve_unrelated_slides(self) -> None:
+        for i in range(1, 5):
+            _write_svg(self.root, f'p{i}', ''.join(
+                f'<g id="{name}"><circle cx="90" cy="90" r="20"/></g>'
+                for name in ('fixed', 'index', f'item-{i}', 'caption')
+            ))
+        path = self.root / 'animations.json'
+        groups = {
+            'item-2': {'effect': 'emphasis_grow_shrink'},
+            'caption': {'effects': [
+                {'effect': 'entrance_fade', 'trigger': 'on-click', 'trigger_shape': 'item-2'},
+                {'effect': 'exit_fade', 'trigger': 'after-previous'},
+            ]},
+        }
+        config = {
+            'defaults': {'transition': {'duration': 0.45, 'auto_advance': 6}},
+            'slides': {
+                'p1': {'groups': {'item-1': {'effect': 'fade'}}},
+                'p2': {'groups': groups, 'transition': {'effect': 'morph', 'duration': 1.2, 'sound': None},
+                       'morph': {'from': 'p1', 'pairs': {'fixed': {'from': 'fixed', 'to': 'fixed'}}}},
+                'p3': {'transition': {'effect': 'push', 'effect_options': {'direction': 'left'}, 'auto_advance': 2}},
+                'p4': {'animation': {'effect': 'mixed', 'trigger': 'on-click'}},
+            },
+        }
+        raw = json.dumps(config)
+        path.write_text(raw, encoding='utf-8')
+        rules = [{'range': [1, 3], 'ids': [
+            {'id': 'index', 'key': 'pointer'},
+            {'key': 'hero', 'endpoints': {'3': 'item-3', 'p1': 'item-1', 'p2': 'item-2'}},
+        ]}]
+        self.assertIn('Preview only', self._pairs(rules))
+        self.assertEqual(path.read_text(encoding='utf-8'), raw)
+        self._pairs(rules, '--apply')
+        self._run('validate')
+        merged = json.loads(path.read_text(encoding='utf-8'))
+        self.assertEqual(merged['defaults'], config['defaults'])
+        for name in ('p1', 'p4'):
+            self.assertEqual(merged['slides'][name], config['slides'][name])
+        slide = merged['slides']['p2']
+        self.assertEqual(slide['groups'], groups)
+        self.assertEqual(slide['transition']['duration'], 1.2)
+        self.assertIsNone(slide['transition']['sound'])
+        self.assertEqual(slide['morph']['pairs']['fixed'], {'from': 'fixed', 'to': 'fixed'})
+        self.assertEqual(slide['morph']['pairs']['pointer'], {'from': 'index', 'to': 'index'})
+        third = merged['slides']['p3']
+        self.assertEqual(third['morph']['pairs']['hero'], {'from': 'item-2', 'to': 'item-3'})
+        self.assertEqual(third['transition'], {
+            'effect': 'morph', 'effect_options': {'morph_by': 'object'}, 'auto_advance': 2,
+        })
+        repeated = json.loads(self._pairs(rules, '--apply', '--json', '--duration', '0.85'))
+        self.assertEqual([s['transition']['duration'] for s in repeated['slides'].values()], [0.85, 0.85])
+        self._run('validate')
+
+    def test_morph_pairs_refuse_invalid_rules_before_writing(self) -> None:
+        for n in (1, 2, 3):
+            _write_svg(self.root, f'p{n}', '<g id="a"><circle r="20"/></g><g id="b"><circle r="10"/></g>')
+        for span, ids, diagnostic in (
+            ([0, 2], ['a'], 'Unknown slide'),
+            ([True, 2], ['a'], 'Unknown slide'),
+            ([1, 4], ['a'], 'Unknown slide'),
+            ([1, 'missing'], ['a'], 'missing'),
+            ([2, 1], ['a'], 'export order'),
+            ([1, 1], ['a'], 'export order'),
+            ([1, 2], [], 'non-empty'),
+            ([1, 2], ['a', 'a'], 'duplicate Morph key'),
+            ([1, 2], ['a', {'id': 'b', 'key': 'a'}], 'duplicate Morph key'),
+            ([1, 2], [{'id': 'a', 'key': '!!a'}], '!!'),
+            ([1, 2], [{'id': 'a', 'bad': 'b'}], 'ids'),
+            ([1, 2], ['a', {'id': 'a', 'key': 'b'}], 'assigned to both'),
+            ([1, 2], ['a', {'from': 'b', 'to': 'a'}], 'assigned to both'),
+            ([1, 3], [{'from': 'a', 'to': 'b'}], 'adjacent'),
+            ([1, 3], [{'endpoints': {'p1': 'a', 'p3': 'b'}}], 'exactly'),
+            ([1, 2], [{'endpoints': {'1': 'a', 'p1': 'b', 'p2': 'a'}}], 'Duplicate endpoint'),
+        ):
+            with self.subTest(span=span, ids=ids):
+                self.assertIn(diagnostic, self._pairs([{'range': span, 'ids': ids}], '--apply', expected=1))
+        chain = [{'range': [1, 2], 'ids': ['a']}, {'range': [2, 3], 'ids': [{'id': 'b', 'key': 'a'}]}]
+        self.assertIn('maps to both', self._pairs(chain, '--apply', expected=1))
+        for raw in ('[]', '{}', '[{"range":[1,2],"ids":["a"],"ids":["b"]}]', 'invalid'):
+            self.assertIn('Error:', self._pairs(raw, '--apply', expected=1))
+        for value in ('nan', '0', '-1', 'inf', '1e99'):
+            self.assertIn('--duration', self._pairs(chain[:1], '--apply', '--duration', value, expected=1))
+        self.assertFalse((self.root / 'animations.json').exists())
+
+    def test_morph_pairs_reject_bad_targets_on_either_side(self) -> None:
+        valid = '<g id="a"><circle r="20"/></g>'
+        rules = [{'range': [1, 2], 'ids': ['a']}]
+        self.assertIn('svg_output', self._pairs(rules, expected=1))
+        for bad, diagnostic in (
+            ('<g id="b"/>', 'missing'),
+            ('<g><g id="a"/></g>', 'missing'),
+            ('<rect id="a" width="10" height="10"/>', 'root primitive'),
+            (valid + valid, 'duplicate top-level'),
+            ('<g id="a" display="none"/>', 'hidden'),
+            ('<g id="a" data-pptx-layer="layout"/>', 'structural'),
+            ('<g id="a" data-pptx-placeholder="title"/>', 'placeholder'),
+            ('<g id="a" data-pptx-replace-with="chart"/>', 'chart'),
+            ('<a href="#slide-1"><g id="a" data-pptx-replace-with="table"/></a>', 'table'),
+            ('<g id="a" data-pptx-native="table"/>', 'table'),
+        ):
+            for index in (1, 2):
+                with self.subTest(bad=bad, index=index):
+                    _write_svg(self.root, 'p1', bad if index == 1 else valid)
+                    _write_svg(self.root, 'p2', bad if index == 2 else valid)
+                    self.assertIn(diagnostic, self._pairs(rules, '--apply', expected=1))
+                    self.assertFalse((self.root / 'animations.json').exists())
+
+    def test_morph_pairs_fail_closed_on_existing_conflicts(self) -> None:
+        for n in (1, 2, 3):
+            _write_svg(self.root, f'p{n}', '<g id="a"><circle r="20"/></g><g id="b"><circle r="10"/></g>')
+        path = self.root / 'animations.json'
+        rules = [{'range': [1, 3], 'ids': ['a']}]
+        morph = {'effect': 'morph'}
+        for slides, diagnostic in (
+            ({'p3': {'transition': morph, 'morph': {
+                'from': 'p2', 'pairs': {'a': {'from': 'b', 'to': 'b'}},
+            }}}, 'Conflicting Morph key'),
+            ({'p3': {'transition': morph, 'morph': {
+                'from': 'p1', 'pairs': {'a': {'from': 'a', 'to': 'a'}},
+            }}}, 'morph.from'),
+            ({'p3': {'transition': {**morph, 'effect_options': {'morph_by': 'word'}}}}, 'non-object'),
+            ({'p3': {'animation': {'effect': 'auto'}}}, 'entrance'),
+            ({'p3': {'groups': {'a': {'effects': [{'effect': 'fade'}]}}}}, 'entrance'),
+            ({'p1': {'groups': {'a': {'effect': 'exit_fade'}}}}, 'exit'),
+            ({'p1': {'animation': {'effect': 'fade', 'after_effect': {'type': 'hide'}}}}, 'hide'),
+            ({'p2': {'groups': {'a': {'effect': 'emphasis_grow_shrink', 'after_effect': 'hide'}}}}, 'hide'),
+            ({'p1': {'groups': {'b': {'effect': 'fade', 'trigger_shape': 'missing'}}}}, 'missing'),
+            ({'p3': {'transition': []}}, 'must be an object'),
+        ):
+            with self.subTest(slides=slides):
+                raw = json.dumps({'slides': slides})
+                path.write_text(raw, encoding='utf-8')
+                self.assertIn(diagnostic, self._pairs(rules, '--apply', expected=1))
+                self.assertEqual(path.read_text(encoding='utf-8'), raw)
+
+    def test_morph_pairs_respect_inheritance_and_explicit_overrides(self) -> None:
+        for n in (1, 2):
+            _write_svg(self.root, f'p{n}', (
+                '<g id="a"><circle r="30"/></g><g id="footer"><circle r="10"/></g><g><circle r="20"/></g>'
+            ))
+        config = {
+            'defaults': {'animation': {'effect': 'fade', 'after_effect': 'hide'}},
+            'slides': {'p2': {'groups': {'a': {'effect': 'none'}}}},
+        }
+        path = self.root / 'animations.json'
+        rules = [{'range': [1, 2], 'ids': ['a', 'footer']}]
+        path.write_text(json.dumps(config), encoding='utf-8')
+        self.assertIn('hide', self._pairs(rules, expected=1))
+        config['slides']['p1'] = {'groups': {'a': {'after_effect': 'none'}}}
+        path.write_text(json.dumps(config), encoding='utf-8')
+        self._pairs(rules, '--apply')
+        self._run('validate')
+
+    def test_morph_pairs_check_inherited_duration_and_disjoint_range_boundaries(self) -> None:
+        for n in (1, 2, 3, 4):
+            _write_svg(self.root, f'p{n}', '<g id="a"><circle r="20"/></g>')
+        rules = [{'range': [1, 2], 'ids': ['a']}, {'range': [3, 4], 'ids': ['a']}]
+        path = self.root / 'animations.json'
+        for config, message in (
+            ({'defaults': {'transition': {'effect': 'morph'}}}, 'undeclared'),
+            ({'slides': {'p3': {'transition': {'effect': 'morph'}}}}, 'undeclared'),
+            ({'defaults': {'transition': {'effect': 'morph', 'effect_options': {'morph_by': 'word'}}}}, 'non-object'),
+            ({'defaults': {'transition': {'effect': 'none', 'duration': 0}}}, '--duration'),
+        ):
+            with self.subTest(config=config):
+                raw = json.dumps(config)
+                path.write_text(raw, encoding='utf-8')
+                self.assertIn(message, self._pairs(rules, '--apply', expected=1))
+                self.assertEqual(path.read_text(encoding='utf-8'), raw)
+        self._pairs(rules, '--duration', '0.8', '--apply')
+        self._run('validate')
 
     def test_staging_requires_explicit_pair_on_both_sides_of_morph(self) -> None:
         self._staged_slides()

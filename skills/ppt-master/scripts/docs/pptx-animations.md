@@ -1,9 +1,8 @@
 # PPTX Animation Core
 
-The shared animation core owns the object-effect vocabulary, trigger
-semantics, OOXML timing writer, semantic read-back, and package validation for
-PowerPoint OOXML. Per-element animation remains opt-in: generated PPTX export
-defaults to `none`, exactly as before this validation upgrade.
+The animation core defines PowerPoint object effects, triggers, OOXML timing,
+semantic read-back and package validation. Generated exports default to
+object effect `none`.
 
 ## 1. Ownership
 
@@ -59,17 +58,14 @@ The same effective input produces the same `random` choices. When enabled,
 `--conversion-trace` records each resolved row and effect, so a generated deck
 can be audited without replaying the resolver.
 
-`animation_config.py scaffold` defaults to neutral `{}` rows and object effect `none`.
-For staggered entries see [`--auto-plan`](./svg-pipeline.md#animation-candidates).
+`animation_config.py scaffold` emits neutral `{}` rows unless given [`--auto-plan`](./svg-pipeline.md#animation-candidates).
 
-Bundled sound discovery/materialization is a workflow concern, not part of the
-animation core. After the SVG and object-motion solution are complete,
-`sound_sync.py` may copy only selected namespaced ids into
-`<project>/sounds/`; new sidecars then reference those project-relative WAV
-paths. Existing low-level project-relative/absolute `.m4a`, `.mp3`, and `.wav`
-inputs remain compatible. The core never resolves a library id or reads
-`templates/sounds/` directly; see [`animations.md`](../../references/animations.md)
-§2.2.
+`animation_config.py morph-pairs <project_path> --input <file|-> [--apply] [--duration SECONDS] [--json]`
+previews [explicit ranges](./svg-pipeline.md#explicit-morph-pairs). Only `--apply` merges destination transitions and pairs into `animations.json`.
+
+After visual motion is final, `sound_sync.py` copies selected cues to
+`<project>/sounds/` for project-relative WAV references ([`animations.md`](../../references/animations.md) §2.2).
+The core accepts relative or absolute `.m4a`, `.mp3` and `.wav` object cues without accessing the library.
 
 ---
 
