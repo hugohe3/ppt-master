@@ -71,7 +71,7 @@ Every `svg_output/<slide>.svg` contains every visible element intended for that 
 ### 4.1 Semantic Markers & Font Portability
 
 - Flat pages set root `data-pptx-page-role` and omit Master/Layout/layer/placeholder markers; structured pages carry root identity, layer atoms, and slots and omit `data-pptx-page-role` ([`semantic-svg.md`](./semantic-svg.md)).
-- **Font portability**: resolve an explicit user/template delivery target first, otherwise Windows Microsoft PowerPoint in the deck's language. Exported Latin/CJK faces must exist on that target — never select PPTX faces from the authoring host (`@font-face` forbidden; choice belongs to [`plan-core.md`](plan-core.md) §6.2).
+- **Font portability**: resolve an explicit user/template target first, otherwise Windows PowerPoint in the deck's language; never pick PPTX faces from the authoring host (`@font-face` forbidden in saved SVGs). Curated OFL-1.1 faces ([`typography.md`](./typography.md)) cache outside Git and auto-embed as EOT v2.1 subsets (`--font-embed subset`, default); Office-safe and Office 365 cloud faces export verbatim; platform or brand faces require target confirmation ([`plan-core.md`](plan-core.md) §6.2).
 - **Icons**: `<use data-icon="library/name">` per [`../templates/icons/README.md`](../templates/icons/README.md).
 
 ### 4.2 Editable Text Frames, Background Promotion & Leading

@@ -85,7 +85,7 @@
 |---|---|---|
 | 画布尺寸 | 系统化 | 画布契约选定演示文稿格式；SVG `viewBox` 是页面几何的唯一真值，配 fail-closed 校验，且同一 deck 的所有页面必须使用同一格式 |
 | 主题 | 系统化 | 快速模式从成品 SVG 提取扁平结构的主题色、标题和正文字体及母版字号。常规模式遵循锁定的角色，自动推导未限制项。结构化导出在有来源主题时按母版保留 |
-| 字体嵌入 | 有意边界 | 从不在包内嵌入字体；品牌 / 网络字体只有确认目标系统可用后才领衔，否则导出安全字体族，并把原意向字体记录在 Design Spec 中 |
+| 字体嵌入 | 系统化 | 精选 OFL-1.1 TrueType 字体按需缓存在 Git 仓库外（`font_assets.py`），导出时默认通过 `--font-embed subset|editable|full|none`（默认 `subset`，可变字体先子集化再静态实例化）自动嵌入无压缩 W3C EOT v2.1 `.fntdata` 部件，并由交付检查核验 EOT 头、关系与 XML 顺序，roundtrip 合并保留既有嵌入字体。Office 安全字体与 Office 365 云字体原样导出不嵌入；专有品牌字体与平台专属字体不嵌入，仅在确认目标设备可用后使用 |
 | 幻灯片节 | 有意的不对称 | Edit Native PPTX 在 identity roster 不改 presentation 结构时保留既有节元数据；使用 `page_plan.json` 重建页面清单时会丢弃节。生成或重建页面列表的路线不创作 PowerPoint 原生节，因为页面角色与可选的 Design Spec Part 并不构成所有路线都具备的必需章节合同。节只改变缩略图栏的组织方式，从不改变任何页面外观；长 deck 需要分组时，在 PowerPoint 里手动分节约一分钟，且只做一次 |
 | Master / Layout | 系统化 | 结构化路线输出真实的 `p:sldMaster` / `p:sldLayout` part |
 | Placeholder | 系统化 | 模板工作区契约，strict/adaptive 导出行为逐 deck 推导 |

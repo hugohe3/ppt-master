@@ -1531,14 +1531,34 @@ Behavior:
   builder publishes the PPTX and are reported as `enforced-at-build`, not as repeated
   postflight checks.
 - `font_portability` warns when a complete font stack has no concrete family or when
-  the converter resolves its Latin / East Asian role to a typeface that normally
-  requires a custom installation. A recommended stack such as
+  the converter resolves its Latin / East Asian role to a platform-only or unknown
+  typeface that normally requires a custom installation. A recommended stack such as
   `"Microsoft YaHei", Arial, sans-serif` does not warn merely because it ends with a
   generic fallback. Face resolution writes one face per script: the first named
   Latin face fills `latin`, the first named CJK face fills `ea` (and `latin` when
   no Latin face is named), and a generic family fills `latin` only when it
-  precedes every named face. Fonts are never embedded; a missing face substitutes
-  on the viewer's machine.
+  precedes every named face. Curated OFL-1.1 TrueType faces (`scripts/font_catalog.json`)
+  and Office 365 cloud faces export verbatim without silent fallback downgrades.
+- Curated font cache & PowerPoint EOT embedding:
+  - External cache: `scripts/font_assets.py {list,sync,verify}` manages verified
+    OFL-1.1 TrueType sources in `~/.cache/ppt-master/fonts/` (override via
+    `PPT_MASTER_FONT_CACHE_DIR`, always outside Git; set `PPT_MASTER_FONT_OFFLINE=1`
+    or pass `--no-font-download` for offline runs). Downloads write atomically and
+    verify byte size, SHA-256, TrueType `glyf` outlines, and `OS/2.fsType == 0`.
+  - Embedding CLI: `svg_to_pptx.py --font-embed {subset,editable,full,none}`
+    (default `subset`) embeds only curated OFL-1.1 faces actually rendered by the
+    deck as uncompressed W3C EOT v2.1 `ppt/fonts/fontN.fntdata` parts (subsetting
+    before instantiating variable fonts, preserving roundtrip source font parts,
+    and placing `<p:embeddedFontLst>` between `<p:notesSz>` and `<p:defaultTextStyle>`).
+    Pure Office-safe/system decks incur zero embedding overhead; missing `fontTools`
+    or offline cache misses degrade with a non-blocking warning. `--draft` and
+    `--publish-draft` bind both `--font-embed` and the embedded-font fingerprint,
+    and `pptx_delivery_check.py` validates EOT headers, relationships, and XML order.
+  - Preview mounting: `pptx_preview.py` and `visual_review.py` mount the external
+    cache via a temporary `FONTCONFIG_FILE` overlay (mapping standalone `Medium`
+    families back to variable faces); `svg_editor/server.py` serves verified cached
+    OFL files read-only at `/fonts/<filename>` for browser preview without modifying
+    saved SVGs.
 - Multiline text export modes:
   - Default: one editable frame retains authored breaks and disables PowerPoint wrapping. An ordinary generated frame uses PowerPoint's native resize-shape-to-fit-text behavior, so deleting a retained break expands the frame instead of leaving text outside it; imported exact frames and structured multiline placeholder carriers retain fixed-size behavior.
   - `--reflow-text`: eligible same-size lines become flowing prose that PowerPoint may rewrap; a font-size change, list marker, or accepted larger gap remains a paragraph boundary. Legacy `--merge-paragraphs` aliases this mode.

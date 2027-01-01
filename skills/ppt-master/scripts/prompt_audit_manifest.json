@@ -64,6 +64,7 @@
     "skills/ppt-master/references/native-hyperlinks.md": 1250,
     "skills/ppt-master/references/canvas-formats.md": 1250,
     "skills/ppt-master/references/surface-archetypes.md": 1000,
+    "skills/ppt-master/references/typography.md": 1750,
     "skills/ppt-master/workflows/routing.md": 3000,
     "skills/ppt-master/references/artifact-ownership.md": 4500,
     "skills/ppt-master/workflows/governance/failure-recovery.md": 3000,
@@ -229,6 +230,14 @@
         "skills/ppt-master/references/surface-archetypes.md"
       ],
       "max_tokens": 1000
+    },
+    "stage.generate.typography": {
+      "description": "On-demand typography specialist covering curated OFL-1.1 auto-embedded faces, real-bold coverage, standalone Medium variants, and bilingual KPI numeral craft.",
+      "scope": "incremental",
+      "files": [
+        "skills/ppt-master/references/typography.md"
+      ],
+      "max_tokens": 1750
     },
     "route.generate.planning.surface": {
       "description": "Guided Mode planning on non-slide, custom, non-presentation, or cross-format surfaces.",

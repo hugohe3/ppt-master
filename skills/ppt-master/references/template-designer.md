@@ -126,7 +126,7 @@ page_count: <N>
 - HEX values with role labels; brand-specific application rules when present
 
 ## III. Typography (omit without template-owned typeface identity)
-- Per-role stacks; a non-preinstalled face leads only after user-confirmed installation, no auto-embedding; otherwise a safe face, with proprietary faces as references (CSS tails aid preview only); body baseline px (informational — `spec_lock.md` owns project values)
+- Per-role stacks; curated OFL-1.1 faces auto-embed as EOT v2.1 subsets (`typography.md`); other non-preinstalled faces lead only after user-confirmed installation, otherwise use an Office-safe or cloud face with proprietary faces as references (CSS tails aid preview only); body baseline px (informational — `spec_lock.md` owns project values)
 
 ## IV. Signature Design Elements
 - Motifs that ARE this template; source-derived grammar — grid/column rhythm, chrome, image zones, crop/clip, scrim/overlay or baked alpha, density rhythm; optional XML for a unique reusable component

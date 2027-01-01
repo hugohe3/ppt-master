@@ -13,7 +13,7 @@ Frosted-glass SaaS — translucent layered panels, flowing gradient light, float
 
 ## 2. Typography character
 
-- Clean modern sans; regular with selective bold; airy. Exact Light/Black requires a user-confirmed installed face. Headlines can carry a luminous gradient on the dark field.
+- Clean modern sans; regular with selective bold; airy. Use curated OFL variable faces or Windows `Light` faces for refined weights; custom Light/Black needs target confirmation. Headlines can carry a luminous gradient on the dark field.
 
 ## 3. Using the deck's colors
 

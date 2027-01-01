@@ -158,7 +158,7 @@ Precedence: user/brand → active template → project-specific proposal ([`shar
 
 ### 6.2 Typography
 
-- **Font selection** — Apply [`shared-standards-core.md`](./shared-standards-core.md) §4.1. Lock only requested or confirmed families. Leave open roles to the Executor. For script and tone pairings, use [`executor-base.md`](./executor-base.md) §2. Avoid near-equivalent splits across roles. Keep nonstandard or brand faces as upgrade references until the user confirms installation on the delivery target.
+- **Font selection** — Apply [`shared-standards-core.md`](./shared-standards-core.md) §4.1. Pick freely across curated OFL-1.1 (auto-embedded), Office-safe, and Office cloud faces per [`executor-base.md`](./executor-base.md) §2 and [`typography.md`](./typography.md). Lock only requested/confirmed families; leave open roles to Executor. Keep uncataloged brand/platform faces as references until target install is confirmed.
 - **Role extensions & size anchors (px only)** — Add recurring snake_case roles as needed (`display`, `annotation`, `data`, `quote`, `code`, `footer`, `footnote`, `emphasis`). `display` falls back to `body_family` unless `display_family` is declared.
 - **Scale** — Start from [`canvas-formats.md`](./canvas-formats.md) § Typography Scale Start, calibrated to viewing distance per [`surface-archetypes.md`](./surface-archetypes.md) §2 on non-slide surfaces. Build the hierarchy around body copy, distinguishing lead, subtitle, page and chapter titles through weight and scale. Give hero type room to dominate. Keep translations, annotations and sources legible at the intended distance. For locked anchors and display sizes see [`executor-base.md`](./executor-base.md) §2.
 

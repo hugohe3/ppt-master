@@ -14,7 +14,7 @@ Strict Swiss-grid discipline. Modular grid, sharp geometry, aggressive whitespac
 
 ## 2. Typography character
 
-- A single grotesque or neo-grotesque sans with regular/bold contrast and tight spacing suits the grid. Exact Light/Black weights require a user-confirmed installed face.
+- A single grotesque or neo-grotesque sans with regular/bold contrast and tight spacing suits the grid. Use curated OFL variable faces or Windows `Light` faces for refined weights; custom Light/Black needs target confirmation.
 - Strong size hierarchy — large headlines, small precise body. Left-aligned, flush.
 
 ## 3. Using the deck's colors

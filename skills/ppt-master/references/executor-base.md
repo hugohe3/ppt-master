@@ -12,7 +12,7 @@ Before P01, load the resident bundle in **one parallel batch**. Reuse files alre
 | Native vocabulary | [`preset-shape-vocabulary.md`](./preset-shape-vocabulary.md), [`chart-vocabulary.md`](../templates/charts/chart-vocabulary.md), [`table-vocabulary.md`](../templates/tables/table-vocabulary.md), [`icons/README.md`](../templates/icons/README.md) |
 | Selected leaves | Confirmed or selected `modes/<id>.md` and `visual-styles/<id>.md`, including exact custom references. Apply [open exploration](./visual-styles/_index.md) §3 when style is free. |
 
-Add [`executor-structured.md`](./executor-structured.md) and [`pptx-structure-interface.md`](./pptx-structure-interface.md) for structured pages. Load [`surface-archetypes.md`](./surface-archetypes.md) on non-slide, custom, or cross-format runs (including fresh-session resume). Load [`executor-notes.md`](./executor-notes.md) when authoring or validating enabled notes. Consult specialists under §1.3 on demand.
+Add [`executor-structured.md`](./executor-structured.md) and [`pptx-structure-interface.md`](./pptx-structure-interface.md) for structured pages. Load [`surface-archetypes.md`](./surface-archetypes.md) on non-slide, custom, or cross-format runs (including fresh-session resume). Load [`executor-notes.md`](./executor-notes.md) when authoring or validating enabled notes. Consult [`typography.md`](./typography.md) and §1.3 specialists on demand.
 
 **Calibration** — Run `python3 "${SKILL_DIR}/scripts/text_measure.py" calibrate "<project_path>" --role "NAME:FAMILY:SIZE" [...]` once before P01, repeating `--role` for the active type scale. Use `--outline` instead when Guided Mode locks both families and sizes. Estimate by role thereafter. Never measure per page or phrase or trim wording to satisfy an estimate.
 
@@ -101,19 +101,15 @@ Honor canvas, `Primary Language`, `Page Count`, `Required Coverage`, crop policy
 - **Palette** — Define `background`, `secondary_bg`, `primary`, `accent`, `secondary_accent`, `body_text`, `secondary_text` and `divider`. Balance accent weight against each ground. Recheck contrast after crops and scrims per [`shared-standards-core.md`](./shared-standards-core.md) §6.
 - **Type roles** — Follow [`shared-standards-core.md`](./shared-standards-core.md) §4.1 for the delivery target. Set concrete `font-family` stacks, Latin first with a CJK face where needed. Use scale, color and spacing alongside PowerPoint's `normal` and `bold`. Keep structural text within ±2 px of its locked role anchor. Size display numerals freely and use lining figures for data.
 
-Choose by tone and target script. Slashes separate alternatives. Check glyph coverage on the delivery target.
+Pick freely across curated OFL-1.1 (auto-embedded), Office-safe, and Office cloud faces by tone and script (full catalog, real-bold facts, Medium, and `<tspan>` KPI craft: [`typography.md`](./typography.md)):
 
-| Latin / Cyrl / Grek | Heading | Body and details |
+| Register | Latin / Cyrl / Grek | CJK (OFL · Cloud · Office-safe) |
 |---|---|---|
-| Business / product | Calibri / Segoe UI | Segoe UI / Calibri |
-| Swiss minimal / technology | Arial / Segoe UI | Arial / Segoe UI, Consolas for code |
-| Editorial / magazine | Cambria / Georgia | Calibri / Arial, Cambria for figures |
-| Classical / humanities | Garamond / Times New Roman | Calibri |
-| Poster / brutalist | Arial Black | Georgia / Calibri, Consolas for data |
+| Cultural / editorial | Source Serif 4 / Playfair Display / Cambria | Noto Serif SC (Medium), LXGW WenKai, Ma Shan Zheng (accent) · STZhongsong, STKaiti · SimSun, KaiTi, FangSong |
+| Business / product | Inter / Aptos / Calibri / Segoe UI | Noto Sans SC (Medium) · Microsoft YaHei, DengXian |
+| Tech / Swiss / data | Space Grotesk / Arial / IBM Plex Mono / Consolas | Noto Sans SC (Medium), DengXian, Microsoft YaHei |
 
-- **zh-CN** — Business/data `Arial, Microsoft YaHei` or `Calibri, Microsoft YaHei` · modern design/architecture `Calibri, DengXian` · editorial headings/lining figures `Cambria, Microsoft YaHei` or `Cambria, DengXian` · engineering/code `Consolas` · literary/heritage quotes `Cambria, SimSun`, FangSong or KaiTi. For mixed Chinese headings, use bold Arial or Cambria with Microsoft YaHei. Keep Arial Black for standalone Latin words or numerals, away from regular SimHei.
-- **Modern sans → editorial/classical serif** — ja Yu Gothic / Meiryo → Yu Mincho · ko Malgun Gothic → Batang · zh-TW Microsoft JhengHei → PMingLiU (DFKai-SB for calligraphy).
-- **Other scripts** — Arab Segoe UI / Tahoma / Times New Roman · Hebr Segoe UI / Arial / David · Deva Nirmala UI / Mangal · Thai Leelawadee UI / Tahoma. For Thai, Lao, Khmer, Burmese, RTL and stacked diacritics see [`shared-standards-core.md`](./shared-standards-core.md) §6.
+- **Other scripts** — ja Yu Gothic → Noto Serif JP / Yu Mincho · ko Noto Sans KR / Malgun Gothic → Batang · zh-TW Microsoft JhengHei → Noto Serif TC / PMingLiU / LXGW WenKai · Arab Segoe UI / Tahoma · Hebr Segoe UI / David · Deva Nirmala UI · Thai Leelawadee UI ([`shared-standards-core.md`](./shared-standards-core.md) §6).
 
 ---
 
