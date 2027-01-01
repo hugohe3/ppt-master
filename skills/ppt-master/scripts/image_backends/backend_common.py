@@ -20,6 +20,7 @@ if __name__ == "__main__":
     raise SystemExit(0 if any(arg in {"-h", "--help", "help"} for arg in sys.argv[1:]) else 1)
 
 import base64
+import binascii
 import io
 import math
 import os
@@ -29,6 +30,7 @@ import time
 from decimal import Decimal, InvalidOperation
 from email.utils import parsedate_to_datetime
 from fractions import Fraction
+from urllib.parse import unquote_to_bytes
 
 import requests
 
@@ -192,10 +194,15 @@ def detect_image_extension(image_bytes: bytes, content_type: str = None) -> str 
     return None
 
 
+# Parameters have disjoint separators and cannot run into another URI.
+# The final marker is a bare token, never part of a parameter value.
 DATA_URI_HEADER = re.compile(
-    r"data:(?P<mime>image/[A-Za-z0-9.+-]+)(?P<params>;[^,]*)?,",
-    re.IGNORECASE,
+    r"""data:(?P<mime>image/[\w.+-]+)(?:[ \t]*;[ \t]*[\w.+*-]+=[^;,\s:#()<>"']*)*[ \t]*;[ \t]*base64[ \t]*,""",
+    re.IGNORECASE | re.ASCII,
 )
+_DATA_URI_TOKEN_RE = re.compile(r"""[ \t]*[^\s#()<>"'`\[\],;.]*""")
+_DATA_URI_WRAP_RE = re.compile(r"[ \t]*\r?\n[ \t]*(?=[a-zA-Z0-9+/_=%-])")
+_PROSE_LINE_RE = re.compile(r"[a-zA-Z]+:|[A-Z]?[a-z]+[ \t]+\w")
 
 
 def decode_data_uri(value: str) -> tuple[bytes, str | None]:
@@ -205,17 +212,22 @@ def decode_data_uri(value: str) -> tuple[bytes, str | None]:
     The declared type is returned so callers can hand it to `save_image_bytes` instead of
     assuming the payload matches the output extension.
     """
-    header = DATA_URI_HEADER.match(value.strip())
+    value = value.strip()
+    header = DATA_URI_HEADER.match(value)
     if not header:
         raise ValueError("Expected a base64 image data URI (data:image/...;base64,...).")
 
-    params = (header.group("params") or "").lower()
-    if "base64" not in params:
-        raise ValueError("Only base64-encoded image data URIs are supported.")
-
-    payload = "".join(value.strip()[header.end():].split())
-    payload += "=" * (-len(payload) % 4)
-    return base64.urlsafe_b64decode(payload), header.group("mime").lower()
+    # A wrap may split a %XX escape, and an escape may itself encode whitespace.
+    encoded = "".join(value[header.end():].partition("#")[0].split())
+    payload = b"".join(unquote_to_bytes(encoded).split())
+    payload += b"=" * (-len(payload) % 4)
+    if not payload or payload.endswith(b"==="):
+        raise ValueError("Empty or incorrectly padded base64 image data URI.")
+    try:
+        data = base64.b64decode(payload, altchars=b"-_", validate=True)
+    except binascii.Error as exc:
+        raise ValueError(f"Invalid base64 image data URI: {exc}") from exc
+    return data, header.group("mime").lower()
 
 
 def find_data_uri(content) -> str | None:
@@ -230,8 +242,17 @@ def find_data_uri(content) -> str | None:
         header = DATA_URI_HEADER.search(content)
         if not header:
             return None
-        payload = re.match(r"[A-Za-z0-9+/=_-]*", content[header.end():]).group(0)
-        return content[header.start():header.end()] + payload
+        start = header.start()
+        enclosed = start > 0 and content[start - 1] in "('<\"`"
+        end = _DATA_URI_TOKEN_RE.match(content, header.end()).end()
+        # Leave interior padding in delimited links for the strict decoder.
+        # In plain text, padding or a sentence on the next line ends the URI.
+        while wrap := _DATA_URI_WRAP_RE.match(content, end):
+            padded = content[end - 1] == "=" or content[end - 3:end].lower() == "%3d"
+            if not enclosed and (padded or _PROSE_LINE_RE.match(content, wrap.end())):
+                break
+            end = _DATA_URI_TOKEN_RE.match(content, wrap.end()).end()
+        return content[start:end]
 
     if isinstance(content, list):
         for part in content:
@@ -262,35 +283,27 @@ def save_image_bytes(image_bytes: bytes, path: str, content_type: str = None) ->
     """
     Save image bytes to disk while keeping the file extension and the real bytes aligned.
 
-    If the target extension differs from the actual bytes, transcode through Pillow when
-    available. Otherwise fail loudly instead of writing a misleading file.
+    Decode before opening the output, preserving the original bytes for matching formats.
     """
     target_ext = _normalize_extension(os.path.splitext(path)[1])
-    actual_ext = _normalize_extension(detect_image_extension(image_bytes, content_type) or "")
-
     if not target_ext:
         raise ValueError(f"Output path must include an image extension: {path}")
 
-    if actual_ext and target_ext == actual_ext:
+    # A declared MIME type alone cannot justify copying the bytes unchanged.
+    actual_ext = detect_image_extension(image_bytes)
+    if actual_ext == target_ext:
+        validate_image_bytes(image_bytes)
         with open(path, "wb") as f:
             f.write(image_bytes)
         print(f"  File saved to: {path}")
         report_resolution(path)
         return path
 
-    if not HAS_PIL:
-        actual_label = actual_ext or "unknown"
-        raise RuntimeError(
-            f"Image format mismatch for {path}: target extension is {target_ext}, "
-            f"but the actual image bytes are {actual_label}. "
-            "Install Pillow to enable automatic format conversion."
-        )
-
     target_format = EXT_TO_PIL_FORMAT.get(target_ext)
     if not target_format:
         raise ValueError(f"Unsupported output image extension: {target_ext}")
 
-    with PILImage.open(io.BytesIO(image_bytes)) as source:
+    with _load_image_bytes(image_bytes) as source:
         image = PILImageOps.exif_transpose(source)
         try:
             if target_format == "JPEG":
@@ -329,6 +342,7 @@ def save_image_bytes(image_bytes: bytes, path: str, content_type: str = None) ->
             if image is not source:
                 image.close()
 
+    actual_ext = actual_ext or detect_image_extension(image_bytes, content_type)
     if actual_ext and actual_ext != target_ext:
         print(f"  Converted:    {actual_ext} -> {target_ext}")
     print(f"  File saved to: {path}")
@@ -393,15 +407,27 @@ def validate_reference_image(path: str, *, field_name: str = "reference_image") 
     raise ValueError(f"{field_name} must be an image file, got {path}")
 
 
-def validate_image_bytes(image_bytes: bytes) -> None:
-    """Decode the result before a bad or truncated response can overwrite an output."""
+def _load_image_bytes(image_bytes: bytes):
+    """Check container integrity and decode pixels once, also for transcoding."""
     if not HAS_PIL:
         raise RuntimeError("Install Pillow to verify generated images: pip install Pillow")
     try:
         with PILImage.open(io.BytesIO(image_bytes)) as image:
-            image.load()
-    except (OSError, ValueError, SyntaxError, PILImage.DecompressionBombError):
+            # Pillow stops verifying PNG chunks at the IEND tag, before its CRC.
+            if image.format == "PNG" and not image_bytes.endswith(b"\x00\x00\x00\x00IEND\xae\x42\x60\x82"):
+                raise ValueError("Incomplete PNG end chunk")
+            image.verify()
+        # verify() consumes the stream without decoding the pixels.
+        image = PILImage.open(io.BytesIO(image_bytes))
+        image.load()
+        return image
+    except (EOFError, OSError, ValueError, SyntaxError, PILImage.DecompressionBombError):
         raise ValueError("The generated image is empty, damaged or unreadable.") from None
+
+
+def validate_image_bytes(image_bytes: bytes) -> None:
+    """Require a readable generated image without writing it."""
+    _load_image_bytes(image_bytes).close()
 
 
 def validate_image_file(path: str) -> str:
@@ -735,7 +761,7 @@ def retry_delay(attempt: int, rate_limited: bool, exc: Exception = None) -> int:
 
 
 def download_image(url: str, path: str, headers: dict = None, timeout: int = 180,
-                   *, verify_image: bool = False, public_only: bool = False) -> str:
+                   *, public_only: bool = False) -> str:
     """Download an image, optionally restricting direct URLs to public hosts."""
     if public_only:
         from public_http import get
@@ -750,8 +776,6 @@ def download_image(url: str, path: str, headers: dict = None, timeout: int = 180
         media_type = response.headers.get("Content-Type", "").partition(";")[0].strip().lower()
         if media_type and not media_type.startswith("image/") and media_type != "application/octet-stream":
             raise ValueError(f"Expected a direct image URL, received Content-Type {media_type!r}")
-    if verify_image:
-        validate_image_bytes(response.content)
     return save_image_bytes(
         response.content,
         path,

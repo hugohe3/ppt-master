@@ -836,7 +836,7 @@ def _generate_image(api_key: str, prompt: str,
         hb_thread.join(timeout=1)
 
     elapsed = time.time() - start_time
-    print(f"\n  [DONE] Image generated ({elapsed:.1f}s)")
+    print(f"\n  [DONE] Response received ({elapsed:.1f}s)")
     _print_response_diagnostics(resp, request_id)
 
     data = _field(resp, "data") if resp is not None else None
@@ -954,7 +954,7 @@ def _edit_image(api_key: str, prompt: str, reference_image: str,
         hb_thread.join(timeout=1)
 
     elapsed = time.time() - start_time
-    print(f"\n  [DONE] Image edited ({elapsed:.1f}s)")
+    print(f"\n  [DONE] Response received ({elapsed:.1f}s)")
     _print_response_diagnostics(resp, request_id)
 
     data = _field(resp, "data") if resp is not None else None

@@ -56,7 +56,6 @@ from image_backends.backend_common import (  # noqa: E402
     resolve_output_path,
     retry_delay,
     save_image_bytes,
-    validate_image_bytes,
 )
 
 
@@ -409,14 +408,13 @@ def _save_result(image: str, path: str, max_retries: int) -> str:
     if DATA_URI_HEADER.match(image):
         try:
             raw, mime = decode_data_uri(image)
-            validate_image_bytes(raw)
+            return save_image_bytes(raw, path, content_type=mime)
         except ValueError:
             raise RuntimeError("Invalid DashScope image data URI.") from None
-        return save_image_bytes(raw, path, content_type=mime)
 
     for attempt in range(max_retries + 1):
         try:
-            return download_image(image, path, verify_image=True)
+            return download_image(image, path)
         except (OSError, RuntimeError, ValueError) as exc:
             reason = type(exc.__cause__ or exc).__name__
             if attempt == max_retries:

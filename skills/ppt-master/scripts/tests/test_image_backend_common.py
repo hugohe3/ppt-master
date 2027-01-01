@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Regression tests for shared image-backend naming, error, and retry helpers."""
+"""Regression tests for shared image-backend helpers."""
 
 from __future__ import annotations
 
+import io
 import os
 import sys
 import tempfile
@@ -41,6 +42,101 @@ class OutputPathTests(unittest.TestCase):
             out_dir = os.path.join(tmp, "out")
             path = backend_common.resolve_output_path("p", out_dir, "hero.v2.jpg", ".png")
             self.assertEqual(path, os.path.join(out_dir, "hero.v2.jpg"))
+
+
+class DataUriTests(unittest.TestCase):
+    def test_only_a_final_base64_marker_enables_decoding(self) -> None:
+        for params in ("", ";name=base64", ";base64x", ";base64;name=photo"):
+            with self.subTest(params=params), self.assertRaisesRegex(ValueError, "base64"):
+                backend_common.decode_data_uri(f"data:image/png{params},SGVsbG8=")
+        self.assertEqual(
+            backend_common.decode_data_uri("DATA:IMAGE/PNG;name=photo;BASE64,SGVsbG8="),
+            (b"Hello", "image/png"),
+        )
+
+    def test_fragment_escapes_whitespace_and_missing_padding(self) -> None:
+        for payload in ("+/8=#left", "%2B%0A%2\nF8%3D#left", "-_8", "+/\r\n  8#left"):
+            with self.subTest(payload=payload):
+                self.assertEqual(
+                    backend_common.decode_data_uri("data:image/png;base64," + payload),
+                    (b"\xfb\xff", "image/png"),
+                )
+        for payload in ("YQ", "YQ=", "YQ%3D%3D"):
+            with self.subTest(payload=payload):
+                self.assertEqual(backend_common.decode_data_uri("data:image/png;base64," + payload)[0], b"a")
+
+    def test_invalid_bytes_and_padding_are_not_discarded(self) -> None:
+        for payload in (
+            "", "A", "QUJD!REVG", "QUJD%23REVG", "SG%ZZVsbG8=", "YQ==Yg==", "SG=VsbG8", "QUJD=",
+        ):
+            with self.subTest(payload=payload), self.assertRaises(ValueError):
+                backend_common.decode_data_uri("data:image/png;base64," + payload)
+
+    def test_markdown_does_not_hide_bad_padding_after_a_wrap(self) -> None:
+        for payload in ("AAAA\nBBBB==", "YQ==\nYg=="):
+            with self.subTest(payload=payload):
+                uri = "data:image/png;base64," + payload
+                found = backend_common.find_data_uri(f"![image]({uri})")
+                self.assertEqual(found, uri)
+                with self.assertRaises(ValueError):
+                    backend_common.decode_data_uri(found)
+
+    def test_plain_wrapped_uri_ends_before_prose_or_another_uri(self) -> None:
+        uri = "data:image/png;base64, QUJD\nREVG"
+        for suffix in (" trailing text", "\n\nMore", "\nMore text", "\ndata:image/png;base64,YQ=="):
+            with self.subTest(suffix=suffix):
+                self.assertEqual(backend_common.find_data_uri(uri + suffix), uri)
+
+    def test_wrapped_payload_ends_before_markdown_or_prose(self) -> None:
+        uri = "data:image/png;base64,QUJD\r\n  REVG\n%2B%2F8%3D"
+        for text in (
+            f'![image]({uri} "caption") after',
+            f"![image]({uri})after",
+            f'<img src="{uri}">',
+            f"'{uri}' after",
+            f"<{uri}>after",
+            f"Result: {uri}\n \nMore text",
+            f"Result: {uri} trailing text",
+        ):
+            with self.subTest(text=text):
+                found = backend_common.find_data_uri([{"text": "intro"}, {"text": text}])
+                self.assertEqual(found, uri)
+                self.assertEqual(backend_common.decode_data_uri(found)[0], b"ABCDEF\xfb\xff")
+
+
+class SavedImageTests(unittest.TestCase):
+    def test_matching_extension_cannot_bypass_a_missing_decoder(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(backend_common, "HAS_PIL", False):
+            path = Path(tmp) / "image.png"
+            with self.assertRaisesRegex(RuntimeError, "Pillow"):
+                backend_common.save_image_bytes(b"\x89PNG\r\n\x1a\n", str(path))
+            self.assertFalse(path.exists())
+
+    def test_verify_and_pixel_decode_both_precede_writes(self) -> None:
+        from PIL import Image
+
+        png, jpg = io.BytesIO(), io.BytesIO()
+        with Image.new("RGB", (32, 32), "red") as image:
+            image.save(png, "PNG")
+            image.save(jpg, "JPEG")
+        raw = png.getvalue()
+        # A bad IDAT checksum can still decode. A short JPEG can pass verify().
+        bad_crc = raw[:-13] + bytes([raw[-13] ^ 1]) + raw[-12:]
+        with tempfile.TemporaryDirectory() as tmp:
+            for data, ext in (
+                (b"Hello", "png"), (raw[:16], "png"), (raw[:-1], "png"),
+                (raw[:-12], "jpg"), (bad_crc, "png"), (jpg.getvalue()[:-2], "jpg"),
+            ):
+                with self.subTest(ext=ext, size=len(data)):
+                    path = Path(tmp) / f"existing.{ext}"
+                    path.write_bytes(b"original")
+                    with self.assertRaisesRegex(ValueError, "damaged"):
+                        backend_common.validate_image_bytes(data)
+                    with mock.patch("sys.stdout", new_callable=io.StringIO) as log:
+                        with self.assertRaisesRegex(ValueError, "damaged"):
+                            backend_common.save_image_bytes(data, str(path), "image/png")
+                    self.assertNotIn("File saved to", log.getvalue())
+                    self.assertEqual(path.read_bytes(), b"original")
 
 
 class BillingErrorTests(unittest.TestCase):

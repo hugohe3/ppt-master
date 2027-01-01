@@ -149,7 +149,7 @@ def _generate_image(api_key: str, prompt: str,
         hb_thread.join(timeout=1)
 
     elapsed = time.time() - start_time
-    print(f"\n  [DONE] Image generated ({elapsed:.1f}s)")
+    print(f"\n  [DONE] Response received ({elapsed:.1f}s)")
 
     if result.get("choices"):
         message = result["choices"][0]["message"]
