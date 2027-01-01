@@ -1,5 +1,5 @@
 {
-  "_comment": "Localized controls for the confirmation page. The server refreshes canvas formats from config.py. Palette swatches and fonts are optional editor choices. Use _zh, _zh_tw, _en and _ja for display text.",
+  "_comment": "Localized controls for the confirmation page. The server refreshes canvas formats from config.py and font metadata from font_catalog.json. Palette swatches and fonts are optional editor choices. Use _zh, _zh_tw, _en and _ja for display text.",
   "canvas_aliases": {
     "16:9": "ppt169", "16x9": "ppt169",
     "4:3": "ppt43", "4x3": "ppt43",
@@ -433,7 +433,7 @@
       "scripts": ["Hans"],
       "category": "sans-serif",
       "css": "sans-serif",
-      "availability": "office-safe"
+      "availability": "windows-language-feature"
     },
     {
       "id": "STXihei",
@@ -459,7 +459,7 @@
       "scripts": ["Hans"],
       "category": "sans-serif",
       "css": "sans-serif",
-      "availability": "office-safe"
+      "availability": "windows-language-feature"
     },
     {
       "id": "SimSun",
@@ -485,7 +485,7 @@
       "scripts": ["Hans"],
       "category": "serif",
       "css": "serif",
-      "availability": "windows-language-feature"
+      "availability": "office-safe"
     },
     {
       "id": "STZhongsong",
@@ -511,7 +511,7 @@
       "scripts": ["Hans"],
       "category": "serif",
       "css": "serif",
-      "availability": "office-safe"
+      "availability": "windows-language-feature"
     },
     {
       "id": "STFangsong",
@@ -537,7 +537,7 @@
       "scripts": ["Hans"],
       "category": "calligraphic",
       "css": "serif",
-      "availability": "office-safe"
+      "availability": "windows-language-feature"
     },
     {
       "id": "STKaiti",
@@ -579,6 +579,149 @@
       "availability": "office-cloud"
     },
     {
+      "id": "Microsoft YaHei Light",
+      "label": "Microsoft YaHei Light",
+      "label_zh": "微软雅黑 Light",
+      "label_zh_tw": "微軟雅黑 Light",
+      "label_en": "Microsoft YaHei Light",
+      "label_ja": "Microsoft YaHei Light",
+      "locales": ["zh-CN", "zh-SG", "zh-Hans"],
+      "scripts": ["Hans"],
+      "category": "sans-serif",
+      "css": "sans-serif",
+      "availability": "office-safe"
+    },
+    {
+      "id": "DengXian Light",
+      "label": "DengXian Light",
+      "label_zh": "等线 Light",
+      "label_zh_tw": "等線 Light",
+      "label_en": "DengXian Light",
+      "label_ja": "DengXian Light",
+      "locales": ["zh-CN", "zh-SG", "zh-Hans"],
+      "scripts": ["Hans"],
+      "category": "sans-serif",
+      "css": "sans-serif",
+      "availability": "windows-language-feature"
+    },
+    {
+      "id": "Noto Serif SC",
+      "label": "Noto Serif SC",
+      "label_zh": "Noto Serif SC",
+      "label_zh_tw": "Noto Serif SC",
+      "label_en": "Noto Serif SC",
+      "label_ja": "Noto Serif SC",
+      "locales": ["zh-CN", "zh-SG", "zh-Hans"],
+      "scripts": ["Hans"],
+      "category": "serif",
+      "css": "serif",
+      "availability": "curated-ofl"
+    },
+    {
+      "id": "Noto Serif SC Medium",
+      "label": "Noto Serif SC Medium",
+      "label_zh": "Noto Serif SC Medium",
+      "label_zh_tw": "Noto Serif SC Medium",
+      "label_en": "Noto Serif SC Medium",
+      "label_ja": "Noto Serif SC Medium",
+      "locales": ["zh-CN", "zh-SG", "zh-Hans"],
+      "scripts": ["Hans"],
+      "category": "serif",
+      "css": "serif",
+      "availability": "curated-ofl"
+    },
+    {
+      "id": "Noto Sans SC",
+      "label": "Noto Sans SC",
+      "label_zh": "Noto Sans SC",
+      "label_zh_tw": "Noto Sans SC",
+      "label_en": "Noto Sans SC",
+      "label_ja": "Noto Sans SC",
+      "locales": ["zh-CN", "zh-SG", "zh-Hans"],
+      "scripts": ["Hans"],
+      "category": "sans",
+      "css": "sans-serif",
+      "availability": "curated-ofl"
+    },
+    {
+      "id": "Noto Sans SC Medium",
+      "label": "Noto Sans SC Medium",
+      "label_zh": "Noto Sans SC Medium",
+      "label_zh_tw": "Noto Sans SC Medium",
+      "label_en": "Noto Sans SC Medium",
+      "label_ja": "Noto Sans SC Medium",
+      "locales": ["zh-CN", "zh-SG", "zh-Hans"],
+      "scripts": ["Hans"],
+      "category": "sans",
+      "css": "sans-serif",
+      "availability": "curated-ofl"
+    },
+    {
+      "id": "LXGW WenKai",
+      "label": "LXGW WenKai",
+      "label_zh": "霞鹜文楷",
+      "label_zh_tw": "霞鶩文楷",
+      "label_en": "LXGW WenKai",
+      "label_ja": "LXGW WenKai",
+      "locales": ["zh-CN", "zh-SG", "zh-Hans", "zh-TW", "zh-HK", "zh-MO", "zh-Hant"],
+      "scripts": ["Hans", "Hant"],
+      "category": "calligraphy",
+      "css": "serif",
+      "availability": "curated-ofl"
+    },
+    {
+      "id": "Ma Shan Zheng",
+      "label": "Ma Shan Zheng",
+      "label_zh": "马善政毛笔楷书",
+      "label_zh_tw": "馬善政毛筆楷書",
+      "label_en": "Ma Shan Zheng",
+      "label_ja": "Ma Shan Zheng",
+      "locales": ["zh-CN", "zh-SG", "zh-Hans"],
+      "scripts": ["Hans"],
+      "category": "display-brush",
+      "css": "serif",
+      "availability": "curated-ofl"
+    },
+    {
+      "id": "PingFang SC",
+      "label": "PingFang SC",
+      "label_zh": "苹方 SC",
+      "label_zh_tw": "蘋方 SC",
+      "label_en": "PingFang SC",
+      "label_ja": "PingFang SC",
+      "locales": ["zh-CN", "zh-SG", "zh-Hans"],
+      "scripts": ["Hans"],
+      "category": "sans-serif",
+      "css": "sans-serif",
+      "availability": "platform"
+    },
+    {
+      "id": "Songti SC",
+      "label": "Songti SC",
+      "label_zh": "宋体-简",
+      "label_zh_tw": "宋體-簡",
+      "label_en": "Songti SC",
+      "label_ja": "Songti SC",
+      "locales": ["zh-CN", "zh-SG", "zh-Hans"],
+      "scripts": ["Hans"],
+      "category": "serif",
+      "css": "serif",
+      "availability": "platform"
+    },
+    {
+      "id": "Kaiti SC",
+      "label": "Kaiti SC",
+      "label_zh": "楷体-简",
+      "label_zh_tw": "楷體-簡",
+      "label_en": "Kaiti SC",
+      "label_ja": "Kaiti SC",
+      "locales": ["zh-CN", "zh-SG", "zh-Hans"],
+      "scripts": ["Hans"],
+      "category": "calligraphic",
+      "css": "serif",
+      "availability": "platform"
+    },
+    {
       "id": "Microsoft JhengHei",
       "label": "Microsoft JhengHei",
       "label_zh": "微软正黑体",
@@ -602,7 +745,7 @@
       "scripts": ["Hant"],
       "category": "serif",
       "css": "serif",
-      "availability": "office-safe"
+      "availability": "windows-language-feature"
     },
     {
       "id": "MingLiU",
@@ -644,6 +787,19 @@
       "availability": "windows-language-feature"
     },
     {
+      "id": "Noto Serif TC",
+      "label": "Noto Serif TC",
+      "label_zh": "Noto Serif TC",
+      "label_zh_tw": "Noto Serif TC",
+      "label_en": "Noto Serif TC",
+      "label_ja": "Noto Serif TC",
+      "locales": ["zh-TW", "zh-HK", "zh-MO", "zh-Hant"],
+      "scripts": ["Hant"],
+      "category": "serif",
+      "css": "serif",
+      "availability": "curated-ofl"
+    },
+    {
       "id": "Yu Gothic",
       "label": "Yu Gothic",
       "label_zh": "游黑体",
@@ -667,7 +823,7 @@
       "scripts": ["Jpan"],
       "category": "sans-serif",
       "css": "sans-serif",
-      "availability": "office-safe"
+      "availability": "windows-language-feature"
     },
     {
       "id": "BIZ UDGothic",
@@ -706,7 +862,7 @@
       "scripts": ["Jpan"],
       "category": "sans-serif",
       "css": "sans-serif",
-      "availability": "windows-language-feature"
+      "availability": "office-safe"
     },
     {
       "id": "MS PGothic",
@@ -719,7 +875,7 @@
       "scripts": ["Jpan"],
       "category": "sans-serif",
       "css": "sans-serif",
-      "availability": "windows-language-feature"
+      "availability": "office-safe"
     },
     {
       "id": "Yu Mincho",
@@ -732,7 +888,7 @@
       "scripts": ["Jpan"],
       "category": "serif",
       "css": "serif",
-      "availability": "office-safe"
+      "availability": "windows-language-feature"
     },
     {
       "id": "BIZ UDMincho Medium",
@@ -787,14 +943,27 @@
       "availability": "windows-language-feature"
     },
     {
+      "id": "Noto Serif JP",
+      "label": "Noto Serif JP",
+      "label_zh": "Noto Serif JP",
+      "label_zh_tw": "Noto Serif JP",
+      "label_en": "Noto Serif JP",
+      "label_ja": "Noto Serif JP",
+      "locales": ["ja-JP"],
+      "scripts": ["Jpan"],
+      "category": "serif",
+      "css": "serif",
+      "availability": "curated-ofl"
+    },
+    {
       "id": "Malgun Gothic",
       "label": "Malgun Gothic",
       "label_zh": "Malgun Gothic",
       "label_zh_tw": "Malgun Gothic",
       "label_en": "Malgun Gothic",
       "label_ja": "Malgun Gothic",
-      "locales": ["ko-KR"],
-      "scripts": ["Kore"],
+      "locales": ["ko", "ko-KR"],
+      "scripts": ["Hang"],
       "category": "sans-serif",
       "css": "sans-serif",
       "availability": "office-safe"
@@ -806,8 +975,8 @@
       "label_zh_tw": "Microsoft GothicNeo",
       "label_en": "Microsoft GothicNeo",
       "label_ja": "Microsoft GothicNeo",
-      "locales": ["ko-KR"],
-      "scripts": ["Kore"],
+      "locales": ["ko", "ko-KR"],
+      "scripts": ["Hang"],
       "category": "sans-serif",
       "css": "sans-serif",
       "availability": "office-cloud"
@@ -819,8 +988,8 @@
       "label_zh_tw": "Dotum",
       "label_en": "Dotum",
       "label_ja": "Dotum",
-      "locales": ["ko-KR"],
-      "scripts": ["Kore"],
+      "locales": ["ko", "ko-KR"],
+      "scripts": ["Hang"],
       "category": "sans-serif",
       "css": "sans-serif",
       "availability": "windows-language-feature"
@@ -832,8 +1001,8 @@
       "label_zh_tw": "Gulim",
       "label_en": "Gulim",
       "label_ja": "Gulim",
-      "locales": ["ko-KR"],
-      "scripts": ["Kore"],
+      "locales": ["ko", "ko-KR"],
+      "scripts": ["Hang"],
       "category": "sans-serif",
       "css": "sans-serif",
       "availability": "windows-language-feature"
@@ -845,11 +1014,11 @@
       "label_zh_tw": "Batang",
       "label_en": "Batang",
       "label_ja": "Batang",
-      "locales": ["ko-KR"],
-      "scripts": ["Kore"],
+      "locales": ["ko", "ko-KR"],
+      "scripts": ["Hang"],
       "category": "serif",
       "css": "serif",
-      "availability": "office-safe"
+      "availability": "windows-language-feature"
     },
     {
       "id": "Gungsuh",
@@ -858,8 +1027,8 @@
       "label_zh_tw": "Gungsuh",
       "label_en": "Gungsuh",
       "label_ja": "Gungsuh",
-      "locales": ["ko-KR"],
-      "scripts": ["Kore"],
+      "locales": ["ko", "ko-KR"],
+      "scripts": ["Hang"],
       "category": "calligraphic",
       "css": "serif",
       "availability": "windows-language-feature"
@@ -871,8 +1040,8 @@
       "label_zh_tw": "BatangChe",
       "label_en": "BatangChe",
       "label_ja": "BatangChe",
-      "locales": ["ko-KR"],
-      "scripts": ["Kore"],
+      "locales": ["ko", "ko-KR"],
+      "scripts": ["Hang"],
       "category": "serif",
       "css": "serif",
       "availability": "windows-language-feature"
@@ -884,8 +1053,8 @@
       "label_zh_tw": "DotumChe",
       "label_en": "DotumChe",
       "label_ja": "DotumChe",
-      "locales": ["ko-KR"],
-      "scripts": ["Kore"],
+      "locales": ["ko", "ko-KR"],
+      "scripts": ["Hang"],
       "category": "monospace",
       "css": "monospace",
       "availability": "windows-language-feature"
@@ -897,8 +1066,8 @@
       "label_zh_tw": "GulimChe",
       "label_en": "GulimChe",
       "label_ja": "GulimChe",
-      "locales": ["ko-KR"],
-      "scripts": ["Kore"],
+      "locales": ["ko", "ko-KR"],
+      "scripts": ["Hang"],
       "category": "monospace",
       "css": "monospace",
       "availability": "windows-language-feature"
@@ -910,11 +1079,24 @@
       "label_zh_tw": "GungsuhChe",
       "label_en": "GungsuhChe",
       "label_ja": "GungsuhChe",
-      "locales": ["ko-KR"],
-      "scripts": ["Kore"],
+      "locales": ["ko", "ko-KR"],
+      "scripts": ["Hang"],
       "category": "calligraphic",
       "css": "serif",
       "availability": "windows-language-feature"
+    },
+    {
+      "id": "Noto Sans KR",
+      "label": "Noto Sans KR",
+      "label_zh": "Noto Sans KR",
+      "label_zh_tw": "Noto Sans KR",
+      "label_en": "Noto Sans KR",
+      "label_ja": "Noto Sans KR",
+      "locales": ["ko", "ko-KR"],
+      "scripts": ["Hang"],
+      "category": "sans",
+      "css": "sans-serif",
+      "availability": "curated-ofl"
     },
     {
       "id": "Arabic Typesetting",
@@ -1096,7 +1278,59 @@
       "scripts": ["Latn", "Cyrl", "Grek"],
       "category": "sans-serif",
       "css": "sans-serif",
-      "availability": "office-safe"
+      "availability": "office-cloud"
+    },
+    {
+      "id": "Aptos Display",
+      "label": "Aptos Display",
+      "label_zh": "Aptos Display",
+      "label_zh_tw": "Aptos Display",
+      "label_en": "Aptos Display",
+      "label_ja": "Aptos Display",
+      "locales": ["en", "und-Latn"],
+      "scripts": ["Latn", "Cyrl", "Grek"],
+      "category": "sans-serif",
+      "css": "sans-serif",
+      "availability": "office-cloud"
+    },
+    {
+      "id": "Aptos Serif",
+      "label": "Aptos Serif",
+      "label_zh": "Aptos Serif",
+      "label_zh_tw": "Aptos Serif",
+      "label_en": "Aptos Serif",
+      "label_ja": "Aptos Serif",
+      "locales": ["en", "und-Latn"],
+      "scripts": ["Latn", "Cyrl", "Grek"],
+      "category": "serif",
+      "css": "serif",
+      "availability": "office-cloud"
+    },
+    {
+      "id": "Aptos Mono",
+      "label": "Aptos Mono",
+      "label_zh": "Aptos Mono",
+      "label_zh_tw": "Aptos Mono",
+      "label_en": "Aptos Mono",
+      "label_ja": "Aptos Mono",
+      "locales": ["en", "und-Latn"],
+      "scripts": ["Latn", "Cyrl", "Grek"],
+      "category": "monospace",
+      "css": "monospace",
+      "availability": "office-cloud"
+    },
+    {
+      "id": "Aptos Narrow",
+      "label": "Aptos Narrow",
+      "label_zh": "Aptos Narrow",
+      "label_zh_tw": "Aptos Narrow",
+      "label_en": "Aptos Narrow",
+      "label_ja": "Aptos Narrow",
+      "locales": ["en", "und-Latn"],
+      "scripts": ["Latn", "Cyrl", "Grek"],
+      "category": "sans-serif",
+      "css": "sans-serif",
+      "availability": "office-cloud"
     },
     {
       "id": "Arial",
@@ -1213,7 +1447,7 @@
       "scripts": ["Latn", "Cyrl", "Grek"],
       "category": "sans-serif",
       "css": "sans-serif",
-      "availability": "windows"
+      "availability": "platform"
     },
     {
       "id": "Georgia",
@@ -1292,6 +1526,71 @@
       "category": "monospace",
       "css": "monospace",
       "availability": "office-safe"
+    },
+    {
+      "id": "Source Serif 4",
+      "label": "Source Serif 4",
+      "label_zh": "Source Serif 4",
+      "label_zh_tw": "Source Serif 4",
+      "label_en": "Source Serif 4",
+      "label_ja": "Source Serif 4",
+      "locales": ["en", "und-Latn"],
+      "scripts": ["Latn", "Cyrl", "Grek"],
+      "category": "serif",
+      "css": "serif",
+      "availability": "curated-ofl"
+    },
+    {
+      "id": "Inter",
+      "label": "Inter",
+      "label_zh": "Inter",
+      "label_zh_tw": "Inter",
+      "label_en": "Inter",
+      "label_ja": "Inter",
+      "locales": ["en", "und-Latn"],
+      "scripts": ["Latn", "Cyrl", "Grek"],
+      "category": "sans",
+      "css": "sans-serif",
+      "availability": "curated-ofl"
+    },
+    {
+      "id": "Playfair Display",
+      "label": "Playfair Display",
+      "label_zh": "Playfair Display",
+      "label_zh_tw": "Playfair Display",
+      "label_en": "Playfair Display",
+      "label_ja": "Playfair Display",
+      "locales": ["en", "und-Latn"],
+      "scripts": ["Latn", "Cyrl"],
+      "category": "display-serif",
+      "css": "serif",
+      "availability": "curated-ofl"
+    },
+    {
+      "id": "Space Grotesk",
+      "label": "Space Grotesk",
+      "label_zh": "Space Grotesk",
+      "label_zh_tw": "Space Grotesk",
+      "label_en": "Space Grotesk",
+      "label_ja": "Space Grotesk",
+      "locales": ["en", "und-Latn"],
+      "scripts": ["Latn"],
+      "category": "display-sans",
+      "css": "sans-serif",
+      "availability": "curated-ofl"
+    },
+    {
+      "id": "IBM Plex Mono",
+      "label": "IBM Plex Mono",
+      "label_zh": "IBM Plex Mono",
+      "label_zh_tw": "IBM Plex Mono",
+      "label_en": "IBM Plex Mono",
+      "label_ja": "IBM Plex Mono",
+      "locales": ["en", "und-Latn"],
+      "scripts": ["Latn", "Cyrl"],
+      "category": "mono",
+      "css": "monospace",
+      "availability": "curated-ofl"
     }
   ],
   "modes": [

@@ -1,0 +1,557 @@
+{
+  "schema": "ppt-master.font-catalog.v1",
+  "fonts": [
+    {
+      "id": "noto-serif-sc", "family": "Noto Serif SC", "scripts": ["Hans", "Latn"], "category": "serif",
+      "filename": "NotoSerifSC[wght].ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/notoserifsc/NotoSerifSC%5Bwght%5D.ttf",
+      "bytes": 25125512,
+      "sha256": "050080d9255a86808f2945bffac582b31ef32bc36411ce29563b4961670c66f9", "outline": "truetype",
+      "fs_type": 0, "weight_class": 200, "axes": {"wght": [200.0, 200.0, 900.0]}, "units_per_em": 1000,
+      "ascent": 1151, "descent": -286, "win_ascent": 1151, "win_descent": 286,
+      "availability": "curated-ofl", "license": "OFL-1.1", "real_weights": [200, 300, 400, 500, 600, 700, 800, 900],
+      "named_weights": {"Noto Serif SC Medium": 500},
+      "aliases": ["Noto Serif CJK SC", "Source Han Serif SC", "Source Han Serif CN", "思源宋体", "思源宋體"]
+    },
+    {
+      "id": "noto-sans-sc", "family": "Noto Sans SC", "scripts": ["Hans", "Latn"], "category": "sans",
+      "filename": "NotoSansSC[wght].ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf",
+      "bytes": 17772300,
+      "sha256": "a3041811a78c361b1de50f953c805e0244951c21c5bd412f7232ef0d899af0da", "outline": "truetype",
+      "fs_type": 0, "weight_class": 100, "axes": {"wght": [100.0, 100.0, 900.0]}, "units_per_em": 1000,
+      "ascent": 1160, "descent": -288, "win_ascent": 1160, "win_descent": 288,
+      "availability": "curated-ofl", "license": "OFL-1.1",
+      "real_weights": [100, 200, 300, 400, 500, 600, 700, 800, 900], "named_weights": {"Noto Sans SC Medium": 500},
+      "aliases": ["Noto Sans CJK SC", "Source Han Sans SC", "Source Han Sans CN", "思源黑体", "思源黑體"]
+    },
+    {
+      "id": "lxgw-wenkai", "family": "LXGW WenKai", "scripts": ["Hans", "Hant", "Latn"], "category": "calligraphy",
+      "filename": "LXGWWenKai-Regular.ttf",
+      "url": "https://github.com/lxgw/LxgwWenKai/releases/download/v1.530/LXGWWenKai-Regular.ttf", "bytes": 25928940,
+      "sha256": "2d73eea94ad808999d90c0000c239a84a33b09d4bc6ab6c5b8bbf1eda8a7fc8b", "outline": "truetype",
+      "fs_type": 0, "weight_class": 400, "axes": {}, "units_per_em": 1000, "ascent": 928, "descent": -256,
+      "win_ascent": 1032, "win_descent": 285,
+      "availability": "curated-ofl", "license": "OFL-1.1", "real_weights": [400],
+      "aliases": ["霞鹜文楷", "霞鶩文楷"]
+    },
+    {
+      "id": "ma-shan-zheng", "family": "Ma Shan Zheng", "scripts": ["Hans"], "category": "display-brush",
+      "filename": "MaShanZheng-Regular.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/mashanzheng/MaShanZheng-Regular.ttf",
+      "bytes": 5857936,
+      "sha256": "6d2546bb189c732a8ca29af9e22457b152387d158aa459e4ac2ce1e51788b7fb", "outline": "truetype",
+      "fs_type": 0, "weight_class": 400, "axes": {}, "units_per_em": 1000, "ascent": 880, "descent": -120,
+      "win_ascent": 1000, "win_descent": 373,
+      "availability": "curated-ofl", "license": "OFL-1.1", "real_weights": [400],
+      "aliases": ["马善政毛笔楷书", "馬善政毛筆楷書"]
+    },
+    {
+      "id": "noto-serif-tc", "family": "Noto Serif TC", "scripts": ["Hant", "Latn"], "category": "serif",
+      "filename": "NotoSerifTC[wght].ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/notoseriftc/NotoSerifTC%5Bwght%5D.ttf",
+      "bytes": 16851596,
+      "sha256": "0077e18f57c6908f4a000969880940bdb0dad057c0e8d98b49dc364c3d1b09c6", "outline": "truetype",
+      "fs_type": 0, "weight_class": 200, "axes": {"wght": [200.0, 200.0, 900.0]}, "units_per_em": 1000,
+      "ascent": 1151, "descent": -286, "win_ascent": 1151, "win_descent": 286,
+      "availability": "curated-ofl", "license": "OFL-1.1", "real_weights": [200, 300, 400, 500, 600, 700, 800, 900],
+      "aliases": ["Noto Serif CJK TC", "Source Han Serif TC", "Source Han Serif TW"]
+    },
+    {
+      "id": "noto-serif-jp", "family": "Noto Serif JP", "scripts": ["Jpan", "Latn"], "category": "serif",
+      "filename": "NotoSerifJP[wght].ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/notoserifjp/NotoSerifJP%5Bwght%5D.ttf",
+      "bytes": 13574352,
+      "sha256": "2fd527ba12b6a44ec30d796d633360da0aeba6c5d4af1304ce12bb4dc15a7dfc", "outline": "truetype",
+      "fs_type": 0, "weight_class": 200, "axes": {"wght": [200.0, 200.0, 900.0]}, "units_per_em": 1000,
+      "ascent": 1151, "descent": -286, "win_ascent": 1151, "win_descent": 286,
+      "availability": "curated-ofl", "license": "OFL-1.1", "real_weights": [200, 300, 400, 500, 600, 700, 800, 900],
+      "aliases": ["Noto Serif CJK JP", "Source Han Serif JP"]
+    },
+    {
+      "id": "noto-sans-kr", "family": "Noto Sans KR", "scripts": ["Hang", "Latn"], "category": "sans",
+      "filename": "NotoSansKR[wght].ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/notosanskr/NotoSansKR%5Bwght%5D.ttf",
+      "bytes": 10414588,
+      "sha256": "194018e6b2b293a7964f037b25c0249ce1418bc9ab3c971060a03aa57861e252", "outline": "truetype",
+      "fs_type": 0, "weight_class": 100, "axes": {"wght": [100.0, 100.0, 900.0]}, "units_per_em": 1000,
+      "ascent": 1160, "descent": -288, "win_ascent": 1160, "win_descent": 288,
+      "availability": "curated-ofl", "license": "OFL-1.1",
+      "real_weights": [100, 200, 300, 400, 500, 600, 700, 800, 900],
+      "aliases": ["Noto Sans CJK KR", "Source Han Sans KR"]
+    },
+    {
+      "id": "source-serif-4", "family": "Source Serif 4", "scripts": ["Latn", "Cyrl", "Grek"], "category": "serif",
+      "filename": "SourceSerif4[opsz,wght].ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/sourceserif4/SourceSerif4%5Bopsz%2Cwght%5D.ttf",
+      "bytes": 1209508,
+      "sha256": "97b2d4da6e3cb494b5a1e66ae176914d852ccabef49e0c02c0df25f3e39aca0b", "outline": "truetype",
+      "fs_type": 0, "weight_class": 400, "axes": {"wght": [200.0, 400.0, 900.0], "opsz": [8.0, 20.0, 60.0]},
+      "units_per_em": 1000, "ascent": 1036, "descent": -335, "win_ascent": 1009, "win_descent": 324,
+      "availability": "curated-ofl", "license": "OFL-1.1", "real_weights": [200, 300, 400, 500, 600, 700, 800, 900]
+    },
+    {
+      "id": "inter", "family": "Inter", "scripts": ["Latn", "Cyrl", "Grek"], "category": "sans",
+      "filename": "Inter[opsz,wght].ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf",
+      "bytes": 876576,
+      "sha256": "29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031", "outline": "truetype",
+      "fs_type": 0, "weight_class": 400, "axes": {"opsz": [14.0, 14.0, 32.0], "wght": [100.0, 400.0, 900.0]},
+      "units_per_em": 2048, "ascent": 1984, "descent": -494, "win_ascent": 2269, "win_descent": 660,
+      "availability": "curated-ofl", "license": "OFL-1.1",
+      "real_weights": [100, 200, 300, 400, 500, 600, 700, 800, 900]
+    },
+    {
+      "id": "playfair-display", "family": "Playfair Display", "scripts": ["Latn", "Cyrl"],
+      "category": "display-serif",
+      "filename": "PlayfairDisplay[wght].ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/playfairdisplay/PlayfairDisplay%5Bwght%5D.ttf",
+      "bytes": 300724,
+      "sha256": "c40f2293766a503bc70cce9e512ef844a4ccb7cbcde792fe2ea31d191917d8d6", "outline": "truetype",
+      "fs_type": 0, "weight_class": 400, "axes": {"wght": [400.0, 400.0, 900.0]}, "units_per_em": 1000,
+      "ascent": 1082, "descent": -251, "win_ascent": 1159, "win_descent": 251,
+      "availability": "curated-ofl", "license": "OFL-1.1", "real_weights": [400, 500, 600, 700, 800, 900]
+    },
+    {
+      "id": "space-grotesk", "family": "Space Grotesk", "scripts": ["Latn"], "category": "display-sans",
+      "filename": "SpaceGrotesk[wght].ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/spacegrotesk/SpaceGrotesk%5Bwght%5D.ttf",
+      "bytes": 136676,
+      "sha256": "acad6de1fc93436f5c0f1f4137751ef04f1aea3063e7036535970ffcfbd79f72", "outline": "truetype",
+      "fs_type": 0, "weight_class": 300, "axes": {"wght": [300.0, 300.0, 700.0]}, "units_per_em": 1000,
+      "ascent": 984, "descent": -292, "win_ascent": 1150, "win_descent": 292,
+      "availability": "curated-ofl", "license": "OFL-1.1", "real_weights": [300, 400, 500, 600, 700]
+    },
+    {
+      "id": "ibm-plex-mono", "family": "IBM Plex Mono", "scripts": ["Latn", "Cyrl"], "category": "mono",
+      "filename": "IBMPlexMono-Regular.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/ibmplexmono/IBMPlexMono-Regular.ttf",
+      "bytes": 135580,
+      "sha256": "6a3412f058c7d8dfd9170c41e85ade48e5156ecb89356110ca57a0a27734af46", "outline": "truetype",
+      "fs_type": 0, "weight_class": 400, "axes": {}, "units_per_em": 1000, "ascent": 1025, "descent": -275,
+      "win_ascent": 1025, "win_descent": 275,
+      "availability": "curated-ofl", "license": "OFL-1.1", "real_weights": [400, 700]
+    },
+    {
+      "id": "ibm-plex-mono-bold", "family": "IBM Plex Mono", "scripts": ["Latn", "Cyrl"], "category": "mono",
+      "filename": "IBMPlexMono-Bold.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/ibmplexmono/IBMPlexMono-Bold.ttf",
+      "bytes": 137784,
+      "sha256": "ac27abd6450a64dd94467580a02fe6235156d5b92f2926ebbc8e7489df64e0be", "outline": "truetype",
+      "fs_type": 0, "weight_class": 700, "axes": {}, "units_per_em": 1000, "ascent": 1025, "descent": -275,
+      "win_ascent": 1025, "win_descent": 275,
+      "availability": "curated-ofl", "license": "OFL-1.1", "real_weights": [400, 700]
+    },
+    {
+      "id": "microsoft-yahei", "family": "Microsoft YaHei", "scripts": ["Hans"], "category": "sans-serif",
+      "availability": "office-safe", "real_weights": [300, 400, 700],
+      "aliases": ["微软雅黑", "微軟雅黑"]
+    },
+    {
+      "id": "dengxian", "family": "DengXian", "scripts": ["Hans"], "category": "sans-serif",
+      "availability": "windows-language-feature", "real_weights": [300, 400, 700],
+      "aliases": ["等线", "等線"]
+    },
+    {
+      "id": "stxihei", "family": "STXihei", "scripts": ["Hans"], "category": "sans-serif",
+      "availability": "office-cloud", "real_weights": [400],
+      "aliases": ["华文细黑", "華文細黑"]
+    },
+    {
+      "id": "simhei", "family": "SimHei", "scripts": ["Hans"], "category": "sans-serif",
+      "availability": "windows-language-feature", "real_weights": [400],
+      "aliases": ["黑体", "黑體"]
+    },
+    {
+      "id": "simsun", "family": "SimSun", "scripts": ["Hans"], "category": "serif",
+      "availability": "office-safe", "real_weights": [400],
+      "aliases": ["宋体", "宋體"]
+    },
+    {
+      "id": "nsimsun", "family": "NSimSun", "scripts": ["Hans"], "category": "serif",
+      "availability": "office-safe", "real_weights": [400],
+      "aliases": ["新宋体", "新宋體"]
+    },
+    {
+      "id": "stzhongsong", "family": "STZhongsong", "scripts": ["Hans"], "category": "serif",
+      "availability": "office-cloud", "real_weights": [400],
+      "aliases": ["华文中宋", "華文中宋"]
+    },
+    {
+      "id": "fangsong", "family": "FangSong", "scripts": ["Hans"], "category": "serif",
+      "availability": "windows-language-feature", "real_weights": [400],
+      "aliases": ["仿宋"]
+    },
+    {
+      "id": "stfangsong", "family": "STFangsong", "scripts": ["Hans"], "category": "serif",
+      "availability": "office-cloud", "real_weights": [400],
+      "aliases": ["华文仿宋", "華文仿宋"]
+    },
+    {
+      "id": "kaiti", "family": "KaiTi", "scripts": ["Hans"], "category": "calligraphic",
+      "availability": "windows-language-feature", "real_weights": [400],
+      "aliases": ["楷体", "楷體"]
+    },
+    {
+      "id": "stkaiti", "family": "STKaiti", "scripts": ["Hans"], "category": "calligraphic",
+      "availability": "office-cloud", "real_weights": [400],
+      "aliases": ["华文楷体", "華文楷體", "HuaWenKaiTi"]
+    },
+    {
+      "id": "stxingkai", "family": "STXingkai", "scripts": ["Hans"], "category": "calligraphic",
+      "availability": "office-cloud", "real_weights": [400],
+      "aliases": ["华文行楷", "華文行楷"]
+    },
+    {
+      "id": "stxinwei", "family": "STXinwei", "scripts": ["Hans"], "category": "calligraphic",
+      "availability": "office-cloud", "real_weights": [400],
+      "aliases": ["华文新魏", "華文新魏"]
+    },
+    {
+      "id": "microsoft-jhenghei", "family": "Microsoft JhengHei", "scripts": ["Hant"], "category": "sans-serif",
+      "availability": "office-safe", "real_weights": [300, 400, 700],
+      "aliases": ["微软正黑体", "微軟正黑體"]
+    },
+    {
+      "id": "pmingliu", "family": "PMingLiU", "scripts": ["Hant"], "category": "serif",
+      "availability": "windows-language-feature", "real_weights": [400],
+      "aliases": ["新细明体", "新細明體"]
+    },
+    {
+      "id": "mingliu", "family": "MingLiU", "scripts": ["Hant"], "category": "serif",
+      "availability": "windows-language-feature", "real_weights": [400],
+      "aliases": ["细明体", "細明體"]
+    },
+    {
+      "id": "mingliu-hkscs", "family": "MingLiU_HKSCS", "scripts": ["Hant"], "category": "serif",
+      "availability": "office-cloud", "real_weights": [400],
+      "aliases": ["细明体 HKSCS", "細明體 HKSCS", "MingLiU HKSCS"]
+    },
+    {
+      "id": "dfkai-sb", "family": "DFKai-SB", "scripts": ["Hant"], "category": "calligraphic",
+      "availability": "windows-language-feature", "real_weights": [400],
+      "aliases": ["标楷体", "標楷體"]
+    },
+    {
+      "id": "yu-gothic", "family": "Yu Gothic", "scripts": ["Jpan"], "category": "sans-serif",
+      "availability": "office-safe", "real_weights": [300, 400, 500, 700],
+      "aliases": ["游黑体", "游黑體", "游ゴシック"]
+    },
+    {
+      "id": "meiryo", "family": "Meiryo", "scripts": ["Jpan"], "category": "sans-serif",
+      "availability": "windows-language-feature", "real_weights": [400, 700],
+      "aliases": ["メイリオ"]
+    },
+    {
+      "id": "biz-udgothic", "family": "BIZ UDGothic", "scripts": ["Jpan"], "category": "sans-serif",
+      "availability": "windows-language-feature", "real_weights": [400, 700],
+      "aliases": ["BIZ UD黑体", "BIZ UD黑體", "BIZ UDゴシック"]
+    },
+    {
+      "id": "biz-udpgothic", "family": "BIZ UDPGothic", "scripts": ["Jpan"], "category": "sans-serif",
+      "availability": "windows-language-feature", "real_weights": [400, 700],
+      "aliases": ["BIZ UDP黑体", "BIZ UDP黑體", "BIZ UDPゴシック"]
+    },
+    {
+      "id": "ms-gothic", "family": "MS Gothic", "scripts": ["Jpan"], "category": "sans-serif",
+      "availability": "office-safe", "real_weights": [400],
+      "aliases": ["MS 黑体", "MS 黑體", "ＭＳ ゴシック"]
+    },
+    {
+      "id": "ms-pgothic", "family": "MS PGothic", "scripts": ["Jpan"], "category": "sans-serif",
+      "availability": "office-safe", "real_weights": [400],
+      "aliases": ["MS P黑体", "MS P黑體", "ＭＳ Ｐゴシック"]
+    },
+    {
+      "id": "yu-mincho", "family": "Yu Mincho", "scripts": ["Jpan"], "category": "serif",
+      "availability": "windows-language-feature", "real_weights": [300, 400, 600],
+      "aliases": ["游明朝体", "游明體", "游明朝"]
+    },
+    {
+      "id": "biz-udmincho-medium", "family": "BIZ UDMincho Medium", "scripts": ["Jpan"], "category": "serif",
+      "availability": "windows-language-feature", "real_weights": [500],
+      "aliases": ["BIZ UD明朝 Medium", "BIZ UD明體 Medium"]
+    },
+    {
+      "id": "biz-udpmincho-medium", "family": "BIZ UDPMincho Medium", "scripts": ["Jpan"], "category": "serif",
+      "availability": "windows-language-feature", "real_weights": [500],
+      "aliases": ["BIZ UDP明朝 Medium", "BIZ UDP明體 Medium"]
+    },
+    {
+      "id": "ms-mincho", "family": "MS Mincho", "scripts": ["Jpan"], "category": "serif",
+      "availability": "windows-language-feature", "real_weights": [400],
+      "aliases": ["MS 明朝体", "MS 明體", "ＭＳ 明朝"]
+    },
+    {
+      "id": "ms-pmincho", "family": "MS PMincho", "scripts": ["Jpan"], "category": "serif",
+      "availability": "windows-language-feature", "real_weights": [400],
+      "aliases": ["MS P明朝体", "MS P明體", "ＭＳ Ｐ明朝"]
+    },
+    {
+      "id": "malgun-gothic", "family": "Malgun Gothic", "scripts": ["Hang"], "category": "sans-serif",
+      "availability": "office-safe", "real_weights": [350, 400, 700],
+      "aliases": ["맑은 고딕"]
+    },
+    {
+      "id": "microsoft-gothicneo", "family": "Microsoft GothicNeo", "scripts": ["Hang"], "category": "sans-serif",
+      "availability": "office-cloud", "real_weights": [300, 400, 700]
+    },
+    {
+      "id": "dotum", "family": "Dotum", "scripts": ["Hang"], "category": "sans-serif",
+      "availability": "windows-language-feature", "real_weights": [400]
+    },
+    {
+      "id": "gulim", "family": "Gulim", "scripts": ["Hang"], "category": "sans-serif",
+      "availability": "windows-language-feature", "real_weights": [400]
+    },
+    {
+      "id": "batang", "family": "Batang", "scripts": ["Hang"], "category": "serif",
+      "availability": "windows-language-feature", "real_weights": [400]
+    },
+    {
+      "id": "gungsuh", "family": "Gungsuh", "scripts": ["Hang"], "category": "calligraphic",
+      "availability": "windows-language-feature", "real_weights": [400]
+    },
+    {
+      "id": "batangche", "family": "BatangChe", "scripts": ["Hang"], "category": "serif",
+      "availability": "windows-language-feature", "real_weights": [400]
+    },
+    {
+      "id": "dotumche", "family": "DotumChe", "scripts": ["Hang"], "category": "monospace",
+      "availability": "windows-language-feature", "real_weights": [400]
+    },
+    {
+      "id": "gulimche", "family": "GulimChe", "scripts": ["Hang"], "category": "monospace",
+      "availability": "windows-language-feature", "real_weights": [400]
+    },
+    {
+      "id": "gungsuhche", "family": "GungsuhChe", "scripts": ["Hang"], "category": "calligraphic",
+      "availability": "windows-language-feature", "real_weights": [400]
+    },
+    {
+      "id": "arabic-typesetting", "family": "Arabic Typesetting", "scripts": ["Arab"], "category": "serif",
+      "availability": "windows-language-feature", "real_weights": [400]
+    },
+    {
+      "id": "sakkal-majalla", "family": "Sakkal Majalla", "scripts": ["Arab"], "category": "serif",
+      "availability": "windows-language-feature", "real_weights": [400, 700]
+    },
+    {
+      "id": "urdu-typesetting", "family": "Urdu Typesetting", "scripts": ["Arab"], "category": "calligraphic",
+      "availability": "windows-language-feature", "real_weights": [400, 700]
+    },
+    {
+      "id": "gisha", "family": "Gisha", "scripts": ["Hebr"], "category": "sans-serif",
+      "availability": "windows-language-feature", "real_weights": [400, 700]
+    },
+    {
+      "id": "david", "family": "David", "scripts": ["Hebr"], "category": "serif",
+      "availability": "windows-language-feature", "real_weights": [400, 700]
+    },
+    {
+      "id": "frankruehl", "family": "FrankRuehl", "scripts": ["Hebr"], "category": "serif",
+      "availability": "windows-language-feature", "real_weights": [400]
+    },
+    {
+      "id": "nirmala-ui", "family": "Nirmala UI", "scripts": ["Deva"], "category": "sans-serif",
+      "availability": "office-safe", "real_weights": [400, 700]
+    },
+    {
+      "id": "mangal", "family": "Mangal", "scripts": ["Deva"], "category": "sans-serif",
+      "availability": "windows-language-feature", "real_weights": [400, 700]
+    },
+    {
+      "id": "aparajita", "family": "Aparajita", "scripts": ["Deva"], "category": "serif",
+      "availability": "windows-language-feature", "real_weights": [400, 700]
+    },
+    {
+      "id": "kokila", "family": "Kokila", "scripts": ["Deva"], "category": "serif",
+      "availability": "windows-language-feature", "real_weights": [400, 700]
+    },
+    {
+      "id": "leelawadee-ui", "family": "Leelawadee UI", "scripts": ["Thai"], "category": "sans-serif",
+      "availability": "office-safe", "real_weights": [400, 700]
+    },
+    {
+      "id": "angsana-new", "family": "Angsana New", "scripts": ["Thai"], "category": "serif",
+      "availability": "windows-language-feature", "real_weights": [400, 700]
+    },
+    {
+      "id": "cordia-new", "family": "Cordia New", "scripts": ["Thai"], "category": "sans-serif",
+      "availability": "windows-language-feature", "real_weights": [400, 700]
+    },
+    {
+      "id": "aptos", "family": "Aptos", "scripts": ["Latn", "Cyrl", "Grek"], "category": "sans-serif",
+      "availability": "office-cloud", "real_weights": [300, 400, 600, 700, 800, 900]
+    },
+    {
+      "id": "arial", "family": "Arial", "scripts": ["Latn", "Cyrl", "Grek", "Arab", "Hebr"],
+      "category": "sans-serif",
+      "availability": "office-safe", "real_weights": [400, 700]
+    },
+    {
+      "id": "calibri", "family": "Calibri", "scripts": ["Latn", "Cyrl", "Grek", "Arab", "Hebr"],
+      "category": "sans-serif",
+      "availability": "office-safe", "real_weights": [400, 700]
+    },
+    {
+      "id": "segoe-ui", "family": "Segoe UI", "scripts": ["Latn", "Cyrl", "Grek", "Arab", "Hebr"],
+      "category": "sans-serif",
+      "availability": "office-safe", "real_weights": [400, 700]
+    },
+    {
+      "id": "verdana", "family": "Verdana", "scripts": ["Latn", "Cyrl", "Grek"], "category": "sans-serif",
+      "availability": "office-safe", "real_weights": [400, 700]
+    },
+    {
+      "id": "tahoma", "family": "Tahoma", "scripts": ["Latn", "Cyrl", "Grek", "Arab", "Hebr", "Thai"],
+      "category": "sans-serif",
+      "availability": "office-safe", "real_weights": [400, 700]
+    },
+    {
+      "id": "trebuchet-ms", "family": "Trebuchet MS", "scripts": ["Latn", "Cyrl", "Grek"], "category": "sans-serif",
+      "availability": "office-safe", "real_weights": [400, 700]
+    },
+    {
+      "id": "candara", "family": "Candara", "scripts": ["Latn", "Cyrl", "Grek"], "category": "sans-serif",
+      "availability": "office-safe", "real_weights": [400, 700]
+    },
+    {
+      "id": "corbel", "family": "Corbel", "scripts": ["Latn", "Cyrl", "Grek"], "category": "sans-serif",
+      "availability": "office-safe", "real_weights": [400, 700]
+    },
+    {
+      "id": "bahnschrift", "family": "Bahnschrift", "scripts": ["Latn", "Cyrl", "Grek"], "category": "sans-serif",
+      "availability": "platform", "real_weights": [300, 400, 500, 600, 700]
+    },
+    {
+      "id": "georgia", "family": "Georgia", "scripts": ["Latn", "Cyrl", "Grek"], "category": "serif",
+      "availability": "office-safe", "real_weights": [400, 700]
+    },
+    {
+      "id": "times-new-roman", "family": "Times New Roman", "scripts": ["Latn", "Cyrl", "Grek", "Arab", "Hebr"],
+      "category": "serif",
+      "availability": "office-safe", "real_weights": [400, 700]
+    },
+    {
+      "id": "cambria", "family": "Cambria", "scripts": ["Latn", "Cyrl", "Grek"], "category": "serif",
+      "availability": "office-safe", "real_weights": [400, 700]
+    },
+    {
+      "id": "constantia", "family": "Constantia", "scripts": ["Latn", "Cyrl", "Grek"], "category": "serif",
+      "availability": "office-safe", "real_weights": [400, 700]
+    },
+    {
+      "id": "consolas", "family": "Consolas", "scripts": ["Latn", "Cyrl", "Grek"], "category": "monospace",
+      "availability": "office-safe", "real_weights": [400, 700]
+    },
+    {
+      "id": "courier-new", "family": "Courier New", "scripts": ["Latn", "Cyrl", "Grek", "Arab", "Hebr"],
+      "category": "monospace",
+      "availability": "office-safe", "real_weights": [400, 700]
+    },
+    {
+      "id": "microsoft-yahei-light", "family": "Microsoft YaHei Light", "scripts": ["Hans"],
+      "category": "sans-serif",
+      "availability": "office-safe", "real_weights": [300],
+      "aliases": ["微软雅黑 Light", "微軟雅黑 Light"]
+    },
+    {
+      "id": "dengxian-light", "family": "DengXian Light", "scripts": ["Hans"], "category": "sans-serif",
+      "availability": "windows-language-feature", "real_weights": [300],
+      "aliases": ["等线 Light", "等線 Light"]
+    },
+    {
+      "id": "microsoft-yahei-ui", "family": "Microsoft YaHei UI", "scripts": ["Hans"], "category": "sans-serif",
+      "availability": "office-safe", "real_weights": [300, 400, 700]
+    },
+    {
+      "id": "microsoft-jhenghei-ui", "family": "Microsoft JhengHei UI", "scripts": ["Hant"],
+      "category": "sans-serif",
+      "availability": "office-safe", "real_weights": [300, 400, 700]
+    },
+    {
+      "id": "yu-gothic-light", "family": "Yu Gothic Light", "scripts": ["Jpan"], "category": "sans-serif",
+      "availability": "office-safe", "real_weights": [300]
+    },
+    {
+      "id": "yu-gothic-medium", "family": "Yu Gothic Medium", "scripts": ["Jpan"], "category": "sans-serif",
+      "availability": "office-safe", "real_weights": [500]
+    },
+    {
+      "id": "yu-gothic-ui", "family": "Yu Gothic UI", "scripts": ["Jpan"], "category": "sans-serif",
+      "availability": "office-safe", "real_weights": [300, 350, 400, 600, 700]
+    },
+    {
+      "id": "meiryo-ui", "family": "Meiryo UI", "scripts": ["Jpan"], "category": "sans-serif",
+      "availability": "windows-language-feature", "real_weights": [400, 700]
+    },
+    {
+      "id": "ms-ui-gothic", "family": "MS UI Gothic", "scripts": ["Jpan"], "category": "sans-serif",
+      "availability": "office-safe", "real_weights": [400]
+    },
+    {
+      "id": "malgun-gothic-semilight", "family": "Malgun Gothic Semilight", "scripts": ["Hang"],
+      "category": "sans-serif",
+      "availability": "office-safe", "real_weights": [350]
+    },
+    {
+      "id": "stcaiyun", "family": "STCaiyun", "scripts": ["Hans"], "category": "display",
+      "availability": "office-cloud", "real_weights": [400],
+      "aliases": ["华文彩云"]
+    },
+    {
+      "id": "sthupo", "family": "STHupo", "scripts": ["Hans"], "category": "display",
+      "availability": "office-cloud", "real_weights": [400],
+      "aliases": ["华文琥珀"]
+    },
+    {
+      "id": "aptos-display", "family": "Aptos Display", "scripts": ["Latn", "Cyrl", "Grek"],
+      "category": "sans-serif",
+      "availability": "office-cloud", "real_weights": [400, 700]
+    },
+    {
+      "id": "aptos-serif", "family": "Aptos Serif", "scripts": ["Latn", "Cyrl", "Grek"], "category": "serif",
+      "availability": "office-cloud", "real_weights": [400, 700]
+    },
+    {
+      "id": "aptos-mono", "family": "Aptos Mono", "scripts": ["Latn", "Cyrl", "Grek"], "category": "monospace",
+      "availability": "office-cloud", "real_weights": [400, 700]
+    },
+    {
+      "id": "aptos-narrow", "family": "Aptos Narrow", "scripts": ["Latn", "Cyrl", "Grek"], "category": "sans-serif",
+      "availability": "office-cloud", "real_weights": [400, 700]
+    },
+    {
+      "id": "pingfang-sc", "family": "PingFang SC", "scripts": ["Hans"], "category": "sans-serif",
+      "availability": "platform", "real_weights": [100, 200, 300, 400, 500, 600],
+      "aliases": ["苹方 SC", "蘋方 SC"]
+    },
+    {
+      "id": "pingfang-tc", "family": "PingFang TC", "scripts": ["Hant"], "category": "sans-serif",
+      "availability": "platform", "real_weights": [100, 200, 300, 400, 500, 600]
+    },
+    {
+      "id": "pingfang-hk", "family": "PingFang HK", "scripts": ["Hant"], "category": "sans-serif",
+      "availability": "platform", "real_weights": [100, 200, 300, 400, 500, 600]
+    },
+    {
+      "id": "songti-sc", "family": "Songti SC", "scripts": ["Hans"], "category": "serif",
+      "availability": "platform", "real_weights": [300, 400, 700, 900],
+      "aliases": ["宋体-简", "宋體-簡"]
+    },
+    {
+      "id": "songti-tc", "family": "Songti TC", "scripts": ["Hant"], "category": "serif",
+      "availability": "platform", "real_weights": [300, 400, 700]
+    },
+    {
+      "id": "kaiti-sc", "family": "Kaiti SC", "scripts": ["Hans"], "category": "calligraphic",
+      "availability": "platform", "real_weights": [400, 700, 900],
+      "aliases": ["楷体-简", "楷體-簡"]
+    },
+    {
+      "id": "kaiti-tc", "family": "Kaiti TC", "scripts": ["Hant"], "category": "calligraphic",
+      "availability": "platform", "real_weights": [400, 700, 900]
+    }
+  ]
+}

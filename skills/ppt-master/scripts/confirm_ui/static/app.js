@@ -1298,7 +1298,7 @@
             return ["han", "hans", "cjk", "chinese", "zh"];
         }
         if (base === "ja") return ["han", "jpan", "kana", "hiragana", "katakana", "cjk", "japanese", "ja"];
-        if (base === "ko") return ["hangul", "kore", "han", "cjk", "korean", "ko"];
+        if (base === "ko") return ["hang", "hangul", "kore", "han", "cjk", "korean", "ko"];
         if (["ru", "uk", "bg", "sr", "mk"].indexOf(base) >= 0) return ["cyrl", "cyrillic"];
         if (["ar", "fa", "ur"].indexOf(base) >= 0) return ["arab", "arabic"];
         if (base === "he" || base === "iw") return ["hebr", "hebrew"];

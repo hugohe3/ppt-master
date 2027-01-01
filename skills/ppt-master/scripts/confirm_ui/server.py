@@ -55,6 +55,7 @@ if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
 from console_encoding import configure_utf8_stdio  # noqa: E402
+from font_resolver import resolve_font_face  # noqa: E402
 from language_tags import (  # noqa: E402
     LanguageTagError,
     language_base,
@@ -2662,13 +2663,13 @@ def _shutdown_existing(lock_file: Path, project_path: Optional[Path] = None) -> 
 
 
 def _build_catalogs() -> dict:
-    """Return the static catalog set with the canvas list synced live from
-    ``config.CANVAS_FORMATS`` — the single source of truth for canvas formats —
-    so the confirm page can never drift from the pipeline's real formats. The
-    set of formats and their dimensions come from config; four-language labels
-    and use text are kept from catalogs.json (with a plain fallback for new ids).
-    """
+    """Refresh font identities, weights and canvas sizes, retaining localized UI labels."""
     data = json.loads(_CATALOGS_PATH.read_text(encoding='utf-8'))
+    for font in data['fonts']:
+        face = resolve_font_face(font['id'])
+        font['id'] = face.family
+        font['availability'] = face.availability
+        font['real_weights'] = list(face.real_weights)
     try:
         import config  # scripts/ is on sys.path (injected at import time)
         formats = config.CANVAS_FORMATS

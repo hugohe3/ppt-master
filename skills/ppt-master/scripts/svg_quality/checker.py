@@ -29,6 +29,7 @@ from urllib.parse import unquote, urlsplit
 from xml.etree import ElementTree as ET
 
 from compact_svg_styles import mechanical_style_patch
+from font_resolver import resolve_font_face
 from native_payloads import NativePayloadError, hydrate_native_payload_refs
 from pptx_to_svg.preset_shorthand import is_preset_shorthand, reject_preset_shorthands
 from pptx_workspace import (
@@ -3536,17 +3537,15 @@ class SVGQualityChecker:
         for font_family in font_matches:
             if not warned_unsafe:
                 unsafe = [
-                    f"{role}={family}"
+                    f"{role}={family} [{resolve_font_face(family).availability}]"
                     for role, family in _unsafe_exported_font_faces(font_family).items()
                 ]
                 if unsafe:
                     result['warnings'].append(
                         "Font stack exports non-PPT-safe typeface(s) to PPTX "
-                        f"({', '.join(unsafe)}): {font_family} — missing faces "
-                        "substitute to wider OS fallback fonts (e.g. Verdana) "
-                        "and cause unexpected line wraps; use Windows PPT-safe "
-                        "faces (Arial, Segoe UI, Calibri, Cambria, Georgia, "
-                        "Microsoft YaHei, SimSun) unless target-installed"
+                        f"({', '.join(unsafe)}): {font_family} — verify availability "
+                        "on the target device. Missing fonts can cause substitution "
+                        "and unexpected line wraps."
                     )
                     warned_unsafe = True
             if not warned_redundant and _redundant_font_stack_faces is not None:

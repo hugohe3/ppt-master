@@ -169,10 +169,13 @@ class TemplateFlowBatch4Tests(unittest.TestCase):
                 parse_template_slide(path, 1)
 
     def test_s4_cjk_alias_does_not_claim_the_named_latin_slot(self) -> None:
-        for family in ('微软雅黑', 'Microsoft YaHei', 'microsoft yahei', 'noto sans sc'):
+        for family, expected_ea in (
+            ('微软雅黑', 'Microsoft YaHei'), ('Microsoft YaHei', 'Microsoft YaHei'),
+            ('microsoft yahei', 'Microsoft YaHei'), ('noto sans sc', 'Noto Sans SC'),
+        ):
             for stack in (f'{family}, Arial', f'"{family}", Arial, sans-serif'):
                 with self.subTest(stack=stack):
-                    self.assertEqual(parse_font_family(stack), {'latin': 'Arial', 'ea': 'Microsoft YaHei'})
+                    self.assertEqual(parse_font_family(stack), {'latin': 'Arial', 'ea': expected_ea})
                     self.assertEqual(unsafe_exported_font_faces(stack), {})
         for stack in ('微软雅黑', 'Microsoft YaHei, SimHei, sans-serif'):
             self.assertEqual(parse_font_family(stack), {'latin': 'Microsoft YaHei', 'ea': 'Microsoft YaHei'})

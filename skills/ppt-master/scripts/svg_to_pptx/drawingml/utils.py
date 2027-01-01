@@ -1,8 +1,21 @@
-"""Coordinate, transform, color, and font helpers for DrawingML conversion.
+#!/usr/bin/env python3
+"""
+PPT Master - DrawingML Utilities
+
+Provide coordinate, transform, color, and font helpers for DrawingML conversion.
 
 See references/shared-standards-core.md §2.1 for project geometry and
 references/svg-effects.md §§6.2–6.8 for paint, image-fit, line-presentation,
 and transform authoring contracts.
+
+Usage:
+    Import helpers from svg_to_pptx.drawingml.utils.
+
+Examples:
+    faces = parse_font_family("Cambria, LXGW WenKai")
+
+Dependencies:
+    Standard library and PPT Master sibling modules.
 """
 
 from __future__ import annotations
@@ -18,13 +31,14 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+from font_resolver import is_east_asian_face, load_font_catalog, resolve_font_face
+from language_tags import language_base, language_uses_rtl, normalize_language_tag
 from pptx_gradients import (
     NATIVE_GRADIENT_ATTR,
     NATIVE_GRADIENT_PREVIEW_SHA256_ATTR,
     NATIVE_GRADIENT_SHA256_ATTR,
     preserved_native_gradient_xml,
 )
-
 from pptx_shapes import (
     OOXML_COORDINATE_MAX,
     get_preset_registry,
@@ -32,7 +46,6 @@ from pptx_shapes import (
     svg_preset_preview_fingerprint,
     validate_ooxml_xfrm,
 )
-from language_tags import language_base, language_uses_rtl, normalize_language_tag
 
 from .context import AffineMatrix, ConvertContext, IDENTITY_MATRIX
 
@@ -57,92 +70,29 @@ INHERITABLE_ATTRS = [
     'text-anchor', 'letter-spacing', 'text-decoration',
 ]
 
-# Windows legacy family names selectable independently of the bold toggle.
-_WINDOWS_EA_FACES = {
-    'Microsoft YaHei', 'Microsoft YaHei Light', 'DengXian', 'DengXian Light',
-    'Yu Gothic', 'Yu Gothic Light', 'Yu Gothic Medium',
-    'Malgun Gothic', 'Malgun Gothic Semilight',
-}
-
-# Known East Asian fonts
-EA_FONTS = _WINDOWS_EA_FACES | {
-    'PingFang SC', 'PingFang TC', 'PingFang HK',
-    'Microsoft JhengHei',
-    'SimSun', 'NSimSun', 'SimHei', 'FangSong', 'KaiTi', 'STKaiti',
-    'STHeiti', 'STSong', 'STFangsong', 'STXihei', 'STZhongsong',
+# Legacy spellings outside the catalog still need a script slot or a
+# Windows equivalent. Cataloged faces and their aliases always take priority.
+EA_FONTS = {
     'Hiragino Sans', 'Hiragino Sans GB', 'Hiragino Mincho ProN',
-    'Hiragino Kaku Gothic ProN', 'Hiragino Kaku Gothic Pro',
-    'Hiragino Mincho Pro',
-    'Noto Sans SC', 'Noto Sans TC', 'Noto Serif SC', 'Noto Serif TC',
-    'Noto Sans CJK SC', 'Noto Serif CJK SC',
-    'Noto Sans JP', 'Noto Serif JP', 'Noto Sans CJK JP',
-    'Source Han Sans SC', 'Source Han Sans CN', 'Source Han Sans TC',
-    'Source Han Sans TW', 'Source Han Sans HK',
-    'Source Han Serif SC', 'Source Han Serif CN', 'Source Han Serif TC',
-    'Source Han Serif TW', 'Source Han Serif HK',
-    'Source Han Sans JP', 'Source Han Serif JP',
-    'WenQuanYi Micro Hei', 'WenQuanYi Zen Hei',
-    'YouYuan', 'LiSu', 'HuaWenKaiTi',
-    'Heiti TC', 'Kaiti TC', 'Songti SC', 'Songti TC',
-    # Windows 10/11 + Office default / common Simplified Chinese
-    'DengXian Bold', 'Microsoft YaHei UI',
-    # Office display Chinese (华文 / 方正) — usually title-only, not on every client
-    'STXingkai', 'STLiti', 'STXinwei', 'STHupo', 'STCaiyun',
-    'FZShuTi', 'FZYaoti',
-    # Common Traditional Chinese (Office)
-    'DFKai-SB', 'MingLiU', 'PMingLiU', 'MingLiU_HKSCS',
-    'MingLiU-ExtB', 'PMingLiU-ExtB',
-    'Microsoft JhengHei UI',
-    # Japanese fonts (Windows-available)
-    'Yu Gothic UI', 'Yu Mincho',
-    'Meiryo', 'Meiryo UI', 'メイリオ',
-    'MS Gothic', 'MS Mincho', 'MS PGothic', 'MS PMincho', 'MS UI Gothic',
-    # Korean
-    'Gulim', 'Dotum', 'Batang',
-    'Noto Sans KR', 'Noto Serif KR',
+    'Hiragino Kaku Gothic ProN', 'Hiragino Kaku Gothic Pro', 'Hiragino Mincho Pro',
+    'Noto Sans JP', 'Noto Sans CJK JP', 'Noto Serif KR',
+    'YouYuan', 'LiSu', 'Heiti SC', 'Heiti TC', 'DengXian Bold', 'STLiti',
+    'MingLiU-ExtB', 'PMingLiU-ExtB', 'FZShuTi', 'FZYaoti',
 }
 SYSTEM_FONTS = {'system-ui', '-apple-system', 'BlinkMacSystemFont'}
-
-# macOS/Linux-only fonts -> Windows equivalents
 FONT_FALLBACK_WIN = {
-    'PingFang SC': 'Microsoft YaHei',
-    'PingFang TC': 'Microsoft JhengHei',
-    'PingFang HK': 'Microsoft JhengHei',
     'Heiti TC': 'Microsoft JhengHei',
-    'Kaiti TC': 'DFKai-SB',
     'Hiragino Sans': 'Microsoft YaHei',
     'Hiragino Sans GB': 'Microsoft YaHei',
     'Hiragino Mincho ProN': 'SimSun',
     'STHeiti': 'SimHei',
     'STSong': 'SimSun',
-    'STKaiti': 'KaiTi',
-    'STFangsong': 'FangSong',
-    'STXihei': 'Microsoft YaHei',
-    'STZhongsong': 'SimSun',
-    'Songti SC': 'SimSun',
-    'Songti TC': 'PMingLiU',
-    'Noto Sans SC': 'Microsoft YaHei',
-    'Noto Sans CJK SC': 'Microsoft YaHei',
     'Noto Sans TC': 'Microsoft JhengHei',
-    'Noto Serif SC': 'SimSun',
-    'Noto Serif CJK SC': 'SimSun',
-    'Noto Serif TC': 'PMingLiU',
-    # Japanese: keep as-is if user specified (PowerPoint will fallback if uninstalled)
-    # 'Noto Sans JP': → keep as 'Noto Sans JP' (do not map)
-    # 'メイリオ': → keep as 'メイリオ' (Meiryo alias)
-    'メイリオ': 'Meiryo',
-    'Source Han Sans SC': 'Microsoft YaHei',
-    'Source Han Sans CN': 'Microsoft YaHei',
     'Source Han Sans TC': 'Microsoft JhengHei',
     'Source Han Sans TW': 'Microsoft JhengHei',
     'Source Han Sans HK': 'Microsoft JhengHei',
-    'Source Han Serif SC': 'SimSun',
-    'Source Han Serif CN': 'SimSun',
-    'Source Han Serif TC': 'PMingLiU',
-    'Source Han Serif TW': 'PMingLiU',
     'Source Han Serif HK': 'PMingLiU',
     'Source Han Sans JP': 'Noto Sans JP',
-    'Source Han Serif JP': 'Noto Serif JP',
     'WenQuanYi Micro Hei': 'Microsoft YaHei',
     'WenQuanYi Zen Hei': 'Microsoft YaHei',
     # Latin fonts (macOS / Linux / Web -> Windows)
@@ -170,64 +120,24 @@ GENERIC_FONT_MAP = {
     'serif': 'Times New Roman',
 }
 
-# When the latin font is serif and no EA font is specified,
-# prefer SimSun (serif CJK) over Microsoft YaHei (sans-serif CJK).
 _SERIF_LATIN = {
-    'Times New Roman', 'Georgia', 'Garamond', 'Palatino', 'Palatino Linotype',
-    'Book Antiqua', 'Cambria', 'SimSun', 'Liberation Serif', 'DejaVu Serif',
+    'Garamond', 'Palatino', 'Palatino Linotype', 'Book Antiqua', 'Liberation Serif', 'DejaVu Serif',
 }
-
-# Resolve localized names and case before classifying scripts and applying Windows fallbacks.
 _FONT_CANONICAL_NAMES = {
     name.casefold(): name
     for name in EA_FONTS | SYSTEM_FONTS | _SERIF_LATIN | FONT_FALLBACK_WIN.keys() | GENERIC_FONT_MAP.keys()
 }
-_FONT_CANONICAL_NAMES.update({
-    '微软雅黑': 'Microsoft YaHei', '微軟雅黑': 'Microsoft YaHei',
-    '微软雅黑 light': 'Microsoft YaHei Light', '微軟雅黑 light': 'Microsoft YaHei Light',
-    '等线': 'DengXian', '等線': 'DengXian',
-    '等线 light': 'DengXian Light', '等線 light': 'DengXian Light',
-    '宋体': 'SimSun', '宋體': 'SimSun',
-    '新宋体': 'NSimSun', '新宋體': 'NSimSun',
-    '黑体': 'SimHei', '黑體': 'SimHei',
-    '楷体': 'KaiTi', '楷體': 'KaiTi',
-    '仿宋': 'FangSong',
-    '华文细黑': 'STXihei', '華文細黑': 'STXihei',
-    '华文中宋': 'STZhongsong', '華文中宋': 'STZhongsong',
-    '华文楷体': 'STKaiti', '華文楷體': 'STKaiti',
-    '华文仿宋': 'STFangsong', '華文仿宋': 'STFangsong',
-    '华文行楷': 'STXingkai', '華文行楷': 'STXingkai',
-    '华文新魏': 'STXinwei', '華文新魏': 'STXinwei',
-    '微软正黑体': 'Microsoft JhengHei', '微軟正黑體': 'Microsoft JhengHei',
-    '细明体': 'MingLiU', '細明體': 'MingLiU',
-    '新细明体': 'PMingLiU', '新細明體': 'PMingLiU',
-    '细明体 hkscs': 'MingLiU_HKSCS', '細明體 hkscs': 'MingLiU_HKSCS',
-    '标楷体': 'DFKai-SB', '標楷體': 'DFKai-SB',
-})
 
-# Common Office/OS faces accepted without a custom-font warning on their
-# corresponding target locale. Actual playback availability remains
-# target-specific; keep these examples aligned with strategist.md §g.
+# This diagnostic list does not imply that the target has a font installed.
+# Platform-specific faces still warrant a target availability check.
 PPT_SAFE_FONTS = frozenset({
-    *(name.lower() for name in _WINDOWS_EA_FACES),
-    'simhei', 'simsun', 'kaiti', 'fangsong',
-    'microsoft jhenghei', 'microsoft jhenghei ui', 'pmingliu', 'mingliu',
-    'mingliu_hkscs', 'dfkai-sb',
-    'pingfang sc', 'heiti sc', 'songti sc', 'stsong',
-    'pingfang tc', 'pingfang hk', 'heiti tc', 'songti tc', 'kaiti tc',
-    'yu gothic ui', 'yu mincho',
-    'meiryo', 'meiryo ui',
-    'ms gothic', 'ms mincho', 'ms pgothic', 'ms pmincho', 'ms ui gothic',
-    'gulim', 'dotum', 'batang',
-    'nirmala ui', 'mangal', 'kokila', 'aparajita', 'utsaah',
-    'leelawadee ui', 'leelawadee', 'cordia new', 'angsana new', 'browallia new',
-    'david', 'miriam', 'frank ruehl', 'gisha', 'levenim mt', 'narkisim', 'aharoni',
-    'arial', 'arial black', 'calibri', 'segoe ui', 'verdana',
-    'helvetica', 'helvetica neue', 'tahoma', 'trebuchet ms',
-    'times new roman', 'times', 'georgia', 'cambria', 'cambria math', 'palatino',
-    'garamond', 'book antiqua',
-    'consolas', 'courier new', 'menlo', 'monaco',
-    'impact',
+    *(name.casefold() for entry in load_font_catalog().values() if entry['availability'] != 'platform'
+      for name in (entry['family'], *entry.get('named_weights', ()))),
+    'heiti sc', 'stsong', 'heiti tc',
+    'utsaah', 'leelawadee', 'browallia new',
+    'miriam', 'frank ruehl', 'levenim mt', 'narkisim', 'aharoni',
+    'arial black', 'helvetica', 'helvetica neue', 'times', 'cambria math', 'palatino',
+    'garamond', 'book antiqua', 'menlo', 'monaco', 'impact',
 })
 
 # Each DrawingML preset has one reversible SVG spelling. Keep the authored
@@ -3541,13 +3451,13 @@ def get_effective_filter_id(elem: ET.Element, ctx: ConvertContext) -> str | None
 # Font parsing
 # ---------------------------------------------------------------------------
 
-# Windows EA faces for decks whose primary language is not Simplified Chinese:
-# (sans, serif) by BCP-47 language/script prefix.
-_EA_DEFAULTS_BY_LANGUAGE = (
-    (('ja',), ('Yu Gothic', 'Yu Mincho')),
-    (('ko',), ('Malgun Gothic', 'Batang')),
-    (('zh-hant', 'zh-tw', 'zh-hk', 'zh-mo'), ('Microsoft JhengHei', 'PMingLiU')),
-)
+# Windows EA defaults (sans, serif) by DrawingML supplemental script.
+_EA_DEFAULTS = {
+    'Hans': ('Microsoft YaHei', 'SimSun'),
+    'Hant': ('Microsoft JhengHei', 'PMingLiU'),
+    'Jpan': ('Yu Gothic', 'Yu Mincho'),
+    'Hang': ('Malgun Gothic', 'Batang'),
+}
 # macOS Japanese faces map to Japanese Windows faces, not to Chinese ones.
 _JA_FONT_FALLBACK_WIN = {
     'Hiragino Sans': 'Yu Gothic',
@@ -3558,18 +3468,57 @@ _JA_FONT_FALLBACK_WIN = {
 }
 
 
-def _language_is(language: str | None, prefix: str) -> bool:
-    """Return whether a BCP-47 tag equals or starts with one subtag prefix."""
-    tag = (language or '').lower()
-    return tag == prefix or tag.startswith(prefix + '-')
+def _script_or_region(parts: list[str]) -> str:
+    """Skip extended language subtags without scanning variants or private use."""
+    index = 1
+    if len(parts[0]) <= 3:
+        while index < len(parts) and len(parts[index]) == 3 and parts[index].isalpha():
+            index += 1
+    return parts[index] if index < len(parts) else ''
+
+
+def east_asian_script(language: str | None) -> str | None:
+    """Select the same EA script for stack defaults and theme updates."""
+    if not language:
+        return None
+    parts = language.lower().replace('_', '-').split('-')
+    qualifier = _script_or_region(parts)
+    if qualifier.title() in _EA_DEFAULTS:
+        return qualifier.title()
+    if parts[0] == 'zh':
+        return 'Hant' if qualifier in {'tw', 'hk', 'mo'} else 'Hans'
+    return {'ja': 'Jpan', 'ko': 'Hang'}.get(parts[0])
 
 
 def _ea_default(language: str | None, serif: bool) -> str:
     """Return the Windows EA fallback face for one deck language."""
-    for prefixes, faces in _EA_DEFAULTS_BY_LANGUAGE:
-        if any(_language_is(language, prefix) for prefix in prefixes):
-            return faces[1] if serif else faces[0]
-    return 'SimSun' if serif else 'Microsoft YaHei'
+    faces = _EA_DEFAULTS[east_asian_script(language) or 'Hans']
+    return faces[1] if serif else faces[0]
+
+
+def _font_stack_faces(
+    stack: str, language: str | None = None,
+) -> Iterator[tuple[str, str, str, str]]:
+    """Yield authored spelling, slot, output name, and authored face identity."""
+    japanese = east_asian_script(language) == 'Jpan'
+    for raw in stack.split(','):
+        name = raw.strip().strip("'\"").strip()
+        if not name:
+            continue
+        name = _FONT_CANONICAL_NAMES.get(name.casefold(), name)
+        if name in SYSTEM_FONTS:
+            continue
+        if name in GENERIC_FONT_MAP:
+            yield name, 'generic', GENERIC_FONT_MAP[name], name
+            continue
+        face = resolve_font_face(name)
+        identity = face.family if face.catalog_id else name
+        if not face.catalog_id:
+            fallback = (_JA_FONT_FALLBACK_WIN.get(name) if japanese else None) or FONT_FALLBACK_WIN.get(name)
+            if fallback:
+                face = resolve_font_face(fallback)
+        slot = 'ea' if is_east_asian_face(face) or face.family in EA_FONTS else 'latin'
+        yield name, slot, face.family, identity
 
 
 def parse_font_family(
@@ -3578,42 +3527,27 @@ def parse_font_family(
 ) -> dict[str, str]:
     """Parse CSS font-family into latin/ea typeface names.
 
-    Prioritizes Windows-available fonts since PPTX is primarily opened on
-    Windows. macOS/Linux-only fonts are mapped via FONT_FALLBACK_WIN. The
-    first named Latin face fills ``latin`` and the first named CJK face fills
+    The first named Latin face fills ``latin`` and the first named CJK face fills
     ``ea``; a CJK face also serves ``latin`` when no named Latin face exists,
     and a generic family fills ``latin`` only when it precedes every named face.
     ``language`` (the deck's BCP-47 primary language) picks the EA fallback
     when the stack names no CJK face, so Japanese text never lands on a
     Chinese face.
     """
-    is_japanese = _language_is(language, 'ja')
-    if not font_family_str:
-        return {'latin': 'Segoe UI', 'ea': _ea_default(language, False)}
-
-    fonts = [f.strip().strip("'\"") for f in font_family_str.split(',')]
     latin_font = None
     ea_font = None
 
-    for font in fonts:
-        font = _FONT_CANONICAL_NAMES.get(font.casefold(), font)
-        if font in SYSTEM_FONTS:
-            continue
-        if font in GENERIC_FONT_MAP:
+    for _, slot, family, _ in _font_stack_faces(font_family_str or '', language):
+        if slot == 'generic':
             # A generic family only fills the Latin slot when it precedes
             # every named face: a trailing ``sans-serif`` after a named CJK
             # face must not pull that run's Latin glyphs onto another face.
             if latin_font is None and ea_font is None:
-                latin_font = GENERIC_FONT_MAP[font]
-            continue
-
-        win_font = (
-            _JA_FONT_FALLBACK_WIN.get(font) if is_japanese else None
-        ) or FONT_FALLBACK_WIN.get(font, font)
-        if font in EA_FONTS or win_font in EA_FONTS:
-            ea_font = ea_font or win_font
+                latin_font = family
+        elif slot == 'ea':
+            ea_font = ea_font or family
         else:
-            latin_font = latin_font or win_font
+            latin_font = latin_font or family
 
     # PPT renders CJK text via latin typeface when ea doesn't match
     if not latin_font and ea_font:
@@ -3623,17 +3557,18 @@ def parse_font_family(
 
     # EA must always be a CJK-capable font
     if not ea_font:
-        ea_font = _ea_default(language, final_latin in _SERIF_LATIN)
+        category = resolve_font_face(final_latin).category
+        ea_font = _ea_default(language, final_latin in _SERIF_LATIN or category in ('serif', 'display-serif'))
 
     return {'latin': final_latin, 'ea': ea_font}
 
 
 def unsafe_exported_font_faces(font_family_str: str) -> dict[str, str]:
-    """Return resolved PPTX typefaces that require a custom installation."""
+    """Return platform-specific or unknown faces to check on the target."""
     return {
         role: family
         for role, family in parse_font_family(font_family_str).items()
-        if family.strip().lower() not in PPT_SAFE_FONTS
+        if family.casefold() not in PPT_SAFE_FONTS
     }
 
 
@@ -3645,30 +3580,11 @@ def redundant_font_stack_faces(font_family_str: str) -> dict[str, list[str]]:
     (e.g. ``PingFang SC, Microsoft YaHei, Source Han Sans CN`` or
     ``Inter, Arial``) creates CSS-vs-PPTX drift.
     """
-    if not font_family_str:
-        return {}
-    latin_faces: list[str] = []
-    ea_faces: list[str] = []
-    for raw in font_family_str.split(','):
-        face = raw.strip().strip("'\"")
-        if not face:
-            continue
-        canonical = _FONT_CANONICAL_NAMES.get(face.casefold(), face)
-        if canonical in SYSTEM_FONTS or canonical in GENERIC_FONT_MAP:
-            continue
-        win_face = FONT_FALLBACK_WIN.get(canonical, canonical)
-        if canonical in EA_FONTS or win_face in EA_FONTS:
-            if canonical not in ea_faces:
-                ea_faces.append(canonical)
-        else:
-            if canonical not in latin_faces:
-                latin_faces.append(canonical)
-    redundant: dict[str, list[str]] = {}
-    if len(latin_faces) > 1:
-        redundant['latin'] = latin_faces
-    if len(ea_faces) > 1:
-        redundant['ea'] = ea_faces
-    return redundant
+    faces = {'latin': {}, 'ea': {}}
+    for name, slot, _, identity in _font_stack_faces(font_family_str or ''):
+        if slot != 'generic':
+            faces[slot].setdefault(identity.casefold(), name)
+    return {slot: list(names.values()) for slot, names in faces.items() if len(names) > 1}
 
 
 def _is_han_char(ch: str) -> bool:
@@ -3748,14 +3664,8 @@ def _contains_codepoint_range(
 
 def _explicit_language_script(language: str) -> str | None:
     """Return the explicit script before any region, variant, or extension."""
-    parts = normalize_language_tag(language).split('-')
-    index = 1
-    if len(parts[0]) <= 3:
-        while index < len(parts) and len(parts[index]) == 3 and parts[index].isalpha():
-            index += 1
-    if index < len(parts) and len(parts[index]) == 4 and parts[index].isalpha():
-        return parts[index]
-    return None
+    part = _script_or_region(normalize_language_tag(language).split('-'))
+    return part if len(part) == 4 and part.isalpha() else None
 
 
 def _default_language_for_script(

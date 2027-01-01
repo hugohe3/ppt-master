@@ -1,6 +1,6 @@
 {
   "schema": "ppt-master.font-metrics.v1",
-  "source": "Raw OpenType head, hhea, OS/2 and name tables. Unprefixed source_file names identify fonts bundled with Microsoft PowerPoint for Mac 16.113.2 (26092012); paths identify supplemental macOS system fonts, the Office CloudFonts cache or local Windows fonts under ppt-master-imported/. Numeric metrics only; no font outlines. Family keys use English legacy name ID 1, keeping weight variants separate. hhea/typo descents are signed; win descents are unsigned. SHA-256 identifies the complete source file, and face_index identifies a collection face.",
+  "source": "Raw OpenType head, hhea, OS/2 and name tables. Curated OFL-1.1 TrueType records correspond to the SHA-256-verified entries in font_catalog.json. Other unprefixed source_file names identify fonts bundled with Microsoft PowerPoint for Mac 16.113.2 (26092012); paths identify supplemental macOS system fonts, the Office CloudFonts cache or local Windows fonts under ppt-master-imported/. Numeric metrics only; no font outlines. Family keys use English legacy name ID 1, keeping weight variants separate. hhea/typo descents are signed; win descents are unsigned. SHA-256 identifies the complete source file, and face_index identifies a collection face.",
   "families": {
     "aptos": {
       "regular": {
@@ -534,6 +534,40 @@
         "fsSelection": 33
       }
     },
+    "ibm plex mono": {
+      "regular": {
+        "face": "IBM Plex Mono",
+        "source_file": "IBMPlexMono-Regular.ttf",
+        "sha256": "6a3412f058c7d8dfd9170c41e85ade48e5156ecb89356110ca57a0a27734af46",
+        "units_per_em": 1000,
+        "hhea": [1025, -275, 0],
+        "typo": [1025, -275, 0],
+        "win": [1025, 275],
+        "fsSelection": 448
+      },
+      "bold": {
+        "face": "IBM Plex Mono Bold",
+        "source_file": "IBMPlexMono-Bold.ttf",
+        "sha256": "ac27abd6450a64dd94467580a02fe6235156d5b92f2926ebbc8e7489df64e0be",
+        "units_per_em": 1000,
+        "hhea": [1025, -275, 0],
+        "typo": [1025, -275, 0],
+        "win": [1025, 275],
+        "fsSelection": 416
+      }
+    },
+    "inter": {
+      "regular": {
+        "face": "Inter",
+        "source_file": "Inter[opsz,wght].ttf",
+        "sha256": "29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031",
+        "units_per_em": 2048,
+        "hhea": [1984, -494, 0],
+        "typo": [1984, -494, 0],
+        "win": [2269, 660],
+        "fsSelection": 192
+      }
+    },
     "kaiti": {
       "regular": {
         "face": "KaiTi",
@@ -546,6 +580,30 @@
         "typo": [220, -36, 36],
         "win": [220, 36],
         "fsSelection": 64
+      }
+    },
+    "lxgw wenkai": {
+      "regular": {
+        "face": "LXGW WenKai",
+        "source_file": "LXGWWenKai-Regular.ttf",
+        "sha256": "2d73eea94ad808999d90c0000c239a84a33b09d4bc6ab6c5b8bbf1eda8a7fc8b",
+        "units_per_em": 1000,
+        "hhea": [928, -256, 0],
+        "typo": [880, -120, 0],
+        "win": [1032, 285],
+        "fsSelection": 64
+      }
+    },
+    "ma shan zheng": {
+      "regular": {
+        "face": "Ma Shan Zheng",
+        "source_file": "MaShanZheng-Regular.ttf",
+        "sha256": "6d2546bb189c732a8ca29af9e22457b152387d158aa459e4ac2ce1e51788b7fb",
+        "units_per_em": 1000,
+        "hhea": [880, -120, 0],
+        "typo": [880, -120, 0],
+        "win": [1000, 373],
+        "fsSelection": 192
       }
     },
     "malgun gothic": {
@@ -850,6 +908,78 @@
         "fsSelection": 64
       }
     },
+    "noto sans kr": {
+      "regular": {
+        "face": "Noto Sans KR",
+        "source_file": "NotoSansKR[wght].ttf",
+        "sha256": "194018e6b2b293a7964f037b25c0249ce1418bc9ab3c971060a03aa57861e252",
+        "units_per_em": 1000,
+        "hhea": [1160, -288, 0],
+        "typo": [880, -120, 0],
+        "win": [1160, 288],
+        "fsSelection": 64
+      }
+    },
+    "noto sans sc": {
+      "regular": {
+        "face": "Noto Sans SC",
+        "source_file": "NotoSansSC[wght].ttf",
+        "sha256": "a3041811a78c361b1de50f953c805e0244951c21c5bd412f7232ef0d899af0da",
+        "units_per_em": 1000,
+        "hhea": [1160, -288, 0],
+        "typo": [880, -120, 0],
+        "win": [1160, 288],
+        "fsSelection": 64
+      }
+    },
+    "noto serif jp": {
+      "regular": {
+        "face": "Noto Serif JP",
+        "source_file": "NotoSerifJP[wght].ttf",
+        "sha256": "2fd527ba12b6a44ec30d796d633360da0aeba6c5d4af1304ce12bb4dc15a7dfc",
+        "units_per_em": 1000,
+        "hhea": [1151, -286, 0],
+        "typo": [880, -120, 0],
+        "win": [1151, 286],
+        "fsSelection": 64
+      }
+    },
+    "noto serif sc": {
+      "regular": {
+        "face": "Noto Serif SC",
+        "source_file": "NotoSerifSC[wght].ttf",
+        "sha256": "050080d9255a86808f2945bffac582b31ef32bc36411ce29563b4961670c66f9",
+        "units_per_em": 1000,
+        "hhea": [1151, -286, 0],
+        "typo": [880, -120, 0],
+        "win": [1151, 286],
+        "fsSelection": 64
+      }
+    },
+    "noto serif tc": {
+      "regular": {
+        "face": "Noto Serif TC",
+        "source_file": "NotoSerifTC[wght].ttf",
+        "sha256": "0077e18f57c6908f4a000969880940bdb0dad057c0e8d98b49dc364c3d1b09c6",
+        "units_per_em": 1000,
+        "hhea": [1151, -286, 0],
+        "typo": [880, -120, 0],
+        "win": [1151, 286],
+        "fsSelection": 64
+      }
+    },
+    "playfair display": {
+      "regular": {
+        "face": "Playfair Display",
+        "source_file": "PlayfairDisplay[wght].ttf",
+        "sha256": "c40f2293766a503bc70cce9e512ef844a4ccb7cbcde792fe2ea31d191917d8d6",
+        "units_per_em": 1000,
+        "hhea": [1082, -251, 0],
+        "typo": [1082, -251, 0],
+        "win": [1159, 251],
+        "fsSelection": 192
+      }
+    },
     "segoe ui": {
       "regular": {
         "face": "Segoe UI",
@@ -914,6 +1044,30 @@
         "typo": [220, -36, 36],
         "win": [220, 36],
         "fsSelection": 64
+      }
+    },
+    "source serif 4": {
+      "regular": {
+        "face": "Source Serif 4",
+        "source_file": "SourceSerif4[opsz,wght].ttf",
+        "sha256": "97b2d4da6e3cb494b5a1e66ae176914d852ccabef49e0c02c0df25f3e39aca0b",
+        "units_per_em": 1000,
+        "hhea": [1036, -335, 0],
+        "typo": [1036, -335, 0],
+        "win": [1009, 324],
+        "fsSelection": 192
+      }
+    },
+    "space grotesk": {
+      "regular": {
+        "face": "Space Grotesk",
+        "source_file": "SpaceGrotesk[wght].ttf",
+        "sha256": "acad6de1fc93436f5c0f1f4137751ef04f1aea3063e7036535970ffcfbd79f72",
+        "units_per_em": 1000,
+        "hhea": [984, -292, 0],
+        "typo": [984, -292, 0],
+        "win": [1150, 292],
+        "fsSelection": 192
       }
     },
     "stencil": {

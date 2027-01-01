@@ -1,4 +1,18 @@
-"""Theme typography contracts shared by SVG conversion and PPTX assembly."""
+#!/usr/bin/env python3
+"""
+PPT Master - Theme Fonts
+
+Resolve and apply theme typography shared by SVG conversion and PPTX assembly.
+
+Usage:
+    Import resolve_theme_fonts and apply_theme_font_spec from this module.
+
+Examples:
+    spec = resolve_theme_fonts(project_path, "zh-Hans")
+
+Dependencies:
+    Standard library and PPT Master sibling modules.
+"""
 
 from __future__ import annotations
 
@@ -10,6 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+from font_resolver import EAST_ASIAN_SCRIPTS, resolve_font_face
 from language_tags import language_base, language_uses_rtl
 from project_management.project_specs import parse_spec_lock
 from slide_roster import discover_slide_svgs
@@ -19,6 +34,7 @@ from .text_properties import _resolve_font_sizes, iter_visible_text_styles
 from .utils import (
     _explicit_language_script,
     _project_effective_presentation_value,
+    east_asian_script,
     font_px_to_hpt,
     parse_font_family,
     split_project_text_clusters,
@@ -27,7 +43,6 @@ from .utils import (
 
 DML_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 PML_NS = "http://schemas.openxmlformats.org/presentationml/2006/main"
-_CJK_THEME_SCRIPTS = frozenset({"Hans", "Hant", "Jpan", "Hang"})
 _TITLE_PLACEHOLDER_TYPES = frozenset({"title", "subtitle"})
 _BODY_PLACEHOLDER_TYPES = frozenset({
     "body",
@@ -76,6 +91,7 @@ class ThemeFontSpec:
     # the deck's primary language writes in; they take the locked
     # complex-script face instead of the Office factory default.
     cs_scripts: tuple[str, ...] = ()
+    ea_script: str | None = None
 
 
 @dataclass(frozen=True)
@@ -270,6 +286,7 @@ def _font_spec_from_rows(
         major_family=major_family,
         minor_family=minor_family,
         cs_scripts=_complex_theme_scripts(language),
+        ea_script=east_asian_script(language),
     )
 
 
@@ -481,7 +498,7 @@ def _complex_theme_scripts(language: str | None) -> tuple[str, ...]:
         return ()
     script = _explicit_language_script(language)
     if script:
-        return (script,)
+        return () if script in EAST_ASIAN_SCRIPTS else (script,)
     base = language_base(language)
     if base in _COMPLEX_SCRIPT_BY_LANGUAGE:
         return (_COMPLEX_SCRIPT_BY_LANGUAGE[base],)
@@ -492,16 +509,22 @@ def _patch_font_collection(
     collection: ET.Element,
     face: ThemeFontFace,
     cs_scripts: tuple[str, ...] = (),
+    ea_script: str | None = None,
 ) -> None:
     for tag, value in (("latin", face.latin), ("ea", face.ea), ("cs", face.cs)):
         elem = collection.find(f"{{{DML_NS}}}{tag}")
         if elem is None:
             elem = ET.SubElement(collection, f"{{{DML_NS}}}{tag}")
         elem.set("typeface", value)
+    if ea_script is None:
+        # Without an EA language, use only the face's primary CJK script.
+        scripts = resolve_font_face(face.ea).scripts
+        ea_script = next((s for s in scripts if s in EAST_ASIAN_SCRIPTS), None)
     for supplemental in collection.findall(f"{{{DML_NS}}}font"):
-        if supplemental.get("script") in _CJK_THEME_SCRIPTS:
+        script = supplemental.get("script")
+        if script and script == ea_script:
             supplemental.set("typeface", face.ea)
-        elif supplemental.get("script") in cs_scripts:
+        elif script not in EAST_ASIAN_SCRIPTS and script in cs_scripts:
             supplemental.set("typeface", face.cs)
 
 
@@ -526,8 +549,8 @@ def apply_theme_font_spec(extract_dir: Path, spec: ThemeFontSpec) -> None:
         if major is None or minor is None:
             raise ThemeFontError(f"Theme has no major/minor font collection: {theme_path}")
         font_scheme.set("name", "PPT Master")
-        _patch_font_collection(major, spec.major, spec.cs_scripts)
-        _patch_font_collection(minor, spec.minor, spec.cs_scripts)
+        _patch_font_collection(major, spec.major, spec.cs_scripts, spec.ea_script)
+        _patch_font_collection(minor, spec.minor, spec.cs_scripts, spec.ea_script)
         tree.write(theme_path, encoding="utf-8", xml_declaration=True)
 
 

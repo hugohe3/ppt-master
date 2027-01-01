@@ -23,6 +23,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from font_resolver import resolve_font_face
+
 from .text_properties import parse_project_font_weight
 from .utils import (
     FONT_PX_TO_HUNDREDTHS_PT,
@@ -39,22 +41,29 @@ def _font_metrics() -> dict[str, Any]:
         return json.load(handle)['families']
 
 
-def _ascent_ratio(family: str, weight: str, style: str) -> Fraction:
-    faces = _font_metrics().get(primary_font_family(family), {})
+def font_vertical_metrics(
+    family: str, weight: str = '400', style: str = 'normal',
+) -> dict | None:
+    """Select the bundled metrics for an exported face or imported alias."""
+    face = resolve_font_face(primary_font_family(family))
+    faces = _font_metrics().get(face.base_family.casefold(), {})
     bold = parse_project_font_weight(weight).value
     face_style = 'bold' if bold else 'regular'
     if style == 'italic':
         face_style = 'bold-italic' if bold else 'italic'
     # A synthesized italic keeps its real bold face when one is available.
-    # Unknown fonts use a fixed ratio, independent of installed fonts.
-    metrics = (
+    return (
         faces.get(face_style)
         or (faces.get('bold') if bold else None)
         or faces.get('regular')
     )
+
+
+def _ascent_ratio(family: str, weight: str, style: str) -> Fraction:
+    metrics = font_vertical_metrics(family, weight, style)
     if metrics is None:
         return Fraction(4, 5)
-    source = 'typo' if metrics['fsSelection'] & 128 else 'win'
+    source = 'typo' if metrics.get('fsSelection', 0) & 128 else 'win'
     ascent, descent = metrics[source][:2]
     return Fraction(ascent, ascent + abs(descent))
 
