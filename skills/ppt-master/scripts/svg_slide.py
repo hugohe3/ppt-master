@@ -1738,7 +1738,7 @@ class Slide:
                 # supplied outside image portable without writing an asset copy.
                 from extract_svg_pictures import _data_uri
 
-                href = _data_uri(src)
+                href = _data_uri(src, (), src.resolve().parent, [])
             image.set("href", href)
         normalize_compact_authoring_tree(root, compact_native_frames=False)
         _indent(root)
