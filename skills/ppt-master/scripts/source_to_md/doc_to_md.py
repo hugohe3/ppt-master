@@ -1209,19 +1209,34 @@ def _escape_html_link_targets(soup) -> None:
             element[attr] = element[attr].replace("(", "%28").replace(")", "%29")
 
 
+_DATA_URI_BASE64_RE = re.compile(
+    r"^data:(?P<mime>[^;,\s]+)(?:\s*;[^;,]*)*?\s*;\s*base64\s*,(?P<data>.+)$",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
 def _save_data_uri(data_uri: str, media_dir: Path, index: int) -> str | None:
     """Decode data:image/...;base64,... into a file; return filename or None."""
-    match = re.match(r"data:(?P<mime>[^;]+);base64,(?P<data>.+)", data_uri)
+    match = _DATA_URI_BASE64_RE.match(data_uri.strip())
     if not match:
         return None
-    mime = match.group("mime")
-    ext = mimetypes.guess_extension(mime) or ".bin"
+    mime = match.group("mime").strip().lower()
+    try:
+        raw_bytes = base64.b64decode(match.group("data"))
+    except Exception:
+        return None
+    if not raw_bytes:
+        return None
+    ext = mimetypes.guess_extension(mime)
+    if not ext:
+        detected_ext, _, _ = detect_image_format(raw_bytes, mime)
+        ext = detected_ext or ".bin"
     if ext == ".jpe":
         ext = ".jpg"
     filename = f"image_{index:03d}{ext}"
     try:
-        (media_dir / filename).write_bytes(base64.b64decode(match.group("data")))
-    except Exception:
+        (media_dir / filename).write_bytes(raw_bytes)
+    except OSError:
         return None
     return filename
 
@@ -1322,7 +1337,7 @@ def _html_image_candidates(img, base_url: str) -> list[str]:
     candidates: list[str] = []
     seen: set[str] = set()
     for _, value in ordered:
-        resolved = value if value.startswith("data:") else urljoin(base_url, value)
+        resolved = value if value.lower().startswith("data:") else urljoin(base_url, value)
         if resolved not in seen:
             seen.add(resolved)
             candidates.append(resolved)
@@ -1331,6 +1346,8 @@ def _html_image_candidates(img, base_url: str) -> list[str]:
 
 def _media_image_ref(src: str, rel_media_dir: str, filename: str) -> str:
     """Relocate an image path while retaining its query and fragment."""
+    if src.lower().startswith("data:"):
+        return quote(f"{rel_media_dir}/{filename}")
     parsed = urlsplit(src)
     return urlunsplit(("", "", quote(f"{rel_media_dir}/{filename}"), parsed.query, parsed.fragment))
 
@@ -1355,7 +1372,7 @@ def _process_html_images(
         chosen_src = candidates[0]
         filename = None
         for src in candidates:
-            if src.startswith("data:"):
+            if src.lower().startswith("data:"):
                 filename = _save_data_uri(src, media_dir, index)
             elif urlparse(src).scheme in ("http", "https"):
                 filename = _download_remote_image(src, media_dir, index)

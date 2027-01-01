@@ -169,6 +169,47 @@ class HtmlResourceTests(unittest.TestCase):
                 copied = output.parent / unquote(urlsplit(targets[0]).path)
                 self.assertEqual(copied.read_bytes(), local if case in {"none", "current"} else selected)
 
+    def test_data_uri_supports_multiline_base64_params_case_and_webp_ext(self) -> None:
+        svg_payload = _svg("MULTILINE-PAYLOAD-" + ("A" * 120))
+        b64 = base64.b64encode(svg_payload).decode("ascii")
+        wrapped_b64 = "\n".join(b64[i:i + 40] for i in range(0, len(b64), 40))
+        webp_payload = b"RIFF\x14\x00\x00\x00WEBPVP8 \x08\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+        webp_b64 = base64.b64encode(webp_payload).decode("ascii")
+
+        cases = (
+            ("multiline_svg", f"data:image/svg+xml;base64,{wrapped_b64}", svg_payload, ".svg"),
+            ("charset_param", f"data:image/svg+xml;charset=utf-8;base64,{b64}", svg_payload, ".svg"),
+            ("spaced_base64", f"data:image/svg+xml; base64,{b64}", svg_payload, ".svg"),
+            ("uppercase_scheme", f"DATA:IMAGE/SVG+XML;BASE64,{b64}", svg_payload, ".svg"),
+            ("webp_magic_ext", f"data:image/webp;base64,{webp_b64}", webp_payload, ".webp"),
+        )
+        for name, uri, expected_bytes, expected_ext in cases:
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                source = root / "page.html"
+                source.write_text(f'<p><img src="{uri}" alt="{name}"/></p>', encoding="utf-8")
+                markdown, output = _convert(source)
+                expected_ref = f"result_files/image_001{expected_ext}"
+                self.assertIn(f"![{name}]({expected_ref})", markdown)
+                extracted = output.parent / expected_ref
+                self.assertTrue(extracted.is_file(), f"missing {expected_ref}")
+                self.assertEqual(extracted.read_bytes(), expected_bytes)
+                manifest = json.loads(
+                    (output.parent / "result_files/image_manifest.json").read_text(encoding="utf-8")
+                )
+                self.assertEqual(manifest[0]["filename"], f"image_001{expected_ext}")
+
+        with tempfile.TemporaryDirectory() as temporary:
+            from unittest.mock import patch
+
+            root = Path(temporary)
+            source = root / "page.html"
+            source.write_text(f'<p><img src="data:image/webp;base64,{webp_b64}" alt="webp"/></p>', encoding="utf-8")
+            with patch.object(doc_to_md.mimetypes, "guess_extension", return_value=None):
+                markdown, output = _convert(source)
+            self.assertIn("![webp](result_files/image_001.webp)", markdown)
+            self.assertEqual((output.parent / "result_files/image_001.webp").read_bytes(), webp_payload)
+
 
 class EpubResourceTests(unittest.TestCase):
     def test_chapter_relative_images_keep_uri_suffixes_and_identity(self) -> None:
