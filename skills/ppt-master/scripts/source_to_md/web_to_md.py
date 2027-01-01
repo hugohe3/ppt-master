@@ -48,7 +48,7 @@ import time
 from dataclasses import dataclass
 from email.message import Message
 from pathlib import Path
-from urllib.parse import urljoin, urlparse
+from urllib.parse import quote, urljoin, urlparse
 from urllib.request import Request
 
 _SCRIPTS_DIR = Path(__file__).resolve().parents[1]
@@ -287,7 +287,8 @@ def _decode_response_text(response) -> str:
         decoded.append((_decode_quality_score(text), enc, text))
 
     if decoded:
-        decoded.sort(key=lambda item: item[0])
+        # requests defaults text/* to ISO-8859-1 even without a declaration.
+        decoded.sort(key=lambda item: (item[0], item[1] != "utf-8"))
         return decoded[0][2]
 
     # Every strict decode failed: the page carries a few bad bytes. Keep the
@@ -467,7 +468,7 @@ def resolve_content_image_url(img: Tag, page_url: str) -> str | None:
         if not isinstance(value, str):
             continue
         src = value.strip()
-        if not src or src.startswith(("data:", "javascript:", "blob:", "#")):
+        if not src or src.lower().startswith(("data:", "javascript:", "blob:", "#")):
             continue
         _check_url_characters(src)
         resolved = urljoin(page_url, src)
@@ -532,6 +533,20 @@ def rewrite_images_to_remote_urls(content_element: Tag | None, page_url: str) ->
     )
 
 
+def _webp_as_png(body: bytes) -> bytes | None:
+    """Encode static WebP as PNG, keeping the original on animation or failure."""
+    try:
+        with Image.open(io.BytesIO(body)) as source:
+            if getattr(source, "is_animated", False):
+                return None
+            with ImageOps.exif_transpose(source) as image, io.BytesIO() as png:
+                image.save(png, "PNG", optimize=False)
+                return png.getvalue()
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
+        print(f"   [WARN] Failed to convert webp: {exc}, saving as-is", file=sys.stderr)
+        return None
+
+
 def download_and_rewrite_images(
     content_element: Tag | None,
     page_url: str,
@@ -547,27 +562,25 @@ def download_and_rewrite_images(
         return 0
 
     os.makedirs(image_dir, exist_ok=True)
-    pending = selected.copy() if selected is not None else None
-    downloaded = {}
+    downloaded: dict[str, str | None] = {}
     manifest_by_filename: dict[str, dict[str, object]] = {}
     saved = 0
 
     for idx, img in enumerate(images):
-        if pending is None:
-            abs_url = resolve_content_image_url(img, page_url)
-            if abs_url is None:
-                continue
-        else:
-            # Candidate discovery already resolved lazy and relative URLs against <base>.
-            abs_url = img.get("src", "").partition("#")[0]
-            if abs_url not in pending and abs_url not in downloaded:
-                continue
-            pending.discard(abs_url)  # Do not retry a failed URL for every occurrence.
-        content_type = ""
-        converted_from = ""
+        # Candidate discovery already resolved selected images against <base>.
+        source_url = (img.get("src") if selected is not None
+                      else resolve_content_image_url(img, page_url))
+        if not source_url:
+            continue
+        abs_url, separator, fragment = source_url.partition("#")
+        if selected is not None and abs_url not in selected:
+            continue
         if abs_url in downloaded:
             saved_name = downloaded[abs_url]
+            if saved_name is None:
+                continue
         else:
+            downloaded[abs_url] = None  # Do not retry failed downloads for other fragments.
             try:
                 resp = _http_get(
                     abs_url,
@@ -587,7 +600,8 @@ def download_and_rewrite_images(
                 body = read_bounded_response(resp)
                 detected_ext, asset_kind, invalid_payload = detect_image_format(body, raw_content_type)
                 if invalid_payload or not detected_ext:
-                    print(f"   [WARN] Skip image {sanitize_url_for_log(abs_url)}: {invalid_payload}")
+                    print(f"   [WARN] Skip image {sanitize_url_for_log(abs_url)}: {invalid_payload}",
+                          file=sys.stderr)
                     continue
                 filename = build_image_filename(abs_url, idx, raw_content_type)
 
@@ -595,63 +609,25 @@ def download_and_rewrite_images(
                 stem, ext = os.path.splitext(filename)
                 if ext.lower() != detected_ext and not (ext.lower() == ".jpeg" and detected_ext == ".jpg"):
                     filename = f"{stem}{detected_ext}"
-                    ext = detected_ext
                 content_type = raw_content_type.lower()
-                is_webp = detected_ext == ".webp"
-
-                if is_webp and PILLOW_AVAILABLE:
-                    # Convert webp to png (optimized)
-                    try:
-                        img_data = io.BytesIO(body)
-                        with Image.open(img_data) as source:
-                            pil_image = ImageOps.exif_transpose(source)
-
-                        # Update filename to .png
+                converted_from = ""
+                if detected_ext == ".webp" and PILLOW_AVAILABLE:
+                    png = _webp_as_png(body)
+                    if png is not None:
                         converted_from = filename
                         filename = f"{stem}.png"
-                        local_path = os.path.join(image_dir, filename)
+                        body = png
 
-                        # Avoid accidental overwrites if filenames collide
-                        counter = 1
-                        while os.path.exists(local_path):
-                            local_path = os.path.join(
-                                image_dir, f"{stem}_{counter}.png")
-                            filename = os.path.basename(local_path)
-                            counter += 1
-
-                        # Save as PNG directly (Pillow auto-converts, no need for explicit mode conversion)
-                        pil_image.save(local_path, 'PNG', optimize=False)
-                        pil_image.close()
-                        print(f"   [INFO] Converted webp to png: {filename}")
-                    except Exception as convert_err:
-                        print(
-                            f"   [WARN] Failed to convert webp: {convert_err}, saving as-is")
-                        local_path = os.path.join(image_dir, filename)
-                        counter = 1
-                        stem, ext = os.path.splitext(filename)
-                        while os.path.exists(local_path):
-                            local_path = os.path.join(
-                                image_dir, f"{stem}_{counter}{ext}")
-                            filename = os.path.basename(local_path)
-                            counter += 1
-                        with open(local_path, "wb") as f:
-                            f.write(body)
-                else:
-                    local_path = os.path.join(image_dir, filename)
-
-                    # Avoid accidental overwrites if filenames collide
-                    counter = 1
-                    stem, ext = os.path.splitext(filename)
-                    while os.path.exists(local_path):
-                        local_path = os.path.join(
-                            image_dir, f"{stem}_{counter}{ext}")
-                        filename = os.path.basename(local_path)
-                        counter += 1
-
-                    with open(local_path, "wb") as f:
-                        f.write(body)
-                downloaded[abs_url] = filename
-                saved_name = filename
+                local_path = Path(image_dir) / filename
+                counter = 1
+                while local_path.exists():
+                    local_path = local_path.with_name(f"{stem}_{counter}{local_path.suffix}")
+                    counter += 1
+                local_path.write_bytes(body)
+                if converted_from:
+                    print(f"   [INFO] Converted webp to png: {local_path.name}")
+                saved_name = local_path.name
+                downloaded[abs_url] = saved_name
                 manifest_by_filename[saved_name] = {
                     "index": len(manifest_by_filename) + 1,
                     "filename": saved_name,
@@ -668,20 +644,21 @@ def download_and_rewrite_images(
                 saved += 1
             except _UnsafeUrlError:
                 raise
-            except Exception as e:
-                print(f"   [WARN] Skip image {sanitize_url_for_log(abs_url)}: {e}")
+            except (OSError, ValueError) as exc:
+                print(f"   [WARN] Skip image {sanitize_url_for_log(abs_url)}: {exc}",
+                      file=sys.stderr)
                 continue
 
         # Markdown links are URL paths; os.path.join would emit "\" on Windows.
         rel_path = f"{rel_prefix}/{saved_name}" if rel_prefix else saved_name
-        img["src"] = rel_path
+        img["src"] = quote(rel_path, safe="/") + separator + fragment
         manifest_item = manifest_by_filename.get(saved_name)
         if manifest_item is not None:
             occurrences = manifest_item.setdefault("occurrences", [])
             if isinstance(occurrences, list):
                 occurrences.append({
                     "occurrence_index": idx + 1,
-                    "source_url": abs_url,
+                    "source_url": source_url,
                     "alt_text": img.get("alt", ""),
                 })
                 manifest_item["usage_count"] = len(occurrences)

@@ -12,6 +12,7 @@ Dependencies:
 """
 
 import base64
+import codecs
 import contextlib
 import html
 import io
@@ -22,6 +23,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import unquote, urlsplit
 
 BACKEND = Path(__file__).resolve().parents[1] / "source_to_md"
@@ -29,6 +31,7 @@ if str(BACKEND) not in sys.path:
     sys.path.insert(0, str(BACKEND))
 
 import doc_to_md  # noqa: E402
+from _image_validation import detect_image_format  # noqa: E402
 
 
 def _convert(source: Path) -> tuple[str, Path]:
@@ -101,6 +104,58 @@ def _epub(path: Path, chapters: dict[str, str], images: dict[str, bytes]) -> Non
             ))
         for name, content in images.items():
             archive.writestr(name, content)
+
+
+class SvgPayloadTests(unittest.TestCase):
+    ENCODINGS = (
+        (b"", "utf-8", "UTF-8"),
+        (codecs.BOM_UTF8, "utf-8", "UTF-8"),
+        (codecs.BOM_UTF16_LE, "utf-16-le", "UTF-16"),
+        (codecs.BOM_UTF16_BE, "utf-16-be", "UTF-16"),
+        (codecs.BOM_UTF32_LE, "utf-32-le", "UTF-32"),
+        (codecs.BOM_UTF32_BE, "utf-32-be", "UTF-32"),
+    )
+
+    def test_svg_root_is_matched_by_namespace_after_bom_decoding(self) -> None:
+        for bom, codec, label in self.ENCODINGS:
+            for text in (
+                '<svg:svg xmlns:svg="http://www.w3.org/2000/svg"/>',
+                f'<?xml version="1.0" encoding="{codec}"?><svg/>',
+                f'<?xml version="1.0" encoding="{label}"?>'
+                '<svg xmlns="http://www.w3.org/2000/svg"><text>收入</text></svg>',
+                '<!-- legacy --><svg/>',
+            ):
+                with self.subTest(bom=bom, text=text):
+                    result = detect_image_format(bom + text.encode(codec), "text/xml")
+                    self.assertEqual(result, (".svg", "vector", None))
+
+    def test_entities_and_non_images_are_rejected_in_every_encoding(self) -> None:
+        for bom, codec, _ in self.ENCODINGS:
+            for text in (
+                '<!DOCTYPE svg [<!ENTITY x "boom">]><svg>&x;</svg>',
+                '<!DOCTYPE svg [<!ENTITY x SYSTEM "file:///missing">]><svg/>',
+                '<!-- notice --><html><body><svg/></body></html>',
+                '%PDF-1.7',
+                '{"error":"<svg/>"}',
+                '<svg:svg xmlns:svg="urn:unrelated"/>',
+                '<svg:svg/>',
+                '<?xml version="1.0" encoding="bogus-enc"?><svg/>',
+                '<svg><text></svg>',
+            ):
+                with self.subTest(bom=bom, text=text):
+                    ext, kind, error = detect_image_format(bom + text.encode(codec), "image/svg+xml")
+                    self.assertIsNone(ext)
+                    self.assertIsNone(kind)
+                    self.assertTrue(error)
+
+    def test_svg_declaration_must_agree_with_wide_bom(self) -> None:
+        for bom, codec, _ in self.ENCODINGS:
+            if codec == "utf-8":
+                continue
+            opposite = codec[:-2] + ("be" if codec.endswith("le") else "le")
+            text = f'<?xml version="1.0" encoding="{opposite}"?><svg/>'
+            with self.subTest(codec=codec):
+                self.assertIsNone(detect_image_format(bom + text.encode(codec))[0])
 
 
 class HtmlResourceTests(unittest.TestCase):
@@ -206,8 +261,6 @@ class HtmlResourceTests(unittest.TestCase):
                 self.assertEqual(manifest[0]["filename"], f"image_001{expected_ext}")
 
         with tempfile.TemporaryDirectory() as temporary:
-            from unittest.mock import patch
-
             root = Path(temporary)
             source = root / "page.html"
             source.write_text(f'<p><img src="data:image/webp;base64,{webp_b64}" alt="webp"/></p>', encoding="utf-8")
@@ -240,8 +293,6 @@ class HtmlResourceTests(unittest.TestCase):
                 self.assertEqual(extracted.read_bytes(), svg_payload)
 
     def test_data_uri_rejects_non_images_invalid_xml_encoding_and_redos_inputs(self) -> None:
-        from unittest.mock import patch
-
         html_b64 = base64.b64encode(b"<html><body>not an image</body></html>").decode("ascii")
         entity_svg_b64 = base64.b64encode(
             b'<!DOCTYPE svg [<!ENTITY x "boom">]><svg xmlns="http://www.w3.org/2000/svg">&x;</svg>'
@@ -311,6 +362,90 @@ class EpubResourceTests(unittest.TestCase):
 
 
 class NotebookResourceTests(unittest.TestCase):
+    def _notebook(self, root: Path, text: str, attachments: dict) -> tuple[str, str]:
+        import nbformat
+
+        source = root / "my book.ipynb"
+        cell = nbformat.v4.new_markdown_cell(text, attachments=attachments)
+        notebook = nbformat.v4.new_notebook(cells=[cell])
+        nbformat.validate(notebook)
+        source.write_text(json.dumps(notebook), encoding="utf-8")
+        warnings = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(warnings):
+            markdown = doc_to_md.convert_to_markdown(str(source))
+        return markdown, warnings.getvalue()
+
+    def test_only_markdown_targets_rewrite_unpadded_attachment(self) -> None:
+        from PIL import Image
+
+        buffer = io.BytesIO()
+        Image.new("RGB", (2, 2), "red").save(buffer, "PNG")
+        png = buffer.getvalue()
+        encoded = base64.b64encode(png).decode("ascii").rstrip("=")
+        self.assertNotEqual(len(encoded) % 4, 0)
+        attachments = {"e f.png": {
+            "image/png": " \n" + encoded[:20] + "\t" + encoded[20:],
+            "image/svg+xml": base64.b64encode(_svg("UNUSED")).decode("ascii"),
+        }}
+        literal = (
+            "attachment:e f.png and attachment:e%20f.png\n\n"
+            "`attachment:e f.png` and ``![literal](attachment:e%20f.png)``\n\n"
+            "```md\n![sample](attachment:e%20f.png)\n```\n\n"
+            "~~~\n[sample](<attachment:e f.png>)\n~~~"
+        )
+        text = (
+            '![figure](attachment:e%20f.png "attachment:e f.png")\n\n'
+            '[save](<attachment:e f.png>)\n\n'
+            '[again][ref]\n\n[ref]: attachment:e%20f.png#left\n\n' + literal
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            markdown, _ = self._notebook(root, text, attachments)
+            target = "my%20book_files/attachment_001.png"
+            self.assertEqual(_targets(markdown, "Image"), [target])
+            self.assertEqual(_targets(markdown, "Link"), [target, target + "#left"])
+            self.assertIn(literal, markdown)
+            self.assertIn('"attachment:e f.png"', markdown)
+            saved = root / unquote(target)
+            self.assertEqual(saved.read_bytes(), png)
+            self.assertEqual(list(saved.parent.glob("attachment_*")), [saved])
+
+    def test_invalid_representations_warn_and_only_first_valid_image_is_saved(self) -> None:
+        svg = _svg("FALLBACK1")
+        encoded = base64.b64encode(svg).decode("ascii")
+        self.assertTrue(encoded.endswith("=="))
+        attachments = {
+            "bad": {"image/png": "!!!!", "image/svg+xml": encoded[:-1]},
+            "blank": {"image/png": " \t\n"},
+            "wrong": {"image/png": encoded},
+            "other": {"image/png": base64.b64encode(b"not an image").decode("ascii")},
+        }
+        text = "\n\n".join(f"![{name}](attachment:{name})" for name in attachments)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            markdown, warnings = self._notebook(root, text, attachments)
+            target = "my%20book_files/attachment_001.svg"
+            self.assertEqual(_targets(markdown, "Image"), [
+                target, "attachment:blank", "attachment:wrong", "attachment:other",
+            ])
+            saved = root / unquote(target)
+            self.assertEqual(saved.read_bytes(), svg)
+            self.assertEqual(list(saved.parent.glob("attachment_*")), [saved])
+            for reason in ("invalid base64", "empty base64", "does not match", "non-image"):
+                self.assertIn(reason, warnings)
+
+    def test_attachment_limit_before_and_after_padding(self) -> None:
+        # The shorter payload fits the encoded length limit but exceeds it once decoded.
+        for data in (b"<svg/>", _svg("TOO LARGE")):
+            with self.subTest(data=data), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                attachments = {"big": {"image/svg+xml": base64.b64encode(data).decode("ascii")}}
+                with patch.object(doc_to_md, "MAX_IMAGE_BYTES", 5):
+                    markdown, warnings = self._notebook(root, "![big](attachment:big)", attachments)
+                self.assertIn("attachment:big", markdown)
+                self.assertIn("exceeds 5 byte limit", warnings)
+                self.assertFalse(list((root / "my book_files").glob("attachment_*")))
+
     def test_attachment_prefixes_are_independent_in_both_orders(self) -> None:
         for names in (("a.png", "a.png@2x"), ("a.png@2x", "a.png"), ("a.png", "b.png")):
             with self.subTest(names=names), tempfile.TemporaryDirectory() as temporary:
@@ -374,6 +509,28 @@ class MarkdownLinkTests(unittest.TestCase):
             _epub(source, {"chapter.xhtml": self._body()}, {})
             markdown, _ = _convert(source)
             self._assert_targets(markdown)
+
+    def test_docx_image_target_with_spaces_resolves_to_manifest_file(self) -> None:
+        from docx import Document
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            picture = root / "chart.png"
+            Image.new("RGB", (3, 2), "green").save(picture)
+            document = Document()
+            document.add_picture(str(picture))
+            source = root / "body.docx"
+            document.save(source)
+            output = root / "my report.md"
+            with contextlib.redirect_stdout(io.StringIO()):
+                markdown = doc_to_md.convert_to_markdown(str(source), str(output))
+            targets = _targets(markdown, "Image")
+            self.assertEqual(targets, ["my%20report_files/image_001.png"])
+            saved = root / unquote(targets[0])
+            self.assertEqual(saved.read_bytes(), picture.read_bytes())
+            manifest = json.loads((saved.parent / "image_manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual([row["filename"] for row in manifest], [saved.name])
 
     def test_docx_body_and_table_links_round_trip_through_commonmark(self) -> None:
         from docx import Document

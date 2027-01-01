@@ -58,6 +58,7 @@ from _image_validation import (  # noqa: E402
     read_bounded_response,
     sanitize_url_for_log,
 )
+from _markdown_links import _target_spans  # noqa: E402
 from _markdown_text import _HTML_SYNTAX_RE, escape_html_syntax, escape_markdown_text  # noqa: E402
 from _omml_latex import _m_pr_val, _omml_to_latex  # noqa: E402
 from _text_encoding import (  # noqa: E402
@@ -140,26 +141,26 @@ def _ensure_media_dir(out_file: Path) -> tuple[Path, str]:
     return media_dir, rel_media_dir
 
 
-_HTML_IMG_PATTERNS = (
-    re.compile(
-        r'<img\s[^>]*?src="(?P<src>[^"]+)"[^>]*?(?:alt="(?P<alt>[^"]*)")?[^>]*/?\s*>'
-    ),
-    re.compile(
-        r'<img\s[^>]*?alt="(?P<alt>[^"]*)"[^>]*?src="(?P<src>[^"]+)"[^>]*/?\s*>'
-    ),
+_HTML_IMG_RE = re.compile(r"""<img(?=\s)(?:[^<>"']|"[^"]*"|'[^']*')*>""", re.IGNORECASE)
+_HTML_ATTR_RE = re.compile(
+    r"""([^\s/=<>"']+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s<>"']+)))?"""
 )
 
 
 def _html_img_to_md(markdown_content: str) -> str:
     """Convert any leftover <img> HTML tags to ![alt](src) syntax."""
     def _repl(match: re.Match[str]) -> str:
-        src = match.group("src")
-        alt = match.group("alt") or Path(src).stem
+        attrs = {}
+        inner = match[0][4:-1].rstrip("/")
+        for attr in _HTML_ATTR_RE.finditer(inner):
+            attrs.setdefault(attr[1].lower(), attr[2] or attr[3] or attr[4] or "")
+        src = attrs.get("src")
+        if not src:
+            return match[0]
+        alt = attrs.get("alt", Path(src).stem)
         return f"![{alt}]({src})"
 
-    for pattern in _HTML_IMG_PATTERNS:
-        markdown_content = pattern.sub(_repl, markdown_content)
-    return markdown_content
+    return _HTML_IMG_RE.sub(_repl, markdown_content)
 
 
 def _report_result(out_file: Path, media_dir: Path | None) -> None:
@@ -989,10 +990,9 @@ _EMAIL_AUTOLINK_RE = re.compile(
     r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*>"
 )
 _CONTAINER_MARKER_RE = r"(?:>[ \t]*|[-*+][ \t]+|\d+[.)][ \t]+)"
-_LIST_NUMBER_PREFIX_RE = re.compile(rf"(?:[ \t]*{_CONTAINER_MARKER_RE})*[ \t]*\d+")
-_BLOCKQUOTE_PREFIX_RE = re.compile(
-    rf"(?: {{0,3}}|[ \t]*{_CONTAINER_MARKER_RE}(?:[ \t]*{_CONTAINER_MARKER_RE})*[ \t]*)"
-)
+# Only the preceding marker consumes inter-marker whitespace.
+_LIST_NUMBER_PREFIX_RE = re.compile(rf"[ \t]*{_CONTAINER_MARKER_RE}*\d+")
+_BLOCKQUOTE_PREFIX_RE = re.compile(rf"(?: {{0,3}}|[ \t]*{_CONTAINER_MARKER_RE}+)")
 
 
 def _starts_email_autolink(markdown: str, start: int) -> bool:
@@ -1009,8 +1009,6 @@ def _starts_email_autolink(markdown: str, start: int) -> bool:
 
 def _clean_mammoth_markdown(markdown: str) -> str:
     """Remove Mammoth escapes for punctuation that is safe as literal text."""
-    from _markdown_links import _target_spans
-
     target_spans = _target_spans(markdown)
 
     def _repl(match: re.Match[str]) -> str:
@@ -1098,7 +1096,7 @@ def _convert_docx(
             svg_renderable=svg_renderable,
             pptx_native_supported=pptx_native_supported,
         ))
-        return {"src": f"{rel_media_dir}/{filename}"}
+        return {"src": quote(f"{rel_media_dir}/{filename}", safe="/")}
 
     # Rewrite OMML equations to LaTeX placeholders before mammoth (which would
     # otherwise drop them); the placeholders are swapped back below.
@@ -1230,6 +1228,29 @@ def _is_data_uri(value: str) -> bool:
     return value[:5].lower() == "data:"
 
 
+def _decode_base64_image(payload: str, mime: str) -> tuple[bytes, str]:
+    """Decode a bounded image and return its bytes and verified extension."""
+    if not isinstance(payload, str):
+        raise ValueError("expected a base64 string")
+    compact = "".join(payload.split())
+    if not compact:
+        raise ValueError("empty base64 payload")
+    if len(compact) > ((MAX_IMAGE_BYTES + 2) // 3) * 4:
+        raise ValueError(f"image exceeds {MAX_IMAGE_BYTES} byte limit")
+    if len(compact) % 4 in (2, 3) and "=" not in compact.rstrip("="):
+        compact += "=" * (-len(compact) % 4)
+    try:
+        data = base64.b64decode(compact, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ValueError(f"invalid base64 payload ({exc})") from exc
+    if len(data) > MAX_IMAGE_BYTES:
+        raise ValueError(f"image exceeds {MAX_IMAGE_BYTES} byte limit")
+    ext, _, invalid = detect_image_format(data, mime)
+    if invalid or not ext:
+        raise ValueError(invalid or "unknown image format")
+    return data, ext
+
+
 def _save_data_uri(data_uri: str, media_dir: Path, index: int) -> str | None:
     """Decode a validated base64 image data URI into media_dir; return filename or None."""
     uri_body, _, _ = data_uri.strip().partition("#")
@@ -1250,49 +1271,10 @@ def _save_data_uri(data_uri: str, media_dir: Path, index: int) -> str | None:
             file=sys.stderr,
         )
         return None
-    if "%" in payload:
-        payload = unquote(payload)
-    compact = "".join(payload.split())
-    if not compact:
-        print(
-            f"[WARN] Skipping HTML data URI image #{index}: empty base64 payload",
-            file=sys.stderr,
-        )
-        return None
-    max_b64_len = ((MAX_IMAGE_BYTES + 2) // 3) * 4
-    if len(compact) > max_b64_len:
-        print(
-            f"[WARN] Skipping HTML data URI image #{index}: image exceeds {MAX_IMAGE_BYTES} byte limit",
-            file=sys.stderr,
-        )
-        return None
-    if len(compact) % 4 in (2, 3) and "=" not in compact:
-        compact += "=" * (-len(compact) % 4)
     try:
-        raw_bytes = base64.b64decode(compact, validate=True)
-    except (binascii.Error, ValueError) as exc:
-        print(
-            f"[WARN] Skipping HTML data URI image #{index}: invalid base64 payload ({exc})",
-            file=sys.stderr,
-        )
-        return None
-    if not raw_bytes or len(raw_bytes) > MAX_IMAGE_BYTES:
-        reason = (
-            "empty decoded payload"
-            if not raw_bytes
-            else f"image exceeds {MAX_IMAGE_BYTES} byte limit"
-        )
-        print(
-            f"[WARN] Skipping HTML data URI image #{index}: {reason}",
-            file=sys.stderr,
-        )
-        return None
-    detected_ext, _, invalid = detect_image_format(raw_bytes, mime)
-    if invalid or not detected_ext:
-        print(
-            f"[WARN] Skipping HTML data URI image #{index}: {invalid}",
-            file=sys.stderr,
-        )
+        raw_bytes, detected_ext = _decode_base64_image(unquote(payload), mime)
+    except ValueError as exc:
+        print(f"[WARN] Skipping HTML data URI image #{index}: {exc}", file=sys.stderr)
         return None
     filename = f"image_{index:03d}{detected_ext}"
     try:
@@ -1454,6 +1436,43 @@ def _process_html_images(
     return str(soup)
 
 
+def _decode_markup(raw: bytes, name: str, *, xhtml: bool = False) -> str:
+    """Try BOM, declared charset and UTF-8 before inferring a legacy encoding."""
+    from bs4.dammit import EncodingDetector
+
+    declared = bom_encoding(raw)
+    if not declared and xhtml:
+        # Without a BOM, an XML prolog still identifies the byte order.
+        for codec in ("utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be"):
+            if raw.startswith("<?xml".encode(codec)):
+                declared = codec
+                break
+        else:
+            declared = normalized_charset(EncodingDetector.find_declared_encoding(raw), html=False)
+    if not declared:
+        declared = normalized_charset(declared_html_charset(raw), html=True)
+    # Filter every guess too. UnicodeDammit can independently rediscover a
+    # rejected meta or XML declaration and run it as a Python codec.
+    detector = EncodingDetector(raw, known_definite_encodings=[enc for enc in (declared, "utf-8") if enc])
+    for label in detector.encodings:
+        charset = normalized_charset(label, html=not xhtml)
+        if not charset:
+            continue
+        try:
+            text = decode_charset(raw, charset)
+        except UnicodeError:
+            continue
+        if charset not in (declared, "utf-8"):
+            print(
+                f"[WARN] {name}: inferred {charset} after strict decoding failed. "
+                "Check the text or save the source as UTF-8.",
+                file=sys.stderr,
+            )
+        return text
+    print(f"[WARN] {name}: invalid markup encoding. Save the source as UTF-8.", file=sys.stderr)
+    return raw.decode("utf-8", errors="replace")
+
+
 def _convert_html(input_file: Path, out_file: Path) -> str:
     try:
         from markdownify import markdownify
@@ -1462,31 +1481,13 @@ def _convert_html(input_file: Path, out_file: Path) -> str:
         return ""
 
     try:
-        from bs4 import BeautifulSoup, UnicodeDammit
+        from bs4 import BeautifulSoup
     except ImportError:
         print("[ERROR] beautifulsoup4 not installed. Run: pip install beautifulsoup4")
         return ""
 
     media_dir, rel_media_dir = _ensure_media_dir(out_file)
-    # BOM, then the page's own charset declaration, then UTF-8; a forced UTF-8
-    # read with errors="replace" turned GBK pages into U+FFFD without a word.
-    raw_bytes = input_file.read_bytes()
-    has_bom = bool(bom_encoding(raw_bytes))
-    charset = "" if has_bom else normalized_charset(declared_html_charset(raw_bytes), html=True)
-    if charset == "windows-1252":
-        raw_html = decode_charset(raw_bytes, charset)
-    else:
-        dammit = UnicodeDammit(raw_bytes, user_encodings=["utf-8"], is_html=True)
-        raw_html = dammit.unicode_markup or ""
-        if dammit.contains_replacement_characters or (
-            not has_bom and not dammit.declared_html_encoding
-            and dammit.original_encoding not in ("utf-8", "ascii")
-        ):
-            print(
-                f"[WARN] {input_file.name}: no charset declaration and not UTF-8; "
-                f"decoded as {dammit.original_encoding} — check the converted text",
-                file=sys.stderr,
-            )
+    raw_html = _decode_markup(input_file.read_bytes(), input_file.name)
 
     # Strip non-content elements (head/style/script/template) so metadata and
     # never-rendered markup don't leak into MD
@@ -1620,27 +1621,21 @@ def _sanitize_epub_manifest(src: Path) -> tuple[Path, bool]:
 
 
 def _epub_image_candidates(src: str, document_name: str) -> list[str]:
-    """Build lookup candidates for an image reference inside an EPUB document."""
+    """Prefer the chapter-relative path, then an explicit archive path."""
     parsed = urlsplit(src)
-    if parsed.scheme or parsed.netloc:
+    if parsed.scheme or parsed.netloc or not parsed.path:
         return []
-    raw_path = parsed.path
-    decoded_path = unquote(raw_path)
+    decoded_path = unquote(parsed.path)
     normalized_path = posixpath.normpath(decoded_path).lstrip("/")
     document_dir = posixpath.dirname(document_name)
     relative_path = posixpath.normpath(
         posixpath.join(document_dir, decoded_path)
     ).lstrip("/")
 
-    candidates = [
-        relative_path,
-        raw_path,
-        decoded_path,
-        normalized_path,
-        Path(decoded_path).name,
-        Path(normalized_path).name,
-    ]
-    return [candidate for candidate in dict.fromkeys(candidates) if candidate]
+    candidates = [relative_path]
+    if "/" in normalized_path and normalized_path != relative_path:
+        candidates.append(normalized_path)
+    return candidates
 
 
 def _convert_epub(input_file: Path, out_file: Path) -> str:
@@ -1665,17 +1660,21 @@ def _convert_epub(input_file: Path, out_file: Path) -> str:
             except OSError:
                 pass
 
-    # Extract images, remembering original path → new filename mapping
+    # A basename is usable only when exactly one archive path owns it.
     img_map: dict[str, str] = {}
-    index = 0
-    for item in book.get_items_of_type(ebooklib.ITEM_IMAGE):
-        index += 1
-        ext = Path(item.file_name).suffix or ".bin"
-        filename = f"image_{index:03d}{ext}"
+    basenames: dict[str, str | None] = {}
+    for item in book.get_items():
+        if item.get_type() not in (ebooklib.ITEM_IMAGE, ebooklib.ITEM_COVER):
+            continue
+        path = posixpath.normpath(item.file_name).lstrip("/")
+        if path in img_map:
+            continue
+        ext = Path(path).suffix or ".bin"
+        filename = f"image_{len(img_map) + 1:03d}{ext}"
         (media_dir / filename).write_bytes(item.get_content())
-        # Map both full and basename for robust lookup
-        img_map[item.file_name] = filename
-        img_map[Path(item.file_name).name] = filename
+        img_map[path] = filename
+        basename = posixpath.basename(path)
+        basenames[basename] = None if basename in basenames else filename
 
     # Keep the reading order, then retain supplemental documents (e.g. linked
     # footnotes) that an EPUB reader can open outside the linear spine.
@@ -1697,7 +1696,9 @@ def _convert_epub(input_file: Path, out_file: Path) -> str:
         item = id_to_item.get(sid)
         if item is None:
             continue
-        soup = BeautifulSoup(item.get_content(), "html.parser")
+        # EpubHtml.get_content() reparses the chapter as UTF-8 before returning it.
+        chapter = _decode_markup(item.content, item.file_name, xhtml=True)
+        soup = BeautifulSoup(chapter, "html.parser")
         inert = soup.find_all(["script", "style", "template"])
         if inert:
             print(
@@ -1711,9 +1712,10 @@ def _convert_epub(input_file: Path, out_file: Path) -> str:
             src = img.get("src", "")
             if not src:
                 continue
-            # Try exact match, basename, decoded path, and path relative to this XHTML file.
             candidates = _epub_image_candidates(src, item.file_name)
             resolved = next((img_map[c] for c in candidates if c in img_map), None)
+            if not resolved and candidates:
+                resolved = basenames.get(posixpath.basename(candidates[0]))
             if resolved:
                 img["src"] = _media_image_ref(src, rel_media_dir, resolved)
         _escape_html_link_targets(soup)
@@ -1737,6 +1739,37 @@ def _convert_epub(input_file: Path, out_file: Path) -> str:
 # ─────────────────────────────────────────────────────────────
 # IPYNB → Markdown (nbconvert)
 # ─────────────────────────────────────────────────────────────
+
+_CANONICAL_IMAGE_MIMES: dict[str, set[str]] = {
+    ".png": {"image/png"},
+    ".jpg": {"image/jpeg", "image/jpg"},
+    ".gif": {"image/gif"},
+    ".webp": {"image/webp"},
+    ".bmp": {"image/bmp", "image/x-ms-bmp"},
+    ".tif": {"image/tiff", "image/tif"},
+    ".ico": {"image/x-icon", "image/vnd.microsoft.icon", "image/ico"},
+    ".avif": {"image/avif"},
+    ".heic": {"image/heic", "image/heif"},
+    ".svg": {"image/svg+xml"},
+}
+
+
+def _rewrite_attachment_refs(source: str, paths: dict[str, str]) -> str:
+    """Replace attachment destinations without touching prose, code or link titles."""
+    parts = []
+    cursor = 0
+    for start, end in _target_spans(source):
+        target = source[start:end]
+        match = re.match(r"attachment:([^?#]*)", target, re.IGNORECASE)
+        if not match:
+            continue
+        path = paths.get(unquote(match[1]))
+        if path:
+            parts.extend((source[cursor:start], path + target[match.end():]))
+            cursor = end
+    parts.append(source[cursor:])
+    return "".join(parts)
+
 
 def _convert_ipynb(input_file: Path, out_file: Path) -> str:
     try:
@@ -1769,26 +1802,33 @@ def _convert_ipynb(input_file: Path, out_file: Path) -> str:
         attachment_refs: dict[str, str] = {}
         for att_name, mime_data in attachments.items():
             for mime, b64 in mime_data.items():
+                mime = mime.lower()
+                if not mime.startswith("image/"):
+                    continue
+                try:
+                    data, ext = _decode_base64_image(b64, mime)
+                    allowed_mimes = _CANONICAL_IMAGE_MIMES.get(ext, set())
+                    if (
+                        mime not in allowed_mimes
+                        and ext not in mimetypes.guess_all_extensions(mime)
+                        and mime != f"image/{ext[1:]}"
+                    ):
+                        raise ValueError(f"declared MIME type does not match detected {ext} image")
+                except ValueError as exc:
+                    print(f"[WARN] Skipping attachment {att_name!r} ({mime}): {exc}", file=sys.stderr)
+                    continue
                 attach_counter += 1
-                ext = mimetypes.guess_extension(mime) or ".bin"
-                if ext == ".jpe":
-                    ext = ".jpg"
                 filename = f"attachment_{attach_counter:03d}{ext}"
                 while Path(filename).stem.casefold() in output_stems:
                     attach_counter += 1
                     filename = f"attachment_{attach_counter:03d}{ext}"
                 out_path = f"{rel_media_dir}/{filename}"
-                try:
-                    extra_outputs[out_path] = base64.b64decode(b64)
-                except Exception:
-                    continue
-                attachment_refs.setdefault(f"attachment:{att_name}", quote(out_path))
+                extra_outputs[out_path] = data
+                attachment_refs[att_name] = quote(out_path, safe="/")
+                break
 
-        # Match the longest attachment URI first, in one pass over the original source.
         if attachment_refs:
-            pattern = "|".join(re.escape(name) for name in sorted(attachment_refs, key=len, reverse=True))
-            src = cell.source if isinstance(cell.source, str) else "".join(cell.source)
-            cell.source = re.sub(pattern, lambda match: attachment_refs[match.group()], src)
+            cell.source = _rewrite_attachment_refs(cell.source, attachment_refs)
 
     exporter = MarkdownExporter()
     body, resources = exporter.from_notebook_node(
@@ -1894,7 +1934,7 @@ def _prepare_rtf_for_pandoc(input_file: Path) -> Path:
     ):
         print("[WARN] RTF: author-hidden text is omitted by Pandoc.", file=sys.stderr)
     normalized, count = re.subn(
-        r"(?<!\\)(\{(?:\\\*)?\\(?:fldrslt|fldinst)\s+)((?:\\[{}\\]|[^{}])+)(\})",
+        r"(?<!\\)(\{(?:\\\*)?\\(?:fldrslt|fldinst)\s+)(?=\S)((?:\\[\s\S]|[^{}\\])+)(\})",
         lambda match: match[1] + "{" + match[2] + "}" + match[3],
         content,
     )

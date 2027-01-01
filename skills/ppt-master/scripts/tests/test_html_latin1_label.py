@@ -8,7 +8,7 @@ import io
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -82,6 +82,24 @@ class HtmlCharsetTests(unittest.TestCase):
         page = codecs.BOM_UTF8 + _page('<meta charset="latin1">', text.encode())
         self.assertEqual(self._local(page), text)
         self.assertEqual(self._web(page, "text/html; charset=latin1"), text)
+
+    def test_declared_charset_wins_even_when_bytes_are_valid_utf8(self) -> None:
+        body = "漏".encode("gbk")
+        self.assertEqual(body.decode("utf-8"), "©")
+        for label in ("gbk", "gb18030", "iso-8859-2"):
+            with self.subTest(label=label):
+                page = _page(f'<meta charset="{label}">', body)
+                self.assertEqual(self._local(page), body.decode(label))
+        page = _page('<meta charset="gbk">', "收".encode())
+        self.assertEqual(self._local(page), "收")
+
+    def test_legacy_inference_never_runs_rejected_codecs(self) -> None:
+        for label in ("unicode_escape", "raw-unicode-escape", "undefined"):
+            with self.subTest(label=label), redirect_stderr(io.StringIO()) as warnings:
+                page = _page(f'<meta charset="{label}">', br"\u0031" + b"\xcf")
+                self.assertIn(r"\u0031", self._local(page))
+                self.assertIn("[WARN]", warnings.getvalue())
+                self.assertNotIn(label, warnings.getvalue())
 
     def test_plain_text_keeps_latin1_next_line(self) -> None:
         self.assertEqual(self._web(b"X\x85Y", "text/plain; charset=iso-8859-1", "page.txt"), "X\x85Y")

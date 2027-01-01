@@ -41,8 +41,15 @@ def escape_html_syntax(
 def escape_markdown_text(value: str, *, block_prefix: bool = False) -> str:
     """Keep literal inline text distinct from generated links, math, and HTML."""
     value = re.sub(r"([\\`*\[\]~$])", r"\\\1", value)
-    # Intraword underscores cannot open or close CommonMark emphasis.
-    value = re.sub(r"(?<!\w)_+|_+(?!\w)", lambda match: r"\_" * len(match[0]), value)
+
+    def escape_underscores(match):
+        # Match a whole run once. Intraword runs cannot delimit emphasis.
+        start, end = match.span()
+        if start and end < len(value) and value[start - 1].isalnum() and value[end].isalnum():
+            return match[0]
+        return r"\_" * (end - start)
+
+    value = re.sub(r"_+", escape_underscores, value)
     if block_prefix:
         def escape_prefix(match):
             marker = match[2]

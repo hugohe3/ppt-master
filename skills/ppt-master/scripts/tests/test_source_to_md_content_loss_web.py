@@ -2,11 +2,12 @@
 """PPT Master - Offline web content preservation regressions.
 
 Usage: python3 -m unittest tests.test_source_to_md_content_loss_web
-Dependencies: beautifulsoup4, requests
+Dependencies: beautifulsoup4, requests, Pillow, Pandoc
 """
 
 import io
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -15,6 +16,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import requests
+from PIL import Image
+
 SCRIPTS_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS_DIR))
 sys.path.insert(0, str(SCRIPTS_DIR / 'source_to_md'))
@@ -22,6 +26,100 @@ import web_to_md  # noqa: E402
 
 
 class WebContentLossTests(unittest.TestCase):
+    def test_automatic_latin1_does_not_win_a_tie_with_strict_utf8(self) -> None:
+        response = requests.Response()
+        response.headers["Content-Type"] = "text/html"
+        response.encoding = requests.utils.get_encoding_from_headers(response.headers)
+        self.assertEqual(response.encoding, "ISO-8859-1")
+        html = "<p>收入</p>"
+        response._content = html.encode("utf-8")
+        self.assertEqual(web_to_md._decode_response_text(response), html)
+
+        # GBK "漏" also decodes as a valid UTF-8 copyright sign.
+        html = '<meta charset="gbk"><p>漏</p>'
+        response._content = html.encode("gbk")
+        self.assertEqual(web_to_md._decode_response_text(response), html)
+        response.headers["Content-Type"] = "text/html; charset=utf-8"
+        self.assertEqual(web_to_md._decode_response_text(response), html.replace("漏", "©"))
+        response._content = html.encode("utf-16")
+        self.assertEqual(web_to_md._decode_response_text(response), html)
+
+    def test_non_http_lazy_candidates_are_skipped_before_url_validation(self) -> None:
+        for value in ("DATA:image/png;base64,A\nA", "JaVaScRiPt:void( 0 )", "BLOB:a b", "#a b"):
+            with self.subTest(value=value):
+                md = self._convert(f'<img data-src="{value}" src="ok.png">')
+                self.assertIn("![](https://example.invalid/ok.png)", md)
+
+    def test_local_image_paths_are_encoded_with_per_occurrence_fragments(self) -> None:
+        page = "https://example.invalid/page"
+        svg = b'<svg xmlns="http://www.w3.org/2000/svg"/>'
+        image = SimpleNamespace(
+            content=svg, headers={"Content-Type": "image/svg+xml"}, raise_for_status=lambda: None,
+        )
+        # Selection intentionally omits .svg candidates, but accepts extensionless URLs.
+        for name, limit in (("sprite.svg", None), ("sprite", 1)):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                url = f"https://example.invalid/{name}?v=1"
+                html = f'<body><img src="{url}#left"><img data-src="{url}#right"></body>'
+                response = SimpleNamespace(
+                    url=page, content=html.encode(), headers={"Content-Type": "text/html"},
+                )
+                output = Path(tmp) / "my report.md"
+                with patch.object(web_to_md, "fetch_response", return_value=response), \
+                        patch.object(web_to_md, "_http_get", return_value=image) as get, \
+                        redirect_stdout(io.StringIO()):
+                    options = web_to_md.ImageOptions(limit=limit)
+                    result = web_to_md.process_url(page, str(output), images=options)
+                self.assertTrue(result[0], result)
+                self.assertEqual([call.args[0] for call in get.call_args_list], [url])
+                parsed = subprocess.run(
+                    ["pandoc", "--from=commonmark", "--to=html"],
+                    input=output.read_text(encoding="utf-8"), encoding="utf-8",
+                    capture_output=True, check=True,
+                )
+                images = web_to_md.BeautifulSoup(parsed.stdout, "html.parser").find_all("img")
+                self.assertEqual([img["src"] for img in images], [
+                    "my%20report_files/sprite.svg#left", "my%20report_files/sprite.svg#right",
+                ])
+                assets = output.parent / "my report_files"
+                item, = json.loads((assets / "image_manifest.json").read_text(encoding="utf-8"))
+                self.assertEqual((assets / item["filename"]).read_bytes(), svg)
+                self.assertEqual((item["source_url"], item["usage_count"]), (url, 2))
+                sources = [occ["source_url"] for occ in item["occurrences"]]
+                self.assertEqual(sources, [url + "#left", url + "#right"])
+
+    def _assert_raw_webp_saved(self, payload: bytes) -> None:
+        image = SimpleNamespace(
+            content=payload, headers={"Content-Type": "image/webp"}, raise_for_status=lambda: None,
+        )
+        soup = web_to_md.BeautifulSoup('<img src="photo.webp">', "html.parser")
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(web_to_md, "_http_get", return_value=image):
+            count = web_to_md.download_and_rewrite_images(soup, "https://example.invalid/", tmp, "files")
+            self.assertEqual(count, 1)
+            self.assertEqual(soup.img["src"], "files/photo.webp")
+            self.assertEqual((Path(tmp) / "photo.webp").read_bytes(), payload)
+            self.assertFalse(list(Path(tmp).glob("*.png")))
+            item, = json.loads((Path(tmp) / "image_manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(item["filename"], "photo.webp")
+
+    def test_animated_webp_keeps_original_frames(self) -> None:
+        stream = io.BytesIO()
+        with Image.new("RGB", (4, 4), "red") as first, Image.new("RGB", (4, 4), "blue") as second:
+            first.save(stream, "WEBP", save_all=True, append_images=[second], duration=100)
+        with Image.open(stream) as original:
+            self.assertEqual(original.n_frames, 2)
+        self._assert_raw_webp_saved(stream.getvalue())
+
+    def test_failed_png_transcode_keeps_webp_name_and_bytes(self) -> None:
+        stream = io.BytesIO()
+        with Image.new("RGB", (4, 4), "red") as image:
+            image.save(stream, "WEBP")
+        with patch.object(Image.Image, "save", side_effect=OSError("encoder failure")), \
+                redirect_stderr(io.StringIO()) as warnings:
+            self._assert_raw_webp_saved(stream.getvalue())
+        self.assertIn("encoder failure", warnings.getvalue())
+
     def test_selective_images_use_inspection_order_and_standard_manifest(self):
         html = """<html><title>Photos</title><base href="/news/"><body>
             <img src="data:image/gif;base64,AA"><img src="icon.SVG?v=1"><img src="pixel" width="1">
