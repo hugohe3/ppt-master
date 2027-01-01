@@ -67,7 +67,11 @@ class TextSourceEncodingTests(unittest.TestCase):
         samples = {
             "undecodable": (b"\xff", "Save the source as UTF-8 text and retry"),
             "broken_utf16": (codecs.BOM_UTF16_LE + b"a", "Save the source as UTF-8 text and retry"),
-            "broken_utf32": (codecs.BOM_UTF32_LE + b"a", "Save the source as UTF-8 text and retry"),
+            "broken_utf32": (
+                codecs.BOM_UTF32_LE + b"a",
+                "as utf-32. Save the source as UTF-8 text and retry",
+            ),
+            "utf32_nul": (codecs.BOM_UTF32_LE + "ok\x00bad".encode("utf-32-le"), "provide a text file"),
             "binary": (b"text\x00payload", "provide a text file"),
         }
         for name, (raw, repair) in samples.items():

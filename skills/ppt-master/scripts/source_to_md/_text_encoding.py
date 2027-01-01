@@ -62,6 +62,15 @@ def declared_html_charset(raw: bytes) -> str:
     return ""
 
 
+_NON_CHARSET_CODECS = frozenset({
+    "idna",
+    "punycode",
+    "raw-unicode-escape",
+    "undefined",
+    "unicode-escape",
+})
+
+
 def normalized_charset(label: str | None, *, html: bool) -> str:
     """Resolve a charset, keeping the HTML windows-1252 decoder distinct from Python cp1252."""
     label = (label or "").strip().strip("\"'").lower()
@@ -71,9 +80,11 @@ def normalized_charset(label: str | None, *, html: bool) -> str:
         return ""
     try:
         codec = codecs.lookup(label)
-    except LookupError:
+    except (LookupError, ValueError):
         return ""
-    return codec.name if getattr(codec, "_is_text_encoding", True) else ""
+    if not getattr(codec, "_is_text_encoding", True) or codec.name in _NON_CHARSET_CODECS:
+        return ""
+    return codec.name
 
 
 def decode_charset(raw: bytes, charset: str, errors: str = "strict") -> str:
