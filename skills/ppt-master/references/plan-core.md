@@ -154,7 +154,7 @@ One communication `mode` ([`modes/_index.md`](./modes/_index.md)) and one `visua
 
 ### 6.1 Color
 
-Precedence: user/brand → active template → project-specific proposal ([`shared-standards-core.md`](./shared-standards-core.md) §6 for contrast). Industry anchors (`scripts/config.py`) and polarity ramps are recall aids only; brand identities come from a Brand/Deck workspace. Anchor core semantic roles and the reusable status and neutral tiers the style needs, pairing body, secondary, and emphasis colors with each recurring light or dark background so hierarchy and contrast survive polarity shifts. Leave local paint choices to Executor.
+Follow user/brand → active template → proposal from subject, materials and mood. Brand identities come from a Brand/Deck workspace. Favor one or two leads over neutrals. Explore tonal depth, RYB neighbors or a small complementary accent. Keep status hues meaningful and stable. Pair body, secondary and emphasis inks with each recurring ground ([`shared-standards-core.md`](./shared-standards-core.md) §6). Executor chooses local paints.
 
 ### 6.2 Typography
 

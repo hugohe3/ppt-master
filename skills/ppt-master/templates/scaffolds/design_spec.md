@@ -50,10 +50,10 @@ sections and subsections (Reference). Use compile-lock after authoring.
 ### Color Scheme
 | Role | HEX | Purpose |
 | --- | --- | --- |
-| Background | #FFFFFF | Primary canvas |
-| Primary | #1E2A38 | Main structural color |
-| Accent | #B85C38 | Primary highlight |
-| Body text | #1D2430 | Primary copy |
+| Background | [HEX] | Primary canvas |
+| Primary | [HEX] | Main structural color |
+| Accent | [HEX] | Primary highlight |
+| Body text | [HEX] | Primary copy |
 
 ## IV. Typography System (Reference)
 - **Title stack**: [PPT-safe stack]

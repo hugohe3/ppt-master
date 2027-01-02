@@ -74,16 +74,17 @@ Append ` (Reference)` to open sections (§III–§VII, unrestricted §IX, §X) o
 ### Color Scheme
 | Role | HEX | Purpose |
 | --- | --- | --- |
-| Background | #F8F6F1 | Primary canvas |
-| Secondary background | #EFECE5 | Secondary surface |
-| Primary | #1E2A38 | Main structural color |
-| Accent | #B85C38 | Primary highlight |
-| Secondary accent | #4A6670 | Secondary highlight |
-| Body text | #1D2430 | Primary copy |
-| Secondary text | #5B6470 | Captions and annotations |
-| Divider | #D7D2C8 | Hairlines and rules |
+| Background | <confirmed HEX> | Primary canvas |
+| Secondary background | <confirmed HEX> | Secondary surface |
+| Primary | <confirmed HEX> | Main structural color |
+| Accent | <confirmed HEX> | Primary highlight |
+| Secondary accent | <confirmed HEX> | Secondary highlight |
+| Body text | <confirmed HEX> | Primary copy |
+| Secondary text | <confirmed HEX> | Captions and annotations |
+| Divider | <confirmed HEX> | Hairlines and rules |
 ```
 
+- Supply actual `#RRGGBB` values.
 - Custom directions add `Mode Behavior` or `Visual Style Behavior`, with `Mode References` or `Visual Style References` for adopted catalog bases. Record only requested restrictions.
 - Put restricted `image_strategy` under `### AI Image Strategy` even without planned AI rows. Write `- **Image Rendering**: <preset-id | custom>`, adding `Image Rendering Behavior` for `custom` and `Image Rendering References` for adopted bases. Use `### AI Image Strategy (Reference)` for an open proposal.
 

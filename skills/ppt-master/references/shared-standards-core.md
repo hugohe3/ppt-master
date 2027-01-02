@@ -99,6 +99,6 @@ Post-processing and export belong to [`generate-pptx.md`](../workflows/generate-
 
 Applies whenever no explicit user, template, or locked visual-style rule overrides it:
 
-- **Contrast & legibility** — Keep body contrast ≥ 4.5:1 on the actual background. Never rely on color alone for critical distinctions. Size text for the viewing distance and reflow crowded content.
+- **Contrast & legibility** — Body contrast ≥ 4.5:1 on actual grounds. Check grayscale hierarchy. Pair critical color cues with labels or form. Size for viewing distance. Reflow crowded text.
 - **Natural & multilingual wrapping**: break lines at natural phrase boundaries. Unspaced scripts (Thai, Lao, Khmer, Myanmar) break only at chosen word boundaries (never inserting spaces/ZWSP; keep native table cells single-line) and use extra leading alongside stacked-mark scripts (e.g. Vietnamese). Right-to-left lines keep one direction or start and end with RTL letters so preview and PowerPoint order match.
 - **Localization**: match digit grouping, decimals, quotation marks, and unit spacing consistently to the deck's content language.
