@@ -1059,6 +1059,135 @@ class LayoutTests(unittest.TestCase):
             self.assertEqual(recall(list(args)), 0)
         return json.loads(out.getvalue())
 
+    def test_preview_prefers_native_renderer_and_preserves_page_scale_and_json(self) -> None:
+        args = ("--page", "studio:145", "--frame", "0", "0", "1280", "720")
+        svg = self.root / "native.svg"
+        png = self.root / "native.png"
+
+        def render(payload, out, size, scale, bg):
+            self.assertEqual(payload, svg.read_bytes())
+            self.assertEqual((size, scale, bg), ((480, 310), 2, None))
+            Image.new("RGB", (960, 620), "red").save(out)
+
+        with patch("svg_draft._render_png", side_effect=render) as raster, \
+                patch("composition_recall._pillow_preview") as fallback, redirect_stderr(StringIO()) as err:
+            page = self._recall_json(*args, "--preview", str(svg))
+            self.assertEqual(self._recall_json(*args, "--preview", str(png)), page)
+        raster.assert_called_once()
+        fallback.assert_not_called()
+        self.assertEqual(err.getvalue(), "")
+        with Image.open(png) as image:
+            self.assertEqual(image.size, (960, 620))
+            self.assertEqual(image.getpixel((0, 0)), (255, 0, 0))
+
+    def test_pillow_preview_preserves_catalog_curves_gaps_bars_and_labels(self) -> None:
+        from composition_recall import _BUILTIN_STUDIES, _preview
+
+        rows = []
+        for name, pages in (("studio", (145, 271, 391, 413)), ("creative", (3,)), ("business", (31,))):
+            catalog = {r["page"]: r for r in read_catalog(_BUILTIN_STUDIES / f"{name}.regions.json")}
+            rows.extend(catalog[page] for page in pages)
+        target = self.root / "sheet.png"
+        missing = RuntimeError("Install rsvg-convert or cairosvg with Cairo to preview SVG fragments")
+        with patch("svg_draft._render_png", side_effect=missing), redirect_stderr(StringIO()) as err:
+            _preview(target, rows, None)
+        self.assertEqual(len(err.getvalue().splitlines()), 1)
+        self.assertRegex(err.getvalue(), "Pillow.*rsvg-convert.*cairosvg")
+        with Image.open(target) as image:
+            self.assertEqual((image.format, image.size), ("PNG", (1440, 620)))
+            self.assertEqual(image.getpixel((0, 0)), (244, 242, 236))
+            self.assertEqual(image.getpixel((54, 112)), (195, 85, 42))
+            # The narrow bar picks up a little white from the Lanczos filter.
+            for channel, expected in zip(image.getpixel((54, 78)), (29, 48, 44)):
+                self.assertAlmostEqual(channel, expected, delta=3)
+            # Check on both sides of each contour, including the radial hubs and winding band.
+            for i, (inside, outside) in enumerate((
+                ((226, 60), (265, 35)), ((145, 140), (40, 150)), ((218, 140), (115, 140)),
+                ((132, 80), (132, 165)), ((404, 120), (290, 120)), ((204, 112), (270, 112)),
+            )):
+                x, y = i % 3 * 480, i // 3 * 310
+                with self.subTest(card=i):
+                    self.assertEqual(image.getpixel((x + inside[0], y + inside[1])), (23, 114, 109))
+                    self.assertEqual(image.getpixel((x + outside[0], y + outside[1])), (255, 255, 255))
+                    label = image.crop((x + 10, y + 274, x + 450, y + 304))
+                    self.assertLess(label.getextrema()[0][0], 100)
+
+    def test_preview_font_uses_only_local_sources_and_legacy_pillow_default(self) -> None:
+        from composition_recall import _preview_font
+
+        cached = self.root / "inter.ttf"
+        with patch("PIL.ImageFont.truetype", side_effect=[OSError, OSError, OSError, "cached"]) as load, \
+                patch("font_assets.get_cached_font_path", return_value=cached) as lookup:
+            self.assertEqual(_preview_font(26), "cached")
+            lookup.assert_called_once_with("Inter", allow_download=False)
+            self.assertEqual(load.call_args.args, (cached, 26))
+        with patch("PIL.ImageFont.truetype", side_effect=OSError), \
+                patch("font_assets.get_cached_font_path", return_value=None), \
+                patch("PIL.ImageFont.load_default", side_effect=[TypeError, "bitmap"]):
+            self.assertEqual(_preview_font(26), "bitmap")
+
+    def test_pillow_preview_primitives_smooth_curves_and_compound_fill(self) -> None:
+        from composition_recall import _pillow_preview
+
+        root = ET.fromstring("""
+        <svg width="480" height="310"><rect fill="#F4F2EC"/>
+          <svg x="10" y="10" width="460" height="260" viewBox="0 0 460 260">
+            <rect width="460" height="260" fill="white"/>
+            <rect width="80" height="80" rx="40" ry="20" fill="red"/>
+            <circle cx="130" cy="40" r="38" fill="red"/>
+            <ellipse cx="220" cy="40" rx="40" ry="20" fill="red"/>
+            <polygon points="270,80 310,0 350,80" fill="red"/>
+            <polyline points="360,80 400,0 440,80" fill="red" stroke="blue" stroke-width="2"/>
+            <path fill="red" d="m0 130 c0 -60 40 -60 40 0 s40 60 40 0 v50 H0 z"/>
+            <path fill="red" d="M90 130 Q110 50 130 130 T170 130 L170 180 h-80 Z"/>
+            <path fill="red" d="M180 130 a40 30 0 1 1 80 0 A40 30 0 1 1 180 130Z"/>
+            <rect x="270" y="100" width="80" height="80" fill="blue"/>
+            <path fill="red" fill-rule="evenodd" d="M270 100h80v80h-80z m20 20h40v40h-40z"/>
+            <path fill="red" d="M360 100h80v80h-80z M380 120v40h40v-40z"/>
+            <path fill="red" d="M360 190h80v60h-80z M380 200h40v40h-40z"/>
+          </svg>
+          <text x="10" y="292" font-size="13" fill="black">Test</text>
+        </svg>""")
+        with Image.open(BytesIO(_pillow_preview(root))) as image:
+            card = image.crop((10, 10, 470, 270))
+            for point in ((40, 40), (130, 40), (220, 40), (310, 40), (400, 40),
+                          (20, 110), (110, 110), (220, 110), (280, 140), (370, 140), (400, 220)):
+                self.assertEqual(card.getpixel(point), (255, 0, 0), point)
+            for point in ((4, 4), (96, 6), (220, 8), (276, 12), (366, 12),
+                          (60, 150), (150, 150), (186, 104), (400, 140)):
+                self.assertEqual(card.getpixel(point), (255, 255, 255), point)
+            self.assertEqual(card.getpixel((310, 140)), (0, 0, 255))
+
+    def test_preview_uses_guarded_svg_sibling_only_if_pillow_also_fails(self) -> None:
+        args = ("--page", "studio:391", "--frame", "0", "0", "1280", "720")
+        png = self.root / "fallback.png"
+        svg = png.with_suffix(".svg")
+        missing = RuntimeError("Install rsvg-convert or cairosvg with Cairo to preview SVG fragments")
+        with patch("svg_draft._render_png", side_effect=missing):
+            with patch.dict(sys.modules, {"PIL": None}), redirect_stderr(StringIO()) as err:
+                page = self._recall_json(*args, "--preview", str(png))
+            self.assertEqual(page["page"], 391)
+            self.assertFalse(png.exists())
+            self.assertIn(str(svg), err.getvalue())
+            self.assertEqual(len(err.getvalue().splitlines()), 1)
+            self.assertIn("studio:391", ET.parse(svg).findtext("{*}text"))
+            before = svg.read_bytes()
+            with patch("PIL.Image.new", side_effect=OSError("Pillow failed")), \
+                    redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+                other = self.root / "other.png"
+                self.assertEqual(recall([*args, "--preview", str(other)]), 0)
+                self.assertEqual(other.with_suffix(".svg").read_bytes(), before)
+                self.assertEqual(recall([*args, "--preview", str(png)]), 1)
+                self.assertEqual(svg.read_bytes(), before)
+                link = self.root / "linked.svg"
+                try:
+                    link.symlink_to(self.root / "missing.svg")
+                except OSError:
+                    self.skipTest("Symlinks unavailable")
+                self.assertEqual(recall([*args, "--preview", str(link.with_suffix(".png"))]), 1)
+                self.assertTrue(link.is_symlink())
+                self.assertFalse(link.exists())
+
     def test_motion_recall_reports_main_slots_and_distinguishes_repeated_instances(self) -> None:
         for kind, expected in (
             ("carousel", {"studio:391": ([1, 2, 3, 4, 5, 6], 1), "studio:113": ([2, 4, 6, 5, 3], 6)}),

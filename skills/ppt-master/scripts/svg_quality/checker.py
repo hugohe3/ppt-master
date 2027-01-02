@@ -3157,7 +3157,9 @@ class SVGQualityChecker:
             if viewbox and viewbox[2] > 0 and viewbox[3] > 0
             else (0.0, 0.0, 1280.0, 720.0)
         )
+        handles = (item.strip() for item in root.get('data-pptx-studies', '').split(','))
         result['info']['carrier_receipt'] = {
+            'studies': list(dict.fromkeys(handle for handle in handles if handle)),
             'text_elements': text_count,
             'images': image_receipt,
             'icons': icon_count,
@@ -12740,6 +12742,7 @@ class SVGQualityChecker:
             'text_effects': 0,
         })
         pages_with = Counter({
+            'studies': 0,
             'images': 0,
             'shaped_clips': 0,
             'icons': 0,
@@ -12758,6 +12761,7 @@ class SVGQualityChecker:
         native_objects: Counter[str] = Counter()
         image_fit_modes = Counter({'meet': 0, 'slice': 0, 'none': 0})
         image_frame_shares: List[float] = []
+        study_handles: List[str] = []
 
         basic_presets = _CONNECTOR_PRESET_TYPES | {'rect', 'roundRect', 'ellipse'}
         expressive_preset_names: Counter[str] = Counter()
@@ -12788,6 +12792,9 @@ class SVGQualityChecker:
             preset_names.update(geometry['preset_names'])
             native_objects.update(native)
 
+            if receipt.get('studies'):
+                pages_with['studies'] += 1
+                study_handles.extend(receipt['studies'])
             if images['placements']:
                 pages_with['images'] += 1
                 image_frame_shares.append(images['max_frame_share'])
@@ -12834,6 +12841,7 @@ class SVGQualityChecker:
             'pages': len(checked),
             'totals': dict(totals),
             'pages_with': dict(pages_with),
+            'studies': {'pages': pages_with['studies'], 'handles': list(dict.fromkeys(study_handles))},
             'framing': framing_summary,
             'relationship_pages': relationships['named'] if relationships is not None else None,
             'relationship_none_pages': relationships['none'] if relationships is not None else None,
@@ -12896,6 +12904,13 @@ class SVGQualityChecker:
             f"  Pages: {receipt['pages']} | text: {totals['text_elements']} | "
             f"images: {totals['image_placements']} | icons: {totals['icons']}"
         )
+        studies = receipt['studies']
+        handles = studies['handles']
+        sample = ', '.join(handles[:6])
+        if len(handles) > 6:
+            sample += f", +{len(handles) - 6} more"
+        unit = 'page' if studies['pages'] == 1 else 'pages'
+        print(f"  Studies: {studies['pages']} {unit}" + (f" ({sample})" if sample else ""))
         if receipt['relationship_pages'] is not None:
             print(
                 f"  Relationship pages: {receipt['relationship_pages']} (checked §IX slides) | "

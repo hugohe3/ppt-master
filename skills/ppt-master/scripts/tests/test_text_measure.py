@@ -579,8 +579,8 @@ class TextMeasureTests(unittest.TestCase):
 
     def test_missing_glyph_falls_back_for_its_cluster_only(self) -> None:
         for weight, expected in (
-            ('400', [0.667, 0.55, 0.2222]),
-            ('bold', [0.7222, 0.55 * 1.05, 0.2778]),
+            ('400', [0.667, 0.76, 0.2222]),
+            ('bold', [0.7222, 0.76 * 1.05, 0.2778]),
         ):
             with self.subTest(weight=weight):
                 self.assertEqual(
@@ -1224,6 +1224,41 @@ class CjkMixedWrapRegressionTests(unittest.TestCase):
             estimate_text_width('Ш', 18.0),
             estimate_text_width('І', 18.0),
         )
+
+    def test_greek_letter_widths_distinguish_case_and_shape(self) -> None:
+        letters = 'ΙΒΜΩΨΦΘΔΠΣΞιτςβμωψφπηνχ'
+        widths = dict(zip(letters, estimate_text_cluster_widths(letters, 20)))
+        self.assertLess(widths['Ι'], widths['Β'])
+        self.assertGreater(widths['Β'], widths['β'])
+        for letter in 'ΜΩΨΦΘΔΠΣΞ':
+            self.assertGreater(widths[letter], widths['Β'])
+        for letter in 'ιτς':
+            self.assertLess(widths[letter], widths['β'])
+        for letter in 'μωψφπηνχ':
+            self.assertGreater(widths[letter], widths['β'])
+
+    def test_greek_accents_do_not_add_advance(self) -> None:
+        accented = 'ΆΈΉΊΌΎΏάέήίόύώϊϋΐΰἎᾧῗὯα\u0313\u0301ω\u0345'
+        plain = 'ΑΕΗΙΟΥΩαεηιουωιυιυΑωιΩαω'
+        for family in ('Inter', 'Source Serif 4'):
+            with self.subTest(family=family):
+                self.assertEqual(
+                    estimate_text_cluster_widths(accented, 20, '700', font_family=family),
+                    estimate_text_cluster_widths(plain, 20, '700', font_family=family),
+                )
+                self.assertEqual(estimate_text_cluster_widths('\u0313\u0301', 20, font_family=family), [0.0])
+
+    def test_greek_heading_tracks_font_advances_before_headroom(self) -> None:
+        heading = 'ΜΗΧΑΝΙΣΜΟΣ ΑΝΤΙΚΥΘΗΡΩΝ'
+        # Unkerned advances in em at each variable font's default optical size.
+        for family, regular, bold in (
+            ('Inter', 14.746, 15.149),
+            ('Source Serif 4', 14.281, 14.352),
+        ):
+            for weight, expected in (('400', regular), ('700', bold)):
+                with self.subTest(family=family, weight=weight):
+                    raw = measure_text(heading, size=32, family=family, weight=weight, include_headroom=False)
+                    self.assertAlmostEqual(raw / 32, expected, delta=expected * 0.09)
 
     def test_unicode_roman_numerals_do_not_underestimate_multi_glyph_width(self):
         from svg_to_pptx.drawingml.utils import estimate_text_width

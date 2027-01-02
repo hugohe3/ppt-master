@@ -1283,6 +1283,66 @@ class QuickVerifyTests(unittest.TestCase):
         self.assertTrue(summary.get("truncated"))
         self.assertTrue(summary["checker"]["warning_summary"][0]["sample"].endswith("…"))
 
+    def test_recall_previews_without_studies_are_only_informational(self) -> None:
+        analysis = self.project / "analysis"
+        analysis.mkdir()
+        for name in ("recall_cover.png", "SECTION_RECALL.SVG", "composition-preview.png",
+                     "image_analysis.csv", "source_profile.json", "recall.json", "photo.png"):
+            (analysis / name).touch()
+        (analysis / "recall_folder.png").mkdir()
+        summary = self._json("--skip-preview")
+        self.assertEqual(summary["studies"]["recall_previews"], 3)
+        self.assertEqual(summary["studies"]["pages"], 0)
+        self.assertEqual(summary["studies"]["handles"], [])
+        self.assertIn("content or fidelity", summary["studies"]["advisory"])
+        self.assertEqual(summary["checker"]["warnings"], 0)
+        self.assertEqual(summary["checker"]["errors"], 0)
+        self.assertEqual(summary["delivery"]["blockers"], 0)
+        with patch("project_management.quick_verify._verify", return_value=summary):
+            text = self._cli("--skip-preview")
+        self.assertIn("[STUDIES] pages=0 recall_previews=3", text)
+        self.assertIn(summary["studies"]["advisory"], text)
+
+    def test_study_receipt_tracks_root_handles_without_draft_warnings(self) -> None:
+        analysis = self.project / "analysis"
+        analysis.mkdir()
+        (analysis / "recall_toc.svg").touch()
+        self.slide.write_text(
+            _SVG.replace("<svg ", '<svg data-pptx-studies="studio:145,C077,studio:145" '), encoding="utf-8",
+        )
+        summary = self._json("--skip-preview")
+        self.assertEqual(summary["studies"], {"pages": 1, "handles": ["studio:145", "C077"], "recall_previews": 1})
+        self.assertEqual(summary["checker"]["warnings"], 0)
+        self.assertEqual(summary["checker"]["errors"], 0)
+        self.assertEqual(summary["postflight"]["warnings"], [])
+        self.assertEqual(summary["delivery"]["blockers"], 0)
+        with patch("project_management.quick_verify._verify", return_value=summary):
+            self.assertIn("[STUDIES] pages=1 recall_previews=1 handles=studio:145, C077", self._cli("--skip-preview"))
+
+    def test_study_samples_yield_to_diagnostics_and_delivery_under_utf8_budget(self) -> None:
+        from project_management.quick_verify import _json_receipt
+
+        handles = [f"研究資料:{i}" for i in range(500)]
+        for studies in ({"pages": 10, "handles": handles}, {"pages": 0, "handles": [], "advisory": "提" * 900}):
+            summary = {
+                "status": "passed", "publish_command": "--publish-draft", "studies": dict(studies, recall_previews=4),
+                "checker": {"warning_summary": [{"rule": "layout", "files": ["01.svg", "02.svg"]}]},
+                "delivery": {"fonts": {"sample": "missing glyphs"}},
+            }
+            raw = _json_receipt(summary)
+            self.assertLess(len(raw.encode("utf-8")) + 1, 2400)
+            result = json.loads(raw)
+            self.assertTrue(result["truncated"])
+            self.assertEqual(result["studies"]["pages"], studies["pages"])
+            self.assertEqual(result["studies"]["recall_previews"], 4)
+            self.assertNotIn("advisory", result["studies"])
+            kept = result["studies"]["handles"]
+            self.assertLess(len(kept), len(handles))
+            self.assertEqual(kept, handles[:len(kept)])
+            self.assertEqual(result["checker"]["warning_summary"][0]["files"], ["01.svg", "02.svg"])
+            self.assertEqual(result["delivery"]["fonts"]["sample"], "missing glyphs")
+            self.assertEqual(result["publish_command"], "--publish-draft")
+
     def test_check_surfaces_compact_framing_telemetry_when_present(self) -> None:
         from project_management.quick_verify import _check
 

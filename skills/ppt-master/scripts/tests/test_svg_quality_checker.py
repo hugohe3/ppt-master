@@ -504,6 +504,8 @@ class ReleaseQualityReceiptTests(unittest.TestCase):
             self.assertNotIn('files', receipt)
             self.assertNotIn('diagnostics', receipt)
             self.assertEqual(receipt['carriers']['pages'], 1)
+            self.assertEqual(receipt['carriers']['pages_with']['studies'], 0)
+            self.assertEqual(receipt['carriers']['studies'], {'pages': 0, 'handles': []})
             for name in ('icons', 'preset_shapes'):
                 self.assertEqual(receipt['carriers']['totals'][name], 0)
             for name in ('chart', 'table'):

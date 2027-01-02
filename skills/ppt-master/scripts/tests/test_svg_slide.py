@@ -372,6 +372,68 @@ class PageTests(unittest.TestCase):
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 Slide(**kwargs)
 
+    def test_studies_record_placements_and_clips_in_first_use_order(self) -> None:
+        Image.new("RGB", (800, 400)).save(self.images / "lake.png")
+        creative = self.slide.study("creative.regions.json", page=77)
+        studio = self.slide.study("studio:0145")
+        self.assertNotIn("data-pptx-studies", ET.fromstring(self.slide.render()).attrib)
+
+        studio.photos("lake.png", slots=[1], group="opening")
+        self.assertEqual(ET.fromstring(self.slide.render()).get("data-pptx-studies"), "studio:145")
+        _, frame = creative.photo("lake.png", group="detail", slot=2)
+        self.assertEqual(frame, creative.slots["picture-2"].box)
+        self.assertEqual(ET.fromstring(self.slide.render()).get("data-pptx-studies"), "studio:145,C077")
+        self.assertTrue(self.slide.study("business:527").clip(1))
+        self.assertTrue(self.slide.study("C77").clip("picture-2"))
+        self.assertTrue(studio.clip(1))
+        self.assertEqual(self.check_page().get("data-pptx-studies"), "studio:145,C077,B527")
+
+    def test_custom_study_records_only_materialized_geometry(self) -> None:
+        Image.new("RGB", (800, 400)).save(self.images / "lake.png")
+        row = dict(page=9, job="overview", images=1, items=1, charts=0, objects={},
+                   regions=[["picture", 100, 100, 800, 800]])
+        path = self.project / "local.regions.json"
+        path.write_text(json.dumps([row]), encoding="utf-8")
+        study = self.slide.study(path, page=9)
+        self.assertIsNone(study.clip(1))
+        with self.assertRaises(ValueError):
+            study.clip(2)
+        self.assertNotIn("data-pptx-studies", ET.fromstring(self.slide.render()).attrib)
+        study.photo("lake.png", group="scene")
+        self.assertEqual(self.check_page().get("data-pptx-studies"), "local:9")
+        extra = self.project / "detail,west.json"
+        extra.write_text(json.dumps([dict(row, clips={"picture-1": "ellipse"})]), encoding="utf-8")
+        self.assertEqual(self.slide.study(extra, page=9).clip(1), "ellipse")
+        self.assertEqual(ET.fromstring(self.slide.render()).get("data-pptx-studies"), "local:9,detail%2Cwest:9")
+
+    def test_failed_study_placement_preserves_existing_provenance(self) -> None:
+        Image.new("RGB", (800, 400)).save(self.images / "lake.png")
+        study = self.slide.study("studio:145")
+        before = self.slide.render()
+        with self.assertRaisesRegex(ValueError, "slot=N"):
+            study.photo("lake.png", group="first")
+        with self.assertRaises(FileNotFoundError):
+            study.photos(["lake.png", "missing.png"], slots=[1, 2], ids=["first", "second"])
+        self.assertEqual(self.slide.render(), before)
+        self.slide.study("C077").photo("lake.png", slot=1, group="first")
+        before = self.slide.render()
+        with self.assertRaises(FileNotFoundError):
+            study.photo("missing.png", group="second", slot=2)
+        self.assertEqual(self.slide.render(), before)
+        study.photo("lake.png", group="second", slot=2)
+        self.assertEqual(ET.fromstring(self.slide.render()).get("data-pptx-studies"), "C077,studio:145")
+
+    def test_study_cycle_records_only_on_successful_placement(self) -> None:
+        Image.new("RGB", (800, 400)).save(self.images / "lake.png")
+        study = self.slide.study("studio:453")
+        items = [dict(id="left", file="lake.png"), dict(id="right", file="missing.png")]
+        with self.assertRaises(FileNotFoundError):
+            study.cycle(items)
+        self.assertNotIn("data-pptx-studies", ET.fromstring(self.slide.render()).attrib)
+        items[1]["file"] = "lake.png"
+        study.cycle(items)
+        self.assertEqual(ET.fromstring(self.slide.render()).get("data-pptx-studies"), "studio:453")
+
     def test_ids_empty_groups_and_explicit_bounds(self) -> None:
         for key in ("", " ", "bad id", "3d", "a/b", None):
             with self.subTest(key=key), self.assertRaises(ValueError):

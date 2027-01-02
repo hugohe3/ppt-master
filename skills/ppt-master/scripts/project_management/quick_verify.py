@@ -352,6 +352,16 @@ def _json_receipt(summary: dict) -> str:
             rows.pop()
             mark_truncated()
 
+    # Bound the sample before iterative trimming, even for a full catalog.
+    studies = summary.get("studies") or {}
+    if over_budget() and "advisory" in studies:
+        studies.pop("advisory")
+        mark_truncated()
+    if over_budget() and studies.get("handles"):
+        studies["handles"] = _take(studies["handles"], 6, summary)
+        output = encode()
+        trim(studies["handles"], 0)
+
     # Reference filenames are predictable from the page list and preview note.
     references = summary.get("chartex_svg_previews") or []
     if len(references) > 1 and over_budget():
@@ -370,6 +380,9 @@ def _json_receipt(summary: dict) -> str:
         mark_truncated()
     if over_budget() and "framing" in checker:
         checker.pop("framing")
+        mark_truncated()
+    if over_budget() and "studies" in summary:
+        summary.pop("studies")
         mark_truncated()
     if over_budget() and "sample" in fonts:
         fonts.pop("sample")
@@ -454,6 +467,22 @@ def _json_receipt(summary: dict) -> str:
     return output
 
 
+def _recall_preview_count(project: Path) -> int:
+    """Count named composition previews without requiring an accessible analysis directory."""
+    count = 0
+    try:
+        for path in (project / "analysis").glob("*"):
+            if path.suffix.lower() not in {".png", ".svg"}:
+                continue
+            stem = path.stem.lower().replace("-", "_")
+            preview = "recall" in stem or stem.startswith(("composition_preview", "composition_options"))
+            if preview and path.is_file():
+                count += 1
+    except OSError:
+        return 0
+    return count
+
+
 def _check(project: Path, summary: dict, mode_flags: tuple[str, ...]) -> None:
     if not (project / "svg_output").is_dir():
         raise RuntimeError(f"Expected a project with an svg_output directory at {project}")
@@ -470,6 +499,17 @@ def _check(project: Path, summary: dict, mode_flags: tuple[str, ...]) -> None:
     report = json.loads(path.read_text(encoding="utf-8"))
     counts = report["summary"]
     carriers = report["carrier_receipt"]
+    studies = carriers.get("studies") or {}
+    pages = studies.get("pages", 0)
+    previews = _recall_preview_count(project)
+    if pages or previews:
+        summary["studies"] = {
+            "pages": pages, "handles": studies.get("handles", []), "recall_previews": previews,
+        }
+        if previews and not pages:
+            summary["studies"]["advisory"] = (
+                "Recall previews exist with no declared studies. Check rejections for content or fidelity reasons."
+            )
     totals = {**carriers["totals"], **carriers.get("native_objects", {})}
     typo = report.get("typography") or {}
     summary["slide_count"] = counts["total"]
@@ -905,6 +945,14 @@ def run(args: argparse.Namespace) -> int:
                           f"slides={value['slides']} warning_categories={len(value['warning_categories'])}")
                     if value["warnings"]:
                         print("[POSTFLIGHT][WARNING] " + " | ".join(value["warnings"]))
+                    continue
+                if key == "studies":
+                    line = f"[STUDIES] pages={value['pages']} recall_previews={value['recall_previews']}"
+                    if value["handles"]:
+                        line += " handles=" + _truncate_text(", ".join(value["handles"]), 96)
+                    if value.get("advisory"):
+                        line += f" — {value['advisory']}"
+                    print(line)
                     continue
                 if key == "native_objects":
                     decl, exp = value["declared"], value["exported"]

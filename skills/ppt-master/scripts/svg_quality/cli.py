@@ -159,7 +159,7 @@ def _compact_receipt(
     blocking = categories["blocking"]["count"]
     carriers = {}
     for key, value in report["carrier_receipt"].items():
-        if isinstance(value, dict):
+        if isinstance(value, dict) and key != "studies":
             # Keep zero page counts and key capability totals visible at composition review.
             value = {
                 name: count for name, count in value.items()
@@ -168,6 +168,7 @@ def _compact_receipt(
                     and not isinstance(count, bool)
                     and (
                         (key == "framing" and name.endswith("_pages"))
+                        or (key == "pages_with" and name == "studies")
                         or (key == "totals" and name in _KEEP_ZERO_TOTALS)
                         or (key == "native_objects" and name in _KEEP_ZERO_NATIVE_OBJECTS)
                     )

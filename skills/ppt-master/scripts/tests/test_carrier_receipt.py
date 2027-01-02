@@ -50,11 +50,12 @@ class CarrierReceiptTests(unittest.TestCase):
         self.output.mkdir()
         self.checker = SVGQualityChecker()
 
-    def _page(self, name: str, body: str = RECT) -> Path:
+    def _page(self, name: str, body: str = RECT, *, studies: str = '') -> Path:
         page = self.output / name
+        provenance = f' data-pptx-studies="{studies}"' if studies else ''
         page.write_text(
             '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" '
-            'lang="en-US" data-pptx-page-role="content">'
+            f'lang="en-US" data-pptx-page-role="content"{provenance}>'
             f'<g id="module" data-pptx-bounds="0 0 400 400">{body}</g></svg>',
             encoding='utf-8',
         )
@@ -75,6 +76,30 @@ class CarrierReceiptTests(unittest.TestCase):
         with redirect_stdout(log):
             self.checker._print_carrier_receipt_summary()
         return log.getvalue()
+
+    def test_study_declarations_are_ordered_informational_and_invisible_to_export(self) -> None:
+        from svg_to_pptx.drawingml.converter import convert_svg_to_slide_shapes
+
+        page = self._page('01.svg')
+        original = convert_svg_to_slide_shapes(page, resource_root=self.root)[0]
+        declarations = [
+            (' studio:145, C077, ,studio:145,', ['studio:145', 'C077']),
+            ('C077,B012,custom:7', ['C077', 'B012', 'custom:7']),
+            (' , ', []),
+            ('', []),
+        ]
+        for index, (declaration, expected) in enumerate(declarations, 1):
+            path = self._page(f'{index:02d}.svg', studies=declaration)
+            result = self.checker.check_file(str(path))
+            self.assertEqual(result['errors'], [])
+            self.assertEqual(result['warnings'], [])
+            self.assertEqual(result['info']['carrier_receipt']['studies'], expected)
+        self.assertEqual(convert_svg_to_slide_shapes(page, resource_root=self.root)[0], original)
+        receipt = self.checker._carrier_receipt_summary()
+        self.assertEqual(receipt['scope'], 'informational-not-a-quota')
+        self.assertEqual(receipt['pages_with']['studies'], 2)
+        self.assertEqual(receipt['studies'], {'pages': 2, 'handles': ['studio:145', 'C077', 'B012', 'custom:7']})
+        self.assertIn('Studies: 2 pages (studio:145, C077, B012, custom:7)', self._console())
 
     def test_clips_count_visible_instances_and_distinct_pages(self) -> None:
         defs = (
@@ -231,6 +256,9 @@ class CarrierReceiptTests(unittest.TestCase):
         self.checker = SVGQualityChecker(quick_generate=True)
         self.checker.check_file(str(self._page('01.svg')))
         receipt = self.checker._carrier_receipt_summary()
+        self.assertEqual(receipt['studies'], {'pages': 0, 'handles': []})
+        self.assertEqual(receipt['pages_with']['studies'], 0)
+        self.assertIn('Studies: 0 pages', self._console())
         self.assertIsNone(receipt['relationship_pages'])
         self.assertIsNone(receipt['relationship_none_pages'])
         self.assertIsNone(receipt['relationship_unparsed_pages'])

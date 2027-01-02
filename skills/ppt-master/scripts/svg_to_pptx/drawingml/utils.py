@@ -3975,6 +3975,16 @@ _UNDECOMPOSED_BASE_LETTERS = str.maketrans('đĐłŁøØħĦ', 'dDlLoOhH')
 _CYRILLIC_WIDE_UPPER = frozenset('ЖМФШЩЪЫЮ')
 _CYRILLIC_NARROW = frozenset('ІЇії')
 _CYRILLIC_WIDE_LOWER = frozenset('жмфшщыю')
+# Group unaccented Greek letters by regular Inter and Source Serif 4 advances.
+# The cluster estimator applies the fallback weight adjustment once.
+_GREEK_LETTER_EMS = {
+    letter: em
+    for letters, em in (
+        ('Ι', 0.34), ('Μ', 0.90), ('ΦΨ', 0.84), ('ΗΘΝΟΠΩ', 0.76), ('ΔΞΣ', 0.69),
+        ('ι', 0.29), ('εζςτ', 0.50), ('αηθλμνπρσχ', 0.62), ('φψω', 0.76),
+    )
+    for letter in letters
+}
 # Precomposed Unicode Roman numerals (U+2160-U+217F) render at >=1.0em in CJK
 # fallback fonts and up to ~1.7em for multi-glyph numerals (Ⅶ/Ⅷ/Ⅻ) in Times/Georgia.
 _ROMAN_NUMERAL_EMS: dict[str, float] = {
@@ -4025,6 +4035,8 @@ def _estimate_character_width(ch: str, font_size: float) -> float:
             return font_size * 0.76
         return font_size * 0.58
     ch = _base_letter(ch)
+    if _GREEK_CHAR_RE.match(ch) and ch.isalpha():
+        return font_size * _GREEK_LETTER_EMS.get(ch, 0.65 if ch.isupper() else 0.56)
     if ch in 'mMwWOQ%':
         return font_size * 0.75
     if ch in 'iIlj!|':
@@ -4043,6 +4055,8 @@ def _estimate_grapheme_width(cluster: str, font_size: float) -> float:
         if ch not in {'\u200c', '\u200d'} and not _is_grapheme_extend(ch)
     ]
     if not bases:
+        if all(unicodedata.category(ch) == 'Mn' for ch in cluster):
+            return 0.0
         return font_size * 0.55
     if (
         len(bases) > 1

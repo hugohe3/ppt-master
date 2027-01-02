@@ -1055,6 +1055,12 @@ class Slide:
         """Fit a composition study handle ('studio:307', 'C077'), catalog+page, or local file to a frame."""
         return CompositionStudy(self, catalog, page=page, frame=frame)
 
+    def _record_study(self, handle: str) -> None:
+        """Append a successfully placed study or extracted contour once, in first-use order."""
+        current = self._root.get("data-pptx-studies", "")
+        if handle not in current.split(","):
+            self._root.set("data-pptx-studies", f"{current},{handle}" if current else handle)
+
     def _study_photos(self, layers, order, group, ids, *, morph_staging: bool = False):
         """Paint in original stacking order and return playback targets in source order."""
         if type(morph_staging) is not bool:

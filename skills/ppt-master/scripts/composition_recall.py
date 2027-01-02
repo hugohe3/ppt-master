@@ -18,7 +18,8 @@ Examples:
     python3 scripts/composition_recall.py --catalog studio.regions.json --page 380 --frame 0 0 1280 720
 
 Dependencies:
-    Local PPT Master authoring helpers for region geometry.
+    Local PPT Master authoring helpers for region geometry. PNG previews use
+    rsvg-convert, CairoSVG or Pillow. See scripts/docs/svg-pipeline.md.
 """
 
 from __future__ import annotations
@@ -1016,6 +1017,15 @@ def _study_handle(row) -> str | None:
     return None
 
 
+def _study_label(row: dict) -> str:
+    """Identify a preview or placed study without disclosing an external catalog path."""
+    handle = _study_handle(row)
+    if not handle:
+        stem = Path(str(row.get("catalog", ""))).stem.removesuffix(".regions")
+        handle = f"{stem}:{row['page']}" if stem else str(row["page"])
+    return handle.replace("%", "%25").replace(",", "%2C")
+
+
 def _study_prerequisites(row, photo_inputs: int | None) -> tuple[list[str], str | None]:
     """Surface material prerequisites and high-leverage local authoring tools before sourcing."""
     cue = (row.get("cue") or "").lower()
@@ -1788,6 +1798,7 @@ class CompositionStudy:
             frame = slide.canvas
         row = _study(load_study(catalog), page)
         self._slide, self._page, self._catalog = slide, page, [row]
+        self.handle = _study_label(row)
         self.panorama = row.get("panorama", False)
         self.cue = row.get("cue")
         self.family = row.get("family")
@@ -1801,11 +1812,14 @@ class CompositionStudy:
         self.texts = [self.slots[f"text-{i}"] for i, *_ in _reading_order(_windows(row, "text"))]
 
     def clip(self, slot: int | str) -> str | None:
-        """Return the slide-space SVG clip path or preset name for one picture slot's current .box."""
+        """Return a slide-space path or preset for the current slot box. A nonempty clip records study use."""
         key = f"picture-{slot}" if type(slot) is int else str(slot)
         if key not in self.slots or not key.startswith("picture-"):
             raise ValueError("Choose an existing picture slot number or 'picture-N' key")
-        return catalog_clips(self._catalog, self._page, {key: self.slots[key].box}).get(key)
+        clip = catalog_clips(self._catalog, self._page, {key: self.slots[key].box}).get(key)
+        if clip:
+            self._slide._record_study(self.handle)
+        return clip
 
     def cycle(self, items: Sequence[dict], *, step: int = 0, active_slot: int | None = None,
               slots: Sequence[int] | None = None, techniques: Sequence[str] = (), scale: float = 1,
@@ -1854,6 +1868,14 @@ class CompositionStudy:
         targets = self._paint_photos(bindings, None, ids, techniques, scale, morph_staging)
         return StudyCycle(active=ordered[slots.index(active_slot)], targets=targets, ids=ids,
                           files=tuple(source for _, source, _ in bindings))
+
+    def photo(self, source: str | Path, *, group: str, slot: int | None = None, **options) -> tuple[Group, Rect]:
+        """Place one photo in a numbered slot or the study's only main window."""
+        if slot is None:
+            if len(self.pictures) != 1:
+                raise ValueError("Choose one picture slot with slot=N")
+            slot = int(self.pictures[0].key.removeprefix("picture-"))
+        return self.photos(source, group=group, slots=[slot], **options)[0]
 
     def photos(self, sources: str | Path | Sequence[str | Path], *, group: str | None = None,
                ids: Sequence[str] | None = None, slots: Sequence[int] | None = None,
@@ -1987,7 +2009,9 @@ class CompositionStudy:
             layers.append((boxes[slot.key], source, settings))
         indices = {key: i for i, key in enumerate(boxes)}
         order = [indices[key] for key in self.slots if key in indices]
-        return self._slide._study_photos(layers, order, group, ids, morph_staging=morph_staging)
+        targets = self._slide._study_photos(layers, order, group, ids, morph_staging=morph_staging)
+        self._slide._record_study(self.handle)
+        return targets
 
 
 def _parse_aspects(groups: list[list[str]]) -> list[float]:
@@ -2017,6 +2041,126 @@ def _validate_preview_path(path: Path) -> None:
     reject_svg_symlinks(path)
     if path.suffix.lower() not in (".svg", ".png") or path.exists():
         raise ValueError("Choose a new .svg or .png preview path")
+
+
+def _preview_contours(shape):
+    """Flatten the exporter's normalized curves, retaining separate subpaths and open strokes."""
+    from svg_to_pptx.drawingml.paths import (
+        normalize_path_commands,
+        parse_svg_path,
+        parse_svg_points,
+        svg_path_to_absolute,
+    )
+    from svg_to_pptx.shape_boolean import _shape_commands
+
+    tag = shape.tag.rsplit("}", 1)[-1]
+    if tag == "polyline":
+        return [parse_svg_points(shape.get("points"))]
+    if tag == "path":
+        commands = normalize_path_commands(svg_path_to_absolute(parse_svg_path(shape.get("d"))))
+    else:
+        commands = _shape_commands(shape)
+
+    contours = []
+    for cmd in commands:
+        if cmd.cmd == "M":
+            points = [tuple(cmd.args)]
+            contours.append(points)
+        elif cmd.cmd == "L":
+            points.append(tuple(cmd.args))
+        elif cmd.cmd == "Z":
+            points.append(points[0])
+        elif cmd.cmd == "C":
+            x0, y0 = points[-1]
+            x1, y1, x2, y2, x3, y3 = cmd.args
+            for i in range(1, 33):
+                t = i / 32
+                u = 1 - t
+                points.append((
+                    u**3*x0 + 3*u*u*t*x1 + 3*u*t*t*x2 + t**3*x3,
+                    u**3*y0 + 3*u*u*t*y1 + 3*u*t*t*y2 + t**3*y3,
+                ))
+    return contours
+
+
+def _fill_preview_path(draw, contours, height, fill, evenodd):
+    """Fill spans between winding crossings without painting over earlier layers inside holes."""
+    crossings = [[] for _ in range(height)]
+    for points in contours:
+        # SVG closes open subpaths for the fill only. Count a shared vertex just once.
+        for (x1, y1), (x2, y2) in zip(points, points[1:] + points[:1]):
+            low, high = sorted((math.ceil(y1 - .5), math.ceil(y2 - .5)))
+            for y in range(max(0, low), min(height, high)):
+                x = x1 + (y + .5 - y1) * (x2 - x1) / (y2 - y1)
+                crossings[y].append((math.ceil(x - .5), 1 if y2 > y1 else -1))
+    for y, row in enumerate(crossings):
+        winding = left = 0
+        for right, delta in sorted(row):
+            if winding and right > left:
+                draw.line((left, y, right - 1, y), fill=fill)
+            winding += delta
+            if evenodd:
+                winding %= 2
+            left = right
+
+
+def _preview_font(size):
+    from PIL import ImageFont
+
+    from font_assets import get_cached_font_path
+
+    for name in ("DejaVuSans.ttf", "Arial.ttf", "LiberationSans-Regular.ttf", "Inter"):
+        try:
+            file = get_cached_font_path(name, allow_download=False) if name == "Inter" else name
+            if file:
+                return ImageFont.truetype(file, size)
+        except (ImportError, OSError, ValueError):
+            continue
+    try:
+        return ImageFont.load_default(size=size)
+    except TypeError:  # Pillow before 10.1
+        return ImageFont.load_default()
+
+
+def _pillow_preview(root) -> bytes:
+    """Paint just the generated contact sheet at 2x, using the same viewports, inks and labels."""
+    from io import BytesIO
+
+    from PIL import Image, ImageDraw
+
+    size = int(root.get("width")), int(root.get("height"))
+    background = root[0].get("fill")
+    sheet = Image.new("RGB", (2 * size[0], 2 * size[1]), background)
+    labels = ImageDraw.Draw(sheet)
+    font = _preview_font(2 * int(root.find("text").get("font-size")))
+    for node in root[1:]:
+        at = 2 * int(node.get("x")), 2 * int(node.get("y"))
+        if node.tag == "text":
+            labels.text(at, node.text, font=font, anchor="ls", fill=node.get("fill"))
+            continue
+        width, height = 2 * int(node.get("width")), 2 * int(node.get("height"))
+        _, _, w, h = map(float, node.get("viewBox").split())
+        scale = min(width / w, height / h)
+        dx, dy = (width - w * scale) / 2, (height - h * scale) / 2
+        card = Image.new("RGB", (width, height), background)
+        draw = ImageDraw.Draw(card)
+        for shape in node:
+            contours = [[(dx + x * scale, dy + y * scale) for x, y in points]
+                        for points in _preview_contours(shape)]
+            if len(contours) == 1 and shape.tag != "path":
+                draw.polygon(contours[0], fill=shape.get("fill"))
+            else:
+                rule = shape.get("fill-rule", shape.get("clip-rule"))
+                _fill_preview_path(draw, contours, height, shape.get("fill"), rule == "evenodd")
+            if stroke := shape.get("stroke"):
+                pen = max(1, round(float(shape.get("stroke-width")) * scale))
+                for points in contours:
+                    draw.line(points, fill=stroke, width=pen)
+        sheet.paste(card, at)
+    buffer = BytesIO()
+    lanczos = Image.Resampling.LANCZOS if hasattr(Image, "Resampling") else Image.LANCZOS
+    sheet.resize(size, lanczos).save(buffer, format="PNG")
+    return buffer.getvalue()
 
 
 def _preview(path, rows, frame):
@@ -2061,8 +2205,7 @@ def _preview(path, rows, frame):
                 area.append(shape)
         label = ET.SubElement(root, "text", x=str(x), y=str(y+282), fill="#17342F",
                               **{"font-family": "sans-serif", "font-size": "13"})
-        catalog = Path(str(row.get("catalog", ""))).name.removesuffix(".regions.json")
-        ref = row.get("study_id") or (f"{catalog}:{row['page']}" if catalog else str(row["page"]))
+        ref = _study_label(row)
         base = row.get("family") or row.get("method") or row["job"]
         contour = _silhouette_contour(row)
         suffix = f"{base} · {contour[0]}" if contour else base
@@ -2071,6 +2214,7 @@ def _preview(path, rows, frame):
         label.text = f"{index+1:02d}  /  {ref}  /  {suffix}"
     payload = ET.tostring(root, encoding="utf-8")
     path.parent.mkdir(parents=True, exist_ok=True)
+    notice = None
     if path.suffix.lower() == ".png":
         from svg_draft import _render_png
 
@@ -2079,16 +2223,22 @@ def _preview(path, rows, frame):
             try:
                 _render_png(payload, out, (width, height), 2 if len(rows) == 1 else 1, None)
             except RuntimeError as exc:
-                if "Install rsvg-convert or cairosvg" in str(exc):
-                    raise RuntimeError(
-                        f"PNG preview rasterizer unavailable ({exc}). "
-                        "Use --preview <file>.svg, omit --preview on non-vision hosts, "
-                        "or install rsvg-convert / cairosvg."
-                    ) from exc
-                raise RuntimeError(f"PNG preview rendering failed: {exc}") from exc
-            payload = out.read_bytes()
+                if "Install rsvg-convert or cairosvg" not in str(exc):
+                    raise RuntimeError(f"PNG preview rendering failed: {exc}") from exc
+                try:
+                    payload = _pillow_preview(root)
+                except Exception as fallback:
+                    path = path.with_suffix(".svg")
+                    _validate_preview_path(path)
+                    notice = f"Pillow preview unavailable ({type(fallback).__name__}). Wrote SVG preview to {path}"
+                else:
+                    notice = "Used Pillow wireframe fallback. Install rsvg-convert or cairosvg for higher fidelity."
+            else:
+                payload = out.read_bytes()
     with path.open("xb") as stream:
         stream.write(payload)
+    if notice:
+        print(notice, file=sys.stderr)
 
 
 def main(argv: list[str] | None = None) -> int:

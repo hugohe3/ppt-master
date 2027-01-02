@@ -760,21 +760,16 @@ class IntakeHardeningTests(unittest.TestCase):
             self.assertIn('rendering failed', str(ctx.exception))
             self.assertNotIn('rasterizer unavailable', str(ctx.exception))
 
-            with patch.object(
-                svg_draft, '_render_png',
-                side_effect=RuntimeError('Install rsvg-convert or cairosvg with Cairo to preview SVG fragments'),
-            ):
-                with self.assertRaises(RuntimeError) as ctx2:
-                    composition_recall._preview(Path(tmp) / 'missing.png', rows, None)
-                out, err = io.StringIO(), io.StringIO()
-                with redirect_stdout(out), redirect_stderr(err):
-                    rc = composition_recall.main([
-                        '--role', 'cover', '--tone', 'expressive', '--sample',
-                        '--seed', '1', '--preview', str(Path(tmp) / 'cli_missing.png'),
-                    ])
-            self.assertIn('rasterizer unavailable', str(ctx2.exception))
-            self.assertIn('.svg', str(ctx2.exception))
-            self.assertEqual(rc, 1)
-            self.assertIn('rasterizer unavailable', err.getvalue())
+            target = Path(tmp) / 'cli_missing.png'
+            with patch.object(svg_draft.shutil, 'which', return_value=None), \
+                    patch.dict('sys.modules', {'cairosvg': None}), \
+                    redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err:
+                rc = composition_recall.main([
+                    '--role', 'cover', '--tone', 'expressive', '--sample',
+                    '--seed', '1', '--preview', str(target),
+                ])
+            self.assertEqual(rc, 0, err.getvalue())
+            self.assertTrue(target.read_bytes().startswith(b'\x89PNG'))
+            self.assertIn('Pillow', err.getvalue())
             emitted = json.loads(out.getvalue())
             self.assertEqual(len(emitted), 9)
