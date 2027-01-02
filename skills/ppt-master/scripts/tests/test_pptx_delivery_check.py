@@ -950,10 +950,17 @@ class DeliveryTests(unittest.TestCase):
                     self.assertEqual((finding["slides"], finding["total_targets"]), ([1], 31))
 
     def test_optional_pdf_dependency(self) -> None:
+        self.pdf.write_bytes(b"rendered bytes")
         with patch.dict(sys.modules, {"pymupdf": None, "fitz": None}):
-            report = self._cli("--pdf", str(self.pdf), "--json")
+            report = self._cli("--pdf", str(self.pdf), "--json", "--receipt-out", str(self.receipt))
         self.assertEqual(report["checks"]["pdf"]["status"], "skipped")
         self.assertEqual(report["issues"][0]["code"], "pdf_unavailable")
+        receipt = json.loads(self.receipt.read_bytes())
+        self.assertEqual(receipt["pdf_sha256"], hashlib.sha256(self.pdf.read_bytes()).hexdigest())
+        for result in (report, receipt):
+            self.assertFalse(result["pdf_checked"])
+            self.assertFalse(result["odp_checked"])
+            self.assertNotIn("pdf_slide_indices", result)
 
     def _render(
         self, text: str, *fragments: tuple[int, int, str, str],
@@ -1132,6 +1139,50 @@ class DeliveryTests(unittest.TestCase):
         report = self._cli("--pdf", str(self.pdf), status=1)
         self._blocked(report, "pdf_page_count_mismatch")
         self._blocked(report, "pdf_replacement_character")
+
+    def test_pdf_skips_hidden_first_middle_and_last_in_presentation_order(self) -> None:
+        self._motion_deck(pages=5)
+        with zipfile.ZipFile(self.deck) as archive:
+            parts = {name: archive.read(name) for name in archive.namelist()}
+        # Swap the first two physical slide parts. Only slide1.xml has required text.
+        parts["ppt/_rels/presentation.xml.rels"] = _rels(
+            ("page", "slide", "slides/slide2.xml"), ("page2", "slide", "slides/slide1.xml"),
+            *((f"page{i}", "slide", f"slides/slide{i}.xml") for i in (3, 4, 5)),
+        )
+        for i in (2, 3, 5):
+            part = f"ppt/slides/slide{i}.xml"
+            parts[part] = parts[part].replace(b"<p:sld ", b'<p:sld show="false" ')
+        self.deck.write_bytes(_archive(parts))
+        self._render("Revenue", pages=2)
+        args = ("--pdf", str(self.pdf))
+        full = self._cli(*args)
+        compact = self._cli(*args, "--pdf-page-scope", "visible", "--json", "--receipt-out", str(self.receipt))
+        for result in (full, compact, json.loads(self.receipt.read_bytes())):
+            self.assertEqual(result["page_scope"], "visible")
+            self.assertEqual(result["pdf_page_count"], 2)
+            self.assertEqual(result["pdf_slide_indices"], [2, 4])
+            self.assertTrue(result["pdf_checked"])
+            self.assertFalse(result["odp_checked"])
+        self.assertEqual(full["motion"]["object_animations"]["timing_slides"], [2])
+        self._blocked(self._cli(*args, "--pdf-page-scope", "all", status=1), "pdf_page_count_mismatch")
+        self._render("Wrong text", pages=2)
+        missing, = self._cli(*args, status=1)["errors"]
+        self.assertEqual(missing["code"], "pdf_missing_text")
+        self.assertEqual((missing["page"], missing["slide_index"]), (1, 2))
+        self._render("Revenue", pages=3)
+        mismatch = self._cli(*args, status=1)
+        self._blocked(mismatch, "pdf_page_count_mismatch")
+        self.assertNotIn("pdf_slide_indices", mismatch)
+
+    def test_visible_scope_rejects_pdf_including_hidden_slides(self) -> None:
+        self._change(_SLIDE, "<p:sld ", '<p:sld show="0" ')
+        self._render("Revenue")
+        args = ("--pdf", str(self.pdf), "--pdf-page-scope")
+        self._blocked(self._cli(*args, "visible", status=1), "pdf_page_count_mismatch")
+        for scope in ("auto", "all"):
+            report = self._cli(*args, scope)
+            self.assertEqual(report["page_scope"], "all")
+            self.assertEqual(report["pdf_slide_indices"], [1])
 
     def _themed_arch_deck(
         self, color_xml: str, *, clr_map_ovr: str = "", layout_override: str = "",

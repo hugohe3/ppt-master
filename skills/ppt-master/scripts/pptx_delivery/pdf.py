@@ -417,14 +417,19 @@ def _check_page(
     errors,
     page,
     advisories,
+    *,
+    slide_index: int | None,
     palette: ColorPalette | None = None,
 ) -> None:
+    location = {"page": index}
+    if slide_index is not None:
+        location["slide_index"] = slide_index
     replacements = sum(word[4].count("\ufffd") for word in words)
     if replacements:
         errors.append(issue(
             "pdf_replacement_character",
             f"PDF page {index} contains U+FFFD replacement characters.",
-            page=index, count=replacements,
+            **location, count=replacements,
         ))
     for x0, y0, x1, y1, word, *_ in words:
         overflow = max(bounds.x0 - x0, bounds.y0 - y0, x1 - bounds.x1, y1 - bounds.y1)
@@ -432,7 +437,7 @@ def _check_page(
             errors.append(issue(
                 "pdf_text_out_of_bounds",
                 f"Text extends {overflow:.1f} pt beyond PDF page {index}.",
-                page=index, text=word, bbox=[x0, y0, x1, y1],
+                **location, text=word, bbox=[x0, y0, x1, y1],
             ))
     if slide is not None:
         outlined = []
@@ -444,19 +449,19 @@ def _check_page(
             advisories.append(issue(
                 "pdf_figure_wrap",
                 f"PDF page {index} splits a non-wrapping number or unit. Check the rendered label.",
-                page=index, count=len(figures), samples=list(dict.fromkeys(figures))[:3],
+                **location, count=len(figures), samples=list(dict.fromkeys(figures))[:3],
             ))
         if orphans:
             advisories.append(issue(
                 "pdf_cjk_orphan_wrap",
                 f"PDF page {index} wraps a single Han character onto its own line. Check the rendered copy.",
-                page=index, count=len(orphans), samples=list(dict.fromkeys(orphans))[:3],
+                **location, count=len(orphans), samples=list(dict.fromkeys(orphans))[:3],
             ))
         if outlined:
             advisories.append(issue(
                 "pdf_outlined_arch",
                 f"PDF page {index} has outlines matching arched text. Check glyphs visually.",
-                page=index, outlined=outlined,
+                **location, outlined=outlined,
             ))
         if missing:
             message = f"PDF page {index} lacks extractable slide text."
@@ -465,7 +470,7 @@ def _check_page(
             errors.append(issue(
                 "pdf_missing_text",
                 message,
-                page=index, missing=missing,
+                **location, missing=missing,
             ))
 
 
@@ -484,6 +489,27 @@ def load_pymupdf() -> ModuleType | None:
     return pymupdf
 
 
+def resolve_pdf_page_map(
+    slide_count: int, hidden_slides: list[int], pdf_page_count: int, *, expected_scope: str = "auto",
+) -> tuple[str, list[int]]:
+    """Map PDF pages to 1-based presentation positions without guessing missing slides."""
+    if expected_scope not in {"auto", "visible", "all"}:
+        raise ValueError(f"Unknown PDF page scope: {expected_scope}")
+    hidden = set(hidden_slides)
+    if len(hidden) != len(hidden_slides) or any(i < 1 or i > slide_count for i in hidden):
+        raise ValueError("Invalid hidden slide roster.")
+    indices = range(1, slide_count + 1)
+    if pdf_page_count > 0:
+        if expected_scope != "visible" and pdf_page_count == slide_count:
+            return "all", list(indices)
+        if expected_scope != "all" and pdf_page_count == slide_count - len(hidden):
+            return "visible", [i for i in indices if i not in hidden]
+    raise ValueError(
+        f"PDF has {pdf_page_count} pages for {slide_count} slides "
+        f"({len(hidden)} hidden, requested scope: {expected_scope})."
+    )
+
+
 def check_pdf(
     path: Path,
     slides: list[ET.Element],
@@ -491,14 +517,16 @@ def check_pdf(
     advisories: list[dict[str, object]],
     *,
     palettes: Sequence[ColorPalette | None] | None = None,
-) -> None:
-    """Check page count, replacement characters, word bounds and static slide text."""
+    hidden_slides: list[int] | None = None,
+    page_scope: str = "auto",
+) -> dict:
+    """Check PDF content and return the verified page correspondence when available."""
     pymupdf = load_pymupdf()
     if pymupdf is None:
         advisories.append(issue(
             "pdf_unavailable", "PDF checks skipped. Install PyMuPDF to enable --pdf.",
         ))
-        return
+        return {}
 
     # Avoid substituting glyph IDs for U+FFFD where the PDF lacks Unicode mappings.
     flags = pymupdf.TEXTFLAGS_WORDS & ~getattr(pymupdf, "TEXT_USE_CID_FOR_UNKNOWN_UNICODE", 0)
@@ -507,26 +535,33 @@ def check_pdf(
         with pymupdf.open(str(path)) as doc:
             if not doc.is_pdf or doc.needs_pass:
                 raise ValueError("Provide an unencrypted PDF")
-            aligned = len(doc) == len(slides)
-            if not aligned:
+            result = {"pdf_page_count": len(doc)}
+            try:
+                scope, indices = resolve_pdf_page_map(
+                    len(slides), hidden_slides or [], len(doc), expected_scope=page_scope,
+                )
+            except ValueError as exc:
+                # Still inspect PDF-only defects, but never assume a shifted text match.
+                indices = []
                 errors.append(issue(
-                    "pdf_page_count_mismatch",
-                    f"PDF has {len(doc)} pages for {len(slides)} slides.",
+                    "pdf_page_count_mismatch", str(exc),
                     page_count=len(doc), slide_count=len(slides),
                 ))
+            else:
+                result.update(page_scope=scope, pdf_slide_indices=indices)
             for index, page in enumerate(doc, start=1):
                 # Default extraction clips off-page glyphs. Word boxes are unrotated.
                 words = page.get_text("words", clip=pymupdf.INFINITE_RECT(), flags=flags)
                 bounds = page.rect * page.derotation_matrix
-                # One omitted page can shift every subsequent correspondence.
-                palette = (
-                    palettes[index - 1]
-                    if aligned and palettes is not None and index - 1 < len(palettes)
-                    else None
-                )
+                slide_index = indices[index - 1] if indices else None
+                palette = None
+                if slide_index is not None and palettes is not None and slide_index <= len(palettes):
+                    palette = palettes[slide_index - 1]
                 _check_page(
-                    index, words, bounds, slides[index - 1] if aligned else None,
-                    errors, page, advisories, palette=palette,
+                    index, words, bounds, slides[slide_index - 1] if slide_index is not None else None,
+                    errors, page, advisories, slide_index=slide_index, palette=palette,
                 )
+            return result
     except (OSError, RuntimeError, ValueError, engine_error) as exc:
         errors.append(issue("pdf_read_failed", f"Cannot inspect PDF {path}: {exc}"))
+        return {}

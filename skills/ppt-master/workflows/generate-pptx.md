@@ -194,7 +194,7 @@ Read confirmed or selected modes/<id>.md and visual-styles/<id>.md
    ```bash
    python3 "${SKILL_DIR}/scripts/project_manager.py" quick-verify "<project_path>" [--native-charts-and-tables] [--no-notes] [--no-animations] [-a none] [--auto-advance <s>] [--kiosk] [--conversion-trace <path>] [--image-sizing display] [--reflow-text | --no-merge] [--json]
    ```
-   Pass `--native-charts-and-tables` for explicit editable charts/tables or structured `chart`/`table` slots (safe no-op when no native markers exist). `quick-verify` deterministically runs only needed inline expanders → canonical final `svg_quality_checker` (enforcing `spec_lock.md` and projection freshness) → `total_md_split.py` → `animation_config.py validate` → `finalize_svg.py` (`svg_final/`) → `svg_to_pptx.py --draft` → `pptx_preview.py --odp --json` (auto-skipped if LibreOffice is unavailable; never install LibreOffice) → `pptx_delivery_check.py`, returning a compact summary (`carriers`, `typography`, `delivery`, and `contact_sheet.png`).
+   Pass `--native-charts-and-tables` for explicit editable charts/tables or structured `chart`/`table` slots (safe no-op when no native markers exist). `quick-verify` deterministically runs only needed inline expanders → canonical final `svg_quality_checker` (enforcing `spec_lock.md` and projection freshness) → `total_md_split.py` → `animation_config.py validate` → `finalize_svg.py` (`svg_final/`) → `svg_to_pptx.py --draft` → `pptx_preview.py --json` (LibreOffice with optional `--odp`, then Windows PowerPoint if unavailable, never install either) → `pptx_delivery_check.py`, returning a compact summary (`carriers`, `typography`, `delivery`, and `contact_sheet.png`).
 6. **Bounded visual inspection & publish (`exports/` holds ONLY final deliverables)**:
    - Cross-check suspected missing effects against `unpreviewed_effects` when present.
    - Review the receipt per `executor-base.md` §3. On a vision host with `preview_status: passed`, inspect `validation/preview/contact_sheet.png` once and open `png/slide-XX.png` only for flagged pages. Never use stale previews.
@@ -203,7 +203,7 @@ Read confirmed or selected modes/<id>.md and visual-styles/<id>.md
      ```bash
      python3 "${SKILL_DIR}/scripts/svg_to_pptx.py" "<project_path>" --publish-draft [--also-pdf]
      ```
-     (`--also-pdf` only when PDF was explicitly requested **and** `preview_status: passed`; if LibreOffice is unavailable, report that PDF delivery is blocked without running `--also-pdf`). Disclose material warnings, report the published path(s), and include a one-line summary of used vs omitted capabilities per [`plan-core.md`](../references/plan-core.md) §5 stating the concrete subject, aesthetic-restraint, fidelity, or environment reason for each omitted item (honest restraint is expected). If §I Narration Audio is enabled, proceed to [`generate-audio`](stages/generate-audio.md).
+     Use `--also-pdf` only for explicitly requested PDFs with `preview_status: passed`. Report blocked PDF requests otherwise. Disclose material warnings, report the published path(s), and include a one-line summary of used vs omitted capabilities per [`plan-core.md`](../references/plan-core.md) §5 stating the concrete subject, aesthetic-restraint, fidelity, or environment reason for each omitted item (honest restraint is expected). If §I Narration Audio is enabled, proceed to [`generate-audio`](stages/generate-audio.md).
 
 ### Revision Round (Delivered Project)
 

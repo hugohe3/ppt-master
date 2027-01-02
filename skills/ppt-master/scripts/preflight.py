@@ -44,6 +44,7 @@ if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
 from console_encoding import configure_utf8_stdio  # noqa: E402
+from pptx_delivery import renderers  # noqa: E402
 
 _SKILL_DIR = _SCRIPTS_DIR.parent
 _REQUIREMENTS_PATH = _SKILL_DIR / "requirements.txt"
@@ -163,6 +164,10 @@ CAPABILITIES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "wechat": (("requests", "beautifulsoup4", "curl_cffi"), ()),
     "pdf": (("PyMuPDF",), ()),
     "pdf-reference": (("PyMuPDF",), ()),
+    "pdf-audit": (("PyMuPDF",), ()),
+    "pptx-preview": (("Pillow",), ()),
+    "powerpoint-preview": (("Pillow",), ()),
+    "impress-odp": ((), ()),
     "docx": (("mammoth",), ()),
     "html": (("markdownify", "beautifulsoup4", "requests"), ()),
     "epub": (("ebooklib", "markdownify", "beautifulsoup4"), ()),
@@ -215,6 +220,7 @@ class PreflightReport:
     install_command: str = ""
     curated_fonts: dict[str, object] | None = None
     font_install_command: str = ""
+    preview: dict[str, object] | None = None
 
     @property
     def ok(self) -> bool:
@@ -234,6 +240,8 @@ class PreflightReport:
         }
         if self.curated_fonts is not None:
             payload["curated_fonts"] = dict(self.curated_fonts)
+        if self.preview is not None:
+            payload["preview"] = self.preview
         if self.font_install_command:
             payload["font_install_command"] = self.font_install_command
         return payload
@@ -589,6 +597,41 @@ def resolve_pdf_reference_backend(pymupdf_available: bool) -> str | None:
     return None
 
 
+_PREVIEW_REQUIREMENTS = {"pptx-preview", "powerpoint-preview", "impress-odp"}
+
+
+def _check_preview(report: PreflightReport, required: set[str], pymupdf: bool) -> None:
+    """Separate desktop installation, PNG rendering and optional PDF/ODP checks."""
+    caps = renderers.probe_preview_capabilities(pymupdf_available=pymupdf)
+    requested = "powerpoint" if "powerpoint-preview" in required else "auto"
+    try:
+        plan = renderers.select_preview_backend(caps, requested)
+    except RuntimeError as exc:
+        plan = renderers.PreviewPlan(None, str(exc))
+    report.preview = {
+        "backend": plan.backend, "rasterizer": caps.rasterizer,
+        "available": bool(plan.backend and caps.rasterizer),
+        "powerpoint_installed": caps.powerpoint, "powershell": bool(caps.powershell),
+        "impress_odp": bool(caps.soffice), "pdf_audit": caps.pymupdf, "pdf_bookmarks": caps.pymupdf,
+    }
+
+    def unavailable(cap: str, reason: str) -> None:
+        if cap in required:
+            report.missing.append(DependencyIssue(cap, None, None, reason, (cap,), note=reason))
+        else:
+            report.warnings.append(reason)
+
+    preview = "powerpoint-preview" if requested == "powerpoint" else "pptx-preview"
+    if not plan.backend:
+        unavailable(preview, f"{plan.reason} Rendered previews and PDF delivery are unavailable.")
+    elif not caps.rasterizer:
+        unavailable(preview, "PPTX preview needs pdftoppm or PyMuPDF. Install one or use --skip-preview.")
+    elif not caps.pymupdf:
+        report.warnings.append("Install PyMuPDF for PDF text checks and bookmark generation.")
+    if not caps.soffice:
+        unavailable("impress-odp", "Impress ODP checks are unavailable. Install LibreOffice Impress to enable them.")
+
+
 def _probe_curated_fonts(py_exec: str) -> dict[str, object]:
     """Read-only offline check of curated OFL font cache and user installation."""
     import font_assets
@@ -730,11 +773,14 @@ def check_environment(
         for reason in reasons:
             add_req(advisory_map, key, reason)
 
+    pymupdf_available = None
     for key, reasons in required_map.items():
         min_ver = req_map[key][1] if key in req_map else None
         status, issue = _probe_package(
             key, min_ver, tuple(reasons), version_getter=version_getter, importer=importer,
         )
+        if key == "pymupdf":
+            pymupdf_available = status == "ok"
         # Any additional requirement (content PDF, --require pdf, --all) stays strict.
         if key == "pymupdf" and reasons == ["pdf-reference"]:
             backend = resolve_pdf_reference_backend(status == "ok")
@@ -765,20 +811,16 @@ def check_environment(
         if status != "ok" and issue is not None:
             report.advisory.append(issue)
 
-    if not check_all and profile in {"quick", "guided", "beautify", "image-to-pptx"}:
-        has_libreoffice = bool(shutil.which("soffice") or shutil.which("libreoffice"))
-        has_pdftoppm = bool(shutil.which("pdftoppm"))
-        if has_libreoffice and not has_pdftoppm and "pymupdf" not in required_map:
+    required_preview = _PREVIEW_REQUIREMENTS.intersection(capabilities)
+    if required_preview or (not check_all and profile in {"quick", "guided", "beautify", "image-to-pptx"}):
+        if pymupdf_available is None:
             min_ver = req_map["pymupdf"][1] if "pymupdf" in req_map else None
             pymupdf_status, _ = _probe_package(
                 "pymupdf", min_ver, ("quick-verify preview",),
                 version_getter=version_getter, importer=importer,
             )
-            if pymupdf_status != "ok":
-                report.warnings.append(
-                    "LibreOffice is installed without pdftoppm or PyMuPDF: default quick-verify "
-                    "preview rendering needs Poppler (pdftoppm), PyMuPDF (AGPL-3.0), or --skip-preview."
-                )
+            pymupdf_available = pymupdf_status == "ok"
+        _check_preview(report, required_preview, pymupdf_available)
 
     if check_all or profile in {"quick", "guided", "beautify", "image-to-pptx"} or "fonts" in capabilities:
         probe_fn = font_probe or _probe_curated_fonts
@@ -823,6 +865,10 @@ def format_report(report: PreflightReport) -> str:
     if report.ok:
         lines.append(f"[OK] PPT Master environment ready (profile={report.profile})")
         lines.append(f"Python: {report.python_executable} ({report.python_version})")
+        if report.preview and report.preview["available"]:
+            lines.append(f"[OK] PPTX preview: {report.preview['backend']} + {report.preview['rasterizer']}")
+            if report.preview["backend"] == "powerpoint":
+                lines.append("[INFO] PowerPoint desktop automation has not been started or verified.")
         for warning in report.warnings:
             lines.append(f"[WARN] {warning}")
         if report.advisory:
@@ -851,12 +897,13 @@ def format_report(report: PreflightReport) -> str:
         lines.append("Optional capabilities also unavailable:")
         for item in report.advisory:
             lines.append(f"  - {item.package}: {item.reason}")
-    lines.append("Fix:")
     has_python_issues = any(
-        item.package != "curated-ofl-fonts"
+        item.package != "curated-ofl-fonts" and item.package not in _PREVIEW_REQUIREMENTS
         for item in (*report.missing, *report.incompatible)
     )
     has_font_issues = any(item.package == "curated-ofl-fonts" for item in report.missing)
+    if has_python_issues or has_font_issues:
+        lines.append("Fix:")
     if has_python_issues:
         lines.append(
             "  Verify you are invoking the intended virtual environment Python, or install dependencies:"

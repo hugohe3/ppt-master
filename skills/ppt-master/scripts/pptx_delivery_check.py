@@ -51,7 +51,7 @@ from font_subsetting import (  # noqa: E402
     font_codepoints,
     theme_font_map,
 )
-from pptx_delivery import compact_report, issue as _issue  # noqa: E402
+from pptx_delivery import compact_report, issue as _issue, render_coverage  # noqa: E402
 from pptx_delivery.odp import check_odp  # noqa: E402
 from pptx_delivery.parts import embedded_font_inventory, relationship_inventory, xml_and_font_inventory  # noqa: E402
 from pptx_delivery.pdf import check_pdf  # noqa: E402
@@ -117,6 +117,8 @@ def _empty_report(path: Path) -> dict[str, object]:
     return {
         "schema": REPORT_SCHEMA,
         "status": "failed",
+        "pdf_checked": False,
+        "odp_checked": False,
         "file": {
             "path": str(path),
             "bytes": path.stat().st_size if path.is_file() else None,
@@ -819,7 +821,7 @@ def _deduplicate_issues(
 
 def audit_pptx_delivery(
     path: str | Path, *, pdf: str | Path | None = None, odp: str | Path | None = None,
-    source_report: str | Path | None = None,
+    source_report: str | Path | None = None, pdf_page_scope: str = "auto",
 ) -> dict[str, object]:
     """Return a JSON-safe, read-only delivery audit for one PPTX file."""
     pptx_path = Path(path).expanduser().resolve()
@@ -1223,9 +1225,14 @@ def audit_pptx_delivery(
     _animation_advisories(motion, slide_count, advisories)
     if odp is not None:
         report["odp"] = check_odp(Path(odp).expanduser(), slide_count, motion, errors, advisories)
+        report["odp_checked"] = "page_count" in report["odp"]
     if pdf is not None and pdf_slides is not None:
         if len(pdf_slides) == slide_count:
-            check_pdf(Path(pdf).expanduser(), pdf_slides, errors, advisories, palettes=pdf_palettes)
+            report.update(check_pdf(
+                Path(pdf).expanduser(), pdf_slides, errors, advisories, palettes=pdf_palettes,
+                hidden_slides=[item["index"] for item in hidden_slides], page_scope=pdf_page_scope,
+            ))
+            report["pdf_checked"] = "pdf_page_count" in report
         else:
             errors.append(_issue("pdf_slide_inventory_failed", "Cannot align PDF pages with unresolved slides."))
     slides = report["slides"]
@@ -1329,7 +1336,6 @@ def _write_receipt(
         hashes["pptx"] is None and summary["status"] != "failed"
     ):
         raise ValueError("Delivery inputs changed or became unreadable. Run the check again.")
-    checks = summary["checks"]
     write_atomic_json(target, {
         "schema_version": 1,
         "pptx_path": str(inputs["pptx"].resolve()),
@@ -1340,8 +1346,7 @@ def _write_receipt(
         "status": summary["status"],
         "blocking_count": summary["blocking_count"],
         "warning_count": summary["warning_count"],
-        "pdf_checked": checks["pdf"]["status"] != "skipped",
-        "odp_checked": "odp" in checks and checks["odp"]["status"] != "skipped",
+        **render_coverage(summary),
         "typography": summary["typography"],
         **fonts,
         "checked_at": utc_timestamp(),
@@ -1357,6 +1362,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--json", action="store_true", help="Print a compact JSON summary with issue counts")
     parser.add_argument("--source-report", type=Path, help="Reconcile native objects with an export report")
     parser.add_argument("--pdf", type=Path, help="Check a rendered PDF against the slide roster and text")
+    parser.add_argument(
+        "--pdf-page-scope", choices=("auto", "visible", "all"), default="auto",
+        help="Expect visible slides only or all slides (default: infer from PDF page count).",
+    )
     parser.add_argument("--odp", type=Path, help="Check an Impress ODP round trip for lost transitions and animations")
     parser.add_argument("--receipt-out", type=Path, help="Atomically write a compact JSON receipt with input hashes")
     return parser
@@ -1372,7 +1381,9 @@ def main(argv: list[str] | None = None) -> int:
             if path is not None
         }
         hashes = _input_hashes(inputs)
-    report = audit_pptx_delivery(args.pptx, pdf=args.pdf, odp=args.odp, source_report=args.source_report)
+    report = audit_pptx_delivery(
+        args.pptx, pdf=args.pdf, odp=args.odp, source_report=args.source_report, pdf_page_scope=args.pdf_page_scope,
+    )
     if args.json or args.receipt_out is not None:
         summary = compact_report(report, pdf_requested=args.pdf is not None, odp_requested=args.odp is not None)
     if args.json:

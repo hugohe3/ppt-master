@@ -265,7 +265,8 @@ python3 scripts/project_manager.py quick-verify "<project_path>" [--mode {auto,q
   [--recorded-narration DIR] [--narration-audio-dir DIR] [--use-narration-timings] \
   [--narration-padding SEC] [--narration-start-floor SEC] [--inherit-motion-from REPORT] \
   [--conversion-trace [PATH]] [--reflow-text] [--no-merge] [--image-sizing {cap,display}] \
-  [--skip-preview] [--skip-expand] [--json]
+  [--preview-backend {auto,libreoffice,powerpoint}] [--skip-preview | --require-preview] \
+  [--skip-expand] [--json]
 ```
 
 Use [`quick-verify`](../project_management/quick_verify.py) for either mode.
@@ -311,11 +312,18 @@ The command stops at the first hard failure and leaves publication to the caller
    Only Quick Mode adds `--quick-generate`.
    Playback, timing, narration and trace options use the exporter’s argument constraints.
    `-a`, `--animation` and `--animation-effect` are aliases. The draft is `validation/preview/draft.pptx`.
-6. Render the PDF, contact sheet, PNGs, and an ODP round-trip (skipped when
-   motion is fully static, e.g. `--no-animations` or `-a none -t none` without a
-   sidecar) when LibreOffice is available.
-   `preview_status` is `passed`, `skipped` for `--skip-preview`, or
-   `skipped_no_libreoffice` when unavailable. A rendering failure stops the run.
+6. Render the current draft's visible slides as PDF, numbered PNGs and a contact sheet.
+   `--preview-backend auto` prefers LibreOffice. Only when it is absent can
+   [Windows PowerPoint](./svg-pipeline.md#pptx_previewpy) start on an idle desktop.
+   An explicit backend must succeed. A missing rasterizer or failed export blocks
+   verification without switching renderers. `--skip-preview` bypasses discovery
+   and conflicts with an explicit renderer or `--require-preview`.
+   Automatic preview reports `skipped_no_renderer` or `skipped_renderer_busy` when
+   unavailable, unless `--require-preview` makes these conditions blocking.
+   The other preview states are `not_run`, `skipped`, `passed` and `failed`.
+   Only LibreOffice exports a temporary Impress ODP when checking motion.
+   PowerPoint retains native OOXML timing checks and reports
+   `odp_status: skipped_backend_unsupported` for motion drafts.
    LibreOffice Impress cannot render Office 2016+ ChartEx (`cx:chart`). For
    `chartex_slides`, review the separate SVG references listed in
    `chartex_svg_previews` (`validation/preview/chartex_svg/slide-NN.png`) when
@@ -331,8 +339,11 @@ as file counts, optional `warning_diagnostics` as total warning diagnostics, p50
 optional [framing telemetry](./svg-pipeline.md#framing-telemetry),
 compact `typography` percentiles and `by_category`, optional `font_notes` and
 grouped `warning_summary`), `notes` (status and pages),
-`animations`, `draft_pptx`, `postflight`, `preview_status`, `contact_sheet`, `delivery` (status,
-blockers and warnings) and `publish_command`. A failed step returns exit 1 with
+`animations`, `draft_pptx`, `postflight`, `preview_status`, selected `preview_backend`
+and `preview_rasterizer`, `odp_status`, `contact_sheet`, `delivery` (status, blockers,
+warnings, `pdf_checked`, `odp_checked`) and `publish_command`. A PDF can render via
+`pdftoppm` while `pdf_checked` remains false without PyMuPDF.
+A failed step returns exit 1 with
 `status: failed`, the step name and a bounded `error` message.
 Read `postflight.status`, `quality_gate`, `slides`, `warning_categories` and
 `warnings` for the export checks summarized under `[POSTFLIGHT]` in text mode.
@@ -340,7 +351,7 @@ Read `postflight.status`, `quality_gate`, `slides`, `warning_categories` and
 When present, `unpreviewed_effects.pages` lists 1-based slide numbers by authoring
 control (`camera`, `reflection`, `bevel`, `soft_edge`, `warp`). Its `note` explains
 the LibreOffice preview limitation. The field also applies when rendering is
-skipped. If the receipt exceeds its budget, `unpreviewed_effects.truncated`
+skipped and is omitted on PowerPoint renders. If the receipt exceeds its budget, `unpreviewed_effects.truncated`
 flags lists shortened to the first and last four pages per effect.
 
 `checker.typography.by_category` gives `pct_chars` and `p50_pt` for each visible

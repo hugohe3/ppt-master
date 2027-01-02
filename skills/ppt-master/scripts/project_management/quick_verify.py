@@ -11,7 +11,7 @@ Examples:
     python3 scripts/project_manager.py quick-verify projects/demo --json
 
 Dependencies:
-    The bundled checker, exporter and delivery tools, with optional LibreOffice.
+    The bundled checker, exporter and delivery tools, with optional PPTX rendering.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 from config import CANVAS_FORMATS
+from pptx_delivery import renderers
 from pptx_effects import PICTURE_CONTROLS, TEXT_ARCH
 from pptx_embedded_fonts import FONT_EMBED_MODES
 from project_utils import initialized_canvas, missing_design_error
@@ -75,7 +76,11 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--image-sizing", choices=("cap", "display"), help="Draft image sizing mode")
     parser.add_argument("--font-embed", choices=FONT_EMBED_MODES, help="Embed catalog fonts (default: subset)")
     parser.add_argument("--no-font-download", action="store_true", help="Use only cached catalog fonts")
-    parser.add_argument("--skip-preview", action="store_true", help="Skip LibreOffice rendering")
+    preview = parser.add_mutually_exclusive_group()
+    preview.add_argument("--skip-preview", action="store_true", help="Skip renderer discovery and preview")
+    preview.add_argument("--require-preview", action="store_true", help="Fail if automatic preview is unavailable")
+    parser.add_argument("--preview-backend", choices=renderers.BACKENDS, default="auto",
+                        help="Prefer LibreOffice, then Windows PowerPoint, or require an explicit backend")
     parser.add_argument("--skip-expand", action="store_true", help="Skip scanning and expanding inline declarations")
     parser.add_argument("--json", action="store_true", help="Print one compact JSON receipt")
 
@@ -431,11 +436,15 @@ def _json_receipt(summary: dict) -> str:
     if over_budget():
         summary = {key: summary[key] for key in (
             "status", "failed_step", "error", "slide_count", "publish_command", "truncated",
+            "preview_status", "preview_backend", "preview_rasterizer", "odp_status",
         ) if key in summary}
         if delivery:
             summary["delivery"] = {key: delivery[key] for key in (
-                "status", "blockers", "warnings", "fonts",
+                "status", "blockers", "warnings", "fonts", "pdf_checked", "odp_checked",
             ) if key in delivery}
+        output = encode()
+    if over_budget() and "delivery" in summary:
+        summary["delivery"].pop("fonts", None)
         output = encode()
     if over_budget():
         summary["publish_command"] = None
@@ -557,29 +566,46 @@ def _postflight(project: Path) -> tuple[dict, int | None, dict[str, int]]:
     }, notes_count, exported_native
 
 
-def _preview(draft: Path, skip: bool, summary: dict, *, check_motion: bool) -> list[str]:
+def _preview(
+    draft: Path, skip: bool, summary: dict, *, check_motion: bool, requested: str = "auto", required: bool = False,
+) -> list[str]:
+    """Pin the renderer in the child and pass only its current artifacts to delivery."""
+    summary["odp_status"] = "not_run" if check_motion else "not_requested"
     if skip:
         summary["preview_status"] = "skipped"
         return []
-    import pptx_preview
-
-    if not pptx_preview._find_soffice():
-        summary["preview_status"] = "skipped_no_libreoffice"
+    plan = renderers.select_preview_backend(renderers.probe_preview_capabilities(), requested)
+    summary["preview_backend"] = plan.backend
+    if not plan.backend:
+        if required:
+            raise RuntimeError(plan.reason)
+        summary.update(preview_status="skipped_no_renderer", preview_reason=plan.reason)
         return []
-    options = ["--odp"] if check_motion else []
+    options = ["--backend", plan.backend]
+    if check_motion and plan.supports_impress_odp:
+        options.append("--odp")
+    elif check_motion:
+        summary["odp_status"] = "skipped_backend_unsupported"
     preview = _run("pptx_preview.py", draft, *options, "--json", receipt=True, summary=summary)
     if preview.get("status") == "failed":
+        if requested == "auto" and not required and preview.get("error_code") == "powerpoint_busy":
+            summary.update(preview_status="skipped_renderer_busy", preview_reason=preview["error"])
+            return []
         raise RuntimeError(preview.get("error") or "Preview failed")
-    formats = ("pdf", "odp") if check_motion else ("pdf",)
+    if preview["backend"] != plan.backend or preview["status"] != "passed":
+        raise RuntimeError("Preview receipt does not match the selected backend.")
+    formats = ("pdf", "odp") if "--odp" in options else ("pdf",)
     for key in (*formats, "contact_sheet"):
         if not Path(preview[key]).is_file():
             raise RuntimeError(f"Missing preview output {preview[key]}")
     summary["preview_status"] = "passed"
+    summary["preview_rasterizer"] = preview["rasterizer"]
     summary["contact_sheet"] = preview["contact_sheet"]
-    if preview.get("chartex_slides"):
-        for key in ("chartex_slides", "chartex_svg_previews", "chartex_preview_note"):
+    for key in ("chartex_slides", "chartex_svg_previews", "chartex_preview_note"):
+        if key in preview:
             summary[key] = preview[key]
-    return [arg for key in formats for arg in (f"--{key}", preview[key])]
+    artifacts = [arg for key in formats for arg in (f"--{key}", preview[key])]
+    return ["--pdf-page-scope", preview["page_scope"], *artifacts]
 
 
 def _delivery_fonts(path: Path, result: dict, summary: dict) -> dict:
@@ -639,14 +665,18 @@ def _delivery(draft: Path, renders: list[str], summary: dict) -> None:
                 print(f"Warning: could not remove {odp}: {exc}", file=sys.stderr)
     summary["delivery"] = {
         "status": result["status"], "blockers": result["blocking_count"], "warnings": result["warning_count"],
+        "pdf_checked": result.get("pdf_checked", False), "odp_checked": result.get("odp_checked", False),
     }
+    if "--odp" in renders and result.get("odp_checked"):
+        summary["odp_status"] = "checked"
     if fonts := _delivery_fonts(path, result, summary):
         summary["delivery"]["fonts"] = fonts
     reconciliation = result.get("source_reconciliation")
     if reconciliation and reconciliation["status"] != "skipped":
         summary["delivery"]["source_reconciliation"] = reconciliation
     wraps = [
-        {"rule": item["code"], "page": item["page"], "sample": _truncate_text(" / ".join(item["samples"]), 48, summary)}
+        {"rule": item["code"], "page": item.get("slide_index", item["page"]),
+         "sample": _truncate_text(" / ".join(item["samples"]), 48, summary)}
         for item in result.get("issues", [])
         if item.get("code") in {"pdf_cjk_orphan_wrap", "pdf_figure_wrap"}
     ]
@@ -735,12 +765,6 @@ def _verify(args: argparse.Namespace) -> dict:
         slides = discover_slide_svgs(project / "svg_output")
         summary["slide_count"] = len(slides)
         scripts, effects = _scan_slides(slides, skip_expand=args.skip_expand)
-        if effects:
-            summary["unpreviewed_effects"] = {
-                "pages": effects,
-                "note": "LibreOffice may omit native PowerPoint effects, "
-                        "so do not remove them solely because the preview looks flat.",
-            }
         for script in scripts:
             _run(f"{script}.py", "expand", project, summary=summary)
             summary["expanded"].append(script)
@@ -828,7 +852,13 @@ def _verify(args: argparse.Namespace) -> dict:
             args.transition != "none" or args.animation not in (None, "none")
             or summary["animations"] == "passed" or args.inherit_motion_from is not None
         )
-        renders = _preview(draft, args.skip_preview, summary, check_motion=check_motion)
+        renders = _preview(draft, args.skip_preview, summary, check_motion=check_motion,
+                           requested=args.preview_backend, required=args.require_preview)
+        if effects and summary.get("preview_backend") != "powerpoint":
+            summary["unpreviewed_effects"] = {
+                "pages": effects,
+                "note": "LibreOffice may omit native PowerPoint effects. Check them in PowerPoint before editing.",
+            }
         step = "delivery"
         _delivery(draft, renders, summary)
     except (OSError, RuntimeError, ValueError, KeyError, TypeError, ImportError) as exc:
@@ -852,13 +882,16 @@ def _verify(args: argparse.Namespace) -> dict:
 
 def run(args: argparse.Namespace) -> int:
     """Print one bounded receipt and leave publication to the caller."""
+    if args.skip_preview and args.preview_backend != "auto":
+        print("--skip-preview conflicts with an explicit --preview-backend.", file=sys.stderr)
+        return 2
     summary = _verify(args)
     if args.json:
         print(_json_receipt(summary))
     else:
         for key, value in summary.items():
             if value is not None:
-                if key == "chartex_slides":
+                if key == "chartex_slides" and "chartex_preview_note" in summary:
                     print(f"Slides {value}: {summary['chartex_preview_note']}")
                     continue
                 if key in {"chartex_svg_previews", "chartex_preview_note"}:

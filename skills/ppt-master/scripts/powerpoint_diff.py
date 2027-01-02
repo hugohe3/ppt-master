@@ -19,12 +19,9 @@ Dependencies:
 from __future__ import annotations
 
 import argparse
-import base64
 import json
-import os
 import re
-import shutil
-import subprocess
+import shutil  # noqa: F401 — preserve the existing shell discovery patch point
 import sys
 import tempfile
 from contextlib import nullcontext
@@ -35,158 +32,13 @@ if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
 from console_encoding import configure_utf8_stdio  # noqa: E402
+from pptx_delivery.powerpoint import (  # noqa: E402
+    PowerPointUnavailable,
+    export_powerpoint_pngs as _export_powerpoint,
+)
 from slide_roster import sort_slide_paths  # noqa: E402
 
 configure_utf8_stdio()
-
-
-_EXPORT_SCRIPT = r"""
-$ErrorActionPreference = "Stop"
-$ProgressPreference = "SilentlyContinue"
-[Console]::OutputEncoding = [Text.Encoding]::UTF8
-$inputPath = $env:PPT_MASTER_DIFF_INPUT
-$outputDir = $env:PPT_MASTER_DIFF_OUTPUT
-$width = [int]$env:PPT_MASTER_DIFF_WIDTH
-$height = [int]$env:PPT_MASTER_DIFF_HEIGHT
-$timeout = [int]$env:PPT_MASTER_DIFF_TIMEOUT
-$deadline = [DateTime]::UtcNow.AddSeconds($timeout)
-
-function Release-ComObject($instance) {
-    if ($null -ne $instance) {
-        [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($instance)
-    }
-}
-
-if ($null -eq [Type]::GetTypeFromProgID("PowerPoint.Application")) {
-    [Console]::Error.WriteLine("Desktop PowerPoint is not registered.")
-    exit 3
-}
-
-$powerPoint = $presentations = $presentation = $slides = $null
-$ownsApplication = $locked = $false
-$mutex = [Threading.Mutex]::new($false, "Local\PPTMasterPowerPointDiff")
-try {
-    # AutomationSecurity belongs to the application, not a single presentation.
-    try {
-        $locked = $mutex.WaitOne([TimeSpan]::FromSeconds($timeout))
-    } catch [Threading.AbandonedMutexException] {
-        $locked = $true
-    }
-    if (!$locked) { throw "Another PowerPoint export is still running." }
-    if (![IO.File]::Exists($inputPath) -or [IO.Path]::GetExtension($inputPath) -ne ".pptx") {
-        throw "Provide an existing .pptx file."
-    }
-    try {
-        $powerPoint = [Runtime.InteropServices.Marshal]::GetActiveObject("PowerPoint.Application")
-    } catch {
-        # COM may reuse a process that has not registered its active object yet.
-        $existing = [Diagnostics.Process]::GetProcessesByName("POWERPNT").Length
-        $powerPoint = New-Object -ComObject PowerPoint.Application
-        $ownsApplication = $existing -eq 0
-    }
-    $presentations = $powerPoint.Presentations
-    for ($i = 1; $i -le $presentations.Count; $i++) {
-        $openDeck = $presentations.Item($i)
-        try {
-            if ($openDeck.FullName -eq $inputPath) {
-                throw "Close the input presentation in PowerPoint and retry."
-            }
-        } finally {
-            Release-ComObject $openDeck
-        }
-    }
-    $previousSecurity = $powerPoint.AutomationSecurity
-    try {
-        $powerPoint.AutomationSecurity = 3
-        $presentation = $presentations.Open($inputPath, -1, 0, 0)
-    } finally {
-        $powerPoint.AutomationSecurity = $previousSecurity
-    }
-    $slides = $presentation.Slides
-    $count = [int]$slides.Count
-    if ($count -lt 1) { throw "PowerPoint returned no slides." }
-    for ($i = 1; $i -le $count; $i++) {
-        if ([DateTime]::UtcNow -ge $deadline) { throw "Slide export timed out." }
-        $slide = $slides.Item($i)
-        try {
-            $path = [IO.Path]::Combine($outputDir, ("slide-{0:D2}.png" -f $i))
-            $slide.Export($path, "PNG", $width, $height)
-            if (!(Test-Path -LiteralPath $path) -or (Get-Item -LiteralPath $path).Length -le 0) {
-                throw "Missing PNG for slide $i."
-            }
-        } finally {
-            Release-ComObject $slide
-        }
-    }
-    [Console]::Out.WriteLine($count)
-} catch {
-    [Console]::Error.WriteLine($_.Exception.Message)
-    exit 1
-} finally {
-    try {
-        Release-ComObject $slides
-        if ($null -ne $presentation) {
-            try { $presentation.Close() } finally { Release-ComObject $presentation }
-        }
-        if ($ownsApplication -and $null -ne $presentations -and $presentations.Count -eq 0) {
-            $powerPoint.Quit()
-        }
-    } finally {
-        Release-ComObject $presentations
-        Release-ComObject $powerPoint
-        if ($locked) { $mutex.ReleaseMutex() }
-        $mutex.Dispose()
-    }
-}
-"""
-
-
-class _PowerPointUnavailable(RuntimeError):
-    """Identify missing prerequisites separately from failed exports."""
-
-
-def _export_powerpoint(pptx: Path, directory: Path, *, width: int, height: int, timeout: int) -> list[Path]:
-    """Export into an empty directory and validate the entire COM slide roster."""
-    if sys.platform != "win32":
-        raise _PowerPointUnavailable("Live export requires Windows desktop PowerPoint.")
-    executable = shutil.which("powershell.exe") or shutil.which("powershell")
-    if not executable:
-        raise _PowerPointUnavailable("Windows PowerShell is unavailable.")
-    env = os.environ.copy()
-    env.update({
-        "PPT_MASTER_DIFF_INPUT": str(pptx.resolve()),
-        "PPT_MASTER_DIFF_OUTPUT": str(directory.resolve()),
-        "PPT_MASTER_DIFF_WIDTH": str(width),
-        "PPT_MASTER_DIFF_HEIGHT": str(height),
-        "PPT_MASTER_DIFF_TIMEOUT": str(timeout),
-    })
-    encoded = base64.b64encode(_EXPORT_SCRIPT.encode("utf-16-le")).decode("ascii")
-    try:
-        process = subprocess.run(
-            [executable, "-NoLogo", "-NoProfile", "-NonInteractive", "-STA",
-             "-OutputFormat", "Text", "-EncodedCommand", encoded],
-            env=env, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout + 30,
-        )
-    except subprocess.TimeoutExpired as exc:
-        raise RuntimeError("PowerPoint export timed out. Close any PowerPoint dialog and retry.") from exc
-    if process.returncode == 3:
-        raise _PowerPointUnavailable(process.stderr.strip() or "Desktop PowerPoint is unavailable.")
-    if process.returncode:
-        raise RuntimeError(process.stderr.strip() or f"PowerShell exited with {process.returncode}.")
-
-    from PIL import Image
-
-    count = int(process.stdout.strip())
-    images = sort_slide_paths(directory.glob("slide-*.png"))
-    if count < 1 or len(images) != count:
-        raise RuntimeError(f"PowerPoint reported {count} slides but exported {len(images)} PNGs.")
-    for index, path in enumerate(images, 1):
-        with Image.open(path) as image:
-            if (path.name != f"slide-{index:02d}.png" or image.format != "PNG"
-                    or image.size != (width, height)):
-                raise ValueError(f"Invalid PowerPoint slide export: {path.name}")
-            image.verify()
-    return images
 
 
 def slide_pngs(directory: Path) -> list[Path]:
@@ -208,13 +60,28 @@ def _numbered(paths: list[Path]) -> dict[int, Path]:
     return numbered
 
 
-def _compare_pages(references: list[Path], actuals: list[Path], out: Path) -> dict:
+def _mapped_pages(paths: list[Path], indices: list[int]) -> list[Path]:
+    """Match full rosters by position and partial, numbered rosters by slide number."""
+    numbered = _numbered(paths)
+    if numbered:
+        if not all(i in numbered for i in indices):
+            raise ValueError("Incomplete numbered comparison directory for the mapped PDF pages.")
+        return [numbered[i] for i in indices]
+    if indices[-1] > len(paths):
+        raise ValueError("Incomplete comparison directory for the mapped PDF pages.")
+    return [paths[i - 1] for i in indices]
+
+
+def _compare_pages(
+    references: list[Path], actuals: list[Path], out: Path, *, slide_indices: list[int] | None = None,
+) -> dict:
     from visual_diagnostics import compare_slide_pngs
 
     if not references and not actuals:
         raise ValueError("No slide PNGs found in either directory.")
     result = {"reference_count": len(references), "actual_count": len(actuals), "slides": []}
-    pairs = [(i, ref, actual) for i, (ref, actual) in enumerate(zip(references, actuals), 1)]
+    indices = slide_indices if slide_indices is not None else range(1, len(references) + 1)
+    pairs = list(zip(indices, references, actuals))
     if len(references) != len(actuals):
         result["slide_count_mismatch"] = {"reference": len(references), "actual": len(actuals)}
         # A missing middle page must not shift every later comparison.
@@ -246,22 +113,32 @@ def compare_with_powerpoint(
     height: int = 720,
     timeout: int = 180,
     reference_pngs: list[Path] | None = None,
+    actual_pngs: list[Path] | None = None,
+    pdf_slide_indices: list[int] | None = None,
     protected_paths: list[Path] | None = None,
 ) -> dict:
     """Compare a fresh export or a supplied PNG directory against the reference.
 
-    Preview callers can restrict a shared reference directory to the PNGs
-    published by the current run and reserve their other output paths.
+    A PDF render supplies either actual_pngs (PowerPoint) or reference_pngs
+    (LibreOffice). Map the other full deck to its one-based visible slide indices.
     """
     try:
         if min(width, height, timeout) < 1:
             raise ValueError("Width, height and timeout must be positive.")
+        if actual_pngs is not None:
+            if not actual_pngs:
+                raise ValueError("No PowerPoint PNGs to compare.")
+            actual_dir = actual_pngs[0].parent
+            if reference_dir.resolve() == actual_dir.resolve():
+                return {"status": "skipped_no_independent_reference", "slides": []}
         out = out_dir or pptx.with_name(f"{pptx.stem}_diff")
         folder = nullcontext(actual_dir) if actual_dir is not None else tempfile.TemporaryDirectory(
             prefix="ppt-master-diff-",
         )
         with folder as tmp:
-            if actual_dir is None:
+            if actual_pngs is not None:
+                actuals = actual_pngs
+            elif actual_dir is None:
                 actuals = _export_powerpoint(pptx, Path(tmp), width=width, height=height, timeout=timeout)
             else:
                 actuals = slide_pngs(actual_dir)
@@ -271,8 +148,19 @@ def compare_with_powerpoint(
             if any(path.parent == out and path.match("diff-*.png") for path in protected_paths or []):
                 raise ValueError("Choose preview paths outside the difference directory.")
             references = reference_pngs if reference_pngs is not None else slide_pngs(reference_dir)
-            return _compare_pages(references, actuals, out)
-    except _PowerPointUnavailable as exc:
+            if pdf_slide_indices is not None:
+                rendered = actuals if actual_pngs is not None else references
+                if (len(rendered) != len(pdf_slide_indices) or not pdf_slide_indices
+                        or sorted(set(pdf_slide_indices)) != pdf_slide_indices or pdf_slide_indices[0] < 1):
+                    raise ValueError("Invalid PDF slide mapping for PowerPoint comparison.")
+                if actual_pngs is not None:
+                    references = _mapped_pages(references, pdf_slide_indices)
+                else:
+                    actuals = _mapped_pages(actuals, pdf_slide_indices)
+            if actual_pngs is not None and any(ref.samefile(actual) for ref, actual in zip(references, actuals)):
+                return {"status": "skipped_no_independent_reference", "slides": []}
+            return _compare_pages(references, actuals, out, slide_indices=pdf_slide_indices)
+    except PowerPointUnavailable as exc:
         return {"status": "skipped_no_powerpoint", "reason": str(exc), "slides": []}
     except Exception as exc:  # noqa: BLE001 — report backend and image decoder failures to both callers
         return {"status": "render_failed", "reason": str(exc) or type(exc).__name__, "slides": []}

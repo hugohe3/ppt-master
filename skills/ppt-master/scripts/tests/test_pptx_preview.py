@@ -50,13 +50,14 @@ def _shape(text: str, size: int, kind: str = "body") -> str:
     )
 
 
-def _write_deck(path: Path, *, hide_first: bool = False) -> None:
+def _write_deck(path: Path, *, hide_first: bool = False, count: int = 3) -> None:
     slides = [
         _shape("Running label", 900) + _shape("First heading", 2400) + _shape("a", 11800),
         _shape("Body", 3000) + _shape("标题", 1800, "ctrTitle"),
         _shape("Footer", 1200, "ftr"),
     ]
-    order = (2, 1, 3)
+    slides = slides[:count] + [""] * (count - len(slides))
+    order = (2, 1, *range(3, count + 1)) if count >= 2 else (1,)
     ids = "".join(f'<p:sldId id="{256 + i}" r:id="rId{i}"/>' for i in order)
     links = "".join(
         f'<Relationship Id="rId{i}" Type="{SLIDE_REL_TYPE}" Target="slides/slide{i}.xml"/>'
@@ -307,6 +308,7 @@ class PreviewTests(unittest.TestCase):
 
     def test_default_bundle_uses_fresh_profiles_and_sorted_poppler_outputs(self) -> None:
         self.pages = 10
+        _write_deck(self.pptx, count=self.pages)
         (self.out / "png").mkdir(parents=True)
         stale = self.out / "png/slide-11.png"
         stale.write_bytes(b"old")
@@ -339,9 +341,8 @@ class PreviewTests(unittest.TestCase):
         pixels = bytes(range(256)) * 3
         ppm = self.root / "slide-1.ppm"
         Image.frombytes("RGB", (32, 8), pixels).save(ppm)
-        with patch.object(pptx_preview.shutil, "which", return_value="pdftoppm"), \
-                patch.object(pptx_preview, "_run") as run:
-            paths = pptx_preview._render_pngs(pdf, 150, None)
+        with patch.object(pptx_preview, "_run") as run:
+            paths = pptx_preview._render_pngs(pdf, 150, None, pdftoppm="pdftoppm")
         run.assert_called_once_with(["pdftoppm", "-r", "150", str(pdf), str(self.root / "slide")])
         self.assertFalse(ppm.exists())
         with Image.open(paths[0]) as png:
@@ -349,10 +350,15 @@ class PreviewTests(unittest.TestCase):
             self.assertEqual(png.tobytes(), pixels)
             self.assertAlmostEqual(png.info["dpi"][0], 150, delta=0.02)
         ppm.write_bytes(b"truncated")
-        with patch.object(pptx_preview.shutil, "which", return_value="pdftoppm"), \
-                patch.object(pptx_preview, "_run"), self.assertRaises(OSError):
-            pptx_preview._render_pngs(pdf, 150, None)
+        with patch.object(pptx_preview, "_run"), self.assertRaises(OSError):
+            pptx_preview._render_pngs(pdf, 150, None, pdftoppm="pdftoppm")
         self.assertFalse(ppm.exists())
+
+    def test_poppler_without_pymupdf_rejects_a_gap_even_if_the_count_matches(self) -> None:
+        for page in (1, 3, 4):
+            Image.new("RGB", (16, 9)).save(self.root / f"slide-{page}.ppm")
+        with patch.object(pptx_preview, "_run"), self.assertRaisesRegex(RuntimeError, "Nonconsecutive"):
+            pptx_preview._render_pngs(self.root / "source.pdf", 72, None, pdftoppm="pdftoppm")
 
     def _stage_draft(self) -> Path:
         preview = self.root / "validation/preview"
@@ -478,10 +484,11 @@ class PreviewTests(unittest.TestCase):
         unrelated = png / "slide-notes.png"
         unrelated.write_bytes(b"keep")
         self.pages = 2
+        _write_deck(self.pptx, count=self.pages)
         build_sheet = pptx_preview.build_contact_sheet
 
         def check_pages(images, *args, **kwargs):
-            self.assertFalse((png / "slide-03.png").exists())
+            self.assertTrue((png / "slide-03.png").exists())  # Keep the old bundle until staging succeeds.
             self.assertEqual(len(images), 2)
             return build_sheet(images, *args, **kwargs)
 
@@ -489,6 +496,7 @@ class PreviewTests(unittest.TestCase):
             code, out, err = self._run("--png-dir", png, "--json")
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(json.loads(out)["png_count"], 2)
+        self.assertFalse((png / "slide-03.png").exists())
         self.assertEqual(unrelated.read_bytes(), b"keep")
         self.assertFalse((preview / "draft_preview").exists())
 
@@ -508,6 +516,7 @@ class PreviewTests(unittest.TestCase):
         stale = self.out / "png/slide-03.png"
         previous = stale.read_bytes()
         self.pages = 2
+        _write_deck(self.pptx, count=self.pages)
         with patch.object(pptx_preview, "_render_pngs", side_effect=RuntimeError("no PNGs")):
             self.assertEqual(self._run()[0], 1)
         self.assertEqual(stale.read_bytes(), previous)
@@ -523,7 +532,7 @@ class PreviewTests(unittest.TestCase):
         except OSError as exc:
             self.skipTest(f"Symlinks unavailable: {exc}")
         code, out, err = self._run("--json")
-        self.assertEqual((code, out), (1, ""))
+        self.assertEqual((code, json.loads(out)["status"]), (1, "failed"))
         self.assertIn("symlink", err)
         self.assertEqual(previous.read_bytes(), b"keep")
         self.assertFalse(self.profiles)
@@ -581,7 +590,7 @@ class PreviewTests(unittest.TestCase):
 
     def test_missing_tools_have_actionable_errors(self) -> None:
         self.tools.clear()
-        with patch.object(pptx_preview, "_find_soffice", return_value=None):
+        with patch.object(pptx_preview.renderers, "find_soffice", return_value=None):
             code, out, err = self._run()
         self.assertEqual((code, out), (1, ""))
         self.assertIn("Install LibreOffice", err)
@@ -604,7 +613,8 @@ class PreviewTests(unittest.TestCase):
         for status, reason in ((0, "no PDF"), (1, "export failed")):
             with self.subTest(status=status):
                 code, out, err = self._run("--pdf", pdf, "--json", runner=fail)
-                self.assertEqual((code, out), (1, ""))
+                self.assertEqual((code, json.loads(out)["status"]), (1, "failed"))
+                self.assertIn(reason, json.loads(out)["error"])
                 self.assertIn(reason, err)
                 self.assertEqual(pdf.read_bytes(), b"previous")
 
@@ -619,7 +629,7 @@ class PreviewTests(unittest.TestCase):
             return self._convert(command, **kwargs)
 
         code, out, err = self._run("--odp", "--json", runner=timeout)
-        self.assertEqual((code, out), (1, ""))
+        self.assertEqual((code, json.loads(out)["status"]), (1, "failed"))
         self.assertIn("timed out", err)
         self.assertEqual(list(self.out.iterdir()), [previous])
         self.assertEqual(previous.read_bytes(), b"previous")
@@ -632,7 +642,7 @@ class PreviewTests(unittest.TestCase):
             return self._convert(command, **kwargs)
 
         code, out, err = self._run("--json", runner=partial)
-        self.assertEqual((code, out), (1, ""))
+        self.assertEqual((code, json.loads(out)["status"]), (1, "failed"))
         self.assertIn("pdftoppm produced no image for page 2 of 3", err)
         self.assertFalse(list(self.out.iterdir()))
 

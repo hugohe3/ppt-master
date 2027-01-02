@@ -40,6 +40,12 @@ def _category(code: str) -> str:
     return "opc"
 
 
+def render_coverage(report: dict) -> dict:
+    """Keep actual render checks and their page mapping in both compact receipts."""
+    fields = ("pdf_checked", "odp_checked", "pdf_page_count", "page_scope", "pdf_slide_indices")
+    return {name: report[name] for name in fields if name in report}
+
+
 def compact_report(report: dict, *, pdf_requested: bool, odp_requested: bool = False) -> dict:
     """Summarize the same deduplicated findings and exit status as the full audit."""
     issues = []
@@ -85,6 +91,7 @@ def compact_report(report: dict, *, pdf_requested: bool, odp_requested: bool = F
         "blocking_count": len(report["errors"]),
         "warning_count": len(report["advisories"]),
         "typography": report["typography"],
+        **render_coverage(report),
         **({"embedded_fonts": report["fonts"]["embedded"]} if report.get("fonts", {}).get("embedded") else {}),
         "checks": checks,
         "issues": issues,

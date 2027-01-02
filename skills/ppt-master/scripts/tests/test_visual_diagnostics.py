@@ -24,7 +24,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-import zipfile
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -385,24 +384,28 @@ class PreviewIntegrationTests(unittest.TestCase):
         self.assertNotIn("error", result)
 
     def _preview(self, *options: str) -> dict:
+        from pptx import Presentation
+
         deck = self.root / "exports" / "deck.pptx"
         deck.parent.mkdir(exist_ok=True)
-        with zipfile.ZipFile(deck, "w"):
-            pass
+        presentation = Presentation()
+        presentation.slides.add_slide(presentation.slide_layouts[6])
+        presentation.save(deck)
 
         def convert(soffice, pptx, work, fmt, *, fonts=None):
             pdf = work / "deck.pdf"
             pdf.write_bytes(b"PDF")
             return pdf
 
-        def render(pdf, dpi, engine, *, fonts=None):
+        def render(pdf, dpi, engine, *, fonts=None, pdftoppm=None):
             path = pdf.parent / "slide-1.png"
             path.write_bytes(self.original)
             return [path]
 
         out, err = io.StringIO(), io.StringIO()
         with (
-            patch.object(pptx_preview, "_find_soffice", return_value="soffice"),
+            patch.object(pptx_preview.renderers, "find_soffice", return_value="soffice"),
+            patch.object(pptx_preview.shutil, "which", return_value="pdftoppm"),
             patch.object(pptx_preview, "_convert", side_effect=convert),
             patch.object(pptx_preview, "_render_pngs", side_effect=render),
             redirect_stdout(out), redirect_stderr(err),

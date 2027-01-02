@@ -81,14 +81,14 @@ Before P01, load the [Executor Reference Bundle](../../references/executor-base.
    ```bash
    python3 "${SKILL_DIR}/scripts/project_manager.py" quick-verify "<project_path>" [--native-charts-and-tables] [--with-notes | --no-notes] [--with-animations | --no-animations] [-a none] [--auto-advance <s>] [--kiosk] [--conversion-trace <path>] [--image-sizing display] [--reflow-text | --no-merge] [--json]
    ```
-   Pass `--with-notes` when enabled, `--with-animations` only with `animations.json`, `-a none` (without `--with-animations`) for transition-only playback, `--no-notes` / `--no-animations` when disabled (including static surfaces), and `--native-charts-and-tables` when native charts/tables or structured slots are intended. Quick Mode reads `svg_output/` directly (no manual `finalize_svg.py`); `quick-verify` runs needed expanders, final checker, notes/animation checks, `--draft` export, preview (auto-skipped without LibreOffice), and delivery check.
+   Pass `--with-notes` when enabled, `--with-animations` only with `animations.json`, `-a none` (without `--with-animations`) for transition-only playback, `--no-notes` / `--no-animations` when disabled (including static surfaces), and `--native-charts-and-tables` when native charts/tables or structured slots are intended. Quick Mode reads `svg_output/` directly (no manual `finalize_svg.py`); `quick-verify` runs needed expanders, final checker, notes/animation checks, `--draft` export, preview (LibreOffice, then Windows PowerPoint when available), and delivery check.
 5. **Bounded visual inspection & publish (`exports/` holds ONLY final deliverables)**:
    - Cross-check flat previews against `unpreviewed_effects`. Apply `executor-base.md` §3 to the receipt and `delivery.wraps`; on vision hosts with `preview_status: passed`, inspect `validation/preview/contact_sheet.png` once and open `png/slide-XX.png` for flagged pages (never stale previews).
    - **Publish gate** — Resolve all blockers and clear defects; verify audience/register/surface fit (`visual-intent.md` §§1–2, `surface-archetypes.md` when triggered), wording, caveats, and template structure. Allow at most one visual repair pass after blockers clear, then promote the exact verified draft:
      ```bash
      python3 "${SKILL_DIR}/scripts/svg_to_pptx.py" "<project_path>" --publish-draft [--also-pdf]
      ```
-     (`--also-pdf` only when requested **and** `preview_status: passed`; if LibreOffice is unavailable, report PDF blocked without running `--also-pdf`).
+     Use `--also-pdf` only for requested PDF delivery with `preview_status: passed`. Report blocked PDF requests otherwise.
 6. **Narration audio (if enabled)**: run [`generate-audio`](../stages/generate-audio.md) after validated export.
 7. **Post-delivery revision**: revise affected SVGs per `executor-base.md` §3, notes, and `animations.json` (never regenerate AI images unprompted), rerun `quick-verify`, inspect revised pages, and `--publish-draft` (+ `beautify_inventory.py --verify` for Beautify).
 

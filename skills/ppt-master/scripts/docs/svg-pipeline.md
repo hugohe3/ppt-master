@@ -1414,21 +1414,20 @@ output, pass `--no-animations` to the checker and exporter and skip standalone
 animation validation. The selected sidecar must still be readable JSON with
 valid `auto_advance` timings.
 
-When LibreOffice (`soffice`/`libreoffice`) is available, render the in-place
-preview bundle (`draft.pdf`, `draft.odp`, `contact_sheet.png`, `png/slide-*.png`)
-for the current draft.
+Render the current draft in place with an available [preview backend](#pptx_previewpy).
+Add `--odp` only for an Impress motion check.
 
 ```bash
-python3 scripts/pptx_preview.py <project_path>/validation/preview/draft.pptx --odp --json
+python3 scripts/pptx_preview.py <project_path>/validation/preview/draft.pptx [--odp] --json
 ```
 
-Verify the staged draft and write the atomic receipt (omit `--pdf` and `--odp`
-if LibreOffice is unavailable):
+Verify the staged draft and write the atomic receipt. Supply only files
+returned by this preview. With no renderer, omit both render inputs.
 
 ```bash
 python3 scripts/pptx_delivery_check.py <project_path>/validation/preview/draft.pptx \
-  --pdf <project_path>/validation/preview/draft.pdf \
-  --odp <project_path>/validation/preview/draft.odp \
+  [--pdf <project_path>/validation/preview/draft.pdf --pdf-page-scope visible] \
+  [--odp <project_path>/validation/preview/draft.odp] \
   --receipt-out <project_path>/validation/preview/delivery_receipt.json --json
 ```
 
@@ -1649,7 +1648,7 @@ Behavior:
     or offline cache misses degrade with a non-blocking warning. `--draft` and
     `--publish-draft` bind both `--font-embed` and the embedded-font fingerprint,
     and `pptx_delivery_check.py` validates EOT headers, relationships, and XML order.
-  - Preview mounting: `pptx_preview.py` and `visual_review.py` mount the external
+  - LibreOffice previews and `visual_review.py` mount the external
     cache via a temporary `FONTCONFIG_FILE` overlay (mapping standalone `Medium`
     families back to variable faces); `svg_editor/server.py` serves verified cached
     OFL files read-only at `/fonts/<filename>` for browser preview without modifying
@@ -1829,7 +1828,11 @@ the audit or if the target collides with an input or symlink).
   topology, and normalized cell text. Records `source_report_sha256` in
   `--receipt-out` when provided.
 - Optional `--pdf` checks an existing render for page count, U+FFFD, words
-  more than 3 pt outside a page and missing extractable slide text. It compares
+  more than 3 pt outside a page and missing extractable slide text.
+  `--pdf-page-scope visible` excludes hidden slides. Use `all` only for an existing
+  full-deck render. The default `auto` accepts either exact count. Any other
+  count blocks delivery. Findings retain the PDF `page` and mapped `slide_index`.
+  The audit compares
   static runs in slide order after Unicode normalization, ignoring whitespace,
   symbols and chart internals. A single Han character wrapped onto its own
   line in a rendered native run can trigger a `pdf_cjk_orphan_wrap` advisory.
@@ -1848,27 +1851,48 @@ the audit or if the target collides with an input or symlink).
 
 ## `pptx_preview.py`
 
-Render a finished `.pptx` into a review bundle using an isolated temporary
-LibreOffice profile (`-env:UserInstallation=...`, safe under concurrent runs).
+Render a finished `.pptx` into a PDF, numbered PNGs and a contact sheet.
 
 ```bash
-python3 scripts/pptx_preview.py deck.pptx [--out-dir review] [--odp] [--dpi 150] [--office-diff [REF_DIR]] [--json]
+python3 scripts/pptx_preview.py deck.pptx [--backend {auto,libreoffice,powerpoint}] \
+  [--out-dir review] [--odp [PATH]] [--dpi 150] [--no-pdf-toc] [--office-diff [REF_DIR]] [--json]
 ```
 
-- Converts to PDF (adding per-slide TOC bookmarks from PPTX slide titles when
-  PyMuPDF is installed; pass `--no-pdf-toc` to skip), numbered slide PNGs via
-  `pdftoppm` with PyMuPDF fallback, and a framed contact sheet
-  (`contact_sheet.png` or `--contact-sheet PATH`). When given
+- `auto` prefers LibreOffice with an isolated profile. Only if LibreOffice is
+  absent can it use registered desktop PowerPoint via Windows PowerShell COM.
+  Explicit choices never switch backends. Standalone rendering exits 1 if
+  unavailable or unsuccessful. Runtime failures with `--json` include `error_code`,
+  `stage` and `error`. No macOS desktop automation is attempted.
+- Use trusted, local presentations on an idle interactive Windows desktop.
+  PowerPoint opens the original read-only with macros disabled. Linked content
+  must be embedded first. Existing sessions are busy. The worker tries
+  `ExportAsFixedFormat` and retries with `SaveAs` only for dispatch binding errors.
+  A timeout (`--timeout`, default 180 seconds) stops only the worker. Check
+  for a remaining Office session or dialog before retrying.
+- `preflight.py --require pptx-preview` checks installation and rasterization
+  prerequisites without starting Office. Use `powerpoint-preview`, `pdf-audit`
+  or `impress-odp` to require those specific capabilities. Activation and
+  desktop access remain unverified until export.
+- `pdftoppm` or PyMuPDF rasterizes PDF pages. PyMuPDF preserves valid native
+  PowerPoint bookmarks and otherwise adds slide titles. `--no-pdf-toc` leaves
+  the outline untouched. Protected PowerPoint exports stop before rasterization.
+  The JSON receipt records `backend`, `renderer`, `rasterizer`, `page_scope`
+  (`visible`), `pdf_slide_indices` (one-based PPTX positions in PDF order), and paths.
+  PNG names and contact sheet badges retain original slide numbers across gaps.
+- The contact sheet defaults to `contact_sheet.png` (override with `--contact-sheet PATH`). When given
   `validation/preview/draft.pptx` without `--out-dir`, outputs default in place
   to `validation/preview/` (instead of `draft_preview/`). When slide count
   shrinks between polish passes, stale numbered `png/slide-*.png` files are
   pruned automatically after rendering succeeds.
-- Optional `--odp [PATH]` also exports an Impress `.odp` for
-  `pptx_delivery_check.py --odp`. `--json` prints compact paths and counts.
+- `--odp [PATH]` requires LibreOffice Impress even in automatic mode.
+  Combining it with `--backend powerpoint` is a usage error (exit 2).
+  Only pass an Impress round trip to `pptx_delivery_check.py --odp`.
 - Optional `--office-diff [REF_DIR]` runs `powerpoint_diff.py` against `REF_DIR`
   (or project `.preview/` / current LibreOffice `png/` when omitted) using
   desktop PowerPoint on Windows to produce advisory difference heatmaps in
-  `<out-dir>/office_diff/`. On non-Windows hosts or when desktop PowerPoint is
+  `<out-dir>/office_diff/`. A PowerPoint preview reuses this run's PNGs and
+  reports `skipped_no_independent_reference` if no separate baseline exists.
+  On non-Windows hosts or when desktop PowerPoint is
   absent, it records `office_diff.status: "skipped_no_powerpoint"` without
   failing the preview. Standalone `python3 scripts/powerpoint_diff.py <pptx>
   --reference-dir <dir> [--actual-dir <dir>] [--out-dir <dir>] [--json]` also

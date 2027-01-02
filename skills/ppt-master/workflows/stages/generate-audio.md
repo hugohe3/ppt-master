@@ -72,7 +72,7 @@ python3 "${SKILL_DIR}/scripts/svg_to_pptx.py" "<project_path>" --draft --recorde
 #     For narration-independent custom motion add --animation-config animations.json.
 #     For static delivery replace inheritance with --no-animations and repeat --kiosk if active.
 #     Repeat the base delivery checks (Quick Mode §4 or Guided Mode Step 7 bounded check).
-#     Refresh and review previews. Without LibreOffice skip this command and omit --pdf and --odp below.
+#     Review fresh previews. Omit both --odp flags without Impress. Without a renderer skip preview and omit --pdf too.
 python3 "${SKILL_DIR}/scripts/pptx_preview.py" "<project_path>/validation/preview/draft.pptx" --odp --json
 python3 "${SKILL_DIR}/scripts/pptx_delivery_check.py" "<project_path>/validation/preview/draft.pptx" \
   --pdf "<project_path>/validation/preview/draft.pdf" --odp "<project_path>/validation/preview/draft.odp" \

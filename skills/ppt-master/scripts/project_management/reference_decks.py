@@ -259,7 +259,8 @@ def _preview_pptx(source: Path, workspace: Path, output: Path, slide_count: int,
         preview = workspace / "preview"
         render_source = _preview_source(source, workspace.parent)
         result = _run(
-            "pptx_preview.py", render_source, "--out-dir", preview, "--no-contact-sheet", "--json", receipt=True,
+            "pptx_preview.py", render_source, "--backend", "libreoffice", "--out-dir", preview,
+            "--no-contact-sheet", "--json", receipt=True,
         )
         if result.get("status") == "failed":
             raise RuntimeError(result.get("error") or "Preview failed")

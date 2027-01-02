@@ -22,7 +22,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-import zipfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 from urllib.parse import quote
@@ -193,10 +192,13 @@ class FontPreviewTests(unittest.TestCase):
         return overlay
 
     def test_office_and_poppler_share_one_temporary_overlay(self) -> None:
+        from pptx import Presentation
+
         self.path.write_bytes(self.data)
         deck = self.root / "deck.pptx"
-        with zipfile.ZipFile(deck, "w"):
-            pass
+        presentation = Presentation()
+        presentation.slides.add_slide(presentation.slide_layouts[6])
+        presentation.save(deck)
         overlays = []
 
         def run(command, *, env, **kwargs):
