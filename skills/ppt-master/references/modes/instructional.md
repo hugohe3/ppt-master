@@ -10,7 +10,7 @@ Teaching-led exposition. Decompose a concept into ordered, digestible parts and 
 
 **Focused learning unit**: center each page on a coherent teaching step; related concepts may share a page when their relationship is what the learner needs to understand.
 
-**Parallel exposition**: sibling concepts get parallel structure — same shape, same depth — so the audience can compare and map them.
+**Parallel exposition**: sibling concepts get parallel structure — same order, same depth — so the audience can compare and map them.
 
 **Ground abstraction**: use a concrete example or analogy when it clarifies the principle; sequence example and explanation according to the learner's prerequisite needs.
 
@@ -22,7 +22,7 @@ Titles state what the page teaches ("How attention weights are computed") — cl
 
 ## 2. Page-structure tendencies
 
-- Numbered steps / ordered flows for processes; parallel cards for sibling concepts.
+- Numbered steps / ordered flows for processes; parallel treatment for sibling concepts.
 - Diagrams that build incrementally; annotate the part currently being explained.
 - Concrete examples anchor abstract points when they improve transfer or comprehension.
 

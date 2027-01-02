@@ -20,7 +20,7 @@ from typing import NamedTuple
 
 from recall_matching import contains_phrase, normalize_tag
 
-from .capabilities import INPUTS, VARIANTS
+from .capabilities import INPUTS, VARIANTS, capability
 
 
 class _Intent(NamedTuple):
@@ -99,7 +99,7 @@ _INTENTS = {
     ("swimlane", ""): _Intent(
         "Trace handoffs across teams or roles in parallel lanes.",
         "swim lane|swimlanes|handoff|handoffs|cross functional|泳道|跨部门|交接|分工",
-        ("top-rule", "left-accent")),
+        ()),
     ("relation", "network"): _Intent(
         "Link peers in a ring, around a hub or in a force layout.",
         "graph|connections|ecosystem|force|网络|关系网|关系图|生态圈", ("pill", "badge-card")),
@@ -124,7 +124,7 @@ _INTENTS = {
         f"{_LOOP_ALIASES}|circular arrows|循环箭头|环形箭头", ("indexed-card", "card")),
     ("quadrant", "grid"): _Intent(
         "Arrange four groups on two optional axes.",
-        "quadrants|2x2|2 2|matrix|priority matrix|象限|四格|矩阵|优先级矩阵", ("left-accent", "card")),
+        "quadrants|2x2|2 2|matrix|priority matrix|象限|四格|矩阵|优先级矩阵", ()),
     ("quadrant", "quarter-circular"): _Intent(
         "Place four panels around a quartered disc.",
         "four sectors|quarter circle|四分圆|四分之一圆"),
@@ -214,10 +214,20 @@ def recall(tags: list[str], limit: int = 5) -> dict:
                 terms.append(normalize_tag(f"{kind} {variant}"))
                 if variant not in INPUTS:
                     terms.append(normalize_tag(variant))
-            styles = sorted(intent.styles, key=style_scores.get, reverse=True)
+            supported = capability(kind, variant).styles
+            explicit_styles = [style for style in supported if style_scores.get(style, 0) > 0]
+            if explicit_styles:
+                styles = sorted(
+                    explicit_styles,
+                    key=lambda s: (-style_scores[s], 0 if s in intent.styles else 1),
+                )
+                style_bonus = style_scores[styles[0]]
+            else:
+                styles = list(intent.styles)
+                style_bonus = 0
             # A structural match takes precedence over a compatible item style.
             structure = kind_score + _score(tags, terms)
-            score = 4 * structure + (style_scores[styles[0]] if styles else 0)
+            score = 4 * structure + style_bonus
             # Favor native blockArc loops without outweighing an explicit variant.
             if kind == "cycle" and structure:
                 score += _ARC_PREFERENCE.get(variant, 0)

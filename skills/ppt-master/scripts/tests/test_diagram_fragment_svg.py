@@ -2961,6 +2961,21 @@ class DiagramFragmentTests(unittest.TestCase):
                     self.assertEqual((code, err), (0, ""))
                     self.assertEqual(json.loads(out)["matches"][0]["recommended_item_styles"][0], style)
 
+    def test_recall_avoids_default_accent_stripe_styles_unless_requested(self) -> None:
+        for tag, expected in (("swimlane", ("swimlane", None)), ("泳道", ("swimlane", None)),
+                              ("matrix", ("quadrant", "grid")), ("矩阵", ("quadrant", "grid"))):
+            with self.subTest(tag=tag):
+                code, out, err = _invoke("recall", "--tag", tag, "--limit", "1")
+                self.assertEqual((code, err), (0, ""))
+                match, = json.loads(out)["matches"]
+                self.assertEqual((match["kind"], match["variant"]), expected)
+                self.assertEqual(match["recommended_item_styles"], [])
+        code, out, err = _invoke("recall", "--tag", "泳道", "--tag", "极简", "--limit", "1")
+        self.assertEqual((code, err), (0, ""))
+        match, = json.loads(out)["matches"]
+        self.assertEqual(match["kind"], "swimlane")
+        self.assertEqual(match["recommended_item_styles"], ["minimal-line"])
+
     def test_recall_accepts_positional_phrases_and_mixed_tags(self) -> None:
         phrase = "flywheel 飞轮 循环"
         self.assertEqual(_invoke("recall", phrase), _invoke("recall", "--tag", phrase))

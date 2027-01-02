@@ -30,7 +30,7 @@ Even from text alone, envision the opening, key visual and resolution on the tar
 
 Align horizons, scale/light and contrast. Reuse for continuity or vary via `--exclude`. For `flexible` (`1..W`) studies use `panorama=True/False`, `slot_groups`, varied crops or `study.clip()`, never identical repeats. Adapt per [`image-layout-patterns.md`](./image-layout-patterns.md) §7.1 and pick `picture_treatments`.
 
-**Visual hierarchy** — Check fixation and reading order with `design_test`. Use alignment, proximity, rules or placement on the subject instead of boxes. Give peers equal weight. For live talks, let visuals carry the claim and move spoken context/caveats to notes. Recompute rates from source counts.
+**Visual hierarchy** — Check fixation and reading order with `design_test`. Give peers equal weight. For live talks, let visuals carry the claim and move spoken context/caveats to notes. Recompute rates from source counts.
 
 Keep effects that clarify at target viewing size and check fades against lettering/subjects. Studies are references only — never activate templates, read private decks or reuse source content.
 
