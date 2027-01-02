@@ -16,7 +16,7 @@ Page authoring establishes the two slide states for Morph and the groups that ca
 | Carousel, counting numerals, parallax depth, click-to-reveal | §4.2 illustrates recurring combinations of page states, paths, and shape triggers | Page authoring and motion pass |
 | Unattended looping playback | `--auto-advance <seconds>`, optionally with `-t none`; add `--kiosk` when the show must loop and ignore clicks (signage, a touch guide navigated by its own buttons) | Export; §3 |
 | A transition or object animation needs an audible cue | Optional `transition.sound` or object `sound`, selected after visual motion is final and synced from the global library; narrated MP4 uses either verified native mix or explicit capture, never both | Post-motion; §2.2 |
-| Dense reading/discussion decks (executive, consulting, policy, financial, research reports) | Default to `fade` or `none` (`-a none`, no `animations.json` or `--with-animations`); add object builds/Morph only on explicit request. Storytelling, cultural, launch, and courseware talks keep custom animations by default. | Export, §1 |
+| Dense reading/reporting/archival decks (executive, consulting, policy, financial, research/defense, postmortem, data) | Default to transition-only (`fade`/`none`, `-a none`, no `animations.json`); add object builds/Morph only when asked. Storytelling, cultural, launch, pitch, workshop/courseware, and explainer talks keep custom animations on by default. | Export, §1 |
 | Nothing should move | `--no-animations` | Export, §2 |
 
 **Hard rule — Morph geometry precedes pairing**. Author both states and compatible direct-root group IDs even for static delivery. For selected Morph transitions, declare pairs in `animations.json` (§2.1), as `-t morph` relies on PowerPoint heuristics.

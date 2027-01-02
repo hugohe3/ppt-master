@@ -20,7 +20,7 @@ description: Optional post-processing stage for per-slide and per-object animati
 | An object-animation sound is requested | Run — the cue must bind to a resolved row and real target |
 | `svg_output/*.svg` missing | Complete the Executor phase first |
 
-**Decision precedence** — Latest explicit instruction → Quick Mode active context or Guided Mode Stage 2 → workflow default `true` (Image to PPTX and Beautify retain their defaults). Guided Mode records provenance only in §I. Stage-2 `false` blocks new creation. Preserve existing sidecars on disable.
+**Decision precedence** — Latest explicit instruction → Quick Mode context or Guided Mode Stage 2 → [`animations.md`](../../references/animations.md) genre default (`false` on dense reading/reporting decks; `true` otherwise; Image to PPTX and Beautify keep theirs). Guided Mode records provenance only in §I. Stage-2 `false` blocks new creation; preserve existing sidecars on disable.
 
 ---
 
