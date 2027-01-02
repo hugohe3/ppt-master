@@ -1561,6 +1561,38 @@ def sample_studio_studies(
                 if not remaining:
                     return
 
+        # Ensure shipped studio silhouettes are not crowded out by featured creative/business entries
+        # on small --sample draws, while capping the floor below the anti-monopoly threshold when
+        # the filtered studio pool is very small (e.g. <=2 single-photo restrained silhouettes).
+        if unique_bucket and using_builtin and count >= 3:
+            best_clear = min(_clearance(c[0], reserve, frame) for c in remaining)
+            studio_cands = _order_candidates([
+                c for c in remaining
+                if _is_builtin_studio(c[0]) and _clearance(c[0], reserve, frame) == best_clear
+            ])
+            seen_studio = sum(1 for _, (r, _, _) in picked_with_tier if _is_builtin_studio(r))
+            total_studio_at_best = seen_studio + len(studio_cands)
+            target_studio = min(2, count // 2, (total_studio_at_best - 1) // 2)
+            if seen_studio < target_studio:
+                for cand in studio_cands:
+                    if len(picked_with_tier) >= count or seen_studio >= target_studio:
+                        break
+                    if id(cand[0]) in picked_ids or bucket_of(cand[0]) in used_buckets:
+                        continue
+                    _take(tier_idx, cand)
+                    seen_studio += 1
+                if seen_studio < target_studio and len(picked_with_tier) < count:
+                    for cand in studio_cands:
+                        if len(picked_with_tier) >= count or seen_studio >= target_studio:
+                            break
+                        if id(cand[0]) in picked_ids:
+                            continue
+                        _take(tier_idx, cand)
+                        seen_studio += 1
+                remaining = [c for c in remaining if id(c[0]) not in picked_ids]
+                if len(picked_with_tier) >= count or not remaining:
+                    return
+
         # Candidate-weighted bucket fill: iterate the shuffled candidate order directly so small
         # buckets do not receive disproportionate fixed slots relative to larger visual pools.
         for item in _order_candidates(remaining):
@@ -2177,12 +2209,12 @@ def _preview(path, rows, frame):
     columns = min(3, len(rows))
     width, height = 480 * columns, 310 * math.ceil(len(rows) / columns)
     root = ET.Element("svg", xmlns="http://www.w3.org/2000/svg", width=str(width), height=str(height))
-    ET.SubElement(root, "rect", width="100%", height="100%", fill="#F2F3F5")
+    ET.SubElement(root, "rect", width="100%", height="100%", fill="#F4F2EC")
     for index, row in enumerate(rows):
         x, y = 10 + index % columns * 480, 10 + index // columns * 310
         w, h = _picture_frame(row, frame)
         area = ET.SubElement(root, "svg", x=str(x), y=str(y), width="460", height="260", viewBox=f"0 0 {w} {h}")
-        ET.SubElement(area, "rect", width=str(w), height=str(h), fill="#FFFFFF")
+        ET.SubElement(area, "rect", width=str(w), height=str(h), fill="white")
         boxes = catalog_regions([row], row["page"], (0, 0, w, h))
         clips = catalog_clips([row], row["page"], boxes)
         main = {f"picture-{i}" for i, *_ in _principal_pictures(row)}
@@ -2193,18 +2225,17 @@ def _preview(path, rows, frame):
                 left, top, a, b = box
                 bar = min(h * .035, b * .45)
                 shape = ET.SubElement(area, "rect", x=str(left), y=str(top+(b-bar)/2), width=str(a), height=str(bar))
-                shape.set("fill", "#1E232A" if b >= h * .075 else "#636B78")
+                shape.set("fill", "#C3552A" if b >= h * .075 else "#1D302C")
             else:
                 shape = _contour(Rect(*box), "window", clips.get(key), None, 0)
-                ink = "#8C94A0"
+                ink = "#8192AC"
                 if key.startswith("picture-"):
-                    ink = "#2B3038" if key in main and box[2]*box[3] < .98*w*h else "#C7CCD4"
+                    ink = "#17726D" if key in main and box[2]*box[3] < .98*w*h else "#C9DBD5"
                 shape.set("fill", ink)
+                shape.set("stroke", "white")
+                shape.set("stroke-width", str(w / 920))
                 area.append(shape)
-            # Separate overlapping graphite bars and picture windows with the same hairline.
-            shape.set("stroke", "white")
-            shape.set("stroke-width", str(w / 920))
-        label = ET.SubElement(root, "text", x=str(x), y=str(y+282), fill="#1E232A",
+        label = ET.SubElement(root, "text", x=str(x), y=str(y+282), fill="#17342F",
                               **{"font-family": "sans-serif", "font-size": "13"})
         ref = _study_label(row)
         base = row.get("family") or row.get("method") or row["job"]

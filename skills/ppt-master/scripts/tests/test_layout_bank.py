@@ -1095,10 +1095,10 @@ class LayoutTests(unittest.TestCase):
         self.assertRegex(err.getvalue(), "Pillow.*rsvg-convert.*cairosvg")
         with Image.open(target) as image:
             self.assertEqual((image.format, image.size), ("PNG", (1440, 620)))
-            self.assertEqual(image.getpixel((0, 0)), (242, 243, 245))
-            self.assertEqual(image.getpixel((54, 112)), (30, 35, 42))
+            self.assertEqual(image.getpixel((0, 0)), (244, 242, 236))
+            self.assertEqual(image.getpixel((54, 112)), (195, 85, 42))
             # The narrow bar picks up a little white from the Lanczos filter.
-            for channel, expected in zip(image.getpixel((54, 78)), (99, 107, 120)):
+            for channel, expected in zip(image.getpixel((54, 78)), (29, 48, 44)):
                 self.assertAlmostEqual(channel, expected, delta=3)
             # Check on both sides of each contour, including the radial hubs and winding band.
             for i, (inside, outside) in enumerate((
@@ -1107,10 +1107,27 @@ class LayoutTests(unittest.TestCase):
             )):
                 x, y = i % 3 * 480, i // 3 * 310
                 with self.subTest(card=i):
-                    self.assertEqual(image.getpixel((x + inside[0], y + inside[1])), (43, 48, 56))
+                    self.assertEqual(image.getpixel((x + inside[0], y + inside[1])), (23, 114, 109))
                     self.assertEqual(image.getpixel((x + outside[0], y + outside[1])), (255, 255, 255))
                     label = image.crop((x + 10, y + 274, x + 450, y + 304))
                     self.assertLess(label.getextrema()[0][0], 100)
+
+    def test_sample_studio_studies_preserves_studio_representation_under_small_sample(self) -> None:
+        from composition_recall import _load_discovered_catalogs, sample_studio_studies
+
+        catalog = _load_discovered_catalogs()
+        for role in ("cover", "toc", "section", "ending"):
+            for seed in (1, 7, 19, 42, 99):
+                picks = sample_studio_studies(catalog, count=4, role=role, seed=seed)
+                studio_count = sum(1 for row, _, _ in picks if row.get("_builtin_studio"))
+                with self.subTest(role=role, tone=None, seed=seed):
+                    self.assertGreaterEqual(studio_count, 2, [row.get("page") for row, _, _ in picks])
+        for role, min_st in (("cover", 1), ("section", 2), ("ending", 1)):
+            for seed in (1, 7, 19, 42, 99):
+                picks = sample_studio_studies(catalog, count=4, role=role, tone="restrained", seed=seed)
+                studio_count = sum(1 for row, _, _ in picks if row.get("_builtin_studio"))
+                with self.subTest(role=role, tone="restrained", seed=seed):
+                    self.assertGreaterEqual(studio_count, min_st, [row.get("page") for row, _, _ in picks])
 
     def test_preview_font_uses_only_local_sources_and_legacy_pillow_default(self) -> None:
         from composition_recall import _preview_font
@@ -1130,7 +1147,7 @@ class LayoutTests(unittest.TestCase):
         from composition_recall import _pillow_preview
 
         root = ET.fromstring("""
-        <svg width="480" height="310"><rect fill="#F2F3F5"/>
+        <svg width="480" height="310"><rect fill="#F4F2EC"/>
           <svg x="10" y="10" width="460" height="260" viewBox="0 0 460 260">
             <rect width="460" height="260" fill="white"/>
             <rect width="80" height="80" rx="40" ry="20" fill="red"/>

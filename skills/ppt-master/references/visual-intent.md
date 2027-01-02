@@ -12,7 +12,7 @@ Even from text alone, envision the opening, key visual and resolution on the tar
 
 **Choose by use.** Decide what a cut, overlap or reorder would hide (a single sweep for an anniversary vs intact edges and adjacent labels for a sign inspection).
 
-**Composition recall** — Before §IX or sourcing, run `python3 "${SKILL_DIR}/scripts/composition_recall.py" --role ROLE --sample 4` (typically 3–5) with a fresh `--preview recall_ROLE.png` per need. Call separately for `cover`, `toc`, `section` (reuse across chapters/pauses) and `ending` (or echo the cover). For key photographic `content` spreads add `--job JOB --items N --images M`. Skip ordinary data/whiteboard slides.
+**Composition recall** — Before §IX or sourcing, run `python3 "${SKILL_DIR}/scripts/composition_recall.py" --role ROLE --sample` with a fresh `--preview recall_ROLE.png` per need. Call separately for `cover`, `toc`, `section` (reuse across chapters/pauses) and `ending` (or echo the cover). For key photographic `content` spreads add `--job JOB --items N --images M`. Skip ordinary data/whiteboard slides.
 
 **Continuity** — For rotating collections or shifting focus, check required views with `--motion carousel|focus-swap|orbit` before sourcing.
 
@@ -22,11 +22,11 @@ Even from text alone, envision the opening, key visual and resolution on the tar
 | Peers, grouped evidence or lead | `collection`, `channels`, `compare`, `team`, `lead`, `partners`, `proof` |
 | Progression, place or decision | `sequence`, `timeline`, `process`, `schedule`, `geography`, `metrics`, `review` |
 
-**Composition studies** — Inspect each preview immediately (Pillow supplies PNG without rsvg-convert/CairoSVG). Without vision read `contour`, `tone`, `roles`, `framing`, `cue`. Check `photo_inputs`, `flexible`, `asset_needs`, `caution`. Test fit via `--aspects`, `--reserve` or `--page HANDLE --frame`. If none fit, retry once with `--exclude` or adjusted `--tone`/`--role`. Before proceeding, attach adopted handles to specific §IX `Composition` entries or reject for concrete content/fidelity reasons. Repeat after style/layout changes.
+**Composition studies** — Inspect each preview immediately. Without vision read `contour`, `tone`, `roles`, `framing`, `cue`. Check `photo_inputs`, `flexible`, `asset_needs`, `caution`. Test fit via `--aspects`, `--reserve` or `--page HANDLE --frame`. If none fit, retry once with `--exclude` or adjusted `--tone`/`--role`. Attach adopted handles to §IX `Composition` entries or reject on concrete content/fidelity grounds. Repeat after style/layout changes.
 
-**Register × role** — Formal/executive decks use `--tone restrained` with full bleed, whitespace or restrained contours. Cultural/brand/creative decks use `--tone expressive`. On `cover|section|ending` replace fitting sculpted silhouettes only to improve focus, reading order or identity. Use index contours for `toc`. On `content` keep standalone buildings, products, tools or portraits unclipped. Cultural photography allows responsive contours.
+**Register × role** — Omit `--tone` first so formal/business/architecture draws also mix restrained and expressive studio options; filter `--tone` only on retries. Treat fitting sculpted silhouettes as the benchmark on `cover|section|ending` — reject only when a bespoke layout beats them on focus, reading order or identity, never because a plain rectangle feels faster or safer than `svg_slide.py`. Use index contours for `toc`. On `content` keep standalone buildings, products, tools or portraits unclipped; cultural photography allows responsive contours.
 
-**Fidelity** — Never apply decorative cuts or waves to canonical art, paintings, scrolls, calligraphy, seals or historical documents. Use intact rectangular, scroll, screen or detail-loupe views.
+**Fidelity** — Keep standalone relics, scrolls, calligraphy, seals and complete masterpieces in intact rectangular, scroll or loupe frames; fragmentary murals or heritage textures may use studio openings on cover/section slides without cutting key figures.
 
 Align horizons, scale/light and contrast. Reuse for continuity or vary via `--exclude`. For `flexible` (`1..W`) studies use `panorama=True/False`, `slot_groups`, varied crops or `study.clip()`, never identical repeats. Adapt per [`image-layout-patterns.md`](./image-layout-patterns.md) §7.1 and pick `picture_treatments`.
 
