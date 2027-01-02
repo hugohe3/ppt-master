@@ -2177,12 +2177,12 @@ def _preview(path, rows, frame):
     columns = min(3, len(rows))
     width, height = 480 * columns, 310 * math.ceil(len(rows) / columns)
     root = ET.Element("svg", xmlns="http://www.w3.org/2000/svg", width=str(width), height=str(height))
-    ET.SubElement(root, "rect", width="100%", height="100%", fill="#F4F2EC")
+    ET.SubElement(root, "rect", width="100%", height="100%", fill="#F2F3F5")
     for index, row in enumerate(rows):
         x, y = 10 + index % columns * 480, 10 + index // columns * 310
         w, h = _picture_frame(row, frame)
         area = ET.SubElement(root, "svg", x=str(x), y=str(y), width="460", height="260", viewBox=f"0 0 {w} {h}")
-        ET.SubElement(area, "rect", width=str(w), height=str(h), fill="white")
+        ET.SubElement(area, "rect", width=str(w), height=str(h), fill="#FFFFFF")
         boxes = catalog_regions([row], row["page"], (0, 0, w, h))
         clips = catalog_clips([row], row["page"], boxes)
         main = {f"picture-{i}" for i, *_ in _principal_pictures(row)}
@@ -2193,17 +2193,18 @@ def _preview(path, rows, frame):
                 left, top, a, b = box
                 bar = min(h * .035, b * .45)
                 shape = ET.SubElement(area, "rect", x=str(left), y=str(top+(b-bar)/2), width=str(a), height=str(bar))
-                shape.set("fill", "#C3552A" if b >= h * .075 else "#1D302C")
+                shape.set("fill", "#1E232A" if b >= h * .075 else "#636B78")
             else:
                 shape = _contour(Rect(*box), "window", clips.get(key), None, 0)
-                ink = "#8192AC"
+                ink = "#8C94A0"
                 if key.startswith("picture-"):
-                    ink = "#17726D" if key in main and box[2]*box[3] < .98*w*h else "#C9DBD5"
+                    ink = "#2B3038" if key in main and box[2]*box[3] < .98*w*h else "#C7CCD4"
                 shape.set("fill", ink)
-                shape.set("stroke", "white")
-                shape.set("stroke-width", str(w / 920))
                 area.append(shape)
-        label = ET.SubElement(root, "text", x=str(x), y=str(y+282), fill="#17342F",
+            # Separate overlapping graphite bars and picture windows with the same hairline.
+            shape.set("stroke", "white")
+            shape.set("stroke-width", str(w / 920))
+        label = ET.SubElement(root, "text", x=str(x), y=str(y+282), fill="#1E232A",
                               **{"font-family": "sans-serif", "font-size": "13"})
         ref = _study_label(row)
         base = row.get("family") or row.get("method") or row["job"]

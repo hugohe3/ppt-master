@@ -1095,10 +1095,10 @@ class LayoutTests(unittest.TestCase):
         self.assertRegex(err.getvalue(), "Pillow.*rsvg-convert.*cairosvg")
         with Image.open(target) as image:
             self.assertEqual((image.format, image.size), ("PNG", (1440, 620)))
-            self.assertEqual(image.getpixel((0, 0)), (244, 242, 236))
-            self.assertEqual(image.getpixel((54, 112)), (195, 85, 42))
+            self.assertEqual(image.getpixel((0, 0)), (242, 243, 245))
+            self.assertEqual(image.getpixel((54, 112)), (30, 35, 42))
             # The narrow bar picks up a little white from the Lanczos filter.
-            for channel, expected in zip(image.getpixel((54, 78)), (29, 48, 44)):
+            for channel, expected in zip(image.getpixel((54, 78)), (99, 107, 120)):
                 self.assertAlmostEqual(channel, expected, delta=3)
             # Check on both sides of each contour, including the radial hubs and winding band.
             for i, (inside, outside) in enumerate((
@@ -1107,7 +1107,7 @@ class LayoutTests(unittest.TestCase):
             )):
                 x, y = i % 3 * 480, i // 3 * 310
                 with self.subTest(card=i):
-                    self.assertEqual(image.getpixel((x + inside[0], y + inside[1])), (23, 114, 109))
+                    self.assertEqual(image.getpixel((x + inside[0], y + inside[1])), (43, 48, 56))
                     self.assertEqual(image.getpixel((x + outside[0], y + outside[1])), (255, 255, 255))
                     label = image.crop((x + 10, y + 274, x + 450, y + 304))
                     self.assertLess(label.getextrema()[0][0], 100)
@@ -1130,7 +1130,7 @@ class LayoutTests(unittest.TestCase):
         from composition_recall import _pillow_preview
 
         root = ET.fromstring("""
-        <svg width="480" height="310"><rect fill="#F4F2EC"/>
+        <svg width="480" height="310"><rect fill="#F2F3F5"/>
           <svg x="10" y="10" width="460" height="260" viewBox="0 0 460 260">
             <rect width="460" height="260" fill="white"/>
             <rect width="80" height="80" rx="40" ry="20" fill="red"/>

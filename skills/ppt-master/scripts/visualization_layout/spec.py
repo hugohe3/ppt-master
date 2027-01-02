@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from xml.etree import ElementTree as ET
 
 from compact_svg_coordinates import format_coordinate as fmt
+from diagram_layout.colors import _luminance, contrast_text, readable
 from fragment_batch import FRAME_FIELDS, frame_values
 from svg_to_pptx.canvas_contract import PPTX_SLIDE_EMU_MAX
 from svg_to_pptx.drawingml.utils import EMU_PER_PX
@@ -39,7 +40,6 @@ TABLES = ("record_table", "comparison_matrix", "hierarchical_table")
 THEME = {
     "bg": "#FFFFFF", "surface": "#F1F5F8", "text": "#132D42", "secondary_text": "#506578",
     "accent": "#006F75", "font_family": "Arial, Microsoft YaHei, sans-serif",
-    "palette": ["#006F75", "#DD683B", "#35669B", "#E6AC46", "#7559A5", "#69AEA0"],
 }
 _COLOR = {"type": "string", "pattern": "^#[0-9A-F]{6}$"}
 VISUAL_KEY_PATTERN = r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
@@ -157,8 +157,11 @@ def _chart_fields(kind):
         if kind == "dumbbell_chart":
             fields.update(categories=_array(_STRING, 2, 12), orientation=_ORIENTATION)
         values = {"name": _STRING, "values": _array(measure)}
+        required_series = ["name", "values"]
+        if kind in (*BARS, "line_chart"):
+            values["point_colors"] = _array({**_COLOR, "type": ["string", "null"]})
         minimum = 2 if kind in (*BARS[2:], DUAL, "stacked_area_chart", "dumbbell_chart") else 1
-        series = _array(_object(values, values), minimum)
+        series = _array(_object(values, required_series), minimum)
         if kind in (*BARS[:2], *ROUND, DUAL, *CHARTEX, "dumbbell_chart"):
             series["maxItems"] = minimum
         if kind == "radar_chart":
@@ -168,6 +171,8 @@ def _chart_fields(kind):
         fields["show_legend"] = {**_BOOL, "default": True}
     else:
         fields["unit"] = _STRING
+        if kind in (*BARS, "line_chart", *AREAS, DUAL, XY, BUBBLE):
+            fields["thousands"] = {**_BOOL, "default": False}
         if kind not in ("dumbbell_chart", "radar_chart"):
             fields["value_title"] = _STRING
     if kind == "waterfall_chart":
@@ -333,7 +338,14 @@ def _validate(value, rule, path):
     if isinstance(kind, list):
         if value is None and "null" in kind:
             return
-        kind = "string" if "string" in kind and isinstance(value, str) else "number"
+        if isinstance(value, str) and "string" in kind:
+            kind = "string"
+        elif type(value) is int and "integer" in kind:
+            kind = "integer"
+        elif type(value) in (int, float) and "number" in kind:
+            kind = "number"
+        else:
+            raise ValueError(f"{path} must be one of {kind}")
     if kind == "object":
         if not isinstance(value, dict):
             raise ValueError(f"{path} must be an object")
@@ -389,6 +401,8 @@ def _validate_series(data):
                 raise ValueError(f"{data['type']}: match x, y, size and label array lengths")
         elif len(series["values"]) != len(data["categories"]) or all(n is None for n in series["values"]):
             raise ValueError("Match values to categories and provide at least one number per series")
+        if "point_colors" in series and len(series["point_colors"]) != len(data["categories"]):
+            raise ValueError("Match point_colors length to categories")
     for idx, band in enumerate(data.get("highlight_bands", [])):
         if band["start"] >= band["end"]:
             raise ValueError(f"highlight_bands[{idx}]: start must be less than end")
@@ -426,9 +440,16 @@ def parse(data: dict, *, canvas: tuple[float, float] | None = None) -> Visual:
     if frame["x"] + frame["width"] > width or frame["y"] + frame["height"] > height:
         raise ValueError(f"{key}: move or resize the frame inside the {width} × {height} page")
     size = data.get("font_size", 16)
-    theme = {**THEME, **data.get("theme", {})}
-    if "palette" not in data.get("theme", {}):
-        theme["palette"] = [theme["accent"], *THEME["palette"][1:]]
+    supplied = data.get("theme", {})
+    theme = {**THEME, **supplied}
+    if kind in CHARTS:
+        bg = theme["bg"]
+        if _luminance(bg) < 0.18:
+            theme["text"] = supplied.get("text", contrast_text(bg))
+            theme["surface"] = supplied.get("surface", bg)
+        for role in ("text", "secondary_text"):
+            if role not in supplied:
+                theme[role] = readable(theme[role], bg)
     group = ET.Element("g", {
         "id": key, "data-pptx-bounds": " ".join(fmt(frame[k]) for k in FRAME_FIELDS),
         "font-family": theme["font_family"], "font-size": fmt(size), "fill": theme["text"],

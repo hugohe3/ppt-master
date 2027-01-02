@@ -1343,6 +1343,57 @@ class QuickVerifyTests(unittest.TestCase):
             self.assertEqual(result["delivery"]["fonts"]["sample"], "missing glyphs")
             self.assertEqual(result["publish_command"], "--publish-draft")
 
+    def test_compact_study_handles_survive_optional_framing_trim(self) -> None:
+        from project_management.quick_verify import _json_receipt
+
+        handles = ["C116", "C018", "studio:145", "B449"]
+        summary = {
+            "status": "passed",
+            "publish_command": "python3 skills/ppt-master/scripts/svg_to_pptx.py projects/demo --publish-draft",
+            "draft_pptx": "/root/ppt-master/projects/demo/exports/demo_draft.pptx",
+            "contact_sheet": "/root/ppt-master/projects/demo/validation/preview/contact_sheet.png",
+            "studies": {"pages": 4, "handles": list(handles), "recall_previews": 7},
+            "checker": {
+                "passed": 15,
+                "total": 15,
+                "errors": 0,
+                "warnings": 0,
+                "framing": {
+                    "content_panels": 12,
+                    "stroked_panels": 2,
+                    "stroked_per_slide": 0.13,
+                    "enclosed_text_pct": 18.9,
+                    "shared_rules": 71,
+                    "edge_bleed_photos": 3,
+                    "content_pages": 13,
+                    "shared_top_header_pages": 12,
+                    "non_rect_visual_pages": 4,
+                    "repeated_panel_pages": [f"{i:02d}_slide.svg" for i in range(1, 7)],
+                },
+                "typography": {
+                    "p10_pt": 11.2,
+                    "p50_pt": 13.5,
+                    "p90_pt": 24.0,
+                    "by_category": {"body": {"p50_pt": 13.5, "count": 120}, "title": {"p50_pt": 24.0, "count": 15}},
+                },
+                "carriers": {"text_elements": 340, "image_placements": 5, "icons": 24, "chart": 3, "table": 4},
+            },
+            "native_objects": {
+                "declared": {"charts": 3, "tables": 4},
+                "activated": True,
+                "exported": {"charts": 3, "tables": 4, "workbooks": 3},
+                "advisory": "x" * 1600,
+            },
+            "delivery": {"status": "passed", "blockers": 0, "warnings": 0, "pdf_checked": True, "odp_checked": True},
+        }
+        raw = _json_receipt(summary)
+        self.assertLess(len(raw.encode("utf-8")) + 1, 2400)
+        result = json.loads(raw)
+        self.assertTrue(result["truncated"])
+        self.assertEqual(result["studies"]["pages"], 4)
+        self.assertEqual(result["studies"]["handles"], handles[:3])
+        self.assertNotIn("advisory", result["native_objects"])
+
     def test_check_surfaces_compact_framing_telemetry_when_present(self) -> None:
         from project_management.quick_verify import _check
 

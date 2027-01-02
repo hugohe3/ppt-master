@@ -411,6 +411,8 @@ def _lines(check, plot, axes, role, reverse):
                 x_range = x_range[::-1]
         points, lower = [], []
         marked = set()
+        colors = row.get("point_colors")
+        default_marker = style in ("lineMarker", "marker", "smoothMarker")
         for i, (x, value) in enumerate(zip(xs, values)):
             if value is None:
                 points.append(None)
@@ -422,8 +424,9 @@ def _lines(check, plot, axes, role, reverse):
                 lower.append((i, check.coord.data_to_svg(x, base, x_range, y_range)))
             if plot.get("grouping") == "stacked":
                 bases[i] += value
-            colors = row.get("point_colors")
-            if style in ("lineMarker", "marker", "smoothMarker") or (colors and colors[i]):
+            # Per-point overrides replace the series marker, including explicit bare points.
+            has_marker = colors[i] is not None if colors else default_marker
+            if has_marker:
                 size = radius * math.sqrt(row["sizes"][i] / largest) if plot["type"] == "bubble" else None
                 check.dot(name, i, point, size)
                 marked.add(i)

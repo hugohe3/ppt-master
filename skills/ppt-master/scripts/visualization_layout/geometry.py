@@ -23,11 +23,17 @@ from decimal import Decimal
 from xml.etree import ElementTree as ET
 
 from compact_svg_coordinates import format_coordinate as fmt
+from diagram_layout.colors import (
+    _luminance,
+    contrast_text,
+    readable,
+    tint_toward,
+)
 from diagram_layout.geometry import segment_crosses_box
 from diagram_layout.spec import Box
 from text_measure import _normalize_wrap_whitespace, measure_text, wrap_text
 
-from .spec import LayoutError, Visual
+from .spec import ROUND, LayoutError, Visual
 
 
 def element(parent: ET.Element, tag: str, **attrs) -> ET.Element:
@@ -48,14 +54,21 @@ def plot_comment(key: str, area: dict[str, float]) -> ET.Element:
     return ET.Comment(f" chart-plot-area: object={key} {fields} ")
 
 
-def number_format(values: list, unit: str) -> tuple[int, str]:
+def number_format(values: list, unit: str, *, thousands: bool = False) -> tuple[int, str]:
     if '"' in unit:
         raise ValueError("Units cannot contain double quotes")
     exponents = (Decimal(str(v)).normalize().as_tuple().exponent for v in values)
     digits = max(0, -min(exponents, default=0))
     if digits > 30:
         raise ValueError("Rescale the data to fit Excel's fixed-point decimal precision")
-    return digits, "0" + ("." + "0" * digits if digits else "") + (f'"{unit}"' if unit else "")
+    integer = "#,##0" if thousands else "0"
+    return digits, integer + ("." + "0" * digits if digits else "") + (f'"{unit}"' if unit else "")
+
+
+def format_value(value: Decimal | float | int, digits: int, unit: str, *, thousands: bool = False) -> str:
+    """Format a scalar for SVG display matching the native Excel number format."""
+    sep = "," if thousands else ""
+    return f"{Decimal(str(value)):{sep}.{digits}f}{unit}"
 
 
 def _nice(value: Decimal) -> Decimal:
@@ -181,6 +194,8 @@ def _finalize_scale(
     unit: str,
     center: Decimal | None,
     reference: float | None,
+    *,
+    thousands: bool = False,
 ) -> Scale:
     exact = [start + i * step for i in range(count + 1)]
     ticks = [float(n) for n in exact]
@@ -191,8 +206,8 @@ def _finalize_scale(
             or any(not math.isclose(b - a, float(step)) for a, b in zip(ticks, ticks[1:]))
             or any(Decimal(str(n)) != target for n, target in zip(ticks, exact))):
         raise ValueError("Rescale the data to keep axis ticks representable")
-    digits, code = number_format(ticks, unit)
-    labels = [f"{n:.{digits}f}{unit}" for n in exact]
+    digits, code = number_format(ticks, unit, thousands=thousands)
+    labels = [format_value(n, digits, unit, thousands=thousands) for n in exact]
     return Scale(ticks, labels, dict(minimum=ticks[0], maximum=ticks[-1], major_unit=float(step),
                                      number_format=code, label_position="low"))
 
@@ -206,6 +221,7 @@ def scale_candidates(
     bubbles: bool = False,
     bars: bool = False,
     max_count: int = 6,
+    thousands: bool = False,
 ) -> list[Scale]:
     """Return preferred scale followed by sparser reference-anchored fallbacks."""
     lo, hi = Decimal(str(min(values))), Decimal(str(max(values)))
@@ -237,7 +253,9 @@ def scale_candidates(
         last_err: ValueError | None = None
         for start, step, count in grids:
             try:
-                scales.append(_finalize_scale(start, step, count, lo, hi, unit, center, reference))
+                scales.append(_finalize_scale(
+                    start, step, count, lo, hi, unit, center, reference, thousands=thousands,
+                ))
             except ValueError as exc:
                 last_err = exc
         if scales:
@@ -251,15 +269,16 @@ def scale_candidates(
     step = _nice((high - low) / 5)
     first = math.floor(low / step)
     start, count = first * step, math.ceil(high / step) - first
-    return [_finalize_scale(start, step, count, lo, hi, unit, center, reference)]
+    return [_finalize_scale(start, step, count, lo, hi, unit, center, reference, thousands=thousands)]
 
 
 def scale(values: list, unit: str, *, zero: bool, reference: float | None = None,
-          bubbles: bool = False, bars: bool = False, max_count: int = 6) -> Scale:
+          bubbles: bool = False, bars: bool = False, max_count: int = 6,
+          thousands: bool = False) -> Scale:
     """Anchor an optional quadrant guide on a real native major gridline."""
     return scale_candidates(
         values, unit, zero=zero, reference=reference,
-        bubbles=bubbles, bars=bars, max_count=max_count,
+        bubbles=bubbles, bars=bars, max_count=max_count, thousands=thousands,
     )[0]
 
 
@@ -271,13 +290,52 @@ def circle_hits_box(cx: float, cy: float, r: float, box: tuple[float, float, flo
     return (cx - nx) ** 2 + (cy - ny) ** 2 < r * r
 
 
+def _series_colors(v: Visual, count: int) -> list[str]:
+    """Share resolved paints between visible marks and the native chart payload."""
+    if palette := v.theme.get("palette"):
+        return [palette[i % len(palette)] for i in range(count)]
+    base, bg, ink = (v.theme[key] for key in ("accent", "bg", "text"))
+    if count <= 1:
+        return [base] * count
+
+    def ramp(start, end, steps, span):
+        return [tint_toward(start, end, span * i / max(1, steps - 1)) for i in range(steps)]
+
+    # Tint a strong accent toward the ground. Move a faint one toward the ink instead.
+    ink = readable(ink, bg)
+    strong = readable(base, bg) == base
+    target = bg if strong else ink
+    if v.kind == "funnel_chart":
+        return ramp(base, target, count, 0.6)
+
+    # Lead with the gray farther from the accent, including for neutral themes.
+    neutral = tint_toward(ink, contrast_text(bg), 0.65)
+    level = _luminance(base)
+    comparison, other = sorted(
+        (tint_toward(neutral, bg, t) for t in (0.48, 0.12)),
+        key=lambda color: abs(_luminance(color) - level), reverse=True,
+    )
+    if v.kind == "waterfall_chart":
+        total = ink if ink != base else tint_toward(ink, bg, 0.24)
+        return [base, comparison, total]
+
+    # Interleave the two ramps so adjacent categories separate even on a closed ring.
+    span = 0.62 if v.kind in ROUND else 0.4
+    colors = [base] * count
+    colors[::2] = ramp(base, target, (count + 1) // 2, span)
+    colors[1::2] = ramp(comparison, other, count // 2, 1)
+    # A grayscale accent can land on the neutral ramp itself.
+    if len(set(colors)) < count:
+        return ramp(base, target, count, 0.6)
+    return colors
+
+
 class Drawing:
     """Collect native chrome and measured editable labels for one chart."""
 
     def __init__(self, v: Visual, colors: int):
         self.v = v
-        palette = v.theme["palette"]
-        self.colors = [palette[i % len(palette)] for i in range(colors)]
+        self.colors = _series_colors(v, colors)
         self.style = dict(colors=self.colors, font_family=v.theme["font_family"],
                           axis_font_size=v.size, axis_title_font_size=v.size, legend_font_size=v.size)
         self.payload = {"style": self.style}
@@ -321,7 +379,7 @@ class Drawing:
         x, y = v.x + (v.width - width) / 2, v.y + 0.75 * s
         for name, color, w in zip(names, self.colors, widths):
             if paired:
-                self.label(group, name, x, y, "start", bold=True, color=color, note=True)
+                self.label(group, name, x, y, "start", bold=True, color=readable(color, v.theme["bg"]), note=True)
             else:
                 element(group, "rect", x=x, y=y - 0.33 * s, width=0.8 * s, height=0.66 * s, fill=color)
                 self.label(group, name, x + 1.25 * s, y, "start", color=v.theme["text"])

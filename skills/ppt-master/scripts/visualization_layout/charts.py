@@ -22,12 +22,15 @@ from decimal import Decimal
 from itertools import accumulate, groupby
 
 from compact_svg_coordinates import format_coordinate as fmt
-from diagram_layout.colors import contrast_text, tint_toward
+from diagram_layout.colors import contrast_text, readable, tint_toward
+from diagram_layout.geometry import segment_crosses_box
+from diagram_layout.spec import Box
 
 from .geometry import (
     Drawing,
     circle_hits_box,
     element,
+    format_value,
     line_path,
     number_format,
     scale,
@@ -77,11 +80,12 @@ def _draw_annotations(d, left, other, horizontal: bool) -> None:
         return
 
     s = max(10.0, v.size * 0.82)
-    accent = v.theme.get("accent", "#006F75")
-    text_ink = v.theme["text"]
+    bg = v.theme["bg"]
+    accent = data.get("theme", {}).get("accent", d.colors[0])
     scatter = v.kind in (XY, BUBBLE)
     categories = data.get("categories", [])
     layer = element(d.root, "g", id=v.key + "-annotations")
+    band_fills = []
 
     def _axis_for(role: str):
         if role == "y":
@@ -94,10 +98,17 @@ def _draw_annotations(d, left, other, horizontal: bool) -> None:
         frac = sc.fraction(val)
         return d.x + frac * d.w if along_x else d.y + (1.0 - frac) * d.h
 
+    def _label_ink(color: str, x: float, y: float) -> str:
+        ground = bg
+        for x1, y1, x2, y2, fill, opacity in band_fills:
+            if x1 <= x <= x2 and y1 <= y <= y2:
+                ground = tint_toward(ground, fill, opacity)
+        return readable(color, ground)
+
     def _place_ann_text(text: str, candidates: list[tuple[float, float, str]], color: str) -> tuple[float, float, str]:
         """Try collision-free label placements first, falling back to the first in-frame slot."""
         for cx, cy, anchor in candidates:
-            if d.label(layer, text, cx, cy, anchor, size=s, bold=True, color=color, optional=True):
+            if d.label(layer, text, cx, cy, anchor, size=s, bold=True, color=_label_ink(color, cx, cy), optional=True):
                 return cx, cy, anchor
         cx, cy, anchor = candidates[0]
         width = d.width(text, True, s)
@@ -108,7 +119,7 @@ def _draw_annotations(d, left, other, horizontal: bool) -> None:
             cx, anchor = v.x + v.width - 4, "end"
         cy = max(v.y + s * 0.7, min(v.y + v.height - s * 0.5, cy))
         node = element(layer, "text", x=cx, y=cy + s * 0.25, text_anchor=anchor,
-                       fill=color, font_size=s, font_weight="bold")
+                       fill=_label_ink(color, cx, cy), font_size=s, font_weight="bold")
         node.text = text
         return cx, cy, anchor
 
@@ -126,13 +137,30 @@ def _draw_annotations(d, left, other, horizontal: bool) -> None:
             bx, bw = d.x, d.w
             by, bh = min(p0, p1), abs(p1 - p0)
         element(layer, "rect", x=bx, y=by, width=bw, height=bh, fill=color, fill_opacity=opacity)
+        band_fills.append((bx, by, bx + bw, by + bh, color, opacity))
         if band.get("label"):
-            cands = [
+            inside = [
                 (bx + 6, by + s * 0.85, "start"),
                 (bx + bw - 6, by + s * 0.85, "end"),
                 (bx + 6, by + bh - s * 0.7, "start"),
                 (bx + bw - 6, by + bh - s * 0.7, "end"),
             ]
+            if not along_x and bh < s * 1.8:
+                outside = [
+                    (bx + bw - 4, by - s * 0.55, "end"),
+                    (bx + 6, by - s * 0.55, "start"),
+                    (bx + bw - 4, by + bh + s * 0.9, "end"),
+                    (bx + 6, by + bh + s * 0.9, "start"),
+                ]
+                cands = outside + inside
+            elif along_x and bw < d.width(band["label"], True, s) + 12:
+                outside = [
+                    (bx + bw + 6, by + s * 0.85, "start"),
+                    (bx - 6, by + s * 0.85, "end"),
+                ]
+                cands = outside + inside
+            else:
+                cands = inside
             _place_ann_text(band["label"], cands, color)
 
     # 2. Data-coordinate reference / threshold lines
@@ -182,22 +210,45 @@ def _draw_annotations(d, left, other, horizontal: bool) -> None:
                 sc = other if use_sec else left
                 py = _project_value(sc, float(item["value"]), False)
         element(layer, "circle", cx=px, cy=py, r=4.2, fill=color, stroke=v.theme["bg"], stroke_width=1.5)
-        offsets = [(18, -22, "start"), (-18, -22, "end"), (18, 22, "start"), (-18, 22, "end")]
-        placed = None
-        for dx, dy, anchor in offsets:
-            tx = max(v.x + 4, min(v.x + v.width - 4, px + dx))
-            ty = max(d.y + s * 0.8, min(d.y + d.h - s * 0.6, py + dy))
-            lx = tx + 4 if anchor == "start" else tx - 4
-            if d.label(layer, item["label"], lx, ty, anchor, size=s, bold=True,
-                       color=color if color != v.theme["bg"] else text_ink, optional=True):
-                placed = (tx, ty)
-                break
+        if horizontal:
+            offsets = [
+                (16, -24, "start"), (-16, -24, "end"),
+                (16, 24, "start"), (-16, 24, "end"),
+                (0, -30, "middle"), (0, 30, "middle"),
+                (28, -36, "start"), (-28, -36, "end"),
+            ]
+        else:
+            offsets = [
+                (22, -26, "start"), (-22, -26, "end"),
+                (26, -42, "start"), (-26, -42, "end"),
+                (0, -40, "middle"), (34, -18, "start"), (-34, -18, "end"),
+                (22, 24, "start"), (-22, 24, "end"),
+                (0, -54, "middle"),
+            ]
+        y_min = max(v.y + s * 0.8, d.y - s * 1.4)
+        y_max = d.y + d.h - s * 0.6
+
+        def _try_callout(avoid_leader_crossing: bool) -> tuple[float, float] | None:
+            for dx, dy, anchor in offsets:
+                tx = max(v.x + 4, min(v.x + v.width - 4, px + dx))
+                ty = max(y_min, min(y_max, py + dy))
+                lx = tx + 4 if anchor == "start" else (tx - 4 if anchor == "end" else tx)
+                if avoid_leader_crossing and any(
+                    segment_crosses_box(((px, py), (tx, ty)), Box(*b), 1) for b in d.bounds
+                ):
+                    continue
+                ink = _label_ink(color, lx, ty)
+                if d.label(layer, item["label"], lx, ty, anchor, size=s, bold=True, color=ink, optional=True):
+                    return tx, ty
+            return None
+
+        placed = _try_callout(True) or _try_callout(False)
         if placed is None:
-            dx, dy, anchor = offsets[1] if px > d.x + d.w * 0.6 else offsets[0]
+            dx, dy, anchor = offsets[3] if px > d.x + d.w * 0.6 else offsets[2]
             tx = max(v.x + 4, min(v.x + v.width - 4, px + dx))
-            ty = max(d.y + s * 0.8, min(d.y + d.h - s * 0.6, py + dy))
-            lx = tx + 4 if anchor == "start" else tx - 4
-            _place_ann_text(item["label"], [(lx, ty, anchor)], color if color != v.theme["bg"] else text_ink)
+            ty = max(y_min, min(y_max, py + dy))
+            lx = tx + 4 if anchor == "start" else (tx - 4 if anchor == "end" else tx)
+            _place_ann_text(item["label"], [(lx, ty, anchor)], color)
             placed = (tx, ty)
         element(layer, "line", x1=px, y1=py, x2=placed[0], y2=placed[1], stroke=color, stroke_width=1.4)
 
@@ -205,13 +256,14 @@ def _draw_annotations(d, left, other, horizontal: bool) -> None:
 def _bar_data(v, rows):
     """Resolve the domain, outside labels in category order and native value format."""
     unit = v.data.get("unit", "")
+    thousands = bool(v.data.get("thousands", False))
     if v.kind != "stacked_bar_chart":
         values = [value for row in zip(*rows) for value in row]
         default = "all" if v.kind in BARS[:2] else "none"
         if v.data.get("labels", default) == "none":
             return values, [], None
-        digits, code = number_format(values, unit)
-        return values, [(n, f"{Decimal(str(n)):.{digits}f}{unit}") for n in values], code
+        digits, code = number_format(values, unit, thousands=thousands)
+        return values, [(n, format_value(n, digits, unit, thousands=thousands)) for n in values], code
 
     limits, totals = [], []
     for row in zip(*rows):
@@ -223,8 +275,8 @@ def _bar_data(v, rows):
             # Position the net total beyond its stack, with zero on the positive side.
             total = pos + neg
             totals.append((float(pos if total >= 0 else neg), total))
-    digits, _ = number_format([total for _, total in totals], unit)
-    return limits, [(end, f"{total:.{digits}f}{unit}") for end, total in totals], None
+    digits, _ = number_format([total for _, total in totals], unit, thousands=thousands)
+    return limits, [(end, format_value(total, digits, unit, thousands=thousands)) for end, total in totals], None
 
 
 def _horizontal_plot(d, axis, category_width, labels):
@@ -267,10 +319,12 @@ def _axes(d, left, other, horizontal, *, bar_labels):
         titles["y" if scatter else "value"] = primary
     if not horizontal and (primary or secondary):
         if primary:
-            d.label(axis, primary, v.x, v.y + top + s * 0.7, "start", bold=True, color=d.colors[0])
+            d.label(axis, primary, v.x, v.y + top + s * 0.7, "start",
+                    bold=True, color=readable(d.colors[0], v.theme["bg"]))
         if secondary:
             titles["secondary_value"] = secondary
-            d.label(axis, secondary, v.x + v.width, v.y + top + s * 0.7, "end", bold=True, color=d.colors[1])
+            d.label(axis, secondary, v.x + v.width, v.y + top + s * 0.7, "end",
+                    bold=True, color=readable(d.colors[1], v.theme["bg"]))
         top += 1.9 * s
     bottom = 2.25 * s
     if data.get("x_title"):
@@ -279,7 +333,7 @@ def _axes(d, left, other, horizontal, *, bar_labels):
     bottom_title = primary if horizontal else titles.get("x")
     if bottom_title:
         d.label(axis, bottom_title, v.x + v.width / 2, v.y + v.height - 0.7 * s,
-                bold=True, color=d.colors[0] if horizontal else None)
+                bold=True, color=readable(d.colors[0], v.theme["bg"]) if horizontal else None)
         bottom += 1.8 * s
     if titles:
         d.payload["axis_titles"] = titles
@@ -368,6 +422,11 @@ def _axes(d, left, other, horizontal, *, bar_labels):
 
 def _bar_plot(d, series, axis, horizontal, labels=(), code=None):
     v, s = d.v, d.v.size
+    # Materialize every bar override once for both SVG and native dPt fills.
+    series = [dict(row) for row in series]
+    for j, row in enumerate(series):
+        if "point_colors" in row:
+            row["point_colors"] = [color or d.colors[j] for color in row["point_colors"]]
     stacked = v.kind == "stacked_bar_chart"
     count = len(series[0]["values"])
     n = 1 if stacked else len(series)
@@ -390,14 +449,15 @@ def _bar_plot(d, series, axis, horizontal, labels=(), code=None):
             thickness = slot / (n + .12 * (n - 1) + gap / 100)
             plot["gap_width"] = gap
     segments = v.data.get("segment_labels", False)
+    thousands = bool(v.data.get("thousands", False))
+    outside_ink = readable(v.theme["text"], v.theme["bg"])
     if segments:
         unit = v.data.get("unit", "")
         values = [n for item in series for n in item["values"]]
-        segment_digits, segment_code = number_format(values, unit)
-        series = plot["series"] = [dict(item) for item in series]
+        segment_digits, segment_code = number_format(values, unit, thousands=thousands)
     if code:
         plot["data_labels"] = dict(show_value=True, number_format=code, position="outside_end",
-                                   font_size=s, color=v.theme["text"], bold=True)
+                                   font_size=s, color=outside_ink, bold=True)
     group = element(d.root, "g", id=v.key + "-bars")
 
     def position(value):
@@ -424,17 +484,19 @@ def _bar_plot(d, series, axis, horizontal, labels=(), code=None):
             if value:
                 box = ((min(a, b), cross, length, thickness) if horizontal
                        else (cross, min(a, b), thickness, length))
-                element(group, "rect", x=box[0], y=box[1], width=box[2], height=box[3], fill=d.colors[j])
+                pcolors = series[j].get("point_colors")
+                bar_fill = pcolors[index] if pcolors else d.colors[j]
+                element(group, "rect", x=box[0], y=box[1], width=box[2], height=box[3], fill=bar_fill)
                 if segments:
-                    text = f"{Decimal(str(value)):.{segment_digits}f}{unit}"
+                    text = format_value(value, segment_digits, unit, thousands=thousands)
                     x, y, w, h = box
-                    color = contrast_text(d.colors[j])
+                    color = contrast_text(bar_fill)
                     # Check the inset before registering this bar as a collision obstacle.
                     if (h >= 1.5 * s and w >= d.width(text, bold=True) + 0.5 * s
                             and d.label(group, text, x + w / 2, y + h / 2, color=color, bold=True, optional=True)):
                         config = series[j].setdefault("data_labels", dict(
-                            number_format=segment_code, font_size=s, bold=True, color=color, points=[]))
-                        config["points"].append(dict(idx=index, position="center", show_value=True))
+                            number_format=segment_code, font_size=s, bold=True, points=[]))
+                        config["points"].append(dict(idx=index, position="center", show_value=True, color=color))
                 d.markers.append(box)
     # Test labels against the entire cluster, including later, taller bars.
     for i, (end, text) in enumerate(labels):
@@ -444,7 +506,7 @@ def _bar_plot(d, series, axis, horizontal, labels=(), code=None):
             cx, cy, anchor = position(end) + sign * s * 0.5, mid, "start" if sign > 0 else "end"
         else:
             cx, cy, anchor = mid, position(end) - sign * s, "middle"
-        d.label(group, text, cx, cy, anchor, bold=True, note=stacked, color=v.theme["text"])
+        d.label(group, text, cx, cy, anchor, bold=True, note=stacked, color=outside_ink)
     return plot
 
 
@@ -454,9 +516,11 @@ def _line_plot(d, series, axis, color_index=0):
     group = element(d.root, "g", id=v.key + ("-secondary-lines" if color_index else "-lines"))
     mode = v.data.get("labels", "end" if v.kind == "line_chart" else "none")
     unit = v.data.get("unit", "")
+    thousands = bool(v.data.get("thousands", False))
     pending = []
     for j, row in enumerate(series):
         color, values = d.colors[color_index + j], row["values"]
+        pcolors = row.get("point_colors")
         points = [(d.x + (i + 0.5) * d.w / len(values), d.y + d.h * (1 - axis.fraction(a)))
                   if a is not None else None for i, a in enumerate(values)]
         for visible, run in groupby(points, key=lambda p: p is not None):
@@ -470,16 +534,19 @@ def _line_plot(d, series, axis, color_index=0):
         rows.append(item)
         end = max(i for i, a in enumerate(values) if a is not None)
         if mode != "none":
-            digits, code = number_format([a for a in values if a is not None], unit)
+            digits, code = number_format([a for a in values if a is not None], unit, thousands=thousands)
         for i, point in enumerate(points):
             if point is None:
                 continue
             x, y = point
-            element(group, "circle", cx=x, cy=y, r=4, fill=color)
-            d.markers.append((x - 5, y - 5, 10, 10))
+            dot_color = pcolors[i] if pcolors else color
+            if dot_color is not None:
+                element(group, "circle", cx=x, cy=y, r=4, fill=dot_color)
+                d.markers.append((x - 5, y - 5, 10, 10))
             if mode == "all" or (mode == "end" and i == end):
-                text = f"{Decimal(str(values[i])):.{digits}f}{unit}"
-                pending.append((item, i, x, y, color, text, code))
+                text = format_value(values[i], digits, unit, thousands=thousands)
+                ink = readable(dot_color or color, v.theme["bg"])
+                pending.append((item, i, x, y, ink, text, code))
     # Keep the measured half-height plus a quarter em clear of the category axis.
     lowest = d.y + d.h - (0.6 + 0.25) * s
     for item, i, x, y, color, text, code in pending:
@@ -488,9 +555,8 @@ def _line_plot(d, series, axis, color_index=0):
             if direction == "below" and cy <= y:
                 continue
             if d.label(group, text, x, cy, color=color, bold=True, optional=True):
-                config = item.setdefault("data_labels", dict(font_size=s, number_format=code,
-                                                             bold=True, color=color, points=[]))
-                config["points"].append(dict(idx=i, position=direction, show_value=True))
+                config = item.setdefault("data_labels", dict(font_size=s, number_format=code, bold=True, points=[]))
+                config["points"].append(dict(idx=i, position=direction, show_value=True, color=color))
                 break
         else:
             raise LayoutError(f"No free label position for {text}", v.width * 1.2, v.height * 1.25)
@@ -624,6 +690,7 @@ def chart(v: Visual) -> dict:
     horizontal = kind == BARS[1] or data.get("orientation") == "horizontal"
     secondary = None
     bar_labels, code = (), None
+    thousands = bool(data.get("thousands", False))
     if kind in (XY, BUBBLE):
         xs = [n for r in series for n in r["x"]] + _annotation_axis_values(data, "x")
         values = [n for r in series for n in r["y"]] + _annotation_axis_values(data, "y")
@@ -634,7 +701,7 @@ def chart(v: Visual) -> dict:
         if kind == DUAL:
             rows = rows[:1]
             sec_vals = list(series[1]["values"]) + _annotation_axis_values(data, "secondary_y")
-            secondary = scale(sec_vals, data.get("secondary_unit", ""), zero=False)
+            secondary = scale(sec_vals, data.get("secondary_unit", ""), zero=False, thousands=thousands)
         if kind == "stacked_area_chart":
             values = [val for row in zip(*rows) for val in accumulate(row)]
         elif kind in BARS:
@@ -646,11 +713,11 @@ def chart(v: Visual) -> dict:
     if kind in (XY, BUBBLE):
         y_scales = scale_candidates(
             values, unit, zero=False, reference=data.get("reference_y"),
-            bubbles=kind == BUBBLE, bars=False,
+            bubbles=kind == BUBBLE, bars=False, thousands=thousands,
         )
         x_scales = scale_candidates(
             xs, x_unit, zero=False, reference=data.get("reference_x"),
-            bubbles=kind == BUBBLE, bars=False,
+            bubbles=kind == BUBBLE, bars=False, thousands=thousands,
         )
         # Prefer the top-ranked grids, then progressively sparser candidates across
         # either reference-anchored axis if tight ticks or bubbles collide.
@@ -677,7 +744,8 @@ def chart(v: Visual) -> dict:
         _draw_annotations(d, axis, secondary, horizontal)
         return {**d.payload, **marks}
     axis = scale(values, unit, zero=kind not in (XY, BUBBLE, "line_chart"),
-                 reference=data.get("reference_y"), bubbles=kind == BUBBLE, bars=kind in BARS)
+                 reference=data.get("reference_y"), bubbles=kind == BUBBLE, bars=kind in BARS,
+                 thousands=thousands)
     _axes(d, axis, secondary, horizontal, bar_labels=bar_labels)
     if kind in BARS:
         marks = _bar_plot(d, series, axis, horizontal, bar_labels, code)

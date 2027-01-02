@@ -21,7 +21,7 @@ import re
 from decimal import Decimal
 
 from compact_svg_coordinates import format_coordinate as fmt
-from diagram_layout.colors import contrast_text, tint_toward
+from diagram_layout.colors import contrast_text
 
 from .geometry import Drawing, element, line_path
 from .spec import LayoutError, Visual
@@ -201,8 +201,6 @@ def chart_ex(v: Visual) -> dict:
         series = [dict(series[0], values=values)]
     count = {"waterfall_chart": 3, "pareto_chart": 2}.get(v.kind, len(categories))
     d = Drawing(v, count)
-    if len(set(d.colors)) == 1 and count > 1:
-        d.colors[:] = [tint_toward(d.colors[0], v.theme["bg"], 0.6 * i / (count - 1)) for i in range(count)]
     d.payload.update(type=v.kind.removesuffix("_chart"), categories=categories, series=series)
     draw = {"waterfall_chart": _waterfall, "pareto_chart": _pareto, "funnel_chart": _funnel}
     draw[v.kind](d, _header(d))

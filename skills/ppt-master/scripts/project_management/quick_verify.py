@@ -352,7 +352,8 @@ def _json_receipt(summary: dict) -> str:
             rows.pop()
             mark_truncated()
 
-    # Bound the sample before iterative trimming, even for a full catalog.
+    # Trim advisory and overly long handle lists early, but keep a compact sample
+    # of adopted handles ahead of optional framing/preview fields.
     studies = summary.get("studies") or {}
     if over_budget() and "advisory" in studies:
         studies.pop("advisory")
@@ -360,7 +361,7 @@ def _json_receipt(summary: dict) -> str:
     if over_budget() and studies.get("handles"):
         studies["handles"] = _take(studies["handles"], 6, summary)
         output = encode()
-        trim(studies["handles"], 0)
+        trim(studies["handles"], 3)
 
     # Reference filenames are predictable from the page list and preview note.
     references = summary.get("chartex_svg_previews") or []
@@ -381,6 +382,8 @@ def _json_receipt(summary: dict) -> str:
     if over_budget() and "framing" in checker:
         checker.pop("framing")
         mark_truncated()
+    if over_budget() and studies.get("handles"):
+        trim(studies["handles"], 0)
     if over_budget() and "studies" in summary:
         summary.pop("studies")
         mark_truncated()

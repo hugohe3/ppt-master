@@ -116,13 +116,10 @@ group with a revised declaration or render again.
 
 ## Input fields
 
-Use `describe grouped_bar_chart stacked_bar_chart --compact` to compare one or
-more concrete types. The JSON lists shared fields once and gives each type's
-remaining fields and a runnable example. Use the closed JSON schema from
-`describe` for the selected type. Rendering
-also checks array lengths, span topology, numeric ranges and measured fit.
-Keep integer inputs within ±2^53 for workbook precision. Rescale measurements
-if fixed-point labels would require more than 30 decimal places.
+`describe` returns closed schemas. Use `describe grouped_bar_chart stacked_bar_chart --compact`
+for shared fields, type-specific fields and runnable examples. Rendering also checks
+array lengths, span topology, numeric ranges and fit. Keep integers within ±2^53
+and fixed-point labels within 30 decimal places.
 
 | Shared field | Meaning |
 |---|---|
@@ -132,11 +129,21 @@ if fixed-point labels would require more than 30 decimal places.
 | `font_size` | Base text size, default 16, minimum 8 |
 | `theme` | Optional `bg`, `surface`, `accent`, `text`, `secondary_text`, nonempty `palette` array and `font_family`. Use uppercase `#RRGGBB` colors. |
 
+Charts cycle explicit `theme.palette` entries in order. Otherwise they derive tones
+and neutral comparisons from `accent`, `bg` and `text`. Waterfall slots are positive,
+negative and total. Annotations default to the explicit accent or first series color.
+
+On bars, columns, lines, areas, dual axes, scatter and bubble charts, `thousands: true`
+groups digits in numeric ticks and value labels without scaling workbook values.
+
 ### Category charts
 
-Supply string `categories` and one or more named `series` with one finite
-number in `values` per category. Axis charts accept `value_title` and `unit`.
-Units are literal suffixes without leading or trailing spaces, so a value of 18 with unit `%` reads 18%.
+Match each named series' `values` to string `categories`. Axis charts accept
+`value_title` and a literal `unit` suffix without surrounding spaces (18 + `%` → 18%).
+
+Bars, columns and `line_chart` accept `series[].point_colors` with one HEX or `null`
+per category. A null inherits the series fill on bars and columns or hides the
+line marker. Give isolated line points a HEX. Omit the array for default markers.
 
 | Type | Data and options |
 |---|---|

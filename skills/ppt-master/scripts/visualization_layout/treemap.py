@@ -80,7 +80,8 @@ def _partition(d, weights, groups):
         headings[indices[next(iter(leaves))]] = name
         for rank, (k, box) in enumerate(leaves.items()):
             boxes[indices[k]] = box
-            d.colors[indices[k]] = tint_toward(palette[j], d.v.theme["bg"], 0.09 * (rank % 4))
+            if "palette" not in d.v.theme:
+                d.colors[indices[k]] = tint_toward(palette[j], d.v.theme["bg"], 0.09 * (rank % 4))
     return boxes, headings
 
 

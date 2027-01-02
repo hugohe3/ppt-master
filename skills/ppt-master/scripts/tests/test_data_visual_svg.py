@@ -134,6 +134,143 @@ def _native(fragment):
     return ET.fromstring(slide), chart
 
 
+class ChartColorTests(unittest.TestCase):
+    def _projections(self, spec):
+        fragment = render(spec)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "chart.svg"
+            path.write_text(PAPER + fragment + "</svg>", encoding="utf-8")
+            code, out, err = _cli("verify", str(path))
+            self.assertEqual(code, 0, out + err)
+        return ET.fromstring(fragment), _native(fragment)[1]
+
+    def _check_label_inks(self, labels, series, grounds):
+        inks = [t.get("fill") for t in labels]
+        native = series.findall("c:dLbls/c:dLbl/c:txPr//a:defRPr/a:solidFill/a:srgbClr", NS)
+        self.assertEqual(inks, ["#" + c.get("val") for c in native])
+        self.assertEqual(len(inks), len(grounds))
+        for ink, bg in zip(inks, grounds):
+            self.assertGreaterEqual(_contrast_ratio(ink, bg), 4.5)
+
+    def test_point_colors_require_hex_or_null(self):
+        for bad in (123, 1.5, False, {}, [], "red", "#ABC"):
+            with self.subTest(value=bad), self.assertRaisesRegex(ValueError, r"point_colors\[1\]"):
+                spec = _spec()
+                spec["series"][0]["point_colors"] = [None, bad, None, None]
+                render(spec)
+
+    def test_null_bar_fills_inherit_each_series_in_both_projections(self):
+        palette = ["#432252", "#D7D5D9"]
+        for kind in ("column_chart", "horizontal_bar_chart", "grouped_bar_chart", "stacked_bar_chart"):
+            with self.subTest(kind=kind):
+                spec = dict(_spec(kind), theme=dict(palette=palette))
+                stacked = kind == "stacked_bar_chart"
+                if stacked:
+                    spec["segment_labels"] = True
+                rows = spec["series"]
+                for row in rows:
+                    row.update(values=[10, 20, 18, 26], point_colors=[None, "#FFFFDD", "#770011", None])
+                group, chart = self._projections(spec)
+                bars = group.find(".//*[@id='net-sales-bars']")
+                native = chart.findall(".//c:barChart/c:ser", NS)
+                self.assertEqual(len(native), len(rows))
+                for j, series in enumerate(native):
+                    expected = [palette[j], "#FFFFDD", "#770011", palette[j]]
+                    self.assertIsNone(rows[j]["point_colors"][0])
+                    self.assertEqual(_payload(group)["series"][j]["point_colors"], expected)
+                    rects = bars.findall("rect")[j::len(rows)]
+                    self.assertEqual([r.get("fill") for r in rects], expected)
+                    fills = series.findall("c:dPt/c:spPr/a:solidFill/a:srgbClr", NS)
+                    self.assertEqual(["#" + c.get("val") for c in fills], expected)
+                    if stacked:
+                        self._check_label_inks(bars.findall("text")[j::len(rows)], series, expected)
+
+    def test_bare_line_points_keep_the_stroke_and_independent_label_inks(self):
+        for colors in ([None, "#FFFFDD", "#770011", None], [None] * 4):
+            with self.subTest(colors=colors):
+                spec = dict(_spec("line_chart"), labels="all", theme=dict(bg="#14141A", text="#FFFFFF"))
+                spec["series"][0].update(values=[10, 20, 18, 26], point_colors=colors)
+                group, chart = self._projections(spec)
+                lines = group.find(".//*[@id='net-sales-lines']")
+                self.assertEqual(len(lines.findall("path")), 1)
+                self.assertEqual([c.get("fill") for c in lines.findall("circle")], [c for c in colors if c])
+                series = chart.find(".//c:lineChart/c:ser", NS)
+                symbols = series.findall("c:dPt/c:marker/c:symbol", NS)
+                self.assertEqual([s.get("val") for s in symbols], ["circle" if c else "none" for c in colors])
+                fills = series.findall("c:dPt/c:marker/c:spPr/a:solidFill/a:srgbClr", NS)
+                self.assertEqual(["#" + c.get("val") for c in fills], [c for c in colors if c])
+                self._check_label_inks(lines.findall("text"), series, [spec["theme"]["bg"]] * 4)
+
+    def test_accent_ramps_project_to_sectors_and_paired_area_strokes(self):
+        accent = "#772288"
+        for bg in ("#FFFFFF", "#13131A"):
+            with self.subTest(bg=bg):
+                theme = dict(accent=accent, bg=bg)
+                group, chart = self._projections(dict(_spec("pie_chart"), theme=theme))
+                colors = _payload(group)["style"]["colors"]
+                self.assertEqual(colors[0], accent)
+                self.assertEqual(len(set(colors)), 4)
+                self.assertTrue(set(colors).isdisjoint({"#DD683B", "#35669B", "#E6AC46", "#7559A5", "#69AEA0"}))
+                self.assertEqual([p.get("fill") for p in group.findall(".//path")], colors)
+                fills = chart.findall(".//c:dPt/c:spPr/a:solidFill/a:srgbClr", NS)
+                self.assertEqual(["#" + c.get("val") for c in fills], colors)
+                group, chart = self._projections(dict(_spec("stacked_area_chart"), theme=theme))
+                data = _payload(group)
+                self.assertEqual(data["style"]["colors"], colors[:2] * 2)
+                for tag in ("areaChart", "lineChart"):
+                    series = chart.findall(f".//c:{tag}/c:ser", NS)
+                    self.assertEqual(["#" + s.find("c:spPr//a:srgbClr", NS).get("val") for s in series], colors[:2])
+                for label in data["notes"]:
+                    self.assertGreaterEqual(_contrast_ratio(label["color"], bg), 4.5)
+
+    def test_waterfall_slots_and_explicit_palette_cycles(self):
+        theme = dict(accent="#772288", text="#23192A")
+        group = ET.fromstring(render(dict(_spec("waterfall_chart"), theme=theme)))
+        gain, loss, total = _payload(group)["style"]["colors"]
+        self.assertEqual((gain, total), (theme["accent"], theme["text"]))
+        self.assertNotIn(loss, (gain, total))
+        self.assertEqual([r.get("fill", group.get("fill")) for r in group.findall(".//rect")],
+                         [total, gain, total, loss, total])
+        for kind, count in (("waterfall_chart", 3), ("funnel_chart", 3), ("treemap_chart", 4), ("donut_chart", 4)):
+            for palette in (["#842497"], ["#341028", "#FF8431"]):
+                with self.subTest(kind=kind, palette=palette):
+                    spec = dict(_spec(kind), theme=dict(theme, palette=palette))
+                    group = ET.fromstring(render(spec))
+                    self.assertEqual(_payload(group)["style"]["colors"], (palette * count)[:count])
+
+    def test_annotations_prefer_local_color_then_accent_then_palette(self):
+        palette = ["#341028", "#DDABF1"]
+        for theme in (dict(palette=palette), dict(palette=palette, accent="#772288")):
+            with self.subTest(theme=theme):
+                spec = dict(_spec(), theme=theme, highlight_bands=[dict(start=2, end=4)],
+                            reference_lines=[dict(value=6), dict(value=8, color="#FF8431")],
+                            callouts=[dict(category="A", value=12, label="Peak")])
+                group, _ = self._projections(spec)
+                ann = group.find(".//*[@id='net-sales-annotations']")
+                expected = theme.get("accent", palette[0])
+                self.assertEqual(ann.find("rect").get("fill"), expected)
+                self.assertEqual(ann.find("circle").get("fill"), expected)
+                self.assertEqual([line.get("stroke") for line in ann.findall("line")], [expected, "#FF8431", expected])
+
+    def test_neutral_accents_do_not_repeat_the_comparison_or_total(self):
+        for kind, bg, accent in (("donut_chart", "#111111", "#8D8D8D"),
+                                 ("waterfall_chart", "#1F1F1F", "#FFFFFF")):
+            with self.subTest(kind=kind):
+                spec = dict(_spec(kind), theme=dict(accent=accent, bg=bg))
+                colors = _payload(ET.fromstring(render(spec)))["style"]["colors"]
+                self.assertEqual(colors[0], accent)
+                self.assertNotIn(accent, colors[1:])
+
+    def test_band_label_contrasts_with_the_composited_fill(self):
+        spec = dict(_spec(), theme=dict(palette=["#777777"]),
+                    highlight_bands=[dict(start=12.5, end=19, opacity=0.5, label="Guide")])
+        group = ET.fromstring(render(spec))
+        ann = group.find(".//*[@id='net-sales-annotations']")
+        band, label = ann.find("rect"), ann.find("text")
+        self.assertTrue(0 < float(label.get("y")) - float(band.get("y")) < float(band.get("height")))
+        self.assertGreaterEqual(_contrast_ratio(label.get("fill"), "#BBBBBB"), 4.5)
+
+
 class HorizontalBarTests(unittest.TestCase):
     def _spec(self, *rows, kind="horizontal_bar_chart", width=560, **options):
         if kind != "horizontal_bar_chart":
@@ -1851,3 +1988,65 @@ class ExpansionTests(unittest.TestCase):
         found = scan_unannotated_visuals([self.first])
         self.assertEqual([c["key"] for c in found["charts"]], ["p04-mix"])
         self.assertEqual([t["key"] for t in found["tables"]], ["grid-records"])
+
+    def test_point_colors_thousands_and_callout_clearance(self):
+        spec = dict(
+            key="tax-spike",
+            type="column_chart",
+            frame=dict(x=80, y=100, width=760, height=420),
+            categories=["Q1", "Q2", "Q3", "Q4"],
+            unit="%",
+            thousands=True,
+            labels="all",
+            series=[dict(
+                name="Rate",
+                values=[15.8, 15.7, 50.2, 16.4],
+                point_colors=["#0F766E", "#0F766E", "#C0392B", "#0F766E"],
+            )],
+            highlight_bands=[dict(start=14.7, end=16.4, color="#0F766E", label="Normal 14.7%-16.4%")],
+            callouts=[dict(category="Q3", value=50.2, color="#C0392B", label="EU one-time spike")],
+        )
+        fragment = render(spec)
+        group = ET.fromstring(fragment)
+        bars = group.findall(".//*[@id='tax-spike-bars']/rect")
+        self.assertEqual([b.get("fill") for b in bars], ["#0F766E", "#0F766E", "#C0392B", "#0F766E"])
+        payload = _payload(group)
+        self.assertEqual(payload["series"][0]["point_colors"], ["#0F766E", "#0F766E", "#C0392B", "#0F766E"])
+        self.assertEqual(payload["axes"]["value"]["number_format"], '#,##0"%"')
+        self.assertEqual(payload["data_labels"]["number_format"], '#,##0.0"%"')
+        ann_texts = [t.text for t in group.findall(".//*[@id='tax-spike-annotations']/text")]
+        self.assertIn("Normal 14.7%-16.4%", ann_texts)
+        self.assertIn("EU one-time spike", ann_texts)
+        # Verify narrow band label sits outside the 8px band rather than crushed inside it.
+        band_rect = group.find(".//*[@id='tax-spike-annotations']/rect")
+        band_y = float(band_rect.get("y"))
+        band_h = float(band_rect.get("height"))
+        band_label = group.find(".//*[@id='tax-spike-annotations']/text[.='Normal 14.7%-16.4%']")
+        label_y = float(band_label.get("y"))
+        self.assertTrue(label_y < band_y or label_y > band_y + band_h)
+        # Verify native XML export emits point colors and thousands format cleanly.
+        slide, chart = _native(fragment)
+        self.assertIn("C0392B", ET.tostring(chart, encoding="unicode"))
+        self.assertIn('#,##0.0&quot;%&quot;', ET.tostring(chart, encoding="unicode"))
+
+        # Verify large numbers get comma grouping in SVG and native payload.
+        big = dict(
+            key="trade-vol",
+            type="column_chart",
+            frame=dict(x=80, y=100, width=760, height=420),
+            categories=["General", "Machinery", "High-Tech"],
+            thousands=True,
+            labels="all",
+            series=[dict(name="Export", values=[176411, 164683, 67806])],
+        )
+        big_group = ET.fromstring(render(big))
+        bar_texts = [t.text for t in big_group.findall(".//*[@id='trade-vol-bars']/text")]
+        self.assertEqual(bar_texts, ["176,411", "164,683", "67,806"])
+        tick_texts = [t.text for t in big_group.findall(".//*[@id='trade-vol-value-axis']/text")]
+        self.assertTrue(any("," in t for t in tick_texts), tick_texts)
+
+        # Mismatched point_colors length is rejected.
+        bad = dict(spec, series=[dict(name="Rate", values=[1, 2, 3, 4], point_colors=["#0F766E", "#C0392B"])])
+        code, _, err = _cli("render", "--input", "-", stdin=json.dumps(bad))
+        self.assertEqual(code, 2)
+        self.assertIn("point_colors", err)
