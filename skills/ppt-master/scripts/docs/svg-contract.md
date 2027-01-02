@@ -437,6 +437,10 @@ PowerPoint dimensions are errors. Optional root `width`/`height` do not
 override `viewBox`. Root `<svg>` transform is forbidden; nested crop and
 `<symbol viewBox>` keep their own contracts.
 
+**Study provenance** — Optional root `data-pptx-studies` supplies
+[study handles](./svg-pipeline.md#study-provenance) to the checker.
+It has no effect on native drawing or slide structure.
+
 **Native PowerPoint background promotion**: outside structured mode, the first
 eligible visual layer may be a direct full-canvas `<rect>` or one inside a
 simple single-child group. Its fill must have a registered native mapping

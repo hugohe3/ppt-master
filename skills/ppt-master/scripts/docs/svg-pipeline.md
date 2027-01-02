@@ -270,16 +270,18 @@ Use the returned catalog and page together. A study number identifies a geometry
 
 ```bash
 python3 skills/ppt-master/scripts/composition_recall.py --list --catalog studio.regions.json
-python3 skills/ppt-master/scripts/composition_recall.py --role cover --role section --sample 6 --images 1 --tone restrained --preview divider_picks.png
-python3 skills/ppt-master/scripts/composition_recall.py --role toc --sample 3 --preview toc_picks.png
-python3 skills/ppt-master/scripts/composition_recall.py --job overview --items 1 --role cover --tone restrained --aspects 16:9 --sample 3 --preview windows.png
+python3 skills/ppt-master/scripts/composition_recall.py --role cover --sample 4 --images 1 --tone restrained --preview "<project_path>/analysis/recall_cover.png"
+python3 skills/ppt-master/scripts/composition_recall.py --role section --sample 4 --images 1 --tone restrained --preview "<project_path>/analysis/recall_section.png"
+python3 skills/ppt-master/scripts/composition_recall.py --role toc --sample 4 --preview "<project_path>/analysis/recall_toc.png"
+python3 skills/ppt-master/scripts/composition_recall.py --role content --sample 4 --job compare --items 2 --images 2 --aspects 16:9 4:3 --preview "<project_path>/analysis/recall_content.png"
 python3 skills/ppt-master/scripts/composition_recall.py --catalog studio.regions.json --page 413 --frame 0 0 1280 720 --preview arc.svg
 python3 skills/ppt-master/scripts/photo_layout_demo.py --layout study --catalog studio.regions.json --page 380 --auto-slots --text 2 64 "Dusk" coast.jpg
 ```
 
 - `--role cover|toc|section|content|ending` (repeatable, matching `data-pptx-page-role`; breathing/quote pause slides draw from `section` or `ending`) filters `--list`, `--sample`, and `--job` queries by each study's natural structural role (`roles`). Optional `--tone restrained|expressive` narrows silhouettes by visual register (`restrained` architectural/geometric contours for formal/executive topics vs `expressive` organic/sculpted shapes for cultural/creative decks) across `--sample`, `--list`, and `--job` (including formal `references`, where `restrained` filters out `expressive` silhouettes while keeping neutral data layouts). `--sample [N]` (default `9` for a standalone sample, or `max(1, 9 - reference_count)` with `--job`, optional `--seed` for tests; auto-infers `--list` when no other mode is given; accepts `--images`, `--aspects`, `--reorder`, `--reserve`, `--technique`, `--frame`, and `--exclude`) draws up to `N` sculpted silhouettes from shipped `studio` studies plus curated `creative`/`business` gems (`C003`, `C007`, `C014`, `C016`, `C022`, `C030`, `C044`, `C053`, `C063`, `C099`, `B201`, `B450`, `B485`, `B506`, `B527`) across distinct contour buckets (`lattice`, `organic-aperture`, `arch-capsule`, `sweeping-curve`, `geometric-slanted`) while holding `folded-ribbon` panels out of the default surprise pool (returning fewer than `N` if exhausted rather than padding). Vetted `flexible` multi-window studies compete in tier 1 on single-photo draws via continuous panorama binding, bucket fill weights candidates directly rather than pinning small buckets, and presentation order shuffles within equal rank tiers so no single silhouette pins slot 1. Without `--tone`, `cover`/`section`/`ending` draws of `N >= 2` automatically surface both a `restrained` and an `expressive` silhouette when available at the best clearance tier. Unfiltered `--list --role` previews cap at 18 curated-first tiles with a stderr note. For single-photo draws outside content-only mode, `--sample` surfaces both an unbroken single-window opening and multi-window apertures when available at the best clearance tier. With `--job`, it appends a disjoint `sampled` list honoring `--role`, `--tone`, `--aspects`, `--reserve`, `--technique` and `--exclude` (also supported on `--list` / `--list --method`; equivalent handles like `C34`, `C034`, `creative:34` normalize together). Pass `--exclude` only when you want fresh variation rather than reusing one contour for series continuity.
 - Shortlisted and sampled studies include a compact objective `framing` summary (`windows`, `span_ar`, `slot_ar`, `coverage`, `center` [`"open"`/`"gap"`], and `pan_axis` when a single aspect is supplied) plus descriptive `contour` tags (printed on `--preview` tiles), `tone` (`"restrained"` or `"expressive"`), `roles`, `flexible: true` on vetted `1..W` multi-window studies, and `caution` notes on folded/warped ribbon studies (`studio:307`, `165`, `397`, `159`, `331`, `337`). `--reserve` tests actual clip-contour intersection when a clipped picture's bounding box overlaps the reserved copy zone.
-- `--preview` writes the selected geometry in result order to a new SVG or PNG. PNG uses rsvg-convert or CairoSVG. Color bars mark copy positions. Rebuild lettering, props, foreground cutouts, masks and motion for the new content.
+- `--preview` writes geometry in result order. Color bars mark copy positions. SVG writes directly. PNG tries `rsvg-convert` or CairoSVG first. If neither is available, Pillow draws the same wireframes at 2× and downsamples to 480 × 310 px per cell. If Pillow also fails, the original SVG goes to the sibling `.svg` path. Both fallbacks report on stderr and preserve stdout JSON. Existing files and symlinks are refused at either destination. A renderer rejecting the SVG still reports an error.
+- Rebuild lettering, props, foreground cutouts, masks and motion for the new content. See [`visual-intent.md`](../../references/visual-intent.md) §2 for selection.
 - Optional `family` groups related compositions. The `cue` describes what to notice. Use these as design references only. `images` counts embedded image objects, `picture_windows` counts main windows and `photo_inputs` counts files to supply.
 - Curated `picture_slots` list the main picture numbers in input order, including important edge fragments. Other studies use estimated windows in reading order. `study.slots` still addresses all regions in object order.
 - Optional `picture_sources` maps each selected window to a one-based input number. For instance, study 388 uses five files for a hero and five thumbnails. The first file appears twice with independent crops. Repeated sources retain their assignments under `--reorder`. The least retained area across each file's windows determines its `box_retained`.
@@ -349,6 +351,7 @@ targets = study.photos(["low.jpg", "high.jpg"], ids=["low", "high"], techniques=
 
 - `study.pictures` lists main windows and `study.texts` lists copy frames, each in reading order. Each slot retains its original `.key` and editable `.box`, e.g. `g.text_box(study.texts[0].box, title, size=32)`. `study.slots["picture-2"]` addresses any original window, including backgrounds and accents.
 - Supply `study.photo_inputs` files, or select specific original windows with `slots=[3, 1]`. For reordered peers use `slots=ref["binding"]["slots"]`. Use `group="views"` instead of `ids` for one playback unit. Both forms preserve picture stacking and return `(group, frame)` pairs in window order.
+- `study.photo("lake.jpg", group="lake", slot=2)` places one window and returns one `(group, frame)` pair. Omit `slot` for a single main window.
 - Before placement, assign a new frame to a slot’s `.box`. Clips follow the new frame. `study.photos` applies only the requested `techniques` from unambiguous picture links, including picture fills. Older catalogs without links still supply geometry. Pass a positive `scale` to resize physical lengths. Shared `Group.photo` keywords override catalog settings. Slot options win last, e.g. `study.pictures[0].options.update(clip=None, fit="contain")`.
 - For manual construction, `composition_recall` still exposes `read_catalog`, `catalog_regions`, `catalog_clips` and `catalog_picture_styles`. The latter returns all supported picture settings when called without `techniques`. Page-wide `treatments` can include separate decorations, type and gradients outside the picture controls.
 
@@ -2225,6 +2228,23 @@ It validates those paths dynamically against the locked registry and does not
 require an import-style carrier, preview wrapper, fingerprint, or a separate
 source-payload opt-in marker. Exact syntax remains owned by the linked
 standards rather than this pipeline overview.
+
+### Study provenance
+
+`svg_slide.py` writes `data-pptx-studies` on the root `<svg>` after successful
+`study.photos()`, `study.photo()`, `study.cycle()` or a nonempty `study.clip()`.
+Lookup alone and failed placements add nothing. For hand-copied `--page` clips,
+use the same attribute, e.g. `data-pptx-studies="studio:145,C077"`.
+List distinct handles in first-use order, separated by commas. Use `study_id`
+when present or `<catalog_stem>:<page>` without directories or the
+`.regions.json` / `.json` suffix. Escape literal `%` and `,` as `%25` and `%2C`.
+
+The checker trims entries and drops blanks and duplicates in
+`files[].info.carrier_receipt.studies`. The deck's `carrier_receipt.studies`
+reports `pages` (also `pages_with.studies`) and ordered unique `handles`.
+`[CARRIERS]` shows the page count and a handle sample.
+[`quick-verify`](./project.md#verify-a-quick-or-guided-mode-draft) adds recall
+preview counts. These observations impose no quotas or warnings.
 
 ### Framing telemetry
 

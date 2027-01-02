@@ -348,6 +348,15 @@ A failed step returns exit 1 with
 Read `postflight.status`, `quality_gate`, `slides`, `warning_categories` and
 `warnings` for the export checks summarized under `[POSTFLIGHT]` in text mode.
 
+When a slide declares [study handles](./svg-pipeline.md#study-provenance) or a
+recall preview exists, top-level `studies` (`[STUDIES]` in text mode) reports
+`pages`, `handles` and `recall_previews`. The last counts PNG and SVG files
+directly in `analysis/` whose stems contain `recall` or start with
+`composition_preview` or `composition_options` (case-insensitive, hyphens
+accepted). Only previews with zero declared pages add an informational
+`advisory`. It never changes warnings, blockers or status. The byte budget
+trims this advisory and whole handles before diagnostics or delivery fields.
+
 When present, `unpreviewed_effects.pages` lists 1-based slide numbers by authoring
 control (`camera`, `reflection`, `bevel`, `soft_edge`, `warp`). Its `note` explains
 the LibreOffice preview limitation. The field also applies when rendering is

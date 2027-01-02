@@ -1468,7 +1468,7 @@
       },
       {
         "kind": "exact",
-        "fingerprint": "83e5480404c3",
+        "fingerprint": "640c4f7f865f",
         "paths": [
           "skills/ppt-master/templates/brands/alibaba/templates/design_spec.md",
           "skills/ppt-master/templates/brands/aws/templates/design_spec.md",
@@ -1481,7 +1481,7 @@
       },
       {
         "kind": "exact",
-        "fingerprint": "13dd086d3977",
+        "fingerprint": "886e39c1f809",
         "paths": [
           "skills/ppt-master/templates/brands/accenture/templates/design_spec.md",
           "skills/ppt-master/templates/brands/bain/templates/design_spec.md",
