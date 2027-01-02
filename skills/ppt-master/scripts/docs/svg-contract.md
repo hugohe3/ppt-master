@@ -718,6 +718,7 @@ cannot carry a direct or inherited `stroke-miterlimit`.
 
 | Property | Canonical authoring | Compatible input | DrawingML mapping / rejection boundary |
 |---|---|---|---|
+| `font-family` | `'Source Serif 4', 'Noto Serif SC', serif` | Valid unquoted names are accepted. A bare name with an invalid CSS identifier such as `Source Serif 4` triggers a warning because browsers ignore the whole declaration. | Live Preview quotes affected names in the response only. Native font selection and saved SVGs are unchanged. |
 | `font-weight` | `normal`, `bold`, or an exact integer hundred from `100` through `900` | `medium` → `500`; `semibold` → `600` | `normal` and `100..500` map to regular; `bold` and `600..900` map to `b="1"`; numeric weights are `Native-normalized` |
 | `font-style` | `normal` or `italic` | None | `italic` maps to `i="1"`; oblique, angle, relative, and CSS-wide values are invalid |
 | `text-anchor` | `start`, `middle`, or `end` on `<svg>`, `<g>`, or `<text>` | None | Maps to left/center/right paragraph alignment plus normalized frame position; invalid on `<tspan>` |

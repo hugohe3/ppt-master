@@ -49,17 +49,17 @@ Use the 400-only `ZCOOL KuaiLe`, `Smiley Sans`, `Ma Shan Zheng` and `ZCOOL XiaoW
 
 - **Real bold** — Choose a family covering 700 in §2 or use `Microsoft YaHei`, `DengXian`, `Aptos`, `Cambria`, `Georgia`, `Arial` or `Segoe UI`. Regular-only faces such as `SimSun`, `KaiTi`, `FangSong`, `STZhongsong` and `STKaiti` synthesize bold. For crisp contrast, use scale, color, spacing or a `Medium` face.
 - **Standalone `Medium`**: `Noto Serif SC Medium` and `Noto Sans SC Medium` export at weight 500 with `font-weight="normal"`. Never stack `font-weight="bold"` onto `Medium`; switch to the base family for 700.
-- **Latin-first stacks**: order `Latin, CJK` (`Source Serif 4, Noto Serif SC`, `Inter, Noto Sans SC Medium`, `Playfair Display, LXGW WenKai`, `Cambria, STZhongsong`) so Latin/digits bind to `a:latin` and CJK to `a:ea`. Keep one named face per slot.
+- **Latin-first stacks** — Put one Latin face (`a:latin`, including digits) before one CJK face (`a:ea`). In SVG, single-quote each named family and leave generics unquoted, e.g. `font-family="'Source Serif 4', 'Noto Serif SC'"`, `font-family="'Inter', 'Noto Sans SC'"` or `font-family="'Arial', sans-serif"`. An unquoted numeric word like `4` invalidates the entire stack in browsers.
 - **KPI numeral separation**: Latin digits look optically smaller than CJK glyphs at equal `font-size`. On hero KPIs/timelines (`240 余幅`, `960–1279 年`), split figure and unit with `<tspan>` — enlarge the figure in a display Latin/mono face and set the unit smaller and lighter.
 
 ## 4. Non-Binding Register Pairings
 
 | Register | Heading / Display | Body & copy | Data / accents |
 |---|---|---|---|
-| Cultural / humanities | `Source Serif 4, Noto Serif SC` · `Playfair Display, Noto Serif SC Medium` · `Cambria, STZhongsong` | `Source Serif 4, LXGW WenKai` · `Inter, Noto Sans SC` | `Ma Shan Zheng` (sparse) · `Source Serif 4` figures |
-| Editorial / finance | `Playfair Display, Noto Serif SC` · `Source Serif 4, Noto Serif SC Medium` | `Inter, Noto Sans SC` · `Calibri, DengXian` | `IBM Plex Mono` / `Source Serif 4` |
-| Business / product | `Inter, Noto Sans SC` · `Aptos Display, Microsoft YaHei` · `Calibri, Microsoft YaHei` | `Inter, Noto Sans SC` · `Aptos, Microsoft YaHei` | `Inter` / `IBM Plex Mono` |
-| Tech / architecture | `Space Grotesk, Noto Sans SC` · `Inter, Noto Sans SC Medium` · `Arial, Microsoft YaHei` | `Inter, Noto Sans SC` · `Calibri, DengXian` | `IBM Plex Mono` / `Consolas` |
-| Kids / playful / friendly | `Fredoka, ZCOOL KuaiLe` · `Fredoka, LXGW Marker Gothic` | `Inter, Swei Gothic CJK SC` | `Fredoka` figures |
-| Youth / poster | `Space Grotesk, Smiley Sans` | `Inter, Noto Sans SC` | `Swei Gothic CJK SC` bold |
-| Hant / Jpan / Hang | `Source Serif 4, Noto Serif TC` · `Source Serif 4, Noto Serif JP` · `Inter, Noto Sans KR` | `Microsoft JhengHei` · `Yu Gothic` / `Yu Mincho` · `Malgun Gothic` | `IBM Plex Mono` / `Source Serif 4` |
+| Cultural / humanities | `'Source Serif 4', 'Noto Serif SC'` · `'Playfair Display', 'Noto Serif SC Medium'` · `'Cambria', 'STZhongsong'` | `'Source Serif 4', 'LXGW WenKai'` · `'Inter', 'Noto Sans SC'` | `'Ma Shan Zheng'` (sparse) · `'Source Serif 4'` figures |
+| Editorial / finance | `'Playfair Display', 'Noto Serif SC'` · `'Source Serif 4', 'Noto Serif SC Medium'` | `'Inter', 'Noto Sans SC'` · `'Calibri', 'DengXian'` | `'IBM Plex Mono'` / `'Source Serif 4'` |
+| Business / product | `'Inter', 'Noto Sans SC'` · `'Aptos Display', 'Microsoft YaHei'` · `'Calibri', 'Microsoft YaHei'` | `'Inter', 'Noto Sans SC'` · `'Aptos', 'Microsoft YaHei'` | `'Inter'` / `'IBM Plex Mono'` |
+| Tech / architecture | `'Space Grotesk', 'Noto Sans SC'` · `'Inter', 'Noto Sans SC Medium'` · `'Arial', 'Microsoft YaHei'` | `'Inter', 'Noto Sans SC'` · `'Calibri', 'DengXian'` | `'IBM Plex Mono'` / `'Consolas'` |
+| Kids / playful / friendly | `'Fredoka', 'ZCOOL KuaiLe'` · `'Fredoka', 'LXGW Marker Gothic'` | `'Inter', 'Swei Gothic CJK SC'` | `'Fredoka'` figures |
+| Youth / poster | `'Space Grotesk', 'Smiley Sans'` | `'Inter', 'Noto Sans SC'` | `'Swei Gothic CJK SC'` bold |
+| Hant / Jpan / Hang | `'Source Serif 4', 'Noto Serif TC'` · `'Source Serif 4', 'Noto Serif JP'` · `'Inter', 'Noto Sans KR'` | `'Microsoft JhengHei'` · `'Yu Gothic'` / `'Yu Mincho'` · `'Malgun Gothic'` | `'IBM Plex Mono'` / `'Source Serif 4'` |

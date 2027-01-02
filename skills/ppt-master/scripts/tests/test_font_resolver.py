@@ -36,8 +36,10 @@ from font_resolver import (
     resolve_font_face,
 )
 from svg_quality.checker import SVGQualityChecker
+from svg_quality.svg_contracts import check_text_property_contract
 from svg_to_pptx.drawingml.converter import convert_svg_to_slide_shapes
 from svg_to_pptx.drawingml.text_baseline import _ascent_ratio, font_vertical_metrics
+from svg_to_pptx.drawingml.text_properties import quote_invalid_font_families
 from svg_to_pptx.drawingml.theme_fonts import DML_NS, apply_theme_font_spec, load_theme_font_spec
 from svg_to_pptx.drawingml.utils import (
     parse_font_family,
@@ -202,6 +204,44 @@ class FontCatalogTests(unittest.TestCase):
 
 
 class FontExportTests(unittest.TestCase):
+    def test_invalid_css_names_warn_once_per_stack_without_blocking_export(self) -> None:
+        root = ET.fromstring(
+            '<svg font-family="Source Serif 4, Noto Serif SC">'
+            '<g id="quote" style="font-family:Source Serif 4, Noto Serif SC">'
+            '<text>Title<tspan font-family="Inter, 3D Face, serif">Body</tspan></text>'
+            '</g></svg>'
+        )
+        result = {"warnings": [], "errors": []}
+        check_text_property_contract(root, result)
+        self.assertEqual(result["errors"], [])
+        self.assertEqual(len(result["warnings"]), 2)
+        warning = next(w for w in result["warnings"] if "Source Serif" in w)
+        self.assertIn("2 location(s)", warning)
+        self.assertIn('<g id="quote">', warning)
+        self.assertIn("browser", warning)
+        self.assertIn("font-family=\"'Source Serif 4', Noto Serif SC\"", warning)
+        self.assertIn("Inter, '3D Face', serif", " ".join(result["warnings"]))
+        self.assertEqual(root.get("font-family"), "Source Serif 4, Noto Serif SC")
+
+    def test_only_complete_literal_font_lists_are_repaired(self) -> None:
+        raw = """Red/Black, "Face, 2 (SC)", Source Serif 4, sans-serif"""
+        quoted = """'Red/Black', "Face, 2 (SC)", 'Source Serif 4', sans-serif"""
+        self.assertEqual(quote_invalid_font_families(raw), quoted)
+        self.assertEqual(quote_invalid_font_families(quoted), quoted)
+        for stack in ("'Source Serif 4", "Face 2, 'unfinished", "var(--font, Face 2)", "Face 2 /* test */"):
+            self.assertEqual(quote_invalid_font_families(stack), stack)
+
+    def test_valid_css_font_lists_do_not_warn(self) -> None:
+        for stack in (
+            "Inter, Noto Sans SC Medium, sans-serif", "H1, DIN-1451, 思源宋体, serif",
+            """'Source Serif 4', "Family, 2", system-ui""", r"Source Serif \34 , serif",
+            "var(--heading, 'Source Serif 4')", "inherit",
+        ):
+            with self.subTest(stack=stack):
+                result = {"warnings": [], "errors": []}
+                check_text_property_contract(ET.Element("svg", {"font-family": stack}), result)
+                self.assertEqual(result, {"warnings": [], "errors": []})
+
     def test_stacks_preserve_css_and_language_fallbacks(self) -> None:
         for stack, latin, ea in (
             ("sans-serif", "Segoe UI", "Microsoft YaHei"),
@@ -210,6 +250,7 @@ class FontExportTests(unittest.TestCase):
             ("'Noto Serif SC Medium', serif", "Noto Serif SC Medium", "Noto Serif SC Medium"),
             ("'霞鹜文楷', Cambria, serif", "Cambria", "LXGW WenKai"),
             ("Source Serif 4, 思源宋体", "Source Serif 4", "Noto Serif SC"),
+            ("'Source Serif 4', 'Noto Serif SC'", "Source Serif 4", "Noto Serif SC"),
             ("Inter, 华文中宋", "Inter", "STZhongsong"),
             ("Aptos, Source Han Sans SC", "Aptos", "Noto Sans SC"),
         ):

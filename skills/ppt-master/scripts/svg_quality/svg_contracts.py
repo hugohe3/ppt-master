@@ -21,6 +21,7 @@ import re
 from collections import Counter, defaultdict
 from typing import Dict, List
 from xml.etree import ElementTree as ET
+from xml.sax.saxutils import quoteattr
 
 from .diagnostics import record
 from .xml_support import (
@@ -598,6 +599,13 @@ def check_text_property_contract(
     result['errors'].extend(sorted(errors))
     for (name, raw, canonical), count in sorted(recommendations.items()):
         shown_examples = ', '.join(examples[(name, raw, canonical)])
+        if name == 'font-family':
+            result['warnings'].append(
+                f"Recommendation: invalid CSS font-family={raw!r} in {count} location(s) "
+                f"({shown_examples}). Web browsers ignore the entire declaration. "
+                f"Quote the affected names as font-family={quoteattr(canonical)}."
+            )
+            continue
         result['warnings'].append(
             f"Recommendation: text property {name}={raw!r} is "
             f"converter-compatible in {count} location(s) "

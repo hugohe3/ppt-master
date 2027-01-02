@@ -137,6 +137,9 @@ _TEXT_INLINE_PROPERTIES = frozenset({
 
 _TSPAN_INLINE_PROPERTIES = _TEXT_INLINE_PROPERTIES - {'text-anchor'}
 
+# Match one complete literal family, including its separator. Quoted names may contain commas.
+_CSS_FAMILY_RE = re.compile(r"""(?:[ \t]*(?:'[^']*'|"[^"]*")[ \t]*|(?P<bare>[^,'"()]+))(?:,|$)""")
+_CSS_IDENT_RE = re.compile(r'(?:--|-?(?:[a-zA-Z_]|[^\x00-\x7f]))(?:[-a-zA-Z0-9_]|[^\x00-\x7f])*')
 _CANONICAL_DECIMAL_RE = re.compile(r'^-?(?:\d+(?:\.\d+)?|\.\d+)$')
 _COMPATIBLE_LETTER_SPACING_RE = re.compile(
     r'(-?(?:\d+(?:\.\d+)?|\.\d+))(px|pt|em)',
@@ -269,6 +272,30 @@ def _format_decimal(value: float) -> str:
         return '0'
     text = f'{value:.15f}'.rstrip('0').rstrip('.')
     return '0' if text in {'', '-0'} else text
+
+
+def quote_invalid_font_families(raw: str) -> str:
+    """Quote bare family names that would invalidate the entire CSS list."""
+    if any(token in raw for token in ('\\', '/*', ';', '\n', '\r', '\f')):
+        return raw
+    if re.search(r'!\s*important\s*$', raw, re.IGNORECASE):
+        return raw
+
+    parts = []
+    pos = 0
+    while pos < len(raw):
+        match = _CSS_FAMILY_RE.match(raw, pos)
+        if not match:
+            return raw  # Leave CSS functions and unmatched quotes alone.
+        part = match[0]
+        name = (match['bare'] or '').strip(' \t')
+        # Each word must be an identifier. A digit may follow a letter (H1)
+        # but cannot start a word (Source Serif 4).
+        if name and not all(_CSS_IDENT_RE.fullmatch(word) for word in re.split(r'[ \t]+', name)):
+            part = part.replace(name, f"'{name}'")
+        parts.append(part)
+        pos = match.end()
+    return ''.join(parts)
 
 
 def parse_project_font_weight(raw: str) -> ParsedTextProperty:
@@ -725,6 +752,16 @@ def _diagnose_text_declaration(
             f'{label} uses unsupported text property {name!r}; '
             'it has no registered DrawingML mapping',
         )
+    if name == 'font-family':
+        quoted = quote_invalid_font_families(raw)
+        if quoted != raw:
+            return True, TextPropertyDiagnostic(
+                'warning', label, source, name, raw,
+                f'{label} {source} {name}={raw!r} is invalid CSS. Browsers ignore '
+                f'the entire declaration. Quote the family name as {quoted!r}.',
+                quoted,
+            )
+        return True, None
     if name not in _SVG_TEXT_PROPERTIES:
         return name in _TEXT_DECLARATION_PROPERTIES, None
     if tag == 'tspan' and name == 'text-anchor':
