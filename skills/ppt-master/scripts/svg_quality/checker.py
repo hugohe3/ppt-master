@@ -6006,8 +6006,15 @@ class SVGQualityChecker:
             bounds = cls._transformed_rect_bounds(owner, frame, parents)
             matrix = cls._accumulated_transform_matrix(owner, parents)
             if bounds and matrix:
+                depth_foreground = False
+                cur = node
+                while cur is not None:
+                    if (cur.get('data-pptx-depth-layer') or '').strip().lower() == 'foreground':
+                        depth_foreground = True
+                        break
+                    cur = parents.get(id(cur))
                 image_occlusion.check_picture(result, owner, earlier, bounds, matrix, frame, opacity,
-                                              crop=crop, clip=clip)
+                                              crop=crop, clip=clip, depth_foreground=depth_foreground)
 
     @classmethod
     def _alignment_shape(cls, node, parents, definitions, tag, preset, filled):

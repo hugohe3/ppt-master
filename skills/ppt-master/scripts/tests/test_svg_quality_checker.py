@@ -248,6 +248,45 @@ class ImageOcclusionTests(unittest.TestCase):
         self.assertEqual(hit["metrics"]["visible_width"], 100)
         self.assertAlmostEqual(hit["metrics"]["aspect_deviation"], .3)
 
+    def test_depth_foreground_cutout_exempts_partial_display_type_only(self) -> None:
+        from PIL import Image
+
+        # Build a transparent cutout whose opaque subject covers only the center band (x=40..60%).
+        cutout = self.page.parents[1] / 'images' / 'subject_cutout.png'
+        img = Image.new('RGBA', (200, 100), (0, 0, 0, 0))
+        img.paste((30, 80, 140, 255), (85, 0, 120, 100))
+        img.save(cutout)
+        fg_pic = (
+            '<image id="subject" data-pptx-depth-layer="foreground" x="100" y="100" width="400" height="200" '
+            'href="../images/subject_cutout.png" preserveAspectRatio="xMidYMid meet"/>'
+        )
+        # Giant 80px display title partially crossed by cutout (~25% width) -> exempted cleanly.
+        display = '<g id="hero"><text x="120" y="230" font-size="80" font-weight="bold">ALPINE</text></g>'
+        self.assertEqual(self._warnings(display + fg_pic), [])
+        # Also works when data-pptx-depth-layer="foreground" sits on the inner <image> inside a nested <svg> crop.
+        nested_fg = (
+            '<svg id="subject_crop" x="100" y="100" width="400" height="200" viewBox="0 0 400 200" overflow="hidden">'
+            '<image data-pptx-depth-layer="foreground" x="0" y="0" width="400" height="200" '
+            'href="../images/subject_cutout.png" preserveAspectRatio="xMidYMid meet"/></svg>'
+        )
+        self.assertEqual(self._warnings(display + nested_fg), [])
+        # Without explicit data-pptx-depth-layer="foreground", still warns.
+        self.assertEqual(len(self._warnings(display + fg_pic.replace(' data-pptx-depth-layer="foreground"', ''))), 1)
+        # Small 20px body text crossed by the exact same cutout -> STILL warns (body copy protected!).
+        body = '<g id="body"><text x="275" y="205" font-size="20">Caption</text></g>'
+        self.assertEqual(len(self._warnings(body + fg_pic)), 1)
+        # Opaque full-frame image with data-pptx-depth-layer="foreground" -> STILL warns (must have transparent cutout!).
+        opaque = self.page.parents[1] / 'images' / 'opaque_box.png'
+        Image.new('RGB', (200, 100), (30, 80, 140)).save(opaque)
+        opaque_pic = (
+            '<image id="box" data-pptx-depth-layer="foreground" x="100" y="100" width="400" height="200" '
+            'href="../images/opaque_box.png" preserveAspectRatio="xMidYMid meet"/>'
+        )
+        self.assertEqual(len(self._warnings(display + opaque_pic)), 1)
+        # Short display text almost completely buried (>=55% width covered) -> STILL warns.
+        short_display = '<g id="num"><text x="280" y="230" font-size="80" font-weight="bold">I</text></g>'
+        self.assertEqual(len(self._warnings(short_display + fg_pic)), 1)
+
     def test_inverse_transform_and_slice_use_the_displayed_region(self) -> None:
         rotated = f'<g transform="rotate(180 200 200)">{self.picture}</g>'
         self.assertEqual(self._warnings(self.label + rotated), [])

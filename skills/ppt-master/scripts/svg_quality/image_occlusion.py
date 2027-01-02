@@ -43,6 +43,7 @@ def _covered_width(span: TextSpan, opaque) -> float:
 def check_picture(
     result: dict, owner: ET.Element, earlier: list[TextSpan], bounds: Bounds,
     matrix: tuple, frame: Bounds, opacity: float, *, crop=None, clip: ET.Element | None = None,
+    depth_foreground: bool = False,
 ) -> None:
     """Record likely occlusions, skipping images with unresolved source or fitting."""
     x0, y0, x1, y1 = bounds
@@ -113,6 +114,7 @@ def check_picture(
             return True
         return alpha.getpixel((int(iw * sx), int(ih * sy))) * opacity >= 0.9 * 255
 
+    has_transparent_bg = alpha is not None and alpha.getextrema()[0] < 25
     picture_id = owner.get('id') or image.get('id')
     name = picture_id or owner.get('data-pptx-alt') or image.get('data-pptx-alt') or 'image'
     reported = set()
@@ -122,6 +124,18 @@ def check_picture(
             continue
         width = _covered_width(span, opaque)
         if not width:
+            continue
+        # Allow explicit transparent cutout pop-out layering across oversized display type
+        # while still protecting body/caption copy and preventing buried headlines.
+        span_height = span.bottom - span.top
+        span_width = span.right - span.left
+        if (
+            depth_foreground
+            and has_transparent_bg
+            and span_height >= 44.0
+            and span_width > 0
+            and width < 0.55 * span_width
+        ):
             continue
         reported.add(key)
         hint = 'Move the label clear of the picture or paint the text above it.'

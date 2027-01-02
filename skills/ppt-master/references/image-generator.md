@@ -78,7 +78,7 @@ Generate compatible transparent **illustrations**, **illustrated icons**, or **d
 
 ### 4.4 Registered Reconstruction Groups and Shared Plates
 
-Used when a foreground subject crosses native titles/panels/shapes while the original scene sits behind it (`#A2-03` in `image-layout-patterns.md`), or under Image to PPTX.
+Used when a foreground subject crosses native titles/panels/shapes while the original scene sits behind it (`#A2-02`/`#A2-03` 3D depth pop-out in `image-layout-patterns.md`), or under Image to PPTX. When the untouched original photo remains the base behind display type or frames, skip base inpainting and generate only the single registered foreground cutout layer.
 
 - **Members** (every full-canvas member derived independently from the same canonical source, never from another generated layer, never trimmed, saved `no-crop`): (1) **Clean base** (removable subjects/text inpainted out, original background intact); (2) optional **Midground**; (3) **Subject / Foreground** RGBA layer(s).
 - **Shared plate**: batch pairwise padded-bbox-disjoint objects (including shadows) onto one full-canvas plate (extracted per bbox via nested-SVG crop in [`svg-effects.md`](./svg-effects.md) §6.5) or regular-cell plate (sliced via §4.3); overlapping or distinct z-order objects take separate layers. Prefer direct RGBA, else one flat pure chroma key (`#00FF00`/`#0000FF`/`#FF0000`, or `#FF00FF` for multicolor art) sliced `1x1 --alpha` without `--trim` (use `scripts/image_layers.py mono-matte` for single-color logos/wordmarks).

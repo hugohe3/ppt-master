@@ -80,6 +80,7 @@ With notes disabled, keep all required meaning on the page or confirmed presente
 | Sculptural aperture | Reveal a detail through a circle, arch, diagonal or custom image `<clipPath>`, Boolean cutout or subtracted lettering. |
 | Center stage | Place a hero, cutaway or diagram at the center. Send leaders radially or to both flanks. |
 | Subject as geometry | Follow an arch or sweeping arc, concentric rings, stepped timeline, strata cross-section or map as canvas. |
+| Depth pop-out | Layer giant display type between a scene and its cutout subject (`#A2-02`/`#A2-03`). |
 | Monumental or poetic `breathing` spread | Give a single numeral, quotation or claim enough quiet space to hold attention. Move multi-item breakdowns elsewhere. |
 | Dramatic pivot | Change tone at a reversal or reveal. Use a dark ground or full-bleed atmospheric photograph with a restrained local native overlay. |
 | Dense synthesis | Bring evidence together in a high-density native chart, borderless editorial table or annotated map. |
@@ -119,7 +120,7 @@ Sources: `none` (no meaningful image job), `provided` (user/extracted authoritat
   | Blurred atmospheric backdrop or frosted-panel base | `image_treat.py --blur` | `Derived from` row |
   | Palette-harmonized two-tone or receded/monochrome comparison base | `image_treat.py --duotone` / `--desaturate` / `--grayscale` | `Derived from` row |
   | Pre-cropped focus for fixed rectangular banners, strips or slots | `image_treat.py --crop-aspect W:H\|WxH --focal FX,FY` (runs before tone/blur/`--fit`) | `Derived from` row |
-  | Clean-backdrop product/artifact subject cutout (transparent PNG) | `image_treat.py --cutout studio --cutout-trim` (fail-closed quality gate; keep original framed if complex scene is rejected) | `Derived from` row (or on-the-fly in Step 6/§3) |
+  | Subject cutout (transparent PNG) | `image_treat.py --cutout auto\|studio` (`--cutout-trim` for stickers; omit for registered pop-outs; AI cutout per `image-generator.md` §4.4) | `Derived from` row (or Step 6/§3) |
   | Opt-in material texture for explicit picture-filled title/numeral requests | Existing uniform-luminance asset or `image_treat.py` tonal derivative (`stretch`/`tile` fill only; never default on editorial covers or busy scenes) | Placed image row (or `Derived from` child; `Type: Source` only for unplaced parent) for `data-pptx-text-image-fill` |
   | World, city or regional basemap with exact image-space overlay coordinates (proactively consider for multi-city, cross-country, global-footprint, regional, or route stories even when sources supply no map) | `geo_map.py` (unlabeled PNG/SVG with coastlines, city roads and water, or highlighted/filled regions + `--coords-out` JSON for Executor's native SVG pins, arcs and labels; or `--fragment-out fragments/<name>.svg` for individually editable native PowerPoint regional shapes via `svg_components.py`) | Placed `script` row (`Status: Rendered`) or on-the-fly in Step 6/§3 (auto-tracked in `image_sources.json`) + coords JSON under `analysis/` (fragment maps register in `svg_components.json` `"file"`) |
   | Non-chart deterministic visual plate (QR/barcode plate, procedural/geometric reference visual) | Saved reproducible generator in `project/scripts/` emitting one asset into `project/images/` | Placed `script` row (`Status: Rendered`; never a whole slide, value-driven Chart, Table, or multi-photo composite) |
@@ -127,7 +128,7 @@ Sources: `none` (no meaningful image job), `provided` (user/extracted authoritat
   | Shared or cut contours, e.g. notched cards, Venn overlap lenses, punched cutaways, merged silhouettes, segmented rings | Boolean geometry | Optional composition cue only |
   | Familiar contours, e.g. cut corners on related photos, interlocking stages or tapered tiers | Native Office presets | Optional visual cue (§5) |
   | Transparent ornaments, illustrated icons, or exact-string decorative lettering | `Illustration Sheet` (`ai`) + `slice_images.py` | Placed `slice` rows (`images/`, never `icons/`) |
-  | Foreground subject crossing native content or layered base + subject | Clean full-canvas base + registered `no-crop` RGBA layers | Matching-frame base + RGBA rows |
+  | Foreground subject crossing native content / 3D pop-out | Original or clean base + registered `no-crop` RGBA cutout (`data-pptx-depth-layer="foreground"`) | Matching-frame base + RGBA row |
   | Real or AI animated loop | Supplied or supported-backend `.gif` (`no-crop`) | Placed `.gif` row |
 
   **Image-led pages** — Before sourcing or generating, consult [`image-layout-patterns.md`](./image-layout-patterns.md) as needed (90 patterns, §2 situations, §7.1 combinations, §7.2 shared contours, continuous scenes and depth). Choose the job first. P1 single, P2 native overlays (P2-03 mark in place vs P2-04 overview + independent same-source zoom), P3 peers (shaped tiling, arc/fan, curved wall, spanning type, image/text mosaic).
